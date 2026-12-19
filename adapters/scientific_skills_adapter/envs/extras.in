@@ -17,6 +17,14 @@
 #   bidscoin (bids) and ibllib (neuropixels-analysis) are Linux x86-64's alone: bidscoin 4.6.2
 #   pins PyQt6 6.9.1 and ibllib 4.1.1 needs PyQt5's Qt 5.15, neither published for Linux arm64
 #   (there the resolver would fall back to their releases of years ago).
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and
+#   these pins as its constraints, then added onto extras.lock (every other platform's pins
+#   left as they are): python scripts/merge_locks.py --onto extras.lock -o extras.lock \
+#     windows-x64=win.lock, with the main lock's Windows pins as its constraints too. There
+#   tiledbsoma-ml is left out (TileDB-SOMA publishes no Windows build; cellxgene-census, its
+#   skill, is not offered there), bidscoin and ibllib are installed (their PyQt6 and PyQt5 have
+#   Windows wheels; PyQt5's Qt is 5.15.2, its newest Windows build), and docplex, isosplit6 and
+#   annoy are built there as here, on Zig for Windows.
 # Used by: maintainers, when a pin moves.
 # qiskit
 qiskit-ibm-runtime
@@ -49,9 +57,9 @@ qutip-jax
 # scanpy, cellxgene-census
 bbknn>=1.6
 # (annoy, which bbknn needs, is built from source: extras.builds)
-tiledbsoma-ml
+tiledbsoma-ml ; sys_platform != "win32"
 # bids
-bidscoin ; platform_machine == "x86_64"
+bidscoin ; platform_machine == "x86_64" or sys_platform == "win32"
 dcm2bids
 heudiconv
 bids-validator-deno
@@ -59,7 +67,7 @@ bids-validator-deno
 kilosort
 mountainsort5
 # (isosplit6, which mountainsort5 needs, is built from source: extras.builds)
-ibllib ; platform_machine == "x86_64"
+ibllib ; platform_machine == "x86_64" or sys_platform == "win32"
 ibl-neuropixel
 bombcell
 skops

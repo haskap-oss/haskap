@@ -29,7 +29,9 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import sys
 import tempfile
 from collections import Counter
 from collections.abc import Callable
@@ -41,6 +43,7 @@ import yaml
 
 from harness.extract import agentspec, executor, recorder, standin
 from harness.extract.clone import OBSERVE_DIR, Clone, ExtractionConfig
+from harness.runtime import file_lock, socket_path
 
 OBSERVE_FILE = "hx-observe.jsonl"
 NORMAL_EXITS = frozenset({"Submitted", "LimitsExceeded", "TimeExceeded", "RepeatedFormatError"})
@@ -73,9 +76,20 @@ class Suite:
     cases: tuple[Case, ...]
 
 
+# Returns: The suite file ``path``; on Windows each case with what its ``windows`` gives in the
+#   place of its own (a script's commands for the shell the agent has there).
+def _read_suite(path: Path) -> dict:
+    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    for case in data["cases"]:
+        there = case.pop("windows", {})
+        if sys.platform == "win32":
+            case.update(there)
+    return data
+
+
 # Returns: The suite in ``path``.
 def load_suite(path: Path) -> Suite:
-    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    data = _read_suite(path)
     return Suite(
         entry_point=data["entry_point"], model=data["model"], provider=data["provider"],
         prices=data.get("prices") or {}, replace_option=data.get("replace_option") or {},
@@ -127,7 +141,7 @@ class _Wrapped:
                      for part in self.suite.setting_option]
         env, ro = dict(plan.env), tuple(plan.ro)
         if self.clone_root is not None:
-            env["PYTHONPATH"] = ":".join(p for p in (
+            env["PYTHONPATH"] = os.pathsep.join(p for p in (
                 str(self.clone_root / "src"), str(self.observe_dir), env.get("PYTHONPATH", ""))
                 if p)
             env["HX_OBSERVE_FILE"] = str(ctx.outputs_dir / OBSERVE_FILE)
@@ -181,7 +195,7 @@ def run_jailed(cfg: ExtractionConfig, suite: Suite, doc: dict, case: Case, run_d
     ws = _workspace(run_dir / "ws", case.files)
     task = run_dir / "task.md"
     task.write_text(case.task, encoding="utf-8")
-    ptmp = Path(tempfile.mkdtemp(prefix="hxf-", dir="/tmp"))
+    ptmp = Path(tempfile.mkdtemp(prefix="hxf-", dir=socket_path.SHORT_DIR))
     reach = [root, *([clone] if clone else [])]
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=reach).start()
     from harness.extract import wire
@@ -200,7 +214,7 @@ def run_jailed(cfg: ExtractionConfig, suite: Suite, doc: dict, case: Case, run_d
             requests = [r["body"] for r in model.requests]
     finally:
         b.stop()
-        shutil.rmtree(ptmp, ignore_errors=True)
+        file_lock.rmtree(ptmp, ignore_errors=True)
     traj_path = run_dir / "out" / suite.trajectory
     traj = json.loads(traj_path.read_text(encoding="utf-8")) if traj_path.is_file() else {}
     info = traj.get("info") or {}
@@ -447,7 +461,7 @@ class WireSuite:
 
 # Returns: The wire suite in ``path`` (a fidelity.yaml with ``method: wire``).
 def load_wire_suite(path: Path) -> WireSuite:
-    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    data = _read_suite(path)
     return WireSuite(
         entry_point=data["entry_point"], provider=data["provider"],
         refuse=dict(data.get("refuse") or {}),
@@ -518,7 +532,7 @@ def run_wire_case(cfg: ExtractionConfig, suite: WireSuite, doc: dict, case: Wire
         found = toolchains.codex() or {}
         binary = Path(found.get("binary") or "")
         model = responses_standin.ScriptedResponses(case.script)
-        server = wire.RiskServer(refusal, Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp")))
+        server = wire.RiskServer(refusal, Path(tempfile.mkdtemp(prefix="hxr-", dir=socket_path.SHORT_DIR)))
         try:
             result = responses_agent.run(
                 doc, model, {"task": case.task}, sleep=sleep or (lambda _s: None),
@@ -526,11 +540,12 @@ def run_wire_case(cfg: ExtractionConfig, suite: WireSuite, doc: dict, case: Wire
                 settings={"model": case.model, "cwd": str(ws), "codex_home": str(home),
                           "timezone": responses_agent.local_timezone(),
                           "apply_patch_program": str(binary) if binary.name else "",
-                          "code_mode_host_program": str(binary.parent / "codex-code-mode-host")
+                          "code_mode_host_program": str(
+                              binary.with_name("codex-code-mode-host" + binary.suffix))
                           if binary.name else ""})
         finally:
             server.close()
-            shutil.rmtree(Path(server.path).parent, ignore_errors=True)
+            file_lock.rmtree(Path(server.path).parent, ignore_errors=True)
         mine_requests = model.requests
         mine_paths = {str(home): "<codex_home>", str(ws): "<cwd>",
                       str(base / "extracted"): "<run>"}

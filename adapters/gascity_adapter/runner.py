@@ -700,6 +700,9 @@ class _Runner:
                           # A hosted Copilot CLI's sealed session homes and plugin copies,
                           # written by Haskap (host_agents.offered_skills).
                           offered_skills=host_agents.offered_skills((hosted,)),
+                          # Its agent when it runs in this jail, whose manifest's Windows needs
+                          # the jail is given (a hosted Copilot CLI's pipes by their names).
+                          hosted=host_agents.in_jail((hosted,)),
                           # The most requests the whole city may make, counted by Haskap: its
                           # own program stops it sooner, at its bound for the beads filed.
                           meter_bound=max(least, per_bead * MAX_BEADS),

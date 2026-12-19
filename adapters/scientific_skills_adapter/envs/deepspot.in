@@ -18,11 +18,18 @@
 #       linux-x64=x86_64-manylinux_2_28.lock linux-arm64=aarch64-manylinux_2_28.lock
 #   Each other package the newest release two weeks before it was pinned, within its bounds;
 #   wheels only. Its weights are not here: they are gated (see the manifest).
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and
+#   these pins as its constraints, then added onto deepspot.lock (every other platform's pins
+#   left as they are): python scripts/merge_locks.py --onto deepspot.lock -o deepspot.lock \
+#     windows-x64=win.lock. There PyTorch is the PyTorch project's CPU-only Windows build,
+#   by its address.
 # Used by: maintainers, when a pin moves.
 torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.7.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
 torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.7.1%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.7.1%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == "win32"
 torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.22.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
 torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.22.1-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.22.1%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == "win32"
 deepspotm==1.0.0
 transformers==5.18.0
 peft==0.21.1

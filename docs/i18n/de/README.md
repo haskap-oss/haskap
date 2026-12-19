@@ -92,7 +92,7 @@ starten.
 
 Unter Linux brauchen Sie x86-64 mit Kernel 6.12 oder neuer. ARM64 funktioniert aus dem Quellcode, wurde aber nicht
 durchgängig verifiziert. Zur Mac-App siehe [macOS](../../install/macos.md). Native Windows-Unterstützung
-ist experimentell und muss ausdrücklich eingeschaltet werden; siehe [Windows](../../install/windows.md).
+ist experimentell und kommt ohne Docker, WSL oder virtuelle Maschine aus; siehe [Windows](../../install/windows.md).
 
 ### Desktop-App (.deb)
 

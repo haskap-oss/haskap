@@ -53,6 +53,8 @@ import socket
 import ssl
 import struct
 
+from harness.runtime import winsock_unix
+
 TLS_FIRST = {"imap": (993,), "smtp": (465,), "irc": (6697,)}
 # The largest Ice message read whole here before its login (omero-py's Ice.MessageSizeMax is
 # 250 MB; a login is a few hundred bytes).
@@ -121,9 +123,9 @@ def ice_login(head: bytes, body: bytes, real):
 def serve(gate, conn, head: bytes, host: str, port: int, protocol: str, swaps) -> None:
     from harness.entries.intercept import _splice, _take_head
 
-    up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    up = None
     try:
-        up.connect(gate.upstream)
+        up = winsock_unix.unix_connect(str(gate.upstream))
         up.sendall(head)
         answer = _take_head(up)
         if answer is None or not answer.startswith(b"HTTP/1.1 200"):
@@ -148,8 +150,9 @@ def serve(gate, conn, head: bytes, host: str, port: int, protocol: str, swaps) -
         pass
     finally:
         for s in (conn, up):
-            with contextlib.suppress(OSError):
-                s.close()
+            if s is not None:
+                with contextlib.suppress(OSError):
+                    s.close()
 
 
 class _Wire:
@@ -172,15 +175,16 @@ class _Wire:
     # -- plumbing
 
     def tls_client(self) -> None:
-        self.cli = self.gate._server(self.host, alpn=False).wrap_socket(self.cli,
-                                                                         server_side=True)
+        # (tls_ready: a Winsock Unix socket on Windows, which ssl cannot wrap as it is.)
+        self.cli = self.gate._server(self.host, alpn=False).wrap_socket(
+            winsock_unix.tls_ready(self.cli), server_side=True)
 
     def tls_server(self, verify: bool = True) -> None:
         ctx = ssl.create_default_context(cafile=self.gate.UPSTREAM_CAFILE)
         if not verify:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
-        self.srv = ctx.wrap_socket(self.srv, server_hostname=self.host)
+        self.srv = ctx.wrap_socket(winsock_unix.tls_ready(self.srv), server_hostname=self.host)
         self.verified = verify
 
     def tls_both(self) -> None:
@@ -271,8 +275,7 @@ class _Wire:
 
         with contextlib.suppress(OSError):
             self.srv.close()
-        self.srv, self._sbuf = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM), b""
-        self.srv.connect(self.gate.upstream)
+        self.srv, self._sbuf = winsock_unix.unix_connect(str(self.gate.upstream)), b""
         self.srv.sendall(self.head)
         answer = _take_head(self.srv)
         if answer is None or not answer.startswith(b"HTTP/1.1 200"):

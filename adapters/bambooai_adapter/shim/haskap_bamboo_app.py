@@ -62,7 +62,8 @@ NETWORK_ENV = ("HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy",
 #   is handed each request's integration token in the HTTP body, so it needs none.
 def executor_env(source: Path, venv_python: Path, exec_dir: Path) -> dict[str, str]:
     venv = venv_python.resolve().parent.parent
-    site = glob.glob(str(venv / "lib" / "python*" / "site-packages"))
+    site = glob.glob(str(venv / "Lib" / "site-packages" if sys.platform == "win32"
+                         else venv / "lib" / "python*" / "site-packages"))
     pythonpath = os.pathsep.join([str(source), *site])
     cache = exec_dir / "cache"
     mpl = exec_dir / "matplotlib"
@@ -78,6 +79,11 @@ def executor_env(source: Path, venv_python: Path, exec_dir: Path) -> dict[str, s
         "TERM": "dumb", "NO_COLOR": "1",
         # The executor's kernel session cap, as the hosted service's container sets it.
         "KERNEL_MAX_SESSIONS": "4",
+        # (Windows: its system folder, which sockets and the C library need, and its own names
+        # for the home and temporary folders.)
+        **({"SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"), "TEMP": str(exec_dir),
+            "TMP": str(exec_dir), "USERPROFILE": str(exec_dir)}
+           if sys.platform == "win32" else {}),
         **{k: os.environ[k] for k in NETWORK_ENV if k in os.environ},
     }
 

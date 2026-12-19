@@ -26,6 +26,7 @@ import pytest
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.runtime import proxy, risk_checker
+from tests.support import no_windows_build
 from tests.support.sources import assert_source
 
 SCRIPT = [
@@ -74,7 +75,7 @@ def scenario(run_dir: Path) -> tuple[entry_run.Outcome, list[dict]]:
     ptmp = Path(tempfile.mkdtemp(prefix="hxm-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     task = run_dir / "task.md"
-    task.write_text("Write hello.txt containing 'hello from mini', then submit.\n")
+    task.write_text("Write hello.txt containing 'hello from mini', then submit.\n", encoding="utf-8")
     try:
         outcome = entry_run.run_entry(
             "mini-swe-agent", "solve", proxy_state=proxy.ProxyState({}, generations={}),
@@ -94,12 +95,15 @@ def test_its_manifest_and_upstream_copy():
     e = registry.entries()["mini-swe-agent"]
     assert_source(e)
     assert e.manifest.controls["risky_commands"] == "environment-shim"
-    assert support.refusal(e.manifest, "api_key") == ""
+    # (Its Windows build, where its manifest names one: nothing refused for that.)
+    here = ("" if install.platform_key() in (e.manifest.platforms or ())
+            else no_windows_build.refusal(e.manifest))
+    assert support.refusal(e.manifest, "api_key") == here
     # A local model server the person runs works too (harness.providers.local_models).
-    assert support.refusal(e.manifest, "local") == ""
+    assert support.refusal(e.manifest, "local") == here
     # Re-hosted on the Claude and ChatGPT plans (tests/entries/test_rehost.py).
-    assert support.refusal(e.manifest, "claude_sub") == ""
-    assert support.refusal(e.manifest, "chatgpt_sub") == ""
+    assert support.refusal(e.manifest, "claude_sub") == here
+    assert support.refusal(e.manifest, "chatgpt_sub") == here
 
 
 def _ready() -> bool:
@@ -116,7 +120,7 @@ def test_its_configuration_and_options_come_from_the_task(tmp_path):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "my.yaml").write_text("agent:\n  step_limit: 9\n")
+    (ws / "my.yaml").write_text("agent:\n  step_limit: 9\n", encoding="utf-8")
     assert runner.task_settings("Fix it.", ws) == ("Fix it.", "mini.yaml", [])
     assert runner.task_settings("config: mini_textbased\nset: agent.step_limit=40\nFix it.",
                                 ws) == ("Fix it.", "mini_textbased.yaml", ["agent.step_limit=40"])
@@ -136,7 +140,7 @@ def test_it_runs_jailed_makes_a_change_and_is_refused_a_risky_command(tmp_path, 
     (tmp_path / "ws").mkdir()
     outcome, seen = scenario(tmp_path)
     assert outcome.status == "completed", outcome
-    assert (tmp_path / "ws" / "hello.txt").read_text() == "hello from mini\n"
+    assert (tmp_path / "ws" / "hello.txt").read_text(encoding="utf-8") == "hello from mini\n"
     assert all(s["auth"].startswith("Bearer hx-") for s in seen)
     told = json.dumps(seen[2]["body"]["messages"])
     assert "did not allow this command" in told
@@ -156,7 +160,7 @@ def test_a_run_that_submitted_nothing_is_not_reported_as_submitted(tmp_path):
     ctx = SimpleNamespace(outputs_dir=tmp_path)
     said = {}
     for how in ("Submitted", "RepeatedFormatError", "LimitsExceeded"):
-        (tmp_path / "trajectory.traj.json").write_text(json.dumps({"info": {"exit_status": how}}))
+        (tmp_path / "trajectory.traj.json").write_text(json.dumps({"info": {"exit_status": how}}), encoding="utf-8")
         out = runner.RUNNER.interpret(ctx, 0, (), ())
         said[how] = (out.status, out.detail)
     assert said["Submitted"] == ("completed", "mini-swe-agent finished and submitted its work.")
@@ -174,6 +178,36 @@ def test_its_benchmarks_and_inspector_are_entry_points():
     assert {"huggingface.co", "registry-1.docker.io", "auth.docker.io"} <= set(m.network.hosts)
     assert m.network.web == "none"
     assert {d.to for d in m.install.extra["linux-x64"]} == {"bin/ttyd", "bin"}
+    assert {d.to for d in m.install.extra["windows-x64"]} == {"bin/ttyd.exe"}
+
+
+# The command ttyd starts for its inspector: its module on its Python; on Windows, where ttyd
+# cuts a longer command line at 255 characters, one program of its scratch folder that runs it.
+def test_its_inspector_command_is_short_enough_for_ttyd(tmp_path):
+    from types import SimpleNamespace
+
+    from adapters.mini_swe_agent_adapter import runner
+    from harness.runtime import toolchains
+
+    python, where = Path(sys.executable), tmp_path / ("t" * 150)
+    ctx = SimpleNamespace(scratch=tmp_path / "scratch")
+    if sys.platform != "win32":
+        assert runner._inspector(ctx, python, where) == (
+            str(python), "-m", runner.INSPECTOR, "inspector", str(where))
+        return
+    if toolchains.windows_launcher() is None:
+        pytest.skip("Haskap's Windows launcher is not installed here")
+    (exe,) = runner._inspector(ctx, python, where)
+    assert exe == str(ctx.scratch / "bin" / "inspector.exe") and len(exe) < 255
+    import io
+    import subprocess
+    import zipfile
+
+    main = zipfile.ZipFile(io.BytesIO(Path(exe).read_bytes())).read("__main__.py").decode()
+    assert repr(["mini-extra", "inspector", str(where)]) in main
+    # It runs, on the Python it names (this one, which has no mini-swe-agent).
+    got = subprocess.run([exe], capture_output=True, text=True, timeout=120, check=False)
+    assert got.returncode != 0 and "No module named 'minisweagent'" in got.stderr, got.stderr
 
 
 # Its benchmark's options come from the task's swebench: lines, never the run's model, output,
@@ -226,7 +260,7 @@ def _tiny_instance_image(tmp_path: Path, ref: str) -> None:
         "FROM scratch\nCOPY busybox /bin/busybox\n"
         'RUN ["/bin/busybox", "--install", "-s", "/bin"]\n'
         'RUN ["/bin/busybox", "mkdir", "-p", "/testbed", "/tmp"]\n'
-        'RUN ["/bin/busybox", "sh", "-c", "echo original > /testbed/app.txt"]\n')
+        'RUN ["/bin/busybox", "sh", "-c", "echo original > /testbed/app.txt"]\n', encoding="utf-8")
     eng = podman_engine.PodmanEngine(
         tmp_path / "img-work", paths.data_dir() / "container-storage" / "mini-swe-agent",
         way_out=None, writable=[ctx], socket_dir=Path("/tmp"))
@@ -265,7 +299,7 @@ def test_its_swebench_runs_each_instance_on_the_container_daemon(tmp_path, monke
     (ws / "data").mkdir(parents=True)
     (ws / "data" / "test.jsonl").write_text(json.dumps({
         "instance_id": "haskap__tiny-1", "image_name": ref, "repo": "haskap/tiny",
-        "problem_statement": "app.txt should say fixed."}) + "\n")
+        "problem_statement": "app.txt should say fixed."}) + "\n", encoding="utf-8")
     monkeypatch.setattr(sys.modules[__name__], "SCRIPT", BENCH_SCRIPT)
     ScriptedModel.seen = []
     srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
@@ -275,7 +309,7 @@ def test_its_swebench_runs_each_instance_on_the_container_daemon(tmp_path, monke
     task = tmp_path / "task.md"
     # Its benchmark config, its interpreter the image's sh (busybox has no bash).
     task.write_text("config: swebench\nset: environment.interpreter=[\"sh\", \"-c\"]\n"
-                    "swebench: --subset data --split test -w 1\n")
+                    "swebench: --subset data --split test -w 1\n", encoding="utf-8")
     try:
         outcome = entry_run.run_entry(
             "mini-swe-agent", "swebench", proxy_state=proxy.ProxyState({}, generations={}),
@@ -288,13 +322,13 @@ def test_its_swebench_runs_each_instance_on_the_container_daemon(tmp_path, monke
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     log = tmp_path / "out" / "minisweagent.log"
-    assert outcome.status == "completed", (outcome, log.read_text()[-3000:]
+    assert outcome.status == "completed", (outcome, log.read_text(encoding="utf-8")[-3000:]
                                            if log.exists() else "")
-    preds = json.loads((tmp_path / "out" / "preds.json").read_text())
+    preds = json.loads((tmp_path / "out" / "preds.json").read_text(encoding="utf-8"))
     assert preds["haskap__tiny-1"]["model_patch"].strip() == "the patch", preds
     assert "gave a patch for 1" in outcome.detail
     traj = json.loads((tmp_path / "out" / "haskap__tiny-1" / "haskap__tiny-1.traj.json")
-                      .read_text())
+                      .read_text(encoding="utf-8"))
     told = json.dumps(traj["messages"])
     # Its first command ran in the instance's container (the image's /testbed), the refused
     # one did not, and it was told why.
@@ -312,7 +346,6 @@ def terminal_session(served, port: int, seconds: float = 8.0,
                      keys: tuple[tuple[float, bytes], ...] = ()) -> bytes:
     import base64
     import os
-    import socket
     import struct
     import time
 
@@ -323,13 +356,9 @@ def terminal_session(served, port: int, seconds: float = 8.0,
                                          bytes([0x80 | 126]) + struct.pack(">H", n))
         return head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
 
-    s = socket.socket(socket.AF_UNIX)
-    here = Path.cwd()
-    os.chdir(served.where)
-    try:
-        s.connect("bridge.sock")
-    finally:
-        os.chdir(here)
+    from tests.support import preview_run
+
+    s = preview_run.bridge_socket(served.where)
     key = base64.b64encode(os.urandom(16)).decode()
     s.sendall(f"{port}\nGET /ws HTTP/1.1\r\nHost: localhost:{port}\r\nUpgrade: websocket\r\n"
               f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
@@ -399,13 +428,18 @@ def test_its_inspector_is_a_terminal_in_the_preview(tmp_path, monkeypatch):
             "mini-swe-agent-1.1",
         "messages": [{"role": "system", "content": "You are a helpful assistant."},
                      {"role": "user", "content": "Write haskapinspected.txt please."},
-                     {"role": "assistant", "content": "Writing haskapinspected.txt now."}]}))
+                     {"role": "assistant", "content": "Writing haskapinspected.txt now."}]}), encoding="utf-8")
     with preview_run.serving("mini-swe-agent", "inspect", tmp_path, "",
                              runner.INSPECT_PORT) as page:
-        assert page.ports == [runner.INSPECT_PORT], page.ports
+        # (On Windows its terminal's programs also hold a loopback socket of the system's
+        # ephemeral range, as socketpair is made there: not a port it serves.)
+        assert [p for p in page.ports if sys.platform != "win32" or p < 49152] == [
+            runner.INSPECT_PORT], page.ports
         got = page.get(runner.INSPECT_PORT, "/")
         assert b" 200 " in got.split(b"\r\n", 1)[0] and b"ttyd" in got.lower(), got[:300]
-        drawn = terminal_session(page, runner.INSPECT_PORT)
+        # (On Windows its Python compiles its modules at each start in the jail: longer.)
+        drawn = terminal_session(page, runner.INSPECT_PORT,
+                                 seconds=90.0 if sys.platform == "win32" else 8.0)
         assert b"haskapinspected" in drawn, drawn[-3000:]
     # Stopped as the person stops it.
     assert page.outcome is not None and page.outcome.status == "stopped", page.outcome

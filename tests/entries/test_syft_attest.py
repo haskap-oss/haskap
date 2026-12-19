@@ -5,14 +5,17 @@
 #   of the image the task's image: line names, signed with the person's cosign key from their
 #   Library (its password from their cosign-key account), its pull and push on their
 #   container-registry login for that registry alone, the pinned cosign (an optional download)
-#   found by syft behind the shim that asks the person first, run only on their yes. Jailed,
-#   through Haskap's real run path: a converted SBOM; an attestation signed and pushed to a
+#   found by syft behind the shim that asks the person first, run only on their yes (on Windows
+#   cosign.exe, Haskap's launcher of the shim, asking through the run's ask socket by Winsock,
+#   and the pinned cosign.exe run where it was fetched). Jailed, through Haskap's real run path
+#   (bubblewrap, or Windows' AppContainer): a converted SBOM; an attestation signed and pushed
+#   to a
 #   stand-in registry (TLS, Basic login) as an OCI referrer of the image, its DSSE signature
 #   checked against the key's public half, with Sigstore's TUF repository stood in for by one
 #   whose signing configuration names no transparency log (as cosign itself suggests for a
 #   run without one); answered no, nothing pushed.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed runs are skipped where syft
-#   (or its cosign) is not installed or bubblewrap cannot start a sandbox.
+#   (or its cosign) is not installed or no sandbox can start here.
 
 from __future__ import annotations
 
@@ -24,10 +27,13 @@ import http.server
 import importlib.util
 import io
 import json
+import os
 import re
 import shutil
 import socket
 import ssl
+import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -42,6 +48,7 @@ import pytest
 from adapters.syft_adapter import runner as syft
 from harness.entries import accounts, broker, install, registry
 from harness.entries.contract import RunContext
+from harness.runtime import toolchains
 from tests.entries.test_run_entry import _bwrap_works
 
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -59,10 +66,10 @@ def _ctx(tmp_path: Path, point: str, *, task: str | None = None, library: Path |
     inst = tmp_path / "install"
     prog = install.program(e, inst)
     prog.parent.mkdir(parents=True, exist_ok=True)
-    prog.write_text("#!/bin/sh\n")
+    prog.write_text("#!/bin/sh\n", encoding="utf-8")
     inputs: dict[str, Path] = {}
     if task is not None:
-        (tmp_path / "task.md").write_text(task)
+        (tmp_path / "task.md").write_text(task, encoding="utf-8")
         inputs["task"] = tmp_path / "task.md"
     if library is not None:
         inputs["library"] = library
@@ -79,8 +86,8 @@ def _ctx(tmp_path: Path, point: str, *, task: str | None = None, library: Path |
 def _keys(folder: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "cosign.key").write_text("-----BEGIN ENCRYPTED SIGSTORE PRIVATE KEY-----\nx\n"
-                                       "-----END ENCRYPTED SIGSTORE PRIVATE KEY-----\n")
-    (folder / "cosign.pub").write_text("-----BEGIN PUBLIC KEY-----\nx\n-----END PUBLIC KEY-----\n")
+                                       "-----END ENCRYPTED SIGSTORE PRIVATE KEY-----\n", encoding="utf-8")
+    (folder / "cosign.pub").write_text("-----BEGIN PUBLIC KEY-----\nx\n-----END PUBLIC KEY-----\n", encoding="utf-8")
     return folder
 
 
@@ -99,9 +106,19 @@ def test_its_convert_and_attest_entry_points_and_its_pinned_cosign():
     for name, d in m.install.optional_data.items():
         [f] = d.files
         arch = name.removeprefix("cosign-").replace("x64", "amd64")
-        assert f.url == f"https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-{arch}"
+        exe = ".exe" if name.startswith("cosign-windows") else ""
+        assert f.url == ("https://github.com/sigstore/cosign/releases/download/v3.1.4/"
+                         f"cosign-{arch}{exe}")
         assert SHA256.match(f.sha256) and f.size > 50_000_000 and f.unpack == "file"
-        assert f.to == "cosign"
+        assert f.to == f"cosign{exe}"
+        # (On Windows run where it was fetched: a program of its set, read-only.)
+        assert d.programs == ((f.to,) if exe else ())
+    # Windows': its cosign_checksums.txt line and GitHub's digest and size of the asset; Windows
+    # on Arm, for which cosign has no build, runs the x64 one.
+    [win] = m.install.optional_data["cosign-windows-x64"].files
+    assert (win.sha256, win.size) == (
+        "cbe953787074611f1334cbf37dc1cf953995bb8c45398eb4fc7bb781d29c1f2a", 191066624)
+    assert syft.COSIGN["windows-x64"] == syft.COSIGN["windows-arm64"] == "cosign-windows-x64"
     # The person's login and key password, for this entry; it pushes only on their yes.
     assert m.accounts == ("container-registry", "cosign-key", "aws-kms",
                           "google-service-account", "azure-key-vault", "hashicorp-vault")
@@ -109,6 +126,9 @@ def test_its_convert_and_attest_entry_points_and_its_pinned_cosign():
     assert [f.env for f in accounts.ACCOUNTS["cosign-key"].fields] == ["SYFT_ATTEST_PASSWORD"]
     assert m.risk.tier == "R1" and any("says yes" in r for r in m.risk.reasons)
     assert m.network.web == "public"
+    # On Windows the folders above its places are listed for its directory source's root
+    # (Go's filepath.EvalSymlinks looks each up in its parent's listing).
+    assert m.sandbox.windows_lists_above
 
 
 # ------------------------------------------------------------------ convert
@@ -116,7 +136,7 @@ def test_its_convert_and_attest_entry_points_and_its_pinned_cosign():
 def test_convert_writes_both_sboms_and_the_formats_asked_from_one_library_file(tmp_path):
     lib = tmp_path / "lib"
     lib.mkdir()
-    (lib / "app.syft.json").write_text("{}")
+    (lib / "app.syft.json").write_text("{}", encoding="utf-8")
     ctx = _ctx(tmp_path, "convert", library=lib,
                task="formats: cyclonedx-xml, spdx-json@2.2\n"
                     "syft: SYFT_CONVERT_PASSTHROUGH_EXACT_FORMAT=true\n")
@@ -138,8 +158,8 @@ def test_convert_takes_one_sbom_and_no_setting_haskap_sets_or_any_as_a_check(tmp
     lib.mkdir()
     with pytest.raises(ValueError, match="none given"):
         syft.RUNNER.prepare(_ctx(tmp_path, "convert", library=lib))
-    (lib / "a.json").write_text("{}")
-    (lib / "b.json").write_text("{}")
+    (lib / "a.json").write_text("{}", encoding="utf-8")
+    (lib / "b.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="2 given"):
         syft.RUNNER.prepare(_ctx(tmp_path, "convert", library=lib))
     (lib / "b.json").unlink()
@@ -162,9 +182,9 @@ def test_a_converted_sbom_is_read_for_its_packages(tmp_path):
     ctx = _ctx(tmp_path, "convert")
     ctx.outputs_dir.mkdir(parents=True)
     (ctx.outputs_dir / syft.CYCLONEDX).write_text(json.dumps(
-        {"bomFormat": "CycloneDX", "components": [{"type": "library", "name": "a"}]}))
+        {"bomFormat": "CycloneDX", "components": [{"type": "library", "name": "a"}]}), encoding="utf-8")
     (ctx.outputs_dir / syft.SPDX).write_text(json.dumps({"spdxVersion": "SPDX-2.3",
-                                                          "packages": []}))
+                                                          "packages": []}), encoding="utf-8")
     got = syft.RUNNER.interpret(ctx, 0, (), ())
     assert got.status == "completed" and "converted the SBOM (1 package)" in got.detail
 
@@ -195,6 +215,38 @@ def test_formats_template_writes_the_sbom_through_a_working_copy_template(tmp_pa
 
 # ------------------------------------------------------------------ attest: its plan
 
+# A plan writes the shim's launcher: on Windows a program of Haskap's pinned launcher, which
+# setup installs with BusyBox.
+needs_launcher = pytest.mark.skipif(
+    sys.platform == "win32" and toolchains.windows_launcher() is None,
+    reason="Haskap's Windows launcher is not installed here")
+
+
+# Checks that ``folder`` holds the `cosign` syft finds first: on Linux and macOS a #! script
+# running the shim on the system Python; on Windows cosign.exe, Haskap's launcher carrying the
+# shim's own source as its __main__.py, run on Haskap's own interpreter with -I.
+def _launches_the_shim(folder: Path) -> None:
+    if sys.platform != "win32":
+        launcher = folder / "cosign"
+        assert launcher.read_text(encoding="utf-8") == (
+            f"#!/bin/sh\nexec /usr/bin/python3 -I {SHIM} \"$@\"\n")
+        assert launcher.stat().st_mode & 0o111
+        return
+    import zipfile
+
+    from harness.runtime import windows_launcher
+    from harness.subscription import codex_runtime
+
+    exe = folder / "cosign.exe"
+    data = exe.read_bytes()
+    shebang = "#!" + subprocess.list2cmdline([codex_runtime.system_python(), "-I"])
+    assert data.startswith(windows_launcher.launcher_bytes() + shebang.encode() + b"\r\n")
+    with zipfile.ZipFile(exe) as z:
+        assert z.read("__main__.py").decode("utf-8") == SHIM.read_text(encoding="utf-8")
+    assert not (folder / "cosign").exists()
+
+
+@needs_launcher
 def test_attest_signs_with_the_library_key_on_the_persons_login_for_that_registry_only(
         tmp_path, monkeypatch):
     lib = _keys(tmp_path / "lib")
@@ -212,23 +264,28 @@ def test_attest_signs_with_the_library_key_on_the_persons_login_for_that_registr
     assert argv[argv.index("--key") + 1] == str(lib / "cosign.key")
     assert "--platform" in argv and "linux/arm64" in argv
     # syft finds the shim's launcher first, which runs the pinned cosign on a yes.
-    launcher = Path(plan.env["PATH"].split(":")[0]) / "cosign"
-    assert launcher.read_text() == f"#!/bin/sh\nexec /usr/bin/python3 -I {SHIM} \"$@\"\n"
-    assert launcher.stat().st_mode & 0o111
+    folder = Path(plan.env["PATH"].split(os.pathsep)[0])
+    assert folder == tmp_path / "scratch" / "cosign-bin"
+    _launches_the_shim(folder)
     assert plan.env["HASKAP_COSIGN"] == str(tmp_path / "scratch" / "cosign" / "cosign")
     assert plan.env["SYFT_ATTEST_PASSWORD"] == "pw"
     # syft's pull and cosign's push, on the person's login for this registry.
     assert plan.env["SYFT_REGISTRY_AUTH_AUTHORITY"] == "ghcr.io"
-    config = json.loads((Path(plan.env["DOCKER_CONFIG"]) / "config.json").read_text())
+    config = json.loads((Path(plan.env["DOCKER_CONFIG"]) / "config.json").read_text(encoding="utf-8"))
     assert config == {"auths": {"ghcr.io": {"auth": base64.b64encode(
         b"octo:push-token").decode()}}}
-    assert lib in plan.ro and SHIM in plan.ro and "GITHUB_TOKEN" not in plan.env
+    assert lib in plan.ro and "GITHUB_TOKEN" not in plan.env
+    # The shim asks through Haskap's ask tool, read-only (a Windows launcher carries the shim).
+    assert syft.INJAIL in plan.ro and plan.env["HASKAP_INJAIL"] == str(syft.INJAIL)
+    assert (syft.INJAIL / "haskap_ask_mcp.py").is_file()
+    assert (SHIM in plan.ro) == (sys.platform != "win32")
     # Another registry's image is given neither.
     other = _ctx(tmp_path / "o", "attest", library=lib, task="image: quay.io/octo/b:1\n")
     plan = syft.RUNNER.prepare(other)
     assert "DOCKER_CONFIG" not in plan.env and "SYFT_REGISTRY_AUTH_PASSWORD" not in plan.env
 
 
+@needs_launcher
 def test_attest_without_a_password_gives_cosign_an_empty_one(tmp_path, monkeypatch):
     monkeypatch.setattr(syft, "cosign_program", lambda ctx, folder: folder / "cosign")
     monkeypatch.setattr(accounts, "env_for", lambda _m: {})
@@ -264,6 +321,7 @@ def test_attest_refuses_what_it_cannot_sign(tmp_path, monkeypatch, task, why):
     ("hashivault://berry", {"VAULT_ADDR": "https://vault.lan:8200", "VAULT_TOKEN": "hvs.x"},
      {"VAULT_ADDR", "VAULT_TOKEN"}),
 ])
+@needs_launcher
 def test_attest_signs_with_a_key_in_the_persons_key_management_service(
         tmp_path, monkeypatch, key, saved, given):
     monkeypatch.setattr(syft, "cosign_program", lambda ctx, folder: folder / "cosign")
@@ -282,6 +340,11 @@ def test_attest_signs_with_a_key_in_the_persons_key_management_service(
     assert argv[argv.index("--key") + 1] == key and argv.count("--key") == 1
     assert {k for k in every if k in plan.env} == given
     assert all(plan.env[k] == saved[k] for k in given)
+    # On Windows a Vault is reached through the way out even on this computer's loopback
+    # (Vault's own proxy setting: Go takes none for loopback from the proxy variables).
+    vault = sys.platform == "win32" and key.startswith("hashivault://")
+    assert plan.env.get("VAULT_PROXY_ADDR") == (
+        f"http://127.0.0.1:{broker.PROXY_PORT}" if vault else None)
     # Google Cloud KMS signs on the service account's JSON (Haskap's run gives it as a file).
     monkeypatch.setattr(accounts, "env_for", lambda _m: {})
     with pytest.raises(ValueError, match="Google service account account, which is not"):
@@ -312,27 +375,65 @@ def test_attest_needs_a_private_key_and_never_runs_as_a_check(tmp_path, monkeypa
                                  task="image: alpine\n", as_check=True))
 
 
-def test_cosign_is_this_platforms_pinned_build_made_runnable_in_the_scratch(
+def test_cosign_is_this_platforms_pinned_build_made_runnable_for_the_run(
         tmp_path, monkeypatch):
+    windows = sys.platform == "win32"
+    name = "cosign.exe" if windows else "cosign"
     store = tmp_path / "store"
     store.mkdir()
-    (store / "cosign").write_bytes(b"\x7fELF")
-    (store / "cosign").chmod(0o444)
-    monkeypatch.setattr(install, "optional_ready", lambda e, n: store)
-    monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
+    (store / name).write_bytes(b"MZ" if windows else b"\x7fELF")
+    (store / name).chmod(0o444)
+    asked: list[str] = []
+    monkeypatch.setattr(install, "optional_ready", lambda e, n: asked.append(n) or store)
     ctx = _ctx(tmp_path, "attest")
     prog = syft.cosign_program(ctx, tmp_path / "scratch" / "cosign")
-    assert prog.read_bytes() == b"\x7fELF" and prog.stat().st_mode & 0o111
-    monkeypatch.setattr(install, "platform_key", lambda: "windows-x64")
-    with pytest.raises(ValueError, match="not available on Windows yet"):
+    assert asked == [syft.COSIGN[install.platform_key()]]
+    if windows:
+        # Run where it was fetched (Windows has no permission bits; the jail's read grant lets
+        # it run): no copy of its 191 MB in the run.
+        assert prog == store / "cosign.exe" and not (tmp_path / "scratch" / "cosign").exists()
+    else:
+        # Copied into the scratch, executable there (the store's is not).
+        assert prog == tmp_path / "scratch" / "cosign" / "cosign"
+        assert prog.read_bytes() == b"\x7fELF" and prog.stat().st_mode & 0o111
+    monkeypatch.setattr(install, "platform_key", lambda: "freebsd-x64")
+    with pytest.raises(ValueError, match="Linux, macOS and Windows, not for freebsd-x64"):
         syft.cosign_program(ctx, tmp_path / "scratch" / "cosign")
 
 
-def test_attest_on_windows_says_so_before_asking_for_a_key(tmp_path, monkeypatch):
-    monkeypatch.setattr(install, "platform_key", lambda: "windows-x64")
+def test_attest_where_haskap_carries_no_cosign_says_so_before_asking_for_a_key(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "platform_key", lambda: "freebsd-x64")
     # No key in the Library and no image: the platform is what it names, first.
-    with pytest.raises(ValueError, match="not available on Windows yet.*Linux or a Mac"):
+    with pytest.raises(ValueError, match="cosign, which Haskap carries for Linux, macOS and "
+                                         "Windows, not for freebsd-x64"):
         syft.RUNNER.prepare(_ctx(tmp_path, "attest", task=""))
+
+
+# On Windows (x64, and on Arm, which runs the x64 build): syft finds cosign.exe, the shim's
+# launcher, first; the pinned cosign.exe is run where it was fetched, read-only to the run.
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' cosign and launcher")
+@needs_launcher
+@pytest.mark.parametrize("platform", ["windows-x64", "windows-arm64"])
+def test_attest_on_windows_runs_the_fetched_cosign_behind_the_shims_launcher(
+        tmp_path, monkeypatch, platform):
+    store = tmp_path / "store"
+    store.mkdir()
+    (store / "cosign.exe").write_bytes(b"MZ")
+    asked: list[str] = []
+    monkeypatch.setattr(install, "platform_key", lambda: platform)
+    monkeypatch.setattr(install, "optional_ready", lambda e, n: asked.append(n) or store)
+    monkeypatch.setattr(accounts, "env_for", lambda _m: {"SYFT_ATTEST_PASSWORD": "pw"})
+    plan = syft.RUNNER.prepare(_ctx(tmp_path, "attest", library=_keys(tmp_path / "lib"),
+                                    task="image: ghcr.io/octo/berries:1.0\n"))
+    assert asked == ["cosign-windows-x64"]
+    assert plan.env["HASKAP_COSIGN"] == str(store / "cosign.exe")
+    assert store in plan.ro and all(not store.is_relative_to(w) for w in plan.rw)
+    folder = Path(plan.env["PATH"].split(os.pathsep)[0])
+    assert folder == tmp_path / "scratch" / "cosign-bin"
+    _launches_the_shim(folder)
+    # (The shim asks through Haskap's ask tool, read-only.)
+    assert plan.env["HASKAP_INJAIL"] == str(syft.INJAIL) and syft.INJAIL in plan.ro
 
 
 # ------------------------------------------------------------------ attest: the shim
@@ -344,24 +445,45 @@ def _shim():
     return mod
 
 
+# Returns: A stand-in for the pinned cosign in ``folder``, which records its arguments and
+#   COSIGN_PASSWORD in ``ran`` and prints "pushed": a #! script, or on Windows (where only an
+#   .exe runs as a program) one of Haskap's launcher.
+def _fake_cosign(folder: Path, ran: Path) -> Path:
+    source = ("import json, os, sys\n"
+              f"json.dump({{'argv': sys.argv[1:], 'pw': os.environ.get("
+              f"'COSIGN_PASSWORD')}}, open({str(ran)!r}, 'w'))\nprint('pushed')\n")
+    if sys.platform == "win32":
+        from harness.runtime import windows_launcher
+
+        return windows_launcher.write_program(folder / "cosign-stand-in.exe", sys.executable,
+                                              source)
+    fake = folder / "cosign-stand-in"
+    fake.write_text("#!/usr/bin/python3\n" + source, encoding="utf-8")
+    fake.chmod(0o755)
+    return fake
+
+
+# Returns: An SBOM as syft gives cosign its predicate (CycloneDX: one package, one file).
+def _predicate(folder: Path) -> Path:
+    predicate = folder / "syft-attest-123"
+    predicate.write_text(json.dumps({"bomFormat": "CycloneDX", "components": [
+        {"type": "library", "name": "musl"}, {"type": "file", "name": "f"}]}), encoding="utf-8")
+    return predicate
+
+
 @pytest.mark.parametrize("answer,decision", [
     ({"answered": True, "choice": 0}, "attached"),
     ({"answered": True, "choice": 1}, "declined"),
     ({"answered": False, "why": "no answer"}, "unanswered")])
+@needs_launcher
 def test_the_shim_asks_first_and_runs_cosign_with_syfts_arguments_only_on_a_yes(
         tmp_path, monkeypatch, answer, decision):
     shim = _shim()
     asked: list[tuple[str, list[str]]] = []
     monkeypatch.setattr(shim, "ask_person", lambda q, c: asked.append((q, c)) or answer)
     ran = tmp_path / "ran.json"
-    fake = tmp_path / "cosign"
-    fake.write_text("#!/usr/bin/python3\nimport json, os, sys\n"
-                    f"json.dump({{'argv': sys.argv[1:], 'pw': os.environ.get("
-                    f"'COSIGN_PASSWORD')}}, open({str(ran)!r}, 'w'))\nprint('pushed')\n")
-    fake.chmod(0o755)
-    predicate = tmp_path / "syft-attest-123"
-    predicate.write_text(json.dumps({"bomFormat": "CycloneDX", "components": [
-        {"type": "library", "name": "musl"}, {"type": "file", "name": "f"}]}))
+    fake = _fake_cosign(tmp_path, ran)
+    predicate = _predicate(tmp_path)
     monkeypatch.setenv("HASKAP_COSIGN", str(fake))
     monkeypatch.setenv("HASKAP_ATTEST_OUT", str(tmp_path / "out"))
     monkeypatch.setenv("COSIGN_PASSWORD", "pw")
@@ -369,19 +491,19 @@ def test_the_shim_asks_first_and_runs_cosign_with_syfts_arguments_only_on_a_yes(
             "cyclonedx", "-y", "--key", "/lib/cosign.key"]
     code = shim.main(args)
     out = tmp_path / "out" / "attest"
-    record = json.loads((out / "attestation.json").read_text())
+    record = json.loads((out / "attestation.json").read_text(encoding="utf-8"))
     [(question, choices)] = asked
     assert choices == ["Attach it", "Don't attach"]
     for words in ("ghcr.io/octo/berries:1.0", "(ghcr.io)", "CycloneDX JSON, 1 package",
                   "cosign.key", "public transparency log"):
         assert words in question, question
     assert record["decision"] == decision and record["packages"] == 1
-    assert (out / "sbom.cdx.json").read_text() == predicate.read_text()
+    assert (out / "sbom.cdx.json").read_text(encoding="utf-8") == predicate.read_text(encoding="utf-8")
     if decision != "attached":
         assert code == 3 and not ran.exists()
         return
-    assert code == 0 and json.loads(ran.read_text()) == {"argv": args, "pw": "pw"}
-    assert (out / "cosign.log").read_text() == "pushed\n"
+    assert code == 0 and json.loads(ran.read_text(encoding="utf-8")) == {"argv": args, "pw": "pw"}
+    assert (out / "cosign.log").read_text(encoding="utf-8") == "pushed\n"
 
 
 def test_the_shim_runs_only_cosign_attest(tmp_path, monkeypatch):
@@ -389,6 +511,58 @@ def test_the_shim_runs_only_cosign_attest(tmp_path, monkeypatch):
     monkeypatch.setenv("HASKAP_ATTEST_OUT", str(tmp_path))
     monkeypatch.setattr(shim, "ask_person", lambda q, c: pytest.fail("asked"))
     assert shim.main(["sign", "x"]) == 2 and shim.main(["attest", "--key"]) == 2
+
+
+# The shim's own launcher, found by name on the PATH syft is given and run as syft runs it: it
+# asks the person through the run's ask socket (Haskap's ask tool over a Unix socket: Winsock's
+# on Windows) and runs cosign with syft's arguments only on their yes. Without an ask tool, or
+# a socket to ask, nothing is attached.
+@needs_launcher
+@pytest.mark.parametrize("choice", [0, 1, None])
+def test_the_launcher_asks_through_the_runs_socket_and_runs_cosign_on_a_yes(tmp_path,
+                                                                           choice):
+    from adapters._shared.jail_path import jail_path
+    from harness.entries import ask_person
+
+    launcher = syft.shim_launcher(tmp_path / "cosign-bin")
+    ran = tmp_path / "ran.json"
+    fake, predicate = _fake_cosign(tmp_path, ran), _predicate(tmp_path)
+    args = ["attest", "ghcr.io/octo/berries:1.0", "--predicate", str(predicate), "--type",
+            "cyclonedx", "-y", "--key", str(tmp_path / "lib" / "cosign.key")]
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    env = {**os.environ, "PATH": jail_path(launcher.parent), "HASKAP_COSIGN": str(fake),
+           "HASKAP_ATTEST_OUT": str(tmp_path / "out"), "COSIGN_PASSWORD": "pw",
+           "HASKAP_INJAIL": str(syft.INJAIL)}
+    env.pop("HASKAP_ASK_SOCKET", None)
+    found = shutil.which("cosign", path=env["PATH"])
+    assert found is not None and Path(found).parent == launcher.parent
+    stop = threading.Event()
+    answered = _answering(run_dir, choice or 0, stop)
+    try:
+        with ask_person.serve(run_dir, entry_id="syft") as svc:
+            if choice is not None:
+                env["HASKAP_ASK_SOCKET"] = str(svc.path)
+            got = subprocess.run([found, *args], env=env, capture_output=True, timeout=120,
+                                 check=False)
+    finally:
+        stop.set()
+    record = json.loads((tmp_path / "out" / "attest" / "attestation.json")
+                        .read_text(encoding="utf-8"))
+    if choice is None:
+        # (No socket: the run cannot ask, so nothing is signed or pushed.)
+        assert got.returncode == 3 and record["decision"] == "unanswered" and not ran.exists()
+        assert "no way to ask" in record["why"] and not answered
+        return
+    [q] = answered
+    assert "ghcr.io/octo/berries:1.0" in q["question"] and "1 package" in q["question"]
+    assert [c["label"] for c in q["choices"]] == ["Attach it", "Don't attach"]
+    if choice == 1:
+        assert got.returncode == 3 and record["decision"] == "declined" and not ran.exists()
+        return
+    assert got.returncode == 0, got.stderr.decode(errors="replace")
+    assert record["decision"] == "attached" and record["cosign_exit"] == 0
+    assert json.loads(ran.read_text(encoding="utf-8")) == {"argv": args, "pw": "pw"}
 
 
 @pytest.mark.parametrize("code,record,status,words", [
@@ -403,7 +577,7 @@ def test_attest_outcomes(tmp_path, code, record, status, words):
     if record is not None:
         (ctx.outputs_dir / "attest").mkdir(parents=True)
         (ctx.outputs_dir / "attest" / "attestation.json").write_text(json.dumps(
-            {"image": "ghcr.io/octo/berries:1.0", **record}))
+            {"image": "ghcr.io/octo/berries:1.0", **record}), encoding="utf-8")
     got = syft.RUNNER.interpret(ctx, code, (), ())
     assert got.status == status and words in got.detail, got
 
@@ -420,7 +594,7 @@ def _cosign_here() -> Path | None:
     if name is None:
         return None
     where = install.optional_ready(_entry(), name)
-    return where / "cosign" if where else None
+    return where / _entry().manifest.install.optional_data[name].files[0].to if where else None
 
 
 @pytest.mark.skipif(not _ready(), reason="syft is not installed here, or no sandbox")
@@ -434,20 +608,20 @@ def test_syft_converts_a_library_sbom_jailed(tmp_path):
         "components": [{"type": "library", "name": "left-pad", "version": "1.3.0",
                         "purl": "pkg:npm/left-pad@1.3.0"},
                        {"type": "library", "name": "requests", "version": "2.31.0",
-                        "purl": "pkg:pypi/requests@2.31.0"}]}))
+                        "purl": "pkg:pypi/requests@2.31.0"}]}), encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text("formats: syft-json, spdx-tag-value\n")
+    task.write_text("formats: syft-json, spdx-tag-value\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
     outcome, out, _gate = scan("syft", ws, tmp_path, point_id="convert",
                                inputs={"task": task, "library": lib})
     assert outcome.status == "completed", outcome
-    spdx = json.loads((out / syft.SPDX).read_text())
+    spdx = json.loads((out / syft.SPDX).read_text(encoding="utf-8"))
     assert {"left-pad", "requests"} <= {p["name"] for p in spdx["packages"]}
-    assert syft.count_packages(json.loads((out / syft.CYCLONEDX).read_text())) == 2
-    native = json.loads((out / "formats" / "sbom.syft.json").read_text())
+    assert syft.count_packages(json.loads((out / syft.CYCLONEDX).read_text(encoding="utf-8"))) == 2
+    native = json.loads((out / "formats" / "sbom.syft.json").read_text(encoding="utf-8"))
     assert {a["name"] for a in native["artifacts"]} == {"left-pad", "requests"}
-    assert "PackageName: left-pad" in (out / "formats" / "sbom.spdx").read_text()
+    assert "PackageName: left-pad" in (out / "formats" / "sbom.spdx").read_text(encoding="utf-8")
     assert "converted the SBOM (2 packages)" in outcome.detail
 
 
@@ -695,22 +869,23 @@ def _tls(folder: Path) -> tuple[Path, ssl.SSLContext]:
 
 
 # Makes a cosign key pair (cosign.key, encrypted with ``password``, and cosign.pub) in
-# ``folder`` with the pinned cosign, in a jail with no network.
+# ``folder`` with the pinned cosign, in a jail with no network: a copy made executable, or on
+# Windows (no permission bits: the jail's read grant lets it run) the fetched one itself.
 def _key_pair(cosign: Path, folder: Path, password: str) -> None:
-    import subprocess
-
     from harness.runtime import jail
 
     folder.mkdir(parents=True, exist_ok=True)
-    prog = folder.parent / "cosign-keygen"
-    shutil.copyfile(cosign, prog)
-    prog.chmod(0o755)
+    prog = cosign if os.name == "nt" else folder.parent / "cosign-keygen"
+    if prog != cosign:
+        shutil.copyfile(cosign, prog)
+        prog.chmod(0o755)
     spec = jail.JailSpec(chdir=folder, mounts=(jail.ro(prog), jail.rw(folder),
                                                jail.setenv("COSIGN_PASSWORD", password),
                                                jail.setenv("HOME", folder)))
     argv = jail.argv(spec, [str(prog), "generate-key-pair"], missing=RuntimeError())
     got = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False)
-    prog.unlink()
+    if prog != cosign:
+        prog.unlink()
     assert got.returncode == 0 and (folder / "cosign.key").is_file(), got.stderr[-2000:]
     (folder.parent / "pub").mkdir()
     (folder / "cosign.pub").rename(folder.parent / "pub" / "cosign.pub")
@@ -731,6 +906,29 @@ def _answering(run_dir: Path, choice: int, stop: threading.Event) -> list[dict]:
 
     threading.Thread(target=loop, daemon=True).start()
     return answered
+
+
+# Returns: ``plan`` trusting the stand-ins, for a test alone: the registry's CA (``trust``'s
+#   ca.pem) and the TUF repository cosign reads its signing configuration from (its TUF_MIRROR
+#   and TUF_ROOT_JSON, root.json). Go reads a CA from SSL_CERT_FILE on Linux and macOS; on
+#   Windows it trusts Windows' certificate store alone, so there syft is given it as its own
+#   registry CA (SYFT_REGISTRY_CA_CERT) and the pinned cosign as its --registry-cacert, by a
+#   stand-in for it in ``trust`` (Haskap's launcher) that runs it with that option added.
+def _trusting(plan, trust: Path):
+    ca = str(trust / "ca.pem")
+    env = {**plan.env, "SSL_CERT_FILE": ca, "TUF_MIRROR": f"http://{TUF_NAME}",
+           "TUF_ROOT_JSON": str(trust / "root.json")}
+    if sys.platform == "win32":
+        from harness.runtime import windows_launcher
+        from harness.subscription import codex_runtime
+
+        cosign = windows_launcher.write_program(
+            trust / "cosign-trusting.exe", codex_runtime.system_python(),
+            "import subprocess, sys\n"
+            f"sys.exit(subprocess.call([{plan.env['HASKAP_COSIGN']!r}, *sys.argv[1:], "
+            f"'--registry-cacert', {ca!r}]))\n")
+        env.update({"SYFT_REGISTRY_CA_CERT": ca, "HASKAP_COSIGN": str(cosign)})
+    return dataclasses.replace(plan, ro=(*plan.ro, trust), env=env)
 
 
 def _serve(handler, context: ssl.SSLContext | None = None):
@@ -787,15 +985,10 @@ def test_syft_attests_a_registry_image_with_the_persons_key_on_their_yes(
         "SYFT_REGISTRY_AUTH_AUTHORITY": REG_NAME, "SYFT_REGISTRY_AUTH_USERNAME": LOGIN[0],
         "SYFT_REGISTRY_AUTH_PASSWORD": LOGIN[1], "SYFT_ATTEST_PASSWORD": "berry-pw"})
 
-    # The stand-ins' trust, for this test alone: the registry's CA (Go's SSL_CERT_FILE) and
-    # the TUF repository cosign reads its signing configuration from (its TUF_MIRROR and
-    # TUF_ROOT_JSON).
+    # The stand-ins' trust, for this test alone (_trusting).
     class Runner:
         def prepare(self, ctx):
-            plan = syft.RUNNER.prepare(ctx)
-            return dataclasses.replace(plan, ro=(*plan.ro, trust), env={
-                **plan.env, "SSL_CERT_FILE": str(trust / "ca.pem"),
-                "TUF_MIRROR": f"http://{TUF_NAME}", "TUF_ROOT_JSON": str(trust / "root.json")})
+            return _trusting(syft.RUNNER.prepare(ctx), trust)
 
         def interpret(self, *a):
             return syft.RUNNER.interpret(*a)
@@ -807,7 +1000,7 @@ def test_syft_attests_a_registry_image_with_the_persons_key_on_their_yes(
     run_dir.mkdir()
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
-    task.write_text(f"image: {REG_NAME}/{REPO}:{TAG}\nformats: cyclonedx-json\n")
+    task.write_text(f"image: {REG_NAME}/{REPO}:{TAG}\nformats: cyclonedx-json\n", encoding="utf-8")
 
     class Checker:
         def __init__(self) -> None:
@@ -818,7 +1011,7 @@ def test_syft_attests_a_registry_image_with_the_persons_key_on_their_yes(
 
     stop = threading.Event()
     answered = _answering(run_dir, choice, stop)
-    ptmp = Path(tempfile.mkdtemp(prefix="hxy-", dir="/tmp"))
+    ptmp = Path(tempfile.mkdtemp(prefix="hxy-", dir="/tmp" if os.name != "nt" else None))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
         outcome = entry_run.run_entry(
@@ -834,20 +1027,20 @@ def test_syft_attests_a_registry_image_with_the_persons_key_on_their_yes(
         reg.shutdown()
         tuf.shutdown()
     out = tmp_path / "out" / "attest"
-    log = (out / "cosign.log").read_text() if (out / "cosign.log").is_file() else ""
+    log = (out / "cosign.log").read_text(encoding="utf-8") if (out / "cosign.log").is_file() else ""
     assert outcome.status == "completed", (outcome, log, _Registry.log[-5:], _Tuf.paths)
     # The person was asked, with what it would attach; the SBOM it made is kept.
     [q] = answered
     # (Its packages: musl and busybox, and the Alpine release they are of.)
     assert f"{REG_NAME}/{REPO}:{TAG}" in q["question"] and "3 packages" in q["question"]
-    sbom = json.loads((out / "sbom.cdx.json").read_text())
+    sbom = json.loads((out / "sbom.cdx.json").read_text(encoding="utf-8"))
     assert {c["name"] for c in sbom["components"] if c["type"] == "library"} >= {
         "musl", "busybox"}
     # syft pulled the image on the person's login.
     assert ("GET", f"/v2/{REPO}/manifests/{TAG}", True) in _Registry.log or \
         ("GET", f"/v2/{REPO}/manifests/{digest}", True) in _Registry.log
     pushed = [m for m in _Registry.log if m[0] in ("PUT", "POST", "PATCH")]
-    record = json.loads((out / "attestation.json").read_text())
+    record = json.loads((out / "attestation.json").read_text(encoding="utf-8"))
     if choice == 1:
         assert pushed == [] and record["decision"] == "declined" and not log
         assert "you chose not to" in outcome.detail
@@ -986,10 +1179,7 @@ def test_syft_attests_with_a_key_in_the_persons_vault(tmp_path, monkeypatch):
 
     class Runner:
         def prepare(self, ctx):
-            plan = syft.RUNNER.prepare(ctx)
-            return dataclasses.replace(plan, ro=(*plan.ro, trust), env={
-                **plan.env, "SSL_CERT_FILE": str(trust / "ca.pem"),
-                "TUF_MIRROR": f"http://{TUF_NAME}", "TUF_ROOT_JSON": str(trust / "root.json")})
+            return _trusting(syft.RUNNER.prepare(ctx), trust)
 
         def interpret(self, *a):
             return syft.RUNNER.interpret(*a)
@@ -1002,7 +1192,7 @@ def test_syft_attests_with_a_key_in_the_persons_vault(tmp_path, monkeypatch):
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
     task.write_text(f"image: {REG_NAME}/{REPO}:{TAG}\nformats: cyclonedx-json\n"
-                    "syft: --key hashivault://berry\n")
+                    "syft: --key hashivault://berry\n", encoding="utf-8")
 
     class Checker:
         def __init__(self) -> None:
@@ -1013,7 +1203,7 @@ def test_syft_attests_with_a_key_in_the_persons_vault(tmp_path, monkeypatch):
 
     stop = threading.Event()
     answered = _answering(run_dir, 0, stop)
-    ptmp = Path(tempfile.mkdtemp(prefix="hxy-", dir="/tmp"))
+    ptmp = Path(tempfile.mkdtemp(prefix="hxy-", dir="/tmp" if os.name != "nt" else None))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
         outcome = entry_run.run_entry(
@@ -1028,12 +1218,12 @@ def test_syft_attests_with_a_key_in_the_persons_vault(tmp_path, monkeypatch):
         for server in (reg, tuf, vault):
             server.shutdown()
     out = tmp_path / "out" / "attest"
-    log = (out / "cosign.log").read_text() if (out / "cosign.log").is_file() else ""
+    log = (out / "cosign.log").read_text(encoding="utf-8") if (out / "cosign.log").is_file() else ""
     assert outcome.status == "completed", (outcome, log, _Vault.log, _Registry.log[-5:])
     # The person was asked, naming the Vault's key.
     [q] = answered
     assert "hashivault://berry" in q["question"]
-    assert json.loads((out / "attestation.json").read_text())["key"] == "hashivault://berry"
+    assert json.loads((out / "attestation.json").read_text(encoding="utf-8"))["key"] == "hashivault://berry"
     # The Vault signed it, on the account's token.
     assert ("PUT", "/v1/transit/sign/berry/sha2-256", True) in _Vault.log or \
         ("POST", "/v1/transit/sign/berry/sha2-256", True) in _Vault.log, _Vault.log

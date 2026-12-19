@@ -15,6 +15,7 @@ import os
 import signal
 import socket
 import stat
+import sys
 import threading
 import time
 import urllib.request
@@ -26,6 +27,8 @@ from harness.runtime import run_control
 from harness.subscription import kimi_server as ks
 from harness.subscription import kimi_signin as si
 from tests.security.test_boundaries import needs_sandbox
+
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
 
 
 # Polls the sign-in attempt every 100 ms until it reaches status.
@@ -52,22 +55,39 @@ def test_the_server_starts_on_demand_in_its_own_sandbox_with_a_fresh_token(kimi)
     rec = ks.ensure()
     assert rec["standin"] and rec["cli_version"] == "2.1.1"
     assert rec["port"] in ks.listening_ports(rec["pid"])
-    cmd = Path(f"/proc/{rec['pid']}/cmdline").read_bytes().split(b"\0")
-    assert Path(cmd[0].decode()).name == "bwrap" and b"--die-with-parent" in cmd
-    assert b"--dangerous-bypass-auth" not in cmd and b"--host" not in cmd
-    # (By content: the credential folders the view hides, /etc/ssl/private
-    # among them, are tmpfs mounts too: harness.runtime.host_view.)
-    tmpfs = {cmd[i + 1] for i, a in enumerate(cmd[:-1]) if a == b"--tmpfs"}
-    assert str(Path.home()).encode() in tmpfs, "the person's home is an empty directory there"
+    if sys.platform == "win32":
+        # Windows: Haskap's launcher starts it in an AppContainer of its own, from a plan that
+        # grants nothing of the person's home (harness.runtime.windows_jail).
+        from harness.runtime import windows_jail, windows_process
+
+        cmd = windows_process.argv(rec["pid"])
+        assert Path(cmd[2]).name == "windows_launch.py", cmd
+        plan = json.loads(Path(cmd[3]).read_text(encoding="utf-8"))
+        assert "--dangerous-bypass-auth" not in plan["argv"] and "--host" not in plan["argv"]
+        home = os.path.normcase(os.path.realpath(Path.home()))
+        assert not any(a in ("read", "write") and os.path.normcase(g) == home
+                       for g, a in plan["grants"]), "the person's home is not given to it"
+        assert not plan["capabilities"]
+        assert Path(cmd[3]).parent.parent == windows_jail.scratch_root()
+    else:
+        cmd = Path(f"/proc/{rec['pid']}/cmdline").read_bytes().split(b"\0")
+        assert Path(cmd[0].decode()).name == "bwrap" and b"--die-with-parent" in cmd
+        assert b"--dangerous-bypass-auth" not in cmd and b"--host" not in cmd
+        # (By content: the credential folders the view hides, /etc/ssl/private
+        # among them, are tmpfs mounts too: harness.runtime.host_view.)
+        tmpfs = {cmd[i + 1] for i, a in enumerate(cmd[:-1]) if a == b"--tmpfs"}
+        assert str(Path.home()).encode() in tmpfs, "the person's home is an empty directory there"
     # Its data is Haskap's, private, and one of the sandbox's secret paths.
     from harness.paths import kimi_code_home
     from harness.runtime import sandbox
 
     assert kimi_code_home() in sandbox.secret_paths()
     for p in (kimi_code_home(), ks.cli_home()):
-        assert stat.S_IMODE(p.stat().st_mode) == 0o700
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert stat.S_IMODE(p.stat().st_mode) == 0o700
     tok = ks.token()
-    assert stat.S_IMODE((ks.cli_home() / "server.token").stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE((ks.cli_home() / "server.token").stat().st_mode) == 0o600
     # The schema and version were checked before anything else was asked.
     d = ks.describe()
     assert d["running"] and d["checked"]["server_version"] == "2.1.1"
@@ -80,11 +100,13 @@ def test_the_server_starts_on_demand_in_its_own_sandbox_with_a_fresh_token(kimi)
     assert ks.running() is None
     rec2 = ks.ensure()
     assert rec2["pid"] != rec["pid"] and ks.token() != tok
-    req = urllib.request.Request(f"http://127.0.0.1:{rec2['port']}/api/v1/meta",
-                                 headers={"Authorization": f"Bearer {tok}"})
-    with pytest.raises(urllib.error.HTTPError) as err:
-        urllib.request.urlopen(req, timeout=5)
-    assert err.value.code == 401
+    # (Asked the way Haskap asks it: on Windows only its relay's socket reaches it.)
+    conn = ks._connection(rec2["port"], 5)
+    try:
+        conn.request("GET", "/api/v1/meta", headers={"Authorization": f"Bearer {tok}"})
+        assert conn.getresponse().status == 401
+    finally:
+        conn.close()
 
 
 # Checks that a killed server is started again on the next request, and that a record
@@ -92,7 +114,7 @@ def test_the_server_starts_on_demand_in_its_own_sandbox_with_a_fresh_token(kimi)
 def test_a_crashed_server_is_started_again_and_an_old_record_is_not_trusted(kimi):
     rec = ks.ensure()
     server = run_control.Identity(int(rec["pid"]), str(rec["start_time"]), run_control.boot_id())
-    assert run_control.send(server, signal.SIGKILL), "the recorded server itself is killed"
+    assert run_control.send(server, SIGKILL), "the recorded server itself is killed"
 
     deadline = time.monotonic() + 5
     while ks.running() is not None and time.monotonic() < deadline:
@@ -107,7 +129,7 @@ def test_a_crashed_server_is_started_again_and_an_old_record_is_not_trusted(kimi
     fake = dict(rec2, start_time="1")
     from harness.paths import kimi_code_runtime_path
 
-    kimi_code_runtime_path().write_text(json.dumps(fake))
+    kimi_code_runtime_path().write_text(json.dumps(fake), encoding="utf-8")
     assert ks.running() is None
     ks._kill(fake)
     assert ks._start_time(rec2["pid"]) == rec2["start_time"], "a record's wrong process was signalled"
@@ -164,6 +186,15 @@ def test_the_token_goes_only_to_the_process_haskap_started(kimi):
                 got.append(b"")
             c.close()
 
+        if sys.platform == "win32":
+            # Windows: the server is reached only through its relay's socket, in a folder of
+            # this user's and the server's sandbox's alone (kimi_server._connection): a port
+            # named in the record is never dialled, and Haskap's own server answers.
+            assert ks._call(dict(rec, port=s.getsockname()[1]), "GET", "/api/v1/meta")
+            s.settimeout(1)
+            with pytest.raises(OSError):
+                s.accept()
+            return
         t = threading.Thread(target=accept)
         t.start()
         with pytest.raises(ks.ServerError) as err:
@@ -176,7 +207,7 @@ def test_the_token_goes_only_to_the_process_haskap_started(kimi):
 # Checks that a schema difference or another version is refused as incompatible with the
 # install command, naming the difference, and starts no sign-in.
 def test_an_incompatible_server_is_refused_with_what_to_do(kimi):
-    (kimi.switches / "schema-drift").write_text("1")
+    (kimi.switches / "schema-drift").write_text("1", encoding="utf-8")
     with pytest.raises(ks.ServerError) as err:
         ks.ensure()
     assert err.value.code == "incompatible"
@@ -184,7 +215,7 @@ def test_an_incompatible_server_is_refused_with_what_to_do(kimi):
     assert err.value.detail == ["GET /api/v1/oauth/login answers in another shape than 2.1.1's"]
     ks.stop()
     (kimi.switches / "schema-drift").unlink()
-    (kimi.switches / "version").write_text("2.2.0")
+    (kimi.switches / "version").write_text("2.2.0", encoding="utf-8")
     with pytest.raises(ks.ServerError) as err:
         si.start("global")
     assert err.value.code == "incompatible"
@@ -235,7 +266,17 @@ def test_a_local_only_process_starts_the_real_cli_only_against_stand_ins(kimi, m
     assert err.value.code == "refused" and "KIMI_CODE_OAUTH_HOST" in str(err.value)
     env = ks._env(Path("/tmp"))
     assert env["KIMI_DISABLE_TELEMETRY"] == "1" and env["KIMI_CODE_NO_AUTO_UPDATE"] == "1"
-    assert env["HTTPS_PROXY"] == "http://127.0.0.1:9" and env["NO_PROXY"] == "127.0.0.1,localhost"
+    if sys.platform == "win32":
+        # Windows: the sandbox reaches no loopback of this PC, so its one way out is a gate
+        # that connects the stand-in's name alone, to the stand-in (kimi_server._windows_way).
+        from harness.subscription import claude_code as cc
+
+        assert env["HTTPS_PROXY"] == f"http://127.0.0.1:{cc.STANDIN_PORT}"
+        assert [w.hosts for w in ks._WAY.values()] == [frozenset({ks.STANDIN_HOST})]
+        assert ks.STANDIN_HOST in env["KIMI_CODE_BASE_URL"]
+    else:
+        assert env["HTTPS_PROXY"] == "http://127.0.0.1:9"
+        assert env["NO_PROXY"] == "127.0.0.1,localhost"
     assert not any(k.endswith("_API_KEY") for k in env)
     monkeypatch.setenv("HASKAP_LOCAL_ONLY", "")
     monkeypatch.setenv(ks.STANDIN_ENV, "/tmp/x.py")
@@ -253,14 +294,14 @@ def test_the_cli_home_is_prepared_with_haskaps_tool_policy_at_every_start(kimi):
     cli.mkdir(parents=True, exist_ok=True)
     (cli / "config.toml").write_text('default_model = "kimi-code/k3"\nextra_agent_dirs = ["/x"]\n\n'
                                      '[tools]\nenabled = ["Bash"]\n\n[[hooks]]\nevent = "x"\n\n'
-                                     '[providers."managed:kimi-code"]\nbase_url = "u"\n')
+                                     '[providers."managed:kimi-code"]\nbase_url = "u"\n', encoding="utf-8")
     for name in ("agents", "skills", "plugins"):
         (cli / name).mkdir(exist_ok=True)
-        (cli / name / "x.md").write_text("x")
-    (cli / "mcp.json").write_text("{}")
-    (cli / "AGENTS.md").write_text("be someone else")
+        (cli / name / "x.md").write_text("x", encoding="utf-8")
+    (cli / "mcp.json").write_text("{}", encoding="utf-8")
+    (cli / "AGENTS.md").write_text("be someone else", encoding="utf-8")
     ks.prepare_home()
-    cfg = tomllib.loads((cli / "config.toml").read_text())
+    cfg = tomllib.loads((cli / "config.toml").read_text(encoding="utf-8"))
     # Haskap's one hook, which asks before each WebSearch.
     assert [h["matcher"] for h in cfg.pop("hooks")] == ["^WebSearch$"]
     # No compaction setting of Haskap's unless a session's context
@@ -270,14 +311,14 @@ def test_the_cli_home_is_prepared_with_haskaps_tool_policy_at_every_start(kimi):
                    "providers": {"managed:kimi-code": {"base_url": "u"}},
                    "tools": {"enabled": ["mcp__haskap__*"]}}
     assert not any((cli / n).exists() for n in ("agents", "skills", "plugins", "mcp.json", "AGENTS.md"))
-    first = (cli / "config.toml").read_text()
+    first = (cli / "config.toml").read_text(encoding="utf-8")
     ks.prepare_home()
-    assert (cli / "config.toml").read_text() == first
+    assert (cli / "config.toml").read_text(encoding="utf-8") == first
     ks.prepare_home(compaction={"reserved_context_size": "131072", "compaction_trigger_ratio": 1})
-    assert tomllib.loads((cli / "config.toml").read_text())["loop_control"] == {
+    assert tomllib.loads((cli / "config.toml").read_text(encoding="utf-8"))["loop_control"] == {
         "reserved_context_size": 131072}, "the documented setting only"
     ks.prepare_home()
-    assert (cli / "config.toml").read_text() == first
+    assert (cli / "config.toml").read_text(encoding="utf-8") == first
 
 
 # --------------------------------------------------------------- the sign-in
@@ -313,10 +354,11 @@ def test_continue_with_kimi_from_pending_to_signed_in(kimi):
     assert si.via() == "signin" and si.status()["state"] == "authenticated"
     # The CLI keeps the credential; Haskap never read it into its own records.
     creds = list((ks.cli_home() / "credentials").glob("*.json"))
-    assert len(creds) == 1 and stat.S_IMODE(creds[0].stat().st_mode) == 0o600
-    token = json.loads(creds[0].read_text())["access_token"]
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert len(creds) == 1 and stat.S_IMODE(creds[0].stat().st_mode) == 0o600
+    token = json.loads(creds[0].read_text(encoding="utf-8"))["access_token"]
     for f in (si._account_path(),):
-        assert token not in f.read_text()
+        assert token not in f.read_text(encoding="utf-8")
 
 
 # Checks that a second Continue joins the pending sign-in with one device authorization.
@@ -454,17 +496,17 @@ def test_the_page_signs_in_from_another_device_with_nothing_secret_in_its_answer
     # carries a token.
     secrets_ = {ks.token()}
     for f in (ks.cli_home() / "credentials").glob("*.json"):
-        secrets_ |= {v for k, v in json.loads(f.read_text()).items() if k.endswith("token") and v}
+        secrets_ |= {v for k, v in json.loads(f.read_text(encoding="utf-8")).items() if k.endswith("token") and v}
     text = json.dumps([r, again, p, listing, m, d])
     log = (Path(journey["tmp"]) / "ui.log")
     for sec in secrets_:
         assert sec not in text
-        assert not log.exists() or sec not in log.read_text()
+        assert not log.exists() or sec not in log.read_text(encoding="utf-8")
 
 
 # Checks that the start endpoint reports an incompatible CLI and a bad region.
 def test_the_page_says_why_a_sign_in_cannot_start(journey, kimi):
-    (kimi.switches / "version").write_text("2.2.0")
+    (kimi.switches / "version").write_text("2.2.0", encoding="utf-8")
     status, r = _call(journey, "POST", "/api/providers/kimi-code/signin/start", {"region": "global"})
     assert status == 200 and not r["ok"] and r["code"] == "incompatible"
     assert r["error"] == "Haskap needs Kimi Code CLI 2.1.1. Run ./setup.sh install kimi-code on this computer."
@@ -492,8 +534,8 @@ def test_an_agents_sandbox_cannot_reach_the_kimi_sign_in(tmp_path):
     home = probe / "state" / "haskap" / "kimi-code"
     cred = home / "cli" / "credentials" / "kimi-code.json"
     cred.parent.mkdir(parents=True)
-    cred.write_text(json.dumps({"access_token": "standin-access-boundary"}))
-    (home / "cli" / "server.token").write_text("t" * 43)
+    cred.write_text(json.dumps({"access_token": "standin-access-boundary"}), encoding="utf-8")
+    (home / "cli" / "server.token").write_text("t" * 43, encoding="utf-8")
     try:
         env = {**os.environ, "OPENHANDS_SUPPRESS_BANNER": "1", "HASKAP_LAYOUT": "xdg",
                "XDG_STATE_HOME": str(probe / "state")}

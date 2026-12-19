@@ -290,6 +290,9 @@ class _Runner:
                           # are read-only to it and its agents.
                           hidden=hosted.hidden, sealed=(*hosted.sealed, bin_dir, offered),
                           offered_skills=offered, meter_bound=bound,
+                          # Its agent when it runs in this jail, whose manifest's Windows needs
+                          # the jail is given (a hosted Copilot CLI's pipes by their names).
+                          hosted=host_agents.in_jail((hosted,)),
                           # Its agent's names for the run's model, and whether it speaks
                           # Gemini's API (a hosted Gemini CLI).
                           model_names=dict(hosted.model_names),

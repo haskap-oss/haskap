@@ -17,7 +17,8 @@
 # (HYPERFRAMES_BROWSER_PATH) and the pinned FFmpeg and FFprobe (HYPERFRAMES_FFMPEG_PATH,
 # HYPERFRAMES_FFPROBE_PATH), which its brief has the host set from its PATH; its telemetry,
 # update check and downloads of a browser or optional tools are switched off by its own
-# variables (pack.env). FFmpeg is the GPL build Haskap
+# variables (pack.env), and so is Chrome's own sandbox, as for Haskap's browser relay: the jail
+# confines Chrome instead. FFmpeg is the GPL build Haskap
 # pins for its own use (config/toolchains.yaml ffmpeg, the PyPI wheel portable-ffmpeg-full 0.5.0),
 # unmodified, with libx264, in that wheel's build for each platform.
 # Source: catalog_upstream/hyperframes at the v0.9.85 tag's commit (its skills and docs, read by
@@ -75,7 +76,10 @@ install:
   # the same wheels and sha256), its build archive's two programs, licence and SOURCE.txt only.
   # On Linux the wheel carries BtbN's FFmpeg-Builds GPL build (linux64, linuxarm64); on a Mac
   # (Apple silicon) Martin Riedl's GPL build (ffmpeg.martin-riedl.de, signed by its developer
-  # with the hardened runtime), byte for byte the files that site publishes.
+  # with the hardened runtime), byte for byte the files that site publishes; on Windows x64 the
+  # wheel's win_amd64 build (BtbN's FFmpeg-Builds win64 GPL build), its .exe programs. Chrome
+  # Headless Shell's Windows zip is the one Google's storage.googleapis.com/chrome-for-testing-
+  # public/156.0.8078.4/win64/ serves (whose published MD5 matched).
   extra:
     linux-x64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
@@ -138,6 +142,27 @@ install:
         member: portable_ffmpeg_full/ffmpeg.tar.xz
         to: ffmpeg/bin
         only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+    windows-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
+        sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
+        size: 123826519
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+        sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+        size: 37618919
+        unpack: zip
+        to: node
+        strip: 1
+        only: [node-v24.21.0-win-x64/node.exe, node-v24.21.0-win-x64/LICENSE]
+      - url: https://files.pythonhosted.org/packages/fa/30/f905280d9de37b5bf8d89dced7721b41685d5b7a137d7ea862d0483493dd/portable_ffmpeg_full-0.5.0-py3-none-win_amd64.whl
+        sha256: cfeb70fbde4582cef12b930ba5fa6cba10657c3bf23a1b36f0baeee089fc0c64
+        size: 61834962
+        unpack: zip
+        member: portable_ffmpeg_full/ffmpeg.tar.xz
+        to: ffmpeg/bin
+        only: [ffmpeg.exe, ffprobe.exe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
 pack:
   hosts: [claude-code, codex, opencode]
   skills:
@@ -176,11 +201,30 @@ pack:
   remote_mcp:
     figma: {account: figma, url: "https://mcp.figma.com/mcp", token_env: FIGMA_MCP_TOKEN}
   tools:
-    node: node/bin/node
     hyperframes: node_modules/hyperframes/bin/hyperframes.mjs
-    chromium: browser/chrome-headless-shell
-    ffmpeg: ffmpeg/bin/ffmpeg
-    ffprobe: ffmpeg/bin/ffprobe
+  # Its pinned programs, at the same paths on every platform, Windows' named as Windows runs
+  # them (.exe).
+  platform_tools:
+    linux-x64:
+      node: node/bin/node
+      chromium: browser/chrome-headless-shell
+      ffmpeg: ffmpeg/bin/ffmpeg
+      ffprobe: ffmpeg/bin/ffprobe
+    linux-arm64:
+      node: node/bin/node
+      chromium: browser/chrome-headless-shell
+      ffmpeg: ffmpeg/bin/ffmpeg
+      ffprobe: ffmpeg/bin/ffprobe
+    darwin-arm64:
+      node: node/bin/node
+      chromium: browser/chrome-headless-shell
+      ffmpeg: ffmpeg/bin/ffmpeg
+      ffprobe: ffmpeg/bin/ffprobe
+    windows-x64:
+      node: node/node.exe
+      chromium: browser/chrome-headless-shell.exe
+      ffmpeg: ffmpeg/bin/ffmpeg.exe
+      ffprobe: ffmpeg/bin/ffprobe.exe
   env:
     # HyperFrames's own switches: no usage report, no check for a newer release, and no download
     # of a browser or of its optional tools (the pinned ones are given).
@@ -188,6 +232,15 @@ pack:
     HYPERFRAMES_NO_UPDATE_CHECK: "1"
     HYPERFRAMES_NO_AUTO_INSTALL: "1"
     HYPERFRAMES_NO_OPTIONAL_INSTALL: "1"
+    # HyperFrames's own switch for starting its Chrome without Chrome's own sandbox, as Haskap's
+    # browser relay starts its Chrome (--no-sandbox) and Marp's and VHS's adapters theirs:
+    # Chrome's sandbox cannot be made inside Haskap's jail (on Linux it needs a user namespace
+    # of its own, on a Mac a Seatbelt policy of its own, which does not nest; on Windows it
+    # makes restricted tokens and AppContainers of its own, which a program in an AppContainer
+    # may not, and Chrome ends at once with 0xC000001D, an IMMEDIATE_CRASH, before it logs a
+    # line), so the jail confines every Chrome process instead. HyperFrames keeps Chrome's
+    # sandbox on Windows and a Mac unless this says 0.
+    HYPERFRAMES_CHROME_SANDBOX: "0"
   brief: brief.md
 entry_points:
   - id: make-video
@@ -220,14 +273,16 @@ account_use:
   figma: {why: "Bring your Figma designs, brand tokens and frames into a video (the figma skill), through Figma's MCP server."}
 sandbox:
   workspace: rw
+  # On Windows its esbuild, at each render lists every folder above the project.
+  windows_lists_above: true
 compute:
   local: true
   machine: true
   # Its pinned Node, Chrome Headless Shell and FFmpeg (install.extra) and esbuild's and sharp's
   # optional packages are built for each platform it runs on: Linux x86-64 and arm64, and a Mac
   # with Apple silicon (every Mac program signed: Node and FFmpeg by their developers, Chrome
-  # Headless Shell, esbuild and sharp by their linkers' own signatures).
-  platforms: [linux-x64, linux-arm64, darwin-arm64]
+  # Headless Shell, esbuild and sharp by their linkers' own signatures), and Windows x64.
+  platforms: [linux-x64, linux-arm64, darwin-arm64, windows-x64]
   gpu: none
   memory_mb: 4096
 controls:

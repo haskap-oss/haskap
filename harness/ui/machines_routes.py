@@ -8,7 +8,9 @@
 #   its state, set it up after the person's yes, stop it, remove it, and its memory and CPU
 #   cores, checked against the Mac's limits); on a Linux PC the same for this PC's Linux VM
 #   (harness.machines.kvm_vm, under its own id; once set up it is also one of the machines,
-#   checked and removed as they are). Every change is refused from a browser that is not on
+#   checked and removed as they are); on Windows the same for this PC's Linux VM there
+#   (harness.machines.windows_vm: WSL 2 or QEMU, its own id). Every change is refused from a
+#   browser that is not on
 #   this PC, connected directly (the server checks that before calling here).
 # Used by: harness.ui.server.
 
@@ -22,6 +24,8 @@ from harness.machines.registry import MachineError
 LINUX_VM = "mac-linux-vm"
 # The id of this PC's Linux VM (harness.machines.kvm_vm.ID).
 PC_VM = "pc-linux-vm"
+# The id of this PC's Linux VM on Windows (harness.machines.windows_vm.ID).
+WIN_VM = "win-linux-vm"
 
 
 # Returns: The Machines page's data.
@@ -63,6 +67,12 @@ def answer(state, needs: list[str] = ()) -> dict:
         from harness.machines import kvm_vm
 
         out["linux_vm"] = kvm_vm.status()
+    elif sys.platform == "win32":
+        # This PC's Linux VM on Windows (harness.machines.windows_vm): the same card, its own
+        # id, its backend (WSL 2 or QEMU).
+        from harness.machines import windows_vm
+
+        out["linux_vm"] = windows_vm.status()
     return out
 
 
@@ -100,6 +110,8 @@ def action(state, mid: str, act: str, body: dict) -> dict:
             return _linux_vm(act, body)
         if mid == PC_VM and act in ("set-up", "settings", "stop", "remove"):
             return _pc_vm(act, body)
+        if mid == WIN_VM:
+            return _win_vm(act, body)
         if act == "add-existing":
             m = join.add_existing(str(body.get("label") or ""), str(body.get("user") or ""),
                                   str(body.get("host") or ""), _port(body))
@@ -209,6 +221,39 @@ def _pc_vm(act: str, body: dict) -> dict:
 
         remove_vm()
     return {"ok": True, "linux_vm": kvm_vm.status()}
+
+
+# This PC's Linux VM on Windows: the Mac's actions, by harness.machines.windows_vm, its settings
+# also its backend ("auto", "wsl", "qemu"; applied when it is next made).
+def _win_vm(act: str, body: dict) -> dict:
+    from harness.machines import windows_vm
+    from harness.runtime.language import shown
+    from harness.ui.words import tr
+
+    if sys.platform != "win32":
+        return {"ok": False, "error": tr("This PC's Linux VM on Windows is for a Windows PC.")}
+    if act == "set-up":
+        why = windows_vm.unavailable()
+        if why:
+            return {"ok": False,
+                    "error": tr("This PC's Linux VM cannot be set up: {why}.", why=shown(why))}
+        if body.get("confirm") is not True:
+            return {"ok": False, "error": tr("Setting up this PC's Linux VM downloads Debian; "
+                                             "confirm it first.")}
+        windows_vm.set_up_in_background()
+    elif act == "settings":
+        windows_vm.save_settings({k: body[k] for k in ("memory_mb", "cpus", "backend")
+                                  if k in body})
+    elif act == "stop":
+        windows_vm.stop()
+    elif act == "remove":
+        # The VM's removal and every write it makes are harness.machines.windows_vm's.
+        from harness.machines.windows_vm import remove as remove_vm
+
+        remove_vm()
+    else:
+        return {"ok": False, "error": tr("Choose set-up, settings, stop or remove.")}
+    return {"ok": True, "linux_vm": windows_vm.status()}
 
 
 def _port(body: dict) -> int:

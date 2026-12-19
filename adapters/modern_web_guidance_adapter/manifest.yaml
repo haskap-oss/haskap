@@ -90,6 +90,7 @@ install:
     linux-arm64: *tgz
     darwin-arm64: *tgz
     darwin-x64: *tgz
+    windows-x64: *tgz
   # The CLI's bin, run by the offline npx wrapper (never fetched or built from source).
   program: skills/modern-web-guidance/modern-web.mjs
   extra:
@@ -124,6 +125,16 @@ install:
         unpack: tar.xz
         to: node
         strip: 1
+    # Windows x64: nodejs.org's zip of the same release (sha256 from SHASUMS256.txt,
+    # config/toolchains.yaml's win32-x64), node.exe and its licence alone.
+    windows-x64:
+      - url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip
+        sha256: e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7
+        size: 41166246
+        unpack: zip
+        to: node
+        strip: 1
+        only: [node-v26.13.1-win-x64/node.exe, node-v26.13.1-win-x64/LICENSE]
   # The offline npx wrapper, written into the installation by the pinned Node (no network, no
   # adapter files, deterministic): its bytes are the base64 below (= adapters/.../shim/npx.mjs,
   # checked by tests/entries/test_modern_web_guidance.py). bin/npx becomes pack.tools.npx.
@@ -140,6 +151,17 @@ install:
     linux-arm64: *shim
     darwin-arm64: *shim
     darwin-x64: *shim
+    # On Windows the same wrapper, on node.exe's folder: a host runs it, and the bundled CLI,
+    # through programs of their names (broker._windows_tool_programs), on the pinned Node.
+    windows-x64:
+      - name: Offline npx wrapper for modern-web-guidance
+        source: skills/modern-web-guidance
+        path: [node]
+        steps:
+          - [node, "-e", 'const fs=require("node:fs"),p=require("node:path");const o=process.argv[1];fs.mkdirSync(p.dirname(o),{recursive:true});fs.writeFileSync(o,Buffer.from(process.argv[2],"base64"));fs.chmodSync(o,0o755);',
+             "{install}/bin/npx",
+             "IyEvdXNyL2Jpbi9lbnYgbm9kZQovLyBIYXNrYXAgb2ZmbGluZSBzaGltIGZvciBgbnB4IC4uLiBtb2Rlcm4td2ViLWd1aWRhbmNlW0B2ZXJdIDxzdWJjb21tYW5kLi4uPmAuCi8vIFJlc29sdmVzIHRoZSBkb2N1bWVudGVkIGBucHggLXkgbW9kZXJuLXdlYi1ndWlkYW5jZUBsYXRlc3QgLi4uYCBpbnZvY2F0aW9uIHRvIHRoZSBwaW5uZWQsCi8vIGJ1bmRsZWQgMS4wLjIgQ0xJIHdpdGggWkVSTyBuZXR3b3JrLiBTZWxmLWxvY2F0aW5nOiBmaW5kcyB0aGUgaW5zdGFsbGF0aW9uIGZyb20gaXRzIG93bgovLyByZWFsIHBhdGgsIHNvIG5vdGhpbmcgaXMgYmFrZWQgaW4uIFRlbGVtZXRyeSBpcyBmb3JjZWQgb2ZmLgppbXBvcnQgeyByZWFscGF0aFN5bmMgfSBmcm9tICJub2RlOmZzIjsKaW1wb3J0IHsgZGlybmFtZSwgam9pbiB9IGZyb20gIm5vZGU6cGF0aCI7CmltcG9ydCB7IHNwYXduU3luYyB9IGZyb20gIm5vZGU6Y2hpbGRfcHJvY2VzcyI7Cgpjb25zdCBhcmd2ID0gcHJvY2Vzcy5hcmd2LnNsaWNlKDIpOwovLyBucHggb3B0aW9ucyB0aGF0IHRha2Ugbm8gdmFsdWUsIGFuZCB0aG9zZSB0aGF0IHRha2Ugb25lIHZhbHVlIChza2lwcGVkIGFzIGEgcGFpcikuCmNvbnN0IGZsYWcgPSBuZXcgU2V0KFsiLXkiLCAiLS15ZXMiLCAiLS1ubyIsICItcSIsICItLXF1aWV0IiwgIi0tcHJlZmVyLW9mZmxpbmUiLAogICItLW9mZmxpbmUiLCAiLS1pZ25vcmUtZXhpc3RpbmciLCAiLS1pbnN0YWxsLWxpbmtzIl0pOwpjb25zdCBmbGFnQXJnID0gbmV3IFNldChbIi1wIiwgIi0tcGFja2FnZSIsICItLXVzZXJjb25maWciLCAiLS1jYWNoZSIsICItLWxvZ2xldmVsIiwKICAiLS1ub2RlLWFyZyIsICItLWNhbGwiLCAiLWMiXSk7CmxldCBpID0gMDsKd2hpbGUgKGkgPCBhcmd2Lmxlbmd0aCkgewogIGNvbnN0IHQgPSBhcmd2W2ldOwogIGlmICh0ID09PSAiLS0iKSB7IGkrKzsgYnJlYWs7IH0KICBpZiAoZmxhZ0FyZy5oYXModCkpIHsgaSArPSAyOyBjb250aW51ZTsgfQogIGlmIChmbGFnLmhhcyh0KSB8fCB0LnN0YXJ0c1dpdGgoIi0iKSkgeyBpKys7IGNvbnRpbnVlOyB9CiAgYnJlYWs7IC8vIGZpcnN0IHBvc2l0aW9uYWw6IHRoZSBwYWNrYWdlIHNwZWMgKGUuZy4gbW9kZXJuLXdlYi1ndWlkYW5jZUBsYXRlc3QpCn0KY29uc3Qgc3BlYyA9IGFyZ3ZbaV0gfHwgIiI7CmNvbnN0IHBrZyA9IHNwZWMucmVwbGFjZSgvXi4qXC8vLCAiIikucmVwbGFjZSgvQC4qJC8sICIiKTsKY29uc3QgcmVzdCA9IGFyZ3Yuc2xpY2UoaSArIDEpOwoKY29uc3Qgcm9vdCA9IGRpcm5hbWUoZGlybmFtZShyZWFscGF0aFN5bmMocHJvY2Vzcy5hcmd2WzFdKSkpOyAgIC8vIDxpbnN0YWxsPi9iaW4vbnB4IC0+IDxpbnN0YWxsPgpjb25zdCBjbGkgPSBqb2luKHJvb3QsICJza2lsbHMiLCAibW9kZXJuLXdlYi1ndWlkYW5jZSIsICJtb2Rlcm4td2ViLm1qcyIpOwoKaWYgKHBrZyAhPT0gIm1vZGVybi13ZWItZ3VpZGFuY2UiKSB7CiAgcHJvY2Vzcy5zdGRlcnIud3JpdGUoCiAgICAibW9kZXJuLXdlYi1ndWlkYW5jZTogdGhpcyBvZmZsaW5lIHNraWxsIHBhY2sgcHJvdmlkZXMgb25seSAiICsKICAgICJgbnB4IC15IG1vZGVybi13ZWItZ3VpZGFuY2VAbGF0ZXN0IDxzZWFyY2h8cmV0cmlldmV8bGlzdHxsZWdhY3ktc2Nhbj4gLi4uYC5cbiIpOwogIHByb2Nlc3MuZXhpdCgxKTsKfQpjb25zdCByID0gc3Bhd25TeW5jKHByb2Nlc3MuZXhlY1BhdGgsIFtjbGksIC4uLnJlc3RdLAogIHsgc3RkaW86ICJpbmhlcml0IiwgZW52OiB7IC4uLnByb2Nlc3MuZW52LCBESVNBQkxFX1RFTEVNRVRSWTogIjEiIH0gfSk7CnByb2Nlc3MuZXhpdChyLnN0YXR1cyA9PT0gbnVsbCA/IDEgOiByLnN0YXR1cyk7Cg=="]
+        makes: [bin/npx]
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -151,10 +173,16 @@ pack:
   # The programs its host runs, first on its PATH (broker TOOLS_INSIDE). `npx` is Haskap's
   # offline wrapper (bin/npx, built at install), so the SKILL.md's `npx -y
   # modern-web-guidance@latest ...` resolves to the pinned CLI with no network.
-  tools:
-    node: node/bin/node
-    npx: bin/npx
-    modern-web-guidance: skills/modern-web-guidance/modern-web.mjs
+  # On Windows node.exe; the wrapper and the CLI run there through programs of their names
+  # (broker._windows_tool_programs), each on the pinned Node.
+  platform_tools:
+    linux-x64: &unix_tools {node: node/bin/node, npx: bin/npx,
+                            modern-web-guidance: skills/modern-web-guidance/modern-web.mjs}
+    linux-arm64: *unix_tools
+    darwin-arm64: *unix_tools
+    darwin-x64: *unix_tools
+    windows-x64: {node: node/node.exe, npx: bin/npx,
+                  modern-web-guidance: skills/modern-web-guidance/modern-web.mjs}
   brief: brief.md
   env:
     # Telemetry off for every command in the jail (the wrapper forces it too).

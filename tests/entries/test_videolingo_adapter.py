@@ -55,6 +55,12 @@ def _installed() -> Path | None:
     return install.installed(_entry())
 
 
+# Returns: The pinned FFmpeg's program ``name`` in installation ``home`` (ffmpeg.exe on
+#   Windows).
+def _ff(home: Path, name: str = "ffmpeg") -> Path:
+    return _mod().ffmpeg_program(home / "ffmpeg" / "bin", name)
+
+
 def _ctx(tmp_path: Path, text: str, install_dir: Path | None = None) -> RunContext:
     e = _entry()
     for d in ("ws", "out", "scratch"):
@@ -103,15 +109,25 @@ def test_its_manifest_pins_the_release_and_checks_every_program_it_starts():
 
     from harness.runtime import toolchains
 
-    decl = yaml.safe_load((ROOT / toolchains.DECLARED).read_text())["ffmpeg"]
+    decl = yaml.safe_load((ROOT / toolchains.DECLARED).read_text(encoding="utf-8"))["ffmpeg"]
     assert m.install.method == "release" and m.install.program == "ffmpeg/bin/ffmpeg"
-    assert set(m.install.release) == {"linux-x64", "linux-arm64"} == set(m.platforms)
+    assert set(m.install.release) == {"linux-x64", "linux-arm64", "windows-x64"} \
+        == set(m.platforms)
     for plat, pin in (("linux-x64", decl), ("linux-arm64", decl["aarch64"])):
         ff = m.install.release[plat]
         assert ff.url == pin["url"] and ff.url.startswith("https://files.pythonhosted.org/")
         assert (ff.sha256, ff.size) == (pin["sha256"], pin["size"])
         assert ff.member == decl["member"] and ff.to == "ffmpeg/bin"
         assert sorted(ff.only) == ["FFmpeg-GPL-3.0.txt", "SOURCE.txt", "ffmpeg", "ffprobe"]
+    # On Windows the same wheel release's Windows build (the one HyperFrames pins there), its
+    # program ffmpeg.exe.
+    ff = m.install.release["windows-x64"]
+    hyper = {d.url: d for d in registry.get("hyperframes").manifest.install.extra["windows-x64"]}
+    assert ff.url.endswith("/portable_ffmpeg_full-0.5.0-py3-none-win_amd64.whl")
+    assert (ff.sha256, ff.size) == (hyper[ff.url].sha256, hyper[ff.url].size)
+    assert ff.member == decl["member"] and ff.to == "ffmpeg/bin"
+    assert sorted(ff.only) == ["FFmpeg-GPL-3.0.txt", "SOURCE.txt", "ffmpeg.exe", "ffprobe.exe"]
+    assert m.install.programs == {"windows-x64": "ffmpeg/bin/ffmpeg.exe"}
     assert "ffmpeg/bin" not in data
 
 
@@ -148,13 +164,16 @@ def test_on_arm64_sphn_is_built_from_its_pinned_source():
     assert build.source == "sphn-src"
     assert set(build.makes) == {"sphn-cargo/config.toml", "sphn-cargo/linker"}
     assert "linux-x64" not in m.builds and "linux-x64" not in m.extra
-    lock = (e.adapter_dir / "requirements.lock").read_text()
+    lock = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     assert "sphn==0.2.1 ; platform_machine == 'x86_64'" in lock
+    # On Windows sphn's own wheel for it, and PyTorch's CPU-only Windows builds.
+    assert "sphn==0.2.1 ; sys_platform == 'win32'" in lock
+    assert "torch-2.8.0%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == 'win32'" in lock
     assert "torch-2.8.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl" in lock
 
 
 def test_its_lockfile_holds_only_open_pipelines_and_cpu_torch():
-    lock = (_entry().adapter_dir / "requirements.lock").read_text()
+    lock = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     names = [ln.split("==")[0].split(" @ ")[0].replace("_", "-") for ln in lock.splitlines()
              if ln and not ln[0].isspace() and not ln.startswith("#")]
     assert "torch" in names and "download-r2.pytorch.org/whl/cpu/torch-2.8.0%2Bcpu" in lock
@@ -258,7 +277,7 @@ def test_its_config_points_its_model_at_the_proxy_and_its_voice_inside_the_jail(
     assert (cfg["whisper"]["runtime"], cfg["whisper"]["backend"],
             cfg["whisper"]["qwen_model"]) == ("local", "qwen", "0.6b")
     # Its own default for separation before recognition (no), a task's demucs: over it.
-    assert cfg["model_dir"] == "/inst/models" and cfg["demucs"] is False
+    assert cfg["model_dir"] == str(Path("/inst/models")) and cfg["demucs"] is False
     on = {**settings, "demucs": True}
     assert yaml.safe_load(mod.config_yaml(_entry().source_dir, ctx, "m", on,
                                           Path("/inst")))["demucs"] is True
@@ -274,7 +293,7 @@ def test_its_config_points_its_model_at_the_proxy_and_its_voice_inside_the_jail(
     settings["cookies"] = Path("/s/cookies.txt")
     cfg = yaml.safe_load(mod.config_yaml(_entry().source_dir, ctx, "m", settings, Path("/i")))
     assert cfg["ytb_resolution"] == "best"
-    assert cfg["youtube"]["cookies_path"] == "/s/cookies.txt"
+    assert cfg["youtube"]["cookies_path"] == str(Path("/s/cookies.txt"))
     assert cfg["youtube"].get("proxy") is None
     # Its own default voice, Edge's, when asked.
     settings = mod.parse_task("target: German\ndub: yes\ntts: edge\n")
@@ -366,7 +385,7 @@ def test_a_url_and_media_together_or_cookies_without_a_url_are_refused(tmp_path)
         _mod().RUNNER.prepare(ctx)
     ctx = _ctx(tmp_path, "target: Spanish\n")
     (tmp_path / "ws" / "a.mp4").write_bytes(b"x")
-    (tmp_path / "c.txt").write_text("# Netscape HTTP Cookie File\n")
+    (tmp_path / "c.txt").write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
     ctx.inputs["cookies"] = tmp_path / "c.txt"
     with pytest.raises(ValueError, match="no url"):
         _mod().RUNNER.prepare(ctx)
@@ -442,9 +461,9 @@ def _speak(home: Path, request: dict) -> tuple[int, str, bytes]:
             "st, ct, b = s.answer('POST', '/v1/audio/speech', sys.argv[5].encode()); "
             "sys.stdout.buffer.write(json.dumps([st, ct]).encode() + b'\\n' + b)")
     proc = subprocess.run(
-        [str(home / "venv" / "bin" / "python"), "-I", "-c", code, str(INJAIL),
+        [str(install.venv_python(home / "venv")), "-I", "-c", code, str(INJAIL),
          str(home / "assets" / "kokoro-v1.0.int8.onnx"), str(home / "assets" / "voices-v1.0.bin"),
-         str(home / "ffmpeg" / "bin" / "ffmpeg"), json.dumps(request)],
+         str(_ff(home)), json.dumps(request)],
         capture_output=True, timeout=300, check=True)
     head, _, body = proc.stdout.partition(b"\n")
     status, ctype = json.loads(head)
@@ -504,7 +523,7 @@ def test_it_recognises_a_spoken_clip_offline_in_its_jail(tmp_path, separate):
                                         "response_format": "wav"})
     assert status == 200
     (tmp_path / "speech.wav").write_bytes(wav)
-    subprocess.run([str(home / "ffmpeg" / "bin" / "ffmpeg"), "-loglevel", "error", "-y", "-f",
+    subprocess.run([str(_ff(home)), "-loglevel", "error", "-y", "-f",
                     "lavfi", "-i", "color=c=0x4b3b8f:s=320x180:r=10",
                     "-i", str(tmp_path / "speech.wav"), "-shortest", "-c:v", "libx264",
                     "-pix_fmt", "yuv420p", "-c:a", "aac", str(ws / "haskap.mp4")], check=True)
@@ -514,18 +533,18 @@ def test_it_recognises_a_spoken_clip_offline_in_its_jail(tmp_path, separate):
     assert outcome.status == "completed", outcome.detail
     if separate:
         assert any("vocal" in st.lower() or "demucs" in st.lower() for st in json.loads(
-            (tmp_path / "out" / "videolingo.json").read_text())["steps"]) or list(
+            (tmp_path / "out" / "videolingo.json").read_text(encoding="utf-8"))["steps"]) or list(
             (tmp_path / "scratch" / "videolingo" / "output" / "audio").glob("*vocal*"))
-    src = (tmp_path / "out" / "src.srt").read_text().lower()
+    src = (tmp_path / "out" / "src.srt").read_text(encoding="utf-8").lower()
     assert "haskap" in src.replace(" ", "") or "honeysuckle" in src, src
     assert "winters" in src, src
-    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text())
+    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text(encoding="utf-8"))
     assert summary["state"] == "completed" and summary["speech"] == []
     # Recognised on this computer: no model was asked anything.
     assert NoModel.seen == []
     rows = execve_guard.read_record(tmp_path / execve_guard.RECORD_NAME)
     assert rows and all(r["decision"] == "allow" for r in rows), rows
-    ffmpegs = {r["program"] for r in rows if Path(r["program"]).name in ("ffmpeg", "ffprobe")}
+    ffmpegs = {r["program"] for r in rows if Path(r["program"]).stem in ("ffmpeg", "ffprobe")}
     assert ffmpegs and all(p.startswith((str(home.resolve()), str(home)))
                            for p in ffmpegs), ffmpegs
     assert sorted((tmp_path / "ws").iterdir()) == [ws / "haskap.mp4"]
@@ -544,14 +563,14 @@ def test_it_downloads_a_video_by_its_address_and_recognises_it(tmp_path):
     outcome = _run_in_jail(tmp_path, ws, "only: transcribe\nsource: en\nresolution: 360\n"
                                          "url: https://www.youtube.com/watch?v=jNQXAC9IVRw\n")
     assert outcome.status == "completed", outcome.detail
-    assert "elephants" in (tmp_path / "out" / "src.srt").read_text().lower()
-    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text())
+    assert "elephants" in (tmp_path / "out" / "src.srt").read_text(encoding="utf-8").lower()
+    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text(encoding="utf-8"))
     assert summary["downloaded"] == "Me at the zoo.mp4"
     assert {"Me at the zoo.mp4", "Me at the zoo.jpg"} <= set(summary["files"])
     rows = execve_guard.read_record(tmp_path / execve_guard.RECORD_NAME)
     assert "deno" in {Path(r["program"]).name for r in rows}
     assert all(r["decision"] == "allow" for r in rows), rows
-    seen = [json.loads(ln) for ln in (tmp_path / "hosts.jsonl").read_text().splitlines()]
+    seen = [json.loads(ln) for ln in (tmp_path / "hosts.jsonl").read_text(encoding="utf-8").splitlines()]
     assert any(r["target"].startswith("www.youtube.com ") and r["allowed"] for r in seen)
     # ONNX Runtime's telemetry is off (ORT_DISABLE_TELEMETRY, set for every entry's jail).
     assert not any("events.data.microsoft.com" in r["target"] for r in seen), seen
@@ -578,9 +597,9 @@ def test_its_page_is_served_in_its_jail_until_stopped(tmp_path):
                 and time.monotonic() < deadline:
             time.sleep(0.5)
     assert page.outcome.status == "stopped", page.outcome.detail
-    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text())
+    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text(encoding="utf-8"))
     assert summary["stage"] == "page"
-    cfg = yaml.safe_load((tmp_path / "scratch" / "videolingo" / "config.yaml").read_text())
+    cfg = yaml.safe_load((tmp_path / "scratch" / "videolingo" / "config.yaml").read_text(encoding="utf-8"))
     assert cfg["tts_method"] == "edge_tts"
 
 
@@ -590,7 +609,7 @@ def _run_in_jail(tmp_path: Path, ws: Path, text: str):
     from harness.runtime import proxy
 
     task = tmp_path / "task.md"
-    task.write_text(text)
+    task.write_text(text, encoding="utf-8")
     NoModel.seen = []
     srv = ThreadingHTTPServer(("127.0.0.1", 0), NoModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -763,7 +782,7 @@ def test_its_audiocpp_engine_recognises_a_clip_on_the_persons_server_in_its_jail
                                         "response_format": "wav"})
     assert status == 200
     (tmp_path / "speech.wav").write_bytes(wav)
-    subprocess.run([str(home / "ffmpeg" / "bin" / "ffmpeg"), "-loglevel", "error", "-y", "-f",
+    subprocess.run([str(_ff(home)), "-loglevel", "error", "-y", "-f",
                     "lavfi", "-i", "color=c=0x4b3b8f:s=320x180:r=10",
                     "-i", str(tmp_path / "speech.wav"), "-shortest", "-c:v", "libx264",
                     "-pix_fmt", "yuv420p", "-c:a", "aac", str(ws / "haskap.mp4")], check=True)
@@ -777,7 +796,7 @@ def test_its_audiocpp_engine_recognises_a_clip_on_the_persons_server_in_its_jail
     finally:
         server.shutdown()
     assert outcome.status == "completed", outcome.detail
-    src = (tmp_path / "out" / "src.srt").read_text().lower()
+    src = (tmp_path / "out" / "src.srt").read_text(encoding="utf-8").lower()
     assert "honeysuckle" in src and "winters" in src, src
     asr = [r for r in AudioCpp.seen if r["model"] == "Qwen3-ASR-0.6B"]
     aligned = [r for r in AudioCpp.seen if r["model"] == "Qwen3-ForcedAligner-0.6B"]
@@ -788,7 +807,7 @@ def test_its_audiocpp_engine_recognises_a_clip_on_the_persons_server_in_its_jail
     assert all(r["audio_chunk_mode"] == "none" and r["language"] == "English" for r in asr)
     assert all("haskap" in r["text"].lower() for r in aligned)
     assert NoModel.seen == []
-    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text())
+    summary = json.loads((tmp_path / "out" / "videolingo.json").read_text(encoding="utf-8"))
     assert summary["state"] == "completed"
     rows = execve_guard.read_record(tmp_path / execve_guard.RECORD_NAME)
     assert rows and all(r["decision"] == "allow" for r in rows), rows

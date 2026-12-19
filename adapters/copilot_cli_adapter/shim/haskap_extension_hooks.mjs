@@ -53,9 +53,9 @@
 //     Copilot CLI's own rule (--deny-tool=extension-env-access) still denies any request that
 //     names it.
 //   Its spec, a JSON file Haskap writes for the run (read-only), is named in this module's own
-//   address (`?spec=<path>`): {"check": code_check.py, "risk_socket", "trusted": [folders whose
-//   code is not checked], "record", "join": haskap_extension_join.mjs, "withheld": [the
-//   variables no extension is given]}.
+//   address (`?spec=<path>`; on Windows `&risk=<the run's risk socket>` too): {"check":
+//   code_check.py, "risk_socket", "trusted": [folders whose code is not checked], "record",
+//   "join": haskap_extension_join.mjs, "withheld": [the variables no extension is given]}.
 // Used by: haskap_extension_bootstrap.mjs (and, through `--import`, every worker thread of an
 //   extension's process). Node's own modules only.
 
@@ -83,6 +83,11 @@ const MAX_SHOWN = 16000;
 const OVERLAP = 2000;
 // How long one part's check may take (its answer can wait for the person's approval).
 const ASK_TIMEOUT_MS = 600000;
+// The run's risk socket: the spec's; on Windows the one this process was started with, as the
+// jail rewrote it (a path in a file is not rewritten there), given in this module's address
+// (`&risk=<path>`) by haskap_extension_bootstrap.mjs.
+const RISK_SOCKET = (process.platform === "win32" && new URL(SELF).searchParams.get("risk"))
+	|| spec.risk_socket || "";
 
 const real = (p) => {
 	try {
@@ -100,13 +105,15 @@ const extension = extensionPath ? path.basename(path.dirname(extensionPath)) : "
 
 // Returns: How ``file`` is named to the person and the check: relative to the working folder
 //   when it is there, as in its user folder (~/.copilot/..., where the person's own extensions
-//   are copied) when it is in the run's, its path otherwise.
+//   are copied) when it is in the run's, its path otherwise. A relative name is written with
+//   "/" on every system (on Windows too, as ~/.copilot/... is).
 function named(file) {
 	const cwd = process.cwd();
-	if (file.startsWith(cwd + path.sep)) return path.relative(cwd, file);
+	const slashed = (rel) => rel.split(path.sep).join("/");
+	if (file.startsWith(cwd + path.sep)) return slashed(path.relative(cwd, file));
 	const home = process.env.COPILOT_HOME ? real(process.env.COPILOT_HOME) : "";
 	return home && file.startsWith(home + path.sep)
-		? `~/.copilot/${path.relative(home, file)}` : file;
+		? `~/.copilot/${slashed(path.relative(home, file))}` : file;
 }
 
 // Writes one row of what was checked (or refused) to Haskap's list of it (best effort).
@@ -142,12 +149,23 @@ export function parts(text, head, module = true) {
 	return out;
 }
 
+// Returns: Windows' folder, as this thread's environment names it ("" for none). A worker
+//   thread's process.env is a copy whose names are compared with their case, unlike the main
+//   thread's, so SYSTEMROOT is found there as well as SystemRoot (Winsock, which the check
+//   connects through, does not start without it).
+function systemRoot() {
+	const name = Object.keys(process.env).find((k) => k.toUpperCase() === "SYSTEMROOT");
+	return (name && process.env[name]) || "";
+}
+
 // Returns: Haskap's answer ({allowed, reason}) about ``commands``; every failure a refusal.
 function ask(commands) {
 	if (!spec.check) return { allowed: false, reason: "Haskap's safety check is not reachable" };
-	const r = spawnSync("/usr/bin/python3", ["-I", spec.check], {
+	// (On Windows the jail's trusted Python, which starts only with Windows' own folder named.)
+	const r = spawnSync(spec.python || "/usr/bin/python3", ["-I", spec.check], {
 		input: JSON.stringify({ commands, cwd: process.cwd() }),
-		env: { HASKAP_RISK_SOCKET: spec.risk_socket || "" },
+		env: { HASKAP_RISK_SOCKET: RISK_SOCKET,
+			...(process.platform === "win32" ? { SystemRoot: systemRoot() } : {}) },
 		timeout: ASK_TIMEOUT_MS * Math.max(commands.length, 1), encoding: "utf8",
 	});
 	try {

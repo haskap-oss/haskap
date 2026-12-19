@@ -92,7 +92,6 @@ def install(got: dict[str, list[str]], afk: bool) -> None:
 # does for --add-dir.
 def _add_dirs(session, dirs: list[Path]) -> None:
     from kaos.path import KaosPath
-
     from kimi_cli.utils.path import is_within_directory
 
     work = session.work_dir.canonical()

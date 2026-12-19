@@ -5,6 +5,10 @@
 #       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
 #       paperclip.in -o paperclip.lock
 #   Each the newest release two weeks before it was pinned, within its bounds; wheels only.
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and
+#   these pins as its constraints, then added onto paperclip.lock (every other platform's pins
+#   left as they are): python scripts/merge_locks.py --onto paperclip.lock -o paperclip.lock \
+#     windows-x64=win.lock.
 # Used by: maintainers, when a pin moves.
 click>=8.1.0
 pyyaml>=6.0

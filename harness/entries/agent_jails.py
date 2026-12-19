@@ -15,6 +15,9 @@
 #   folder, read-only or writable as the adapter says). Its stdin, stdout and stderr are
 #   relayed, and its exit code returned, so the orchestrator sees the agent it started.
 #   The run's pause, resume and stop reach every agent jail as they reach the orchestrator's.
+#   On Windows a Codex call given a checked copy of its skills gets a CODEX_HOME of its own
+#   (codex_call_home), where Codex reads them: it finds user skills there and in the Profile
+#   known folder, never by $HOME as on Linux.
 # Used by: harness.entries.run (an entry whose LaunchPlan has agent_jails),
 #   tests/entries/test_agent_jails.py.
 #
@@ -30,11 +33,13 @@ import contextlib
 import json
 import os
 import socket
+import sys
 import tempfile
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+from adapters._shared.injail import unix_client
 from harness.entries.contract import AgentJail
 
 SOCKET_INSIDE = "/run/haskap-agents.sock"
@@ -110,7 +115,8 @@ def command_for(spec: AgentJail, args: list[str], cwd: str) -> list[str] | str:
             said = ", ".join(str(d) for d in spec.workdirs)
             return (f"{name}: Haskap runs Codex here only in {said}, where it sees only the "
                     f"skills Haskap offers; not in {folder}")
-        return [binary, "exec", *spec.flags, *rest]
+        # (Behind the program serving its MCP servers, where it has one: AgentJail.prefix.)
+        return [*spec.prefix, binary, "exec", *spec.flags, *rest]
     if spec.host == "opencode":
         # `opencode run` only, its adapter's controls, nothing the orchestrator would put in
         # their place (its --model, --agent, server and permission-skipping options).
@@ -141,11 +147,81 @@ def command_for(spec: AgentJail, args: list[str], cwd: str) -> list[str] | str:
     return f"no agent {spec.host!r}"
 
 
+# The suffix of the folder a Codex agent's calls' own CODEX_HOMEs are made in (call_homes).
+CALL_HOMES = "call-homes"
+
+
+# Returns: The folder Codex's calls' own CODEX_HOMEs are made in, for its own-jail home ``base``
+#   (in the agent's scratch, which its jail may write): beside that scratch, never in it
+#   (<scratch>.call-homes), so no call's jail can write another call's home; each call is given
+#   its own alone (codex_call_home).
+def call_homes(base: Path) -> Path:
+    scratch = Path(base).parent
+    return scratch.with_name(f"{scratch.name}.{CALL_HOMES}")
+
+
+# Returns: (the CODEX_HOME of a Codex call ``argv`` of ``spec`` given a checked copy of its
+#   skills, the folders of it to seal), or None where ``argv`` names no such copy (Codex's
+#   launcher, host_agents.launcher_text, then refuses it), or not on Windows. On Windows Codex
+#   finds user skills in $CODEX_HOME/skills and in the Profile known folder alone, never by
+#   $HOME (which the launcher sets to the copy, as on Linux): so the call gets a home of its
+#   own (call_homes), outside every folder its jail binds, which the orchestrator's jail does
+#   not see either: what that home holds (every file and folder copied, sealed as it is sealed
+#   there), and a skills folder holding a directory junction
+#   (no administrator or Developer Mode needed) per skill of the copy's .agents/skills, and
+#   of the home's own skills folder (its bundled .system), sealed, as Codex's adapter makes
+#   its home's skills (adapters/codex_adapter/runner.py: skills.link). The copy is read-only
+#   to the jail (its folder of checked copies is bound read-only), so no skill can be changed,
+#   added or taken away there. Nothing is readable that was not.
+# Errors: OSError where it cannot be made, or would be inside a folder the jail binds.
+def codex_call_home(spec: AgentJail, argv: list[str]) -> tuple[Path, tuple[Path, ...]] | None:
+    import re
+    import shutil
+
+    from adapters._shared import skills
+    from adapters._shared.host_agents import SKILLS_HOME_OPTION
+    from harness.runtime import file_lock
+
+    if sys.platform != "win32" or spec.host != "codex" or SKILLS_HOME_OPTION not in argv[:-1]:
+        return None
+    copy = Path(argv[argv.index(SKILLS_HOME_OPTION) + 1])
+    given = copy / ".agents" / "skills"
+    base = Path(spec.env.get("CODEX_HOME") or "")
+    m = re.fullmatch(r"call-(\d+)\.codex", copy.name)
+    if m is None or not base.name or not copy.is_absolute() \
+            or not _inside(str(copy), spec.ro) or not given.is_dir() \
+            or given.is_symlink() or given.is_junction():
+        return None
+    home = call_homes(base) / f"call-{m.group(1)}"
+    if _inside(str(home.parent), (*spec.ro, *spec.rw, *spec.hidden)):
+        raise OSError(f"{home.parent} is inside a folder its jail binds")
+    file_lock.rmtree(home, ignore_errors=True)
+    home.mkdir(parents=True)
+    sealed_here = {os.path.normcase(os.path.realpath(s)) for s in spec.sealed}
+    sealed: list[Path] = [home / "skills"]
+    for entry in sorted(base.iterdir()) if base.is_dir() else ():
+        if entry.name == "skills":
+            continue
+        if entry.is_dir():
+            shutil.copytree(entry, home / entry.name, symlinks=False)
+        elif entry.is_file():
+            shutil.copy2(entry, home / entry.name)
+        else:
+            continue
+        if os.path.normcase(os.path.realpath(entry)) in sealed_here:
+            sealed.append(home / entry.name)
+    own = sorted((base / "skills").iterdir()) if (base / "skills").is_dir() else []
+    skills.link(tuple((s.name, s) for s in (*own, *sorted(given.iterdir())) if s.is_dir()),
+                home / "skills")
+    return home, tuple(sealed)
+
+
 # Returns: Whether ``path`` is ``root`` or inside it.
 def _inside(path: str, roots) -> bool:
-    real = os.path.realpath(path)
-    return any(real == os.path.realpath(r) or real.startswith(os.path.realpath(r) + "/")
-               for r in roots)
+    # normcase: on Windows either separator and any case name one place; elsewhere a no-op.
+    real = os.path.normcase(os.path.realpath(path))
+    return any(real == r or real.startswith(r.rstrip(os.sep) + os.sep)
+               for r in (os.path.normcase(os.path.realpath(r)) for r in roots))
 
 
 # The launcher of one entry run's agent jails: serves the socket bound into the
@@ -166,10 +242,16 @@ class Launcher:
         self._dir = tempfile.mkdtemp(prefix="ha-", dir=parent)
         os.chmod(self._dir, 0o700)
         self.path = Path(self._dir) / "agents.sock"
-        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._srv.bind(str(self.path))
-        os.chmod(self.path, 0o600)
-        self._srv.listen(16)
+        if sys.platform == "win32":
+            # Winsock's AF_UNIX (harness.runtime.winsock_unix), in its 0700 folder.
+            from harness.runtime import winsock_unix
+
+            self._srv = winsock_unix.unix_listen(str(self.path), 16)
+        else:
+            self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self._srv.bind(str(self.path))
+            os.chmod(self.path, 0o600)
+            self._srv.listen(16)
         self._lock = threading.Lock()
         self._live: set = set()
         self._paused = False
@@ -238,15 +320,25 @@ class Launcher:
     # Starts ``argv`` of agent ``spec`` in its own jail through the broker and relays it to
     # the in-jail client until it exits (or the client goes, which stops it).
     def _run(self, spec: AgentJail, argv: list[str], cwd: str, inner, tell) -> None:
+        env, rw, sealed = dict(spec.env), list(spec.rw), list(spec.sealed)
+        # (A Codex call's own CODEX_HOME, where on Windows it reads its checked skills.)
+        try:
+            made = codex_call_home(spec, argv)
+        except OSError as exc:
+            return tell({"event": "refused",
+                         "reason": f"Codex's home for this call was not made ({exc})"})
+        if made is not None:
+            env["CODEX_HOME"] = str(made[0])
+            rw.append(made[0])
+            sealed += made[1]
         launch = {**self.base[spec.command], "op": "launch", "entry": spec.host, "stream": True,
-                  "plan": {"argv": argv, "env": dict(spec.env), "chdir": cwd,
-                           "ro": [str(p) for p in spec.ro], "rw": [str(p) for p in spec.rw],
+                  "plan": {"argv": argv, "env": env, "chdir": cwd,
+                           "ro": [str(p) for p in spec.ro], "rw": [str(p) for p in rw],
                            "hidden": [str(p) for p in spec.hidden],
-                           "sealed": [str(p) for p in spec.sealed],
+                           "sealed": [str(p) for p in sealed],
                            **({"exec_check_marked": True} if spec.exec_check_marked else {})}}
         try:
-            b = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            b.connect(self.broker_path)
+            b = unix_client.connect(self.broker_path)
         except OSError as exc:
             return tell({"event": "refused", "reason": f"the entry broker is gone ({exc})"})
         with b:

@@ -121,8 +121,18 @@ install:
       size: 170622178
       unpack: zip
       to: godot
-  # Lune, the same path on every computer (its zip holds the one program).
+    # Windows x64: its win64 zip (its program and its console build, which writes to the
+    # shell it is started from: the one its hosts run).
+    windows-x64:
+      url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip
+      sha256: 731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953
+      size: 86013866
+      unpack: zip
+      to: godot
+  # Lune, the same path on every computer (its zip holds the one program; lune.exe on Windows).
   program: lune/lune
+  programs:
+    windows-x64: lune/lune.exe
   # selene 0.32.0 on Linux ARM, where its project publishes no build: built in a sandbox of its
   # own with no network (harness.entries.source_build) from its pinned source and crates (its
   # downloads below), with the pack's Rust 1.99.1 and the pinned Zig as the C compiler and
@@ -1837,6 +1847,112 @@ install:
         unpack: tar.gz
         to: node
         strip: 1
+    # Windows x64: each the vendor's own Windows build of the same release, by the same kind of
+    # checksum: Godot's .NET build; the .NET SDK's zip (its sha512 in Microsoft's
+    # 9.0/releases.json checked when pinned); Rust's windows-gnu toolchain with rust-mingw, its
+    # own MinGW linker and C runtime, so Bevy builds with no compiler of the PC's own (the
+    # windows-msvc one needs Visual Studio's linker); Go's zip (Ebitengine needs no cgo on
+    # Windows, so no headers); Temurin's zip; LÖVE's win64 zip (no published checksum; pinned
+    # by the sha256 of its release asset as downloaded on 2026-12-14); Lune, Rojo, selene,
+    # luau-lsp and butler by GitHub's sha256 of each release asset; Node.js by its
+    # SHASUMS256.txt (Node's own npm and npx launchers left out: a host runs npm's own scripts
+    # through programs of their names, broker._windows_tool_programs). No libraries: Bevy and
+    # Ebitengine use Windows' own.
+    windows-x64:
+      - url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_mono_win64.zip
+        sha256: a2a48473a7414c5f19fab690518caebb738c09ef9601f6bd2388676a7f53b3c0
+        size: 116582061
+        unpack: zip
+        to: mono
+        strip: 1
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-win-x64.zip
+        sha256: f5f64b89e984a55b8ae570b9e421adca749fe328757b210992ae026d4898466c
+        size: 298314331
+        unpack: zip
+        to: dotnet
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-pc-windows-gnu.tar.xz
+        sha256: a48f186defb3d57538b34e14a24a94f6e29906f191630b627dcb091198bae438
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-pc-windows-gnu.tar.xz
+        sha256: b17e3bc962ff24b3bc47a750d838defed85b280746250e3a3ad029e6c1a29dd7
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-pc-windows-gnu.tar.xz
+        sha256: e4b9107e9f655d37200c884294e74930829f236a3e81982fc678e9fc56ae9a6b
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-x86_64-pc-windows-gnu.tar.xz
+        sha256: a578f900285f6537d4332608e51c9591e2aa6a82da7ed0d079d2ee9530cd3f01
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-x86_64-pc-windows-gnu.tar.xz
+        sha256: 36c0066126ea9462412dd52deac1c603e645812a8b251fb255beec61a31000ef
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-mingw-1.99.1-x86_64-pc-windows-gnu.tar.xz
+        sha256: 1dca8e0d253565dbf21296eabc3e8d6e06e607e92c59dc00e3ecff902fe3d5ae
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://go.dev/dl/go1.27.4.windows-amd64.zip
+        sha256: 178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e
+        size: 79077744
+        unpack: zip
+        to: go
+        strip: 1
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_windows_hotspot_25.0.5.1_2.zip
+        sha256: 849d380ab0a64d9098e7d3a2de28beb73841c3b255c8284f019ccd8748c5eb5b
+        size: 141295462
+        unpack: zip
+        to: jdk
+        strip: 1
+      - url: https://github.com/love2d/love/releases/download/11.5/love-11.5-win64.zip
+        sha256: ba6e56be2685e53c817749c4a5007f51137136fe5a3ab64920508babc2e74369
+        size: 4512260
+        unpack: zip
+        to: love
+        strip: 1
+      - url: https://github.com/lune-org/lune/releases/download/v0.11.1/lune-0.11.1-windows-x86_64.zip
+        sha256: 83f1dc29d9e35c494907521f2ca6561f6c204fdf6f1b06525d2e9fdd1e6b4301
+        size: 5389923
+        unpack: zip
+        to: lune
+      - url: https://github.com/rojo-rbx/rojo/releases/download/v7.7.1/rojo-7.7.1-windows-x86_64.zip
+        sha256: d4dfa3493a1613a43fc87312d6dac660d7c8bf38e6a99aa5dcd0d26154ba0b82
+        size: 4572329
+        unpack: zip
+        to: rojo
+      - url: https://github.com/Kampfkarren/selene/releases/download/0.32.0/selene-0.32.0-windows.zip
+        sha256: c8b693de81d0ddc11490d8e1170dd98d775c2b21431144bd8286f738ef416109
+        size: 3053713
+        unpack: zip
+        to: selene
+      - url: https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.70.1/luau-lsp-win64.zip
+        sha256: 64225b9738102a30de6ee09fb28e5a3827edc402ecf2a6364af570312468159f
+        size: 5358589
+        unpack: zip
+        to: luau-lsp
+      - url: https://github.com/itchio/butler/releases/download/v15.32.0/butler-windows-amd64.zip
+        sha256: 3b5b0ecbdc881fb5394a9094bce13dfcfc602e9c586224b44adc9f859eaf1222
+        size: 10682772
+        unpack: zip
+        to: butler
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+        sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+        size: 37618919
+        unpack: zip
+        to: node
+        strip: 1
+        skip: ["*/*.ps1", "*/corepack*", "*/install_tools.bat", "*/nodevars.bat",
+               "*/node_modules/corepack/*", node-v24.21.0-win-x64/npm, node-v24.21.0-win-x64/npx,
+               node-v24.21.0-win-x64/npm.cmd, node-v24.21.0-win-x64/npx.cmd]
   data:
     # Every platform's export templates (1.28 GB) and the C# build's (1.20 GB), by GitHub's
     # sha256 of each: what --export-release needs for desktop, web, Android and iOS.
@@ -1975,26 +2091,27 @@ pack:
     - {name: router, path: router, risk: R0}
   # The engines' programs, by the command names the skills call them by: the same path on every
   # computer (pack.tools), or where it differs (pack.platform_tools).
-  tools:
-    dotnet: dotnet/dotnet
-    cargo: rust/bin/cargo
-    rustc: rust/bin/rustc
-    rustdoc: rust/bin/rustdoc
-    rustfmt: rust/bin/rustfmt
-    cargo-fmt: rust/bin/cargo-fmt
-    cargo-clippy: rust/bin/cargo-clippy
-    clippy-driver: rust/bin/clippy-driver
-    go: go/bin/go
-    gofmt: go/bin/gofmt
-    lune: lune/lune
-    rojo: rojo/rojo
-    luau-lsp: luau-lsp/luau-lsp
-    butler: butler/butler
-    node: node/bin/node
-    npm: node/bin/npm
-    npx: node/bin/npx
+  # (On Windows each is its .exe, npm's and npx's their own scripts.)
   platform_tools:
     linux-x64:
+      <<: &unix
+        dotnet: dotnet/dotnet
+        cargo: rust/bin/cargo
+        rustc: rust/bin/rustc
+        rustdoc: rust/bin/rustdoc
+        rustfmt: rust/bin/rustfmt
+        cargo-fmt: rust/bin/cargo-fmt
+        cargo-clippy: rust/bin/cargo-clippy
+        clippy-driver: rust/bin/clippy-driver
+        go: go/bin/go
+        gofmt: go/bin/gofmt
+        lune: lune/lune
+        rojo: rojo/rojo
+        luau-lsp: luau-lsp/luau-lsp
+        butler: butler/butler
+        node: node/bin/node
+        npm: node/bin/npm
+        npx: node/bin/npx
       godot: godot/Godot_v4.7.2-stable_linux.x86_64
       godot-mono: mono/Godot_v4.7.2-stable_mono_linux.x86_64
       java: jdk/bin/java
@@ -2003,6 +2120,7 @@ pack:
       love: love/love.AppImage
       selene: selene/selene
     linux-arm64:
+      <<: *unix
       godot: godot/Godot_v4.7.2-stable_linux.arm64
       godot-mono: mono/Godot_v4.7.2-stable_mono_linux.arm64
       java: jdk/bin/java
@@ -2011,6 +2129,7 @@ pack:
       # Built here from its pinned source (install.builds).
       selene: selene/selene
     darwin-x64: &mac
+      <<: *unix
       godot: godot/Godot.app/Contents/MacOS/Godot
       godot-mono: mono/Godot_mono.app/Contents/MacOS/Godot
       java: jdk/Contents/Home/bin/java
@@ -2019,6 +2138,32 @@ pack:
       love: love/love.app/Contents/MacOS/love
       selene: selene/selene
     darwin-arm64: *mac
+    # Godot's and LÖVE's console builds, which write to the shell that starts them.
+    windows-x64:
+      dotnet: dotnet/dotnet.exe
+      cargo: rust/bin/cargo.exe
+      rustc: rust/bin/rustc.exe
+      rustdoc: rust/bin/rustdoc.exe
+      rustfmt: rust/bin/rustfmt.exe
+      cargo-fmt: rust/bin/cargo-fmt.exe
+      cargo-clippy: rust/bin/cargo-clippy.exe
+      clippy-driver: rust/bin/clippy-driver.exe
+      go: go/bin/go.exe
+      gofmt: go/bin/gofmt.exe
+      lune: lune/lune.exe
+      rojo: rojo/rojo.exe
+      luau-lsp: luau-lsp/luau-lsp.exe
+      butler: butler/butler.exe
+      node: node/node.exe
+      npm: node/node_modules/npm/bin/npm-cli.js
+      npx: node/node_modules/npm/bin/npx-cli.js
+      godot: godot/Godot_v4.7.2-stable_win64_console.exe
+      godot-mono: mono/Godot_v4.7.2-stable_mono_win64_console.exe
+      java: jdk/bin/java.exe
+      javac: jdk/bin/javac.exe
+      jar: jdk/bin/jar.exe
+      love: love/lovec.exe
+      selene: selene/selene.exe
   # What Bevy's builds link against on Linux, with their pkg-config files (the folder of the
   # computer it is installed on; the other is not there).
   libraries: [sysroot/usr/lib/x86_64-linux-gnu, sysroot/usr/lib/aarch64-linux-gnu]

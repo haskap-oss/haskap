@@ -23,10 +23,10 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.subscription import claude_code as cc
 
 NOT_NATIVE = ("The GLM Coding Plan in the Mac app runs on Haskap's native workflow runtime, "
@@ -91,7 +91,7 @@ def prepare(profile: cc.Profile) -> None:
         os.chmod(d, 0o700)
     for child in tmp_dir(profile).iterdir():
         if child.is_dir() and not child.is_symlink():
-            shutil.rmtree(child, ignore_errors=True)
+            file_lock.rmtree(child, ignore_errors=True)
         else:
             child.unlink(missing_ok=True)
 

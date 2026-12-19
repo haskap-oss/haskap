@@ -172,7 +172,7 @@ def test_every_configured_stage_ceiling_belongs_to_a_stage_that_can_spend():
     # classified by what it does, not by what this test remembers.
     charged: set[str] = set()
     for py in (root / "harness").rglob("*.py"):
-        for node in ast.walk(ast.parse(py.read_text())):
+        for node in ast.walk(ast.parse(py.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call):
                 continue
             fn = node.func

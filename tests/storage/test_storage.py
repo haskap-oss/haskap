@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,8 @@ def test_every_kind_resolves_under_one_data_root_never_the_working_directory(
     monkeypatch.delenv("HASKAP_ROOTS_HOME", raising=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    if sys.platform == "win32":                     # the person's folder there (Path.home)
+        monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     seen = {}
     for where in (tmp_path, ROOT, Path("/")):
         monkeypatch.chdir(where)
@@ -102,9 +105,9 @@ def moved(tmp_path, monkeypatch):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"version": 1, "state": "complete",
                                     "items": {"a": {"state": "done", "finished": True}},
-                                    "pairs": [list(pair)]}))
+                                    "pairs": [list(pair)]}), encoding="utf-8")
     (root / root_move.MARKER).write_text(json.dumps(
-        {"version": 1, "id": "x", "path": str(root), "previous": [{"path": e, "until": 1}]}))
+        {"version": 1, "id": "x", "path": str(root), "previous": [{"path": e, "until": 1}]}), encoding="utf-8")
     root_move._PAIRS_CACHE.clear()
     return {"root": root, "journals": journals, "a": a, "b": b, "e": e}
 
@@ -119,12 +122,12 @@ def _now(recorded: str) -> str:
 #   current place when that exists, and that a path no relocation names, or whose new place
 #   does not exist, stays as recorded.
 def test_a_recorded_path_is_read_at_the_folders_current_place(moved):
-    recorded = moved["e"] + "/copies/x"
+    recorded = str(Path(moved["e"]) / "copies" / "x")      # (as the platform writes a path)
     assert _now(recorded) == recorded
     target = moved["root"] / "copies" / "x"
     target.mkdir(parents=True)
     assert _now(recorded) == str(target)
-    assert _now("/elsewhere/y") == "/elsewhere/y"
+    assert _now(str(Path("/elsewhere/y"))) == str(Path("/elsewhere/y"))
 
 
 # Checks that the journals of data moves made by unsupported development versions map
@@ -133,7 +136,7 @@ def test_a_recorded_path_is_read_at_the_folders_current_place(moved):
 def test_journals_of_unsupported_data_moves_are_not_read_and_are_kept(moved):
     Path(moved["b"] + "/copies/x").mkdir(parents=True)
     before = {k: p.read_bytes() for k, (p, _) in moved["journals"].items()}
-    recorded = moved["a"] + "/copies/x"
+    recorded = str(Path(moved["a"]) / "copies" / "x")
     assert _now(recorded) == recorded
     assert {k: p.read_bytes() for k, (p, _) in moved["journals"].items()} == before
     assert set(json.loads(storage.moves_env()[storage.MOVES_ENV])) == {"relocated"}
@@ -148,7 +151,7 @@ def test_a_sandboxed_command_reads_the_same_through_the_pairs_it_is_handed(moved
     (moved["root"] / root_move.MARKER).unlink()
     monkeypatch.setenv("HASKAP_SANDBOX", "1")
     monkeypatch.setenv(storage.MOVES_ENV, handed[storage.MOVES_ENV])
-    recorded = moved["e"] + "/copies/x"
+    recorded = str(Path(moved["e"]) / "copies" / "x")
     assert _now(recorded) == str(target)
     monkeypatch.delenv(storage.MOVES_ENV)
     assert _now(recorded) == recorded

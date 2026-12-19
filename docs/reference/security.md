@@ -73,7 +73,7 @@ of a host agent (Claude Code, Codex and the others), each saved agent's turn
 and each agent extracted from an entry runs in a jail of its own, started by
 the run's entry broker (`harness/entries/broker.py`, `harness/runtime/jail.py`).
 On Linux the jail is bubblewrap; on macOS a deny-by-default Seatbelt policy; on
-Windows (experimental, off by default) an AppContainer in a job object.
+Windows (experimental) an AppContainer in a job object.
 Haskap's own agents (the planner and the guests of a conversation) run their
 plan's client in a bubblewrap sandbox of its own, with only Haskap's tools.
 Where a jail cannot be made, nothing starts. See [Sandbox](#sandbox).
@@ -651,8 +651,8 @@ refused there, or runs in the optional Linux VM. Apple has deprecated
 `sandbox-exec`; Haskap tests it at startup and refuses to run commands without
 it ([macos.md](../install/macos.md)).
 
-Windows: experimental, off by default, and not yet verified on a real Windows
-PC ([windows.md](../install/windows.md)).
+Windows: experimental; run on a Windows 11 PC (x64), not yet on Windows 10 or on Windows
+on Arm ([windows.md](../install/windows.md)).
 
 Refused rather than run with weaker confinement:
 

@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import re
 import shutil
 import sys
@@ -234,7 +235,8 @@ def reading_env(inst: Path, bin: Path, read: frozenset[str]) -> tuple[dict[str, 
 
     path = [str(launchers(inst, bin, read))]
     path += [str(inst / d) for name in sorted(read) for d in READERS[name][1]]
-    env = {"PATH": ":".join([*dict.fromkeys(path), "/usr/bin", "/bin"]),
+    # (Joined as this system joins PATH: a Windows folder holds a colon.)
+    env = {"PATH": os.pathsep.join([*dict.fromkeys(path), "/usr/bin", "/bin"]),
            "VALE_GRAMMARS_PATH": str(inst / GRAMMARS)}
     if "dita" in read:
         env["JAVA_HOME"] = str(inst / "jre")

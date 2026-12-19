@@ -189,10 +189,10 @@ def test_checks_and_notes_are_in_the_stream_and_the_cursor_gives_what_is_new(tmp
 def test_files_are_seen_as_they_change_with_their_lines(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
-    (out / "a.md").write_text("one\ntwo\n")
+    (out / "a.md").write_text("one\ntwo\n", encoding="utf-8")
     w = signals.FileWatch({"outputs": out})
     assert w.scan() == []
-    (out / "a.md").write_text("one\nTWO\nthree\n")
+    (out / "a.md").write_text("one\nTWO\nthree\n", encoding="utf-8")
     (out / "b.png").write_bytes(b"\x89PNG\0\0\0")
     got = {c["path"]: c for c in w.scan()}
     assert got["outputs/a.md"]["change"] == "changed"

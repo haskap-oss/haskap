@@ -4,7 +4,8 @@
 #   only when asked for, each file checked against its sha256 and size, laid out under its own
 #   names in a folder of its own with its marker written last, taken from the store the next
 #   time without a download; a file that is not the pinned one is refused and nothing is marked;
-#   a set's files are plain files or archives inside it, an archive unpacked into its folder.
+#   a set's files are plain files or archives inside it, an archive unpacked into its folder;
+#   on Windows each is a copy that inherits its folder's access list.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Nothing is downloaded: the fetch is a stand-in that serves the bytes of each URL.
@@ -13,8 +14,10 @@ from __future__ import annotations
 
 import hashlib
 import io
+import sys
 import threading
 import zipfile
+from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
 
@@ -80,12 +83,43 @@ def test_a_set_is_fetched_once_checked_and_laid_out(store):
     assert install.optional_ready(e, "big") is None
     where = install.fetch_optional(e, "big")
     assert (where / "Model" / "a.bin").read_bytes() == BYTES["https://example.test/a.bin"]
-    assert (where / install.OPTIONAL_MARK).read_text().startswith("A larger model.")
+    assert (where / install.OPTIONAL_MARK).read_text(encoding="utf-8").startswith("A larger model.")
     assert install.optional_ready(e, "big") == where and len(store) == 2
     # The next time: from the store, nothing fetched again.
     assert install.fetch_optional(e, "big") == where and len(store) == 2
     with pytest.raises(install.InstallError, match="no optional data named"):
         install.fetch_optional(e, "other")
+
+
+# On Windows: a set's file is a copy of the store's, not a hard link (one file's access list
+# would be every installation's and the store's, so one jail's grant and revoke would reach
+# another's), and the store's file and the copy inherit their folders' access lists (the
+# download's private temporary folder, made by mkdtemp, inherits nothing, and a rename keeps
+# its list), so a jail's grant on a folder around them reaches them.
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' access lists")
+def test_on_windows_its_files_are_copies_inheriting_their_folders_access(store, monkeypatch):
+    from harness.runtime import windows_sandbox
+
+    # (Its download copied out of the store's incoming folder into the temporary one, as where
+    # a hard link cannot be made, so the stored file is one made in the temporary folder.)
+    def no_link(*_a, **_k):
+        raise OSError("no hard links here")
+
+    monkeypatch.setattr(install.os, "link", no_link)
+    # The store lets every container read what it holds (an entry inherited by all of it).
+    install.data_store().mkdir(parents=True)
+    windows_sandbox.grant(str(install.data_store()), windows_sandbox.ALL_APP_PACKAGES, "read")
+    e = _entry([_file("https://example.test/a.bin", "Model/a.bin")])
+    where = install.fetch_optional(e, "big")
+    laid = where / "Model" / "a.bin"
+    kept = install.data_store() / hashlib.sha256(BYTES["https://example.test/a.bin"]).hexdigest()
+    assert kept.is_file() and laid.stat().st_nlink == 1 and kept.stat().st_nlink == 1
+    for f in (laid, kept):
+        assert not windows_sandbox.dacl_sddl(str(f)).startswith("D:P")
+        assert windows_sandbox.readable_by_every_container(str(f)), \
+            windows_sandbox.dacl_sddl(str(f))
+    with pytest.raises(PermissionError):
+        laid.write_bytes(b"x")
 
 
 def test_a_file_that_is_not_the_pinned_one_is_refused_and_nothing_is_marked(store):
@@ -119,6 +153,31 @@ def test_a_sets_files_are_plain_files_inside_it():
                                                   unpack=unpack, to="x"),))
 
 
+# On Windows: a new installation, made in a staging folder that mkdtemp keeps to this user alone
+# (its access list inheriting nothing) and renamed into place, inherits the list of the folder
+# it is put in, with everything in it: a jail's grant on a folder around it, or every
+# container's entry there, reaches its files.
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' access lists")
+def test_on_windows_an_installation_inherits_where_it_is_put(tmp_path, monkeypatch):
+    import tempfile
+
+    from harness.runtime import windows_sandbox
+
+    entries = tmp_path / "entries"
+    (entries / "demo").mkdir(parents=True)
+    windows_sandbox.grant(str(entries), windows_sandbox.ALL_APP_PACKAGES, "read")
+    work = Path(tempfile.mkdtemp(dir=entries / "demo")) / "work"
+    (work / "assets").mkdir(parents=True)
+    (work / "assets" / "model.bin").write_bytes(b"weights")
+    assert windows_sandbox.dacl_sddl(str(work.parent)).startswith("D:P")
+    dest = entries / "demo" / "pin"
+    monkeypatch.setattr(install, "install_dir", lambda _e: dest)
+    monkeypatch.setattr(install, "own_installed", lambda _e: None)
+    install._replace(SimpleNamespace(id="demo"), work, dest)
+    for f in (dest, dest / "assets", dest / "assets" / "model.bin"):
+        assert not windows_sandbox.dacl_sddl(str(f)).startswith("D:P")
+        assert windows_sandbox.readable_by_every_container(str(f)), \
+            windows_sandbox.dacl_sddl(str(f))
 def test_two_fetches_of_one_set_at_once_fetch_it_once(store):
     # A run and the Catalog asking for one set at once: one builds it (in staging,
     # renamed in whole), the other waits and finds it ready; nothing is fetched

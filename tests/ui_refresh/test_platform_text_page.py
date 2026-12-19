@@ -27,7 +27,8 @@ class PlatformTextPageTests(unittest.TestCase):
             result = subprocess.run([shutil.which("node"),
                                      str(Path(__file__).with_name("check_platform_text.js")),
                                      str(ROOT), file.name],
-                                    capture_output=True, text=True, timeout=20, check=False)
+                                    capture_output=True, text=True, encoding="utf-8", timeout=20,
+                                    check=False)
         finally:
             Path(file.name).unlink()
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -90,6 +90,21 @@ install:
         unpack: zip
         to: pandoc
         strip: 1
+    # Windows: Chrome for Testing's win64 build of the same Chrome Headless Shell, and pandoc's
+    # own Windows zip (its pandoc.exe at the top, laid out in pandoc/bin as the others are; the
+    # sha256 its release publishes).
+    windows-x64:
+      - url: https://cdn.playwright.dev/chrome-for-testing-public/145.0.7632.6/win64/chrome-headless-shell-win64.zip
+        sha256: 839500db9e1b0865961ce8b05134ba3d3d71b82be5dec236d6c87ecd93e082cd
+        size: 114056639
+        unpack: zip
+        to: browsers/chromium_headless_shell-1208
+      - url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-windows-x86_64.zip
+        sha256: 23e1f2e978a3df80db8bf65c9c59534f41a23140480cfb4f783a882ab7dc6a4e
+        size: 42983200
+        unpack: zip
+        to: pandoc/bin
+        strip: 1
   # Its interactive help's embedding model (aider/help.py: HuggingFaceEmbedding of
   # BAAI/bge-small-en-v1.5, MIT), at its revision 5c38ec7c (the one current on Hugging Face
   # when pinned), its sentence-transformers files only (not its ONNX and PyTorch-pickle
@@ -183,6 +198,7 @@ compute:
   machine: true
   gpu: none
   memory_mb: 4096
+  platforms: [linux-x64, linux-arm64, darwin-x64, darwin-arm64, windows-x64]
 controls:
   pause: proxy-hold-and-stop
   resume: restart

@@ -23,8 +23,7 @@ def test_a_switched_off_sandbox_points_to_the_container_backend():
     assert r.action == "use_container_backend" and r.kind == "setting"
 
 
-@pytest.mark.parametrize("why", [*needs.WINDOWS_REFUSALS.values(),
-                                 *needs.WINDOWS_NETWORK.values(), support.WINDOWS_EXEC_CHECK])
+@pytest.mark.parametrize("why", [*needs.WINDOWS_REFUSALS.values(), support.WINDOWS_EXEC_CHECK])
 def test_every_windows_refusal_has_the_container_backend_as_its_fix(why):
     r = wr.diagnose(f"browser-agent {why}")
     assert r.cause == "refused_on_windows" and r.action == "use_container_backend"
@@ -54,7 +53,9 @@ def test_other_failures_are_left_to_the_shared_diagnosis():
     assert wr.diagnose("", None) is None
 
 
-def test_only_haskaps_own_fixes_are_applied(monkeypatch):
+def test_only_haskaps_own_fixes_are_applied(monkeypatch, tmp_path):
+    from harness.runtime import windows_jail
+
     with pytest.raises(ValueError):
         wr.apply(wr.diagnose("", 0xC0000017))
     monkeypatch.setattr(support, "_windows_available",
@@ -65,6 +66,9 @@ def test_only_haskaps_own_fixes_are_applied(monkeypatch):
     r = wr.diagnose("x runs only behind the verified Windows sandbox, and its checks did not "
                     "pass: kill_tree")
     assert wr.apply(r) == "The sandbox checks pass now."
+    # The sweep looks in an empty launch folder of the test's own: the computer's own one
+    # (Haskap\j in %LOCALAPPDATA%) may hold what other runs' launches left.
+    monkeypatch.setattr(windows_jail, "scratch_root", lambda: tmp_path)
     assert wr.apply(wr.diagnose("", wr.SETUP_FAILED)).startswith("Cleaned up 0 earlier")
 
 
@@ -101,6 +105,7 @@ def test_its_hints_reach_fix_it_and_try_again_only_on_windows(monkeypatch):
 
     failure = {"reason": "Build failed.", "detail": "haskap: the Windows sandbox could not be "
                "made: access denied\nexited with status 125"}
+    monkeypatch.setattr(sys, "platform", "linux")      # off Windows (the tests run on it too)
     assert wr.hints(failure) == []
     monkeypatch.setattr(sys, "platform", "win32")
     got = wr.hints(failure)

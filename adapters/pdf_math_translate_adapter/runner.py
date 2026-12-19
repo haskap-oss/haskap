@@ -17,7 +17,10 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import sys
 from pathlib import Path
 
 from adapters._shared import model_env
@@ -233,11 +236,27 @@ def argos_ready(ctx) -> list[Path]:
                         if n.startswith(ARGOS_SET)) if p is not None]
 
 
+# Returns: The file:// address of folder ``path`` as Celery's file-system result backend reads
+#   it (all after "file://" is its path: on Windows file://C:/..., not file:///C:/...).
+def _file_url(path: Path) -> str:
+    return "file://" + path.as_posix() if sys.platform == "win32" else path.as_uri()
+
+
+# Lays pinned file ``target`` at ``link``, read-only: a link to it; on Windows, where a link
+#   needs the person's Developer Mode, a copy (made once; one of another size is made again).
+def place(link: Path, target: Path) -> None:
+    if sys.platform == "win32":
+        if not (link.is_file() and link.stat().st_size == target.stat().st_size):
+            shutil.copyfile(target, link)
+    elif not link.exists() and not link.is_symlink():
+        link.symlink_to(target)
+
+
 # Returns: argostranslate's variables for a run whose Argos packages are ``folders``, with
 #   each laid where argostranslate looks before it downloads one: the .argosmodel in its
 #   downloads cache (``cache``/argos-translate/downloads/, by the name it gives it), the
 #   MiniSBD model in its data folder's minisbd/ (``data``/argos-translate/minisbd/), as links
-#   to the pinned read-only files. Its package index is the pinned one in the installation
+#   to the pinned read-only files (place: copies on Windows). Its package index is the pinned one in the installation
 #   (a file: address, so nothing is fetched); its sentence splitter MiniSBD (its
 #   ARGOS_CHUNK_TYPE setting): its default, Stanza, fetches Stanza's resources.json from
 #   GitHub every time it starts.
@@ -249,9 +268,7 @@ def argos_env(ctx, folders, cache: Path, data: Path) -> dict[str, str]:
     for folder in folders:
         for f in sorted(Path(folder).glob("*.argosmodel")) + sorted(
                 (Path(folder) / "minisbd").glob("*.onnx")):
-            link = (downloads if f.suffix == ".argosmodel" else sbd) / f.name
-            if not link.exists() and not link.is_symlink():
-                link.symlink_to(f)
+            place((downloads if f.suffix == ".argosmodel" else sbd) / f.name, f)
     index = ctx.install_dir / ASSETS / ARGOS_INDEX
     return {"ARGOS_PACKAGE_INDEX": index.as_uri() + "/", "ARGOS_CHUNK_TYPE": "MINISBD",
             "XDG_DATA_HOME": str(data)}
@@ -281,7 +298,9 @@ class _Runner:
         out.mkdir(parents=True, exist_ok=True)
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         rehosted = ctx.entry.manifest.models.connections.get(ctx.connection) == "rehost"
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        from harness.entries import install
+
+        python = install.venv_python(ctx.install_dir / "venv")
         service, options = task_service(ctx, Path(task).read_text(encoding="utf-8"), bare)
         # A "--prompt <file>" names a file of the working copy; make it absolute so pdf2zh finds
         # it from the scratch it runs in.
@@ -309,9 +328,7 @@ class _Runner:
         }
         if argos:
             env.update(argos_env(ctx, argos, ctx.scratch / "cache", ctx.scratch / "data"))
-            env["PYTHONPATH"] += f":{ARGOS_SHIM}"
-        from harness.entries import install
-
+            env["PYTHONPATH"] += f"{os.pathsep}{ARGOS_SHIM}"
         interpreter = install.interpreter_root(ctx.install_dir)
         ro = [ctx.install_dir, ctx.entry.source_dir, ctx.workspace, *argos,
               *((ARGOS_SHIM,) if argos else ()), *((interpreter,) if interpreter else ())]
@@ -340,14 +357,12 @@ class _Runner:
         fonts = ctx.scratch / ".cache" / "babeldoc" / "fonts"
         fonts.mkdir(parents=True, exist_ok=True)
         for name in FONTS.values():
-            if not (fonts / name).exists():
-                (fonts / name).symlink_to(here / name)
+            place(fonts / name, here / name)
         # Its page's layout model where babeldoc's cache looks for it (its page loads it as it
         # starts, before --onnx is read): the same pinned file, by its own name.
         models = ctx.scratch / ".cache" / "babeldoc" / "models"
         models.mkdir(parents=True, exist_ok=True)
-        if not (models / LAYOUT).exists():
-            (models / LAYOUT).symlink_to(here / LAYOUT)
+        place(models / LAYOUT, here / LAYOUT)
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         from harness.entries import accounts
 
@@ -365,7 +380,9 @@ class _Runner:
                     raise ValueError(f"argos: names pairs such as en-de: {pair!r}")
                 argos_set(ctx, m.group(1), m.group(2))
         argos = argos_ready(ctx)
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        from harness.entries import install
+
+        python = install.venv_python(ctx.install_dir / "venv")
         api = getattr(getattr(ctx, "entry_point", None), "id", "") == API
         queue = ctx.scratch / "celery"
         argv = ((str(python), str(API_SHIM), str(queue), str(ctx.outputs_dir / "translations"))
@@ -377,7 +394,7 @@ class _Runner:
             "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONUNBUFFERED": "1", "XDG_CACHE_HOME": str(ctx.scratch / ".cache"),
             # Its source, and Haskap's argotranslate module for its Argos translator.
-            "PYTHONPATH": f"{ctx.entry.source_dir}:{ARGOS_SHIM}",
+            "PYTHONPATH": f"{ctx.entry.source_dir}{os.pathsep}{ARGOS_SHIM}",
             "HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1",
             "GRADIO_ANALYTICS_ENABLED": "False",
             **model_env.for_manifest(ctx, model=bare),
@@ -386,12 +403,10 @@ class _Runner:
             # Its API's queue and results (its CELERY_BROKER and CELERY_RESULT settings):
             # Celery's file-system transport and result backend, in the run's scratch.
             **({"CELERY_BROKER": "filesystem://",
-                "CELERY_RESULT": (queue / "results").as_uri()} if api else {}),
+                "CELERY_RESULT": _file_url(queue / "results")} if api else {}),
         }
         if api:
             (queue / "results").mkdir(parents=True, exist_ok=True)
-        from harness.entries import install
-
         interpreter = install.interpreter_root(ctx.install_dir)
         ro = [ctx.install_dir, ctx.entry.source_dir, ARGOS_SHIM, *argos,
               *((API_SHIM.parent,) if api else ()), *((interpreter,) if interpreter else ())]

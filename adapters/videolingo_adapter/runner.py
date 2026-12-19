@@ -49,11 +49,13 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 
 import yaml
 
 from adapters._shared import grant_env, pinned_files
+from adapters._shared.jail_path import jail_path
 from adapters.kokoro_onnx_adapter import runner as kokoro
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -610,8 +612,27 @@ def make_copy(ctx, dest: Path) -> None:
         if (ctx.entry.source_dir / "docs" / name).is_file():
             shutil.copyfile(ctx.entry.source_dir / "docs" / name, dest / "docs" / name)
     for name in CJK_FONTS:
-        (dest / "fonts" / name).symlink_to(pinned_files.path_of(ctx.entry, ctx.install_dir,
-                                                                name))
+        link(dest / "fonts" / name, pinned_files.path_of(ctx.entry, ctx.install_dir, name))
+
+
+# Makes ``at`` a symbolic link to ``target``. On Windows, where a symbolic link needs an
+#   administrator or Developer Mode, a folder is a junction to it and a file a copy of it (never
+#   a hard link: the access list the jail is given on the run's scratch folder would then be the
+#   installation's file's too).
+def link(at: Path, target: Path) -> None:
+    if sys.platform != "win32":
+        at.symlink_to(target)
+    elif target.is_dir():
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(at))
+    else:
+        shutil.copyfile(target, at)
+
+
+# Returns: Program ``name`` of the pinned FFmpeg in ``folder`` (ffmpeg.exe on Windows).
+def ffmpeg_program(folder: Path, name: str) -> Path:
+    return folder / (name + ".exe" if sys.platform == "win32" else name)
 
 
 class _Runner:
@@ -679,7 +700,7 @@ class _Runner:
         if not (install / DEMUCS_WEIGHTS).is_file():
             missing.append("Demucs' htdemucs weights")
         ffmpeg_dir = install / "ffmpeg" / "bin"
-        if why or missing or not (ffmpeg_dir / "ffprobe").is_file():
+        if why or missing or not ffmpeg_program(ffmpeg_dir, "ffprobe").is_file():
             raise ValueError(why or f"its installation lacks {missing or 'FFmpeg'} (harness "
                              f"entries install {ctx.entry.id})")
         app = ctx.scratch / "videolingo"
@@ -697,7 +718,7 @@ class _Runner:
                                  ("Qwen3-ForcedAligner-0.6B",
                                   install / "models" / "Qwen3-ForcedAligner-0.6B")):
                 if not (models / name).exists():
-                    (models / name).symlink_to(target)
+                    link(models / name, target)
             settings = {**settings, "model_dir": models}
             extra_ro = [*extra_ro, larger]
         spacy_dir = None
@@ -725,27 +746,34 @@ class _Runner:
         fd = os.open(conf, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as out:
             out.write(config_yaml(ctx.entry.source_dir, ctx, bare, settings, install))
-        python = install / "venv" / "bin" / "python"
+        python = entry_install.venv_python(install / "venv")
         argv = [str(python), "-m", "haskap_videolingo_run", "--app", str(app),
                 "--kokoro-model", str(pinned_files.path_of(ctx.entry, install, kokoro.MODEL)),
                 "--kokoro-voices", str(pinned_files.path_of(ctx.entry, install,
                                                             kokoro.VOICES)),
-                "--ffmpeg", str(ffmpeg_dir / "ffmpeg"), "--port", str(LOOP_PORT),
+                "--ffmpeg", str(ffmpeg_program(ffmpeg_dir, "ffmpeg")), "--port", str(LOOP_PORT),
                 "--api-port", str(API_PORT), "--proxy-port", str(ctx.proxy_port),
                 "--outputs", str(ctx.outputs_dir),
                 "--summary", str(ctx.outputs_dir / SUMMARY), *mode_argv]
         cache = ctx.scratch / "cache"
         # Demucs' weights where torch hub looks first (its cache's checkpoints), never fetched.
+        # (On Windows that folder is a junction to the pinned weights' own folder, which holds
+        # nothing else: no copy of them for each run.)
         hub = cache / "torch" / "hub" / "checkpoints"
-        hub.mkdir(parents=True, exist_ok=True)
-        if not (hub / DEMUCS_WEIGHTS.name).exists():
-            (hub / DEMUCS_WEIGHTS.name).symlink_to(install / DEMUCS_WEIGHTS)
+        if sys.platform == "win32":
+            hub.parent.mkdir(parents=True, exist_ok=True)
+            if not hub.exists():
+                link(hub, (install / DEMUCS_WEIGHTS).parent)
+        else:
+            hub.mkdir(parents=True, exist_ok=True)
+            if not (hub / DEMUCS_WEIGHTS.name).exists():
+                (hub / DEMUCS_WEIGHTS.name).symlink_to(install / DEMUCS_WEIGHTS)
         env = {
             "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "dumb", "NO_COLOR": "1",
-            "PATH": f"{ffmpeg_dir}:{python.parent}:/usr/bin:/bin",
+            "PATH": jail_path(ffmpeg_dir, python.parent),
             "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
-            "PYTHONPATH": ":".join([str(HERE / "shim"), str(INJAIL),
+            "PYTHONPATH": os.pathsep.join([str(HERE / "shim"), str(INJAIL),
                                     *([str(spacy_dir)] if spacy_dir else [])]),
             "XDG_CACHE_HOME": str(cache), "MPLCONFIGDIR": str(cache / "matplotlib"),
             "NUMBA_CACHE_DIR": str(cache / "numba"), "TORCH_HOME": str(cache / "torch"),
@@ -763,7 +791,10 @@ class _Runner:
             # it allows: no pip in its installation, and no index, so the pinned one is kept.
             "PIP_NO_INDEX": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1",
         }
-        from harness.entries import install as entry_install
+        if sys.platform == "win32":
+            # Its logs and files are UTF-8 (rich's output, its subtitles), not the code page
+            # Windows would give a pipe or a file.
+            env["PYTHONUTF8"] = "1"
 
         interpreter = entry_install.interpreter_root(install)
         ro = [install, ctx.entry.source_dir, HERE / "shim", INJAIL, ctx.workspace, *extra_ro,

@@ -80,6 +80,18 @@ install:
         unpack: tar.xz
         to: node
         strip: 1
+    # Windows x64: nodejs.org's zip of the same release (sha256 from its SHASUMS256.txt), npm
+    # and npx its own npm.cmd and npx.cmd (their PowerShell scripts left out, so a host's
+    # PowerShell runs them whatever its execution policy; corepack and the setup scripts too).
+    windows-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+        sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+        size: 37618919
+        unpack: zip
+        to: node
+        strip: 1
+        skip: ["*/*.ps1", "*/corepack*", "*/install_tools.bat", "*/nodevars.bat",
+               "*/node_modules/corepack/*"]
 pack:
   hosts: [claude-code, codex, opencode]
   skills:
@@ -93,10 +105,17 @@ pack:
     - {name: slides, path: .claude/skills/slides, risk: R0}
     # shadcn's CLI, fetched from the npm registry at run time, adds components.
     - {name: ui-styling, path: .claude/skills/ui-styling, risk: R1}
-  tools:
-    node: node/bin/node
-    npm: node/lib/node_modules/npm/bin/npm-cli.js
-    npx: node/lib/node_modules/npm/bin/npx-cli.js
+  # Node and npm, first on its host's PATH (on Windows node.exe, and npm's own npm-cli.js and
+  # npx-cli.js, which a host runs through programs of their names:
+  # broker._windows_tool_programs).
+  platform_tools:
+    linux-x64: &unix_tools {node: node/bin/node, npm: node/lib/node_modules/npm/bin/npm-cli.js,
+                            npx: node/lib/node_modules/npm/bin/npx-cli.js}
+    linux-arm64: *unix_tools
+    darwin-arm64: *unix_tools
+    darwin-x64: *unix_tools
+    windows-x64: {node: node/node.exe, npm: node/node_modules/npm/bin/npm-cli.js,
+                  npx: node/node_modules/npm/bin/npx-cli.js}
   python: venv
   # design's Gemini pictures through Haskap's proxy, on the run's Gemini connection.
   tool_routes:
@@ -127,8 +146,8 @@ compute:
   local: true
   machine: true
   # No macOS Intel wheels: cryptography publishes macOS wheels for Apple
-  # silicon only.
-  platforms: [linux-x64, linux-arm64, darwin-arm64]
+  # silicon only. Windows x64: every wheel of its lock has a win_amd64 build (or is pure).
+  platforms: [linux-x64, linux-arm64, darwin-arm64, windows-x64]
   gpu: none
   memory_mb: 2048
 controls:

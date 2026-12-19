@@ -11,7 +11,11 @@
 #   provider's address (``ai``) is allowed: what the run's code spends on it is billed to that
 #   key, outside Haskap's spending cap and records, and its Start says so; Haskap's own agents
 #   still reach models only through the connected models.
-#   Kept as the entries' accounts are (harness.entries.accounts): one JSON file in the settings
+# Used by: harness.ui.run_keys_routes, harness.ui.plan_runs, harness.host.run_key_files,
+#   harness.host.graph, harness.host.cli, harness.checks.secrets, harness.runtime.sandbox,
+#   harness.record.redaction, harness.haskap_agents.planner, tests/runtime/test_run_keys.py,
+#   tests/host/test_run_keys_in_runs.py, tests/ui/test_run_keys_ui.py.
+# Kept as the entries' accounts are (harness.entries.accounts): one JSON file in the settings
 #   folder, written atomically with mode 0600 in a 0700 directory under a file lock, hidden from
 #   every sandbox (harness.runtime.sandbox.secret_paths), and scrubbed from what pages show
 #   (harness.record.redaction.known_secrets). Nothing here logs or prints a value; the page is
@@ -37,7 +41,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import re
@@ -46,6 +49,7 @@ import time
 from pathlib import Path
 
 from harness.paths import config_dir, guard_write
+from harness.runtime import file_lock
 from harness.ui.words import tr
 
 # The name a key is read by: an environment variable's.
@@ -81,12 +85,12 @@ def _write(keys: dict) -> None:
     os.chmod(path.parent, 0o700)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump({"version": 1, "keys": keys}, fh, indent=1, sort_keys=True)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -97,13 +101,13 @@ def _locked():
     lock = store_path().with_suffix(".lock")
     guard_write(lock)
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock, "a") as fh:
+    with open(lock, "a", encoding="utf-8") as fh:
         os.chmod(lock, 0o600)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # Returns: Whether ``host`` is a model provider's (harness.entries.manifest.MODEL_HOSTS).

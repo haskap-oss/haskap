@@ -24,11 +24,16 @@ from harness.host import graph
 from harness.host import workflow as hw
 from harness.record import events
 from harness.record.audit import AuditLog
+from harness.runtime import socket_path
 from tests.entries.test_manifest_and_registry import COMMIT, _m
 from tests.entries.test_run_entry import ECHO, RUNNER, _bwrap_works, _Model
 
 pytestmark = pytest.mark.skipif(not _bwrap_works(),
                                 reason="bubblewrap cannot start a sandbox here")
+
+
+# The stand-in entry's platforms: this one (a manifest that names none is not for Windows).
+HERE = {"compute": {"platforms": [install.platform_key()]}}
 
 
 # A risk checker that allows every command but one deleting everything.
@@ -49,12 +54,12 @@ def test_an_entry_node_runs_in_its_own_jail_under_the_runs_controls(tmp_path, mo
     ad = co / "adapters" / "echo_agent_adapter"
     ad.mkdir(parents=True)
     shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared")
-    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
-    (ad / "manifest.yaml").write_text(yaml.safe_dump(_m()))
-    (ad / "runner.py").write_text(RUNNER)
+    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}), encoding="utf-8")
+    (ad / "manifest.yaml").write_text(yaml.safe_dump(_m(**HERE)), encoding="utf-8")
+    (ad / "runner.py").write_text(RUNNER, encoding="utf-8")
     src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
-    (src / "echo_agent.py").write_text(ECHO)
+    (src / "echo_agent.py").write_text(ECHO, encoding="utf-8")
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
                           licence="MIT", imported="2026-11-13")
     inst = tmp_path / "inst"
@@ -68,7 +73,7 @@ def test_an_entry_node_runs_in_its_own_jail_under_the_runs_controls(tmp_path, mo
     run_dir = root / "host-jail"
     audit = AuditLog(root, "host-jail")
     b = broker.Broker(Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp")) / broker.SOCKET_NAME,
-                      private_tmp=Path("/tmp"), writable=[run_dir / graph.HOST_DIR],
+                      private_tmp=Path(socket_path.SHORT_DIR), writable=[run_dir / graph.HOST_DIR],
                       base=co).start()
     monkeypatch.setenv(broker.SOCKET_ENV, str(b.path))
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _Model)
@@ -103,7 +108,7 @@ def test_an_entry_node_runs_in_its_own_jail_under_the_runs_controls(tmp_path, mo
     started = next(e for e in evs if isinstance(e, events.AdapterStarted))
     assert started.state == "echo" and started.ticket_id == "host-jail"
     result = graph.Host(run).results()["echo"]
-    report = (run_dir / result["outputs"][0]["path"]).read_text()
+    report = (run_dir / result["outputs"][0]["path"]).read_text(encoding="utf-8")
     assert result["outputs"][0]["path"].startswith("host/nodes/echo-1/")
     assert "answer: hello from model" in report and "rm: False" in report
     assert "direct: blocked" in report

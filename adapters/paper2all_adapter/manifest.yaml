@@ -127,14 +127,16 @@ install:
     file: TERMS.txt
     sha256: 27590aa84038ff7b4430e5af950023a77057e4183d77f2194f730a9c9da3d7bb
   release:
-    # Paper2All at its pinned commit: GitHub's archive of it, from its own repository.
-    linux-x64:
+    # Paper2All at its pinned commit: GitHub's archive of it, from its own repository (the same
+    # archive on Windows).
+    linux-x64: &paper2all-archive
       url: https://codeload.github.com/YuhangChen1/Paper2All/tar.gz/0639654f6dc023c0372de5e7f0484e03e5b25c25
       sha256: 0ab9c01ea8d12bb153dabfff6d60b77b176a77e1ea8d956e4252bccb6ce9d530
       size: 571238623
       unpack: tar.gz
       to: paper2all
       strip: 1
+    windows-x64: *paper2all-archive
   program: bin/paper2all
   # Its Python environment (Python 3.11, as its README makes it): its freeze, every wheel by
   # its hash, with its packages published only as source built at install (requirements.in
@@ -421,6 +423,65 @@ install:
         size: 105788305
         unpack: zip
         to: browsers/chromium_headless_shell-1161
+    windows-x64:
+      # LibreOffice 26.8.2, The Document Foundation's own Windows build, published for Windows
+      # only as a Windows Installer package: unpacked by the pinned lessmsi in Windows' sandbox,
+      # never installed and none of its actions run (unpack: msi), as Anthropic Skills lays it
+      # out: its program folder, its fonts in its own font folder and the Visual C++ runtime's
+      # x64 build (not the ARM64 one the package names *.duplicate1) beside the program.
+      - url: &libreoffice-msi https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/win/x86_64/LibreOffice_26.8.2.2_Win_x86-64.msi
+        sha256: &libreoffice-msi-sha ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a
+        size: 375934976
+        unpack: msi
+        to: libreoffice
+        strip: 1
+        only: [LibreOffice]
+      - url: *libreoffice-msi
+        sha256: *libreoffice-msi-sha
+        size: 375934976
+        unpack: msi
+        to: libreoffice/share/fonts/truetype
+        strip: 1
+        only: [Fonts]
+      - url: *libreoffice-msi
+        sha256: *libreoffice-msi-sha
+        size: 375934976
+        unpack: msi
+        to: libreoffice/program
+        strip: 1
+        only: [System64]
+        skip: ["*.duplicate1"]
+      # poppler-windows 26.09.0: Poppler's Windows build (pdftoppm, pdfinfo), its libraries
+      # beside it, the one pdf2image's README names for Windows.
+      - url: https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip
+        sha256: 7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0
+        size: 43709956
+        unpack: zip
+        to: poppler
+        strip: 1
+        only: [poppler-26.09.0/Library/bin, poppler-26.09.0/share/poppler]
+      # Tectonic 0.17.0's own Windows build (the sha256 Academic Research Skills pins).
+      - url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-pc-windows-msvc.zip
+        sha256: f61ce51f0b0ade1015b7de7ef368541c5424e9756ecbd0d7af97d6d48030845f
+        size: 21060223
+        unpack: zip
+        to: tectonic
+      # FFmpeg and FFprobe 9.0.2: portable-ffmpeg-full 0.5.0's Windows wheel.
+      - url: https://files.pythonhosted.org/packages/fa/30/f905280d9de37b5bf8d89dced7721b41685d5b7a137d7ea862d0483493dd/portable_ffmpeg_full-0.5.0-py3-none-win_amd64.whl
+        sha256: cfeb70fbde4582cef12b930ba5fa6cba10657c3bf23a1b36f0baeee089fc0c64
+        size: 61834962
+        unpack: zip
+        member: portable_ffmpeg_full/ffmpeg.tar.xz
+        to: ffmpeg/bin
+        only: [ffmpeg.exe, ffprobe.exe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+      # Chromium Headless Shell 134.0.6998.35 for Windows, the same revision 1161 its
+      # Playwright 1.51.0 pins, from the address Playwright downloads it from, by the sha256
+      # it had when pinned (2026-12-17).
+      - url: https://cdn.playwright.dev/dbazure/download/playwright/builds/chromium/1161/chromium-headless-shell-win64.zip
+        sha256: 8d92317af8a3ed047d73c0d00dc5c68397236ed09f247d9a2bc6ae1475d5fbc4
+        size: 92020804
+        unpack: zip
+        to: browsers/chromium_headless_shell-1161
   builds:
     linux-x64:
       # Haskap's layout and launcher for Paper2All, written into the installation (no network,
@@ -517,6 +578,80 @@ install:
               chmod 755 '{install}/bin/paper2video'
         makes: [bin/paper2all, bin/paper2video, paper2all/AutoPR, hf/hub/models--ds4sd--docling-models/refs/v2.1.0,
                 easyocr/user_network]
+    windows-x64:
+      # The same layout and launchers for Windows, in BusyBox's sh: no program in Windows'
+      # sandbox may make a link, so AutoPR is copied to the root where pipeline_all.py runs it
+      # from, and the launchers are Python programs (a pack's #! python3 tool runs on its own
+      # environment's Python there: harness.entries.packs.windows_command) that copy the whole
+      # tree into ~/Paper2All once, its example data with it.
+      - name: Paper2All layout and launcher
+        source: paper2all
+        steps:
+          - - sh
+            - -c
+            - |
+              set -e
+              cp -r '{install}/paper2all/paper2all/AutoPR' '{install}/paper2all/AutoPR'
+              r='{install}/hf/hub/models--ds4sd--docling-models'
+              mkdir -p "$r/refs"
+              printf %s 36bebf56681740529abd09f5473a93a69373fbf0 > "$r/refs/v2.1.0"
+              mkdir -p '{install}/easyocr/user_network' '{install}/bin'
+              cat > '{install}/bin/paper2all' <<'EOF'
+              #!/usr/bin/env python3
+              # Haskap's launcher for Paper2All on Windows (adapters/paper2all_adapter/manifest.yaml).
+              # Paper2All writes into its own tree as it runs, so it runs from a copy in
+              # ~/Paper2All, made once from the installation, on its environment's Python (this
+              # one). Its example data is copied too: Windows' sandbox lets no program make a link.
+              #   paper2all --where      make the copy and print where it is
+              #   paper2all <options>    run pipeline_all.py there with those options
+              import os
+              import shutil
+              import subprocess
+              import sys
+              from pathlib import Path
+
+              inst = Path(__file__).resolve().parent.parent
+              tree = Path.home() / "Paper2All"
+              done = tree / ".haskap-copied"
+
+
+              # Returns: ``path`` in Windows' long form, so its poster data's long names copy
+              # where long paths are not turned on (as it is elsewhere).
+              def long(path: Path) -> str:
+                  return "\\\\?\\" + str(path.resolve()) if os.name == "nt" else str(path)
+
+
+              if not done.is_file():
+                  shutil.copytree(long(inst / "paper2all"), long(tree), dirs_exist_ok=True,
+                                  copy_function=shutil.copyfile)
+                  done.write_text("", encoding="utf-8")
+              args = sys.argv[1:]
+              if not args or args == ["--where"]:
+                  print(tree)
+                  sys.exit(0)
+              env = dict(os.environ)
+              # pipeline_all.py starts each module with `python` (its environment's, first on
+              # the PATH) and AutoPR as `python pragent/run.py`, whose imports of pragent.* need
+              # AutoPR's folder on the path.
+              env["PATH"] = os.pathsep.join([str(Path(sys.executable).parent), env.get("PATH", "")])
+              env["PYTHONPATH"] = os.pathsep.join(
+                  [str(tree / "AutoPR"), *([env["PYTHONPATH"]] if env.get("PYTHONPATH") else [])])
+              sys.exit(subprocess.run([sys.executable, "pipeline_all.py", *args], cwd=tree,
+                                      env=env, check=False).returncode)
+              EOF
+              cat > '{install}/bin/paper2video' <<'EOF'
+              #!/usr/bin/env python3
+              # Haskap's launcher for Paper2Video on Windows (adapters/paper2all_adapter/manifest.yaml):
+              # its environment (Python 3.10, PyTorch for CUDA, WhisperX) is installed on Linux
+              # with an NVIDIA GPU, where its cursor step runs.
+              import sys
+
+              print("Paper2Video's environment is installed only on Linux with an NVIDIA GPU.",
+                    file=sys.stderr)
+              sys.exit(3)
+              EOF
+        makes: [bin/paper2all, bin/paper2video, paper2all/AutoPR, hf/hub/models--ds4sd--docling-models/refs/v2.1.0,
+                easyocr/user_network]
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -533,15 +668,25 @@ pack:
         your ElevenLabs account for its narration; its talking head (Hallo2) is not installed.
   tools:
     paper2all: bin/paper2all
-    # Its README's system programs: LibreOffice (its poster's rendering) and Poppler (pdf2image).
-    soffice: libreoffice/program/soffice
-    pdftoppm: poppler/usr/bin/pdftoppm
-    pdfinfo: poppler/usr/bin/pdfinfo
-    # Paper2Video's launcher and programs (Tectonic for its slides, FFmpeg for its video).
+    # Paper2Video's launcher.
     paper2video: bin/paper2video
-    tectonic: tectonic/tectonic
-    ffmpeg: ffmpeg/bin/ffmpeg
-    ffprobe: ffmpeg/bin/ffprobe
+  # Its README's system programs, each platform's build: LibreOffice (its poster's rendering)
+  # and Poppler (pdf2image); and Paper2Video's (Tectonic for its slides, FFmpeg for its video).
+  platform_tools:
+    linux-x64:
+      soffice: libreoffice/program/soffice
+      pdftoppm: poppler/usr/bin/pdftoppm
+      pdfinfo: poppler/usr/bin/pdfinfo
+      tectonic: tectonic/tectonic
+      ffmpeg: ffmpeg/bin/ffmpeg
+      ffprobe: ffmpeg/bin/ffprobe
+    windows-x64:
+      soffice: libreoffice/program/soffice.exe
+      pdftoppm: poppler/Library/bin/pdftoppm.exe
+      pdfinfo: poppler/Library/bin/pdfinfo.exe
+      tectonic: tectonic/tectonic.exe
+      ffmpeg: ffmpeg/bin/ffmpeg.exe
+      ffprobe: ffmpeg/bin/ffprobe.exe
   # Its Python 3.11 environment, first on its host's PATH: `python` is the one its programs
   # run on (pipeline_all.py starts each module with `python`).
   python: venv
@@ -607,6 +752,10 @@ network:
   hosts: [api.elevenlabs.io, relay.fullyjustified.net, data1b.fullyjustified.net]
 sandbox:
   workspace: rw
+  # On Windows LibreOffice names its own pipe (\\.\pipe\OSL_PIPE_...) and finds each
+  # folder's name as it is written by searching the folder above it for it.
+  windows_pipes: true
+  windows_lists_above: true
 notices:
   - >-
     Paper2All has no licence: its authors have given no one permission to use, change or share
@@ -615,7 +764,7 @@ notices:
 compute:
   local: true
   machine: true
-  platforms: [linux-x64]
+  platforms: [linux-x64, windows-x64]
   # docling, EasyOCR and PyTorch on the CPU; on an NVIDIA GPU when this computer has one.
   gpu: optional
   # Its README's 16 GB for a paper's parsing and layout models.

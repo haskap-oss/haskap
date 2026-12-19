@@ -18,7 +18,7 @@ _CHECK_LOCK = threading.Lock()
 
 def enabled() -> bool:
     try:
-        raw = json.loads((private_json.config_dir() / SETTINGS_FILE).read_text())
+        raw = json.loads((private_json.config_dir() / SETTINGS_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return True
     return raw.get("enabled") is not False if isinstance(raw, dict) else True

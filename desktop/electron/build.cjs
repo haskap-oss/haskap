@@ -1,7 +1,8 @@
 'use strict';
 // Packaging is native to each target runner. It never starts Haskap's backend.
-// On macOS the app also carries its own pinned Python and locked packages (staged/runtime,
-// stage_runtime.py --runtime), checked against their manifest after packing (after_pack.cjs).
+// On macOS and Windows the app also carries its own pinned Python and locked packages
+// (staged/runtime, stage_runtime.py --runtime / --windows-runtime), checked against their
+// manifest after packing (after_pack.cjs).
 const path=require('node:path'),fs=require('node:fs'),{spawnSync}=require('node:child_process');const {findPython}=require('./runtime.cjs');
 const TARGETS=['stage','pack','macos','windows','linux'],ARCHES=['x64','arm64'];
 // Windows/Linux packages are built per architecture (x64 or arm64; default: this machine's).
@@ -36,12 +37,14 @@ function windowsBuildConfig(projectDir=__dirname){
 function releaseFlags(target,env=process.env){
   return target==='macos'&&env.HASKAP_NOTARIZE==='1'?['--config.mac.notarize=true']:[];
 }
-// The Windows installer carries its own pinned Python (staged/runtime, packaged as
-// resources/runtime) so the Docker launcher runs without a separately installed Python.
-// The staged interpreter is executed once as a check only when this machine runs its architecture.
-function windowsRuntimeFlags(target,arch,hostArch=process.arch){
-  if(target!=='windows')return[];
-  return['--windows-runtime','win32-'+arch,...(arch===hostArch?[]:['--no-run-check'])];
+// The Windows installer carries its own pinned Python and Haskap's locked packages
+// (staged/runtime, packaged as resources/runtime), which the native Windows backend runs on, so
+// nobody installs Python, Docker, WSL or a VM. Its interpreter is x64 for both architectures
+// (stage_runtime.py WINDOWS_PINS), so it runs its checks on an x64 or an Arm build computer.
+// A stage or pack on Windows stages it too, so a development build (npm start) runs on it.
+function windowsRuntimeFlags(target,arch,platform=process.platform){
+  if(target!=='windows'&&!(platform==='win32'&&['stage','pack'].includes(target)))return[];
+  return['--windows-runtime','win32-'+arch];
 }
 // The desktop icons (build/icon.png, the Linux package and window icon; build/icon.icns;
 // desktop/windows/icon.ico) and the startup page's logo (startup/assets/haskap-oss.svg) are
@@ -59,9 +62,9 @@ function brandPython(root=path.resolve(__dirname,'..','..'),platform=process.pla
 // native/*/target/release (harness.runtime.execve_guard.binary). A project whose Cargo.toml
 // names its systems ([package.metadata.haskap] platforms = ["linux", "macos", "windows"]) is
 // built only on those: native/exec_guard, the exec check's supervisor, is Linux's alone (the
-// Mac app refuses an entry that needs the exec check, and Windows runs Haskap's Linux backend in
-// its Docker engine from the staged source, whose image builds the Linux binaries itself:
-// desktop/windows/backend/Dockerfile).
+// Mac app refuses an entry that needs the exec check, Windows checks each program with its own
+// launcher, harness/runtime/windows_exec_guard.py, and the opt-in Docker backend's image builds
+// the Linux binaries itself: desktop/windows/backend/Dockerfile).
 const PLATFORM_NAMES={linux:'linux',darwin:'macos',win32:'windows'};
 // Returns: {name, platforms (null: every system), bins} read from a Cargo.toml's text.
 function cargoProject(text,folder){

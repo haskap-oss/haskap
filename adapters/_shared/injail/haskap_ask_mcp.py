@@ -5,7 +5,8 @@
 #   harness.entries.ask_person) and returns when the person has answered on the run page, the
 #   question's time ran out, or the run is ending. Run with `--ask` it is the same as a
 #   command, for an entry's own program with no MCP client: the answer on standard output.
-#   Nothing here reaches the network.
+#   Nothing here reaches the network. On Windows it first closes itself to its jail's other
+#   programs (private), as the agent starting it may pass it the run's grant.
 # Used by: adapters/_shared/ask_tool.py (named to Claude Code, Codex, OpenCode and Hermes Agent
 #   as their MCP server "haskap-ask"), entries' shims that ask through it as a command.
 #   Standard library only, run with the system python and -I.
@@ -16,8 +17,14 @@
 
 import json
 import os
-import socket
 import sys
+
+# Haskap's sockets through socket.AF_UNIX, or Winsock's on Windows (unix_client.py).
+try:
+    from . import unix_client
+except ImportError:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))     # python -I leaves it out
+    import unix_client
 
 PROTOCOL = "2025-06-18"
 
@@ -58,8 +65,7 @@ def ask(question: str, choices=None, other: bool = True) -> dict:
         return {"answered": False, "why": "this run has no way to ask the person"}
     doc = {"op": "ask", "question": question, "choices": choices or [], "other": other}
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.connect(path)
+        with unix_client.connect(path) as s:
             s.sendall(json.dumps(doc).encode() + b"\n")
             data = b""
             while b"\n" not in data:
@@ -169,5 +175,23 @@ def command(argv: list[str]) -> int:
     return 3
 
 
+# On Windows, closes this process to the other programs of its jail first: the agent that starts
+# it may pass it the run's grant in its environment, which a Windows process of a container
+# could otherwise read from its memory (confine.protect_process). Returns: whether it may go on.
+def private() -> bool:
+    if sys.platform != "win32":
+        return True
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))     # python -I leaves it out
+    import confine
+
+    if confine.protect_process():
+        return True
+    sys.stderr.write("haskap_ask_mcp: could not close this program to its jail's other programs, "
+                     "which could read what it holds; not started\n")
+    return False
+
+
 if __name__ == "__main__":
+    if not private():
+        sys.exit(2)
     sys.exit(command(sys.argv[1:]) if "--ask" in sys.argv[1:] else serve())

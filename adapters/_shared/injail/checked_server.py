@@ -15,6 +15,8 @@
 #   says so on its standard error and the server still runs, confined.
 #   Fails closed as the checked shell does: no risk socket, no answer, a refusal, or no command
 #   line runs nothing (exit 126).
+#   On Windows the server runs in the pinned BusyBox's sh as the checked shell's lines do
+#   (checked_shell.shell_argv and run), and is not marked (no seccomp there).
 # Used by: the program adapters/roo_cli_adapter/runner.py writes (write_checked_server), and
 #   the one adapters/_shared/host_agents.py writes (write_checked_server: a hosted Claude Code's
 #   project MCP servers, injail/claude_project_mcp.py), inside the entry's jail. Standard library only; imports nothing from Haskap but what is beside it.
@@ -78,9 +80,8 @@ def main(args: list[str]) -> int:
         sys.stderr.write(f"Haskap's safety check refused this server's command: "
                          f"{reason or 'no reason given'}\n")
         return checked_shell.REFUSED
-    bash = next((b for b in checked_shell.BASH if os.path.isfile(b) and os.access(b, os.X_OK)),
-                None)
-    if bash is None:
+    shell = checked_shell.shell_argv(line, args[at + 1:])
+    if shell is None:
         sys.stderr.write("Haskap's checked server found no bash to run the server in.\n")
         return checked_shell.REFUSED
     env = confine.without_loader_env(confine.without_client_only(os.environ))
@@ -94,8 +95,7 @@ def main(args: list[str]) -> int:
         sys.stderr.write("Haskap could not mark this server for its exec check (this kernel "
                          "has no seccomp filters): the programs it starts are not checked one "
                          "by one; it runs confined, without the grant.\n")
-    os.execve(bash, [bash, "--noprofile", "--norc", "-c", line, *args[at + 1:]], env)
-    return checked_shell.REFUSED  # not reached
+    return checked_shell.run(shell, env)
 
 
 if __name__ == "__main__":

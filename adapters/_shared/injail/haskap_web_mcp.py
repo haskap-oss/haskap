@@ -13,7 +13,8 @@
 # the jail), and HASKAP_SEARCH_TOKEN (the run's grant). Asked with `save_as`, `fetch` also
 # writes the page as served (its HTML) to that file in the working folder and its headers
 # beside it (<save_as>.headers.json), for a checker that reads a saved page (an SEO pack's
-# scripts in their --file mode); a path outside the working folder is refused.
+# scripts in their --file mode); a path outside the working folder is refused. On Windows it
+# closes its own process first (confine.not_dumpable), so no command reads the grant from it.
 
 import json
 import os
@@ -157,6 +158,14 @@ def answer(msg: dict):
 
 
 def main() -> int:
+    if sys.platform == "win32":
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import confine
+
+        if not confine.not_dumpable():
+            sys.stderr.write("Haskap could not close its web tools' process to the run's "
+                             "commands; they are not started.\n")
+            return 65
     for line in sys.stdin:
         line = line.strip()
         if not line:

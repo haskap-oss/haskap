@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -81,19 +83,19 @@ def test_it_is_its_own_repository_at_its_release_with_its_requirements_locked():
     record = upstream.read_record(e.source_dir)
     assert record["commit"] == m.upstream.commit and "paths" not in record
     asked = [ln.split("#")[0].strip() for ln in
-             (e.source_dir / "requirements.txt").read_text().splitlines()]
+             (e.source_dir / "requirements.txt").read_text(encoding="utf-8").splitlines()]
     asked = [a for a in asked if a]
     assert asked == ["gpt-researcher>=0.12.16", "python-dotenv", "mcp>=1.6.0",
                      "fastapi>=0.103.1", "uvicorn>=0.23.2", "pydantic>=2.3.0", "loguru>=0.7.0"]
-    lock = (e.adapter_dir / "requirements.lock").read_text()
+    lock = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     for name in ("gpt-researcher==0.17.0", "mcp==1.30.0", "python-dotenv==", "loguru==",
                  "fastapi==", "uvicorn==", "langchain-openai=="):
         assert f"\n{name}" in lock, name
     assert "--hash=sha256:01a230e487b24c36810fedf6f02555fb410cc6f46a1288c9940a42333ca2be7c" \
         in lock
     gptr = registry.get("gpt-researcher")
-    assert (e.adapter_dir / "source-builds.txt").read_text().splitlines()[-3:] == (
-        gptr.adapter_dir / "source-builds.txt").read_text().splitlines()[-3:]
+    assert (e.adapter_dir / "source-builds.txt").read_text(encoding="utf-8").splitlines()[-3:] == (
+        gptr.adapter_dir / "source-builds.txt").read_text(encoding="utf-8").splitlines()[-3:]
     assert m.install.source_builds == "source-builds.txt"
 
 
@@ -103,7 +105,7 @@ def test_its_tools_are_exactly_those_upstream_registers():
     assert srv.command == "venv/bin/python"
     assert srv.args == ("-I", "{adapter}/shim/haskap_gptr_mcp.py", "{source}")
     assert srv.tools == TOOLS and srv.code_tools == {}
-    code = (e.source_dir / "server.py").read_text()
+    code = (e.source_dir / "server.py").read_text(encoding="utf-8")
     assert tuple(re.findall(r"@mcp\.tool\(\)\s+async def (\w+)\(", code)) == TOOLS
     assert srv.env["LANGSMITH_TRACING"] == "false"
 
@@ -122,7 +124,7 @@ def test_its_route_account_and_hosts_are_gpt_researchers_defaults():
     assert m.accounts == ("tavily",) and m.account_use["tavily"].required
     assert [f.env for f in accounts.ACCOUNTS["tavily"].fields] == ["TAVILY_API_KEY"]
     assert m.network.hosts == ("api.tavily.com",) and m.network.web == "public"
-    example = (e.source_dir / ".env.example").read_text()
+    example = (e.source_dir / ".env.example").read_text(encoding="utf-8")
     assert "TAVILY_API_KEY" in example and "OPENAI_API_KEY" in example
 
 
@@ -130,8 +132,10 @@ def test_its_route_account_and_hosts_are_gpt_researchers_defaults():
 
 def _installed(tmp_path: Path, monkeypatch) -> Path:
     inst = tmp_path / "inst"
-    (inst / "venv" / "bin").mkdir(parents=True)
-    (inst / "venv" / "bin" / "python").write_bytes(b"#!/bin/sh\n")
+    # Its environment's interpreter where the platform puts it (Scripts\python.exe on Windows).
+    py = install.venv_python(inst / "venv")
+    py.parent.mkdir(parents=True)
+    py.write_bytes(b"#!/bin/sh\n")
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     return inst
 
@@ -140,7 +144,7 @@ def test_its_server_is_the_shim_on_its_source(tmp_path, monkeypatch):
     inst = _installed(tmp_path, monkeypatch)
     e = _entry()
     (srv,) = packs.mcp_servers(e).values()
-    assert srv["command"] == str(inst / "venv" / "bin" / "python")
+    assert srv["command"] == str(install.venv_python(inst / "venv"))
     assert srv["args"] == ["-I", f"{e.adapter_dir}/shim/haskap_gptr_mcp.py", str(e.source_dir)]
     assert srv["env"]["TIKTOKEN_CACHE_DIR"].startswith(f"{inst}/venv/lib/")
     assert srv["tools"] == list(TOOLS) and srv["code_tools"] == {}
@@ -153,7 +157,7 @@ def test_its_server_is_the_shim_on_its_source(tmp_path, monkeypatch):
 def test_its_shim_gives_its_routes_and_none_of_its_hosts_grant(tmp_path):
     src = tmp_path / "src"
     src.mkdir()
-    (src / "utils.py").write_text("WHERE = 'its own folder'\n")
+    (src / "utils.py").write_text("WHERE = 'its own folder'\n", encoding="utf-8")
     (src / "server.py").write_text(
         "import json, os, sys\nfrom utils import WHERE\n"
         "class M:\n    def run(self):\n        print('a report streamed')\n"
@@ -161,11 +165,16 @@ def test_its_shim_gives_its_routes_and_none_of_its_hosts_grant(tmp_path):
         " 'key': os.environ.get('OPENAI_API_KEY'), 'own': os.environ.get('ANTHROPIC_AUTH_TOKEN'),"
         " 'left': sorted(k for k in os.environ if k.startswith('HASKAP_')),"
         " 'nltk': os.environ.get('NLTK_DATA')}).encode())\n        sys.stdout.flush()\n"
-        "mcp = M()\n")
+        "mcp = M()\n", encoding="utf-8")
     shim = _entry().adapter_dir / "shim" / "haskap_gptr_mcp.py"
+    # The system python3 on Linux; on Windows this Python's own interpreter (a venv's
+    # python.exe only starts it), with where Windows is.
+    python = getattr(sys, "_base_executable", sys.executable) if sys.platform == "win32" \
+        else "/usr/bin/python3"
+    windows = {k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR")}
     proc = subprocess.run(
-        ["/usr/bin/python3", "-I", str(shim), str(src)], capture_output=True, text=True,
-        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
+        [python, "-I", str(shim), str(src)], capture_output=True, text=True,
+        env={**windows, "PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
              "HASKAP_TOOL__OPENAI_BASE_URL": "http://127.0.0.1:1",
              "HASKAP_TOOL__OPENAI_API_KEY": "hx-tool", "OPENAI_API_KEY": "hx-host",
              "ANTHROPIC_AUTH_TOKEN": "hx-host",
@@ -175,13 +184,35 @@ def test_its_shim_gives_its_routes_and_none_of_its_hosts_grant(tmp_path):
     assert "a report streamed" in proc.stderr
     assert json.loads(proc.stdout) == {"where": "its own folder", "base": "http://127.0.0.1:1",
                                        "key": "hx-tool", "own": None, "left": [],
-                                       "nltk": f"{tmp_path}/.cache/nltk_data"}
+                                       "nltk": str(tmp_path / ".cache" / "nltk_data")}
+
+
+# Its shim names tiktoken's encodings in LiteLLM's wheel where its environment has them when
+# the folder its manifest names is not there (Windows keeps site-packages in Lib\site-packages),
+# and leaves a folder that is there as it is.
+def test_its_shim_finds_the_bundled_tiktoken_encodings(tmp_path, monkeypatch):
+    shim = _entry().adapter_dir / "shim" / "haskap_gptr_mcp.py"
+    spec = importlib.util.spec_from_file_location("haskap_gptr_mcp_t", shim)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    pkg = tmp_path / "site" / "litellm"
+    (pkg / "litellm_core_utils" / "tokenizers").mkdir(parents=True)
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path / "site"))
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(tmp_path / "venv" / "lib" / "python3.12"))
+    mod.tiktoken_cache()
+    assert os.environ["TIKTOKEN_CACHE_DIR"] == str(pkg / "litellm_core_utils" / "tokenizers")
+    there = tmp_path / "there"
+    there.mkdir()
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(there))
+    mod.tiktoken_cache()
+    assert os.environ["TIKTOKEN_CACHE_DIR"] == str(there)
 
 
 def test_its_brief_says_how_to_research_and_where_the_report_goes(tmp_path):
     text = packs.brief(_entry(), tmp_path / "out")
     assert "<!--" not in text and "{outputs}" not in text
-    for said in (*TOOLS, "research_id", f"{tmp_path}/out/report.md", "Tavily"):
+    for said in (*TOOLS, "research_id", f"{(tmp_path / 'out').as_posix()}/report.md", "Tavily"):
         assert said in text, said
     assert text.rstrip().endswith("## The task")
 
@@ -403,7 +434,7 @@ def test_the_jail_researches_and_reports_with_its_tools(tmp_path, monkeypatch):
     ws = run / "ws"
     ws.mkdir(parents=True)
     (ws / "ca.pem").write_bytes(ca)
-    (ws / "client.py").write_text(CLIENT)
+    (ws / "client.py").write_text(CLIENT, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxg-", dir="/tmp"))
     gates = []
     real_gate = way_out.HostsGate

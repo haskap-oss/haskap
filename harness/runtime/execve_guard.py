@@ -168,12 +168,19 @@ BUILT = os.path.join(_ROOT, "native", "exec_guard", "target", "release", BINARY)
 # Chooses the supervisor: "python", "rust", or unset (Rust when its binary is there).
 BACKEND_ENV = "HASKAP_EXEC_GUARD"
 
-_libc = ctypes.CDLL(None, use_errno=True)
-
-
 # Raised when the filter or the supervisor cannot be set up; nothing runs unchecked then.
 class Unavailable(RuntimeError):
     pass
+
+
+# Windows has no C library to load by name (and no seccomp): every call through it refuses,
+# so this module imports there and the exec-time check is refused there, never skipped.
+class _NoLibc:
+    def __getattr__(self, name: str):
+        raise Unavailable(f"{name} is Linux's; the exec-time command check cannot run here")
+
+
+_libc = ctypes.CDLL(None, use_errno=True) if sys.platform != "win32" else _NoLibc()
 
 
 # struct sock_fprog: the filter program's length and its instructions' address.
@@ -349,7 +356,7 @@ def _argv(mem: int, addr: int) -> list[bytes]:
 # Opens ``path`` as the process whose root is ``root`` (an O_PATH descriptor) sees it.
 # Returns: An O_PATH descriptor of the file. Errors: OSError with the lookup's errno.
 def _open_in_root(root: int, path: str) -> int:
-    how = _OpenHow(os.O_PATH | os.O_CLOEXEC, 0, _RESOLVE_IN_ROOT | _RESOLVE_NO_MAGICLINKS)
+    how = _OpenHow(os.O_PATH | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0, _RESOLVE_IN_ROOT | _RESOLVE_NO_MAGICLINKS)
     fd = _libc.syscall(ctypes.c_long(_SYS_OPENAT2), root, os.fsencode(path),
                        ctypes.byref(how), ctypes.sizeof(how))
     if fd < 0:
@@ -431,7 +438,7 @@ def _resolve(tid: int, dirfd: int, path: str, flags: int) -> _Program:
             if not base.startswith("/"):
                 raise OSError(errno.ENOENT, "no directory", base)
             path = base.rstrip("/") + "/" + path
-        root = os.open(f"/proc/{tid}/root", os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC)
+        root = os.open(f"/proc/{tid}/root", os.O_PATH | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
         try:
             fd = _open_in_root(root, path)
         finally:
@@ -466,7 +473,7 @@ def _shebang(prog: _Program, tid: int, where: str) -> None:
             if not words:
                 return
             try:
-                root = os.open(f"/proc/{tid}/root", os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC)
+                root = os.open(f"/proc/{tid}/root", os.O_PATH | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
                 try:
                     fd = _open_in_root(root, os.fsdecode(words[0]))
                 finally:
@@ -905,7 +912,114 @@ def launched_by(argv) -> list[tuple[str, ...]]:
     return out
 
 
-class ExecGuard:
+# What decides each exec and writes its row, the same on Linux (ExecGuard) and on Windows
+# (harness.runtime.windows_exec_guard): the allow-cache, the deterministic step, the memo of
+# refusals, the risk service and the audit record. A subclass sets decide, enforce, agent,
+# _cache, _cache_lock, _refused, _write_lock and _out (None: no record).
+class Decisions:
+
+    # Returns: The working directory named by ``cwd_link`` (a /proc/PID/cwd link here; ""
+    #   when it cannot be read).
+    def _cwd(self, cwd_link: str) -> str:
+        try:
+            return os.readlink(cwd_link)
+        except OSError:
+            return ""
+
+    # Returns: The names the program ``prog`` run as ``argv`` is known by: its file's, its
+    #   path's and argv[0]'s.
+    def _names(self, prog: _Program, argv: list[str]) -> list[str]:
+        return [prog.name, os.path.basename(prog.shown),
+                os.path.basename(argv[0]) if argv else ""]
+
+    # Returns: The command a hook would have seen for program ``name`` run as ``argv``
+    #   (command_of).
+    def _command_of(self, name: str, argv: list[str]) -> str:
+        return command_of(name, argv)
+
+    # Returns: The script program ``name`` runs as ``argv``, or None (shell_script).
+    def _shell_script(self, name: str, argv: list[str]) -> str | None:
+        return shell_script(name, argv)
+
+    # Decides one exec. The program can be known by its file's name, the path's name and
+    # argv[0] (a link to a multi-call binary runs as argv[0]; a renamed copy runs as
+    # itself): the command of each must pass. Cache, the deterministic step, then decide.
+    # Returns: (allowed, reason, how: "cache" | "classify" | "service" | "no-service" |
+    #   "audit", the command decided on).
+    def _decide(self, prog: _Program, argv: list[str], cwd_link: str, tgid: int = 0,
+                enforce: bool | None = None):
+        enforce = self.enforce if enforce is None else enforce
+        pairs: dict[str, str] = {}
+        for n in self._names(prog, argv):
+            if n:
+                pairs.setdefault(self._command_of(n, argv), n)
+        if not pairs:
+            pairs[self._command_of("", argv)] = ""
+        commands = list(pairs)
+        hit = True
+        ask = ""
+        for command, name in pairs.items():
+            with self._cache_lock:
+                if command in self._cache:
+                    self._cache.move_to_end(command)
+                    continue
+            hit = False
+            if plain(command, name, self._shell_script(name, argv) is not None):
+                with self._cache_lock:
+                    self._cache[command] = None
+                    while len(self._cache) > CACHE_SIZE:
+                        self._cache.popitem(last=False)
+            elif not ask:
+                ask = command
+        if not ask:
+            return (True, "allowed before (no risky pattern)" if hit else
+                    "No risky-action pattern found.", "cache" if hit else "classify",
+                    commands[0])
+        if not enforce:
+            return False, "would be asked of the safety check", "audit", ask
+        if self.decide is None:
+            return (False, "Haskap's safety check is not reachable for this entry",
+                    "no-service", ask)
+        now = time.monotonic()
+        with self._cache_lock:
+            for key in [k for k, (t, _r) in self._refused.items() if now - t > REFUSED_MEMO]:
+                del self._refused[key]
+            memo = self._refused.get((tgid, ask))
+        if memo is not None:
+            return False, memo[1], "refused-before", ask
+        allowed, reason = self.decide(ask, self._cwd(cwd_link))
+        if not allowed and tgid:
+            with self._cache_lock:
+                self._refused[(tgid, ask)] = (time.monotonic(), str(reason or ""))
+        return bool(allowed), str(reason or ""), "service", ask
+
+    # Returns: One audit row.
+    def _row(self, pid: int, decision: str, prog: _Program, argv: list[str], command: str,
+             via: str, reason: str, ms: float = 0.0, *, would: str = "",
+             path: str = "") -> dict:
+        row = {"event": "exec", "ts": round(time.time(), 6), "agent": self.agent,
+               "pid": pid, "decision": decision, "via": via, "reason": reason[:1000],
+               "path": path or prog.shown, "program": prog.real,
+               "argc": len(argv),
+               "argv": [a[:RECORD_ARG_CHARS] for a in argv[:RECORD_ARGS]],
+               "command": command[:RECORD_ARG_CHARS * 4], "check_ms": ms}
+        if prog.why:
+            row["unresolved"] = prog.why
+        if would:
+            row["mode"] = "audit"
+            row["would"] = would
+        return row
+
+    # Appends one row to the audit record (when there is one).
+    def _write(self, row: dict) -> None:
+        data = (json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8", "replace")
+        with self._write_lock:
+            if self._out is not None:
+                os.write(self._out, data)
+
+
+
+class ExecGuard(Decisions):
 
     def __init__(self, *, decide=None, record=None, agent: str = "",
                  enforce: bool = True, marked: bool = False) -> None:
@@ -1047,7 +1161,7 @@ class ExecGuard:
             self._theirs = None
         if self.record is not None:
             self._out = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT
-                                | os.O_CLOEXEC, 0o600)
+                                | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
         self._chan.settimeout(timeout)
         try:
             msg, fds, _flags, _addr = socket.recv_fds(self._chan, 1, 1)
@@ -1073,7 +1187,7 @@ class ExecGuard:
             self._theirs = None
         if self.record is not None:
             self._out = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT
-                                | os.O_CLOEXEC, 0o600)
+                                | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
         self._chan.settimeout(timeout)
         try:
             msg = self._chan.recv(1)
@@ -1213,7 +1327,7 @@ class ExecGuard:
             dirfd = ctypes.c_int32(n.args[0] & 0xFFFFFFFF).value if execveat else _AT_FDCWD
             pptr, aptr = (n.args[1], n.args[2]) if execveat else (n.args[0], n.args[1])
             flags = int(n.args[4]) if execveat else 0
-            mem = os.open(f"/proc/{tid}/mem", os.O_RDONLY | os.O_CLOEXEC)
+            mem = os.open(f"/proc/{tid}/mem", os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
             try:
                 path = os.fsdecode(_cstring(mem, pptr, 4096))
                 argv = [os.fsdecode(a) for a in _argv(mem, aptr)]
@@ -1293,64 +1407,6 @@ class ExecGuard:
         ident = self._trusted[key]
         return ident is None or ident == prog.ident or ident in prog.script
 
-    # Decides one exec. The program can be known by its file's name, the path's name and
-    # argv[0] (a link to a multi-call binary runs as argv[0]; a renamed copy runs as
-    # itself): the command of each must pass. Cache, the deterministic step, then decide.
-    # Returns: (allowed, reason, how: "cache" | "classify" | "service" | "no-service" |
-    #   "audit", the command decided on).
-    def _decide(self, prog: _Program, argv: list[str], cwd_link: str, tgid: int = 0,
-                enforce: bool | None = None):
-        enforce = self.enforce if enforce is None else enforce
-        names = [prog.name, os.path.basename(prog.shown),
-                 os.path.basename(argv[0]) if argv else ""]
-        pairs: dict[str, str] = {}
-        for n in names:
-            if n:
-                pairs.setdefault(command_of(n, argv), n)
-        if not pairs:
-            pairs[command_of("", argv)] = ""
-        commands = list(pairs)
-        hit = True
-        ask = ""
-        for command, name in pairs.items():
-            with self._cache_lock:
-                if command in self._cache:
-                    self._cache.move_to_end(command)
-                    continue
-            hit = False
-            if plain(command, name, shell_script(name, argv) is not None):
-                with self._cache_lock:
-                    self._cache[command] = None
-                    while len(self._cache) > CACHE_SIZE:
-                        self._cache.popitem(last=False)
-            elif not ask:
-                ask = command
-        if not ask:
-            return (True, "allowed before (no risky pattern)" if hit else
-                    "No risky-action pattern found.", "cache" if hit else "classify",
-                    commands[0])
-        if not enforce:
-            return False, "would be asked of the safety check", "audit", ask
-        if self.decide is None:
-            return (False, "Haskap's safety check is not reachable for this entry",
-                    "no-service", ask)
-        now = time.monotonic()
-        with self._cache_lock:
-            for key in [k for k, (t, _r) in self._refused.items() if now - t > REFUSED_MEMO]:
-                del self._refused[key]
-            memo = self._refused.get((tgid, ask))
-        if memo is not None:
-            return False, memo[1], "refused-before", ask
-        try:
-            cwd = os.readlink(cwd_link)
-        except OSError:
-            cwd = ""
-        allowed, reason = self.decide(ask, cwd)
-        if not allowed and tgid:
-            with self._cache_lock:
-                self._refused[(tgid, ask)] = (time.monotonic(), str(reason or ""))
-        return bool(allowed), str(reason or ""), "service", ask
-
     # Writes one line on the refused process's standard error, saying why (best effort,
     # never blocking for long).
     def _tell(self, tgid: int, prog: _Program, reason: str) -> None:
@@ -1375,31 +1431,6 @@ class ExecGuard:
             for f in (theirs, pidfd):
                 if f >= 0:
                     os.close(f)
-
-    # Returns: One audit row.
-    def _row(self, pid: int, decision: str, prog: _Program, argv: list[str], command: str,
-             via: str, reason: str, ms: float = 0.0, *, would: str = "",
-             path: str = "") -> dict:
-        row = {"event": "exec", "ts": round(time.time(), 6), "agent": self.agent,
-               "pid": pid, "decision": decision, "via": via, "reason": reason[:1000],
-               "path": path or prog.shown, "program": prog.real,
-               "argc": len(argv),
-               "argv": [a[:RECORD_ARG_CHARS] for a in argv[:RECORD_ARGS]],
-               "command": command[:RECORD_ARG_CHARS * 4], "check_ms": ms}
-        if prog.why:
-            row["unresolved"] = prog.why
-        if would:
-            row["mode"] = "audit"
-            row["would"] = would
-        return row
-
-    # Appends one row to the audit record (when there is one).
-    def _write(self, row: dict) -> None:
-        data = (json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8", "replace")
-        with self._write_lock:
-            if self._out is not None:
-                os.write(self._out, data)
-
 
 # Returns: The rows of an audit record (unreadable lines skipped).
 def read_record(path) -> list[dict]:

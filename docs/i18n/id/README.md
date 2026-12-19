@@ -89,7 +89,7 @@ dari sebuah percakapan.
 
 Di Linux Anda memerlukan x86-64 dengan kernel 6.12 atau yang lebih baru. ARM64 berfungsi dari kode sumber, tetapi belum
 diverifikasi secara menyeluruh. Untuk aplikasi Mac, lihat [macOS](../../install/macos.md). Dukungan Windows native
-masih eksperimental dan harus diaktifkan sendiri; lihat [Windows](../../install/windows.md).
+masih eksperimental, tanpa Docker, WSL, maupun mesin virtual; lihat [Windows](../../install/windows.md).
 
 ### Aplikasi desktop (.deb)
 

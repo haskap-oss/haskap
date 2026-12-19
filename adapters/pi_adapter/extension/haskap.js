@@ -15,10 +15,16 @@
 //   variables HASKAP_CLIENT_ONLY names (the run's grant token: its provider's alone) out of
 //   every command's environment; the shell it runs commands in is Haskap's confined shell,
 //   named in its settings (shellPath, by adapters/pi_adapter/runner.py).
+//   On Windows, where Node reaches no Unix socket (its `path` is a named pipe there), the check
+//   is asked through the system Python and Haskap's own client of it (HASKAP_PYTHON running
+//   risk_client.py from HASKAP_INJAIL), the same question and answer; refused when that fails.
+//   There its provider's address is the one in HASKAP_PI_BASE_URL (registerProvider, baseUrl
+//   alone): the jail rewrites the proxy's port in its environment, as in no file (models.json).
 // Used by: adapters/pi_adapter/runner.py (`pi -e <this file>`), adapters/_shared/host_agents.py
 //   (its wrapper keeps it), tests/entries/test_pi_adapter.py. Runs inside the entry's jail in
 //   pi's own runtime; imports only Node's standard modules and pi's own package.
 
+import { execFile } from "node:child_process"
 import net from "node:net"
 import { createBashTool, createLocalBashOperations } from "@earendil-works/pi-coding-agent"
 
@@ -26,9 +32,47 @@ const SHELL_TOOLS = new Set(["bash", "powershell"])
 const TIMEOUT_MS = 90_000
 const MAX_ANSWER = 64 * 1024
 
+// What the system Python runs on Windows to ask Haskap's check (risk_client.ask): its arguments
+// the in-jail helpers' folder, the command, its folder and the socket; one JSON line out.
+const ASK_PY = [
+  "import json, sys",
+  "sys.path.insert(0, sys.argv[1])",
+  "import risk_client",
+  "ok, why = risk_client.ask(sys.argv[2], sys.argv[3], path=sys.argv[4])",
+  "print(json.dumps({'allowed': ok, 'reason': why}))",
+].join("\n")
+
+// Returns: {allowed, reason} for `command` run in `cwd`, from Haskap's safety check at `path`
+//   through the system Python (Windows). Never rejects.
+function askByPython(command, cwd, path, env = process.env) {
+  return new Promise((resolve) => {
+    const python = env.HASKAP_PYTHON
+    const injail = env.HASKAP_INJAIL
+    if (!python || !injail) {
+      resolve({ allowed: false, reason: "Haskap's safety check is not reachable from this sandbox." })
+      return
+    }
+    execFile(python, ["-I", "-c", ASK_PY, injail, command, cwd || "", path],
+      { timeout: TIMEOUT_MS + 5000, windowsHide: true, maxBuffer: MAX_ANSWER },
+      (error, stdout) => {
+        try {
+          const answer = JSON.parse(String(stdout || "").trim().split("\n").pop() || "{}")
+          if (answer && typeof answer.allowed === "boolean") {
+            resolve({ allowed: answer.allowed, reason: String(answer.reason || "") })
+            return
+          }
+        } catch {}
+        resolve({ allowed: false, reason: error
+          ? "Haskap's safety check is not reachable from this sandbox."
+          : "Haskap's safety check gave no answer it could read." })
+      })
+  })
+}
+
 // Returns: {allowed, reason} for `command` run in `cwd`, from Haskap's safety check. Never
 //   rejects: every failure is {allowed: false, reason}.
 export function ask(command, cwd, path = process.env.HASKAP_RISK_SOCKET) {
+  if (path && process.platform === "win32") return askByPython(command, cwd, path)
   return new Promise((resolve) => {
     if (!path) {
       resolve({ allowed: false, reason: "Haskap's safety check is not reachable from this sandbox." })
@@ -105,6 +149,10 @@ export async function decide(toolName, input, cwd, ask_ = ask) {
 export default function haskap(pi) {
   const hidden = clientOnly()
   const cwd = process.cwd()
+  // (Windows: the provider's address as the jail gives it, over models.json's.)
+  if (process.env.HASKAP_PI_BASE_URL) {
+    pi.registerProvider(process.env.HASKAP_PI_PROVIDER || "haskap", { baseUrl: process.env.HASKAP_PI_BASE_URL })
+  }
   // Its own bash tool, each command started without the run's grant token.
   pi.registerTool({
     ...createBashTool(cwd, {

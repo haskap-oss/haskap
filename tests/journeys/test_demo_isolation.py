@@ -105,7 +105,7 @@ def _plant(tmp_path, monkeypatch) -> dict:
     for pid, key in SAVED.items():
         provider_keys.save(pid, key)
     paths.token_path().parent.mkdir(parents=True, exist_ok=True)
-    paths.token_path().write_text(TOKEN)
+    paths.token_path().write_text(TOKEN, encoding="utf-8")
     for k, v in EXPORTED.items():
         monkeypatch.setenv(k, v)
     store = paths.provider_keys_path()
@@ -182,7 +182,7 @@ def test_the_stand_in_shows_and_uses_only_its_own_dummy_keys(isolated):
     assert token not in PLANTED and source == "file"
     # The real configuration was read by nobody and changed by nothing.
     assert planted["store"].read_bytes() == planted["store_bytes"]
-    assert planted["token"].read_text() == TOKEN
+    assert planted["token"].read_text(encoding="utf-8") == TOKEN
 
 
 # With configuration pointing at the real provider, the access check, the model proxy

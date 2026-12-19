@@ -77,6 +77,13 @@ install:
       sha256: 8e0f6825653f8d057922e6147db920bebf072cb41f4b041fd35521c18d7d126e
       unpack: zip
       size: 17016878
+    # Windows x64: the project's own build of the same release (duckdb.exe), by the sha256
+    # GitHub records for the release asset.
+    windows-x64:
+      url: https://github.com/duckdb/duckdb/releases/download/v1.5.6/duckdb_cli-windows-amd64.zip
+      sha256: 798eae475d07c645ff3b914f7b0e676d06502b5412dd7552638fafed81f9e916
+      unpack: zip
+      size: 12910895
   extra:
     linux-x64:
       - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/httpfs.duckdb_extension.gz
@@ -447,8 +454,129 @@ install:
         size: 16625266
         unpack: gz
         to: extensions/v1.5.6/osx_arm64/motherduck_impl.v1.5.6-2026-11-616.duckdb_extension
+    # Windows x64: the same extensions of the same release for windows_amd64, by the sha256
+    # of the file DuckDB publishes (taken when pinned), but vortex, of which DuckDB
+    # publishes no Windows build.
+    windows-x64:
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/httpfs.duckdb_extension.gz
+        sha256: e23aa882afd8aa24dacb8290920fec03b5188bb60038bdf6b963035a93d989cf
+        size: 10340638
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/httpfs.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/aws.duckdb_extension.gz
+        sha256: 0634bb55621407af5567ab3db810c2f30d9e9b188844f9929ba202a46cc38080
+        size: 9150557
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/aws.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/azure.duckdb_extension.gz
+        sha256: f3e9e0570412d7c267fbbea48cc3161eb4045b9e14b3ca8147d09837ef3b51c4
+        size: 10631540
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/azure.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/postgres_scanner.duckdb_extension.gz
+        sha256: c78f47fb78e1b79daa830f5f7d3ab5f1061096a37b6166fd4ffab0c4d12eb93e
+        size: 10122662
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/postgres_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/mysql_scanner.duckdb_extension.gz
+        sha256: 29f049b20f9f19c9475f1f978f871d4dff5fa209da7124d8447534a161d00437
+        size: 10089533
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/mysql_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/unity_catalog.duckdb_extension.gz
+        sha256: 3fbdc0fcc70deec2fd27d47a2bd97e4ade602b62868cf0aa7c31f1dc3518cc8a
+        size: 7823311
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/unity_catalog.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/ui.duckdb_extension.gz
+        sha256: 32ddf6c0e3a5b729584513728ad334f520ae93b16cdd55a0731f13eca66e04ed
+        size: 9897107
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/ui.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/avro.duckdb_extension.gz
+        sha256: e0b6ace653216c6f7bb2360f05bc7359bbab9b36ba2117f52219b62e39e97307
+        size: 7936121
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/avro.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/delta.duckdb_extension.gz
+        sha256: 5fabe41da36ad9b01efee88bc82367f12be34c6c73ebe7aedc6c53bb70dea42c
+        size: 18982651
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/delta.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/ducklake.duckdb_extension.gz
+        sha256: b8a2a44f849a05b8c59c352663350c8b49bbc210506e5c2ef7d6cd438b277308
+        size: 8529016
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/ducklake.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/encodings.duckdb_extension.gz
+        sha256: 34676f179f324c5d5b19149d636863535ac6063349443497eddde3340c646733
+        size: 26096389
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/encodings.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/excel.duckdb_extension.gz
+        sha256: 37c0c8424bb572b5b2d8f2cbf714fc72db220e30d4f131b85cbdcd7408fc9ae5
+        size: 7998221
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/excel.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/fts.duckdb_extension.gz
+        sha256: 02162f1acb5e6da4c6b154bb11e8161d9f535bab29a584a95101d6c77922611a
+        size: 7864833
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/fts.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/iceberg.duckdb_extension.gz
+        sha256: e4efc0d244258761cbb8671d88c98864379157a7bb690735e85217f0b7708188
+        size: 9148882
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/iceberg.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/inet.duckdb_extension.gz
+        sha256: 9f06111fb0979f5dfeff3797b19f55a510aae193cfa47c7c5e58d64888085a5f
+        size: 7855991
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/inet.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/lance.duckdb_extension.gz
+        sha256: cd0c7171b04a001247a245b237759cf9769b329cc3cefd65a37e2acd87fd0d5a
+        size: 70709991
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/lance.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/spatial.duckdb_extension.gz
+        sha256: 8fb8bad56a2eaf8ec2fadec69f637cef6deec28b328942dd84ab89d5d5edf726
+        size: 19902949
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/spatial.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/sqlite_scanner.duckdb_extension.gz
+        sha256: 3d51afafdcdcfef9c945f975258552f48ca7774a67e65f149bc2f934d28fc710
+        size: 8600024
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/sqlite_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/tpcds.duckdb_extension.gz
+        sha256: 569d442106ecd25135c3ef1d896318b9b77f205dd3e2ed02735621cb71ba0f09
+        size: 8410984
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/tpcds.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/tpch.duckdb_extension.gz
+        sha256: fe66afb3116332d7df56321b4ba8e42c74d7b0cc70be90741feeee13d4dafba5
+        size: 7924448
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/tpch.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/vss.duckdb_extension.gz
+        sha256: 3cf6cf22a142f1f8f7d81953de8db78254e5c3bc3ea0c366ea16d5a5d60f041c
+        size: 7855685
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/vss.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/windows_amd64/motherduck.duckdb_extension.gz
+        sha256: 37e2ea9b8dd921abe1f9cdd2f6aaeb47be703818e912f0521858002f7ff533fb
+        size: 9986430
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/motherduck.duckdb_extension
+      - url: https://ext.motherduck.com/v1.5.6/windows_amd64/motherduck_impl.v1.5.6-2026-11-616.duckdb_extension.gz
+        sha256: 119be80edb442771775d64fd2b09d2e3dd0d957ceacc7eb7b312709d4f1dec23
+        size: 15083390
+        unpack: gz
+        to: extensions/v1.5.6/windows_amd64/motherduck_impl.v1.5.6-2026-11-616.duckdb_extension
 
   program: duckdb
+  programs:
+    windows-x64: duckdb.exe
 entry_points:
   - id: query
     summary: >-

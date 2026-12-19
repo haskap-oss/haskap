@@ -20,6 +20,8 @@ import os
 import re
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 MAX_BYTES = 5 * 1024 * 1024
 MAX_SIDE = 6000
 SIDE = 160
@@ -93,7 +95,7 @@ def save(agent_id: str, raw: bytes) -> str:
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(out.getvalue())
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
     return version(agent_id)
 
 

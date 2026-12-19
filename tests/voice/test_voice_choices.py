@@ -145,7 +145,7 @@ def test_downloading_then_picking_uses_it(world):
 # the default stays in use.
 def test_a_wrong_download_installs_nothing(world):
     big = choices.find("big")
-    src = Path(big.source.removeprefix("file://")) / "resolve" / "r1" / "decoder.bin"
+    src = world["tmp"] / "hub" / "resolve" / "r1" / "decoder.bin"
     src.write_bytes(b"x" * int(big.files["decoder"]["size"]))
     _download("big")
     st = choices.installs()["big"]

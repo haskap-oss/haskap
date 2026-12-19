@@ -2,20 +2,29 @@
 # Purpose: How long a Unix socket's path may be on this computer, and the plain refusal when the
 #   path a service would listen at is longer: Linux keeps 108 bytes for it (107 and the final
 #   NUL), macOS 104 (103), and a run's private folder on a Mac (under /var/folders/...) is deep,
-#   so a service's socket there could be too long where the same run fits on Linux.
+#   so a service's socket there could be too long where the same run fits on Linux. And the
+#   short folder Haskap's sockets are made in (SHORT_DIR).
 # Used by: harness.runtime.proxy_socket (the model proxy relay), harness.entries.risk_service,
 #   meter_service, ask_person, rendered_skills, agent_jails and signin_hold, and
 #   harness.subscription.zai_gate (the hosts gate a run's way out is: harness.entries.way_out)
-#   (each checks before it binds on macOS), tests/entries/test_entry_services_macos.py.
+#   (each checks before it binds on macOS); for SHORT_DIR also harness.entries.run, intercept and
+#   rehost_tools, harness.host.cli, harness.extract, harness.haskap_agents.tools,
+#   harness.runtime.switchgate and windows_jail, and harness.subscription.kimi_server; tests/entries/test_entry_services_macos.py.
 
 from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 # The longest Unix socket path each system accepts (sun_path, minus its final NUL).
 LINUX_MAX, DARWIN_MAX = 107, 103
+# Where a socket's own folder is made: /tmp, which is short, and never TMPDIR (a test root's or a
+#   person's, any depth); on Windows, which has no /tmp, this user's local application data, which
+#   only they may read.
+SHORT_DIR = (os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) if sys.platform == "win32" \
+    else "/tmp"
 
 
 # Returns: The longest Unix socket path this computer accepts.
@@ -44,7 +53,5 @@ def check_mac(path: Path | str) -> None:
 def check_mac_in(parent: Path | str | None, prefix: str, name: str) -> None:
     if sys.platform != "darwin":
         return
-    import tempfile
-
     check_mac(Path(parent if parent is not None else tempfile.gettempdir())
               / (prefix + "x" * 8) / name)

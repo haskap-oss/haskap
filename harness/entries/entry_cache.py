@@ -44,10 +44,12 @@ import os
 import re
 import shutil
 import stat
+import sys
 import time
 from pathlib import Path
 
 from harness.entries.refusals import EntryRefused
+from harness.runtime import file_lock
 
 # The folder beside an entry's installations, the folder in it the jail sees, the record of
 # what Haskap computed, and the lock one launch holds.
@@ -132,7 +134,7 @@ def _signature(st: os.stat_result) -> list[int]:
 # Returns: (the sha256 of regular file ``path``, its stat), read without following a link.
 # Errors: OSError when it is not a regular file with one link, or cannot be read.
 def _sha256(path: Path) -> tuple[str, os.stat_result]:
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
+    fd = os.open(path, os.O_RDONLY | file_lock.NOFOLLOW | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0))
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
@@ -145,16 +147,29 @@ def _sha256(path: Path) -> tuple[str, os.stat_result]:
         os.close(fd)
 
 
+# Returns: Whether ``st`` (an lstat) is a folder of its own: not a link, nor on Windows a
+#   junction or any other reparse point, which leads elsewhere as a link does (a run in its
+#   jail may make a junction to any folder of this computer, needing no right to it) and which
+#   lstat reports as a folder there.
+def _own_dir(st: os.stat_result) -> bool:
+    return stat.S_ISDIR(st.st_mode) and not getattr(st, "st_reparse_tag", 0)
+
+
 # Removes ``path`` (a link or file alone; a folder with everything in it, made writable first
-# where a run took its permissions away). Links are removed, never followed.
+# where a run took its permissions away). Links are removed, never followed; so is a junction.
 def _remove(path: Path) -> None:
     try:
         st = path.lstat()
     except OSError:
         return
-    if not stat.S_ISDIR(st.st_mode):
-        with contextlib.suppress(OSError):
+    if not _own_dir(st):
+        try:
             path.unlink()
+        except OSError:
+            # A junction, or a link to a folder on Windows: the link itself, removed as a
+            # folder there, never what it leads to.
+            with contextlib.suppress(OSError):
+                os.rmdir(path)
         return
 
     def again(func, p, _exc):
@@ -184,7 +199,7 @@ def _entries(d: Path) -> list[os.DirEntry]:
 
 def _is_dir(p: Path) -> bool:
     try:
-        return stat.S_ISDIR(p.lstat().st_mode)
+        return _own_dir(p.lstat())
     except OSError:
         return False
 
@@ -243,7 +258,7 @@ def _walk(d: Path, top: Path, blobs: Path, r, kept: dict, depth: int) -> int:
         except OSError:
             continue
         rel = p.relative_to(top).as_posix()
-        if stat.S_ISDIR(st.st_mode) and depth < _DEPTH:
+        if _own_dir(st) and depth < _DEPTH:
             removed += _walk(p, top, blobs, r, kept, depth + 1)
             continue
         if stat.S_ISLNK(st.st_mode):
@@ -318,7 +333,7 @@ def _tidy_repo(d: Path, top: Path, depth: int) -> int:
             st = p.lstat()
         except OSError:
             continue
-        if stat.S_ISDIR(st.st_mode) and depth < _DEPTH:
+        if _own_dir(st) and depth < _DEPTH:
             removed += _tidy_repo(p, top, depth + 1)
             continue
         if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and not e.name.endswith(".incomplete"):
@@ -369,7 +384,7 @@ def _save(where: Path, holds: str, files: dict) -> None:
     tmp = where / f".{RECORD}.{os.getpid()}.tmp"
     tmp.write_text(json.dumps({"holds": holds, "files": files}, indent=2, sort_keys=True) + "\n",
                    encoding="utf-8")
-    os.replace(tmp, where / RECORD)
+    file_lock.replace(tmp, where / RECORD)
 
 
 # Returns: The space the files of cache folder ``files`` take.
@@ -395,12 +410,12 @@ def _make(where: Path) -> Path:
 # Returns: The descriptor holding entry folder ``where``'s lock, taken without waiting.
 # Errors: Busy when another launch holds it.
 def _lock(where: Path) -> int:
-    import fcntl
+    from harness.runtime import file_lock
 
-    fd = os.open(where / LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
+    fd = os.open(where / LOCK, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW
                  | getattr(os, "O_CLOEXEC", 0), 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
     except OSError:
         os.close(fd)
         raise Busy("another run of it is using its model cache") from None
@@ -446,7 +461,23 @@ class Session:
         pinned = {_repo_folder(r) for r in self.cache.revisions}
         for name in pinned:
             (self.files / name).mkdir(exist_ok=True)
+            if sys.platform == "win32" and os.path.isjunction(self.hub / name):
+                os.rmdir(self.hub / name)       # (the link alone, _link_pinned's: not counted)
         return _tidy(self.hub, pinned)
+
+    # Windows: its jail cannot show a folder over a place in another it shows (bwrap's bind
+    #   over a bind, binds), so for a launch each pinned repository's place in its other
+    #   downloads' folder is a junction to its folder of checked files instead (removed again,
+    #   never followed, by _others; Haskap's walks take a junction for a link, _own_dir).
+    def _link_pinned(self) -> None:
+        if sys.platform != "win32" or self.hub is None:
+            return
+        import _winapi
+
+        for name in sorted({_repo_folder(r) for r in self.cache.revisions}):
+            place = self.hub / name
+            os.rmdir(place)                     # (_tidy left it empty)
+            _winapi.CreateJunction(str((self.files / name).resolve()), str(place))
 
     # Takes the cache for this launch: removes what is not of its pinned revisions, checks
     #   every file against the sha256 recorded for it, and deletes one that changed or was never
@@ -504,11 +535,13 @@ class Session:
         _save(self.where, self.cache.holds, recorded)
         self._record = recorded
         others = self._others()
-        return {"phase": "checked", "what": self.cache.what, "checked": len(kept),
-                "unchanged": unchanged, "replaced": replaced, "unrecorded": unrecorded,
-                "missing": missing, "removed": removed, "bytes": _bytes(self.files),
-                **({"others_removed": others, "others_bytes": _bytes(self.hub)}
-                   if self.hub is not None else {})}
+        found = {"phase": "checked", "what": self.cache.what, "checked": len(kept),
+                 "unchanged": unchanged, "replaced": replaced, "unrecorded": unrecorded,
+                 "missing": missing, "removed": removed, "bytes": _bytes(self.files),
+                 **({"others_removed": others, "others_bytes": _bytes(self.hub)}
+                    if self.hub is not None else {})}
+        self._link_pinned()
+        return found
 
     # Ends this launch's hold (once; later calls answer None): removes what is not of its
     #   pinned revisions, deletes a file that changed during the run, records each new file's

@@ -98,6 +98,13 @@
 #     recipes (checked first: only goose's built-in extensions). goose runs in the
 #     orchestrator's jail when every program that jail starts is checked at exec
 #     (exec_checked), as in its own.
+#   On Windows (sys.platform == "win32"), where a program found by name must be an .exe, each
+#   wrapper is this same sh text, run by the pinned BusyBox's sh through a program beside it,
+#   <command>.exe, made from distlib's pinned launcher (harness/runtime/windows_launcher.py:
+#   write_command), which an orchestrator finds on its PATH as it finds any program; the
+#   jail's system Python (/usr/bin/python3) named by the path of Haskap's own interpreter,
+#   which is the Windows jail's trusted one, and each folder check made on the path as BusyBox
+#   gives it (forward slashes).
 # Used by: adapters/bernstein_adapter/runner.py, adapters/gascity_adapter/runner.py,
 #   adapters/ralph_orchestrator_adapter/runner.py; tests/entries/test_bernstein_adapter.py
 #   and tests/entries/test_ralph_orchestrator_adapter.py check the wrappers carry each host
@@ -109,6 +116,7 @@ import dataclasses
 import json
 import os
 import shlex
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -297,7 +305,8 @@ _TERMINAL_ENV = ("TERM", "NO_COLOR")
 # add context or record (and a Stop hook may ask the session to go on), but cannot allow a
 # tool, a command or a permission. PreToolUse and PermissionRequest stay Haskap's alone.
 EXTRA_HOOK_EVENTS = frozenset({"SessionStart", "SessionEnd", "UserPromptSubmit", "PreCompact",
-                               "Stop", "SubagentStop", "PostToolUse", "Notification"})
+                               "Stop", "SubagentStop", "PostToolUse", "PostToolUseFailure",
+                               "Notification"})
 # OpenCode's subcommands (any of them a word that is not the folder its terminal is given).
 _OPENCODE_SUBCOMMANDS = ("acp", "mcp", "attach", "run", "generate", "debug", "auth", "agent",
                          "upgrade", "uninstall", "serve", "web", "models", "stats", "export",
@@ -319,6 +328,9 @@ class Hosted:
     bin_dir: Path       # the folder holding its wrapper, first on the orchestrator's PATH
     ro: tuple[Path, ...]
     rw: tuple[Path, ...]
+    # What its binary is started with (_launch_prefix: on Windows, Codex's MCP servers'
+    # program); () for none.
+    prefix: tuple[str, ...] = ()
     # Its interactive sessions get the same controls as its headless ones (Claude Code).
     interactive: bool = False
     # Its sessions are kept (in the run's own files) though the orchestrator asks for none
@@ -714,10 +726,10 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                                                  *(p for p in project.sealed if p.is_file())))
         # Its CLAUDE.md files, of each session's own folder (the helper's add_cwd, below).
         env = {**env, "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
-        withheld += ([f"its agents ({', '.join(sorted(project.agents))}: an orchestrator's "
-                      "sessions run no sub-agents of their own)"] if project.agents else []) \
-            + (["its commands and skills (an orchestrator's sessions are offered Haskap's "
-                "skills only)"] if project.skills or project.commands is not None else [])
+        withheld += ([(f"its agents ({', '.join(sorted(project.agents))}: an orchestrator's "
+                      "sessions run no sub-agents of their own)")] if project.agents else []) \
+            + ([("its commands and skills (an orchestrator's sessions are offered Haskap's "
+                "skills only)")] if project.skills or project.commands is not None else [])
         if own_jail:
             withheld.append("the MCP servers and CLAUDE.md files of its sessions' folders (it "
                             "runs in a jail of its own)")
@@ -898,8 +910,8 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                                       *(Path(d) / ".codex" for d in dirs))))
     launcher = None
     if host == "codex" and own_jail and rendered_skills:
-        launcher = safe_write_program(scratch / "skills-launch" / "codex",
-                                      launcher_text(Path(binary), Path(offered)))
+        launcher = write_launcher(scratch / "skills-launch" / "codex", Path(binary),
+                                  Path(offered))
     spec = None
     hosts: tuple[str, ...] = ()
     http_hosts: tuple[str, ...] = ()
@@ -957,7 +969,8 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
         plan = dataclasses.replace(plan, ro=(*plan.ro, *more_ro))
     write_not_given(scratch, withheld)
     hosted = Hosted(host=host, command=COMMANDS[host], binary=Path(binary), flags=flags,
-                    env=env, bin_dir=bin_dir, ro=tuple(plan.ro), rw=tuple(plan.rw),
+                    prefix=_launch_prefix(host, list(plan.argv)),
+                    env=env, bin_dir=bin_dir, ro=(*plan.ro, *_windows_ro()), rw=tuple(plan.rw),
                     interactive=interactive, hidden=hidden, sealed=sealed,
                     login_shell=login_shell,
                     exec_check_marked=plan.exec_check_marked or spec is not None
@@ -1049,6 +1062,13 @@ def offered_skills(hosts, own: Path | None = None) -> Path | None:
                  if h.project_session and h.project_session.get("sealed_copies")), None)
 
 
+# Returns: The entry ids of ``hosts`` (Hosted, as prepare made them) that run in the
+#   orchestrator's own jail (not own_jail), once each: its LaunchPlan's hosted, whose manifests'
+#   Windows needs (a hosted Copilot CLI's pipes by their own names) its jail is then given.
+def in_jail(hosts) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(h.host for h in hosts if not h.own_jail))
+
+
 # Returns: The JSON object at ``path``, or {}.
 def _json_object(path: Path) -> dict:
     try:
@@ -1061,7 +1081,9 @@ def _json_object(path: Path) -> dict:
 # Returns: (what Haskap's session-start step (injail/project_session.py) is told for ``host``'s
 #   sessions in ``ctx``'s orchestrator (Hosted.project_session): Haskap's checked server (and
 #   checked shell, for Gemini CLI's, Copilot CLI's and Codex's hooks, and Gemini CLI's and Qwen
-#   Code's tool commands) its project servers and hooks run by,
+#   Code's tool commands; on Windows Copilot CLI's is Haskap's checked PowerShell) its project
+#   servers and hooks run by (on Windows Codex's served over HTTP, by a program of its own where
+#   its command has none of Haskap's: "mcp_http"),
 #   the names of Haskap's own servers (a project's of the same name is not given), the variable
 #   of the run's grant (no project server may name it), whether the run's task trusts a
 #   session's folder as the agent's own adapter reads that line (`copilot: --trust-folder`,
@@ -1076,12 +1098,29 @@ def session_spec(ctx, host: str, flags: tuple[str, ...], env: dict, bin_dir: Pat
     server = write_checked_server(bin_dir.parent / "checked-server")
     sealed, ro = [server.parent], []
     shell = None
-    if host in ("gemini-cli", "qwen-code", "copilot-cli", "codex"):
+    extra: dict = {}
+    if host == "copilot-cli" and sys.platform == "win32":
+        # (On Windows Copilot CLI runs a hook's "powershell" line, in its pinned PowerShell 7:
+        # Haskap's checked PowerShell on that one, as its own adapter gives a working copy's.)
+        from adapters.copilot_cli_adapter import runner as copilot
+
+        shell = write_checked_powershell(bin_dir.parent / "checked-shell", copilot.pwsh())
+        sealed.append(shell.parent)
+    elif host in ("gemini-cli", "qwen-code", "codex") and sys.platform == "win32":
+        # (On Windows Gemini CLI, Qwen Code and Codex run a project's hooks, and the first two
+        # its tool commands, in Windows PowerShell: Haskap's checked PowerShell, and a tool
+        # caller that is a program of its own, as their own adapters give a working copy's.)
+        shell = write_checked_powershell(bin_dir.parent / "checked-shell")
+        sealed.append(shell.parent)
+        if host != "codex":
+            call = write_tool_call(bin_dir.parent / "tool-call")
+            sealed.append(call.parent)
+            extra["tool_call"] = str(call)
+    elif host in ("gemini-cli", "qwen-code", "copilot-cli", "codex"):
         shell = write_checked_shell(bin_dir.parent / "checked-shell")
         sealed.append(shell.parent)
     own: list[str] = []
     grant, trust, pylib = "", False, ""
-    extra: dict = {}
     if host == "gemini-cli":
         from adapters.gemini_cli_adapter import runner as gemini
 
@@ -1134,6 +1173,12 @@ def session_spec(ctx, host: str, flags: tuple[str, ...], env: dict, bin_dir: Pat
         own = sorted({f.split("=", 1)[0].split(".")[1] for f in flags
                       if f.startswith("mcp_servers.") and "." in f.split("=", 1)[0]})
         trust = agent_project.task_flag(ctx, "codex", codex.TRUST)
+        if sys.platform == "win32":
+            # (The program serving a folder's MCP servers over HTTP there, as its own adapter
+            # serves a working copy's, for a session whose command has none of Haskap's.)
+            program = codex.mcp_http_program(bin_dir.parent / "mcp-http")
+            sealed.append(program.parent)
+            extra["mcp_http"] = str(program)
     elif host == "opencode":
         from adapters.opencode_adapter import runner as opencode
 
@@ -1311,19 +1356,18 @@ def meter_bound(ctx, agents) -> int:
 
 # Returns: The keyword arguments of ``prepare`` that have ``host``'s sessions report their model
 #   requests to Haskap's meter, for a run it bounds (``bound``, meter_bound); {} for any other.
-#   (A hook may add a count: it cannot allow a tool or a command, _checked_hooks.)
+#   Its hooks are Claude Code's own entry's (claude_code_adapter.runner._meter_hooks): after
+#   every tool call, one that failed or was refused too (PostToolUseFailure: an agent whose
+#   calls fail is counted as it goes, not only when it stops), when it or a sub-agent stops, and
+#   when its session ends. (A hook may add a count: it cannot allow a tool or a command,
+#   _checked_hooks.)
 def metered(host: str, bound: int) -> dict:
     if not bound or host != "claude-code":
         return {}
-    from adapters._shared.injail import helper_bin
-    from harness.entries import meter_service
+    from adapters.claude_code_adapter import runner as cc
 
-    hook = Path(__file__).resolve().parent / "injail" / "meter_hook.py"
-    run = [{"type": "command", "timeout": 60,
-            "command": helper_bin.command(hook, meter_service.SOCKET_INSIDE)}]
-    return {"keep_sessions": True, "hooks": {
-        "PostToolUse": [{"matcher": "*", "hooks": run}], "Stop": [{"hooks": run}],
-        "SubagentStop": [{"hooks": run}], "SessionEnd": [{"hooks": run}]}}
+    return {"keep_sessions": True,
+            "hooks": cc._meter_hooks(Path(__file__).resolve().parent / "injail")}
 
 
 # Seconds an orchestrator's program has to end its agents at the limit and keep what they made.
@@ -1490,7 +1534,8 @@ def _with_skill_tool(flags: tuple[str, ...]) -> tuple[str, ...]:
 #   the orchestrator's LaunchPlan.agent_jails: its own adapter's places less ``keep_out``
 #   (folders of the orchestrator's its own adapter would write, which it may not), plus the
 #   orchestrator's folders it shares, read-only (``ro``) or writable (``rw``); it may be
-#   started only in ``starts`` (for Codex, its workdirs).
+#   started only in ``starts`` (for Codex, its workdirs), behind what its binary is started
+#   with (Hosted.prefix: on Windows, Codex's MCP servers' program, in its own jail).
 def agent_jail(h: Hosted, connection: str, *, ro: tuple[Path, ...] = (),
                rw: tuple[Path, ...] = (), keep_out: tuple[Path, ...] = (),
                starts: tuple[Path, ...] = ()):
@@ -1504,7 +1549,7 @@ def agent_jail(h: Hosted, connection: str, *, ro: tuple[Path, ...] = (),
                      binary=h.launcher or h.binary,
                      flags=h.flags, env=dict(h.env), ro=mine_ro, rw=mine_rw, hidden=h.hidden,
                      sealed=h.sealed, workdirs=tuple(starts or h.workdirs),
-                     exec_check_marked=h.exec_check_marked)
+                     exec_check_marked=h.exec_check_marked, prefix=h.prefix)
 
 
 # Returns: Whether Haskap's agent jails (harness.entries.agent_jails.command_for) start
@@ -1570,10 +1615,19 @@ def agent_jail_command(spec, args: list[str], cwd: str) -> list[str] | str:
 # Returns: (the binary, the flags to keep) from host ``host``'s own launch ``argv``.
 # Errors: ValueError for a launch this does not know how to read.
 def _controls(host: str, argv: list[str]) -> tuple[str, tuple[str, ...]]:
+    if host not in ("claude-code", "copilot-cli") and len(argv) >= 4 and argv[1] == "-I" \
+            and Path(argv[2]).name == "agent_start.py":
+        # Windows: /usr/bin/python3 -I agent_start.py PROGRAM ARGS..., its stream kept by the
+        # system Python (claude_code_adapter.runner.streamed), read as the shell's form below.
+        argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *argv[3:]]
     if host == "claude-code":
         if argv[:2] == ["/bin/sh", "-c"] and len(argv) >= 5:
             # /bin/sh -c 'exec "$@" > "$HASKAP_STREAM"' sh BINARY ARGS...
             binary, rest = argv[4], argv[5:]
+        elif len(argv) >= 4 and argv[1] == "-I" and Path(argv[2]).name == "agent_start.py":
+            # Windows: /usr/bin/python3 -I agent_start.py BINARY ARGS... (its stream kept by the
+            # system Python: claude_code_adapter.runner.streamed).
+            binary, rest = argv[3], argv[4:]
         elif (len(argv) >= 8 and argv[1] == "-I" and Path(argv[2]).name == "session_notes.py"
               and argv[5] == "--"):
             # On the Claude plan: python3 -I session_notes.py STREAM TASK -- BINARY -p
@@ -1591,10 +1645,12 @@ def _controls(host: str, argv: list[str]) -> tuple[str, tuple[str, ...]]:
         else:
             raise ValueError("Claude Code's adapter launch is not the one this reads")
     elif host == "codex":
-        if len(argv) < 3 or argv[1] != "exec":
+        # (On Windows after the program serving its MCP servers over HTTP: _launch_prefix.)
+        at = len(_launch_prefix(host, argv))
+        if len(argv) < at + 3 or argv[at + 1] != "exec":
             raise ValueError("Codex's adapter launch is not the one this reads")
         # The last argument is its prompt.
-        binary, rest = argv[0], argv[2:-1]
+        binary, rest = argv[at], argv[at + 2:-1]
     elif host == "opencode":
         # /bin/sh -c 'exec "$@" > "$HASKAP_STREAM"' sh BINARY run --standalone ... PROMPT
         if argv[:2] != ["/bin/sh", "-c"] or len(argv) < 7 or argv[5] != "run":
@@ -1619,9 +1675,12 @@ def _controls(host: str, argv: list[str]) -> tuple[str, tuple[str, ...]]:
         binary, rest = argv[0], argv[1:]
     elif host == "qwen-code":
         # /bin/sh -c 'exec "$@" > "$HASKAP_STREAM"' sh NODE CLI -p PROMPT ...: its program (CLI)
-        # kept as its first control, on the pinned Node; its prompt is the orchestrator's.
+        # kept as its first control, on the pinned Node; its prompt is the orchestrator's. (On
+        # Windows NODE --expose-gc BUNDLE, its bundled CLI as its launcher starts it:
+        # qwen_code_adapter.runner.WINDOWS_CLI.)
+        windows_form = len(argv) >= 8 and argv[5] == "--expose-gc" and argv[6].endswith("cli.js")
         if argv[:2] != ["/bin/sh", "-c"] or len(argv) < 7 \
-                or not argv[5].endswith("cli-entry.js"):
+                or not (argv[5].endswith("cli-entry.js") or windows_form):
             raise ValueError("Qwen Code's adapter launch is not the one this reads")
         binary, rest = argv[4], argv[5:]
     elif host == "kimi-cli":
@@ -1635,16 +1694,26 @@ def _controls(host: str, argv: list[str]) -> tuple[str, tuple[str, ...]]:
     elif host == "roo-cli":
         # /bin/sh -c 'exec "$@" > "$HASKAP_STREAM"' sh NODE ROO --print --prompt-file TASK ...:
         # its program (ROO, its launcher) kept as its first control, on the pinned Node; its
-        # print mode, prompt and output are the orchestrator's.
-        if argv[:2] != ["/bin/sh", "-c"] or len(argv) < 7 or Path(argv[5]).name != "roo":
+        # print mode, prompt and output are the orchestrator's. On Windows its bundle (INDEX)
+        # in its launcher's place, as Haskap starts it there (roo_cli_adapter.runner.WINDOWS_CLI),
+        # its agent_start.py form read as the shell's form above.
+        if argv[:2] != ["/bin/sh", "-c"] or len(argv) < 7 \
+                or Path(argv[5]).name not in ("roo", "index.js"):
             raise ValueError("Roo Code CLI's adapter launch is not the one this reads")
         binary, rest = argv[4], argv[5:]
     elif host == "copilot-cli":
         # /bin/sh -c 'exec "$@" > "$HASKAP_STREAM"' sh BINARY -p PROMPT ...: its prompt and
-        # output are the orchestrator's.
-        if argv[:2] != ["/bin/sh", "-c"] or len(argv) < 7 or argv[5] != "-p":
+        # output are the orchestrator's. On Windows /usr/bin/python3 -I agent_start.py NODE
+        # index.js -p PROMPT ... (its package on Haskap's pinned Node, its stream kept by the
+        # system Python: copilot_cli_adapter.runner.program_line, claude_code_adapter's
+        # streamed): its package kept as its first control, as Roo Code's launcher.
+        if len(argv) >= 7 and argv[1] == "-I" and Path(argv[2]).name == "agent_start.py" \
+                and Path(argv[4]).name == "index.js" and argv[5] == "-p":
+            binary, rest = argv[3], argv[4:]
+        elif argv[:2] != ["/bin/sh", "-c"] or len(argv) < 7 or argv[5] != "-p":
             raise ValueError("GitHub Copilot CLI's adapter launch is not the one this reads")
-        binary, rest = argv[4], argv[5:]
+        else:
+            binary, rest = argv[4], argv[5:]
     elif host == "pi":
         # /bin/sh -c 'exec "$@" > "$HASKAP_STREAM"' sh NODE CLI -p --mode json ... PROMPT: its
         # program (CLI) is kept as its first control, on the pinned Node.
@@ -1667,30 +1736,41 @@ def _controls(host: str, argv: list[str]) -> tuple[str, tuple[str, ...]]:
     return binary, tuple(kept)
 
 
+# Returns: What its adapter's launch ``argv`` of ``host`` starts its binary with: on Windows,
+#   Codex's MCP servers' program (/usr/bin/python3 -I codex_mcp_stdio_http.py SPEC --, which
+#   serves them over HTTP: Codex starts no stdio MCP server in an AppContainer); else ().
+def _launch_prefix(host: str, argv: list[str]) -> tuple[str, ...]:
+    if host == "codex" and argv[:2] == ["/usr/bin/python3", "-I"] and "--" in argv:
+        return tuple(argv[:argv.index("--") + 1])
+    return ()
+
+
 # Returns: ``hooks`` when an orchestrator's adapter may add them: a mapping of events of
 #   EXTRA_HOOK_EVENTS to lists of {"matcher", "hooks": [{"type": "command", "command",
-#   "timeout"}]} entries, nothing else.
+#   "timeout", "shell": "powershell" (how a hook runs on Windows)}]} entries, nothing else.
 # Errors: ValueError naming what is not allowed.
 def _checked_hooks(hooks: dict) -> dict:
     if not isinstance(hooks, dict):
-        raise ValueError("added hooks are a mapping of hook events to entries")
+        raise ValueError("added hooks are a mapping of hook events to entries")  # noqa: TRY004 (callers catch ValueError)
     for event, entries in hooks.items():
         if event not in EXTRA_HOOK_EVENTS:
             raise ValueError(f"an orchestrator's adapter may not add {event!r} hooks: only "
                              f"{', '.join(sorted(EXTRA_HOOK_EVENTS))}")
         if not isinstance(entries, list):
-            raise ValueError(f"the {event} hooks are a list of entries")
+            raise ValueError(f"the {event} hooks are a list of entries")  # noqa: TRY004 (callers catch ValueError)
         for entry in entries:
             if not isinstance(entry, dict) or set(entry) - {"matcher", "hooks"} \
                     or not isinstance(entry.get("matcher", ""), str) \
                     or not isinstance(entry.get("hooks"), list):
                 raise ValueError(f"a {event} hook entry is {{'matcher', 'hooks'}} only")
             for h in entry["hooks"]:
-                if not isinstance(h, dict) or set(h) - {"type", "command", "timeout"} \
+                if not isinstance(h, dict) or set(h) - {"type", "command", "timeout", "shell"} \
+                        or h.get("shell", "powershell") != "powershell" \
                         or h.get("type") != "command" or not isinstance(h.get("command"), str) \
                         or not isinstance(h.get("timeout", 60), int):
                     raise ValueError(f"a {event} hook is a command hook "
-                                     "({'type', 'command', 'timeout'}) only")
+                                     "({'type', 'command', 'timeout', 'shell': 'powershell'}) "
+                                     "only")
     return hooks
 
 
@@ -1811,7 +1891,7 @@ KIMI_HOOKS_MODULE = "kimi_cli.hooks.runner"
 # Errors: ValueError when an event or hook is not one an orchestrator may add.
 def kimi_with_hooks(path: Path, hooks) -> None:
     if not isinstance(hooks, list):
-        raise ValueError("added Kimi CLI hooks are a list of {'event', 'command', ...}")
+        raise ValueError("added Kimi CLI hooks are a list of {'event', 'command', ...}")  # noqa: TRY004 (callers catch ValueError)
     out = []
     for h in hooks:
         if not isinstance(h, dict) or set(h) - {"event", "command", "matcher", "timeout"} \
@@ -1903,6 +1983,7 @@ from adapters._shared.injail.claude_settings import (  # noqa: F401
     with_permissions,
     with_settings,
 )
+from harness.runtime import file_lock
 
 # Options an orchestrator may not pass to a host agent, because they would replace a control
 # its adapter set (a host takes a repeated option's last value, so passing them after the
@@ -2055,7 +2136,9 @@ SKILLS_HOME_OPTION = "--haskap-skills-home"
 #   (SKILLS_HOME_OPTION), which must be one of Haskap's under ``offered`` (call-<n>, with its
 #   .agents/skills), else nothing starts; the commands Codex runs keep the jail's real HOME.
 def launcher_text(binary: Path, offered: Path) -> str:
-    codex, root = shlex.quote(str(binary)), str(Path(offered))
+    # (The folder of checked copies with its separator, as the relay names a copy in it:
+    # Windows' own path there, with backslashes.)
+    codex, root = shlex.quote(str(binary)), shlex.quote(os.path.join(str(Path(offered)), ""))
     refuse = ('{ echo "codex: Haskap has not checked this call\'s skills, so Codex was not '
               'started" >&2; exit 64; }')
     return "\n".join([
@@ -2065,8 +2148,8 @@ def launcher_text(binary: Path, offered: Path) -> str:
         'case "$1" in',
         f'  --version|-v|-V|-h|--help) exec {codex} "$1";;',
         "  exec) shift;;",
-        '  *) echo "codex ${1:-(interactive)} is not offered in this sandbox: only codex exec"'
-        " >&2; exit 64;;",
+        ('  *) echo "codex ${1:-(interactive)} is not offered in this sandbox: only codex exec"'
+        " >&2; exit 64;;"),
         "esac",
         "home= take=",
         'for a do shift',
@@ -2074,15 +2157,31 @@ def launcher_text(binary: Path, offered: Path) -> str:
         f'  if [ "$a" = {SKILLS_HOME_OPTION} ]; then take=1; continue; fi',
         '  set -- "$@" "$a"',
         "done",
-        f'case "$home" in {shlex.quote(root)}/call-[0-9]*) ;; *) {refuse};; esac',
+        f'case "$home" in {root}call-[0-9]*) ;; *) {refuse};; esac',
         # (call-<n>, or call-<n>.codex: a copy of it for Codex alone, outside the plugin
         # folder, whose manifest would make Codex name each skill "<plugin>:<name>".)
-        f'n=${{home#{root}/call-}}; n=${{n%.codex}}',
+        # (The root quoted in the pattern, so a backslash of a Windows path is its own.)
+        f'n=${{home#{root}call-}}; n=${{n%.codex}}',
         f'case "$n" in *[!0-9]*|"") {refuse};; esac',
         f'[ -d "$home/.agents/skills" ] || {refuse}',
         'real_home=$HOME; export HOME="$home"',
         f'exec {codex} exec -c "shell_environment_policy.set.HOME=\\"$real_home\\"" "$@"',
     ]) + "\n"
+
+
+# Writes the launcher of Codex's own jail (launcher_text, for ``binary`` and ``offered``) as
+#   ``path``, as safe_write_program. Returns: what the jail starts: ``path``, or on Windows,
+#   where only a program starts by its path, ``path``.exe beside it, which runs its sh text by
+#   BusyBox's sh (as a wrapper is run there: write_wrapper).
+def write_launcher(path: Path, binary: Path, offered: Path) -> Path:
+    written = safe_write_program(path, launcher_text(binary, offered))
+    if sys.platform != "win32":
+        return written
+    from harness.runtime import windows_launcher
+
+    return windows_launcher.write_command(path.with_suffix(".exe"),
+                                          [str(_busybox()), "sh", str(written)],
+                                          _system_python(), private=True)
 
 
 def wrapper_text(h: Hosted) -> str:
@@ -2110,13 +2209,24 @@ def wrapper_text(h: Hosted) -> str:
             f'exec {relay} "$@"']) + "\n"
     terminal = {k: v for k, v in h.env.items() if h.interactive and k in _TERMINAL_ENV}
     env = {k: v for k, v in h.env.items() if k not in terminal}
+    if sys.platform == "win32":
+        # (On Windows with the Node options the jail gives every Node program, after its
+        # adapter's own: _node_options.)
+        env["NODE_OPTIONS"] = _node_options(env.get("NODE_OPTIONS", ""))
     lines = ["#!/bin/sh",
              f"# Written by Haskap for this run (adapters/_shared/host_agents.py): {h.host},",
              "# its pinned binary with the controls its own adapter gives it.",
              # Whatever the orchestrator's environment would load into the agent's own process
              # or its shell (a library, startup code, Node options) is cleared; its adapter's
-             # own variables below are set after (Roo Code's NODE_OPTIONS is one).
+             # own variables below are set after (Roo Code's NODE_OPTIONS is one, and on
+             # Windows the jail's own Node options).
              "unset NODE_OPTIONS LD_PRELOAD LD_LIBRARY_PATH BASH_ENV",
+             # (On Windows a variable is one whatever the case of its name, but BusyBox's sh
+             # keeps one it was given in another case (COMSPEC, as Python's environment names
+             # it for a Python orchestrator) beside the one set below (ComSpec), and Node then
+             # reads the one given: Qwen Code's shell would be cmd, not its adapter's. So the
+             # one given is cleared first.)
+             *([f"unset {' '.join(_given_cases(env))}"] if _given_cases(env) else []),
              # OpenCode reads its settings from OPENCODE_* variables too (OPENCODE_PERMISSION,
              # as Bernstein sets it, would replace its adapter's permission rules): every one
              # the orchestrator set is cleared, then its adapter's own are set.
@@ -2124,10 +2234,17 @@ def wrapper_text(h: Hosted) -> str:
                if h.host == "opencode" else []),
              # A grant token from the orchestrator's own variable, never written here; where
              # the orchestrator gave its agent a filtered environment without it (Bernstein's),
-             # from the orchestrator's own process (injail/host_grant.py).
+             # from the orchestrator's own process (injail/host_grant.py). On Windows a socket
+             # of the jail's /run (Haskap's check, its meter) is where the jail's environment
+             # says (JAIL_PLACES): a Windows jail has no /run, and rewrites only its
+             # environment, never this file. So is its way out's address (PROXY_ADDR_ENV), as
+             # the jail picks its port there.
              "export " + " ".join(
                  f'{k}="${{{h.env_refs[k]}:-$({_host_grant(h.env_refs[k])})}}"'
-                 if k in h.env_refs else f"{k}={shlex.quote(v)}"
+                 if k in h.env_refs else
+                 f'{k}="${{{k}:-{v}}}"' if sys.platform == "win32" and k in JAIL_PLACES
+                 and v.startswith("/run/") and v == shlex.quote(v)
+                 else f"{k}={_word(v)}"
                  for k, v in sorted(env.items()))]
     if h.interactive and "PATH" in env:
         # A session in an orchestrator's pane runs the orchestrator's own programs (Gas City's
@@ -2139,8 +2256,8 @@ def wrapper_text(h: Hosted) -> str:
         lines.append('PATH="$PATH${_hx:+:$_hx}"; unset _hx')
     own = (*h.flags, "--model", h.pin_model) if h.pin_model else h.flags
     pinned = ("--model",) if h.pin_model else ()
-    flags = " ".join(shlex.quote(f) for f in own)
-    binary = shlex.quote(str(h.binary))
+    flags = " ".join(_word(f) for f in own)
+    binary = " ".join(shlex.quote(str(x)) for x in (*h.prefix, h.binary))
     # Haskap's session-start step (Hosted.project_session): each session given its own folder's
     # project configuration, through Haskap's controls, where the step's mark is (OpenCode's as
     # a configuration of its own: ``content``).
@@ -2163,7 +2280,9 @@ def wrapper_text(h: Hosted) -> str:
         # environment says it really is (harness.entries.signin_hold.SOCKET_ENV). Read as the
         # wrapper runs: it is written before the broker makes the jail's environment.
         sock = f'"${{{SIGNIN_SOCKET_ENV}:-{SIGNIN_SOCKET}}}"'
-        held = (f"[ -S {sock} ] && [ -x /usr/bin/python3 ] && exec /usr/bin/python3 -I "
+        # (On Windows BusyBox's sh sees a Unix socket as a file, not as a socket: -e.)
+        kind = "-e" if sys.platform == "win32" else "-S"
+        held = (f"[ {kind} {sock} ] && [ -x /usr/bin/python3 ] && exec /usr/bin/python3 -I "
                 f"{shlex.quote(str(client))} {sock} -- ")
     # Claude Code with its sessions' project MCP servers (Hosted.project_mcp): Haskap's helper
     # first, which puts those it gives, through Haskap's controls, where its mark is.
@@ -2559,7 +2678,7 @@ def wrapper_text(h: Hosted) -> str:
     name = {"claude-code": "claude", "opencode": "opencode"}.get(h.host, "codex")
     run_as = {"claude-code": "claude -p", "opencode": "opencode run"}.get(h.host, "codex exec")
     lines += ['case "$1" in',
-              f'  --version|-v|-V|-h|--help) exec {shlex.quote(str(h.binary)) if mark else binary} "$1";;',
+              f'  --version|-v|-V|-h|--help) exec {shlex.quote(str(h.binary)) if mark or h.prefix else binary} "$1";;',
               "esac",
               f'echo "{name} ${{1:-(interactive)}} is not offered in this sandbox: only {run_as}" >&2',
               "exit 64"]
@@ -2657,7 +2776,7 @@ def _codex_workdir(workdirs: tuple[Path, ...], *, under: bool = False,
     # ``elsewhere`` (its containers' folders, at the path they have there) with any below.
     allowed = "|".join(shlex.quote(f) + (f"|{shlex.quote(f)}/*" if under else "")
                        for f in dict.fromkeys(
-        g for d in workdirs for g in (os.path.abspath(d), os.path.realpath(d))))
+        g for d in workdirs for g in _shell_forms(d)))
     allowed += "".join(f"|{shlex.quote(f)}|{shlex.quote(f)}/*" for f in elsewhere)
     said = ", ".join([*(str(d) for d in workdirs), *elsewhere])
     return ['dir=$PWD; take=0',
@@ -2672,6 +2791,16 @@ def _codex_workdir(workdirs: tuple[Path, ...], *, under: bool = False,
             + said.replace('"', "").replace("$", "").replace("`", "")
             + ', where it sees only the skills Haskap offers; not in $dir" >&2; exit 64;;',
             'esac']
+
+
+# Returns: The paths a wrapper's sh may give folder ``d`` by (`pwd -P`): as the jail binds it
+#   (at the path named) and where it really is; on Windows each as BusyBox's sh gives it too,
+#   with forward slashes.
+def _shell_forms(d) -> tuple[str, ...]:
+    forms = (os.path.abspath(d), os.path.realpath(d))
+    if sys.platform == "win32":
+        forms = (*forms, *(f.replace("\\", "/") for f in forms))
+    return tuple(dict.fromkeys(forms))
 
 
 # Returns: Claude Code's control flags ``flags`` ending with its --permission-mode (one value)
@@ -2702,10 +2831,10 @@ def safe_write_program(path: Path, text: str) -> Path:
         raise ValueError(f"refused to write {path}: it is not a regular file")
     tmp = path.with_name(f".{path.name}.haskap-new")
     tmp.unlink(missing_ok=True)
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o700)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o700)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text)
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
     return path
 
 
@@ -2745,6 +2874,9 @@ SHELL = re.compile(r"!`([^`]+)`")
 REFUSED_KEYS = ("agent", "model", "subagent", "subtask")
 ALLOWED_RECIPE = {"version", "title", "description", "author", "parameters", "extensions",
                   "activities", "instructions", "prompt", "response"}
+# The jail's system Python, which runs Haskap's checked shell: on Windows this helper's own
+# interpreter (Haskap's, which the Windows jail trusts), as its wrappers name it there.
+PYTHON = sys.executable if sys.platform == "win32" else "/usr/bin/python3"
 
 
 def refuse(why):
@@ -2809,7 +2941,7 @@ def expand(template, given, checked):
         text = filled.strip()
     outputs = []
     for m in SHELL.finditer(text):
-        got = subprocess.run(["/usr/bin/python3", "-I", checked, "-c", m.group(1)],
+        got = subprocess.run([PYTHON, "-I", checked, "-c", m.group(1)],
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, check=False)
         outputs.append(got.stdout.decode("utf-8", "replace"))
@@ -2855,8 +2987,12 @@ def opencode(argv):
         refuse(f"opencode: Haskap does not run the command {name}: it names its own "
                f"{', '.join(named)}, which Haskap's OpenCode takes from no orchestrator")
     text = expand(template, " ".join(message), checked)
-    os.execv(binary, [binary, "run", *flags, *rest,
-                      *(["--"] if text.startswith("-") else []), text])
+    argv = [binary, "run", *flags, *rest, *(["--"] if text.startswith("-") else []), text]
+    if sys.platform == "win32":
+        # Windows has no exec: a new process, whose exit status is this one's.
+        sys.stdout.flush()
+        sys.exit(subprocess.run(argv, check=False).returncode)
+    os.execv(binary, argv)
 
 
 def recipe(argv):
@@ -2971,15 +3107,69 @@ def gemini_terminal_shell(folder: Path, confined: Path) -> Path:
 #   it for bash: codex-rs/shell-command/src/shell_detect.rs), as safe_write_program. The
 #   orchestrator's adapter seals ``folder`` and names the program as its LaunchPlan's
 #   ``login_shell``. With ``in_folder``, each line runs in that folder (checked_shell_text).
+#   On Windows ``folder``/bash.exe, a program (_windows_checked).
 def write_checked_shell(folder: Path, in_folder: Path | None = None) -> Path:
+    if sys.platform == "win32":
+        return _windows_checked(Path(folder) / "bash.exe", "checked_shell", in_folder)
     return safe_write_program(Path(folder) / "bash", checked_shell_text(in_folder=in_folder))
+
+
+# Returns: Haskap's checked PowerShell (injail/checked_powershell.py) written as
+#   ``folder``/powershell.exe: the shell an agent whose shell on Windows is PowerShell is given.
+#   ``program``: the PowerShell its allowed lines run in (the agent's own PowerShell 7), or None
+#   for Windows PowerShell.
+def write_checked_powershell(folder: Path, program: Path | None = None) -> Path:
+    return _windows_checked(Path(folder) / "powershell.exe", "checked_powershell", None,
+                            {"PROGRAM": str(program)} if program is not None else None)
+
+
+# Returns: Haskap's tool caller (injail/project_tool_call.py) as a program an agent starts by name
+#   (a project's tools.callCommand: injail/project_config.tool_commands): the script itself, or
+#   on Windows, where a #! script cannot run by name, ``folder``/tool-call.exe.
+def write_tool_call(folder: Path) -> Path:
+    from adapters._shared.injail import project_config
+
+    if sys.platform != "win32":
+        return Path(project_config.TOOL_CALL)
+    return _windows_checked(Path(folder) / "tool-call.exe", "project_tool_call", None)
+
+
+# Returns: On Windows, where a #! script cannot run by name, Haskap's checked shell or server
+#   (injail/<module>.py, this checkout's) written as the program ``exe``
+#   (harness/runtime/windows_launcher.py) on the jail's trusted interpreter, its lines run in
+#   the pinned BusyBox's sh (checked_shell.WINDOWS_SH); with ``in_folder``, as _in_folder_lines;
+#   ``settings`` {name: value} of the module's own, set before it runs.
+def _windows_checked(exe: Path, module: str, in_folder: Path | None,
+                     settings: dict | None = None) -> Path:
+    from harness.runtime import windows_launcher
+
+    shared = Path(__file__).resolve().parent / "injail"
+    folder = [] if in_folder is None else [
+        f"os.chdir({str(in_folder)!r})",
+        "if 'CLAUDE_PROJECT_DIR' in os.environ:",
+        f"    os.environ['CLAUDE_PROJECT_DIR'] = {str(in_folder)!r}"]
+    source = "\n".join([
+        f"# Written by Haskap (adapters/_shared/host_agents.py): injail/{module}.py.",
+        "import os",
+        "import sys",
+        f"sys.path.insert(0, {str(shared)!r})",
+        *folder,
+        "import checked_shell",
+        f"checked_shell.WINDOWS_SH = {str(_busybox())!r}",
+        f"import {module}",
+        *(f"{module}.{k} = {v!r}" for k, v in (settings or {}).items()),
+        f"sys.exit({module}.main(sys.argv[1:]))"]) + "\n"
+    return windows_launcher.write_program(exe, _system_python(), source)
 
 
 # Returns: Haskap's checked server (injail/checked_server.py, this checkout's) written as
 #   ``folder``/checked-server, as safe_write_program: what a hosted Claude Code's project MCP
 #   servers are started by (`checked-server -c '<command> <args>'`); the folder is sealed.
-#   With ``in_folder``, each server starts in that folder (_in_folder_lines).
+#   With ``in_folder``, each server starts in that folder (_in_folder_lines). On Windows
+#   ``folder``/checked-server.exe, a program (_windows_checked).
 def write_checked_server(folder: Path, in_folder: Path | None = None) -> Path:
+    if sys.platform == "win32":
+        return _windows_checked(Path(folder) / "checked-server.exe", "checked_server", in_folder)
     server = Path(__file__).resolve().parent / "injail" / "checked_server.py"
     return safe_write_program(Path(folder) / "checked-server", "\n".join([
         "#!/bin/sh",
@@ -3019,4 +3209,102 @@ def write_confined_shell(folder: Path) -> Path:
 
 # Writes ``h``'s wrapper (readable and runnable only by its owner), as safe_write_program.
 def write_wrapper(h: Hosted) -> Path:
-    return safe_write_program(h.bin_dir / h.command, wrapper_text(h))
+    if sys.platform != "win32":
+        return safe_write_program(h.bin_dir / h.command, wrapper_text(h))
+    # Windows: the sh text run by BusyBox's sh, through <command>.exe (see the header).
+    from harness.runtime import windows_launcher
+
+    python = _system_python()
+    path = safe_write_program(h.bin_dir / h.command, platform_wrapper_text(h))
+    if os.path.lexists(h.bin_dir / f"{h.command}.exe") \
+            and not os.path.isfile(h.bin_dir / f"{h.command}.exe"):
+        raise ValueError(f"refused to write {h.bin_dir / h.command}.exe: it is not a regular file")
+    # (Closed to the jail's other programs: it holds the agent's grant in its environment.)
+    windows_launcher.write_command(h.bin_dir / f"{h.command}.exe",
+                                   [str(_busybox()), "sh", str(path)], python, private=True)
+    return path
+
+
+# Returns: ``h``'s wrapper as write_wrapper writes it here: wrapper_text, with Haskap's own
+#   interpreter for the jail's system Python on Windows (which has no /usr/bin/python3).
+def platform_wrapper_text(h: Hosted) -> str:
+    if sys.platform != "win32":
+        return wrapper_text(h)
+    return wrapper_text(h).replace(SYSTEM_PYTHON, shlex.quote(_system_python()))
+
+
+# The jail's system Python as a wrapper names it (each of its helpers is run by it).
+SYSTEM_PYTHON = "/usr/bin/python3"
+# The variables naming a socket of the jail's /run (Haskap's check, its meter, its sign-in hold,
+# its skill and sealing service), which on Windows a wrapper (wrapper_text) and its session-start
+# step (injail/project_session.py) take from the environment they are started with, and an
+# orchestrator that filters its agents' environment lets through (Bernstein's, on Windows).
+JAIL_PLACES = ("HASKAP_RISK_SOCKET", "HASKAP_METER_SOCKET", SIGNIN_SOCKET_ENV,
+               "HASKAP_SKILLS_SOCKET")
+
+
+# The way out's address in the jail as a Linux jail has it (harness.entries.broker.PROXY_PORT),
+# and the variable naming where it is on Windows, rewritten by the jail (broker.PROXY_ADDR_ENV):
+# a wrapper names it there, and an orchestrator that filters its agents' environment lets it
+# through (Bernstein's, on Windows).
+PROXY_ADDR = "127.0.0.1:18080"
+PROXY_ADDR_ENV = "HASKAP_PROXY_ADDR"
+
+
+# Returns: ``v`` as one sh word; on Windows with the way out's address in it (an
+#   ANTHROPIC_BASE_URL, a proxy variable, Codex's -c model_providers...base_url) taken from
+#   PROXY_ADDR_ENV where it is set.
+def _word(v: str) -> str:
+    if sys.platform != "win32" or PROXY_ADDR not in v:
+        return shlex.quote(v)
+    return f'"${{{PROXY_ADDR_ENV}:-{PROXY_ADDR}}}"'.join(
+        shlex.quote(part) if part else "" for part in v.split(PROXY_ADDR))
+
+
+# Returns: ``options`` (an agent's adapter's own NODE_OPTIONS, or "") with the Node options the
+#   Windows jail gives every Node program after them (harness.runtime.windows_jail.NODE_NEEDS):
+#   its links kept as named, and its stdio help, without which Node's first start of a program
+#   with pipes never returns. A wrapper clears whatever the orchestrator's environment names
+#   (Bernstein's filtered one has none of the jail's), so it gives them again itself.
+def _node_options(options: str) -> str:
+    from harness.runtime import windows_jail
+
+    if windows_jail.NODE_NEEDS in options:
+        return options
+    return (options + " " + windows_jail.NODE_NEEDS).strip()
+
+
+# Returns: On Windows each name of ``env`` (a wrapper's variables) that is not all capitals, in
+#   capitals, as Python's environment names it on Windows (COMSPEC for ComSpec), sorted: the
+#   variables a wrapper clears before it sets its own (wrapper_text). Elsewhere, where a name's
+#   case is its own, none.
+def _given_cases(env: dict) -> list[str]:
+    if sys.platform != "win32":
+        return []
+    return sorted({k.upper() for k in env if k != k.upper()})
+
+
+# Returns: On Windows the interpreter a wrapper runs Haskap's helpers with: Haskap's own, which the
+#   Windows jail trusts and grants read (harness.subscription.codex_runtime.system_python).
+def _system_python() -> str:
+    from harness.subscription import codex_runtime
+
+    return codex_runtime.system_python()
+
+
+# Returns: On Windows the pinned BusyBox, whose sh runs the wrappers.
+# Errors: ValueError when it is not installed (setup installs it).
+def _busybox() -> Path:
+    from harness.runtime import toolchains
+
+    found = toolchains.busybox()
+    if found is None:
+        raise ValueError("Haskap's programs run on Windows through BusyBox's sh, "
+                         "which is not installed yet: .\\setup.ps1 install busybox installs it")
+    return found
+
+
+# Returns: What an orchestrator's jail must also read for its host agents' wrappers: on Windows
+#   BusyBox's folder (its sh runs them); elsewhere nothing.
+def _windows_ro() -> tuple[Path, ...]:
+    return (_busybox().parent,) if sys.platform == "win32" else ()

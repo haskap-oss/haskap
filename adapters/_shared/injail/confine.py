@@ -13,12 +13,22 @@
 #   * not_dumpable(): marks the calling process non-dumpable, so no other process of the same
 #     user can read its /proc environ or memory: for Haskap's own code running inside the
 #     agent's process (a Python shim, the extracted agents' executor);
+#   * protect_process(): its Windows form, an access list no other process of the AppContainer
+#     may open the process by;
 #   * without_client_only(): an environment without the variables HASKAP_CLIENT_ONLY names
-#     (the variable the agent's model client reads the grant token from).
+#     (the variable the agent's model client reads the grant token from);
+#   * private_folder(): a new folder of the caller's own (tempfile.mkdtemp's), which on Windows
+#     takes the access list it inherits: Python (3.12.4 and later) gives a folder made with mode
+#     0o700 an access list of SYSTEM, Administrators and its owner alone, which names no
+#     AppContainer, so a program in Haskap's Windows jail could not use the folder it made (a
+#     nested client's home: PermissionError on its first file). The jail's folders already keep
+#     what they hold to this user and its container.
 #   Run as a program, ``confine.py --probe`` prints the Landlock ABI the kernel offers.
 # Used by: adapters/_shared/injail/tool_shell.py, confined_shell.py, checked_shell.py and
 #   grant_guard.py; harness.host.extracted_injail and harness.extract.responses_agent (the
-#   extracted agents' commands); harness.entries.broker (the ABI, for the run's record).
+#   extracted agents' commands); harness.entries.broker (the ABI, for the run's record); on
+#   Windows project_session.py, haskap_ask_mcp.py and the programs running a hosted agent's
+#   wrapper (harness.runtime.windows_launcher.write_command, which carries a copy).
 #   Standard library only (ctypes); safe to import from any Python in a jail.
 #   haskap-helper, the native form of tool_shell.py and checked_shell.py, does what restrict(),
 #   without_client_only() and the loader variables do (native/helpers/src/confine.rs): a change
@@ -165,14 +175,135 @@ def prepared():
     return fn
 
 
-# Marks the calling process non-dumpable (see the header). Returns: whether it now is.
+# Marks the calling process non-dumpable (see the header); on Windows, closes it to the other
+# processes of its AppContainer (protect_process), what that does on Linux.
+# Returns: whether it now is.
 def not_dumpable() -> bool:
+    if sys.platform == "win32":
+        return protect_process()
     if not sys.platform.startswith("linux"):
         return False
     try:
         return _libc().prctl(_PR_SET_DUMPABLE, 0, 0, 0, 0) == 0
     except (OSError, AttributeError):
         return False
+
+
+# The access list protect_process() gives: SYSTEM and the process's owner, nothing else.
+_PRIVATE_PROCESS_SDDL = "D:P(A;;GA;;;SY)(A;;GA;;;OW)"
+# What an ``observable`` one also gives its own AppContainer: PROCESS_TERMINATE,
+# PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_QUERY_INFORMATION and SYNCHRONIZE (whether it runs,
+# its exit status, asking about it, ending it), never PROCESS_VM_READ: what the host's guard
+# leaves a jail of the other programs it closes (harness/runtime/windows_private.py).
+_OBSERVE_RIGHTS = 0x0001 | 0x1000 | 0x0400 | 0x100000
+
+
+# Windows: gives the calling process an access list that names only SYSTEM and its owner, so no
+# other process of its AppContainer (each of which has the same user, and the container's SID that
+# a process's default access list grants everything) can open it to read its memory or its
+# environment (PROCESS_VM_READ), the form not_dumpable() has there. Programs it starts get their
+# own default access list, so each still reads (and the exec check still holds) its own children.
+# With ``observable``, the other processes of its own AppContainer may still see whether it runs,
+# ask about it, wait for it and end it (_OBSERVE_RIGHTS), as an orchestrator watching its workers
+# by their ids must (Bernstein's: its shim's sitecustomize.py), and BusyBox's sh its parent
+# before it waits at an exec (a private command program's: harness/runtime/windows_launcher.py);
+# none may read it.
+# Returns: whether it now is (False off Windows, or when Windows refuses).
+def protect_process(observable: bool = False) -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        from ctypes import wintypes
+
+        advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        sddl = _PRIVATE_PROCESS_SDDL
+        if observable:
+            container = _container_sid(advapi, kernel)
+            if container is None:
+                return False
+            if container:
+                sddl += f"(A;;{_OBSERVE_RIGHTS:#x};;;{container})"
+        sd = ctypes.c_void_p()
+        if not advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl, 1, ctypes.byref(sd), None):
+            return False
+        try:
+            dacl, present, defaulted = ctypes.c_void_p(), wintypes.BOOL(), wintypes.BOOL()
+            if not advapi.GetSecurityDescriptorDacl(sd, ctypes.byref(present), ctypes.byref(dacl),
+                                                    ctypes.byref(defaulted)):
+                return False
+            advapi.SetSecurityInfo.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.DWORD,
+                                               ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                                               ctypes.c_void_p]
+            kernel.GetCurrentProcess.restype = wintypes.HANDLE
+            # SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION.
+            return advapi.SetSecurityInfo(kernel.GetCurrentProcess(), 6, 0x4 | 0x80000000,
+                                          None, None, dacl, None) == 0
+        finally:
+            kernel.LocalFree(sd)
+    except (OSError, AttributeError):
+        return False
+
+
+# Returns: The calling process's AppContainer SID as a string ("S-1-15-2-..."), "" when it runs
+#   in none, None when Windows does not say.
+def _container_sid(advapi, kernel) -> str | None:
+    from ctypes import wintypes
+
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD,
+                                        ctypes.POINTER(wintypes.HANDLE)]
+    advapi.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                           wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    advapi.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR)]
+    token = wintypes.HANDLE()
+    # TOKEN_QUERY.
+    if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x8, ctypes.byref(token)):
+        return None
+    try:
+        size = wintypes.DWORD()
+        # TokenAppContainerSid: a TOKEN_APPCONTAINER_INFORMATION, its one field the SID or NULL.
+        advapi.GetTokenInformation(token, 31, None, 0, ctypes.byref(size))
+        if not size.value:
+            return None
+        buf = ctypes.create_string_buffer(size.value)
+        if not advapi.GetTokenInformation(token, 31, buf, size, ctypes.byref(size)):
+            return None
+        sid = ctypes.cast(buf, ctypes.POINTER(ctypes.c_void_p))[0]
+        if not sid:
+            return ""
+        text = wintypes.LPWSTR()
+        if not advapi.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+            return None
+        try:
+            return text.value
+        finally:
+            kernel.LocalFree(text)
+    finally:
+        kernel.CloseHandle(token)
+
+
+# Returns: The path of a new, empty folder under ``parent`` (the temporary folder when None) named
+#   ``prefix`` and a random part, for the caller alone: tempfile.mkdtemp's, made on Windows with
+#   the access list it inherits (above).
+# Errors: OSError when it cannot be made (FileExistsError when every name tried is taken).
+def private_folder(prefix: str, parent: str | None = None) -> str:
+    import tempfile
+
+    if sys.platform != "win32":
+        return tempfile.mkdtemp(prefix=prefix, dir=parent)
+    import secrets
+
+    parent = parent or tempfile.gettempdir()
+    for _ in range(100):
+        path = os.path.abspath(os.path.join(parent, prefix + secrets.token_hex(6)))
+        try:
+            os.mkdir(path)
+        except FileExistsError:
+            continue
+        return path
+    raise FileExistsError(f"no free name for a folder {prefix}* in {parent}")
 
 
 # Makes the calling process dumpable again (a forked child of a non-dumpable process, before

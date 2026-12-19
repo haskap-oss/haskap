@@ -19,7 +19,8 @@
 # it never leaves this computer, and is renewed by Claude Code itself. ``jail_argv`` gives it a
 # sandbox of its own: an empty home, host system files read-only, its binary
 # read-only, read-write only its own directory and its session's tool sockets. On the
-# Claude subscription it shares the network (it calls Anthropic itself); the GLM
+# Claude subscription it shares the network (it calls Anthropic itself; on Windows, whose
+# sandbox has no network, through an allow-list gate to Anthropic's hosts); the GLM
 # Coding Plan's sandbox, and any sandbox of a local-only instance, has a network
 # namespace whose one way out is a forwarder (``claude_forward.py``) to the
 # allow-list gate or the stand-in. No credential variable reaches it (``env``; an
@@ -30,17 +31,16 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
-import shutil
 import subprocess
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.paths import claude_code_home, glm_coding_home, local_only
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
 
 PROVIDER = "claude-code"
@@ -236,7 +236,7 @@ def prepare(profile: Profile = CLAUDE) -> None:
     for d in (work_dir(profile), jail_home(profile)):
         for child in d.iterdir():
             if child.is_dir() and not child.is_symlink():
-                shutil.rmtree(child, ignore_errors=True)
+                file_lock.rmtree(child, ignore_errors=True)
             else:
                 child.unlink(missing_ok=True)
 
@@ -277,7 +277,7 @@ def env(profile: Profile = CLAUDE, net: dict | None = None, **extra: str) -> dic
             out[name] = os.environ[name]
     if profile.endpoint:
         out["ANTHROPIC_BASE_URL"] = profile.endpoint
-    s = net if net is not None else (standin() if not profile.confined_network else None)
+    s = _way_out(profile, net)
     if s is not None:
         proxy = f"http://127.0.0.1:{STANDIN_PORT}"
         out.update(HTTPS_PROXY=proxy, HTTP_PROXY=proxy)
@@ -286,14 +286,62 @@ def env(profile: Profile = CLAUDE, net: dict | None = None, **extra: str) -> dic
     return subprocess_env({**out, **extra}, harness_tools=False)
 
 
+# Returns: The way out of Claude Code's sandbox ({"socket", "ca"}), or None where it shares
+#   the host's network: ``net`` when given (a confined profile's allow-list gate); for the
+#   Claude subscription the stand-in of a local-only instance, or on Windows, whose sandbox
+#   has no network of its own, the allow-list gate to Anthropic (``_anthropic_gate``); a
+#   confined profile gets none without ``net``.
+def _way_out(profile: Profile, net: dict | None) -> dict | None:
+    import sys
+
+    if net is not None:
+        return net
+    if profile.confined_network:
+        return None
+    s = standin()
+    if s is not None or sys.platform != "win32" or local_only():
+        return s
+    return {"socket": _anthropic_gate().path, "ca": None}
+
+
+# This process's gate to Anthropic (``_anthropic_gate``), once made, and its lock.
+_GATE: list = []
+_GATE_LOCK = threading.Lock()
+
+
+# Returns: This process's allow-list gate to the Claude subscription's hosts (the hosts a
+#   catalog entry's gate admits for it, harness.entries.support.NATIVE_HOSTS: Anthropic's API
+#   and the sign-in's renewal, on 443), made at its first use and closed when the process
+#   ends; one for every Claude Code started on Windows, turns and sign-in alike. Claude
+#   Code's TLS session passes through it untouched (zai_gate).
+# Errors: OSError when its socket cannot be made.
+def _anthropic_gate():
+    with _GATE_LOCK:
+        if not _GATE:
+            import atexit
+
+            from harness.entries.support import NATIVE_HOSTS
+            from harness.subscription import zai_gate
+
+            gate = zai_gate.Gate(NATIVE_HOSTS["claude_sub"])
+            atexit.register(gate.close)
+            _GATE.append(gate)
+        return _GATE[0]
+
+
 # The system ``python3`` that runs Haskap's standalone helpers in the sandbox (the
 # bridge, the forwarder).
 # Errors: Unavailable when there is none.
 def system_python() -> str:
+    import sys
+
     from harness.subscription import native_claude
     if native_claude.enabled():
-        import sys
         return str(Path(sys.executable).resolve())
+    if sys.platform == "win32":
+        # Haskap's own interpreter: the Windows jail grants its folder (and a virtual
+        # environment's pyvenv.cfg and base interpreter) read to the container.
+        return sys.executable
     for c in ("/usr/bin/python3", "/usr/local/bin/python3"):
         if os.access(c, os.X_OK):
             return c
@@ -329,7 +377,7 @@ def jail_argv(argv: list[str], *, sockets: list[Path] = (), profile: Profile = C
         mounts.append(jail.tmpfs(cwd))
     mounts += [jail.ro(found["home"]), jail.rw(home(profile))]
     mounts += [jail.rw(sock) for sock in sockets]
-    s = net if net is not None else (standin() if not profile.confined_network else None)
+    s = _way_out(profile, net)
     if profile.confined_network and s is None:
         raise Unavailable(f"the {profile.route} sandbox has no allow-listed way out, so it is "
                           "not started")
@@ -405,8 +453,9 @@ def _namespace_alive(ns: str) -> bool:
 
 # Returns: Whether Claude Code's renewal mark ``mark`` was left by a process that has ended: its
 #   owner record names a pid namespace no process is in any more (or this one's, and its pid is
-#   gone), or it has had no owner record for CLAUDE_MARK_UNOWNED seconds. False while it may
-#   still be someone's, or when that cannot be told (no /proc).
+#   gone; on Windows this computer, and its pid is gone), or it has had no owner record for
+#   CLAUDE_MARK_UNOWNED seconds. False while it may still be someone's, or when that cannot be
+#   told (no /proc).
 def _mark_left(mark: Path) -> bool:
     owner = mark.parent / CLAUDE_MARK_OWNER
     try:
@@ -423,6 +472,8 @@ def _mark_left(mark: Path) -> bool:
         domain, pid = str(rec.get("pidDomain") or ""), int(rec.get("pid"))
     except (ValueError, TypeError, AttributeError):
         return False
+    if domain.startswith("win32:"):
+        return _windows_owner_left(domain, pid)
     if not domain.startswith("linux::") or not os.path.isdir("/proc"):
         return False
     ns = domain[len("linux::"):]
@@ -433,6 +484,24 @@ def _mark_left(mark: Path) -> bool:
     if ns == mine:
         return not os.path.exists(f"/proc/{pid}")
     return not _namespace_alive(ns)
+
+
+# Returns: Whether the owner of a renewal mark made on Windows ("win32:<computer name>", as
+#   Claude Code names it there: Windows has one set of pids, every sandbox's included) has
+#   ended: the mark is this computer's and process ``pid`` is gone or has exited. False for
+#   another computer's mark or off Windows.
+def _windows_owner_left(domain: str, pid: int) -> bool:
+    import socket
+    import sys
+
+    if sys.platform != "win32" or domain[len("win32:"):].lower() != socket.gethostname().lower():
+        return False
+    from harness.runtime import windows_process
+
+    if pid not in windows_process.parents():
+        return True
+    st = windows_process.stat(pid)
+    return st is not None and st["state"] == "Z"
 
 
 # Waits (at most CLAUDE_MARK_WAIT seconds) until profile's Claude Code has no renewal under way,
@@ -470,14 +539,14 @@ class SignInHold:
         path = home(profile) / SIGNIN_LOCK
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | file_lock.BINARY, 0o600)
         except OSError:
             return
         fh = os.fdopen(fd, "r+b")
         began = time.monotonic()
         while True:
             try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                file_lock.flock(fh.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
                 break
             except BlockingIOError:
                 if time.monotonic() - began > wait:
@@ -507,7 +576,7 @@ class SignInHold:
         fh, self._fh = self._fh, None
         if fh is not None:
             with contextlib.suppress(OSError):
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
             fh.close()
 
     def __enter__(self):
@@ -600,7 +669,7 @@ def run(args: list[str], *, timeout: float = 60, input: str | None = None
     with SignInHold():
         return subprocess.run(argv, env=subprocess_env(env(), harness_tools=False),
                               cwd=str(work_dir()), **given,
-                              capture_output=True, text=True, timeout=timeout, check=False)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
 
 
 # What ``claude auth status`` reports as ``authMethod`` (the values Haskap

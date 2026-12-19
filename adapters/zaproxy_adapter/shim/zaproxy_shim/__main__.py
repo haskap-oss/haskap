@@ -16,6 +16,12 @@
 # through the container's one way out, the run's gate on 127.0.0.1:18080 there, given to ZAP
 # as its upstream proxy (its network add-on's httpProxy options): the container has no other
 # network.
+# On Windows (``WINDOWS``) there is no container: ZAP runs natively in this jail, its own release
+# on its pinned Java (java.exe -jar, never zap.bat: HASKAP_ZAP_JAVA and HASKAP_ZAP_JAR), its home
+# and /zap/wrk folders in the run's scratch folder. Its scans run its Automation Framework on a
+# plan written here (``af_plan``: what its scan scripts do, as its own jobs), its daemon and
+# proxy on the jail's loopback directly (the preview serves them), its upstream proxy the jail's
+# way out (HASKAP_ZAP_WAY_OUT). ``run_native`` and ``serve_native``.
 
 from __future__ import annotations
 
@@ -24,7 +30,7 @@ import os
 import sys
 from pathlib import Path
 
-import docker
+WINDOWS = sys.platform == "win32"
 
 SARIF_VERSION = "2.1.0"
 ZAP_IMAGE = "ghcr.io/zaproxy/zaproxy"
@@ -88,7 +94,7 @@ def _get(container, path: str) -> bytes | None:
 
     try:
         bits, _stat = container.get_archive(path)
-    except Exception:
+    except Exception:  # noqa: BLE001 - no such file, or the container gone
         return None
     with tarfile.open(fileobj=io.BytesIO(b"".join(bits))) as tar:
         member = tar.getmembers()[0]
@@ -257,6 +263,8 @@ def serve(plan: dict, outputs_dir: Path) -> int:
     proxy = int(plan.get("proxy_port") or 0)
     if proxy and proxy != port:
         served.append((proxy, proxy))
+    import docker
+
     client = docker.DockerClient(base_url=_engine())
     try:
         container = client.containers.create(ZAP_IMAGE, command="sleep infinity", detach=True)
@@ -404,7 +412,8 @@ def _offer_ca(plan: dict, port: int, outputs_dir: Path, stop, container=None) ->
 def _cert_body(data: bytes) -> bytes:
     import re
 
-    m = re.search(rb"-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", data, re.S)
+    m = re.search(rb"-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", data,
+                  re.DOTALL)
     return b"".join(m.group(1).split()) if m else b""
 
 
@@ -416,7 +425,9 @@ def _keep_ca(plan: dict, container, served: bytes) -> None:
 
     data = None
     for _ in range(30):
-        data = _get(container, f"{CA_DIR}/{CA_NAME}")
+        # (On Windows its folder in the jail: _LocalCa.)
+        data = (container.read() if isinstance(container, _LocalCa)
+                else _get(container, f"{CA_DIR}/{CA_NAME}"))
         if data:
             break
         time.sleep(1)
@@ -484,6 +495,8 @@ def _keep_wrk(container, plan: dict, outputs_dir: Path) -> None:
 
 
 def run_scan(plan: dict, outputs_dir: Path) -> int:
+    import docker
+
     client = docker.DockerClient(base_url=_engine())
     try:
         container = client.containers.create(ZAP_IMAGE, command="sleep infinity", detach=True)
@@ -588,11 +601,279 @@ def zap_to_sarif(zap_report: dict) -> dict:
     }
 
 
+# ------------------------------------------------------------------ Windows: ZAP natively
+
+# ZAP's Java's options there: no shared performance file (an AppContainer's temporary folder is
+# its own anyway), at most half its job's memory limit for its heap.
+JAVA_OPTIONS = ("-XX:-UsePerfData", "-Xmx2g")
+# Its Automation Framework's report jobs, by the files its scan scripts write (REPORTS).
+AF_REPORTS = (("traditional-json", "report.json"), ("traditional-html", "report.html"),
+              ("traditional-md", "report.md"), ("traditional-xml", "report.xml"))
+# Its scan scripts' defaults: the spider's minutes (-m) and the passive scan's (-T).
+SPIDER_MINUTES = 1
+PASSIVE_MINUTES = 5
+# Its API scan's import job and that job's parameters, by the definition's format.
+API_JOBS = {"openapi": ("openapi", "apiFile", "apiUrl"), "soap": ("soap", "wsdlFile", "wsdlUrl"),
+            "graphql": ("graphql", "schemaFile", "schemaUrl")}
+
+
+# Returns: ZAP's upstream proxy options on Windows: the jail's way out (HASKAP_ZAP_WAY_OUT,
+#   host:port), with -silent, as ZAP_OPTIONS on Linux.
+def native_options() -> tuple[str, ...]:
+    host, _, port = (os.environ.get("HASKAP_ZAP_WAY_OUT") or f"127.0.0.1:{WAY_OUT_PORT}"
+                     ).rpartition(":")
+    return ("-silent", "-config", "network.connection.httpProxy.enabled=true",
+            "-config", f"network.connection.httpProxy.host={host or '127.0.0.1'}",
+            "-config", f"network.connection.httpProxy.port={port}")
+
+
+# Returns: The command that starts ZAP natively with ``args``: its pinned Java running its
+#   release's jar (HASKAP_ZAP_JAVA, HASKAP_ZAP_JAR), its home in ``home`` (made), Java's own home
+#   and temporary folder there too (an AppContainer reads no profile of the person's).
+def java_command(home: Path, args: list[str]) -> list[str]:
+    home.mkdir(parents=True, exist_ok=True)
+    tmp = home / "tmp"
+    tmp.mkdir(exist_ok=True)
+    return [os.environ["HASKAP_ZAP_JAVA"], *JAVA_OPTIONS, f"-Duser.home={home}",
+            f"-Djava.io.tmpdir={tmp}", "-jar", os.environ["HASKAP_ZAP_JAR"],
+            "-dir", str(home / "zap"), *args]
+
+
+# Returns: The values of ``options`` (its scan scripts' options, as runner.windows_options
+#   allows them): {"-m": minutes, "-T": minutes, "-z": [ZAP's own options]}.
+def native_values(options: list[str]) -> dict:
+    import shlex
+
+    out: dict = {"-z": []}
+    i = 0
+    while i < len(options):
+        a = options[i]
+        if a in ("-m", "-T") and i + 1 < len(options):
+            out[a] = int(options[i + 1])
+            i += 1
+        elif a == "-z" and i + 1 < len(options):
+            out["-z"] += shlex.split(options[i + 1])
+            i += 1
+        i += 1
+    return out
+
+
+# Returns: ZAP's Automation Framework plan for a scan ``plan`` (mode scan, full or api), its
+#   files and reports in ``wrk``: what its scan scripts do, as its own jobs. Baseline: its
+#   spider for -m minutes, then its passive rules (no attacks); full: its active scan after
+#   them; API: the definition imported (from its file in ``wrk``, or its URL), then its active
+#   scan. Its passive scan is waited for up to -T minutes, then the JSON, HTML, Markdown and
+#   XML reports are written as its scripts write them (report.json, ...). JSON, which is YAML.
+def af_plan(plan: dict, wrk: Path) -> dict:
+    values = native_values(plan.get("options") or [])
+    mode = plan["mode"]
+    target = plan["target"]
+    jobs: list[dict] = [{"type": "passiveScan-config",
+                         "parameters": {"scanOnlyInScope": True, "maxAlertsPerRule": 10}}]
+    if mode == "api":
+        job, file_key, url_key = API_JOBS[plan.get("format") or "openapi"]
+        given = plan.get("definition")
+        params: dict = ({file_key: (wrk / given).as_posix()} if given else {url_key: target})
+        if job == "openapi":
+            params["targetUrl"] = target if given else ""
+        elif job == "graphql":
+            params["endpoint"] = target
+        jobs.append({"type": job, "parameters": {k: v for k, v in params.items() if v}})
+    else:
+        jobs.append({"type": "spider", "parameters": {
+            "maxDuration": values.get("-m", SPIDER_MINUTES)}})
+    jobs.append({"type": "passiveScan-wait",
+                 "parameters": {"maxDuration": values.get("-T", PASSIVE_MINUTES)}})
+    if mode in ("full", "api"):
+        jobs.append({"type": "activeScan", "parameters": {}})
+        jobs.append({"type": "passiveScan-wait",
+                     "parameters": {"maxDuration": values.get("-T", PASSIVE_MINUTES)}})
+    for template, name in AF_REPORTS:
+        jobs.append({"type": "report", "parameters": {
+            "template": template, "reportDir": wrk.as_posix(), "reportFile": name}})
+    return {"env": {"contexts": [{"name": "target", "urls": [target]}],
+                    "parameters": {"failOnError": False, "failOnWarning": False,
+                                   "progressToStdout": True}},
+            "jobs": jobs}
+
+
+# Copies ``files`` (paths in the jail) into ``folder`` by their own names.
+def _copy_in(files: list[str], folder: Path) -> None:
+    import shutil
+
+    folder.mkdir(parents=True, exist_ok=True)
+    for f in files:
+        shutil.copyfile(f, folder / Path(f).name)
+
+
+# Returns: The run's scratch folder (the jail's HOME, which the runner sets to it), where ZAP's
+#   home and its /zap/wrk stand on Windows.
+def _scratch() -> Path:
+    return Path(os.environ.get("HOME") or os.environ.get("TMPDIR") or ".")
+
+
+# Windows' run_scan: its scan (as an Automation Framework plan, ``af_plan``) or the person's own
+# automation plan, run natively; its reports converted as on Linux.
+# Returns: 0 when ZAP ran and wrote its report (or ran the person's plan); 1 otherwise.
+def run_native(plan: dict, outputs_dir: Path) -> int:
+    import subprocess
+
+    scratch = _scratch()
+    wrk = scratch / "wrk"
+    _copy_in(plan.get("files") or [], wrk)
+    mode = plan["mode"]
+    if mode == "automation":
+        af = wrk / Path(plan["plan"]).name
+        extra: list[str] = []
+    else:
+        af = scratch / "zap-af-plan.yaml"
+        af.write_text(json.dumps(af_plan(plan, wrk), indent=1), encoding="utf-8")
+        extra = native_values(plan.get("options") or [])["-z"]
+    command = java_command(scratch / "zap-home",
+                           ["-cmd", *native_options(), *extra, "-autorun", str(af)])
+    with (outputs_dir / "zap-output.txt").open("wb") as log:
+        code = subprocess.run(command, cwd=wrk, stdout=log, stderr=subprocess.STDOUT,
+                              stdin=subprocess.DEVNULL, check=False).returncode
+    for inside, outside in REPORTS.items():
+        if (wrk / inside).is_file():
+            (outputs_dir / outside).write_bytes((wrk / inside).read_bytes())
+    if mode == "automation":
+        given = {Path(f).name for f in plan.get("files") or []}
+        for f in sorted(wrk.iterdir()):
+            if f.is_file() and f.name not in given and f.name not in REPORTS:
+                (outputs_dir / "automation").mkdir(exist_ok=True)
+                (outputs_dir / "automation" / f.name).write_bytes(f.read_bytes())
+    report = outputs_dir / "zap-report.json"
+    if report.is_file():
+        (outputs_dir / "findings.sarif.json").write_text(json.dumps(
+            zap_to_sarif(json.loads(report.read_text(encoding="utf-8"))), indent=1),
+            encoding="utf-8")
+        return 0
+    if mode == "automation":
+        (outputs_dir / "findings.sarif.json").write_text(json.dumps(zap_to_sarif({}), indent=1),
+                                                         encoding="utf-8")
+        # Its Automation Framework exits 0 (done), 1 (its plan's errors), 2 (warnings).
+        return 0 if code in (0, 2) else 1
+    return 1
+
+
+# Returns: Whether something listens on 127.0.0.1:``port`` in this jail, waiting up to ``wait``
+#   seconds (or until ``proc`` ends).
+def _listening(port: int, wait: float, proc) -> bool:
+    import socket
+    import time
+
+    end = time.monotonic() + wait
+    while time.monotonic() < end and proc.poll() is None:
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=2).close()
+            return True
+        except OSError:
+            time.sleep(1)
+    return False
+
+
+# Windows' serve: ZAP's daemon natively on the jail's loopback (``plan["port"]``, which the
+# preview serves, and for its proxy the port exposed to this computer) until it ends or the run
+# is stopped; its API key and address in zap-api.json, its root certificate offered and kept as
+# on Linux (its -certfulldump into the scratch folder, its -certload from the entry's home); the
+# files it left in its wrk folder kept in wrk/.
+# Returns: 0 when ZAP ended by itself or was stopped; 1 when it could not start.
+def serve_native(plan: dict, outputs_dir: Path) -> int:
+    import shutil
+    import signal
+    import subprocess
+    import threading
+
+    stop = threading.Event()
+    scratch = _scratch()
+    wrk = scratch / "wrk"
+    _copy_in(plan.get("files") or [], wrk)
+    port = int(plan["port"])
+    ca_dir = scratch / "ca"
+    ca_dir.mkdir(parents=True, exist_ok=True)
+    key = (["-config", f"api.key={plan['apikey']}"] if plan.get("apikey") else [])
+    key += (["-certload", str(Path(plan["ca_load"]))] if plan.get("ca_load") else
+            ["-certfulldump", str(ca_dir / CA_NAME)] if plan.get("ca_keep") else [])
+    command = java_command(scratch / "zap-home", [
+        "-daemon", "-host", "127.0.0.1", "-port", str(port), *native_options(), *key,
+        *plan.get("options", [])])
+    log = (outputs_dir / "zap-output.txt").open("ab")
+    proc = subprocess.Popen(command, cwd=wrk, stdout=log, stderr=subprocess.STDOUT,
+                            stdin=subprocess.DEVNULL)
+
+    def end(*_a) -> None:
+        stop.set()
+        if proc.poll() is None:
+            proc.terminate()
+
+    signal.signal(signal.SIGTERM, end)
+    signal.signal(signal.SIGINT, end)
+    try:
+        if not _listening(port, 600, proc):
+            print("ZAP did not start (zap-output.txt says why)", flush=True)
+            return 1
+        proxy = int(plan.get("proxy_port") or 0)
+        where = f"http://localhost:{port}/"
+        exposed = os.environ.get("HASKAP_EXPOSED_ADDRESS", "")
+        (outputs_dir / "zap-api.json").write_text(json.dumps(
+            {"mode": plan["mode"], "url": where,
+             **({"apikey": plan["apikey"]} if plan.get("apikey") else {}),
+             **({"proxy": exposed, "root_ca": "zap-root-ca.pem"} if proxy else {})},
+            indent=1), encoding="utf-8")
+        print(f"ZAP's API opens at {where} in the run's preview"
+              + (f"; its API key is {plan['apikey']}" if plan.get("apikey") else ""), flush=True)
+        if proxy:
+            print(f"ZAP's proxy for your browser is at {exposed or '127.0.0.1:' + str(proxy)}"
+                  " on this computer while the run lasts; its root certificate, for your "
+                  "browser to trust, is zap-root-ca.pem in the run's outputs (and on "
+                  "http://zap/ through the proxy)", flush=True)
+            threading.Thread(target=_offer_ca, args=(plan, proxy, outputs_dir, stop,
+                                                     _LocalCa(ca_dir)), daemon=True).start()
+        while proc.poll() is None and not stop.is_set():
+            stop.wait(1)
+        return 0
+    finally:
+        end()
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        log.close()
+        given = {Path(f).name for f in plan.get("files") or []}
+        for f in sorted(wrk.iterdir()) if wrk.is_dir() else ():
+            if f.name in given:
+                continue
+            (outputs_dir / "wrk").mkdir(exist_ok=True)
+            if f.is_dir():
+                shutil.copytree(f, outputs_dir / "wrk" / f.name, dirs_exist_ok=True)
+            elif f.is_file():
+                shutil.copyfile(f, outputs_dir / "wrk" / f.name)
+
+
+# Its root certificate's folder on Windows, read as _keep_ca reads a container's (``_get``).
+class _LocalCa:
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+
+    # Returns: Its certificate and key as ZAP's -certfulldump wrote them, or None.
+    def read(self) -> bytes | None:
+        try:
+            return (self.folder / CA_NAME).read_bytes()
+        except OSError:
+            return None
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         print("usage: zaproxy_shim PLAN.json OUTPUTS_DIR", file=sys.stderr)
         sys.exit(1)
     plan = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    if WINDOWS:
+        sys.exit(serve_native(plan, Path(sys.argv[2])) if plan["mode"] in ("daemon", "proxy")
+                 else run_native(plan, Path(sys.argv[2])))
     if plan["mode"] in ("daemon", "gui", "proxy"):
         sys.exit(serve(plan, Path(sys.argv[2])))
     sys.exit(run_scan(plan, Path(sys.argv[2])))
+

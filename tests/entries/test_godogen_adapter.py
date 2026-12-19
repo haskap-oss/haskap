@@ -14,6 +14,10 @@
 #   linking ALSA and libudev from the pinned packages the broker names to its builds
 #   (pack.libraries), a Godot C# script built against
 #   Godot's own packages and run by Godot .NET, and WebGL drawn in the Chrome Headless Shell.
+#   On Windows: each toolchain's own Windows build pinned (ImageMagick's a 7z archive), with a
+#   POSIX shell as `bash` and Haskap's `rsync` (shim/rsync.py) for publish.sh, its briefs'
+#   Windows sections, godogen_assets' sets for Linux alone, and, where it is installed, the real
+#   Windows jail running publish.sh and the pinned Godot.
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py godogen
 #   claude-code/<model> make-game.
 
@@ -22,7 +26,6 @@ from __future__ import annotations
 import hashlib
 import io
 import shutil
-import socket
 import subprocess
 import sys
 import tarfile
@@ -31,6 +34,7 @@ from pathlib import Path
 import pytest
 
 from harness.entries import broker, install, manifest, packs, registry, support
+from harness.runtime import winsock_unix
 from harness.runtime.toolchain_install import InstallError
 from tests.entries.test_release_install import (  # noqa: F401 - fixture
     BASE,
@@ -42,6 +46,7 @@ from tests.support.sources import assert_source
 
 GODOT = "bin/Godot_v4.7.2-stable_linux.x86_64"
 RELEASES = "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/"
+WIN_GODOT = "bin/Godot_v4.7.2-stable_win64_console.exe"
 WEB = ("templates/version.txt", "templates/web_nothreads_release.zip",
        "templates/web_nothreads_debug.zip")
 
@@ -77,7 +82,10 @@ def test_godogen_is_a_sound_pack_on_claude_code():
     assert_source(e)
     for f in ("publish.sh", "prompts/runtime.md", "engines/godot-gdscript.md"):
         assert (e.source_dir / f).is_file(), f
-    assert m.pack.hosts == ("claude-code", "codex", "opencode") and m.pack.tools["godot"] == GODOT
+    assert m.pack.hosts == ("claude-code", "codex", "opencode")
+    assert m.pack.platform_tools["linux-x64"]["godot"] == GODOT
+    assert m.pack.platform_tools["windows-x64"]["godot"] == WIN_GODOT
+    assert m.platforms == ("linux-x64", "windows-x64")
     assert packs.problems(e) == []
     host = registry.get("claude-code").manifest
     assert m.controls == host.controls and m.risk.tier == "R1" == m.pack.tier
@@ -109,7 +117,9 @@ def test_its_godot_is_the_projects_own_472_build_with_only_the_web_templates():
 
 @pytest.mark.parametrize("change,error", [
     ({"install": {"method": "none"}}, "pack.python is its own Python environment"),
-    ({"pack": {"hosts": ["claude-code"], "tools": {"godot": "bin/other"},
+    ({"install": {**_godogen().manifest.install.model_dump(by_alias=True, exclude_none=True),
+                  "programs": {}},
+      "pack": {"hosts": ["claude-code"], "tools": {"godot": "bin/other"},
                "brief": "brief.md"}}, "must be one of its tools"),
     ({"pack": {"hosts": ["claude-code"], "tools": {"Godot Engine": GODOT}}}, "command name"),
     ({"pack": {"hosts": ["claude-code"], "tools": {"godot": "../godot"}}}, "inside"),
@@ -198,11 +208,13 @@ def test_a_tar_xz_release_is_unpacked_with_its_top_folder_left_out(world):  # no
     assert not (dest / "readme.html").exists()
 
 
-# Makes ``inst`` a stand-in installation holding each of godogen's tools.
+# Makes ``inst`` a stand-in installation holding each of godogen's tools on this computer.
 def _tools_in(inst: Path) -> None:
-    (inst / "venv" / "bin").mkdir(parents=True, exist_ok=True)
-    (inst / "venv" / "bin" / "python3").write_bytes(b"#!/bin/sh\n")
-    for rel in _godogen().manifest.pack.tools.values():
+    py = install.venv_bin(inst / "venv") / ("python.exe" if sys.platform == "win32" else "python3")
+    py.parent.mkdir(parents=True, exist_ok=True)
+    py.write_bytes(b"#!/bin/sh\n")
+    p = _godogen().manifest.pack
+    for rel in (*p.tools.values(), *p.platform_tools.get(install.platform_key(), {}).values()):
         (inst / rel).parent.mkdir(parents=True, exist_ok=True)
         (inst / rel).write_bytes(b"#!/bin/sh\n")
     for rel in _godogen().manifest.pack.libraries:
@@ -217,11 +229,11 @@ def test_the_brief_is_filled_in_for_the_run(tmp_path, monkeypatch):
     text = packs.brief(e, tmp_path / "outputs")
     # Its file's header comment is not sent; every place is filled in.
     assert not text.startswith("<!--") and "Used by:" not in text
-    assert f"bash {e.source_dir}/publish.sh --engine godot-gdscript --agent claude --out ." \
+    assert f"bash {e.source_dir.as_posix()}/publish.sh --engine godot-gdscript --agent claude --out ." \
         in text
-    assert f'"{inst.resolve()}/templates/web_nothreads_release.zip"' in text
-    assert f"{tmp_path / 'outputs'}/web/index.html" in text
-    assert f"{tmp_path / 'outputs'}/screenshot.png" in text
+    assert f'"{inst.resolve().as_posix()}/templates/web_nothreads_release.zip"' in text
+    assert f"{(tmp_path / 'outputs').as_posix()}/web/index.html" in text
+    assert f"{(tmp_path / 'outputs').as_posix()}/screenshot.png" in text
     for token in ("{source}", "{install}", "{outputs}"):
         assert token not in text
     assert text.rstrip().endswith("## The task")
@@ -257,6 +269,14 @@ class _Screen:
         return {"DISPLAY": ":99"}
 
 
+# These check a bubblewrap command line, which a Windows jail is not: there its real jail is
+# checked instead (test_the_windows_jail_runs_godogens_publisher_and_the_pinned_godot).
+LINUX_ONLY = pytest.mark.skipif(sys.platform == "win32",
+                                reason="checks a bubblewrap command line; Windows' jail is "
+                                       "checked by its own test below")
+
+
+@LINUX_ONLY
 @pytest.mark.skipif(sys.platform == "darwin",
                     reason="needs a virtual X display: on a Mac it runs in this Mac's Linux "
                            "VM, and natively is refused (test_sandbox_needs)")
@@ -278,6 +298,7 @@ def test_the_broker_gives_the_host_godot_godogens_source_and_a_display(tmp_path,
         b.command(req)
 
 
+@LINUX_ONLY
 def test_a_host_without_a_pack_gets_no_godot(tmp_path, monkeypatch):
     b, req, _inst = _broker_req(tmp_path, monkeypatch, pack_id="")
     cmd, env, _tok = b.command(req)
@@ -314,8 +335,7 @@ def test_the_jail_runs_godogens_publisher_and_the_pinned_godot(tmp_path):
     ws = run / "ws"
     ws.mkdir(parents=True)
     ptmp.mkdir()
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     src = _godogen().source_dir
     script = (f"bash {src}/publish.sh --engine godot-gdscript --agent claude --out . && "
               "test -f CLAUDE.md && test -f godot-gdscript.md && command -v godot && "
@@ -384,10 +404,11 @@ def test_its_targets_toolchains_are_pinned_and_open_source():
     excalidraw = {d.url: d.sha256 for d in registry.get("excalidraw-cli").manifest.install.extra["linux-x64"]}
     for n in ("node-v24.21.0-linux-x64.tar.xz", "chrome-headless-shell-linux64.zip"):
         assert excalidraw[extra[n].url] == extra[n].sha256
-    tools = m.pack.tools
-    for name in ("godot-mono", "dotnet", "cargo", "rustc", "rustfmt", "cargo-fmt", "node", "npm",
-                 "npx", "chrome-headless-shell"):
-        assert name in tools, name
+    for plat in ("linux-x64", "windows-x64"):
+        tools = {**m.pack.tools, **m.pack.platform_tools[plat]}
+        for name in ("godot", "godot-mono", "dotnet", "cargo", "rustc", "rustfmt", "cargo-fmt",
+                     "node", "npm", "npx", "chrome-headless-shell", "ffmpeg", "magick", "tripo"):
+            assert name in tools, (plat, name)
     assert m.pack.env["CARGO_BUILD_JOBS"] == "2" and m.compute.memory_mb == 8192
     assert m.pack.env["DOTNET_CLI_TELEMETRY_OPTOUT"] == "1"
     # The game's own libraries come from the package registries; asset-gen's paid APIs through the
@@ -406,15 +427,18 @@ def test_each_targets_brief_publishes_its_engine_and_is_filled_in(tmp_path, monk
     brief, engine = TARGETS[point_id]
     assert point.brief == brief and point.uses == "change"
     text = packs.brief(e, tmp_path / "outputs", point=point)
-    assert f"bash {e.source_dir}/publish.sh --engine {engine} --agent claude --out ." in text
-    assert f"{tmp_path / 'outputs'}/screenshot.png" in text
+    assert f"bash {e.source_dir.as_posix()}/publish.sh --engine {engine} --agent claude --out ." in text
+    assert f"{(tmp_path / 'outputs').as_posix()}/screenshot.png" in text
     for token in ("{source}", "{install}", "{outputs}"):
         assert token not in text
     assert not text.startswith("<!--") and text.rstrip().endswith("## The task")
     if point_id == "make-game-bevy":
-        assert "already found by its builds" in text and ".cargo" not in text
+        assert ".cargo" not in text
+        found = "Bevy uses Windows' own libraries" if sys.platform == "win32" \
+            else "already found by its builds"
+        assert found in text
     if point_id in ("make-game-threejs", "make-game-babylon"):
-        assert f"--outDir {tmp_path / 'outputs'}/web" in text
+        assert f"--outDir {(tmp_path / 'outputs').as_posix()}/web" in text
         assert {o.glob for o in point.outputs if o.kind == "game-build"} == {"web/index.html"}
     if point_id == "make-game-babylon":
         # Havok, as godogen's Babylon.js guide uses it (its npm package, MIT).
@@ -424,6 +448,7 @@ def test_each_targets_brief_publishes_its_engine_and_is_filled_in(tmp_path, monk
     assert "--engine godot-gdscript" in gd
 
 
+@LINUX_ONLY
 @pytest.mark.skipif(sys.platform == "darwin",
                     reason="needs a virtual X display: on a Mac it runs in this Mac's Linux "
                            "VM, and natively is refused (test_sandbox_needs)")
@@ -488,7 +513,7 @@ def test_a_targets_run_reaches_the_registries_with_its_own_brief(tmp_path, monke
         raise Stop
 
     def prepare(ctx):
-        seen["task"] = Path(ctx.inputs["task"]).read_text()
+        seen["task"] = Path(ctx.inputs["task"]).read_text(encoding="utf-8")
         return LaunchPlan(argv=("/bin/true",), env={}, chdir=tmp_path)
 
     monkeypatch.setattr(entry_run, "_way_out", way_out)
@@ -513,7 +538,7 @@ def test_a_targets_run_reaches_the_registries_with_its_own_brief(tmp_path, monke
     monkeypatch.setattr(install, "fetch_optional",
                         lambda entry, name, data_url="": fetched.append(name))
     task = tmp_path / "task.md"
-    task.write_text("Make a tiny game.\n")
+    task.write_text("Make a tiny game.\n", encoding="utf-8")
     with pytest.raises(Stop):
         entry_run.run_entry(
             "godogen", point_id, proxy_state=proxy.ProxyState({}, generations={}),
@@ -524,7 +549,9 @@ def test_a_targets_run_reaches_the_registries_with_its_own_brief(tmp_path, monke
     assert seen["extra_hosts"] == REGISTRIES
     from harness.entries import optional_terms
 
-    assert optional_terms.answer(registry.load_one("godogen"), "godogen-assets") == "asked"
+    # (On Windows it is not offered at all: its sets are for Linux alone.)
+    assert optional_terms.answer(registry.load_one("godogen"), "godogen-assets") == (
+        "" if sys.platform == "win32" else "asked")
     # Neither it nor a set laid out in its checkout is fetched while it is not here.
     assert not {"godogen-assets", "soma-x"} & set(fetched), fetched
     assert f"--engine {TARGETS[point_id][1]} " in seen["task"]
@@ -541,8 +568,7 @@ def _jailed(tmp_path: Path, script: str, timeout: int = 600,
     run, ptmp = tmp_path / "run", tmp_path / "ptmp"
     ws = run / "ws"
     ptmp.mkdir()
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "godogen", "proxy_socket": "/tmp/relay.sock",
            "plan": {"argv": ["/bin/sh", "-c", script],
@@ -578,7 +604,7 @@ def _workdir(tmp_path: Path, files: dict[str, str]) -> Path:
     ws = tmp_path / "run" / "ws"
     for name, text in files.items():
         (ws / name).parent.mkdir(parents=True, exist_ok=True)
-        (ws / name).write_text(text)
+        (ws / name).write_text(text, encoding="utf-8")
     (tmp_path / "run" / "home").mkdir(parents=True)
     return ws
 
@@ -703,7 +729,7 @@ def test_its_asset_gen_runs_on_haskaps_gemini_route_and_the_persons_accounts():
     assert m.network.gemini and m.network.web == "public"
     assert m.accounts == ("xai", "tripo", "huggingface")
     assert not any(u.required for u in m.account_use.values())
-    lock = (m and _godogen().adapter_dir / "requirements.lock").read_text()
+    lock = (m and _godogen().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     for pkg in ("xai-sdk==", "google-genai==", "rembg==", "pymatting==", "onnxruntime=="):
         assert pkg in lock, pkg
     # onnxruntime-gpu with NVIDIA's CUDA and cuDNN wheels is its GPU layer, installed only on a
@@ -711,13 +737,13 @@ def test_its_asset_gen_runs_on_haskaps_gemini_route_and_the_persons_accounts():
     assert "onnxruntime-gpu==" not in lock and "nvidia-" not in lock
     cuda = m.install.environments["cuda"]
     assert cuda.gpu == "nvidia" and cuda.layered and cuda.platforms == ("linux-x64",)
-    layer = (_godogen().adapter_dir / cuda.lockfile).read_text()
+    layer = (_godogen().adapter_dir / cuda.lockfile).read_text(encoding="utf-8")
     version = next(ln for ln in lock.splitlines() if ln.startswith("onnxruntime=="))
     assert f"onnxruntime-gpu=={version.split('==')[1].split()[0]}" in layer
     assert "nvidia-cudnn-cu13==" in layer
     # The briefs say how it works here, and none of them says it does not.
     for f in sorted(_godogen().adapter_dir.glob("brief*.md")):
-        text = f.read_text()
+        text = f.read_text(encoding="utf-8")
         assert "asset-gen" in text and "video.mp4" in text, f.name
         assert "not available" not in text and "do not try" not in text, f.name
         # godogen_assets' CPU parts are named for any computer, its GPU ones for an NVIDIA GPU.
@@ -781,7 +807,7 @@ RENDER_CPU=1 lipsync out/rig/obama_rigged.glb line.wav -t line.txt --no-render -
     out = proc.stdout + proc.stderr
     # (lipsync's own errors first and whole enough to say why, then the rig's, then the output:
     # a failure under a busy computer's load must say what failed.)
-    tails = "".join(f"--- {f}\n" + (ws / f).read_text()[-4000:] for f in ("talk.err", "rig.err")
+    tails = "".join(f"--- {f}\n" + (ws / f).read_text(encoding="utf-8")[-4000:] for f in ("talk.err", "rig.err")
                     if (ws / f).is_file())
     assert proc.returncode == 0, (tails + "--- output\n" + out[-2000:])[:8000]
     assert "audio-devices 0" in proc.stdout
@@ -791,3 +817,184 @@ RENDER_CPU=1 lipsync out/rig/obama_rigged.glb line.wav -t line.txt --no-render -
     for key in ("output", "mouth", "face", "check_sheet"):
         assert Path(result[key]).is_file() and Path(result[key]).stat().st_size > 1000, key
     assert (ws / "out" / "rig" / "obama_rigged.glb").stat().st_size > 100_000
+
+
+# Its Windows pins: each toolchain's own Windows build of the same release, by the pins Haskap's
+# other entries use; ImageMagick's portable build (a 7z archive, unpacked by the pinned 7-Zip in
+# Windows' sandbox) without its copies under other names; Tripo's packages the Linux ones; and
+# busybox-w32 as `bash`, the build Haskap pins for its workspace's shell.
+def test_its_windows_pins_are_each_toolchains_own_windows_build():
+    from harness.runtime import toolchains
+
+    m = _godogen().manifest
+    i = m.install
+    assert i.release["windows-x64"].url == RELEASES + "Godot_v4.7.2-stable_win64.exe.zip"
+    assert i.programs["windows-x64"] == WIN_GODOT
+    win = {d.url.rsplit("/", 1)[1]: d for d in i.extra["windows-x64"]}
+    gamedev = {d.url: d.sha256 for d in registry.get("gamedev-skills").manifest.install.extra[
+        "windows-x64"]}
+    for name in ("Godot_v4.7.2-stable_mono_win64.zip", "dotnet-sdk-9.0.319-win-x64.zip",
+                 "rustc-1.99.1-x86_64-pc-windows-gnu.tar.xz",
+                 "rust-mingw-1.99.1-x86_64-pc-windows-gnu.tar.xz", "node-v24.21.0-win-x64.zip"):
+        assert gamedev[win[name].url] == win[name].sha256, name
+    chrome = registry.get("agent-skills").manifest.install.extra["windows-x64"][0]
+    assert win["chrome-headless-shell-win64.zip"].sha256 == chrome.sha256
+    docling = {d.url: d.sha256 for d in registry.get("docling").manifest.install.extra[
+        "windows-x64"]}
+    ffmpeg = win["portable_ffmpeg_full-0.5.0-py3-none-win_amd64.whl"]
+    assert docling[ffmpeg.url] == ffmpeg.sha256
+    magick = win["ImageMagick-7.1.2-35-portable-Q16-HDRI-x64.7z"]
+    assert magick.unpack == "7z" and magick.sha256 == \
+        "34db4364da26c88d6b8cc5bbc1fff22b85d00d3b399c82fe85ee4790efacbbf1"
+    assert "magick.exe" not in magick.skip and "mogrify.exe" in magick.skip
+    shell = win["busybox-w64-FRP-6354-g5f09fb446.exe"]
+    assert shell.to == "shell/bash.exe"
+    import yaml
+
+    pins = yaml.safe_load((Path(toolchains.__file__).resolve().parents[2] / "config"
+                           / "toolchains.yaml").read_text(encoding="utf-8"))
+    assert shell.sha256 == pins["busybox"]["win32-x64"]["sha256"]
+    linux = [d for d in i.extra["linux-x64"] if "registry.npmjs.org" in d.url]
+    assert [d for d in i.extra["windows-x64"] if "registry.npmjs.org" in d.url] == linux
+    assert len(linux) == 11
+    # Nothing of Linux's alone: no Debian package, no PortAudio build.
+    assert not any(d.unpack == "deb" for d in i.extra["windows-x64"])
+    assert "windows-x64" not in i.builds
+    assert m.pack.platform_tools["windows-x64"]["bash"] == "shell/bash.exe"
+    assert m.pack.platform_adapter_tools == {"windows-x64": {"rsync": "shim/rsync.py"}}
+    # asset-gen's Python on Windows: the same pins, with colorama, which tqdm needs there alone.
+    lock = (_godogen().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
+    assert "colorama==0.4.6 ; sys_platform == 'win32'" in lock
+
+
+# godogen_assets and what its parts fetch are Linux's alone (its setup, launchers, CUDA
+# environments and programs): on Windows none is asked about, fetched or shown, and its briefs
+# say asset-gen has the paid APIs there.
+def test_godogen_assets_is_for_linux_alone(tmp_path, monkeypatch):
+    from harness.entries import optional_terms
+    from harness.entries import run as entry_run
+
+    e = _godogen()
+    sets = e.manifest.install.optional_data
+    assert sets and all(d.platforms == ("linux-x64",) for d in sets.values())
+    assert all(env.platforms == ("linux-x64",) for name, env in
+               e.manifest.install.environments.items())
+    monkeypatch.setattr(install, "platform_key", lambda: "windows-x64")
+    monkeypatch.setattr(install, "data_store", lambda: tmp_path / "store")
+    with pytest.raises(InstallError, match="linux-x64 only"):
+        install.fetch_optional(e, "godogen-assets")
+    assert optional_terms.status(e, 0) == []
+    events = []
+    entry_run._pack_first_use(e, None, events.append)
+    assert events == []
+    for f in sorted(e.adapter_dir.glob("brief*.md")):
+        text = packs.platform_sections(f.read_text(encoding="utf-8"), True)
+        assert "GODOGEN_ASSETS" not in text and "/tmp/godogen" not in text, f.name
+        assert "the paid APIs" in text and "`bash` on your PATH is a POSIX shell" in text, f.name
+        linux = packs.platform_sections(f.read_text(encoding="utf-8"), False)
+        assert "GODOGEN_ASSETS" in linux and "Your shell." not in linux, f.name
+
+
+def _rsync():
+    import importlib.util
+
+    path = _godogen().adapter_dir / "shim" / "rsync.py"
+    spec = importlib.util.spec_from_file_location("godogen_rsync", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# Haskap's rsync does what publish.sh asks of it as rsync does: a folder's contents copied (its
+# name with a / at its end), names left out on both sides, what the source lacks removed with
+# --delete; and anything else is refused, never done another way.
+def test_its_rsync_does_what_publish_sh_asks_as_rsync_does(tmp_path):
+    rsync = _rsync()
+    src = tmp_path / "asset-gen"
+    for rel, text in {"SKILL.md": "skill", "tools/a.py": "a", "tools/__pycache__/a.pyc": "x",
+                      "__pycache__/b.pyc": "y"}.items():
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        (src / rel).write_text(text, encoding="utf-8")
+    dst = tmp_path / "skills" / "asset-gen"
+    (dst / "old").mkdir(parents=True)
+    (dst / "old" / "gone.txt").write_text("old", encoding="utf-8")
+    (dst / "__pycache__").mkdir()
+    (dst / "__pycache__" / "kept.pyc").write_text("kept", encoding="utf-8")
+    assert rsync.main(["-a", "--delete", "--exclude=__pycache__/", f"{src}/", f"{dst}/"]) == 0
+    got = sorted(p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_file())
+    # (An excluded name is neither copied nor removed, as rsync leaves it.)
+    assert got == ["SKILL.md", "__pycache__/kept.pyc", "tools/a.py"]
+    # Without its / a folder is copied as itself, inside the other.
+    out = tmp_path / "out"
+    assert rsync.main(["-a", str(src / "tools"), str(out)]) == 0
+    assert (out / "tools" / "a.py").read_text(encoding="utf-8") == "a"
+    for bad in (["-av", f"{src}/", f"{dst}/"], ["--delete", f"{src}/", f"{dst}/"],
+                ["-a", "--exclude=*.pyc", f"{src}/", f"{dst}/"], ["-a", f"{src}/"],
+                ["-a", "host:x/", f"{dst}/"]):
+        assert rsync.main(bad) != 0, bad
+
+
+# Godot's console wrapper runs the Godot of its own name less "_console" and refuses any other
+# name, so the installation gives it no copy named godot.exe (the broker's launcher of that
+# name runs it where it is); Bun-style tools of another name still get their copy.
+def test_godots_console_wrapper_keeps_its_own_name(tmp_path):
+    e = _godogen()
+    for rel in (WIN_GODOT, "mono/Godot_v4.7.2-stable_mono_win64_console.exe",
+                "node/node.exe"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_bytes(b"MZ")
+    install._windows_command_names(e, tmp_path, "windows-x64")
+    assert not (tmp_path / "bin" / "godot.exe").exists()
+    assert not (tmp_path / "mono" / "godot-mono.exe").exists()
+    assert sorted(p.name for p in (tmp_path / "bin").iterdir()) == [Path(WIN_GODOT).name]
+
+
+def _windows_jail_ready() -> bool:
+    from tests.support import pack_jail
+
+    e = registry.get("godogen")
+    return (sys.platform == "win32" and e is not None and install.installed(e) is not None
+            and pack_jail.jail_works())
+
+
+# The real Windows jail, offline: its POSIX shell (`bash`, as the host is told) runs godogen's
+# own publish.sh from its read-only source, which copies its skill with Haskap's rsync and
+# renders it with asset-gen's Python; the pinned Godot and ImageMagick run from PATH.
+@pytest.mark.skipif(not _windows_jail_ready(), reason="needs Windows with godogen installed")
+def test_the_windows_jail_runs_godogens_publisher_and_the_pinned_godot(tmp_path):
+    from harness.runtime.run_env import subprocess_env
+    from tests.support import pack_jail
+
+    src = _godogen().source_dir.as_posix()
+    line = (f"set -e; bash {src}/publish.sh --engine godot-gdscript --agent claude --out .; "
+            "test -f CLAUDE.md; test -f godot-gdscript.md; "
+            "test -f .claude/skills/asset-gen/SKILL.md; "
+            "! grep -rqF '{GODOGEN_ASSETS}' .claude/skills/asset-gen; "
+            "timeout 120 godot --headless --version; magick -version | head -1; "
+            "python3 -c 'import rembg, xai_sdk, google.genai; print(\"asset-gen-python\")'; "
+            f"touch {src}/x 2>/dev/null || echo source-read-only")
+    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    ws = run / "ws"
+    ws.mkdir(parents=True)
+    ptmp.mkdir()
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    req = {"entry": "claude-code", "pack": "godogen", "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": [*pack_jail.shell(run, posix=True), line],
+                    "env": {"HOME": str(ws), "TMPDIR": str(ws), "USERPROFILE": str(ws)},
+                    "chdir": str(ws), "ro": [], "rw": [str(run)]}}
+    screen = b.display_for(req)
+    cmd, env, tok = b.command(req, display=screen)
+    screen.start()
+    try:
+        proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=900, check=False)
+    finally:
+        screen.close()
+        relay.close()
+    assert proc.returncode == 0, (proc.stdout[-3000:], proc.stderr[-3000:])
+    assert "4.7.2.stable.official" in proc.stdout
+    assert "ImageMagick 7.1.2-35" in proc.stdout and "source-read-only" in proc.stdout
+    assert "asset-gen-python" in proc.stdout
+    assert_source(_godogen())

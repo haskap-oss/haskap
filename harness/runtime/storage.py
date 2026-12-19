@@ -22,10 +22,11 @@ MOVES_ENV = "HASKAP_STORAGE_MOVES"
 
 
 # Returns value with the old prefix of the first matching pair replaced by its new one, or
-# value unchanged. A pair matches value itself or a path under it ("/"-separated).
+# value unchanged. A pair matches value itself or a path under it ("/"-separated, or on
+# Windows also by its own, a backslash, as the paths recorded there are written).
 def map_path(value: str, pairs) -> str:
     for old, new in pairs:
-        if value == old or value.startswith(old + "/"):
+        if value == old or value.startswith((old + "/", old + os.sep)):
             return new + value[len(old):]
     return value
 

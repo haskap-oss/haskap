@@ -9,7 +9,13 @@
 #   then merged into hypogenic.lock (Linux x86-64's lock exactly, the other platform's pins each
 #   with its marker):
 #     python scripts/merge_locks.py -o hypogenic.lock linux-x64=x86_64.lock linux-arm64=aarch64.lock
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and
+#   these pins as its constraints, then added onto hypogenic.lock (every other platform's pins
+#   left as they are): python scripts/merge_locks.py --onto hypogenic.lock -o hypogenic.lock \
+#     windows-x64=win.lock. There PyTorch is the PyTorch
+#   project's CPU-only Windows build, by its address.
 # Used by: maintainers, when a pin moves.
 torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.4.1%2Bcpu-cp312-cp312-linux_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
 torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.4.1-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.4.1%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == "win32"
 hypogenic==0.3.5

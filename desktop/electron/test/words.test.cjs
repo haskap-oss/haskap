@@ -51,6 +51,34 @@ test('every catalogue translates the same texts, each with its placeholders, and
   for(const code of words.LANGUAGES)for(const key of ['File','Start / reconnect','Open Haskap','Remove Haskap'])assert.notEqual(catalogue(code)[key],key,code+': '+key);
 });
 
+// The startup window's requirements (main.cjs requirements: each platform's rows, and Windows' for
+// its native and its opt-in Docker backend) reach the page through t(label) and t(text), which the
+// literal scan above does not see: every label and text is in every catalogue.
+test('every requirement row the startup window shows is translated',()=>{
+  const source=read('main.cjs');const block=source.slice(source.indexOf('const requirements={'),source.indexOf('}[process.platform];'));
+  const rows=[...block.matchAll(/\['((?:[^'\\]|\\.)*)','((?:[^'\\]|\\.)*)'\]/g)].map(m=>[m[1],m[2]]);
+  assert(rows.length>=15,'the rows are found');
+  assert(rows.some(([label,text])=>label==='Agent isolation'&&/AppContainer/.test(text)),'Windows names its native sandbox');
+  for(const code of words.LANGUAGES){const cat=catalogue(code);for(const[label,text]of rows)for(const key of [label,text])assert(Object.hasOwn(cat,key),code+' lacks: '+key);}
+});
+
+// Refusals the app throws reach the person through its catalogue: a dialog's detail (main.cjs said) and
+// the startup log's error line (main.cjs startBackend) both pass the message to t, so each such message is
+// a text of every catalogue, said in each language rather than in English.
+test('the refusals the app throws and shows (dialogs, the startup log) are said in every language',async()=>{
+  const thrown=[];
+  const local=require('../local_backend.cjs'),signin=require('../signin.cjs'),windowsBackend=require('../backends/windows.cjs');
+  assert.throws(()=>local.windowsPythonFor({},[]),error=>{thrown.push(error.message);return true;});
+  const tmp=path.join(temp(),'a&b');fs.mkdirSync(tmp);
+  try{await assert.rejects(signin.openTerminal({platform:'win32',backend:'docker',tmpdir:tmp,spawnFn:()=>{throw Error('not opened');}}),error=>{thrown.push(error.message);return true;});}
+  finally{fs.rmSync(path.dirname(tmp),{recursive:true,force:true});}
+  assert.throws(()=>windowsBackend.nativeSignInScript(['C:\\a&b']),error=>{thrown.push(error.message);return true;});
+  assert.deepEqual(thrown.map(m=>m.split(' ')[0]),['This','The','Haskap\'s']);
+  for(const code of words.LANGUAGES){const cat=catalogue(code);for(const key of thrown){assert(Object.hasOwn(cat,key),code+' lacks: '+key);assert.notEqual(cat[key],key,code+': '+key);}}
+  const main=read('main.cjs');
+  assert.match(main,/const said=error=>policy\.redact\(t\(String\(error&&error\.message\|\|error\)\)\);/);
+  assert(main.includes("resultLog='\\n'+t(String(error.message||error))+'\\n';"),'the startup log says the error through t');
+});
 test('the language: the server’s last one remembered, else the system’s; English and unknown languages are English as written',()=>{
   assert.equal(words.pick('de-DE'),'de');assert.equal(words.pick('zh_Hans_CN'),'zh');assert.equal(words.pick('it-IT'),'en');assert.equal(words.pick('../de'),'en');assert.equal(words.pick(''),'en');
   const profile=temp();
@@ -204,7 +232,7 @@ test('the tray and the dialogs are in the language in force, and the tray follow
 function node(tag,text=''){return{tagName:String(tag).toUpperCase(),className:'',hidden:false,disabled:false,textContent:text,value:'',dataset:{},attributes:{},children:[],open:false,
   append(...c){this.children.push(...c);},replaceChildren(...c){this.children=c;},setAttribute(k,v){this.attributes[k]=String(v);},getAttribute(k){return this.attributes[k];},focus(){}};}
 function page(file,bundle,{marked=[],extra={}}={}){
-  const ids=['status','log','log-empty','start','platform-requirements','requirements-title','python-doc','requirements-panel','requirements','startup-state','startup-details','card','welcome-title','lead','loader','loader-text','flow','steps','first-note','footer','footer-browser','remove-app','remove-all','phrase','phrase-label','cancel','language-pick','language-select'];
+  const ids=['status','log','log-empty','start','platform-requirements','requirements-title','requirements-panel','requirements','startup-state','startup-details','card','welcome-title','lead','loader','loader-text','flow','steps','first-note','footer','footer-browser','remove-app','remove-all','phrase','phrase-label','cancel','language-pick','language-select'];
   const elements=Object.fromEntries(ids.map(id=>[id,node('div')]));Object.assign(elements,extra);
   const document={createElement:node,getElementById:id=>elements[id],querySelector:()=>elements['startup-details'],querySelectorAll:selector=>selector==='[data-t]'?marked:[],documentElement:{lang:'en'},title:''};
   let onStatus,removed=[];

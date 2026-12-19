@@ -41,10 +41,10 @@ def _shot(page, name: str, width: int = 1280) -> None:
 
 # Makes run folder d running, driven by a stand-in process. Returns: the process.
 def _running(d):
-    (d / "host" / "status.json").write_text(json.dumps({"status": "running"}))
+    (d / "host" / "status.json").write_text(json.dumps({"status": "running"}), encoding="utf-8")
     driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host",
                                d.name], start_new_session=True)
-    (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}))
+    (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}), encoding="utf-8")
     return driver
 
 
@@ -82,7 +82,7 @@ def test_two_questions_page_and_each_answer_reaches_its_asker(journey, tmp_path,
     # (Asked in this order: the panel's pages are oldest first.)
     for q, at in ((first, "2026-11-21T12:00:00+00:00"), (second, "2026-11-21T12:00:01+00:00")):
         f = d / "questions" / "pending" / f"{q['id']}.json"
-        f.write_text(json.dumps({**json.loads(f.read_text()), "asked_at": at}))
+        f.write_text(json.dumps({**json.loads(f.read_text(encoding="utf-8")), "asked_at": at}), encoding="utf-8")
     standin = planner_standin.install(monkeypatch)
     standin.queue.append([("text", "Hello.")])
     page = _page(journey, tmp_path)

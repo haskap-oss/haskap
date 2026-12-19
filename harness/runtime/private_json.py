@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import math
 import os
@@ -18,6 +17,7 @@ import tempfile
 from pathlib import Path
 
 from harness import paths as _paths
+from harness.runtime import file_lock
 
 
 # Returns Haskap's settings folder (harness.paths.config_dir); does not create it.
@@ -82,14 +82,15 @@ def locked(name: str):
     lock = config_dir() / name
     _paths.guard_write(lock)
     lock.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW, 0o600)
     try:
-        os.fchmod(fd, 0o600)
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+        file_lock.flock(fd, file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            file_lock.flock(fd, file_lock.LOCK_UN)
     finally:
         os.close(fd)
 
@@ -112,13 +113,13 @@ def write_json(path: Path, doc: dict | list) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(doc, fh, indent=1, sort_keys=True)
             fh.write("\n")
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

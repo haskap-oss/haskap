@@ -33,6 +33,11 @@
 #   registry, the SBOM, the key, and that cosign records the signature in Sigstore's public
 #   transparency log) and runs the pinned cosign (sigstore/cosign v3.1.4, its project's own
 #   build, an optional download fetched the first time a run attests) only on their yes.
+#   On Windows that cosign is cosign.exe, a program of Haskap's launcher running the shim on
+#   Haskap's own interpreter (shim_launcher), the question asked through the run's ask socket
+#   by Winsock (adapters/_shared/injail/unix_client.py), and the pinned cosign.exe is run where
+#   it was fetched, read-only; on Windows on Arm, whose cosign its project does not build, the
+#   x64 one, through Windows' x64 emulation.
 #   Or signed with the person's key in a key management service, named on a syft: line as
 #   cosign names it (--key awskms://..., gcpkms://..., azurekms://..., hashivault://...), on
 #   that service's account (aws-kms, google-service-account, azure-key-vault,
@@ -47,6 +52,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 from adapters._shared import scanner
@@ -125,18 +131,14 @@ def kms_key(options: list[str]) -> str:
 
 # The formats `syft attest` signs (its attest.go: defaultAttestOutputOptions), one a run.
 ATTEST_FORMATS = ("syft-json", "cyclonedx-json", "spdx-json", "spdx-tag-value")
-# Its pinned cosign, by platform (install.optional_data), fetched the first time it attests.
+# Its pinned cosign, by platform (install.optional_data), fetched the first time it attests
+#   (on Windows on Arm the x64 build, which Windows runs emulated: cosign has no Arm build there).
 COSIGN = {"linux-x64": "cosign-linux-x64", "linux-arm64": "cosign-linux-arm64",
-          "darwin-x64": "cosign-darwin-x64", "darwin-arm64": "cosign-darwin-arm64"}
-# Said on Windows, where syft scans and converts but does not attest yet: its attest runs the
-# pinned cosign behind a launcher and a question to the person that Haskap has built for Linux
-# and macOS only (a shell launcher, the system Python and a Unix socket), and not yet checked on
-# a Windows PC.
-WINDOWS_ATTEST = ("syft attest is not available on Windows yet: it signs with cosign, behind "
-                  "the question Haskap asks you first, and that is built and tested for Linux "
-                  "and macOS only. Syft's scans and convert work on Windows; to attest an "
-                  "image, run this on Linux or a Mac.")
+          "darwin-x64": "cosign-darwin-x64", "darwin-arm64": "cosign-darwin-arm64",
+          "windows-x64": "cosign-windows-x64", "windows-arm64": "cosign-windows-x64"}
 SHIM = Path(__file__).resolve().parent / "shim" / "haskap_cosign.py"
+# Haskap's in-jail helpers, whose ask tool (haskap_ask_mcp.py) the shim asks the person through.
+INJAIL = Path(__file__).resolve().parent.parent / "_shared" / "injail"
 PYTHON = "/usr/bin/python3"
 
 
@@ -268,9 +270,23 @@ def attest_format(ctx) -> str:
     return name
 
 
+# Returns: Why syft attest cannot run on this platform (Haskap carries no cosign for it), or "".
+def no_cosign(ctx) -> str:
+    from harness.entries import install
+
+    name = COSIGN.get(install.platform_key())
+    if name is None or name not in ctx.entry.manifest.install.optional_data:
+        return ("syft attest runs cosign, which Haskap carries for Linux, macOS and Windows, "
+                f"not for {install.platform_key()}")
+    return ""
+
+
 # Returns: This platform's pinned cosign (install.optional_data, fetched the first time a run
 #   attests), as a program of the run's own: the data store keeps it read-only and not
 #   executable, so it is copied into the run's scratch (``folder``) and made executable there.
+#   On Windows, which has no permission bits (the jail's read grant lets a program run), the
+#   fetched cosign.exe itself, where it is (its set's program, read-only), rather than a copy
+#   of its 191 MB at every run.
 # Errors: ValueError on a platform Haskap carries no cosign for, or when it cannot be fetched.
 def cosign_program(ctx, folder: Path) -> Path:
     import os
@@ -278,16 +294,17 @@ def cosign_program(ctx, folder: Path) -> Path:
 
     from harness.entries import install
 
-    name = COSIGN.get(install.platform_key())
-    if name is None or name not in ctx.entry.manifest.install.optional_data:
-        raise ValueError(WINDOWS_ATTEST if install.platform_key().startswith("windows")
-                         else "syft attest runs cosign, which Haskap carries for Linux and "
-                              "macOS")
+    why = no_cosign(ctx)
+    if why:
+        raise ValueError(why)
+    name = COSIGN[install.platform_key()]
     try:
         where = install.optional_ready(ctx.entry, name) or install.fetch_optional(ctx.entry,
                                                                                   name)
     except install.InstallError as exc:
         raise ValueError(f"cosign could not be fetched: {exc}") from None
+    if sys.platform == "win32":
+        return where / "cosign.exe"
     folder.mkdir(parents=True, exist_ok=True)
     prog = folder / "cosign"
     if prog.is_symlink() or prog.exists():
@@ -295,6 +312,29 @@ def cosign_program(ctx, folder: Path) -> Path:
     shutil.copyfile(where / "cosign", prog)
     os.chmod(prog, 0o755)
     return prog
+
+
+# Returns: The `cosign` syft finds first on its PATH (its attest.go: exec.LookPath), written in
+#   ``folder`` (the run's scratch): a launcher of the shim, which asks the person first. On
+#   Linux and macOS a #! script running it on the system Python; on Windows, where a program
+#   found by name must be an .exe, cosign.exe: Haskap's launcher (harness/runtime/
+#   windows_launcher.py) with the shim's own source, run on Haskap's own interpreter, which the
+#   Windows jail trusts (as Codex Security's codex.exe is made).
+def shim_launcher(folder: Path) -> Path:
+    import os
+
+    folder.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        from harness.runtime import windows_launcher
+        from harness.subscription import codex_runtime
+
+        return windows_launcher.write_program(folder / "cosign.exe",
+                                              codex_runtime.system_python(),
+                                              SHIM.read_text(encoding="utf-8"))
+    launcher = folder / "cosign"
+    launcher.write_text(f"#!/bin/sh\nexec {PYTHON} -I {SHIM} \"$@\"\n", encoding="utf-8")
+    os.chmod(launcher, 0o755)
+    return launcher
 
 
 # Returns: The number of packages in the CycloneDX document ``data`` (its components that
@@ -382,21 +422,20 @@ class _Runner:
 
     # Returns: The plan of `syft attest <image>` (its attest entry point: this module's header).
     def _attest(self, ctx, options, controls, env, chdir):
-        import os
-
+        from adapters._shared.jail_path import jail_path
         from adapters.trivy_adapter.runner import (
             image_ref,
             registry_login,
             registry_of,
             task_text,
         )
-        from harness.entries import accounts, install
+        from harness.entries import accounts
 
         if getattr(ctx, "as_check", False):
             raise ValueError("syft attest pushes to a registry, which a check never does")
         # Said first, before it asks for a key or a login it could not then use.
-        if install.platform_key().startswith("windows"):
-            raise ValueError(WINDOWS_ATTEST)
+        if no_cosign(ctx):
+            raise ValueError(no_cosign(ctx))
         kms = kms_key(options)
         ref = image_ref(task_text(ctx))
         if not ref:
@@ -414,28 +453,36 @@ class _Runner:
                 raise ValueError(f"syft attest signs with {kms} on your {name} account, "
                                  "which is not connected")
             env.update({k: saved[k] for k in names if saved.get(k)})
+            if sys.platform == "win32" and account == "hashicorp-vault":
+                # Windows' jail reaches nothing but through its way out, and Go never sends a
+                # request for a loopback address through the proxy variables: a Vault on this
+                # computer (vault server -dev's http://127.0.0.1:8200) would be dialled
+                # directly and never reached. Vault's own client takes every request through
+                # the proxy VAULT_PROXY_ADDR names, loopback included: the way out (named where
+                # the jail has it listen), whose gate lets it reach the Vault its account names.
+                env["VAULT_PROXY_ADDR"] = f"http://127.0.0.1:{ctx.proxy_port}"
         key = None if kms else library_one(ctx, "cosign private key (cosign.key)",
                                            is_private_key)
         fmt = attest_format(ctx)
         registry = registry_of(ref)
         cosign = cosign_program(ctx, ctx.scratch / "cosign")
         # The cosign syft finds first: a launcher of the shim, in the run's scratch.
-        launcher = ctx.scratch / "cosign-bin" / "cosign"
-        launcher.parent.mkdir(parents=True, exist_ok=True)
-        launcher.write_text(f"#!/bin/sh\nexec {PYTHON} -I {SHIM} \"$@\"\n", encoding="utf-8")
-        os.chmod(launcher, 0o755)
+        launcher = shim_launcher(ctx.scratch / "cosign-bin")
         env.update(registry_env(ctx, registry))
         env.update({k: v for k, v in registry_login(ctx, registry).items()
                     if k == "DOCKER_CONFIG"})
-        env.update({"PATH": f"{launcher.parent}:/usr/bin:/bin", "HASKAP_COSIGN": str(cosign),
-                    "HASKAP_ATTEST_OUT": str(ctx.outputs_dir),
+        env.update({"PATH": jail_path(launcher.parent), "HASKAP_COSIGN": str(cosign),
+                    "HASKAP_ATTEST_OUT": str(ctx.outputs_dir), "HASKAP_INJAIL": str(INJAIL),
                     # Its key's password (syft gives cosign COSIGN_PASSWORD from it), "" for
                     # a key made with none.
                     "SYFT_ATTEST_PASSWORD": saved.get("SYFT_ATTEST_PASSWORD", "")})
         argv = [scanner.program(ctx), "attest", ref, *controls, "--quiet", *options,
                 "-o", fmt, *(("--key", str(key)) if key else ())]
-        return scanner.plan(ctx, argv, env, ro=(*((key.parent,) if key else ()), SHIM),
-                            chdir=chdir)
+        # (The shim, which a Windows launcher carries in itself; cosign where it was fetched,
+        # when it is not the run's own copy.)
+        ro = (*((key.parent,) if key else ()), *(() if sys.platform == "win32" else (SHIM,)),
+              INJAIL, *(() if cosign.is_relative_to(ctx.scratch) else (cosign.parent,)))
+        return scanner.plan(ctx, argv, env, ro=ro, chdir=chdir)
 
     def interpret(self, ctx, returncode, outputs, problems):
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "attest":

@@ -32,7 +32,7 @@ def _run(browser: str, in_force: str, cases: str) -> list:
     script = (f"const VIEWER_LANG = {json.dumps(browser)};\n{helpers}\n{when}\n"
               f"noteInForce({{headers: {{get: () => {json.dumps(in_force)}}}}});\n"
               f"console.log(JSON.stringify([{cases}]));")
-    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True)
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
     return json.loads(out.stdout)
 
 

@@ -39,7 +39,6 @@ function renderRequirements(value){
   });
   list.replaceChildren(...rows);
   document.getElementById('requirements-title').textContent=T('{platform} requirements',{platform:value.platform});
-  document.getElementById('python-doc').hidden=value.platform!=='Windows';
   requirementsKey=key;
 }
 function render(message,busy,failed=false){

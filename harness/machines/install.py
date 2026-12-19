@@ -15,14 +15,13 @@
 from __future__ import annotations
 
 import hashlib
-import shutil
 import subprocess
 import tempfile
 import urllib.request
 from pathlib import Path
 
 from harness.machines import incus
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.runtime.toolchain_install import (
     InstallError,
     _note_fetched,
@@ -66,9 +65,9 @@ def install_incus(*, opener=urllib.request.urlopen) -> str:
 
         came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
         binary.chmod(0o755)
-        (new / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (new / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(new, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         new.rename(dest)
     return (f"Incus client {decl['version']} installed at {dest} (its size and sha256 "
             "checked)")
@@ -104,7 +103,7 @@ def ansible_playbook() -> Path | None:
     home = ansible_home()
     exe = home / "env" / "bin" / "ansible-playbook"
     try:
-        marker = (home / toolchains.MARKER).read_text().strip()
+        marker = (home / toolchains.MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return None
     return exe if exe.is_file() and marker == digest else None
@@ -150,10 +149,10 @@ def install_ansible(*, runner=subprocess.run) -> str:
             if p.returncode != 0:
                 err = [ln for ln in (p.stderr or "").splitlines() if ln.strip()][-1:]
                 _refuse(f"refused: installing Ansible failed: {err[0] if err else 'uv failed'}")
-        (new / toolchains.MARKER).write_text(digest + "\n")
+        (new / toolchains.MARKER).write_text(digest + "\n", encoding="utf-8")
         if not (new / "env" / "bin" / "ansible-playbook").is_file():
             _refuse("refused: the Ansible environment has no ansible-playbook")
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         # Made --relocatable, so it runs from its final folder.
         new.rename(dest)
     return f"Ansible {d['version']} installed at {dest} (every package's sha256 checked)"

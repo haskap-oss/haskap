@@ -145,6 +145,8 @@ network:
   input_hosts: true
 sandbox:
   workspace: rw
+  # On Windows its runtime (Bun) names the pipes of every program it starts itself.
+  windows_pipes: true
 compute:
   local: true
   machine: true

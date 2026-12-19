@@ -142,8 +142,10 @@ compute:
   local: true
   machine: true
   # No macOS Intel wheels: cryptography publishes macOS wheels for Apple silicon only, and
-  # yara-python's Apple silicon wheel needs macOS 14 or newer.
-  platforms: [linux-x64, linux-arm64, darwin-arm64]
+  # yara-python's Apple silicon wheel needs macOS 14 or newer. On Windows its own kernel
+  # sandbox (nono) has no build, so its local scans run in Haskap's jail alone, and its WHOIS
+  # look-ups go through its way out by name (Windows' jail has no transparent way out).
+  platforms: [linux-x64, linux-arm64, darwin-arm64, windows-x64]
   gpu: none
   memory_mb: 2048
 controls:

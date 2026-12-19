@@ -32,6 +32,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 PROGRESS = "setup-progress.json"
 # How often the free space is read while something installs.
 SAMPLE_SECONDS = 2.0
@@ -155,10 +157,10 @@ class Progress:
         with self._lock:
             data = self.view()
         try:
-            self.where.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            file_lock.mkdir_private(self.where.parent, parents=True, exist_ok=True)
             tmp = self.where.with_name(f".{self.where.name}.{os.getpid()}")
             tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
-            os.replace(tmp, self.where)
+            file_lock.replace(tmp, self.where)
         except OSError:
             pass
 

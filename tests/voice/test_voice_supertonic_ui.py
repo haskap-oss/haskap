@@ -38,7 +38,7 @@ def st_world(voice_world, tmp_path, monkeypatch):  # noqa: F811
         home.mkdir(parents=True, exist_ok=True)
         for name in p["files"].values():
             (home / name).write_bytes(b"stand-in")
-        (home / toolchains.MARKER).write_text(supertonic.digest(p) + "\n")
+        (home / toolchains.MARKER).write_text(supertonic.digest(p) + "\n", encoding="utf-8")
         return "installed"
 
     monkeypatch.setattr(supertonic, "install", install)

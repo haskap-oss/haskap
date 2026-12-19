@@ -21,12 +21,12 @@ class FrontendParityTests(unittest.TestCase):
                                ('assets/font.woff2', 'font bytes')]:
                 file = source / 'harness/ui' / name
                 file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_text(text)
+                file.write_text(text, encoding="utf-8")
             shutil.copytree(source, destination)
             result = staging.verify_frontend(destination, source)
             self.assertEqual(result['files'], 3)
             self.assertTrue(result['canonicalLinuxBytes'])
             self.assertEqual(len(result['sha256']), 64)
-            (destination / 'harness/ui/page/appearance_studio.js').write_text('simplified variant')
+            (destination / 'harness/ui/page/appearance_studio.js').write_text('simplified variant', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, 'differs from canonical Linux'):
                 staging.verify_frontend(destination, source)

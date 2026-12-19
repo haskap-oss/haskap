@@ -5,7 +5,13 @@
 #       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
 #       esm.in -o esm.lock
 #   Each the newest release two weeks before it was pinned, within its bounds; wheels only.
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and
+#   these pins as its constraints, then added onto esm.lock (every other platform's pins
+#   left as they are): python scripts/merge_locks.py --onto esm.lock -o esm.lock \
+#     windows-x64=win.lock. There PyTorch is the PyTorch project's CPU-only Windows build, by its address, and
+#   cuequivariance (esm's CUDA kernels, published for Linux alone) is not installed.
 # Used by: maintainers, when a pin moves.
-torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.11.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.11.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.11.0%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == "win32"
 esm==3.4.1.post1
 transformers==4.57.6

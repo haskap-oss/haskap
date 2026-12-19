@@ -7,7 +7,8 @@
 # the rest of the host (/opt, /srv, /var, other people's homes) is not shown. This module
 # adds, read-only: SYSTEM_DIRS (/usr and the links or directories beside it), the /sys
 # places in SYS (the CPUs' count and topology), the /etc entries in ETC, RESOLVER (with a network), CHROME (Playwright's chrome channel looks
-# there), and, when the caller passes them, a passwd and group naming only root, this user
+# there; on a Mac mac_chrome and on Windows windows_chrome, the signature-verified Chrome's
+# folder alone), and, when the caller passes them, a passwd and group naming only root, this user
 # and nobody (identity_files); otherwise the host's own.
 # The sandbox itself adds /proc, a minimal /dev and the paths its caller names. Every CREDENTIAL_DIRS entry that the view would show is replaced whole by an
 # empty tmpfs, remounted read-only last, so a secret under an unlisted name is hidden too:
@@ -90,6 +91,20 @@ def mac_chrome() -> tuple[Path, ...]:
     from harness.runtime import toolchain_install, toolchains
 
     if not toolchains.is_darwin():
+        return ()
+    app = toolchain_install.resolve_chrome_app()
+    return (app,) if app is not None else ()
+
+
+# Returns the Windows counterpart of CHROME for Haskap's Windows sandbox (an AppContainer, which
+# reads only the folders it is given): the Application folder of the Google Chrome that
+# toolchain_install.resolve_chrome_app verifies now (Windows accepts the Authenticode signature of
+# every program and library in it, signed by the pinned signer, Google LLC); () off Windows or
+# when no Chrome passes, so an unverified Chrome is never given to a sandbox.
+def windows_chrome() -> tuple[Path, ...]:
+    from harness.runtime import toolchain_install
+
+    if sys.platform != "win32":
         return ()
     app = toolchain_install.resolve_chrome_app()
     return (app,) if app is not None else ()
@@ -408,7 +423,7 @@ def identity_files(prefix: Path, shell: str | None = None) -> dict[str, Path]:
     for name, lines in (("passwd", users.values()), ("group", groups.values())):
         f = prefix.with_name(f"{prefix.name}.{name}")
         f.unlink(missing_ok=True)
-        f.write_text("".join(line + "\n" for line in lines))
+        f.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
         f.chmod(0o444)
         out[name] = f
     return out

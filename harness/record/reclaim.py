@@ -153,6 +153,8 @@ def _walk_to(real: Path, spelled: Path, names: list[str], changed: list) -> int 
 # Inputs: root is the anchor; without it, the registered root that holds path.
 # Returns: The (path, old mode) pairs changed; [] when path is under no anchor.
 def restore(path: Path | str, *, root: Path | str | None = None) -> list[tuple[str, int]]:
+    if sys.platform == "win32":
+        return []           # (no mode bits there: a jail's access list is restored by its launcher)
     found = _anchor(path, root)
     if found is None:
         return []
@@ -178,6 +180,8 @@ def restore(path: Path | str, *, root: Path | str | None = None) -> list[tuple[s
 #   within) is followed.
 # Returns: The (path, old mode) pairs changed.
 def restore_tree(target: Path | str, *, root: Path | str | None = None) -> list[tuple[str, int]]:
+    if sys.platform == "win32":
+        return []           # (no mode bits there: a jail's access list is restored by its launcher)
     found = _anchor(target, root)
     if found is None:
         return []

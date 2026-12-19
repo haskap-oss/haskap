@@ -15,6 +15,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import zipfile
 from pathlib import Path
 
@@ -83,7 +84,8 @@ def test_the_word_comes_before_anything_is_fetched(world, monkeypatch):
     assert fetched == []
     doc = hebrew.accept(hebrew.statement_sha256(), who="sam")
     assert doc["accepted_by"] == "sam" and doc["statement"] == hebrew.STATEMENT
-    assert hebrew.record_path().stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert hebrew.record_path().stat().st_mode & 0o777 == 0o600
     assert hebrew.state()["state"] == "not_installed"
     monkeypatch.setattr(hebrew, "STATEMENT", hebrew.STATEMENT + " Changed.")
     assert hebrew.state()["state"] == "changed" and not hebrew.accepted()

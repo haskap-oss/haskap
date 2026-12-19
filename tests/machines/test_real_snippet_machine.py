@@ -65,7 +65,7 @@ def _harness(env: dict, *args: str, timeout: float = 600) -> subprocess.Complete
 def _console_prints(console: Path) -> set[str]:
     if not console.exists():
         return set()
-    text = console.read_text(errors="replace")
+    text = console.read_text(errors="replace", encoding="utf-8")
     block = text.split("BEGIN SSH HOST KEY FINGERPRINTS", 1)[-1].split(
         "END SSH HOST KEY FINGERPRINTS", 1)[0]
     return set(re.findall(r"SHA256:[A-Za-z0-9+/]{43}", block))
@@ -93,8 +93,8 @@ def snippet_vm():
         assert "--without-incus --prepared" in made.stderr
         seed = work / "seed"
         seed.mkdir()
-        (seed / "user-data").write_text(made.stdout)
-        (seed / "meta-data").write_text("instance-id: hx-snippet\nlocal-hostname: hx-snip\n")
+        (seed / "user-data").write_text(made.stdout, encoding="utf-8")
+        (seed / "meta-data").write_text("instance-id: hx-snippet\nlocal-hostname: hx-snip\n", encoding="utf-8")
         subprocess.run(["genisoimage", "-quiet", "-output", str(work / "seed.iso"), "-volid",
                         "cidata", "-joliet", "-rock", str(seed / "user-data"),
                         str(seed / "meta-data")], check=True)
@@ -124,7 +124,7 @@ def snippet_vm():
                                      + (proc.stderr.read() or b"").decode()[-500:])
             if time.monotonic() - began > BOOT_WAIT:
                 raise AssertionError("the VM's first boot did not finish: " + (
-                    work / "console.log").read_text(errors="replace")[-3000:])
+                    work / "console.log").read_text(errors="replace", encoding="utf-8")[-3000:])
             prints = _console_prints(work / "console.log")
             if prints and not known.exists():
                 scan = subprocess.run(["ssh-keyscan", "-p", str(port), "-t", "ed25519",
@@ -135,7 +135,7 @@ def snippet_vm():
                 fp = (re.findall(r"SHA256:[A-Za-z0-9+/]{43}", got) or [""])[0]
                 if fp:
                     assert fp in prints, (fp, prints)
-                    known.write_text(scan)
+                    known.write_text(scan, encoding="utf-8")
             if known.exists() and subprocess.run(
                     [*login, "test -e /etc/ssh/haskap/haskap-steps && command -v bwrap"],
                     env=env, capture_output=True, timeout=60, check=False).returncode == 0:

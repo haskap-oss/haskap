@@ -1,5 +1,9 @@
 # adapters/scientific_skills_adapter/envs/opentrons.in
 # Purpose: opentrons-integration: its requirements-flex.txt (opentrons 10.0.0, which needs NumPy 1)
 #   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 opentrons.in -o opentrons.lock
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and
+#   these pins as its constraints, then added onto opentrons.lock (every other platform's pins
+#   left as they are): python scripts/merge_locks.py --onto opentrons.lock -o opentrons.lock \
+#     windows-x64=win.lock.
 # Used by: maintainers, when a pin moves.
 opentrons==10.0.0

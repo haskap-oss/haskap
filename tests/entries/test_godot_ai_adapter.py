@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import shutil
 import socket
@@ -33,11 +34,16 @@ from types import SimpleNamespace
 import pytest
 
 from harness.entries import broker, install, packs, registry
+from harness.runtime import winsock_unix
 from tests.entries.test_blender_mcp_adapter import _hook, _Risk
 from tests.support.sources import assert_source
 
 HERE = Path(__file__).resolve().parents[2]
 GODOT = "bin/Godot_v4.7.2-stable_linux.x86_64"
+WIN_GODOT = "bin/Godot_v4.7.2-stable_win64.exe"
+# How many times longer the real jail may take on Windows: each launch there sets access lists
+# on what it is given, waiting its turn with every other launch on this PC.
+SLOW = 4 if sys.platform == "win32" else 1
 CODE_TOOLS = {"script_create": "content", "script_patch": "new_text",
               "filesystem_manage": "params", "batch_execute": "commands",
               "editor_manage": "params", "custom_manage": "params"}
@@ -74,12 +80,12 @@ def test_godot_ai_is_a_sound_pack_on_claude_code_or_codex():
         "v4.4.1", "643c64f3edf984a9668b3043f4d20ebb2bbec6b6")
     assert m.upstream.licence == "MIT"
     for f in m.upstream.licence_files:
-        assert "MIT License" in (e.source_dir / f).read_text(), f
+        assert "MIT License" in (e.source_dir / f).read_text(encoding="utf-8"), f
     assert_source(e)
     for f in ("plugin/addons/godot_ai/plugin.cfg", "src/godot_ai/attach/main.py",
               "pyproject.toml"):
         assert (e.source_dir / f).is_file(), f
-    assert 'version="4.4.1"' in (e.source_dir / "plugin/addons/godot_ai/plugin.cfg").read_text()
+    assert 'version="4.4.1"' in (e.source_dir / "plugin/addons/godot_ai/plugin.cfg").read_text(encoding="utf-8")
     assert m.pack.hosts == ("claude-code", "codex", "opencode") and packs.problems(e) == []
     for host in m.pack.hosts:
         assert m.controls == registry.get(host).manifest.controls
@@ -87,8 +93,7 @@ def test_godot_ai_is_a_sound_pack_on_claude_code_or_codex():
     assert m.sandbox.needs == ("display",)
     outputs = {o.name: (o.kind, o.glob) for o in m.entry_points[0].outputs}
     assert outputs == {"project": ("files", ""), "screenshot": ("image", "screenshot.png")}
-    assert packs.choose_host(e, "claude_sub", "claude-code/claude-haiku-5-5").id == \
-        "claude-code"
+    assert packs.choose_host(e, "claude_sub", "claude-code/claude-haiku-5-5").id == "claude-code"
     assert packs.choose_host(e, "chatgpt_sub", "chatgpt/gpt-6-luna").id == "codex"
 
 
@@ -96,32 +101,62 @@ def test_its_godot_is_godogens_pinned_472_build():
     i = _entry().manifest.install
     g = registry.get("godogen").manifest.install
     assert i.release["linux-x64"] == g.release["linux-x64"]
-    assert i.program == GODOT and _entry().manifest.pack.tools == {"godot": GODOT}
+    assert i.program == GODOT and _entry().manifest.pack.platform_tools == {
+        "linux-x64": {"godot": GODOT}, "windows-x64": {"godot": WIN_GODOT}}
+    # On Windows, Godot's own Windows build of the same release.
+    win = i.release["windows-x64"]
+    assert win.url.endswith("/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip")
+    assert i.programs == {"windows-x64": WIN_GODOT}
     assert (i.lockfile, i.python, i.source_use) == ("requirements.lock", "3.12", "path")
 
 
+# On Windows a jail finds a pack tool by its file's name in its own folder (no link to its
+# command name, as on Linux): the installation gives Godot's .exe its command name beside it,
+# with the DLLs it loads from there, as a copy (a hard link's access list would be shared).
+def test_its_windows_godot_is_given_its_command_name_beside_it(tmp_path):
+    e = _entry()
+    exe = tmp_path / WIN_GODOT
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"MZ godot")
+    install._windows_command_names(e, tmp_path, "windows-x64")
+    alias = exe.with_name("godot.exe")
+    assert alias.read_bytes() == b"MZ godot"
+    alias.write_bytes(b"MZ kept")
+    exe.write_bytes(b"MZ newer")
+    install._windows_command_names(e, tmp_path, "windows-x64")      # never overwritten
+    assert alias.read_bytes() == b"MZ kept" and exe.read_bytes() == b"MZ newer"
+    assert not alias.samefile(exe)
+    # Linux's tool is a link to its command name inside the jail: nothing is copied for it.
+    linux = tmp_path / "linux"
+    (linux / GODOT).parent.mkdir(parents=True)
+    (linux / GODOT).write_bytes(b"\x7fELF")
+    install._windows_command_names(e, linux, "linux-x64")
+    assert sorted(p.name for p in (linux / GODOT).parent.iterdir()) == [Path(GODOT).name]
+
+
 def test_its_server_environment_is_hash_locked_at_the_versions_it_demands():
-    text = (_entry().adapter_dir / "requirements.lock").read_text()
+    text = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     reqs = [r for r in text.replace("\\\n", " ").splitlines()
             if r.strip() and not r.lstrip().startswith("#")]
     assert reqs and all("==" in r and "--hash=sha256:" in r for r in reqs)
     pinned = {r.split("==")[0].strip(): r.split("==")[1].split()[0] for r in reqs}
     # The server refuses to start on any other version of these (runtime_dependencies.py).
-    src = (_entry().source_dir / "src/godot_ai/runtime_dependencies.py").read_text()
+    src = (_entry().source_dir / "src/godot_ai/runtime_dependencies.py").read_text(encoding="utf-8")
     demanded = dict(re.findall(r'"([a-z0-9-]+)": "([0-9.]+)"', src))
     assert demanded and all(pinned.get(k) == v for k, v in demanded.items()), demanded
     # Resolved no newer than the release's own dependency cutoff.
     assert "--exclude-newer 2026-11-03T00:46:44Z" in text
     assert 'dependency_cutoff="2026-11-03T00:46:44Z"' in (
-        _entry().source_dir / "plugin/addons/godot_ai/plugin.cfg").read_text()
+        _entry().source_dir / "plugin/addons/godot_ai/plugin.cfg").read_text(encoding="utf-8")
 
 
 def _installed(tmp_path: Path, monkeypatch) -> Path:
     inst = tmp_path / "inst"
-    (inst / "venv" / "bin").mkdir(parents=True)
+    python = install.venv_python(inst / "venv")
+    python.parent.mkdir(parents=True)
     (inst / "bin").mkdir()
-    (inst / "venv" / "bin" / "python").write_bytes(b"")
-    (inst / GODOT).write_bytes(b"#!/bin/sh\n")
+    python.write_bytes(b"")
+    (inst / (WIN_GODOT if sys.platform == "win32" else GODOT)).write_bytes(b"#!/bin/sh\n")
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     return inst
 
@@ -131,7 +166,7 @@ def test_its_server_is_named_with_only_its_offered_tools_and_no_telemetry(tmp_pa
     inst = _installed(tmp_path, monkeypatch)
     e = _entry()
     (name, srv), = packs.mcp_servers(e).items()
-    assert name == "godot" and srv["command"] == str(inst / "venv" / "bin" / "python")
+    assert name == "godot" and srv["command"] == str(install.venv_python(inst / "venv"))
     assert srv["args"] == ["-I", f"{e.adapter_dir}/shim/serve.py", f"{inst}/{GODOT}",
                            str(e.source_dir)]
     assert srv["env"] == {"GODOT_AI_DISABLE_TELEMETRY": "true", "DISABLE_TELEMETRY": "true",
@@ -159,7 +194,14 @@ def test_codex_checks_its_script_writes_with_the_hook(tmp_path, monkeypatch):
     _installed(tmp_path, monkeypatch)
     _ctx, plan = _plan(tmp_path, monkeypatch, "godot-ai")
     got = _settings(plan.argv)
-    assert 'mcp_servers.godot.env.GODOT_AI_DISABLE_TELEMETRY="true"' in got
+    if sys.platform == "win32":
+        # Served over HTTP in its sandbox (Codex starts no stdio server in an AppContainer):
+        # its variable's value in one of Codex's own, named in the servers' file.
+        spec = json.loads(next(_ctx.scratch.rglob("servers.json")).read_text(encoding="utf-8"))
+        named = spec["servers"]["godot"]["env"]["GODOT_AI_DISABLE_TELEMETRY"]
+        assert plan.env[named] == "true"
+    else:
+        assert 'mcp_servers.godot.env.GODOT_AI_DISABLE_TELEMETRY="true"' in got
     enabled = next(s for s in got if s.startswith("mcp_servers.godot.enabled_tools="))
     assert '"editor_state"' in enabled and '"client_manage"' in enabled
     hooks = next(s for s in got if s.startswith("hooks.PreToolUse="))
@@ -204,7 +246,7 @@ def test_the_hook_shows_each_script_as_the_gdscript_it_is(tmp_path, allowed, cod
 def test_the_shim_writes_a_project_with_the_plugin_enabled(tmp_path):
     shim = _shim()
     shim.prepare_project(tmp_path, _entry().source_dir)
-    text = (tmp_path / "project.godot").read_text()
+    text = (tmp_path / "project.godot").read_text(encoding="utf-8")
     assert 'enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg")' in text
     assert 'renderer/rendering_method="gl_compatibility"' in text
     plugin = tmp_path / "addons" / "godot_ai"
@@ -214,10 +256,36 @@ def test_the_shim_writes_a_project_with_the_plugin_enabled(tmp_path):
         p.relative_to(src) for p in src.rglob("*"))
     assert all(p.stat().st_mode & stat.S_IWUSR for p in plugin.rglob("*"))
     # A plugin the agent changed is put back as pinned on the next start.
-    (plugin / "plugin.cfg").write_text("changed")
+    (plugin / "plugin.cfg").write_text("changed", encoding="utf-8")
     shim.prepare_project(tmp_path, _entry().source_dir)
     assert (plugin / "plugin.cfg").read_bytes() == (src / "plugin.cfg").read_bytes()
-    assert (tmp_path / "project.godot").read_text() == text
+    assert (tmp_path / "project.godot").read_text(encoding="utf-8") == text
+
+
+# On Windows the editor's copy of the plugin ends its link walk above the capability record at
+# the first folder Windows' sandbox may not open (C:\\ and the home are never opened there),
+# still checking every folder it may open; anything else in it stays as pinned.
+def test_on_windows_the_plugins_capability_walk_stops_where_the_sandbox_cannot_look(tmp_path):
+    shim = _shim()
+    src = _entry().source_dir / "plugin" / "addons" / "godot_ai"
+    addon = tmp_path / "godot_ai"
+    shutil.copytree(src, addon)
+    shim.windows_capability_walk(addon)
+    f = Path("utils") / "transport_capability.gd"
+    pinned = (src / f).read_text(encoding="utf-8")
+    assert pinned.count(shim.WALK_FROM) == 1
+    assert (addon / f).read_text(encoding="utf-8") == pinned.replace(shim.WALK_FROM, shim.WALK_TO)
+    shim.windows_capability_walk(addon)                         # once only
+    assert (addon / f).read_text(encoding="utf-8").count(shim.WALK_TO) == 1
+    for p in src.rglob("*.gd"):
+        if p.relative_to(src) != f:
+            assert (addon / p.relative_to(src)).read_bytes() == p.read_bytes()
+    (addon / f).write_text("changed", encoding="utf-8")
+    with pytest.raises(SystemExit, match="capability walk"):
+        shim.windows_capability_walk(addon)
+    shim.prepare_project(tmp_path / "project", _entry().source_dir)
+    copied = (tmp_path / "project" / "addons" / "godot_ai" / f).read_text(encoding="utf-8")
+    assert (shim.WALK_TO in copied) == (sys.platform == "win32")
 
 
 ENABLED = 'enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg")'
@@ -237,6 +305,9 @@ def test_the_shim_enables_the_plugin_in_an_existing_project(before, after):
     assert shim.enable_plugin(after) == after
 
 
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="Godot AI refuses GODOT_AI_CAPABILITY_DIR on Windows (the next "
+                           "test but one)")
 def test_the_shim_keeps_the_capability_record_in_private_folders(tmp_path):
     shim = _shim()
     private = tmp_path / "godot-ai"
@@ -244,12 +315,17 @@ def test_the_shim_keeps_the_capability_record_in_private_folders(tmp_path):
     for var in ("GODOT_AI_CAPABILITY_DIR", "GODOT_AI_RUNTIME_DIR"):
         folder = Path(env[var])
         assert folder.parent == private
-        assert stat.S_IMODE(folder.stat().st_mode) == 0o700
-    assert stat.S_IMODE(private.stat().st_mode) == 0o700
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(private.stat().st_mode) == 0o700
     assert env["PYTHONPATH"] == str(_entry().source_dir / "src")
     assert env["PYTHONSAFEPATH"] == "1"
 
 
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="the shim reads the jail's /proc/net/tcp on Linux; on Windows it "
+                           "reads the server's log (the next test)")
 def test_the_shim_sees_a_connection_to_the_editors_port():
     shim = _shim()
     srv = socket.socket()
@@ -266,10 +342,28 @@ def test_the_shim_sees_a_connection_to_the_editors_port():
             s.close()
 
 
+# On Windows a program in the sandbox may not list connections: the shim waits for the
+# server's own line for the editor's session, and Godot AI keeps its capability record in its
+# own folder of the container's LOCALAPPDATA (it refuses GODOT_AI_CAPABILITY_DIR there).
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' form of the wait")
+def test_on_windows_the_shim_waits_for_the_servers_session_line(tmp_path):
+    shim = _shim()
+    log = tmp_path / "godot-ai-server.log"
+    assert not shim.connected(9500, log)
+    log.write_text("INFO Starting WebSocket server on port 9500\n", encoding="utf-8")
+    assert not shim.connected(9500, log)
+    with log.open("a", encoding="utf-8") as f:
+        f.write("INFO Session connected: abc (pid=1, Godot 4.7.2-stable, C:/w)\n")
+    assert shim.connected(9500, log)
+    env = shim.child_env(_entry().source_dir, tmp_path / "godot-ai")
+    assert "GODOT_AI_CAPABILITY_DIR" not in env and "GODOT_AI_RUNTIME_DIR" not in env
+    assert not (tmp_path / "godot-ai").exists()
+
+
 def test_the_brief_is_filled_in_for_the_run(tmp_path):
     text = packs.brief(_entry(), tmp_path / "outputs")
     assert not text.startswith("<!--") and "Used by:" not in text
-    assert f"cp screenshot.png {tmp_path / 'outputs'}/screenshot.png" in text
+    assert f"cp screenshot.png {(tmp_path / 'outputs').as_posix()}/screenshot.png" in text
     assert 'source="cinematic"' in text and "{outputs}" not in text
     assert text.rstrip().endswith("## The task")
 
@@ -277,6 +371,8 @@ def test_the_brief_is_filled_in_for_the_run(tmp_path):
 @pytest.mark.skipif(sys.platform == "darwin",
                     reason="needs a virtual X display: on a Mac it runs in this Mac's Linux "
                            "VM, and natively is refused (test_sandbox_needs)")
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="bubblewrap's arguments; on Windows the jailed tests below run it")
 def test_the_broker_binds_what_its_server_runs_from(tmp_path, monkeypatch):
     inst = _installed(tmp_path, monkeypatch)
     monkeypatch.setattr(install, "interpreter_root", lambda p: None)
@@ -312,8 +408,14 @@ def _jail_ready() -> bool:
     from harness.runtime import display
 
     e = registry.get("godot-ai")
-    return (e is not None and shutil.which("bwrap") is not None
-            and install.installed(e) is not None and display.server() is not None)
+    if e is None or install.installed(e) is None:
+        return False
+    if sys.platform == "win32":
+        # Windows' sandbox, its display a desktop of the launch's own (display.WindowsDesktop).
+        from tests.entries.test_run_entry import _bwrap_works
+
+        return _bwrap_works()
+    return shutil.which("bwrap") is not None and display.server() is not None
 
 
 CLIENT = r'''
@@ -358,7 +460,7 @@ p.wait(60)
 # The real broker, jail and display: the shim starts Godot AI's server and the pinned editor,
 # whose plugin adopts it, and Godot AI's bridge serves the MCP handshake and the editor's
 # tools; the scene is saved and a rendered picture written, and the pinned source unchanged.
-@pytest.mark.skipif(not _jail_ready(), reason="Godot AI, Xvfb or bubblewrap is not installed")
+@pytest.mark.skipif(not _jail_ready(), reason="Godot AI, Xvfb or the sandbox is not installed")
 def test_the_jail_serves_godot_ai_with_a_live_editor_behind_it(tmp_path):
     from harness.runtime.run_env import subprocess_env
 
@@ -366,9 +468,8 @@ def test_the_jail_serves_godot_ai_with_a_live_editor_behind_it(tmp_path):
     ws, scratch = run / "ws", run / "scratch"
     for d in (ws, scratch / "home", ptmp):
         d.mkdir(parents=True)
-    (scratch / "client.py").write_text(CLIENT)
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    (scratch / "client.py").write_text(CLIENT, encoding="utf-8")
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     (srv,) = packs.mcp_servers(_entry()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "godot-ai", "proxy_socket": "/tmp/relay.sock",
@@ -382,7 +483,7 @@ def test_the_jail_serves_godot_ai_with_a_live_editor_behind_it(tmp_path):
     screen.start()
     try:
         proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
-                              capture_output=True, text=True, timeout=300, check=False)
+                              capture_output=True, text=True, timeout=300 * SLOW, check=False)
     finally:
         screen.close()
         relay.close()
@@ -412,7 +513,7 @@ func test_three_berries() -> void:
 """
 
 MORE_CLIENT = r'''
-import json, subprocess, sys
+import json, os, subprocess, sys, time
 p = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 def rpc(i, method, params):
     p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method,
@@ -426,10 +527,19 @@ rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                       "clientInfo": {"name": "test", "version": "0"}})
 p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
 p.stdin.flush()
-calls = json.load(open(sys.argv[0].rsplit('/', 1)[0] + '/calls.json'))
-for n, (name, args) in enumerate(calls, 2):
-    r = rpc(n, "tools/call", {"name": name, "arguments": args})
-    res = r.get("result") or {}
+calls = json.load(open(os.path.join(os.path.dirname(sys.argv[0]), 'calls.json')))
+n = 1
+for name, args in calls:
+    # (The game asked again while it is still starting, as a model does: a slow computer's
+    # takes longer than the 3 seconds Godot AI waits for it.)
+    for _ in range(20):
+        n += 1
+        r = rpc(n, "tools/call", {"name": name, "arguments": args})
+        res = r.get("result") or {}
+        said = json.dumps(res.get("content") or [])
+        if not (res.get("isError") and "EVAL_GAME_NOT_READY" in said):
+            break
+        time.sleep(3)
     print(json.dumps({"tool": name, "op": args.get("op", ""), "error": res.get("isError"),
                       "text": ((res.get("content") or [{}])[0].get("text") or
                                json.dumps(r.get("error")))[:3000]}), flush=True)
@@ -461,7 +571,7 @@ MORE_CALLS = [
 # a res://tests suite in the editor (one pass, one failure, reported and re-read); another
 # add-on's tools are listed; the editor's monitors are read; GDScript is evaluated in the
 # running game; the plugin is reloaded and the editor answers again.
-@pytest.mark.skipif(not _jail_ready(), reason="Godot AI, Xvfb or bubblewrap is not installed")
+@pytest.mark.skipif(not _jail_ready(), reason="Godot AI, Xvfb or the sandbox is not installed")
 def test_the_jail_runs_godot_ais_tests_game_eval_and_plugin_reload(tmp_path):
     from harness.runtime.run_env import subprocess_env
 
@@ -469,10 +579,9 @@ def test_the_jail_runs_godot_ais_tests_game_eval_and_plugin_reload(tmp_path):
     ws, scratch = run / "ws", run / "scratch"
     for d in (ws, scratch / "home", ptmp):
         d.mkdir(parents=True)
-    (scratch / "client.py").write_text(MORE_CLIENT)
-    (scratch / "calls.json").write_text(json.dumps(MORE_CALLS))
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    (scratch / "client.py").write_text(MORE_CLIENT, encoding="utf-8")
+    (scratch / "calls.json").write_text(json.dumps(MORE_CALLS), encoding="utf-8")
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     (srv,) = packs.mcp_servers(_entry()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "godot-ai", "proxy_socket": "/tmp/relay.sock",
@@ -486,7 +595,7 @@ def test_the_jail_runs_godot_ais_tests_game_eval_and_plugin_reload(tmp_path):
     screen.start()
     try:
         proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
-                              capture_output=True, text=True, timeout=400, check=False)
+                              capture_output=True, text=True, timeout=400 * SLOW, check=False)
     finally:
         screen.close()
         relay.close()

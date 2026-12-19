@@ -24,6 +24,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 TYPES = ("extensions", "skills", "prompts", "themes")
@@ -326,15 +327,18 @@ def _default(root: str, kind: str) -> list[str]:
 
 # Returns: (the pinned node, pi's dist/core/package-manager.js) of the pi whose
 #   node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js ``command`` runs (its install
-#   folder's node/bin/node, as adapters/pi_adapter/runner.py runs it), or None.
+#   folder's node/bin/node, on Windows node\node.exe, as adapters/pi_adapter/runner.py runs it;
+#   its path by either separator there), or None.
 def pi_install(command: list[str] | None) -> tuple[str, str] | None:
+    windows = sys.platform == "win32"
     for a in command or ():
-        if not str(a).endswith("/pi-coding-agent/dist/bundle/cli.js"):
+        given = str(a).replace("\\", "/") if windows else str(a)
+        if not given.endswith("/pi-coding-agent/dist/bundle/cli.js"):
             continue
         cli = Path(a)
         if len(cli.parents) <= 5:
             continue
-        node = cli.parents[5] / "node" / "bin" / "node"
+        node = cli.parents[5] / "node" / ("node.exe" if windows else "bin/node")
         manager = cli.parents[1] / "core" / "package-manager.js"
         if node.is_file() and manager.is_file():
             return str(node), str(manager)

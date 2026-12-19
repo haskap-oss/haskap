@@ -46,8 +46,11 @@ from pathlib import Path
 
 from adapters._shared import model_env, offline, search_env
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import file_lock
 
 HERE = Path(__file__).resolve().parent
+
+
 # The paper types it indexes and reads without extras (its IndexSettings.files_filter and
 # readers; Word, Excel and PowerPoint need its "office" extra, which is not installed).
 # Its index's own default files (its settings' files_filter): with its office extra installed,
@@ -457,7 +460,7 @@ def zotero_cache(storage: Path, cache: Path) -> None:
             os.link(src, tmp)
         except OSError:
             shutil.copy2(src, tmp)
-        os.replace(tmp, dest)
+        file_lock.replace(tmp, dest)
 
 
 # The person's Semantic Scholar API key, which its metadata lookups send as x-api-key when it is
@@ -529,7 +532,9 @@ class _Runner:
             writable.append(kept / "qdrant")
         for d in writable:
             d.mkdir(parents=True, exist_ok=True)
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        from harness.entries import install
+
+        python = install.venv_python(ctx.install_dir / "venv")
         rehosted = ctx.entry.manifest.models.connections.get(ctx.connection) == "rehost"
         # A different model for the task's named roles (summary_llm, agent_llm, enrichment_llm),
         # all on the run's connection: each in LiteLLM form with the run model's own provider
@@ -586,8 +591,6 @@ class _Runner:
             **offline.tiktoken_env(ctx.install_dir),
             **search_env.for_run(ctx),
         }
-        from harness.entries import install
-
         interpreter = install.interpreter_root(ctx.install_dir)
         ro = [ctx.install_dir, HERE / "shim", ctx.workspace,
               *((interpreter,) if interpreter else ())]
@@ -615,10 +618,10 @@ class _Runner:
             from harness.entries import accounts
 
             saved = accounts.env_for(ctx.entry.manifest)
-            if zotero is not None:
-                if not (ctx.install_dir / install.ENVS / "zotero").is_dir():
-                    raise ValueError("PaperQA's Zotero papers (its zotero extra) are installed "
-                                     "on Linux only")
+            if zotero is not None \
+                    and not (ctx.install_dir / install.ENVS / "zotero").is_dir():
+                raise ValueError("PaperQA's Zotero papers (its zotero extra) are installed "
+                                 "on Linux only")
             if zotero is not None and zotero.get("desktop"):
                 # Zotero desktop's local API (pyzotero's local mode), which answers an
                 # attachment with a file:// link into the person's Zotero data folder: each
@@ -680,8 +683,8 @@ class _Runner:
                 # reader's api_base where the task names none.
                 base = server_url(saved[url_var], "nemotron-parse server")
                 params = {**params, "api_base": base}
-                argv += (f"--setting=parsing.reader_config.api_params.api_base="
-                         f"{json.dumps(base)}",)
+                argv += ("--setting=parsing.reader_config.api_params.api_base="
+                         + json.dumps(base),)
             more, keys = nemotron_hosts(params, saved)
             hosts += more
             secrets.update(keys)

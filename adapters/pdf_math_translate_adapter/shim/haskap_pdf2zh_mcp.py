@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
 
@@ -26,6 +27,24 @@ LAYOUT = "doclayout_yolo_docstructbench_imgsz1024.onnx"
 FONTS = ("GoNotoKurrent-Regular.ttf", "SourceHanSerifCN-Regular.ttf",
          "SourceHanSerifTW-Regular.ttf", "SourceHanSerifJP-Regular.ttf",
          "SourceHanSerifKR-Regular.ttf")
+
+
+# On Windows: a private folder (os.mkdir with mode 0o700, as tempfile.mkdtemp asks, which
+# pymupdf's font subsetting uses) made with the access list it inherits. Python gives such a
+# folder an access list of its own, which a program in Windows' sandbox (an AppContainer) may
+# not make, and mkdtemp takes each refusal for a name in use and never returns. The folders the
+# jail gives already keep to this user and its container. (What the jail's sitecustomize does
+# for every Python it starts without -I: harness/runtime/windows_python/sitecustomize.py.)
+def _private_folders_inherit() -> None:
+    import os
+
+    real = os.mkdir
+
+    def mkdir(path, mode=0o777, *, dir_fd=None):
+        mode = 0o777 if mode == 0o700 else mode
+        return real(path, mode) if dir_fd is None else real(path, mode, dir_fd=dir_fd)
+
+    os.mkdir = mkdir
 
 
 def main(argv: list[str]) -> int:
@@ -38,13 +57,19 @@ def main(argv: list[str]) -> int:
         print(f"its installation lacks its pinned {', '.join(missing)}", file=sys.stderr)
         return 2
     # Its fonts where babeldoc's cache looks first (babeldoc.const.CACHE_FOLDER), as links to
-    # the pinned read-only files.
+    # the pinned read-only files (on Windows copies: a program in Windows' sandbox may not make
+    # a symbolic link).
     fonts = Path.home() / ".cache" / "babeldoc" / "fonts"
     fonts.mkdir(parents=True, exist_ok=True)
     for name in FONTS:
         if not (fonts / name).exists():
             (fonts / name).unlink(missing_ok=True)
-            (fonts / name).symlink_to(assets / name)
+            if sys.platform == "win32":
+                shutil.copyfile(assets / name, fonts / name)
+            else:
+                (fonts / name).symlink_to(assets / name)
+    if sys.platform == "win32":
+        _private_folders_inherit()
     sys.path.insert(0, str(Path(argv[1]).resolve()))
     from pdf2zh.pdf2zh import main as pdf2zh_main
 

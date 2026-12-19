@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -15,11 +16,16 @@ from harness.runtime import toolchain_install as ti
 from harness.runtime import toolchains
 
 ROOT = Path(__file__).resolve().parents[2]
-DOC = yaml.safe_load((ROOT / "config/toolchains.yaml").read_text())
+DOC = yaml.safe_load((ROOT / "config/toolchains.yaml").read_text(encoding="utf-8"))
 BROWSER = DOC["browser"]
 
 
 def _as(monkeypatch, system, machine):
+    if not hasattr(os, "uname"):
+        # Windows has no os.uname; toolchains reads one where there is one.
+        fake = SimpleNamespace(sysname=system, nodename="", release="", version="", machine=machine)
+        monkeypatch.setattr(os, "uname", lambda: fake, raising=False)
+        return
     real = os.uname()
     fake = os.uname_result((system, real.nodename, real.release, real.version, machine))
     monkeypatch.setattr(os, "uname", lambda: fake)

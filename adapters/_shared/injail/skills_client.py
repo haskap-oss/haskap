@@ -22,9 +22,15 @@ import base64
 import hashlib
 import json
 import os
-import socket
 import stat
 import sys
+
+# Haskap's sockets through socket.AF_UNIX, or Winsock's on Windows (unix_client.py).
+try:
+    from . import unix_client
+except ImportError:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))     # python -I leaves it out
+    import unix_client
 
 
 def read(folder):
@@ -61,7 +67,7 @@ def write(dest, skills, approved):
                 raise ValueError(f"{name}/{rel} is not what Haskap approved")
             target = os.path.join(dest, "skills", name, rel)
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
     # The same skills in Codex's home of their own beside it (<dest>.codex/.agents/skills):
@@ -71,7 +77,7 @@ def write(dest, skills, approved):
         for rel in files:
             target = os.path.join(home, ".agents", "skills", name, rel)
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(base64.b64decode(skills[name][rel]))
     os.makedirs(os.path.join(home, ".agents", "skills"), exist_ok=True)
@@ -118,9 +124,7 @@ def main():
         # Haskap's side has, the skills are sent too; the checked copy is still Haskap's.
         send = remote or os.environ.get("HASKAP_SKILLS_SEND") == "1"
         req = {"cwd": os.getcwd(), "folder": folder, **({"skills": skills} if send else {})}
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(120)
-            s.connect(os.environ["HASKAP_SKILLS_SOCKET"])
+        with unix_client.connect(os.environ["HASKAP_SKILLS_SOCKET"], 120) as s:
             s.sendall(json.dumps(req).encode() + b"\n")
             data = b""
             while b"\n" not in data:

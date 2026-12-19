@@ -193,7 +193,7 @@ def probe() -> tuple[str, list[str]]:
                 result = subprocess.run(
                     [macos_seatbelt.SANDBOX_EXEC, "-p", policy, sys.executable, "-I", "-S", "-c",
                      CONTROL_CODE, str(fd), str(port), str(the_gate.port), str(other)],
-                    env=env, text=True, capture_output=True, timeout=30, check=False,
+                    env=env, text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=30, check=False,
                     pass_fds=(fd,))
                 got = json.loads(result.stdout.strip())
                 client.settimeout(5)

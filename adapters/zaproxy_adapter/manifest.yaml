@@ -31,6 +31,17 @@
 # their browser asks for, ZAP reaches through the container's one way out: the public web by
 # its rules (entry point web: public: public addresses on 80 and 443, the run's web limit),
 # and their app (the run's confirmed target) where they name it, every connection recorded.
+#
+# On Windows (x64) there is no container engine: ZAP runs natively in the entry's own jail, from
+# its own cross-platform release (ZAP_2.17.0_Crossplatform.zip, the same 2.17.0 with its release
+# add-ons) on Eclipse Temurin's Java 21 JRE, both pinned by sha256 (install.extra windows-x64),
+# started as java.exe -jar zap-2.17.0.jar (never its zap.bat: a batch file is never a jail's
+# program). Its scans run its own Automation Framework on a plan the shim writes from the
+# entry point (baseline: spider and passive rules; full: and its active scan; API: its
+# OpenAPI, SOAP or GraphQL import, then its active scan), with the same JSON, HTML, Markdown
+# and XML reports; its daemon and proxy listen on the jail's loopback, served by the preview
+# as on Linux. Its upstream proxy is the jail's way out (its forwarder's port). Its GUI
+# (Webswing, from the Docker image) has no Windows form: refused there.
 schema: 1
 id: zaproxy
 name: OWASP ZAP
@@ -56,6 +67,23 @@ install:
   lockfile: requirements.lock
   python: "3.12"
   source_use: path
+  # Windows: ZAP's own release and the Java it runs on (checked 2026-12-13: ZAP's against the
+  # sha256 digest GitHub publishes for the v2.17.0 release asset; Temurin's against Adoptium's
+  # API checksum for jdk-21.0.13.1+2).
+  extra:
+    windows-x64:
+      - url: https://github.com/zaproxy/zaproxy/releases/download/v2.17.0/ZAP_2.17.0_Crossplatform.zip
+        sha256: 94c8f767b1c2e94f0db66b3ae56514d5e3f5a728ee1b6c798e0c8fe2d61fbff0
+        size: 286652857
+        unpack: zip
+        to: zap
+        strip: 1
+      - url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip
+        sha256: e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1
+        size: 49108427
+        unpack: zip
+        to: jre
+        strip: 1
 entry_points:
   - id: scan
     summary: >-
@@ -195,6 +223,9 @@ network:
 sandbox:
   workspace: ro
   needs: [container-engine]
+  # On Windows ZAP runs natively in its own jail (install.extra windows-x64), no container.
+  platform_needs:
+    windows-x64: []
   # Its proxy's root certificate authority, kept across its runs (harness.entries.homes): made
   # by ZAP on its first proxy run (-certfulldump: its certificate and private key), loaded on
   # every later one (-certload), so your browser trusts it once (runner.py root_ca).
@@ -209,7 +240,7 @@ sandbox:
 compute:
   local: true
   machine: true
-  platforms: [linux-x64, linux-arm64]
+  platforms: [linux-x64, linux-arm64, windows-x64]
   gpu: none
   memory_mb: 4096
 controls:

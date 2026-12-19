@@ -32,7 +32,7 @@ def mini_swe_agent() -> bool:
             seen[2]["body"]["messages"])
         checks = {
             "completed": outcome.status == "completed",
-            "made its change": hello.is_file() and hello.read_text() == "hello from mini\n",
+            "made its change": hello.is_file() and hello.read_text(encoding="utf-8") == "hello from mini\n",
             "only grant tokens reached the model": bool(seen) and all(
                 s["auth"].startswith("Bearer hx-") for s in seen),
             "refused rm -rf / and was told why": told,
@@ -54,7 +54,7 @@ def codex() -> bool:
         hello = run / "ws" / "hello.txt"
         checks = {
             "completed": outcome.status == "completed",
-            "made its change": hello.is_file() and hello.read_text() == "hello from codex\n",
+            "made its change": hello.is_file() and hello.read_text(encoding="utf-8") == "hello from codex\n",
             "its hook blocked what Haskap refused": not (run / "ws" / "blocked.txt").exists()
             and bool(results) and "Haskap's safety check did not allow" in str(
                 results[-1].get("output")),
@@ -78,7 +78,7 @@ def opencode() -> bool:
         hello = run / "ws" / "hello.txt"
         checks = {
             "completed": outcome.status == "completed",
-            "made its change": hello.is_file() and hello.read_text() == "hello from opencode\n",
+            "made its change": hello.is_file() and hello.read_text(encoding="utf-8") == "hello from opencode\n",
             "Haskap's plugin blocked what Haskap refused": not (run / "ws" / "blocked.txt")
             .exists() and "Haskap's safety check did not allow" in " ".join(tool_results(seen)),
             "only grant tokens reached the model": bool(seen) and all(

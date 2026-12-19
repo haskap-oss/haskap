@@ -36,11 +36,13 @@ import json
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 
 from adapters._shared import scanner
 
-NODE = "node/bin/node"
+# Its pinned Node (install.extra; Windows' build is node.exe at the top of its folder).
+NODE = "node/node.exe" if sys.platform == "win32" else "node/bin/node"
 # Its pinned npm (install.data).
 NPM = "npm/bin/npm-cli.js"
 CLI = "node_modules/markdownlint-cli2/markdownlint-cli2-bin.mjs"
@@ -59,6 +61,14 @@ STUB = SHIM.parent / "haskap_markdownlint_stub.cjs"
 # Lets its ES module code import the packages installed for it (NODE_PATH, which Node's ES
 # module resolution does not read).
 PATHS = SHIM.parent / "haskap_markdownlint_paths.mjs"
+# On Windows, where no POSIX shell starts in the jail, what runs the packages' install and then
+#   markdownlint-cli2 (as with_packages' shell script does elsewhere).
+THEN = SHIM.parent / "haskap_markdownlint_then.mjs"
+# What its runs read of this adapter: the shims and, on Windows, the adapter's package.json, the
+#   one Node finds first above them (a file the sandbox may not read stops Node outright; a
+#   Linux jail has none there).
+SHIMS = (SHIM.parent, *((SHIM.parent.parent / "package.json",) if sys.platform == "win32"
+                        else ()))
 # Where its own formatters' report files go, in the outputs folder.
 REPORTS = "reports"
 SUFFIXES = (".md", ".markdown")
@@ -190,10 +200,12 @@ def with_packages(ctx, argv: list, specs: list[str],
            "--prefix", str(prefix), "--ignore-scripts", "--no-audit", "--no-fund",
            "--no-save", "--no-package-lock", "--loglevel=warn",
            "--registry=https://registry.npmjs.org/", "--", *specs]
-    if code:
+    if code or sys.platform == "win32":
+        # (On Windows the static specs alone are installed the same way: NEEDS, given no
+        # files, installs them and says when npm could not.)
         needs = ctx.scratch / "markdownlint-needs.json"
         needs.write_text(json.dumps({
-            "files": [[str(d), str(f), opts, top] for d, f, opts, top in code],
+            "files": [[str(d), str(f), opts, top] for d, f, opts, top in code or ()],
             "versions": versions(ctx.workspace), "static": specs,
             "resolve": str(ctx.install_dir / RESOLVE), "stub": str(STUB),
             "npm": npm[:-len(specs) or None]}), encoding="utf-8")
@@ -207,6 +219,8 @@ def with_packages(ctx, argv: list, specs: list[str],
            "npm_config_userconfig": str(empty), "npm_config_globalconfig": str(empty_global),
            "npm_config_update_notifier": "false"}
     started = [str(argv[0]), "--import", PATHS.as_uri(), *map(str, argv[1:])]
+    if sys.platform == "win32":
+        return [str(argv[0]), str(THEN), *first, "--", *started], env
     return ["/bin/sh", "-c", script, "sh", *started], env
 
 
@@ -392,7 +406,7 @@ class _Runner:
             argv, more = with_packages(ctx, argv, npm_specs(ws, project_modules(ws)),
                                        code_files(ws))
             return scanner.plan(ctx, argv, scanner.env(ctx, **more), writes=True,
-                                ro=(SHIM.parent,))
+                                ro=SHIMS)
         library = (getattr(ctx, "inputs", None) or {}).get("library")
         findings = str(ctx.outputs_dir / scanner.FINDINGS)
         if scanner.honours_project(ctx):
@@ -411,12 +425,13 @@ class _Runner:
             options, config_path = markdownlint_options(ctx)
             honour = project_globs(ws, config_path) and "--no-globs" not in options
             base = list(GLOB_EXCLUDES if honour else GLOBS)
-            globs = [*base, *((glob_literal(spec["library"]) + "/**/*.{md,markdown}",)
+            globs = [*base, *((glob_literal(Path(spec["library"]).as_posix())
+                                + "/**/*.{md,markdown}",)
                               if library is not None else ())]
             argv, more = with_packages(ctx, [inst / NODE, SHIM, started, *options, *globs],
                                        npm_specs(ws, project_modules(ws)), code_files(ws))
             return scanner.plan(ctx, argv, scanner.env(ctx, **more),
-                                ro=(SHIM.parent, *((Path(library),) if library else ())))
+                                ro=(*SHIMS, *((Path(library),) if library else ())))
         # A check: a copy of its Markdown, by Haskap's own configuration alone.
         docs = ctx.scratch / "markdown"
         if docs.exists():

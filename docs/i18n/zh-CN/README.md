@@ -72,7 +72,7 @@
 ## 安装
 
 在 Linux 上，你需要 x86-64 架构以及 6.12 或更高版本的内核。ARM64 可以从源码运行，但尚未经过端到端验证。
-Mac 应用请参见 [macOS](../../install/macos.md)。原生 Windows 支持仍处于实验阶段，需要主动开启；
+Mac 应用请参见 [macOS](../../install/macos.md)。原生 Windows 支持仍处于实验阶段，无需 Docker、WSL 或虚拟机；
 请参见 [Windows](../../install/windows.md)。
 
 ### 桌面应用（.deb）

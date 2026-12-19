@@ -88,7 +88,7 @@ konuşmadan çalıştırdığınız tek bir işlem hattında birbirine bağlar.
 
 Linux'ta çekirdek 6.12 veya üstüyle x86-64 gerekir. ARM64 kaynaktan çalışır ama uçtan uca
 doğrulanmamıştır. Mac uygulaması için bkz. [macOS](../../install/macos.md). Yerel Windows
-desteği deneyseldir ve isteğe bağlı olarak açılır; bkz. [Windows](../../install/windows.md).
+desteği deneyseldir ve Docker, WSL ya da sanal makine gerektirmez; bkz. [Windows](../../install/windows.md).
 
 ### Masaüstü uygulaması (.deb)
 

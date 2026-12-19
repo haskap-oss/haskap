@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import re
@@ -25,6 +24,8 @@ import shutil
 import sqlite3
 import time
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 KINDS = {"skills": "Skills", "memory": "Memory", "sessions": "Sessions",
          "jobs": "Scheduled jobs", "other": "Other"}
@@ -367,7 +368,7 @@ def _jobs_lock(home: Path):
         deadline = time.monotonic() + JOBS_LOCK_WAIT
         while True:
             try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                file_lock.flock(fh.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
                 break
             except BlockingIOError:
                 if time.monotonic() > deadline:
@@ -377,7 +378,7 @@ def _jobs_lock(home: Path):
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 def _forget_job(home: Path, jid: str) -> None:

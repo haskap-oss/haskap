@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -179,7 +180,11 @@ def test_the_catalog_lists_entries_on_their_shelves_with_credit_and_support(ui):
     assert [s["id"] for s in mini["support"]][:2] == ["api_key", "openrouter"]
     # A local model is a connection it works on (through Haskap's proxy).
     local = next(s for s in mini["support"] if s["id"] == "local")
-    assert local["works"] and not local["why"] and local["name"] == "Local model"
+    if sys.platform == "win32":
+        # mini-swe-agent's manifest names no Windows platform: no connection works here, and why.
+        assert not local["works"] and local["why"] and local["name"] == "Local model", local
+    else:
+        assert local["works"] and not local["why"] and local["name"] == "Local model"
     # Every listed entry works on every connection: the card no longer counts them.
     assert "works_on" not in mini
     assert by_id["godogen"]["has_graph"] is True
@@ -229,7 +234,11 @@ def test_an_entry_page_has_its_graph_controls_and_an_honest_compute_picker(ui):
     assert [n["id"] for n in e["graph"]] == ["task", "sandbox", "commands", "models", "checks",
                                               "approval", "credit"]
     kinds = {c["kind"]: c for c in e["compute"]}
-    assert kinds["this_pc"]["available"]
+    if sys.platform == "win32":
+        # mini-swe-agent's manifest names no Windows platform: this PC is not offered, and why.
+        assert not kinds["this_pc"]["available"] and kinds["this_pc"]["why"], kinds["this_pc"]
+    else:
+        assert kinds["this_pc"]["available"]
     # A machine: whatever the support rules say (here none is saved), never "works".
     assert not kinds["machine"]["available"] and kinds["machine"]["why"]
     assert "gpu_host" not in kinds        # a GPU is a machine's own, not a place of its own
@@ -271,7 +280,7 @@ def results_run(runs: Path):
         (out / name).write_bytes(data)
     sha = {n: hashlib.sha256(d).hexdigest() for n, d in files.items()}
     (out / "changed.txt").write_bytes(b"tampered")
-    (Path(runs).parent / "secret.txt").write_text("outside")
+    (Path(runs).parent / "secret.txt").write_text("outside", encoding="utf-8")
     rel = "entries/e1/outputs/"
     outputs = [{"name": "report", "kind": "report", "path": rel + "report.md", "sha256": sha["report.md"]},
                {"name": "picture", "kind": "figure", "path": rel + "pic.png", "sha256": sha["pic.png"]},
@@ -313,7 +322,7 @@ def test_results_are_listed_by_viewer_and_served_only_intact_and_inside(ui):
     assert raw(ui, "GET", "/api/run/run-r1/result?n=0", session=False)[0] == 401
     assert call(ui, "GET", "/api/run/run-zz/results")[0] == 404
     assert result_view.sarif_rows(json.loads((ui["tmp"] / "runs/run-r1/entries/e1/outputs/"
-                                              "findings.sarif.json").read_text())) == [
+                                              "findings.sarif.json").read_text(encoding="utf-8"))) == [
         {"rule": "R1", "level": "error", "message": "bad", "where": "a.py:3"}]
 
 
@@ -343,7 +352,7 @@ def test_a_web_build_opens_in_a_sandboxed_frame_only(ui):
 # Checks that a scanner's SARIF output, of kind scan-findings, is shown as a findings table.
 def test_scan_findings_use_the_findings_table(tmp_path):
     p = tmp_path / "out.json"
-    p.write_text("{}")
+    p.write_text("{}", encoding="utf-8")
     assert result_view.viewer_of(p, "scan-findings") == "findings"
     assert result_view.viewer_of(tmp_path / "x.sarif.json", "data") == "findings"
 

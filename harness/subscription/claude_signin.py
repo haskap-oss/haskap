@@ -22,18 +22,21 @@
 from __future__ import annotations
 
 import contextlib
+import itertools
 import json
 import os
 import re
 import shlex
 import signal
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
 import uuid
 from pathlib import Path
 
+from harness.runtime import run_control
 from harness.runtime.language import kept
 from harness.runtime.run_env import subprocess_env
 from harness.subscription import claude_code as cc
@@ -79,10 +82,20 @@ def _plain(text: str) -> str:
 _lock = threading.Lock()
 _attempt: dict = {}
 # When the reading of Claude Code's sign-in that the account record holds
-# began (time.monotonic()). Readings overlap (each drawing of the card asks,
-# and a sign-out asks), and a slow one begun before a change must not save
-# what Claude Code said before it over what it says after.
-_read_began = 0.0
+# began, as its place in the order readings begin (_begin_reading: a clock
+# would not do, Windows' monotonic clock moves only every 15.6 ms or so).
+# Readings overlap (each drawing of the card asks, and a sign-out asks), and a
+# slow one begun before a change must not save what Claude Code said before it
+# over what it says after.
+_read_began = 0
+_readings = itertools.count(1)
+
+
+# Returns: The place of a reading begun now in the order readings begin (one more than the
+#   last one's).
+def _begin_reading() -> int:
+    with _lock:
+        return next(_readings)
 _proc: subprocess.Popen | None = None
 _out: list[str] = []
 
@@ -96,7 +109,7 @@ def _account_path() -> Path:
 # ``other_method``), or None. No secret.
 def account() -> dict | None:
     try:
-        rec = json.loads(_account_path().read_text())
+        rec = json.loads(_account_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     return rec if isinstance(rec, dict) and rec.get("state") in (
@@ -156,6 +169,13 @@ def terminal_command() -> str:
     binary = str(found["binary"]) if found else "claude"
     if native_claude.enabled():
         return f"{shlex.quote(binary)} auth login --claudeai"
+    if sys.platform == "win32":
+        # Pasted into PowerShell, Windows' terminal: its variable form and call operator.
+        def ps(s: str) -> str:
+            return "'" + s.replace("'", "''") + "'"
+
+        return (f"$env:CLAUDE_CONFIG_DIR = {ps(str(cc.config_dir()))}; "
+                f"& {ps(binary)} auth login --claudeai")
     return (f"CLAUDE_CONFIG_DIR={shlex.quote(str(cc.config_dir()))} "
             f"{shlex.quote(binary)} auth login --claudeai")
 
@@ -363,7 +383,7 @@ def _run(argv: list[str], attempt_id: str) -> None:
     if not current:
         # Cancelled, or replaced, before it started.
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            run_control.signal_popen_group(proc, run_control.KILL)
         except ProcessLookupError:
             pass
         proc.wait()
@@ -448,11 +468,11 @@ def _stop_proc() -> None:
         return
     if p.poll() is None:
         try:
-            os.killpg(p.pid, signal.SIGTERM)
+            run_control.signal_popen_group(p, signal.SIGTERM)
             p.wait(timeout=5)
         except (ProcessLookupError, subprocess.TimeoutExpired):
             try:
-                os.killpg(p.pid, signal.SIGKILL)
+                run_control.signal_popen_group(p, run_control.KILL)
             except ProcessLookupError:
                 pass
     for s in (p.stdin, p.stdout):
@@ -487,7 +507,7 @@ def cancel(expired: bool = False) -> dict:
 #   sign-in (connect) clears the route's disconnection marker.
 def _record_status(*, signed_in: bool = False, connect: bool = False) -> dict:
     global _read_began
-    began = time.monotonic()
+    began = _begin_reading()
     st = cc.auth_status()
     with _lock:
         prior = account() or {}
@@ -574,7 +594,7 @@ def disconnect() -> dict:
     except (cc.Unavailable, subprocess.TimeoutExpired) as exc:
         error = str(exc) or "Claude Code did not sign out in time"
     global _read_began
-    began = time.monotonic()
+    began = _begin_reading()
     try:
         st = cc.auth_status()
     except cc.Unavailable:

@@ -1,6 +1,11 @@
 # adapters/scientific_skills_adapter/envs/tellurium.in
 # Purpose: tellurium: Tellurium and its libraries as its SKILL.md pins them (its libroadrunner loads libpython by name: the environment loads the pinned interpreter's first)
 #   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 tellurium.in -o tellurium.lock
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and
+#   these pins as its constraints, then added onto tellurium.lock (every other platform's pins
+#   left as they are): python scripts/merge_locks.py --onto tellurium.lock -o tellurium.lock \
+#     windows-x64=win.lock. There nothing is preloaded: libroadrunner's
+#   Windows build finds the interpreter's python3.dll itself.
 # Used by: maintainers, when a pin moves.
 tellurium==2.2.13.1
 libroadrunner==2.10.0

@@ -44,7 +44,7 @@ class FakeEngine:
 
 class BaseImagePinTests(unittest.TestCase):
     def test_base_image_is_a_digest_pinned_multi_arch_index(self):
-        text = (BACKEND / 'Dockerfile').read_text()
+        text = (BACKEND / 'Dockerfile').read_text(encoding="utf-8")
         bases = [line for line in text.splitlines() if line.startswith('FROM ')]
         # The native programs' build stage and the image itself, from the same pinned base.
         self.assertEqual(len(bases), 2)
@@ -60,7 +60,7 @@ class BaseImagePinTests(unittest.TestCase):
         self.assertNotIn('--platform=', bases[0], 'the platform is chosen per engine at build time')
 
     def test_the_image_carries_the_native_programs_built_in_it(self):
-        text = (BACKEND / 'Dockerfile').read_text()
+        text = (BACKEND / 'Dockerfile').read_text(encoding="utf-8")
         image = text.split('\nFROM ')[-1]
         # Built from the context's source (never a binary the context brings), with the locked
         # crates, and only the two binaries copied to where Haskap looks first.

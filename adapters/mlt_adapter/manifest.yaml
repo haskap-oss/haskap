@@ -20,6 +20,12 @@
 # display of their own inside the container.
 # Not given: Movit's GPU filters (movit.*), which need a GPU (they crash on Xvfb's software
 # OpenGL); every CPU filter and transition is there. Nothing installs: the image is all of it.
+# On Windows, where MLT publishes no build of its own and Haskap runs no containers, its
+# programs are the MLT project's own Windows build of the same release: Shotcut's official win64
+# zip (Shotcut is MLT's own editor, by the same authors), which carries melt 7.42.0, its modules
+# (lib/mlt, share/mlt), Qt 6, frei0r, LADSPA and the FFmpeg it was built with (ffmpeg.exe,
+# ffprobe.exe), installed as a release (install.platform_method) and run natively in the host's
+# jail (sandbox.platform_needs: no container engine there).
 # Source: catalog_upstream/mlt at the v7.42.0 tag's commit (its service descriptions, read by the
 # host, are the YAML files in src/modules, and its XML format in docs/).
 schema: 1
@@ -45,10 +51,29 @@ source:
   path: catalog_upstream/mlt
 install:
   method: none
+  # On Windows: a release, Shotcut 26.10.5's official win64 zip (its melt.exe is 7.42.0).
+  platform_method:
+    windows-x64: release
+  release:
+    # The zip the Shotcut project published with its v26.9.6 release, its sha256 the digest
+    # GitHub records for the asset. Its one top folder (Shotcut/) is left out, and so are
+    # Shotcut's own editor, its QML, its pictures and its translations, which melt never reads.
+    windows-x64:
+      url: https://github.com/mltframework/shotcut/releases/download/v26.9.6/shotcut-win64-26.10.5.zip
+      sha256: cc232397dab2e833922f2259483e40c3203f93c18f460c40e62a57b53207804f
+      size: 213127469
+      unpack: zip
+      strip: 1
+      skip: [Shotcut/shotcut.exe, Shotcut/lib/qml/*, Shotcut/share/shotcut/*,
+             Shotcut/share/translations/*]
+  program: melt.exe
 pack:
   hosts: [claude-code, codex, opencode]
   skills: []
   brief: brief.md
+  # On Windows, its own programs from Shotcut's build (install.release above).
+  platform_tools:
+    windows-x64: {melt: melt.exe, ffmpeg: ffmpeg.exe, ffprobe: ffprobe.exe}
   container_tools:
     # As the image's own entrypoint runs it (dumb-init, then xvfb-run for Qt's display).
     melt:
@@ -97,6 +122,9 @@ network:
 sandbox:
   workspace: rw
   needs: [container-engine]
+  # On Windows its programs run in its host's own jail (install.platform_method), no container.
+  platform_needs:
+    windows-x64: []
   engine_images:
     # MLT's official image at the v7.42.0 tag; the digest of its image index.
     - ref: docker.io/mltframework/melt
@@ -123,8 +151,8 @@ compute:
   # amd64 image and its attestation, and no tag of mltframework/melt has an arm64 one (checked
   # 2026-11-26); on Linux arm64 its image is the one Haskap assembles from Debian's build of
   # the same release (sandbox.engine_images assembled). Not a Mac: Haskap's container engine
-  # is not given there.
-  platforms: [linux-x64, linux-arm64]
+  # is not given there. On Windows x64: Shotcut's build of the same release (install.release).
+  platforms: [linux-x64, linux-arm64, windows-x64]
   gpu: none
   memory_mb: 4096
 controls:

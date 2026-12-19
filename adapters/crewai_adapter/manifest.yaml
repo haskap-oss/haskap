@@ -143,8 +143,8 @@ compute:
   local: true
   machine: true
   # No macOS Intel wheels: lancedb (crewAI's memory store) and cryptography publish macOS wheels
-  # for Apple silicon only.
-  platforms: [linux-x64, linux-arm64, darwin-arm64]
+  # for Apple silicon only. Windows x64 has every wheel its lock pins.
+  platforms: [linux-x64, linux-arm64, darwin-arm64, windows-x64]
   gpu: none
   memory_mb: 4096
 controls:

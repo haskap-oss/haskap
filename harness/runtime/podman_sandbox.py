@@ -64,7 +64,7 @@ def _mount(src, dst, fstype, flags, data=None) -> None:
 
 
 def _write(path: str, text: str) -> None:
-    with open(path, "w") as fh:
+    with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
 
 
@@ -76,7 +76,7 @@ def _place(root: str, path: str, like: str) -> str:
     else:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if not os.path.exists(dst):
-            open(dst, "a").close()
+            open(dst, "a", encoding="utf-8").close()
     return dst
 
 
@@ -372,7 +372,7 @@ def _settle_db(db) -> None:
 #   systemd scope with Delegate=yes: harness.runtime.podman_engine), else "".
 def _own_cgroup() -> str:
     try:
-        with open("/proc/self/cgroup") as fh:
+        with open("/proc/self/cgroup", encoding="utf-8") as fh:
             line = next((x for x in fh.read().splitlines() if x.startswith("0::")), "")
     except OSError:
         return ""
@@ -385,7 +385,7 @@ def _own_cgroup() -> str:
     # Only a cgroup this process is alone in (its own scope): one it shares (a session's, its
     # caller's) is not its to divide.
     try:
-        with open(path + "/cgroup.procs") as fh:
+        with open(path + "/cgroup.procs", encoding="utf-8") as fh:
             if fh.read().split() != [str(os.getpid())]:
                 return ""
     except OSError:
@@ -403,14 +403,14 @@ LEAF = "haskap-daemon"
 def _split_cgroup(path: str) -> None:
     os.makedirs(path + "/" + LEAF, exist_ok=True)
     _write(path + "/" + LEAF + "/cgroup.procs", str(os.getpid()))
-    with open(path + "/cgroup.controllers") as fh:
+    with open(path + "/cgroup.controllers", encoding="utf-8") as fh:
         have = fh.read().split()
     if have:
         _write(path + "/cgroup.subtree_control", " ".join("+" + c for c in have))
 
 
 def main(argv: list[str]) -> int:
-    with open(argv[0]) as fh:
+    with open(argv[0], encoding="utf-8") as fh:
         plan = json.load(fh)
     _settle_db(plan.get("libpod_db"))
     uid, gid = os.getuid(), os.getgid()

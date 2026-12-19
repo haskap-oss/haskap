@@ -111,7 +111,7 @@ def _post(base, token, doc, path="/embeddings"):
 
 
 def _records(tmp_path):
-    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 # Haskap's embedding model, stood in: a unit vector of 8 values per text, from its length.

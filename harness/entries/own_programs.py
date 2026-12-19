@@ -17,12 +17,29 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from pathlib import Path
 
 # System folders a program of the person's own is never in, nor is one of them itself.
 _SYSTEM = ("/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/libx32", "/proc",
            "/root", "/run", "/sbin", "/sys", "/tmp", "/usr", "/var", "/home", "/mnt", "/media",
            "/srv", "/opt", "/snap")
+
+
+# Returns: The system folders of this computer no program of the person's own is (``_SYSTEM``;
+#   on Windows its drives' roots, Windows, both Program Files, ProgramData and the Users
+#   folder: an engine is in a folder of its own inside one of them).
+def _system() -> set[str]:
+    if sys.platform != "win32":
+        return set(_SYSTEM)
+    out = {f"{d}:\\" for d in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
+    for name in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData",
+                 "SystemDrive"):
+        value = os.environ.get(name)
+        if value:
+            out.add(os.path.normpath(value + ("\\" if value.endswith(":") else "")))
+    out.add(os.path.dirname(os.path.normpath(str(Path.home()))))
+    return {o.lower() for o in out}
 
 
 class Refused(ValueError):
@@ -71,12 +88,18 @@ def _inside(a: Path, b: Path) -> bool:
 def checked(prog, raw: Path | str) -> Path:
     text = str(raw)
     where = Path(text)
+    win = sys.platform == "win32"
     if not where.is_absolute():
-        raise Refused(f"{prog.name}: the folder is a full path (it begins with /), not {text!r}")
+        start = "a drive, as C:\\" if win else "/"
+        raise Refused(f"{prog.name}: the folder is a full path (it begins with {start}), not "
+                      f"{text!r}")
     norm = Path(os.path.normpath(text))
-    if str(norm) != text.rstrip("/") or ".." in where.parts:
+    # (On Windows also written with / or ending in \, as Explorer copies a path.)
+    plain = os.path.normpath(text) if win and ".." not in where.parts else text.rstrip("/")
+    if str(norm) != plain or ".." in where.parts:
         raise Refused(f"{prog.name}: {text} is not written as a plain path")
-    if str(norm) in _SYSTEM or norm in {Path.home(), *_homes()}:
+    if (str(norm).lower() if win else str(norm)) in _system() \
+            or norm in {Path.home(), *_homes()}:
         raise Refused(f"{prog.name}: {norm} is a system or home folder, not the program's own")
     try:
         st = os.lstat(norm)

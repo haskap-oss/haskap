@@ -37,7 +37,7 @@ def _strings(node) -> list[str]:
 # Returns sorted concrete request paths for every route the server's Handler
 # knows, with "x" standing for an id and known actions appended to id routes.
 def routes() -> list[str]:
-    tree = ast.parse(SERVER.read_text())
+    tree = ast.parse(SERVER.read_text(encoding="utf-8"))
     handler = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Handler")
     out: set[str] = set()
     for n in ast.walk(handler):

@@ -9,18 +9,16 @@
 from __future__ import annotations
 
 import http.server
-import socket
 import threading
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import way_out
 
 
 def _ask(gate: way_out.HostsGate, request: bytes, wait: float = 5.0) -> bytes:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(wait)
-        s.connect(str(gate.path))
+    with unix_client.connect(str(gate.path), wait) as s:
         s.sendall(request)
         got = b""
         try:

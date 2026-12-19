@@ -35,7 +35,6 @@
 
 import json
 import os
-import resource
 import socket
 import ssl
 import struct
@@ -132,6 +131,21 @@ def _transparent(conn, path):
         name = _sni(first) or (_host(first) if port == 80 else "")
         if port == 443 and name in INTERCEPT["routes"]:
             return _intercept(conn, name, path)
+        _tunnel(conn, path, ip, port, name)
+    except OSError:
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+
+# Joins ``conn`` to ``ip``:``port`` through the gate at Unix socket ``path``: a CONNECT naming
+#   ``name`` (the name the client gave, for the gate's records; "" for none), the connection
+#   closed when the gate refuses it, cannot be reached, or either side breaks. Also Windows' mail
+#   relay's (harness.runtime.windows_forward --mail), for a port-25 connection its launch's
+#   debugger sent there.
+def _tunnel(conn, path, ip, port, name):
+    try:
         up = _gate(path)
         head = f"CONNECT {ip}:{port} HTTP/1.1\r\nHost: {ip}:{port}\r\n"
         if name and all(c.isalnum() or c in ".-" for c in name):
@@ -421,7 +435,7 @@ def _intercept(conn, name, path):
 
 # Reads the interception's routes from folder ``where`` (``--intercept``).
 def load_intercept(where):
-    with open(os.path.join(where, "routes.json")) as f:
+    with open(os.path.join(where, "routes.json"), encoding="utf-8") as f:
         routes = json.load(f)
     INTERCEPT["dir"] = where
     INTERCEPT["routes"] = {str(k): v for k, v in routes.items() if isinstance(v, dict)}
@@ -466,6 +480,8 @@ def _serve(port, tcp, dns, path, ready):
 def main():
     # No core dump from the forwarder or the command it becomes (it would hold the jail's
     # memory, tokens included); soft and hard, so neither can raise it again.
+    import resource
+
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     argv = sys.argv[1:]
     # The command's environment from a descriptor (harness.runtime.env_exec), read only once

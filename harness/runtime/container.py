@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
+from harness.runtime import file_lock
 from harness.runtime.jail import Root
 
 # The largest manifest or config read, and the largest image (all layers, compressed).
@@ -434,7 +435,7 @@ def _unzstd(blob: Path) -> None:
     except zstandard.ZstdError as exc:
         plain.unlink(missing_ok=True)
         raise ImageError(f"refused: a zstd layer could not be read ({exc})") from exc
-    os.replace(plain, blob)
+    file_lock.replace(plain, blob)
 
 
 # Applies one layer to ``rootfs``: first its whiteouts (what it deletes from the layers
@@ -485,7 +486,7 @@ def _extract(rootfs: Path, tar: tarfile.TarFile, m: tarfile.TarInfo, parts: list
     elif m.isreg():
         _clear(dest)
         src = tar.extractfile(m)
-        fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW, 0o600)
         with os.fdopen(fd, "wb") as out:
             if src is not None:
                 shutil.copyfileobj(src, out, 1 << 20)
@@ -576,7 +577,7 @@ def problem() -> str:
                 [bwrap, *root.before(), "--die-with-parent", "--unshare-net", "--proc",
                  "/proc", "--dev", "/dev", "--tmpfs", "/run", *root.after(), "--",
                  *root.through_host(["/usr/bin/python3", "-I", "-c", "pass"])],
-                capture_output=True, text=True, timeout=30, check=False,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
                 env=subprocess_env(harness_tools=False))
         except (OSError, subprocess.TimeoutExpired) as exc:
             return f"needs a container sandbox, and bubblewrap could not be probed ({exc})"

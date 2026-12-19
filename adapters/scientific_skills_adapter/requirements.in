@@ -28,11 +28,27 @@
 #   geniml and gtars, bioservices (line-profiler 4), pycalphad, pybamm
 #   (pybammsolvers) and neuroconv (hdmf-zarr's numcodecs); the skills that need them are
 #   offered on Linux x86-64 only (the manifest's pack.skills platforms).
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc, the same
+#   --exclude-newer, and Linux x86-64's pins as its constraints (-c on each pin a Windows wheel
+#   exists for), into win.lock, then added onto requirements.lock (every Linux pin left as it
+#   is; a package Windows pins otherwise marked for each):
+#     python scripts/merge_locks.py --onto requirements.lock -o requirements.lock \
+#       windows-x64=win.lock
+#   There PyTorch and torchvision are the PyTorch project's CPU-only Windows builds, by their
+#   address, and harmonypy is 0.2.0 (pure Python, the same run_harmony; its 2.x is compiled
+#   and publishes no Windows wheel). Of the Linux x86-64 packages above, bioservices,
+#   primer3-py, pyopenms, pybamm, pycalphad, hdbscan, scikit-survival, neuroconv, openmm and
+#   gtars have Windows wheels and are installed there too; pyBigWig and geniml (BiocPy's
+#   iranges) publish none. pysam (htslib, which does not build on Windows) and
+#   cellxgene-census (TileDB-SOMA, published for Linux and macOS alone) are left out on Windows
+#   alone, marked so; the skills that need them are not offered there (pack.skills platforms).
 # Used by: maintainers, when the pin moves.
 torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
 torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
 torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
 torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == "win32"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == "win32"
 numpy
 scipy
 pandas
@@ -53,8 +69,8 @@ requests
 pyyaml
 lxml
 biopython
-bioservices ; platform_machine == "x86_64"
-pysam
+bioservices ; platform_machine == "x86_64" or sys_platform == "win32"
+pysam ; sys_platform != "win32"
 pyBigWig ; platform_machine == "x86_64"
 anndata>=0.11
 scanpy>=1.11
@@ -67,9 +83,9 @@ pytximport
 cobra
 arboreto
 scikit-bio
-primer3-py ; platform_machine == "x86_64"
+primer3-py ; platform_machine == "x86_64" or sys_platform == "win32"
 matchms
-pyopenms ; platform_machine == "x86_64"
+pyopenms ; platform_machine == "x86_64" or sys_platform == "win32"
 nmrglue
 flowio
 neurokit2
@@ -83,8 +99,8 @@ deepchem
 astropy
 pymatgen
 cantera
-pybamm ; platform_machine == "x86_64"
-pycalphad ; platform_machine == "x86_64"
+pybamm ; platform_machine == "x86_64" or sys_platform == "win32"
+pycalphad ; platform_machine == "x86_64" or sys_platform == "win32"
 qiskit
 qiskit-aer
 cirq-core
@@ -96,8 +112,8 @@ stable-baselines3
 gymnasium
 shap
 umap-learn
-hdbscan ; platform_machine == "x86_64"
-scikit-survival ; platform_machine == "x86_64"
+hdbscan ; platform_machine == "x86_64" or sys_platform == "win32"
+scikit-survival ; platform_machine == "x86_64" or sys_platform == "win32"
 imbalanced-learn
 pymoo
 optuna
@@ -126,20 +142,20 @@ mrcfile
 starfile
 pybids
 nibabel
-cellxgene-census
+cellxgene-census ; sys_platform != "win32"
 idc-index
 fluidsim
 polars-bio
 pynwb
-neuroconv>=0.6 ; platform_machine == "x86_64"
+neuroconv>=0.6 ; platform_machine == "x86_64" or sys_platform == "win32"
 nwbinspector
 spikeinterface>=0.102
 probeinterface
-openmm ; platform_machine == "x86_64"
+openmm ; platform_machine == "x86_64" or sys_platform == "win32"
 mdtraj
 liteparse
 geniml>=0.7 ; platform_machine == "x86_64"
-gtars ; platform_machine == "x86_64"
+gtars ; platform_machine == "x86_64" or sys_platform == "win32"
 MDAnalysis
 dnaerys
 fluidfft

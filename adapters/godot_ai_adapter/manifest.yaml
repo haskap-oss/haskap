@@ -11,9 +11,12 @@
 # (`godot-ai attach`) that reaches the server over authenticated loopback HTTP. It is a skill
 # pack (harness.entries.packs) that gives its host:
 # * Godot 4.7.2 (MIT), the project's own Linux build (godogen's pinned download: the same
-#   sha256, checked against Godot's published SHA512-SUMS.txt), as `godot` on PATH;
+#   sha256, checked against Godot's published SHA512-SUMS.txt) or its Windows build, as `godot`
+#   on PATH;
 # * its MCP server, started by shim/serve.py inside the host's jail: the plugin copied
-#   unmodified into the working copy and enabled, Godot AI's server from the pinned source in
+#   unmodified into the working copy and enabled (on Windows with one line of its capability
+#   record's link walk changed, which a sandboxed editor could not otherwise pass: serve.py
+#   WALK_TO), Godot AI's server from the pinned source in
 #   its own environment (requirements.lock), Godot's editor on the virtual display adopting
 #   that server, then Godot AI's own bridge over stdio (the shim says how they find each
 #   other, by Godot AI's documented settings only);
@@ -56,9 +59,9 @@ source:
 install:
   # Godot itself (MIT): the project's own build, from its release repository (godogen's
   # pinned download).
-  # Linux only: Godot publishes a macOS universal build of 4.7.2-stable, but the server's own
-  # environment is locked to manylinux wheels (requirements.lock) and the editor here runs on a
-  # virtual display, which a Mac is refused anyway.
+  # Linux and Windows: Godot publishes a macOS universal build of 4.7.2-stable, but the
+  # server's own environment is locked to Linux's and Windows' wheels (requirements.lock) and
+  # the editor here runs on a virtual display, which a Mac is refused anyway.
   method: release
   release:
     linux-x64:
@@ -67,7 +70,19 @@ install:
       sha256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
       unpack: zip
       to: bin
+    windows-x64:
+      # The project's own Windows build (x64), the sha256 of the file whose SHA-512 is the one
+      # Godot's SHA512-SUMS.txt for the release gives. 86 MB download, 181 MB unpacked: the
+      # editor and its console wrapper. Its window goes on a desktop of the run's own
+      # (harness.runtime.display.WindowsDesktop).
+      url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip
+      sha256: 731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953
+      size: 86013866
+      unpack: zip
+      to: bin
   program: bin/Godot_v4.7.2-stable_linux.x86_64
+  programs:
+    windows-x64: bin/Godot_v4.7.2-stable_win64.exe
   # The server's own environment (wheels only, every one by its hash), run from the pinned
   # source.
   lockfile: requirements.lock
@@ -75,8 +90,11 @@ install:
   source_use: path
 pack:
   hosts: [claude-code, codex, opencode]
-  tools:
-    godot: bin/Godot_v4.7.2-stable_linux.x86_64
+  # Godot's editor as `godot` (on Windows its Windows build, given that name beside it by
+  # harness.entries.install).
+  platform_tools:
+    linux-x64: {godot: bin/Godot_v4.7.2-stable_linux.x86_64}
+    windows-x64: {godot: bin/Godot_v4.7.2-stable_win64.exe}
   mcp:
     godot:
       command: venv/bin/python

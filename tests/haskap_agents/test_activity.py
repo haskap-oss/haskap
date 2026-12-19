@@ -13,6 +13,8 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -22,7 +24,16 @@ import pytest
 from harness.haskap_agents import activity, conversation, planner, tools
 from harness.haskap_agents import workspace as ws_mod
 from harness.record import library_inputs
+from harness.runtime import toolchains
 from tests.haskap_agents.test_haskap_agents import CLAUDE, opener
+
+# Commands in the workspace run through a POSIX shell: on Windows BusyBox's, which Haskap installs
+# (.\setup.ps1 install busybox). Without it Haskap refuses them there (workspace.NO_SHELL_HERE,
+# checked in test_refusals_say_why_and_failures_are_kept_apart).
+NO_SHELL = sys.platform == "win32" and toolchains.busybox() is None
+POSIX_SHELL = pytest.mark.skipif(NO_SHELL, reason="BusyBox, Windows' workspace shell, is not "
+                                                  "installed (setup.ps1 install busybox)")
+
 
 SECRET = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 
@@ -96,7 +107,7 @@ def test_each_call_of_a_turn_is_recorded_with_its_times_summary_result_and_diff(
     assert msgs[-1]["who"] == "planner" and msgs[-1]["turn"] == t["id"]
     assert [m["text"] for m in msgs if m.get("workspace")] == ["Wrote notes/findings.md",
                                                                "Edited notes/findings.md"]
-    audit = ws_mod.audit_path(view["id"], root).read_text().splitlines()
+    audit = ws_mod.audit_path(view["id"], root).read_text(encoding="utf-8").splitlines()
     assert [json.loads(x)["tool"] for x in audit][:2] == ["workspace_write", "workspace_edit"]
     assert all(m.get("turn") is None for m in msgs if m["who"] == "person")
 
@@ -118,6 +129,7 @@ def test_the_whole_diff_is_kept_and_the_view_carries_only_its_start(home):
     assert activity.diff_of(view["id"], "../../etc/passwd", root) is None
 
 
+@POSIX_SHELL
 def test_a_command_records_its_exit_its_output_tail_and_what_it_made(home):
     root = home / "convs"
     op, _made = opener([[
@@ -154,7 +166,10 @@ def test_refusals_say_why_and_failures_are_kept_apart(home, monkeypatch):
     view = planner.first_turn(planner.create("Plot it", CLAUDE, root=root), op)
     run, out, missing, unknown = _acts(view)
     assert run["state"] == "refused"
-    assert run["why"] == "The command was not run: it installs packages from the internet"
+    if NO_SHELL:
+        assert run["why"] == ws_mod.NO_SHELL_HERE           # no command runs there at all
+    else:
+        assert run["why"] == "The command was not run: it installs packages from the internet"
     assert out["state"] == "refused" and "outside your workspace" in out["why"]
     assert missing["state"] == "failed" and "There is no file" in missing["why"]
     assert unknown["state"] == "failed" and unknown["kind"] == "tool"
@@ -164,6 +179,7 @@ def test_refusals_say_why_and_failures_are_kept_apart(home, monkeypatch):
 
 # ----------------------------------------------------------------- while it runs
 
+@POSIX_SHELL
 def test_the_view_shows_the_running_turn_and_a_commands_live_output(home):
     root = home / "convs"
     op, _made = opener([[("call", "workspace_list", {}),
@@ -364,7 +380,8 @@ def test_the_record_goes_with_its_conversation(home):
                          ("text", "Done.")]])
     view = planner.first_turn(planner.create("Write", CLAUDE, root=root), op)
     path = activity.record_path(view["id"], root)
-    assert path.is_file() and oct(path.stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert path.is_file() and oct(path.stat().st_mode & 0o777) == "0o600"
     assert (path.parent / activity.DIFFS).is_dir()
     conversation.delete(view["id"], root)
     assert not path.exists() and not (path.parent / activity.DIFFS).exists()

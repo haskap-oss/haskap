@@ -22,16 +22,25 @@ read its `SKILL.md` there and follow it when the runtime says to use asset-gen):
 
 It writes `CLAUDE.md` (`AGENTS.md` with `--agent codex`: godogen's runtime; follow it whichever
 agent you are) and `godot.md` (the Godot C# guide) here. Read both, then follow them for the task.
-Its warning about `.godogen_assets` is expected. When `$GODOGEN_ASSETS` is set, this run has
+Its warning about `.godogen_assets` is expected.
+<!-- not windows -->
+When `$GODOGEN_ASSETS` is set, this run has
 godogen_assets' local generators (below): record its checkout first, as godogen's
 setup.md says, in a copy of godogen (its source here is read-only), and publish from
 that copy instead:
 
     cp -r {source} /tmp/godogen && echo "$GODOGEN_ASSETS" > /tmp/godogen/.godogen_assets
     bash /tmp/godogen/publish.sh --engine godot --agent claude --out .
+<!-- /not windows -->
 
 ## 2. What this sandbox has, and what it does not
 
+<!-- windows -->
+- **Your shell.** On this Windows computer `bash` on your PATH is a POSIX shell (BusyBox's),
+  with `timeout`, `mkdir -p`, `cp`, `rsync` and the rest godogen's commands use: run
+  publish.sh and every shell command of the guide in it (`bash -c '<command>'` from
+  PowerShell). Paths are written with `/` (`C:/...`), which every program here reads.
+<!-- /windows -->
 - **Godot 4.7.2, .NET build** is `godot-mono` on your PATH: wherever the guide says `godot`,
   run `godot-mono` (the plain `godot` is the GDScript-only build and cannot run C#). Run every
   call under `timeout`, as the guide says.
@@ -41,6 +50,7 @@ that copy instead:
   restore from nuget.org at build time; the rest of the network is closed. Godot's own
   packages are also at `{install}/mono/GodotSharp/Tools/nupkgs`. Use only open-source
   packages.
+<!-- not windows -->
 - **Asset generation (godogen's asset-gen skill).** It is published with the runtime.
   Without `$GODOGEN_ASSETS` it runs here as upstream sets it up without a godogen_assets
   checkout: the paid APIs. With it (the person said yes to godogen_assets here),
@@ -67,6 +77,12 @@ that copy instead:
   `qwen-image info` lists no prequantized model, run its one-time quantization
   (image/setup.sh's last step, several minutes, kept for later runs):
   `"$GODOGEN_ASSETS/image/.venv/bin/python" "$GODOGEN_ASSETS/image/quantize.py"`.
+<!-- /not windows -->
+<!-- windows -->
+- **Asset generation (godogen's asset-gen skill).** It is published with the runtime and runs
+  here as upstream sets it up without a godogen_assets checkout: the paid APIs
+  (godogen_assets' local generators are Linux's alone).
+<!-- /windows -->
   Its Python (xai-sdk, google-genai, rembg, pymatting) is the `python3` on your PATH,
   rembg's model is already installed, and `ffmpeg`, `ffprobe`, `magick` and `tripo` are on your PATH. Gemini
   images, TTS and Lyria go through Haskap's Gemini route on the person's Gemini API key
@@ -74,6 +90,7 @@ that copy instead:
   3D their Tripo account (`TRIPO_API_KEY`), each connected on Godogen's page. Every call costs
   the person money: generate only what the task asks for, and if a key is missing, say which
   account to connect and make that asset in code.
+<!-- not windows -->
 - **A virtual display.** Run Godot with `--rendering-driver opengl3` for stills on software
   rendering. Make the proof video as the guide's Capture section says (Godot's movie writer,
   then the `ffmpeg` on your PATH) into `{outputs}/video.mp4` when the run has a GPU (hardware
@@ -81,6 +98,16 @@ that copy instead:
   of the game in action as `{outputs}/screenshot.png` (for example from a capture
   `SceneTree` script that runs a few frames and saves
   `GetViewport().GetTexture().GetImage()`).
+<!-- /not windows -->
+<!-- windows -->
+- **A desktop of its own** (never on the person's screen), with this computer's graphics card.
+  Godot draws with Vulkan there; if it cannot start Vulkan here, take stills with
+  `--rendering-driver opengl3` and say that the video needs it. Make the proof video as the
+  guide's Capture section says (Godot's movie writer, then the `ffmpeg` on your PATH) into
+  `{outputs}/video.mp4`. Either way save one screenshot of the game in action as
+  `{outputs}/screenshot.png` (for example from a capture `SceneTree` script that runs a few
+  frames and saves `GetViewport().GetTexture().GetImage()`).
+<!-- /windows -->
 - Nothing can answer a prompt: pass every answer as an option.
 - Keep the run small: a compact, working game beats an ambitious unfinished one.
 

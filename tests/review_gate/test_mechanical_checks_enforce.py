@@ -124,7 +124,7 @@ def project(tmp_path) -> Path:
     r = tmp_path / "project"
     (r / "src").mkdir(parents=True)
     (r / "data").mkdir()
-    (r / "src" / "paginate.py").write_text("def last_page(n, per):\n    return (n // per) - 1\n")
+    (r / "src" / "paginate.py").write_text("def last_page(n, per):\n    return (n // per) - 1\n", encoding="utf-8")
     (r / "data" / "input.zip").write_bytes(b"PK\x03\x04original")
     subprocess.run(["git", "init", "-q", str(r)], check=True)
     _git(r, "config", "user.email", "t@t"); _git(r, "config", "user.name", "t")

@@ -221,6 +221,11 @@ class LaunchPlan:
     # a machine, where Claude Code's sign-in never goes): the run's grant is re-hosted on the
     # plan and its requests go through the proxy, not the plan's gate. False for most.
     plan_rehosted: bool = False
+    # For an orchestrator: the host agents (their entry ids, of its manifest's ``agents``) that
+    # run in its own jail, as its runner made them ready (host_agents.in_jail): on Windows its
+    # jail is given what each one's manifest asks of a Windows jail (sandbox.windows_pipes,
+    # windows_lists_above), as their own runs are (harness.entries.broker). () for most.
+    hosted: tuple[str, ...] = ()
     # For an entry whose manifest reaches hosts its run's inputs name (network.input_hosts:
     # the remote MCP servers given to GPT Researcher): those host names, each reached on port
     # 443 only through its one way out, and recorded with the run (harness.entries.run). ()
@@ -266,6 +271,9 @@ class AgentJail:
     # Its launch's programs marked for the exec check checked at exec (LaunchPlan's
     # exec_check_marked: Roo Code CLI's project MCP servers).
     exec_check_marked: bool = False
+    # What its binary is started behind (on Windows, the program serving Codex's MCP servers
+    # over HTTP in its jail: Codex starts no stdio MCP server in an AppContainer); () for none.
+    prefix: tuple[str, ...] = ()
 
 
 # One output the entry produced, as checked and hashed.

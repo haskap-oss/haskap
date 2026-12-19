@@ -42,11 +42,17 @@
 //     read-only: the same servers, each started through Haskap's checked server, which checks
 //     its command line first and runs it without the grant, in a Landlock domain of its own,
 //     each program it starts checked at exec).
-//   Its variables, NODE_OPTIONS among them, are then taken out of this process's environment,
-//   so no program Roo Code starts loads this file or sees them.
+//   Its variables, and its own option in NODE_OPTIONS, are then taken out of this process's
+//   environment, so no program Roo Code starts loads this file or sees them (the options the
+//   jail adds there on Windows, which every Node program in it needs, are kept).
+//   On Windows, where Node reaches no Unix socket (its `path` is a named pipe there), the check
+//   is asked by the system Python (HASKAP_PYTHON running injail/code_check.py from
+//   HASKAP_INJAIL, synchronously), the same question and answer; and a file is named to the
+//   person with forward slashes, as on Linux.
 // Used by: adapters/roo_cli_adapter/runner.py (NODE_OPTIONS=--import=<this file>). Node's own
 //   modules only.
 
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -64,10 +70,23 @@ const checkedShell = env.HASKAP_ROO_SHELL || "";
 const projectTools = env.HASKAP_ROO_PROJECT_TOOLS || "";
 const copiedTools = env.HASKAP_ROO_COPY || "";
 const loadedRecord = env.HASKAP_ROO_LOADED || "";
+const WINDOWS = process.platform === "win32";
+const python = env.HASKAP_PYTHON || "";
+const injail = env.HASKAP_INJAIL || "";
 for (const name of ["HASKAP_ROO_PROJECT_MCP", "HASKAP_ROO_PROJECT_MCP_FROM", "HASKAP_ROO_TOOLS",
                     "HASKAP_ROO_TRUSTED", "HASKAP_ROO_SHELL", "HASKAP_ROO_PROJECT_TOOLS",
-                    "HASKAP_ROO_COPY", "HASKAP_ROO_LOADED", "NODE_OPTIONS"]) {
+                    "HASKAP_ROO_COPY", "HASKAP_ROO_LOADED", "HASKAP_PYTHON", "HASKAP_INJAIL"]) {
 	delete env[name];
+}
+// Returns: ``options`` (NODE_OPTIONS) without the option that loads this file.
+export function withoutOwnOption(options) {
+	return String(options || "")
+		.replace(/--import=("[^"]*haskap_roo_preload\.mjs"|\S*haskap_roo_preload\.mjs)/g, "").trim();
+}
+{
+	const rest = withoutOwnOption(env.NODE_OPTIONS);
+	if (rest) env.NODE_OPTIONS = rest;
+	else delete env.NODE_OPTIONS;
 }
 // Haskap's check refuses a longer command line (harness.runtime.risk_checker.MAX_COMMAND_CHARS).
 const MAX_SHOWN = 16000;
@@ -133,9 +152,33 @@ port.on("message", ({ command, cwd }) => {
 `;
 let asker = null;
 
+// Returns: Haskap's answer ({allowed, reason}) about ``command`` run in ``cwd`` asked by the
+//   system Python (Windows: injail/code_check.py, one JSON object in, one line out), waiting
+//   for it; never throws (every failure is a refusal).
+function askByPython(command, cwd) {
+	if (!python || !injail) {
+		return { allowed: false, reason: "Haskap's safety check is not reachable" };
+	}
+	const r = spawnSync(python, ["-I", path.join(injail, "code_check.py")], {
+		input: JSON.stringify({ commands: [command], cwd }),
+		env: { ...(env.SystemRoot ? { SystemRoot: env.SystemRoot } : {}),
+			HASKAP_RISK_SOCKET: env.HASKAP_RISK_SOCKET || "" },
+		windowsHide: true, timeout: ASK_TIMEOUT_MS + 5000, maxBuffer: 1024 * 1024,
+	});
+	try {
+		const a = JSON.parse(String(r.stdout || "").trim().split("\n").pop() || "{}");
+		if (typeof a.allowed === "boolean") return a;
+	} catch {
+		// (Below: no answer it could read.)
+	}
+	return { allowed: false, reason: r.error ? `no answer (${r.error.code || r.error})`
+		: "no answer it could read" };
+}
+
 // Returns: Haskap's answer ({allowed, reason}) about ``command`` run in ``cwd``, waiting for
 //   it; never throws (every failure is a refusal).
 function ask(command, cwd) {
+	if (WINDOWS) return askByPython(command, cwd);
 	try {
 		if (asker === null) {
 			const { port1, port2 } = new MessageChannel();
@@ -269,13 +312,14 @@ function trusted(file) {
 }
 
 // Returns: How ``file`` is named to the person and the check: relative to the project when it
-//   is there, its path otherwise.
+//   is there (with forward slashes), its path otherwise.
 function named(file) {
 	const cwd = process.cwd();
+	const posix = (rel) => rel.split(path.sep).join("/");
 	if (copiedTools && (file + path.sep).startsWith(path.resolve(copiedTools) + path.sep)) {
-		return path.join(".roo/tools", path.relative(path.resolve(copiedTools), file));
+		return ".roo/tools/" + posix(path.relative(path.resolve(copiedTools), file));
 	}
-	return file.startsWith(cwd + path.sep) ? path.relative(cwd, file) : file;
+	return file.startsWith(cwd + path.sep) ? posix(path.relative(cwd, file)) : file;
 }
 
 // Writes one row of what loaded (or was refused) to Haskap's list of it (best effort).

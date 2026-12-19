@@ -86,13 +86,13 @@ def _text_identifiers(text: str, declared_policy: dict) -> set[str]:
 
 
 def _distribution(dist: Path, declared_policy: dict) -> tuple[set[str], list[Path]]:
-    metadata = (dist / "METADATA").read_text(errors="replace")
+    metadata = (dist / "METADATA").read_text(errors="replace", encoding="utf-8")
     ids = declared(metadata)
     files = sorted(path for path in dist.rglob("*") if path.is_file() and path.name != "RECORD")
     if not ids:
         for path in files:
             if path.name != "METADATA":
-                ids |= _text_identifiers(path.read_text(errors="replace"), declared_policy)
+                ids |= _text_identifiers(path.read_text(errors="replace", encoding="utf-8"), declared_policy)
     return ids, files
 
 
@@ -127,7 +127,7 @@ def scan(home: Path, viewer_licences: dict | None = None) -> list[str]:
         for path in files:
             if path.name == "METADATA":
                 continue
-            problem = _text_problem(path.relative_to(home), path.read_text(errors="replace"), declared_policy)
+            problem = _text_problem(path.relative_to(home), path.read_text(errors="replace", encoding="utf-8"), declared_policy)
             if problem:
                 problems.append(problem)
     for path in home.rglob("*"):
@@ -169,7 +169,7 @@ def write_notices(home: Path, viewer_licences: dict | None = None) -> Path:
     target = home / "licences" / "notices.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps({"format": 1, "policy": POLICY_FILE, "components": components},
-                                 indent=1) + "\n")
+                                 indent=1) + "\n", encoding="utf-8")
     return target
 
 

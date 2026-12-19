@@ -45,7 +45,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from harness.runtime import text_words
+from harness.runtime import file_lock, text_words
 from harness.tool_search import library
 
 DEFAULT_K = 20
@@ -72,6 +72,10 @@ REQUEST_SIMILARITY = 0.5
 Embedder = Callable[..., list]
 
 
+# The most documents the model embeds in one request (ModelEmbedder).
+DOCUMENTS_AT_ONCE = 64
+
+
 # The search model of this installation as an embedder, or None when it is not installed.
 class ModelEmbedder:
     # Keeps the installed runtime rt.
@@ -79,13 +83,22 @@ class ModelEmbedder:
         self.rt = rt
         self.name = f"{rt.name}@{rt.revision}"
 
-    # Returns: The unit vectors of texts (see harness.tool_search.worker.embed).
+    # Returns: The unit vectors of texts (see harness.tool_search.worker.embed): documents
+    #   DOCUMENTS_AT_ONCE to a request, each request given its own time, so that the whole
+    #   library's index is never held to one request's (a slower computer takes minutes more
+    #   for it: Windows' build of the engine does).
     # Errors: harness.tool_search.worker.WorkerError.
     def __call__(self, texts: Sequence[str], *, query: bool) -> list:
         from harness.tool_search import worker
 
-        return worker.embed(self.rt, list(texts), query=query,
-                            seconds=60.0 if query else 600.0)
+        texts = list(texts)
+        if query:
+            return worker.embed(self.rt, texts, query=True, seconds=60.0)
+        out: list = []
+        for i in range(0, len(texts), DOCUMENTS_AT_ONCE):
+            out += worker.embed(self.rt, texts[i:i + DOCUMENTS_AT_ONCE], query=False,
+                                seconds=600.0)
+        return out
 
 
 # Returns: The installed model's embedder, or None (with why) when it is not installed or not
@@ -161,11 +174,11 @@ def save_index(index: dict, path: Path | None = None) -> None:
         rows[sid] = {"pinned": row["pinned"], "digest": row["digest"],
                      "vector": base64.b64encode(v.tobytes()).decode()}
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.BINARY, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump({"format": INDEX_FORMAT, "model": index["model"], "dim": index["dim"],
                    "rows": rows}, fh)
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
 
 
 # Returns: The skills of skills whose index row is missing or out of date in index (another

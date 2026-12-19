@@ -345,7 +345,7 @@ def _seen_hosts() -> set[str]:
     from harness.runtime import private_json
 
     try:
-        raw = json.loads((private_json.config_dir() / "risk-hosts.json").read_text())
+        raw = json.loads((private_json.config_dir() / "risk-hosts.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return set()
     return {host for value in raw.get("hosts", []) if isinstance(value, str)

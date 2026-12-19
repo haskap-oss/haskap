@@ -111,5 +111,5 @@ def test_it_runs_on_every_plan(request, tmp_path, monkeypatch, plan, point):
         assert next(s["url"] for s in got["doc"]["sources"]) in dict(world.hits)
     else:
         report = next(o for o in got["outcome"].outputs if o.name == "report")
-        assert WIKI in report.path.read_text()
+        assert WIKI in report.path.read_text(encoding="utf-8")
     assert "hx-" not in json.dumps([s.get("body") for s in world.asked])

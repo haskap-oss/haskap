@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import sys
 from pathlib import Path
 
 from harness import paths
@@ -42,15 +43,54 @@ def ensure(entry_id: str) -> Path:
     return d
 
 
+# Returns: The folders under a home ``account``'s vendor keeps its own in, on this computer's
+#   platform (manifest pack.account home, platform_home).
+def homes_of(account) -> tuple[str, ...]:
+    from harness.entries import install
+
+    return tuple(account.platform_home.get(install.platform_key(), account.home))
+
+
+# Returns: What a run whose home is ``home`` sets so ``account``'s programs find those of its
+#   folders that are in AppData: a Windows program asks these names for it, not its home.
+def home_env(account, home: Path) -> dict[str, str]:
+    if not any(rel.startswith("AppData/") for rel in homes_of(account)):
+        return {}
+    from harness.runtime import windows_jail
+
+    return {name: str(home.joinpath(*parts))
+            for name, parts in windows_jail.APPDATA_VARS.items()
+            if any(Path(rel).parts[:2] == parts for rel in homes_of(account))}
+
+
 # Returns: (each folder of ``account``'s ``home`` in account folder ``where``, made when
 #   missing, the path it is bound at under ``home``) for its host's jail.
 def home_binds(account, where: Path, home: Path) -> list[tuple[Path, Path]]:
     out = []
-    for rel in account.home:
+    for rel in homes_of(account):
         kept = where / "home" / rel
         kept.mkdir(parents=True, exist_ok=True)
         out.append((kept, home / rel))
     return out
+
+
+# Puts ``kept``, a folder of an account's ``home``, at ``at`` under a run's home on Windows, where
+#   a jail shows no folder at a place other than its own (an AppContainer is given folders where
+#   they are): as a junction, which a program follows as it would the folder itself. The run
+#   reaches the folder through it because its jail is given the account folder.
+# Errors: ValueError when something of the run's own is already there.
+def link_home(kept: Path, at: Path) -> None:
+    import _winapi
+
+    if at.is_junction() or at.is_dir():
+        if os.path.realpath(at) == os.path.realpath(kept):
+            return
+        try:
+            os.rmdir(at)   # (a junction alone, never what it leads to; or an empty folder)
+        except OSError as exc:
+            raise ValueError(f"{at.name} is already in this run's home folder") from exc
+    at.parent.mkdir(parents=True, exist_ok=True)
+    _winapi.CreateJunction(os.path.realpath(kept), str(at))
 
 
 # Returns: The pack's account settings for its tools, "{account}" filled in with ``where``.
@@ -160,8 +200,11 @@ def card(entry) -> dict | None:
 
 # Returns: The vendor's own sign-in (``action`` "signin") or sign-out ("signout") of entry
 #   ``entry``'s account, before it is put in its sandbox: {"argv" (the command, "{account}" and
-#   "{install}" filled in after the words were split), "env" (the account's settings, then the
-#   settings the command names before itself, "HOME=..."), "how", "folder", "install"}.
+#   "{install}" filled in after the words were split; on Windows a program of its installation
+#   named without .exe is its Windows build's, the name with .exe, as a pack's tools are), "env"
+#   (the account's settings, then the settings the command names before itself, "HOME=..."),
+#   "how", "folder", "install", "reads" (folders it runs from beside its installation: on
+#   Windows a script's interpreter's)}.
 # Errors: ValueError when it has no own account, no such command, or is not installed.
 def launch(entry, action: str = "signin") -> dict:
     import re as _re
@@ -185,5 +228,17 @@ def launch(entry, action: str = "signin") -> dict:
         k, v = words.pop(0).split("=", 1)
         settings[k] = v.replace("{account}", str(where)).replace("{install}", str(inst))
     argv = [w.replace("{account}", str(where)).replace("{install}", str(inst)) for w in words]
+    if sys.platform == "win32" and argv and not os.path.exists(argv[0]) \
+            and os.path.isfile(argv[0] + ".exe"):
+        argv[0] += ".exe"
+    reads: list[Path] = []
+    if sys.platform == "win32" and argv and Path(argv[0]).is_file() \
+            and Path(argv[0]).suffix.lower() != ".exe":
+        # A script of its installation, which Windows cannot start by its first line: started
+        # on the interpreter that names, as a pack's tools are there.
+        from harness.entries import packs
+
+        argv[:1] = packs.windows_command(entry, inst, Path(argv[0]))
+        reads = [Path(argv[0]).parent]
     return {"argv": argv, "env": settings, "how": account.signin_how, "folder": where,
-            "install": inst}
+            "install": inst, "reads": reads}

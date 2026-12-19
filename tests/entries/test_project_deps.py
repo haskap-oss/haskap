@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -38,7 +39,7 @@ def world(tmp_path, monkeypatch):
                       "cwd_writable": cwd_writable})
         target = Path(argv[argv.index("--target") + 1])
         (target / "humanize").mkdir(parents=True, exist_ok=True)
-        (target / "humanize" / "__init__.py").write_text("NAME = 'from the project'\n")
+        (target / "humanize" / "__init__.py").write_text("NAME = 'from the project'\n", encoding="utf-8")
         return subprocess.CompletedProcess(argv, result["code"], "", "no such package")
 
     monkeypatch.setattr(untrusted, "run", fake_run)
@@ -54,7 +55,7 @@ def test_what_a_project_declares_is_installed_once_confined_and_reused(world, tm
     ctx, project, asked, _result = world
     assert project_deps.install(ctx, Path("/entry/python"), project).folder is None
     assert asked == []
-    (project / "requirements.txt").write_text("humanize>=4\n# a comment\n")
+    (project / "requirements.txt").write_text("humanize>=4\n# a comment\n", encoding="utf-8")
     deps = project_deps.install(ctx, Path("/entry/python"), project)
     assert deps.folder is not None and "humanize" in deps.packages
     assert "were installed" in deps.note
@@ -62,23 +63,24 @@ def test_what_a_project_declares_is_installed_once_confined_and_reused(world, tm
     assert call["kind"] == untrusted.INSTALLS and call["cwd"] == project
     assert not call["cwd_writable"] and deps.folder in call["writable"]
     argv = call["argv"]
-    assert argv[:2] == ["/pinned/uv", "pip"] and argv[argv.index("--python") + 1] == "/entry/python"
+    assert argv[:2] == [str(Path("/pinned/uv")), "pip"]
+    assert argv[argv.index("--python") + 1] == str(Path("/entry/python"))
     assert argv[-2:] == ["-r", "requirements.txt"]
     # The same declarations: the set installed before, nothing run again.
     again = project_deps.install(ctx, Path("/entry/python"), project)
     assert again.folder == deps.folder and len(asked) == 1 and "before" in again.note
     # Another set of declarations: another install.
-    (project / "requirements.txt").write_text("humanize>=4\nsix\n")
+    (project / "requirements.txt").write_text("humanize>=4\nsix\n", encoding="utf-8")
     assert project_deps.install(ctx, Path("/entry/python"), project).folder != deps.folder
     assert len(asked) == 2
 
 
 def test_a_lockfile_s_exact_pins_are_installed_instead(world):
     ctx, project, asked, _result = world
-    (project / "requirements.txt").write_text("humanize\n")
+    (project / "requirements.txt").write_text("humanize\n", encoding="utf-8")
     (project / "uv.lock").write_text(
         'version = 1\n\n[[package]]\nname = "humanize"\nversion = "4.9.0"\n'
-        'source = { registry = "https://pypi.org/simple" }\n')
+        'source = { registry = "https://pypi.org/simple" }\n', encoding="utf-8")
     from harness.runtime import dep_set
 
     _lock, pins = dep_set.lock_pins(project)
@@ -91,7 +93,7 @@ def test_a_lockfile_s_exact_pins_are_installed_instead(world):
 
 def test_a_failed_install_leaves_the_entry_without_them(world):
     ctx, project, _asked, result = world
-    (project / "requirements.txt").write_text("not-a-real-package-xyz\n")
+    (project / "requirements.txt").write_text("not-a-real-package-xyz\n", encoding="utf-8")
     result["code"] = 1
     deps = project_deps.install(ctx, Path("/entry/python"), project)
     assert deps.folder is None and "were not installed" in deps.note
@@ -100,15 +102,19 @@ def test_a_failed_install_leaves_the_entry_without_them(world):
                    for p in (Path(ctx.entry.id),))
 
 
+# (They are given to the entries that run a project's code, Pynguin, mutmut and CrewAI, whose
+# jails join PYTHONPATH with the system's separator: ":", and ";" on Windows.)
 def test_a_python_started_with_them_finds_them_after_its_own(world, tmp_path):
     ctx, project, _asked, _result = world
-    (project / "requirements.txt").write_text("humanize\n")
+    (project / "requirements.txt").write_text("humanize\n", encoding="utf-8")
     deps = project_deps.install(ctx, Path(sys.executable), project)
     env = project_deps.env(deps, "/shim")
-    assert env["PYTHONPATH"].split(":")[0] == "/shim"
+    assert env["PYTHONPATH"].split(os.pathsep)[0] == "/shim"
     assert set(project_deps.ro(deps)) == {deps.folder, project_deps.INJAIL}
     out = subprocess.run(
         [sys.executable, "-c", ("import sys, humanize; print(humanize.NAME); "
                                "print(sys.path.index(sys.argv[1]) > 0)"), env[project_deps.ENV]],
-        env={"PATH": "/usr/bin:/bin", **env}, capture_output=True, text=True, check=True)
+        env={"PATH": "/usr/bin:/bin", **env,
+             **({"SYSTEMROOT": os.environ["SYSTEMROOT"]} if sys.platform == "win32" else {})},
+        capture_output=True, text=True, check=True)
     assert out.stdout.split() == ["from", "the", "project", "True"]

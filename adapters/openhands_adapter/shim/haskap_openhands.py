@@ -116,7 +116,8 @@ def main(argv: list[str]) -> int:
         tools = [Tool(name=t.name, params={**t.params, "plan_path": plan})
                  if t.name == "planning_file_editor" else t for t in tools]
     update["tools"] = tools
-    servers = json.loads(os.environ.get("HASKAP_OH_MCP") or "{}")
+    # (Taken out of the environment its commands are given: its web tools' grant is in it.)
+    servers = json.loads(os.environ.pop("HASKAP_OH_MCP", "") or "{}")
     if servers:
         # Haskap's own MCP servers (its web tools, its ask tool).
         from openhands.sdk.mcp.config import MCPServer

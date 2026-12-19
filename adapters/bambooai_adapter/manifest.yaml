@@ -113,9 +113,10 @@ sandbox:
 compute:
   local: true
   machine: true
-  # Linux x86-64: the four dependencies published as source alone (install.source_builds)
-  # are built in the install's jail, which is Linux's, and its lock is compiled for it.
-  platforms: [linux-x64]
+  # Linux x86-64 and Windows x64: the four dependencies published as source alone
+  # (install.source_builds) are built in the install's jail (bubblewrap's on Linux, an
+  # AppContainer on Windows), and its lock is compiled for each.
+  platforms: [linux-x64, windows-x64]
   gpu: none
   memory_mb: 4096
 controls:

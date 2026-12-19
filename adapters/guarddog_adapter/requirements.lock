@@ -364,7 +364,7 @@ jmespath==1.1.0 \
     # via
     #   boto3
     #   botocore
-nono-py==0.15.0 \
+nono-py==0.15.0 ; sys_platform != 'win32' \
     --hash=sha256:15da5e2c15798556ca828ee439410341a4519e207b4d6b4f90563e74836a9f42 \
     --hash=sha256:1942cc39646c9e22f2af310ce7035368027b2b9d7bbf1c4ac61bb9b88047a7c2 \
     --hash=sha256:24e9a364575d8de40a94e529192c5d4a3bc5eed2a4db79bb16cf3e761cf66661 \

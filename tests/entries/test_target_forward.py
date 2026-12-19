@@ -4,7 +4,10 @@
 #   command starts, carries each connection to the way out as a CONNECT to exactly that
 #   host:port, and pipes both ways; a way out that refuses ends the connection; a port it cannot
 #   listen on stops the command, saying so. Here the "jail's loopback" is IPv6's ::1 and the
-#   target behind the stand-in way out is 127.0.0.1, so both can listen on one computer.
+#   target behind the stand-in way out is 127.0.0.1, so both can listen on one computer. On
+#   Windows (no fork) it listens on threads while the command runs as its child; with --as on
+#   a port of its own for the target's (and, told by the jail, on the port it serves the
+#   target's on: tests/native_runtime/test_windows_loopback_calls.py).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -113,6 +116,27 @@ def test_a_loopback_target_is_reached_through_the_way_out(tmp_path):
     way.close()
 
 
+# With --as (Windows: a container shares this computer's ports, so the jail listens on another
+# port of its own), it listens on the port --target names and CONNECTs to the target's own;
+# the way out may be named as host:port (rewritten by the Windows jail to its forwarder's).
+def test_it_listens_on_another_port_for_the_targets_own(tmp_path):
+    seen: list[str] = []
+    way = _way_out(seen)
+    listen = socket.socket()
+    listen.bind(("127.0.0.1", 0))
+    there = listen.getsockname()[1]
+    listen.close()
+    client = (f"import socket; s = socket.create_connection(('127.0.0.1', {there})); "
+              f"print(repr(s.recv(100)))")
+    done = subprocess.run(
+        [sys.executable, "-I", str(FORWARD), "--way-out", f"127.0.0.1:{way.getsockname()[1]}",
+         "--target", f"127.0.0.1:{there}", "--as", "9880", "--", sys.executable, "-c", client],
+        capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+    assert seen == ["CONNECT 127.0.0.1:9880 HTTP/1.1"]
+    way.close()
+
+
 @pytest.mark.skipif(not _ipv6(), reason="no IPv6 loopback here")
 def test_a_port_it_cannot_listen_on_stops_the_command(tmp_path):
     taken = socket.socket(socket.AF_INET6)
@@ -140,16 +164,21 @@ def test_in_the_jail_a_loopback_target_is_this_computers(tmp_path):
     from harness.entries import run as entry_run
     from tests.entries.test_run_entry import _bwrap_works
 
-    entry = registry.get("d2")
-    if entry is None or install.installed(entry) is None or not _bwrap_works():
-        pytest.skip("D2 (the entry this launches as) or bubblewrap is missing")
+    # (Any installed entry with no network of its own: D2, or Ruff where D2 is not.)
+    entry = next((e for e in map(registry.get, ("d2", "ruff"))
+                  if e is not None and install.installed(e) is not None), None)
+    if entry is None or not _bwrap_works():
+        pytest.skip("D2 or Ruff (the entry this launches as) or bubblewrap is missing")
     echo = _echo()
     port = echo.getsockname()[1]
     ptmp = Path(tempfile.mkdtemp(prefix="hxtf-", dir="/tmp"))
     gate = way_out.HostsGate((), parent=ptmp, target=("127.0.0.1", port))
     run_dir = tmp_path / "run"
     (run_dir / "out").mkdir(parents=True)
-    client = (f"import socket; s = socket.create_connection(('127.0.0.1', {port})); "
+    # (Named as host:port, as a URL names it: on Windows the jail serves it on another port of
+    # its own, and says so where it is named.)
+    client = (f"import socket; h, _, p = '127.0.0.1:{port}'.rpartition(':'); "
+              f"s = socket.create_connection((h, int(p))); "
               f"s.sendall(b'from the jail'); print(s.recv(100).decode())")
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:

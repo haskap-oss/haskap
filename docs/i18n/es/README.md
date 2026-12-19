@@ -58,7 +58,7 @@ Hacer bien el software exige muchos pasos: dar forma a la idea, planificar, escr
 
 ## Instalación
 
-En Linux necesitas x86-64 con kernel 6.12 o posterior. ARM64 funciona desde el código fuente, pero no se ha verificado de principio a fin. Para la app de Mac, consulta [macOS](../../install/macos.md). El soporte nativo para Windows es experimental y hay que activarlo expresamente; consulta [Windows](../../install/windows.md).
+En Linux necesitas x86-64 con kernel 6.12 o posterior. ARM64 funciona desde el código fuente, pero no se ha verificado de principio a fin. Para la app de Mac, consulta [macOS](../../install/macos.md). El soporte nativo para Windows es experimental y no necesita Docker, WSL ni máquina virtual; consulta [Windows](../../install/windows.md).
 
 ### Aplicación de escritorio (.deb)
 

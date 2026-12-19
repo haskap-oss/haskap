@@ -161,7 +161,7 @@ def test_a_session_is_metered_response_by_response(tmp_path, monkeypatch):
         s.close()
         # The session ends with its last response recorded.
         for _ in range(100):
-            if '"/realtime"' in (tmp_path / "proxy.jsonl").read_text():
+            if '"/realtime"' in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8"):
                 break
             threading.Event().wait(0.05)
     finally:
@@ -172,7 +172,7 @@ def test_a_session_is_metered_response_by_response(tmp_path, monkeypatch):
     assert handshake[2] == "Bearer " + KEY
     asked = next(x[1] for x in up.seen if x[0] == "event" and x[1]["type"] == "response.create")
     assert asked["response"]["max_output_tokens"] == 4096
-    rec = next(json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()
+    rec = next(json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()
                if '"/realtime"' in x)
     want = rt.cost(rt.price_of("gpt-realtime-2.1-mini"), USAGE)
     assert rec["model"] == "openai/gpt-realtime-2.1-mini" and rec["status"] == 200

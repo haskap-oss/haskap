@@ -47,7 +47,7 @@ def test_check_sign_in_while_signed_out_keeps_the_disconnect(monkeypatch):
 def test_the_page_asks_with_connect_only_from_check_sign_in():
     from pathlib import Path
 
-    page = (Path(__file__).resolve().parents[2] / "harness/ui/index.html").read_text()
+    page = (Path(__file__).resolve().parents[2] / "harness/ui/index.html").read_text(encoding="utf-8")
     term = page[page.index("function claudeTerminal("):page.index("function claudeRecheck(")]
     recheck = page[page.index("function claudeRecheck("):page.index("async function connectClaude(")]
     assert "{connect: true}" in term and "check.click()" in term

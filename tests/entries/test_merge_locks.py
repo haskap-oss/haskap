@@ -96,3 +96,53 @@ def test_an_intel_macs_lock_is_merged_with_its_own_marker():
     # Each Mac's own pin, and nothing of a Linux lock on either.
     assert "torch==2.2.2 ; platform_machine == 'x86_64' and sys_platform == 'darwin'" in merged
     assert "torch==2.9.0 ; platform_machine == 'arm64' and sys_platform == 'darwin'" in merged
+
+
+WIN = """colorama==0.4.6 \\
+    --hash=sha256:{g}
+numpy==2.5.4 \\
+    --hash=sha256:{a} \\
+    --hash=sha256:{b}
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-win_amd64.whl \\
+    --hash=sha256:{h}
+""".format(a="a" * 64, b="b" * 64, g="0" * 64, h="1" * 64)
+
+
+# --onto: Windows' lock added to a lock already merged leaves every other platform's packages
+# exactly as they were, and gives Windows its own.
+def test_windows_lock_added_onto_a_merged_lock_changes_nothing_elsewhere():
+    merged = merge_locks.merge({"linux-x64": X64, "linux-arm64": ARM})
+    added = merge_locks.onto(merged, "windows-x64", WIN)
+    x64 = {"sys_platform": "linux", "platform_machine": "x86_64"}
+    arm = {"sys_platform": "linux", "platform_machine": "aarch64"}
+    win = {"sys_platform": "win32", "platform_machine": "AMD64"}
+    for env in (x64, arm):
+        assert _for(added, env) == _for(merged, env)
+    assert _for(added, win) == [
+        "colorama==0.4.6", "numpy==2.5.4",
+        ("torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-"
+        "win_amd64.whl")]
+    # numpy, pinned the same, stays one unmarked block; watchdog, Linux's alone, is kept off
+    # Windows.
+    assert added.count("numpy==2.5.4") == 1 and "numpy==2.5.4 \\" in added
+    assert "watchdog==6.0.0 ; sys_platform != 'win32' \\" in added
+    # Sorted by name as uv sorts it.
+    heads = [line.split(" ")[0].split("==")[0] for line in added.splitlines()
+             if line and not line[0].isspace()]
+    assert heads == sorted(heads)
+
+
+def test_onto_refuses_a_lock_already_pinned_for_windows_and_other_platforms():
+    merged = merge_locks.onto(X64, "windows-x64", WIN)
+    with pytest.raises(ValueError, match="already pinned for Windows"):
+        merge_locks.onto(merged, "windows-x64", WIN)
+    with pytest.raises(ValueError):
+        merge_locks.onto(X64, "linux-arm64", ARM)
+
+
+def test_onto_from_the_command_line_writes_the_lock(tmp_path):
+    lock, win = tmp_path / "requirements.lock", tmp_path / "win.lock"
+    lock.write_text(X64, encoding="utf-8")
+    win.write_text(WIN, encoding="utf-8")
+    assert merge_locks.main(["--onto", str(lock), "-o", str(lock), f"windows-x64={win}"]) == 0
+    assert lock.read_text(encoding="utf-8") == merge_locks.onto(X64, "windows-x64", WIN)

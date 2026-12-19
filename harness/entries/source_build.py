@@ -23,12 +23,11 @@ from __future__ import annotations
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from harness.runtime import jail, toolchains
+from harness.runtime import file_lock, jail, toolchains
 from harness.runtime.toolchain_install import InstallError
 
 # The programs a build's "zig" toolchain gives, each the pinned Zig's own subcommand.
@@ -108,6 +107,8 @@ def _hide_compilers(empty: Path) -> list[tuple[str, ...]]:
 # Builds ``b`` of ``entry`` in installation folder ``work`` (to be installed at ``dest``),
 # with ``scratch`` for its home, temporary files and logs; ``extra_ro`` are more folders it
 # reads (a test's installation it links its pinned compilers from).
+#   On Windows in Windows' sandbox (harness.runtime.windows_jail), its installation seen where
+#   it is being made.
 # Errors: InstallError on macOS (no sandbox to build in), when bubblewrap is missing, its
 #   source folder is missing, a step fails or times out, or it did not make what it names.
 def build(entry, b, work: Path, dest: Path, scratch: Path,
@@ -127,29 +128,62 @@ def build(entry, b, work: Path, dest: Path, scratch: Path,
     for d in (home, tmp):
         d.mkdir(parents=True, exist_ok=True)
     empty = scratch / "empty"
-    empty.write_text("")
+    empty.write_text("", encoding="utf-8")
     empty.chmod(0o444)
-    source = dest / b.source
+    # On Windows a jail shows no folder at a place other than its own (an AppContainer is
+    # given folders where they are): the build sees its installation where it is being made,
+    # and "{install}" is that folder; elsewhere the path it will have once installed.
+    windows = sys.platform == "win32"
+    where = work if windows else dest
+    source = where / b.source
     folders, tool_env, ro = _tools(b, shared)
-    path = [str(dest / p) for p in b.path] + folders + ["/usr/bin", "/bin"]
-    env = {**tool_env, **{k: _fill(v, dest, source) for k, v in b.env.items()},
-           "PATH": ":".join(path), "HOME": str(home), "TMPDIR": str(tmp),
+    from adapters._shared.jail_path import system_folders
+
+    path = [str(where / p) for p in b.path] + folders + system_folders()
+    env = {**tool_env, **{k: _fill(v, where, source) for k, v in b.env.items()},
+           "PATH": os.pathsep.join(path), "HOME": str(home), "TMPDIR": str(tmp),
            "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "SOURCE_DATE_EPOCH": "0",
            "DO_NOT_TRACK": "1"}
-    mounts: list[tuple[str, ...]] = [("--unshare-net",), ("--bind", str(work), str(dest)),
+    mounts: list[tuple[str, ...]] = [("--unshare-net",), ("--bind", str(work), str(where)),
                                      ("--bind", str(scratch), str(scratch))]
+    busybox = toolchains.busybox() if windows else None
+    if windows and any(step[0] == "sh" for step in b.steps):
+        if busybox is None:
+            raise InstallError(f"refused: building {b.name} runs a shell script, which needs "
+                               "BusyBox's sh on Windows, not installed yet (.\\setup.ps1 install "
+                               "busybox)")
+        ro = [*ro, busybox.parent]
     mounts += [("--ro-bind", str(p), str(p)) for p in (*ro, *extra_ro)]
     if "zig" in b.toolchains:
         # Zig's cache, shared by the installation's builds (its libc built once).
         mounts.append(("--bind", str(shared / "zig-cache"), str(shared / "zig-cache")))
     mounts += _hide_compilers(empty)
-    mounts += [("--clearenv",)] + [jail.setenv(k, v) for k, v in sorted(env.items())]
+    # (A Windows jail's program is given its launcher's start environment, which is this one's
+    # PATH alone, with these over it: Windows has no form for clearing it.)
+    mounts += [] if windows else [("--clearenv",)]
+    mounts += [jail.setenv(k, v) for k, v in sorted(env.items())]
     layout = jail.JailSpec(chdir=source, mounts=tuple(mounts))
     missing = InstallError("refused: bubblewrap (bwrap) is not installed, and a build from "
                            "source runs only in its sandbox")
     log = scratch / "build.log"
+    # The jail's launcher's own environment: on Windows also where Windows is, which every
+    # program there needs (Winsock, cmd), and its system folder.
+    start = {"PATH": "/usr/bin:/bin"}
+    if windows:
+        from harness.runtime.run_env import WINDOWS_SYSTEM_ENV
+
+        start = {**{k: os.environ[k] for k in WINDOWS_SYSTEM_ENV if k in os.environ},
+                 "PATH": os.pathsep.join(system_folders())}
     for n, step in enumerate(b.steps):
-        argv = [_fill(a, dest, source) for a in step]
+        argv = [_fill(a, where, source) for a in step]
+        if windows and argv[0] == "sh":
+            # Windows has no shell of its own for a shell script: the pinned BusyBox's.
+            argv[:1] = [str(busybox), "sh"]
+        elif windows and not os.path.isabs(argv[0]):
+            # A Windows program is started by its path: its name found on the build's PATH.
+            import shutil
+
+            argv[0] = shutil.which(argv[0], path=os.pathsep.join(path)) or argv[0]
         cmd = jail.argv(layout, argv, missing=missing)
         try:
             with log.open("a", encoding="utf-8") as out:
@@ -157,7 +191,7 @@ def build(entry, b, work: Path, dest: Path, scratch: Path,
                 out.flush()
                 proc = subprocess.run(cmd, stdout=out, stderr=subprocess.STDOUT,
                                       stdin=subprocess.DEVNULL, timeout=STEP_TIMEOUT_S,
-                                      check=False, env={"PATH": "/usr/bin:/bin"})
+                                      check=False, env=start)
         except subprocess.TimeoutExpired as exc:
             raise InstallError(f"refused: building {b.name} took too long (step {n + 1}: "
                                f"{argv[0]})") from exc
@@ -169,7 +203,7 @@ def build(entry, b, work: Path, dest: Path, scratch: Path,
         raise InstallError(f"refused: building {b.name} did not make {', '.join(missing_made)}: "
                            f"{_tail(log)}")
     _no_link_out(work, b.name)
-    shutil.rmtree(scratch, ignore_errors=True)
+    file_lock.rmtree(scratch, ignore_errors=True)
 
 
 # Refuses what build ``name`` left in installation folder ``work`` when any link in it leads

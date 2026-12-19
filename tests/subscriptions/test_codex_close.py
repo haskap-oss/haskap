@@ -26,12 +26,24 @@ print(pid, flush=True)
 while True:
     time.sleep(60)
 """
+# Windows' form (no fork, no sessions): the child in a process group of its own.
+TREE_WINDOWS = """import subprocess, sys, time
+c = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], creationflags=0x200)
+print(c.pid, flush=True)
+while True:
+    time.sleep(60)
+"""
 
 
 # Whether `pid` still runs (exists and is not a zombie).
 def _running(pid: int) -> bool:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+
+        got = windows_process.stat(pid)
+        return got is not None and got["state"] != "Z"
     try:
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] not in "ZX"
+        return Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] not in "ZX"
     except OSError:
         return False
 
@@ -39,7 +51,8 @@ def _running(pid: int) -> bool:
 # Checks that close kills a runtime that outlives its closed input, with the child in its own
 # session, and that none of the tree runs the moment close returns.
 def test_close_returns_once_the_whole_tree_has_ended(tmp_path):
-    p = subprocess.Popen([sys.executable, "-c", TREE], stdin=subprocess.PIPE,
+    tree = TREE_WINDOWS if sys.platform == "win32" else TREE
+    p = subprocess.Popen([sys.executable, "-c", tree], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, text=True, start_new_session=True)
     child = int(p.stdout.readline())
     rt = AppServer(token="t", base_url="http://127.0.0.1:9", home=tmp_path, workdir=tmp_path)
@@ -52,5 +65,6 @@ def test_close_returns_once_the_whole_tree_has_ended(tmp_path):
     finally:
         for pid in (p.pid, child):
             if _running(pid):
-                subprocess.run(["kill", "-9", str(pid)], check=False)
+                subprocess.run(["taskkill", "/F", "/PID", str(pid)] if sys.platform == "win32"
+                               else ["kill", "-9", str(pid)], check=False, capture_output=True)
         p.stdout.close()

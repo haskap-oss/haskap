@@ -30,7 +30,7 @@ def test_the_driver_cannot_read_a_hidden_place(tmp_path, monkeypatch):
         c.execute("CREATE TABLE t (secret TEXT)")
         c.execute("INSERT INTO t VALUES ('their words')")
     c.close()
-    (hidden / "theirs.csv").write_text("secret\ntheir words\n")
+    (hidden / "theirs.csv").write_text("secret\ntheir words\n", encoding="utf-8")
     scope = confined_driver.scope
     monkeypatch.setattr(confined_driver, "scope", lambda: [*scope(), str(hidden)])
     for src in ({"path": str(hidden / "theirs.db"), "type": "sqlite"},

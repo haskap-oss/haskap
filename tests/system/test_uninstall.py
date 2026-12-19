@@ -30,9 +30,9 @@ class UninstallTests(unittest.TestCase):
         self.support = self.home / 'Library/Application Support/Haskap'
         self.vm = self.support / 'lima/haskap'
         self.vm.mkdir(parents=True)
-        (self.vm / 'disk').write_text('saved work')
+        (self.vm / 'disk').write_text('saved work', encoding="utf-8")
         self.data = self.support / 'workspace-preferences.json'
-        self.data.write_text('{}')
+        self.data.write_text('{}', encoding="utf-8")
         self.run = Mock(return_value=subprocess.CompletedProcess([], 0, '', ''))
         self.connect = Mock(side_effect=ConnectionRefusedError)
 
@@ -81,11 +81,11 @@ class UninstallTests(unittest.TestCase):
     def test_replaced_path_after_plan_is_refused(self):
         plan = self.plan('all')
         self.data.rename(self.support / 'saved-preferences.json')
-        self.data.write_text('replacement')
+        self.data.write_text('replacement', encoding="utf-8")
         with self.assertRaisesRegex(u.UninstallError, 'path changed'):
             self.execute(plan, 'y', 'DELETE HASKAP DATA')
         self.assertTrue(self.app.exists())
-        self.assertEqual(self.data.read_text(), 'replacement')
+        self.assertEqual(self.data.read_text(encoding="utf-8"), 'replacement')
 
     def test_wrong_bundle_identity_and_symlinks_are_refused(self):
         info = self.app / 'Contents/Info.plist'
@@ -113,7 +113,7 @@ class UninstallTests(unittest.TestCase):
         local_data = self.home / '.local/share/haskap'
         local_data.mkdir(parents=True)
         saved = local_data / 'conversation.json'
-        saved.write_text('keep my work')
+        saved.write_text('keep my work', encoding="utf-8")
         plan = u.make_plan(mode='all', platform='linux', home=self.home)
         commands = (
             'python -m harness.cli ui --port 9000',
@@ -134,7 +134,7 @@ class UninstallTests(unittest.TestCase):
                 # The process check must protect custom-port backends even though
                 # the default-port probe would return ConnectionRefusedError.
                 self.connect.assert_not_called()
-                self.assertEqual(saved.read_text(), 'keep my work')
+                self.assertEqual(saved.read_text(encoding="utf-8"), 'keep my work')
 
     def test_live_backend_port_prevents_any_removal(self):
         self.connect.side_effect = None
@@ -166,7 +166,7 @@ class UninstallTests(unittest.TestCase):
                              for call in self.run.call_args_list))
 
     def test_marked_vm_still_needs_stopped_state_and_separate_confirmation(self):
-        (self.vm / u.VM_MARKER).write_text(json.dumps({'app_id': u.APP_ID, 'instance': 'haskap'}))
+        (self.vm / u.VM_MARKER).write_text(json.dumps({'app_id': u.APP_ID, 'instance': 'haskap'}), encoding="utf-8")
         def fake_run(command, **kwargs):
             if command[:2] == ['limactl', 'list']:
                 return subprocess.CompletedProcess(command, 0, json.dumps({
@@ -187,7 +187,7 @@ class UninstallTests(unittest.TestCase):
         self.assertEqual(deletion[0].kwargs['env']['LIMA_HOME'], str(self.vm.parent))
 
     def test_running_vm_is_retained(self):
-        (self.vm / u.VM_MARKER).write_text(json.dumps({'app_id': u.APP_ID, 'instance': 'haskap'}))
+        (self.vm / u.VM_MARKER).write_text(json.dumps({'app_id': u.APP_ID, 'instance': 'haskap'}), encoding="utf-8")
         self.run.return_value.stdout = json.dumps({
             'name': 'haskap', 'dir': str(self.vm), 'status': 'Running'})
         with self.assertRaisesRegex(u.UninstallError, 'verifiably stopped'):
@@ -198,7 +198,7 @@ class UninstallTests(unittest.TestCase):
         app.write_bytes(b'\x7fELF\0\0\0\0AI\x02')
         plan = u.make_plan(mode='app', platform='linux', home=self.home, app=app)
         self.assertEqual(plan.paths, [app])
-        app.write_text('not an AppImage')
+        app.write_text('not an AppImage', encoding="utf-8")
         with self.assertRaisesRegex(u.UninstallError, 'not an AppImage'):
             u.make_plan(mode='app', platform='linux', home=self.home, app=app)
         guided = u.make_plan(mode='app', platform='linux', home=self.home)
@@ -229,12 +229,12 @@ class FromAppTests(unittest.TestCase):
         self.support = self.home / 'Library/Application Support/Haskap'
         self.support.mkdir(parents=True, exist_ok=True)
         self.data = self.support / 'workspace-preferences.json'
-        self.data.write_text('{}')
+        self.data.write_text('{}', encoding="utf-8")
         # The app's own staged source copy inside its user-data folder.
         self.staged = self.support / ('native-' + 'a' * 16)
         self.staged.mkdir()
-        (self.staged / 'setup.sh').write_text('#!/bin/sh\n')
-        (self.staged / 'SOURCE-REVISION.json').write_text(json.dumps({'digest': 'a' * 64}))
+        (self.staged / 'setup.sh').write_text('#!/bin/sh\n', encoding="utf-8")
+        (self.staged / 'SOURCE-REVISION.json').write_text(json.dumps({'digest': 'a' * 64}), encoding="utf-8")
         self.run = Mock(return_value=subprocess.CompletedProcess([], 0, '', ''))
         self.connect = Mock(side_effect=ConnectionRefusedError)
 
@@ -268,12 +268,12 @@ class FromAppTests(unittest.TestCase):
         target = self.home / 'personal-data'
         target.mkdir()
         sentinel = target / 'keep.txt'
-        sentinel.write_text('important')
+        sentinel.write_text('important', encoding="utf-8")
         link = self.home / 'native-link'
         link.symlink_to(target, target_is_directory=True)
         with self.assertRaisesRegex(u.UninstallError, 'symlink'):
             u.from_app_plan(self.spec(extra_paths_app=[str(link)]), platform='darwin')
-        self.assertEqual(sentinel.read_text(), 'important')
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), 'important')
 
     def test_unrelated_paths_inside_home_are_refused(self):
         personal = self.home / 'Documents'
@@ -283,19 +283,19 @@ class FromAppTests(unittest.TestCase):
         self.assertTrue(personal.exists())
 
     def test_staged_copy_revision_must_match_its_directory(self):
-        (self.staged / 'SOURCE-REVISION.json').write_text(json.dumps({'digest': 'b' * 64}))
+        (self.staged / 'SOURCE-REVISION.json').write_text(json.dumps({'digest': 'b' * 64}), encoding="utf-8")
         with self.assertRaisesRegex(u.UninstallError, 'revision does not identify'):
             u.from_app_plan(self.spec(), platform='darwin')
         self.assertTrue(self.app.exists())
 
     def test_receipt_symlink_cannot_overwrite_unrelated_data(self):
         target = self.home / 'personal-notes.txt'
-        target.write_text('keep me')
+        target.write_text('keep me', encoding="utf-8")
         receipt = self.home / 'receipt.txt'
         receipt.symlink_to(target)
         with self.assertRaisesRegex(u.UninstallError, 'symlink'):
             u.run_from_app(self.spec(), platform='darwin', run=self.run, connect=self.connect)
-        self.assertEqual(target.read_text(), 'keep me')
+        self.assertEqual(target.read_text(encoding="utf-8"), 'keep me')
         self.assertTrue(self.app.exists())
 
     def test_preflight_refuses_receipt_inside_selected_app_or_data(self):
@@ -318,7 +318,7 @@ class FromAppTests(unittest.TestCase):
         self.assertFalse(self.app.exists())
         self.assertFalse(self.staged.exists())
         self.assertTrue(self.data.exists())
-        receipt = (self.home / 'receipt.txt').read_text()
+        receipt = (self.home / 'receipt.txt').read_text(encoding="utf-8")
         self.assertIn('confirmed in the Haskap app) - completed', receipt)
         self.assertIn('remove: ' + str(self.app), receipt)
         self.assertIn('mode: app', receipt)
@@ -331,7 +331,7 @@ class FromAppTests(unittest.TestCase):
                            monotonic=lambda: next(clock), sleep=lambda _: None)
         self.assertTrue(self.app.exists(), 'nothing was removed')
         self.assertIn('stopped; removal may be incomplete',
-                      (self.home / 'receipt.txt').read_text())
+                      (self.home / 'receipt.txt').read_text(encoding="utf-8"))
 
     def test_failed_removal_receipt_does_not_claim_completion(self):
         def fail(_path):
@@ -339,7 +339,7 @@ class FromAppTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             u.run_from_app(self.spec(), platform='darwin', run=self.run,
                            connect=self.connect, remove_tree=fail)
-        receipt = (self.home / 'receipt.txt').read_text()
+        receipt = (self.home / 'receipt.txt').read_text(encoding="utf-8")
         self.assertIn('stopped; removal may be incomplete', receipt)
         self.assertIn('fixture access denied', receipt)
         self.assertNotIn(' - completed', receipt)
@@ -355,26 +355,26 @@ class FromAppTests(unittest.TestCase):
                         {**good, 'wait_pid': True}, {**good, 'app': 'relative'},
                         {**good, 'extra_paths_app': ['relative']},
                         {**good, 'include_vm': 'yes'}, {'mode': 'app'}]:
-                path.write_text(json.dumps(bad))
+                path.write_text(json.dumps(bad), encoding="utf-8")
                 with self.assertRaises(u.UninstallError):
                     u.load_spec(path)
-            path.write_text('not json')
+            path.write_text('not json', encoding="utf-8")
             with self.assertRaises(u.UninstallError):
                 u.load_spec(path)
-            path.write_text(json.dumps(good))
+            path.write_text(json.dumps(good), encoding="utf-8")
             self.assertEqual(u.load_spec(path)['mode'], 'app')
 
     def test_the_cli_rejects_mixing_from_app_with_manual_choices(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'spec.json'
-            path.write_text(json.dumps(self.spec()))
+            path.write_text(json.dumps(self.spec()), encoding="utf-8")
             self.assertEqual(u.main(['--from-app', str(path), '--mode', 'app']), 1)
             self.assertEqual(u.main(['--from-app', str(path), '--execute']), 1)
 
     def test_cli_preflight_validates_without_running_or_removing(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'spec.json'
-            path.write_text(json.dumps(self.spec()))
+            path.write_text(json.dumps(self.spec()), encoding="utf-8")
             with (patch.object(u, 'run_from_app', side_effect=AssertionError('must not execute')),
                   patch.object(u.sys, 'platform', 'darwin')):
                 self.assertEqual(u.main(['--from-app', str(path), '--check-only']), 0)
@@ -385,7 +385,7 @@ class FromAppTests(unittest.TestCase):
     def test_cli_preflight_refuses_invalid_request_without_running(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'spec.json'
-            path.write_text(json.dumps(self.spec(app=str(self.home / 'wrong.app'))))
+            path.write_text(json.dumps(self.spec(app=str(self.home / 'wrong.app'))), encoding="utf-8")
             with (patch.object(u, 'run_from_app', side_effect=AssertionError('must not execute')),
                   patch.object(u.sys, 'platform', 'linux')):
                 self.assertEqual(u.main(['--from-app', str(path), '--check-only']), 1)

@@ -34,7 +34,6 @@ import http.client
 import json
 import os
 import shlex
-import shutil
 import signal
 import socket
 import subprocess
@@ -48,6 +47,7 @@ from pathlib import Path
 import yaml
 
 from harness.machines.registry import MachineError
+from harness.runtime import file_lock
 from harness.runtime.language import kept, shown
 from harness.ui.words import N_, known_saying, saying, saying_text, tr, tr_known
 
@@ -149,7 +149,7 @@ def _save(**change) -> dict:
         tmp = _state_path().with_name("vm.json.new")
         tmp.write_text(json.dumps(s, indent=1, sort_keys=True), encoding="utf-8")
         os.chmod(tmp, 0o600)
-        os.replace(tmp, _state_path())
+        file_lock.replace(tmp, _state_path())
         return s
 
 
@@ -158,7 +158,7 @@ def _save(**change) -> dict:
 
 def _sysctl(name: str) -> int:
     try:
-        p = subprocess.run(["/usr/sbin/sysctl", "-n", name], capture_output=True, text=True,
+        p = subprocess.run(["/usr/sbin/sysctl", "-n", name], capture_output=True, text=True, encoding="utf-8", errors="replace",
                            timeout=10, check=False, env=subprocess_env())
         return int(p.stdout.strip()) if p.returncode == 0 else 0
     except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -250,7 +250,7 @@ def save_settings(values: dict, facts: dict | None = None, *, path: Path | None 
     tmp.write_text(json.dumps({k: saved[k] for k in ("memory_mb", "cpus") if k in saved}),
                    encoding="utf-8")
     os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
     return settings(facts, path=path)
 
 
@@ -313,14 +313,14 @@ def download(url: str, sha256: str, size: int, dest: Path, *, opener=urllib.requ
                                "pinned {sha256} and {size}; nothing was kept", url=str(url),
                                got_sha256=h.hexdigest(), got=str(got), sha256=str(sha256),
                                size=str(size))
-        os.replace(part, dest)
+        file_lock.replace(part, dest)
     finally:
         with contextlib.suppress(OSError):
             part.unlink()
 
 
 def _tool(argv: list[str], timeout: int = 120) -> tuple[int, str]:
-    p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False,
+    p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False,
                        env=subprocess_env())
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
@@ -347,7 +347,7 @@ def check_signature(binary: Path, tool=_tool) -> str:
     how = "published"
     if code != 0 or not entitled():
         plist = binary.with_name("vz.entitlements")
-        plist.write_text(_ENTITLEMENTS_PLIST)
+        plist.write_text(_ENTITLEMENTS_PLIST, encoding="utf-8")
         code, out = tool(["/usr/bin/codesign", "--force", "--sign", "-", "--entitlements",
                           str(plist), str(binary)])
         if code != 0:
@@ -376,7 +376,7 @@ def runner() -> Path | None:
     d = pins()["vfkit"]
     binary = runner_home() / str(d.get("binary") or "vfkit")
     try:
-        marker = (runner_home() / toolchains.MARKER).read_text().strip()
+        marker = (runner_home() / toolchains.MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return None
     return binary if d.get("sha256") and marker == d["sha256"] and binary.is_file() else None
@@ -397,7 +397,7 @@ def install_runner(*, opener=urllib.request.urlopen, tool=_tool, progress=None) 
     d = pins()["vfkit"]
     dest = runner_home()
     work = dest.with_name(dest.name + ".new")
-    shutil.rmtree(work, ignore_errors=True)
+    file_lock.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     try:
         binary = work / str(d.get("binary") or "vfkit")
@@ -405,12 +405,12 @@ def install_runner(*, opener=urllib.request.urlopen, tool=_tool, progress=None) 
                  progress=progress)
         os.chmod(binary, 0o755)
         how = check_signature(binary, tool)
-        (work / "SIGNATURE").write_text(how + "\n")
-        (work / toolchains.MARKER).write_text(d["sha256"] + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+        (work / "SIGNATURE").write_text(how + "\n", encoding="utf-8")
+        (work / toolchains.MARKER).write_text(d["sha256"] + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         work.rename(dest)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        file_lock.rmtree(work, ignore_errors=True)
     return dest / str(d.get("binary") or "vfkit")
 
 
@@ -436,7 +436,7 @@ def write_disk(archive: Path, dest: Path, *, member: str = "disk.raw",
                         out.write(chunk)
                 out.truncate(max(info.size, int(size_gb) << 30))
         os.chmod(part, 0o600)
-        os.replace(part, dest)
+        file_lock.replace(part, dest)
     finally:
         with contextlib.suppress(OSError):
             part.unlink()
@@ -449,7 +449,7 @@ def _keygen(path: Path, comment: str) -> None:
     if path.exists():
         return
     p = subprocess.run(["/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", comment,
-                        "-f", str(path)], capture_output=True, text=True, timeout=30,
+                        "-f", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
                        check=False, env=subprocess_env())
     if p.returncode != 0:
         raise MachineError("A key for the Linux VM could not be made: {why}",
@@ -466,12 +466,12 @@ def keys(keygen=_keygen) -> dict:
     d = secrets_dir()
     keygen(d / "id_ed25519", "haskap-vm-login")
     keygen(d / "host_ed25519", "haskap-vm-host")
-    host_pub = (d / "host_ed25519.pub").read_text().strip()
+    host_pub = (d / "host_ed25519.pub").read_text(encoding="utf-8").strip()
     kh = d / "known_hosts"
-    kh.write_text(f"{HOST_ALIAS} {' '.join(host_pub.split()[:2])}\n")
+    kh.write_text(f"{HOST_ALIAS} {' '.join(host_pub.split()[:2])}\n", encoding="utf-8")
     os.chmod(kh, 0o600)
-    return {"login": d / "id_ed25519", "login_pub": (d / "id_ed25519.pub").read_text().strip(),
-            "host": (d / "host_ed25519").read_text(), "host_pub": host_pub}
+    return {"login": d / "id_ed25519", "login_pub": (d / "id_ed25519.pub").read_text(encoding="utf-8").strip(),
+            "host": (d / "host_ed25519").read_text(encoding="utf-8"), "host_pub": host_pub}
 
 
 _SSHD_CONFIG = f"""# Haskap's SSH server in this VM: reached only over the VM's own socket, by Haskap's key.
@@ -627,7 +627,7 @@ def argv(binary: Path, conf: dict, *, mac: str, first_boot: bool = False) -> lis
 # Returns: The runner's process id when the VM is running, else 0.
 def pid() -> int:
     try:
-        n = int(_paths()["pid"].read_text().strip())
+        n = int(_paths()["pid"].read_text(encoding="utf-8").strip())
         os.kill(n, 0)
     except (OSError, ValueError):
         return 0
@@ -641,7 +641,7 @@ def pid() -> int:
         return 0
     try:
         out = subprocess.run(["/bin/ps", "-o", "stat=,comm=", "-p", str(n)], capture_output=True,
-                             text=True, timeout=10, check=False, env=subprocess_env()).stdout
+                             text=True, encoding="utf-8", errors="replace", timeout=10, check=False, env=subprocess_env()).stdout
     except (OSError, subprocess.TimeoutExpired):
         return n
     return n if "vfkit" in out and not out.strip().startswith("Z") else 0
@@ -669,7 +669,7 @@ def create(*, progress=None, opener=urllib.request.urlopen, tool=_tool) -> dict:
         archive.unlink()
         user, meta = cloud_init(keys())
         for path, text in ((p["user_data"], user), (p["meta_data"], meta)):
-            path.write_text(text)
+            path.write_text(text, encoding="utf-8")
             os.chmod(path, 0o600)
         mac = "52:54:00:" + ":".join(f"{b:02x}" for b in os.urandom(3))
         _save(created=time.time(), mac=mac, booted=False, ready=False,
@@ -701,7 +701,7 @@ def start(*, popen=subprocess.Popen, wait=None) -> dict:
             proc = popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                          start_new_session=True,
                          env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home())})
-        p["pid"].write_text(str(proc.pid))
+        p["pid"].write_text(str(proc.pid), encoding="utf-8")
         try:
             (wait or wait_ssh)(FIRST_BOOT_WAIT if first else BOOT_WAIT, proc)
         except MachineError:
@@ -709,7 +709,7 @@ def start(*, popen=subprocess.Popen, wait=None) -> dict:
             raise
         if first:
             # The first-boot data held the guest's host key: not kept once it has booted.
-            p["user_data"].write_text("#cloud-config\n{}\n")
+            p["user_data"].write_text("#cloud-config\n{}\n", encoding="utf-8")
             _save(booted=True)
         _touch()
         return {"pid": proc.pid, "boot_s": round(time.monotonic() - began, 1)}
@@ -724,7 +724,7 @@ def wait_ssh(seconds: float, proc=None) -> None:
         if proc is not None and proc.poll() is not None:
             tail = ""
             with contextlib.suppress(OSError):
-                tail = _paths()["log"].read_text(errors="replace").strip().splitlines()[-1]
+                tail = _paths()["log"].read_text(errors="replace", encoding="utf-8").strip().splitlines()[-1]
             ended = tail[:300] or known_saying(N_("its runner ended"))
             if last:
                 raise MachineError("The Linux VM did not start: {why} (its last SSH answer: "
@@ -807,7 +807,7 @@ def remove() -> str:
         if _users:
             raise MachineError("A run is using the Linux VM now; stop it first.")
         stop()
-        shutil.rmtree(home(), ignore_errors=True)
+        file_lock.rmtree(home(), ignore_errors=True)
         for name in ("id_ed25519", "id_ed25519.pub", "host_ed25519", "host_ed25519.pub",
                      "known_hosts"):
             with contextlib.suppress(OSError):

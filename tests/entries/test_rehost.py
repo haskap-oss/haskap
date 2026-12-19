@@ -14,12 +14,12 @@
 from __future__ import annotations
 
 import json
-import socket
 import urllib.request
 from types import SimpleNamespace
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import rehost
 from harness.runtime import proxy
 
@@ -41,8 +41,7 @@ class FakeSession:
         self.closed = False
 
     def _mcp(self, msg: dict) -> dict:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
-            c.connect(str(self.tools_socket))
+        with unix_client.connect(str(self.tools_socket)) as c:
             f = c.makefile("rwb")
             f.write(json.dumps(msg).encode() + b"\n")
             f.flush()

@@ -25,10 +25,20 @@
 #   ZAP once, loaded with its own -certload each run); what their browser asks for ZAP reaches
 #   through the run's way out, the public web by its rules (the entry point's web: public),
 #   every connection recorded.
+# On Windows (``WINDOWS``) there is no container engine: ZAP runs natively in the entry's own
+#   jail, from its own release on its pinned Java (install.extra windows-x64: zap/ and jre/ of
+#   its installation), started as java.exe -jar (never zap.bat). Its scans run ZAP's Automation
+#   Framework on a plan the shim writes, which takes these of its scan scripts' options:
+#   WINDOWS_OPTIONS (-m spider minutes, -T passive scan minutes, -z ZAP's own options, -I and -s,
+#   which change nothing there); the others drive its Linux container's scripts and are refused.
+#   Its GUI (Webswing, from the Docker image) has no Windows form. Its upstream proxy is the
+#   jail's way out (HASKAP_ZAP_WAY_OUT, named as the jail's forwarder port is named, which the
+#   Windows jail rewrites to its own).
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from adapters._shared import scanner
@@ -58,6 +68,32 @@ WAY_OUT_PORT = 18080
 # less than MIN_CA_LEFT left (ZAP makes it good for a year) or cannot be read.
 ROOT_CA = "zap-root-ca-key.pem"
 MIN_CA_LEFT_S = 86400
+WINDOWS = sys.platform == "win32"
+# Windows: its scan scripts' options its Automation Framework plan takes (with a value, or not),
+# and its installation's ZAP release and Java (install.extra windows-x64).
+WINDOWS_OPTIONS = {"-m": True, "-T": True, "-z": True, "-I": False, "-s": False}
+WINDOWS_ZAP = ("zap", "zap-2.17.0.jar")
+WINDOWS_JAVA = ("jre", "bin", "java.exe")
+
+
+# Returns: The scan options ``options`` as Windows' native ZAP takes them (WINDOWS_OPTIONS).
+# Errors: ValueError naming one it does not take, or a number that is not one.
+def windows_options(options: list[str]) -> list[str]:
+    i = 0
+    while i < len(options):
+        a = options[i]
+        if a not in WINDOWS_OPTIONS:
+            raise ValueError(f"on Windows ZAP's scans run its Automation Framework natively, "
+                             f"which takes {', '.join(WINDOWS_OPTIONS)} of its scan options, "
+                             f"not {a}")
+        if WINDOWS_OPTIONS[a]:
+            if i + 1 >= len(options):
+                raise ValueError(f"ZAP's {a} needs a value")
+            if a in ("-m", "-T") and not options[i + 1].isdigit():
+                raise ValueError(f"ZAP's {a} takes a number of minutes")
+            i += 1
+        i += 1
+    return list(options)
 
 
 # Returns: The URL the task names (a "url:" line, else its first http(s) address).
@@ -65,8 +101,8 @@ MIN_CA_LEFT_S = 86400
 def target_url(text: str) -> str:
     import re
 
-    m = re.search(r"^\s*(?:url|target):\s*(https?://\S+)\s*$", text, re.MULTILINE | re.I) \
-        or re.search(r"https?://\S+", text)
+    m = re.search(r"^\s*(?:url|target):\s*(https?://\S+)\s*$", text,
+                  re.MULTILINE | re.IGNORECASE) or re.search(r"https?://\S+", text)
     if not m:
         raise ValueError("ZAP needs a target URL (a url: line)")
     return (m.group(1) if m.lastindex else m.group(0)).rstrip(").,;")
@@ -121,7 +157,9 @@ class _Runner:
         task = ctx.inputs.get("target")
         if task is None and mode not in SERVERS:
             raise ValueError("ZAP needs a target")
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        from harness.entries import install
+
+        python = install.venv_python(ctx.install_dir / "venv")
         text = "\n".join(Path(t).read_text(encoding="utf-8") for t in given if t is not None)
         files: list[str] = []
         plan: dict = {"mode": mode}
@@ -135,9 +173,12 @@ class _Runner:
             plan["plan"] = str(given_file(ctx, m.group(1)))
             files.append(plan["plan"])
         else:
-            definition = re.search(r"^\s*definition:\s*(\S+)\s*$", text, re.MULTILINE | re.I)
+            definition = re.search(r"^\s*definition:\s*(\S+)\s*$", text,
+                                   re.MULTILINE | re.IGNORECASE)
             plan["target"] = "" if mode == "api" and definition else target_url(text)
             options = scanner.task_options(ctx, "zap", REFUSED)
+            if WINDOWS:
+                options = windows_options(options)
             # A file an option names (a context, a rule configuration, a hook) goes into its
             # container by its own name.
             out = []
@@ -158,6 +199,11 @@ class _Runner:
                     f = given_file(ctx, definition.group(1))
                     files.append(str(f))
                     plan["target"] = f"/zap/wrk/{f.name}"
+                    if WINDOWS:
+                        # Its Automation Framework scans the API at an address: the task's
+                        # url: line, the definition read from its file.
+                        plan["definition"] = f.name
+                        plan["target"] = target_url(text)
         plan["files"] = files
         ctx.scratch.mkdir(parents=True, exist_ok=True)
         plan_file = ctx.scratch / "zap-plan.json"
@@ -172,8 +218,14 @@ class _Runner:
             "PYTHONPATH": str(HERE / "shim"),
             "DOCKER_HOST": "unix:///run/haskap-docker.sock",
         }
+        if WINDOWS:
+            # Its own ZAP and Java (install.extra windows-x64), and its upstream proxy: the
+            # jail's way out, named by Linux's port, which the Windows jail rewrites to its own.
+            del env["DOCKER_HOST"]
+            env.update({"HASKAP_ZAP_JAVA": str(ctx.install_dir.joinpath(*WINDOWS_JAVA)),
+                        "HASKAP_ZAP_JAR": str(ctx.install_dir.joinpath(*WINDOWS_ZAP)),
+                        "HASKAP_ZAP_WAY_OUT": f"127.0.0.1:{WAY_OUT_PORT}"})
         library = (ctx.inputs or {}).get("library")
-        from harness.entries import install
 
         # (The interpreter its environment runs on, where it is not in the installation.)
         interpreter = install.interpreter_root(ctx.install_dir)
@@ -215,6 +267,9 @@ class _Runner:
             i += 1
         gui = ctx.entry_point.id == "gui" or (
             ctx.entry_point.id == "proxy" and self._proxy_gui(ctx))
+        if gui and WINDOWS:
+            raise ValueError("ZAP's GUI is served through Webswing from its Linux container, "
+                             "which Windows does not have: its daemon and proxy run here")
         if port is not None and not (1024 <= port <= 65535) or port == WAY_OUT_PORT \
                 or (gui and port == 8080):
             raise ValueError(f"ZAP cannot listen on port {port} here: the preview serves ports "

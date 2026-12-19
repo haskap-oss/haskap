@@ -9,19 +9,23 @@
 #   scientific-slides' beamer template compile, its slide script draws the pages, and
 #   markitdown converts a Word file. Its citation lookup reaches doi.org through the run's
 #   allow-list, doi.org standing in over TLS, and a host off it is refused; research-lookup's
-#   own script reaches openrouter.ai only through Haskap's proxy, on the run's grant.
+#   own script reaches openrouter.ai only through Haskap's proxy, on the run's grant. On
+#   Windows the same, Codex's commands written for the Windows PowerShell it runs them in, and
+#   a bare jail's commands in the pinned BusyBox's sh.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
 import json
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
 import pytest
 
 from harness.entries import broker, packs, registry
+from harness.runtime import winsock_unix
 from tests.entries.test_skill_packs import _codex_ready
 from tests.support.sources import assert_source
 
@@ -52,9 +56,12 @@ def test_its_release_and_the_skills_it_offers():
     # Paper2All entry (non-free), its companion, fetches it at install once accepted.
     assert m.pack.companions == ("anthropic-skills", "paper2all")
     assert m.pack.companion_uses["paper2all"]
+    # On Windows TeX finds each folder's name by listing the one above it, from the drive's
+    # root down: the folders above its places are listed in its jail.
+    assert m.sandbox.windows_lists_above
     kept = {p.name for p in (e.source_dir / "skills").iterdir() if p.is_dir()}
     assert kept == OFFERED
-    text = (e.adapter_dir / "manifest.yaml").read_text()
+    text = (e.adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
     assert "* paper-2-web runs Paper2All" in text and "has no licence" in text
     # scholar-evaluation's SKILL.md has no front matter: its host is given Haskap's copy of the
     # folder with the name and description derived from its first heading and paragraph,
@@ -66,7 +73,7 @@ def test_its_release_and_the_skills_it_offers():
     assert fm["name"] == "scholar-evaluation"
     assert fm["description"].startswith("Apply the ScholarEval framework")
     assert packs.frontmatter(original / "SKILL.md") == {}
-    assert (given / "SKILL.md").read_text().endswith((original / "SKILL.md").read_text())
+    assert (given / "SKILL.md").read_text(encoding="utf-8").endswith((original / "SKILL.md").read_text(encoding="utf-8"))
     assert (given / "scripts" / "calculate_scores.py").read_bytes() == (
         original / "scripts" / "calculate_scores.py").read_bytes()
     # Never imported: Anthropic's proprietary document skills.
@@ -99,8 +106,23 @@ def test_its_release_and_the_skills_it_offers():
                                   ("baposter/baposter.cls", "baposter/COPYING"))
     assert m.pack.env["TEXMFVAR"].startswith("~/")
     assert m.pack.env["TEXMFHOME"] == "{install}/texmf-extra"
-    assert {"pdflatex", "xelatex", "lualatex", "latexmk", "pdftoppm"} <= set(m.pack.tools)
-    lock = (e.adapter_dir / "requirements.lock").read_text()
+    # Each platform's own programs: Linux's, and on Windows x64 TinyTeX's Windows build of the
+    # same release (its .exe programs) with the same TeX tree added and poppler-windows'
+    # pdftoppm.
+    assert not m.pack.tools and set(m.pack.platform_tools) == {"linux-x64", "windows-x64"}
+    for plat, tools in m.pack.platform_tools.items():
+        assert {"pdflatex", "xelatex", "lualatex", "latexmk", "pdftoppm"} <= set(tools), plat
+    win = m.pack.platform_tools["windows-x64"]
+    assert set(win) == set(m.pack.platform_tools["linux-x64"])
+    assert all(p.endswith(".exe") for p in win.values())
+    assert all(p.startswith("tex/bin/windows/") for n, p in win.items() if n != "pdftoppm")
+    assert m.install.release["windows-x64"].url.endswith("/v2026.11/TinyTeX-v2026.11.zip")
+    assert m.install.programs["windows-x64"] == "tex/bin/windows/pdftex.exe"
+    tex_tree = [d for d in m.install.extra["linux-x64"] if d.to.startswith("texmf-extra")]
+    assert [d for d in m.install.extra["windows-x64"] if d.to.startswith("texmf-extra")] \
+        == tex_tree
+    assert m.platforms == ("linux-x64", "windows-x64")
+    lock = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     names = {ln.split("==")[0] for ln in lock.splitlines() if "==" in ln and not ln[0].isspace()}
     assert {"python-pptx", "pdf2image", "markitdown", "requests", "lifelines", "scholarly",
             "openai"} <= names
@@ -166,7 +188,7 @@ Haskap: $\alpha = 0.05$, written α.
 def test_codex_jailed_writes_a_draft_from_the_packs_skills(tmp_path):
     from harness.entries import run as entry_run
     from harness.runtime import proxy, risk_checker
-    from tests.support.standin_responses import Responses, call, text
+    from tests.support.standin_responses import Responses, call, text, waiting
 
     class Checker:
         async def check(self, action, **kw):
@@ -176,10 +198,10 @@ def test_codex_jailed_writes_a_draft_from_the_packs_skills(tmp_path):
     src = registry.entries()["scientific-writer"].source_dir / "skills"
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "poster.tex").write_text(TIKZPOSTER)
-    (ws / "bposter.tex").write_text(BEAMERPOSTER)
-    (ws / "greek.tex").write_text(GREEK)
-    (ws / "baposter.tex").write_text(BAPOSTER)
+    (ws / "poster.tex").write_text(TIKZPOSTER, encoding="utf-8")
+    (ws / "bposter.tex").write_text(BEAMERPOSTER, encoding="utf-8")
+    (ws / "greek.tex").write_text(GREEK, encoding="utf-8")
+    (ws / "baposter.tex").write_text(BAPOSTER, encoding="utf-8")
     tex = (f"cp {src}/scientific-slides/assets/beamer_template_conference.tex talk.tex && "
            "for f in poster bposter baposter talk; do "
            "pdflatex -interaction=nonstopmode -halt-on-error $f.tex > $f.stdout 2>&1; "
@@ -197,10 +219,14 @@ def test_codex_jailed_writes_a_draft_from_the_packs_skills(tmp_path):
                                           "> abstract.md && echo wrote"}),
              call("exec_command", {"cmd": f"touch {skills}/peer-review/x; echo rc=$?"}),
              text("Done.")]
-    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
+    if sys.platform == "win32":
+        steps = _windows_steps(src)
+    # (Its model waits for a command still running when Codex answers, after at most 30
+    # seconds, as a real one does: XeTeX's first run makes its font cache.)
+    stand = Responses(waiting(steps))
     task = tmp_path / "task.md"
-    task.write_text("Write the abstract of a short paper on haskap hardiness.\n")
-    ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
+    task.write_text("Write the abstract of a short paper on haskap hardiness.\n", encoding="utf-8")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir=None if sys.platform == "win32" else "/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     events: list[dict] = []
     try:
@@ -221,24 +247,61 @@ def test_codex_jailed_writes_a_draft_from_the_packs_skills(tmp_path):
     outputs = [str(i.get("output")) for r in stand.responses()
                for i in (r["body"].get("input") or [])
                if isinstance(i, dict) and i.get("type") == "function_call_output"]
+    # (The first command's output, over the answers until it ended.)
+    ended = next(i for i, o in enumerate(outputs) if "Process running with session" not in o)
+    made = "".join(outputs[:ended + 1])
     for f in ("poster", "bposter", "baposter", "talk", "greek", "count", "images",
               "md"):
-        assert f"{f}=0" in outputs[0], outputs[0]
+        assert f"{f}=0" in made, made
     for f in ("poster", "bposter", "baposter", "talk", "greek"):
         assert (ws / f"{f}.pdf").read_bytes()[:5] == b"%PDF-", f
     assert any(p.suffix == ".png" for p in ws.rglob("*") if "pages" in str(p))
-    assert "Words in text" in (ws / "count.txt").read_text()
+    assert "Words in text" in (ws / "count.txt").read_text(encoding="utf-8")
     assert (ws / "converted.md").stat().st_size > 100
     assert any("name: scientific-writing" in o for o in outputs)
     assert any("usage" in o.lower() for o in outputs)          # the template script ran
     assert any("Read-only file system" in o or "rc=1" in o for o in outputs)
-    assert (tmp_path / "ws" / "abstract.md").read_text().startswith("# Abstract")
+    assert (tmp_path / "ws" / "abstract.md").read_text(encoding="utf-8").startswith("# Abstract")
     e = registry.entries()["scientific-writer"]
     assert_source(e)
     assert not (e.source_dir / "skills" / "peer-review" / "x").exists()
     started = next(x for x in events if x["event"] == "adapter_started")
     assert (started["entry_id"], started["commit"], started["host"]) == (
         "scientific-writer", e.manifest.upstream.commit, "codex")
+
+
+# Returns: The same steps as Windows' Codex makes them: its commands run in Windows PowerShell
+#   there (so its > writes UTF-16, and a program's status is $LASTEXITCODE), Python by the name
+#   the pack's skills give it (python, the pack's own), each compiling the
+#   same posters, slides and Greek with the pack's TeX, counting, drawing and converting, reading
+#   the writing skill, running the template script, writing the abstract and trying to change
+#   the skills, printing the same names and statuses the test reads.
+def _windows_steps(src: Path) -> list:
+    from tests.support.standin_responses import call, text
+
+    src = src.as_posix()
+    skills = "$env:CODEX_HOME/skills"
+    tex = (f"Copy-Item '{src}/scientific-slides/assets/beamer_template_conference.tex' "
+           "talk.tex; foreach ($f in 'poster', 'bposter', 'baposter', 'talk') { "
+           "pdflatex -interaction=nonstopmode -halt-on-error \"$f.tex\" > \"$f.stdout\" 2>&1; "
+           "\"$f=$LASTEXITCODE\" }; "
+           "xelatex -interaction=nonstopmode -halt-on-error greek.tex > greek.stdout 2>&1; "
+           "\"greek=$LASTEXITCODE\"; "
+           "texcount poster.tex | Out-File -Encoding utf8 count.txt; \"count=$LASTEXITCODE\"; "
+           f"python {src}/scientific-slides/scripts/pdf_to_images.py talk.pdf pages "
+           "--first 1 --last 1 --format png > img.log 2>&1; \"images=$LASTEXITCODE\"; "
+           "markitdown talk.pdf | Out-File -Encoding utf8 converted.md; \"md=$LASTEXITCODE\"")
+    return [call("exec_command", {"cmd": tex, "yield_time_ms": 300000}),
+            call("exec_command", {"cmd": f"Get-Content \"{skills}/scientific-writing/SKILL.md\" "
+                                         "-TotalCount 3"}),
+            call("exec_command", {"cmd": f"python \"{skills}/venue-templates/scripts/"
+                                         "query_template.py\" --help | Select-Object -First 2"}),
+            call("exec_command", {"cmd": "Set-Content -Encoding ascii -Path abstract.md -Value "
+                                         "'# Abstract', '', 'Haskap is hardy.'; 'wrote'"}),
+            call("exec_command", {"cmd": "try { New-Item -ItemType File -ErrorAction Stop "
+                                         f"\"{skills}/peer-review/x\" > $null; 'rc=0' }} "
+                                         "catch { 'rc=1' }"}),
+            text("Done.")]
 
 
 BIBTEX = ("@article{Haskap_2026, title={Haskap hardiness}, author={Field, Team}, "
@@ -272,11 +335,16 @@ def test_its_citation_lookup_reaches_doi_org_through_its_hosts_alone(tmp_path, m
     real_gate = way_out.HostsGate
     monkeypatch.setattr(way_out, "HostsGate", lambda *a, **kw: real_gate(
         *a, **kw, resolve=lambda h, p: ("127.0.0.1", doi.port) if h == "doi.org" else (h, p)))
-    ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
+    windows = sys.platform == "win32"
+    ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir=None if windows else "/tmp"))
     script = e.source_dir / "skills/citation-management/scripts/doi_to_bibtex.py"
-    cmd = (f"python3 {script} 10.5555/haskap.1 > ref.bib; echo doi=$?; "
-           "python3 -c \"import urllib.request; urllib.request.urlopen('https://example.com', "
+    # (On Windows in the pinned BusyBox's sh, its path as sh reads it, and the pack's Python as
+    # python: this bare jail has no workspace shell's python3 beside it.)
+    py = "python" if windows else "python3"
+    cmd = (f"{py} {script.as_posix()} 10.5555/haskap.1 > ref.bib; echo doi=$?; "
+           f"{py} -c \"import urllib.request; urllib.request.urlopen('https://example.com', "
            "timeout=20)\" > /dev/null 2>&1; echo off=$?")
+    from tests.entries.test_anthropic_skills_pack import _shell
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     try:
         with entry_run._way_out(registry.get("codex").manifest, "api_key", False, ptmp,
@@ -284,7 +352,7 @@ def test_its_citation_lookup_reaches_doi_org_through_its_hosts_alone(tmp_path, m
                                 extra_hosts=e.manifest.network.hosts) as relay:
             req = {"entry": "codex", "pack": "scientific-writer",
                    "proxy_socket": entry_run._as_tmp(relay, ptmp),
-                   "plan": {"argv": ["/bin/sh", "-c", cmd],
+                   "plan": {"argv": [*_shell(ws), cmd],
                             "env": {"HOME": str(ws), "REQUESTS_CA_BUNDLE": str(ws / "ca.pem")},
                             "chdir": str(ws), "ro": [str(script.parent)], "rw": [str(ws)]}}
             argv, env, tok = b.command(req)
@@ -294,7 +362,7 @@ def test_its_citation_lookup_reaches_doi_org_through_its_hosts_alone(tmp_path, m
         doi.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert "doi=0" in proc.stdout and "off=0" not in proc.stdout, (proc.stdout, proc.stderr)
-    assert "Haskap hardiness" in (ws / "ref.bib").read_text()
+    assert "Haskap hardiness" in (ws / "ref.bib").read_text(encoding="utf-8")
     assert doi.asked and doi.asked[0][0] == "/10.5555/haskap.1"
     rows = way_out.rows(run)
     assert any(r["allowed"] and r["target"] == "doi.org:443" for r in rows), rows
@@ -407,20 +475,23 @@ def _both_installed() -> bool:
 
 # In its host's real jail: the document skills' Python modules from this pack's own Python,
 # and Anthropic Skills' programs (Node with docx and pptxgenjs, pandoc, LibreOffice) on its
-# PATH; the docx skill's own script (merge_runs.py) runs from Anthropic Skills' source.
+# PATH; the docx skill's own script (merge_runs.py) runs from Anthropic Skills' source. On
+# Windows, in its AppContainer, the same with BusyBox's sh, Python as python, and no
+# LibreOffice (Anthropic Skills has none there).
 @pytest.mark.skipif(not _both_installed(), reason="Scientific Writer, Anthropic Skills or "
                     "Claude Code is not installed, or no sandbox")
 def test_its_document_skills_run_with_their_programs_in_its_jail(tmp_path):
-    import socket
     import subprocess
 
     from harness.runtime.run_env import subprocess_env
+    from tests.entries.test_anthropic_skills_pack import _shell
 
     docx = registry.get("anthropic-skills").source_dir / "skills" / "docx"
     run, ptmp = tmp_path / "run", tmp_path / "ptmp"
     ws = run / "ws"
     ws.mkdir(parents=True)
     ptmp.mkdir()
+    windows = sys.platform == "win32"
     script = (
         "set -e\n"
         "python3 -c 'import pypdf, reportlab, pytesseract, defusedxml, openpyxl, pptx, "
@@ -431,14 +502,17 @@ def test_its_document_skills_run_with_their_programs_in_its_jail(tmp_path):
         "node -e 'const d=require(\"docx\");const fs=require(\"fs\");"
         "d.Packer.toBuffer(new d.Document({sections:[{children:[new d.Paragraph(\"Haskap\")]}]}))"
         ".then(b=>fs.writeFileSync(\"a.docx\",b))'\n"
-        f"python3 {docx}/scripts/merge_runs.py a.docx -o merged.docx >/dev/null\n"
+        f"python3 {docx.as_posix()}/scripts/merge_runs.py a.docx -o merged.docx >/dev/null\n"
         "python3 -c 'import zipfile; assert b\"Haskap\" in zipfile.ZipFile(\"merged.docx\")"
         ".read(\"word/document.xml\"); print(\"merge ok\")'\n")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    if windows:
+        # (Its Python as python: this bare jail has no workspace shell's python3 beside it.)
+        script = script.replace("python3 ", "python ").replace(
+            "command -v soffice >/dev/null && echo soffice ok\n", "")
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "scientific-writer", "proxy_socket": "/tmp/relay.sock",
-           "plan": {"argv": ["/bin/sh", "-c", script],
+           "plan": {"argv": [*_shell(ws), script],
                     "env": {"HOME": str(ws), "TMPDIR": str(ws)},
                     "chdir": str(ws), "ro": [str(docx)], "rw": [str(ws)]}}
     cmd, env, tok = b.command(req)
@@ -448,5 +522,6 @@ def test_its_document_skills_run_with_their_programs_in_its_jail(tmp_path):
     finally:
         relay.close()
     assert proc.returncode == 0, proc.stderr[-3000:]
-    for line in ("py ok", "node ok", "pandoc ", "soffice ok", "merge ok"):
+    for line in ("py ok", "node ok", "pandoc ", *(() if windows else ("soffice ok",)),
+                 "merge ok"):
         assert line in proc.stdout, (line, proc.stdout, proc.stderr[-2000:])

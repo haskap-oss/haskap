@@ -23,8 +23,8 @@
 import { access, readFile, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createServer } from "node:http";
-import { dirname, extname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { delimiter, dirname, extname, join, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MODULES = join(HERE, "node_modules");
@@ -131,11 +131,13 @@ function args(argv) {
 }
 
 // Returns: The path of program ``name`` on PATH (the pinned Chrome is `chromium` there).
+// (On Windows a program is name.exe, and PATH's folders are split by ";".)
 async function onPath(name) {
-  for (const d of (process.env.PATH || "").split(":")) {
+  const file = process.platform === "win32" ? `${name}.exe` : name;
+  for (const d of (process.env.PATH || "").split(delimiter)) {
     try {
-      await access(join(d, name), constants.X_OK);
-      return join(d, name);
+      await access(join(d, file), constants.X_OK);
+      return join(d, file);
     } catch {}
   }
   usage(`${name} is not on PATH (or give --browser)`);
@@ -181,7 +183,7 @@ function serve(workdir) {
 async function main() {
   const o = args(process.argv.slice(2));
   const code = await readFile(o.pattern, "utf8");
-  const { chromium } = await import(join(MODULES, "playwright-core", "index.mjs"));
+  const { chromium } = await import(pathToFileURL(join(MODULES, "playwright-core", "index.mjs")).href);
   const server = await serve(o.workdir);
   const port = server.address().port;
   const browser = await chromium.launch({

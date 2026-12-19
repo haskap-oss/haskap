@@ -71,7 +71,7 @@ def test_a_saved_agent_step_runs_its_pinned_version_under_its_limits(tmp_path, m
     assert status["trail"][0] == node["id"], status
     call = w.calls[0]
     assert call["entry"] == "claude-code"
-    notes = Path(call["inputs"]["notes"]).read_text()
+    notes = Path(call["inputs"]["notes"]).read_text(encoding="utf-8")
     # Its purpose and instructions, in the words a step gives them, as the turn's notes (the
     # host agent's own appended system prompt, never the working copy).
     assert "You are Secret Spotter, an agent the person saved in Haskap" in notes

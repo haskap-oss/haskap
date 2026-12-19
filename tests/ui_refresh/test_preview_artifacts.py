@@ -103,7 +103,8 @@ class AssemblyTests(unittest.TestCase):
             parser = ScriptCollector()
             parser.feed(exported.read_text(encoding="utf-8"))
             result = subprocess.run([shutil.which("node"), "--check"], input="\n".join(parser.scripts),
-                                    text=True, capture_output=True, timeout=30, check=False)
+                                    text=True, encoding="utf-8", capture_output=True, timeout=30,
+                                    check=False)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 

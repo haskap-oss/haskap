@@ -71,7 +71,27 @@ install:
       unpack: tar.xz
       to: node
       strip: 1
+    # Windows: nodejs.org's zips of the same release, each checked against its SHASUMS256.txt
+    # too; only node.exe (at the folder's top) and its licence are taken, as its tool is node
+    # alone.
+    windows-x64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+      sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+      unpack: zip
+      to: node
+      strip: 1
+      only: [node-v24.21.0-win-x64/node.exe, node-v24.21.0-win-x64/LICENSE]
+    windows-arm64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-arm64.zip
+      sha256: 8779b1bde1d39f8d420e3b57aa657b39891af434d3de44a919044cec06785921
+      unpack: zip
+      to: node
+      strip: 1
+      only: [node-v24.21.0-win-arm64/node.exe, node-v24.21.0-win-arm64/LICENSE]
   program: node/bin/node
+  programs:
+    windows-x64: node/node.exe
+    windows-arm64: node/node.exe
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -135,8 +155,14 @@ pack:
     # Their scripts run in the host's sandbox; each command is checked.
     - {name: conversion-tracking, path: skills/conversion-tracking, risk: R1}
     - {name: reverse-engineer-marketing, path: skills/reverse-engineer-marketing, risk: R1}
-  tools:
-    node: node/bin/node
+  # Node's program is node/node.exe in Windows' zips.
+  platform_tools:
+    linux-x64: {node: node/bin/node}
+    linux-arm64: {node: node/bin/node}
+    darwin-x64: {node: node/bin/node}
+    darwin-arm64: {node: node/bin/node}
+    windows-x64: {node: node/node.exe}
+    windows-arm64: {node: node/node.exe}
   # Where its scripts really are (its collector runs only when started by its real path).
   brief: brief.md
 entry_points:

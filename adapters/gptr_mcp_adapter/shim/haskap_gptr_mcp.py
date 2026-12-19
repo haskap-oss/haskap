@@ -53,6 +53,20 @@ class _PrintsToStderr:
         return getattr(sys.stderr, name)
 
 
+# Names tiktoken's encodings in LiteLLM's wheel (TIKTOKEN_CACHE_DIR) where its environment has
+# them, when the folder its manifest names is not there: the manifest names Linux's and macOS's
+# lib/python3.12/site-packages, and Windows keeps them in Lib\site-packages. Nothing imported.
+def tiktoken_cache() -> None:
+    if Path(os.environ.get("TIKTOKEN_CACHE_DIR") or "").is_dir():
+        return
+    spec = importlib.util.find_spec("litellm")
+    if spec is None or not spec.origin:
+        return
+    found = Path(spec.origin).parent / "litellm_core_utils" / "tokenizers"
+    if found.is_dir():
+        os.environ["TIKTOKEN_CACHE_DIR"] = str(found)
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2 or not (Path(argv[1]) / "server.py").is_file():
         print("usage: haskap_gptr_mcp.py SOURCE (gptr-mcp's pinned source)", file=sys.stderr)
@@ -64,8 +78,9 @@ def main(argv: list[str]) -> int:
         value = os.environ.pop(key)
         if key[len(PREFIX):]:
             os.environ[key[len(PREFIX):]] = value
-    home = Path(os.environ.get("HOME") or "/tmp")
+    home = Path(os.environ.get("HOME") or os.environ.get("USERPROFILE") or "/tmp")
     os.environ.setdefault("NLTK_DATA", str(home / ".cache" / "nltk_data"))
+    tiktoken_cache()
     # As mcp's own `mcp run server.py` imports it: its folder first, then the file.
     source = Path(argv[1]).resolve()
     sys.path.insert(0, str(source))

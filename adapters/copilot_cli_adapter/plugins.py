@@ -55,8 +55,10 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -75,6 +77,7 @@ from adapters._shared.injail.copilot_plugins import (
     manifest_path,
     wanted,
 )
+from harness.runtime import file_lock
 
 __all__ = ["AGENT_DIRS", "BUILT_IN", "CATALOGS", "HOOK_FILES", "LSP_FILES", "MANIFESTS",
            "MCP_FILES", "SETTINGS", "Withheld", "manifest_path", "wanted"]
@@ -142,11 +145,11 @@ def fetch(url: str, commit: str, dest: Path) -> None:
         got = _git(["rev-parse", "HEAD"], work)
         if got != commit:
             raise Withheld(f"{url} served {got}, not {commit}")
-        shutil.rmtree(work / ".git")
+        file_lock.rmtree(work / ".git")
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(work), str(dest))
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        file_lock.rmtree(work, ignore_errors=True)
 
 
 # Returns: (the tree of ``source``'s repository at its pinned commit, the commit, whether it was
@@ -177,7 +180,7 @@ def pinned(source: dict, pins: Path, trees: Path) -> tuple[Path, str, bool]:
         fetch(url, commit, tree)
     digest = digest_of()
     if pin and digest != pin.get("tree_sha256"):
-        shutil.rmtree(tree, ignore_errors=True)
+        file_lock.rmtree(tree, ignore_errors=True)
         fetch(url, commit, tree)
         digest = digest_of()
         if digest != pin.get("tree_sha256"):
@@ -216,7 +219,7 @@ def locate(root: Path, name: str, pins: Path, trees: Path) -> tuple[Path, dict]:
 #   or when the copy holds a link anywhere (its manifest folder .plugin a link to a folder of
 #   the person's would have Haskap, outside the jail, read and rewrite a plugin.json there).
 def rewrite(copy: Path, entry: dict, shell: Path, server: Path, risk_socket: str,
-            grant: str, workspace: Path) -> list[str]:
+            grant: str, workspace: Path, python: str = "/usr/bin/python3") -> list[str]:
     from adapters._shared.injail import project_config
 
     linked = _first_link(copy)
@@ -247,7 +250,8 @@ def rewrite(copy: Path, entry: dict, shell: Path, server: Path, risk_socket: str
 
     def hooks_of(doc) -> dict:
         given, s = project_config._copilot_hook_map(
-            (doc or {}).get("hooks") if isinstance(doc, dict) else None, shell, workspace, False)
+            (doc or {}).get("hooks") if isinstance(doc, dict) else None, shell, workspace, False,
+            python=python)
         said.extend(s)
         return given
 
@@ -289,7 +293,7 @@ def rewrite(copy: Path, entry: dict, shell: Path, server: Path, risk_socket: str
             (tmp / ".github" / "lsp.json").write_text(json.dumps(doc), encoding="utf-8")
             given, _n, s = project_config.copilot_lsp_servers(tmp, server, risk_socket, grant)
         finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+            file_lock.rmtree(tmp, ignore_errors=True)
         said.extend(s)
         return given or {"lspServers": {}}
 
@@ -378,10 +382,11 @@ def market_root(workspace: Path, market: str, markets: dict, tree_of) -> Path:
 # Returns: (the plugin folders to give by --plugin-dir (copies in ``scratch``), what is not
 #   given, each said) for the project in ``workspace``, as the header says: ``shell`` Haskap's
 #   checked shell, ``server`` its checked server, ``risk_socket`` the run's, ``grant`` the
-#   variable of the run's grant; ``pins``, ``trees`` Haskap's (store()).
+#   variable of the run's grant; ``pins``, ``trees`` Haskap's (store()); ``python`` what its
+#   deciding hooks' filter runs on (project_config.copilot_hooks).
 def give(workspace: Path, scratch: Path, shell: Path, server: Path, risk_socket: str,
-         grant: str, pins: Path | None = None, trees: Path | None = None
-         ) -> tuple[list[Path], list[str]]:
+         grant: str, pins: Path | None = None, trees: Path | None = None,
+         python: str = "/usr/bin/python3") -> tuple[list[Path], list[str]]:
     if pins is None or trees is None:
         pins, trees = store()
     specs, markets, said = wanted(workspace)
@@ -395,15 +400,15 @@ def give(workspace: Path, scratch: Path, shell: Path, server: Path, risk_socket:
                                             lambda s: pinned(s, pins, trees)[0])
             folder, entry = locate(roots[market], name, pins, trees)
             copy = Path(scratch) / COPY_DIR / market / name
-            shutil.rmtree(copy, ignore_errors=True)
+            file_lock.rmtree(copy, ignore_errors=True)
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(folder, copy, symlinks=True)
             said += [f"{what}: {s}" for s in rewrite(copy, entry, shell, server, risk_socket,
-                                                     grant, Path(workspace))]
+                                                     grant, Path(workspace), python)]
             out.append(copy)
         except Withheld as exc:
             said.append(f"{what} ({exc})")
-            shutil.rmtree(Path(scratch) / COPY_DIR / market / name, ignore_errors=True)
+            file_lock.rmtree(Path(scratch) / COPY_DIR / market / name, ignore_errors=True)
     return out, said
 
 
@@ -436,25 +441,43 @@ def prefetch(workspace: Path, pins: Path | None = None, trees: Path | None = Non
 # Makes the plugin copy ``dest`` from ``files`` ({path inside it: bytes}, as an orchestrator's
 #   session read them: copilot_plugins.gather) and its catalog ``entry``: written into a new
 #   folder of Haskap's own, rewritten there (``rewrite``: what in it starts programs through
-#   ``shell`` and ``server``), and only then moved to ``dest`` (in the folder the jail sees
-#   read-only: harness.entries.copilot_sessions).
+#   ``shell`` and ``server``, a deciding hook's answer filtered on ``python``), and only then
+#   moved to ``dest`` (in the folder the jail sees read-only: harness.entries.copilot_sessions).
 # Returns: What is not given of it, each said.
 # Errors: Withheld when it cannot be given.
 def seal_copy(files: dict[str, bytes], entry: dict, dest: Path, shell: Path, server: Path,
-              risk_socket: str, grant: str, workspace: Path) -> list[str]:
-    work = Path(tempfile.mkdtemp(prefix="haskap-copilot-plugin-"))
+              risk_socket: str, grant: str, workspace: Path,
+              python: str = "/usr/bin/python3") -> list[str]:
+    Path(dest).parent.mkdir(parents=True, exist_ok=True)
+    work = _work_folder(Path(dest).parent)
     try:
         copy = work / "copy"
         copy.mkdir()
         for rel, data in files.items():
             target = _inside(copy, rel)
             target.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o644)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
-        said = rewrite(copy, entry, shell, server, risk_socket, grant, Path(workspace))
-        Path(dest).parent.mkdir(parents=True, exist_ok=True)
+        said = rewrite(copy, entry, shell, server, risk_socket, grant, Path(workspace), python)
         shutil.move(str(copy), str(dest))
         return said
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        file_lock.rmtree(work, ignore_errors=True)
+
+
+# Returns: A new folder of Haskap's own a plugin copy is made in before it is moved beside it into
+#   ``beside``: in the system's temporary folder, or on Windows in ``beside`` itself (made without
+#   mode 0o700: file_lock.mkdir_private), so the copy inherits the access list of the folder the
+#   jail reads, its read grant with it (a folder moved keeps the list it had: one made in the
+#   temporary folder would stay unreadable there, and Copilot CLI would find no plugin in it).
+def _work_folder(beside: Path) -> Path:
+    if sys.platform != "win32":
+        return Path(tempfile.mkdtemp(prefix="haskap-copilot-plugin-"))
+    while True:
+        work = beside / f".haskap-copilot-plugin-{secrets.token_hex(8)}"
+        try:
+            file_lock.mkdir_private(work)
+        except FileExistsError:
+            continue
+        return work

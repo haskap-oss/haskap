@@ -86,7 +86,17 @@ install:
       unpack: tar.gz
       to: uv
       strip: 1
+    # Windows x64: uv's own MSVC zip of the same release (uv.exe and uvx.exe at its top), its
+    # sha256 uv's own .sha256 file.
+    windows-x64:
+      url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-pc-windows-msvc.zip
+      sha256: 75d05de6762778c31ee183398de7dd15093fad0ed90b1f236d8205ea5ec00c90
+      size: 18043715
+      unpack: zip
+      to: uv
   program: uv/uv
+  programs:
+    windows-x64: uv/uv.exe
   extra:
     linux-x64:
       - {url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_linux_amd64.tar.gz,
@@ -104,6 +114,11 @@ install:
       - {url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_macOS_arm64.zip,
          sha256: 2a5d03103ae444927383b93d9ffd65579a26e2eb900ce1cf11f55258d5319ded,
          size: 14135394, unpack: zip, to: gh, strip: 1}
+    # GitHub's own Windows zip (bin/gh.exe), by the same checksums file.
+    windows-x64:
+      - {url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_windows_amd64.zip,
+         sha256: 8813a72c899900afaa10e3fec8fbc64b908c89dbfe837e95ed2fa500fc140627,
+         size: 15212614, unpack: zip, to: gh}
   # Its ticket guard's Python: the pinned 3.12, the standard library alone (requirements.in).
   lockfile: requirements.lock
   python: "3.12"
@@ -118,17 +133,22 @@ pack:
   remote_mcp:
     atlassian: {account: atlassian-v2, url: "https://mcp.atlassian.com/v2/mcp", token_env: ATLASSIAN_V2_MCP_TOKEN}
     linear: {account: linear-mcp, url: "https://mcp.linear.app/mcp", token_env: LINEAR_MCP_TOKEN}
-  # Its ticket guard's uv and Python, and its GitHub adapters' gh.
-  tools:
-    uv: uv/uv
-    uvx: uv/uvx
-    gh: gh/bin/gh
+  # Its ticket guard's uv and Python, and its GitHub adapters' gh (each a .exe on Windows).
+  platform_tools:
+    linux-x64: &unix_tools {uv: uv/uv, uvx: uv/uvx, gh: gh/bin/gh}
+    linux-arm64: *unix_tools
+    darwin-x64: *unix_tools
+    darwin-arm64: *unix_tools
+    windows-x64: {uv: uv/uv.exe, uvx: uv/uvx.exe, gh: gh/bin/gh.exe}
   python: venv
   # Their own switches: uv offline and never downloading a Python (the guard needs nothing but
-  # the pinned one), gh with no update checks, prompts or usage reports.
+  # the pinned one), reading no configuration file (none is its: on Windows the folders above
+  # the pack's are there but unreadable, and uv stops at the first it cannot read), gh with no
+  # update checks, prompts or usage reports.
   env:
     UV_OFFLINE: "1"
     UV_PYTHON_DOWNLOADS: never
+    UV_NO_CONFIG: "1"
     GH_NO_UPDATE_NOTIFIER: "1"
     GH_NO_EXTENSION_UPDATE_NOTIFIER: "1"
     GH_PROMPT_DISABLED: "1"

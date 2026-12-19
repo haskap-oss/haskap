@@ -55,6 +55,75 @@
 #
 # The browser is Google Chrome, driven by Playwright 1.65 (a Python package in
 # requirements.lock); see browser: below.
+# BusyBox (busybox-w32, Ron Yorston's native Windows build; GPL-2.0-only) is the POSIX shell that
+# commands in Haskap's workspace run in on Windows (harness/haskap_agents/workspace_driver.py),
+# where Git for Windows' sh ends at once in an AppContainer: its sh, a POSIX shell as /bin/sh is,
+# so the risky-command check reads what runs, and its utilities. One program, downloaded from its
+# publisher and never carried by Haskap; run unmodified in the workspace's sandbox. Linux and macOS
+# have /bin/sh and need none.
+busybox:
+  version: "FRP-6354-g5f09fb446"
+  licence: GPL-2.0-only
+  source: https://frippery.org/busybox/
+  unavailable: "Linux and macOS run workspace commands in their own /bin/sh"
+  win32-x64:
+    url: https://frippery.org/files/busybox/busybox-w64-FRP-6354-g5f09fb446.exe
+    sha256: 95343c871869cc0ab57ecec26b2f9af0370eb9c954f7e5ddd017163e4e0d09a0
+    unavailable: ""
+    checked: "2026-12-12"        # the .sig beside it: good signature, key B43E244B92A81389CAAAA171690E10A0513DA84B (frippery.org's RPM-GPG-KEY-rmy-2 and github.com/rmyorston.gpg)
+  win32-arm64:
+    url: https://frippery.org/files/busybox/busybox-w64a-FRP-6354-g5f09fb446.exe
+    sha256: ef426a4967f0a4657343242e85c290a8fb3272c6145c230439c587a0a97f9969
+    unavailable: ""
+    checked: "2026-12-12"        # as above
+# distlib's Windows launcher (t64.exe; t64-arm.exe on ARM64), from distlib's release wheel on PyPI
+# (PSF-2.0; Vinay Sajip, the Python Packaging Authority): what pip itself makes a console script's
+# .exe from. On Windows a program found by name must be an .exe (a #! script is not one, and a batch
+# file is never a jail's program), so the commands Haskap writes for a run (an orchestrator's host
+# agents, Codex Security's Codex) are each this launcher with a #! line naming Haskap's Python and a
+# zip archive holding what that Python runs (harness/runtime/windows_launcher.py). Installed with
+# BusyBox; the launcher is checked against its own sha256 too, and taken from pip's own copy in
+# Haskap's environment when that copy is the same file. Linux and macOS run a #! script by name.
+windows_launcher:
+  version: "0.4.5"
+  licence: PSF-2.0
+  source: https://github.com/pypa/distlib
+  url: https://files.pythonhosted.org/packages/1d/d5/c1a09b870fda9602ec8fd697dbf9db64c326221326739df18e40dc3c8e25/distlib-0.4.5-py2.py3-none-any.whl
+  sha256: 5ecb9de421959c555a9c322614685c4584c5875030047663ae54042ffca80a61
+  size: 474094
+  checked: "2026-12-13"          # PyPI's own sha256 for distlib-0.4.5-py2.py3-none-any.whl
+  unavailable: "Linux and macOS run a #! script by name"
+  win32-x64:
+    binary: distlib/t64.exe
+    binary_sha256: 81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7
+    binary_size: 108032
+    unavailable: ""
+  win32-arm64:
+    binary: distlib/t64-arm.exe
+    binary_sha256: ebc4c06b7d95e74e315419ee7e88e1d0f71e9e9477538c00a93a9ff8c66a6cfc
+    binary_size: 182784
+    unavailable: ""
+# PowerShell 7 (MIT): the shell GitHub Copilot CLI (the copilot-cli entry) runs its commands and
+# hooks in on Windows, as its README asks there ("PowerShell v6 or higher"; without one it falls
+# back to Windows PowerShell 5.1). PowerShell's own portable zip from its GitHub release, by the
+# sha256 its release lists, unpacked whole and run unmodified in the entry's sandbox. Linux and
+# macOS: Copilot runs its commands in bash there.
+pwsh:
+  version: "7.6.11"             # LTS, released 2026-12-08
+  licence: MIT
+  source: https://github.com/PowerShell/PowerShell
+  binary: pwsh.exe
+  unavailable: "GitHub Copilot CLI runs its commands in bash on Linux and macOS"
+  win32-x64:
+    url: https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-x64.zip
+    sha256: 6be9b24d7675e053209e4c7a388f01524d95c8eb083523b45ee40523d91a463a
+    unavailable: ""
+    checked: "2026-12-13"        # against the release's hashes.sha256 and its notes' SHA256 list
+  win32-arm64:
+    url: https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-arm64.zip
+    sha256: ae726960c8259f5423cae95a2043c45550320077f4f24df5d75affc5f4d1e268
+    unavailable: ""
+    checked: "2026-12-13"        # as above
 uv:
   version: "0.13.9"             # released 2026-11-17
   url: https://github.com/astral-sh/uv/releases/download/0.13.9/uv-x86_64-unknown-linux-gnu.tar.gz
@@ -76,6 +145,16 @@ uv:
     sha256: 617a3211261b0fc739562f0071aa34e9739797c510208ede8e2977c30903d041
     binary: uv-x86_64-apple-darwin/uv
     checked: "2026-11-22"        # against the release's uv-x86_64-apple-darwin.tar.gz.sha256
+  win32-x64:
+    url: https://github.com/astral-sh/uv/releases/download/0.13.9/uv-x86_64-pc-windows-msvc.zip
+    sha256: edd61f7f5728a56cc62455386661860bdfc7bab65872f39b0c25bdcc1d8e1beb
+    binary: uv.exe
+    checked: "2026-12-11"        # against the release's uv-x86_64-pc-windows-msvc.zip.sha256
+  win32-arm64:
+    url: https://github.com/astral-sh/uv/releases/download/0.13.9/uv-aarch64-pc-windows-msvc.zip
+    sha256: 72eed595983a4d7d22d79f21065b0f4479cc7e5c7a89104bb410c8f47559a878
+    binary: uv.exe
+    checked: "2026-12-11"        # against the release's uv-aarch64-pc-windows-msvc.zip.sha256
 node:
   version: "26.13.1"            # LTS "Lithium", released 2026-11-10 (a security release), npm 11.20.0
   npm: "11.20.0"
@@ -94,6 +173,14 @@ node:
     url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-x64.tar.xz
     sha256: 2693310b2820f9350d29524f21344e1c623875bab773457d55b2aceb9670716f
     checked: "2026-11-22"        # against https://nodejs.org/dist/v26.13.1/SHASUMS256.txt (signature verified)
+  win32-x64:
+    url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip
+    sha256: e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7
+    checked: "2026-12-11"        # against https://nodejs.org/dist/v26.13.1/SHASUMS256.txt (signature verified: release key 5BE8A3F6C8A5C01D106C0AD820B1A390B168D356, nodejs/release-keys)
+  win32-arm64:
+    url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-arm64.zip
+    sha256: 181ebe431b90787113a9e4fc80d38ce86d37888a353a0386de44d2872e48cb97
+    checked: "2026-12-11"        # against https://nodejs.org/dist/v26.13.1/SHASUMS256.txt (signature verified: release key 5BE8A3F6C8A5C01D106C0AD820B1A390B168D356, nodejs/release-keys)
 codex:
   version: "0.171.0"            # released 2026-11-20
   url: https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-linux-x64.tgz
@@ -119,6 +206,18 @@ codex:
     sha256: 05f9cf2fb4a88938df609759b73d8d649d5318a2088e78575888d480d63dd5f0
     binary: package/vendor/x86_64-apple-darwin/bin/codex
     checked: "2026-11-20"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
+  win32-x64:
+    url: https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-win32-x64.tgz
+    sha512: "HKWBK25tLQxdEg6svw0CrBf+v0bQhRyF8EBVdNqeRxErqpfFa/dfSar6r3sJt6tyPqozOtgz2BH8B2G3n/+gnQ=="
+    sha256: a58fc449075317821ac2895cd9b525af9c77c14585fe4e4f9bb5c18b475eaf99
+    binary: package/vendor/x86_64-pc-windows-msvc/bin/codex.exe
+    checked: "2026-12-11"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
+  win32-arm64:
+    url: https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-win32-arm64.tgz
+    sha512: "kkavDHtAkkNaYtO7eBw4IdBbE/PsWP+Ezp9JXcr/mBu/Cc7EevzFVIVC3sZYvWsF9xuvyjIUv9CKeN0LU0+N9Q=="
+    sha256: f2ad5ad932b7f738c720568419d1e61587de58b95bca0984fc5ed049b2dda1f0
+    binary: package/vendor/aarch64-pc-windows-msvc/bin/codex.exe
+    checked: "2026-12-11"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
 kimi_code:
   # Held at 2.1.1 on 2026-11-22. 2.7.2 (npm "latest") and 2.6.3 often send model requests
   # without Haskap's MCP tools. The session's journal lists them (mcp.tools_discovered,
@@ -177,6 +276,22 @@ claude_code:
     sha256: c4ca1282b0d7bf9cc550268e37fa5d4c2bd19e39c61715cc7466eb5c41d5015a
     binary_sha256: 3ceb285194091d45b150561ac5d58ab5a58cddcdc6d086f883039a652c037cfa
     checked: "2026-12-02"        # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest's darwin-x64 (signature checked)
+  win32-x64:
+    package: "@anthropic-ai/claude-code-win32-x64"
+    url: https://registry.npmjs.org/@anthropic-ai/claude-code-win32-x64/-/claude-code-win32-x64-2.1.332.tgz
+    sha512: "BqPm3Fqw8LqRooC8QZUVAfaepl+jNb7JV1yp1atCyoU6kpm1CZ7z/6+IUHsrD8ljq/K2yb13obMw0mo3BA5dzw=="
+    sha256: 69362d15b1d9817a1b346b65be57e901ce581a1119a2cf1cf9ca448b62ed1f66
+    binary: package/claude.exe
+    binary_sha256: e6652f9170a07df45f1db3e0520f1df0f7b385181ff74f70f49398a67b5fd320
+    checked: "2026-12-11"        # sha512 and shasum against the registry's dist; binary_sha256 and size against the signed manifest's win32-x64 (good signature, key 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE)
+  win32-arm64:
+    package: "@anthropic-ai/claude-code-win32-arm64"
+    url: https://registry.npmjs.org/@anthropic-ai/claude-code-win32-arm64/-/claude-code-win32-arm64-2.1.332.tgz
+    sha512: "rd2vER0bvylh1FHmXH/xC0SjoSF6RCsP+ezmDPR6qJLn+Mm4qfmBNC2JYfAH6KmrYq6u0O8m8YL/R95yAMgNvA=="
+    sha256: 570f78856f4c3dc5479ef1259c0028c808496901004b7f6d70872902b9be185a
+    binary: package/claude.exe
+    binary_sha256: 3e5f5a60279364592f2be7b35a7812f8474e5c8ac809203ceb0a4b12bcd02f32
+    checked: "2026-12-11"        # sha512 and shasum against the registry's dist; binary_sha256 and size against the signed manifest's win32-arm64 (good signature, key 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE)
 # Google Chrome for the browser roles: the current google-chrome-stable from
 # Google's apt repository, taken only after the repository's signed index
 # verifies against Google's Linux package signing key, whose fingerprint is
@@ -212,6 +327,39 @@ browser:
     app: "Google Chrome.app"
     binary: "Contents/MacOS/Google Chrome"
     checked: "2026-11-02"        # signature, team and notarization verified with codesign and spctl
+  # Windows (x64 and ARM64): a Google Chrome the person installed (for this Windows user in
+  # %LOCALAPPDATA%\Google\Chrome\Application, or for every user in Program Files) is used only
+  # when Windows accepts the Authenticode signature of chrome.exe and of every program and
+  # library in its folder, and their signer's certificate names `signer` (its common name and
+  # organization); a library Chrome carries from another publisher (Microsoft's
+  # d3dcompiler_47.dll) only when signed by one of `also_signed_by`
+  # (harness/runtime/windows_signature.py). When there is none, Google Chrome stable
+  # 159.0.8154.113 is installed from Google's own offline installer of that version as Google's
+  # update server (tools.google.com/service/update2, app {8A69D345-D564-463C-AFF1-A69D9E530F96},
+  # ap x64-stable-multi-chrome or arm64-stable-multi-chrome) gives it: its versioned URL, size and
+  # sha256 (hash_sha256). The installer is never run (so no Google updater is installed and Chrome
+  # never updates itself): only its Chrome archive (its BN resource CHROME.7Z) is kept and
+  # unpacked by the pinned 7-Zip into the toolchains folder, no administrator, and everything in
+  # it must pass the same signature check (harness/runtime/toolchain_install.py,
+  # install_chrome). A newer Chrome comes as a new pin.
+  win32-x64:
+    version: "159.0.8154.113"
+    url: https://dl.google.com/release2/chrome/heozedttcijaqlsmbnaqw5ksja_159.0.8154.113/159.0.8154.113_chrome_installer_uncompressed.exe
+    sha256: 4e16a0e8bc94b24c0218ddc69caf5cb1c053026f4d4249a242e65dc3e965137c
+    size: 543382440
+    signer: Google LLC
+    also_signed_by: ["Microsoft Corporation"]
+    binary: Chrome-bin/chrome.exe
+    checked: "2026-12-18"        # Google's update server's hash_sha256 and size for this package; installed Chrome 159.0.8154.112 signed by Google LLC (WinVerifyTrust)
+  win32-arm64:
+    version: "159.0.8154.113"
+    url: https://dl.google.com/release2/chrome/ed7uwnnineuu2dyjwtsf7vvyay_159.0.8154.113/159.0.8154.113_chrome_installer_uncompressed.exe
+    sha256: ad25d1f425853cfda0d2ba64cb5e5232a53f9a43be977df20136c30618cf78d6
+    size: 513523112
+    signer: Google LLC
+    also_signed_by: ["Microsoft Corporation"]
+    binary: Chrome-bin/chrome.exe
+    checked: "2026-12-18"        # Google's update server's hash_sha256 and size for this package
 # The Python the Mac app runs its local API with: python-build-standalone's relocatable
 # CPython (install_only_stripped), checked against the sha256 in the release's SHA256SUMS,
 # bundled into the Electron Mac build by desktop/electron/stage_runtime.py together with
@@ -230,17 +378,14 @@ python_runtime:
     sha256: 37c38fda76fec1fbf310adcbafb7f0d96af13b5511bf8ea954c3aa8eec185734
     binary: python/bin/python3.12
     checked: "2026-11-02"        # against the release's SHA256SUMS
-  # Windows: the desktop app's Docker launcher (desktop/windows/backend/desktop.py) needs
-  # only the standard library, so the installer carries this interpreter alone (no
-  # packages) and nobody has to install Python first.
+  # Windows: the installer carries this interpreter with requirements.lock installed in it
+  # (desktop/electron/stage_runtime.py --windows-runtime), which Haskap's native Windows
+  # backend runs on, so nobody installs Python first. Both the x64 and the ARM64 installer
+  # carry the x64 build: cryptography, fastuuid, litellm and tiktoken publish no wheel for
+  # Windows on Arm, and Windows 11 on Arm runs x64 programs (stage_runtime.WINDOWS_PINS).
   win32-x64:
     url: https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-x86_64-pc-windows-msvc-install_only_stripped.tar.gz
     sha256: 1f2ab53880fc67ea323398c6388e05af28addc99a8e389209f08a51fdff4b149
-    binary: python/python.exe
-    checked: "2026-11-12"        # against the release's SHA256SUMS
-  win32-arm64:
-    url: https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-aarch64-pc-windows-msvc-install_only_stripped.tar.gz
-    sha256: 3b2e4da9209cec3e0eaf4db31176977a88df32d598ff94a7899c34cd8304db04
     binary: python/python.exe
     checked: "2026-11-12"        # against the release's SHA256SUMS
 # The Python 3.14 a catalog entry's environment is built from when its manifest pins 3.14
@@ -273,6 +418,11 @@ entry_python_3_14:
     sha256: 2fd8becd48cf0ff5f0a15df3c0db7cae7aa708dcaacf901bd30d6cdd6229370b
     binary: python/bin/python3.14
     checked: "2026-11-20"        # against the release's SHA256SUMS
+  win32-x64:
+    url: https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.14.10%2B20261026-x86_64-pc-windows-msvc-install_only_stripped.tar.gz
+    sha256: c1876a9795d3a94ee49a1499a69cd91e26ca3e2829593f93fa6e4db90d05402b
+    binary: python/python.exe
+    checked: "2026-12-17"        # against the release's SHA256SUMS
 # The Python 3.11 and 3.10 an entry's other environment is built from where its packages need
 # an older Python (install.environments python: Scientific Skills' pytdc and histolab skills on
 # 3.11, whose pinned releases have no 3.12 build; torchdrug on 3.10, which supports nothing
@@ -301,6 +451,11 @@ entry_python_3_11:
     sha256: d38edc2df25e7e7f886c802bf2fa552422b097c509dbdcbae828827470356095
     binary: python/bin/python3.11
     checked: "2026-11-20"        # against the release's SHA256SUMS
+  win32-x64:
+    url: https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.11.18%2B20261026-x86_64-pc-windows-msvc-install_only_stripped.tar.gz
+    sha256: 67215a7bf1643e33d01b17ee3f1e91a8b0b39163746855ee02594bf0608f68b4
+    binary: python/python.exe
+    checked: "2026-12-17"        # against the release's SHA256SUMS
 entry_python_3_10:
   version: "3.10.22"
   release: "20261009"
@@ -323,12 +478,17 @@ entry_python_3_10:
     sha256: 7c579c3d9913a36b86a63772704cc08960de9b819b8915455218a536dbd4f3f2
     binary: python/bin/python3.10
     checked: "2026-11-20"        # against the asset's digest
+  win32-x64:
+    url: https://github.com/astral-sh/python-build-standalone/releases/download/20261009/cpython-3.10.22%2B20261009-x86_64-pc-windows-msvc-install_only_stripped.tar.gz
+    sha256: f20288c45ff11e7fe026f40ddcfb2acfe695cec18860746639e289142a589745
+    binary: python/python.exe
+    checked: "2026-12-17"        # against the release's SHA256SUMS
 # The browser Haskap's browser relay runs for an entry whose sandbox needs one (manifest
 # sandbox.needs: browser; harness.runtime.browser_relay), in a jail of its own, on every platform:
 # Chrome for Testing 156.0.8078.80, the builds and sha256 Hermes Agent's own package lock pins
 # (catalog_upstream/hermes-agent/pm/lock.json, "chromium": Playwright's CDN copy of Chrome for
-# Testing, which has a Linux ARM64 build). Started headless with its control channel on a pipe.
-# Installed on demand with such an entry (harness.entries.needs.install_for).
+# Testing, which has a Linux ARM64 build); on Windows its Chrome Headless Shell. Started headless
+# with its control channel on a pipe. Installed on demand with such an entry (harness.entries.needs.install_for).
 relay_browser:
   version: "156.0.8078.80"
   url: https://cdn.playwright.dev/builds/cft/156.0.8078.80/linux64/chrome-linux64.zip
@@ -351,6 +511,15 @@ relay_browser:
     sha256: 672b79dc79fdf28bb2ec9787b7fa33810c2b3cfd946a0fb4d3b72775f4e6fd9a
     binary: "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
     checked: "2026-11-20"        # against Hermes Agent v0.23.3's pm/lock.json
+  # Windows: Chrome Headless Shell, Chrome for Testing's Windows build of the same Chrome (the
+  # full Chrome stops in an AppContainer: harness.runtime.browser_relay says why), 156.0.8078.4,
+  # the build and sha256 the Windows downloads of Marp's and Mermaid CLI's entries pin.
+  win32-x64:
+    version: "156.0.8078.4"
+    url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
+    sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
+    binary: chrome-headless-shell-win64/chrome-headless-shell.exe
+    checked: "2026-12-14"        # the same file as adapters/marp_adapter/manifest.yaml's
 # The desktop driver Hermes Agent's computer use drives (trycua's cua-driver-rs 0.52.0), the
 # builds and sha256 its own package lock pins (catalog_upstream/hermes-agent/pm/lock.json,
 # "cua-driver"); it drives the entry's own virtual display (sandbox.needs: display). Installed with
@@ -377,6 +546,12 @@ cua_driver:
     sha256: 19e5e652db83cc0324e7a3898ee875b87b265ad7e1c09fd862ef78869480f61d
     binary: cua-driver
     checked: "2026-11-20"        # against Hermes Agent v0.23.3's pm/lock.json
+  win32-x64:
+    url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.52.0/cua-driver-rs-0.52.0-windows-x86_64-binary.zip
+    sha256: 788178cbdcce4de0121f6d04ef6cb5e9d512503371e60a70563aa6f69cdd50af
+    unpack: zip
+    binary: cua-driver.exe
+    checked: "2026-12-17"        # against Hermes Agent v0.23.3's pm/lock.json
 # The build toolchain of an entry's source builds (Hermes Agent's extras its lock pins only as
 # source: harness.entries' extras run, adapters/hermes_agent_adapter/extras.py), so a build never
 # depends on the computer having a compiler: Zig 0.17.1 as its C and C++ compiler, archiver and
@@ -411,6 +586,12 @@ zig:
     sha256: 9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7
     binary: zig-x86_64-macos-0.17.1/zig
     checked: "2026-11-20"        # against ziglang.org/download/index.json
+  win32-x64:
+    url: https://ziglang.org/download/0.17.1/zig-x86_64-windows-0.17.1.zip
+    sha256: b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e
+    unpack: zip
+    binary: zig-x86_64-windows-0.17.1/zig.exe
+    checked: "2026-12-13"        # against ziglang.org/download/index.json
 cmake:
   version: "4.4.4"
   url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-linux-x86_64.tar.gz
@@ -434,6 +615,12 @@ cmake:
     sha256: 4b7b73704b1db9b374e5c9ab8e17ac6148b817b6396ee75cd94a852cbac9d305
     binary: cmake-4.4.4-macos-universal/CMake.app/Contents/bin/cmake
     checked: "2026-11-20"        # Kitware's SHA-256.txt and the GitHub asset digest agree
+  win32-x64:
+    url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-windows-x86_64.zip
+    sha256: bace36e94b31c68ab6fa295f26dfa11219e0701cf7c94b0284a7d1cb13dac536
+    unpack: zip
+    binary: cmake-4.4.4-windows-x86_64/bin/cmake.exe
+    checked: "2026-12-13"        # against Kitware's cmake-4.4.4-SHA-256.txt
 ninja:
   version: "1.13.2"
   url: https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip
@@ -457,6 +644,55 @@ ninja:
     sha256: c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b
     binary: ninja
     checked: "2026-11-20"        # against the GitHub release asset's digest
+  win32-x64:
+    url: https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip
+    sha256: 07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65
+    binary: ninja.exe
+    checked: "2026-12-13"        # against the GitHub release asset's digest
+# What unpacks a Windows Installer package an entry pins (a release download "unpack: msi":
+# The Document Foundation publishes LibreOffice for Windows only so), without installing it:
+# lessmsi 2.12.10 (Scott Willeke's, MIT), which reads the package's own tables and cabinets and
+# writes each file under the folder the package would install it in, with no Windows Installer
+# service and none of the package's own actions run (harness.entries.install._unmsi). Its
+# release zip, by GitHub's sha256 of the release asset; every run of it is in Windows' sandbox
+# (an AppContainer of its own with no network), reading only the package and writing only the
+# folder it unpacks into. Windows only.
+lessmsi:
+  version: "2.12.10"
+  licence: MIT
+  source: https://github.com/activescott/lessmsi
+  unavailable: "only Windows unpacks a Windows Installer package"
+  win32-x64:
+    url: https://github.com/activescott/lessmsi/releases/download/v2.12.10/lessmsi-v2.12.10.zip
+    sha256: b4848a10ddd66ef34310d1266b69a4cc96b77aba7c35297c490a34ea52b17016
+    unpack: zip
+    binary: lessmsi.exe
+    unavailable: ""
+    checked: "2026-12-17"        # against GitHub's asset digest for activescott/lessmsi v2.12.10
+# What unpacks a Windows installer an entry pins (a release download "unpack: nsis": the
+# Tesseract and Ghostscript projects publish their Windows builds only as NSIS installers),
+# without running the installer: 7-Zip 26.06's own 7z.exe and 7z.dll, which read NSIS
+# installers. 7-Zip publishes them only inside its installer, so its standalone 7zr.exe
+# (bootstrap_url, 7z archives alone) takes them out of that installer first (7-Zip's
+# installer is a 7z archive behind a stub): harness.runtime.toolchain_install
+# .install_seven_zip. Both files are pinned by the sha256 GitHub records for the release's
+# assets (ip7z/7zip, the project's own releases); every run of either is in Windows' sandbox
+# (an AppContainer of its own with no network), reading only the file it unpacks and writing
+# only the folder it unpacks into. Windows only. 7-Zip is LGPL-2.1-or-later with BSD-3-Clause
+# parts and the unRAR restriction (its License.txt is kept beside it).
+seven_zip:
+  version: "26.06"
+  licence: LGPL-2.1-or-later AND BSD-3-Clause AND LicenseRef-unRAR
+  source: https://www.7-zip.org/
+  unavailable: "only Windows unpacks a Windows installer"
+  win32-x64:
+    url: https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe
+    sha256: 9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec
+    bootstrap_url: https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe
+    bootstrap_sha256: e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc
+    binary: 7z.exe
+    unavailable: ""
+    checked: "2026-12-13"        # against GitHub's asset digests for ip7z/7zip 26.06
 # The container daemon a run that builds and runs containers of its own talks to
 # (harness.runtime.podman_engine, sandbox.needs "container-daemon": Trail of Bits Skills' Docker
 # and kind steps): rootless Podman, run by Haskap outside the run's jail in a user and network
@@ -979,6 +1215,11 @@ voice:
           url: https://files.pythonhosted.org/packages/a8/26/258c0cd43b9bc1043301c5f61767d6a6c3b679df82790c9cb43a3277b865/espeakng_loader-0.2.4-py3-none-macosx_11_0_arm64.whl
           size: 9892565
           sha256: d27cdca31112226e7299d8562e889d3e38a1e48055c9ee381b45d669072ee59f
+        # (On Windows the library is espeak-ng.dll.)
+        win32-amd64:
+          url: https://files.pythonhosted.org/packages/9d/ed/a3d872fbad4f3a3f3db0e8c31768ab14e77cd77306de16b8b20b1e1df7ea/espeakng_loader-0.2.4-py3-none-win_amd64.whl
+          size: 9437292
+          sha256: 41f1e08ac9deda2efd1ea9de0b81dab9f5ae3c4b24284f76533d0a7b1dd7abd7
       copying:
         url: https://raw.githubusercontent.com/espeak-ng/espeak-ng/1.52.0/COPYING
         size: 35147
@@ -1038,6 +1279,11 @@ voice:
               url: https://files.pythonhosted.org/packages/42/63/e5e02d885d3ea3eeba7f3be371164eb35f618155faa473f0950cbba2d276/fugashi-1.5.2-cp312-cp312-macosx_11_0_arm64.whl
               size: 455098
               sha256: 8c1f64345a7a13b229fb755b567cbc993adb43b5b617ad4089521e5dd4d27b91
+            # (fugashi 1.5.2 has no wheel for Windows on ARM: Japanese is said there as before.)
+            win32-amd64:
+              url: https://files.pythonhosted.org/packages/d7/ce/b18879c94c6267981a65792045321a1d71b849893b40d7e8356e0b55542c/fugashi-1.5.2-cp312-cp312-win_amd64.whl
+              size: 508407
+              sha256: 936d710166c5b05064ec2ce0eb347fff7a0cf102c33989012fad205346943402
     # Hearing when someone talks (barge-in): Silero VAD (MIT, github.com/snakers4/silero-vad),
     # the copy sherpa-onnx's own examples load.
     vad:
@@ -1341,6 +1587,49 @@ linux_vm_image:
   checked: "2026-12-02"          # sha512 against https://cloud.debian.org/images/cloud/trixie/20261123-2671/SHA512SUMS
   aarch64:
     unavailable: "this PC's Linux VM is pinned for x86_64 PCs only"
+  # The same image for the QEMU guest of this PC's Linux VM on Windows (windows_vm.py).
+  win32-x64:
+    url: https://cloud.debian.org/images/cloud/trixie/20261123-2671/debian-13-genericcloud-amd64-20261123-2671.qcow2
+    sha256: 6b220af8e98d6f8c47fe64f4a13291cedc8ebd675a6c893797ef2d546c83dfbb
+    sha512: 76488ba3bea2349cc595fedad7748b8ba98d6b36da398eaf2bbbae3db896ba1017d4ff41cd277926784cef2c1c11145a0d600f9b4afde9b8f174d698db0cda03
+    size: 342622208
+    snapshot: "20261123T000000Z"
+    checked: "2026-12-02"        # sha512 against https://cloud.debian.org/images/cloud/trixie/20261123-2671/SHA512SUMS
+# This PC's Linux VM on Windows (harness/machines/windows_vm.py), where the entries that run
+# Linux container images run with every Linux control, without an administrator:
+# * wsl_rootfs: on a PC with WSL 2, the root file system of Haskap's own WSL distribution
+#   (`wsl --import`, never the person's): debuerreotype's Debian 13.8 "slim" build, the OCI
+#   layer of the official Debian image at docker-debian-artifacts commit 865e49bb (its sha256
+#   is the layer digest of that commit's image manifest), by size and sha256. Its packages come
+#   from Debian's archive as it was at that build's snapshot ("snapshot", snapshot.debian.org,
+#   checked by Debian's signatures), so the guest is the same on every PC.
+# * qemu_windows: on a PC without WSL 2, Stefan Weil's QEMU build for Windows (GPL-2.0), by size,
+#   sha256 and the sha512 he publishes beside it; its files are taken out of the installer by the
+#   pinned 7-Zip in Windows' sandbox (the installer is never run), and it emulates the guest in
+#   software (no hypervisor, no administrator). The guest's disk is linux_vm_image above.
+wsl_rootfs:
+  version: "13.8 (20261123)"
+  licence: "Debian 13 (its packages' own licences)"
+  unavailable: "only Windows runs this PC's Linux VM in WSL"
+  win32-x64:
+    url: https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/865e49bb5782df1fa4b4c4d8d474e3583b67bfda/trixie/slim/oci/blobs/rootfs.tar.gz
+    sha256: 40748add9f4f6f944f334cbfc286590d6e93f60fb06f6ee7ffa1b894080ad861
+    size: 29842182
+    snapshot: "20261123T000000Z"
+    unavailable: ""
+    checked: "2026-12-18"        # downloaded and hashed; equal to the image manifest's layer digest
+qemu_windows:
+  version: "20261213"
+  licence: GPL-2.0-only
+  source: https://qemu.weilnetz.de/w64/
+  unavailable: "only Windows runs this PC's Linux VM in QEMU for Windows"
+  win32-x64:
+    url: https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20261213.exe
+    sha256: 73e7de1beb57a2c7cb8338bc710923b8e87e5761a2f9b9548e3b2a3a99406dbf
+    sha512: ab1bfb3038718415ca20fe1243ed5af6cd5aabd9a20884af003a2398361ce57a238e05377b80a1b0e077886bb26d8dbd162f40b9bd582b0c3b0f2b8cbca73bee
+    size: 199235296
+    unavailable: ""
+    checked: "2026-12-18"        # sha512 against qemu-w64-setup-20261213.sha512 beside it
 # Machines (harness/machines, docs/guides/machines.md): the steps of a run can be placed on this PC's
 # own Incus or on another machine's, each in an Incus instance of its own with the same controls
 # as here. Incus (Apache-2.0, github.com/lxc/incus; its source at this tag in
@@ -1468,6 +1757,8 @@ tool_search:
     unavailable: "the search model's runtime is pinned for Linux only; search uses keyword matching on this Mac"
   darwin-x64:
     unavailable: "the search model's runtime is pinned for Linux only; search uses keyword matching on this Mac"
+  # Windows x64: the same pins (config/tool_search/requirements.txt names its wheels by marker).
+  win32-x64: {}
   checked: "2026-11-18"          # wheels against PyTorch's CPU index and PyPI's sha256; model files against Hugging Face's LFS sha256 and a download at the revision
 # GitHub Copilot CLI is the runtime for a GitHub Copilot subscription
 # (harness/subscription/copilot_runtime.py): GitHub's own program, run
@@ -1511,6 +1802,27 @@ copilot:
     unavailable: "GitHub Copilot is not built for macOS in Haskap yet"
   darwin-x64:
     unavailable: "GitHub Copilot is not built for macOS in Haskap yet"
+  # Windows: its own build, run in Windows' sandbox, reaching GitHub through an allow-list gate
+  # (harness.subscription.copilot_runtime). binary_sha256 is the sha256 of the same program in the
+  # release's copilot-win32-<arch>.zip (its sha256 in SHA256SUMS.txt).
+  win32-x64:
+    package: "@github/copilot-win32-x64"
+    url: https://registry.npmjs.org/@github/copilot-win32-x64/-/copilot-win32-x64-1.0.119.tgz
+    sha512: "86/Po1e3INAezL994WhHpL50pzKzPQqxLR262UgZZQOUmC5ryQSPJt2Yuugxc027gKw59hY9kmwYiRfTwc0u8g=="
+    sha256: e2e9f22d1b57cddcaf2e434afa2f959cfa149f069a9eadf33e0dd6e10a2b493d
+    shasum: a9a400d83535a1d2f9120a2c32752c549ece2869
+    binary: package/copilot.exe
+    binary_sha256: 919215f03373b5c03fda173216e821036cc585adb8f2e79e59b5ec055a6cb2af
+    checked: "2026-12-12"        # sha512 and shasum against the registry's dist; binary_sha256 against the release's copilot-win32-x64.zip
+  win32-arm64:
+    package: "@github/copilot-win32-arm64"
+    url: https://registry.npmjs.org/@github/copilot-win32-arm64/-/copilot-win32-arm64-1.0.119.tgz
+    sha512: "ZlIZF6VjwYlMo0PSwD/sypXsmAEE/WI9+4vbC+8TQoFqDkrP5vfAxDWpu/NcrHnLDVA3gR6b7SypiuyDdPc61g=="
+    sha256: a813c9ad00f96f081ba61e2ce33014303c824918990c900d6d1e821608e1fbc1
+    shasum: 19dd1bd0dea5ba03c0264413f06b40aca1fec772
+    binary: package/copilot.exe
+    binary_sha256: 36771fd2bef1a6f9c35b0019291ef86fbd39324ae3e8fda7bf55eff68069665d
+    checked: "2026-12-12"        # as above, against the release's copilot-win32-arm64.zip
 # Local models (harness/local_llm): a model that runs on this computer, run by Haskap. Off and
 # nothing installed until the person says "Yes, I want to use local models" in Settings, Models,
 # Local model; then they pick ONE runtime below, which Haskap installs, then download models

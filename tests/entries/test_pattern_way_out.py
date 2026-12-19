@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import way_out
 
 PATTERN = "*.cdp*.browser-use.com"
@@ -47,9 +48,7 @@ def echo():
 
 
 def _ask(gate: way_out.HostsGate, request: bytes) -> bytes:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(5)
-        s.connect(str(gate.path))
+    with unix_client.connect(str(gate.path), 5) as s:
         s.sendall(request)
         got = b""
         try:

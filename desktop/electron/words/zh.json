@@ -164,7 +164,6 @@
  "First start": "首次启动",
  "Startup output": "启动输出",
  "First start may download runtime dependencies and tools. An internet connection is required for those downloads.": "首次启动可能会下载运行时依赖项和工具。这些下载需要互联网连接。",
- "Python downloads ↗": "Python 下载 ↗",
  "No startup output yet. Output and errors will appear here when Haskap starts.": "尚无启动输出。Haskap 启动时，输出和错误会显示在这里。",
  "Haskap checks your installation before stopping its backend. If the check fails, the app stays open and nothing is removed. For supported installations, removal runs here without a download or terminal; the app then closes and writes a removal receipt to your home folder.": "Haskap 会在停止其后端之前检查你的安装。如果检查失败，应用会保持打开，且不会移除任何内容。对于受支持的安装，移除会在这里进行，无需下载或使用终端；随后应用会关闭，并在你的主文件夹中写入一份移除记录。",
  "Removes the application and its selected staged source copies. Your conversations, settings and credentials are kept.": "移除应用程序及其选定的暂存源代码副本。你的对话、设置和凭据会保留。",
@@ -266,5 +265,13 @@
  "Also install the Experiments: Crews and voice calls (about {size})": "同时安装实验功能：团队和语音通话（约 {size}）",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "与你信任的人协作（每人用自己的 Haskap），以及群聊中的语音通话。它们仍在完善中。你可以稍后在“设置”的“系统”中添加。",
  "Experiments: Crews and voice calls": "实验功能：团队和语音通话",
- "An open-source software factory": "开源软件工厂"
+ "An open-source software factory": "开源软件工厂",
+ "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10（1809 版）或更高版本，或 Windows 11。无需管理员权限。",
+ "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64，或搭载 Windows 11 的 ARM64。请安装对应的 Haskap 软件包。",
+ "Git": "Git",
+ "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows（git-scm.com/downloads/win）。每次运行都在你项目的 git 副本中进行。",
+ "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "智能体在 Windows 自带的沙箱（作业对象中的 AppContainer）中运行，无需 Docker、WSL 或虚拟机。每次启动都会检查沙箱；如果某项检查失败，智能体命令会被禁用；聊天仍然可用。",
+ "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Haskap 的文件夹中含有命令脚本无法安全处理的字符，因此未打开登录终端。",
+ "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "此 Haskap 版本未附带 Windows Python 运行时。原生 Windows 需要打包好的 Haskap 应用。未启动任何内容。",
+ "The temporary folder name has characters a command script cannot carry safely.": "临时文件夹名称中含有命令脚本无法安全处理的字符。"
 }

@@ -2,14 +2,16 @@
 # Purpose: Checks the install parts a pack with programs of its own uses: a download that is a
 #   tar archive of Debian packages (Download.debs: each package's data only, never its scripts),
 #   Node packages from the adapter's own lock (install.node_packages, found by require() through
-#   its Node's global folder), tools on some platforms only (pack.platform_tools), and the one
-#   path a pack's env may set (Playwright's browsers folder, inside its installation).
+#   its Node's global folder), tools on some platforms only (pack.platform_tools), settings on
+#   some platforms only (pack.platform_env), and the one path a pack's env may set
+#   (Playwright's browsers folder, inside its installation).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
 import io
 import os
+import sys
 import tarfile
 from pathlib import Path
 
@@ -81,12 +83,13 @@ def test_its_node_finds_them_through_its_global_folder(tmp_path, monkeypatch):
     from harness.runtime import toolchains
 
     work = tmp_path / "work"
-    (work / "node" / "bin").mkdir(parents=True)
-    (work / "node" / "bin" / "node").write_text("")
+    # Its own Node where this platform's build keeps it (node/node.exe on Windows).
+    (work / install.PINNED_NODE).parent.mkdir(parents=True)
+    (work / install.PINNED_NODE).write_text("", encoding="utf-8")
     adapter = tmp_path / "adapter"
     adapter.mkdir()
-    (adapter / "package.json").write_text("{}")
-    (adapter / "package-lock.json").write_text("{}")
+    (adapter / "package.json").write_text("{}", encoding="utf-8")
+    (adapter / "package-lock.json").write_text("{}", encoding="utf-8")
 
     class E:
         adapter_dir = adapter
@@ -113,6 +116,11 @@ def test_its_node_finds_them_through_its_global_folder(tmp_path, monkeypatch):
     install._adapter_node_packages(E, work, tmp_path)
     assert calls == [(work / install.NODE_PACKAGES, True)]
     link = work / install.NODE_GLOBAL
+    if sys.platform == "win32":
+        # Windows makes no link without a privilege: a copy of the packages, in Node's global
+        # folder there too (node.exe's own folder is its prefix).
+        assert not link.is_symlink() and (link / "docx").is_dir()
+        return
     assert link.is_symlink() and (link / "docx").is_dir()
     assert Path(link.readlink()) == Path("..", "..", "node-packages", "node_modules")
 
@@ -135,6 +143,19 @@ def test_a_packs_env_sets_a_path_only_into_its_own_installation():
         with pytest.raises(ValueError, match="may not set"):
             manifest.Pack(**pack, env=bad)
 
+
+
+# A setting on one platform alone is over env's there and nowhere else, and is checked as env's.
+def test_a_packs_platform_env_is_its_platforms_alone_and_checked_the_same():
+    pack = {"hosts": ["claude-code"], "brief": "brief.md", "env": {"A_SWITCH": "1", "B": "x"}}
+    ok = manifest.Pack(**pack, platform_env={"windows-x64": {"B": "y", "C_NAME": "python"}})
+    assert ok.env_on("windows-x64") == {"A_SWITCH": "1", "B": "y", "C_NAME": "python"}
+    assert ok.env_on("linux-x64") == {"A_SWITCH": "1", "B": "x"}
+    with pytest.raises(ValueError, match="platforms Haskap has not"):
+        manifest.Pack(**pack, platform_env={"plan9": {"B": "y"}})
+    for bad in ({"windows-x64": {"PATH": "C:/x"}}, {"windows-x64": {"HTTPS_PROXY": "x"}}):
+        with pytest.raises(ValueError, match="may not set"):
+            manifest.Pack(**pack, platform_env=bad)
 
 def test_tar_unpacking_is_refused_on_a_python_without_the_fixed_data_filter(monkeypatch):
     # The patch releases with the data-filter bypass fixes add os.path.ALLOW_MISSING; without it

@@ -38,7 +38,7 @@ def _sha(text: str) -> str:
 def _setup(journey, tmp_path, monkeypatch):
     project = tmp_path / "project"
     project.mkdir()
-    (project / "app.py").write_text("print('hi')\n")
+    (project / "app.py").write_text("print('hi')\n", encoding="utf-8")
     path = str(project.resolve())
     monkeypatch.setattr(host_runs, "_project", lambda st: {"path": path, "name": "project"})
     journey["state"].host_runs_root = tmp_path / "host-runs"
@@ -157,8 +157,8 @@ def test_the_questions_turn_memory_off_for_the_run(journey, tmp_path, monkeypatc
             await until(() => document.querySelector('#plan-card [data-part=plan-started]'), 15000); return 1""")
         run_id = page.js("return [...document.querySelectorAll('#plan-card [data-part=plan-started]')].pop().dataset.run")
         ui = state.host_runs_root / ".ui" / run_id
-        return (asked, said, json.loads((ui / "started.json").read_text()),
-                json.loads((ui / "workflow.json").read_text()))
+        return (asked, said, json.loads((ui / "started.json").read_text(encoding="utf-8")),
+                json.loads((ui / "workflow.json").read_text(encoding="utf-8")))
     try:
         asked, said, started, wf = run(2)
         assert "Use what Haskap remembers of this project (2 facts)?" in asked, asked
@@ -192,6 +192,6 @@ def _hermes_home(monkeypatch, tmp_path):
         head = {"apple-notes": "# Apple Notes", "imessage": "# iMessage",
                 "github": "# GitHub"}.get(slug, "")
         d.joinpath("SKILL.md").write_text(f"---\nname: {slug}\ndescription: Skill number {n}.\n"
-                                          f"---\n{head}\n\nHow to use **{slug}**.\n")
-    (h / "memories" / "USER.md").write_text("Prefers short answers\n")
+                                          f"---\n{head}\n\nHow to use **{slug}**.\n", encoding="utf-8")
+    (h / "memories" / "USER.md").write_text("Prefers short answers\n", encoding="utf-8")
     return h

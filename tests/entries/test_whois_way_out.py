@@ -15,15 +15,14 @@ from pathlib import Path
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import registry, way_out
 
 ADDRESS = "203.0.113.7"
 
 
 def _ask(gate: way_out.HostsGate, request: bytes) -> tuple[bytes, socket.socket]:
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(5)
-    s.connect(str(gate.path))
+    s = unix_client.connect(str(gate.path), 5)
     s.sendall(request)
     got = b""
     while b"\r\n\r\n" not in got:
@@ -119,3 +118,112 @@ def test_a_whois_gate_serves_its_hosts_as_before(gate):
     got, s = _ask(gate, b"CONNECT example.org:443 HTTP/1.1\r\n\r\n")
     s.close()
     assert got.startswith(b"HTTP/1.1 403"), got
+
+
+# A WHOIS server by its name, as a jail with no resolver of its own sends it (Windows': its
+# way out carries port 43 by name, harness.runtime.windows_python's tunnel): looked up by the
+# gate, connected at its public address, recorded; a name that is not a WHOIS server's, or one
+# with no public address, is refused.
+def test_a_whois_server_is_reached_by_its_name(gate, tmp_path, monkeypatch):
+    here, there = socket.socketpair()
+    seen: list = []
+    monkeypatch.setattr(way_out.socket, "create_connection",
+                        lambda addr, timeout=None: seen.append(addr) or there)
+    got, s = _ask(gate, b"CONNECT whois.example.org:43 HTTP/1.1\r\n\r\nexample.org\r\n")
+    assert got.startswith(b"HTTP/1.1 200 Connection established"), got
+    assert here.recv(100) == b"example.org\r\n" and seen == [(ADDRESS, 43)]
+    s.close()
+    here.close()
+    for name in (b"example.org", b"whois.private.test"):
+        got, s = _ask(gate, b"CONNECT " + name + b":43 HTTP/1.1\r\n\r\n")
+        s.close()
+        assert got.startswith(b"HTTP/1.1 403"), (name, got)
+    rows = [(r["target"], r["allowed"]) for r in way_out.rows(tmp_path) if r.get("whois")]
+    assert rows[0] == ("whois.example.org:43", True)
+    assert ("whois.private.test:43", False) in rows
+
+
+# For real, in GuardDog's jail through the broker: python-whois (its own socket to a WHOIS
+# server's port 43, as GuardDog's domain rules use it) reaches stand-in WHOIS servers through
+# the run's way out, by their names (IANA's for the top-level domain's server, then that one),
+# and reads the domain's answer; each connection is recorded as
+# a WHOIS look-up. (On Linux its jail's network redirects port 43; on Windows its sitecustomize
+# carries it, HASKAP_TUNNEL_PORTS.)
+def test_in_guarddogs_jail_python_whois_reaches_a_whois_server(tmp_path, monkeypatch):
+    import shutil
+    import tempfile
+    import threading
+
+    from harness.entries import broker, install
+    from harness.entries import run as entry_run
+    from harness.runtime import browser_gate
+    from tests.entries.test_run_entry import _bwrap_works
+
+    entry = registry.get("guarddog")
+    if entry is None or install.installed(entry) is None or not _bwrap_works():
+        pytest.skip("GuardDog or bubblewrap is missing")
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(8)
+    asked: list[str] = []
+
+    def serve():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            data = b""
+            while not data.endswith(b"\r\n"):
+                more = c.recv(1024)
+                if not more:
+                    break
+                data += more
+            asked.append(data.decode().strip())
+            if "." not in asked[-1]:
+                # Asked as IANA's server, for its top-level domain's own WHOIS server.
+                c.sendall(b"refer:        whois.publicinterestregistry.org\n"
+                          b"whois:        whois.publicinterestregistry.org\n")
+            else:
+                c.sendall(b"Domain Name: EXAMPLE.ORG\r\nRegistrar: Stand-in Registrar\r\n"
+                          b"Creation Date: 1995-08-31T04:00:00Z\r\n")
+            c.close()
+    threading.Thread(target=serve, daemon=True).start()
+    # Every WHOIS server's name is the stand-in, at a public-looking address the gate connects
+    # to on port 43, which here is the stand-in's own port.
+    monkeypatch.setattr(browser_gate, "vetted", lambda host, port, local: (
+        ((socket.AF_INET, (ADDRESS, port)),), "") if way_out._whois_name(host)
+        else ((), "not a public address"))
+    real = way_out.socket.create_connection
+    monkeypatch.setattr(way_out.socket, "create_connection", lambda addr, timeout=None: real(
+        ("127.0.0.1", srv.getsockname()[1]) if addr == (ADDRESS, 43) else addr, timeout))
+    ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
+    gate = way_out.HostsGate((), whois=True, local=False, parent=ptmp,
+                             record=tmp_path / way_out.RECORD, entry_id="guarddog")
+    run_dir = tmp_path / "run"
+    (run_dir / "out").mkdir(parents=True)
+    inst = install.installed(entry)
+    client = ("import whois; w = whois.whois('example.org'); "
+              "print('registrar:', w.registrar)")
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
+    try:
+        request = {"op": "launch", "entry": entry.id,
+                   "plan": {"argv": [str(install.venv_python(inst / "venv")), "-c", client],
+                            "env": {}, "chdir": str(run_dir), "ro": [str(inst)],
+                            "rw": [str(run_dir)]},
+                   "proxy_socket": "/tmp/" + gate.path.relative_to(ptmp).as_posix(),
+                   "signin": False, "risk_socket": ""}
+        got: list = []
+        exited = entry_run._launch_and_wait(request, str(ptmp / broker.SOCKET_NAME),
+                                            type("G", (), {"extend": lambda *a, **k: None})(),
+                                            "", entry_run.Controls(), 120, got.append)
+    finally:
+        b.stop()
+        gate.close()
+        srv.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    out = "".join(str(e.get("text") or e.get("line") or "") for e in got) + json.dumps(exited)
+    assert exited.get("returncode") == 0 and "registrar: Stand-in Registrar" in out, out[-3000:]
+    assert asked[0] == "org" and "example.org" in asked[1:], asked
+    rows = [r for r in way_out.rows(tmp_path) if r.get("whois")]
+    assert rows and all(r["allowed"] and r["target"].endswith(":43") for r in rows), rows

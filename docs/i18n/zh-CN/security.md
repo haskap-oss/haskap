@@ -49,7 +49,7 @@ Google Chrome 来自 Google 的 apt 仓库，其签名密钥按指纹固定。
 （Claude Code、Codex 及其他）的每个轮次、每个已保存智能体的轮次，以及从条目中提取出的每个智能体，
 都在各自的隔离环境中运行，由运行的条目 broker 启动（`harness/entries/broker.py`、
 `harness/runtime/jail.py`）。在 Linux 上，隔离环境是 bubblewrap；在 macOS 上，是一个默认拒绝的
-Seatbelt 策略；在 Windows 上（实验性，默认关闭），是位于作业对象（job object）中的一个 AppContainer。
+Seatbelt 策略；在 Windows 上（实验性），是位于作业对象（job object）中的一个 AppContainer。
 Haskap 自己的智能体（规划者和对话的来宾）在各自的 bubblewrap 沙箱中运行其套餐的客户端，
 只使用 Haskap 的工具。无法建立隔离环境的地方，什么都不会启动。参见 [沙箱](#沙箱)。
 
@@ -475,7 +475,7 @@ macOS（Mac 应用，alpha）：隔离环境是 Seatbelt 策略。macOS 没有�
 被拒绝，或者在可选的 Linux 虚拟机中运行。Apple 已弃用 `sandbox-exec`；Haskap 在启动时测试它，
 没有它就拒绝运行命令（[macos.md](../../install/macos.md)）。
 
-Windows：实验性，默认关闭，尚未在真正的 Windows PC 上验证（[windows.md](../../install/windows.md)）。
+Windows：实验性；已在 Windows 11 PC（x64）上运行，尚未在 Windows 10 或 Windows on Arm 上运行（[windows.md](../../install/windows.md)）。
 
 以下情况会被拒绝，而不是以较弱的约束运行：
 

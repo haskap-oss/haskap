@@ -8,7 +8,8 @@
 #   checked, every severity, its JSON
 #   (json1) format written to the scratch through the shell's redirection and written as SARIF
 #   2.1.0 by this adapter ("check"); or its own fixes applied to a copy of the working copy
-#   ("fix": the unified diff its --format=diff writes, applied by git apply). In a person's own
+#   ("fix": the unified diff its --format=diff writes, applied by git apply; on Windows, which
+#   has no /bin/sh, the jail's trusted interpreter runs the two, FIX_PY). In a person's own
 #   run the project's own .shellcheckrc is read as ShellCheck reads it, and the task's
 #   "shellcheck:" lines give its other options (-x, -P SCRIPTDIR, --enable=all, -o, --severity,
 #   --shell, --exclude...); acting as a check (RunContext.as_check) it runs with --norc, so a
@@ -24,6 +25,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import sys
 from pathlib import Path
 
 from adapters._shared import lint, scanner
@@ -55,6 +58,24 @@ NOOP = "#!/bin/sh\n:\n"
 # would read the project's configuration or switch checks off.
 REFUSED = ("--format", "-f", "--color", "-C")
 CHECK_REFUSED = ("--rcfile", "--exclude", "-e", "--severity", "-S", "--include", "-i")
+# What "fix" runs on Windows: ShellCheck (argv[3:]) with its diff written to argv[1], then, when
+# it ran and has fixes, git (argv[2]) applying them. ShellCheck there writes each line end as
+# "\r\n" (a "\r\n" of the script's own as "\r\r\n"), which is undone exactly; git applies the
+# diff as it is, whatever line ends Git for Windows' own settings would make; and git looks for
+# a repository in the working folder alone (GIT_CEILING_DIRECTORIES, its leading empty entry
+# so the folder above is not resolved either, written as git writes the working folder, with
+# "/"): a jail may not look at C:\Users above it.
+FIX_PY = ("import os, subprocess, sys\n"
+          "diff, git, cmd = sys.argv[1], sys.argv[2], sys.argv[3:]\n"
+          "got = subprocess.run(cmd, stdout=subprocess.PIPE)\n"
+          "with open(diff, 'wb') as f:\n"
+          "    f.write(got.stdout.replace(b'\\r\\n', b'\\n'))\n"
+          "if got.returncode > 1 or not got.stdout:\n"
+          "    sys.exit(got.returncode if got.returncode > 1 else 0)\n"
+          "up = os.path.dirname(os.path.abspath(os.curdir)).replace(os.sep, '/')\n"
+          "env = {**os.environ, 'GIT_CEILING_DIRECTORIES': os.pathsep + up}\n"
+          "sys.exit(subprocess.call([git, '-c', 'core.autocrlf=false', 'apply',\n"
+          "                          '--whitespace=nowarn', diff], env=env))\n")
 
 
 # Returns: The shell scripts of ``workspace`` as paths relative to it, in order (no links,
@@ -131,7 +152,7 @@ class _Runner:
             # Nothing to check: ShellCheck is run on a script that holds nothing to report,
             # so it still ends as itself and writes a report with no findings.
             empty = ctx.scratch / "empty.sh"
-            empty.write_text(NOOP, encoding="utf-8")
+            empty.write_bytes(NOOP.encode())  # its own line ends, on Windows too
             files = [str(empty)]
         own = scanner.honours_project(ctx)
         options = scanner.task_options(ctx, "shellcheck",
@@ -147,8 +168,29 @@ class _Runner:
             diff = ctx.scratch / "shellcheck.diff"
             script = ('"$@" > "$0"; code=$?; [ "$code" -le 1 ] || exit "$code"; '
                       '[ -s "$0" ] || exit 0; exec git apply --whitespace=nowarn "$0"')
-            argv = ["/bin/sh", "-c", script, str(diff), str(scanner.program(ctx)), *controls,
-                    *options, "--format=diff", "--", *(files or ["/dev/null"])]
+            command = [str(scanner.program(ctx)), *controls, *options, "--format=diff", "--"]
+            if sys.platform == "win32":
+                from harness.runtime import windows_sandbox
+
+                git = shutil.which("git")
+                if git is None:
+                    raise ValueError("ShellCheck's fixes are applied with git, which is not "
+                                     "installed here")
+                # Git for Windows' own folder (its cmd\git.exe starts the git beside it): one
+                # every jail may read (Program Files), as /usr/bin's git is in a Linux jail.
+                root = Path(git).resolve().parent.parent
+                if not windows_sandbox.readable_by_every_container(str(root)):
+                    raise ValueError(f"ShellCheck's fixes are applied with git, and the git at "
+                                     f"{git} is not where a sandboxed program may run it "
+                                     "(install Git for Windows in Program Files)")
+                if not files:
+                    empty = ctx.scratch / "empty.sh"
+                    empty.write_bytes(NOOP.encode())
+                    files = [str(empty)]
+                argv = [lint.SYSTEM_PYTHON, "-I", "-c", FIX_PY, str(diff), git, *command,
+                        *files]
+                return scanner.plan(ctx, argv, scanner.env(ctx), writes=True)
+            argv = ["/bin/sh", "-c", script, str(diff), *command, *(files or ["/dev/null"])]
             return scanner.plan(ctx, argv, scanner.env(ctx), writes=True)
         if not asked:
             argv = lint.to_file(ctx.scratch / RAW, [scanner.program(ctx), *controls, *options,

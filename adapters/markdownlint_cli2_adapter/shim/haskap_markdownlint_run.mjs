@@ -67,8 +67,9 @@ const projectFormatters = async () => {
 };
 
 // The person's Library files are linted beside the working copy; in Haskap's findings they
-// are named library/<path>, as in a check.
-const libraryPrefix = spec.library ? `${path.posix.relative(baseDir, spec.library)}/` : null;
+// are named library/<path>, as in a check. (It names a file by its / path, on Windows too.)
+const libraryPrefix = spec.library
+  ? `${path.relative(baseDir, spec.library).split(path.sep).join("/")}/` : null;
 const sarif = await load(spec.sarif);
 const findings = (options, params) => sarif({
   ...options,

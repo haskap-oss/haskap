@@ -15,43 +15,47 @@
 from __future__ import annotations
 
 import os
+import platform
+import sys
 from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 
 from harness.paths import env, harness_root
+from harness.runtime import file_lock
 
 DECLARED = "config/toolchains.yaml"
 
 # The machines the pins cover, (system, machine) to the platform tag of its toolchain
 # directories' names (the publishers' own: node-v26-linux-arm64, claude-code-darwin-arm64).
 PLATFORMS = {("Linux", "x86_64"): "linux-x64", ("Linux", "aarch64"): "linux-arm64",
-             ("Darwin", "aarch64"): "darwin-arm64", ("Darwin", "x86_64"): "darwin-x64"}
+             ("Darwin", "aarch64"): "darwin-arm64", ("Darwin", "x86_64"): "darwin-x64",
+             ("Windows", "x86_64"): "win32-x64", ("Windows", "aarch64"): "win32-arm64"}
 
 # The key of each platform's block inside a declaration in config/toolchains.yaml. A
 # declaration's own keys are x86_64 Linux's, so linux-x64 has no block; ARM64 Linux's block
-# keeps its original name "aarch64".
+# keeps its original name "aarch64". Windows blocks pin what runs natively there (today the
+# desktop installer's python_runtime).
 BLOCKS = {"linux-arm64": "aarch64", "darwin-arm64": "darwin-arm64", "darwin-x64": "darwin-x64",
-          # Windows blocks pin only what the desktop installer bundles (python_runtime); the
-          # backend itself never runs on Windows, so no PLATFORMS entry resolves to them.
           "win32-x64": "win32-x64", "win32-arm64": "win32-arm64"}
 BLOCK_KEYS = frozenset(BLOCKS.values())
 
-# The keys a declaration without a block for this Mac loses on macOS: its base keys name
-# x86_64 Linux artifacts, which must never be installed on a Mac.
+# The keys a declaration without a block for this Mac or Windows PC loses there: its base keys
+# name x86_64 Linux artifacts, which must never be installed on either.
 _PER_MACHINE_KEYS = ("url", "sha256", "sha512", "shasum", "binary", "binary_sha256", "package")
 
 
 # Returns this computer's machine name as the kernel reports it, with AMD64 and arm64 (the
-# names other systems use) given as x86_64 and aarch64.
+# names other systems use, Windows' among them) given as x86_64 and aarch64.
 def machine() -> str:
-    m = os.uname().machine
-    return {"AMD64": "x86_64", "amd64": "x86_64", "arm64": "aarch64"}.get(m, m)
+    m = os.uname().machine if hasattr(os, "uname") else platform.machine()
+    return {"AMD64": "x86_64", "amd64": "x86_64", "arm64": "aarch64",
+            "ARM64": "aarch64"}.get(m, m)
 
 
-# Returns this computer's operating system as the kernel names it (Linux, Darwin, ...).
+# Returns this computer's operating system as the kernel names it (Linux, Darwin, Windows).
 def system() -> str:
-    return os.uname().sysname
+    return os.uname().sysname if hasattr(os, "uname") else platform.system()
 
 
 # Returns whether this is macOS.
@@ -67,8 +71,9 @@ def platform_tag() -> str:
 
 # Resolves one declaration for a platform tag: the platform's block (BLOCKS) replaces the keys
 # it names, and every block is removed. linux-x64 keeps the base keys; so does ARM64 Linux
-# without a block (as before). On macOS, a declaration that has per-machine blocks but none
-# for this Mac keeps none of its per-machine keys and gets "unavailable" saying so; a block
+# without a block (as before). On macOS and Windows, a declaration that has per-machine blocks
+# but none for this computer keeps none of its per-machine keys and gets "unavailable" saying
+# so (a declaration with no blocks at all is the same everywhere); a block
 # may also set "unavailable" itself. The installers refuse such a declaration.
 def resolve(decl, tag: str):
     if not isinstance(decl, dict) or not BLOCK_KEYS & set(decl):
@@ -77,7 +82,7 @@ def resolve(decl, tag: str):
     out = {k: v for k, v in decl.items() if k not in BLOCK_KEYS}
     if isinstance(own, dict):
         out.update(own)
-    elif tag.startswith("darwin-"):
+    elif tag.startswith(("darwin-", "win32-")):
         for k in _PER_MACHINE_KEYS:
             out.pop(k, None)
         out["unavailable"] = f"config/toolchains.yaml pins no {tag} build of this"
@@ -89,7 +94,8 @@ def resolve(decl, tag: str):
 # names, on macOS its "darwin-arm64:" or "darwin-x64:" mapping; every machine's mapping is
 # then removed.
 # Returns: The resolved mapping, or {} when the file cannot be read, is not valid YAML, is empty
-# or is not a mapping. The file is read again when it changes (its size and times); only parsing
+# or is not a mapping. The file is read again when it changes (its size and times; on Windows,
+# whose stat gives the file's creation and not its last change, its contents too); only parsing
 # identical contents is cached. Each caller owns its result, including nested declarations.
 def declared() -> dict:
     return deepcopy(_declared())
@@ -115,11 +121,12 @@ def _declared() -> dict:
         st = path.stat()
         # Resolved again only when the file changed (it is asked for on every poll of the
         # pickers), then handed out as a copy.
-        stamp = (str(path), st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns, platform_tag())
+        text = path.read_text(encoding="utf-8") if sys.platform == "win32" else None
+        stamp = (str(path), st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns, platform_tag(), text)
         hit = _DECLARED.get("hit")
         if hit is not None and hit[0] == stamp:
             return hit[1]
-        doc = deepcopy(_parsed(path.read_text(encoding="utf-8")))
+        doc = deepcopy(_parsed(path.read_text(encoding="utf-8") if text is None else text))
     except (OSError, ValueError, yaml.YAMLError):
         return {}
     if not isinstance(doc, dict):
@@ -177,7 +184,7 @@ MARKER = ".haskap-sha256"
 # Returns the digest recorded in a toolchain directory's marker file (stripped), or None when it cannot be read.
 def _marker(home: Path) -> str | None:
     try:
-        return (home / MARKER).read_text().strip()
+        return (home / MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return None
 
@@ -204,9 +211,26 @@ def _checks() -> dict:
     return out
 
 
-# Returns the Node directory name for a declaration: node-v<version>-<platform_tag()>.
+# Returns the Node directory name for a declaration: node-v<version>-<platform_tag()>, as Node's
+# own archives name it (on Windows "win-x64" and "win-arm64", not the win32-* tags).
 def _node_name(decl: dict) -> str:
-    return f"node-v{decl.get('version', '')}-{platform_tag()}"
+    return f"node-v{decl.get('version', '')}-{platform_tag().replace('win32-', 'win-')}"
+
+
+# The Node program inside its directory: bin/node, or node.exe at the top on Windows.
+NODE_PROGRAM = "node.exe" if sys.platform == "win32" else "bin/node"
+
+
+# Returns: The command that runs the npm of the Node whose programs are in ``node_bin`` (node()'s
+#   "bin"): its npm script, or on Windows node.exe with npm's own entry point, never npm.cmd
+#   (Windows runs a batch file through cmd.exe, which reads its own metacharacters in the
+#   arguments however they are quoted).
+def npm_argv(node_bin: Path | str) -> list[str]:
+    node_bin = Path(node_bin)
+    if sys.platform == "win32":
+        return [str(node_bin / "node.exe"),
+                str(node_bin / "node_modules" / "npm" / "bin" / "npm-cli.js")]
+    return [str(node_bin / "npm")]
 
 
 # Returns the Codex directory name for a declaration: codex-<version>-<platform_tag()>.
@@ -258,7 +282,7 @@ def _binary_ok(decl: dict, binary: str, digest: str = "sha256"):
 # The check per toolchain key: the file that must be present and the declared digest the
 # marker must equal.
 _VALID = {
-    "node": lambda decl: _binary_ok(decl, "bin/node"),
+    "node": lambda decl: _binary_ok(decl, NODE_PROGRAM),
     "codex": lambda decl: _binary_ok(decl, str(decl.get("binary") or "")),
     "kimi_code": lambda decl: _binary_ok(decl, str(decl.get("entry") or ""), "lockfile_sha256"),
     "claude_code": lambda decl: _binary_ok(decl, str(decl.get("binary") or "")),
@@ -277,12 +301,12 @@ def node_home(node_decl: dict | None = None) -> Path:
 def node() -> dict | None:
     node_decl = declared().get("node") or {}
     home = node_home(node_decl)
-    if not node_decl.get("version") or not (home / "bin" / "node").is_file():
+    if not node_decl.get("version") or not (home / NODE_PROGRAM).is_file():
         return None
     if _marker(home) != node_decl.get("sha256", ""):
         return None
     return {"version": node_decl["version"], "npm": node_decl.get("npm", ""), "home": home,
-            "bin": home / "bin"}
+            "bin": (home / NODE_PROGRAM).parent}
 
 
 # Returns the directory of the declared Codex runtime (the given declaration, else the declared one).
@@ -324,7 +348,7 @@ def kimi_code() -> dict | None:
     if _marker(home) != decl.get("lockfile_sha256", ""):
         return None
     return {"version": decl["version"], "home": home, "entry": entry,
-            "node": n["bin"] / "node", "node_home": n["home"]}
+            "node": n["home"] / NODE_PROGRAM, "node_home": n["home"]}
 
 
 # Returns the directory of the declared Claude Code (the given declaration, else the declared one).
@@ -352,6 +376,87 @@ def claude_code() -> dict | None:
 def copilot_home_dir(decl: dict | None = None) -> Path:
     decl = decl if decl is not None else (declared().get("copilot") or {})
     return _home(_copilot_name(decl), _VALID["copilot"](decl))
+
+
+# Returns the folder of the pinned BusyBox (Windows only: the shell of workspace commands).
+def busybox_home_dir(decl: dict | None = None) -> Path:
+    decl = decl if decl is not None else (declared().get("busybox") or {})
+    return install_root() / f"busybox-{decl.get('version', '')}-{platform_tag()}"
+
+
+# The pinned BusyBox under the names a POSIX system's /bin gives its shell (sh, bash), in its
+# folder POSIX_FOLDER: each a copy of busybox.exe (which acts as the applet it is named), so a
+# Windows jail's PATH finds them as a Linux jail's finds /bin/sh and /bin/bash
+# (adapters/_shared/jail_path.system_folders): a skill's `bash script.sh` runs from PowerShell too.
+# Copies, not hard links: a hard link's one access list is changed by every launch given either name.
+POSIX_FOLDER = "posix"
+POSIX_NAMES = ("sh", "bash")
+
+
+# Returns the pinned BusyBox's program when it is installed (with its python3, PYTHON3_SHIM, and its
+# POSIX names) and its marker is the pinned sha256, else None (and always None where it is not
+# pinned: Linux and macOS).
+def busybox() -> Path | None:
+    decl = declared().get("busybox") or {}
+    if not decl.get("version") or unavailable(decl):
+        return None
+    home = busybox_home_dir(decl)
+    exe = home / "busybox.exe"
+    if exe.is_file() and (home / "python3").is_file() and _marker(home) == decl.get("sha256", "") \
+            and all((home / POSIX_FOLDER / f"{n}.exe").is_file() for n in POSIX_NAMES):
+        return exe
+    return None
+
+
+# Returns the folder of the pinned BusyBox's POSIX names (POSIX_FOLDER) when it is installed, else
+# None (always None on Linux and macOS, whose /bin has them).
+def busybox_posix() -> Path | None:
+    exe = busybox()
+    return exe.parent / POSIX_FOLDER if exe is not None else None
+
+
+# Returns the folder of the pinned Windows launcher (config/toolchains.yaml windows_launcher).
+def windows_launcher_home_dir(decl: dict | None = None) -> Path:
+    decl = decl if decl is not None else (declared().get("windows_launcher") or {})
+    return install_root() / f"windows-launcher-{decl.get('version', '')}-{platform_tag()}"
+
+
+# Returns the pinned Windows launcher (distlib's t64.exe) when it is installed and its own sha256
+# is the pinned one, else None (always None where it is not pinned: Linux and macOS).
+def windows_launcher() -> Path | None:
+    decl = declared().get("windows_launcher") or {}
+    if not decl.get("version") or unavailable(decl) or not decl.get("binary_sha256"):
+        return None
+    exe = windows_launcher_home_dir(decl) / "launcher.exe"
+    try:
+        if exe.is_file() and file_sha256(exe) == decl["binary_sha256"]:
+            return exe
+    except OSError:
+        pass
+
+
+# Returns the folder of the pinned PowerShell 7 (Windows only: GitHub Copilot CLI's shell there).
+def pwsh_home_dir(decl: dict | None = None) -> Path:
+    decl = decl if decl is not None else (declared().get("pwsh") or {})
+    return install_root() / f"pwsh-{decl.get('version', '')}-{platform_tag()}"
+
+
+# Returns the pinned PowerShell 7's program (pwsh.exe) when it is installed and its marker is
+# the pinned sha256, else None (and always None where it is not pinned: Linux and macOS).
+def pwsh() -> Path | None:
+    decl = declared().get("pwsh") or {}
+    if not decl.get("version") or unavailable(decl):
+        return None
+    home = pwsh_home_dir(decl)
+    exe = home / str(decl.get("binary") or "pwsh.exe")
+    if exe.is_file() and _marker(home) == decl.get("sha256", ""):
+        return exe
+    return None
+
+
+# What `python3` runs in a workspace command on Windows, where Python has no python3.exe: the
+# `python` first on the command's PATH (Haskap's own). BusyBox's sh runs a file with a #! line.
+PYTHON3_SHIM = '#!/bin/sh\nexec python "$@"\n'
 
 
 # Returns the declared GitHub Copilot CLI when its binary is present and its marker equals the
@@ -438,7 +543,7 @@ def earlier_claude_code() -> list[dict]:
 def running_claude_code() -> list[dict]:
     import re
 
-    roots = [str(r) for r in search_roots()]
+    roots = [r.as_posix() for r in search_roots()]       # (_processes' arguments use "/")
     pattern = re.compile(r"/claude-code-([0-9][0-9A-Za-z.\-]*)-" + re.escape(platform_tag()) + r"(?:/|$)")
     out = []
     for pid, args in _processes():
@@ -482,7 +587,8 @@ def superseded() -> list[dict]:
     for key, (name_of, pattern) in _FAMILIES.items():
         if key not in checks or not checks[key][1](root / checks[key][0]):
             continue
-        rx = re.compile(pattern.format(tag=re.escape(platform_tag())))
+        tag = platform_tag().replace("win32-", "win-") if key == "node" else platform_tag()
+        rx = re.compile(pattern.format(tag=re.escape(tag)))
         for d in sorted(root.iterdir()):
             m = rx.fullmatch(d.name)
             if m and d.name != checks[key][0] and d.is_dir() and not d.is_symlink() \
@@ -494,7 +600,7 @@ def superseded() -> list[dict]:
 # Returns: The pids of the processes (other than this one) with a command-line argument inside
 # folder ``home`` (the toolchain's own binary or a script of it).
 def running_from(home: Path) -> list[int]:
-    prefix = str(home).rstrip("/") + "/"
+    prefix = home.as_posix().rstrip("/") + "/"          # (_processes' arguments use "/")
 
     # Whether the process runs a program inside home though its command line names it otherwise
     # (started by its bare name through PATH): where /proc says which file it runs.
@@ -512,14 +618,13 @@ def running_from(home: Path) -> list[int]:
 # cannot be removed stays too.
 # Returns: The names of the folders removed.
 def remove_idle(homes) -> list[str]:
-    import shutil
 
     gone = []
     for home in homes:
         if running_from(home):
             continue
         try:
-            shutil.rmtree(home)
+            file_lock.rmtree(home)
         except OSError:
             continue
         gone.append(home.name)
@@ -528,7 +633,9 @@ def remove_idle(homes) -> list[str]:
 
 # Lists the processes this user can see as (pid, arguments): from /proc on Linux; where there
 # is no /proc (macOS) from `/bin/ps -axww -o pid=,command=`, whose command line is one string
-# (the arguments joined by spaces), given as a one-item list. [] when neither can be read.
+# (the arguments joined by spaces), given as a one-item list; on Windows from each process's
+# command line (harness.runtime.windows_process), its backslashes made "/" as the callers'
+# paths are. [] when none can be read.
 def _processes() -> list[tuple[int, list[str]]]:
     proc_root = Path("/proc")
     out: list[tuple[int, list[str]]] = []
@@ -542,13 +649,21 @@ def _processes() -> list[tuple[int, list[str]]]:
                 continue
             out.append((int(proc.name), [a.decode("utf-8", "replace") for a in args]))
         return out
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+
+        for pid in windows_process.pids():
+            args = windows_process.argv(pid)
+            if args:
+                out.append((pid, [a.replace("\\", "/") for a in args]))
+        return out
     import subprocess
 
     from harness.runtime.run_env import subprocess_env
 
     try:
         listing = subprocess.run(["/bin/ps", "-axww", "-o", "pid=,command="],
-                                 capture_output=True, text=True, timeout=20, check=False,
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, check=False,
                                  env=subprocess_env()).stdout
     except (OSError, subprocess.SubprocessError):
         return []
@@ -563,7 +678,7 @@ def _processes() -> list[tuple[int, list[str]]]:
 # for the given or declared declaration.
 def uv_home_dir(decl: dict | None = None) -> Path:
     decl = decl if decl is not None else (declared().get("uv") or {})
-    kind = "darwin" if is_darwin() else "linux"
+    kind = "darwin" if is_darwin() else "windows" if system() == "Windows" else "linux"
     return _home(f"uv-{decl.get('version', '')}-{machine()}-{kind}",
                  _binary_ok(decl, str(decl.get("binary") or "uv")))
 
@@ -622,11 +737,12 @@ def entry_python(version: str) -> Path | None:
 # The pinned single tools an entry's jail may be given (config/toolchains.yaml: a url, sha256,
 # unpack ("zip", "tar.gz" or "tar.xz") and binary per platform): the browser relay's browser, the
 # desktop driver of computer use, and the build toolchain of an entry's source builds (Zig as its
-# C and C++ compiler, CMake, Ninja); and the container daemon a run that builds and runs its own
+# C and C++ compiler, CMake, Ninja); the container daemon a run that builds and runs its own
 # containers talks to (harness.runtime.podman_engine: rootless Podman with its pieces, the Docker
-# CLI and kind given to the run).
+# CLI and kind given to the run); and what unpacks a Windows Installer package an entry pins
+# (lessmsi: harness.entries.install._unmsi).
 PINNED_TOOLS = ("relay_browser", "cua_driver", "zig", "cmake", "ninja", "podman", "docker_cli",
-                "kind")
+                "kind", "lessmsi")
 
 
 # Returns: The folder of pinned tool ``name`` (<name>-<version>-<platform>).

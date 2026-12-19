@@ -40,7 +40,7 @@ def test_haskap_data_inside_the_repo_is_allowed_only_while_git_ignores_it(
 
     with pytest.raises(ValueError, match="inside repo_path"):
         load(home / "runs-archive")
-    (repo / ".gitignore").write_text("/haskap-data/\n")
+    (repo / ".gitignore").write_text("/haskap-data/\n", encoding="utf-8")
     assert load(home / "runs-archive").resolved_archive_root == home / "runs-archive"
     with pytest.raises(ValueError, match="inside repo_path"):
         load(repo / "archived")

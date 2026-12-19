@@ -116,7 +116,7 @@ def test_its_server_is_its_own_runners():
 
 
 def test_it_gives_three_of_upstreams_four_tools_and_its_login_only_on_the_account():
-    cli = (_entry().source_dir / "browser_use" / "mcp" / "cli_mcp.py").read_text()
+    cli = (_entry().source_dir / "browser_use" / "mcp" / "cli_mcp.py").read_text(encoding="utf-8")
     upstream_tools = re.search(r"^TOOLS = \(([^)]*)\)", cli, re.MULTILINE).group(1)
     listed = tuple(re.findall(r"'([a-z_]+)'", upstream_tools))
     assert listed == ("browser_exec", "browser_screenshot", "browser_login", "browser_feedback")
@@ -136,8 +136,10 @@ def test_it_gives_three_of_upstreams_four_tools_and_its_login_only_on_the_accoun
 
 def _installed(tmp_path: Path, monkeypatch) -> Path:
     inst = tmp_path / "inst"
-    (inst / "venv" / "bin").mkdir(parents=True)
-    (inst / "venv" / "bin" / "python").write_bytes(b"")
+    # (Its environment's interpreter where this system's venv has it: Scripts\python.exe on
+    # Windows, which packs.mcp_servers runs for the manifest's venv/bin/python.)
+    install.venv_python(inst / "venv").parent.mkdir(parents=True)
+    install.venv_python(inst / "venv").write_bytes(b"")
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     return inst
 
@@ -148,7 +150,7 @@ def test_its_server_runs_the_shim_on_its_source_with_its_switches(tmp_path, monk
     inst = _installed(tmp_path, monkeypatch)
     e = _entry()
     assert packs.mcp_servers(e) == {"browser": {
-        "command": str(inst / "venv" / "bin" / "python"),
+        "command": str(install.venv_python(inst / "venv")),
         "args": ["-I", f"{e.adapter_dir}/shim/haskap_browser_use_mcp.py", str(e.source_dir)],
         "env": {**SWITCHES, "HASKAP_ASK_SOCKET": "/run/haskap-ask.sock"},
         "tools": list(TOOLS), "code_tools": {"browser_exec": "code"},
@@ -164,7 +166,7 @@ def test_its_server_runs_the_shim_on_its_source_with_its_switches(tmp_path, monk
 def test_its_brief_says_how_to_use_the_browser_and_where_the_answer_goes(tmp_path):
     text = packs.brief(_entry(), tmp_path / "out")
     assert "<!--" not in text and "{outputs}" not in text
-    for said in (*TOOLS, "new_tab(url)", f"{tmp_path}/out/result.md", "approval",
+    for said in (*TOOLS, "new_tab(url)", f"{(tmp_path / 'out').as_posix()}/result.md", "approval",
                  "start_remote_daemon", "page limit"):
         assert said in text, said
     assert text.rstrip().endswith("## The task")
@@ -185,7 +187,7 @@ def test_claude_code_is_given_the_server_and_checks_its_code(tmp_path, monkeypat
     args, code = mod._pack_mcp(SimpleNamespace(pack="browser-use", scratch=tmp_path),
                                settings, "HOOK")
     assert args[2:] == [f"mcp__browser__{t}" for t in TOOLS]
-    config = json.loads((tmp_path / "pack-mcp.json").read_text())["mcpServers"]
+    config = json.loads((tmp_path / "pack-mcp.json").read_text(encoding="utf-8"))["mcpServers"]
     assert list(config) == ["browser"] and config["browser"]["type"] == "stdio"
     assert code == {"mcp__browser__browser_exec": "code"}
     assert settings["hooks"]["PreToolUse"][-1]["matcher"] == "mcp__browser__browser_exec"
@@ -291,7 +293,7 @@ def test_codex_jailed_drives_the_relay_browser_with_browser_use(tmp_path):
     record = tmp_path / "record"
     record.mkdir()
     task = tmp_path / "task.md"
-    task.write_text(f"What is the heading of {url}?\n")
+    task.write_text(f"What is the heading of {url}?\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxbm-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
@@ -321,7 +323,7 @@ def test_codex_jailed_drives_the_relay_browser_with_browser_use(tmp_path):
     # Haskap's check saw the code first, as the Python it is.
     assert any(c.startswith("python3 -c ") and "new_tab" in c for c in checker.asked), \
         checker.asked
-    assert "Example Stand-in" in (tmp_path / "out" / "result.md").read_text()
+    assert "Example Stand-in" in (tmp_path / "out" / "result.md").read_text(encoding="utf-8")
     shot = next(r for r in results if "image" in json.dumps(r.get("output")))
     assert "iVBORw0KGgo" in json.dumps(shot["output"])  # a PNG
     rows = browser_relay.rows(record / browser_relay.RECORD)
@@ -402,7 +404,7 @@ def test_codex_jailed_runs_a_cloud_browser_on_the_account(tmp_path, monkeypatch)
     record = tmp_path / "record"
     record.mkdir()
     task = tmp_path / "task.md"
-    task.write_text(f"In a Browser Use Cloud browser, what is the heading of {url}?\n")
+    task.write_text(f"In a Browser Use Cloud browser, what is the heading of {url}?\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxbmc-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()

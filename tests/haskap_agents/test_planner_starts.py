@@ -24,7 +24,7 @@ API = "anthropic/claude-haiku-5-5"
 def test_attached_files_reach_the_planner_read_only(tmp_path):
     def copy(place):
         (place / "att-0000000000000001").mkdir(parents=True)
-        (place / "att-0000000000000001" / "notes.txt").write_text("the login bug is in auth.py")
+        (place / "att-0000000000000001" / "notes.txt").write_text("the login bug is in auth.py", encoding="utf-8")
         (place / "att-0000000000000002").mkdir(parents=True)
         (place / "att-0000000000000002" / "picture.png").write_bytes(b"\x89PNG\r\n\x1a\n")
 
@@ -71,7 +71,7 @@ def test_on_an_api_key_the_conversation_keeps_to_its_spending_limit(tmp_path, mo
     # What the gateway kept says the limit is used: the next turn sends nothing.
     place = tmp_path / f"{cid}.gateway"
     place.mkdir()
-    (place / gateway.LEDGER).write_text('{"usd": 2.01, "limit": 2.0}')
+    (place / gateway.LEDGER).write_text('{"usd": 2.01, "limit": 2.0}', encoding="utf-8")
     with pytest.raises(conversation.TurnStopped):
         planner.retry(cid, root=tmp_path, opener=op)
     assert len(made) == 1 and "Nothing was sent" in planner.get(cid, root=tmp_path)["stop"]["recovery"]

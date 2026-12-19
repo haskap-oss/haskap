@@ -31,6 +31,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.tool_search import runtime
 
 HERE = Path(__file__).resolve().parent
@@ -52,7 +53,7 @@ class WorkerError(RuntimeError):
 # Returns: MemAvailable of /proc/meminfo in MB, or None when it cannot be read.
 def available_mb() -> int | None:
     try:
-        for line in Path("/proc/meminfo").read_text().splitlines():
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
             if line.startswith("MemAvailable:"):
                 return int(line.split()[1]) // 1024
     except (OSError, ValueError, IndexError):
@@ -74,8 +75,13 @@ def record_path() -> Path:
     return state_dir() / "tool-search-worker.json"
 
 
-# Returns: The start time of process ``pid`` (/proc's field 22), or "" when it cannot be read.
+# Returns: The start time of process ``pid`` (/proc's field 22; on macOS and Windows what
+#   run_control.proc_stat reads there), or "" when it cannot be read.
 def _start_time(pid: int) -> str:
+    if sys.platform in ("darwin", "win32"):
+        from harness.runtime import run_control
+
+        return str((run_control.proc_stat(pid) or {}).get("start") or "")
     try:
         raw = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
@@ -126,7 +132,7 @@ class Worker:
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps({"pid": pid, "owner": os.getpid(),
                                        "start_time": _start_time(pid)}))
-            os.replace(tmp, path)
+            file_lock.replace(tmp, path)
         except (OSError, ValueError, AttributeError):
             pass
 
@@ -262,7 +268,7 @@ class Worker:
                 os.close(self.pin)
                 self.pin = None
         if self.scratch is not None:
-            shutil.rmtree(self.scratch, ignore_errors=True)
+            file_lock.rmtree(self.scratch, ignore_errors=True)
             self.scratch = None
 
 

@@ -150,7 +150,7 @@ def test_one_definition_of_the_harness_root():
 def test_the_test_command_is_declared_in_one_place():
     import ast
 
-    src = (ROOT / "harness/config.py").read_text()
+    src = (ROOT / "harness/config.py").read_text(encoding="utf-8")
     field = next(
         n for n in ast.walk(ast.parse(src))
         if isinstance(n, ast.AnnAssign)
@@ -160,7 +160,7 @@ def test_the_test_command_is_declared_in_one_place():
         "config/pipeline.yaml")
 
     import yaml
-    raw = yaml.safe_load((ROOT / "config/pipeline.yaml").read_text())
+    raw = yaml.safe_load((ROOT / "config/pipeline.yaml").read_text(encoding="utf-8"))
     assert "test_command" in raw, "nothing declares test_command"
 
 
@@ -175,7 +175,7 @@ def test_a_test_command_with_leading_shell_assignments_is_probed_by_its_runner(t
     target = tmp_path / "repo"
     target.mkdir()
     subprocess.run(["git", "init", "-q", str(target)], check=True)
-    (target / "f").write_text("x")
+    (target / "f").write_text("x", encoding="utf-8")
     subprocess.run(["git", "-C", str(target), "add", "f"], check=True)
     subprocess.run(["git", "-C", str(target), "-c", "user.name=t", "-c", "user.email=t@t",
                     "commit", "-qm", "c"], check=True)

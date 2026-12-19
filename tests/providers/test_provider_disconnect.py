@@ -196,7 +196,7 @@ def test_turning_a_route_off_for_new_runs_is_not_a_disconnection(here):
 def test_the_marker_holds_no_secret(here):
     pk.save("anthropic", provider_standin.GOOD["anthropic"])
     accounts.disconnect("anthropic")
-    text = accounts._permissions_path().read_text()
+    text = accounts._permissions_path().read_text(encoding="utf-8")
     assert provider_standin.GOOD["anthropic"] not in text and "sk-" not in text
     data = json.loads(text)
     assert set(data["disconnected"]) == {"anthropic"} and data["disconnected"]["anthropic"] > 0
@@ -451,5 +451,5 @@ def test_an_unreadable_revocation_record_still_refuses_a_disconnected_key(here):
     assert credentials._revoked("ANTHROPIC_API_KEY", key) is True
     # The record exists but no longer parses: its revocations cannot be read, so
     # the key is treated as revoked (fail closed), not open.
-    accounts._permissions_path().write_text("{ this is not json")
+    accounts._permissions_path().write_text("{ this is not json", encoding="utf-8")
     assert credentials._revoked("ANTHROPIC_API_KEY", key) is True

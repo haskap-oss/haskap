@@ -5,10 +5,11 @@
 //   environment, input, output, exit status and every byte it writes elsewhere, in about a
 //   millisecond instead of tens. The Python scripts stay the reference: the binary acts only
 //   when the script it was given, and each module that script imports (risk_client.py,
-//   confine.py), is byte for byte the one it was built from (embedded below); otherwise, and
-//   for any script it does not implement, it becomes `/usr/bin/python3 -I <script> ARGS...`, so
-//   an edited script is never silently out of step. Implemented: pretooluse_hook.py,
-//   meter_hook.py, tool_shell.py, checked_shell.py and hook_check.py.
+//   unix_client.py, confine.py), is byte for byte the one it was built from (embedded below);
+//   otherwise, and for any script it does not implement, it becomes
+//   `/usr/bin/python3 -I <script> ARGS...`, so an edited script is never silently out of step.
+//   Implemented: pretooluse_hook.py, meter_hook.py, tool_shell.py, checked_shell.py and
+//   hook_check.py.
 //   `haskap-helper --version` says which Python's tables it carries;
 //   `haskap-helper --references` prints the SHA-256 of each embedded script, for Haskap's
 //   runners to check the binary against the checkout before choosing it

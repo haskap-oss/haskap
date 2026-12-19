@@ -155,7 +155,7 @@ def test_settings_have_no_strict_limits_and_no_web_search_section():
     assert "strict" not in v and "strict_line" not in v
     root = Path(routes.__file__).resolve().parents[3]
     assert not (root / "harness/ui/page/websearch.js").exists()
-    assert "drawWebSearchSettings" not in (root / "harness/ui/index.html").read_text()
+    assert "drawWebSearchSettings" not in (root / "harness/ui/index.html").read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------------------ the hook and its check
@@ -171,14 +171,20 @@ def _hook_path():
 def test_the_hook_blocks_on_an_error_of_its_own(tmp_path):
     here = tmp_path / "sid"
     here.mkdir()
-    os.chmod(here, 0o500)
+    if sys.platform == "win32":
+        # A folder's mode keeps nobody from writing in it on Windows: there the question's
+        # file is taken by a folder, so writing it fails.
+        (here / "ask-c1.json.tmp").mkdir()
+    else:
+        os.chmod(here, 0o500)
     try:
         p = subprocess.run([sys.executable, "-I", _hook_path(), str(tmp_path)],
                            input=json.dumps({"session_id": "sid", "tool_name": "webrun",
                                              "tool_use_id": "c1"}),
                            capture_output=True, text=True, timeout=30, check=False)
     finally:
-        os.chmod(here, 0o700)
+        if sys.platform != "win32":
+            os.chmod(here, 0o700)
     assert p.returncode == 2, (p.returncode, p.stderr)
     assert "search gate failed" in p.stderr and "not run" in p.stderr
 
@@ -186,33 +192,49 @@ def test_the_hook_blocks_on_an_error_of_its_own(tmp_path):
 # The start check passes Haskap's hook for both tool shapes and leaves nothing behind,
 # and fails a hook that cannot start or answers no with exit 0.
 def test_the_start_check_passes_haskaps_hook_and_fails_one_that_does_not_ask_or_block(tmp_path):
-    import shlex
-
     from harness.subscription import search_gate_check as sgc
 
-    ours = shlex.join([sys.executable, "-I", _hook_path(), str(tmp_path / "gate")])
-    assert sgc.check(ours, tmp_path / "gate", tool_name="webrun", id_key="tool_use_id") == ""
-    assert sgc.check(ours, tmp_path / "gate", tool_name="WebSearch", id_key="tool_call_id") == ""
+    # (Each command in the form a runtime gives it: a POSIX shell's, or on Windows cmd.exe's,
+    # as the Kimi Code CLI runs it, with the PATH that form is given; there the interpreter is
+    # the base one, since a hook's PATH holds no folder of Haskap's own environment's scripts.)
+    python = sys.executable
+    env = None
+    if sys.platform == "win32":
+        python = getattr(sys, "_base_executable", sys.executable)
+        env = sgc.cmd_env(python)
+
+    def command(argv):
+        return sgc.hook_command(argv)
+
+    ours = command([python, "-I", _hook_path(), str(tmp_path / "gate")])
+    assert sgc.check(ours, tmp_path / "gate", tool_name="webrun", id_key="tool_use_id",
+                     env=env) == ""
+    assert sgc.check(ours, tmp_path / "gate", tool_name="WebSearch", id_key="tool_call_id",
+                     env=env) == ""
     assert not list((tmp_path / "gate").iterdir()), "the check leaves nothing behind"
     # A hook that never asks (or cannot start).
     why = sgc.check("/nonexistent/python3 -I hook.py x", tmp_path / "gate", tool_name="webrun",
                     id_key="tool_use_id")
-    assert "could not be checked" in why and "nonexistent" in why
+    if sys.platform == "win32":
+        # (cmd.exe starts, and says it cannot find the program: the hook never asked.)
+        assert why.startswith("Haskap's search hook did not start or did not ask (exit 1"), why
+    else:
+        assert "could not be checked" in why and "nonexistent" in why
     # One that asks, then lets every search run whatever Haskap says.
     yes = tmp_path / "yes.py"
     with open(_hook_path(), encoding="utf-8") as fh:
         hook_text = fh.read()
     yes.write_text(hook_text.replace(
-        'return 0 if said == "allow" else _block', 'return 0 if said else _block'))
-    why = sgc.check(shlex.join([sys.executable, "-I", str(yes), str(tmp_path / "gate")]),
-                    tmp_path / "gate", tool_name="webrun", id_key="tool_use_id")
+        'return 0 if said == "allow" else _block', 'return 0 if said else _block'), encoding="utf-8")
+    why = sgc.check(command([python, "-I", str(yes), str(tmp_path / "gate")]),
+                    tmp_path / "gate", tool_name="webrun", id_key="tool_use_id", env=env)
     assert why == "Haskap's search hook answered no with exit 0, not 2"
 
 
 # Writes an ask file for call cid that is age seconds old.
 def _old_ask(here, cid: str, tool: str, age: float) -> None:
     ask = here / f"ask-{cid}.json"
-    ask.write_text(json.dumps({"tool_call_id": cid, "tool_name": tool, "tool_input": {}}))
+    ask.write_text(json.dumps({"tool_call_id": cid, "tool_name": tool, "tool_input": {}}), encoding="utf-8")
     t = time.time() - age
     os.utime(ask, (t, t))
 
@@ -245,6 +267,6 @@ def test_an_answer_too_late_for_the_hook_to_read_takes_no_search(tmp_path, runti
         time.sleep(0.02)
     stop.set()
     t.join(5)
-    assert (here / "answer-late").read_text() == search_cap.REFUSED_NOTE
-    assert (here / "answer-fresh").read_text() == "allow"
+    assert (here / "answer-late").read_text(encoding="utf-8") == search_cap.REFUSED_NOTE
+    assert (here / "answer-fresh").read_text(encoding="utf-8") == "allow"
     assert a.allowance.started == 1 and a._permitted == {"fresh"}

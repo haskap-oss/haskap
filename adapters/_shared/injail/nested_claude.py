@@ -16,8 +16,16 @@
 #   those of Matt Pocock Skills' claude-handoff (`claude --bg --name NAME -- PROMPT`: a fresh
 #   agent seeded with its handoff summary, run headless here to the end of its work, within the
 #   run and under its controls, its name said on stderr); any other is refused.
+#   On Windows it runs as Haskap's own Claude Code entry runs there: its shell its PowerShell
+#   tool beside Bash, both checked by the hook in the form PowerShell runs (HASKAP_NESTED_HOOK,
+#   which the broker writes), its grant kept out of what it starts by its own scrub
+#   (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB) and by the jail's launcher (HASKAP_CLIENT_PROGRAM,
+#   harness.runtime.windows_private); this process, which holds the grant too, is closed to the
+#   jail's other programs first (confine.protect_process), and Claude Code is started and waited
+#   for (Windows has no exec), its status this one's.
 # Used by: harness.entries.broker (a link to this file named `claude`, first on the host's
-#   PATH, for a pack with pack.clients ["claude-code"]). Standard library only.
+#   PATH, for a pack with pack.clients ["claude-code"]; on Windows a program of that name that
+#   runs it). Standard library only.
 
 import json
 import os
@@ -26,10 +34,19 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+WINDOWS = sys.platform == "win32"
+# Its shells: on Windows its PowerShell tool too, as Haskap's Claude Code entry's there.
+SHELLS = ("Bash", "PowerShell") if WINDOWS else ("Bash",)
 # The built-in tools it is allowed, as Haskap's Claude Code entry allows them (with Skill, for
 # the commands it is offered), and those it never has.
-TOOLS = ("Bash", "Read", "Edit", "Write", "MultiEdit", "Glob", "Grep", "LS", "NotebookEdit",
+TOOLS = (*SHELLS, "Read", "Edit", "Write", "MultiEdit", "Glob", "Grep", "LS", "NotebookEdit",
          "TodoWrite", "Agent", "Task", "Skill")
+# On Windows, the hook line the broker gives it (the form PowerShell runs), and Windows' own
+# variables a program there needs, kept beside the rest.
+HOOK_ENV = "HASKAP_NESTED_HOOK"
+WINDOWS_KEEP = ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "TEMP", "TMP",
+                "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES",
+                "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS")
 DENIED = ("WebSearch", "WebFetch")
 MAX_TURNS = "30"
 # The arguments taken: flags alone, and flags with a value.
@@ -115,6 +132,14 @@ def _commands_plugin(cwd: str, tmp: str):
 
 
 def main(argv: list[str]) -> int:
+    sys.path.insert(0, HERE)
+    if WINDOWS:
+        import confine
+
+        if not confine.protect_process():
+            sys.stderr.write("claude: Haskap could not close this process to the run's other "
+                             "programs; nothing was run\n")
+            return 65
     binary = os.environ.get("HASKAP_NESTED_CLAUDE", "")
     if not binary or not os.path.isfile(binary):
         sys.stderr.write("claude: Haskap's pinned Claude Code is not given to this run\n")
@@ -141,13 +166,23 @@ def main(argv: list[str]) -> int:
         sys.stderr.write("claude: this run has no grant for Anthropic's models (connect an "
                          "Anthropic key, or run on the Claude plan)\n")
         return 2
-    tmp = tempfile.mkdtemp(prefix="nested-claude-", dir=os.environ.get("TMPDIR") or None)
-    sys.path.insert(0, HERE)
-    import helper_bin
+    if WINDOWS:
+        hook = os.environ.get(HOOK_ENV, "")
+        if not hook:
+            sys.stderr.write("claude: Haskap's command check is not given to this run\n")
+            return 2
+    else:
+        import helper_bin
 
-    hook = helper_bin.command(os.path.join(HERE, "pretooluse_hook.py"), HERE)
-    settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
-        {"type": "command", "command": hook, "timeout": 120}]}]},
+        hook = helper_bin.command(os.path.join(HERE, "pretooluse_hook.py"), HERE)
+    if WINDOWS:
+        # A folder made private by Python's own mode names no AppContainer (confine's header).
+        tmp = confine.private_folder("nested-claude-", os.environ.get("TMPDIR") or None)
+    else:
+        tmp = tempfile.mkdtemp(prefix="nested-claude-", dir=os.environ.get("TMPDIR") or None)
+    settings = {"hooks": {"PreToolUse": [{"matcher": "|".join(SHELLS), "hooks": [
+        {"type": "command", "command": hook, "timeout": 120,
+         **({"shell": "powershell"} if WINDOWS else {})}]}]},
         "disableSkillShellExecution": True}
     plugin = _commands_plugin(os.getcwd(), tmp)
     try:
@@ -155,8 +190,8 @@ def main(argv: list[str]) -> int:
     except ValueError:
         quiet = {}
     keep = ("PATH", "LANG", "TERM", "TMPDIR", "HOME", "HASKAP_RISK_SOCKET", "SSL_CERT_FILE",
-            "NO_COLOR")
-    env = {k: v for k, v in os.environ.items() if k in keep}
+            "NO_COLOR", *(WINDOWS_KEEP if WINDOWS else ()))
+    env = {k: v for k, v in os.environ.items() if k.upper() in keep}
     env.update({str(k): str(v) for k, v in quiet.items()})
     config = os.path.join(tmp, "config")
     os.makedirs(config)
@@ -165,12 +200,26 @@ def main(argv: list[str]) -> int:
                 "HASKAP_NESTED_DEPTH": "1", "NO_PROXY": "127.0.0.1,localhost",
                 "no_proxy": "127.0.0.1,localhost",
                 **({"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"} if plugin else {})})
+    if WINDOWS:
+        # Its PowerShell tool, its own scrub of its grant from what it starts, and the jail's
+        # launcher told which program's children hold none of it.
+        env.update({"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1",
+                    "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1",
+                    "HASKAP_SHELL_TOOLS": json.dumps(list(SHELLS)),
+                    "HASKAP_CLIENT_PROGRAM": binary, "HASKAP_CLIENT_ONLY": "ANTHROPIC_API_KEY"})
     if not any(a.split("=", 1)[0] == "--max-turns" for a in args):
         args += ["--max-turns", MAX_TURNS]
     cmd = [binary, *args, "--setting-sources", "", "--settings", json.dumps(settings),
            "--strict-mcp-config", "--permission-mode", "dontAsk",
            "--allowedTools", ",".join(TOOLS), "--disallowedTools", ",".join(DENIED),
            *(["--plugin-dir", plugin] if plugin else [])]
+    if WINDOWS:
+        import subprocess
+
+        try:
+            return subprocess.call(cmd, env=env)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
     os.execve(binary, cmd, env)
     return 1
 

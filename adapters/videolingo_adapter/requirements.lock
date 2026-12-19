@@ -777,6 +777,13 @@ cmudict==1.1.3 \
     --hash=sha256:e4d421341bf9fa774bcded8e7d6c5d73a1bf8f88edbe129207713850abac4995 \
     --hash=sha256:f6c1cb9a2ffecef387bf1a1b93be6c61c91bc6f41714f183c3eb4d5b3e1ff5f6
     # via syllables
+colorama==0.4.6 ; sys_platform == 'win32' \
+    --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
+    --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
+    # via
+    #   tqdm
+    #   typer
+    #   wasabi
 confection==1.3.4 \
     --hash=sha256:560aebbeabaaeee369c54e21afc97953165b2166909ea81e14e341838f4b260d \
     --hash=sha256:6c2e1ae87de7d989a79bdb62977eb9c43c28fb3371f3462492667eb0520e6796
@@ -1304,7 +1311,7 @@ hf-gradio==0.4.1 \
     --hash=sha256:76b8cb8be6abe62d74c1ad2d35b42f0629db89aa9e1a8d033cecfe7c856eeab3 \
     --hash=sha256:a017d942618f0d495a58ee4563047fa04bef614c00e0cb789a9a6d0633cffa7b
     # via gradio
-hf-xet==1.8.0 \
+hf-xet==1.8.0 ; sys_platform != 'win32' \
     --hash=sha256:07a06d7481702616726c2d8578cfb00052a5b3f21beed6a674592bc837a10330 \
     --hash=sha256:10ed23b51dacf7917d64f335c25048deb470efa755e9989b218fc0531386138e \
     --hash=sha256:1ebaf248c9bef8bb0c9d1d8d71db1fdf0cac14f922cc7a936a81adbf12eb5f01 \
@@ -4010,6 +4017,26 @@ sphn==0.2.1 ; platform_machine == 'x86_64' and sys_platform == 'linux' \
     # via
     #   --override overrides.txt
     #   demucs
+sphn==0.2.1 ; sys_platform == 'win32' \
+    --hash=sha256:045bd18f2892dc686352b4cefe78f09204ee655c3b3604f91b346289b1686b9f \
+    --hash=sha256:051458b6ab24a0c39d53b3ffe2ea83f675ae9fcc443591570caad3552fae4a78 \
+    --hash=sha256:27527d82ae2db9fbd8b7cbd787160e5d8002d385c785d217bd1c6fed32c37b06 \
+    --hash=sha256:3b19b1fece67d979d84080458bed545d1f55ddc5abac6ca5deae2672a184c7fe \
+    --hash=sha256:5d5c715216f36f070115b69de220e918cd7da25f01a02e20a3dc0517d4942101 \
+    --hash=sha256:6fc651ba2875f609b0d8d0c4af37e60c94baa21a3b52145ef018fd3cd1384f9f \
+    --hash=sha256:8903d581e0bf93efd777e042e414a364c7ea804f9864692d3af6599c315ff192 \
+    --hash=sha256:89f6bf23116b800597b6675ce42ded47634f7478b7f73ed9aa3e402ca6d706d7 \
+    --hash=sha256:8d599963b95f091fd68fbb46596ac27ef3e54f8dbbce88bd2bb25c8b078a9f06 \
+    --hash=sha256:9a95d6c546555d30a15ed3f733abaee02575296313e7fa4b9d2dda24422ecc12 \
+    --hash=sha256:a2238bcb66c21322ddc4a9308d7fbd4903175951ee4357cad8056c5e371e447f \
+    --hash=sha256:a793040472e4039fd05ae4d33c75c3f51eea75f94cafc9e54a4ea4cf6df480d7 \
+    --hash=sha256:ce0caa7858a5e41cd66fcfae7a034877512f12fbb838d3b54662020b97895569 \
+    --hash=sha256:ced0ed1b8fb05643d04166707bfb27521d9642b191e1fec75a4c7f6d279aa137 \
+    --hash=sha256:f2a574447760f5fd32e4764654350d9c5a67cfd4cd6e390b298a8f854dbc3d23 \
+    --hash=sha256:fb9b2fab6a89df7e7d8be733bc656a00a99e550ac01fa7c877a3154b2bd891b9
+    # via
+    #   --override overrides.txt
+    #   demucs
 srsly==2.5.5 \
     --hash=sha256:0053e74e1bd8a68e09c851260942c4b9f11888edf7fccb6a82a680a9df2b4c24 \
     --hash=sha256:08567b7af2eae6ec093b1d18a211e69653082f9cc7a65846f8c7160edd221ff3 \
@@ -4245,17 +4272,33 @@ torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.8.0%2Bcpu-cp312-cp312-ma
     #   silero-vad
     #   torchaudio
     #   torchvision
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.8.0%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == 'win32' \
+    --hash=sha256:2be20b2c05a0cce10430cc25f32b689259640d273232b2de357c35729132256d
+    # via
+    #   -r requirements.in
+    #   accelerate
+    #   demucs
+    #   julius
+    #   silero-vad
+    #   torchaudio
+    #   torchvision
 torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.8.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; platform_machine == 'x86_64' and sys_platform == 'linux' \
     --hash=sha256:9377faee65a290578280ac7f4884c3586253dac2ca28c60f458ff6efe86a6b05
     # via -r requirements.in
 torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.8.0-cp312-cp312-manylinux_2_28_aarch64.whl ; platform_machine == 'aarch64' and sys_platform == 'linux' \
     --hash=sha256:862e2e40bf09d865e5df080a84c1a39bbcef40e43140f4b1737eb3a389d3b38f
     # via -r requirements.in
+torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.8.0%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == 'win32' \
+    --hash=sha256:9b302192b570657c1cc787a4d487ae4bbb7f2aab1c01b1fcc46757e7f86f391e
+    # via -r requirements.in
 torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.23.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; platform_machine == 'x86_64' and sys_platform == 'linux' \
     --hash=sha256:ae459d4509d3b837b978dc6c66106601f916b6d2cda75c137e3f5f48324ce1da
     # via -r requirements.in
 torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.23.0-cp312-cp312-manylinux_2_28_aarch64.whl ; platform_machine == 'aarch64' and sys_platform == 'linux' \
     --hash=sha256:6dd7c4d329a0e03157803031bc856220c6155ef08c26d4f5bbac938acecf0948
+    # via -r requirements.in
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.23.0%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == 'win32' \
+    --hash=sha256:a651ccc540cf4c87eb988730c59c2220c52b57adc276f044e7efb9830fa65a1d
     # via -r requirements.in
 tqdm==4.70.1 \
     --hash=sha256:c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73 \

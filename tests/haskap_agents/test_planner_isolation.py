@@ -78,7 +78,7 @@ class _Provider(Scripted):
 def _files(att_id: str, text: str) -> dict:
     def copy(place: Path) -> None:
         (place / att_id).mkdir(parents=True)
-        (place / att_id / "notes.txt").write_text(text)
+        (place / att_id / "notes.txt").write_text(text, encoding="utf-8")
 
     return {"files": [{"id": att_id, "name": "notes.txt", "kind": "text",
                        "path": f"@attachments/{att_id}/notes.txt", "picture": ""}],
@@ -185,7 +185,7 @@ def test_another_conversations_records_never_reach_the_planners_provider(world):
     pa, pb = tmp / "project-a", tmp / "project-b"
     pa.mkdir()
     pb.mkdir()
-    (pb / "billing.py").write_text("x = 1\n")
+    (pb / "billing.py").write_text("x = 1\n", encoding="utf-8")
     # B's project has a fact of its own (the positive control for memory).
     assert world["db"].put(Fact(
         project=memory.project_key(str(pb)), kind="remembered", key="remembered:b",
@@ -206,7 +206,7 @@ def test_another_conversations_records_never_reach_the_planners_provider(world):
     assert a_requests >= 1 and A_REQ in json.dumps(srv.seen[0]["body"])
     a_paths = [root / f"{va['id']}.json", a.files_place(), a.place()]
     a_file = a.files_place() / A_FILE / "notes.txt"
-    assert a_file.read_text() == A_ATT and any(a.place().rglob("*")), "A left no records"
+    assert a_file.read_text(encoding="utf-8") == A_ATT and any(a.place().rglob("*")), "A left no records"
 
     # ---- conversation B, in another project, reading its own file and then trying A's
     for r in srv.replies:
@@ -243,7 +243,7 @@ def test_another_conversations_records_never_reach_the_planners_provider(world):
         assert "attached file" in json.dumps(r) and A_ATT not in json.dumps(r), r
     # B's proxy records carry nothing of A either.
     for f in b.place().glob("*.jsonl"):
-        text = f.read_text()
+        text = f.read_text(encoding="utf-8")
         assert not [m for m in A_MARKERS if m in text], f
 
     # Nothing B's sandboxes can read is any of A's records, the conversations folder, the

@@ -12,13 +12,13 @@
 from __future__ import annotations
 
 import json
-import socket
 import threading
 import time
 from pathlib import Path
 
 import pytest
 
+from harness.runtime import winsock_unix
 from harness.subscription import (
     broker,
     classify,
@@ -39,9 +39,7 @@ class Tools:
     def __init__(self, where: Path):
         self.path = where / "haskap-tools-cop12345.sock"
         self.calls: list[dict] = []
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.bind(str(self.path))
-        self.sock.listen(4)
+        self.sock = winsock_unix.unix_listen(str(self.path), 4)
         threading.Thread(target=self._serve, daemon=True).start()
 
     def _serve(self):
@@ -445,3 +443,32 @@ def test_disconnect_signs_the_cli_out(copilot):
     assert not (copilot_cli.config_home() / "config.json").exists()
     assert copilot_signin.account() is None
     assert accounts.routes()["copilot"].state == "not_connected"
+
+
+# ---------------------------------------------------------------- Windows
+
+# The CLI's module loader looks at every folder above its files, the drive's root included: its
+# sandbox lists them (on Windows, where a container may see neither C:\\ nor C:\\Users, through
+# the way-down tree), with no setting an administrator makes; the entry's runs too.
+def test_its_sandbox_lists_the_folders_above_its_files(monkeypatch, tmp_path):
+    from harness.entries import registry
+    from harness.runtime import jail
+
+    seen = []
+    monkeypatch.setattr(jail, "argv", lambda layout, inner, missing: seen.append(layout) or [])
+    copilot_cli.jail_argv(["copilot"], ro=[], workdir=tmp_path)
+    assert seen[0].ways_down is True
+    assert registry.get("copilot-cli").manifest.sandbox.windows_lists_above is True
+
+
+# Its way out on Windows is a gate to GitHub's own hosts alone, and its proxy is that gate's;
+# a local-only process gets none, and nowhere else is one made.
+def test_on_windows_its_way_out_is_a_gate_to_githubs_hosts(monkeypatch):
+    assert all(h == "github.com" or h.endswith((".github.com", ".githubcopilot.com",
+                                                ".githubusercontent.com"))
+               for h in copilot_cli.HOSTS)
+    monkeypatch.setattr(copilot_cli.sys, "platform", "linux")
+    assert copilot_cli.windows_way() is None
+    monkeypatch.setattr(copilot_cli.sys, "platform", "win32")
+    monkeypatch.setenv("HASKAP_LOCAL_ONLY", "1")
+    assert copilot_cli.windows_way() is None

@@ -1,6 +1,11 @@
 # harness/machines/vm_session.py
 # Purpose: One run of a catalog entry in this Mac's Linux VM (harness.machines.local_vm), for
-#   an entry macOS cannot hold natively (local_vm.reason). The run itself stays on the Mac
+#   an entry macOS cannot hold natively (local_vm.reason), or in this PC's Linux VM on Windows
+#   (harness.machines.windows_vm, for an entry that runs Linux containers: windows_vm.reason),
+#   the same way: on Windows each path of the run is the guest's form of it
+#   (windows_vm.guest_path: C:\Users\x at /hx/c/Users/x), the context, plan and launch
+#   crossing with their paths given in it, and the SSH session is Haskap's own link
+#   (harness.machines.vm_link) over wsl.exe or the QEMU guest's SSH. The run itself stays on the Mac
 #   (harness.entries.run: its grants on the model proxy, the command check, the person's
 #   answers, its records, its outputs' checks); only what must be Linux happens in the guest,
 #   by Haskap's own Linux code there (harness.machines.vm_guest):
@@ -22,8 +27,8 @@
 #   which dials home over the same SSH session (harness.entries.inbound.serve_machine_bridge).
 #   Not given in the VM yet, each refused before anything starts: any other plan's own sign-in
 #   in the sandbox, agents in jails of their own, a caller's own runner.
-# Used by: harness.entries.run (run_entry on a Mac), tests/machines/test_local_vm.py,
-#   scripts/macos_vm_smoke.py.
+# Used by: harness.entries.run (run_entry on a Mac or Windows), tests/machines/test_local_vm.py,
+#   tests/machines/test_windows_vm.py, scripts/macos_vm_smoke.py.
 
 from __future__ import annotations
 
@@ -33,6 +38,7 @@ import os
 import shlex
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import uuid
@@ -51,21 +57,62 @@ class VmRefused(ValueError):
     pass
 
 
+# Returns: This computer's Linux VM module: the Mac's (local_vm) or Windows' (windows_vm).
+def vm():
+    if sys.platform == "win32":
+        from harness.machines import windows_vm
+
+        return windows_vm
+    return local_vm
+
+
+# Returns: The VM's name in a sentence ("this Mac's Linux VM", "this PC's Linux VM").
+def name() -> str:
+    return "this PC's Linux VM" if sys.platform == "win32" else "this Mac's Linux VM"
+
+
+# Returns: Where path ``p`` of this computer is in the guest (the same path on a Mac).
+def there(p) -> str:
+    return vm().guest_path(p) if sys.platform == "win32" else str(p)
+
+
+# Returns: ``data`` with this computer's paths in it given as the guest's (as it is on a Mac).
+def guest_data(data):
+    return vm().guest_data(data) if sys.platform == "win32" else data
+
+
+# Returns: The guest's ``plan`` with the paths of its places (each a Path) given as this
+#   computer's (the same plan on a Mac); a path only the guest has keeps its guest form.
+def host_plan(plan):
+    if sys.platform != "win32":
+        return plan
+    import dataclasses
+
+    here = vm().host_path
+    conv = lambda xs: tuple(Path(here(str(x).replace(os.sep, "/"))) for x in xs)
+    one = lambda x: Path(here(str(x).replace(os.sep, "/"))) if x is not None else None
+    return dataclasses.replace(
+        plan, chdir=one(plan.chdir), ro=conv(plan.ro), rw=conv(plan.rw),
+        hidden=conv(plan.hidden), sealed=conv(plan.sealed),
+        browser_uploads=conv(plan.browser_uploads),
+        offered_skills=one(plan.offered_skills), login_shell=one(plan.login_shell))
+
+
 # harness.entries.remote's transport to the guest: each command one SSH command there.
 class SshTransport:
 
     def run(self, command: str, *, stdin=None, stdout=None,
             timeout: float = remote.COMMAND_TIMEOUT) -> subprocess.CompletedProcess:
         if isinstance(stdin, bytes) or stdin is None:
-            return local_vm.run(command, input=stdin, stdout=stdout, timeout=timeout,
-                                binary=True)
-        return local_vm.run(command, stdin=stdin, stdout=stdout, timeout=timeout, binary=True)
+            return vm().run(command, input=stdin, stdout=stdout, timeout=timeout,
+                            binary=True)
+        return vm().run(command, stdin=stdin, stdout=stdout, timeout=timeout, binary=True)
 
 
 # Returns: Why entry ``m`` (and its skill pack's manifest ``pack``, or None) runs in the VM on
-#   this Mac ("" when it runs natively).
+#   this computer ("" when it runs natively).
 def wanted(m, pack=None) -> str:
-    return local_vm.reason(m) or (local_vm.reason(pack) if pack is not None else "")
+    return vm().reason(m) or (vm().reason(pack) if pack is not None else "")
 
 
 # One run in the VM. ``transport`` and ``popen`` stand in for SSH in tests.
@@ -76,8 +123,7 @@ class Session:
         self.m = remote.Machine(self.t)
         self.popen = popen or self._popen
         # The guest command prefix (Haskap's environment there) and its Python.
-        self.guest = guest if guest is not None else (
-            local_vm.guest_env() + local_vm.guest_python())
+        self.guest = guest if guest is not None else (vm().guest_env() + vm().guest_python())
         self.places: list[Path] = []
         self.id = uuid.uuid4().hex[:10]
         self._ssh: subprocess.Popen | None = None
@@ -88,7 +134,7 @@ class Session:
     @staticmethod
     def _popen(argv: list[str]) -> subprocess.Popen:
         return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, env=local_vm.subprocess_env())
+                                stderr=subprocess.PIPE, env=vm().subprocess_env())
 
     def _guest(self, *args: str, input: bytes | None = None,
                timeout: float = remote.COMMAND_TIMEOUT) -> dict:
@@ -115,13 +161,13 @@ class Session:
         if not got:
             if said:
                 said({"event": "adapter_control", "control": "vm_install",
-                      "reason": f"installing {entry.manifest.name} in this Mac's Linux VM "
+                      "reason": f"installing {entry.manifest.name} in {name()} "
                                 "(the first run there)"})
             got = self._guest("installed", entry.id, "--install",
                               timeout=INSTALL_TIMEOUT).get("installed")
         if not got:
-            raise VmRefused(f"{entry.manifest.name} could not be installed as pinned in this "
-                            "Mac's Linux VM")
+            raise VmRefused(f"{entry.manifest.name} could not be installed as pinned in "
+                            f"{name()}")
         return Path(got)
 
     # Ships ``paths`` (folders or files here) to the same paths in the guest, each replaced
@@ -131,8 +177,8 @@ class Session:
             if not os.path.lexists(p):
                 continue
             digest = tree_digest(p)
-            if self.m._agent("have", digest, str(p), ok=(0, 3, 4)).returncode != 0:
-                self.m._ship(p, digest, str(p))
+            if self.m._agent("have", digest, there(p), ok=(0, 3, 4)).returncode != 0:
+                self.m._ship(p, digest, there(p))
 
     # Brings ``paths`` back from the guest and makes each place here what it is there.
     # Errors: remote.RemoteRefused for an archive that is unsafe or could not be fetched.
@@ -141,7 +187,7 @@ class Session:
         if not paths:
             return
         with tempfile.TemporaryDirectory(prefix="hx-vm-back-", dir=remote.spool_dir()) as d:
-            self.m.fetch([str(p) for p in paths], Path(d))
+            self.m.fetch([there(p) for p in paths], Path(d))
             for i, here in enumerate(paths):
                 got = Path(d) / str(i)
                 if os.path.lexists(got):
@@ -159,14 +205,14 @@ class Session:
                                for w in self.places)
         self.push([*self.places,
                    *(p for p in (*ctx.inputs.values(), *extra) if p and not inside(p))])
-        got = self._guest("prepare",
-                          input=json.dumps(vm_guest.context_data(ctx)).encode() + b"\n")
+        got = self._guest("prepare", input=json.dumps(
+            guest_data(vm_guest.context_data(ctx))).encode() + b"\n")
         if got.get("refused"):
             raise ValueError(str(got["refused"]))
-        plan = vm_guest.plan_from(got["plan"])
+        plan = host_plan(vm_guest.plan_from(got["plan"]))
         if plan.agent_jails:
             raise VmRefused("its agents each run in a jail of their own, which Haskap does not "
-                            "give in this Mac's Linux VM yet")
+                            f"give in {name()} yet")
         self.pull(self.places)
         return plan
 
@@ -179,30 +225,33 @@ class Session:
     def broker(self, request: dict, tmp: Path) -> str:
         if request.get("signin"):
             raise VmRefused("it uses the plan's own sign-in in its sandbox, which never leaves "
-                            "this Mac, so it cannot run in the Linux VM on this connection")
+                            "this computer, so it cannot run in the Linux VM on this connection")
         if request.get("agents_socket"):
             raise VmRefused("its agents each run in a jail of their own, which Haskap does not "
-                            "give in this Mac's Linux VM yet")
+                            f"give in {name()} yet")
         socks, folders = _sockets_and_folders(request, Path(tmp))
         self._record = str(request.get("exec_record") or "")
         tmp = Path(tmp)
         self.push([*self.places, *(f for f in folders
                                    if not any(f == w or w in f.parents for w in self.places))])
-        there = f"/tmp/hx-vm-{self.id}"
-        dirs = sorted({str(Path(s).parent) for s in socks}
-                      | ({str(Path(self._record).parent)} if self._record else set())
-                      | {there, str(tmp)})
-        self._made = [there]
+        own = f"/tmp/hx-vm-{self.id}"
+        dirs = sorted({there(Path(s).parent) for s in socks}
+                      | ({there(Path(self._record).parent)} if self._record else set())
+                      | {own, there(tmp)})
+        self._made = [own]
         self.m.sh("mkdir -p -m 700 -- " + " ".join(shlex.quote(d) for d in dirs))
-        fd, name = tempfile.mkstemp(prefix="hxvm-", suffix=".sock", dir=str(tmp))
+        fd, sock_name = tempfile.mkstemp(prefix="hxvm-", suffix=".sock", dir=str(tmp))
         os.close(fd)
-        os.unlink(name)
-        self._local_sock = Path(name)
-        conf = {"socket": f"{there}/broker.sock", "private_tmp": str(tmp),
-                "writable": [str(p) for p in self.places]}
-        argv = local_vm.ssh_argv(
+        os.unlink(sock_name)
+        self._local_sock = Path(sock_name)
+        conf = {"socket": f"{own}/broker.sock", "private_tmp": there(tmp),
+                "writable": [there(p) for p in self.places]}
+        if sys.platform == "win32":
+            # (The launch goes to the broker there as it is now: with the guest's paths.)
+            request.update(guest_data(dict(request)))
+        argv = vm().ssh_argv(
             f"{self.guest} -m harness.machines.vm_guest broker",
-            local=((name, conf["socket"]),), reverse=tuple((s, s) for s in socks))
+            local=((sock_name, conf["socket"]),), reverse=tuple((there(s), s) for s in socks))
         self._ssh = self.popen(argv)
         self._ssh.stdin.write(json.dumps(conf).encode() + b"\n")
         self._ssh.stdin.flush()
@@ -218,7 +267,7 @@ class Session:
             last = err.decode("utf-8", "replace").strip().splitlines()[-1:]
             raise VmRefused("Haskap's broker did not start in the Linux VM"
                             + (f": {last[0][:300]}" if last else ""))
-        return name
+        return sock_name
 
     # After the entry ended: brings its places (and the exec check's record) back here.
     # Returns: "" or what could not be brought back.
@@ -228,7 +277,7 @@ class Session:
             if self._record:
                 with tempfile.TemporaryDirectory(prefix="hx-vm-rec-",
                                                  dir=remote.spool_dir()) as d:
-                    self.m.fetch([self._record], Path(d))
+                    self.m.fetch([there(self._record)], Path(d))
                     got = Path(d) / "0"
                     if got.is_file():
                         with open(self._record, "ab") as out:
@@ -251,10 +300,15 @@ class Session:
         if self._local_sock is not None:
             with contextlib.suppress(OSError):
                 self._local_sock.unlink()
-        gone = [*self._made, *(str(p) for p in self.places)]
+        gone = [*self._made, *(there(p) for p in self.places)]
         if gone:
             with contextlib.suppress(Exception):
                 self.m.sh("rm -rf -- " + " ".join(shlex.quote(g) for g in gone))
+
+
+# Windows marks a Unix socket's file with this reparse tag (IO_REPARSE_TAG_AF_UNIX); its
+#   stat mode says no socket.
+_AF_UNIX_TAG = 0x80000023
 
 
 # Returns: (the Unix sockets ``request`` names that exist here; the folders it names in the
@@ -268,10 +322,11 @@ def _sockets_and_folders(request: dict, tmp: Path) -> tuple[list[str], list[Path
             continue
         real = str(Path(tmp) / v[len("/tmp/"):]) if v.startswith("/tmp/") else v
         try:
-            mode = os.stat(real).st_mode
+            st = os.lstat(real) if sys.platform == "win32" else os.stat(real)
         except OSError:
             continue
-        if stat.S_ISSOCK(mode):
+        mode = st.st_mode
+        if stat.S_ISSOCK(mode) or getattr(st, "st_reparse_tag", 0) == _AF_UNIX_TAG:
             socks.append(real)
         elif stat.S_ISDIR(mode) and key in ("intercept_dir", "skills_dir"):
             folders.append(Path(real))
@@ -283,7 +338,7 @@ def _sockets_and_folders(request: dict, tmp: Path) -> tuple[list[str], list[Path
 @contextlib.contextmanager
 def open_session(**kw):
     try:
-        with local_vm.use():
+        with vm().use():
             s = Session(**kw)
             try:
                 yield s

@@ -5,7 +5,8 @@
 #   jail), it installs grant_guard.confine_others(), so every program such a process starts
 #   without the grant (its code execution's kernel, its browser code's harness, a terminal
 #   command, an MCP server) runs in a Landlock domain of its own and cannot read a holder's
-#   /proc environ or memory. A process without the grant (a command's own Python, its kernel)
+#   /proc environ or memory (on Windows each holder is closed to them, and such a program is
+#   given none of the run's other grants either). A process without the grant (a command's own Python, its kernel)
 #   is left as it is. Hermes Agent's own files are never changed.
 # Used by: adapters/hermes_agent_adapter/runner.py (PYTHONPATH). Standard library only.
 
@@ -24,7 +25,8 @@ def _guard() -> None:
         sys.path.append(shared)
     import grant_guard
 
-    grant_guard.confine_others()
+    # (Its search's address holds the run's search grant.)
+    grant_guard.confine_others(also=("SEARXNG_URL",))
 
 
 _guard()

@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 
 import pytest
@@ -182,11 +183,12 @@ def test_the_cache_holds_no_secret_and_an_unknown_reason_is_refused(sites):
     with pytest.raises(ValueError):
         catalog_refresh.refresh(why="sometimes")
     catalog_refresh.refresh(why="user")
-    text = catalog_refresh._path().read_text()
+    text = catalog_refresh._path().read_text(encoding="utf-8")
     for key in (provider_standin.GOOD["openai"], provider_standin.GOOD["anthropic"],
                 kimi_standin.PLATFORM_KEY, zai_standin.CODING_KEY):
         assert key not in text
-    assert oct(catalog_refresh._path().stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct(catalog_refresh._path().stat().st_mode & 0o777) == "0o600"
 
 
 # ------------------------------------------------------------------ the two subscription lists

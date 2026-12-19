@@ -66,15 +66,15 @@ def _plan(tmp_path: Path, task: str = "", target: str | None = None, *, point: i
     inst = tmp_path / "inst"
     for rel in (runner.NODE, runner.BROWSER, runner.LHCI):
         (inst / rel).parent.mkdir(parents=True, exist_ok=True)
-        (inst / rel).write_text("")
+        (inst / rel).write_text("", encoding="utf-8")
     if ws is None:
         ws = tmp_path / "site"
         ws.mkdir(exist_ok=True)
-        (ws / "index.html").write_text(GOOD)
-    (tmp_path / "task.md").write_text(task)
+        (ws / "index.html").write_text(GOOD, encoding="utf-8")
+    (tmp_path / "task.md").write_text(task, encoding="utf-8")
     inputs = {"task": tmp_path / "task.md"}
     if target is not None:
-        (tmp_path / "target.txt").write_text(target)
+        (tmp_path / "target.txt").write_text(target, encoding="utf-8")
         inputs["target"] = tmp_path / "target.txt"
     ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[point], install_dir=inst,
                      workspace=ws, outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
@@ -179,7 +179,7 @@ def test_its_github_status_checks_need_an_upload_a_repository_and_an_account(
         tmp_path, monkeypatch):
     ws = tmp_path / "site"
     ws.mkdir()
-    (ws / "index.html").write_text(GOOD)
+    (ws / "index.html").write_text(GOOD, encoding="utf-8")
     server = {"LHCI_SERVER_BASE_URL": "https://lhci.example.org", "LHCI_TOKEN": "build"}
     monkeypatch.setattr(accounts, "env_for", lambda _m: dict(server))
     with pytest.raises(ValueError, match="git repository"):
@@ -251,7 +251,7 @@ def test_its_github_status_checks_need_an_upload_a_repository_and_an_account(
 def _collected(work: Path, results: list[dict]) -> None:
     d = work / ".lighthouseci"
     d.mkdir(parents=True)
-    (d / "assertion-results.json").write_text(json.dumps(results))
+    (d / "assertion-results.json").write_text(json.dumps(results), encoding="utf-8")
 
 
 class _Asked:
@@ -273,7 +273,7 @@ def test_the_person_is_shown_each_status_and_only_a_yes_gives_its_token(
     shim = _shim()
     ws = tmp_path / "site"
     ws.mkdir()
-    (ws / "index.html").write_text(GOOD)
+    (ws / "index.html").write_text(GOOD, encoding="utf-8")
     commit = _repo(ws)
     work, out = tmp_path / "work", tmp_path / "out"
     _collected(work, [
@@ -301,7 +301,7 @@ def test_the_person_is_shown_each_status_and_only_a_yes_gives_its_token(
     else:
         assert given == {"LHCI_GITHUB_APP_TOKEN": "app-secret",
                          "--githubAppUrl": runner.GITHUB_APP_URL}
-    record = json.loads((out / "upload" / "github-status.json").read_text())
+    record = json.loads((out / "upload" / "github-status.json").read_text(encoding="utf-8"))
     assert record["decision"] == decision and record["repository"] == "octo-org/berries"
     assert record["commit"] == commit and len(record["statuses"]) == 2
     assert "secret" not in json.dumps(record)
@@ -324,7 +324,7 @@ def test_its_github_enterprise_status_checks_are_asked_on_the_servers_repository
     shim = _shim()
     ws = tmp_path / "site"
     ws.mkdir()
-    (ws / "index.html").write_text(GOOD)
+    (ws / "index.html").write_text(GOOD, encoding="utf-8")
     commit = _repo(ws, remote=remote)
     work, out = tmp_path / "work", tmp_path / "out"
     _collected(work, [{"url": "http://127.0.0.1:3000/", "level": "error", "passed": False}])
@@ -336,7 +336,7 @@ def test_its_github_enterprise_status_checks_are_asked_on_the_servers_repository
                                    github_api=api, github_host="ghe.corp.internal",
                                    github_app_url=runner.GITHUB_APP_URL)
     given = shim.confirm_github(args)
-    record = json.loads((out / "upload" / "github-status.json").read_text())
+    record = json.loads((out / "upload" / "github-status.json").read_text(encoding="utf-8"))
     if not slug:
         assert given == {} and asked.questions == []
         assert record["decision"] == "no GitHub repository"
@@ -353,7 +353,7 @@ def test_no_question_without_a_github_origin_and_no_secret_reaches_its_browser(
     shim = _shim()
     ws = tmp_path / "site"
     ws.mkdir()
-    (ws / "index.html").write_text(GOOD)
+    (ws / "index.html").write_text(GOOD, encoding="utf-8")
     _repo(ws, remote="https://gitlab.example.org/me/site.git")
     _collected(tmp_path / "work", [{"url": "http://a/", "level": "error", "passed": False}])
     monkeypatch.setenv("HASKAP_LHCI_GITHUB_TOKEN", "gh-secret")
@@ -363,7 +363,7 @@ def test_no_question_without_a_github_origin_and_no_secret_reaches_its_browser(
                                    out=tmp_path / "out", github_api="https://api.github.com",
                                    github_app_url="")
     assert shim.confirm_github(args) == {} and asked.questions == []
-    assert json.loads((tmp_path / "out" / "upload" / "github-status.json").read_text())[
+    assert json.loads((tmp_path / "out" / "upload" / "github-status.json").read_text(encoding="utf-8"))[
         "decision"] == "no GitHub repository"
     monkeypatch.setenv("LHCI_TOKEN", "build")
     assert not set(shim.quiet_env()) & set(shim.SECRETS)
@@ -456,7 +456,7 @@ def lhci_server(tmp_path):
             except OSError:
                 time.sleep(0.2)
         else:
-            raise AssertionError((tmp_path / "lhci-server.log").read_text())
+            raise AssertionError((tmp_path / "lhci-server.log").read_text(encoding="utf-8"))
         req = urllib.request.Request(
             f"http://127.0.0.1:{port}/v1/projects", method="POST",
             data=json.dumps({"name": "berries", "externalUrl": "", "baseBranch": "main",
@@ -530,15 +530,15 @@ def test_it_checks_the_persons_app_uploads_to_their_server_and_posts_on_their_ye
         "LHCI_SERVER_BASE_URL": url, "LHCI_TOKEN": project["token"], "GH_TOKEN": "gh-secret"})
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "README.md").write_text("The berries app.\n")
+    (ws / "README.md").write_text("The berries app.\n", encoding="utf-8")
     commit = _repo(ws)
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     task = tmp_path / "task.md"
     task.write_text("lhci-collect: --settings.onlyCategories=accessibility\n"
-                    "lhci-upload: --target=lhci\ngithub-status: account\n")
+                    "lhci-upload: --target=lhci\ngithub-status: account\n", encoding="utf-8")
     target = tmp_path / "target.txt"
-    target.write_text(f"http://127.0.0.1:{app.server_address[1]}/shop\n")
+    target.write_text(f"http://127.0.0.1:{app.server_address[1]}/shop\n", encoding="utf-8")
 
     class Checker:
         def __init__(self) -> None:
@@ -565,11 +565,11 @@ def test_it_checks_the_persons_app_uploads_to_their_server_and_posts_on_their_ye
         app.shutdown()
         gh.shutdown()
     out = tmp_path / "out"
-    log = (out / "upload" / "upload.log").read_text() if (out / "upload" / "upload.log") \
+    log = (out / "upload" / "upload.log").read_text(encoding="utf-8") if (out / "upload" / "upload.log") \
         .is_file() else ""
     assert outcome.status == "completed", (outcome, log)
     # The person's app was the page it checked.
-    pages = json.loads((out / "lighthouse.json").read_text())["pages"]
+    pages = json.loads((out / "lighthouse.json").read_text(encoding="utf-8"))["pages"]
     assert [p["page"] for p in pages] == ["shop"], pages
     assert "/shop" in _App.paths
     # Its build is on their server, on its own port.
@@ -646,13 +646,13 @@ def test_it_posts_on_the_persons_github_enterprise_server_on_their_yes(tmp_path,
         "GH_PORT": str(port), "GH_ENTERPRISE_TOKEN": "ghe-secret"})
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "index.html").write_text(GOOD)
+    (ws / "index.html").write_text(GOOD, encoding="utf-8")
     commit = _repo(ws, remote=f"https://{name}:{port}/octo-org/berries.git")
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     task = tmp_path / "task.md"
     task.write_text("lhci-collect: --settings.onlyCategories=accessibility\n"
-                    "lhci-upload: --target=lhci\ngithub-status: enterprise\n")
+                    "lhci-upload: --target=lhci\ngithub-status: enterprise\n", encoding="utf-8")
 
     class Checker:
         def __init__(self) -> None:
@@ -678,7 +678,7 @@ def test_it_posts_on_the_persons_github_enterprise_server_on_their_yes(tmp_path,
         shutil.rmtree(ptmp, ignore_errors=True)
         gh.shutdown()
     out = tmp_path / "out"
-    log = (out / "upload" / "upload.log").read_text() if (out / "upload" / "upload.log") \
+    log = (out / "upload" / "upload.log").read_text(encoding="utf-8") if (out / "upload" / "upload.log") \
         .is_file() else ""
     assert outcome.status == "completed", (outcome, log)
     [q] = answered

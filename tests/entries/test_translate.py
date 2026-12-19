@@ -82,12 +82,14 @@ def test_the_proxy_translates_an_entrys_responses_request_for_openrouter(service
 
 # A local model's server speaks Chat Completions too, so Codex is translated there as well.
 @pytest.mark.parametrize("connection,ok", [("openrouter", True), ("local", True)])
-def test_translation_is_offered_on_openrouter_and_a_local_model(connection, ok):
-    from harness.entries import registry, support
+def test_translation_is_offered_on_openrouter_and_a_local_model(connection, ok, monkeypatch):
+    from harness.entries import install, registry, support
 
     e = registry.entries().get("codex")
     if e is None:
         pytest.skip("Codex is not listed in this checkout")
+    # (Codex's entry runs on Linux and macOS: on one of them, the connection is what decides.)
+    monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     assert (support.refusal(e.manifest, connection) == "") is ok
 
 

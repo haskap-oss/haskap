@@ -84,7 +84,7 @@ def test_the_index_is_rebuilt_only_for_what_changed(tmp_path):
     e = StandIn()
     ts.search("secrets", embed=e, skills=LIB, index=where)
     assert len(e.docs) == len(LIB) and where.is_file()
-    stored = json.loads(where.read_text())
+    stored = json.loads(where.read_text(encoding="utf-8"))
     assert stored["model"] == "stand-in@1" and set(stored["rows"]) == {s.id for s in LIB}
     assert stored["rows"]["games/tower-defense"]["pinned"] == "a" * 40
 
@@ -97,13 +97,13 @@ def test_the_index_is_rebuilt_only_for_what_changed(tmp_path):
              LIB[3], skill("new/thing", "Something new.", ["People ask for this when new."])]
     ts.search("secrets", embed=e, skills=moved, index=where)
     assert sorted(e.docs) == sorted(s.document() for s in (moved[0], moved[1], moved[3]))
-    rows = json.loads(where.read_text())["rows"]
+    rows = json.loads(where.read_text(encoding="utf-8"))["rows"]
     assert set(rows) == {s.id for s in moved} and rows["games/tower-defense"]["pinned"] == "b" * 40
 
     other = StandIn("another-model@2")
     ts.search("secrets", embed=other, skills=moved, index=where)
     assert len(other.docs) == len(moved)
-    assert json.loads(where.read_text())["model"] == "another-model@2"
+    assert json.loads(where.read_text(encoding="utf-8"))["model"] == "another-model@2"
 
 
 # More out-of-date skills than one search embeds: this search uses keywords and says why, and the
@@ -319,7 +319,7 @@ def test_a_need_is_ranked_in_the_light_of_the_request(tmp_path, monkeypatch):
 def test_the_planner_is_told_to_search_first():
     from harness.paths import harness_root
 
-    text = (harness_root() / "harness/haskap_agents/skills/task_planner.md").read_text()
+    text = (harness_root() / "harness/haskap_agents/skills/task_planner.md").read_text(encoding="utf-8")
     assert re.search(r"Search before you build a custom agent or a\s+workflow", text)
     assert "First list the separate things the job needs" in text
     assert re.search(r"the person's request in their words as\s+`request`", text)
@@ -421,3 +421,23 @@ def test_a_skill_of_an_entry_not_installed_is_found_with_its_size(monkeypatch):
     assert hit["size"] == sizes.estimate("academic-research-skills")["words"]
     assert hit["size"].startswith("about ")
     assert "sets: install" in out["install"]
+
+
+# The model embeds the library's documents a batch to a request, each with its own time, so the
+# whole index is never held to one request's; a request's text is a query, sent alone.
+def test_the_index_is_embedded_a_batch_at_a_time(monkeypatch):
+    from harness.tool_search import worker
+
+    calls = []
+
+    def embed(rt, texts, *, query, seconds):
+        calls.append((len(texts), query, seconds))
+        return [[float(i)] for i in range(len(texts))]
+    monkeypatch.setattr(worker, "embed", embed)
+    m = ts.ModelEmbedder(type("Rt", (), {"name": "m", "revision": "r"})())
+    n = ts.DOCUMENTS_AT_ONCE * 2 + 5
+    assert len(m([f"doc {i}" for i in range(n)], query=False)) == n
+    assert calls == [(ts.DOCUMENTS_AT_ONCE, False, 600.0)] * 2 + [(5, False, 600.0)]
+    calls.clear()
+    m(["a query"], query=True)
+    assert calls == [(1, True, 60.0)]

@@ -1,12 +1,14 @@
 'use strict';
-// Owns a real local macOS or Windows (opt-in native-windows) API process. Never invokes a VM/container launcher.
+// desktop/electron/local_backend.cjs
+// Owns a real local macOS or Windows (native-windows, Windows' default) API process, on the
+// app's bundled Python. Never invokes a VM/container launcher.
+// Used by: runtime.cjs (launch: start, stop, status, doctor).
 const {spawn}=require('node:child_process');
 const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
 const policy=require('./policy.cjs');
 const runtimeManifest=require('./runtime_manifest.cjs');
-const windows=require('./backends/windows.cjs');
 
 // The bundled runtimes this app may carry: the packaged app's Resources/runtime, then a
 // development build's staged/runtime. Each holds RUNTIME-MANIFEST.json (stage_runtime.py).
@@ -75,28 +77,40 @@ function cleanEnvironment(base=process.env,platform=process.platform,{keepPath=f
   env.PATH='/usr/bin:/bin:/usr/sbin:/sbin';
   return env;
 }
-// Native Windows: the installer's bundled Python (backends/windows.cjs) or an explicit
-// HASKAP_NATIVE_PYTHON; never a PATH search. The bundled one carries -B in its prefix.
-function windowsPythonFor(env=process.env,bundled=windows.bundledWindowsPython()){
+// Native Windows: an explicit HASKAP_NATIVE_PYTHON (development), else the installer's bundled
+// Python and packages (stage_runtime.py --windows-runtime: the packaged app's resources\runtime,
+// then a development build's staged\runtime), whose interpreter must match its manifest (a
+// changed one is refused, never replaced by another Python); never a PATH search. Always run
+// with -B: the installed payload must stay byte for byte as packed, or the NSIS removal
+// inventory refuses to uninstall.
+function windowsPythonFor(env=process.env,runtimes=bundledRuntimes(),verify=runtimeManifest.verifyInterpreter){
   const explicit=env.HASKAP_NATIVE_PYTHON;
   if(explicit&&path.win32.isAbsolute(explicit))return{command:explicit,prefix:['-B']};
-  if(bundled)return bundled;
+  for(const runtime of runtimes){
+    if(!fs.existsSync(path.join(runtime,runtimeManifest.MANIFEST)))continue;
+    return{command:verify(runtime),prefix:['-B'],bundled:true};
+  }
   throw Error('This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.');
 }
+// The environment the local API starts with. Windows keeps the person's PATH, as setup.ps1's
+// Haskap has it: Git for Windows, which every run uses, is found there (Windows has no fixed
+// system git as a Mac has); the secrets around it are dropped all the same.
+function backendEnvironment(platform,base=process.env){return cleanEnvironment(base,platform,{keepPath:platform==='win32'});}
 function launcherFor(root,platform=process.platform){
   return platform==='win32'?path.win32.join(root,'desktop','native-windows','runtime','launcher.py'):path.posix.join(root,'desktop','native-macos','runtime','launcher.py');
 }
 // Turns the launcher's refusal record into a message a person can act on. Only fixed text and
 // strictly validated structured fields (package names, an exception type name) are shown; any
-// free-form error text from the backend is ignored, since it can carry private data.
-function refusalMessage(value){
+// free-form error text from the backend is ignored, since it can carry private data. The data
+// folder named is this platform's (the app's userData, whose backend-data the API writes).
+function refusalMessage(value,platform=process.platform){
   const reinstall='Reinstall Haskap from the latest download, then try again.';
   const packages=Array.isArray(value.missing_packages)?value.missing_packages.filter(name=>typeof name==='string'&&/^[A-Za-z0-9._-]{1,64}$/.test(name)).slice(0,8):[];
   if(packages.length)return 'Haskap could not start because its built-in Python is missing '+(packages.length===1?'a package':'packages')+' ('+packages.join(', ')+'). '+reinstall;
   if(value.python_supported===false)return 'Haskap could not start because its built-in Python is older than 3.12. '+reinstall;
   if(value.source_valid===false)return 'Haskap could not start because some of its app files are missing. '+reinstall;
   const type=typeof value.error_type==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(value.error_type)?value.error_type:'';
-  if(type==='PermissionError')return 'Haskap could not start because it cannot write to its data folder in ~/Library/Application Support. Check that the Haskap folders there belong to you, then try again.';
+  if(type==='PermissionError')return 'Haskap could not start because it cannot write to its data folder in '+(platform==='win32'?'%APPDATA%\\Haskap':'~/Library/Application Support')+'. Check that the Haskap folders there belong to you, then try again.';
   if(type==='OSError')return 'Haskap OSS could not start (OSError). If an older Haskap is still open, quit it, then try again.';
   if(type)return 'Haskap OSS could not start ('+type+'). Try again. If it keeps happening, reinstall Haskap and include this name when you report it.';
   return 'Haskap OSS could not start. Try again. If it keeps happening, reinstall Haskap.';
@@ -138,7 +152,7 @@ function doctor(root,{spawnProcess=spawn,python=null,onOutput=()=>{},timeout=180
   const args=[...(typeof py==='string'?[]:py.prefix||[]),'-I','-B',launcherFor(root,platform),'--doctor','--source-root',root];
   return new Promise((resolve,reject)=>{
     let output='',settled=false;
-    const child=spawnProcess(command,args,{cwd:root,env:cleanEnvironment(process.env,platform),shell:false,stdio:['ignore','pipe','pipe']});
+    const child=spawnProcess(command,args,{cwd:root,env:backendEnvironment(platform),shell:false,stdio:['ignore','pipe','pipe']});
     const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve(value);};
     const timer=setTimeout(()=>{if(!child.killed)child.kill('SIGTERM');finish(Error('The native isolation check did not finish in time. Agent execution stays blocked.'));},timeout);
     child.stdout.on('data',data=>{const text=data.toString('utf8');output=(output+text).slice(-65536);onOutput(text);});
@@ -168,7 +182,7 @@ class LocalBackend {
     const command=typeof py==='string'?py:py.command;
     const args=[...(typeof py==='string'?[]:py.prefix||[]),'-I','-B',launcherFor(root,this.platform),'--serve','--source-root',root,'--data-root',dataHome,'--port','8765'];
     return new Promise((resolve,reject)=>{
-      const child=this.spawnProcess(command,args,{cwd:root,env:cleanEnvironment(process.env,this.platform),shell:false,stdio:['ignore','pipe','pipe']});
+      const child=this.spawnProcess(command,args,{cwd:root,env:backendEnvironment(this.platform),shell:false,stdio:['ignore','pipe','pipe']});
       this.child=child;let pending='',settled=false;
       const fail=message=>{if(settled)return;settled=true;clearTimeout(timer);if(this.child===child){this.url=null;}if(!child.killed)child.kill('SIGTERM');reject(Error(message));};
       const timer=setTimeout(()=>fail('The local backend did not become ready in 45 seconds.'),this.timeout);
@@ -199,4 +213,4 @@ class LocalBackend {
     });
   }
 }
-module.exports={LocalBackend,pythonFor,windowsPythonFor,launcherFor,bundledRuntimes,cleanEnvironment,handshake,refusalMessage,executionState,doctor};
+module.exports={LocalBackend,pythonFor,windowsPythonFor,launcherFor,bundledRuntimes,cleanEnvironment,backendEnvironment,handshake,refusalMessage,executionState,doctor};

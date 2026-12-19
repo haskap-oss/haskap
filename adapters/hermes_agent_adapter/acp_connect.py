@@ -23,6 +23,7 @@ import sys
 import threading
 from urllib.parse import urlsplit
 
+WINDOWS = sys.platform == "win32"
 UPGRADE = "hermes-acp"
 # How long it passes on what Hermes answers after the editor closed its input.
 GRACE_S = 2.0
@@ -74,13 +75,22 @@ def connect(url: str) -> tuple[socket.socket, bytes, str]:
     return s, rest, (headers.get("x-hermes-workspace") or [""])[0]
 
 
-# Returns: ``value`` with every string starting with ``old`` given ``new`` in its place.
+# Returns: ``path`` without the separator it ends with, and as the platform compares one: on
+#   Windows "/" and "\\" are one, and so are a letter's two cases.
+def _as_compared(path: str) -> str:
+    path = path.rstrip("/\\") if WINDOWS else path.rstrip("/")
+    return path.replace("\\", "/").lower() if WINDOWS else path
+
+
+# Returns: ``value`` with every string naming the folder ``old`` or something in it given
+#   ``new`` in its place.
 def remap(value, old: str, new: str):
     if not old or not new or old == new:
         return value
     if isinstance(value, str):
-        if value == old or value.startswith(old.rstrip("/") + "/"):
-            return new.rstrip("/") + value[len(old.rstrip("/")):]
+        start = _as_compared(old)
+        if _as_compared(value) == start or (_as_compared(value) + "/").startswith(start + "/"):
+            return new.rstrip("/\\" if WINDOWS else "/") + value[len(start):]
         return value
     if isinstance(value, list):
         return [remap(v, old, new) for v in value]

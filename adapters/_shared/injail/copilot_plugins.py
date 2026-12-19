@@ -222,7 +222,7 @@ def gather(folder: Path) -> tuple[dict[str, str], list[str]]:
             total += st.st_size
             if len(files) >= MAX_FILES or total > MAX_BYTES:
                 raise Withheld("it is larger than Haskap copies for a session")
-            fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW)
+            fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
             with os.fdopen(fd, "rb") as f:
                 files[rel] = base64.b64encode(f.read()).decode("ascii")
     return files, said

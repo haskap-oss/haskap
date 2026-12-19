@@ -1,7 +1,8 @@
 <!-- adapters/slidev_adapter/brief.md
 Purpose: What Slidev's host is told before the task: the `slidev` command, that everything is
   installed, how to export and build a deck here, and where the results go. {install},
-  {source} and {outputs} are filled in per run; this comment is left out.
+  {source} and {outputs} are filled in per run ({exe}: .exe on Windows); this comment is left
+  out.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # How Slidev runs here
 
@@ -29,11 +30,11 @@ To make the deck the task asks for:
    }
    ```
 3. Export and build it, each as a command of its own (the browser is
-   `{install}/browser/chrome-headless-shell`):
-   * `slidev export slides.md --format pdf --output {outputs}/slides --executable-path {install}/browser/chrome-headless-shell`
-   * `slidev export slides.md --format pptx --output {outputs}/slides --executable-path {install}/browser/chrome-headless-shell`
+   `{install}/browser/chrome-headless-shell{exe}`):
+   * `slidev export slides.md --format pdf --output {outputs}/slides --executable-path {install}/browser/chrome-headless-shell{exe}`
+   * `slidev export slides.md --format pptx --output {outputs}/slides --executable-path {install}/browser/chrome-headless-shell{exe}`
    * pictures of its slides, to look at them: `slidev export slides.md --format png --output
-     {outputs}/slides --executable-path {install}/browser/chrome-headless-shell`
+     {outputs}/slides --executable-path {install}/browser/chrome-headless-shell{exe}`
    * the deck as a web app, in the working copy: `slidev build slides.md --out dist`
    Add `--with-clicks` to an export when each click's step should be its own page. Fix every
    problem it reports and run it again.

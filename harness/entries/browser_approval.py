@@ -17,6 +17,8 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 FOLDER = "browser-approval"
 PENDING = "pending.json"
 ANSWER = "answer.json"
@@ -35,7 +37,7 @@ def _write(path: Path, doc: dict) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(json.dumps(doc, indent=1))
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

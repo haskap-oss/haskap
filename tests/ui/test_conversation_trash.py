@@ -202,7 +202,7 @@ def test_dont_ask_again_is_saved_and_reversible(ui):
     code, _r = post(ui, f"/api/conversation/{cid}/trash", {"dont_ask": True})
     assert code == 200
     assert get(ui, "/api/conversation-settings")["ask_before_delete"] is False
-    assert json.loads(conv.store_path(root).read_text())["settings"]["ask_before_delete"] is False
+    assert json.loads(conv.store_path(root).read_text(encoding="utf-8"))["settings"]["ask_before_delete"] is False
     # A new server on the same records reads the same preference.
     from harness.ui import server
 
@@ -438,8 +438,11 @@ def test_retention_runs_at_startup_without_the_page(ui, monkeypatch):
 # saving change, for times written with an offset or without one.
 @pytest.mark.parametrize("zone", ["America/New_York", "Europe/Berlin", "Asia/Kolkata", "UTC"])
 def test_retention_is_counted_in_utc_across_a_dst_change(zone, monkeypatch):
+    # Windows has no time.tzset (a process keeps the computer's zone): there each case runs
+    # in this computer's own zone.
+    tzset = getattr(time, "tzset", lambda: None)
     monkeypatch.setenv("TZ", zone)
-    time.tzset()
+    tzset()
     try:
         # 2026-11-01: New York leaves daylight saving time inside this window; Berlin left it
         # on 2026-10-25.
@@ -451,7 +454,7 @@ def test_retention_is_counted_in_utc_across_a_dst_change(zone, monkeypatch):
         assert ct.stamp(ct.utc("2026-10-20 08:00:00")) == "2026-10-20T08:00:00Z"
     finally:
         monkeypatch.delenv("TZ")
-        time.tzset()
+        tzset()
 
 
 # The blockers' rules on the run list's rows: a run resumed later and a published change no

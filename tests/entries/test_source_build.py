@@ -18,8 +18,10 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 
@@ -81,7 +83,7 @@ def test_its_sandbox_has_no_network_and_hides_the_computers_compilers(tmp_path, 
     def fake_run(cmd, **kw):
         seen.append(cmd)
         (work / "out").mkdir(exist_ok=True)
-        (work / "out" / "x").write_text("")
+        (work / "out" / "x").write_text("", encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(source_build.subprocess, "run", fake_run)
@@ -102,6 +104,61 @@ def test_its_sandbox_has_no_network_and_hides_the_computers_compilers(tmp_path, 
         hidden = [opts[i + 2] for i in range(len(opts)) if opts[i] == "--ro-bind"
                   and opts[i + 1].endswith("/empty")]
         assert real_cc in hidden
+
+
+# On Windows its sandbox (an AppContainer) shows a folder only where it is: the build sees its
+# installation where it is being made, with no network, Windows' system folder on its PATH and
+# its programs started by their paths there; Windows has no form for clearing the environment.
+@pytest.mark.skipif(sys.platform != "win32", reason="checks the Windows sandbox's form")
+def test_on_windows_it_builds_where_the_installation_is_made(tmp_path, monkeypatch):
+    work, dest = tmp_path / "work", tmp_path / "dest"
+    (work / "src").mkdir(parents=True)
+    (work / "llvm" / "bin").mkdir(parents=True)
+    (work / "llvm" / "bin" / "make.exe").write_bytes(b"")
+    seen: list = []
+
+    def fake_argv(layout, inner, *, missing):
+        seen.append((layout, list(inner)))
+        return ["launch"]
+
+    def fake_run(cmd, **kw):
+        seen.append(kw["env"])
+        (work / "out").mkdir(exist_ok=True)
+        (work / "out" / "x").write_text("", encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(source_build.jail, "argv", fake_argv)
+    monkeypatch.setattr(source_build.subprocess, "run", fake_run)
+    b = _build(env={"CC": "clang", "PREFIX": "{install}/out"}, path=("llvm/bin",))
+    source_build.build(_tob(), b, work, dest, tmp_path / "scratch")
+    (layout, inner), start = seen
+    mounts = list(layout.mounts)
+    assert ("--clearenv",) not in mounts and ("--unshare-net",) in mounts
+    assert ("--bind", str(work), str(work)) in mounts
+    assert layout.chdir == work / "src"
+    env = {m[1]: m[2] for m in mounts if m[0] == "--setenv"}
+    assert env["CC"] == "clang" and Path(env["PREFIX"]) == work / "out"
+    assert Path(env["PATH"].split(os.pathsep)[0]) == work / "llvm" / "bin"
+    (program,) = inner
+    assert os.path.samefile(program, work / "llvm" / "bin" / "make.exe")
+    assert "SYSTEMROOT" in {k.upper() for k in start}
+
+
+# The real Windows sandbox runs each step of a build in turn, each seeing what the one before
+# made.
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows sandbox")
+def test_the_real_windows_sandbox_runs_every_step_of_a_build(tmp_path):
+    from harness.runtime import windows_jail
+
+    if windows_jail.problem():
+        pytest.skip(windows_jail.problem())
+    work = tmp_path / "work"
+    (work / "src").mkdir(parents=True)
+    steps = [["cmd", "/c", "mkdir ..\\out && echo one> ..\\out\\a"],
+             ["cmd", "/c", "copy ..\\out\\a ..\\out\\x"]]
+    source_build.build(_tob(), _build(steps=steps), work, tmp_path / "dest",
+                       tmp_path / "scratch")
+    assert (work / "out" / "x").read_text(encoding="utf-8").strip() == "one"
 
 
 def test_a_build_that_makes_nothing_is_refused(tmp_path, monkeypatch):
@@ -128,7 +185,7 @@ def test_a_link_the_build_leaves_leading_out_of_the_installation_is_refused(
 
     def fake_run(cmd, **kw):
         (work / "out").mkdir(exist_ok=True)
-        (work / "out" / "x").write_text("")
+        (work / "out" / "x").write_text("", encoding="utf-8")
         for where, to in planted.items():
             (work / where).symlink_to(to)
         return subprocess.CompletedProcess(cmd, 0)
@@ -226,7 +283,7 @@ def test_the_sandbox_builds_ocaml_and_proverif_from_their_pinned_sources(tmp_pat
     pv = work / "proverif-src" / "proverif"
     (tmp_path / "p.pv").write_text(
         "free c: channel.\nfree s: bitstring [private].\nquery attacker(s).\n"
-        "process out(c, s)\n")
+        "process out(c, s)\n", encoding="utf-8")
     from harness.runtime import jail
 
     dest.mkdir()
@@ -296,7 +353,7 @@ def test_the_sandbox_builds_selene_from_its_pinned_source_and_crates(tmp_path):
     selene = work / "selene" / "selene"
     assert selene.is_file()
     (tmp_path / "lint").mkdir()
-    (tmp_path / "lint" / "a.lua").write_text("local unused = 1\nprint(undefined_global)\n")
+    (tmp_path / "lint" / "a.lua").write_text("local unused = 1\nprint(undefined_global)\n", encoding="utf-8")
     out = subprocess.run([str(selene), "a.lua"], cwd=tmp_path / "lint", capture_output=True,
                          text=True, timeout=60, check=False)
     assert "unused_variable" in out.stdout and "undefined_variable" in out.stdout, out.stdout

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 from pathlib import Path
 
@@ -120,7 +121,7 @@ def test_a_hook_that_cannot_answer_lets_codex_search_and_haskap_then_counts_and_
         monkeypatch.setattr(codex_runtime, "GATE_HOOK_TIMEOUT", 1)
         monkeypatch.setattr(codex_runtime.AppServer, "_gate", lambda self, here, stop: None)
     else:
-        monkeypatch.setattr(codex_runtime, "system_python", lambda: "/nonexistent/python3")
+        monkeypatch.setattr(codex_runtime, "system_python", lambda: os.path.abspath("/nonexistent/python3"))
     a, out, _items, _seen = _turn(codex, [_web("haskap berry"), _web("haskap jam")], cap=1)
     assert a.boundary["search_gate"] == "hook"
     assert a.boundary["search_gate_unasked"] == 2

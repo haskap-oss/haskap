@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from harness.entries import broker, packs, registry
+from tests.support import pack_jail
 from tests.support.sources import assert_source
 
 
@@ -43,16 +44,23 @@ def test_it_is_a_sound_pack_of_all_its_skills():
     assert len(found) == 7 and m.compute.machine is True
     # Its own Node on every platform (the release Haskap pins), and its Python by hash.
     assert (m.install.method, m.pack.python) == ("pip-venv", "venv")
-    assert set(m.install.extra) == {"linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"}
+    assert set(m.install.extra) == {"linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64",
+                                    "windows-x64"}
     assert all(d.url.startswith("https://nodejs.org/dist/v24.21.0/")
                for ds in m.install.extra.values() for d in ds)
-    assert set(m.pack.tools) == {"node", "npm", "npx"}
+    # On Windows node.exe, and npm's own npm-cli.js and npx-cli.js (a host runs each through a
+    # program of its name; its PowerShell scripts are left out).
+    assert not m.pack.tools and "windows-x64" in m.platforms
+    assert all(set(m.pack.platform_tools[p]) == {"node", "npm", "npx"} for p in m.platforms)
+    assert m.pack.platform_tools["windows-x64"]["npm"] == "node/node_modules/npm/bin/npm-cli.js"
+    (win,) = m.install.extra["windows-x64"]
+    assert "*/*.ps1" in win.skip
     # shadcn's CLI from the registry (its risk), and Gemini's pictures through the proxy.
     assert m.network.hosts == ("registry.npmjs.org", "ui.shadcn.com")
     assert m.pack.intercept == ("generativelanguage.googleapis.com",)
     assert [r.provider for r in m.pack.tool_routes] == ["gemini"] and m.risk.tier == "R2"
     text = packs.brief(e, Path("/out"))
-    assert str(_search()) in text and "npm registry" in text
+    assert _search().as_posix() in text.replace("\\", "/") and "npm registry" in text
 
 
 def test_its_search_tool_answers_from_its_own_data_offline(tmp_path):
@@ -67,40 +75,29 @@ def test_its_search_tool_answers_from_its_own_data_offline(tmp_path):
 
 
 # Its Node (with npm) and Python, in the jail as any pack run's: design-system's own token
-# script turns its starter tokens into CSS, and design's generation packages load.
+# script turns its starter tokens into CSS, and design's generation packages load; on Windows
+# through PowerShell, the shell its hosts run commands in there.
 def test_its_node_and_python_run_its_scripts_in_the_jail(tmp_path):
-    import socket
-
     from harness.entries import install
-    from harness.runtime.run_env import subprocess_env
-    from tests.entries.test_run_entry import _bwrap_works
 
     e = _entry()
-    if install.installed(e) is None or not _bwrap_works():
+    if install.installed(e) is None or not pack_jail.jail_works():
         pytest.skip("UI/UX Pro Max is not installed here, or no sandbox")
-    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
-    ws = run / "ws"
-    ws.mkdir(parents=True)
-    ptmp.mkdir()
-    ds = e.source_dir / ".claude/skills/design-system"
-    cmd = (f"node --version; npm --version; node {ds}/scripts/generate-tokens.cjs "
-           f"--config {ds}/templates/design-tokens-starter.json -o tokens.css; echo rc=$?; "
-           "python3 -c 'import google.genai, PIL; print(\"py-ok\")'")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
-    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
-    req = {"entry": "codex", "pack": "ui-ux-pro-max", "proxy_socket": "/tmp/relay.sock",
-           "plan": {"argv": ["/bin/sh", "-c", cmd], "env": {"HOME": str(ws)},
-                    "chdir": str(ws), "ro": [str(ds)], "rw": [str(ws)]}}
-    argv, env, tok = b.command(req)
-    try:
-        proc = subprocess.run(argv, env={**subprocess_env(env, harness_tools=False), **tok},
-                              capture_output=True, text=True, timeout=120, check=False)
-    finally:
-        relay.close()
+    ds = (e.source_dir / ".claude/skills/design-system").as_posix()
+    tokens = (f"node {ds}/scripts/generate-tokens.cjs "
+              f"--config {ds}/templates/design-tokens-starter.json -o tokens.css")
+    py = "python3 -c 'import google.genai, PIL; print(\"py-ok \\u2713\")'"
+    proc, ws = pack_jail.run(
+        tmp_path, "ui-ux-pro-max",
+        f"node --version; npm --version; {tokens}; echo rc=$?; {py}",
+        windows=f"node --version; npm --version; {tokens}; echo rc=$LASTEXITCODE; "
+                'python3 -c "import google.genai, PIL; print(\'py-ok \\u2713\')"',
+        host="codex", timeout=1800)
     out = proc.stdout
-    assert "v24.21.0" in out and "rc=0" in out and "py-ok" in out, (out, proc.stderr[-2000:])
-    assert "--" in (ws / "tokens.css").read_text()
+    # (Its Python writes UTF-8, as in a Linux jail: on Windows in UTF-8 mode.)
+    assert "v24.21.0" in out and "rc=0" in out and "py-ok \u2713" in out, (
+        out, proc.stderr[-2000:])
+    assert "--" in (ws / "tokens.css").read_text(encoding="utf-8")
 
 
 def _ready() -> bool:
@@ -121,13 +118,19 @@ def test_codex_runs_its_search_tool_in_the_jail(tmp_path):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "index.html").write_text("<button>Pay</button>\n")
+    (ws / "index.html").write_text("<button>Pay</button>\n", encoding="utf-8")
     cmd = (f"python3 {_search()} 'fintech checkout' --domain color > palette.txt; "
            "printf '<button class=\"primary\">Pay</button>\\n' > index.html; echo ok")
+    if sys.platform == "win32":
+        # Codex's shell there is Windows PowerShell.
+        cmd = (f"python3 '{_search().as_posix()}' 'fintech checkout' --domain color "
+               "| Set-Content -Encoding utf8 palette.txt; "
+               "Set-Content -Encoding ascii index.html '<button class=\"primary\">Pay</button>'; "
+               "echo ok")
     steps = [call("exec_command", {"cmd": cmd}), text("Done: a fintech palette applied.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Make the checkout button look professional.\n")
+    task.write_text("Make the checkout button look professional.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxu-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     Checker.asked = []
@@ -143,7 +146,7 @@ def test_codex_runs_its_search_tool_in_the_jail(tmp_path):
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    assert "#" in (ws / "palette.txt").read_text()
-    assert 'class="primary"' in (ws / "index.html").read_text()
+    assert "#" in (ws / "palette.txt").read_text(encoding="utf-8-sig")
+    assert 'class="primary"' in (ws / "index.html").read_text(encoding="utf-8")
     assert any("search.py" in c for c in Checker.asked)
     assert_source(_entry())

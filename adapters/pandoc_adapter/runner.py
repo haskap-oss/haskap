@@ -20,7 +20,8 @@
 #   It reads the documents' own images and resources (--resource-path: the document's folder
 #   and the working copy) and fetches remote ones (its way out reaches public web pages); every
 #   program it starts (a JSON filter, a Lua filter's os.execute, its PDF engine and what that
-#   starts, rsvg-convert for an SVG picture in a LaTeX PDF) is checked at the kernel first. Its
+#   starts, rsvg-convert for an SVG picture in a LaTeX PDF on Linux) is checked at the kernel
+#   first (on Windows by the jail's launcher, before each program runs). Its
 #   own JSON log of warnings is written to the outputs folder. HOME is an empty folder in the
 #   scratch, so no data directory of the person's is read; what TeX makes as it runs (its font
 #   caches, fonts drawn at a size) goes there too, never the read-only installation.
@@ -29,6 +30,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 from pathlib import Path
@@ -99,8 +101,8 @@ SKIP = frozenset({"node_modules", "vendor", "site-packages"})
 # Its PDF engines' folders in its installation (install.extra), first on its PATH, so
 # pandoc finds each by its name as it would without Haskap: TinyTeX's programs (pdflatex,
 # xelatex, lualatex, latexmk and the helpers they start), rsvg-convert (Ubuntu's librsvg2-bin,
-# for the SVG pictures of a LaTeX PDF) and Typst. TinyTeX's folder is named for its platform
-# (x86_64-linux, aarch64-linux, universal-darwin).
+# for the SVG pictures of a LaTeX PDF; Linux only) and Typst. TinyTeX's folder is named for its
+# platform (x86_64-linux, aarch64-linux, universal-darwin, windows).
 TEX_BIN = Path("tex") / "bin"
 RSVG = Path("rsvg") / "usr" / "bin"
 TYPST = Path("typst")
@@ -287,10 +289,11 @@ def engine_dirs(install_dir: Path) -> list[Path]:
 # Returns: The environment pandoc runs with (scanner.env: its home, cache and temporary folder
 #   in its scratch), its PDF engines first on its PATH, and TeX's own folders: the added
 #   packages' tree (TEXMFHOME), and what TeX writes as it runs in its home (TEXMFVAR,
-#   TEXMFCONFIG: TinyTeX's own configuration names its read-only installation for them).
+#   TEXMFCONFIG: TinyTeX's own configuration names its read-only installation for them, on
+#   Windows too, where its texmf.cnf sets them the same way).
 def environment(ctx) -> dict[str, str]:
     env = scanner.env(ctx)
-    env["PATH"] = ":".join([*map(str, engine_dirs(ctx.install_dir)), env["PATH"]])
+    env["PATH"] = os.pathsep.join([*map(str, engine_dirs(ctx.install_dir)), env["PATH"]])
     if (ctx.install_dir / TEX_BIN).is_dir():
         home = Path(env["HOME"])
         env.update({"TEXMFHOME": str(ctx.install_dir / TEXMF_EXTRA),
@@ -300,8 +303,8 @@ def environment(ctx) -> dict[str, str]:
 
 
 # The languages TinyTeX itself holds hyphenation patterns for (English, as "en" or "english";
-# French): the only ones a Mac's TeX has, as Haskap configures the others (install.builds)
-# on Linux alone.
+# French): the only ones a Mac's or a Windows PC's TeX has, as Haskap configures the others
+# (install.builds) on Linux alone.
 TINYTEX_LANGS = frozenset({"en", "english", "usenglish", "american", "british", "fr",
                            "french", "francais", "acadian", "canadien"})
 # Cyrillic and Greek letters, the scripts whose pdflatex fonts are the Type 1 ones (cm-super,
@@ -331,15 +334,21 @@ def document_langs(options: list[str], texts: list[str]) -> set[str]:
     return {f.lower().split("-")[0] for f in found if f}
 
 
-# Returns: What a Mac's TeX cannot do for this PDF, in a sentence ("" when nothing applies):
-#   its TinyTeX is the project's own build, with hyphenation patterns for English and French
-#   only and no Type 1 fonts for Cyrillic and Greek, both of which Haskap's install adds and
-#   configures on Linux alone (a Mac gets no build of them), so a PDF through LaTeX of
-#   another language's text is not hyphenated, and its Cyrillic or Greek is not set in outline
-#   fonts there. A PDF through Typst is not affected.
-def mac_tex_note(platform: str, engine: str | None, options: list[str],
-                 texts: list[str]) -> str:
-    if not platform.startswith("darwin") or Path(engine or "").name == "typst":
+# Where TinyTeX's formats are used as it ships them (no install.builds), by the platform key's
+# start: what a sentence about it calls the computer.
+SHIPPED_TEX = {"darwin": "on a Mac", "windows": "on Windows"}
+
+
+# Returns: What a Mac's or a Windows PC's TeX cannot do for this PDF, in a sentence ("" when
+#   nothing applies): its TinyTeX is the project's own build, with hyphenation patterns for
+#   English and French only and no Type 1 fonts for Cyrillic and Greek, both of which Haskap's
+#   install adds and configures on Linux alone (a build of them, which these installs do not
+#   run), so a PDF through LaTeX of another language's text is not hyphenated, and its
+#   Cyrillic or Greek is not set in outline fonts there. A PDF through Typst is not affected.
+def tex_note(platform: str, engine: str | None, options: list[str],
+             texts: list[str]) -> str:
+    where = SHIPPED_TEX.get(platform.split("-", 1)[0])
+    if where is None or Path(engine or "").stem == "typst":
         return ""
     others = sorted(d for d in document_langs(options, texts) if d not in TINYTEX_LANGS)
     script = any(NON_LATIN.search(t) for t in texts)
@@ -352,7 +361,7 @@ def mac_tex_note(platform: str, engine: str | None, options: list[str],
     if script:
         parts.append("it has no Type 1 fonts for Cyrillic and Greek, which Haskap adds on "
                      "Linux only")
-    return ("on a Mac the LaTeX PDF is made with TinyTeX's own build, where "
+    return (f"{where} the LaTeX PDF is made with TinyTeX's own build, where "
             + "; ".join(parts) + " (a Typst PDF is not affected)")
 
 
@@ -398,8 +407,10 @@ class _Runner:
                 # extracts by their absolute paths: its root is the jail's /.
                 "--to", to,
                 *(("--pdf-engine-opt=--root=/",) if pdf and Path(
-                    pdf_engine(task["options"]) or "").name == "typst" else ()),
-                "--wrap=none", *extra, *meta, "--resource-path", ":".join(resources),
+                    pdf_engine(task["options"]) or "").stem == "typst" else ()),
+                # (Its search path's folders are separated as the platform's PATH is: ";"
+                # on Windows, ":" elsewhere.)
+                "--wrap=none", *extra, *meta, "--resource-path", os.pathsep.join(resources),
                 *options,
                 "--log", str(ctx.outputs_dir / LOG),
                 "--output", str(out / f"{name}.{ext}"),
@@ -430,11 +441,12 @@ class _Runner:
             detail += f" with {count} warning{'s' if count != 1 else ''} ({'; '.join(first)})"
         detail += "."
         if document is not None and document.path.suffix.lower() == ".pdf":
-            detail += self._mac_note(ctx)
+            detail += self._tex_note(ctx)
         return Outcome(status="completed", outputs=outputs, detail=detail)
 
-    # Returns: " Note: ..." for what a Mac's TeX cannot do for this task's PDF (mac_tex_note).
-    def _mac_note(self, ctx) -> str:
+    # Returns: " Note: ..." for what a Mac's or a Windows PC's TeX cannot do for this task's PDF
+    #   (tex_note).
+    def _tex_note(self, ctx) -> str:
         from harness.entries import install
 
         try:
@@ -445,8 +457,8 @@ class _Runner:
                 else sources(root, task.get("file"))
             texts = [f.read_text(encoding="utf-8", errors="replace")[:262144]
                      for f in files[:50]]
-            why = mac_tex_note(install.platform_key(), pdf_engine(task["options"]),
-                               task["options"], texts)
+            why = tex_note(install.platform_key(), pdf_engine(task["options"]),
+                           task["options"], texts)
         except (OSError, ValueError):
             return ""
         return f" Note: {why}." if why else ""

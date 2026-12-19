@@ -42,9 +42,9 @@
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.ui.words import Said
 
 # The Markdown files of a home the page may show: only these folders, only .md, at most this big.
@@ -118,7 +118,7 @@ def listing(entry, home: Path | None) -> dict:
     except Exception:  # noqa: BLE001 - a listing that fails shows the plain files
         got = None
     if got is None:
-        got = {"memory": sorted(str(p.relative_to(home)) for p in home.rglob("*.md")
+        got = {"memory": sorted(p.relative_to(home).as_posix() for p in home.rglob("*.md")
                                 if p.is_file() and not p.is_symlink())[:200]}
     for k, default in out.items():
         if isinstance(got.get(k), type(default)):
@@ -552,7 +552,7 @@ def delete_home(entry, *, running: bool = False) -> bool:
     if running:
         raise SetupRefused("{name} is running now: turn off its services and let its runs end "
                            "first.", name=entry.manifest.name)
-    shutil.rmtree(home)
+    file_lock.rmtree(home)
     return True
 
 

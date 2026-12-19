@@ -15,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().relative_to(ROOT).as_posix()
 PLACES = ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
@@ -32,15 +34,32 @@ def _child_pytest(*args: str, env: dict) -> subprocess.CompletedProcess:
                           timeout=300, check=False)
 
 
+# The arguments that run a probe in folder ``probe`` from the checkout: on Windows its folder is
+#   the root of the probe's collection, since pytest otherwise collects down from the folder
+#   holding both the checkout and the temporary folder (the home folder there), where other
+#   programs' temporary folders come and go while it lists them.
+def _probe(probe: Path) -> tuple[str, ...]:
+    rooted = ("--rootdir", str(probe)) if sys.platform == "win32" else ()
+    return ("-p", "tests.conftest", *rooted, str(probe / "test_probe.py"))
+
+
 # Checks that every place the product keeps data in is outside the home directory and is not
 #   a value exported to the session (the PROBE variable names those when run by the next
 #   test), that HASKAP_DATA_HOME is unset, and that git ignores global and system config.
 def test_the_session_works_in_places_of_its_own():
+    from tests.support import testroot
+
     home = Path.home().resolve()
     exported = json.loads(os.environ.get(PROBE) or "{}")
+    # Windows keeps the temporary folder, and with it the run's root, inside the home folder
+    # (AppData\Local\Temp): there every place must be inside the run's own root instead.
+    root = testroot.current_root() if sys.platform == "win32" else None
     for name in PLACES:
         value = Path(os.environ[name]).resolve()
-        assert home not in value.parents and value != home, (name, value)
+        if sys.platform == "win32":
+            assert root is not None and Path(root).resolve() in value.parents, (name, value, root)
+        else:
+            assert home not in value.parents and value != home, (name, value)
         assert str(value) != exported.get(name), f"{name} kept the exported {exported.get(name)}"
     assert "HASKAP_DATA_HOME" not in os.environ
     assert os.environ["GIT_CONFIG_GLOBAL"] == os.devnull and os.environ["GIT_CONFIG_NOSYSTEM"] == "1"
@@ -77,6 +96,10 @@ def test_git_reaches_repositories_over_file_only(tmp_path):
 
 # Checks that with HASKAP_SANDBOX_TESTS=required and no bubblewrap on PATH collection fails
 #   naming both, and that without the requirement it succeeds.
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="bubblewrap is Linux's sandbox; on Windows a required sandbox also "
+                           "requires the read guard, which needs Linux namespaces, so the run "
+                           "stops at that first")
 def test_a_required_sandbox_that_is_missing_stops_the_run_and_says_why(tmp_path):
     no_tools = tmp_path / "bin"                  # a PATH without bubblewrap
     no_tools.mkdir()
@@ -90,7 +113,7 @@ def test_a_required_sandbox_that_is_missing_stops_the_run_and_says_why(tmp_path)
 
 # Writes "x" to target.
 def _write(target: Path) -> None:
-    with open(target, "w") as fh:
+    with open(target, "w", encoding="utf-8") as fh:
         fh.write("x")
 
 
@@ -114,7 +137,7 @@ def test_this_process_cannot_change_the_persons_own_places(tmp_path):
                                match="never changes the person's own Haskap places|the person's own Haskap data"):
                 attempt(target)
     _write(tmp_path / "x")                          # elsewhere, writing goes on as usual
-    assert (tmp_path / "x").read_text() == "x"
+    assert (tmp_path / "x").read_text(encoding="utf-8") == "x"
 
 
 # Checks that realhome.changes names entries that appeared or disappeared and a place that
@@ -142,19 +165,23 @@ def test_a_child_process_changing_the_persons_places_fails_the_session(tmp_path)
     (home / ".local/share/haskap/runs").mkdir(parents=True)
     probe = tmp_path / "probe"
     probe.mkdir()
+    # (The child is Python, which every platform has; a path is written as a literal.)
     (probe / "test_probe.py").write_text(
-        "import subprocess\n"
+        "import subprocess, sys\n"
         "def test_a_child_writes_where_it_must_not():\n"
-        f"    subprocess.run(['mkdir', {str(home / '.local/share/haskap/copies')!r}], check=True)\n"
-        f"    subprocess.run(['rmdir', {str(home / '.local/share/haskap/runs')!r}], check=True)\n")
+        "    subprocess.run([sys.executable, '-c', 'import os, sys; os.mkdir(sys.argv[1])', "
+        f"{str(home / '.local/share/haskap/copies')!r}], check=True)\n"
+        "    subprocess.run([sys.executable, '-c', 'import os, sys; os.rmdir(sys.argv[1])', "
+        f"{str(home / '.local/share/haskap/runs')!r}], check=True)\n", encoding="utf-8")
     blank = {name: "" for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME")}
-    out = _child_pytest("-p", "tests.conftest", str(probe / "test_probe.py"),
-                        env={"HOME": str(home), **blank})
+    # (Windows finds the home folder by USERPROFILE, not HOME.)
+    out = _child_pytest(*_probe(probe),
+                        env={"HOME": str(home), "USERPROFILE": str(home), **blank})
     said = out.stdout + out.stderr
     assert out.returncode == 1, said
     assert "1 passed" in said and "own Haskap places changed" in said
-    assert f"{home}/.local/share/haskap/copies: appeared" in said
-    assert f"{home}/.local/share/haskap/runs: disappeared" in said
+    assert f"{home / '.local/share/haskap'}/copies: appeared" in said
+    assert f"{home / '.local/share/haskap'}/runs: disappeared" in said
 
 
 # Checks, on a stand-in checkout, that a child process's created and changed files in
@@ -165,25 +192,28 @@ def test_a_change_to_the_checkouts_own_haskap_data_fails_the_run(tmp_path):
     data = fake / "haskap-data"
     (data / "config").mkdir(parents=True)
     kept = data / "config" / "provider-keys.json"
-    kept.write_text("{}\n")
+    kept.write_text("{}\n", encoding="utf-8")
     os.utime(kept, ns=(1_000_000_000, 1_000_000_000))
     probe = tmp_path / "probe"
     probe.mkdir()
+    # (The child is Python, which every platform has; a path is written as a literal.)
+    write = "import sys; [open(p, 'w').write(t) for p, t in zip(sys.argv[1::2], sys.argv[2::2])]"
     (probe / "test_probe.py").write_text(
-        "import subprocess, pytest\n"
+        "import subprocess, sys, pytest\n"
         "def test_a_child_writes_into_the_installation():\n"
-        f"    subprocess.run(['sh', '-c', 'echo x > {data}/config/access-owner.json; "
-        f"echo changed > {kept}'], check=True)\n"
+        f"    subprocess.run([sys.executable, '-c', {write!r}, "
+        f"{str(data / 'config' / 'access-owner.json')!r}, 'x\\n', {str(kept)!r}, 'changed\\n'], "
+        "check=True)\n"
         "def test_this_process_may_not():\n"
         "    with pytest.raises(PermissionError):\n"
-        f"        open({str(data / 'state.json')!r}, 'w')\n")
-    out = _child_pytest("-p", "tests.conftest", str(probe / "test_probe.py"),
+        f"        open({str(data / 'state.json')!r}, 'w')\n", encoding="utf-8")
+    out = _child_pytest(*_probe(probe),
                         env={"HASKAP_REALHOME_CHECKOUT": str(fake)})
     said = out.stdout + out.stderr
     assert out.returncode == 1, said
     assert "2 passed" in said and "own Haskap places changed" in said
-    assert f"{data}/config/access-owner.json: appeared" in said
-    assert f"{data}/config/provider-keys.json: changed" in said
+    assert f"{data}/config/access-owner.json: appeared" in said, said
+    assert f"{data}/config/provider-keys.json: changed" in said, said
     assert not (data / "state.json").exists()
 
 
@@ -192,6 +222,9 @@ def test_a_change_to_the_checkouts_own_haskap_data_fails_the_run(tmp_path):
 #   window, the process started in the checkout that holds the file open, and the writers
 #   log of the sessions file.
 # Side effects: Kills the stand-in writer process it started.
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="the writer is found by its working folder and the files it holds open, "
+                           "read from /proc (Linux), and started with setsid and sh")
 def test_a_change_to_the_checkouts_data_is_reported_with_its_time_and_the_processes_that_may_have_made_it(
         tmp_path):
     import time
@@ -200,9 +233,9 @@ def test_a_change_to_the_checkouts_data_is_reported_with_its_time_and_the_proces
     data = fake / "haskap-data"
     (data / "config").mkdir(parents=True)
     sessions = data / "config" / "access-sessions.json"
-    sessions.write_text("{}\n")
+    sessions.write_text("{}\n", encoding="utf-8")
     os.utime(sessions, ns=(1_000_000_000, 1_000_000_000))
-    (data / "config" / "access-sessions.writers.log").write_text("")
+    (data / "config" / "access-sessions.writers.log").write_text("", encoding="utf-8")
     pidfile = tmp_path / "server.pid"
     probe = tmp_path / "probe"
     probe.mkdir()
@@ -218,15 +251,15 @@ def test_a_change_to_the_checkouts_data_is_reported_with_its_time_and_the_proces
         f"        if Path({str(pidfile)!r}).read_text().strip() if Path({str(pidfile)!r}).exists() else '':\n"
         "            break\n"
         "        time.sleep(0.05)\n"
-        "    time.sleep(0.3)\n")
+        "    time.sleep(0.3)\n", encoding="utf-8")
     try:
-        out = _child_pytest("-p", "tests.conftest", str(probe / "test_probe.py"),
+        out = _child_pytest(*_probe(probe),
                             env={"HASKAP_REALHOME_CHECKOUT": str(fake)})
-        server = pidfile.read_text().strip()
+        server = pidfile.read_text(encoding="utf-8").strip()
         said = out.stdout + out.stderr
     finally:
-        if pidfile.exists() and pidfile.read_text().strip():
-            subprocess.run(["kill", pidfile.read_text().strip()], check=False)
+        if pidfile.exists() and pidfile.read_text(encoding="utf-8").strip():
+            subprocess.run(["kill", pidfile.read_text(encoding="utf-8").strip()], check=False)
     # The guard is as it was: the run fails, naming the file.
     assert out.returncode == 1, said
     assert "1 passed" in said and f"{sessions}: changed" in said, said

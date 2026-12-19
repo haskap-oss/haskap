@@ -85,7 +85,18 @@ install:
       unpack: tar.xz
       to: node
       strip: 1
+    # Windows: nodejs.org's zip of the same release, checked against its SHASUMS256.txt too
+    # (node.exe and npm's own folder at its top).
+    windows-x64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+      sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+      size: 37618919
+      unpack: zip
+      to: node
+      strip: 1
   program: node/bin/node
+  programs:
+    windows-x64: node/node.exe
   data:
     # pnpm 10.34.7 (MIT; the registry's tarball, checked by this sha256: Anthropic Skills' pin),
     # for scaffold-exercises' `pnpm ai-hero-cli` and a pnpm project's installs.
@@ -125,18 +136,35 @@ install:
       - {url: "https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/packages/generic/glab/1%2E138%2E0/glab_1%2E138%2E0_darwin_arm64%2Etar%2Egz",
          sha256: cb55e007079663a9a5ecb76dc18e546b8c516d187c2d05db500ab5cae9135c18,
          size: 20417729, unpack: tar.gz, to: glab}
+    # Windows' zips keep bin/gh.exe and bin/glab.exe at their top.
+    windows-x64:
+      - {url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_windows_amd64.zip,
+         sha256: 8813a72c899900afaa10e3fec8fbc64b908c89dbfe837e95ed2fa500fc140627,
+         size: 15212614, unpack: zip, to: gh}
+      - {url: "https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/packages/generic/glab/1%2E138%2E0/glab_1%2E138%2E0_windows_amd64%2Ezip",
+         sha256: 71861d71896de594bc20cc0dec21067fdd981187b85dafaa32096ab2436dc7af,
+         size: 21770663, unpack: zip, to: glab}
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
   # One brief for every entry point, naming the flow each starts ({entry_point}).
   brief: brief.md
   tools:
-    node: node/bin/node
-    npm: node/lib/node_modules/npm/bin/npm-cli.js
-    npx: node/lib/node_modules/npm/bin/npx-cli.js
     pnpm: pnpm/bin/pnpm.cjs
-    gh: gh/bin/gh
-    glab: glab/bin/glab
+  # Node (with its npm and npx), the GitHub CLI and the GitLab CLI where each platform's build
+  # keeps them (Windows': node.exe and npm's folder at the top, gh.exe and glab.exe).
+  platform_tools:
+    linux-x64: {node: node/bin/node, npm: node/lib/node_modules/npm/bin/npm-cli.js,
+                npx: node/lib/node_modules/npm/bin/npx-cli.js, gh: gh/bin/gh, glab: glab/bin/glab}
+    linux-arm64: {node: node/bin/node, npm: node/lib/node_modules/npm/bin/npm-cli.js,
+                  npx: node/lib/node_modules/npm/bin/npx-cli.js, gh: gh/bin/gh, glab: glab/bin/glab}
+    darwin-x64: {node: node/bin/node, npm: node/lib/node_modules/npm/bin/npm-cli.js,
+                 npx: node/lib/node_modules/npm/bin/npx-cli.js, gh: gh/bin/gh, glab: glab/bin/glab}
+    darwin-arm64: {node: node/bin/node, npm: node/lib/node_modules/npm/bin/npm-cli.js,
+                   npx: node/lib/node_modules/npm/bin/npx-cli.js, gh: gh/bin/gh, glab: glab/bin/glab}
+    windows-x64: {node: node/node.exe, npm: node/node_modules/npm/bin/npm-cli.js,
+                  npx: node/node_modules/npm/bin/npx-cli.js, gh: gh/bin/gh.exe,
+                  glab: glab/bin/glab.exe}
   # Their own switches: no update checks or notices, no prompts, no usage reports, and no
   # helper programs glab would download (its Duo, Orbit and Minder CLIs).
   env:
@@ -302,6 +330,7 @@ compute:
   machine: true
   gpu: none
   memory_mb: 2048
+  platforms: [linux-x64, linux-arm64, darwin-x64, darwin-arm64, windows-x64]
 # Delivered by its host's adapter, exactly as the host delivers them (checked by
 # tests/entries/test_skill_packs.py).
 controls:

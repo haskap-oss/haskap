@@ -18,8 +18,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import shutil
+import sys
 import tempfile
 import threading
 from http.server import ThreadingHTTPServer
@@ -33,7 +35,7 @@ from adapters._shared import host_agents
 from harness.entries import agent_jails, broker, install, upstream
 from harness.entries import run as entry_run
 from harness.entries.contract import AgentJail
-from harness.runtime import proxy
+from harness.runtime import proxy, socket_path
 from tests.entries.test_manifest_and_registry import COMMIT, _m
 from tests.entries.test_run_entry import _bwrap_works
 from tests.entries.test_second_connection import TWO, _Checker, _echo_server, _Plan
@@ -47,15 +49,19 @@ def _spec(host: str, workdirs=(Path("/w"),)) -> AgentJail:
                      flags=("--controls",), env={}, ro=(Path("/w"),), workdirs=workdirs)
 
 
+# The agent's program as the launcher names it (on Windows, a path in Windows' form).
+AGENT_BIN = str(Path("/opt/agent"))
+
+
 def test_claude_code_is_started_only_headless_with_its_controls():
     cc = _spec("claude-code")
     assert agent_jails.command_for(cc, ["-p", "hi", "--model", "m"], "/w") == [
-        "/opt/agent", "--controls", "-p", "hi", "--model", "m"]
+        AGENT_BIN, "--controls", "-p", "hi", "--model", "m"]
     # An orchestrator's options that would replace a control are dropped, with their values.
     assert agent_jails.command_for(cc, ["--settings", "{}", "-p", "--permission-mode=bypass",
                                         "--dangerously-skip-permissions", "x"], "/w") == [
-        "/opt/agent", "--controls", "-p", "x"]
-    assert agent_jails.command_for(cc, ["--version"], "/w") == ["/opt/agent", "--version"]
+        AGENT_BIN, "--controls", "-p", "x"]
+    assert agent_jails.command_for(cc, ["--version"], "/w") == [AGENT_BIN, "--version"]
     for refused in ([], ["mcp", "add"], ["hi"], ["update"]):
         assert "only claude -p" in agent_jails.command_for(cc, refused, "/w")
 
@@ -63,38 +69,100 @@ def test_claude_code_is_started_only_headless_with_its_controls():
 def test_codex_is_started_only_as_codex_exec_in_its_folders():
     cx = _spec("codex")
     assert agent_jails.command_for(cx, ["exec", "-m", "g", "hi"], "/w") == [
-        "/opt/agent", "exec", "--controls", "-m", "g", "hi"]
+        AGENT_BIN, "exec", "--controls", "-m", "g", "hi"]
     assert agent_jails.command_for(cx, ["e", "-c", "x=1", "--dangerously-bypass-hook-trust",
                                         "hi"], "/w") == [
-        "/opt/agent", "exec", "--controls", "hi"]
+        AGENT_BIN, "exec", "--controls", "hi"]
     for refused in ([], ["login"], ["resume"], ["mcp", "serve"]):
         assert "only codex exec" in agent_jails.command_for(cx, refused, "/w")
-    assert "only in /w" in agent_jails.command_for(cx, ["exec", "-C", "/tmp", "hi"], "/w")
-    assert "only in /w" in agent_jails.command_for(cx, ["exec", "hi"], "/elsewhere")
-    assert agent_jails.command_for(cx, ["exec", "--cd=/w", "hi"], "/elsewhere")[0] == "/opt/agent"
+    only = f"only in {Path('/w')}"
+    assert only in agent_jails.command_for(cx, ["exec", "-C", "/tmp", "hi"], "/w")
+    assert only in agent_jails.command_for(cx, ["exec", "hi"], "/elsewhere")
+    assert agent_jails.command_for(cx, ["exec", "--cd=/w", "hi"], "/elsewhere")[0] == AGENT_BIN
     # A valued short option with its value attached is dropped too.
     assert agent_jails.command_for(cx, ["exec", "-cfeatures.hooks=false", "-sdanger-full-access",
                                         "-pprofile", "-mg", "hi"], "/w") == [
-        "/opt/agent", "exec", "--controls", "-mg", "hi"]
+        AGENT_BIN, "exec", "--controls", "-mg", "hi"]
+    # Behind the program serving its MCP servers (on Windows), but a version check alone.
+    served = dataclasses.replace(cx, prefix=("/usr/bin/python3", "-I", "serve.py", "spec",
+                                             "--"))
+    assert agent_jails.command_for(served, ["exec", "hi"], "/w") == [
+        "/usr/bin/python3", "-I", "serve.py", "spec", "--", AGENT_BIN, "exec", "--controls",
+        "hi"]
+    assert agent_jails.command_for(served, ["--version"], "/w") == [AGENT_BIN, "--version"]
+
+
+# On Windows, where Codex finds user skills in $CODEX_HOME/skills and never by $HOME, a Codex call
+# given a checked copy of its skills (call-<n>.codex, in a folder bound read-only) gets a
+# CODEX_HOME of its own beside the agent's scratch, outside every folder its jail binds (so no
+# other call's jail can write it): that home's files and folders copied (a sealed one sealed),
+# its skills folder a junction per skill of the copy and of the home's own skills, sealed. A
+# copy outside its read-only folders, or not named as Haskap names one, gets none (Codex's
+# launcher refuses it); one whose home would be in a folder its jail binds is refused;
+# elsewhere none is made (Codex reads them by $HOME).
+def test_a_codex_call_gets_a_home_of_its_own_with_its_checked_skills(tmp_path):
+    base = tmp_path / "agent" / "codex-home"
+    (base / "agents").mkdir(parents=True)
+    (base / "agents" / "role.toml").write_text("x = 1\n", encoding="utf-8")
+    (base / "AGENTS.md").write_text("notes\n", encoding="utf-8")
+    (base / "skills" / ".system" / "own").mkdir(parents=True)
+    offered = tmp_path / "offered"
+    copy = offered / "call-2.codex"
+    (copy / ".agents" / "skills" / "speckit-x").mkdir(parents=True)
+    (copy / ".agents" / "skills" / "speckit-x" / "SKILL.md").write_text("CHECKED-MARK\n",
+                                                                       encoding="utf-8")
+    spec = AgentJail(host="codex", command="codex", connection="chatgpt", binary=Path(AGENT_BIN),
+                     flags=(), env={"CODEX_HOME": str(base)}, ro=(offered,),
+                     rw=(tmp_path / "agent",),
+                     sealed=(base / "skills", base / "agents", base / "AGENTS.md"))
+    argv = [AGENT_BIN, "exec", host_agents.SKILLS_HOME_OPTION, str(copy), "hi"]
+    made = agent_jails.codex_call_home(spec, argv)
+    if sys.platform != "win32":
+        assert made is None
+        return
+    home, sealed = made
+    assert home == agent_jails.call_homes(base) / "call-2"
+    assert home.parent == tmp_path / f"agent.{agent_jails.CALL_HOMES}"
+    assert set(sealed) == {home / "skills", home / "agents", home / "AGENTS.md"}
+    assert (home / "AGENTS.md").read_text(encoding="utf-8") == "notes\n"
+    assert (home / "agents" / "role.toml").is_file() and not (home / "agents").is_junction()
+    assert sorted(p.name for p in (home / "skills").iterdir()) == [".system", "speckit-x"]
+    assert all((home / "skills" / n).is_junction() for n in (".system", "speckit-x"))
+    assert (home / "skills" / "speckit-x" / "SKILL.md").read_text(encoding="utf-8") == \
+        "CHECKED-MARK\n"
+    # Made fresh for each call of that number.
+    (home / "left.txt").write_text("x", encoding="utf-8")
+    assert agent_jails.codex_call_home(spec, argv)[0] == home and not (home / "left.txt").exists()
+    assert (copy / ".agents" / "skills" / "speckit-x" / "SKILL.md").is_file()
+    (tmp_path / "other" / "call-2.codex" / ".agents" / "skills").mkdir(parents=True)
+    (offered / "call-x.codex" / ".agents" / "skills").mkdir(parents=True)
+    for other in (tmp_path / "other" / "call-2.codex", offered / "call-x.codex"):
+        assert agent_jails.codex_call_home(spec, [AGENT_BIN, "exec", host_agents.SKILLS_HOME_OPTION,
+                                                  str(other), "hi"]) is None
+    assert agent_jails.codex_call_home(spec, [AGENT_BIN, "exec", "hi"]) is None
+    bound = dataclasses.replace(spec, rw=(tmp_path,))
+    with pytest.raises(OSError, match="inside a folder its jail binds"):
+        agent_jails.codex_call_home(bound, argv)
 
 
 def test_the_codex_tui_is_refused_even_inside_an_orchestrator_session(tmp_path):
     # An orchestrator may start Codex as an interactive TUI; Haskap's wrapper refuses it, because the
     # pinned Codex 0.160.0 TUI's `!command` shell escape runs a command with no PreToolUse
     # hook, no sandbox and the proxy stripped, and cannot be turned off by config. Only
-    # `codex exec` (checked) is offered. Proven by running the real wrapper.
+    # `codex exec` (checked) is offered. Proven by running the real wrapper (on Windows its
+    # codex.exe, whose lines run in the pinned BusyBox's sh, which runs a #! script too).
     import stat
     import subprocess
 
     binary = tmp_path / "codex-stub"
-    binary.write_text("#!/bin/sh\necho RAN \"$@\"\n")
+    binary.write_text("#!/bin/sh\necho RAN \"$@\"\n", encoding="utf-8")
     binary.chmod(binary.stat().st_mode | stat.S_IEXEC)
     h = host_agents.Hosted(host="codex", command="codex", binary=binary,
                            flags=("--controlled",), env={"OPENAI_API_KEY": "hx-x"},
                            bin_dir=tmp_path, ro=(), rw=(), workdirs=(tmp_path,))
-    wrapper = tmp_path / "codex"
-    wrapper.write_text(host_agents.wrapper_text(h))
-    wrapper.chmod(0o700)
+    wrapper = host_agents.write_wrapper(h)
+    if sys.platform == "win32":
+        wrapper = wrapper.with_name(wrapper.name + ".exe")
 
     def run(*args):
         return subprocess.run([str(wrapper), *args], capture_output=True, text=True,
@@ -136,7 +204,7 @@ def test_pause_resume_and_stop_reach_every_agent_jail_running(tmp_path):
 # and reach, echoes its stdin, writes its report into the shared folder, exits 3.
 AGENT = r'''#!/usr/bin/python3 -I
 import json, os, socket, sys, urllib.error, urllib.request
-port = int(os.environ["PORT"])
+port = int(os.environ["WAY_OUT"].rpartition(":")[2])
 mine = "FIRST" if "FIRST" in os.environ else "SECOND"
 
 def tunnel(target):
@@ -208,7 +276,7 @@ got = {
     "agents_dir": os.path.exists(os.environ["AGENTS"]),
 }
 try:
-    socket.create_connection(("127.0.0.1", int(os.environ["PORT"])), timeout=3).close()
+    socket.create_connection(("127.0.0.1", int(os.environ["WAY_OUT"].rpartition(":")[2])), timeout=3).close()
     got["network"] = "reached"
 except OSError:
     got["network"] = "none"
@@ -216,6 +284,7 @@ open(os.path.join(out, "report.md"), "w").write("# Agents\n\n" + json.dumps(got)
 '''
 
 RUNNER = r'''
+import os
 from pathlib import Path
 from adapters._shared import host_agents
 from harness.entries.contract import LaunchPlan, Outcome
@@ -239,18 +308,18 @@ class _Runner:
             own.mkdir(parents=True, exist_ok=True)
             (own / "secret.txt").write_text(var)
             h = host_agents.Hosted(
-                host=host, command=host_agents.COMMANDS[host], binary=src / "agent.py",
+                host=host, command=host_agents.COMMANDS[host], binary=src / ("agent.exe" if os.name == "nt" else "agent.py"),
                 flags=("--controlled",), bin_dir=bin_dir, ro=(src,), rw=(own,),
-                env={var: token, "PORT": str(ctx.proxy_port), "OWN": str(own),
+                env={var: token, "WAY_OUT": f"127.0.0.1:{ctx.proxy_port}", "OWN": str(own),
                      "OTHER": str(agents / other), "HOME": str(own)}, own_jail=True)
             bin_dir.mkdir(parents=True, exist_ok=True)
-            (bin_dir / h.command).write_text(
-                host_agents.wrapper_text(h).replace(str(REAL), str(shared)))
-            (bin_dir / h.command).chmod(0o700)
+            wrapper = host_agents.write_wrapper(h)
+            wrapper.write_text(wrapper.read_text(encoding="utf-8").replace(
+                str(REAL), str(shared)), encoding="utf-8", newline="\n")
             jails.append(host_agents.agent_jail(h, conn, rw=(work,), starts=(work,)))
-        env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "OUT": str(ctx.outputs_dir),
-               "WORK": str(work), "AGENTS": str(agents), "PORT": str(ctx.proxy_port),
-               "HOME": str(ctx.scratch)}
+        env = {"PATH": os.pathsep.join((str(bin_dir), "/usr/bin", "/bin")), "OUT": str(ctx.outputs_dir),
+               "WORK": str(work), "AGENTS": str(agents),
+               "WAY_OUT": f"127.0.0.1:{ctx.proxy_port}", "HOME": str(ctx.scratch)}
         return LaunchPlan(argv=("/usr/bin/python3", str(ctx.entry.source_dir / "orch.py")),
                           env=env, chdir=work, ro=(ctx.entry.source_dir, shared),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
@@ -278,13 +347,20 @@ HOSTS = {
 def _entry_dir(co: Path, entry_id: str, manifest: dict, runner: str, files: dict) -> None:
     ad = co / "adapters" / f"{entry_id.replace('-', '_')}_adapter"
     ad.mkdir(parents=True)
-    (ad / "manifest.yaml").write_text(yaml.safe_dump(manifest))
-    (ad / "runner.py").write_text(runner)
+    (ad / "manifest.yaml").write_text(yaml.safe_dump(manifest), encoding="utf-8")
+    (ad / "runner.py").write_text(runner, encoding="utf-8")
     src = co / "catalog_upstream" / entry_id
     src.mkdir(parents=True)
     for name, text in files.items():
-        (src / name).write_text(text)
+        (src / name).write_text(text, encoding="utf-8")
         (src / name).chmod(0o755)
+    if sys.platform == "win32" and "agent.py" in files:
+        # A #! script cannot run by name there: the same program behind an .exe.
+        from harness.runtime import windows_launcher
+        from harness.subscription import codex_runtime
+
+        windows_launcher.write_program(src / "agent.exe", codex_runtime.system_python(),
+                                       files["agent.py"])
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
                           licence="MIT", imported="2026-11-14")
 
@@ -301,13 +377,15 @@ def test_each_agent_has_its_own_jail_grant_and_way_out(tmp_path, monkeypatch):
     (co / "adapters").mkdir(parents=True)
     shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared")
     (co / "adapters" / "index.yaml").write_text(yaml.safe_dump(
-        {"entries": ["echo-agent", "claude-code", "codex"]}))
-    _entry_dir(co, "echo-agent", _m(agents=["claude-code", "codex"], models__connections=dict(TWO), models__max_connections=2),
+        {"entries": ["echo-agent", "claude-code", "codex"]}), encoding="utf-8")
+    here = {"compute": {"platforms": [install.platform_key()]}}
+    _entry_dir(co, "echo-agent", _m(agents=["claude-code", "codex"], models__connections=dict(TWO),
+                                    models__max_connections=2, **here),
                RUNNER, {"orch.py": ORCHESTRATOR})
     for host, extra in HOSTS.items():
         _entry_dir(co, host, _m(id=host, name=host, source={"path": f"catalog_upstream/{host}"},
                                 models__connections=extra["connections"],
-                                sandbox=extra["sandbox"]),
+                                sandbox=extra["sandbox"], **here),
                    "RUNNER = None\n", {"agent.py": AGENT})
     inst = tmp_path / "inst"
     inst.mkdir()
@@ -337,8 +415,8 @@ def test_each_agent_has_its_own_jail_grant_and_way_out(tmp_path, monkeypatch):
     (run_dir / "ws").mkdir(parents=True)
     task = run_dir / "inputs" / "task.md"
     task.parent.mkdir()
-    task.write_text("Use both.")
-    ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
+    task.write_text("Use both.", encoding="utf-8")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir=socket_path.SHORT_DIR))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir],
                       base=co).start()
     events: list[dict] = []
@@ -360,10 +438,10 @@ def test_each_agent_has_its_own_jail_grant_and_way_out(tmp_path, monkeypatch):
         plan_api.shutdown()
         echo.close()
     assert outcome.status == "completed", outcome
-    got = json.loads((run_dir / "out" / "report.md").read_text().split("\n\n", 1)[1])
+    got = json.loads((run_dir / "out" / "report.md").read_text(encoding="utf-8").split("\n\n", 1)[1])
     work = run_dir / "scratch" / "work"
-    claude = json.loads((work / "FIRST.json").read_text())
-    codex = json.loads((work / "SECOND.json").read_text())
+    claude = json.loads((work / "FIRST.json").read_text(encoding="utf-8"))
+    codex = json.loads((work / "SECOND.json").read_text(encoding="utf-8"))
     # The Claude plan's agent: only its own grant, only the plan's allow-list route (the
     # proxy relay is not on its way out), only its own files.
     assert claude["tokens"] == ["FIRST"] and claude["own_file"] and not claude["other_file"]
@@ -395,4 +473,4 @@ def test_each_agent_has_its_own_jail_grant_and_way_out(tmp_path, monkeypatch):
                if e.get("control") == "agent_jail_started"]
     assert sorted(started) == [("claude-code", "claude_sub"), ("codex", "chatgpt_sub")]
     assert all(g.revoked for g in grants.values())
-    assert not (run_dir / "scratch" / "bin" / "claude").read_text().count("hx-")
+    assert not (run_dir / "scratch" / "bin" / "claude").read_text(encoding="utf-8").count("hx-")

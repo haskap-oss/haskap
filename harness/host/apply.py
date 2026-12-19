@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -229,6 +230,25 @@ def deliver_to_folder(run, of: list[str], results: dict, folder: str) -> list[st
     return out
 
 
+# Returns: Where the run's repository fetches the frozen candidate from: the frozen repository
+#   itself, or on Windows a bundle of its refs/frozen/candidate made beside it in ``folder``
+#   (the candidate's folder; the caller deletes it). Git fetches from a local repository by
+#   starting git-upload-pack through its MSYS sh, which cannot start in Windows' sandbox;
+#   a bundle is read by git itself (its objects checked by index-pack as a fetch's are).
+#   The bundle is made by Haskap's own git from the frozen repository, which Haskap wrote
+#   and no agent can reach (git_ops.freeze).
+# Errors: host_git.GitError when the bundle cannot be made.
+def _fetch_source(folder: Path, frozen: str) -> str:
+    from harness.runtime import host_git
+
+    if sys.platform != "win32":
+        return frozen
+    bundle = folder / "candidate.bundle"
+    bundle.unlink(missing_ok=True)
+    host_git.out(Path(frozen), "bundle", "create", "--quiet", str(bundle), "refs/frozen/candidate")
+    return str(bundle)
+
+
 def _apply_branch(run, node_id: str, *, by: str, branch_name: str = "") -> dict:
     from harness.host import checks, graph
     from harness.record import events
@@ -257,10 +277,18 @@ def _apply_branch(run, node_id: str, *, by: str, branch_name: str = "") -> dict:
         return {"ok": False, "patch": patch,
                 "why": f"the branch {branch} already exists in {repo} at another commit"}
     if not have:
-        proc = host_git.run_confined(
-            repo, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
-            "--end-of-options", str(cand["frozen"]), f"refs/frozen/candidate:{ref}",
-            writable=(git_dir,), readable=(str(cand["frozen"]),))
+        try:
+            source = _fetch_source(Path(cand["folder"]), str(cand["frozen"]))
+        except host_git.GitError as exc:
+            return {"ok": False, "patch": patch, "why": f"git could not make the branch: {exc}"[:330]}
+        try:
+            proc = host_git.run_confined(
+                repo, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+                "--end-of-options", source, f"refs/frozen/candidate:{ref}",
+                writable=(git_dir,), readable=(source,))
+        finally:
+            if source != str(cand["frozen"]):
+                Path(source).unlink(missing_ok=True)
         if proc.returncode != 0:
             return {"ok": False, "patch": patch,
                     "why": f"git could not make the branch: {proc.stderr.strip()[:300]}"}

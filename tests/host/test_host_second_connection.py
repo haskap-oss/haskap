@@ -75,7 +75,7 @@ def test_the_cli_saves_the_second_connection_and_refuses_the_runs_own(tmp_path, 
                                                                        capsys):
     _w, seen = _world(tmp_path, monkeypatch)
     wf = tmp_path / "wf.json"
-    wf.write_text(json.dumps(WORKFLOW))
+    wf.write_text(json.dumps(WORKFLOW), encoding="utf-8")
     root = tmp_path / "host-runs"
     rc = main(["host", "run", str(wf), "--model", MODEL, "--second-model", "anthropic/other",
                "--runs-root", str(root), "--run-id", "same"])
@@ -85,6 +85,6 @@ def test_the_cli_saves_the_second_connection_and_refuses_the_runs_own(tmp_path, 
                "--runs-root", str(root), "--run-id", "two"])
     capsys.readouterr()
     assert rc == 0
-    settings = json.loads((root / "two" / "host" / "run.json").read_text())
+    settings = json.loads((root / "two" / "host" / "run.json").read_text(encoding="utf-8"))
     assert settings["second_model"] == SECOND
     assert [s.get("second") for s in seen] == [None, ("openai", SECOND)]

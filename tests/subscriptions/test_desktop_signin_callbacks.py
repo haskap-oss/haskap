@@ -20,7 +20,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 import pytest
@@ -196,12 +196,16 @@ def test_claude_terminal_command_on_linux_is_unchanged(monkeypatch, tmp_path):
     from harness.subscription import claude_code as cc
     from harness.subscription import native_claude
 
+    # (Linux's form on any computer: its paths as Linux has them; Windows' PowerShell form is
+    # tests/subscriptions/test_claude_signin.py's.)
+    home = PurePosixPath("/home/someone/.local/share/haskap")
     monkeypatch.delenv("HASKAP_DESKTOP_CONTAINER", raising=False)
+    monkeypatch.setattr(claude_signin.sys, "platform", "linux")
     monkeypatch.setattr(native_claude, "enabled", lambda: False)
-    monkeypatch.setattr(cc, "installed", lambda: {"binary": tmp_path / "claude"})
-    monkeypatch.setattr(cc, "config_dir", lambda *a: tmp_path / "config")
+    monkeypatch.setattr(cc, "installed", lambda: {"binary": home / "claude"})
+    monkeypatch.setattr(cc, "config_dir", lambda *a: home / "config")
     assert claude_signin.terminal_command() == (
-        f"CLAUDE_CONFIG_DIR={tmp_path / 'config'} {tmp_path / 'claude'} auth login --claudeai")
+        f"CLAUDE_CONFIG_DIR={home / 'config'} {home / 'claude'} auth login --claudeai")
     assert claude_signin.terminal_where() == ""
 
 
@@ -215,7 +219,7 @@ def test_claude_terminal_command_on_the_native_mac_runtime_uses_the_default_sign
 
     monkeypatch.delenv("HASKAP_DESKTOP_CONTAINER", raising=False)
     monkeypatch.setattr(native_claude, "enabled", lambda: True)
-    monkeypatch.setattr(cc, "installed", lambda: {"binary": Path("/opt/homebrew/bin/claude"),
+    monkeypatch.setattr(cc, "installed", lambda: {"binary": PurePosixPath("/opt/homebrew/bin/claude"),
                                                   "native_macos": True})
     cmd = claude_signin.terminal_command()
     assert cmd == "/opt/homebrew/bin/claude auth login --claudeai"

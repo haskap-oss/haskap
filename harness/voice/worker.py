@@ -100,8 +100,11 @@ class Worker:
         pinned = run_control.pin_child(self.proc)
         self.pin = pinned[0] if pinned is not None else None
         self.started = time.monotonic()
-        threading.Thread(target=self._read, daemon=True, name=f"{self.name}-out").start()
-        threading.Thread(target=self._drain, daemon=True, name=f"{self.name}-err").start()
+        # (Each thread is handed its stream: close() lets go of self.proc while they run.)
+        threading.Thread(target=self._read, args=(self.proc.stdout,), daemon=True,
+                         name=f"{self.name}-out").start()
+        threading.Thread(target=self._drain, args=(self.proc.stderr,), daemon=True,
+                         name=f"{self.name}-err").start()
         self.send(self.load)
         got = self.get(LOAD_SECONDS)
         if not got or got.get("op") != "loaded":
@@ -111,9 +114,9 @@ class Worker:
         self.rate = int(got.get("rate") or 0)
 
     # Reads the driver's answer lines into answers (None once its stdout ends).
-    def _read(self) -> None:
+    def _read(self, stdout) -> None:
         try:
-            for raw in self.proc.stdout:
+            for raw in stdout:
                 line = raw.decode("utf-8", "replace").rstrip("\n")
                 if not line.startswith(self.mark):
                     continue
@@ -128,9 +131,9 @@ class Worker:
         self.answers.put(None)
 
     # Keeps the last 8 KiB of the driver's stderr (its error, when it stops).
-    def _drain(self) -> None:
+    def _drain(self, stderr) -> None:
         try:
-            for chunk in iter(lambda: self.proc.stderr.read(4096), b""):
+            for chunk in iter(lambda: stderr.read(4096), b""):
                 self.err = (self.err + chunk)[-8192:]
         except (OSError, ValueError):
             pass

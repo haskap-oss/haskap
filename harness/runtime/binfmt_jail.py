@@ -75,7 +75,7 @@ def _namespaces() -> tuple[int, int]:
         _fail(f"a user and mount namespace of its own could not be made ({exc})")
     for name, text in (("setgroups", "deny"), ("uid_map", f"0 {uid} 1"),
                        ("gid_map", f"0 {gid} 1")):
-        with open(f"/proc/self/{name}", "w") as f:
+        with open(f"/proc/self/{name}", "w", encoding="utf-8") as f:
             f.write(text)
     return uid, gid
 
@@ -90,7 +90,7 @@ def _drop(uid: int, gid: int) -> None:
         _fail(f"the sandbox's own user namespace could not be made ({exc})")
     for name, text in (("setgroups", "deny"), ("uid_map", f"{uid} 0 1"),
                        ("gid_map", f"{gid} 0 1")):
-        with open(f"/proc/self/{name}", "w") as f:
+        with open(f"/proc/self/{name}", "w", encoding="utf-8") as f:
             f.write(text)
 
 
@@ -119,7 +119,7 @@ def main() -> None:
     _mount()
     for machine, emulator in pairs:
         try:
-            with open(os.path.join(MOUNT_AT, "register"), "w") as f:
+            with open(os.path.join(MOUNT_AT, "register"), "w", encoding="utf-8") as f:
                 f.write(entry(machine, emulator))
         except OSError as exc:
             _fail(f"{machine}'s emulator could not be registered: {exc}")

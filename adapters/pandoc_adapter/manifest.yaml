@@ -109,9 +109,10 @@ install:
   #   (T1/TS1): cm-super, so pdflatex's Cyrillic text is outline fonts, extractable, not lh's
   #   bitmaps. Their font maps enabled by updmap-sys at install.
   # * rsvg-convert: Ubuntu 26.04's librsvg2-bin (by its archive's sha256; librsvg built in,
-  #   on the system's cairo, pango and glib), for the SVG pictures of a LaTeX PDF. Linux only.
+  #   on the system's cairo, pango and glib), for the SVG pictures of a LaTeX PDF. Linux only:
+  #   librsvg publishes no macOS or Windows build.
   # TinyTeX's macOS build (bin/universal-darwin) is pinned by its sha256 but not yet run on a
-  # Mac.
+  # Mac. Its Windows build (bin/windows) runs in Windows' sandbox as on Linux (runner.py).
   extra:
     linux-x64:
       - {url: https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz,
@@ -589,7 +590,8 @@ install:
        *tl_cbfonts_fd, *tl_greek_inputenc, *tl_cm_super]
     # Typst of its own platform, TinyTeX's macOS build (one for Intel and Apple silicon) and
     # linux-x64's TeX packages but its hyphenation and Type 1 fonts (configured by a build,
-    # which Haskap runs on Linux only); no rsvg-convert (Ubuntu's is a Linux build).
+    # which Haskap runs on Linux only: install.builds); no rsvg-convert (Ubuntu's is a Linux
+    # build).
     darwin-x64:
       [{url: https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-apple-darwin.tar.xz,
         sha256: 7f9fdd9584866245de9a79e0add8f9236fae6f40a8a45e2c4771ccc14db4e0fa, size: 15635600,
@@ -618,6 +620,34 @@ install:
         sha256: 48f62ed034aa3a7978309579ac6ca00045e2ef0da73114e8af27cfd8e74dc05a, size: 14438168,
         unpack: tar.xz, to: typst, strip: 1},
        *tinytex_darwin,
+       *tl_cancel, *tl_luacolor, *tl_lua_ul, *tl_selnolig, *tl_xurl, *tl_xecjk, *tl_ctex,
+       *tl_luatexja, *tl_luatexbase, *tl_ctablestack, *tl_everyhook, *tl_haranoaji,
+       *tl_babel_albanian, *tl_babel_azerbaijani, *tl_babel_basque, *tl_babel_belarusian,
+       *tl_babel_bosnian, *tl_babel_breton, *tl_babel_bulgarian, *tl_babel_catalan,
+       *tl_babel_croatian, *tl_babel_czech, *tl_babel_danish, *tl_babel_dutch,
+       *tl_babel_esperanto, *tl_babel_estonian, *tl_babel_finnish, *tl_babel_friulan,
+       *tl_babel_galician, *tl_babel_georgian, *tl_babel_german, *tl_babel_greek,
+       *tl_babel_hungarian, *tl_babel_icelandic, *tl_babel_indonesian, *tl_babel_interlingua,
+       *tl_babel_irish, *tl_babel_italian, *tl_babel_latin, *tl_babel_latvian,
+       *tl_babel_lithuanian, *tl_babel_macedonian, *tl_babel_norsk, *tl_babel_occitan,
+       *tl_babel_piedmontese, *tl_babel_polish, *tl_babel_portuges, *tl_babel_romanian,
+       *tl_babel_romansh, *tl_babel_russian, *tl_babel_samin, *tl_babel_scottish,
+       *tl_babel_serbian, *tl_babel_serbianc, *tl_babel_slovak, *tl_babel_slovenian,
+       *tl_babel_sorbian, *tl_babel_spanish, *tl_babel_swedish, *tl_babel_turkish,
+       *tl_babel_ukrainian, *tl_babel_vietnamese, *tl_babel_welsh, *tl_cyrillic,
+       *tl_greek_fontenc, *tl_lh, *tl_velthuis, *tl_xetex_devanagari]
+    # Typst's and TinyTeX's Windows builds, and the TeX packages a Mac has (Windows' install, like
+    # a Mac's, uses TinyTeX's formats as it ships them). TinyTeX's Windows build is its .zip:
+    # its programs under bin/windows as .exe files, and the Perl TeX Live ships for Windows
+    # (tlpkg/tlperl), which latexmk runs on. No rsvg-convert: librsvg publishes no Windows
+    # build (nor a macOS one), so, as on a Mac, a LaTeX PDF's SVG pictures are not converted.
+    windows-x64:
+      [{url: https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-pc-windows-msvc.zip,
+        sha256: 19ce3551153c2fe7ee9fa2f95208310c8f4d3209fedb699e0333faf8913f6736, size: 22463684,
+        unpack: zip, to: typst, strip: 1},
+       {url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-v2026.11.zip,
+        sha256: a13d14ba987873d1bdf81773f5bdfcc34537882b825dd2134f61eb6ee21d5f69,
+        size: 247432160, unpack: zip, to: tex, strip: 1},
        *tl_cancel, *tl_luacolor, *tl_lua_ul, *tl_selnolig, *tl_xurl, *tl_xecjk, *tl_ctex,
        *tl_luatexja, *tl_luatexbase, *tl_ctablestack, *tl_everyhook, *tl_haranoaji,
        *tl_babel_albanian, *tl_babel_azerbaijani, *tl_babel_basque, *tl_babel_belarusian,

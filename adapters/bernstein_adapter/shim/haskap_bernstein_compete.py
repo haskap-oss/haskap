@@ -48,10 +48,18 @@ import limit_watch
 # Bernstein's own runtime folders in a worktree, never part of an attempt's change.
 OWN = (".sdd", ".claude/settings.local.json")
 SERVER_PORT = 8052
+# How long its task server may take to answer: on Windows, where its Python modules are compiled
+# at each start (its installation is read-only and nothing is cached) and a busy PC's files are
+# slow, minutes.
+SERVER_WAIT = 900 if sys.platform == "win32" else 90
 # The most of an attempt's change kept in the record of a run stopped at its limit.
 MAX_KEPT = 200_000
+# What every git command of its own is run with: its own name, no signing or hooks, and no line
+# end conversion (Git for Windows' own settings turn core.autocrlf on, which would give the
+# attempts, and then the working copy, each changed text file with CRLF line ends it never had).
 GIT_ID = ("-c", "user.name=Haskap", "-c", "user.email=haskap@localhost",
-          "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
+          "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+          "-c", "core.autocrlf=false")
 
 
 # Returns: ``argv`` started through Haskap's tool shell (HASKAP_INJAIL/tool_shell.py): in a
@@ -68,7 +76,35 @@ def confined(argv: list[str]) -> list[str]:
     sys.path.insert(0, shared)
     import helper_bin
 
-    return helper_bin.argv(os.path.join(shared, "tool_shell.py"), *argv)
+    # (On Windows, where there is no /usr/bin/python3, on this process's own interpreter.)
+    python = {"python": sys.executable} if sys.platform == "win32" else {}
+    return helper_bin.argv(os.path.join(shared, "tool_shell.py"), *argv, **python)
+
+
+# Windows: its agents' wrappers read the grant from the environment Bernstein gives them, as no
+# process of the jail can read another's start environment there (injail/host_grant.py reads
+# /proc): the grant's variable is let through Bernstein's allow-list of its agents' variables
+# (bernstein.adapters.env_isolation, its _BASE_ALLOWLIST, read at each spawn), and this process,
+# which holds it, is closed to every other process of the jail (confine.protect_process). What
+# it starts through Haskap's tool shell still gets none of it (HASKAP_CLIENT_ONLY). So are the
+# variables naming the sockets of the jail's /run (adapters/_shared/host_agents.JAIL_PLACES),
+# which a Windows jail has where its environment says, and its way out's address (the port the
+# jail picks there, adapters/_shared/host_agents.PROXY_ADDR_ENV): the wrappers read them there.
+JAIL_PLACES = frozenset({"HASKAP_RISK_SOCKET", "HASKAP_METER_SOCKET", "HASKAP_SIGNIN_SOCKET",
+                         "HASKAP_SKILLS_SOCKET", "HASKAP_PROXY_ADDR"})
+
+
+def _windows_grant() -> None:
+    from bernstein.adapters import env_isolation
+
+    shared = os.environ.get("HASKAP_INJAIL", "")
+    if shared:
+        sys.path.insert(0, shared)
+        import confine
+
+        confine.protect_process()
+    env_isolation._BASE_ALLOWLIST = (env_isolation._BASE_ALLOWLIST | {"HASKAP_HOST_GRANT"}
+                                     | JAIL_PLACES)
 
 
 def _git(*args: str, cwd: Path, check: bool = True) -> str:
@@ -79,15 +115,51 @@ def _git(*args: str, cwd: Path, check: bool = True) -> str:
     return out.stdout
 
 
+# Returns: The output of git ``args`` in ``cwd`` exactly as git wrote it, as text: its bytes
+#   read as UTF-8, any other byte kept as itself (surrogateescape, so ``exact_bytes`` gives them
+#   back), its line endings as they are. A patch read as _git reads text would lose a file's
+#   own carriage returns (on Windows each CRLF becomes LF) and be written back with CRLF line
+#   ends, which git apply cannot read.
+# Errors: RuntimeError when git fails.
+def _git_exact(*args: str, cwd: Path) -> str:
+    out = subprocess.run(confined(["git", *GIT_ID, *args]), cwd=cwd, capture_output=True,
+                         check=False)
+    if out.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)}: "
+                           f"{out.stderr.decode('utf-8', 'replace').strip()[:500]}")
+    return out.stdout.decode("utf-8", "surrogateescape")
+
+
+# Returns: ``text`` (_git_exact's) as the bytes git wrote.
+def exact_bytes(text: str) -> bytes:
+    return text.encode("utf-8", "surrogateescape")
+
+
 # Makes BASE a git repository holding the workspace's files (its own history left out) and
 # returns its one commit.
 def make_base(workspace: Path, base: Path) -> str:
-    shutil.copytree(workspace, base, symlinks=True,
-                    ignore=shutil.ignore_patterns(".git"), dirs_exist_ok=True)
+    shutil.copytree(workspace, base, symlinks=True, ignore=_left_out, dirs_exist_ok=True)
     _git("init", "-q", "-b", "main", cwd=base)
     _git("add", "-A", cwd=base)
     _git("commit", "-q", "--allow-empty", "-m", "the workspace as given", cwd=base)
     return _git("rev-parse", "HEAD", cwd=base).strip()
+
+
+# Returns: What of folder ``where``'s ``names`` the base leaves out: its .git; on Windows also
+#   each folder Haskap's jail covers there (the repository skill and agent folders Codex would
+#   read, adapters/_shared/host_agents.py ``workdirs``: empty, and closed to the jail by their
+#   access lists there), which cannot be listed.
+def _left_out(where: str, names: list[str]) -> set[str]:
+    out = {n for n in names if n == ".git"}
+    if sys.platform == "win32":
+        for n in names:
+            path = os.path.join(where, n)
+            if n not in out and os.path.isdir(path) and not os.path.islink(path):
+                try:
+                    os.listdir(path)
+                except PermissionError:
+                    out.add(n)
+    return out
 
 
 # Adds BASE's worktree WT on a new BRANCH at SHA. WT may already hold the empty, read-only
@@ -109,31 +181,54 @@ def add_worktree(base: Path, wt: Path, branch: str, sha: str) -> None:
     _git("reset", "-q", "--hard", cwd=wt)
 
 
+# Returns: The port of its task server: SERVER_PORT, on Windows a free one of the loopback (an
+#   AppContainer's loopback ports are the PC's, so another run's or program's may hold it).
+def _server_port() -> int:
+    if sys.platform != "win32":
+        return SERVER_PORT
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 # Bernstein's task server for this run: `bernstein serve` in BASE on the jail's own loopback
 # (no other process can reach it), its bearer check off because nothing else is there.
 class Server:
 
     def __init__(self, base: Path, env: dict[str, str]) -> None:
-        self.url = f"http://127.0.0.1:{SERVER_PORT}"
-        self.log = open(base.parent / "bernstein-serve.log", "wb")
+        port = _server_port()
+        self.url = f"http://127.0.0.1:{port}"
+        self.log = open(base.parent / "bernstein-serve.log", "wb")  # noqa: SIM115 (closed by close())
         self.proc = subprocess.Popen(
             # Its console script names the interpreter of the folder it was installed in, so
             # it is started as its module (bernstein/__main__.py).
             # Through Haskap's tool shell (confined): it needs no grant.
-            confined([sys.executable, "-m", "bernstein", "serve", "--port", str(SERVER_PORT),
+            confined([sys.executable, "-m", "bernstein", "serve", "--port", str(port),
                       "--log-level", "warning"]),
             cwd=base, env={**env, "BERNSTEIN_AUTH_DISABLED": "1"}, stdout=self.log,
             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
-        deadline = time.monotonic() + 90
+        deadline = time.monotonic() + SERVER_WAIT
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
-                raise RuntimeError("Bernstein's task server exited at start")
+                raise RuntimeError("Bernstein's task server exited at start: "
+                                   + self._said(base.parent / "bernstein-serve.log"))
             try:
                 self.call("GET", "/health")
                 return
             except OSError:
                 time.sleep(0.5)
         raise RuntimeError("Bernstein's task server did not start")
+
+    # Returns: The end of what the server wrote (its log ``path``), one line.
+    @staticmethod
+    def _said(path: Path) -> str:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return "(no log)"
+        return " | ".join(ln.strip() for ln in text.splitlines()[-12:] if ln.strip())[-1500:]
 
     def call(self, method: str, path: str, body: dict | None = None) -> dict:
         data = json.dumps(body).encode() if body is not None else None
@@ -161,12 +256,12 @@ def checked(command: str, cwd: Path) -> tuple[bool, str]:
     return ask(command, str(cwd))
 
 
-# Returns: The attempt's change against BASE_SHA, as a binary git patch, Bernstein's own
-#   runtime files left out.
+# Returns: The attempt's change against BASE_SHA, as a binary git patch exactly as git wrote it
+#   (_git_exact), Bernstein's own runtime files left out.
 def change_of(worktree: Path, base_sha: str) -> str:
     _git("add", "-A", "--", ".", *(f":(exclude){p}" for p in OWN), cwd=worktree)
-    return _git("diff", "--cached", "--binary", base_sha, "--", ".",
-                *(f":(exclude){p}" for p in OWN), cwd=worktree)
+    return _git_exact("diff", "--cached", "--binary", base_sha, "--", ".",
+                      *(f":(exclude){p}" for p in OWN), cwd=worktree)
 
 
 # Puts the winning change into WORKSPACE: PATCH applied to a fresh worktree of BASE at
@@ -176,7 +271,7 @@ def change_of(worktree: Path, base_sha: str) -> str:
 def apply_winner(base: Path, base_sha: str, patch: str, work: Path, workspace: Path) -> None:
     fresh = work / "winner"
     _git("worktree", "add", "-q", "--detach", str(fresh), base_sha, cwd=base)
-    (work / "winner.patch").write_text(patch, encoding="utf-8")
+    (work / "winner.patch").write_bytes(exact_bytes(patch))
     _git("apply", "--binary", "--whitespace=nowarn", str(work / "winner.patch"), cwd=fresh)
     _git("add", "-A", cwd=fresh)
     rows = _git("diff", "--cached", "--name-status", "--no-renames", base_sha,
@@ -261,8 +356,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--attempt-timeout", type=int, default=1800)
     ap.add_argument("--meter", default="")
     ap.add_argument("--agent-program", default="")
+    # (Windows: BusyBox, whose sh runs the test command in place of /bin/sh.)
+    ap.add_argument("--sh", default="")
     args = ap.parse_args(argv)
 
+    if sys.platform == "win32":
+        _windows_grant()
     import bernstein
     from bernstein.adapters.registry import get_adapter
     from bernstein.core.agents.spawn_prompt import render_prompt
@@ -350,8 +449,9 @@ def main(argv: list[str] | None = None) -> int:
                 ok, why = checked(test_cmd, at["worktree"])
                 if ok:
                     # Through Haskap's tool shell: confined, without the run's grant.
+                    sh = [args.sh, "sh"] if args.sh else ["/bin/sh"]
                     got = command_status_output(name="tests",
-                                                command=confined(["/bin/sh", "-c", test_cmd]),
+                                                command=confined([*sh, "-c", test_cmd]),
                                                 cwd=at["worktree"], timeout=600.0)
                     passed = got.value >= 1.0
                     at["tests"] = got.detail[-2000:] if isinstance(got.detail, str) else ""
@@ -414,7 +514,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             apply_winner(base, base_sha, win.diff, args.work, args.workspace)
             status = 0
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 (any failure is the run's record)
         record["error"] = f"{type(exc).__name__}: {exc}"[:2000]
     finally:
         if watch.hit.is_set() and status != 0:

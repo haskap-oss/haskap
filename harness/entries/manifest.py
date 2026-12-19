@@ -39,7 +39,7 @@ from __future__ import annotations
 import posixpath
 import re
 import threading
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal
 
 import yaml
@@ -139,8 +139,7 @@ class Source(_Strict):
     def _path(cls, v: str) -> str:
         # catalog_upstream/ for a free licence, nonfree_upstream/ for one that is not
         # (harness.entries.areas; EntryManifest._coherent checks which).
-        p = Path(v)
-        if p.is_absolute() or ".." in p.parts or not v.startswith(("catalog_upstream/",
+        if _escapes(v) or not v.startswith(("catalog_upstream/",
                                                                    "nonfree_upstream/")):
             raise ValueError("source.path must be catalog_upstream/<name> (or "
                              "nonfree_upstream/<name> for a non-free licence) inside the "
@@ -159,6 +158,16 @@ WINDOWS_PLATFORMS = ("windows-x64", "windows-arm64")
 # The computers an entry installed the same way everywhere runs on when it names none.
 DEFAULT_PLATFORMS = tuple(p for p in PLATFORMS if p not in WINDOWS_PLATFORMS)
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+# Returns: This computer's platform as PLATFORMS names it (harness.entries.install.platform_key,
+#   which imports this module).
+def _platform_key() -> str:
+    import platform
+
+    arch = platform.machine().lower()
+    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64"}.get(arch, arch)
+    return f"{platform.system().lower()}-{arch}"
 # What a build's env (Build.env) may never set: where the build's programs, packages and
 # settings come from, and Haskap's own offline switches.
 _BUILD_ENV_REFUSED = frozenset({"PATH", "HOME", "TMPDIR", "SHELL", "ENV", "BASH_ENV", "CI",
@@ -167,13 +176,25 @@ _BUILD_ENV_REFUSED = frozenset({"PATH", "HOME", "TMPDIR", "SHELL", "ENV", "BASH_
                                 "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"})
 
 
+# Returns: Whether manifest path ``v`` (written with /) is absolute or climbs out with "..":
+#   read as the / path it is, and as this computer reads a path too (on Windows a drive, or a
+#   "\\" separator; on Linux and macOS the same reading twice).
+def _escapes(v: str) -> bool:
+    return any(p.is_absolute() or p.drive or ".." in p.parts
+               for p in (PurePosixPath(v), Path(v)))
+
+
 # Returns: ``v`` when it is a relative path that stays inside the folder it is relative
 #   to (no "..", not absolute, nothing of Haskap's own marker files).
 def _inside(v: str, what: str) -> str:
-    p = Path(v)
-    if not v or p.is_absolute() or ".." in p.parts or p.parts[0].startswith(".haskap"):
+    if not v or _escapes(v) or PurePosixPath(v).parts[0].startswith(".haskap"):
         raise ValueError(f"{what} must be a relative path inside the installation: {v!r}")
     return v
+
+
+# What only Windows unpacks (a download's ``unpack``): an NSIS installer and a 7z archive (by the
+# pinned 7-Zip) and a Windows Installer package (by the pinned lessmsi), each in its sandbox.
+WINDOWS_PACKED = ("nsis", "7z", "msi")
 
 
 # One pinned download of a release install: where the project publishes it, its sha256
@@ -183,12 +204,23 @@ def _inside(v: str, what: str) -> str:
 class Download(_Strict):
     url: str
     sha256: str
-    # "tar.gz", "tar.xz", "tar.bz2" and "zip": an archive unpacked into folder ``to`` ("" is
-    #   the installation itself); "deb": a Debian package, its data archive unpacked the same
+    # "tar.gz", "tar.xz", "tar.bz2", "tar.zst" (a zstd-compressed tar, as MSYS2 publishes its
+    #   Windows packages) and "zip": an archive unpacked into folder ``to`` ("" is the
+    #   installation itself); "deb": a Debian package, its data archive unpacked the same
     #   way (its control files and scripts are never read or run); "file": kept as it is,
     #   at path ``to``; "gz": one gzip-compressed file, kept decompressed at path ``to`` (a
-    #   project that publishes each file compressed, such as DuckDB's extensions).
-    unpack: Literal["tar.gz", "tar.xz", "tar.bz2", "zip", "deb", "file", "gz"]
+    #   project that publishes each file compressed, such as DuckDB's extensions); "nsis": a
+    #   Windows installer (NSIS: the Tesseract and Ghostscript projects publish their Windows
+    #   builds only so), its files unpacked into ``to`` by the pinned 7-Zip in Windows' sandbox,
+    #   never run (harness.entries.install._un7zip), for a windows-* platform only; "7z": a 7z
+    #   archive (ImageMagick publishes its portable Windows build only so), unpacked the same
+    #   way, for a windows-* platform only; "msi": a Windows Installer package (The Document
+    #   Foundation publishes LibreOffice for Windows only so), its files unpacked into ``to``
+    #   under the folders it would install them in by the pinned lessmsi in Windows' sandbox,
+    #   never installed and none of its actions run (harness.entries.install._unmsi), for a
+    #   windows-* platform only.
+    unpack: Literal["tar.gz", "tar.xz", "tar.bz2", "tar.zst", "zip", "deb", "file", "gz",
+                    "nsis", "7z", "msi"]
     to: str = ""
     # An archive's leading folders left out when it is unpacked (its one top folder named
     #   by version and platform), so the program has the same path on every platform.
@@ -242,6 +274,9 @@ class Download(_Strict):
                 _inside(member, "a download's 'only' member")
         if self.skip and self.unpack in ("file", "gz"):
             raise ValueError("only an archive's members can be left out ('skip')")
+        if self.unpack in WINDOWS_PACKED and self.member:
+            raise ValueError("a Windows installer ('nsis', 'msi') or a 7z archive has no "
+                             "'member' to unpack")
         if self.debs and self.unpack not in ("tar.gz", "tar.xz"):
             raise ValueError("a download of Debian packages ('debs') is a tar.gz or tar.xz")
         if self.member:
@@ -330,9 +365,15 @@ class OptionalData(_Strict):
     #   repository's files (HubFile, ``hub`` its repo and commit), only once the person has
     #   connected it and their account has accepted the repository's licence; "" for none.
     account: str = ""
+    # The platforms it is for (PLATFORMS), when its programs or the environment that uses it
+    #   are for those alone: elsewhere it is neither asked about nor fetched; () for every one.
+    platforms: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _plain(self) -> OptionalData:
+        unknown = sorted(set(self.platforms) - set(PLATFORMS))
+        if unknown:
+            raise ValueError(f"an optional data set names unknown platforms {unknown}")
         gated = [f for f in self.files if isinstance(f, HubFile)]
         if gated and (not self.account or not self.hub or len(gated) != len(self.files)):
             raise ValueError("an optional data set of gated Hub files names the account that "
@@ -391,6 +432,9 @@ class PyEnvironment(_Strict):
     #   ``with_data``), "{install}/<path>" (the installation's own folder: a library built at
     #   install, such as godogen's PortAudio without a PulseAudio backend, found by sounddevice
     #   by its soname ahead of the computer's). Nothing changes the library path itself.
+    #   Linux's and macOS's alone: on Windows nothing is preloaded, as a package there loads its
+    #   DLLs from its own folder or the interpreter's (openslide-python finds the openslide-bin
+    #   wheel's itself, libroadrunner the interpreter's python3.dll).
     preload: tuple[str, ...] = ()
     # The platforms it is installed on (install.platform_key: "linux-x64", "linux-arm64",
     #   "darwin-arm64"...); () for every platform the entry runs on. For an optional part that
@@ -486,7 +530,7 @@ class NodeBuild(_Strict):
     def _sound(self) -> NodeBuild:
         _inside(self.to, "install.node_builds to")
         _inside(self.lockfile, "install.node_builds lockfile")
-        if Path(self.source).is_absolute() or ".." in Path(self.source).parts:
+        if _escapes(self.source):
             raise ValueError(f"install.node_builds source must be inside the source: "
                              f"{self.source!r}")
         if Path(self.lockfile).name != "package-lock.json":
@@ -520,7 +564,12 @@ class BunBuild(_Strict):
     #   being made, "{adapter}/<file>" a file of its adapter folder (Haskap's own shims it
     #   copies in), whose content is part of the pin.
     steps: tuple[tuple[str, ...], ...]
-    # What it must have made, paths in the installation, checked once it is built.
+    # The commands run after ``steps`` on one platform alone, by its platform_key (on Windows:
+    #   gstack's Chrome wrapper compiled to a program, since Windows runs no #! script by its
+    #   name); the same rules as ``steps``.
+    platform_steps: dict[str, tuple[tuple[str, ...], ...]] = Field(default_factory=dict)
+    # What it must have made, paths in the installation, checked once it is built (on Windows a
+    #   program Bun compiled is found with its .exe: harness.entries.install._bun_builds).
     makes: tuple[str, ...]
     # Whether ``source`` is a folder of the installation itself (a pinned download's ``to``: a
     #   project of another repository, fetched by the sha256 of its source archive, such as
@@ -538,13 +587,17 @@ class BunBuild(_Strict):
         if Path(self.source).is_absolute() or ".." in Path(self.source).parts:
             raise ValueError(f"install.bun_builds source must be inside the source: "
                              f"{self.source!r}")
-        if not self.steps or any(not s or "/" in s[0] for s in self.steps):
+        unknown = [p for p in self.platform_steps if p not in PLATFORMS]
+        if unknown:
+            raise ValueError(f"unknown install.bun_builds platform_steps platforms {unknown}")
+        extra = [s for steps in self.platform_steps.values() for s in steps]
+        if not self.steps or any(not s or "/" in s[0] for s in (*self.steps, *extra)):
             raise ValueError("install.bun_builds steps are commands found on its PATH, by name")
         if not self.makes:
             raise ValueError("install.bun_builds names what it makes")
         for m in self.makes:
             _inside(m, "install.bun_builds makes")
-        for a in (a for st in self.steps for a in st if "{adapter}" in a):
+        for a in (a for st in (*self.steps, *extra) for a in st if "{adapter}" in a):
             if not a.startswith("{adapter}/"):
                 raise ValueError("install.bun_builds names an adapter file as {adapter}/<file>")
             _inside(a.removeprefix("{adapter}/"), "install.bun_builds adapter file")
@@ -612,10 +665,23 @@ class Acceptance(_Strict):
         return self
 
 
+# How an entry is installed (Install.method).
+_METHOD = Literal["pip-venv", "npm-ci", "binary", "release", "none"]
+
+
 class Install(_Strict):
     # "none": nothing to install, only for a skill pack (its skills are read from its
-    #   pinned source; its host entry is installed on its own).
-    method: Literal["pip-venv", "npm-ci", "binary", "release", "none"]
+    #   pinned source; its host entry is installed on its own). Where ``platform_method`` names
+    #   this computer's platform, its method there (``_here``).
+    method: _METHOD
+    # Its method on a platform where it is installed otherwise, by platform: a skill pack whose
+    #   programs run on a pinned container image on Linux and are a release of its own on
+    #   Windows (MLT: "none" with its image; on Windows, Shotcut's own build of melt, from
+    #   ``release``) names that platform with its method there. Read when the manifest is read
+    #   (``_here``): every platform is then named, the others with ``method`` as declared, and
+    #   ``method`` is this computer's, so every reader of it (installing, sizes, the broker)
+    #   sees this computer's. A release given this way names only platforms installed as one.
+    platform_method: dict[str, _METHOD] = Field(default_factory=dict)
     # pip-venv and npm-ci: the hash-locked lockfile, relative to the adapter folder. A
     #   release may have one too (with ``python``): a Python environment of its own beside
     #   its downloads, built the same way (an MCP server a pack gives its host).
@@ -718,6 +784,25 @@ class Install(_Strict):
     source_builds: str = ""
     source_build_requirements: str = ""
 
+    # Returns: ``data`` with ``platform_method`` naming every platform (``method`` as declared
+    #   for those it leaves out) and this platform's as its ``method``; unchanged without one.
+    # Errors: ValueError for a platform that is not one of PLATFORMS.
+    @model_validator(mode="before")
+    @classmethod
+    def _here(cls, data):
+        if not isinstance(data, dict) or not data.get("platform_method"):
+            return data
+        given = data["platform_method"]
+        unknown = [p for p in given if p not in PLATFORMS]
+        if unknown:
+            raise ValueError(f"install.platform_method names unknown platforms {unknown}")
+        every = {p: given.get(p, data.get("method")) for p in PLATFORMS}
+        return dict(data, platform_method=every, method=every[_platform_key()])
+
+    # Returns: Its method on platform ``plat`` (``platform_method``'s, else ``method``).
+    def method_on(self, plat: str) -> str:
+        return self.platform_method.get(plat, self.method)
+
     @field_validator("toolchains")
     @classmethod
     def _tools(cls, v: tuple[str, ...]) -> tuple[str, ...]:
@@ -780,9 +865,15 @@ class Install(_Strict):
             raise ValueError("install.method binary needs the toolchain it is pinned in")
         if self.build and self.method != "npm-ci":
             raise ValueError("install.build is for install.method npm-ci only")
-        if self.method == "release":
+        # The platforms it is a release on (its method there; every platform for a release).
+        releasing = {p for p in PLATFORMS if self.method_on(p) == "release"}
+        if self.method == "release" or releasing:
             if not self.release:
                 raise ValueError("install.method release needs a download for a platform")
+            unknown = [p for p in self.release if p in PLATFORMS and p not in releasing]
+            if unknown:
+                raise ValueError(f"install.release names platforms not installed as a release "
+                                 f"there (install.platform_method): {unknown}")
             unknown = [p for p in self.release if p not in PLATFORMS]
             if unknown:
                 raise ValueError(f"unknown release platforms {unknown} (known: "
@@ -813,6 +904,16 @@ class Install(_Strict):
                 raise ValueError(f"unknown install.extra platforms {unknown}")
         elif self.data and self.method not in ("pip-venv", "npm-ci"):
             raise ValueError("data is for install.method release, pip-venv and npm-ci only")
+        # A Windows installer and a 7z archive are unpacked on Windows alone (by the pinned
+        # 7-Zip or lessmsi, in its sandbox).
+        seven = [plat for plat, d in self.release.items() if d.unpack in WINDOWS_PACKED
+                 and not plat.startswith("windows-")]
+        seven += [plat for plat, ds in self.extra.items() for d in ds
+                  if d.unpack in WINDOWS_PACKED and not plat.startswith("windows-")]
+        if seven or any(d.unpack in WINDOWS_PACKED for d in self.data):
+            raise ValueError("a Windows installer ('nsis', 'msi') or a 7z archive is a download "
+                             "for a windows-* platform only"
+                             f"{': ' + ', '.join(sorted(set(seven))) if seven else ''}")
         if self.node_packages:
             _inside(self.node_packages, "install.node_packages")
             if Path(self.node_packages).name != "package-lock.json":
@@ -1606,6 +1707,16 @@ class Sandbox(_Strict):
     # where it cannot (a pack whose few skills run containers: Scientific Skills' QIIME 2 and
     # CellProfiler): only the container daemon so far. Never refuses a run or a connection.
     optional_needs: tuple[Literal["container-daemon"], ...] = ()
+    # Its needs on a platform it names (install.platform_key), in place of ``needs`` there: an
+    # entry that starts containers on Linux and runs natively on pinned builds of its own on
+    # Windows (OWASP ZAP: its Docker image on Linux, its own release on a pinned Java on
+    # Windows, from install.extra) names that platform with what it needs there ([] for
+    # nothing). Read when the manifest is read on that platform (``_here``), so every check of
+    # its needs (support, the broker, installing) sees this computer's; the engine images go
+    # with the container engine where that need is left out.
+    platform_needs: dict[str, tuple[Literal["display", "container", "gpu", "container-engine",
+                                            "container-daemon", "browser", "service-stack"],
+                                    ...]] = Field(default_factory=dict)
     # The pinned browser an entry that needs one is given (Chrome Headless Shell), as a path
     # inside its installation; only with that need. "": the browser Haskap pins for its relay on
     # every platform (config/toolchains.yaml relay_browser), installed with the entry.
@@ -1626,6 +1737,28 @@ class Sandbox(_Strict):
     # it learns, its memory and the skills it writes), held by Haskap under its data root
     # (harness.entries.homes), bound read-write by the broker, which names the folder itself.
     home: bool = False
+    # Windows only: its programs make named pipes by names of their own (a terminal's, those a
+    # runtime makes for what it starts), which a Windows sandbox refuses outside
+    # \\.\pipe\LOCAL\: each such name is then the sandbox's own pipe of that name, for every
+    # program of its jail, and no program is changed (harness.runtime.windows_sandbox
+    # .new_pipe_names). For a skill pack, its host's run. Other systems ignore it.
+    windows_pipes: bool = False
+    # Windows only: its programs list every folder above where they run (esbuild, as each Vite
+    # build does, looking for node_modules and package.json), which a Windows sandbox lets
+    # them look at but not list: each such folder is then listed as an empty one, as on
+    # Linux the folders above a jail's mounts hold nothing but the way down, and no program
+    # is changed (harness.runtime.windows_jail WinJail.lists_above). For a skill pack, its
+    # host's run. Other systems ignore it.
+    windows_lists_above: bool = False
+    # Windows only: its programs reach the public web themselves and take no proxy setting
+    # (SteamCMD: its own update downloads and its Steam connections), which a Windows sandbox,
+    # whose only way out is Haskap's proxy, would leave with no network at all: their name
+    # look-ups and their connections to ports 80 and 443 are carried to the way out's gate by the
+    # launch's debugger (harness.runtime.windows_mail_calls), as a Linux jail's transparent way
+    # out carries them, and the gate decides on each by its rules for the public web (network.web:
+    # public, which it needs) and records it. For a skill pack, its host's run. Other systems
+    # ignore it.
+    windows_web_calls: bool = False
     # The host agents an orchestrator drives in a terminal (interactively, in tmux panes:
     # adapters/_shared/host_agents.py ``interactive``). "codex": Codex's terminal, which
     # runs only with Haskap's checked shell as the jail's login shell (LaunchPlan
@@ -1647,6 +1780,24 @@ class Sandbox(_Strict):
     # An entry's appliance on a machine's own Docker (sandbox.needs "machine-appliance"); only
     # with that need.
     appliance: Appliance | None = None
+
+    # Returns: ``data`` with this platform's needs (``platform_needs``) as its ``needs``, and no
+    #   engine images where the container engine is not among them; unchanged elsewhere.
+    @model_validator(mode="before")
+    @classmethod
+    def _here(cls, data):
+        if not isinstance(data, dict) or not data.get("platform_needs"):
+            return data
+        unknown = [p for p in data["platform_needs"] if p not in PLATFORMS]
+        if unknown:
+            raise ValueError(f"sandbox.platform_needs names unknown platforms {unknown}")
+        here = _platform_key()
+        if here not in data["platform_needs"]:
+            return data
+        out = dict(data, needs=list(data["platform_needs"][here] or ()))
+        if "container-engine" not in out["needs"]:
+            out.pop("engine_images", None)
+        return out
 
     # Returns: The sandbox, when its needs are distinct and an image is given exactly when
     #   a container is needed. Errors: ValueError naming the problem.
@@ -1887,8 +2038,7 @@ class PackSkill(_Strict):
     @field_validator("path")
     @classmethod
     def _path(cls, v: str) -> str:
-        p = Path(v)
-        if not v or p.is_absolute() or ".." in p.parts:
+        if not v or _escapes(v):
             raise ValueError(f"a skill's path must be a folder inside the pack's source: {v!r}")
         return v
 
@@ -1983,10 +2133,15 @@ class PackMcpAccount(_Strict):
 
 # An MCP server a pack gives its host (MCP for Blender's), served over stdio by a program of
 # the pack's installation inside the host's jail. In ``args`` and ``env``, "{install}",
-# "{source}" and "{adapter}" are the pack's installation, pinned source and adapter folder.
+# "{source}" and "{adapter}" are the pack's installation, pinned source and adapter folder;
+# "{adapter_url}" that folder as a file: URL (what Node's --import takes on every platform: on
+# Windows it reads "C:\..." as a URL of scheme "c:").
 class PackMcp(_Strict):
     # The program, a path in the pack's installation ("venv/bin/python").
     command: str
+    # Its program on a platform where it is elsewhere in the installation, by platform
+    #   ({windows-x64: node/node.exe}: nodejs.org's Windows zips keep node.exe at the top).
+    platform_commands: dict[str, str] = Field(default_factory=dict)
     args: tuple[str, ...] = ()
     env: dict[str, str] = Field(default_factory=dict)
     # The only tools of it the host may call (each allowed by name; the rest are refused).
@@ -2016,6 +2171,10 @@ class PackMcp(_Strict):
     @model_validator(mode="after")
     def _sound(self) -> PackMcp:
         _inside(self.command, "pack.mcp command")
+        for plat, command in self.platform_commands.items():
+            if plat not in PLATFORMS:
+                raise ValueError(f"pack.mcp platform_commands names {plat!r}, not a platform")
+            _inside(command, f"pack.mcp platform_commands {plat}")
         if not self.tools or len(set(self.tools)) != len(self.tools):
             raise ValueError("pack.mcp names the tools its host may call, each once")
         more = [t for a in self.by_account.values() for t in a.tools]
@@ -2307,6 +2466,10 @@ class PackAccount(_Strict):
     #   The person's own sign-in command, run in their terminal, is given that folder as its
     #   home ("HOME={account}/home ..."), so it writes there.
     home: tuple[str, ...] = ()
+    # Those folders on a platform where the vendor's tools keep them elsewhere under a home, in
+    #   place of ``home`` there ({windows-x64: [AppData/Roaming/UnityHub]}); its programs are
+    #   told that AppData is the home's own (harness.entries.vendor_signins.home_env).
+    platform_home: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     # The sign-in and sign-out commands, as words for the person's terminal: "{account}" is
     #   the folder, "{install}" the pack's installation.
     signin: str
@@ -2328,10 +2491,12 @@ class PackAccount(_Strict):
             raise ValueError(f"pack.account env must name its tools' own settings: {bad}")
         if self.env and not self.home and not any("{account}" in v for v in self.env.values()):
             raise ValueError("pack.account env points its tools at the account folder")
-        for h in self.home:
-            p = Path(h)
-            if not h or p.is_absolute() or ".." in p.parts or h in (".", "./") \
-                    or p.parts[0] in (".ssh", ".gnupg", ".haskap", ".claude", ".codex"):
+        strange = sorted(set(self.platform_home) - set(PLATFORMS))
+        if strange:
+            raise ValueError(f"pack.account platform_home names no platform: {strange}")
+        for h in (*self.home, *(x for v in self.platform_home.values() for x in v)):
+            if not h or _escapes(h) or h in (".", "./") \
+                    or PurePosixPath(h).parts[0] in (".ssh", ".gnupg", ".haskap", ".claude", ".codex"):
                 raise ValueError(f"pack.account home names a vendor's own folder under a home: "
                                  f"{h!r}")
         if not self.signin.strip():
@@ -2339,8 +2504,7 @@ class PackAccount(_Strict):
         if self.required and self.adds:
             raise ValueError("pack.account adds says what an optional account adds")
         for f in (self.state_file, *self.state_also):
-            p = Path(f)
-            if not f or p.is_absolute() or ".." in p.parts:
+            if not f or _escapes(f):
                 raise ValueError("pack.account state_file is a file in the account folder")
         return self
 
@@ -2393,6 +2557,10 @@ class Pack(_Strict):
     #   relay browser), for a pack with MCP servers, whose adapter folder its host's jail reads:
     #   each a link first on its host's PATH beside ``tools`` (harness.entries.packs.tools).
     adapter_tools: dict[str, str] = Field(default_factory=dict)
+    # Haskap's own shims in its adapter folder on some platforms only (PLATFORMS), by platform
+    #   then command name: a program its source's own scripts call that such a computer lacks
+    #   (rsync on Windows: {"windows-x64": {"rsync": "shim/rsync.py"}}), given as ``tools`` are.
+    platform_adapter_tools: dict[str, dict[str, str]] = Field(default_factory=dict)
     # The sign-ins of sites the person chooses from a browser on this computer, which the pack's
     #   own cookie import reads from that browser's folder and keyring (gstack's
     #   setup-browser-cookies): its adapter folder's browser_signins.py lists the browsers'
@@ -2416,6 +2584,9 @@ class Pack(_Strict):
     #   never one of Haskap's or a control's (_PACK_ENV_REFUSED), never over one the host set.
     #   "{install}" in a value is the pack's read-only installation.
     env: dict[str, str] = Field(default_factory=dict)
+    # More such settings on one platform alone, by platform (PLATFORMS), over env's there
+    #   (CodeQL's Python extractor told on Windows to start `python`, as it has no `py` there).
+    platform_env: dict[str, dict[str, str]] = Field(default_factory=dict)
     # Its own Python environment in its installation (install.method pip-venv: "venv"), for a
     #   pack whose scripts its host runs with `python3`: that environment's bin folder is put
     #   first on its host's PATH (after its tools), so `python3` is the environment's own, with
@@ -2510,8 +2681,7 @@ class Pack(_Strict):
     @field_validator("accounts_env")
     @classmethod
     def _accounts_env(cls, v: str) -> str:
-        p = Path(v)
-        if v and (p.is_absolute() or ".." in p.parts or v.endswith("/")):
+        if v and (_escapes(v) or v.endswith("/")):
             raise ValueError("pack.accounts_env is a file under its host's home")
         return v
 
@@ -2568,6 +2738,16 @@ class Pack(_Strict):
                                  "own, or the pack has no MCP server (whose adapter folder its "
                                  "host reads)")
             _inside(path, f"pack.adapter_tools {name}")
+        for plat, named in self.platform_adapter_tools.items():
+            if plat not in PLATFORMS:
+                raise ValueError(f"pack.platform_adapter_tools names an unknown platform {plat!r}")
+            for name, path in named.items():
+                if not _TOOL_NAME.match(name) or name in self.tools \
+                        or name in self.adapter_tools \
+                        or name in self.platform_tools.get(plat, {}):
+                    raise ValueError(f"pack.platform_adapter_tools: {name!r} is not a command "
+                                     "name of its own")
+                _inside(path, f"pack.platform_adapter_tools {plat} {name}")
         for name in self.container_tools:
             if not _TOOL_NAME.match(name) or name in self.tools:
                 raise ValueError(f"pack.container_tools: {name!r} is not a command name of "
@@ -2581,7 +2761,7 @@ class Pack(_Strict):
                     or len(Path(where).parts) < 2:
                 raise ValueError(f"pack.home_links {where!r} is a folder of its own under a "
                                  "home, never a home's own settings or keys")
-            if not self.tools:
+            if not (self.tools or self.platform_tools):
                 raise ValueError("pack.home_links are folders of its installation, which its "
                                  "host reads with its tools: name them")
         if self.python:
@@ -2590,7 +2770,12 @@ class Pack(_Strict):
             _inside(path, "pack.libraries")
         if len(set(self.libraries)) != len(self.libraries):
             raise ValueError("pack.libraries names a folder twice")
-        bad = [k for k, v in self.env.items() if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
+        stray = sorted(set(self.platform_env) - set(PLATFORMS))
+        if stray:
+            raise ValueError(f"pack.platform_env names platforms Haskap has not: {stray}")
+        every = [*self.env.items(), *(kv for named in self.platform_env.values()
+                                      for kv in named.items())]
+        bad = [k for k, v in every if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
                or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)
                or (k.endswith(_PACK_ENV_REFUSED_SUFFIXES) and not (
                    k in _PACK_ENV_INSTALL_PATHS and v.startswith("{install}/")))]
@@ -2614,12 +2799,18 @@ class Pack(_Strict):
                              "tool route: name one")
         return self
 
+    # Returns: Its tools' settings on ``platform`` (a PLATFORMS name): env, with that
+    #   platform's platform_env over it.
+    def env_on(self, platform: str) -> dict[str, str]:
+        return {**self.env, **self.platform_env.get(platform, {})}
+
     # The highest risk tier of the skills it offers; a pack whose host runs its tools is R1
     # at least (each command checked first), as is one whose plugin hooks run its programs.
     @property
     def tier(self) -> str:
         tiers = [s.risk for s in self.skills] + (["R1"] if self.tools or self.mcp
                                                   or self.adapter_tools
+                                                  or self.platform_adapter_tools
                                                   or self.platform_tools
                                                   or self.python or self.container_tools
                                                   or (self.plugin and self.plugin.hooks)
@@ -2847,6 +3038,22 @@ class EntryManifest(_Strict):
             raise ValueError("; ".join(bad))
         return self
 
+    # Returns: ``data`` without its skill pack's container tools where this platform's needs
+    #   (sandbox.platform_needs) leave the container engine out, as its engine images are
+    #   (Sandbox._here): there its programs are its own installation's (pack.platform_tools).
+    @model_validator(mode="before")
+    @classmethod
+    def _containers_here(cls, data):
+        if not isinstance(data, dict):
+            return data
+        sandbox, pack = data.get("sandbox"), data.get("pack")
+        here = (sandbox or {}).get("platform_needs", {}) if isinstance(sandbox, dict) else {}
+        if not isinstance(pack, dict) or not pack.get("container_tools") \
+                or not isinstance(here, dict) or _platform_key() not in here \
+                or "container-engine" in (here[_platform_key()] or ()):
+            return data
+        return dict(data, pack={k: v for k, v in pack.items() if k != "container_tools"})
+
     # Returns: self when its graph's own entry points are entry points it has.
     @model_validator(mode="after")
     def _graph_points(self) -> EntryManifest:
@@ -2891,8 +3098,9 @@ class EntryManifest(_Strict):
             if p.max_connections is not None and p.max_connections >= most:
                 raise ValueError(f"entry point {p.id!r}: max_connections narrows its entry's "
                                  f"({most}), so it is less")
-        if self.install.method == "release" and self.compute.platforms:
-            extra = [p for p in self.compute.platforms if p not in self.install.release]
+        if self.compute.platforms:
+            extra = [p for p in self.compute.platforms if p not in self.install.release
+                     and self.install.method_on(p) == "release"]
             if extra:
                 raise ValueError(f"compute.platforms {extra} have no release build")
         return self
@@ -3042,6 +3250,9 @@ class EntryManifest(_Strict):
         if stray or (self.network.on_request and not self.network.input_hosts):
             raise ValueError("network.on_request is given with input_hosts, each account it "
                              f"names one it declares: {stray}")
+        if self.sandbox.windows_web_calls and self.network.web != "public":
+            raise ValueError("sandbox.windows_web_calls carries a program's own connections to the "
+                             "public web: it needs network.web: public")
         if any(p.exposes for p in self.entry_points) and not self.sandbox.preview:
             raise ValueError("an entry point that exposes a port has sandbox.preview (its "
                              "bridge carries the port in)")
@@ -3109,7 +3320,8 @@ class EntryManifest(_Strict):
         if source not in self.network.hosts and self.network.web != "public":
             raise ValueError(f"a {self.cache.holds} cache is filled from {source}, which its "
                              "network.hosts must name")
-        env = dict(self.pack.env) if self.pack is not None else {}
+        env = {**self.pack.env, **{k: v for named in self.pack.platform_env.values()
+                                   for k, v in named.items()}} if self.pack is not None else {}
         clash = sorted(k for k in CACHE_ENV if k in env)
         if clash:
             raise ValueError(f"pack.env sets {', '.join(clash)}, which its model cache sets")
@@ -3167,18 +3379,35 @@ class EntryManifest(_Strict):
             # pinned: a release (an engine, and the environment its MCP server runs in), or,
             # for an engine that is Python alone, a hash-locked Python environment, or for one
             # that is Node packages, npm ci from its lockfile (the Excalidraw CLI).
-            if self.install.method not in ("release", "pip-venv", "npm-ci"):
+            # (On each platform it gives them on: its tools and servers everywhere, its
+            # platform_tools on their own platforms, each where install.platform_method says.)
+            on = (self.platforms if self.pack.tools or self.pack.mcp or self.pack.python
+                  or mounted else tuple(self.pack.platform_tools))
+            if any(self.install.method_on(p) not in ("release", "pip-venv", "npm-ci")
+                   for p in on):
                 raise ValueError("a skill pack with tools installs them as a release "
                                  "(install.method: release), a Python environment "
                                  "(pip-venv) or Node packages (npm-ci)")
+            released = self.install.method == "release" \
+                or "release" in self.install.platform_method.values()
             for plat, prog in ({"": self.install.program, **self.install.programs}.items()
-                               if self.install.method == "release" and not mode else ()):
+                               if released and not mode else ()):
                 # Its program on each platform is one of its tools there (an own client's is
-                # its own program, run by its own entry points).
-                given = (*self.pack.tools.values(), *(s.command for s in self.pack.mcp.values()),
+                # its own program, run by its own entry points). (An MCP server's command on
+                # Windows is its Windows build: the name with .exe.)
+                mcp = [s.platform_commands.get(plat, s.command) if plat else s.command
+                       for s in self.pack.mcp.values()]
+                if plat.startswith("windows"):
+                    mcp += [c + ".exe" for c in mcp]
+                given = (*self.pack.tools.values(), *mcp,
                          *(self.pack.platform_tools.get(plat, {}).values() if plat else
                            (v for named in self.pack.platform_tools.values()
                             for v in named.values())))
+                if plat.startswith("windows"):
+                    # On Windows a tool is also its .exe or .bat (harness.entries.packs.tools
+                    # finds either where the name alone is not there).
+                    given += tuple(t + s for t in self.pack.tools.values()
+                                   for s in (".exe", ".bat"))
                 if prog not in given and not any(Path(rel) in Path(prog).parents
                                                  for rel in mounted):
                     raise ValueError("a skill pack's install.program must be one of its tools "

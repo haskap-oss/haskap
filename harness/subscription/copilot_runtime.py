@@ -46,7 +46,6 @@ import contextlib
 import json
 import os
 import queue
-import shutil
 import signal
 import socket
 import subprocess
@@ -56,6 +55,7 @@ import time
 import uuid
 from pathlib import Path
 
+from harness.runtime import file_lock, run_control, winsock_unix
 from harness.subscription import classify
 from harness.subscription import copilot_cli as cli
 from harness.subscription.codex_runtime import (
@@ -130,10 +130,9 @@ class ToolGate:
         self.dir = Path(tempfile.mkdtemp(prefix="hk-cop-"))
         os.chmod(self.dir, 0o700)
         self.path = self.dir / "tools.sock"
-        self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._sock.bind(str(self.path))
+        # (Windows' own AF_UNIX there: harness.runtime.winsock_unix.)
+        self._sock = winsock_unix.unix_listen(str(self.path), 8)
         os.chmod(self.path, 0o600)
-        self._sock.listen(8)
         self._cv = threading.Condition()
         self._conns: list[socket.socket] = []
         self._closed = False
@@ -187,7 +186,7 @@ class ToolGate:
         self._closed = True
         self.end()
         served.close(self._sock)
-        shutil.rmtree(self.dir, ignore_errors=True)
+        file_lock.rmtree(self.dir, ignore_errors=True)
 
     def _take_conns(self) -> list[socket.socket]:
         with self._cv:
@@ -231,9 +230,8 @@ class ToolGate:
 
     # Joins one bridge connection to Haskap's tool server, line by line towards the server.
     def _serve(self, c: socket.socket) -> None:
-        up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
-            up.connect(str(self.upstream))
+            up = winsock_unix.unix_connect(str(self.upstream))
         except OSError:
             with contextlib.suppress(OSError):
                 c.close()
@@ -338,10 +336,11 @@ class CopilotRuntime:
         d.mkdir(parents=True, exist_ok=True)
         os.chmod(d, 0o700)
         self._agent_path().write_text(agent_file(self._name, self.instructions,
-                                                 self.tools_socket is not None, self.search))
+                                                 self.tools_socket is not None, self.search),
+                                      encoding="utf-8")
         bridge = cli.copilot_home() / "mcp_bridge.py"
-        if not bridge.is_file() or bridge.read_text() != BRIDGE.read_text():
-            bridge.write_text(BRIDGE.read_text())
+        if not bridge.is_file() or bridge.read_text(encoding="utf-8") != BRIDGE.read_text(encoding="utf-8"):
+            bridge.write_text(BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
         if self.tools_socket is not None:
             # The CLI reaches Haskap's tools only through the session's gate (the request grant).
             if self.gate is None:
@@ -349,7 +348,7 @@ class CopilotRuntime:
             mcp = {"mcpServers": {MCP_SERVER: {
                 "type": "local", "command": cli.system_python(),
                 "args": ["-I", str(bridge), str(self.gate.path)], "tools": ["*"]}}}
-            (d / "mcp.json").write_text(json.dumps(mcp, indent=1))
+            (d / "mcp.json").write_text(json.dumps(mcp, indent=1), encoding="utf-8")
         self.boundary = {"runtime": "copilot", "cli_version": str(found.get("version") or ""),
                          "sandbox": "bwrap", "writable": str(cli.copilot_home()),
                          "sockets": [str(self.gate.path)] if self.gate else [],
@@ -751,7 +750,7 @@ class CopilotRuntime:
     # Drops the session's own files (its agent and MCP configuration).
     def purge(self) -> None:
         self._agent_path().unlink(missing_ok=True)
-        shutil.rmtree(self._dir(), ignore_errors=True)
+        file_lock.rmtree(self._dir(), ignore_errors=True)
         if self.gate is not None:
             self.gate.close()
             self.gate = None
@@ -769,19 +768,19 @@ def _end(proc: subprocess.Popen, hard: bool = False) -> None:
     if proc.poll() is not None:
         return
     with contextlib.suppress(OSError, ProcessLookupError):
-        os.killpg(proc.pid, signal.SIGKILL if hard else signal.SIGINT)
+        run_control.signal_popen_group(proc, run_control.KILL if hard else signal.SIGINT)
     if not hard:
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             with contextlib.suppress(OSError, ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
+                run_control.signal_popen_group(proc, run_control.KILL)
 
 
 # Returns: The CLI's final usage file (``--usage-output-file``), or {}.
 def _usage_file(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}

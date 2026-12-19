@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Checks that the Makefile's setup target runs ./setup.sh and does not repeat its
 # install steps (tests/installation/test_fresh_install.py runs it in a clean clone).
 def test_make_setup_is_setup_sh():
-    makefile = (ROOT / "Makefile").read_text()
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
     for target in ("setup:",):
         body = makefile[makefile.index("\n" + target):].split("\n\n", 1)[0]
         assert "./setup.sh" in body and "uv pip install" not in body, target
@@ -29,5 +29,5 @@ def test_make_setup_is_setup_sh():
 def test_setup_sh_does_not_need_the_user_variable():
     import re
 
-    text = (ROOT / "setup.sh").read_text()
+    text = (ROOT / "setup.sh").read_text(encoding="utf-8")
     assert not re.search(r'\$USER\b|\$\{USER\}', text)

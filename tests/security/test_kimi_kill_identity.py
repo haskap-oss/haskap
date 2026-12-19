@@ -23,15 +23,25 @@ from harness.runtime import run_control
 from harness.subscription import kimi_runtime
 from harness.subscription import kimi_server as ks
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+# The exit code of a process ended by SIGKILL: -SIGKILL; on Windows 128 + the signal, as
+# harness.runtime.windows_process ends one (TerminateProcess) and a shell reports it.
+KILLED = -SIGKILL if sys.platform != "win32" else 128 + SIGKILL
+# The interpreter the stand-ins run on (they use the standard library alone): on Windows the base
+# one, since a virtual environment's python.exe there is a launcher that starts the interpreter as
+# a child of its own, a level of the tree the test does not mean.
+PYTHON = getattr(sys, "_base_executable", sys.executable) if sys.platform == "win32" else sys.executable
+
 # A process of the tree: ignores SIGTERM when argv[1] is "1"; when argv[2] is "1" it leaves
-# its parent's process group and session and starts a child of its own. Prints that child's
-# pid (or an empty line).
+# its parent's process group and session (Windows has neither: it stays its parent's
+# descendant) and starts a child of its own. Prints that child's pid (or an empty line).
 KID = r'''
 import os, signal, subprocess, sys, time
 if sys.argv[1] == "1":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 if sys.argv[2] == "1":
-    os.setsid()
+    if hasattr(os, "setsid"):
+        os.setsid()
     g = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
     print(g.pid, flush=True)
 else:
@@ -66,7 +76,7 @@ time.sleep(120)
 # Starts LEADER in a session and process group of its own.
 # Returns: (its Popen, the pids below it), once all of them run.
 def _leader(*, ignore=False, group=1, away=0, leave=False) -> tuple[subprocess.Popen, list[int]]:
-    p = subprocess.Popen([sys.executable, "-c", LEADER, KID, "1" if ignore else "0", str(group),
+    p = subprocess.Popen([PYTHON, "-c", LEADER, KID, "1" if ignore else "0", str(group),
                           str(away), "1" if leave else "0"],
                          start_new_session=True, stdout=subprocess.PIPE, text=True)
     kids = [int(x) for x in p.stdout.readline().split()]
@@ -105,7 +115,7 @@ class Cleanup:
     # SIGKILL to each kept identity still running as itself; reaps the kept Popens.
     def close(self) -> None:
         for ident in self.idents:
-            run_control.send(ident, signal.SIGKILL)
+            run_control.send(ident, SIGKILL)
         for p in self.procs:
             if p.stdout:
                 p.stdout.close()
@@ -126,7 +136,8 @@ def mine(monkeypatch):
 def bare(monkeypatch):
     calls: list[tuple] = []
     monkeypatch.setattr(os, "kill", lambda pid, sig: calls.append(("kill", pid, sig)))
-    monkeypatch.setattr(os, "killpg", lambda pid, sig: calls.append(("killpg", pid, sig)))
+    monkeypatch.setattr(os, "killpg", lambda pid, sig: calls.append(("killpg", pid, sig)),
+                        raising=False)                  # (Windows has no killpg)
     return calls
 
 
@@ -159,7 +170,12 @@ def test_a_server_ending_between_the_check_and_the_signal(mine, bare, monkeypatc
         fd = real(pid, start, boot, token, zombie=zombie)
         if fd is not None and pid == leader.pid and not ended:
             ended.append(pid)
-            signal.pidfd_send_signal(fd, signal.SIGKILL)
+            if sys.platform == "win32":          # a pin there holds the process's handle
+                from harness.runtime import windows_process
+
+                windows_process.signal_pin(fd, SIGKILL)
+            else:
+                signal.pidfd_send_signal(fd, SIGKILL)
             leader.wait(timeout=10)
         return fd
 
@@ -192,6 +208,9 @@ def test_a_child_left_in_the_group_after_the_server_ended_is_ended(mine):
 
 # A server and its children that ignore SIGTERM: SIGKILL after the grace period, not before
 # and not much later; one that ends at SIGTERM ends long before the grace period.
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="Windows has no SIGTERM a process can ignore: it ends a process at once "
+                           "(harness.runtime.windows_process), so there is no grace to wait out")
 def test_sigterm_then_sigkill_after_the_grace_period(mine, monkeypatch):
     monkeypatch.setattr(ks, "KILL_GRACE", 0.8)
     stubborn, kids = _leader(ignore=True, group=2)
@@ -201,7 +220,7 @@ def test_sigterm_then_sigkill_after_the_grace_period(mine, monkeypatch):
     ks._kill(_rec(stubborn.pid))
     took = time.monotonic() - t0
     assert 0.8 <= took < 4, took
-    assert stubborn.returncode == -signal.SIGKILL
+    assert stubborn.returncode == -SIGKILL
     assert not any(_runs(k) for k in kids)
 
     monkeypatch.setattr(ks, "KILL_GRACE", 30.0)
@@ -269,7 +288,7 @@ def test_a_turned_off_kimi_session_ends_its_own_process_only(mine, bare):
     mine.own(leader, kids)
     rt.proc, rt._ident = leader, run_control.identify(leader.pid)
     rt.cut()
-    assert leader.returncode == -signal.SIGKILL
+    assert leader.returncode == KILLED
     deadline = time.monotonic() + 5
     while any(_runs(k) for k in kids) and time.monotonic() < deadline:
         time.sleep(0.02)

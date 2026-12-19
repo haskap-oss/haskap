@@ -6,7 +6,8 @@
 #   Paper2All comes only from GitHub's archive of its pinned commit, by sha256, with Paper2Poster's
 #   utils, camel, docling, config and logo_store (MIT) beside its poster module, its LFS model in
 #   place, the AutoPR link at its root, docling's and EasyOCR's models and Playwright's browser
-#   pinned, and Haskap's launcher; its environment is its freeze (asknews, vLLM and the CUDA builds
+#   pinned, and Haskap's launcher (on Windows the same archive, each program's Windows build,
+#   AutoPR copied and a Python launcher that copies the tree); its environment is its freeze (asknews, vLLM and the CUDA builds
 #   left out, its source-only packages built at install); its model calls go through Haskap's
 #   proxy (OpenRouter and OpenAI routes, their hosts stood in for); and, where it is installed,
 #   the real jail runs Paper2Web end to end on a small paper (docling, EasyOCR and the pinned
@@ -25,9 +26,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -44,6 +47,10 @@ from harness.entries import (
     registry,
     upstream,
 )
+
+LINUX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason=(
+    "its Linux launcher is a shell script that links its example data, which Windows' "
+    "launcher copies (test_its_windows_layout_and_launcher)"))
 
 ID = "paper2all"
 COMMIT = "0639654f6dc023c0372de5e7f0484e03e5b25c25"
@@ -87,7 +94,7 @@ def test_it_is_non_free_with_no_licence():
     assert rec["terms"]["sha256"] == m.install.accept.sha256
     assert m.upstream.licence_files == ("TERMS.txt",) and m.install.accept.file == "TERMS.txt"
     if not upstream.missing_source(e.source_dir):
-        text = (e.source_dir / "TERMS.txt").read_text()
+        text = (e.source_dir / "TERMS.txt").read_text(encoding="utf-8")
         assert 'title: "No License"' in text
         assert "you have no permission from the creators of the software to use" in text
     # Nothing of Paper2All is carried: its source record holds the terms alone.
@@ -120,6 +127,7 @@ def test_it_gives_scientific_writers_paper_2_web():
 def test_paper2all_comes_from_its_own_repository_by_sha256():
     i = _e().manifest.install
     rel = i.release["linux-x64"]
+    assert i.release["windows-x64"] == rel
     assert rel.url == f"https://codeload.github.com/YuhangChen1/Paper2All/tar.gz/{COMMIT}"
     assert rel.sha256 == "0ab9c01ea8d12bb153dabfff6d60b77b176a77e1ea8d956e4252bccb6ce9d530"
     assert (rel.size, rel.to, rel.strip) == (571238623, "paper2all", 1)
@@ -141,10 +149,27 @@ def test_paper2all_comes_from_its_own_repository_by_sha256():
     extra = {d.to: d for d in i.extra["linux-x64"]}
     assert set(extra) == {"browsers/chromium_headless_shell-1161", "libreoffice", "poppler",
                           "tectonic", "ffmpeg/bin"}
+    # On Windows each one's Windows build: LibreOffice's installer package unpacked (its
+    # program, fonts and x64 runtime), the revision of Chromium Playwright 1.51.0 pins.
+    win = [d for d in i.extra["windows-x64"]]
+    assert {d.to for d in win} == set(extra) | {"libreoffice/share/fonts/truetype",
+                                                "libreoffice/program"}
+    assert {d.url.rsplit("/", 1)[1] for d in win if d.unpack == "msi"} == {
+        "LibreOffice_26.8.2.2_Win_x86-64.msi"}
+    assert [d.url.rsplit("/", 2)[1:] for d in win if d.to.startswith("browsers/")] == [
+        ["1161", "chromium-headless-shell-win64.zip"]]
+    assert all(d.sha256 and d.size for d in win)
     # Its README's LibreOffice and Poppler, on its host's PATH (its poster's rendering).
-    tools = _e().manifest.pack.tools
-    assert tools["soffice"] == "libreoffice/program/soffice"
-    assert tools["pdftoppm"] == "poppler/usr/bin/pdftoppm" and "pdfinfo" in tools
+    tools = _e().manifest.pack.platform_tools
+    assert tools["linux-x64"]["soffice"] == "libreoffice/program/soffice"
+    assert tools["linux-x64"]["pdftoppm"] == "poppler/usr/bin/pdftoppm"
+    assert tools["windows-x64"]["soffice"] == "libreoffice/program/soffice.exe"
+    assert tools["windows-x64"]["pdftoppm"] == "poppler/Library/bin/pdftoppm.exe"
+    assert all("pdfinfo" in t for t in tools.values())
+    # LibreOffice names its own pipe on Windows and lists the folders above its own.
+    sandbox = _e().manifest.sandbox
+    assert sandbox.windows_pipes and sandbox.windows_lists_above
+    assert _e().manifest.compute.platforms == ("linux-x64", "windows-x64")
     # tiktoken's encodings, which camel counts every request with, never downloaded.
     assert sorted(d.url.rsplit("/", 1)[1] for d in i.data if "tiktoken" in d.to) == [
         "cl100k_base.tiktoken", "o200k_base.tiktoken"]
@@ -156,20 +181,28 @@ def test_paper2all_comes_from_its_own_repository_by_sha256():
 
 
 def test_its_environment_is_its_freeze_less_what_cannot_install():
-    lock = (ADAPTER / "requirements.lock").read_text()
+    lock = (ADAPTER / "requirements.lock").read_text(encoding="utf-8")
     names = {m.group(1).lower() for m in re.finditer(r"^([A-Za-z0-9_.-]+)(?:==| @)", lock, re.MULTILINE)}
     # asknews (httpx below 0.28, against the freeze's 0.28.1), vLLM and the CUDA builds out.
     assert not names & {"asknews", "vllm", "xformers", "triton"}
     assert not any(n.startswith("nvidia-") for n in names)
     assert "httpx==0.28.1" in lock and "camel-ai==0.2.74" in lock
     assert "torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp311" in lock
-    builds = (ADAPTER / "source-builds.txt").read_text()
+    # On Windows PyTorch's Windows CPU builds of the same releases, and nothing published for
+    # Linux and macOS alone.
+    assert ("torch-2.5.1%2Bcpu-cp311-cp311-win_amd64.whl ; sys_platform == 'win32'" in lock
+            and "torchvision-0.20.1%2Bcpu-cp311-cp311-win_amd64.whl ; sys_platform == 'win32'"
+            in lock)
+    for name in ("memray", "milvus-lite", "uvloop"):
+        assert re.search(rf"^{name}==[^ ]+ ; sys_platform != 'win32'", lock, re.MULTILINE)
+    assert "pywin32==311 ; sys_platform == 'win32'" in lock
+    builds = (ADAPTER / "source-builds.txt").read_text(encoding="utf-8")
     archives = [line.split()[0] for line in builds.splitlines()
                 if line.startswith("https://")]
     assert len(archives) == 20
     assert any("Force1ess/python-pptx/tar.gz/dc356685d4d210a10abe1ffab3c21315cdfae63d" in a
                for a in archives)
-    overrides = (ADAPTER / "overrides.txt").read_text()
+    overrides = (ADAPTER / "overrides.txt").read_text(encoding="utf-8")
     assert "asknews ; sys_platform == 'never'" in overrides
     cuda = _e().manifest.install.environments["cuda"]
     assert cuda.gpu == "nvidia" and cuda.layered
@@ -183,10 +216,10 @@ def test_paper2video_and_markers_models_are_for_an_nvidia_gpu():
     m = _e().manifest
     env = m.install.environments["paper2video"]
     assert (env.python, env.gpu, env.layered) == ("3.10", "nvidia", False)
-    lock = (ADAPTER / env.lockfile).read_text()
+    lock = (ADAPTER / env.lockfile).read_text(encoding="utf-8")
     assert "torch==2.7.0" in lock and "whisperx==3.4.3" in lock and "elevenlabs==" in lock
     assert not re.search(r"^whisper==", lock, re.MULTILINE)
-    assert "openai_whisper-20250625.tar.gz" in (ADAPTER / env.builds).read_text()
+    assert "openai_whisper-20250625.tar.gz" in (ADAPTER / env.builds).read_text(encoding="utf-8")
     for name in ("marker", "paper2video"):
         d = m.install.optional_data[name]
         assert d.first_use and d.gpu == "nvidia" and all(f.size and f.sha256 for f in d.files)
@@ -197,21 +230,24 @@ def test_paper2video_and_markers_models_are_for_an_nvidia_gpu():
     video = {f.to for f in m.install.optional_data["paper2video"].files}
     assert "faster-whisper-large-v3/model.bin" in video and "whisper/base.pt" in video
     assert m.pack.env["PAPER2VIDEO_MODELS"] == "{optional:paper2video}"
-    tools = m.pack.tools
-    assert tools["paper2video"] == "bin/paper2video" and tools["tectonic"] == "tectonic/tectonic"
+    assert m.pack.tools["paper2video"] == "bin/paper2video"
+    tools = m.pack.platform_tools["linux-x64"]
+    assert tools["tectonic"] == "tectonic/tectonic"
     assert tools["ffmpeg"] == "ffmpeg/bin/ffmpeg" and tools["ffprobe"] == "ffmpeg/bin/ffprobe"
+    assert m.pack.platform_tools["windows-x64"]["ffmpeg"] == "ffmpeg/bin/ffmpeg.exe"
     assert "elevenlabs" in m.accounts and "api.elevenlabs.io" in m.network.hosts
 
 
+@LINUX_ONLY
 def test_the_paper2video_launcher(tmp_path):
     inst = tmp_path / "inst"
     tree = inst / "paper2all"
     for d in ("paper2all/Paper2Video/src", "paper2all/Paper2Video/assets",
               "paper2all/Paper2Poster/assets"):
         (tree / d).mkdir(parents=True)
-    (tree / "pipeline_all.py").write_text("")
+    (tree / "pipeline_all.py").write_text("", encoding="utf-8")
     (tree / "paper2all/Paper2Video/src/pipeline_light.py").write_text(
-        "import os, sys\nprint('ran', os.getcwd(), sys.argv[1:], os.environ.get('HF_HUB_CACHE'))\n")
+        "import os, sys\nprint('ran', os.getcwd(), sys.argv[1:], os.environ.get('HF_HUB_CACHE'))\n", encoding="utf-8")
     subprocess.run(["sh", "-c", _layout_script().replace("{install}", str(inst))], check=True)
     home = tmp_path / "home"
     home.mkdir()
@@ -231,14 +267,73 @@ def test_the_paper2video_launcher(tmp_path):
     assert out.startswith(f"ran {home}/Paper2All/paper2all/Paper2Video/src ['--result_dir', 'r']")
     assert out.rstrip().endswith(str(cache / "hf"))
     snap = cache / "hf/models--Systran--faster-whisper-large-v3"
-    assert (snap / "refs/main").read_text() == "edaa852ec7e145841d8ffdb056a99866b5f0a478"
+    assert (snap / "refs/main").read_text(encoding="utf-8") == "edaa852ec7e145841d8ffdb056a99866b5f0a478"
     assert (snap / "snapshots/edaa852ec7e145841d8ffdb056a99866b5f0a478").resolve() == (
         models / "faster-whisper-large-v3")
 
 
-def _layout_script() -> str:
-    [build] = _e().manifest.install.builds["linux-x64"]
+def _layout_script(platform: str = "linux-x64") -> str:
+    [build] = _e().manifest.install.builds[platform]
     return build.steps[0][2]
+
+
+# Returns: A shell to run a layout script in: BusyBox's sh on Windows, as an install runs it.
+def _sh() -> str:
+    if sys.platform != "win32":
+        return "sh"
+    from harness.runtime import toolchains
+
+    busybox = toolchains.busybox()
+    if busybox is None:
+        pytest.skip("BusyBox is not installed (.\\setup.ps1 install busybox)")
+    return str(busybox)
+
+
+# On Windows: AutoPR copied to the root, the same model records, and Python launchers (run on
+# its environment's Python) that copy the whole tree into the home once, its example data with
+# it, and run pipeline_all.py there with AutoPR's folder on the path and its Python first.
+def test_its_windows_layout_and_launcher(tmp_path):
+    inst = tmp_path / "inst"
+    tree = inst / "paper2all"
+    for d in ("paper2all/AutoPR/pragent", "paper2all/Paper2Poster/assets/poster_data",
+              "Paper2Web/PWAgent"):
+        (tree / d).mkdir(parents=True)
+    (tree / "paper2all/Paper2Poster/assets/poster_data/x.pdf").write_text("x", encoding="utf-8")
+    (tree / "pipeline_all.py").write_text(
+        "import os, sys\nprint('ran', os.getcwd(), sys.argv[1:], os.environ['PYTHONPATH'], "
+        "os.environ['PATH'].split(os.pathsep)[0])\n", encoding="utf-8")
+    script = _layout_script("windows-x64").replace("{install}", inst.as_posix())
+    shell = [_sh(), *(["sh"] if sys.platform == "win32" else []), "-c", script]
+    subprocess.run(shell, check=True)
+    assert (tree / "AutoPR" / "pragent").is_dir() and not (tree / "AutoPR").is_symlink()
+    assert (inst / "hf/hub/models--ds4sd--docling-models/refs/v2.1.0").read_text(encoding="utf-8") == (
+        "36bebf56681740529abd09f5473a93a69373fbf0")
+    assert (inst / "easyocr/user_network").is_dir()
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {**_bare_env(), "HOME": str(home), "USERPROFILE": str(home)}
+    launcher = [sys.executable, str(inst / "bin" / "paper2all")]
+    where = subprocess.run([*launcher, "--where"], env=env, capture_output=True, text=True,
+                           check=True).stdout.strip()
+    copy = Path(where)
+    assert copy == home / "Paper2All" and (copy / "pipeline_all.py").is_file()
+    assert (copy / "paper2all/Paper2Poster/assets/poster_data/x.pdf").is_file()
+    (copy / "Paper2Web" / "PWAgent" / "written").write_text("x", encoding="utf-8")
+    out = subprocess.run([*launcher, "--model-choice", "1"], env=env, capture_output=True,
+                         text=True, check=True).stdout
+    assert out.startswith(f"ran {copy} ['--model-choice', '1'] {copy / 'AutoPR'}")
+    assert out.rstrip().endswith(str(Path(sys.executable).parent))
+    # Copied once: what it wrote in its copy is kept.
+    assert (copy / "Paper2Web" / "PWAgent" / "written").is_file()
+    got = subprocess.run([sys.executable, str(inst / "bin" / "paper2video")], env=env,
+                         capture_output=True, text=True, check=False)
+    assert got.returncode == 3 and "NVIDIA GPU" in got.stderr
+
+
+# Returns: An environment with only what a Python needs to start on this system.
+def _bare_env() -> dict[str, str]:
+    keep = ("SYSTEMROOT", "PATH", "TEMP", "TMP") if sys.platform == "win32" else ("PATH",)
+    return {k: os.environ[k] for k in keep if k in os.environ}
 
 
 def test_its_layout_and_launcher(tmp_path):
@@ -248,12 +343,12 @@ def test_its_layout_and_launcher(tmp_path):
               "paper2all/Paper2Video/assets", "Paper2Web/PWAgent"):
         (tree / d).mkdir(parents=True)
     (tree / "pipeline_all.py").write_text(
-        "import os, sys\nprint('ran', os.getcwd(), sys.argv[1:], os.environ['PYTHONPATH'])\n")
+        "import os, sys\nprint('ran', os.getcwd(), sys.argv[1:], os.environ['PYTHONPATH'])\n", encoding="utf-8")
     (inst / "venv" / "bin").mkdir(parents=True)
     (inst / "venv" / "bin" / "python").symlink_to(shutil.which("python3"))
     subprocess.run(["sh", "-c", _layout_script().replace("{install}", str(inst))], check=True)
     assert (tree / "AutoPR").is_symlink() and (tree / "AutoPR" / "pragent").is_dir()
-    assert (inst / "hf/hub/models--ds4sd--docling-models/refs/v2.1.0").read_text() == (
+    assert (inst / "hf/hub/models--ds4sd--docling-models/refs/v2.1.0").read_text(encoding="utf-8") == (
         "36bebf56681740529abd09f5473a93a69373fbf0")
     home = tmp_path / "home"
     home.mkdir()
@@ -267,7 +362,7 @@ def test_its_layout_and_launcher(tmp_path):
     for d in ("Paper2Poster", "Paper2Video"):
         link = copy / "paper2all" / d / "assets"
         assert link.is_symlink() and link.resolve() == (tree / "paper2all" / d / "assets")
-    (copy / "Paper2Web" / "PWAgent" / "written").write_text("x")
+    (copy / "Paper2Web" / "PWAgent" / "written").write_text("x", encoding="utf-8")
     out = subprocess.run([str(inst / "bin" / "paper2all"), "--model-choice", "1"], env=env,
                          capture_output=True, text=True, check=True).stdout
     # AutoPR's folder on its path, for pipeline_all.py's `python pragent/run.py`.
@@ -508,7 +603,7 @@ def _paper(where: Path) -> Path:
         pytest.skip("Scientific Writer's TeX is not installed, to make the test's paper")
     folder = where / "12345"
     folder.mkdir(parents=True)
-    (folder / "paper.tex").write_text(PAPER_TEX)
+    (folder / "paper.tex").write_text(PAPER_TEX, encoding="utf-8")
     subprocess.run([str(tex), "-interaction=nonstopmode", "paper.tex"], cwd=folder,
                    env={"PATH": f"{tex.parent}:/usr/bin:/bin", "HOME": str(where),
                         "TEXMFHOME": str(root / "texmf-extra")},
@@ -557,7 +652,7 @@ def _jailed(tmp_path: Path, monkeypatch, up: _Scripted, script: str, rw: list[Pa
 
 
 def _records(tmp_path: Path) -> list[dict]:
-    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 # The real jail, offline but for Haskap's proxy: Paper2Web, as pipeline_all.py runs it
@@ -586,8 +681,8 @@ def test_paper2web_makes_a_website_in_the_jail(tmp_path, monkeypatch, accepted):
     finally:
         up.close()
     said = proc.stdout + proc.stderr
-    log = (out / "website" / "pipeline_v3.log").read_text()
-    refined = (out / "website" / "optimization_log_v3.txt").read_text()
+    log = (out / "website" / "pipeline_v3.log").read_text(encoding="utf-8")
+    refined = (out / "website" / "optimization_log_v3.txt").read_text(encoding="utf-8")
     assert "PAPER2WEB: Success" in said, said[-3000:]
     assert "Pipeline execution failed" not in log and "failed:" not in log, log[-4000:]
     assert "Paper2Web v3 pipeline executed successfully" in log, log[-4000:]
@@ -610,7 +705,7 @@ def test_paper2web_makes_a_website_in_the_jail(tmp_path, monkeypatch, accepted):
                                           "openrouter/qwen/qwen2.5-vl-72b-instruct"}
     assert KEY not in said
     for where in (out / "website" / "v1", out / "website" / "v1_v3"):
-        page = (where / "index.html").read_text()
+        page = (where / "index.html").read_text(encoding="utf-8")
         assert TITLE in page and "paper-picture-1.png" in page, where
     shots = [p for p in (out / "website").rglob("*.png")
              if "images_and_tables" not in str(p)]
@@ -753,7 +848,7 @@ class _PosterScripted(_Scripted):
     def _boxes(self, section: str) -> list[dict]:
         # The section's textboxes (inches), its title's left out, as the pipeline laid them out.
         split = next(self.home.rglob("tree_splits/*_tree_split_0.json"))
-        tree = json.loads(split.read_text())
+        tree = json.loads(split.read_text(encoding="utf-8"))
         pid = next(p["panel_id"] for p in tree["panels"] if p["section_name"] == section)
         boxes = sorted((t for t in tree["text_arrangement_inches"] if t["panel_id"] == pid),
                        key=lambda t: t.get("textbox_id", 0))

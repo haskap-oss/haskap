@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -110,7 +111,7 @@ def test_a_cache_needs_an_installation_of_its_own_its_source_and_its_own_variabl
     with pytest.raises(ValueError, match="filled from huggingface.co"):
         manifest.EntryManifest.model_validate(data)
     # A skill pack's own settings never point the cache's variables elsewhere.
-    raw = yaml.safe_load((_deepspot().adapter_dir / "manifest.yaml").read_text())
+    raw = yaml.safe_load((_deepspot().adapter_dir / "manifest.yaml").read_text(encoding="utf-8"))
     raw["pack"]["env"]["HF_HUB_CACHE"] = "/tmp/elsewhere"
     with pytest.raises(ValueError, match="HF_HUB_CACHE"):
         manifest.EntryManifest.model_validate(raw)
@@ -135,10 +136,12 @@ def test_its_folder_is_beside_its_installations_private_and_removed_by_uninstall
         entry_cache.folder("../x")
     s = entry_cache.Session(e)
     s.begin()
-    (s.files / "x").write_text("x")
+    (s.files / "x").write_text("x", encoding="utf-8")
     s.finish()
-    assert (entry_cache.folder("scientific-skills").stat().st_mode & 0o777) == 0o700
-    assert (s.files.stat().st_mode & 0o777) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (entry_cache.folder("scientific-skills").stat().st_mode & 0o777) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (s.files.stat().st_mode & 0o777) == 0o700
     # Uninstall removes the entry's folder, its cache with it.
     install.install_dir(e).mkdir(parents=True)
     assert install.uninstall(e) == tc / "entries" / "scientific-skills"
@@ -223,7 +226,7 @@ def test_the_real_hub_client_downloads_each_file_once_across_two_launches(tc, hu
         assert n["sha256"] == hashlib.sha256(FILES[n["file"].rsplit("/", 1)[1]]).hexdigest()
     assert "recorded the sha256 of 3 files" in entry_cache.words(done)
     # The record is beside the folder the jail sees, never in it.
-    rec = json.loads((entry_cache.folder(e.id) / entry_cache.RECORD).read_text())
+    rec = json.loads((entry_cache.folder(e.id) / entry_cache.RECORD).read_text(encoding="utf-8"))
     assert len(rec["files"]) == 3 and not (first.files / entry_cache.RECORD).exists()
     # Its second launch: every file checked, unchanged, and nothing downloaded again.
     second = entry_cache.Session(e)
@@ -279,6 +282,7 @@ def test_a_file_haskap_never_recorded_or_one_missing_is_downloaded_again(tc, hub
     s.release()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the Hugging Face cache links its snapshots to blobs; on Windows without the right to make links it keeps copies")
 def test_a_blob_deleted_takes_every_file_that_leads_to_it(tc, hub):
     e = _deepspot()
     s = entry_cache.Session(e)
@@ -304,7 +308,7 @@ def test_what_is_not_of_its_pinned_revisions_is_removed_and_no_link_is_followed(
     s.begin()
     _run_client(s.files, hub)
     outside = tmp_path / "outside.txt"
-    outside.write_text("keep me")
+    outside.write_text("keep me", encoding="utf-8")
     repo = s.files / "models--ratschlab--DeepSpotM"
     # Left by the run: another repository, another revision, refs, a partial download, a link
     # out of the cache (and one into another blob folder), a hard link to a file outside, a
@@ -312,13 +316,13 @@ def test_what_is_not_of_its_pinned_revisions_is_removed_and_no_link_is_followed(
     (s.files / "models--other--model" / "blobs").mkdir(parents=True)
     (repo / "snapshots" / OTHER_REV).mkdir()
     (repo / "refs").mkdir()
-    (repo / "refs" / "main").write_text(OTHER_REV)
+    (repo / "refs" / "main").write_text(OTHER_REV, encoding="utf-8")
     (repo / "blobs" / "abc.incomplete").write_bytes(b"half")
     (repo / "snapshots" / REV / "escape").symlink_to(outside)
     (repo / "snapshots" / REV / "sideways").symlink_to("../../../models--other--model/blobs/x")
     os.link(outside, repo / "snapshots" / REV / "hard")
     os.mkfifo(repo / "snapshots" / REV / "pipe")
-    (s.files / "stray.txt").write_text("x")
+    (s.files / "stray.txt").write_text("x", encoding="utf-8")
     locked = s.files / "locked"
     (locked / "inner").mkdir(parents=True)
     locked.chmod(0)
@@ -330,9 +334,58 @@ def test_what_is_not_of_its_pinned_revisions_is_removed_and_no_link_is_followed(
         *(f"{SNAP.as_posix()}/{n}" for n in FILES),
         *(f"models--ratschlab--DeepSpotM/blobs/{hashlib.sha256(b).hexdigest()}"
           for b in FILES.values())]), left
-    assert outside.read_text() == "keep me" and os.stat(outside).st_nlink == 1
+    assert outside.read_text(encoding="utf-8") == "keep me" and os.stat(outside).st_nlink == 1
     assert done["removed"] >= 9
     assert "outside its pinned revisions were removed from its cache" in entry_cache.words(done)
+
+
+# On Windows a run in its jail may make a junction to any folder of this computer (it needs no
+# right to the folder it leads to), which lstat reports as a folder: a junction in its cache
+# (in its pinned snapshot, as another revision, as another repository) is removed as the link
+# it is, never walked into, recorded or emptied, and the folder it led to is left whole.
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' junctions")
+def test_a_junction_out_of_the_cache_is_removed_and_never_followed(tc, hub, tmp_path):
+    import _winapi
+
+    e = _deepspot()
+    s = entry_cache.Session(e)
+    s.begin()
+    _run_client(s.files, hub)
+    outside = tmp_path / "outside"
+    (outside / "sub").mkdir(parents=True)
+    (outside / "keep.txt").write_text("keep me", encoding="utf-8")
+    (outside / "sub" / "x.bin").write_text("keep me too", encoding="utf-8")
+    repo = s.files / "models--ratschlab--DeepSpotM"
+    for at in (repo / "snapshots" / REV / "escape", repo / "snapshots" / OTHER_REV,
+               s.files / "models--other--model"):
+        _winapi.CreateJunction(str(outside), str(at))
+    done = s.finish()
+    left = sorted(p.relative_to(s.files).as_posix() for p in s.files.rglob("*"))
+    assert not [x for x in left if "escape" in x or OTHER_REV in x or "other" in x], left
+    assert sorted(p.relative_to(outside).as_posix() for p in outside.rglob("*")) == [
+        "keep.txt", "sub", "sub/x.bin"]
+    assert not [k for k in done.get("recorded", ()) if "escape" in str(k)], done
+    assert done["removed"] >= 3
+
+
+# On Windows, whose jail cannot show a folder over a place in another it shows, an entry that
+# keeps its other downloads has, for its launch, a junction at its pinned repository's place in
+# them to its folder of checked files: what the Hub's client downloads there through the one
+# cache it is given lands with the checked files, and is recorded; after the launch the place
+# is an empty folder again, the junction removed as a link (not counted, nothing followed).
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' junctions")
+def test_its_pinned_repository_is_reached_through_its_other_downloads_on_windows(tc, hub):
+    e = _deepspot()
+    s = entry_cache.Session(e)
+    s.begin()
+    place = s.hub / "models--ratschlab--DeepSpotM"
+    assert os.path.isjunction(place)
+    assert os.path.samefile(place, s.files / "models--ratschlab--DeepSpotM")
+    _run_client(s.hub, hub)
+    done = s.finish()
+    assert len(done["recorded"]) == 3 and done["others_removed"] == 0, done
+    assert not os.path.isjunction(place) and place.is_dir() and not list(place.iterdir())
+    assert sorted(p.name for p in (s.files / "models--ratschlab--DeepSpotM").iterdir())
 
 
 # Scientific Skills keeps its other skills' Hub downloads too (keep_other_downloads), as a
@@ -492,6 +545,12 @@ def _broker_req(tmp_path, monkeypatch, pack: str = "scientific-skills"):
     # A stand-in of Scientific Skills' installed Python environment (DeepSpot-M's part's cache).
     (inst / "venv" / "bin" / "python3").write_text("#!/bin/sh\n")
     (ptmp / "relay.sock").touch()
+    # Its program, never started here: /bin/true, or on Windows a program of the run's own
+    # (Windows has none of the jail's system programs).
+    true = "/bin/true"
+    if sys.platform == "win32":
+        (ws / "true.exe").write_bytes(b"MZ")
+        true = str(ws / "true.exe")
     monkeypatch.setattr(install, "installed", lambda e: inst)
     monkeypatch.setattr(install, "interpreter_root", lambda p: None)
     # (Scientific Skills' many programs are not in this stand-in installation: none is given.)
@@ -517,12 +576,33 @@ def _broker_req(tmp_path, monkeypatch, pack: str = "scientific-skills"):
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"])
     return b, {"op": "launch", "entry": "claude-code", "proxy_socket": "/tmp/relay.sock",
                **({"pack": pack} if pack else {}),
-               "plan": {"argv": ["/bin/true"], "env": {"HF_HUB_CACHE": "/tmp/own"},
+               "plan": {"argv": [true], "env": {"HF_HUB_CACHE": "/tmp/own"},
                         "chdir": str(ws), "ro": [], "rw": [str(ws)]}}
 
 
 def _binds(cmd: list[str]) -> list[tuple[str, str]]:
     return [(cmd[i + 1], cmd[i + 2]) for i, a in enumerate(cmd) if a == "--bind"]
+
+
+# Returns: The places launch ``got`` (broker._Launch, its jail made: cmd) binds, (where it is,
+#   where its jail names it): bubblewrap's arguments; on Windows, whose jail has no mounts
+#   (harness.runtime.windows_jail), the places its layout asks for.
+def _bound(got, cmd: list[str]) -> list[tuple[str, str]]:
+    if sys.platform != "win32":
+        return _binds(cmd)
+    return [(str(m[1]), str(m[2])) for m in got.layout.mounts if str(m[0]) == "--bind"]
+
+
+# Checks that on Windows launch ``got`` (its jail made) is given its model cache's ``hub``
+#   folder to write, and is told it where it really is (its jail shows it at its own place).
+def _granted_on_windows(got, hub: str) -> None:
+    if sys.platform != "win32":
+        return
+    env = got.win.rewrite_env(got.env)
+    real = os.path.realpath(hub)
+    assert env["HF_HUB_CACHE"] == env["HUGGINGFACE_HUB_CACHE"] == real, env
+    grants = {os.path.normcase(p): a for p, a in got.win.plan["grants"]}
+    assert grants.get(os.path.normcase(real)) == "write", grants
 
 
 def test_the_broker_binds_it_at_its_one_place_only_for_an_entry_that_keeps_one(tc, tmp_path,
@@ -539,20 +619,22 @@ def test_the_broker_binds_it_at_its_one_place_only_for_an_entry_that_keeps_one(t
         repo = "models--ratschlab--DeepSpotM"
         # Bound read-write at its one fixed place, its variables over the run's own: its other
         # downloads' folder there, and DeepSpot-M's checked files over their place in it.
-        binds = _binds(cmd)
+        binds = _bound(got, cmd)
         mine = [b for b in binds if b[1].startswith(entry_cache.INSIDE)]
         assert mine == [(hub, entry_cache.INSIDE),
                         (f"{files}/{repo}", f"{entry_cache.INSIDE}/{repo}")], mine
         assert got.env["HF_HUB_CACHE"] == got.env["HUGGINGFACE_HUB_CACHE"] == entry_cache.INSIDE
         assert "HF_HOME" not in got.env
+        _granted_on_windows(got, hub)
         assert got.cache_report["phase"] == "checked" and entry_cache.in_use("scientific-skills")
         # Its folder is the only place added: the run's writable places are as they were.
-        added = {s for s, _d in _binds(cmd)} - {str((tmp_path / "run" / "ws").resolve())}
+        added = {s for s, _d in binds} - {str((tmp_path / "run" / "ws").resolve())}
         assert {hub, f"{files}/{repo}"} <= added
         assert not any(Path(s) == entry_cache.folder("scientific-skills").resolve() for s in added)
         # A second launch of it meanwhile is not given it, and says so.
         other = b._launch(req)
-        assert entry_cache.INSIDE not in other.cmd() and other.cache_report["phase"] == "busy"
+        assert entry_cache.INSIDE not in other.cmd() + [d for _s, d in _bound(other, [])]
+        assert other.cache_report["phase"] == "busy"
         assert other.env.get("HF_HUB_CACHE") == "/tmp/own"
         other.unmake()
     finally:
@@ -569,7 +651,9 @@ def test_an_entry_that_keeps_none_gets_no_cache_and_a_run_cannot_name_it(tc, tmp
                                                                         monkeypatch):
     b, req = _broker_req(tmp_path, monkeypatch, pack="")
     got = b._launch(req)
-    assert entry_cache.INSIDE not in got.cmd() and got.cache_report is None
+    cmd = got.cmd()
+    assert entry_cache.INSIDE not in cmd + [d for _s, d in _bound(got, cmd)]
+    assert got.cache_report is None
     assert got.env["HF_HUB_CACHE"] == "/tmp/own"
     got.unmake()
     # Its folder is never one of the places a run may name, to read or to write.
@@ -592,6 +676,14 @@ rev = "@REV@"
 repo = os.path.join(hub, "models--stand--weights")
 snap = os.path.join(repo, "snapshots", rev)
 out = {"hub": hub, "downloaded": [], "cached": {}, "reach": {}}
+# A snapshot's file: a link to its blob, as the Hub's client makes it; the blob itself moved
+# there where links cannot be made (Windows without Developer Mode, as the Hub's client does).
+def link(blob, path, body):
+    try:
+        os.symlink(os.path.join("..", "..", "blobs", blob), path)
+    except OSError:
+        repo = os.path.dirname(os.path.dirname(os.path.dirname(path)))
+        os.replace(os.path.join(repo, "blobs", blob), path)
 for name, body in (("model.safetensors", b"W" * 4096), ("config.json", b"{}")):
     p = os.path.join(snap, name)
     if os.path.exists(p):
@@ -602,7 +694,7 @@ for name, body in (("model.safetensors", b"W" * 4096), ("config.json", b"{}")):
     os.makedirs(snap, exist_ok=True)
     with open(os.path.join(repo, "blobs", sha), "wb") as f:
         f.write(body)
-    os.symlink(os.path.join("..", "..", "blobs", sha), p)
+    link(sha, p, body)
     out["downloaded"].append(name)
 # Another repository, as another skill's download leaves it (kept only by an entry that keeps
 # its other downloads), and what it must not keep: a stray file, a link out.
@@ -616,10 +708,16 @@ if not out["other_cached"]:
     os.makedirs(osnap, exist_ok=True)
     with open(os.path.join(other, "blobs", sha), "wb") as f:
         f.write(body)
-    os.symlink(os.path.join("..", "..", "blobs", sha), os.path.join(osnap, "weights.bin"))
+    link(sha, os.path.join(osnap, "weights.bin"), body)
 open(os.path.join(hub, "stray.txt"), "w").write("x")
 if not os.path.lexists(os.path.join(snap, "escape")):
-    os.symlink("/etc/hostname", os.path.join(snap, "escape"))
+    try:
+        os.symlink("/etc/hostname", os.path.join(snap, "escape"))
+    except OSError:
+        # (Windows without the right to make links: a junction, which needs none, out to its
+        # outputs folder, which must come through whole.)
+        import _winapi
+        _winapi.CreateJunction(os.environ["OUT"], os.path.join(snap, "escape"))
 # What it cannot reach: the cache's record and its folder on this computer.
 for what in task:
     try:
@@ -667,23 +765,24 @@ def jail(tmp_path, monkeypatch, tc):
     co = tmp_path / "co"
     ids = ["weights-agent", "echo-agent", "hub-agent"]
     shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared")
-    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ids}))
+    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ids}), encoding="utf-8")
     for i in ids:
         ad = co / "adapters" / (i.replace("-", "_") + "_adapter")
         ad.mkdir(parents=True)
         data = _m(id=i, name=i.replace("-", " ").capitalize(),
-                  source={"path": f"catalog_upstream/{i}"})
+                  source={"path": f"catalog_upstream/{i}"},
+                  compute={"local": True, "platforms": list(manifest.PLATFORMS)})
         if i in ("weights-agent", "hub-agent"):
             data["network"] = {"models": "proxy-only", "hosts": ["huggingface.co"]}
             data["cache"] = {"holds": "huggingface-hub", "what": "Its stand-in weights",
                              "revisions": [{"repo": "stand/weights", "revision": STAND_REV}],
                              **({"keep_other_downloads": True} if i == "hub-agent" else {})}
-        (ad / "manifest.yaml").write_text(yaml.safe_dump(data))
-        (ad / "runner.py").write_text(RUNNER)
-        (ad / "requirements.lock").write_text("x==1 --hash=sha256:" + "0" * 64 + "\n")
+        (ad / "manifest.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+        (ad / "runner.py").write_text(RUNNER, encoding="utf-8")
+        (ad / "requirements.lock").write_text("x==1 --hash=sha256:" + "0" * 64 + "\n", encoding="utf-8")
         src = co / "catalog_upstream" / i
         src.mkdir(parents=True)
-        (src / "agent.py").write_text(AGENT.replace("@REV@", STAND_REV))
+        (src / "agent.py").write_text(AGENT.replace("@REV@", STAND_REV), encoding="utf-8")
         upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
                               licence="MIT", imported="2026-11-13")
     inst = tmp_path / "inst"
@@ -703,6 +802,26 @@ def jail(tmp_path, monkeypatch, tc):
     shutil.rmtree(ptmp, ignore_errors=True)
 
 
+# Where its run is told its model cache is: the place its jail shows it at; on Windows, whose
+# jail shows a folder at its own place (harness.runtime.windows_jail), the folder itself (its
+# ``kept`` folder: the checked files, or the Hub's whole cache for one that keeps the rest).
+def _inside(entry_id: str, kept: str = entry_cache.FILES) -> str:
+    if sys.platform == "win32":
+        return os.path.realpath(entry_cache.folder(entry_id) / kept)
+    return entry_cache.INSIDE
+
+
+# Checks that its run reached neither the cache's record nor its folder on this computer (on
+# Windows, where its folder is the very one its run is given, at its own place, only the
+# record: refused).
+def _reached_none(reach: dict) -> None:
+    if sys.platform == "win32":
+        assert [v for k, v in reach.items() if k.endswith(entry_cache.RECORD)] == [
+            "PermissionError"], reach
+        return
+    assert set(reach.values()) == {"FileNotFoundError"}, reach
+
+
 def _jailed(w, entry_id: str, n: int) -> tuple[dict, list[dict]]:
     from harness.entries import run as entry_run
     from tests.entries.test_run_entry import _Checker
@@ -712,7 +831,7 @@ def _jailed(w, entry_id: str, n: int) -> tuple[dict, list[dict]]:
     task = d / "inputs" / "task.md"
     task.parent.mkdir()
     where = entry_cache.folder(entry_id if entry_id != "echo-agent" else "weights-agent")
-    task.write_text(f"{where / entry_cache.RECORD} {where / entry_cache.FILES}/stray.txt")
+    task.write_text(f"{where / entry_cache.RECORD} {where / entry_cache.FILES}/stray.txt", encoding="utf-8")
     events: list[dict] = []
     outcome = entry_run.run_entry(
         entry_id, "run", proxy_state=w["state"], proxy_port=w["port"], provider="openai",
@@ -721,7 +840,7 @@ def _jailed(w, entry_id: str, n: int) -> tuple[dict, list[dict]]:
         broker_path=str(w["ptmp"] / broker.SOCKET_NAME), tmp=w["ptmp"], base=w["co"],
         on_event=events.append)
     assert outcome.status == "completed", outcome
-    return json.loads((d / "out" / "report.md").read_text()), [
+    return json.loads((d / "out" / "report.md").read_text(encoding="utf-8")), [
         e for e in events if e.get("control") == "model_cache"]
 
 
@@ -729,10 +848,10 @@ def test_a_jailed_agent_downloads_once_keeps_it_and_downloads_a_changed_file_aga
     w = jail
     files = entry_cache.files_dir("weights-agent")
     got, said = _jailed(w, "weights-agent", 1)
-    assert got["hub"] == entry_cache.INSIDE
+    assert got["hub"] == _inside("weights-agent")
     assert got["downloaded"] == ["model.safetensors", "config.json"] and got["cached"] == {}
     # Its cache's record and folder on this computer are not in its jail.
-    assert set(got["reach"].values()) == {"FileNotFoundError"}, got["reach"]
+    _reached_none(got["reach"])
     assert [e["reason"] for e in said] == [
         ("Its model cache (Its stand-in weights) is empty: this run downloads them, and Haskap "
          "keeps them for later runs."),
@@ -768,9 +887,9 @@ def test_a_jailed_agent_keeps_its_other_downloads_for_its_next_run(jail):
     w = jail
     where = entry_cache.folder("hub-agent")
     got, said = _jailed(w, "hub-agent", 1)
-    assert got["hub"] == entry_cache.INSIDE and not got["other_cached"]
+    assert got["hub"] == _inside("hub-agent", entry_cache.HUB) and not got["other_cached"]
     assert got["downloaded"] == ["model.safetensors", "config.json"]
-    assert set(got["reach"].values()) == {"FileNotFoundError"}, got["reach"]
+    _reached_none(got["reach"])
     assert said[1]["reason"] == (
         "Haskap recorded the sha256 of 2 files it downloaded into its model cache (config.json "
         "and model.safetensors, under 1 MB), checked before each later run. 1 thing outside its "

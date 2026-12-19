@@ -14,19 +14,26 @@ import contextlib
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from harness.entries import broker
-from harness.runtime import podman_engine, toolchains
+from harness.runtime import podman_engine, toolchains, winsock_unix
+
+# The shim is a shell script in front of the Docker CLI in a jail with Haskap's container
+# daemon, which runs only on Linux (harness.runtime.podman_engine.problem).
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason=(
+    "the docker shim runs in a Linux jail beside Haskap's container daemon, which runs only on "
+    "Linux"))
 
 SHIM = Path(__file__).resolve().parents[2] / "adapters" / "_shared" / "injail" / "docker_user.sh"
 
 
 def _through(tmp_path, *args: str) -> list[str]:
     echo = tmp_path / "docker"
-    echo.write_text('#!/bin/sh\nfor a do printf "%s\\n" "$a"; done\n')
+    echo.write_text('#!/bin/sh\nfor a do printf "%s\\n" "$a"; done\n', encoding="utf-8")
     echo.chmod(0o755)
     done = subprocess.run([str(SHIM), *args], capture_output=True, text=True, timeout=30,
                           check=True, env={"PATH": "/usr/bin:/bin",
@@ -50,7 +57,7 @@ def test_this_accounts_own_user_is_the_daemons_root(tmp_path):
 # subcommand; one the caller gives is kept, and nothing else is changed.
 def test_a_build_is_given_the_way_out_as_its_proxy(tmp_path):
     echo = tmp_path / "docker"
-    echo.write_text('#!/bin/sh\nfor a do printf "%s\\n" "$a"; done\n')
+    echo.write_text('#!/bin/sh\nfor a do printf "%s\\n" "$a"; done\n', encoding="utf-8")
     echo.chmod(0o755)
 
     def through(*args):
@@ -78,7 +85,7 @@ def test_kind_create_cluster_is_given_the_way_out_as_its_proxy(tmp_path):
     real = tmp_path / "real-kind"
     real.write_text('#!/bin/sh\nfor a do printf "%s\\n" "$a"; done\n'
                     'printf "proxy=%s,%s,%s,%s no=%s\\n" "$HTTP_PROXY" "$HTTPS_PROXY" '
-                    '"$http_proxy" "$https_proxy" "$NO_PROXY"\n')
+                    '"$http_proxy" "$https_proxy" "$NO_PROXY"\n', encoding="utf-8")
     real.chmod(0o755)
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin" / "kind").symlink_to(SHIM)
@@ -117,7 +124,7 @@ def test_kind_create_cluster_forwards_its_api_servers_port_into_the_jail(tmp_pat
     import urllib.parse
 
     real = tmp_path / "real-kind"
-    real.write_text('#!/bin/sh\necho kind-ran; exit "${KIND_RC:-0}"\n')
+    real.write_text('#!/bin/sh\necho kind-ran; exit "${KIND_RC:-0}"\n', encoding="utf-8")
     real.chmod(0o755)
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin" / "kind").symlink_to(SHIM)
@@ -128,9 +135,7 @@ def test_kind_create_cluster_forwards_its_api_servers_port_into_the_jail(tmp_pat
     asked: list[str] = []
 
     def serve_unix(path, one):
-        srv = socket.socket(socket.AF_UNIX)
-        srv.bind(str(path))
-        srv.listen(8)
+        srv = winsock_unix.unix_listen(str(path), 8)
 
         def loop():
             while True:
@@ -204,7 +209,7 @@ def test_kind_create_cluster_forwards_its_api_servers_port_into_the_jail(tmp_pat
         for pid in _with_in_environment(str(tmp_path / "ports.sock")):
             if pid != os.getpid():
                 with contextlib.suppress(ProcessLookupError):
-                    os.kill(pid, signal.SIGKILL)
+                    os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
 
 
 # Returns: The pids of this user's processes whose environment holds ``text``: read from /proc
@@ -235,7 +240,8 @@ def test_the_jail_runs_the_shim_as_docker():
     assert broker._daemon_env()["HASKAP_DOCKER_CLI"].endswith("/docker")
 
 
-@pytest.mark.skipif(podman_engine.problem() or toolchains.pinned_tool("docker_cli") is None
+# (A bool: a reason string given as the condition would be read as Python to evaluate.)
+@pytest.mark.skipif(bool(podman_engine.problem()) or toolchains.pinned_tool("docker_cli") is None
                     or not os.path.isfile("/usr/bin/busybox"),
                     reason="the pinned Podman or Docker CLI, or a static busybox, is not here")
 def test_a_container_started_as_this_account_runs_on_the_daemon(tmp_path):
@@ -244,7 +250,7 @@ def test_a_container_started_as_this_account_runs_on_the_daemon(tmp_path):
     w.mkdir()
     shutil.copy2("/usr/bin/busybox", ctx / "busybox")
     (ctx / "Dockerfile").write_text("FROM scratch\nCOPY busybox /bin/busybox\n"
-                                    'ENTRYPOINT ["/bin/busybox"]\n')
+                                    'ENTRYPOINT ["/bin/busybox"]\n', encoding="utf-8")
     eng = podman_engine.PodmanEngine(tmp_path / "work", tmp_path / "store", way_out=None,
                                      writable=[w, ctx], socket_dir=Path("/tmp"))
     env = {"PATH": "/usr/bin:/bin", "HOME": str(eng.work / "home"),
@@ -258,6 +264,6 @@ def test_a_container_started_as_this_account_runs_on_the_daemon(tmp_path):
                             "-v", f"{w}:{w}", "haskap/bb:1", "sh", "-c", f"echo hi > {w}/out"],
                            env=env, capture_output=True, text=True, timeout=300, check=False)
         assert r.returncode == 0, (r.stderr, eng.tail())
-        assert (w / "out").read_text() == "hi\n" and (w / "out").stat().st_uid == os.getuid()
+        assert (w / "out").read_text(encoding="utf-8") == "hi\n" and (w / "out").stat().st_uid == os.getuid()
     finally:
         eng.close()

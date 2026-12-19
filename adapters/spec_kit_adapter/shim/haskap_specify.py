@@ -17,6 +17,12 @@
 #   given an end of input, on which the gate takes its own safe verdict (its reject option).
 #   Everything it writes to the terminal is passed on to this program's own output. Its
 #   record ("record") holds each gate asked and the run's state (its engine's state.json).
+#   On Windows, which has no pseudo-terminal, the workflow runs with a stand-in for one as its
+#   standard input (Console: it says it is a terminal, and each line a gate reads is the
+#   person's choice, asked the same way), its output read for each gate's prompt.
+#   On Windows, specify's writes (a temporary file, then os.replace over its place) are given
+#   a few seconds when the virus scanner still holds the file it has just written
+#   (patient_replace).
 # Used by: adapters/spec_kit_adapter/runner.py (the launch it prepares), on the entry's own
 #   venv/bin/python.
 #
@@ -41,6 +47,32 @@ MAX_CHOICES = 8
 MAX_LABEL = 200
 # What is kept of the terminal's output to read a gate from.
 TAIL = 256 * 1024
+
+
+# Windows' sharing violation: another process (the virus scanner reading a file just written)
+# has the file open.
+SHARING_VIOLATION = 32
+
+
+# Returns: A replacement for os.replace (``replace``) that, when Windows refuses with a sharing
+#   violation, tries again for up to ``wait_s`` seconds, as the file's reader lets it go.
+# Errors: The last OSError, once ``wait_s`` has passed or for any other error.
+def patient_replace(replace, wait_s: float = 10.0, sleep=None):
+    import time
+
+    sleep = sleep or time.sleep
+
+    def patient(src, dst, *args, **kwargs):
+        waited = 0.0
+        while True:
+            try:
+                return replace(src, dst, *args, **kwargs)
+            except OSError as exc:
+                if getattr(exc, "winerror", None) != SHARING_VIOLATION or waited >= wait_s:
+                    raise
+            sleep(0.1)
+            waited += 0.1
+    return patient
 
 
 # Returns: specify's exit status for ``args`` (0 when it returned without one).
@@ -226,6 +258,74 @@ def run_on_terminal(args: list[str]) -> tuple[int, list[dict]]:
     return code, relay.gates
 
 
+class _ConsoleOut:
+    """Windows: this process's output as specify writes it, its tail kept to read a gate from."""
+
+    def __init__(self, real, console) -> None:
+        self._real, self._console = real, console
+
+    def write(self, s):
+        self._console.tail = (self._console.tail + s)[-TAIL:]
+        return self._real.write(s)
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+class Console:
+    """Windows' form of the pseudo-terminal (which Windows has none of): specify's own input,
+    which says it is a terminal, so its gates ask rather than pause; each line a gate reads
+    (input(), its "Choose [1-N]: " prompt) is the person's choice, asked through Haskap's ask
+    tool as on a terminal (answer_gate), or the end of input when none comes."""
+
+    def __init__(self, asker=_ask) -> None:
+        self.asker = asker
+        self.tail = ""
+        self.gates: list[dict] = []
+
+    def isatty(self) -> bool:
+        return True
+
+    def readable(self) -> bool:
+        return True
+
+    def readline(self, size: int = -1) -> str:
+        m = PROMPT.search(self.tail)
+        if not m:
+            return ""
+        reply, record = answer_gate(self.tail, int(m.group(1)), self.asker)
+        self.gates.append(record)
+        self.tail = ""
+        note = (f"\n[Haskap: you chose {record['choice']!r}]\n" if record["choice"]
+                else f"\n[Haskap: no choice came ({record['why']})]\n")
+        sys.stdout.write(note)
+        return "" if reply == b"\x04" else reply.decode()
+
+    def read(self, size: int = -1) -> str:
+        return ""
+
+    def close(self) -> None:
+        pass
+
+
+# Windows: runs specify with ``args`` in this process with Console as its input and its output
+# read for gates (its gates asked of the person, as run_on_terminal).
+# Returns: (its exit status, the gates asked).
+def run_on_console(args: list[str], asker=_ask) -> tuple[int, list[dict]]:
+    console = Console(asker)
+    saved = (sys.stdin, sys.stdout)
+    sys.stdin, sys.stdout = console, _ConsoleOut(sys.stdout, console)
+    try:
+        code = _specify(args)
+    finally:
+        try:
+            sys.stdout.flush()
+        except (OSError, ValueError):
+            pass
+        sys.stdin, sys.stdout = saved
+    return code, console.gates
+
+
 # Returns: Whether a program started with ``args`` (Popen's, ``shell``, ``executable``,
 #   ``env``) is one of Haskap's agent wrappers in the folder ``agents``.
 def is_agent(args, shell, executable, env, agents: str) -> bool:
@@ -234,7 +334,7 @@ def is_agent(args, shell, executable, env, agents: str) -> bool:
     if shell or executable is not None or isinstance(args, (str, bytes)) or not args:
         return False
     prog = os.fsdecode(args[0])
-    if "/" not in prog:
+    if "/" not in prog and os.sep not in prog:
         prog = shutil.which(prog, path=(env if env is not None else os.environ).get("PATH"))
         if prog is None:
             return False
@@ -259,7 +359,13 @@ def keep_grant_to_agents(agents: str) -> int:
 
     if not confine.client_only():
         return 0
-    child = confine.prepared()
+    # Windows has no preexec_fn (Popen refuses one) and no Landlock: this process, which holds
+    # the grant, is opened by no other process of its AppContainer instead
+    # (confine.protect_process), and the others start without the grant's variables.
+    windows = sys.platform == "win32"
+    if windows:
+        confine.protect_process()
+    child = None if windows else confine.prepared()
     init = subprocess.Popen.__init__
     signature = inspect.signature(init)
 
@@ -277,7 +383,9 @@ def keep_grant_to_agents(agents: str) -> int:
             env = a.get("env")
             a["env"] = confine.without_client_only(dict(os.environ if env is None else env))
             own = a.get("preexec_fn")
-            if own is None:
+            if child is None:
+                pass
+            elif own is None:
                 a["preexec_fn"] = child
             else:
                 def both():
@@ -287,7 +395,7 @@ def keep_grant_to_agents(agents: str) -> int:
         init(*bound.args, **bound.kwargs)
 
     subprocess.Popen.__init__ = guarded_init
-    return 0 if getattr(child, "unconfined", False) else confine.abi()
+    return 0 if child is None or getattr(child, "unconfined", False) else confine.abi()
 
 
 def main_workflow(path: str) -> int:
@@ -301,7 +409,7 @@ def main_workflow(path: str) -> int:
     if code == 0:
         args = [str(a) for a in plan["run"]]
         print("specify " + " ".join(args[:3]), flush=True)
-        code, gates = run_on_terminal(args)
+        code, gates = run_on_console(args) if sys.platform == "win32" else run_on_terminal(args)
     else:
         why = f"setting the project up first exited with status {code}"
     state = {}
@@ -319,6 +427,8 @@ def main_workflow(path: str) -> int:
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        os.replace = patient_replace(os.replace)
     if sys.argv[1:2] == ["--commands"]:
         sys.exit(main_commands(sys.argv[2]))
     if sys.argv[1:2] == ["--workflow"]:

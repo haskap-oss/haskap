@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import threading
 from types import SimpleNamespace
 
@@ -70,6 +71,7 @@ def test_start_appliance_refuses_when_an_image_will_not_pull(monkeypatch):
                                        "docker_host": "/run/docker.sock"})
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="an appliance runs on a Linux machine")
 def test_map_mounts_binds_the_machines_own_docker_socket(monkeypatch):
     # The jail's stand-in for the appliance socket is remapped to the machine's real daemon socket
     # (what its probe reports), not shipped as a tree.
@@ -84,6 +86,7 @@ def test_map_mounts_binds_the_machines_own_docker_socket(monkeypatch):
     assert ("--bind", "/var/run/docker.sock", "/run/haskap-docker.sock") in plan.mounts
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="an appliance runs on a Linux machine")
 def test_appliance_egress_relay_carries_tcp_to_the_way_out_socket(tmp_path):
     # The relay (what the agent starts for an appliance with egress) carries a container's TCP
     # connection to the run's way-out Unix socket, so its model calls and egress ride the run's one
@@ -131,6 +134,7 @@ def _docker_ok() -> bool:
 
 
 @pytest.mark.skipif(not _docker_ok(), reason="Docker is not usable here")
+@pytest.mark.skipif(sys.platform == "win32", reason="an appliance runs on a Linux machine")
 def test_a_container_reaches_the_egress_relay_through_the_host_gateway(tmp_path):
     # An appliance's container reaches the run's way out through the machine's host gateway, where
     # the agent's relay carries it to the way-out socket. Here a stand-in way out answers on the
@@ -172,6 +176,7 @@ def test_a_container_reaches_the_egress_relay_through_the_host_gateway(tmp_path)
 
 @pytest.mark.skipif(not _bwrap_works(), reason="bubblewrap cannot start a sandbox here")
 @pytest.mark.skipif(not _docker_ok(), reason="Docker is not usable here")
+@pytest.mark.skipif(sys.platform == "win32", reason="an appliance runs on a Linux machine")
 def test_an_appliance_runs_on_this_computers_docker_through_the_remote_path(tmp_path):
     # The whole backend, for real: harness.entries.remote ships the jail and runs the agent
     # (LocalTransport = this computer), the agent pulls the pinned image on this computer's Docker

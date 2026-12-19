@@ -20,7 +20,7 @@ def test_context_modules_import_no_provider_or_network_code():
     files = list((ROOT / "harness/context").glob("project_*.py"))
     assert ROOT / "harness/context/project_knowledge.py" in files
     for f in files:
-        for node in ast.walk(ast.parse(f.read_text())):
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
             names = []
             if isinstance(node, ast.Import):
                 names = [a.name for a in node.names]

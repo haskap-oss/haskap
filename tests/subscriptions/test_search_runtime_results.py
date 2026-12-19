@@ -36,7 +36,7 @@ glm = glm_fixture.glm
 
 # Returns the rows of the research.jsonl in path.
 def _rows(path: Path) -> list[dict]:
-    return [json.loads(x) for x in (path / "research.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (path / "research.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 # Returns how many tool_result blocks the request's messages hold.
@@ -150,7 +150,7 @@ def test_a_kimi_search_haskap_was_not_asked_about_fails_the_turn(kimi, monkeypat
             for ask in here.glob("ask-*.json"):
                 ans = here / ("answer-" + ask.name[len("ask-"):-len(".json")])
                 if not ans.exists():
-                    ans.write_text("allow")
+                    ans.write_text("allow", encoding="utf-8")
 
     monkeypatch.setattr(kr.AcpRuntime, "_gate", careless)
     out, _ = _kimi_searches(kimi, n=1)

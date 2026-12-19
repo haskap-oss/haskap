@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import time
 from datetime import UTC, datetime
@@ -86,7 +87,7 @@ def test_usage_is_read_for_the_signed_in_account_through_haskaps_own_cli(here, k
 
     text = json.dumps(connections.kimi_usage())
     assert ks.token() not in text and "standin-access" not in text
-    assert "standin-access" not in kimi_code_usage_path().read_text()
+    assert "standin-access" not in kimi_code_usage_path().read_text(encoding="utf-8")
 
 
 # Checks that a reading is marked stale when old, when a reset has passed, or when a
@@ -126,9 +127,9 @@ def test_a_reading_belongs_to_its_account(here, kimi):
     v = ku.usage_view()
     assert not v["connected"] and v["source"] == "unavailable" and v["windows"] == []
     # A reading kept for another account is not this one's.
-    state = json.loads(kimi_code_usage_path().read_text())
+    state = json.loads(kimi_code_usage_path().read_text(encoding="utf-8"))
     state["usage"] = {"for": "someone-else", "ok": {"windows": [{"id": "limit5h"}], "read_at": 1}}
-    kimi_code_usage_path().write_text(json.dumps(state))
+    kimi_code_usage_path().write_text(json.dumps(state), encoding="utf-8")
     kimi.world.user_id, kimi.world.nickname = "u-standin-2", "otheruser"
     kimi.sign_in()
     assert ku.usage_view()["account"] == {"nickname": "otheruser", "level": "Plus"}
@@ -301,7 +302,7 @@ def test_extra_usage_is_always_not_verified_and_an_old_confirmation_is_ignored(h
     pk.save(ku.ROUTE, KEY, region="cn")
     # What an earlier version kept when the person said "it is off".
     p = kimi_code_usage_path()
-    state = json.loads(p.read_text()) if p.exists() else {}
+    state = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
     state["extra_usage"] = {"state": "off", "confirmed_at": 1_800_000_000.0, "shown": "sk-***",
                             "key_fingerprint": pk.fingerprint(KEY)}
     pk._write_private(p, state)
@@ -311,7 +312,7 @@ def test_extra_usage_is_always_not_verified_and_an_old_confirmation_is_ignored(h
     assert [x["url"] for x in e["links"]] == [e["settings_url"]]
 
     kimi.sign_in()
-    s2 = json.loads(p.read_text())
+    s2 = json.loads(p.read_text(encoding="utf-8"))
     s2["extra_usage"] = {"state": "off", "confirmed_at": 1_800_000_100.0, "shown": "moonwalker",
                          "account": "u-standin-1"}
     pk._write_private(p, s2)
@@ -383,4 +384,5 @@ def test_the_providers_api_carries_the_sign_in_usage_the_setting_and_the_count(j
     text = json.dumps(listing)
     assert ks.token() not in text and "standin-access" not in text and "standin-refresh" not in text
     f = ks.cli_home() / "server.token"
-    assert stat.S_IMODE(f.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600

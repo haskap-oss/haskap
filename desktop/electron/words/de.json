@@ -164,7 +164,6 @@
  "First start": "Erster Start",
  "Startup output": "Startausgabe",
  "First start may download runtime dependencies and tools. An internet connection is required for those downloads.": "Beim ersten Start werden möglicherweise Laufzeitabhängigkeiten und Werkzeuge heruntergeladen. Für diese Downloads ist eine Internetverbindung nötig.",
- "Python downloads ↗": "Python-Downloads ↗",
  "No startup output yet. Output and errors will appear here when Haskap starts.": "Noch keine Startausgabe. Ausgaben und Fehler erscheinen hier, wenn Haskap startet.",
  "Haskap checks your installation before stopping its backend. If the check fails, the app stays open and nothing is removed. For supported installations, removal runs here without a download or terminal; the app then closes and writes a removal receipt to your home folder.": "Haskap prüft deine Installation, bevor es sein Backend stoppt. Schlägt die Prüfung fehl, bleibt die App geöffnet und nichts wird entfernt. Bei unterstützten Installationen läuft das Entfernen hier, ohne Download oder Terminal; danach schließt sich die App und schreibt eine Bestätigung des Entfernens in deinen Benutzerordner.",
  "Removes the application and its selected staged source copies. Your conversations, settings and credentials are kept.": "Entfernt die Anwendung und ihre ausgewählten bereitgestellten Quellkopien. Deine Unterhaltungen, Einstellungen und Zugangsdaten bleiben erhalten.",
@@ -266,5 +265,13 @@
  "Also install the Experiments: Crews and voice calls (about {size})": "Auch die Experimente installieren: Crews und Sprachanrufe (etwa {size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "Mit Menschen arbeiten, denen du vertraust, jede Person auf ihrem eigenen Haskap, und Sprachanrufe im Gruppenchat. Sie sind noch in Arbeit. Du kannst sie später unter Einstellungen, System hinzufügen.",
  "Experiments: Crews and voice calls": "Experimente: Crews und Sprachanrufe",
- "An open-source software factory": "Eine Open-Source-Softwarefabrik"
+ "An open-source software factory": "Eine Open-Source-Softwarefabrik",
+ "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (Version 1809) oder neuer, oder Windows 11. Administratorrechte sind nicht nötig.",
+ "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64 oder ARM64 mit Windows 11. Installiere das passende Haskap-Paket.",
+ "Git": "Git",
+ "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). Jeder Lauf arbeitet in einer Git-Kopie deines Projekts.",
+ "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "Agenten laufen in der eigenen Sandbox von Windows (ein AppContainer in einem Auftragsobjekt), ohne Docker, WSL oder virtuelle Maschine. Die Sandbox wird bei jedem Start geprüft; schlägt eine Prüfung fehl, werden Agentenbefehle deaktiviert und der Chat bleibt verfügbar.",
+ "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Die Ordner von Haskap enthalten Zeichen, die ein Befehlsskript nicht sicher weitergeben kann, daher wurde das Anmeldeterminal nicht geöffnet.",
+ "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "Dieser Haskap-Build enthält keine mitgelieferte Python-Laufzeitumgebung für Windows. Natives Windows braucht eine gepackte Haskap-App. Es wurde nichts gestartet.",
+ "The temporary folder name has characters a command script cannot carry safely.": "Der Name des temporären Ordners enthält Zeichen, die ein Befehlsskript nicht sicher weitergeben kann."
 }

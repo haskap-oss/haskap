@@ -96,7 +96,17 @@ install:
       unpack: tar.gz
       to: uv
       strip: 1
+    # Windows x64: uv's own MSVC zip of the same release (uv.exe and uvx.exe at its top), its
+    # sha256 uv's own .sha256 file.
+    windows-x64:
+      url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-pc-windows-msvc.zip
+      sha256: 75d05de6762778c31ee183398de7dd15093fad0ed90b1f236d8205ea5ec00c90
+      size: 18043715
+      unpack: zip
+      to: uv
   program: uv/uv
+  programs:
+    windows-x64: uv/uv.exe
   # Google's Chrome DevTools MCP server 1.12.0 (browse-local-sentry's pin), the npm registry's
   # tarball (no dependencies: it carries its own), by its sha256 (the registry's sha512
   # integrity agrees), the same on every computer.
@@ -188,6 +198,32 @@ install:
         unpack: tar.xz
         to: node
         strip: 1
+    # Windows x64: the same pins' Windows builds. Chrome Headless Shell's win64 zip (the other
+    # entries' pin: the same file and sha256), GitHub's Windows zip (bin/gh.exe) and
+    # nodejs.org's zip (sha256 from SHASUMS256.txt, config/toolchains.yaml's win32-x64) unpacked
+    # into node/bin, where its MCP server's node/bin/node is node.exe (packs.mcp_servers), npm
+    # and npx its own npm.cmd and npx.cmd (their PowerShell scripts left out, so a host's
+    # PowerShell runs them whatever its execution policy; corepack and the setup scripts too).
+    windows-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
+        sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
+        size: 123826519
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_windows_amd64.zip
+        sha256: 8813a72c899900afaa10e3fec8fbc64b908c89dbfe837e95ed2fa500fc140627
+        size: 15212614
+        unpack: zip
+        to: gh
+      - url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip
+        sha256: e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7
+        size: 41166246
+        unpack: zip
+        to: node/bin
+        strip: 1
+        skip: ["*/*.ps1", "*/corepack*", "*/install_tools.bat", "*/nodevars.bat",
+               "*/node_modules/corepack/*"]
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -294,13 +330,18 @@ pack:
       risk: R3
       note: "It archives issues in Sentry's own sentry/javascript project through Sentry's MCP server, with your Sentry sign-in."
     - {name: typing-exclusion-worker, path: skills/typing-exclusion-worker, risk: R1}
-  tools:
-    uv: uv/uv
-    uvx: uv/uvx
-    gh: gh/bin/gh
-    node: node/bin/node
-    npm: node/bin/npm
-    npx: node/bin/npx
+  # Its skills' programs, each its Windows build there (a .exe; npm's own npm-cli.js and
+  # npx-cli.js, which a host runs through programs of their names:
+  # broker._windows_tool_programs).
+  platform_tools:
+    linux-x64: &unix_tools {uv: uv/uv, uvx: uv/uvx, gh: gh/bin/gh, node: node/bin/node,
+                            npm: node/bin/npm, npx: node/bin/npx}
+    linux-arm64: *unix_tools
+    darwin-x64: *unix_tools
+    darwin-arm64: *unix_tools
+    windows-x64: {uv: uv/uv.exe, uvx: uv/uvx.exe, gh: gh/bin/gh.exe, node: node/bin/node.exe,
+                  npm: node/bin/node_modules/npm/bin/npm-cli.js,
+                  npx: node/bin/node_modules/npm/bin/npx-cli.js}
   # Its tools' own switches: no update checks or prompts.
   env:
     GH_NO_UPDATE_NOTIFIER: "1"

@@ -75,23 +75,74 @@
 #   Project notes from Haskap's memory (the "notes" input) are a global rule of its own
 #   (~/.roo/rules). A project's own rules, modes (.roomodes), skills, commands and AGENTS.md
 #   are read as Roo Code reads them.
+#   On Windows (sys.platform == "win32"), which Roo Code publishes no build for, it runs from the
+#   same JavaScript (its release's bundle and extension bundle, the same bytes on every
+#   platform) on the pinned Node's win32-x64 build, with ripgrep's own Windows build where the
+#   extension looks for it (manifest install.extra windows-x64), in Windows' sandbox:
+#   * its bundle (WINDOWS_CLI) started as its launcher (bin/roo) would start it, with the
+#     variables the launcher sets: the launcher imports the bundle by a path, which Node on
+#     Windows cannot import (a drive letter is not a URL scheme), so it cannot start there;
+#   * every command in Windows PowerShell, its shell there: --terminal-shell is Haskap's checked
+#     PowerShell (host_agents.write_checked_powershell; Roo Code starts it as `<shell> -c
+#     <line>`, which it takes as -Command), and ComSpec names Windows PowerShell, the shell its
+#     prompt then tells the model it has (its getShell); the grant is left out of every program
+#     it starts by Haskap's Node preload in the jail (harness/runtime/windows_node_stdio.cjs,
+#     HASKAP_CLIENT_ONLY), not by a Landlock domain, which Windows has not; its events kept by
+#     the system Python (claude_code_adapter.runner.streamed), which also closes its process to
+#     the container's other processes (injail/agent_start.py);
+#   * the `wmic` it lists each command's processes with (ps-tree, which stops Roo Code when it
+#     cannot start one) is Haskap's (shim/windows_wmic.py, write_wmic): Windows 11 has none from
+#     24H2 on;
+#   * it starts every stdio MCP server as `cmd.exe /c <command> <args>` there, and cmd.exe in
+#     Windows' sandbox starts a program only by the name PATH finds it under: Haskap's servers
+#     are programs of its own in BIN_DIR, by name (windows_servers), a project's own servers
+#     are started by Haskap's checked server (host_agents.write_checked_server's Windows
+#     program, its lines in BusyBox's sh) there, by name, and each value that names a place in
+#     the jail (Haskap's servers' values, the risk service's socket) is given by a variable,
+#     which the jail rewrites in its environment (never in a file) and Roo Code expands
+#     (${env:NAME}); a server's line is checked, but not each program it starts (Windows has
+#     no mark that the exec check could enforce for its processes alone: broker._exec_guard);
+#   * a project's custom tools are checked as on Linux, Haskap's preload asking the check through
+#     the system Python (injail/code_check.py: Node reaches no Unix socket there), and the
+#     bundler of a .ts tool run by Haskap's checked shell (BusyBox's sh there);
+#   * the git it runs itself is this PC's (jail_path.git_folder), read-only, on its PATH;
+#   * a pack's skills are junctions to their read-only folders (a link needs a privilege), and
+#     the places covered so that no custom tool or MCP server can be added (covered) are made
+#     first when they are not there, as bubblewrap makes them on Linux: Windows' sandbox can
+#     deny only a place that is there.
 # Used by: harness.entries.run (loaded from this file as RUNNER), adapters/_shared/host_agents.py.
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import shutil
+import sys
 from pathlib import Path
 
-from adapters._shared import model_env
+from adapters._shared import jail_path, model_env
 from adapters._shared.injail import claude_settings, helper_bin
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
-NODE = Path("node") / "bin" / "node"
+# (The win32-x64 zip's node.exe at the top of its folder: manifest install.extra windows-x64.)
+NODE = Path("node") / "node.exe" if sys.platform == "win32" else Path("node") / "bin" / "node"
 ROO = Path("bin") / "roo"
+# On Windows its bundle, which its launcher (ROO, not installed there) imports, started by
+# Haskap with the variables the launcher sets (launcher_env).
+WINDOWS_CLI = Path("lib") / "index.js"
+# Where the extension looks for ripgrep under its app root (the CLI's folder).
+RIPGREP = Path("node_modules") / "@vscode" / "ripgrep" / "bin" / (
+    "rg.exe" if sys.platform == "win32" else "rg")
+# Haskap's programs on its PATH, in its scratch, read-only to it: its git on Linux and macOS; on
+# Windows its wmic, Haskap's MCP servers' programs and Haskap's checked server.
+BIN_DIR = "roo-bin"
+# On Windows: Haskap's wmic (write_wmic), and the variable reference that gives a project's MCP
+# server the risk service's socket (wrap_server), which Roo Code expands from its environment.
+WMIC = HERE / "shim" / "windows_wmic.py"
+RISK_REF = "${env:HASKAP_RISK_SOCKET}"
 # Its JSON events, kept whole in its scratch for ``interpret``.
 EVENTS = "roo-events.jsonl"
 HOME_DIR = "roo-home"
@@ -130,19 +181,25 @@ def _bare(ctx) -> str:
     return ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
 
 
+# Returns: Whether ``path`` is a link: a symbolic link, or on Windows a junction too (which a
+#   program there may make without a privilege, and which Python does not take for a link).
+def linked(path) -> bool:
+    return os.path.islink(path) or (sys.platform == "win32" and os.path.isjunction(path))
+
+
 # Returns: Why Roo Code cannot be run in ``folder`` (its project) with Haskap's controls, or
 #   "": a project's .roo, .roo/tools or .roo/mcp.json that is a link (or .roo/tools that is not a
 #   folder) cannot be covered or kept read-only as it is, so what it would add could not be kept
 #   out of reach of the check.
 def layout_refusal(folder: Path) -> str:
     roo = Path(folder) / ".roo"
-    if roo.is_symlink():
+    if linked(roo):
         return ("the project's .roo is a link, so Haskap cannot keep its custom tools and MCP "
                 "servers to the ones it checks")
     tools, mcp = roo / "tools", roo / "mcp.json"
-    if tools.is_symlink() or (tools.exists() and not tools.is_dir()):
+    if linked(tools) or (tools.exists() and not tools.is_dir()):
         return "the project's .roo/tools is not a folder, so Haskap cannot cover it"
-    if mcp.is_symlink():
+    if linked(mcp):
         return "the project's .roo/mcp.json is a link, so Haskap cannot keep it as it is"
     return ""
 
@@ -168,7 +225,7 @@ def project_refusal(folder: Path) -> str:
 #   what Roo Code would load of it (its tools, and what they import from beside them).
 def project_tool_files(folder: Path) -> list[str]:
     tools = Path(folder) / ".roo" / "tools"
-    if tools.is_symlink() or not tools.is_dir():
+    if linked(tools) or not tools.is_dir():
         return []
     return sorted(p.relative_to(tools).as_posix() for p in tools.rglob("*")
                   if p.suffix in CODE_FILES and "node_modules" not in p.relative_to(tools).parts
@@ -179,7 +236,7 @@ def project_tool_files(folder: Path) -> list[str]:
 #   when it has none, it is not a plain file, or it is not JSON.
 def project_mcp(folder: Path) -> dict | None:
     mcp = Path(folder) / ".roo" / "mcp.json"
-    if mcp.is_symlink() or not mcp.is_file():
+    if linked(mcp) or not mcp.is_file():
         return None
     try:
         doc = json.loads(mcp.read_text(encoding="utf-8"))
@@ -192,7 +249,7 @@ def project_mcp(folder: Path) -> dict | None:
 #   one Haskap cannot read as JSON (Roo Code would read it itself).
 def project_servers(folder: Path) -> bool:
     mcp = Path(folder) / ".roo" / "mcp.json"
-    if mcp.is_symlink() or not mcp.is_file():
+    if linked(mcp) or not mcp.is_file():
         return False
     doc = project_mcp(folder)
     return doc is None or bool(doc.get("mcpServers"))
@@ -248,8 +305,9 @@ def wrap_server(cfg, shell: Path, env: dict[str, str], workspace: str, risk_sock
 # Returns: The text Roo Code reads as the project's MCP settings (served for its .roo/mcp.json
 #   by the preload, shim/haskap_roo_preload.mjs): its servers each wrapped (wrap_server), or, for
 #   a file Haskap cannot read as JSON, a text Roo Code cannot either (it then starts none, saying
-#   so, as it would).
-# Errors: ValueError when a variable reference would be left for Roo Code to give.
+#   so, as it would). ``risk_socket`` may be RISK_REF (on Windows), the one reference left for
+#   Roo Code to give.
+# Errors: ValueError when any other variable reference would be left for Roo Code to give.
 def wrapped_mcp(folder: Path, shell: Path, env: dict[str, str], risk_socket: str) -> str:
     doc = project_mcp(folder)
     if doc is None:
@@ -260,7 +318,8 @@ def wrapped_mcp(folder: Path, shell: Path, env: dict[str, str], risk_socket: str
         servers = {name: wrap_server(cfg, shell, env, workspace, risk_socket)
                    for name, cfg in servers.items()}
     text = json.dumps({**doc, "mcpServers": servers}, indent=2) + "\n"
-    if _ENV_VAR.search(text) or "${workspaceFolder}" in text:
+    rest = text.replace(json.dumps(RISK_REF), "") if risk_socket == RISK_REF else text
+    if _ENV_VAR.search(rest) or "${workspaceFolder}" in rest:
         raise ValueError("the project's MCP settings name a variable Haskap could not give")
     return text
 
@@ -278,14 +337,14 @@ def copy_tools(folder: Path, dest: Path, record: Path) -> list[dict]:
 
     tools = Path(folder) / ".roo" / "tools"
     rows: list[dict] = []
-    if tools.is_symlink() or not tools.is_dir():
+    if linked(tools) or not tools.is_dir():
         record.write_text(json.dumps({"files": rows}, indent=2) + "\n", encoding="utf-8")
         return rows
     check = set(project_tool_files(folder))
     total = 0
     for here, dirs, names in os.walk(tools, followlinks=False):
         for d in dirs:
-            if os.path.islink(os.path.join(here, d)):
+            if linked(os.path.join(here, d)):
                 raise ValueError(f"the project's .roo/tools holds a link "
                                  f"({Path(here, d).relative_to(tools)}), which Haskap does not "
                                  "copy for Roo Code")
@@ -300,7 +359,7 @@ def copy_tools(folder: Path, dest: Path, record: Path) -> list[dict]:
             if len(rows) >= MAX_TOOL_FILES or total > MAX_TOOL_BYTES:
                 raise ValueError("the project's .roo/tools is larger than Haskap copies for "
                                  f"Roo Code ({MAX_TOOL_FILES} files, {MAX_TOOL_BYTES} bytes)")
-            fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW)
+            fd = os.open(src, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
             with os.fdopen(fd, "rb") as f:
                 data = f.read()
             target = dest / rel
@@ -320,7 +379,7 @@ def copy_tools(folder: Path, dest: Path, record: Path) -> list[dict]:
 def covered(folder: Path) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
     roo = Path(folder) / ".roo"
     mcp = roo / "mcp.json"
-    if mcp.is_file() and not mcp.is_symlink():
+    if mcp.is_file() and not linked(mcp):
         return (roo / "tools",), (mcp,)
     return (roo / "tools", mcp), ()
 
@@ -328,15 +387,41 @@ def covered(folder: Path) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
 # Returns: Haskap's MCP servers for the run, as its global MCP settings ({"mcpServers": {name:
 #   its entry}}): its web tools and its ask tool, when the run holds a grant for them, each
 #   started with its own environment alone (Roo Code gives a server only HOME, LOGNAME, PATH,
-#   SHELL, TERM and USER of its own), each tool allowed; no servers otherwise.
+#   SHELL, TERM and USER of its own), each tool allowed; no servers otherwise. On Windows each
+#   as windows_servers gives it (its program written into ``ctx``'s scratch).
 def mcp_settings(ctx) -> dict:
     from adapters._shared import ask_tool, web_tool
 
     own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
+    if sys.platform == "win32":
+        own = windows_servers(own, Path(ctx.scratch) / BIN_DIR)
     return {"mcpServers": {name: {"type": "stdio", "command": s["command"],
                                   "args": list(s["args"]), "env": dict(s["env"]),
                                   "alwaysAllow": list(s["tools"]), "timeout": MCP_TIMEOUT_S}
                            for name, s in own.items()}}
+
+
+# Returns: Haskap's MCP servers ``own`` ({name: web_tool.servers' form}) as Roo Code is given
+#   them on Windows, where it starts each as `cmd.exe /c <command> <args>` and cmd.exe in Windows'
+#   sandbox starts a program only by the name PATH finds it under: each a program of its own,
+#   haskap-mcp-<n>.exe in ``folder`` (on its PATH), which runs the server's command line on
+#   Haskap's own interpreter (gemini_cli_adapter.runner.windows_servers), named by name with no
+#   arguments; its values by the variables gemini_cli_adapter.runner.mcp_values gives in its
+#   environment (where the jail rewrites what names a place), as ${env:NAME}, which Roo Code
+#   expands.
+def windows_servers(own: dict, folder: Path) -> dict:
+    from adapters.gemini_cli_adapter import runner as gemini
+    from harness.runtime import windows_launcher
+    from harness.subscription import codex_runtime
+
+    out = {}
+    for n, (name, s) in enumerate(gemini.windows_servers(own).items()):
+        program = f"haskap-mcp-{n}"
+        windows_launcher.write_command(Path(folder) / f"{program}.exe",
+                                       [s["command"], *s["args"]], codex_runtime.system_python())
+        out[name] = {**s, "command": program, "args": [],
+                     "env": {k: "${env:" + v[2:-1] + "}" for k, v in s["env"].items()}}
+    return out
 
 
 # Returns: Haskap's switches in its global state (the shim's global-state.json): its
@@ -367,10 +452,17 @@ def write_home(ctx, scratch: Path) -> tuple[Path, tuple[Path, ...]]:
     secrets.write_text("{}\n", encoding="utf-8")
     mcp = storage / "settings" / "mcp_settings.json"
     mcp.write_text(json.dumps(mcp_settings(ctx), indent=2) + "\n", encoding="utf-8")
-    # A pack's skills, its only global skills (each a link to its read-only folder).
+    # A pack's skills, its only global skills (each a link to its read-only folder; on Windows,
+    # where a link needs a privilege, a junction).
     for name, path in getattr(ctx, "skills", ()) or ():
         link = roo / "skills" / name
-        if not link.exists():
+        if link.exists():
+            continue
+        if sys.platform == "win32":
+            import _winapi
+
+            _winapi.CreateJunction(str(Path(path).resolve()), str(link))
+        else:
             link.symlink_to(Path(path))
     notes = ctx.inputs.get("notes")
     if notes is not None:
@@ -407,6 +499,31 @@ def write_git(folder: Path, shared: Path) -> Path | None:
         "# Written by Haskap (adapters/roo_cli_adapter/runner.py): the git Roo Code runs, in a",
         "# Landlock domain of its own and without the grant (injail/tool_shell.py).",
         f'exec {helper_bin.command(shared / "tool_shell.py", git)} "$@"']) + "\n")
+
+
+# Returns: On Windows, the `wmic` its PATH starts (``folder``/wmic.exe): Haskap's
+#   (shim/windows_wmic.py) on Haskap's own interpreter (harness/runtime/windows_launcher.py).
+def write_wmic(folder: Path) -> Path:
+    from harness.runtime import windows_launcher
+    from harness.subscription import codex_runtime
+
+    source = "\n".join([
+        "# Written by Haskap (adapters/roo_cli_adapter/runner.py): shim/windows_wmic.py.",
+        "import sys",
+        f"sys.path.insert(0, {str(WMIC.parent)!r})",
+        "import windows_wmic",
+        "sys.exit(windows_wmic.main(sys.argv[1:]))"]) + "\n"
+    return windows_launcher.write_program(Path(folder) / "wmic.exe", codex_runtime.system_python(),
+                                          source)
+
+
+# Returns: The variables its launcher (bin/roo) sets before it imports its bundle, for its
+#   installation ``install``: the CLI's folder (where the extension looks for ripgrep), the
+#   extension's, and ripgrep's (which nothing of it reads); given by Haskap where it starts the
+#   bundle itself (Windows).
+def launcher_env(install: Path) -> dict[str, str]:
+    return {"ROO_CLI_ROOT": str(install), "ROO_EXTENSION_PATH": str(Path(install) / "extension"),
+            "ROO_RIPGREP_PATH": str(Path(install) / RIPGREP)}
 
 
 # The only flag a task's "roo:" line may give: the mode Roo Code starts in (--mode <id>). Its
@@ -450,12 +567,31 @@ def options(ctx, shell: Path, extra: list[str] = ()) -> list[str]:
 
 
 # Returns: The environment it runs with: ``home`` its folder, ``bins`` the folders first on
-#   its PATH (its git), ``node`` its Node's folder.
+#   its PATH (its git; on Windows BIN_DIR), ``node`` its Node's folder. On Windows its PATH also
+#   has this PC's git (jail_path.git_folder), Windows' system folder and Windows PowerShell's;
+#   ComSpec names Windows PowerShell (its shell there); and it has the variables its launcher
+#   would set (launcher_env) and Haskap's MCP servers' values (gemini_cli_adapter.runner
+#   .mcp_values, which windows_servers names).
 def environment(ctx, home: Path, bins: tuple[Path, ...], node: Path) -> dict[str, str]:
+    windows = sys.platform == "win32"
+    if windows:
+        from adapters.gemini_cli_adapter import runner as gemini
+        from adapters.qwen_code_adapter import runner as qwen
+
+        root = os.environ.get("SystemRoot") or r"C:\Windows"
+        path = os.pathsep.join([*(str(b) for b in bins), str(node),
+                                *(str(g) for g in jail_path.git_folder()),
+                                os.path.join(root, "System32"),
+                                os.path.join(root, "System32", "WindowsPowerShell", "v1.0")])
+        own = {"ComSpec": qwen.windows_powershell(), **launcher_env(ctx.install_dir),
+               **gemini.mcp_values(ctx)}
+    else:
+        path, own = ":".join([*(str(b) for b in bins), str(node), "/usr/bin", "/bin"]), {}
     return {
         "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8", "TERM": "dumb",
         "NO_COLOR": "1",
-        "PATH": ":".join([*(str(b) for b in bins), str(node), "/usr/bin", "/bin"]),
+        "PATH": path,
+        **own,
         # Its Roo Code Router provider at Haskap's proxy.
         "ROO_CODE_PROVIDER_URL": model_env.base_url(ctx),
         # The grant token as its API key, read by it alone and kept out of every command it
@@ -473,10 +609,15 @@ def environment(ctx, home: Path, bins: tuple[Path, ...], node: Path) -> dict[str
 #   what they load checked as it loads, its .ts tools' bundler run by ``shell``; its
 #   .roo/mcp.json read as Haskap's copy with each server's command started by ``server``
 #   (wrapped_mcp); both through Haskap's code in its process (PRELOAD, its NODE_OPTIONS).
-#   ``env`` as it is when the project has neither.
+#   ``env`` as it is when the project has neither. On Windows: the bundler's shell is Haskap's
+#   checked shell (BusyBox's sh, written beside ``shell``), as the preload's command line for it
+#   is a POSIX one; the preload asks the check through the system Python (HASKAP_PYTHON,
+#   HASKAP_INJAIL); each server is started by ``server``'s name (cmd.exe, which Roo Code starts
+#   it with there, finds it on its PATH), given the risk service's socket by RISK_REF.
 def with_project_tools_and_servers(ctx, env: dict, home: Path, shell: Path, server: Path
                                    ) -> tuple[dict, tuple[Path, ...]]:
     env, own = dict(env), []
+    windows = sys.platform == "win32"
     if project_tool_files(ctx.workspace):
         record = ctx.scratch / TOOLS_RECORD
         copy = home / ".roo" / "tools"
@@ -485,17 +626,28 @@ def with_project_tools_and_servers(ctx, env: dict, home: Path, shell: Path, serv
         # What is not checked as it loads (its pinned installation, Haskap's own code), where
         # the copy is and where the project's own tools would be, the bundler's shell, and
         # Haskap's list of what loaded.
-        env["HASKAP_ROO_TRUSTED"] = ":".join((str(ctx.install_dir), str(PRELOAD.parent)))
+        env["HASKAP_ROO_TRUSTED"] = os.pathsep.join((str(ctx.install_dir), str(PRELOAD.parent)))
         env["HASKAP_ROO_COPY"] = str(copy)
         env["HASKAP_ROO_PROJECT_TOOLS"] = str(Path(ctx.workspace) / ".roo" / "tools")
-        env["HASKAP_ROO_SHELL"] = str(shell)
+        if windows:
+            from adapters._shared import host_agents
+            from harness.subscription import codex_runtime
+
+            env["HASKAP_ROO_SHELL"] = str(host_agents.write_checked_shell(
+                Path(shell).parent.with_name("bundler-shell")))
+            env["HASKAP_PYTHON"] = codex_runtime.system_python()
+            env["HASKAP_INJAIL"] = str(HERE.parent / "_shared" / "injail")
+            own.append(Path(env["HASKAP_ROO_SHELL"]).parent)
+        else:
+            env["HASKAP_ROO_SHELL"] = str(shell)
         env["HASKAP_ROO_LOADED"] = str(ctx.scratch / LOADED_RECORD)
         own.append(record)
     if project_servers(ctx.workspace):
         served = ctx.scratch / PROJECT_MCP
         safe = {k: v for k, v in env.items() if k != GRANT_ENV}
-        served.write_text(wrapped_mcp(ctx.workspace, server, safe, ctx.risk_socket or ""),
-                          encoding="utf-8")
+        risk = (RISK_REF if windows else ctx.risk_socket) if ctx.risk_socket else ""
+        served.write_text(wrapped_mcp(ctx.workspace, Path(server.stem) if windows else server,
+                                      safe, risk), encoding="utf-8")
         env["HASKAP_ROO_PROJECT_MCP"] = str(Path(ctx.workspace) / ".roo" / "mcp.json")
         env["HASKAP_ROO_PROJECT_MCP_FROM"] = str(served)
         own.append(served)
@@ -512,7 +664,9 @@ class _Runner:
     #   .roo is laid out so Haskap cannot keep its tools and servers to the checked ones
     #   (layout_refusal, copy_tools, wrapped_mcp).
     def prepare(self, ctx):
-        node, roo = ctx.install_dir / NODE, ctx.install_dir / ROO
+        windows = sys.platform == "win32"
+        node = ctx.install_dir / NODE
+        roo = ctx.install_dir / (WINDOWS_CLI if windows else ROO)
         if not node.is_file() or not roo.is_file():
             raise ValueError("the pinned Roo Code CLI is not installed")
         task = ctx.inputs.get("task")
@@ -522,11 +676,21 @@ class _Runner:
         if why:
             raise ValueError(why)
         from adapters._shared import host_agents
+        from adapters.claude_code_adapter import runner as claude
 
         shared = HERE.parent / "_shared" / "injail"
-        shell = host_agents.write_checked_shell(ctx.scratch / "checked-shell")
-        server = write_checked_server(ctx.scratch / "checked-server", shared)
-        git = write_git(ctx.scratch / "roo-bin", shared)
+        bins = ctx.scratch / BIN_DIR
+        if windows:
+            # Its shell Haskap's checked PowerShell; its wmic and Haskap's checked server
+            # Haskap's programs on its PATH (BIN_DIR); its git this PC's (environment).
+            shell = host_agents.write_checked_powershell(ctx.scratch / "checked-shell")
+            server = host_agents.write_checked_server(bins)
+            write_wmic(bins)
+            git = None
+        else:
+            shell = host_agents.write_checked_shell(ctx.scratch / "checked-shell")
+            server = write_checked_server(ctx.scratch / "checked-server", shared)
+            git = write_git(bins, shared)
         home, sealed = write_home(ctx, ctx.scratch)
         extra = task_options(Path(task))
         prompt = ctx.scratch / TASK
@@ -537,25 +701,33 @@ class _Runner:
         inner = [str(node), str(roo), "--print", "--prompt-file", str(prompt),
                  "--output-format", "stream-json", "--exit-on-error",
                  *options(ctx, shell, extra)]
-        # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
-        argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
-        bins = (git.parent,) if git is not None else ()
+        # Its events kept whole: a shell started as `exec`, the arguments passed as arguments
+        # (on Windows the system Python).
+        argv = claude.streamed(inner)
+        bins = (bins,) if windows else (git.parent,) if git is not None else ()
         env = {**environment(ctx, home, bins, node.parent),
                "HASKAP_STREAM": str(ctx.scratch / EVENTS)}
         env, own = with_project_tools_and_servers(ctx, env, home, shell, server)
         hidden, kept = covered(ctx.workspace)
+        if windows:
+            # (Windows' sandbox denies a place only when it is there: made first, empty, as
+            # bubblewrap makes the places it covers.)
+            for p in hidden:
+                p.mkdir(parents=True, exist_ok=True)
         pack_ro = tuple(Path(p) for _n, p in ctx.skills)
         notes = ctx.inputs.get("notes")
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *pack_ro,
-                              *((PRELOAD.parent,) if own else ()),
-                              *((Path(notes),) if notes is not None else ())),
+                              *((PRELOAD.parent,) if own or windows else ()),
+                              *((Path(notes),) if notes is not None else ()),
+                              *(windows_ro() if windows else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
                           hidden=hidden,
                           # Its settings and folders that would add tools or servers, the
                           # project's checked tools and wrapped servers, its checked shell and
-                          # its git are read-only.
-                          sealed=(*sealed, *kept, *own, shell.parent, server.parent, *bins),
+                          # its git (on Windows Haskap's programs on its PATH) are read-only.
+                          sealed=tuple(dict.fromkeys((*sealed, *kept, *own, shell.parent,
+                                                      server.parent, *bins))),
                           # A project's own MCP servers, marked by the checked server: every
                           # program they start checked at exec.
                           exec_check_marked=project_servers(ctx.workspace))
@@ -578,6 +750,16 @@ class _Runner:
                        detail=f"Roo Code CLI exited with status {returncode}{detail}"
                               + (f": {why}" if why else ".")
                               + loads_said(ctx.scratch / LOADED_RECORD))
+
+
+# Returns: What its jail must also read on Windows: the pinned BusyBox's folder (Haskap's checked
+#   server and the bundler's checked shell run their lines in its sh) and this PC's git's
+#   (jail_path.git_folder).
+def windows_ro() -> tuple[Path, ...]:
+    from harness.runtime import toolchains
+
+    busybox = toolchains.busybox()
+    return (*((busybox.parent,) if busybox is not None else ()), *jail_path.git_folder())
 
 
 # Returns: What the person is told of the project's custom tools Roo Code was given (the list

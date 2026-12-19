@@ -31,6 +31,14 @@ from harness.runtime import sandbox
 from harness.ui import server
 from tests.support.github_world import TOKEN
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
+# Linux's and macOS's sandbox-check (the entry jail probe, the confinement probe): Windows checks
+# its AppContainer and job controls instead (harness.cli._windows_sandbox_check).
+NOT_WINDOWS = pytest.mark.skipif(sys.platform == "win32",
+                                 reason="Linux's and macOS's sandbox-check; Windows' is "
+                                        "test_the_windows_sandbox_check_exits_7_on_any_failed_control")
+
 ROOT = Path(__file__).resolve().parents[2]
 CAN_SANDBOX, WHY_NOT = sandbox.available()
 needs_sandbox = pytest.mark.skipif(not CAN_SANDBOX, reason=f"no sandbox here: {WHY_NOT}")
@@ -44,7 +52,7 @@ needs_sandbox = pytest.mark.skipif(not CAN_SANDBOX, reason=f"no sandbox here: {W
 # the GitHub token, and the spec agent's file tool runs in whichever process
 # drives it). Since M13 S5 it starts no spec turn at all, not even in a child.
 def test_the_ui_never_drives_an_agent_in_its_own_process():
-    src = (ROOT / "harness" / "ui" / "server.py").read_text()
+    src = (ROOT / "harness" / "ui" / "server.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     calls = {ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     assert "spec.advance" not in calls and "spec.metered_run" not in calls
@@ -75,9 +83,9 @@ def test_a_real_token_file_is_unreachable_from_inside_the_sandbox(tmp_path):
     testroot.own_external(probe)
     token_file = probe / "config" / "haskap" / "github-token"
     token_file.parent.mkdir(parents=True)
-    token_file.write_text("ghp_" + "Q" * 36 + "\n")
+    token_file.write_text("ghp_" + "Q" * 36 + "\n", encoding="utf-8")
     try:
-        assert token_file.read_text().startswith("ghp_")
+        assert token_file.read_text(encoding="utf-8").startswith("ghp_")
         out = _cli(["sandbox-check"], env_extra={"HASKAP_LAYOUT": "xdg", "XDG_CONFIG_HOME": str(probe / "config"),
                                                  "GITHUB_TOKEN": "ghp_" + "E" * 36})
         assert out.returncode == 0, out.stdout + out.stderr
@@ -93,6 +101,9 @@ def test_a_real_token_file_is_unreachable_from_inside_the_sandbox(tmp_path):
 # sandbox-check is not contained (exit 7) when an entry's jail reaches a secret path or
 # cannot be made, or a confinement probe fails, and says which; 0 and "contained" when
 # nothing is reachable and every probe passed.
+# (Linux's and macOS's: Windows' sandbox-check reports its own controls instead, checked by
+# test_the_windows_sandbox_check_exits_7_on_any_failed_control.)
+@NOT_WINDOWS
 @pytest.mark.parametrize("jail_problem,probe_problem,code", [
     ("", "", 0),
     ("/home/x/.ssh is reachable in an entry's jail", "", 7),
@@ -121,6 +132,7 @@ def test_the_sandbox_check_exits_7_on_anything_reachable_or_any_failed_probe(
 
 
 # Where no jail can be made, sandbox-check says why and is not contained.
+@NOT_WINDOWS
 def test_the_sandbox_check_without_a_jail_is_not_contained(monkeypatch, capsys):
     from harness import cli
     from harness.runtime import confine_check
@@ -133,6 +145,29 @@ def test_the_sandbox_check_without_a_jail_is_not_contained(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "entry jail (harness/runtime/jail.py): NOT AVAILABLE" in out
     assert "REFUSED    no jail can be made here" in out
+
+
+# Windows' sandbox-check reports each control of the AppContainer and job probe
+# (windows_sandbox.control_results): any that failed, or a probe that could not run, makes it
+# not contained (exit 7) and names them; every control passed is contained (0). Run everywhere:
+# only the report is checked, the probe's results are given.
+@pytest.mark.parametrize("failed", [(), ("secret",), ("internet", "host_loopback"), ("probe",)])
+def test_the_windows_sandbox_check_exits_7_on_any_failed_control(monkeypatch, capsys, failed):
+    from harness import cli
+    from harness.runtime import windows_sandbox
+
+    keys = ["probe"] if failed == ("probe",) else [k for k, _ in windows_sandbox.CONTROLS]
+    monkeypatch.setattr(windows_sandbox, "control_results", lambda: [
+        (k, k not in failed, "it could" if k in failed else "") for k in keys])
+    code = cli._windows_sandbox_check()
+    out = capsys.readouterr().out
+    last = out.rstrip().splitlines()[-1]
+    if not failed:
+        assert code == 0 and last == "contained", out
+    else:
+        assert code == 7 and last == "NOT CONTAINED: " + ", ".join(failed), out
+        for k in failed:
+            assert f"  FAILED  {k}: it could" in out, out
 
 
 # The jail probe runs in a jail built as an entry's is: a system place it is shown is
@@ -173,7 +208,7 @@ def test_any_command_line_the_sandbox_makes_starts_without_the_terminal(tmp_path
         except OSError as e:
             tty = type(e).__name__
         pathlib.Path({str(report)!r}).write_text(tty)
-    """))
+    """), encoding="utf-8")
     starter = tmp_path / "starter.py"
     (tmp_path / "ptmp").mkdir()
     starter.write_text(textwrap.dedent(f"""
@@ -189,7 +224,7 @@ def test_any_command_line_the_sandbox_makes_starts_without_the_terminal(tmp_path
                                   private_tmp=Path({str(tmp_path / "ptmp")!r}),
                                   cwd=Path({str(tmp_path)!r}))
         os.execv(shutil.which("bwrap"), argv)
-    """))
+    """), encoding="utf-8")
     pid, fd = pty.fork()
     if pid == 0:
         os.execv(sys.executable, [sys.executable, str(starter)])
@@ -200,13 +235,13 @@ def test_any_command_line_the_sandbox_makes_starts_without_the_terminal(tmp_path
                 break
             time.sleep(0.05)
         else:
-            os.kill(pid, signal.SIGKILL)
+            os.kill(pid, SIGKILL)
             os.waitpid(pid, 0)
             pytest.fail("the sandboxed command did not end")
     finally:
         os.close(fd)
     assert os.waitstatus_to_exitcode(status) == 0
-    assert report.read_text() != "opened", "the command inside holds the terminal"
+    assert report.read_text(encoding="utf-8") != "opened", "the command inside holds the terminal"
 
 
 # --------------------------------------------------------------------------
@@ -216,8 +251,8 @@ def test_any_command_line_the_sandbox_makes_starts_without_the_terminal(tmp_path
 # The page sends what the person says under `request`, the name Haskap's route reads
 # (a spec reply went to `/turn` as `text` until M13 S5).
 def test_the_page_sends_the_spec_answer_under_the_name_the_server_reads():
-    page = (ROOT / "harness" / "ui" / "index.html").read_text()
-    src = (ROOT / "harness" / "ui" / "agents_routes.py").read_text()
+    page = (ROOT / "harness" / "ui" / "index.html").read_text(encoding="utf-8")
+    src = (ROOT / "harness" / "ui" / "agents_routes.py").read_text(encoding="utf-8")
     at = page.index("post('/api/agents/planner', {")
     assert "{request: text," in page[at:at + 80]
     assert "'/turn'" not in page
@@ -375,7 +410,7 @@ def fake_harness_root(tmp_path, monkeypatch):
     "SOMETHING_ELSE=ghp_" + "C" * 36,
 ])
 def test_a_github_token_in_a_mounted_env_file_is_refused_everywhere(fake_harness_root, line):
-    (fake_harness_root / ".env").write_text("ANTHROPIC_API_KEY=sk-ant-x\n" + line + "\n")
+    (fake_harness_root / ".env").write_text("ANTHROPIC_API_KEY=sk-ant-x\n" + line + "\n", encoding="utf-8")
     with pytest.raises(auth.TokenPlacementError) as exc:
         auth.load_token()
     assert "Agents can read that file" in str(exc.value)
@@ -387,7 +422,7 @@ def test_a_github_token_in_a_mounted_env_file_is_refused_everywhere(fake_harness
 # A dotenv file in the checkout holding only provider keys is not a publishing
 # credential problem.
 def test_provider_keys_alone_in_env_are_fine(fake_harness_root):
-    (fake_harness_root / ".env").write_text("ANTHROPIC_API_KEY=sk-ant-x\nOPENAI_API_KEY=sk-y\n")
+    (fake_harness_root / ".env").write_text("ANTHROPIC_API_KEY=sk-ant-x\nOPENAI_API_KEY=sk-y\n", encoding="utf-8")
     assert auth.credentials_in_sandbox_files() == []
 
 
@@ -451,7 +486,7 @@ def test_connecting_does_not_refuse_a_token_file_elsewhere(tmp_path, monkeypatch
 # A managed clone keeps no credential in its git config: the token reaches git through the
 # environment.
 def test_a_managed_clone_keeps_no_credential_in_its_git_config(world):
-    cfg = (world["clone"] / ".git" / "config").read_text()
+    cfg = (world["clone"] / ".git" / "config").read_text(encoding="utf-8")
     assert "extraheader" not in cfg.lower() and "ghp_" not in cfg
 
 
@@ -467,10 +502,10 @@ def test_the_token_in_use_found_in_a_managed_clone_is_refused(tmp_path, monkeypa
     clone = tmp_path / "data" / "haskap" / "clones" / "acme" / "widgets"
     clone.mkdir(parents=True)
     auth.save_token(TOKEN)
-    (clone / ".env").write_text("SOME_OTHER=ghp_" + "Z" * 36 + "\n")
+    (clone / ".env").write_text("SOME_OTHER=ghp_" + "Z" * 36 + "\n", encoding="utf-8")
     assert auth.load_token() == (TOKEN, "file"), "another token-shaped string is not ours"
-    (clone / ".env").write_text(f"GITHUB_TOKEN={TOKEN}\n")
-    with pytest.raises(auth.TokenPlacementError, match="acme/widgets"):
+    (clone / ".env").write_text(f"GITHUB_TOKEN={TOKEN}\n", encoding="utf-8")
+    with pytest.raises(auth.TokenPlacementError, match=r"acme[\\/]widgets"):   # the file's path
         auth.load_token()
 
 

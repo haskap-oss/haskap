@@ -19,10 +19,13 @@ import os
 import queue
 import secrets
 import socket
+import sys
 import tempfile
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from harness.runtime import socket_path
 
 PROTOCOL = "2025-06-18"
 MAX_LINE = 64 * 1024 * 1024
@@ -45,7 +48,7 @@ class Tools:
     # Binds a socket (0600, in a new 0700 folder under ``parent``) and serves ``tools``
     # (harness.entries.rehost.Tool) until ``close``. Each call is put on ``events`` as
     # ("call", Pending).
-    def __init__(self, tools, events: queue.Queue, parent: str = "/tmp"):
+    def __init__(self, tools, events: queue.Queue, parent: str = socket_path.SHORT_DIR):
         self.tools = {t.name: t for t in tools}
         self.events = events
         # Bound in a private 0700 folder and made 0600 there, then moved to ``parent`` under
@@ -53,13 +56,20 @@ class Tools:
         # (haskap-tools-*.sock: harness.subscription.native_claude, native_codex).
         self._dir = Path(tempfile.mkdtemp(prefix="hxr-", dir=parent))
         os.chmod(self._dir, 0o700)
-        staged = self._dir / "tools.sock"
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.bind(str(staged))
-        os.chmod(staged, 0o600)
         self.path = Path(parent) / f"haskap-tools-{secrets.token_hex(8)}.sock"
-        os.rename(staged, self.path)
-        self.sock.listen(4)
+        if sys.platform == "win32":
+            # Bound where it is named (Winsock's AF_UNIX, harness.runtime.winsock_unix): its
+            # folder is the person's own, which Windows keeps to them.
+            from harness.runtime import winsock_unix
+
+            self.sock = winsock_unix.unix_listen(str(self.path), 4)
+        else:
+            staged = self._dir / "tools.sock"
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.bind(str(staged))
+            os.chmod(staged, 0o600)
+            os.rename(staged, self.path)
+            self.sock.listen(4)
         self.pending: dict[str, Pending] = {}
         self._lock = threading.Lock()
         self._closed = False

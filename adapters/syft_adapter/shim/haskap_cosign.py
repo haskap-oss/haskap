@@ -6,14 +6,18 @@
 #   a private image) are skipped; this asks the person instead, before anything leaves the
 #   jail: the image, its registry, the SBOM's format and package count, the key's file and
 #   that cosign records the signature in Sigstore's public transparency log, with "Attach it"
-#   / "Don't attach". The key is a file, or a key management service's (cosign's
-#   awskms://, gcpkms://, azurekms://, hashivault://), which signs it there. Only on their
+#   / "Don't attach", through Haskap's ask tool (adapters/_shared/injail/haskap_ask_mcp.py, in
+#   HASKAP_INJAIL: the run's ask socket, by Winsock on Windows). The key is a file, or a key
+#   management service's (cosign's awskms://, gcpkms://, azurekms://, hashivault://), which
+#   signs it there. Only on their
 #   yes is the pinned cosign (HASKAP_COSIGN) run with exactly syft's arguments and
 #   environment, its output kept in OUT/attest/cosign.log; otherwise nothing is signed or
 #   pushed. The SBOM syft made is kept as OUT/attest/sbom.<format>, and
 #   what was asked and decided in OUT/attest/attestation.json.
 # Used by: adapters/syft_adapter/runner.py (its attest entry point: a `cosign` launcher in the
-#   run's scratch that starts this with the system Python: python3 -I haskap_cosign.py ...).
+#   run's scratch that starts this with the system Python: python3 -I haskap_cosign.py ...; on
+#   Windows cosign.exe, Haskap's launcher carrying this file as its __main__.py, run on Haskap's
+#   own interpreter: runner.shim_launcher).
 #
 # Exit codes: cosign's own when it ran; 3 the person did not say yes; 2 a call it does not
 #   carry (syft runs only `cosign attest`).
@@ -77,30 +81,18 @@ def registry_of(ref: str) -> str:
     return "Docker Hub"
 
 
-# Returns: The person's answer to ``question`` through Haskap's ask socket (HASKAP_ASK_SOCKET:
+# Returns: The person's answer to ``question`` (one of ``choices``, nothing of their own)
+#   through Haskap's ask tool (HASKAP_INJAIL's haskap_ask_mcp.py, on the run's ask socket:
 #   {"answered", "choice", ...}), or {"answered": False, "why"} when the run cannot ask.
 def ask_person(question: str, choices: list[str]) -> dict:
-    import socket
-
-    path = os.environ.get("HASKAP_ASK_SOCKET", "")
-    if not path:
-        return {"answered": False, "why": "this run has no way to ask the person"}
-    doc = {"op": "ask", "question": question[:MAX_QUESTION], "choices": choices,
-           "other": False}
+    injail = os.environ.get("HASKAP_INJAIL", "")
+    if injail and injail not in sys.path:
+        sys.path.append(injail)
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.connect(path)
-            s.sendall(json.dumps(doc).encode() + b"\n")
-            data = b""
-            while b"\n" not in data:
-                chunk = s.recv(1 << 16)
-                if not chunk:
-                    break
-                data += chunk
-        got = json.loads(data.split(b"\n", 1)[0] or b"{}")
-    except (OSError, ValueError) as exc:
-        return {"answered": False, "why": f"Haskap could not be asked ({exc})"}
-    return got if isinstance(got, dict) else {"answered": False, "why": "no answer"}
+        import haskap_ask_mcp
+    except ImportError:
+        return {"answered": False, "why": "this run has no way to ask the person"}
+    return haskap_ask_mcp.ask(question[:MAX_QUESTION], choices, False)
 
 
 def main(args: list[str]) -> int:

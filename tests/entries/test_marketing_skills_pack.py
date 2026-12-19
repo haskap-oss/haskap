@@ -58,8 +58,20 @@ def test_its_node_is_haskaps_pin_and_its_web_is_the_public_way_out():
     assert m.install.release["linux-x64"].sha256 == next(d.sha256 for d in pinned
                                                          if d.url == NODE)
     assert set(m.install.release) == {"linux-x64", "linux-arm64", "darwin-arm64",
-                                      "darwin-x64"}
-    assert m.pack.tools == {"node": "node/bin/node"}
+                                      "darwin-x64", "windows-x64", "windows-arm64"}
+    # Its one tool, node: node/node.exe in Windows' zips (of which only it and its licence).
+    assert m.pack.tools == {}
+    for plat in m.install.release:
+        windows = plat.startswith("windows-")
+        node = "node/node.exe" if windows else "node/bin/node"
+        assert m.pack.platform_tools[plat] == {"node": node}
+        assert m.install.programs.get(plat, m.install.program) == node
+        if windows:
+            d = m.install.release[plat]
+            assert d.url == NODE.replace("linux-x64.tar.xz", plat.replace("windows", "win")
+                                         + ".zip")
+            assert set(d.only) == {f"node-v24.21.0-{plat.replace('windows', 'win')}/{f}"
+                                   for f in ("node.exe", "LICENSE")}
     assert m.network.web == "public" and m.network.hosts == ()
     # Its web research is its host's: Haskap's search and fetch.
     for host in m.pack.hosts:
@@ -73,8 +85,8 @@ def test_its_brief_names_its_scripts_by_their_real_path(tmp_path, monkeypatch):
     monkeypatch.setattr(install, "installed", lambda entry: tmp_path)
     text = packs.brief(e, tmp_path / "out")
     script = e.source_dir / "skills/reverse-engineer-marketing/scripts/teardown.mjs"
-    assert f"node {script.parent}/teardown.mjs" in text
-    assert "import.meta.url === pathToFileURL(process.argv[1]" in script.read_text()
+    assert f"node {e.source_dir.as_posix()}/skills/reverse-engineer-marketing/scripts/teardown.mjs" in text
+    assert "import.meta.url === pathToFileURL(process.argv[1]" in script.read_text(encoding="utf-8")
 
 
 def _jail_ready() -> bool:
@@ -99,6 +111,7 @@ def test_the_jail_runs_its_collector_through_the_public_web_way_out(tmp_path, mo
     from harness.entries import way_out
     from harness.runtime import browser_gate
     from harness.runtime.run_env import subprocess_env
+    from tests.entries.test_anthropic_skills_pack import _shell
     from tests.entries.test_blender_mcp_adapter import _stand_in_certs
 
     name, addr = "farm.haskap-stand-in.org", "93.184.215.14"
@@ -146,7 +159,7 @@ def test_the_jail_runs_its_collector_through_the_public_web_way_out(tmp_path, mo
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "marketing-skills",
            "proxy_socket": "/tmp/" + gate.path.relative_to(ptmp).as_posix(),
-           "plan": {"argv": ["/bin/sh", "-c", f"node {script} site {name} --out urls.csv"],
+           "plan": {"argv": [*_shell(ws), f"node '{script.as_posix()}' site {name} --out urls.csv"],
                     # The stand-in's authority, for Node's TLS.
                     "env": {"HOME": str(ws), "NODE_EXTRA_CA_CERTS": str(certs / "ca.pem")},
                     "chdir": str(ws), "ro": [str(script.parent.parent)], "rw": [str(ws)]}}
@@ -160,7 +173,7 @@ def test_the_jail_runs_its_collector_through_the_public_web_way_out(tmp_path, mo
         shutil.rmtree(ptmp, ignore_errors=True)
     assert proc.returncode == 0, (proc.stdout[-2000:], proc.stderr[-2000:])
     assert asked[:2] == ["/robots.txt", "/sitemap.xml"], asked
-    rows = (ws / "urls.csv").read_text()
+    rows = (ws / "urls.csv").read_text(encoding="utf-8")
     for page in ("pricing", "blog/one", "vs/rival"):
         assert f"https://{name}/{page}" in rows, rows
     recorded = way_out.rows(run)

@@ -20,6 +20,7 @@ import copy
 import importlib.util
 import json
 import shutil
+import sys
 from collections import Counter
 
 import pytest
@@ -83,9 +84,9 @@ def test_the_spec_is_built_from_source_and_wire_and_is_up_to_date(doc):
 def test_a_capture_that_disagrees_with_the_source_is_refused(tmp_path):
     module = _builder()
     shutil.copytree(module.WIRE, tmp_path / "wire")
-    rec = json.loads((tmp_path / "wire" / "gpt-5.5.json").read_text())
+    rec = json.loads((tmp_path / "wire" / "gpt-5.5.json").read_text(encoding="utf-8"))
     rec["body"]["input"][0]["content"][0]["text"] += "\nAn extra line."
-    (tmp_path / "wire" / "gpt-5.5.json").write_text(json.dumps(rec))
+    (tmp_path / "wire" / "gpt-5.5.json").write_text(json.dumps(rec), encoding="utf-8")
     module.WIRE = tmp_path / "wire"
     with pytest.raises(module.SpecBuildError, match="gpt-5.5: the instructions sent"):
         module.build(CFG.entry)
@@ -263,17 +264,55 @@ def test_branch_arms_are_read_from_traffic(doc):
     assert set(meta["retry"]["errors"]) >= {"http", "failed", "incomplete", "closed_early"}
 
 
+def test_what_is_different_on_windows_is_put_in_there_alone(doc):
+    there = agentspec.for_system(doc, "win32")
+    assert agentspec.for_system(doc, "linux") is doc and agentspec.validate(there) == []
+    settings = there["metadata"]["haskap"]["settings"]
+    assert settings["shell_name"]["default"] == "powershell"
+    assert "pretooluse_hook.py" in json.dumps(settings["hooks"]["default"])
+    run = there["$referenced_components"]["exec_command"]["metadata"]["haskap"]["wire_schema"]
+    assert "10000-30000 ms" in json.dumps(run)
+    assert "<shell>powershell</shell>" in json.dumps(there["metadata"]["haskap"]["contexts"])
+    assert "<shell>bash</shell>" not in json.dumps(there["metadata"]["haskap"]["contexts"])
+    # The document itself is as it was.
+    assert doc["metadata"]["haskap"]["settings"]["shell_name"]["default"] == "bash"
+
+
+def test_the_differences_of_two_documents_make_the_second_of_the_first():
+    one = {"a": {"b": [1, {"c": 2}], "gone": 1}, "d": [1, 2], "e": 1, "same": None}
+    two = {"a": {"b": [1, {"c": 3}], "new": {"x": []}}, "d": [1], "e": True, "same": None}
+    found = agentspec.differences(one, two)
+    assert {"at": ["a", "b", 1, "c"], "value": 3} in found and {"at": ["a", "gone"]} in found
+    whole = {**one, "metadata": {"haskap": {"windows": found}}}
+    got = agentspec.for_system(whole, "win32")
+    del got["metadata"]
+    assert got == two and got["e"] is True
+
+
+def test_each_shell_is_given_a_command_as_codex_gives_it():
+    argv = responses_agent.shell_argv
+    assert argv("/bin/bash", "ls", True) == ["/bin/bash", "-lc", "ls"]
+    assert argv("/bin/sh", "ls", False) == ["/bin/sh", "-c", "ls"]
+    assert argv(r"C:\Windows\cmd.exe", "dir", False) == [r"C:\Windows\cmd.exe", "/c", "dir"]
+    said = responses_agent.UTF8_OUTPUT + "ls"
+    assert argv(r"C:\x\PowerShell.EXE", "ls", False) == [
+        r"C:\x\PowerShell.EXE", "-NoProfile", "-Command", said]
+    assert argv("pwsh", said, True) == ["pwsh", "-Command", said]
+
+
 def test_the_extracted_turn_outside_a_jail(doc, tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     model = responses_standin.ScriptedResponses([
-        {"status": 500}, {"exec": ["printf 'x\\n' > x.txt; echo made"]},
+        {"status": 500},
+        {"exec": ['[IO.File]::WriteAllText("$PWD\\x.txt", "x`n"); "made"'
+                  if sys.platform == "win32" else "printf 'x\\n' > x.txt; echo made"]},
         {"calls": [{"name": "nosuch", "arguments": {}}]}, {"say": "Done."}])
     r = responses_agent.run(doc, model, {"task": "Make x."}, sleep=lambda _s: None,
                             settings={"model": "gpt-5.5", "cwd": str(ws),
                                       "codex_home": str(tmp_path / "home"), "hooks": []})
     assert r.exit_status == "completed" and r.submission == "Done."
-    assert (ws / "x.txt").read_text() == "x\n"
+    assert (ws / "x.txt").read_text(encoding="utf-8") == "x\n"
     bodies = [q["body"] for q in model.requests]
     assert len(bodies) == 4 and bodies[0] == {**bodies[1], "prompt_cache_key":
                                               bodies[0]["prompt_cache_key"]}
@@ -282,7 +321,7 @@ def test_the_extracted_turn_outside_a_jail(doc, tmp_path):
     assert bodies[0]["input"][0]["content"][0]["text"] == doc["metadata"]["haskap"][
         "templates"]["instructions.gpt-5.5"]
     assert bodies[0]["input"][-1]["content"][0]["text"] == "Make x."
-    out = bodies[2]["input"][-1]["output"]
+    out = bodies[2]["input"][-1]["output"].replace("\r\n", "\n")
     assert out.startswith("Chunk ID: ") and out.endswith(
         "Process exited with code 0\nOriginal token count: 2\nOutput:\nmade\n")
     assert bodies[3]["input"][-1]["output"] == "unsupported call: nosuch"

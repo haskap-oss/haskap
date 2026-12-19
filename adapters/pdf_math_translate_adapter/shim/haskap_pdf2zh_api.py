@@ -5,11 +5,14 @@
 #   line, unmodified, on the pinned installation. Their queue is Celery's own file-system
 #   transport in ``queue`` (its CELERY_BROKER "filesystem://", set by the runner, in place of
 #   the Redis server its default names): messages written to data_out/ and read from data_in/,
-#   one folder here (data_out a link to data_in), so what the API sends the worker reads; its
+#   one folder here (data_out a link to data_in, a junction on Windows), so what the API sends
+#   the worker reads; its
 #   results in Celery's file-system result backend (CELERY_RESULT, a file:// folder). Both are
 #   stopped together, and it exits 0 when it is stopped. Each translation it makes is kept in
 #   OUT as it is finished (<task id>-mono.pdf and <task id>-dual.pdf, read from its results), so
-#   a run that is stopped keeps them.
+#   a run that is stopped keeps them. On Windows the worker is Celery's own command for the same
+#   app (celery --app pdf2zh.backend:celery_app worker, what `pdf2zh --celery worker` runs) with
+#   its solo pool: its default prefork pool does not run on Windows.
 # Used by: adapters/pdf_math_translate_adapter/runner.py (the api entry point), run with the
 #   installation's Python: python haskap_pdf2zh_api.py QUEUE OUT.
 
@@ -28,9 +31,19 @@ def main(argv: list[str]) -> int:
     (queue / "data_in").mkdir(parents=True, exist_ok=True)
     (queue / "control").mkdir(exist_ok=True)
     if not (queue / "data_out").exists():
-        (queue / "data_out").symlink_to("data_in")
+        if sys.platform == "win32":
+            import _winapi
+
+            _winapi.CreateJunction(str((queue / "data_in").resolve()), str(queue / "data_out"))
+        else:
+            (queue / "data_out").symlink_to("data_in")
     own = [sys.executable, "-m", "pdf2zh.pdf2zh"]
-    worker = subprocess.Popen([*own, "--celery", "worker"], cwd=queue)
+    if sys.platform == "win32":
+        worker = subprocess.Popen([sys.executable, "-m", "celery", "--app",
+                                   "pdf2zh.backend:celery_app", "worker", "--pool", "solo"],
+                                  cwd=queue)
+    else:
+        worker = subprocess.Popen([*own, "--celery", "worker"], cwd=queue)
     api = subprocess.Popen([*own, "--flask"], cwd=queue)
     signalled = []
 
@@ -75,7 +88,7 @@ def keep(results: Path, out: Path, kept: set[str]) -> None:
             continue
         try:
             doc = loads(meta.read_bytes(), "application/json", "utf-8")
-        except Exception:  # noqa: BLE001 - a result it cannot read is left out
+        except Exception:  # noqa: BLE001, S112 - a result it cannot read is left out
             continue
         got = doc.get("result") if isinstance(doc, dict) else None
         if doc.get("status") in ("FAILURE", "REVOKED"):

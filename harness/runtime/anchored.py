@@ -1,6 +1,7 @@
 # harness/runtime/anchored.py
 # Purpose: Reads, writes and deletes files inside a tree that agent code can change, never through a symlink.
-# Used by: harness.checks.efficacy, harness.entries.packs, harness.record.reclaim.
+# Used by: harness.checks.efficacy, harness.entries.packs, harness.record.reclaim;
+#   tests/runtime/test_anchored.py.
 # File operations inside a directory tree that agent-controlled code can also change: a
 # worktree, the export a candidate's suite ran in, the working copy's git directory. A
 # plain open or unlink there resolves the path component by component and follows any
@@ -15,6 +16,21 @@
 # no ".." component. Only the anchor's last component is checked for a symlink: its parents
 # are the caller's choice. Not covered: a hard link to a file elsewhere is written through
 # (the link count is not checked), and writes are not atomic.
+# On Windows, which has no dir_fd, O_NOFOLLOW or O_DIRECTORY, the same walk goes through
+# harness.runtime.windows_anchored: each folder held by a handle Windows opens by one name
+# inside the one held before it, a reparse point (a symbolic link, a junction, a mount point)
+# at any component refused with the same UnsafePath, and every folder of the way held so it
+# cannot be renamed or deleted until the operation is done. The descriptors are C runtime
+# ones, so callers close them with os.close there too.
+# Beside the walk, what a caller does to the entries of a folder it holds is here too, the same
+# on every system (harness.entries.packs' checkout uses them, and has no Windows form of its
+# own): an entry looked at as itself (lstat_at: a link, any reparse point on Windows, is
+# S_IFLNK), a folder made (mkdir_at), an entry removed whatever it is, a folder with all it holds
+# and a link as itself (remove_at), a new file made only where nothing is (create_at), a file's
+# times set (set_times), and a link made to a folder or file of Haskap's own (link_at: a symbolic
+# link elsewhere; on Windows, where an ordinary user may make none, a junction made through the
+# held folder for a folder, and for a file a copy of it). Opens harness.record.reclaim makes
+# itself with dir_fd have no Windows form: it runs only on Linux and macOS.
 
 from __future__ import annotations
 
@@ -22,10 +38,17 @@ import contextlib
 import errno
 import os
 import stat
+import sys
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
-_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+_DIR = (os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0))
+
+if sys.platform == "win32":
+    from harness.runtime import windows_anchored as _win
+else:
+    _win = None
 
 
 # Raised when a path component is a symlink, a component that must be a directory is not
@@ -40,28 +63,35 @@ class UnsafePath(OSError):
 # Returns: The list of path components. PurePosixPath drops empty and "." components
 #   ("a//b" and "a/./b" give ["a", "b"]), so those are normalised, not refused.
 # Errors: UnsafePath (EINVAL) for an absolute path, an empty path or ".", or one with a
-#   ".." component.
+#   ".." component; on Windows also for a component with a backslash, a colon or a NUL
+#   (another separator there, a drive or an alternate data stream).
 def parts_of(rel: str | PurePosixPath) -> list[str]:
     p = PurePosixPath(rel)
     if p.is_absolute() or any(x in ("", ".", "..") for x in p.parts) or not p.parts:
         raise UnsafePath(errno.EINVAL, f"not a relative path inside the tree: {rel}")
+    if _win is not None and any(c in x for x in p.parts for c in "\\:\0"):
+        raise UnsafePath(errno.EINVAL, f"not a relative path inside the tree: {rel}")
     return list(p.parts)
 
 
-# Opens root as the anchor directory (O_NOFOLLOW | O_DIRECTORY, close-on-exec).
+# Opens root as the anchor directory (O_NOFOLLOW | O_DIRECTORY, close-on-exec; on Windows
+#   windows_anchored.open_dir: a reparse point refused, held so it cannot be renamed).
 # Returns: The directory descriptor; the caller closes it.
-# Errors: UnsafePath when root's last component is a symlink or not a directory; other
-#   OSError (for example FileNotFoundError) through os.open.
+# Errors: UnsafePath when root's last component is a symlink (any reparse point on Windows) or
+#   not a directory; other OSError (for example FileNotFoundError) through os.open.
 def open_anchor(root: Path | str) -> int:
     try:
-        return os.open(root, _DIR)
+        if _win is not None:
+            return _win.open_dir(root)
+        return os.open(root, _DIR | getattr(os, "O_BINARY", 0))
     except OSError as exc:
         if exc.errno in (errno.ELOOP, errno.ENOTDIR):
             raise UnsafePath(exc.errno, f"{root} is not a directory") from None
         raise
 
 
-# Opens the directory name inside the directory descriptor fd, never through a symlink.
+# Opens the directory name inside the directory descriptor fd, never through a symlink (on
+#   Windows any reparse point: windows_anchored.open_dir).
 # Inputs: create makes a missing directory (mode 0755 less the umask).
 # Returns: A new directory descriptor; the caller closes it.
 # Errors: UnsafePath for a symlink or non-directory; FileNotFoundError when name is missing
@@ -70,12 +100,14 @@ def open_anchor(root: Path | str) -> int:
 #   someone else is accepted only if it is still a real directory when reopened.
 def descend(fd: int, name: str, *, create: bool = False) -> int:
     try:
-        return os.open(name, _DIR, dir_fd=fd)
+        if _win is not None:
+            return _win.open_dir(name, dir_fd=fd)
+        return os.open(name, _DIR | getattr(os, "O_BINARY", 0), dir_fd=fd)
     except FileNotFoundError:
         if not create:
             raise
         with contextlib.suppress(FileExistsError):
-            os.mkdir(name, 0o755, dir_fd=fd)
+            (os.mkdir if _win is None else _win.mkdir)(name, 0o755, dir_fd=fd)
         return descend(fd, name)
     except OSError as exc:
         if exc.errno in (errno.ELOOP, errno.ENOTDIR):
@@ -118,8 +150,11 @@ def read_bytes(root: Path | str, rel: str) -> bytes | None:
     try:
         with parent_of(root, rel) as (d, name):
             try:
-                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-                             | os.O_CLOEXEC, dir_fd=d)
+                if _win is not None:
+                    fd = _win.open_file(name, dir_fd=d)
+                else:
+                    fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+                                 | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), dir_fd=d)
             except FileNotFoundError:
                 return None
             try:
@@ -137,7 +172,8 @@ def read_bytes(root: Path | str, rel: str) -> bytes | None:
 
 
 # Replaces a file's content inside root with data, creating missing parents.
-# Inputs: mode applies only to a file created here (less the umask).
+# Inputs: mode applies only to a file created here (less the umask; on Windows only its
+#   owner write bit counts: without it the file is made read-only, as os.open makes it there).
 # Returns: Nothing.
 # Errors: UnsafePath for a symlink anywhere on the path (including the file), a FIFO
 #   without a reader (ENXIO), any other non-regular file, or an invalid rel; other
@@ -151,8 +187,11 @@ def write_bytes(root: Path | str, rel: str, data: bytes, *, mode: int = 0o644) -
         try:
             # Not O_TRUNC at open: a FIFO or device planted here is refused
             # below, before anything is truncated or written.
-            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
-                         | os.O_CLOEXEC, mode, dir_fd=d)
+            if _win is not None:
+                fd = _win.open_file(name, dir_fd=d, write=True, mode=mode)
+            else:
+                fd = os.open(name, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+                             | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), mode, dir_fd=d)
         except OSError as exc:
             if exc.errno in (errno.ELOOP, errno.ENXIO):
                 raise UnsafePath(exc.errno, f"{rel} is a link or not a file") from None
@@ -174,6 +213,106 @@ def write_bytes(root: Path | str, rel: str, data: bytes, *, mode: int = 0o644) -
 def unlink(root: Path | str, rel: str) -> None:
     try:
         with parent_of(root, rel) as (d, name), contextlib.suppress(FileNotFoundError):
-            os.unlink(name, dir_fd=d)
+            (os.unlink if _win is None else _win.unlink)(name, dir_fd=d)
     except FileNotFoundError:
         return
+
+
+# Returns: The os.stat_result of the entry ``name`` in the folder open as ``fd``, never followed:
+#   a link (on Windows any reparse point: a junction too) is S_IFLNK.
+# Errors: FileNotFoundError when nothing is there; other OSError as os.stat.
+def lstat_at(fd: int, name: str) -> os.stat_result:
+    if _win is not None:
+        return _win.lstat(name, dir_fd=fd)
+    return os.stat(name, dir_fd=fd, follow_symlinks=False)
+
+
+# Makes the folder ``name`` in the folder open as ``fd`` (0755 less the umask).
+# Errors: FileExistsError when anything is there (a link too, not followed); other OSError.
+def mkdir_at(fd: int, name: str) -> None:
+    (os.mkdir if _win is None else _win.mkdir)(name, 0o755, dir_fd=fd)
+
+
+# Removes the entry ``name`` in the folder open as ``fd`` whatever it is, never following a
+#   link: a link (a junction too) or a file removed itself, a folder removed with all it holds
+#   (shutil.rmtree with dir_fd; on Windows windows_anchored.rmtree, each entry opened as itself
+#   and a reparse point removed as an entry, never gone into). Nothing there is no error.
+# Errors: OSError when it cannot be removed.
+def remove_at(fd: int, name: str) -> None:
+    import shutil
+
+    try:
+        st = lstat_at(fd, name)
+    except FileNotFoundError:
+        return
+    if stat.S_ISDIR(st.st_mode):
+        if _win is not None:
+            _win.rmtree(name, dir_fd=fd)
+        else:
+            shutil.rmtree(name, dir_fd=fd)
+    elif _win is not None:
+        _win.unlink(name, dir_fd=fd)
+    else:
+        os.unlink(name, dir_fd=fd)
+
+
+# Returns: A descriptor (the caller closes it) of the new file ``name`` in the folder open as
+#   ``fd``, open for writing, made only where nothing is (O_CREAT | O_EXCL | O_NOFOLLOW): a link
+#   or anything else there is refused, never written through; ``mode`` its permission bits (on
+#   Windows only its owner write bit counts: without it the file is read-only).
+# Errors: FileExistsError when anything is there; other OSError.
+def create_at(fd: int, name: str, mode: int = 0o600) -> int:
+    if _win is not None:
+        return _win.create_file(name, dir_fd=fd, mode=mode)
+    return os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+                   | getattr(os, "O_CLOEXEC", 0), mode, dir_fd=fd)
+
+
+# Sets the access and modification times of the file open for writing as ``fd`` (os.utime's
+#   ns; on Windows through its handle, which os.utime cannot take).
+# Errors: OSError.
+def set_times(fd: int, atime_ns: int, mtime_ns: int) -> None:
+    if _win is not None:
+        _win.set_times(fd, atime_ns, mtime_ns)
+    else:
+        os.utime(fd, ns=(atime_ns, mtime_ns))
+
+
+# Makes ``name`` in the folder open as ``fd`` stand for ``target`` (an absolute path of a folder
+#   or file of Haskap's own, outside the tree: an installed data set's): a symbolic link to it;
+#   on Windows, where an ordinary user may make no symbolic link (only with Developer Mode), a
+#   junction for a folder (made through the held folder: windows_anchored.junction), and for a
+#   file a copy of it (a junction is a folder's alone, and a hard link would share the
+#   installed file's access list with the tree, which a jail may change), its times kept.
+#   Nothing may be at ``name`` already.
+# Errors: FileExistsError when anything is there; FileNotFoundError for a missing target; other
+#   OSError.
+def link_at(fd: int, name: str, target: Path | str) -> None:
+    import shutil
+
+    if _win is None:
+        os.symlink(os.fspath(target), name, dir_fd=fd)
+        return
+    if os.path.isdir(target):
+        _win.junction(name, os.fspath(target), dir_fd=fd)
+        return
+    src = os.stat(target)
+    out = create_at(fd, name, 0o644)
+    try:
+        with open(target, "rb") as fin, os.fdopen(out, "wb", closefd=False) as fout:
+            shutil.copyfileobj(fin, fout, 1 << 20)
+        set_times(out, src.st_atime_ns, src.st_mtime_ns)
+    finally:
+        os.close(out)
+
+
+# Makes ``name`` in the folder open as ``fd`` a symbolic link whose text is ``text``, as a
+#   folder copied from a source tree holds one.
+# Errors: OSError ENOTSUP on Windows, where an ordinary user may make none and a junction cannot
+#   stand for a link's text (a relative one): refused, never made into something else; other
+#   OSError as os.symlink.
+def symlink_at(fd: int, name: str, text: str) -> None:
+    if _win is not None:
+        raise OSError(errno.ENOTSUP, "a symbolic link cannot be made here: Windows lets an "
+                      "ordinary user make none", name)
+    os.symlink(text, name, dir_fd=fd)

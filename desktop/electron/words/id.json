@@ -164,7 +164,6 @@
  "First start": "Mulai pertama",
  "Startup output": "Output startup",
  "First start may download runtime dependencies and tools. An internet connection is required for those downloads.": "Saat pertama kali dimulai, dependensi runtime dan alat mungkin diunduh. Unduhan tersebut memerlukan koneksi internet.",
- "Python downloads ↗": "Unduhan Python ↗",
  "No startup output yet. Output and errors will appear here when Haskap starts.": "Belum ada output startup. Output dan error akan muncul di sini saat Haskap dimulai.",
  "Haskap checks your installation before stopping its backend. If the check fails, the app stays open and nothing is removed. For supported installations, removal runs here without a download or terminal; the app then closes and writes a removal receipt to your home folder.": "Haskap memeriksa instalasi Anda sebelum menghentikan backend-nya. Jika pemeriksaan gagal, aplikasi tetap terbuka dan tidak ada yang dihapus. Untuk instalasi yang didukung, penghapusan berjalan di sini tanpa unduhan atau terminal; lalu aplikasi ditutup dan menulis tanda terima penghapusan ke folder beranda Anda.",
  "Removes the application and its selected staged source copies. Your conversations, settings and credentials are kept.": "Menghapus aplikasi dan salinan sumber yang disiapkan dan dipilih. Percakapan, setelan, dan kredensial Anda tetap disimpan.",
@@ -266,5 +265,13 @@
  "Also install the Experiments: Crews and voice calls (about {size})": "Pasang juga Eksperimen: Kru dan panggilan suara (sekitar {size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "Bekerja dengan orang yang Anda percayai, masing-masing di Haskap miliknya, dan panggilan suara di obrolan grup. Fitur ini masih dibentuk. Anda bisa menambahkannya nanti di Setelan, Sistem.",
  "Experiments: Crews and voice calls": "Eksperimen: Kru dan panggilan suara",
- "An open-source software factory": "Pabrik perangkat lunak sumber terbuka"
+ "An open-source software factory": "Pabrik perangkat lunak sumber terbuka",
+ "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (versi 1809) atau lebih baru, atau Windows 11. Tidak perlu hak administrator.",
+ "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64, atau ARM64 dengan Windows 11. Instal paket Haskap yang sesuai.",
+ "Git": "Git",
+ "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). Setiap run bekerja di salinan git proyek Anda.",
+ "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "Agen berjalan di sandbox milik Windows sendiri (AppContainer di dalam objek job), tanpa Docker, WSL, atau mesin virtual. Sandbox diperiksa setiap kali dimulai; jika ada pemeriksaan yang gagal, perintah agen dinonaktifkan dan chat tetap tersedia.",
+ "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Folder Haskap berisi karakter yang tidak dapat dibawa dengan aman oleh skrip perintah, jadi terminal masuk tidak dibuka.",
+ "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "Build Haskap ini tidak menyertakan runtime Python untuk Windows. Windows native memerlukan aplikasi Haskap yang sudah dipaketkan. Tidak ada yang dijalankan.",
+ "The temporary folder name has characters a command script cannot carry safely.": "Nama folder sementara berisi karakter yang tidak dapat dibawa dengan aman oleh skrip perintah."
 }

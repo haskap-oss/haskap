@@ -15,10 +15,12 @@
 from __future__ import annotations
 
 import os
-import shutil
 import stat
 import struct
+import sys
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 # Where the embedded skills are in the pinned source, and Codex's names for their folder and
 # marker (codex-rs/skills/src/lib.rs).
@@ -26,6 +28,13 @@ SAMPLES = ("codex-rs", "skills", "src", "assets", "samples")
 FOLDER = ".system"
 MARKER = ".codex-system-skills.marker"
 SALT = "v1"
+# Whether the pinned build embeds its text files with CRLF line ends: the official Windows
+# builds do (they are built from a checkout whose Git writes text files so, the pinned
+# 0.171.0's win32-x64 build among them: every one of its 77 bundled entries is the source's
+# with LF made CRLF, a file holding a NUL byte left as it is, as Git decides what is text),
+# the Linux and Mac builds do not. Its marker is over the bytes it embeds, so Haskap writes
+# and hashes those.
+EMBEDDED_CRLF = sys.platform == "win32"
 
 _M = (1 << 64) - 1
 
@@ -75,6 +84,14 @@ def samples(source: Path) -> Path:
     return Path(source).joinpath(*SAMPLES)
 
 
+# Returns: ``data`` as the pinned build embeds the file (EMBEDDED_CRLF): a text file's line ends
+#   CRLF where it embeds them so, anything else as it is.
+def _embedded(data: bytes) -> bytes:
+    if not EMBEDDED_CRLF or b"\0" in data[:8000]:
+        return data
+    return data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+
+
 # Returns: ``(relative path, bytes or None for a folder)`` of every entry under ``root``,
 #   sorted by path as Codex sorts them.
 # Errors: ValueError for a link or anything but a folder or a regular file.
@@ -88,7 +105,7 @@ def _entries(root: Path) -> list[tuple[str, bytes | None]]:
             if stat.S_ISDIR(st.st_mode):
                 out.append(((rel / name).as_posix(), None))
             elif stat.S_ISREG(st.st_mode):
-                out.append(((rel / name).as_posix(), p.read_bytes()))
+                out.append(((rel / name).as_posix(), _embedded(p.read_bytes())))
             else:
                 raise ValueError(f"{p} in the pinned Codex's bundled skills is not a file")
     return sorted(out, key=lambda e: e[0].encode())
@@ -123,7 +140,8 @@ def install(source: Path | None, skills: Path) -> Path:
     if dest.is_symlink():
         dest.unlink()
     elif dest.exists():
-        shutil.rmtree(dest)
+        # (Its files are read-only, which Windows deletes only through file_lock.rmtree.)
+        file_lock.rmtree(dest)
     dest.mkdir(parents=True)
     for rel, data in _entries(src):
         p = dest / rel

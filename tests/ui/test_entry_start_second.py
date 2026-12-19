@@ -9,6 +9,9 @@
 
 from __future__ import annotations
 
+import sys
+
+from harness.entries import install
 from tests.ui.test_catalog_and_results import call, ui  # noqa: F401 - the fixture
 from tests.ui.test_entry_start import (  # noqa: F401 - the fixture
     CONNS,
@@ -30,6 +33,10 @@ def test_a_second_connection_is_offered_and_passed_only_where_it_is_taken(
     from harness.ui import host_runs
 
     _state, started = ready
+    if sys.platform == "win32":
+        # Ralph Orchestrator, the one entry that takes two connections, has no Windows build:
+        # what the form checks is the same on every computer, so it is checked as on Linux.
+        monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     monkeypatch.setattr(host_runs, "connections_for",
                         lambda m: [dict(c) for c in (*CONNS, OPENAI)])
     status, form = form_of(ui, RALPH)

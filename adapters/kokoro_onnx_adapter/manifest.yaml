@@ -208,7 +208,7 @@ compute:
   machine: true
   # No macOS Intel wheels: onnxruntime publishes macOS wheels for Apple silicon only, and
   # they need macOS 14 or newer.
-  platforms: [linux-x64, linux-arm64, darwin-arm64]
+  platforms: [linux-x64, linux-arm64, darwin-arm64, windows-x64]
   # This computer's GPU device nodes when it has any: it reads on an NVIDIA one through its cuda
   # layer, as kokoro-onnx[gpu] does, and on the CPU otherwise.
   gpu: optional

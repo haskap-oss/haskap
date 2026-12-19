@@ -35,15 +35,18 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from adapters._shared import scanner
+from adapters._shared.jail_path import jail_path
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_lhci.py"
 PYTHON = "/usr/bin/python3"
-NODE = "node/bin/node"
-BROWSER = "browser/chrome-headless-shell"
+NODE = "node/node.exe" if sys.platform == "win32" else "node/bin/node"
+BROWSER = ("browser/chrome-headless-shell.exe" if sys.platform == "win32"
+           else "browser/chrome-headless-shell")
 LHCI = "node_modules/@lhci/cli/src/cli.js"
 # The most pages it checks (Lighthouse runs once per page).
 MAX_PAGES = 10
@@ -255,7 +258,7 @@ class _Runner:
         if repo is not None:
             argv += ["--repo", str(repo)]
         env = scanner.env(ctx, CHROME_PATH=str(ctx.install_dir / BROWSER),
-                          PATH=f"{(ctx.install_dir / NODE).parent}:/usr/bin:/bin",
+                          PATH=jail_path((ctx.install_dir / NODE).parent, git=True),
                           LHCI_NO_LIGHTHOUSERC="1")
         ro = [SHIM.parent, *((site,) if site != ctx.workspace else ())]
         import dataclasses
@@ -326,7 +329,8 @@ class _Runner:
                                      "CI's page")
         # Lighthouse CI starts Lighthouse as `node` from PATH: the pinned one, first.
         env = scanner.env(ctx, CHROME_PATH=str(ctx.install_dir / BROWSER),
-                          PATH=f"{(ctx.install_dir / NODE).parent}:/usr/bin:/bin", **account)
+                          PATH=jail_path((ctx.install_dir / NODE).parent, git=True),
+                          **account)
         ro = [SHIM.parent, *((site,) if site != ctx.workspace else ())]
         return scanner.plan(ctx, argv, env, ro=ro, chdir=ctx.scratch)
 

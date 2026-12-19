@@ -164,7 +164,6 @@
  "First start": "Pierwsze uruchomienie",
  "Startup output": "Wyjście uruchamiania",
  "First start may download runtime dependencies and tools. An internet connection is required for those downloads.": "Pierwsze uruchomienie może pobrać zależności środowiska i narzędzia. Do tych pobrań wymagane jest połączenie z internetem.",
- "Python downloads ↗": "Pobieranie Pythona ↗",
  "No startup output yet. Output and errors will appear here when Haskap starts.": "Brak wyjścia uruchamiania. Wyjście i błędy pojawią się tutaj, gdy Haskap wystartuje.",
  "Haskap checks your installation before stopping its backend. If the check fails, the app stays open and nothing is removed. For supported installations, removal runs here without a download or terminal; the app then closes and writes a removal receipt to your home folder.": "Haskap sprawdza instalację przed zatrzymaniem backendu. Jeśli sprawdzenie się nie powiedzie, aplikacja zostaje otwarta i nic nie jest usuwane. W obsługiwanych instalacjach usuwanie odbywa się tutaj, bez pobierania i terminala; aplikacja się wtedy zamyka i zapisuje potwierdzenie usunięcia w twoim folderze domowym.",
  "Removes the application and its selected staged source copies. Your conversations, settings and credentials are kept.": "Usuwa aplikację i jej wybrane, przygotowane kopie źródeł. Twoje rozmowy, ustawienia i dane logowania zostają.",
@@ -266,5 +265,13 @@
  "Also install the Experiments: Crews and voice calls (about {size})": "Zainstaluj też Eksperymenty: Ekipy i rozmowy głosowe (ok. {size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "Praca z osobami, którym ufasz, każda na własnym Haskapie, i rozmowy głosowe w czacie grupowym. Wciąż są dopracowywane. Możesz dodać je później w Ustawieniach, System.",
  "Experiments: Crews and voice calls": "Eksperymenty: Ekipy i rozmowy głosowe",
- "An open-source software factory": "Otwartoźródłowa fabryka oprogramowania"
+ "An open-source software factory": "Otwartoźródłowa fabryka oprogramowania",
+ "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (wersja 1809) lub nowszy albo Windows 11. Uprawnienia administratora nie są potrzebne.",
+ "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64 albo ARM64 z Windows 11. Zainstaluj pasujący pakiet Haskapa.",
+ "Git": "Git",
+ "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). Każde uruchomienie pracuje w kopii git twojego projektu.",
+ "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "Agenci działają we własnej piaskownicy Windows (AppContainer w obiekcie zadania), bez Dockera, WSL ani maszyny wirtualnej. Piaskownica jest sprawdzana przy każdym uruchomieniu; jeśli któreś sprawdzenie się nie powiedzie, polecenia agentów są wyłączone, a czat pozostaje dostępny.",
+ "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Foldery Haskap zawierają znaki, których skrypt poleceń nie może bezpiecznie przekazać, więc terminal logowania nie został otwarty.",
+ "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "Ta kompilacja Haskap nie zawiera środowiska uruchomieniowego Python dla Windows. Natywny Windows wymaga spakowanej aplikacji Haskap. Niczego nie uruchomiono.",
+ "The temporary folder name has characters a command script cannot carry safely.": "Nazwa folderu tymczasowego zawiera znaki, których skrypt poleceń nie może bezpiecznie przekazać."
 }

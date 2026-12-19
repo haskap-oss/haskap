@@ -36,6 +36,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from adapters._shared import scanner
+from adapters._shared.jail_path import jail_path
 from adapters.gitleaks_adapter.runner import asked_formats
 
 RULES = Path(__file__).resolve().parent / "rules"
@@ -273,7 +274,7 @@ class _Runner:
                              "working copy must be a git repository")
         copy = copy_with_git(ws, ctx.scratch / BASELINE_COPY)
         git = host_git.git_binary()
-        env = scanner.env(ctx, PATH=f"{Path(git).parent}:/usr/bin:/bin")
+        env = scanner.env(ctx, PATH=jail_path(Path(git).parent))
         argv = [*head, "."]
         plan = scanner.plan(ctx, argv, env,
                             ro=(*ro, *(Path(r) for r in own_git.read_roots())), chdir=copy)

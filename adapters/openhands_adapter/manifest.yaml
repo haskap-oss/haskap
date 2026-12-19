@@ -107,6 +107,8 @@ sandbox:
 compute:
   local: true
   machine: true
+  # On Windows x64 its terminal is PowerShell (its own WindowsTerminal).
+  platforms: [linux-x64, linux-arm64, darwin-x64, darwin-arm64, windows-x64]
   gpu: none
   memory_mb: 4096
 controls:

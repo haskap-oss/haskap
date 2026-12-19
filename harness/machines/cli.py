@@ -63,6 +63,8 @@ def add_parser(sub) -> None:
                                           "settings"))
     vm.add_argument("--memory-mb", type=int, help="with settings: its memory in MB")
     vm.add_argument("--cpus", type=int, help="with settings: its CPU cores")
+    vm.add_argument("--backend", choices=("auto", "wsl", "qemu"),
+                    help="with settings, on Windows: WSL 2, QEMU, or WSL 2 where it works")
     vm.add_argument("--yes", action="store_true",
                     help="with set-up: download Debian (and on a Mac Haskap's Linux tools) "
                          "without asking")
@@ -148,11 +150,14 @@ def run(args: argparse.Namespace) -> int:
     return 2
 
 
-# `harness machines vm ...`: this Mac's Linux VM (harness.machines.local_vm), or on Linux this
-# PC's (harness.machines.kvm_vm: the same actions; it is set up as a machine of its own).
+# `harness machines vm ...`: this Mac's Linux VM (harness.machines.local_vm), on Windows this
+# PC's (harness.machines.windows_vm: WSL 2 or QEMU; --backend chooses), or on Linux this PC's
+# (harness.machines.kvm_vm: the same actions; it is set up as a machine of its own).
 def _vm(args: argparse.Namespace) -> int:
     if sys.platform == "darwin":
         from harness.machines import local_vm
+    elif sys.platform == "win32":
+        from harness.machines import windows_vm as local_vm
     else:
         from harness.machines import kvm_vm as local_vm
 
@@ -164,7 +169,9 @@ def _vm(args: argparse.Namespace) -> int:
             return 1
         if not args.yes:
             mb = local_vm.download_bytes() // (1024 * 1024)
-            what = "Debian 13" if sys.platform != "darwin" else "Debian 13 and the VM's runner"
+            what = {"darwin": "Debian 13 and the VM's runner",
+                    "win32": "Debian 13 (and QEMU, where WSL 2 is not there)"}.get(
+                        sys.platform, "Debian 13")
             if input(f"Download {what} (about {mb} MB) and set the "
                      "Linux VM up? [y/N] ").strip().lower() not in ("y", "yes"):
                 return 1
@@ -180,7 +187,9 @@ def _vm(args: argparse.Namespace) -> int:
         return 0
     elif act == "settings":
         local_vm.save_settings({k: v for k, v in (("memory_mb", args.memory_mb),
-                                                   ("cpus", args.cpus)) if v is not None})
+                                                   ("cpus", args.cpus),
+                                                   ("backend", getattr(args, "backend", None)))
+                                if v is not None})
     st = local_vm.status()
     print(f"{st['label']}: {st['state']} -- {st['detail']} "
           f"({st['settings']['memory_mb']} MB, {st['settings']['cpus']} cores)")

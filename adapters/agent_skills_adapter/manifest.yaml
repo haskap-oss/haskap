@@ -78,7 +78,25 @@ install:
       unpack: tar.xz
       to: node
       strip: 1
+    # Windows x64: nodejs.org's zip of the same release (sha256 from its SHASUMS256.txt),
+    # unpacked into node/bin, so node/bin/node is node.exe there (its MCP server's command,
+    # packs.mcp_servers) and npm is node/bin/node_modules/npm. Node's own npm and npx launchers
+    # (sh, .cmd and PowerShell scripts) are left out: a host runs npm-cli.js and Haskap's npx
+    # through programs of their names (broker._windows_tool_programs), so a shell's `npx` is
+    # never npm's own; corepack and the setup scripts too.
+    windows-x64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+      sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+      size: 37618919
+      unpack: zip
+      to: node/bin
+      strip: 1
+      skip: ["*/*.ps1", "*/corepack*", "*/install_tools.bat", "*/nodevars.bat",
+             "*/node_modules/corepack/*", node-v24.21.0-win-x64/npm, node-v24.21.0-win-x64/npx,
+             node-v24.21.0-win-x64/npm.cmd, node-v24.21.0-win-x64/npx.cmd]
   program: node/bin/node
+  programs:
+    windows-x64: node/bin/node.exe
   # @axe-core/cli 4.13.0, pa11y 9.1.1 and chrome-devtools-mcp 1.16.0 with what they need
   # (package.json beside it), npm ci on the pinned Node, into node-packages/.
   node_packages: package-lock.json
@@ -124,6 +142,25 @@ install:
       - {url: https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.4/mac-arm64/chromedriver-mac-arm64.zip,
          sha256: 979e8b931c87894c5fed0e708f481666a30950531115c261b80bd906fcab7397,
          size: 9387647, unpack: zip, to: chromedriver, strip: 1}
+    # Windows x64: the same pins' win64 builds (the Chrome Headless Shell zip is the other
+    # entries' pin: the same file and sha256; ChromeDriver's sha256 of the file whose md5
+    # Google's storage records), and the POSIX shell its audit script (audit-a11y.sh, bash) and
+    # its Chrome (bin/chrome, sh) run in, which Windows does not have: busybox-w32, the build
+    # Haskap pins for its workspace's shell (config/toolchains.yaml's busybox: the same file and
+    # sha256), named bash.exe, which runs as its POSIX shell (`bash audit-a11y.sh`).
+    windows-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
+        sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
+        size: 123826519
+        unpack: zip
+        to: browser
+        strip: 1
+      - {url: https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.4/win64/chromedriver-win64.zip,
+         sha256: 1aa7e603373f907850f28ef58a5c37eeaa1a1954888a056c195a7889563e4a31,
+         size: 11712248, unpack: zip, to: chromedriver, strip: 1}
+      - {url: https://frippery.org/files/busybox/busybox-w64-FRP-6354-g5f09fb446.exe,
+         sha256: 95343c871869cc0ab57ecec26b2f9af0370eb9c954f7e5ddd017163e4e0d09a0,
+         size: 707072, unpack: file, to: shell/bash.exe}
   # Haskap's npx (shim/npx.mjs) and its Chrome without Chrome's own sandbox
   # (shim/chrome-no-sandbox), written into the installation by the pinned Node from the base64
   # below (no network, no adapter files; tests/entries/test_engineering_packs.py checks each is
@@ -136,7 +173,7 @@ install:
         steps:
           - [node, "-e", 'const fs=require("node:fs"),p=require("node:path");const o=process.argv[1];fs.mkdirSync(p.dirname(o),{recursive:true});fs.writeFileSync(o,Buffer.from(process.argv[2],"base64"));fs.chmodSync(o,0o755);',
              "{install}/bin/npx",
-             "IyEvdXNyL2Jpbi9lbnYgbm9kZQovLyBIYXNrYXAncyBucHggZm9yIEFnZW50IFNraWxsczogaXRzIGFjY2Vzc2liaWxpdHkgYXVkaXQgKHNraWxscy9hY2Nlc3NpYmlsaXR5LWVuZ2luZWVyaW5nLwovLyBzY3JpcHRzL2F1ZGl0LWExMXkuc2gpIHJ1bnMgYG5weCAtLXllcyBAYXhlLWNvcmUvY2xpQDQuMTMuMCAuLi5gIGFuZCBgbnB4IC0teWVzIHBhMTF5QDkuMS4xIC4uLmAsCi8vIGFuZCBpdHMgYnJvd3NlciB0ZXN0aW5nIHNraWxsIG5hbWVzIGBucHggLXkgY2hyb21lLWRldnRvb2xzLW1jcEBsYXRlc3RgOiBlYWNoIG9mIHRob3NlIHJ1bnMgdGhlCi8vIGNvcHkgcGlubmVkIGluIHRoaXMgaW5zdGFsbGF0aW9uIChub2RlLXBhY2thZ2VzLywgYnkgdGhlIGxvY2tmaWxlJ3MgaW50ZWdyaXR5IGhhc2hlcyksIG9mZmxpbmUuCi8vIEFueXRoaW5nIGVsc2UgaXMgbnBtJ3Mgb3duIG5weCwgdW5jaGFuZ2VkLiBTZWxmLWxvY2F0aW5nOiA8aW5zdGFsbD4vYmluL25weCAtPiA8aW5zdGFsbD4uCmltcG9ydCB7IHJlYWxwYXRoU3luYyB9IGZyb20gIm5vZGU6ZnMiOwppbXBvcnQgeyBkaXJuYW1lLCBqb2luIH0gZnJvbSAibm9kZTpwYXRoIjsKaW1wb3J0IHsgc3Bhd25TeW5jIH0gZnJvbSAibm9kZTpjaGlsZF9wcm9jZXNzIjsKCmNvbnN0IHJvb3QgPSBkaXJuYW1lKGRpcm5hbWUocmVhbHBhdGhTeW5jKHByb2Nlc3MuYXJndlsxXSkpKTsKY29uc3QgbW9kdWxlcyA9IGpvaW4ocm9vdCwgIm5vZGUtcGFja2FnZXMiLCAibm9kZV9tb2R1bGVzIik7Ci8vIG5hbWU6IFt0aGUgcGlubmVkIHZlcnNpb24sIGl0cyBwcm9ncmFtIGluIG5vZGUtcGFja2FnZXMvbm9kZV9tb2R1bGVzXS4KY29uc3QgUElOTkVEID0gewogICJAYXhlLWNvcmUvY2xpIjogWyI0LjEzLjAiLCAiQGF4ZS1jb3JlL2NsaS9kaXN0L3NyYy9iaW4vY2xpLmpzIl0sCiAgInBhMTF5IjogWyI5LjEuMSIsICJwYTExeS9iaW4vcGExMXkuanMiXSwKICAiY2hyb21lLWRldnRvb2xzLW1jcCI6IFsiMS4xNi4wIiwKICAgICJjaHJvbWUtZGV2dG9vbHMtbWNwL291dC9EZWZhdWx0L2dlbi9zcmMvYmluL2Nocm9tZS1kZXZ0b29scy1tY3AuanMiXSwKfTsKY29uc3QgYXJndiA9IHByb2Nlc3MuYXJndi5zbGljZSgyKTsKLy8gbnB4J3MgZmxhZ3MgdGhhdCB0YWtlIG5vIHZhbHVlOyB3aXRoIC0tcGFja2FnZSwgLXAgb3IgLS1jYWxsICgtYykgaXQgaXMgbnBtJ3Mgb3duIG5weC4KY29uc3QgZmxhZ3MgPSBuZXcgU2V0KFsiLXkiLCAiLS15ZXMiLCAiLS1ubyIsICItcSIsICItLXF1aWV0IiwgIi0tcHJlZmVyLW9mZmxpbmUiLCAiLS1vZmZsaW5lIiwKICAiLS1pZ25vcmUtZXhpc3RpbmciLCAiLS1pbnN0YWxsLWxpbmtzIl0pOwpsZXQgaSA9IDA7CmxldCBvd24gPSBmYWxzZTsKd2hpbGUgKGkgPCBhcmd2Lmxlbmd0aCkgewogIGNvbnN0IGEgPSBhcmd2W2ldOwogIGlmIChhID09PSAiLS0iKSB7IGkrKzsgYnJlYWs7IH0KICBpZiAoWyItcCIsICItLXBhY2thZ2UiLCAiLWMiLCAiLS1jYWxsIl0uaW5jbHVkZXMoYS5zcGxpdCgiPSIpWzBdKSkgeyBvd24gPSB0cnVlOyBicmVhazsgfQogIGlmIChmbGFncy5oYXMoYSkgfHwgYS5zdGFydHNXaXRoKCItLSIpKSB7IGkrKzsgY29udGludWU7IH0KICBicmVhazsKfQpjb25zdCBzcGVjID0gb3duID8gIiIgOiAoYXJndltpXSB8fCAiIik7CmNvbnN0IGF0ID0gc3BlYy5sYXN0SW5kZXhPZigiQCIpOwpjb25zdCBuYW1lID0gYXQgPiAwID8gc3BlYy5zbGljZSgwLCBhdCkgOiBzcGVjOwpjb25zdCB2ZXJzaW9uID0gYXQgPiAwID8gc3BlYy5zbGljZShhdCArIDEpIDogIiI7CmNvbnN0IHBpbm5lZCA9IFBJTk5FRFtuYW1lXTsKbGV0IHI7CmlmIChwaW5uZWQgJiYgWyIiLCAibGF0ZXN0IiwgcGlubmVkWzBdXS5pbmNsdWRlcyh2ZXJzaW9uKSkgewogIHIgPSBzcGF3blN5bmMocHJvY2Vzcy5leGVjUGF0aCwgW2pvaW4obW9kdWxlcywgcGlubmVkWzFdKSwgLi4uYXJndi5zbGljZShpICsgMSldLAogICAgeyBzdGRpbzogImluaGVyaXQiIH0pOwp9IGVsc2UgewogIHIgPSBzcGF3blN5bmMocHJvY2Vzcy5leGVjUGF0aCwKICAgIFtqb2luKHJvb3QsICJub2RlIiwgImxpYiIsICJub2RlX21vZHVsZXMiLCAibnBtIiwgImJpbiIsICJucHgtY2xpLmpzIiksIC4uLmFyZ3ZdLAogICAgeyBzdGRpbzogImluaGVyaXQiIH0pOwp9CnByb2Nlc3MuZXhpdChyLnN0YXR1cyA9PT0gbnVsbCA/IDEgOiByLnN0YXR1cyk7Cg=="]
+             "IyEvdXNyL2Jpbi9lbnYgbm9kZQovLyBIYXNrYXAncyBucHggZm9yIEFnZW50IFNraWxsczogaXRzIGFjY2Vzc2liaWxpdHkgYXVkaXQgKHNraWxscy9hY2Nlc3NpYmlsaXR5LWVuZ2luZWVyaW5nLwovLyBzY3JpcHRzL2F1ZGl0LWExMXkuc2gpIHJ1bnMgYG5weCAtLXllcyBAYXhlLWNvcmUvY2xpQDQuMTMuMCAuLi5gIGFuZCBgbnB4IC0teWVzIHBhMTF5QDkuMS4xIC4uLmAsCi8vIGFuZCBpdHMgYnJvd3NlciB0ZXN0aW5nIHNraWxsIG5hbWVzIGBucHggLXkgY2hyb21lLWRldnRvb2xzLW1jcEBsYXRlc3RgOiBlYWNoIG9mIHRob3NlIHJ1bnMgdGhlCi8vIGNvcHkgcGlubmVkIGluIHRoaXMgaW5zdGFsbGF0aW9uIChub2RlLXBhY2thZ2VzLywgYnkgdGhlIGxvY2tmaWxlJ3MgaW50ZWdyaXR5IGhhc2hlcyksIG9mZmxpbmUuCi8vIEFueXRoaW5nIGVsc2UgaXMgbnBtJ3Mgb3duIG5weCwgdW5jaGFuZ2VkIChpbiBub2RlL2xpYi9ub2RlX21vZHVsZXMsIG9yIG9uIFdpbmRvd3MsIHdoZXJlIE5vZGUncwovLyB6aXAgaXMgdW5wYWNrZWQgaW50byBub2RlL2Jpbiwgbm9kZS9iaW4vbm9kZV9tb2R1bGVzKS4gU2VsZi1sb2NhdGluZzogPGluc3RhbGw+L2Jpbi9ucHggLT4KLy8gPGluc3RhbGw+LgppbXBvcnQgeyByZWFscGF0aFN5bmMgfSBmcm9tICJub2RlOmZzIjsKaW1wb3J0IHsgZGlybmFtZSwgam9pbiB9IGZyb20gIm5vZGU6cGF0aCI7CmltcG9ydCB7IHNwYXduU3luYyB9IGZyb20gIm5vZGU6Y2hpbGRfcHJvY2VzcyI7Cgpjb25zdCByb290ID0gZGlybmFtZShkaXJuYW1lKHJlYWxwYXRoU3luYyhwcm9jZXNzLmFyZ3ZbMV0pKSk7CmNvbnN0IG1vZHVsZXMgPSBqb2luKHJvb3QsICJub2RlLXBhY2thZ2VzIiwgIm5vZGVfbW9kdWxlcyIpOwovLyBuYW1lOiBbdGhlIHBpbm5lZCB2ZXJzaW9uLCBpdHMgcHJvZ3JhbSBpbiBub2RlLXBhY2thZ2VzL25vZGVfbW9kdWxlc10uCmNvbnN0IFBJTk5FRCA9IHsKICAiQGF4ZS1jb3JlL2NsaSI6IFsiNC4xMy4wIiwgIkBheGUtY29yZS9jbGkvZGlzdC9zcmMvYmluL2NsaS5qcyJdLAogICJwYTExeSI6IFsiOS4xLjEiLCAicGExMXkvYmluL3BhMTF5LmpzIl0sCiAgImNocm9tZS1kZXZ0b29scy1tY3AiOiBbIjEuMTYuMCIsCiAgICAiY2hyb21lLWRldnRvb2xzLW1jcC9vdXQvRGVmYXVsdC9nZW4vc3JjL2Jpbi9jaHJvbWUtZGV2dG9vbHMtbWNwLmpzIl0sCn07CmNvbnN0IGFyZ3YgPSBwcm9jZXNzLmFyZ3Yuc2xpY2UoMik7Ci8vIG5weCdzIGZsYWdzIHRoYXQgdGFrZSBubyB2YWx1ZTsgd2l0aCAtLXBhY2thZ2UsIC1wIG9yIC0tY2FsbCAoLWMpIGl0IGlzIG5wbSdzIG93biBucHguCmNvbnN0IGZsYWdzID0gbmV3IFNldChbIi15IiwgIi0teWVzIiwgIi0tbm8iLCAiLXEiLCAiLS1xdWlldCIsICItLXByZWZlci1vZmZsaW5lIiwgIi0tb2ZmbGluZSIsCiAgIi0taWdub3JlLWV4aXN0aW5nIiwgIi0taW5zdGFsbC1saW5rcyJdKTsKbGV0IGkgPSAwOwpsZXQgb3duID0gZmFsc2U7CndoaWxlIChpIDwgYXJndi5sZW5ndGgpIHsKICBjb25zdCBhID0gYXJndltpXTsKICBpZiAoYSA9PT0gIi0tIikgeyBpKys7IGJyZWFrOyB9CiAgaWYgKFsiLXAiLCAiLS1wYWNrYWdlIiwgIi1jIiwgIi0tY2FsbCJdLmluY2x1ZGVzKGEuc3BsaXQoIj0iKVswXSkpIHsgb3duID0gdHJ1ZTsgYnJlYWs7IH0KICBpZiAoZmxhZ3MuaGFzKGEpIHx8IGEuc3RhcnRzV2l0aCgiLS0iKSkgeyBpKys7IGNvbnRpbnVlOyB9CiAgYnJlYWs7Cn0KY29uc3Qgc3BlYyA9IG93biA/ICIiIDogKGFyZ3ZbaV0gfHwgIiIpOwpjb25zdCBhdCA9IHNwZWMubGFzdEluZGV4T2YoIkAiKTsKY29uc3QgbmFtZSA9IGF0ID4gMCA/IHNwZWMuc2xpY2UoMCwgYXQpIDogc3BlYzsKY29uc3QgdmVyc2lvbiA9IGF0ID4gMCA/IHNwZWMuc2xpY2UoYXQgKyAxKSA6ICIiOwpjb25zdCBwaW5uZWQgPSBQSU5ORURbbmFtZV07CmxldCByOwppZiAocGlubmVkICYmIFsiIiwgImxhdGVzdCIsIHBpbm5lZFswXV0uaW5jbHVkZXModmVyc2lvbikpIHsKICByID0gc3Bhd25TeW5jKHByb2Nlc3MuZXhlY1BhdGgsIFtqb2luKG1vZHVsZXMsIHBpbm5lZFsxXSksIC4uLmFyZ3Yuc2xpY2UoaSArIDEpXSwKICAgIHsgc3RkaW86ICJpbmhlcml0IiB9KTsKfSBlbHNlIHsKICBjb25zdCBucG0gPSBwcm9jZXNzLnBsYXRmb3JtID09PSAid2luMzIiID8gam9pbihyb290LCAibm9kZSIsICJiaW4iLCAibm9kZV9tb2R1bGVzIiwgIm5wbSIpCiAgICA6IGpvaW4ocm9vdCwgIm5vZGUiLCAibGliIiwgIm5vZGVfbW9kdWxlcyIsICJucG0iKTsKICByID0gc3Bhd25TeW5jKHByb2Nlc3MuZXhlY1BhdGgsIFtqb2luKG5wbSwgImJpbiIsICJucHgtY2xpLmpzIiksIC4uLmFyZ3ZdLAogICAgeyBzdGRpbzogImluaGVyaXQiIH0pOwp9CnByb2Nlc3MuZXhpdChyLnN0YXR1cyA9PT0gbnVsbCA/IDEgOiByLnN0YXR1cyk7Cg=="]
           - [node, "-e", 'const fs=require("node:fs"),p=require("node:path");const o=process.argv[1];fs.mkdirSync(p.dirname(o),{recursive:true});fs.writeFileSync(o,Buffer.from(process.argv[2],"base64"));fs.chmodSync(o,0o755);',
              "{install}/bin/chrome",
              "IyEvYmluL3NoCiMgSGFza2FwJ3MgQ2hyb21lIGZvciBBZ2VudCBTa2lsbHMnIGF1ZGl0IGFuZCBicm93c2VyIHRlc3RzOiB0aGUgcGlubmVkIENocm9tZSBIZWFkbGVzcyBTaGVsbAojIGJlc2lkZSB0aGlzIGZpbGUncyBmb2xkZXIsIHdpdGhvdXQgQ2hyb21lJ3Mgb3duIHNhbmRib3gsIHdoaWNoIGNhbm5vdCBzdGFydCBpbnNpZGUgSGFza2FwJ3MKIyBqYWlsICh0aGUgamFpbCBpcyBpdHMgc2FuZGJveCksIGFzIHRoZSBvdGhlciBlbnRyaWVzIHN0YXJ0IGl0LiBTZWxmLWxvY2F0aW5nOgojIDxpbnN0YWxsPi9iaW4vY2hyb21lIC0+IDxpbnN0YWxsPi9icm93c2VyL2Nocm9tZS1oZWFkbGVzcy1zaGVsbC4KaGVyZT0kKGRpcm5hbWUgIiQocmVhZGxpbmsgLWYgIiQwIikiKQpleGVjICIkaGVyZS8uLi9icm93c2VyL2Nocm9tZS1oZWFkbGVzcy1zaGVsbCIgLS1uby1zYW5kYm94ICIkQCIK"]
@@ -144,19 +181,29 @@ install:
     linux-arm64: *shims
     darwin-arm64: *shims
     darwin-x64: *shims
+    # (On Windows the same files: a host runs each through a program of its tool's name, on
+    # its #! line's interpreter, Node and BusyBox's sh: broker._windows_tool_programs.)
+    windows-x64: *shims
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
   # One brief for every entry point, naming the command each starts ({entry_point}).
   brief: brief.md
   tools:
-    node: node/bin/node
-    npm: node/lib/node_modules/npm/bin/npm-cli.js
     npx: bin/npx
     axe: node-packages/node_modules/@axe-core/cli/dist/src/bin/cli.js
     pa11y: node-packages/node_modules/pa11y/bin/pa11y.js
     chrome: bin/chrome
-    chromedriver: chromedriver/chromedriver
+  # Each its Windows build on Windows (node.exe, chromedriver.exe; npm's own npm-cli.js where
+  # Node's zip puts it), with the POSIX shell its audit script runs in there.
+  platform_tools:
+    linux-x64: &unix_tools {node: node/bin/node, npm: node/lib/node_modules/npm/bin/npm-cli.js,
+                            chromedriver: chromedriver/chromedriver}
+    linux-arm64: *unix_tools
+    darwin-x64: *unix_tools
+    darwin-arm64: *unix_tools
+    windows-x64: {node: node/bin/node.exe, npm: node/bin/node_modules/npm/bin/npm-cli.js,
+                  chromedriver: chromedriver/chromedriver.exe, bash: shell/bash.exe}
   # Its programs' own settings: axe's ChromeDriver and Chrome, pa11y's Chrome, and no
   # statistics, update checks or downloads of theirs (Selenium Manager's, Puppeteer's, npm's).
   env:
@@ -171,12 +218,15 @@ pack:
     NPM_CONFIG_UPDATE_NOTIFIER: "false"
     NPM_CONFIG_FUND: "false"
   # Google's Chrome DevTools MCP server (browser-testing-with-devtools), on the pinned Chrome in
-  # its host's jail: an isolated profile, headless, no usage statistics or CrUX lookups.
+  # its host's jail: an isolated profile, headless, no usage statistics or CrUX lookups. The
+  # Chrome Headless Shell itself, started without Chrome's own sandbox as bin/chrome starts it
+  # (on Windows its .exe: packs.mcp_servers; a script is no program Puppeteer can start there).
   mcp:
     chrome-devtools:
       command: node/bin/node
       args: ["{install}/node-packages/node_modules/chrome-devtools-mcp/out/Default/gen/src/bin/chrome-devtools-mcp.js",
-             "--executablePath={install}/bin/chrome", "--headless", "--isolated",
+             "--executablePath={install}/browser/chrome-headless-shell",
+             "--chromeArg=--no-sandbox", "--headless", "--isolated",
              "--no-usage-statistics", "--no-performance-crux"]
       env:
         CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS: "1"

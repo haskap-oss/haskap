@@ -33,10 +33,12 @@ import hashlib
 import importlib.util
 import json
 import re
-import shutil
+import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+
+from harness.runtime import file_lock
 
 # The reference executor's files, copied into the node's folder for the jail (paths from
 # the checkout's root); nothing else of Haskap's is.
@@ -47,7 +49,7 @@ RUNTIME_FILES = ("harness/extract/__init__.py", "harness/extract/agentspec.py",
 # executor adds (paths from the checkout's root).
 RESPONSES = "openai-responses"
 RESPONSES_FILES = ("harness/extract/responses_agent.py", "harness/extract/responses_standin.py",
-                   "harness/extract/code_mode.py")
+                   "harness/extract/code_mode.py", "harness/runtime/windows_terminal.py")
 # The pure-Python libraries the reference executor imports, staged (their .py files only,
 # from Haskap's own pinned environment, requirements.lock) under lib/ for an agent run on
 # the system's python3 (a Responses agent: its entry has no Python environment).
@@ -58,6 +60,9 @@ RECORD = "record"
 RECORD_FILE = "trajectory.json"
 MAIN = Path(__file__).with_name("extracted_injail.py")
 MAIN_NAME = "hx_extracted.py"
+# Windows: the variable the proxy's address is read from, as the jail puts the way out's real port
+# in its environment and never in a file (extracted_injail.address).
+BASE_ENV = "HASKAP_EXTRACTED_BASE"
 # The node folder's subfolder holding what is staged for the jail (bound read-only).
 STAGED = "agent"
 # The words the credit gives for where an unmodified extraction's prompts come from.
@@ -360,7 +365,7 @@ def staged_hashes(agent: Agent) -> dict[str, str]:
 # Errors: ValueError when the spec changed since it was read.
 def stage(dest: Path, agent: Agent) -> dict[str, str]:
     if dest.exists():
-        shutil.rmtree(dest)
+        file_lock.rmtree(dest)
     out: dict[str, str] = {}
     for rel, data in staged_files(agent).items():
         p = dest / rel
@@ -380,6 +385,14 @@ def _protocol(model: str) -> str:
     return wire.protocol_of(a.id) if a is not None else wire.OPENAI_CHAT
 
 
+# Returns: The address of the run's proxy as the staged request names it: itself, or on Windows the
+#   variable that holds it (BASE_ENV).
+def _base(ctx) -> str:
+    from adapters._shared import model_env
+
+    return "{env:" + BASE_ENV + "}" if sys.platform == "win32" else model_env.base_url(ctx)
+
+
 class Runner:
     """The entry Runner of one run of an extracted agent (see the module's purpose)."""
 
@@ -397,6 +410,7 @@ class Runner:
     #   pinned binary is missing (for a Responses agent), the task is missing or a setting
     #   is refused.
     def prepare(self, ctx):
+        from harness.entries import install
         from harness.entries import run as entry_run
         from harness.paths import harness_root
 
@@ -411,11 +425,13 @@ class Runner:
             from harness.entries import broker
 
             try:
-                python = Path(broker._system_python())
+                # (On Windows its name alone: the jail runs Haskap's own interpreter for it.)
+                python = "/usr/bin/python3" if sys.platform == "win32" \
+                    else broker._system_python()
             except broker.Refused as exc:
                 raise ValueError(str(exc)) from exc
         else:
-            python = Path(ctx.install_dir) / "venv" / "bin" / "python"
+            python = install.venv_python(Path(ctx.install_dir) / "venv")
             if not python.exists():
                 raise ValueError(f"{ctx.entry.manifest.name}'s installation has no Python "
                                  "environment for its extracted agent")
@@ -436,8 +452,13 @@ class Runner:
             request.update(self._litellm(ctx))
         (staged / "request.json").write_text(json.dumps(request, indent=1), encoding="utf-8")
         ro = tuple(dict.fromkeys((*plan.ro, staged, shared)))
+        env = plan.env
+        if sys.platform == "win32":
+            from adapters._shared import model_env
+
+            env = {**env, BASE_ENV: model_env.base_url(ctx)}
         return replace(plan, argv=(str(python), "-I", str(staged / MAIN_NAME), str(staged)),
-                       ro=ro, rw=rw)
+                       ro=ro, rw=rw, env=env)
 
     # Returns: A LiteLLM agent's part of the request: its settings, its client (LiteLLM to
     #   the run's proxy) and its trajectory output.
@@ -448,7 +469,7 @@ class Runner:
         return {"settings": {**self.settings, "cwd": str(ctx.workspace)},
                 "client": {"kind": "litellm",
                            "model": model_env.litellm_model(ctx, _protocol(ctx.model)),
-                           "api_base": model_env.base_url(ctx),
+                           "api_base": _base(ctx),
                            "cache_control": list(cache_control_words(self.agent.doc))},
                 "trajectory": str(Path(ctx.outputs_dir) / traj)}
 
@@ -459,7 +480,6 @@ class Runner:
     #   key is read from), and where its summary goes (the entry's summary output).
     # Errors: ValueError when the pinned binary is not installed.
     def _responses(self, ctx, plan) -> dict:
-        from adapters._shared import model_env
         from harness.runtime import toolchains
 
         declared = self.agent.meta.get("settings") or {}
@@ -477,12 +497,13 @@ class Runner:
         settings = {"model": ctx.model, "cwd": str(ctx.workspace), "codex_home": home}
         if binary is not None:
             settings["apply_patch_program"] = str(binary)
-            settings["code_mode_host_program"] = str(binary.parent / "codex-code-mode-host")
+            settings["code_mode_host_program"] = str(
+                binary.with_name("codex-code-mode-host" + binary.suffix))
         summary = next((o for o in getattr(ctx.entry_point, "outputs", ()) or ()
                         if o.name == "summary" and o.kind == "document" and o.glob), None)
         return {"settings": settings,
                 "client": {"kind": "responses",
-                           "url": model_env.base_url(ctx) + "/responses",
+                           "url": _base(ctx) + "/responses",
                            "key_env": key_env},
                 "last_message": (str(Path(ctx.outputs_dir) / summary.glob)
                                  if summary is not None else "")}

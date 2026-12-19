@@ -23,6 +23,6 @@ def add(tickets_root: Path | str, name: str, data: bytes, at: str = "") -> dict:
         rec = attachments.index_file(Path(tickets_root), name, src, {})
     if at:
         f = attachments.root_of(Path(tickets_root)) / rec["id"] / "record.json"
-        rec = {**json.loads(f.read_text()), "uploaded": at}
-        f.write_text(json.dumps(rec))
+        rec = {**json.loads(f.read_text(encoding="utf-8")), "uploaded": at}
+        f.write_text(json.dumps(rec), encoding="utf-8")
     return rec

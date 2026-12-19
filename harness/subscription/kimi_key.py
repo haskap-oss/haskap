@@ -18,11 +18,11 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import os
 from pathlib import Path
 
 from harness.paths import kimi_code_key_account_path
+from harness.runtime import file_lock
 
 ROUTE = "kimi-code"
 
@@ -48,13 +48,13 @@ def _lock_path() -> Path:
 def _locked():
     p = _lock_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "a") as fh:
+    with open(p, "a", encoding="utf-8") as fh:
         os.chmod(p, 0o600)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # The stored record, or {} when missing or unreadable (provider_keys._read_json).

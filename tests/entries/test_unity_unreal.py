@@ -21,6 +21,8 @@
 from __future__ import annotations
 
 import os
+import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -36,6 +38,12 @@ from harness.entries import (
     registry,
     upstream,
 )
+
+LINUX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason=(
+    "The Unity CLI's Linux form, and the game-dev packs given it there (its Windows form: "
+    "test_windows_vendor_packs.py); Unreal Engine's Windows engine is checked by the WINDOWS_ONLY "
+    "tests"))
+WINDOWS_ONLY = pytest.mark.skipif(sys.platform != "win32", reason="an Unreal Engine for Windows")
 
 UNITY, UNREAL = "unity-cli", "unreal-engine"
 UNITY_TERMS = "https://unity.com/legal/terms-of-service"
@@ -74,7 +82,7 @@ def _engine(root: Path) -> Path:
     for rel in ("Engine/Binaries/Linux/UnrealEditor-Cmd", "Engine/Binaries/Linux/UnrealEditor",
                 "Engine/Build/BatchFiles/RunUAT.sh"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text(f"#!/bin/sh\necho stand-in {Path(rel).name} \"$@\"\n")
+        (root / rel).write_text(f"#!/bin/sh\necho stand-in {Path(rel).name} \"$@\"\n", encoding="utf-8")
         (root / rel).chmod(0o755)
     (root / "Engine" / "Saved").mkdir()
     return root
@@ -84,7 +92,7 @@ def _engine(root: Path) -> Path:
 def _editors(root: Path) -> Path:
     ed = root / "6000.3.7f1" / "Editor" / "Unity"
     ed.parent.mkdir(parents=True)
-    ed.write_text("#!/bin/sh\n")
+    ed.write_text("#!/bin/sh\n", encoding="utf-8")
     ed.chmod(0o755)
     return root
 
@@ -116,12 +124,12 @@ def test_the_entries_are_non_free_under_their_vendors_terms():
     assert _e(UNITY).manifest.upstream.licence_files == ("TERMS.txt",)
     unity_text = _e(UNITY).source_dir / "TERMS.txt"
     if unity_text.is_file():
-        text = unity_text.read_text()
+        text = unity_text.read_text(encoding="utf-8")
         assert text.startswith("Last updated: November 16, 2026\n")
         assert "Authorized Agentic Access" in text and "(ff) Access, invoke, query" in text
     unreal_text = _e(UNREAL).source_dir / "TERMS.txt"
     if unreal_text.is_file():
-        text = unreal_text.read_text()
+        text = unreal_text.read_text(encoding="utf-8")
         assert text.startswith("This Unreal Engine End User License Agreement")
         assert "prompt-based input where the Generative AI Program trains" in text
 
@@ -143,7 +151,10 @@ def test_an_html_terms_extract_takes_one_elements_text():
 
 def test_the_unity_cli_is_pinned_and_drives_unity_only_through_itself():
     m = _e(UNITY).manifest
-    assert set(m.install.release) == {"linux-x64", "linux-arm64"}
+    # (Windows' build is pinned too, by Unity's own sha256: tests/entries/
+    # test_windows_vendor_packs.py checks its form there.)
+    assert set(m.install.release) == {"linux-x64", "linux-arm64", "windows-x64"}
+    assert m.compute.platforms == ("linux-x64", "linux-arm64", "windows-x64")
     x64 = m.install.release["linux-x64"]
     assert x64.url == "https://public-cdn.cloud.unity3d.com/hub/prod/cli/1.1.0/unity-linux-x64"
     assert x64.sha256 == "780c785eda7479eed2edb8d151c490bf33b540ebb08972965e8d48263bb68ab0"
@@ -154,9 +165,9 @@ def test_the_unity_cli_is_pinned_and_drives_unity_only_through_itself():
     # Its editors are the person's own, never on the PATH: the agent goes through `unity`.
     prog = _prog(UNITY)
     assert prog.account == "unity-editors" and prog.field == "UNITY_EDITORS_FOLDER"
-    assert prog.bin == () and prog.marks == ("*/Editor/Unity",)
+    assert prog.bin == () and prog.marks == ("*/Editor/Unity", "*/Editor/Unity.exe")
     assert not accounts.ACCOUNTS["unity-editors"].fields[0].secret
-    brief = (_e(UNITY).adapter_dir / "brief.md").read_text()
+    brief = (_e(UNITY).adapter_dir / "brief.md").read_text(encoding="utf-8")
     assert "Never start the editor program yourself" in brief and "--editor-path" in brief
     acct = m.pack.account
     assert ".config/unity3d" in acct.home and ".local/share/unity3d" in acct.home
@@ -183,11 +194,12 @@ def _build(inst: Path, unity: str) -> None:
 
     [build] = _e(UNITY).manifest.install.builds["linux-x64"]
     (inst / "unity-cli").mkdir(parents=True)
-    (inst / "unity-cli" / "unity").write_text(unity)
+    (inst / "unity-cli" / "unity").write_text(unity, encoding="utf-8")
     subprocess.run(["sh", "-c", build.steps[0][2].replace("{install}", str(inst))],
                    cwd=inst / "unity-cli", check=True)
 
 
+@LINUX_ONLY
 def test_the_unity_sign_in_offers_the_browser_a_service_account_a_serial_or_personal(tmp_path):
     import subprocess
 
@@ -218,7 +230,7 @@ def test_the_unity_sign_in_offers_the_browser_a_service_account_a_serial_or_pers
         # Unity Personal's terms are accepted only by the person's own yes.
         assert ("--accept-eula" in out) == answers.endswith("yes\n"), (answers, out)
     # Its secret prompts are hidden in the guided terminal (they say "password").
-    script = (inst / "bin" / "unity-signin").read_text()
+    script = (inst / "bin" / "unity-signin").read_text(encoding="utf-8")
     assert "secret key (password)" in script and "serial (password)" in script
 
 
@@ -263,6 +275,7 @@ else:
 # the person's yes to its terms.
 @pytest.mark.skipif(not __import__("tests.entries.test_run_entry", fromlist=["_bwrap_works"])
                     ._bwrap_works(), reason="bubblewrap cannot start a sandbox here")
+@LINUX_ONLY
 def test_the_browser_sign_in_reaches_its_callback_from_the_sandbox(tmp_path, monkeypatch):
     import json
     import time
@@ -307,7 +320,7 @@ def test_the_browser_sign_in_reaches_its_callback_from_the_sandbox(tmp_path, mon
         assert v["state"] == "ended" and v["signed_in"] is True, v
         assert "unity license activate --personal --accept-eula" in "\n".join(v["lines"])
         store = vendor_signins.folder(UNITY) / "home" / ".local" / "share" / "unity-keyring"
-        saved = json.loads((store / "credentials.json").read_text())
+        saved = json.loads((store / "credentials.json").read_text(encoding="utf-8"))
         assert saved["code"] == "c0de" and saved["keyring"] == [-1, 38]
     finally:
         for s in list(sessions._SESSIONS.values()):
@@ -336,6 +349,7 @@ else:
 # before it, nothing there is not.
 @pytest.mark.skipif(not __import__("tests.entries.test_run_entry", fromlist=["_bwrap_works"])
                     ._bwrap_works(), reason="bubblewrap cannot start a sandbox here")
+@LINUX_ONLY
 def test_a_serial_activated_alone_is_signed_in(tmp_path, monkeypatch):
     import time
 
@@ -347,7 +361,7 @@ def test_a_serial_activated_alone_is_signed_in(tmp_path, monkeypatch):
     monkeypatch.setattr(install, "installed", lambda e: inst)
     e = _e(UNITY)
     acct = e.manifest.pack.account
-    assert acct.state_also == ("home/.local/share/unity3d/Unity/Unity_lic.ulf",)
+    assert "home/.local/share/unity3d/Unity/Unity_lic.ulf" in acct.state_also
     assert ".local/share/unity3d" in acct.home
     sessions._SESSIONS.clear()
 
@@ -379,6 +393,7 @@ def test_a_serial_activated_alone_is_signed_in(tmp_path, monkeypatch):
         sessions._SESSIONS.clear()
 
 
+@LINUX_ONLY
 def test_an_own_program_folder_is_checked(tmp_path, monkeypatch):
     prog = _prog(UNREAL)
     eng = _engine(tmp_path / "UE")
@@ -393,7 +408,7 @@ def test_an_own_program_folder_is_checked(tmp_path, monkeypatch):
     link.symlink_to(eng)
     with pytest.raises(own_programs.Refused, match="link"):
         own_programs.checked(prog, link)
-    (tmp_path / "plain").write_text("x")
+    (tmp_path / "plain").write_text("x", encoding="utf-8")
     with pytest.raises(own_programs.Refused, match="not a folder"):
         own_programs.checked(prog, tmp_path / "plain")
     empty = tmp_path / "empty"
@@ -417,6 +432,7 @@ def _save(account_id: str, values: dict, monkeypatch) -> None:
     monkeypatch.setattr(accounts, "_read", lambda: {**real(), account_id: values})
 
 
+@LINUX_ONLY
 def test_the_broker_gives_a_companions_own_programs(tmp_path, monkeypatch, accepted):
     eng = _engine(tmp_path / "UE")
     eds = _editors(tmp_path / "Hub" / "Editor")
@@ -426,7 +442,7 @@ def test_the_broker_gives_a_companions_own_programs(tmp_path, monkeypatch, accep
         **real_read(), "unity-editors": {"UNITY_EDITORS_FOLDER": str(eds)}})
     inst = tmp_path / "unity-inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "unity").write_text("#!/bin/sh\n")
+    (inst / "bin" / "unity").write_text("#!/bin/sh\n", encoding="utf-8")
     (inst / "bin" / "unity").chmod(0o755)
     real = install.installed
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == UNITY else (
@@ -465,6 +481,7 @@ def test_the_broker_gives_a_companions_own_programs(tmp_path, monkeypatch, accep
 # On a machine: the person's own programs as they saved them (the machine's folders at those
 # paths, found and checked there by its agent: tests/entries/test_remote_entry.py), never this
 # computer's, their variables and PATH as here.
+@LINUX_ONLY
 def test_a_machines_run_is_given_the_own_programs_folders_there(tmp_path, monkeypatch,
                                                                  accepted):
     eng, eds = tmp_path / "elsewhere" / "UE", tmp_path / "elsewhere" / "Editor"
@@ -474,7 +491,7 @@ def test_a_machines_run_is_given_the_own_programs_folders_there(tmp_path, monkey
         "unity-editors": {"UNITY_EDITORS_FOLDER": str(eds)}})
     inst = tmp_path / "unity-inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "unity").write_text("#!/bin/sh\n")
+    (inst / "bin" / "unity").write_text("#!/bin/sh\n", encoding="utf-8")
     (inst / "bin" / "unity").chmod(0o755)
     real = install.installed
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == UNITY else (
@@ -522,7 +539,7 @@ def test_a_game_dev_skills_jail_sees_the_persons_own_engines(tmp_path, monkeypat
         "unity-editors": {"UNITY_EDITORS_FOLDER": str(eds)}})
     inst = tmp_path / "unity-inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "unity").write_text("#!/bin/sh\necho stand-in unity \"$@\"\n")
+    (inst / "bin" / "unity").write_text("#!/bin/sh\necho stand-in unity \"$@\"\n", encoding="utf-8")
     (inst / "bin" / "unity").chmod(0o755)
     real = install.installed
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == UNITY else (
@@ -540,3 +557,126 @@ def test_a_game_dev_skills_jail_sees_the_persons_own_engines(tmp_path, monkeypat
                  f"stand-in unity build --editor-path {eds}/6000.3.7f1/Editor/Unity",
                  "no-raw-editor"):
         assert said in out, out[-3000:]
+
+
+# A stand-in Unreal Engine for Windows: its editor programs (Windows' cmd.exe under their
+# names, a real program to start) and RunUAT.bat, which echoes what it is asked.
+def _win_engine(root: Path) -> Path:
+    win64 = root / "Engine" / "Binaries" / "Win64"
+    win64.mkdir(parents=True)
+    cmd = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe"
+    for name in ("UnrealEditor-Cmd.exe", "UnrealEditor.exe"):
+        shutil.copy2(cmd, win64 / name)
+    bat = root / "Engine" / "Build" / "BatchFiles" / "RunUAT.bat"
+    bat.parent.mkdir(parents=True)
+    bat.write_text("@echo stand-in RunUAT.bat %*\r\n", encoding="utf-8")
+    (root / "Engine" / "Saved").mkdir()
+    return root
+
+
+# On Windows: the Launcher's or a source build's engine folder (Engine/Binaries/Win64), written
+# as Explorer copies it too; never a drive's root, Windows, Program Files or the Users folder.
+@WINDOWS_ONLY
+def test_a_windows_engine_folder_is_checked(tmp_path):
+    prog = _prog(UNREAL)
+    eng = _win_engine(tmp_path / "UE")
+    assert own_programs.checked(prog, eng) == eng
+    assert own_programs.checked(prog, str(eng) + "\\") == eng
+    assert own_programs.checked(prog, str(eng).replace("\\", "/")) == eng
+    for bad, why in (("UE", "full path"), (rf"{eng}\..\UE", "plain path"),
+                     ("C:\\", "system or home"),
+                     (os.environ.get("SystemRoot", r"C:\Windows"), "system or home"),
+                     (os.environ.get("ProgramFiles", r"C:\Program Files"), "system or home"),
+                     (str(Path.home().parent), "system or home"),
+                     (str(Path.home()), "system or home"),
+                     (str(tmp_path / "missing"), "no folder")):
+        with pytest.raises(own_programs.Refused, match=why):
+            own_programs.checked(prog, bad)
+    linux = _engine(tmp_path / "LinuxUE")
+    assert own_programs.checked(prog, linux) == linux
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(own_programs.Refused, match="does not hold it"):
+        own_programs.checked(prog, empty)
+
+
+# Its folders for the jail on Windows: the engine read-only, its Saved folder writable, and
+# Engine/Binaries/Win64 and Engine/Build/BatchFiles (the folders that are there) on PATH.
+@WINDOWS_ONLY
+def test_a_windows_engine_is_given_with_its_win64_programs(tmp_path, monkeypatch):
+    eng = _win_engine(tmp_path / "UE")
+    _save("unreal-engine-folder", {"UNREAL_ENGINE_FOLDER": str(eng)}, monkeypatch)
+    mounts, env, path = own_programs.mounts(_e(UNREAL))
+    assert mounts == [("--ro-bind", str(eng), str(eng)),
+                      ("--bind", str(eng / "Engine/Saved"), str(eng / "Engine/Saved"))]
+    assert env == {"UNREAL_ENGINE_FOLDER": str(eng)}
+    assert path == [str(eng / "Engine/Binaries/Win64"), str(eng / "Engine/Build/BatchFiles")]
+
+
+UNREAL_CLIENT = r"""
+import os, shutil, subprocess
+eng = os.environ["UNREAL_ENGINE_FOLDER"]
+ed = shutil.which("UnrealEditor-Cmd")
+print("editor-on-path" if ed and os.path.dirname(ed).lower() ==
+      os.path.join(eng, "Engine", "Binaries", "Win64").lower() else f"editor {ed}")
+print(subprocess.run([ed, "/d", "/c", "echo stand-in UnrealEditor-Cmd -run=DataValidation"],
+                     capture_output=True, text=True, check=False).stdout.strip())
+print(subprocess.run(["cmd.exe", "/d", "/c", "RunUAT.bat BuildCookRun"],
+                     capture_output=True, text=True, check=False).stdout.strip())
+try:
+    open(os.path.join(eng, "Engine", "x"), "w").close()
+    print("engine-writable")
+except OSError:
+    print("engine-read-only")
+with open(os.path.join(eng, "Engine", "Saved", "log"), "w") as f:
+    f.write("x")
+print("saved-writable")
+"""
+
+
+def _win_jail_ready() -> bool:
+    from tests.entries.test_run_entry import _bwrap_works
+
+    return sys.platform == "win32" and _bwrap_works()
+
+
+# The real Windows jail of an Unreal Engine run: the person's engine (a stand-in) read-only at
+# its own path, UnrealEditor-Cmd.exe found on PATH and started, RunUAT.bat run through cmd.exe,
+# and only its Saved folder writable.
+@pytest.mark.skipif(not _win_jail_ready(), reason="the Windows sandbox is not available here")
+def test_an_unreal_run_on_windows_uses_the_persons_engine_in_the_jail(tmp_path, monkeypatch,
+                                                                     accepted):
+    import subprocess
+
+    from harness.runtime import winsock_unix
+    from harness.runtime.run_env import subprocess_env
+
+    eng = _win_engine(tmp_path / "UE")
+    _save("unreal-engine-folder", {"UNREAL_ENGINE_FOLDER": str(eng)}, monkeypatch)
+    real = install.installed
+    monkeypatch.setattr(install, "installed",
+                        lambda e: e.source_dir if e.id == UNREAL else real(e))
+    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    ws = run / "ws"
+    ws.mkdir(parents=True)
+    ptmp.mkdir()
+    (ws / "client.py").write_text(UNREAL_CLIENT, encoding="utf-8")
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    req = {"entry": "claude-code", "pack": UNREAL, "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/usr/bin/python3", "-I", str(ws / "client.py")],
+                    "env": {"HOME": str(ws), "TMPDIR": str(ws)},
+                    "chdir": str(ws), "ro": [], "rw": [str(ws)]}}
+    cmd, env, tok = b.command(req)
+    try:
+        proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
+                              capture_output=True, text=True, timeout=600, check=False)
+    finally:
+        relay.close()
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 0, out[-3000:]
+    for said in ("editor-on-path", "stand-in UnrealEditor-Cmd -run=DataValidation",
+                 "stand-in RunUAT.bat BuildCookRun", "engine-read-only", "saved-writable"):
+        assert said in out, out[-3000:]
+    assert not (eng / "Engine" / "x").exists()
+    assert (eng / "Engine" / "Saved" / "log").read_text(encoding="utf-8") == "x"

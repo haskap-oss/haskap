@@ -98,11 +98,11 @@ def test_settings_refuse_what_they_cannot_hold(world):
 
     path = private_json.config_dir() / ss.NAME
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"enabled": "yes"}))
+    path.write_text(json.dumps({"enabled": "yes"}), encoding="utf-8")
     assert ss.save({"strict": True})["ok"] and ss.current().strict is False
     assert ss.current().limit_per_run is None
     assert ss.current().problems == ()
-    saved = json.loads(path.read_text())
+    saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["enabled"] == "yes" and ss.current().problems == ()
     assert ss.save({"enabled": False, "limit_per_run": 5, "paid_enabled": True})["ok"]
     s = ss.current()

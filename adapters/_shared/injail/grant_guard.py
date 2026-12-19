@@ -3,7 +3,8 @@
 #   from every program it starts, for an entry whose program Haskap's Python shim runs inside
 #   that process (install(), called first thing by the shim):
 #   * the process is made non-dumpable (confine.not_dumpable), so no other process of the
-#     jail can read its /proc environ or memory;
+#     jail can read its /proc environ or memory; on Windows its access list names no process
+#     of the AppContainer (confine.protect_process), so none can open it to read either;
 #   * the variables HASKAP_CLIENT_ONLY names are taken out of the process environment that
 #     children inherit (unsetenv) yet still read in-process by its model client: os.environ
 #     becomes a mapping that answers them from memory, never lists or copies them, so neither
@@ -16,6 +17,15 @@
 #   * with ``forked=True``, a child made by fork alone (multiprocessing's fork start method,
 #     os.fork) that runs code of the model's is confined the same way and forgets them.
 #   install() returns what applied, for the shim's record.
+#   On Windows (sys.platform == "win32"), where the jail is Windows' sandbox (an AppContainer)
+#   and neither Landlock nor /proc exists: the grant is still read in-process only and kept from
+#   every program it starts, but no program is given a preexec_fn (Windows' Popen refuses one);
+#   a worker its multiprocessing spawns (AIDE's interpreter's; there is no fork there) is given
+#   its pipes by the process in place of opening it to take them, so that one is closed too;
+#   and an environment it gives a program has each value that is exactly ${HASKAP_MCP_<n>_<i>}
+#   filled from its own (windows_values: Haskap's MCP servers' values, which the jail rewrites
+#   in an environment but never in a file, as gemini_cli_adapter.runner.windows_servers names
+#   them; Kimi CLI's MCP servers on Windows).
 #   check_shell_lines(), for a program whose own shell mode runs a typed line with no hook
 #   (an interactive Kimi CLI): its asyncio shell lines through Haskap's checked shell.
 #   hand_on(), for a program whose own worker processes need the grant (Kimi CLI's web server,
@@ -34,6 +44,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 
@@ -47,7 +58,13 @@ _INSTALLED: dict = {}
 # The variables install() holds ({name: value}) and the worker modules hand_on() names.
 _HELD: dict = {}
 _HAND_ON: dict = {}
+# Whether a child can run code before its program (a preexec_fn): not on Windows, where
+# Popen refuses one (protect_process keeps the grant holder unreadable there instead).
+_PREEXEC = sys.platform != "win32"
 GRANT_RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "grant_run.py")
+# Windows: a value of a program's environment filled from this process's (windows_values).
+_MCP_VALUE = re.compile(r"\$\{(HASKAP_MCP_[0-9]+_[0-9]+)\}")
+_MCP_NAME = re.compile(r"HASKAP_MCP_[0-9]+_[0-9]+")
 
 
 class _Held(type(os.environ)):
@@ -72,6 +89,10 @@ def install(*, forked: bool = False) -> dict:
     if _INSTALLED:
         return dict(_INSTALLED)
     names = confine.client_only()
+    if sys.platform == "win32":
+        # Its multiprocessing's children (spawned: Windows has no fork) then never open it,
+        # which protect_process closes to them as to every other process of the jail.
+        _spawn_unopened()
     dumpable_off = confine.not_dumpable()
     held = {n: os.environ[n] for n in names if n in os.environ}
     for n in held:
@@ -80,7 +101,7 @@ def install(*, forked: bool = False) -> dict:
         guarded = object.__new__(_Held)
         guarded.__dict__.update(os.environ.__dict__)
         guarded.__dict__["_held"] = held
-        os.environ = guarded
+        os.environ = guarded  # noqa: B003 (its variables are unset above, one by one)
     child = confine.prepared()
     _HELD.update(held)
     _patch_popen(child, set(names))
@@ -94,11 +115,10 @@ def install(*, forked: bool = False) -> dict:
 
         if hasattr(os, "register_at_fork"):
             os.register_at_fork(after_in_child=after_fork)
-    elif dumpable_off:
+    elif dumpable_off and hasattr(os, "register_at_fork"):
         # A child made by fork alone is dumpable again (it may exec a program the exec check
         # must read); it is not confined, as it runs this program's own code.
-        if hasattr(os, "register_at_fork"):
-            os.register_at_fork(after_in_child=confine.dumpable_again)
+        os.register_at_fork(after_in_child=confine.dumpable_again)
     version = 0 if getattr(child, "unconfined", False) else confine.abi()
     _INSTALLED.update(dumpable=dumpable_off, held=sorted(held), landlock=version)
     return dict(_INSTALLED)
@@ -113,17 +133,28 @@ def install(*, forked: bool = False) -> dict:
 # domain below one that does not: none of those can read a holder's /proc environ or memory,
 # and the program's own processes keep reading one another's as they do.
 # Returns: {"landlock": ABI or 0, "held": [names]}.
-def confine_others() -> dict:
+#   ``also`` names variables that hold a grant of the program's own beside those: on Windows, where
+#   a program other than Python that holds one cannot run (harness.runtime.windows_private closes
+#   it, and one of .NET then stops), they and the values of Haskap's MCP servers (HASKAP_MCP_<n>_<i>)
+#   are taken out of the environment of every program started without the grant.
+def confine_others(also: tuple[str, ...] = ()) -> dict:
     if _INSTALLED:
         return dict(_INSTALLED)
     names = frozenset(confine.client_only())
     child = confine.prepared()
     init = subprocess.Popen.__init__
+    if not _PREEXEC and any(n in os.environ for n in names):
+        # Windows: a process of its own holding the grant cannot be opened by any other
+        # process of the AppContainer (confine.protect_process), what the domain below does.
+        confine.protect_process()
 
     def guarded_init(self, *args, **kw):
         env = args[10] if len(args) > 10 else kw.get("env")
         given = os.environ if env is None else env
-        if len(args) < 7 and not any(n in given for n in names):
+        if not _PREEXEC and len(args) <= 10 and not any(n in given for n in names):
+            kw["env"] = {k: v for k, v in dict(given).items()
+                         if k not in also and not _MCP_NAME.fullmatch(k)}
+        if len(args) < 7 and not any(n in given for n in names) and _PREEXEC:
             own = kw.get("preexec_fn")
             if own is None:
                 kw["preexec_fn"] = child
@@ -198,6 +229,84 @@ def _no_uvloop() -> None:
     sys.modules["uvloop"] = None  # `import uvloop` now raises ImportError
 
 
+# Windows: makes each child multiprocessing spawns (its start method there, as Windows has no
+# fork) start without opening this process, which a child does to copy its handles from it
+# (PROCESS_DUP_HANDLE, as good as reading it) and which protect_process refuses it: the pipe a
+# child reads its process object from is inherited by it alone (PROC_THREAD_ATTRIBUTE_HANDLE_
+# LIST) in place of copied from here by the child, and a pipe connection pickled for it (a
+# Queue's) is copied into it by this process, through the handle that started it, in place of
+# taken from here by the child. Each child has no handle to this process then
+# (multiprocessing.parent_process() cannot wait for it); otherwise it runs as one started as
+# Python starts it, its environment the same.
+def _spawn_unopened() -> None:
+    import _winapi
+    import msvcrt
+    from multiprocessing import context, popen_spawn_win32, reduction, spawn, util
+
+    # multiprocessing's Popen.__init__ for Windows (popen_spawn_win32), as Python 3.12 has it
+    # but for how the child gets its pipe (above).
+    def start(self, process_obj):
+        prep_data = spawn.get_preparation_data(process_obj._name)
+        rhandle, whandle = _winapi.CreatePipe(None, 0)
+        wfd = msvcrt.open_osfhandle(whandle, 0)
+        cmd = spawn.get_command_line(pipe_handle=rhandle)
+        python_exe = spawn.get_executable()
+        env = None
+        if popen_spawn_win32.WINENV and popen_spawn_win32._path_eq(python_exe, sys.executable):
+            cmd[0] = python_exe = sys._base_executable
+            env = os.environ.copy()
+            env["__PYVENV_LAUNCHER__"] = sys.executable
+        cmd = " ".join(f"\"{x}\"" for x in cmd)
+        with open(wfd, "wb", closefd=True) as to_child:
+            try:
+                os.set_handle_inheritable(rhandle, True)
+                try:
+                    info = subprocess.STARTUPINFO(lpAttributeList={"handle_list": [rhandle]})
+                    hp, ht, pid, _tid = _winapi.CreateProcess(python_exe, cmd, None, None, True,
+                                                              0, env, None, info)
+                finally:
+                    os.set_handle_inheritable(rhandle, False)
+                _winapi.CloseHandle(ht)
+            except BaseException:
+                _winapi.CloseHandle(rhandle)
+                raise
+            self.pid = pid
+            self.returncode = None
+            self._handle = hp
+            self.sentinel = int(hp)
+            self.finalizer = util.Finalize(self, popen_spawn_win32._close_handles,
+                                           (self.sentinel, int(rhandle)))
+            context.set_spawning_popen(self)
+            try:
+                reduction.dump(prep_data, to_child)
+                reduction.dump(process_obj, to_child)
+            finally:
+                context.set_spawning_popen(None)
+
+    given = reduction.DupHandle.__init__
+
+    # reduction.DupHandle.__init__: a handle for the child being spawned is copied into it, one
+    # for this process copied through its own handle to itself; any other as Python does.
+    def dup(self, handle, access, pid=None):
+        popen = context.get_spawning_popen()
+        if pid is None and getattr(popen, "_handle", None) is not None:
+            # For the child being spawned: into it.
+            into, pid = int(popen._handle), popen.pid
+        elif pid is None or pid == os.getpid():
+            # Into this process itself (its own handle to itself, never opened by its id).
+            into, pid = _winapi.GetCurrentProcess(), os.getpid()
+        else:
+            given(self, handle, access, pid)
+            return
+        self._handle = _winapi.DuplicateHandle(_winapi.GetCurrentProcess(), handle, into,
+                                               access, False, 0)
+        self._access = access
+        self._pid = pid
+
+    popen_spawn_win32.Popen.__init__ = start
+    reduction.DupHandle.__init__ = dup
+
+
 # Returns: (argv, env) for a launch of ``argv`` with ``env`` (None: this process's) when it
 #   starts a worker hand_on() names; None otherwise.
 def _handed_on(argv, env):
@@ -211,6 +320,18 @@ def _handed_on(argv, env):
         return None
     given = dict(os.environ if env is None else env)
     return ([a[0], GRANT_RUN, _HAND_ON[a[2]], *a[3:]], {**given, **_HELD})
+
+
+# Returns: ``env``, on Windows with each value that is exactly ${HASKAP_MCP_<n>_<i>} filled from
+#   this process's environment (left as it is when that names none); ``env`` itself elsewhere.
+def windows_values(env: dict) -> dict:
+    if sys.platform != "win32":
+        return env
+    out = {}
+    for k, v in env.items():
+        m = _MCP_VALUE.fullmatch(str(v))
+        out[k] = os.environ.get(m.group(1), v) if m else v
+    return out
 
 
 # os.system as subprocess runs a shell (so its command is started as every other one is),
@@ -238,8 +359,8 @@ def _patch_popen(child, names: set) -> None:
             if not args:
                 kw["args"] = argv
         elif env is not None:
-            kw["env"] = {k: v for k, v in dict(env).items() if k not in names}
-        if len(args) < 7:  # preexec_fn given by keyword, or not at all
+            kw["env"] = windows_values({k: v for k, v in dict(env).items() if k not in names})
+        if len(args) < 7 and _PREEXEC:  # preexec_fn given by keyword, or not at all
             own = kw.get("preexec_fn")
             if own is None:
                 kw["preexec_fn"] = child

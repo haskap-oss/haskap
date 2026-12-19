@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import http.server
 import json
+import os
 import shutil
 import socket
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -23,14 +25,13 @@ from typing import ClassVar
 
 import pytest
 
-from harness.entries import registry, way_out
+from adapters._shared.injail import unix_client
+from harness.entries import broker, registry, way_out
 
 
 # Sends ``request`` (bytes) to the gate's socket and returns the start of its answer.
 def _ask(gate: way_out.HostsGate, request: bytes, wait: float = 5.0) -> bytes:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(wait)
-        s.connect(str(gate.path))
+    with unix_client.connect(str(gate.path), wait) as s:
         s.sendall(request)
         got = b""
         try:
@@ -215,7 +216,7 @@ def test_the_jails_own_network_has_one_way_out_it_cannot_change(tmp_path, site):
     gate = way_out.HostsGate((), web=True, web_limit=10, local=False, parent=tmp_path,
                              record=tmp_path / way_out.RECORD, entry_id="probe")
     probe = tmp_path / "probe.py"
-    probe.write_text(PROBE)
+    probe.write_text(PROBE, encoding="utf-8")
     from harness.runtime import netjail_forward
 
     fwd = jail.Forward(socket=gate.path, forwarder=Path(netjail_forward.__file__), port=18080,
@@ -235,6 +236,60 @@ def test_the_jails_own_network_has_one_way_out_it_cannot_change(tmp_path, site):
     # The jail cannot change its routes or its redirections.
     assert [ln for ln in got.stdout.splitlines() if ln.startswith("change")] == [
         "change 2", "change 1"]
+    rows = way_out.rows(tmp_path)
+    assert [(r["target"], r["allowed"]) for r in rows] == [
+        (f"{NAME} ({SITE}):80", True), ("10.0.0.1:443", False)]
+
+
+# The probe's Windows form: no routes or redirections to try to change (an AppContainer has no
+# network of its own), and no proxy setting, as claude-seo's scripts set none.
+WINDOWS_PROBE = PROBE.split("for argv in", 1)[0]
+
+
+# Returns: Whether a Windows jail can be made on this PC.
+def _windows_jail_ready() -> bool:
+    if sys.platform != "win32":
+        return False
+    from harness.runtime import windows_jail
+
+    return not windows_jail.problem()
+
+
+# On Windows, whose jail has no network of its own and no transparent way out, a Python program
+# of a run that reads the public web reaches it through the way out all the same, with no proxy
+# setting (harness/runtime/windows_python: HASKAP_TUNNEL_WEB, as the broker sets it for such a
+# run): its names looked up by the gate, its connections to ports 80 and 443 CONNECTed through
+# it naming the name, and nothing else leaves; the gate records each as on Linux.
+@pytest.mark.skipif(not _windows_jail_ready(), reason="Windows' sandbox")
+def test_on_windows_a_python_program_reaches_the_web_through_the_way_out_without_a_proxy(
+        tmp_path, site):
+    import subprocess
+
+    from harness.runtime import jail
+
+    gate = way_out.HostsGate((), web=True, web_limit=10, local=False, parent=tmp_path,
+                             record=tmp_path / way_out.RECORD, entry_id="probe")
+    probe = tmp_path / "probe.py"
+    probe.write_text(WINDOWS_PROBE, encoding="utf-8")
+    fwd = jail.Forward(socket=gate.path, forwarder=broker.FORWARDER, port=broker.PROXY_PORT,
+                       python="/usr/bin/python3")
+    way = f"127.0.0.1:{broker.PROXY_PORT}"
+    spec = jail.JailSpec(chdir=tmp_path, mounts=(
+        jail.ro(tmp_path), ("--setenv", "HASKAP_TUNNEL_WEB", "80,443"),
+        ("--setenv", "HASKAP_TUNNEL_WAY_OUT", way)), forward=fwd)
+    argv = jail.argv(spec, ["/usr/bin/python3", str(probe)], missing=RuntimeError())
+    env = {k: os.environ[k] for k in ("SystemRoot", "LOCALAPPDATA") if k in os.environ}
+    try:
+        got = subprocess.run(argv, capture_output=True, text=True, timeout=180, env=env,
+                             check=False)
+    finally:
+        gate.close()
+    said = dict(line.split(" ", 1) for line in got.stdout.splitlines() if " " in line)
+    assert said.get("name") == SITE, got.stdout + got.stderr[-2000:]
+    assert said["site"].startswith("HTTP/1.0 200") and _Pages.paths == ["/one"]
+    # A private address: refused by the gate; another port, or loopback: never leaves.
+    assert said["private"] == "ConnectionRefusedError", said
+    assert not said["port"].startswith("HTTP") and not said["loopback"].startswith("HTTP")
     rows = way_out.rows(tmp_path)
     assert [(r["target"], r["allowed"]) for r in rows] == [
         (f"{NAME} ({SITE}):80", True), ("10.0.0.1:443", False)]
@@ -280,10 +335,10 @@ def _run_lychee(tmp_path: Path, limit: int, readme: str = "", task: str = ""):
     (ws / "README.md").write_text(readme or (
         f"# Links\n\n[one](http://{SITE}/one)\n[two](http://{NAME}/two)\n"
         f"[gone](http://{SITE}/gone)\n[private](http://10.0.0.1/x)\n"
-        f"[other port](http://{SITE}:8080/y)\n"))
+        f"[other port](http://{SITE}:8080/y)\n"), encoding="utf-8")
     inputs = {}
     if task:
-        (tmp_path / "task.md").write_text(task)
+        (tmp_path / "task.md").write_text(task, encoding="utf-8")
         inputs["task"] = tmp_path / "task.md"
     state = proxy.ProxyState({}, generations={})
     state.web_limit = limit
@@ -306,7 +361,7 @@ def _run_lychee(tmp_path: Path, limit: int, readme: str = "", task: str = ""):
 def test_lychee_checks_web_links_through_the_way_out(tmp_path, site):
     outcome, events = _run_lychee(tmp_path, limit=20)
     assert outcome.status == "completed", outcome
-    data = json.loads((tmp_path / "out" / "links.json").read_text())
+    data = json.loads((tmp_path / "out" / "links.json").read_text(encoding="utf-8"))
     broken = sorted(e["url"] for errs in data["error_map"].values() for e in errs)
     # The missing page, the private address the gate refused, and the other port.
     assert broken == sorted([f"http://{SITE}/gone", f"http://{SITE}:8080/y",
@@ -354,7 +409,7 @@ def test_lychee_live_checks_real_web_links(tmp_path, monkeypatch):
               "[missing](https://www.iana.org/haskap-no-such-page)\n")
     outcome, _events = _run_lychee(tmp_path, limit=10, readme=readme)
     assert outcome.status == "completed", outcome
-    data = json.loads((tmp_path / "out" / "links.json").read_text())
+    data = json.loads((tmp_path / "out" / "links.json").read_text(encoding="utf-8"))
     broken = sorted(e["url"] for errs in data["error_map"].values() for e in errs)
     assert broken == ["https://www.iana.org/haskap-no-such-page"], data
     rows = way_out.rows(tmp_path)
@@ -376,7 +431,7 @@ def test_on_a_saved_machine_its_network_is_made_there_the_same_way(tmp_path, sit
     run_dir = tmp_path / "run"
     ws = run_dir / "ws"
     ws.mkdir(parents=True)
-    (ws / "README.md").write_text(f"[one](http://{SITE}/one)\n[private](http://10.0.0.1/x)\n")
+    (ws / "README.md").write_text(f"[one](http://{SITE}/one)\n[private](http://10.0.0.1/x)\n", encoding="utf-8")
     try:
         outcome, out, events = on_machine(root, "lychee", run_dir, workspace=ws,
                                           point="check-web")
@@ -384,7 +439,7 @@ def test_on_a_saved_machine_its_network_is_made_there_the_same_way(tmp_path, sit
         shutil.rmtree(root, ignore_errors=True)
         shutil.rmtree(spool, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    broken = sorted(e["url"] for errs in json.loads((out / "links.json").read_text())[
+    broken = sorted(e["url"] for errs in json.loads((out / "links.json").read_text(encoding="utf-8"))[
         "error_map"].values() for e in errs)
     assert broken == ["http://10.0.0.1/x"] and "/one" in _Pages.paths
     assert any(e.get("machine") == "m1" for e in events if e.get("event") == "adapter_started")
@@ -407,9 +462,9 @@ def test_axe_core_checks_a_public_page_the_task_names(tmp_path, site):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "index.html").write_text("<html lang='en'><head><title>x</title></head></html>")
+    (ws / "index.html").write_text("<html lang='en'><head><title>x</title></head></html>", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text(f"url: http://{NAME}/bad.html\n")
+    task.write_text(f"url: http://{NAME}/bad.html\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -444,7 +499,7 @@ def test_axe_core_reads_nothing_off_this_computer_for_the_working_copys_pages(tm
     ws.mkdir()
     (ws / "index.html").write_text(
         f"<!doctype html><html><head><title>Shop</title></head><body>"
-        f"<img src='http://{NAME}/a.png'></body></html>")
+        f"<img src='http://{NAME}/a.png'></body></html>", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -482,7 +537,7 @@ def test_mermaid_draws_a_picture_from_the_public_web(tmp_path, site):
     ws.mkdir()
     (ws / "logo.mmd").write_text(
         f'flowchart TD\n  A@{{ img: "http://{NAME}/logo.svg", label: "Logo", pos: "t", '
-        'w: 40, h: 40 }\n  A --> B\n')
+        'w: 40, h: 40 }\n  A --> B\n', encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -495,7 +550,7 @@ def test_mermaid_draws_a_picture_from_the_public_web(tmp_path, site):
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    svg = next((tmp_path / "out").rglob("logo.svg")).read_text()
+    svg = next((tmp_path / "out").rglob("logo.svg")).read_text(encoding="utf-8")
     assert "/logo.svg" in _Pages.paths and f"{NAME}/logo.svg" in svg
 
 
@@ -515,9 +570,9 @@ def test_lighthouse_scores_a_public_page_the_task_names(tmp_path, site):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "index.html").write_text("<html lang='en'><head><title>x</title></head></html>")
+    (ws / "index.html").write_text("<html lang='en'><head><title>x</title></head></html>", encoding="utf-8")
     task = tmp_path / "task.md"
-    task.write_text(f"url: http://{NAME}/bad.html\n")
+    task.write_text(f"url: http://{NAME}/bad.html\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -531,7 +586,7 @@ def test_lighthouse_scores_a_public_page_the_task_names(tmp_path, site):
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    got = json.loads((tmp_path / "out" / "lighthouse.json").read_text())
+    got = json.loads((tmp_path / "out" / "lighthouse.json").read_text(encoding="utf-8"))
     assert [p["page"] for p in got["pages"]] == ["bad.html"], got
     assert "/bad.html" in _Pages.paths
 
@@ -550,7 +605,7 @@ def test_axe_core_live_checks_a_real_public_page(tmp_path, monkeypatch):
     ws = tmp_path / "ws"
     ws.mkdir()
     task = tmp_path / "task.md"
-    task.write_text("url: https://www.iana.org/\n")
+    task.write_text("url: https://www.iana.org/\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
@@ -564,7 +619,7 @@ def test_axe_core_live_checks_a_real_public_page(tmp_path, monkeypatch):
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    got = json.loads((tmp_path / "out" / "axe-results.json").read_text())
+    got = json.loads((tmp_path / "out" / "axe-results.json").read_text(encoding="utf-8"))
     assert got["pages"][0]["url"].startswith("https://www.iana.org"), got["pages"][0]
     rows = way_out.rows(tmp_path)
     assert rows and all(r["allowed"] for r in rows), rows

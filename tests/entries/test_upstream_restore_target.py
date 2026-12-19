@@ -27,7 +27,7 @@ def test_restores_into_the_data_folder_and_never_the_checkout(tmp_path, monkeypa
     checkout = tmp_path / "bundle"
     rec = checkout / upstream.CATALOG / "premortem" / upstream.RECORD
     rec.parent.mkdir(parents=True)
-    rec.write_text('{"commit": "c43a"}')
+    rec.write_text('{"commit": "c43a"}', encoding="utf-8")
     data = tmp_path / "data"
     seen = []
     monkeypatch.setattr(mod, "ROOT", checkout)
@@ -36,7 +36,7 @@ def test_restores_into_the_data_folder_and_never_the_checkout(tmp_path, monkeypa
     assert mod.main(["premortem"]) == 0
     alt = data / upstream.CATALOG / "premortem"
     assert seen == [alt]
-    assert (alt / upstream.RECORD).read_text() == '{"commit": "c43a"}'
+    assert (alt / upstream.RECORD).read_text(encoding="utf-8") == '{"commit": "c43a"}'
     assert sorted(p.name for p in rec.parent.iterdir()) == [upstream.RECORD]
 
     seen.clear()

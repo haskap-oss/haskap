@@ -69,7 +69,6 @@ from __future__ import annotations
 import contextlib
 import os
 import re
-import shutil
 import socket
 import sys
 import tempfile
@@ -78,7 +77,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness.runtime import macos_seatbelt
+from harness.runtime import file_lock, macos_seatbelt
 from harness.runtime.jail import JailSpec
 
 SANDBOX_EXEC = macos_seatbelt.SANDBOX_EXEC
@@ -356,7 +355,7 @@ class MacJail:
         if self.relay is not None:
             self.relay.close()
             self.relay = None
-        shutil.rmtree(self.scratch, ignore_errors=True)
+        file_lock.rmtree(self.scratch, ignore_errors=True)
 
 
 _BEFORE = r"(?:(?<=^)|(?<=[=:,;\s\"'(\[])|(?<=://))"
@@ -440,7 +439,7 @@ def build(layout: JailSpec, inner: Sequence[str], *, home: str | None = None,
     try:
         return _build(layout, inner, home, scratch, relay, sandbox_exec, tuple(endpoints))
     except BaseException:
-        shutil.rmtree(scratch, ignore_errors=True)
+        file_lock.rmtree(scratch, ignore_errors=True)
         raise
 
 

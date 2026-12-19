@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import pytest
 
+from harness.entries import install
 from harness.haskap_agents import hosting, opening, planner
 from harness.haskap_agents.conversation import AgentError
 from harness.subscription import broker
@@ -74,7 +75,7 @@ def test_the_opening_is_one_message_with_its_examples_written_in(packs, kind, ha
 def test_new_agent_names_installed_packs_that_fit_the_repository(packs, tmp_path):
     repo = tmp_path / "talks"
     repo.mkdir()
-    (repo / "slides.md").write_text("# Talk\n")
+    (repo / "slides.md").write_text("# Talk\n", encoding="utf-8")
     o = opening.assemble("agent", repo=repo)
     assert "slides" in o["signals"]
     assert o["text"].startswith("I'm Haskap. I can make an agent for a job you do often.")
@@ -86,7 +87,7 @@ def test_new_agent_names_installed_packs_that_fit_the_repository(packs, tmp_path
     # A code repository: the security review pack comes before slides.
     code = tmp_path / "app"
     code.mkdir()
-    (code / "main.py").write_text("print(1)\n")
+    (code / "main.py").write_text("print(1)\n", encoding="utf-8")
     o = opening.assemble("agent", repo=code)
     assert o["suggestions"][0]["request"] == ("Make an agent that reviews my changes for security "
                                               "problems, with Trail of Bits Skills.")
@@ -114,8 +115,12 @@ def test_new_agent_from_a_pack_names_it(packs, monkeypatch, tmp_path):
 
 
 # New workflow: what a workflow is, the installed entries, and three suggestions each chaining two
-# entries; opened from a pack's "Add to a workflow", every suggestion uses the pack.
-def test_new_workflow_chains_entries_and_names_the_chosen_pack(packs):
+# entries; opened from a pack's "Add to a workflow", every suggestion uses the pack. (Only the
+# packs above are installed: an entry this computer has installed would come first.)
+def test_new_workflow_chains_entries_and_names_the_chosen_pack(packs, monkeypatch):
+    only_packs = install.installed
+    monkeypatch.setattr(install, "installed",
+                        lambda e: only_packs(e) if e.manifest.pack is not None else None)
     o = opening.assemble("workflow")
     assert o["text"].startswith("I'm Haskap. " + LEAD) and len(o["suggestions"]) == 3
     # Hand-written examples, each a real sentence.
@@ -137,9 +142,9 @@ def test_only_new_agent_and_new_workflow_open_and_only_with_a_skill_pack():
 # The repository's signals come from its file and folder names only, at most SCAN_MOST of them.
 def test_repository_signals_read_names_only(tmp_path):
     (tmp_path / "paper").mkdir()
-    (tmp_path / "paper" / "main.tex").write_text("\\documentclass{article}")
+    (tmp_path / "paper" / "main.tex").write_text("\\documentclass{article}", encoding="utf-8")
     (tmp_path / "node_modules").mkdir()
-    (tmp_path / "node_modules" / "x.py").write_text("")
+    (tmp_path / "node_modules" / "x.py").write_text("", encoding="utf-8")
     assert opening.repo_signals(tmp_path) == {"paper"}
     assert opening.repo_signals(None) == set() and opening.repo_signals(tmp_path / "gone") == set()
 

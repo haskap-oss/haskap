@@ -36,6 +36,8 @@ import time
 import unicodedata
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # The most Library items one conversation holds for its next run.
 MAX_ITEMS = 10
 # The most items find_library returns.
@@ -380,7 +382,7 @@ def _sha(path: Path) -> str:
 
 # Copies ``src`` to ``dest`` (never through a link) and makes the copy read-only.
 def _copy_ro(src: Path, dest: Path) -> None:
-    fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    fd = os.open(src, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
     with os.fdopen(fd, "rb") as f_in, open(dest, "xb") as f_out:
         shutil.copyfileobj(f_in, f_out, 1024 * 1024)
     os.chmod(dest, 0o444)
@@ -414,7 +416,7 @@ def copy_for_run(items: list[dict], dest: Path, rows: list[dict] | None = None) 
                 raise ValueError(f"{it['name']} changed in your Library since it was added. "
                                  "Remove it and add it again.")
     except BaseException:
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         raise
     return list(items)
 
@@ -499,7 +501,7 @@ def stage(library: list[dict], source: Path, dest: Path) -> dict[str, Path]:
         return out
     source, dest = Path(source), Path(dest)
     if dest.exists():
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
     for x in library:
         item, name, port = str(x.get("item") or ""), str(x.get("name") or ""), str(

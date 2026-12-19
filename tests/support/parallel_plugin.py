@@ -58,7 +58,7 @@ def _key(unit: str) -> str:
 # Returns: True when this call created it; False when it exists (another worker's claim).
 def _write_new(path: Path, data: dict) -> bool:
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o644)
     except FileExistsError:
         return False
     with os.fdopen(fd, "w") as fh:
@@ -136,7 +136,7 @@ def pytest_runtestloop(session):
     (root / "claims").mkdir(parents=True, exist_ok=True)
     (root / "done").mkdir(parents=True, exist_ok=True)
     try:
-        weights = json.loads((root / "weights.json").read_text())
+        weights = json.loads((root / "weights.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         weights = {}
     if not isinstance(weights, dict):
@@ -197,4 +197,4 @@ def pytest_sessionfinish(session):
                "failed": list(dict.fromkeys(failed)),
                "selected": selection_digest(item.nodeid for item in session.items)}
     worker = os.environ.get(WORKER_ENV, str(os.getpid()))
-    Path(where, f"summary-{worker}.json").write_text(json.dumps(summary))
+    Path(where, f"summary-{worker}.json").write_text(json.dumps(summary), encoding="utf-8")

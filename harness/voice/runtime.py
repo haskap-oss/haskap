@@ -106,7 +106,8 @@ KIND_PARTS = {"whisper": PARTS, "nemo_transducer": ("encoder", "decoder", "joine
 MEMORY_MB = 4096
 # The engine's wheels (config/voice/requirements.txt): each system and machine it is built for,
 # and the Python. A Linux without glibc has none.
-WHEELS = {("linux", "x86_64"), ("linux", "aarch64"), ("darwin", "x86_64"), ("darwin", "arm64")}
+WHEELS = {("linux", "x86_64"), ("linux", "aarch64"), ("darwin", "x86_64"), ("darwin", "arm64"),
+          ("win32", "amd64")}
 PYTHON = (3, 12)
 # The disk space the engine takes once installed, with the check clip, measured on 2026-11-24
 # (Linux on x86-64, du of engine/ and check/ in an installation made by this installer). The
@@ -262,7 +263,7 @@ def superseded() -> list[Path]:
 # Returns: The repository of the model an installed folder holds (its runtime.json), or "".
 def _source(home: Path) -> str:
     try:
-        return str(json.loads((home / INFO).read_text())["model"]["source"])
+        return str(json.loads((home / INFO).read_text(encoding="utf-8"))["model"]["source"])
     except (OSError, ValueError, KeyError, TypeError):
         return ""
 
@@ -272,7 +273,7 @@ def _chosen_before() -> bool:
     from harness.runtime import private_json
 
     try:
-        doc = json.loads((private_json.config_dir() / "voice.json").read_text())
+        doc = json.loads((private_json.config_dir() / "voice.json").read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001 - none, or a folder this process may not read: not chosen
         return False
     return isinstance(doc, dict) and bool(doc.get("model"))
@@ -280,6 +281,10 @@ def _chosen_before() -> bool:
 
 # Returns: This computer's memory in MB, or 0 when it cannot be read.
 def computer_mb() -> int:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+
+        return windows_process.memory_bytes() // (1 << 20)
     try:
         return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // (1 << 20)
     except (AttributeError, OSError, ValueError):
@@ -351,7 +356,7 @@ def file_url(model: dict, path: str) -> str:
 # Returns: The digest in a folder's marker (stripped), or "" when unreadable.
 def _marker(home: Path) -> str:
     try:
-        return (home / toolchains.MARKER).read_text().strip()
+        return (home / toolchains.MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return ""
 
@@ -368,7 +373,7 @@ def find() -> Runtime | None:
     if _marker(home) != digest(decl) or not (home / ENGINE).is_dir():
         return None
     try:
-        meta = json.loads((home / INFO).read_text())
+        meta = json.loads((home / INFO).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         meta = {}
     m = Model(name=str(model.get("label") or model.get("name") or "the pinned model"),
@@ -445,7 +450,7 @@ def owner_model(where: Path | None = None) -> Model | None:
     if not where.exists():
         return None
     try:
-        spec = json.loads(where.read_text())
+        spec = json.loads(where.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise OwnerModelError(f"{where} cannot be read as JSON ({type(exc).__name__})") from None
     if not isinstance(spec, dict):

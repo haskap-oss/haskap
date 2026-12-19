@@ -26,7 +26,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import tarfile
 import tempfile
 import zipfile
@@ -34,6 +33,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from harness.paths import harness_root
+from harness.runtime import file_lock
 
 DECLARED = "config/cuda-toolchains.yaml"
 # The marker written last into a prepared toolchain's folder: its pin.
@@ -117,13 +117,12 @@ def ready(name: str) -> Path | None:
 
 @contextmanager
 def _lock(where: Path):
-    import fcntl
 
     where.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(where.parent / f".lock-{where.name}", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
+    fd = os.open(where.parent / f".lock-{where.name}", os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW,
                  0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        file_lock.flock(fd, file_lock.LOCK_EX)
         yield
     finally:
         os.close(fd)
@@ -150,7 +149,7 @@ def prepare(name: str, say=None, downloads_url: str = "") -> Path:
         if got is not None:
             return got
         partial = where.with_name(where.name + ".partial")
-        shutil.rmtree(partial, ignore_errors=True)
+        file_lock.rmtree(partial, ignore_errors=True)
         partial.mkdir(parents=True)
         try:
             with tempfile.TemporaryDirectory(prefix="haskap-cuda-", dir=str(where.parent)) as tmp:
@@ -165,10 +164,10 @@ def prepare(name: str, say=None, downloads_url: str = "") -> Path:
                     file.unlink()
             _finish(partial)
             (partial / MARK).write_text(pin(name) + "\n", encoding="utf-8")
-            shutil.rmtree(where, ignore_errors=True)
+            file_lock.rmtree(where, ignore_errors=True)
             partial.rename(where)
         finally:
-            shutil.rmtree(partial, ignore_errors=True)
+            file_lock.rmtree(partial, ignore_errors=True)
     return where
 
 

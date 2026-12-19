@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,6 +22,11 @@ from harness.runtime import host_git, own_git, toolchains
 
 ROOT = Path(__file__).resolve().parents[2]
 REAL_GIT = shutil.which("git")
+# Haskap's own git is built from source with make where the computer's is too old: Linux and
+# macOS. Windows runs Git for Windows as it is, and its stand-ins here are shell scripts.
+POSIX_BUILD = pytest.mark.skipif(sys.platform == "win32",
+                                 reason="Haskap's own git is built from source (make) on Linux "
+                                        "and macOS only; Windows has no such build")
 
 
 # Writes a git stand-in at path that answers --version with "git version <says>" and logs every
@@ -28,7 +34,7 @@ REAL_GIT = shutil.which("git")
 def _git_script(path: Path, says: str, log: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f'#!/bin/sh\nif [ "$1" = "--version" ]; then echo "git version {says}"; '
-                    f'exit 0; fi\necho "$@" >> {log}\nexec {REAL_GIT} "$@"\n')
+                    f'exit 0; fi\necho "$@" >> {log}\nexec {REAL_GIT} "$@"\n', encoding="utf-8")
     path.chmod(0o755)
     return path
 
@@ -50,7 +56,7 @@ def _own_git(tmp_path: Path, says: str | None = None, marker: str | None = None)
     home = own_git.home_dir()
     log = tmp_path / "own-git.log"
     _git_script(home / "bin" / "git", says or decl["version"], log)
-    (home / toolchains.MARKER).write_text((marker or decl["sha256"]) + "\n")
+    (home / toolchains.MARKER).write_text((marker or decl["sha256"]) + "\n", encoding="utf-8")
     return log
 
 
@@ -66,6 +72,7 @@ def _repo(path: Path) -> Path:
 
 # An old computer git (Ubuntu 24.04's 2.43.0) is never run once Haskap's own git is built: every
 # git call, confined ones too, runs the pinned build, and the git line says which git and why.
+@POSIX_BUILD
 def test_an_old_computer_git_makes_haskap_run_its_own_build(tmp_path, monkeypatch):
     computer = _old_computer_git(tmp_path, monkeypatch)
     repo = _repo(tmp_path / "copy")
@@ -81,8 +88,8 @@ def test_an_old_computer_git_makes_haskap_run_its_own_build(tmp_path, monkeypatc
     # A read scope that hides the toolchains (an agent's) still lets it run Haskap's git.
     hidden = host_git.run_confined(repo, "log", "--oneline", hidden=[str(tmp_path / "toolchains")])
     assert hidden.returncode == 0 and "one" in hidden.stdout, hidden.stderr
-    assert own.read_text().count("rev-parse") == 1 and "status" in own.read_text()
-    assert not computer.exists(), f"the old git ran: {computer.read_text()}"
+    assert own.read_text(encoding="utf-8").count("rev-parse") == 1 and "status" in own.read_text(encoding="utf-8")
+    assert not computer.exists(), f"the old git ran: {computer.read_text(encoding="utf-8")}"
     c = next(x for x in install.components() if x.id == "git")
     assert c.state == "ready"
     assert install.report([c]).startswith(
@@ -91,6 +98,7 @@ def test_an_old_computer_git_makes_haskap_run_its_own_build(tmp_path, monkeypatc
 
 # Haskap's own build is still version-checked, and counts only with the pinned marker: a build
 # reporting an old version, or one without the marker, is never run.
+@POSIX_BUILD
 @pytest.mark.parametrize("says, marker", [("2.44.0", None), (None, "0" * 64)])
 def test_haskaps_own_git_is_still_checked(tmp_path, monkeypatch, says, marker):
     computer = _old_computer_git(tmp_path, monkeypatch)
@@ -104,6 +112,7 @@ def test_haskaps_own_git_is_still_checked(tmp_path, monkeypatch, says, marker):
 
 # `harness setup run` builds Haskap's own git before anything else, even with --required-only,
 # saying why, and then reports it ready; a recent computer git is left alone (nothing built).
+@POSIX_BUILD
 def test_setup_builds_haskaps_own_git_first_and_says_why(tmp_path, monkeypatch, capsys):
     _old_computer_git(tmp_path, monkeypatch)
     asked: list[str] = []
@@ -132,7 +141,7 @@ def test_setup_builds_haskaps_own_git_first_and_says_why(tmp_path, monkeypatch, 
 
 # ./setup.sh's MIN_GIT is host_git.MIN_VERSION.
 def test_setup_sh_minimum_git_is_host_gits():
-    line = next(x for x in (ROOT / "setup.sh").read_text().splitlines()
+    line = next(x for x in (ROOT / "setup.sh").read_text(encoding="utf-8").splitlines()
                 if x.startswith("MIN_GIT="))
     assert line == "MIN_GIT=" + ".".join(map(str, host_git.MIN_VERSION))
 
@@ -158,10 +167,10 @@ def test_setup_sh_installs_what_the_git_build_needs(tmp_path):
     _git_script(bin_dir / "git", "2.43.0", tmp_path / "git.log")
     # dpkg-query: make is installed, nothing else.
     (bin_dir / "dpkg-query").write_text('#!/bin/sh\n[ "$3" = make ] && printf "install ok '
-                                        'installed"\nexit 0\n')
+                                        'installed"\nexit 0\n', encoding="utf-8")
     asked = tmp_path / "sudo-asked"
     (bin_dir / "sudo").write_text(f'#!/bin/sh\necho "$*" >> {asked}\n[ "$1" = -v ] && exit 0\n'
-                                  'exit 1\n')
+                                  'exit 1\n', encoding="utf-8")
     for name in ("dpkg-query", "sudo"):
         (bin_dir / name).chmod(0o755)
     out = subprocess.run(["bash", str(root / "setup.sh"), "--no-start"], cwd=tmp_path,
@@ -173,5 +182,5 @@ def test_setup_sh_installs_what_the_git_build_needs(tmp_path):
         in out.stdout, out.stdout + out.stderr
     want = [p for p in own_git.declared()["build_packages"] if p != "make"]
     assert f"Installing {' '.join(want)} with apt" in out.stdout
-    assert asked.read_text().splitlines() == ["-v", "apt-get -o DPkg::Lock::Timeout=120 update -qq"]
+    assert asked.read_text(encoding="utf-8").splitlines() == ["-v", "apt-get -o DPkg::Lock::Timeout=120 update -qq"]
     assert out.returncode == 1 and not (root / ".venv").exists()

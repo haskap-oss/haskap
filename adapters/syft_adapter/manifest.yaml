@@ -76,7 +76,9 @@ install:
   # The cosign its attest runs (exec "cosign" on its PATH): sigstore/cosign v3.1.4's own
   # builds, each sha256 and size equal to its cosign_checksums.txt line and GitHub's digest of
   # the release asset; fetched the first time a run attests, not part of the installation.
-  # The shim that asks the person first runs on the system Python: Linux and macOS.
+  # The shim that asks the person first runs on the system Python (on Windows on Haskap's own,
+  # as cosign.exe: runner.py shim_launcher). Its project builds no Windows on Arm cosign: there
+  # the x64 one runs, through Windows' own x64 emulation.
   optional_data:
     cosign-linux-x64:
       why: "cosign v3.1.4, which syft attest signs and pushes with."
@@ -94,6 +96,13 @@ install:
       why: "cosign v3.1.4, which syft attest signs and pushes with."
       files:
         - {url: https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-darwin-arm64, sha256: 9f9b8cd557cf2e5b3df3373a00baa005a86b02391e3e06dd0ce37b3a1533d3a4, size: 99023586, unpack: file, to: cosign}
+    # Run where it is fetched (a program, read-only), not copied into each run's scratch:
+    # Windows has no permission bits, and the jail's read grant lets it run.
+    cosign-windows-x64:
+      why: "cosign v3.1.4, which syft attest signs and pushes with."
+      programs: [cosign.exe]
+      files:
+        - {url: https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-windows-amd64.exe, sha256: cbe953787074611f1334cbf37dc1cf953995bb8c45398eb4fc7bb781d29c1f2a, size: 191066624, unpack: file, to: cosign.exe}
 entry_points:
   - id: sbom
     summary: Lists the working copy's packages as an SBOM, in SPDX JSON and CycloneDX JSON.
@@ -223,6 +232,10 @@ account_use:
   hashicorp-vault: {why: "Signs the SBOM its attest attaches with your key in your Vault's transit engine (syft: --key hashivault://<key>)."}
 sandbox:
   workspace: ro
+  # On Windows its directory source resolves its root's links first (Go's
+  # filepath.EvalSymlinks), which looks each folder above the working copy up in its parent's
+  # listing for its true name: those folders listed as holding the way down alone.
+  windows_lists_above: true
 compute:
   local: true
   machine: true

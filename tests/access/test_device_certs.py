@@ -54,8 +54,10 @@ def test_the_authority_is_made_once_with_a_private_key():
     assert not device_certs.ca_exists()
     cert, _key = device_certs.ensure_ca()
     key_path = device_certs.ca_key_path()
-    assert stat.S_IMODE(key_path.stat().st_mode) == 0o600
-    assert stat.S_IMODE(key_path.parent.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(key_path.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(key_path.parent.stat().st_mode) == 0o700
     again, _ = device_certs.ensure_ca()
     assert again == cert, "made once"
     bc = cert.extensions.get_extension_for_class(x509.BasicConstraints).value
@@ -64,14 +66,15 @@ def test_the_authority_is_made_once_with_a_private_key():
     assert isinstance(cert.public_key(), ec.EllipticCurvePublicKey)
     device_certs.make("Phone")
     folder = remote_access.write_trust_files()
-    secret = key_path.read_text()
+    secret = key_path.read_text(encoding="utf-8")
     assert "PRIVATE KEY" in secret
     for f in (f for f in folder.iterdir() if f.is_file()):
-        text = f.read_text()
+        text = f.read_text(encoding="utf-8")
         assert secret not in text, f
         # (Only the gateway's own HTTPS key is there; the authority's key never is.)
         assert "PRIVATE KEY" not in text or f.name == remote_access.SERVER_KEY_FILE, f
-    assert stat.S_IMODE((folder / remote_access.CLIENT_CA_FILE).stat().st_mode) == 0o644
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE((folder / remote_access.CLIENT_CA_FILE).stat().st_mode) == 0o644
     assert x509.load_pem_x509_certificate((folder / "client-ca.pem").read_bytes()) == cert
 
 
@@ -102,7 +105,7 @@ def test_a_device_certificate_chains_to_the_authority_and_opens_only_with_its_pa
     for wrong in (None, b"", b"not-the-password"):
         with pytest.raises(ValueError):
             pkcs12.load_pkcs12(made.p12, wrong)
-    stored = device_certs.list_path().read_text()
+    stored = device_certs.list_path().read_text(encoding="utf-8")
     assert made.password not in stored and "PRIVATE KEY" not in stored
     assert json.loads(stored)["devices"][0]["legacy"] is legacy
     # The same file opens with OpenSSL, which current devices' importers follow.
@@ -152,7 +155,7 @@ def test_revoking_removes_trust_and_restarts_the_gateway(monkeypatch):
     phone, laptop = device_certs.make("Phone"), device_certs.make("Laptop")
     remote_access.enable(ORIGIN)
     folder = remote_access.write_trust_files()
-    pins = (folder / remote_access.DEVICES_FILE).read_text()
+    pins = (folder / remote_access.DEVICES_FILE).read_text(encoding="utf-8")
     assert phone.record and _open(phone)[0].public_bytes(serialization.Encoding.PEM).decode() in pins
     assert device_certs.device_allowed(_fp(phone)) and device_certs.device_allowed(_fp(laptop))
     calls = []
@@ -172,7 +175,7 @@ def test_revoking_removes_trust_and_restarts_the_gateway(monkeypatch):
     got = remote_access.apply_device_change()
     assert got == {"reloaded": True, "state": "restarted", "detail": got["detail"]}
     assert ["restart", "-t", "5", remote_access.CONTAINER] in calls
-    pins = (folder / remote_access.DEVICES_FILE).read_text()
+    pins = (folder / remote_access.DEVICES_FILE).read_text(encoding="utf-8")
     assert _open(phone)[0].public_bytes(serialization.Encoding.PEM).decode() not in pins
     assert _open(laptop)[0].public_bytes(serialization.Encoding.PEM).decode() in pins
     with pytest.raises(device_certs.DeviceCertError) as e:
@@ -193,7 +196,8 @@ def test_the_pinned_list_is_never_empty_and_admits_no_revoked_device():
     pins = device_certs.pinned_pems()
     check = x509.load_pem_x509_certificate(device_certs.check_paths()[0].read_bytes())
     assert len(pins) == 1 and x509.load_pem_x509_certificate(pins[0].encode()) == check
-    assert stat.S_IMODE(device_certs.check_paths()[1].stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(device_certs.check_paths()[1].stat().st_mode) == 0o600
 
 
 # Checks reload_gateway's answers: no Docker, no running container (nothing restarted), and a
@@ -228,7 +232,7 @@ def test_last_seen_is_recorded():
     now = time.time()
     assert device_certs.device_allowed(_fp(made).upper(), now=now)
     assert device_certs.listing()[0]["last_seen"] == pytest.approx(now)
-    stored = json.loads(device_certs.list_path().read_text())["devices"][0]
+    stored = json.loads(device_certs.list_path().read_text(encoding="utf-8"))["devices"][0]
     assert stored["last_seen"] == pytest.approx(now)
     assert not device_certs.device_allowed("")
     assert not device_certs.device_allowed("zz" * 32)
@@ -245,7 +249,7 @@ def test_the_gateway_lets_no_browser_in_before_a_device_certificate(tmp_path, mo
     conf = remote_access.caddyfile(ORIGIN, 8765)
     assert "trust_pool file /etc/caddy/client-ca.pem" in conf
     assert "file /etc/caddy/devices.pem" in conf
-    pins = (remote_access.gateway_dir() / "devices.pem").read_text()
+    pins = (remote_access.gateway_dir() / "devices.pem").read_text(encoding="utf-8")
     check = x509.load_pem_x509_certificate(device_certs.check_identity()[0].read_bytes())
     assert pins.count("BEGIN CERTIFICATE") == 1
     assert check.public_bytes(serialization.Encoding.PEM).decode() in pins
@@ -384,7 +388,8 @@ def test_the_cli_makes_lists_and_revokes(tmp_path, capsys, monkeypatch):
     assert commands.cmd_certs_make(ns) == 0
     printed = capsys.readouterr().out
     password = printed.split("shown only now: ")[1].split()[0]
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(out.stat().st_mode) == 0o600
     assert pkcs12.load_pkcs12(out.read_bytes(), password.encode()).key is not None
     assert commands.cmd_certs_make(ns) == 2, "never over an existing file"
     capsys.readouterr()
@@ -547,8 +552,8 @@ def test_end_to_end_a_real_caddy_requires_a_device_certificate(tmp_path, monkeyp
     assert remote_access.save_caddyfile(origin, httpd.server_address[1])["ok"]
     conf = remote_access.gateway_dir()
     # On 127.0.0.1 only: never a gateway on another interface from a test.
-    text = (conf / "Caddyfile").read_text().replace(f"{origin} {{\n", f"{origin} {{\n\tbind 127.0.0.1\n", 1)
-    (conf / "Caddyfile").write_text(text)
+    text = (conf / "Caddyfile").read_text(encoding="utf-8").replace(f"{origin} {{\n", f"{origin} {{\n\tbind 127.0.0.1\n", 1)
+    (conf / "Caddyfile").write_text(text, encoding="utf-8")
     name = f"haskap-gateway-e2e-{port}"
     monkeypatch.setattr(remote_access, "CONTAINER", name)
     keys = tmp_path / "keys"

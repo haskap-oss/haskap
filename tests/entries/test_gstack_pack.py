@@ -12,7 +12,9 @@
 #   opinions are Haskap's pinned clients (Claude Code, Codex, Gemini CLI), that its Supabase,
 #   ngrok and Capy accounts are the person's own, that pushing and pull requests are Haskap's, and
 #   that its entry points are the ones the brief names. The bridge itself and the gh and git gates
-#   are tests/entries/test_gstack_capy.py's.
+#   are tests/entries/test_gstack_capy.py's. On Windows: that it is built with a compiled
+#   Chrome and runs its browser's server on Node, and, in its host's real jail where it is
+#   installed, that its browser reads a page and a headed one has its live view.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -42,7 +44,9 @@ IOS_DEVICE = {"ios-qa", "ios-fix", "ios-design-review"}
 BUN = {"linux-x64": "bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c",
        "linux-arm64": "baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e",
        "darwin-arm64": "c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510",
-       "darwin-x64": "50a3491f73abc2fe81673171a85762d3bc2cc1680ccecadd983de99adf77977e"}
+       "darwin-x64": "50a3491f73abc2fe81673171a85762d3bc2cc1680ccecadd983de99adf77977e",
+       "windows-x64": "cd2c0fccc78f3ede1f50ca827a15f063eda13d4d150a3d0674f4f6e323d864a5"}
+UNIX = ("linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64")
 
 
 def _entry() -> registry.Entry:
@@ -70,7 +74,7 @@ def test_its_pin_its_licence_and_its_whole_source():
         "https://github.com/garrytan/gstack", COMMIT, "v1.104.1.0", "MIT")
     assert areas.is_free(m.upstream.licence) and areas.area(m) == areas.MAIN
     assert m.kind == "skill-pack" and (m.shelf, m.group) == ("software", "skills")
-    assert "Copyright (c) 2026 Garry Tan" in (e.source_dir / "LICENSE").read_text()
+    assert "Copyright (c) 2026 Garry Tan" in (e.source_dir / "LICENSE").read_text(encoding="utf-8")
     for f in m.upstream.licence_files:
         assert (e.source_dir / f).is_file(), f
     record = upstream.read_record(e.source_dir)
@@ -156,11 +160,13 @@ def test_it_is_installed_as_its_setup_builds_it():
     assert "raw.githubusercontent.com" in m.network.hosts
     assert m.pack.tools["gstack-upgrade-request"] == "bin/gstack-upgrade-request"
     assert ".telemetry-prompted" in seed
-    # Playwright 1.65.0's own browsers (revision 1254), its FFmpeg, gh and glab, everywhere.
+    # Playwright 1.65.0's own browsers (revision 1254), its FFmpeg, gh and glab, everywhere
+    # (on Windows Node too, which its browser's server runs on there).
     for plat, downloads in i.extra.items():
         where = {d.to for d in downloads}
-        assert {"browsers/chromium-1254", "browsers/chromium_headless_shell-1254",
-                "ffmpeg/bin", "gh", "glab"} <= where, plat
+        assert {"browsers/chromium_headless_shell-1254", "ffmpeg/bin", "gh", "glab"} <= where
+        # (On Windows the full Chrome does not start in its sandbox: Headless Shell alone.)
+        assert ("browsers/chromium-1254" in where) == (plat != "windows-x64"), plat
         for d in downloads:
             if d.to.startswith("browsers/"):
                 assert "/builds/cft/158.0.8127.18/" in d.url and d.size
@@ -169,6 +175,36 @@ def test_it_is_installed_as_its_setup_builds_it():
     assert '"playwright-core@1.65.0"' in (_entry().source_dir / "bun.lock").read_text()
     assert m.pack.env["PLAYWRIGHT_BROWSERS_PATH"] == "{install}/browsers"
     assert m.pack.env["GSTACK_CHROMIUM_NO_SANDBOX"] == "1"
+
+
+# On Windows: Bun's Windows zip, its build in Git for Windows' bash (gstack's own Windows setup),
+# Haskap's Chrome compiled from shim/chrome.ts (Windows runs no #! script by its name), and the
+# Node its browser's server runs on there.
+def test_on_windows_it_is_built_with_a_compiled_chrome_and_runs_its_server_on_node():
+    e = _entry()
+    i = e.manifest.install
+    assert i.programs == {"windows-x64": "bun/bun.exe"}
+    assert i.release["windows-x64"].url.endswith("/bun-v1.4.4/bun-windows-x64.zip")
+    b = i.bun_builds[0]
+    assert set(b.platform_steps) == {"windows-x64"}
+    compile_, drop = b.platform_steps["windows-x64"]
+    assert compile_[:3] == ("bun", "build", "--compile")
+    assert "{adapter}/shim/chrome.ts" in compile_ and compile_[-1] == "{install}/bin/chrome"
+    assert 'rm -f "$1/bin/chrome"' in drop[2]
+    win = {d.to: d for d in i.extra["windows-x64"]}
+    assert win["browsers/chromium_headless_shell-1254"].url.endswith(
+        "/158.0.8127.18/win64/chrome-headless-shell-win64.zip")
+    assert win["browsers/chromium_headless_shell-1254"].sha256 == (
+        "fdd3721ad0299ddd419d170ce8ab89aecf8631d157b85215474b4a70c8dcd061")
+    assert win["node"].url.endswith("/v24.21.0/node-v24.21.0-win-x64.zip")
+    # Its browser's server on Windows is its Node bundle, which its browse starts as `node`.
+    cli = (e.source_dir / "browse" / "src" / "cli.ts").read_text(encoding="utf-8")
+    assert "server-node.mjs" in cli and "Bun.spawnSync(['node'" in cli
+    chrome = (e.adapter_dir / "shim" / "chrome.ts").read_text(encoding="utf-8")
+    for part in ("chrome-headless-shell-win64", "--remote-debugging-port", "live-view.ts",
+                 "stdio.push(3, 4)", "158.0.8127.18", "--no-sandbox"):
+        assert part in chrome, part
+    assert "chrome-win64" not in chrome
 
 
 def test_its_skills_find_their_install_and_its_state_is_kept():
@@ -180,6 +216,9 @@ def test_its_skills_find_their_install_and_its_state_is_kept():
     assert p.tools["bun"] == p.tools["bunx"] == "bun/bun"
     assert {"browse", "make-pdf", "ffmpeg", "gh", "glab", "gstack-runaway"} <= set(p.tools)
 
+    # On Windows the Node its browser's server runs on there; its programs are found as their
+    # .exe builds, its scripts run by their #! line (as tests/entries/test_windows_pack_tools.py).
+    assert p.platform_tools["windows-x64"] == {"node": "node/node.exe"}
 
 def test_captain_runs_on_the_person_s_capy_account_and_merges_only_with_their_yes():
     needs_source(ID)
@@ -258,8 +297,8 @@ def test_its_brief_says_how_it_runs_here(tmp_path, monkeypatch):
     assert "mcp__haskap-ask__ask_person" in raw
     monkeypatch.setattr(packs, "tools", lambda pack: (tmp_path / "inst", ()))
     text = packs.brief(e, tmp_path / "out", point=e.manifest.entry_points[0])
-    assert str(e.source_dir) in text and "{source}" not in text and "{install}" not in text
-    assert f"{tmp_path / 'inst'}/gstack/.agents/skills/gstack-claude-code/SKILL.md" in text
+    assert e.source_dir.as_posix() in text and "{source}" not in text and "{install}" not in text
+    assert f"{(tmp_path / 'inst').as_posix()}/gstack/.agents/skills/gstack-claude-code/SKILL.md" in text
     lowered = text.lower()
     assert "~/.claude/skills/gstack" in text and "never push" in lowered
     assert "pull request" in lowered and "gstack-claude-code" in text
@@ -318,3 +357,100 @@ def test_its_chrome_runs_the_pinned_builds_and_a_live_view_beside_a_headed_one(t
         time.sleep(0.05)
     assert (root / "bun" / "bun.called").read_text().split() == [
         str(root / "bin" / "live-view.ts"), "7690", "9222"]
+
+
+def _ready() -> bool:
+    from harness.entries import install
+    from tests.entries.test_run_entry import _bwrap_works
+
+    e = registry.get(ID)
+    return e is not None and install.installed(e) is not None and _bwrap_works()
+
+
+# Returns: The POSIX shell a host runs a command line with: the jail's /bin/sh; on Windows the
+#   pinned BusyBox's sh (harness.runtime.toolchains.busybox), copied into ``into`` (a folder the
+#   jail may use: a host is given no other there).
+def _shell(into) -> list[str]:
+    import shutil
+    import sys
+
+    import pytest
+
+    if sys.platform != "win32":
+        return ["/bin/sh", "-c"]
+    from harness.runtime import toolchains
+
+    busybox = toolchains.busybox()
+    if busybox is None:
+        pytest.skip("BusyBox, the shell of commands on Windows, is not installed")
+    return [str(shutil.copy2(busybox, into / busybox.name)), "sh", "-c"]
+
+
+# A page its browser opens, served in the jail itself on its own loopback by the pinned Bun.
+PAGE_PORT = 8771
+SERVE = (f"bun -e \"Bun.serve({{port: {PAGE_PORT}, hostname: '127.0.0.1', fetch: () => "
+         "new Response('<title>Haskap</title><h1>gstack reads this page</h1>', {headers: "
+         "{'content-type': 'text/html'}})}); setTimeout(() => {}, 600000)\" &")
+
+
+# Returns: The finished run of ``line`` in its host's (Claude Code's) real jail with gstack as
+#   its skill pack and no way out (a socket nothing answers), as its skills run their commands:
+#   by the shell of commands, with gstack's tools first on its PATH.
+def _jailed(tmp_path, line: str):
+    import subprocess
+
+    from harness.entries import broker
+    from harness.runtime import winsock_unix
+    from harness.runtime.run_env import subprocess_env
+
+    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    ws = run / "ws"
+    ws.mkdir(parents=True)
+    ptmp.mkdir()
+    shell = _shell(run)
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    req = {"entry": "claude-code", "pack": ID, "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": [*shell, line],
+                    "env": {"HOME": str(ws), "TMPDIR": str(ws), "BROWSE_PARENT_PID": "0",
+                            "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"},
+                    "chdir": str(ws), "ro": [], "rw": [str(run)]}}
+    cmd, env, tok = b.command(req)
+    try:
+        return subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
+                              capture_output=True, text=True, timeout=2400, check=False)
+    finally:
+        relay.close()
+        b.stop()
+
+
+# In its host's real jail its compiled browser (Bun's `browse`, with its server on the pinned Node
+# on Windows) drives the pinned Chrome Headless Shell through Haskap's Chrome (bin/chrome) to a
+# page and reads it.
+def test_jailed_its_browser_reads_a_page(tmp_path):
+    import pytest
+
+    if not _ready():
+        pytest.skip("gstack is not installed here, or no sandbox")
+    url = f"http://127.0.0.1:{PAGE_PORT}/"
+    proc = _jailed(tmp_path, f"{SERVE}\nbrowse goto {url} && browse text; s=$?; browse stop; "
+                             "exit $s")
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 0 and "gstack reads this page" in proc.stdout, out[-3000:]
+
+
+# In its host's real jail a headed launch of its browser (gstack's own, as open-gstack-browser
+# starts it) runs the pinned Chrome without a window through Haskap's Chrome, which starts the
+# live view the run's page opens: its page answers on port 7690, and shows the browser's tab.
+def test_jailed_a_headed_browser_has_its_live_view(tmp_path):
+    import pytest
+
+    if not _ready():
+        pytest.skip("gstack is not installed here, or no sandbox")
+    url = f"http://127.0.0.1:{PAGE_PORT}/"
+    probe = ("bun -e \"const r = await fetch('http://127.0.0.1:7690/'); "
+             "console.log(r.status, (await r.text()).includes('gstack browser'))\"")
+    proc = _jailed(tmp_path, f"{SERVE}\nbrowse connect && browse goto {url} && sleep 2 && "
+                             f"{probe}; s=$?; browse disconnect; browse stop; exit $s")
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 0 and "200 true" in proc.stdout, out[-3000:]

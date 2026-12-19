@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -39,18 +40,24 @@ def installed(tmp_path, monkeypatch):
     for key, (name, _check) in toolchains._checks().items():
         decl = d[key]
         home = tmp_path / name
-        rel = {"node": "bin/node", "kimi_code": decl.get("entry", "")}.get(key, decl.get("binary"))
+        rel = {"node": toolchains.NODE_PROGRAM, "kimi_code": decl.get("entry", "")}.get(key, decl.get("binary"))
         (home / rel).parent.mkdir(parents=True, exist_ok=True)
-        (home / rel).write_text("")
+        (home / rel).write_text("", encoding="utf-8")
         marker = (decl["lockfile_sha256"] if key == "kimi_code"
                   else toolchains.package_marker(decl))
-        (home / toolchains.MARKER).write_text(marker)
+        (home / toolchains.MARKER).write_text(marker, encoding="utf-8")
     return d
 
 
 # Checks that each Connect pop-up's version line ("Kimi Code CLI 2.1.1") names the version
 # config/toolchains.yaml pins, read through the same code the providers listing uses.
-@pytest.mark.parametrize("route", sorted(ROUTES))
+# (GitHub Copilot's CLI is not built for Windows in Haskap yet: config/toolchains.yaml pins none.)
+@pytest.mark.parametrize("route", [
+    pytest.param(r, marks=pytest.mark.skipif(
+        sys.platform == "win32" and r == "copilot",
+        reason="config/toolchains.yaml pins no Windows build of GitHub Copilot's CLI "
+               "(its runtime's bridge has no Windows form yet)"))
+    for r in sorted(ROUTES)])
 def test_each_connect_pop_up_shows_the_pinned_cli_version(installed, route):
     from harness.providers import connections
 

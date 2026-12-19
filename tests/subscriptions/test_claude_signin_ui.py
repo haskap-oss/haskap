@@ -286,7 +286,7 @@ def test_cancel_expiry_a_refused_code_and_an_ended_sign_in_are_said_plainly(
         # when it is drawn and shows the other method without a click.
         assert si.disconnect()["removed"]
         settings = cc.config_dir() / "settings.json"
-        settings.write_text(json.dumps({"apiKeyHelper": "echo sk-ant-api03-standin"}))
+        settings.write_text(json.dumps({"apiKeyHelper": "echo sk-ant-api03-standin"}), encoding="utf-8")
         page.reload()
         page.js("await until(() => document.getElementById('warn-claude-code'), 30000); return 1")
         text = _card(page)

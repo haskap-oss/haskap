@@ -77,6 +77,9 @@ SUDO_COMPONENTS = ("chrome",)
 # clients: Node, Codex, Claude Code (its pin 2.1.332, measured 2026-12-02), the GitHub Copilot
 # CLI (its pin 1.0.119, measured 2026-12-02) and the Kimi Code CLI.
 COMPONENTS_MEASURED = "2026-11-22"
+# The computer whose voice wheels config/install_sizes.json counts in the Experiments' size
+# (harness.voice.speech.here()), so that the file is the same wherever it is written.
+REFERENCE = "linux-x86_64"
 PART_BYTES = {
     "haskap": 48_340_992 + 113_602_560 + (571_211_776 - 169_757_719 - 47_255_552) + 6_062_080,
     "clients": 240_373_760 + 444_108_800 + 402_358_272 + 236_023_808 + 57_745_408,
@@ -230,11 +233,13 @@ def parts(size: str, listed: dict | None = None, *, experiments: bool = False) -
 
 
 # Returns: The Experiments' part ({"id", "name", "bytes"}: what they download in all), which no
-#   size installs; the person adds it (harness.experiments).
-def experiments_part() -> dict:
+#   size installs; the person adds it (harness.experiments). ``where``: the computer whose voice
+#   wheels are counted (this one, default).
+def experiments_part(where: str | None = None) -> dict:
     from harness import experiments
 
-    return {"id": experiments.ID, "name": experiments.NAME, "bytes": experiments.total_bytes()}
+    return {"id": experiments.ID, "name": experiments.NAME,
+            "bytes": experiments.total_bytes(where)}
 
 
 # Returns: What size ``size`` takes and needs: {"bytes": its parts' sizes, "needs_bytes": the
@@ -285,6 +290,8 @@ def build(listed: dict | None = None) -> dict:
                         for i in sources(ids, listed)],
         }
     out["min_needs_bytes"] = min(s["needs_bytes"] for s in out["sizes"].values())
-    # The Experiments, which the install-size step offers beside any size.
-    out["experiments"] = experiments_part()
+    # The Experiments, which the install-size step offers beside any size, counted with
+    # REFERENCE's voice wheels whichever computer writes the file (each computer's differ a
+    # little in size).
+    out["experiments"] = experiments_part(REFERENCE)
     return out

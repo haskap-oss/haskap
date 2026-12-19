@@ -15,12 +15,29 @@ import pytest
 from harness.subscription import codex_runtime
 
 
+# Returns: A Codex stand-in in ``tmp_path`` that runs Python ``code`` (with ``args``): a shell
+#   script, or on Windows, which runs no shell script, a .cmd file.
+def _standin(tmp_path, code: str, *args: str):
+    import shlex
+    import subprocess
+    import sys
+
+    if sys.platform == "win32":
+        codex = tmp_path / "codex.cmd"
+        line = subprocess.list2cmdline([sys.executable, "-c", code, *args])
+        codex.write_text(f"@{line}\r\n", encoding="utf-8")
+        return codex
+    codex = tmp_path / "codex"
+    argv = " ".join(shlex.quote(a) for a in (sys.executable, "-c", code, *args))
+    codex.write_text(f"#!/bin/sh\nexec {argv}\n", encoding="utf-8")
+    codex.chmod(0o755)
+    return codex
+
+
 # A Codex stand-in that never answers `debug models`, and a short limit.
 @pytest.fixture
 def hung(tmp_path, monkeypatch):
-    codex = tmp_path / "codex"
-    codex.write_text("#!/bin/sh\nexec sleep 30\n")
-    codex.chmod(0o755)
+    codex = _standin(tmp_path, "import time; time.sleep(5)")
     monkeypatch.setattr(codex_runtime, "binary", lambda: codex)
     monkeypatch.setattr(codex_runtime, "version", lambda: "0.0.0-standin")
     monkeypatch.setattr(codex_runtime, "CATALOG_SECONDS", 0.5)
@@ -41,10 +58,9 @@ def test_known_models_is_empty_when_the_listing_does_not_come_in_time(hung):
 
 # A Codex stand-in whose `debug models` prints listing.
 def _printing(tmp_path, monkeypatch, listing: str):
-    codex = tmp_path / "codex"
-    (tmp_path / "listing.txt").write_text(listing)
-    codex.write_text(f"#!/bin/sh\nexec cat {tmp_path / 'listing.txt'}\n")
-    codex.chmod(0o755)
+    (tmp_path / "listing.txt").write_text(listing, encoding="utf-8")
+    codex = _standin(tmp_path, "import sys; sys.stdout.write(open(sys.argv[1]).read())",
+                     str(tmp_path / "listing.txt"))
     monkeypatch.setattr(codex_runtime, "binary", lambda: codex)
     monkeypatch.setattr(codex_runtime, "version", lambda: "0.0.0-standin")
     return tmp_path / "home"
@@ -66,5 +82,5 @@ def test_a_listing_of_another_shape_is_runtime_unavailable(tmp_path, monkeypatch
 def test_a_listing_of_the_known_shape_is_read_and_a_saved_file_of_another_is_not(tmp_path, monkeypatch):
     home = _printing(tmp_path, monkeypatch, '{"models": [{"slug": "gpt-standin"}]}')
     assert list(codex_runtime.known_models(home)) == ["gpt-standin"]
-    codex_runtime.model_catalog(home).write_text("[1, 2]")
+    codex_runtime.model_catalog(home).write_text("[1, 2]", encoding="utf-8")
     assert codex_runtime.known_models(home) == {}

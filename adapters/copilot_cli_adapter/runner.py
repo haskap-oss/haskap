@@ -63,7 +63,9 @@
 #     (.github/lsp.json, which Copilot CLI reads in any folder, trusted or not, over any of
 #     Haskap's): with the line, each started through Haskap's checked server, in Haskap's copy
 #     of the file, which Copilot CLI reads in its place (bound read-only over it:
-#     LaunchPlan.swapped; injail/project_config.copilot_lsp_servers), its lsp tool on; without
+#     LaunchPlan.swapped; on Windows, which shows no file in another's place, the project's
+#     file unreadable to it and the same servers in its own lsp-config.json, in Haskap's home
+#     for it; injail/project_config.copilot_lsp_servers), its lsp tool on; without
 #     it, its lsp tool off (LSP_OFF), named with the line that gives them.
 #   * its extensions (`copilot help extensions`: JavaScript in a process of its own per
 #     extension, from a project's .github/extensions, its user folder's extensions, a session's
@@ -99,11 +101,28 @@
 #     and it applies one only once saved, so the choice does not hold for the session either.
 #   For a skill pack the pack's skills are given as its personal skills, read-only. Project
 #   notes from Haskap's memory (the "notes" input) are its personal custom instructions.
+#   On Windows (sys.platform == "win32") it is the pinned win32-x64 build's own package
+#   (unpacked by Haskap's own code from the verified binary, once per version, beside the
+#   toolchains: WINDOWS_PACKAGE_HOME, extensions.unpack; read-only to it) run on Haskap's pinned
+#   Node, in Windows' sandbox: its binary is a
+#   single-executable Node that takes no --require, and Node there starts a program with pipes
+#   only through Haskap's preload (harness/runtime/windows_node_stdio.cjs); every command and
+#   hook it runs in PowerShell 7, as it asks there (its README: PowerShell v6
+#   or higher), Haskap's pinned pwsh (config/toolchains.yaml pwsh, installed with it:
+#   harness.entries.install.WINDOWS_COMPANIONS) first on its PATH, where it looks for it; Haskap's
+#   check the line PowerShell runs (claude_code_adapter.runner.hook_line), on its shell tool by
+#   both of Claude Code's names for one (Bash, PowerShell); the grant kept from every command,
+#   hook and MCP server by its own --secret-env-vars (the confined shell is a Linux one); its
+#   events kept by the system Python (claude_code_adapter.runner.streamed); a pack's skills
+#   given as junctions; Haskap's MCP servers started by Haskap's own interpreter. A project's own
+#   configuration is not given there, even with the task's trust line (its servers, hooks and
+#   plugins would run through Haskap's checked server and shell, Linux ones), said.
 # Used by: harness.entries.run (loaded from this file as RUNNER), adapters/_shared/host_agents.py.
 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from adapters._shared import model_env
@@ -114,9 +133,13 @@ HERE = Path(__file__).resolve().parent
 EVENTS = "copilot-events.jsonl"
 HOME_DIR = "copilot-home"
 CACHE_DIR = "copilot-cache"
+# Where its package is unpacked for Windows (pkg/<platform>/<version> in it), in the toolchains'
+# folder (toolchains.install_root()): harness.entries.install.WINDOWS_UNPACKED.
+WINDOWS_PACKAGE_HOME = "copilot-package"
 MCP_CONFIG = "copilot-mcp.json"
-# The name its bash tool is given to a hook that uses Claude Code's event names.
-SHELL_TOOLS = ["Bash"]
+# The name its bash tool is given to a hook that uses Claude Code's event names (on Windows,
+# where its shell is PowerShell, either of Claude Code's names for a shell tool).
+SHELL_TOOLS = ["Bash", "PowerShell"] if sys.platform == "win32" else ["Bash"]
 # Its tools that start agents of its own (sub-agents, workflows of them): an orchestrator's
 # agent runs none (adapters/_shared/host_agents.without_subagents).
 AGENT_TOOLS = ["task", "read_agent", "write_agent", "list_agents", "run_dynamic_workflow",
@@ -226,6 +249,21 @@ def binary() -> Path:
     return Path(found["binary"])
 
 
+# Returns: The command line that starts the pinned ``program``: on Windows its package
+#   ``package`` (unpacked from it) on Haskap's pinned Node, elsewhere the binary itself.
+# Errors: ValueError on Windows when the pinned Node is not installed.
+def program_line(program: Path, package: Path | None) -> list[str]:
+    if package is None:
+        return [str(program)]
+    from harness.runtime import toolchains
+
+    found = toolchains.node()
+    if found is None:
+        raise ValueError("GitHub Copilot CLI runs on Haskap's pinned Node on Windows, and it is "
+                         "not installed")
+    return [str(Path(found["home"]) / toolchains.NODE_PROGRAM), str(package / "index.js")]
+
+
 # Returns: Haskap's MCP servers for the run, as its MCP configuration ({"mcpServers": {name:
 #   its entry}}): its web tools and its ask tool, when the run holds a grant for them; no
 #   servers otherwise.
@@ -233,6 +271,15 @@ def mcp_config(ctx) -> dict:
     from adapters._shared import ask_tool, web_tool
 
     own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
+    if sys.platform == "win32":
+        # By Haskap's own interpreter ("/usr/bin/python3" is aliased on a command line, never
+        # in a file), each value ${HASKAP_MCP_<n>_<i>}, a variable of its environment
+        # (gemini_cli_adapter.runner.mcp_values; the jail rewrites an environment, never a
+        # file), which it expands for a local server ("use ${NAME} to reference a host
+        # environment variable", its changelog).
+        from adapters.gemini_cli_adapter import runner as gemini
+
+        own = gemini.windows_servers(own)
     return {"mcpServers": {name: {"type": "local", "command": s["command"],
                                   "args": list(s["args"]),
                                   # The grant's variable emptied, so no server holds it.
@@ -267,8 +314,9 @@ def settings(hook: str, checked: bool = False, disabled: tuple[str, ...] = ()) -
         **ext,
         # Its tools that start or message other sessions are off: Haskap could not check them.
         "sessionManagementTools": {"enabled": False},
-        "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
-            {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT_S}]}]},
+        "hooks": {"PreToolUse": [{"matcher": tool, "hooks": [
+            {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT_S}]}
+            for tool in SHELL_TOOLS]},
     }
 
 
@@ -281,8 +329,11 @@ def options(ctx, mcp: Path, more: tuple[str, ...] = ()) -> list[str]:
             f"--secret-env-vars={GRANT_ENV}", DENY_ENV_ACCESS, *more]
 
 
-# Returns: The environment it runs with: ``home`` its folder, ``shell`` Haskap's confined shell.
-def environment(ctx, home: Path, shell: Path) -> dict[str, str]:
+# Returns: The environment it runs with: ``home`` its folder, ``shell`` Haskap's confined shell
+#   (on Windows, None: windows_environment).
+def environment(ctx, home: Path, shell: Path | None) -> dict[str, str]:
+    if shell is None:
+        return windows_environment(ctx, home)
     return {
         "HOME": str(home.parent), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
         "TERM": "dumb", "NO_COLOR": "1", "CI": "1",
@@ -303,6 +354,47 @@ def environment(ctx, home: Path, shell: Path) -> dict[str, str]:
         "HASKAP_HOOK_DENY_JSON": "1",
         **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
     }
+
+
+# Returns: environment()'s on Windows: Haskap's pinned PowerShell 7 first on its PATH (where it
+#   finds pwsh, its shell there), then Windows' system folder; its home as Windows names one
+#   (USERPROFILE) too; no confined shell (its own --secret-env-vars keeps the grant from what it
+#   starts).
+def windows_environment(ctx, home: Path) -> dict[str, str]:
+    import os
+
+    from adapters.gemini_cli_adapter import runner as gemini
+
+    root = os.environ.get("SystemRoot") or r"C:\Windows"
+    return {
+        "HOME": str(home.parent), "USERPROFILE": str(home.parent), "TMPDIR": str(ctx.scratch),
+        "LANG": "C.UTF-8", "TERM": "dumb", "NO_COLOR": "1", "CI": "1",
+        "PATH": os.pathsep.join([str(pwsh().parent), os.path.join(root, "System32")]),
+        "COPILOT_HOME": str(home), "COPILOT_CACHE_HOME": str(ctx.scratch / CACHE_DIR),
+        "COPILOT_OFFLINE": "true", "COPILOT_AUTO_UPDATE": "false",
+        "COPILOT_DISABLE_LOGIN_SHELL_ENV": "1", "COPILOT_DISABLE_DESKTOP_NOTIFICATIONS": "1",
+        "COPILOT_PROVIDER_BASE_URL": model_env.base_url(ctx),
+        "COPILOT_PROVIDER_TYPE": "openai", "COPILOT_PROVIDER_WIRE_API": "completions",
+        GRANT_ENV: ctx.proxy_token,
+        "HASKAP_CLIENT_ONLY": GRANT_ENV,
+        "HASKAP_SHELL_TOOLS": json.dumps(SHELL_TOOLS),
+        "HASKAP_HOOK_DENY_JSON": "1",
+        **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
+        # Its MCP servers' values, which it gives them (mcp_config).
+        **gemini.mcp_values(ctx),
+    }
+
+
+# Returns: The pinned PowerShell 7's program (Windows: its shell).
+# Errors: ValueError when it is not installed as pinned.
+def pwsh() -> Path:
+    from harness.runtime import toolchains
+
+    found = toolchains.pwsh()
+    if found is None:
+        raise ValueError("GitHub Copilot CLI runs its commands in PowerShell 7 on Windows, and "
+                         "Haskap's pinned PowerShell 7 is not installed")
+    return found
 
 
 # Returns: (its folder, its settings file, its MCP configuration file, the sealed paths): its
@@ -336,12 +428,19 @@ def write_home(ctx, scratch: Path, hook: str, checked: bool = False
     # No folder trusted (an interactive host's trusted folders are written over it,
     # adapters/_shared/host_agents.py): a project's own hooks and servers are withheld.
     sealed.append(write_trusted(home, ()))
-    # A pack's skills, its only personal skills (each a link to its read-only folder).
+    # A pack's skills, its only personal skills (each a link to its read-only folder; on
+    # Windows a junction).
     skills_dir = home / "skills"
     skills_dir.mkdir(exist_ok=True)
     for name, path in getattr(ctx, "skills", ()) or ():
         link = skills_dir / name
-        if not link.exists():
+        if link.exists():
+            continue
+        if sys.platform == "win32":
+            import _winapi
+
+            _winapi.CreateJunction(str(Path(path).resolve()), str(link))
+        else:
             link.symlink_to(Path(path))
     sealed.append(skills_dir)
     notes = ctx.inputs.get("notes")
@@ -436,11 +535,14 @@ class _Runner:
             raise ValueError("GitHub Copilot CLI needs a task")
         from adapters._shared import agent_project, host_agents
 
-        shell = host_agents.write_confined_shell(ctx.scratch / "confined-shell")
+        windows = sys.platform == "win32"
+        # (On Windows its commands and hooks run in PowerShell 7: no confined shell.)
+        shell = None if windows else \
+            host_agents.write_confined_shell(ctx.scratch / "confined-shell")
         shared = HERE.parent / "_shared" / "injail"
-        from adapters._shared.injail import helper_bin
+        from adapters.claude_code_adapter import runner as claude
 
-        hook = helper_bin.command(shared / "pretooluse_hook.py", shared)
+        hook = claude.hook_line(shared / "pretooluse_hook.py", shared)
         # Its extensions, given with the task's --experimental line (they are experimental),
         # each file of their code checked as it loads; hosted, as the orchestrator's task gives
         # them (host_agents reads its lines: this one's task is a placeholder).
@@ -453,16 +555,24 @@ class _Runner:
         home, settings_file, mcp, sealed = write_home(ctx, ctx.scratch, hook, checked)
         given, more, swapped = self._project(ctx, mcp, shared, home, settings_file)
         ext_env: dict[str, str] = {}
+        # (On Windows its package, run on Haskap's pinned Node: program_line.)
+        package = None
+        if windows:
+            from adapters.copilot_cli_adapter import extensions
+            from harness.runtime import toolchains
+
+            package = extensions.unpack(program, toolchains.install_root() / WINDOWS_PACKAGE_HOME)
         if checked:
             from adapters.copilot_cli_adapter import extensions
 
             # Its package unpacked by Haskap in its cache folder, read-only to it, with
             # Haskap's stub read in its extension bootstrap's place (hosted, written over it
             # there: an orchestrator's LaunchPlan carries its agents' sealed folders, not their
-            # swapped files).
+            # swapped files; on Windows, whose sandbox binds no file over another, too).
             package = extensions.unpack(program, ctx.scratch / CACHE_DIR)
             folder, swap = extensions.write_run(ctx.scratch, package, shared,
-                                                ctx.risk_socket or "", in_place=hosted,
+                                                ctx.risk_socket or "",
+                                                in_place=hosted or windows,
                                                 withheld=(GRANT_ENV,))
             given = (*given, package, folder)
             swapped = (*swapped, *((swap,) if swap is not None else ()))
@@ -472,21 +582,23 @@ class _Runner:
         # (Its `copilot: ...` lines are Haskap's to read, not its prompt.)
         text = agent_project.without_flag(Path(task).read_text(encoding="utf-8"), "copilot",
                                           TRUST, EXPERIMENTAL, PROMPT_MODE)
-        inner = [str(program), "-p", text, *options(ctx, mcp, more)]
+        inner = [*program_line(program, package), "-p", text, *options(ctx, mcp, more)]
         # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
-        argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
+        argv = claude.streamed(inner)
         env = {**environment(ctx, home, shell), **ext_env,
                "HASKAP_STREAM": str(ctx.scratch / EVENTS)}
         pack_ro = tuple(Path(p) for _n, p in ctx.skills)
         notes = ctx.inputs.get("notes")
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, program.parent, shared, *pack_ro,
+                              *((pwsh().parent, Path(program_line(program, package)[0]).parent,
+                                 package) if package is not None else ()),
                               *((Path(notes),) if notes is not None else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
                           # Its settings, its MCP servers, its folders that would add hooks,
                           # plugins or skills of its own, its confined shell and Haskap's
                           # extension bootstrap are read-only.
-                          sealed=(*sealed, shell.parent, *given),
+                          sealed=(*sealed, *((shell.parent,) if shell else ()), *given),
                           # Its project language servers' file read as Haskap's copy of it; its
                           # extension bootstrap as Haskap's stub.
                           swapped=swapped,
@@ -516,6 +628,7 @@ class _Runner:
         from adapters._shared.injail import project_config
         from adapters.roo_cli_adapter import runner as roo
 
+        windows = sys.platform == "win32"
         said: list[str] = []
         out: tuple[Path, ...] = ()
         swapped: tuple[tuple[Path, Path], ...] = ()
@@ -525,9 +638,15 @@ class _Runner:
         lsp = project_config.copilot_lsp(ctx.workspace)
         more: tuple[str, ...] = ()
         if trusts_folder(ctx):
-            server = roo.write_checked_server(ctx.scratch / "copilot-project-server", shared)
+            # (On Windows Haskap's checked server is a program of its own, and its hooks run in
+            # its pinned PowerShell 7 through Haskap's checked PowerShell, as Copilot CLI runs
+            # them there; the filter of a deciding one on Haskap's own Python.)
+            server = host_agents.write_checked_server(ctx.scratch / "copilot-project-server") \
+                if windows else roo.write_checked_server(ctx.scratch / "copilot-project-server",
+                                                         shared)
             doc = json.loads(mcp.read_text(encoding="utf-8"))
-            servers, s = project_servers(ctx.workspace, server, ctx.risk_socket or "",
+            servers, s = project_servers(ctx.workspace, server,
+                                         project_config.risk_value(ctx.risk_socket or ""),
                                          set(doc["mcpServers"]))
             said += s
             if servers:
@@ -539,7 +658,8 @@ class _Runner:
                 # of its .github/lsp.json, which Copilot CLI reads in the file's place (bound
                 # read-only over it: LaunchPlan.swapped); its lsp tool on.
                 copy, _names, s = project_config.copilot_lsp_servers(
-                    ctx.workspace, server, ctx.risk_socket or "", GRANT_ENV)
+                    ctx.workspace, server, project_config.risk_value(ctx.risk_socket or ""),
+                    GRANT_ENV)
                 said += s
                 if copy is None:
                     more = (LSP_OFF,)
@@ -550,8 +670,23 @@ class _Runner:
                                                      encoding="utf-8")
                     swapped = ((folder / "lsp.json", lsp[0]),)
                     out = tuple(dict.fromkeys((*out, server.parent, folder)))
-            shell = host_agents.write_checked_shell(ctx.scratch / "copilot-checked-shell")
-            files, claude, s = project_config.copilot_hooks(ctx.workspace, shell)
+                    if windows:
+                        # (Windows shows no file in another's place: the project's file is
+                        # not readable to it there (broker._covers), and the same servers are
+                        # its own configuration's, in its home, read-only.)
+                        (home / "lsp-config.json").write_text(
+                            json.dumps({"lspServers": copy.get("lspServers") or {}},
+                                       indent=2) + "\n", encoding="utf-8")
+            if windows:
+                from harness.subscription import codex_runtime
+
+                python = codex_runtime.system_python()
+                shell = host_agents.write_checked_powershell(
+                    ctx.scratch / "copilot-checked-shell", pwsh())
+            else:
+                python = "/usr/bin/python3"
+                shell = host_agents.write_checked_shell(ctx.scratch / "copilot-checked-shell")
+            files, claude, s = project_config.copilot_hooks(ctx.workspace, shell, python)
             said += s
             for name, hooks_doc in files.items():
                 (home / "hooks" / name).write_text(json.dumps(hooks_doc, indent=2) + "\n",
@@ -572,7 +707,8 @@ class _Runner:
             from adapters.copilot_cli_adapter import plugins
 
             dirs, s = plugins.give(ctx.workspace, ctx.scratch, shell, server,
-                                   ctx.risk_socket or "", GRANT_ENV)
+                                   project_config.risk_value(ctx.risk_socket or ""), GRANT_ENV,
+                                   python=python)
             said += s
             if dirs:
                 more = (*more, *(a for d in dirs for a in ("--plugin-dir", str(d))))

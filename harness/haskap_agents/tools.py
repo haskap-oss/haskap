@@ -34,6 +34,7 @@ from harness.entries import rehost_tools
 from harness.entries.rehost import Tool
 from harness.haskap_agents import catalog_view
 from harness.record import saved_workflows
+from harness.runtime import socket_path
 
 
 # One tool: its MCP description and schema, and the handler that answers a call with
@@ -52,7 +53,7 @@ class Spec:
 class Server(rehost_tools.Tools):
 
     # Binds the socket (see rehost_tools.Tools) and serves ``specs`` until ``close``.
-    def __init__(self, specs: list[Spec], parent: str = "/tmp", recorder=None):
+    def __init__(self, specs: list[Spec], parent: str = socket_path.SHORT_DIR, recorder=None):
         self.specs = {s.name: s for s in specs}
         self.calls: list[dict] = []
         self.recorder = recorder

@@ -47,6 +47,7 @@ from pathlib import Path
 
 from harness import paths as _paths
 from harness.paths import config_dir, harness_root
+from harness.runtime import file_lock
 from harness.runtime.run_env import subprocess_env
 
 DEFAULT_PORT = 8765
@@ -56,7 +57,7 @@ TOOLCHAINS = ("node", "codex", "kimi-code", "claude-code", "copilot")
 # ("experiments" is installed only when asked for, by name: never by a plain setup run, so it is
 # not one of components().)
 INSTALLABLE = (*TOOLCHAINS, "chrome", "documents", "git", "voice", "ffmpeg", "incus", "ansible",
-               "tool-search", "experiments")
+               "tool-search", "experiments", "busybox")
 
 
 # One setup component's status as setup, the CLI and the page show it.
@@ -97,6 +98,17 @@ def _platform() -> Component:
 
     system, machine = platform.system(), platform.machine()
     ok = (toolchains.system(), toolchains.machine()) in toolchains.PLATFORMS
+    if sys.platform == "win32":
+        from harness.runtime import windows_sandbox
+
+        why = windows_sandbox.problem()
+        name = {"aarch64": "Windows on Arm", "x86_64": "Windows on x64"}.get(
+            toolchains.machine(), "Windows")
+        return Component("platform", name, True, "Where Haskap runs",
+                         "ready" if ok and not why else "unavailable", "" if ok and not why else
+                         (why or f"This is Windows on {machine}. Haskap supports Windows 10 "
+                          "(1809 or later) and 11 on x64 and Arm."),
+                         version=f"Windows {platform.version()}")
     if toolchains.is_darwin():
         name = {"aarch64": "macOS on Apple silicon", "x86_64": "macOS on Intel"}.get(
             toolchains.machine(), "macOS")
@@ -111,11 +123,22 @@ def _platform() -> Component:
                      version=f"{system} {platform.release()}")
 
 
+# Returns: What to do when this Windows PC has no git, in the person's language: Git for Windows
+#   in its default folder (Program Files), where every program in Haskap's sandbox may run it.
+#   The Machines page's hint says the same (harness.machines.capabilities.setup_hint).
+def windows_git() -> str:
+    from harness.ui.words import tr
+
+    return tr("Install Git for Windows (git-scm.com/downloads/win) in its default folder, "
+              "Program Files, then check again.")
+
+
 # Returns: The required git component, for the git Haskap runs (host_git): ready when it is
 #   host_git.MIN_VERSION or later (Haskap's own build when setup made one, else the git on
 #   PATH); missing and installable when the git on PATH is older or of unknown version and
 #   Haskap's own is not built yet (./setup.sh builds it, harness.runtime.own_git); missing
-#   when there is no git.
+#   when there is no git. On Windows, where Haskap builds no git of its own, a missing or too
+#   old git is Git for Windows to install (windows_git, in the person's language).
 def _git() -> Component:
     from harness.runtime import host_git, own_git
 
@@ -134,11 +157,19 @@ def _git() -> Component:
         return Component("git", name, True, feature, "ready", version=pinned)
     if not system:
         return Component("git", "git", True, feature, "missing",
+                         windows_git() if sys.platform == "win32" else
                          "Install Apple's command-line developer tools, which include git "
                          "(xcode-select --install)." if platform.system() == "Darwin" else
                          "Install git (Ubuntu or Debian: sudo apt install git).")
     if not old:
         return Component("git", "git", True, feature, "ready", version=have)
+    if sys.platform == "win32":
+        from harness.ui.words import tr
+
+        return Component("git", "git", True, feature, "missing", tr(
+            "Git for Windows {version} is older than Haskap needs: install the current Git for "
+            "Windows (git-scm.com/downloads/win), then check again.",
+            version=have or "(version unknown)"), version=have)
     return Component("git", "git", True, feature, "missing",
                      f"Too old ({have or 'version unknown'}); Haskap builds its own git {pinned} "
                      "from its checked source (./setup.sh).", installable=bool(pinned),
@@ -150,6 +181,16 @@ def _git() -> Component:
 def _sandbox() -> Component:
     from harness.runtime import sandbox
 
+    if sys.platform == "win32":
+        # Windows: every entry runs in an AppContainer and job of its own, usable once the
+        # sandbox's controls all pass (harness.entries.support.windows_readiness).
+        from harness.entries import support
+
+        why = support.windows_readiness()
+        return Component("bubblewrap", "Windows sandbox (AppContainer and job)", True,
+                         "Every agent runs in it", "ready" if not why else "unavailable",
+                         "" if not why else why + ". Agent runs stay off until it is "
+                         "(harness sandbox-check shows each control).")
     ok, why = sandbox.available()
     if platform.system() == "Darwin":
         # sandbox.available() is the native Seatbelt backend's own check on macOS
@@ -175,6 +216,8 @@ def _landlock() -> Component:
 
     if platform.system() == "Darwin":
         return _macos_confinement()
+    if sys.platform == "win32":
+        return _windows_confinement()
     have = confine.abi()
     ok = have >= MIN_CONFINEMENT
     return Component("landlock", f"Landlock ABI {have}", True,
@@ -201,6 +244,24 @@ def _macos_confinement() -> Component:
     return Component("landlock", "macOS tool confinement (Seatbelt)", True, feature,
                      "ready" if not found else "unavailable",
                      "" if not found else "Not verified on this Mac: " + "; ".join(found)[:600]
+                     + ". Agent runs stay off until it is.")
+
+
+# Returns: The required tool-confinement component on Windows, in place of Landlock: ready when
+#   Haskap's own checks, git in agent-written copies and the archive reader can be confined
+#   (each in a jail of its own, harness.runtime.windows_jail.confine_argv), that is when
+#   confine_check.problems("terminal") finds nothing; unavailable with why otherwise.
+def _windows_confinement() -> Component:
+    from harness.runtime import confine_check
+
+    feature = "Confines what agent tools may write"
+    try:
+        found = confine_check.problems("terminal")
+    except Exception as exc:  # noqa: BLE001 - a failed probe is not readiness
+        found = [f"the Windows confinement check could not run ({type(exc).__name__})"]
+    return Component("landlock", "Windows tool confinement (AppContainer)", True, feature,
+                     "ready" if not found else "unavailable",
+                     "" if not found else "Not verified on this PC: " + "; ".join(found)[:600]
                      + ". Agent runs stay off until it is.")
 
 
@@ -329,16 +390,29 @@ def _claude_code_detail(version: str, detail: str, found) -> tuple[str, str, obj
 
 
 # Returns: The optional Google Chrome component; installable (and "missing"
-#   rather than "unavailable") only on Debian or Ubuntu with apt-get.
+#   rather than "unavailable") on a Mac, on Windows, and on Debian or Ubuntu with apt-get.
 def _chrome() -> Component:
     from harness.runtime import toolchain_install
 
     refused = toolchain_install.chrome_unavailable()
+    where = "PC" if sys.platform == "win32" else "Mac"
     if refused:
-        # macOS with no verifiable Chrome declared: none is downloaded and browser roles stay off.
+        # macOS or Windows with no verifiable Chrome declared: none is downloaded and browser
+        # roles stay off.
         return Component("chrome", "Google Chrome", False, "Browser roles", "unavailable",
-                         f"Browser roles are off on this Mac: {refused}.")
+                         f"Browser roles are off on this {where}: {refused}.")
     ok = toolchain_install.chrome_installed()
+    if sys.platform == "win32":
+        # A Chrome the person installed, once Google's signature on it is checked; else the
+        # pinned one, into the toolchains from Google's offline installer (never run, no
+        # administrator).
+        return Component("chrome", "Google Chrome", False, "Browser roles",
+                         "ready" if ok else "missing",
+                         "" if ok else "Not installed yet, or not signed by Google: setup "
+                                       "installs the pinned Google Chrome from Google's own "
+                                       "installer, without running it, after checking its "
+                                       "sha256 and Google's signature.",
+                         installable=True)
     if platform.system() == "Darwin":
         # Installed into the toolchains from Google's signed, notarized disk image (no sudo).
         return Component("chrome", "Google Chrome", False, "Browser roles",
@@ -403,10 +477,30 @@ def _voice() -> Component:
                      version=f"{pre['engine']}, {pre['model']}" if state == "ready" else "")
 
 
+# Returns: Windows: the BusyBox component, the POSIX shell that commands in Haskap's workspace run
+#   in there (harness.runtime.toolchain_install.install_busybox).
+def _busybox() -> Component:
+    from harness.runtime import toolchains
+
+    decl = toolchains.declared().get("busybox") or {}
+    version = str(decl.get("version") or "")
+    found = toolchains.busybox()
+    why = toolchains.unavailable(decl)
+    if why and not found:
+        return Component("busybox", f"BusyBox {version}".strip(), False,
+                         "Running commands in Haskap's workspace", "unavailable",
+                         f"Not available on this computer: {why}.", version=version)
+    return Component("busybox", f"BusyBox {version}".strip(), False,
+                     "Running commands in Haskap's workspace", "ready" if found else "missing",
+                     "" if found else "Not installed yet: setup installs it.", installable=True,
+                     version=version)
+
+
 # Returns: Every component, required ones first.
 def components() -> list[Component]:
-    return [_platform(), _git(), _sandbox(), _landlock(), *(_toolchain(c) for c in TOOLCHAINS),
-            _chrome(), _documents(), _tool_search(), _voice()]
+    return [_platform(), _git(), _sandbox(), _landlock(),
+            *(_toolchain(c) for c in TOOLCHAINS), _chrome(), _documents(), _tool_search(),
+            _voice(), *([_busybox()] if sys.platform == "win32" else [])]
 
 
 # Returns: The required components that are not ready (from found, or from a
@@ -462,12 +556,12 @@ def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
             ok, line = install_component("node")
             if not ok:
                 return False, f"{cid}: needs Node first, which did not install ({line})"
-    if cid == "documents" and platform.system() == "Darwin":
+    if cid == "documents" and platform.system() in ("Darwin", "Windows"):
         from harness.runtime import toolchains
 
         if toolchains.pinned_uv() is None:
-            # The Mac has no setup.sh to install the pinned uv they are installed with; an
-            # unpinned uv on PATH (Homebrew's) is not used for them there.
+            # The Mac and Windows have no setup.sh to install the pinned uv they are installed
+            # with; an unpinned uv on PATH (Homebrew's) is not used for them there.
             ok, line = install_component("uv")
             if not ok:
                 return False, f"{cid}: needs the pinned uv first, which did not install ({line})"
@@ -618,7 +712,7 @@ def install_path() -> Path:
 # Returns: The port saved in install.json when it is 1024 to 65535, else None.
 def saved_port() -> int | None:
     try:
-        port = int(json.loads(install_path().read_text()).get("port"))
+        port = int(json.loads(install_path().read_text(encoding="utf-8")).get("port"))
     except (OSError, ValueError, TypeError, AttributeError):
         return None
     return port if 1024 <= port <= 65535 else None
@@ -674,9 +768,14 @@ _LOOPBACK_REACHED = {"127.0.0.1", "0.0.0.0", "*", "[::]", "[::ffff:127.0.0.1]"}
 # Returns: The pid; -1 when the port is held but the pid is not visible (or ss
 #   failed and a connection succeeded); None when nothing listens.
 def listener(port: int) -> int | None:
+    if sys.platform == "win32":
+        # Windows: the TCP table names each listening socket's process.
+        from harness.runtime import windows_process
+
+        return windows_process.listener(int(port))
     try:
         done = subprocess.run(["ss", "-ltnpH", f"sport = :{int(port)}"], capture_output=True,
-                              text=True, timeout=5, check=False, env=subprocess_env())
+                              text=True, encoding="utf-8", errors="replace", timeout=5, check=False, env=subprocess_env())
     except (OSError, subprocess.SubprocessError):
         done = None
     if done is None or done.returncode != 0:
@@ -707,7 +806,7 @@ def _listening_inodes(port: int) -> set[str]:
     out = set()
     for table in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
-            lines = Path(table).read_text().splitlines()[1:]
+            lines = Path(table).read_text(encoding="utf-8").splitlines()[1:]
         except OSError:
             continue
         for line in lines:
@@ -721,6 +820,10 @@ def _listening_inodes(port: int) -> set[str]:
 # Returns: True when process pid itself holds a socket listening on port (one of
 #   its open descriptors is that socket); False when it holds none or cannot be read.
 def _holds_port(pid: int, port: int) -> bool:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+
+        return windows_process.listener(int(port)) == int(pid)
     want = {f"socket:[{i}]" for i in _listening_inodes(port)}
     try:
         names = os.listdir(f"/proc/{pid}/fd")
@@ -755,10 +858,35 @@ def _home_of(pid: int) -> str:
 #   desktop app unpacked into a folder of its own does (from_elsewhere).
 def is_haskap_ui(pid: int, port: int, root: Path | None = None) -> bool:
     root = Path(root or harness_root()).resolve()
+    if sys.platform == "win32":
+        return _windows_ui(pid, port, root)
     cmd = _cmdline(pid)
     if not ("harness.cli" in cmd and "ui" in cmd and str(int(port)) in cmd):
         return False
     return _cwd(pid) == str(root) or from_elsewhere(pid, root)
+
+
+# Windows: is_haskap_ui there, where another process's working directory cannot be read. True
+#   when pid's command line names harness.cli, ui and the port, and it is the process this
+#   checkout's ui-<port>.json records (its pid and creation time) or descends from it (a
+#   virtual environment's python.exe is a launcher with the interpreter as its child).
+def _windows_ui(pid: int, port: int, root: Path) -> bool:
+    from harness.runtime import run_control, windows_process
+
+    cmd = windows_process.cmdline(int(pid))
+    if not ("harness.cli" in cmd and " ui" in cmd and str(int(port)) in cmd):
+        return False
+    try:
+        rec = json.loads(service_path(port).read_text(encoding="utf-8"))
+        mine, start = int(rec["pid"]), str(rec["start"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    if Path(str(rec.get("checkout") or "")).resolve() != root:
+        return False
+    st = run_control.proc_stat(mine)
+    if st is None or st["start"] != start:
+        return False
+    return int(pid) == mine or int(pid) in windows_process.descendants(mine, start)
 
 
 # Returns: True when pid serves this process's HASKAP_HOME from a folder other than root (an
@@ -797,7 +925,7 @@ def running(port: int) -> dict | None:
     if pid is None or pid <= 0 or not is_haskap_ui(pid, port):
         return None
     try:
-        rec = json.loads(service_path(port).read_text())
+        rec = json.loads(service_path(port).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         rec = {}
     if rec.get("pid") != pid:
@@ -845,6 +973,13 @@ def busy(pid: int) -> bool:
 
 # Returns: The pids of ``pid``'s children that are not zombies, or None when they cannot be read.
 def _children(pid: int) -> list[int] | None:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+
+        try:
+            return [c for c, parent in windows_process.parents().items() if parent == int(pid)]
+        except OSError:
+            return None
     rows: list[tuple[str, str, str]] = []
     if os.path.isdir("/proc/self"):
         try:
@@ -864,7 +999,7 @@ def _children(pid: int) -> list[int] | None:
     else:
         try:
             proc = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,stat="], capture_output=True,
-                                  text=True, timeout=5, check=False, env=subprocess_env())
+                                  text=True, encoding="utf-8", errors="replace", timeout=5, check=False, env=subprocess_env())
         except (OSError, subprocess.SubprocessError):
             return None
         if proc.returncode != 0:
@@ -890,7 +1025,7 @@ def free_port(preferred: int) -> int | None:
 def _commit(root: Path) -> str:
     try:
         return subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
-                              capture_output=True, text=True, timeout=5, check=False,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False,
                               env=subprocess_env()).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -906,7 +1041,7 @@ LOG_KEEP_BYTES = 20 * 1024 * 1024
 def keep_log_size(path: Path) -> None:
     try:
         if path.stat().st_size > LOG_KEEP_BYTES:
-            os.replace(path, path.with_name(path.name + ".1"))
+            file_lock.replace(path, path.with_name(path.name + ".1"))
     except FileNotFoundError:
         pass
 
@@ -923,11 +1058,26 @@ def start(port: int, *, extra_args: list[str] = ()) -> dict:
     state_dir().mkdir(parents=True, exist_ok=True)
     keep_log_size(log_path(port))
     log = open(log_path(port), "ab")  # noqa: SIM115 - handed to the child for its life
-    proc = subprocess.Popen([sys.executable, "-m", "harness.cli", "ui", "--port", str(int(port)),
-                             *extra_args], cwd=str(root), stdin=subprocess.DEVNULL, stdout=log,
-                            stderr=subprocess.STDOUT, start_new_session=True,
-                            env=subprocess_env({**os.environ, "PYTHONUNBUFFERED": "1"},
-                                               cwd=root))
+    argv = [sys.executable, "-m", "harness.cli", "ui", "--port", str(int(port)), *extra_args]
+    if sys.platform == "win32":
+        # Windows has no session to leave: the UI is started with no console (closing the
+        # terminal setup ran in would end it otherwise) and, where the terminal's job allows,
+        # outside that job (a terminal may end its job's processes when it closes).
+        detached = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        tries = [{"creationflags": detached | subprocess.CREATE_BREAKAWAY_FROM_JOB},
+                 {"creationflags": detached}]
+    else:
+        tries = [{"start_new_session": True}]
+    for n, flags in enumerate(tries):
+        try:
+            proc = subprocess.Popen(argv, cwd=str(root), stdin=subprocess.DEVNULL, stdout=log,
+                                    stderr=subprocess.STDOUT,
+                                    env=subprocess_env({**os.environ, "PYTHONUNBUFFERED": "1"},
+                                                       cwd=root), **flags)
+            break
+        except PermissionError:         # the terminal's job allows no breakaway
+            if n == len(tries) - 1:
+                raise
     log.close()
     from harness.runtime import run_control
 
@@ -941,7 +1091,7 @@ def start(port: int, *, extra_args: list[str] = ()) -> dict:
     deadline = time.time() + START_SECONDS
     while time.time() < deadline:
         if proc.poll() is not None:
-            tail = log_path(port).read_text(errors="replace").splitlines()[-5:]
+            tail = log_path(port).read_text(errors="replace", encoding="utf-8").splitlines()[-5:]
             raise RuntimeError("Haskap stopped while starting: " + " | ".join(tail)[-600:])
         if healthy(port, timeout=1):
             return rec

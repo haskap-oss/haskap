@@ -156,6 +156,7 @@ compute:
   machine: true
   gpu: none
   memory_mb: 2048
+  platforms: [linux-x64, linux-arm64, darwin-x64, darwin-arm64, windows-x64]
 notices:
   - >-
     Offensive security testing. Every run confirms the target is your own app, or one you have

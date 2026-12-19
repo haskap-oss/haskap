@@ -47,7 +47,8 @@ _CONFINED = ("terminal", "archive", "check", "git")
 _SECCOMP_GET_ACTION_AVAIL = 2
 _RET_USER_NOTIF = 0x7FC00000
 _SECCOMP_NR = {"x86_64": 317, "aarch64": 277}
-_libc = ctypes.CDLL(None, use_errno=True)
+# Windows has no C library to load by name, and none of the seccomp it is used for here.
+_libc = ctypes.CDLL(None, use_errno=True) if sys.platform != "win32" else None
 
 
 # Raised when something an agent controls was not started because it could not be started
@@ -65,6 +66,8 @@ class ConfinementRefused(RuntimeError):
 # SECCOMP_RET_USER_NOTIF), which confine_net's connection supervisor needs.
 # Returns: False on a machine other than x86_64 and aarch64.
 def notify_available() -> bool:
+    if _libc is None:                   # Windows: no seccomp
+        return False
     nr = _SECCOMP_NR.get(os.uname().machine)
     if nr is None:
         return False
@@ -98,6 +101,14 @@ def problems(site: str) -> list[str]:
         from harness.runtime import macos_seatbelt
         _, found = macos_seatbelt.probe()
         return [*found, *(git_problems() if site == 'git' else [])]
+    if sys.platform == "win32":
+        # Windows: confine.py's command is a jail of its own there (windows_jail.confine_argv),
+        # usable once the AppContainer and job pass every control (harness.entries.support's
+        # cached readiness, checked again after a failure).
+        from harness.entries import support
+
+        why = support.windows_readiness()
+        return [why] if why else [*(git_problems() if site == "git" else [])]
     if not sys.platform.startswith("linux"):
         return [("this platform is not Linux; Haskap confines agents with Linux's Landlock, "
                 "seccomp and namespaces only")]
@@ -281,7 +292,7 @@ def _probe_one(mode: str, flags: list[str], root: Path) -> list[str]:
     from harness.runtime.run_env import subprocess_env
 
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=PROBE_TIMEOUT,
+        p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=PROBE_TIMEOUT,
                            check=False, stdin=subprocess.DEVNULL, cwd=str(mine),
                            env=subprocess_env())
     except (OSError, subprocess.SubprocessError) as exc:
@@ -395,7 +406,7 @@ def jail_probe(paths=None, sockets=None) -> JailFindings:
                              missing=ConfinementRefused("runtime", [
                                  ("no jail can be made here (on Linux: bubblewrap, bwrap, is "
                                   "not installed)")]))
-            p = subprocess.run(argv, capture_output=True, text=True, timeout=JAIL_PROBE_TIMEOUT,
+            p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=JAIL_PROBE_TIMEOUT,
                                check=False, stdin=subprocess.DEVNULL,
                                env=subprocess_env(harness_tools=False))
         except ConfinementRefused as exc:
@@ -489,7 +500,7 @@ def host() -> dict:
                 'native_confinement':summary, 'problems':found}
     system = ""
     try:
-        for line in Path("/etc/os-release").read_text().splitlines():
+        for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
             if line.startswith("PRETTY_NAME="):
                 system = line.partition("=")[2].strip().strip('"')
     except OSError:
@@ -500,7 +511,7 @@ def host() -> dict:
         try:
             from harness.runtime.run_env import subprocess_env
 
-            bwrap = subprocess.run([found, "--version"], capture_output=True, text=True,
+            bwrap = subprocess.run([found, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                    timeout=10, check=False, env=subprocess_env()
                                    ).stdout.split()[-1]
         except (OSError, subprocess.SubprocessError, IndexError):

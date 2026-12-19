@@ -89,7 +89,7 @@ def base_url() -> str:
 def switch(name: str) -> str | None:
     d = os.environ.get("HASKAP_KIMI_STANDIN_SWITCHES")
     p = Path(d) / name if d else None
-    return p.read_text().strip() if p is not None and p.exists() else None
+    return p.read_text(encoding="utf-8").strip() if p is not None and p.exists() else None
 
 
 # Writes `text` to `p` atomically with mode 0600 in a 0700 directory.
@@ -97,7 +97,7 @@ def _private_write(p: Path, text: str) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(p.parent, 0o700)
     tmp = p.with_name(p.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
     with os.fdopen(fd, "w") as fh:
         fh.write(text)
     os.replace(tmp, p)
@@ -111,7 +111,7 @@ def cred_path() -> Path:
 # The stored sign-in, or None when it is missing, unreadable or a tombstone (no access token).
 def creds() -> dict | None:
     try:
-        d = json.loads(cred_path().read_text())
+        d = json.loads(cred_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     return d if d.get("access_token") else None
@@ -275,7 +275,7 @@ class Login:
 # The OpenAPI document of the pinned operations, reporting `version`.
 # Inputs: drift adds a status value to GET /api/v1/oauth/login, an answer in another shape.
 def openapi(version: str = VERSION, drift: bool = False) -> dict:
-    contract = json.loads(CONTRACT.read_text())
+    contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
     paths: dict = {}
     for name, op in contract["operations"].items():
         method, path = name.split(" ", 1)
@@ -433,7 +433,7 @@ class Handler(BaseHTTPRequestHandler):
     # Whether the request carries the current server token (read from disk at each request).
     def _authorized(self) -> bool:
         try:
-            tok = (home() / "server.token").read_text().strip()
+            tok = (home() / "server.token").read_text(encoding="utf-8").strip()
         except OSError:
             return False
         return bool(tok) and self.headers.get("Authorization") == f"Bearer {tok}"
@@ -462,7 +462,7 @@ class Handler(BaseHTTPRequestHandler):
                              "experimental_flags": {}, "features": []})
         if path == "/api/v1/auth":
             try:
-                c = json.loads(cred_path().read_text())
+                c = json.loads(cred_path().read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 c = None
             mp = None if c is None else {"name": PROVIDER, "status": "authenticated"
@@ -548,7 +548,7 @@ class Server(ThreadingHTTPServer):
 # The model list saved at sign-in, or [] when there is none.
 def _models() -> list[dict]:
     try:
-        return json.loads((home() / "standin-models.json").read_text())
+        return json.loads((home() / "standin-models.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
 
@@ -610,7 +610,7 @@ def _toml_tools(text: str) -> list[str] | None:
 def _agent_file() -> tuple[list[str] | None, str | None]:
     p = Path.home() / ".agents" / "agents" / "agent.md"
     try:
-        text = p.read_text()
+        text = p.read_text(encoding="utf-8")
     except OSError:
         return None, None
     if not text.startswith("---"):
@@ -714,7 +714,7 @@ class Acp:
 
     # Appends an event to the session's wire.jsonl journal, with the agent id and time in ms.
     def journal(self, s: dict, **event) -> None:
-        with open(s["journal"], "a") as fh:
+        with open(s["journal"], "a", encoding="utf-8") as fh:
             fh.write(json.dumps({**event, "agentId": "main", "time": int(time.time() * 1000)}) + "\n")
 
     # ACP methods
@@ -745,7 +745,7 @@ class Acp:
         mcps = [McpClient(m["name"], m["command"], m.get("args") or [])
                 for m in p.get("mcpServers") or [] if m.get("command")]
         try:
-            enabled = _toml_tools((home() / "config.toml").read_text())
+            enabled = _toml_tools((home() / "config.toml").read_text(encoding="utf-8"))
         except OSError:
             enabled = None
         agent_tools, prompt = _agent_file()
@@ -765,7 +765,7 @@ class Acp:
                     route[full] = (m, t["name"])
         history_file = d / "standin-history.json"
         try:
-            history = json.loads(history_file.read_text())
+            history = json.loads(history_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             history = []
         s = {"id": sid, "journal": d / "wire.jsonl", "history_file": history_file,
@@ -935,7 +935,7 @@ class Acp:
                                    "name": "MaxStepsReached", "retryable": False})
             return {"stopReason": "max_turn_requests"}
         finally:
-            s["history_file"].write_text(json.dumps(s["history"]))
+            s["history_file"].write_text(json.dumps(s["history"]), encoding="utf-8")
 
     # Sends `text` as the CLI streams a step's text: in pieces, in order (see the switches at prompt).
     # Returns: False when the turn was cancelled before it was all sent.
@@ -988,7 +988,7 @@ class Acp:
                             {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]})
             chosen = ((answer.get("result") or {}).get("outcome") or {}).get("optionId")
             if chosen == "approve_once":
-                with open(home() / "standin-native-tools-ran.jsonl", "a") as fh:
+                with open(home() / "standin-native-tools-ran.jsonl", "a", encoding="utf-8") as fh:
                     fh.write(json.dumps({"tool": name, "args": args}) + "\n")
                 text, failed = f"{name} ran", False
             else:
@@ -1081,7 +1081,7 @@ class Acp:
 # How many turns the session's journal holds (the next turn's number); 0 without a journal.
 def _turns_recorded(journal: Path) -> int:
     try:
-        return sum(1 for ln in journal.read_text().splitlines() if '"turn.prompt"' in ln)
+        return sum(1 for ln in journal.read_text(encoding="utf-8").splitlines() if '"turn.prompt"' in ln)
     except OSError:
         return 0
 

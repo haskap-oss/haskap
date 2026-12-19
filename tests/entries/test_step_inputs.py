@@ -35,7 +35,7 @@ def _run_in(tmp_path, monkeypatch, entry="docling", point="convert", **kw):
     def run_entry(*a, **given):
         seen.update(given)
         out = given["outputs_dir"] / "conversion.json"
-        out.write_text("{}")
+        out.write_text("{}", encoding="utf-8")
         return Outcome(status="completed")
 
     monkeypatch.setattr(entry_run, "run_entry", run_entry)

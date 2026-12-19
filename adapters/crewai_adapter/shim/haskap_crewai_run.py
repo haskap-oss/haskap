@@ -521,9 +521,11 @@ def run_command(command: list[str], kind: str, thing, inputs: dict, out: Path,
         path = thing.plot(filename=str(out / "crewai_flow.html"), show=False)
         return f"Its flow's plot: {Path(path).name if path else 'crewai_flow.html'}"
     if name == "resume":
-        from crewai_cli.checkpoint_cli import _entity_type_from_meta, _resolve_checkpoint
-
         from crewai.state.checkpoint_config import CheckpointConfig
+        from crewai_cli.checkpoint_cli import (
+            _entity_type_from_meta,
+            _resolve_checkpoint,
+        )
 
         meta = _resolve_checkpoint(CHECKPOINTS, args[0] if args else None)
         if meta is None:

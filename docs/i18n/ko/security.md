@@ -25,7 +25,7 @@
 
 그래서 Haskap은 각 항목 자체의 자동 업데이트를 끕니다(Typst의 `typst update`, Godot AI의 플러그인 업데이트, 설치 스크립트의 업데이트 확인). 원본 프로젝트의 새 릴리스는 Haskap 릴리스의 새 고정으로 전달됩니다. 어댑터를 그 릴리스에 맞춰 확인하고, 다이제스트를 기록하고, 테스트를 다시 실행합니다. 고정이 막지 못하는 것은 [기타 한계](#기타-한계)에 있습니다.
 
-**모든 에이전트와 카탈로그 항목은 jail 안에서 실행됩니다.** 각 카탈로그 항목, 호스트 에이전트(Claude Code, Codex 등)의 각 턴, 저장된 에이전트의 각 턴, 항목에서 추출한 각 에이전트는 실행의 항목 브로커가 시작하는 자체 jail 안에서 실행됩니다(`harness/entries/broker.py`, `harness/runtime/jail.py`). Linux에서 jail은 bubblewrap이고, macOS에서는 기본 거부(deny-by-default) Seatbelt 정책이며, Windows(실험적, 기본값은 꺼짐)에서는 job object 안의 AppContainer입니다. Haskap 자체 에이전트(플래너와 대화의 게스트)는 자기 요금제의 클라이언트를 자체 bubblewrap 샌드박스에서, Haskap의 도구만 가지고 실행합니다. jail을 만들 수 없으면 아무것도 시작되지 않습니다. [샌드박스](#샌드박스)를 참고하세요.
+**모든 에이전트와 카탈로그 항목은 jail 안에서 실행됩니다.** 각 카탈로그 항목, 호스트 에이전트(Claude Code, Codex 등)의 각 턴, 저장된 에이전트의 각 턴, 항목에서 추출한 각 에이전트는 실행의 항목 브로커가 시작하는 자체 jail 안에서 실행됩니다(`harness/entries/broker.py`, `harness/runtime/jail.py`). Linux에서 jail은 bubblewrap이고, macOS에서는 기본 거부(deny-by-default) Seatbelt 정책이며, Windows(실험적)에서는 job object 안의 AppContainer입니다. Haskap 자체 에이전트(플래너와 대화의 게스트)는 자기 요금제의 클라이언트를 자체 bubblewrap 샌드박스에서, Haskap의 도구만 가지고 실행합니다. jail을 만들 수 없으면 아무것도 시작되지 않습니다. [샌드박스](#샌드박스)를 참고하세요.
 
 **카탈로그 항목도 같은 통제 아래에서 실행됩니다.** 각 카탈로그 항목은 버전이 고정된, 수정되지 않은 오픈 소스 프로젝트입니다. 그 jail이 무엇을 읽고 쓸 수 있는지는 실행이 아니라 브로커가 정합니다: 항목의 설치 위치, 어댑터 폴더, 그리고 실행 자체의 쓰기 가능한 위치입니다. 항목의 모델 요청은 Haskap의 모델 프록시를 거치며, 이때 쓰는 사용 허가(grant)는 계속 갱신하지 않으면 만료되고 항목이 끝나면 취소되므로 지출 한도와 요청 한도가 적용됩니다. 항목의 명령은 Haskap의 위험 명령 검사를 거치며(`harness/entries/risk_service.py`), 이 검사는 실패하면 차단합니다(fail closed). 이 검사를 위한 훅이 없는 항목은 커널에서, 그 항목이 시작하는 프로그램마다 검사됩니다(`harness/runtime/execve_guard.py`; Linux에서는 작은 Rust 프로그램 `native/exec_guard`가 jail의 부모 프로세스로서 이를 맡으며, 그 경로에 Python이 끼지 않습니다). 자체 호스트에 접속해야 하는 항목은 매니페스트에 적힌 호스트를 정확히 그만큼, 하나의 허용 목록 출구(`harness/entries/way_out.py`)를 통해 받습니다. 그 밖의 모든 것은 거부되고 기록됩니다. 항목의 브라우저가 로그인, 결제 또는 구매를 하려 하면, 승인 모드와 관계없이 사용자가 답할 때까지 항목이 멈춥니다(`harness/entries/browser_approval.py`). 요청 본문은 Content-Type이 말하는 형식으로 읽으며, 읽을 수 없는 본문은 로그인으로 간주합니다. 한 번의 승인은 같은 origin에 대한 같은 종류의 동작을 30초 동안 허용합니다. [모든 항목이 받는 것](../../guides/entries.md#what-every-entry-gets)을 참고하세요.
 
@@ -217,7 +217,7 @@ Crews([crews.md](../../guides/crews.md), `harness/crews/`)는 소유자가 켜�
 
 macOS(Mac 앱, 알파): jail은 Seatbelt 정책입니다. macOS에는 네트워크 네임스페이스도, 프로세스가 시작하는 각 프로그램에 대한 검사도 없으므로, 그중 하나나 디스플레이, 컨테이너, GPU, 공개 웹, 가로채기(interception)가 필요한 항목은 그곳에서 거부되거나 선택 사항인 Linux VM에서 실행됩니다. Apple은 `sandbox-exec`를 지원 중단(deprecated)했습니다. Haskap은 시작할 때 이를 테스트하며, 이것 없이는 명령 실행을 거부합니다([macos.md](../../install/macos.md)).
 
-Windows: 실험적이며 기본값은 꺼짐이고, 실제 Windows PC에서는 아직 검증되지 않았습니다([windows.md](../../install/windows.md)).
+Windows: 실험적이며, Windows 11 PC(x64)에서 실행해 보았지만 Windows 10이나 Windows on Arm에서는 아직 실행해 보지 않았습니다([windows.md](../../install/windows.md)).
 
 더 약한 격리로 실행하는 대신 거부하는 경우:
 

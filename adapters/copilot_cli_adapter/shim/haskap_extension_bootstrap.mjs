@@ -14,7 +14,10 @@
 //     same arguments: the same process, so Copilot CLI's own check that the extension's parent
 //     is the CLI still holds), so neither the extension nor anything it starts can read the
 //     CLI's environment or memory (the grant) through /proc; where the kernel cannot confine,
-//     it goes on unconfined, as every command of the run does (the entry's Risk line);
+//     it goes on unconfined, as every command of the run does (the entry's Risk line). On
+//     Windows (no Landlock, no /proc) it is not: there the CLI's process, which holds the
+//     grant, is closed to every other process of the jail as it starts
+//     (harness.runtime.windows_private), and Node has no execve there;
 //   * then, in that domain: Haskap's variables are taken out of its environment, Haskap's
 //     module hooks are installed (haskap_extension_hooks.mjs: every file it loads from outside
 //     Copilot CLI's pinned package checked by Haskap's safety check before it runs, the bytes
@@ -50,7 +53,7 @@ export async function start(specFile) {
 	} catch (e) {
 		refuse(`its spec could not be read (${e.code || e})`);
 	}
-	if (env[STAGE] !== "1") {
+	if (env[STAGE] !== "1" && process.platform !== "win32") {
 		env[STAGE] = "1";
 		try {
 			// (Its argv as the CLI gave it: this program, then the bootstrap's path.)
@@ -60,9 +63,13 @@ export async function start(specFile) {
 			refuse(`it could not be started in a Landlock domain of its own (${e.code || e})`);
 		}
 	}
+	// (On Windows the run's risk socket as the jail rewrote it in this environment, which no
+	// path in a file is, given to the hooks by their address before it is taken out.)
+	const risk = process.platform === "win32" && env.HASKAP_RISK_SOCKET
+		? `&risk=${encodeURIComponent(env.HASKAP_RISK_SOCKET)}` : "";
 	for (const name of Object.keys(env)) {
 		if (name.startsWith("HASKAP_")) delete env[name];
 	}
-	await import(`${pathToFileURL(spec.hooks).href}?spec=${encodeURIComponent(specFile)}`);
+	await import(`${pathToFileURL(spec.hooks).href}?spec=${encodeURIComponent(specFile)}${risk}`);
 	await import(pathToFileURL(spec.upstream).href);
 }

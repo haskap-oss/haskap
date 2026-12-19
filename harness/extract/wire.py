@@ -20,8 +20,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
-import socket
 import tempfile
 import threading
 from collections import Counter
@@ -29,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.extract import responses_standin as rs
+from harness.runtime import file_lock, socket_path, winsock_unix
 
 CAPTURE_TASK = "HX_CAPTURE_TASK: say done."
 
@@ -68,9 +67,7 @@ class RiskServer:
     def __init__(self, refusal: Refusal, folder: Path) -> None:
         self.path = str(Path(folder) / "risk.sock")
         self.refusal = refusal
-        self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._sock.bind(self.path)
-        self._sock.listen(8)
+        self._sock = winsock_unix.unix_listen(self.path, 8)
         self._stop = False
         threading.Thread(target=self._serve, daemon=True).start()
 
@@ -197,7 +194,7 @@ def run_original(entry_id: str, entry_point: str, model: str, script: list, task
     ws = _workspace(run_dir / "ws", files or {})
     task_file = run_dir / "task.md"
     task_file.write_text(task, encoding="utf-8")
-    ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
+    ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir=socket_path.SHORT_DIR))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
         with rs.ResponsesStandIn(script) as stand:
@@ -211,7 +208,7 @@ def run_original(entry_id: str, entry_point: str, model: str, script: list, task
             requests = list(stand.requests)
     finally:
         b.stop()
-        shutil.rmtree(ptmp, ignore_errors=True)
+        file_lock.rmtree(ptmp, ignore_errors=True)
     last = run_dir / "out" / "last_message.md"
     return Observed(status=outcome.status, exit_code=exit_code_of(outcome.detail),
                     requests=requests, files=snapshot(ws),
@@ -238,7 +235,7 @@ def run_extracted_jailed(agent, model: str, script: list, task: str, run_dir: Pa
     ws = _workspace(run_dir / "ws", files or {})
     task_file = run_dir / "task.md"
     task_file.write_text(task, encoding="utf-8")
-    ptmp = Path(tempfile.mkdtemp(prefix="hxj-", dir="/tmp"))
+    ptmp = Path(tempfile.mkdtemp(prefix="hxj-", dir=socket_path.SHORT_DIR))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
         with rs.ResponsesStandIn(script) as stand:
@@ -253,7 +250,7 @@ def run_extracted_jailed(agent, model: str, script: list, task: str, run_dir: Pa
             requests = list(stand.requests)
     finally:
         b.stop()
-        shutil.rmtree(ptmp, ignore_errors=True)
+        file_lock.rmtree(ptmp, ignore_errors=True)
     last = run_dir / "out" / "last_message.md"
     traj = hx.trajectory_path(agent, run_dir, run_dir / "out")
     try:
@@ -291,7 +288,7 @@ def capture(entry_id: str, entry_point: str, provider: str, models: list[str],
         (dest / f"{slug}.json").write_text(json.dumps(record, indent=1, ensure_ascii=False)
                                            + "\n", encoding="utf-8")
         out[slug] = record
-        shutil.rmtree(work, ignore_errors=True)
+        file_lock.rmtree(work, ignore_errors=True)
     return out
 
 

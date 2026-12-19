@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import way_out
 from tests.entries.test_scanner_entries import _ready
 
@@ -71,9 +72,7 @@ def stand_in(monkeypatch):
 
 
 def _ask(gate: way_out.HostsGate, request: bytes) -> bytes:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(10)
-        s.connect(str(gate.path))
+    with unix_client.connect(str(gate.path), 10) as s:
         s.sendall(request)
         got = b""
         try:
@@ -185,7 +184,7 @@ def test_guarddog_scans_an_archive_by_its_http_url(tmp_path, monkeypatch):
     run = tmp_path / "run"
     (run / "ws").mkdir(parents=True)
     url = f"http://{HOST}/evil-helper-0.0.1.tgz"
-    (run / "task.md").write_text(f"package: npm {url}\n")
+    (run / "task.md").write_text(f"package: npm {url}\n", encoding="utf-8")
 
     class Checker:
         run_dir = run
@@ -207,7 +206,7 @@ def test_guarddog_scans_an_archive_by_its_http_url(tmp_path, monkeypatch):
         shutil.rmtree(ptmp, ignore_errors=True)
         server.shutdown()
     assert outcome.status == "completed", outcome
-    [row] = json.loads((run / "out" / "guarddog.json").read_text())["packages"]
+    [row] = json.loads((run / "out" / "guarddog.json").read_text(encoding="utf-8"))["packages"]
     assert row["uri"] == url and not row["result"].get("errors"), row
     assert row["result"]["results"].get("threat-npm-preinstall-script"), row
     assert seen == ["/evil-helper-0.0.1.tgz"]

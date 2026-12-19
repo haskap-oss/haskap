@@ -1,12 +1,14 @@
 # harness/machines/capabilities.py
 # Purpose: What this PC can give the agents' profiles and the measurement runs (bubblewrap,
 #   git, python3, Chrome, Docker, Node, the document readers), and what to do for
-#   one it lacks.
+#   one it lacks. On Windows "bubblewrap" is Haskap's Windows sandbox (an AppContainer and job),
+#   as it is the Seatbelt sandbox on a Mac.
 # Used by: harness.compute.resources, harness.ui.server (Settings, Machines), tests.
 
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
 
 from harness.runtime.language import kept
@@ -34,27 +36,48 @@ SETUP = {
     "documents": N_("The document readers are missing from this installation: in the Haskap "
                     "checkout, run ./setup.sh to repair it."),
 }
+# Windows' own hints where SETUP's name Linux's tools.
+WINDOWS_SETUP = {
+    "bubblewrap": N_("Haskap's Windows sandbox did not pass its checks: in the Haskap folder, run "
+                     ".\\.venv\\Scripts\\python.exe -m harness.cli sandbox-check to see which "
+                     "one."),
+    "chrome": N_("Run .\\setup.ps1 install chrome in the Haskap folder: it installs the Google "
+                 "Chrome Haskap pins into Haskap's own folder, checked against Google's sha256 "
+                 "and signature. An installed Chrome counts only when Google's signature on it "
+                 "checks out."),
+}
 
 
-# Returns the CAPABILITIES this computer has: bubblewrap when the sandbox is available,
-# git, python3 and docker on PATH, Google Chrome on PATH or at /opt/google/chrome/chrome
-# (on a Mac: only the signature-verified Chrome, toolchain_install.resolve_chrome_app),
-# Node from Haskap's toolchains, and the document readers
+# Returns the CAPABILITIES this computer has: bubblewrap when the sandbox is available (on
+# Windows: Haskap's Windows sandbox, once its checks pass, harness.entries.support
+# .windows_readiness), git, python3 and docker on PATH (python3 on Windows: Haskap's own Python,
+# never what a bare "python3" finds there, the Microsoft Store's stand-in), Google Chrome on PATH
+# or at /opt/google/chrome/chrome (on a Mac and on Windows: only the signature-verified Chrome,
+# toolchain_install.resolve_chrome_app), Node from Haskap's toolchains, and the document readers
 # when their preflight (harness.documents.runtime, without starting them) says they are ready.
 def local_capabilities() -> set[str]:
     from harness.runtime import sandbox
 
     caps = set()
-    if sandbox.available()[0]:
+    windows = sys.platform == "win32"
+    if windows:
+        from harness.entries import support
+
+        if not support.windows_readiness():
+            caps.add("bubblewrap")
+    elif sandbox.available()[0]:
         caps.add("bubblewrap")
-    for c in ("git", "python3", "docker"):
+    for c in ("git", "docker") if windows else ("git", "python3", "docker"):
         if shutil.which(c):
             caps.add(c)
+    if windows and _own_python():
+        caps.add("python3")
     from harness.runtime import toolchains
 
-    if toolchains.is_darwin():
+    if toolchains.is_darwin() or windows:
         # A Mac: only a Chrome whose Developer ID signature, team, bundle id and notarization
-        # pass now (toolchain_install.resolve_chrome_app); never a google-chrome on PATH.
+        # pass now; Windows: only one whose every program and library Google LLC signed
+        # (toolchain_install.resolve_chrome_app); never a google-chrome on PATH.
         from harness.runtime import toolchain_install
 
         if toolchain_install.resolve_chrome_executable() is not None:
@@ -75,14 +98,27 @@ def local_capabilities() -> set[str]:
     return caps
 
 
+# Returns: Whether Haskap's own Python (the interpreter running it, which its jails run Python
+#   with on Windows) is there and is Python 3.12 or later.
+def _own_python() -> bool:
+    exe = getattr(sys, "_base_executable", "") or sys.executable
+    return bool(exe) and Path(exe).is_file() and sys.version_info >= (3, 12)
+
+
 # Returns SETUP's hint for capability m ("" when none): its English, keeping its saying
-# (language.kept) for the Machines page, which says it in the person's language. Behind a desktop app
-# (harness.desktop_host), whose user has no checkout or apt to run, a hint that names
-# ./setup.sh or sudo apt says which app menu action installs m instead.
+# (language.kept) for the Machines page, which says it in the person's language. On Windows
+# WINDOWS_SETUP's where it has one, and git is Git for Windows, never apt's (the words of
+# harness.install.windows_git). Behind a desktop app (harness.desktop_host), whose user has no
+# checkout or apt to run, a hint that names ./setup.sh or sudo apt says which app menu action
+# installs m instead.
 def setup_hint(m: str) -> str:
     from harness import desktop_host
 
-    text = kept(known_saying(SETUP[m])) if m in SETUP else ""
+    if m == "git" and sys.platform == "win32":
+        return kept(saying("Install Git for Windows (git-scm.com/downloads/win) in its default "
+                           "folder, Program Files, then check again."))
+    hints = {**SETUP, **WINDOWS_SETUP} if sys.platform == "win32" else SETUP
+    text = kept(known_saying(hints[m])) if m in hints else ""
     if desktop_host.kind() is None or not desktop_host.names_command(text):
         return text
     if desktop_host.kind() == desktop_host.NATIVE_MACOS:

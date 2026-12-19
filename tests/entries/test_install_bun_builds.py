@@ -41,9 +41,39 @@ def _entry(tmp_path: Path, steps, makes) -> SimpleNamespace:
                            adapter_dir=tmp_path / "adapter")
 
 
+# The same stand-in on Windows, which runs no #! script: a program of Haskap's launcher
+# (harness.runtime.windows_launcher) running this on Haskap's Python, as bun.exe.
+FAKE_BUN_PY = r"""
+import os, sys
+args = sys.argv[1:]
+with open(".bun-calls", "a") as f:
+    f.write(" ".join(args) + "\n")
+with open(".bun-env-" + args[0], "w") as f:
+    f.write("".join(f"{k}={v}\n" for k, v in os.environ.items()))
+if args[0] == "install":
+    os.makedirs(os.path.join("node_modules", "pkg"), exist_ok=True)
+elif args[0] == "run":
+    if args[1] == "fail":
+        sys.stderr.write("it broke\n")
+        sys.exit(3)
+    os.makedirs("dist", exist_ok=True)
+    with open(os.path.join("dist", "tool"), "w") as f:
+        f.write("built\n")
+"""
+
+
 def _work(tmp_path: Path) -> Path:
+    import sys
+
     work = tmp_path / "work"
     (work / "bun").mkdir(parents=True)
+    if sys.platform == "win32":
+        from harness.runtime import toolchains, windows_launcher
+
+        if toolchains.windows_launcher() is None:
+            pytest.skip("Haskap's Windows launcher (a stand-in bun.exe is one) is not installed")
+        windows_launcher.write_program(work / "bun" / "bun.exe", sys.executable, FAKE_BUN_PY)
+        return work
     (work / "bun" / "bun").write_text(FAKE_BUN)
     return work
 
@@ -185,3 +215,83 @@ def test_a_checkout_names_its_path_in_its_other_variables(tmp_path, monkeypatch)
     assert broker._checkout_mounts(pack, env) == [("--bind", str(where.resolve()),
                                                     str(where.resolve()))]
     assert env["TOOL_STATE"] == env["OTHER_HOME"] == str(where.resolve())
+
+
+# A build's steps for one platform alone (platform_steps: on Windows gstack's Chrome compiled to a
+# program) run after its steps there and nowhere else, and on Windows what it makes is found
+# with the .exe Bun's compiler gives a program there; the build's own Bun is found so too.
+def test_a_platform_s_own_steps_run_there_alone_and_a_program_s_exe_counts_on_windows(
+        tmp_path, monkeypatch):
+    import subprocess as sp
+
+    calls: list[list[str]] = []
+
+    def run(args, cwd=None, **_kw):
+        calls.append([Path(args[0]).name.lower(), *args[1:]])
+        if args[1:2] == ["install"]:
+            (Path(cwd) / "node_modules" / "pkg").mkdir(parents=True)
+        if args[1:2] == ["compile"]:
+            Path(args[2] + ".exe").write_text("program")
+        return sp.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(install.subprocess, "run", run)
+    monkeypatch.setattr(install, "_windows_build_shell", list)
+    entry = _entry(tmp_path, steps=(("bun", "run", "build"),), makes=("tool/node_modules/pkg",))
+    b = manifest.BunBuild(name="tool", to="tool", bun="bun/bun", steps=(("bun", "run", "build"),),
+                          platform_steps={"windows-x64": [["bun", "compile", "{install}/prog"]]},
+                          makes=("tool/node_modules/pkg", "prog"))
+    entry.manifest.install.bun_builds = (b,)
+    work = tmp_path / "work"
+    (work / "bun").mkdir(parents=True)
+    (work / "bun" / "bun.exe").write_text("bun")
+    monkeypatch.setattr(install.sys, "platform", "win32")
+    monkeypatch.setattr(install, "platform_key", lambda: "windows-x64")
+    install._bun_builds(entry, work, tmp_path / "tmp")
+    assert [c[:2] for c in calls] == [["bun.exe", "install"], ["bun.exe", "run"],
+                                      ["bun.exe", "compile"]]
+    assert (work / "prog.exe").is_file()
+    # On another platform its Windows steps do not run, and its program is not made there.
+    calls.clear()
+    monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
+    other = tmp_path / "other"
+    (other / "bun").mkdir(parents=True)
+    (other / "bun" / "bun.exe").write_text("bun")
+    with pytest.raises(install.InstallError, match="did not make"):
+        install._bun_builds(entry, other, tmp_path / "tmp2")
+    assert [c[:2] for c in calls] == [["bun.exe", "install"], ["bun.exe", "run"]]
+
+
+def test_platform_steps_name_known_platforms_and_commands_by_name():
+    ok = {"name": "x", "to": "x", "bun": "bun/bun", "steps": [["bun", "run", "build"]],
+          "makes": ["x/dist/x"]}
+    assert manifest.BunBuild(**ok, platform_steps={"windows-x64": [["bun", "build"]]})
+    for bad in ({"plan9": [["bun"]]}, {"windows-x64": [["/bin/sh", "-c", "x"]]},
+                {"windows-x64": [["cp", "{adapter}../secret", "x"]]}):
+        with pytest.raises(ValueError):
+            manifest.BunBuild(**ok, platform_steps=bad)
+
+
+# On Windows a build's scripts run in Git for Windows' bash, the git Haskap runs: its usr\bin,
+# found above its git program, then System32; a git without bash beside it refuses the build.
+def test_on_windows_a_build_s_shell_is_git_for_windows_bash(tmp_path, monkeypatch):
+    from harness.runtime import host_git
+
+    git = tmp_path / "Git"
+    (git / "mingw64" / "bin").mkdir(parents=True)
+    (git / "mingw64" / "bin" / "git.exe").write_text("git")
+    monkeypatch.setattr(host_git, "git_binary", lambda: str(git / "mingw64" / "bin" / "git.exe"))
+    with pytest.raises(install.InstallError, match="no bash"):
+        install._windows_build_shell()
+    (git / "usr" / "bin").mkdir(parents=True)
+    (git / "usr" / "bin" / "bash.exe").write_text("bash")
+    got = install._windows_build_shell()
+    assert got[0] == str((git / "usr" / "bin").resolve()) and got[1].endswith("System32")
+
+
+# A pack whose programs differ by platform names them in platform_tools alone, and may still link
+# a folder of its installation into its host's home.
+def test_a_home_link_may_go_with_platform_tools_alone():
+    p = manifest.Pack(hosts=["claude-code"], skills=[{"name": "a", "path": "a"}],
+                      platform_tools={"windows-x64": {"bun": "bun/bun.exe"}},
+                      home_links={".claude/skills/tool": "tool"})
+    assert p.home_links == {".claude/skills/tool": "tool"}

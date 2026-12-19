@@ -218,7 +218,8 @@ class SqliteStore:
     @contextlib.contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
         if not self._ready:
-            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            from harness.runtime import file_lock
+            file_lock.mkdir_private(self.path.parent, parents=True, exist_ok=True)
         db = sqlite3.connect(self.path, timeout=10)
         try:
             db.row_factory = sqlite3.Row

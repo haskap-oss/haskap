@@ -15,12 +15,13 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import re
 import time
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 DEFAULT = 2
 MAX = 16
@@ -65,7 +66,7 @@ class Slot:
             with contextlib.suppress(OSError):
                 os.ftruncate(fd, 0)
             with contextlib.suppress(OSError):
-                fcntl.flock(fd, fcntl.LOCK_UN)
+                file_lock.flock(fd, file_lock.LOCK_UN)
             with contextlib.suppress(OSError):
                 os.close(fd)
 
@@ -80,7 +81,7 @@ def _folder() -> Path:
     from harness.paths import state_dir
 
     d = state_dir() / DIR
-    d.mkdir(parents=True, exist_ok=True, mode=0o700)
+    file_lock.mkdir_private(d, parents=True, exist_ok=True)
     return d
 
 
@@ -96,16 +97,16 @@ def _files(account: str, n: int) -> list[Path]:
 # Errors: OSError through ``os.open`` when a lock file cannot be created.
 def try_local(account: str, n: int, holder: dict | None = None) -> Slot | None:
     for p in _files(account, n):
-        fd = os.open(p, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        fd = os.open(p, os.O_RDWR | os.O_CREAT | file_lock.CLOEXEC, 0o600)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
         except OSError:
             os.close(fd)
             continue
         with contextlib.suppress(OSError):
             os.ftruncate(fd, 0)
-            os.pwrite(fd, json.dumps({**(holder or {}), "pid": os.getpid(),
-                                      "since": time.time()}).encode(), 0)
+            file_lock.pwrite(fd, json.dumps({**(holder or {}), "pid": os.getpid(),
+                                             "since": time.time()}).encode(), 0)
         return Slot(account, fd=fd)
     return None
 
@@ -116,7 +117,7 @@ def holders(account: str, n: int) -> list[str]:
     out = []
     for p in _files(account, n):
         try:
-            raw = p.read_text()
+            raw = p.read_text(encoding="utf-8")
             who = json.loads(raw) if raw.strip() else {}
         except (OSError, ValueError):
             who = {}

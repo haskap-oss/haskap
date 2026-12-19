@@ -27,7 +27,7 @@ BAD = ["1700000000", "", None, True, [1], {"t": 1}, float("nan"), float("inf"),
 
 # Returns the sessions file as JSON.
 def _sessions() -> dict:
-    return json.loads(config.sessions_path().read_text())
+    return json.loads(config.sessions_path().read_text(encoding="utf-8"))
 
 
 # Rewrites one stored field of every session but keep (a record key) to value; value ...
@@ -40,7 +40,7 @@ def _damage(field: str, value, keep: str = "") -> None:
                 rec.pop(field, None)
             else:
                 rec[field] = value
-    config.sessions_path().write_text(json.dumps(doc))
+    config.sessions_path().write_text(json.dumps(doc), encoding="utf-8")
 
 
 # A session whose created or last_seen time is damaged (or missing) is refused by the store
@@ -87,7 +87,7 @@ def test_a_sessions_file_of_the_wrong_shape_reads_as_signed_out(raw):
     clock = Clock()
     store = _store(clock)
     sid, _ = store.issue(label="L")
-    config.sessions_path().write_text(json.dumps({"version": 1, "sessions": raw}))
+    config.sessions_path().write_text(json.dumps({"version": 1, "sessions": raw}), encoding="utf-8")
     assert _store(clock).check(sid) is None and _store(clock).devices() == []
     sid2, _ = _store(clock).issue(label="L2")
     assert _store(clock).check(sid2) is not None
@@ -103,9 +103,9 @@ def test_a_damaged_setup_grant_or_draft_reads_as_expired(bad):
         bad = now + access_setup.GRANT_SECONDS * 50
     g = access_setup.begin(now=now)
     assert access_setup.check(g.token, now=now) == access_setup.FIRST_RUN
-    rec = json.loads(access_setup.grant_path().read_text())
+    rec = json.loads(access_setup.grant_path().read_text(encoding="utf-8"))
     rec["expires_at"] = bad
-    access_setup.grant_path().write_text(json.dumps(rec))
+    access_setup.grant_path().write_text(json.dumps(rec), encoding="utf-8")
     before = access_setup.grant_path().read_bytes()
     assert access_setup.check(g.token, now=now) == ""
     st = access_setup.status(now=now)
@@ -115,9 +115,9 @@ def test_a_damaged_setup_grant_or_draft_reads_as_expired(bad):
     # A draft: a damaged created time is never "young".
     g2 = access_setup.begin(now=now)
     access_setup.save_draft(g2.token, email="owner@example.com")
-    d = json.loads(access_setup.draft_path().read_text())
+    d = json.loads(access_setup.draft_path().read_text(encoding="utf-8"))
     d["created"] = bad
-    access_setup.draft_path().write_text(json.dumps(d))
+    access_setup.draft_path().write_text(json.dumps(d), encoding="utf-8")
     assert access_setup.resumable(now=now) is False
     access_setup.begin(now=now)
     assert not access_setup.draft_path().exists(), "a damaged draft is not carried to a new link"

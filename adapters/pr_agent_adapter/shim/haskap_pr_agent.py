@@ -29,6 +29,9 @@ from pathlib import Path
 GIT_ENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
            "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "GIT_PAGER": "cat"}
 MAX_DIFF = 2_000_000
+# The git it runs: by name, or on Windows (where the jail's PATH holds none) the one its runner
+# names (HASKAP_GIT).
+GIT = os.environ.get("HASKAP_GIT") or "git"
 # Its output files, by tool.
 OUTPUTS = {"review": ("review.md", "review.json"),
            "describe": ("description.md", "description.json"),
@@ -51,7 +54,7 @@ DEFAULT_BASES = ("main", "master")
 
 
 def _git(repo: Path, safe: list[str], *args: str) -> tuple[str, int]:
-    out = subprocess.run(["git", "-C", str(repo), *safe, *args], capture_output=True,
+    out = subprocess.run([GIT, "-C", str(repo), *safe, *args], capture_output=True,
                          text=True, errors="replace", env={**os.environ, **GIT_ENV},
                          stdin=subprocess.DEVNULL, check=False)
     return out.stdout, out.returncode
@@ -134,11 +137,21 @@ def local_clone(workspace: Path, scratch: Path, base: str) -> tuple[Path | None,
     branch, code = _git(workspace, safe, "symbolic-ref", "-q", "--short", "HEAD")
     branch = branch.strip() if code == 0 else ""
     repo = scratch / "repo"
-    out = subprocess.run(["git", "-c", "safe.directory=*", "clone", "--quiet", "--shared",
-                          "--no-checkout",
-                          "--template=", "--", str(workspace), str(repo)],
+    source = str(workspace)
+    if sys.platform == "win32":
+        # Git for Windows lists a local repository's refs through git-upload-pack, which it
+        # starts with its own MSYS sh, and MSYS does not run in Windows' sandbox: its commits
+        # are carried in a bundle instead, which git writes and reads itself.
+        source = str(scratch / "repo.bundle")
+        if _git(workspace, safe, "bundle", "create", source, "--all")[1] != 0:
+            return None, "The working copy could not be read."
+    out = subprocess.run([GIT, "-c", "safe.directory=*", "clone", "--quiet",
+                          *(() if sys.platform == "win32" else ("--shared",)), "--no-checkout",
+                          "--template=", "--", source, str(repo)],
                          capture_output=True, text=True, errors="replace",
                          env={**os.environ, **GIT_ENV}, stdin=subprocess.DEVNULL, check=False)
+    if sys.platform == "win32":
+        Path(source).unlink(missing_ok=True)
     if out.returncode != 0:
         return None, f"The working copy could not be read: {out.stderr.strip()[-300:]}"
     plain = ["-c", "core.fsmonitor=false", "-c", "core.attributesFile=/dev/null"]

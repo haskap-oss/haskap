@@ -31,7 +31,8 @@
 #
 # Started as: <python> -I hx_extracted.py <staged folder>; the staged folder holds
 # request.json: {"inputs", "settings", "client": {"kind": "litellm", "model", "api_base",
-# "cache_control": [words] or []} or {"kind": "responses", "url", "key_env"},
+# "cache_control": [words] or []} or {"kind": "responses", "url", "key_env"} (an address may be
+# the name of the variable that holds it, "{env:NAME}": address),
 # "trajectory": <path>, "last_message": <path> or "" (responses), "shared": <the in-jail
 # helpers' folder>, "credit": {...}}.
 
@@ -42,6 +43,7 @@ import fnmatch
 import http.client
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -153,6 +155,14 @@ def checked_shell(executor, ask):
     # or memory (or pid 1's, or the forwarder's) through /proc.
     shell.confine = True
     return shell
+
+
+# Returns: The proxy's address ``given`` in the request, a variable's name in it ("{env:NAME}")
+#   replaced by that variable's value: on Windows the jail puts the way out's real port in its
+#   environment only, never in a file.
+def address(given: str, env=None) -> str:
+    env = os.environ if env is None else env
+    return re.sub(r"\{env:([A-Z0-9_]+)\}", lambda m: env[m.group(1)], given)
 
 
 # Returns: The variables HASKAP_CLIENT_ONLY names (comma-separated) in ``env``.
@@ -306,12 +316,14 @@ def main_responses(staged: Path, req: dict) -> int:
               file=sys.stderr)
         return 2
     client = req["client"]
-    model = ResponsesClient(Reply, url=client["url"],
+    model = ResponsesClient(Reply, url=address(client["url"]),
                             token=os.environ.get(client["key_env"], ""))
     policy = (doc["metadata"]["haskap"].get("tools_runtime") or {}).get(
         "unified_exec", {}).get("env_policy")
     settings = {**req["settings"],
-                "command_env": command_env(os.environ, policy, (client["key_env"],))}
+                # (On Windows the values held for the entry's MCP servers too: theirs alone.)
+                "command_env": command_env(os.environ, policy, (
+                    client["key_env"], *(n for n in os.environ if n.startswith("HASKAP_MCP_"))))}
     info = {"agent": req.get("credit") or {}}
     try:
         ex = responses_agent.ResponsesExecutor(doc, model, settings=settings,
@@ -350,7 +362,7 @@ def main(argv: list[str]) -> int:
     req = json.loads((staged / "request.json").read_text(encoding="utf-8"))
     sys.path[:0] = [str(staged), str(staged / "lib"), str(req["shared"])]
     # It holds the grant token (its environment, its model client): no other process of the
-    # jail may read its /proc environ or memory (confine.not_dumpable).
+    # jail may read its environment or memory (confine.not_dumpable).
     import confine
 
     confine.not_dumpable()
@@ -365,7 +377,7 @@ def main(argv: list[str]) -> int:
     if client.get("kind") != "litellm":
         print(f"no model client {client.get('kind')!r}", file=sys.stderr)
         return 2
-    model = LiteLLMClient(standin, model=client["model"], api_base=client["api_base"],
+    model = LiteLLMClient(standin, model=client["model"], api_base=address(client["api_base"]),
                           cache_control=client.get("cache_control") or ())
     try:
         result = executor.Executor(doc, model, settings=req["settings"],

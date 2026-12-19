@@ -12,7 +12,8 @@
 #   GVBINDIR, GV_FILE_PATH or font settings), so a graph's look is what its source says.
 #   (Debian's arm64 build is given its own libraries and plugins by the shim: --libs.) On a
 #   Mac its build loads Homebrew's libraries (HOMEBREW), and a run where one is missing does
-#   not start: what to install is named instead.
+#   not start: what to install is named instead. On Windows the project's own build carries
+#   every library it loads beside its programs.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -189,7 +190,8 @@ class _Runner:
 
         pipe = pipe_of(ctx, text)
         dot = scanner.program(ctx)
-        absent = [w[0] for w in pipe if not (dot.parent / w[0]).is_file()]
+        # (Each named as dot is: with .exe on Windows.)
+        absent = [w[0] for w in pipe if not (dot.parent / (w[0] + dot.suffix)).is_file()]
         if absent:
             names = list(dict.fromkeys(absent))
             raise ValueError(f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} not in "
@@ -203,9 +205,11 @@ class _Runner:
                     f"{HOMEBREW_OPT}, and this Mac lacks those of {', '.join(missing)}: "
                     f"install them with `brew install {' '.join(missing)}`")
         # A build with no plugin configuration of its own (Debian's): the shim gives each
-        # program its libraries and writes one for the run.
+        # program its libraries and writes one for the run. (The Windows build keeps its
+        # plugins and their configuration beside dot, in bin/.)
         lib = dot.parent.parent / "lib"
-        libs = () if (lib / "graphviz" / "config8").is_file() else ("--libs", str(lib))
+        libs = () if ((lib / "graphviz" / "config8").is_file()
+                      or (dot.parent / "config8").is_file()) else ("--libs", str(lib))
         argv = [PYTHON, "-I", str(SHIM), "--dot", str(dot), *libs,
                 *(("--pipe", json.dumps(pipe)) if pipe else ()),
                 "--out", str(ctx.outputs_dir), *what, "--formats", ",".join(formats),

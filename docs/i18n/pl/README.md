@@ -87,7 +87,7 @@ i sprawdzonemu przez wiele osób, i łączy je w jeden pipeline, który uruchami
 
 Na Linuksie potrzebujesz x86-64 z jądrem 6.12 lub nowszym. ARM64 działa ze źródeł, ale nie został
 zweryfikowany od początku do końca. Aplikacja na Maca: zobacz [macOS](../../install/macos.md). Natywna obsługa Windows
-jest eksperymentalna i trzeba ją świadomie włączyć; zobacz [Windows](../../install/windows.md).
+jest eksperymentalna i działa bez Dockera, WSL ani maszyny wirtualnej; zobacz [Windows](../../install/windows.md).
 
 ### Aplikacja desktopowa (.deb)
 

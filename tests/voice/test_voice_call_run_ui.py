@@ -56,29 +56,29 @@ def _done(root, rid):
     d = _waiting(root, rid)
     cand = d / "host" / "cand"
     cand.mkdir()
-    (cand / "change.patch").write_text(PATCH)
-    (d / "host" / "candidate.json").write_text(json.dumps({"folder": str(cand), "base": "abc"}))
+    (cand / "change.patch").write_text(PATCH, encoding="utf-8")
+    (d / "host" / "candidate.json").write_text(json.dumps({"folder": str(cand), "base": "abc"}), encoding="utf-8")
     (d / "host" / "nodes" / "run-1" / "outputs" / "report.md").write_text(
-        "# Report\n\nNo secrets were found.\n\n- 12 files scanned\n- 0 findings\n")
-    rows = [json.loads(x) for x in (d / "audit.jsonl").read_text().splitlines()]
+        "# Report\n\nNo secrets were found.\n\n- 12 files scanned\n- 0 findings\n", encoding="utf-8")
+    rows = [json.loads(x) for x in (d / "audit.jsonl").read_text(encoding="utf-8").splitlines()]
     for r in rows:
         if r.get("event") == "adapter_finished":
             r["outputs"][0]["sha256"] = ""
             r["outputs"].append({"name": "change", "kind": "candidate", "sha256": "",
                                  "path": "host/changes.json"})
-    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     return d
 
 
 # A run whose pull request #12 is open, with GitHub's checks at done of 3 (phase as last read).
 def _pr(root, rid, phase="pending", done=1):
     d = _done(root, rid)
-    (d / "host" / "status.json").write_text(json.dumps({"status": "ended", "outcome": "completed"}))
+    (d / "host" / "status.json").write_text(json.dumps({"status": "ended", "outcome": "completed"}), encoding="utf-8")
     (d / "host" / "applied.json").write_text(json.dumps({"ok": True, "branch": "haskap/fix",
-                                                         "commit": "abc", "repo": ""}))
+                                                         "commit": "abc", "repo": ""}), encoding="utf-8")
     (d / "host" / "publish").mkdir(exist_ok=True)
     (d / "host" / "publish" / "journal.jsonl").write_text(json.dumps(
-        {"event": "pr_opened", "number": 12, "url": "https://github.com/o/r/pull/12"}) + "\n")
+        {"event": "pr_opened", "number": 12, "url": "https://github.com/o/r/pull/12"}) + "\n", encoding="utf-8")
     _watch(d, phase, done)
     return d
 
@@ -86,7 +86,7 @@ def _pr(root, rid, phase="pending", done=1):
 def _watch(d, phase, done, failed=(), **more):
     (d / "host" / "publish" / "watch.json").write_text(json.dumps(
         {"phase": phase, "checks": {"total": 3, "done": done, "failed": list(failed)},
-         "read_at": time.time(), **more}))
+         "read_at": time.time(), **more}), encoding="utf-8")
 
 
 @pytest.fixture
@@ -156,7 +156,7 @@ def world(auth, monkeypatch, tmp_path):
     a = stage(root, monkeypatch, rid=RUN_A, start=begun, cid=cid)
     driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host",
                                RUN_A], start_new_session=True)
-    (a / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}))
+    (a / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}), encoding="utf-8")
     _done(root, RUN_B)
     c = _pr(root, RUN_C)
     for rid in (RUN_C, RUN_B, RUN_A):

@@ -28,8 +28,8 @@ def _install(root: Path) -> Path:
     home = root / f"claude-code-{DECL['version']}-{toolchains.platform_tag()}"
     binary = home / DECL["binary"]
     binary.parent.mkdir(parents=True, exist_ok=True)
-    binary.write_text("#!/bin/sh\n")
-    (home / toolchains.MARKER).write_text(DECL["sha256"])
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    (home / toolchains.MARKER).write_text(DECL["sha256"], encoding="utf-8")
     return home
 
 

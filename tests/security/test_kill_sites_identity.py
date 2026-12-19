@@ -22,6 +22,8 @@ import pytest
 from harness import install
 from harness.runtime import run_control, switchgate, untrusted
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 # Prints the pid of a child it starts in its own process group (a sleeping one), then sleeps.
 GROUP = ("import subprocess, sys, time\n"
          "k = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
@@ -51,7 +53,7 @@ def mine():
     yield idents
     for ident in idents:
         if ident is not None:
-            run_control.send(ident, signal.SIGKILL)
+            run_control.send(ident, SIGKILL)
 
 
 # Starts a group leader with a child in its group, both no child of this process.
@@ -102,14 +104,23 @@ def test_kill_tree_still_ends_its_own_tree():
 
 
 # untrusted._stop on a reaped check whose group number another group holds now: without a
-# pin nothing is signalled; with the pin taken at its start, the group it left behind is
-# ended after it was reaped, and the other group is not.
+# pin nothing is signalled.
 def test_untrusted_stop_signals_its_own_group_only(mine):
     leader, kid = _stranger(mine)
     untrusted._stop(_popen(leader, 0), "t" * 24)
     time.sleep(0.3)
     assert _runs(leader) and _runs(kid), "another process group was signalled"
 
+
+# untrusted._stop with the pin taken at a check's start: the group it left behind is ended after
+# it was reaped, and another group is not.
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="a reaped check's group is reached through the pidfd taken at its start "
+                           "(Linux, macOS); Windows has no groups: a check's jail job ends what it "
+                           "started when it ends (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, "
+                           "tests/native_runtime/test_windows_sandbox.py)")
+def test_untrusted_stop_ends_the_group_a_reaped_check_left(mine):
+    leader, kid = _stranger(mine)
     code = ("import signal, subprocess, sys\n"
             "k = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
             "print(k.pid, flush=True)\n")
@@ -148,7 +159,10 @@ def test_install_stop_signals_only_the_checked_ui(mine, monkeypatch):
         monkeypatch.setattr(install, "is_haskap_ui", lambda pid, port, root=None: pid == ui.pid)
         monkeypatch.setattr(install, "_holds_port", lambda pid, port: pid == ui.pid)
         install.stop(1, wait=0.2)
-        assert ui.wait(timeout=10) == -signal.SIGTERM
+        # (Windows ends a process for any signal, with exit code 128 + the signal, as a shell
+        # reports a signalled process: harness.runtime.windows_process.)
+        assert ui.wait(timeout=10) == (128 + signal.SIGTERM if sys.platform == "win32"
+                                       else -signal.SIGTERM)
     finally:
         if ui.poll() is None:
             ui.kill()
@@ -157,6 +171,9 @@ def test_install_stop_signals_only_the_checked_ui(mine, monkeypatch):
 
 # Tree: a root that ended long ago whose pid a daemon's session leader took and left (its
 # session member runs on, no process at that pid). The member is not gathered nor killed.
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="Windows has no sessions: there a run's tree is found by descent and "
+                           "creation time alone (tests/native_runtime/test_windows_process.py)")
 def test_a_session_number_another_session_took_is_not_the_runs(mine):
     x = subprocess.Popen([sys.executable, "-c", DAEMON], start_new_session=True,
                          stdout=subprocess.PIPE, text=True)
@@ -177,6 +194,10 @@ def test_a_session_number_another_session_took_is_not_the_runs(mine):
 # Tree: a run's root ended (killed, reaped) leaving its session: one process carrying its
 # token and one without it. A Tree started afresh (a UI taking over) ends both: the token
 # carrier shows the session number is still the run's.
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="Windows has no sessions, and a run's token is a receipt its process "
+                           "writes there (run_control._native_receipt), not read from its "
+                           "environment as /proc/<pid>/environ gives it on Linux")
 def test_a_crashed_runs_session_is_still_ended(mine):
     token = secrets.token_hex(16)
     code = ("import os, subprocess, sys\n"

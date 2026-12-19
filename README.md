@@ -81,7 +81,7 @@ into one pipeline that you run from a conversation.
 
 On Linux you need x86-64 with kernel 6.12 or later. ARM64 works from source but has not
 been verified end to end. For the Mac app, see [macOS](docs/install/macos.md). Native Windows
-support is experimental and opt-in; see [Windows](docs/install/windows.md).
+support is experimental, with no Docker, WSL or virtual machine; see [Windows](docs/install/windows.md).
 
 ### Desktop app (.deb)
 

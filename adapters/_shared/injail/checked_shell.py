@@ -22,6 +22,11 @@
 #   read the agent's start environment or memory through /proc.
 #   In an interactive session the model's tool commands are checked twice, by its PreToolUse
 #   hook and then here; that is accepted (the escape has no hook).
+#   On Windows an allowed line runs in the pinned BusyBox's sh (WINDOWS_SH, which the program
+#   host_agents writes there sets: a #! script cannot run by name on Windows), started and
+#   waited for (no exec there), its status this one's; there is no Landlock, and the agent
+#   holding the grant keeps its own memory from the container's other processes
+#   (confine.protect_process).
 # Used by: the "bash" script host_agents.write_checked_shell writes, inside an entry's jail.
 #   Standard library only; imports nothing from Haskap but risk_client beside it.
 #   Its native form, haskap-helper (native/helpers/src/checked_shell.rs), does exactly what this does and is started in
@@ -42,6 +47,9 @@ import risk_client
 
 # The real shell an allowed line runs in, the first that exists.
 BASH = ("/usr/bin/bash", "/bin/bash")
+# Windows: the pinned BusyBox, whose sh an allowed line runs in (set by the program that runs
+# this there: host_agents.write_checked_shell).
+WINDOWS_SH = ""
 # The status a refused line exits with (a shell's "found but cannot run").
 REFUSED = 126
 
@@ -110,8 +118,8 @@ def main(args: list[str]) -> int:
         sys.stderr.write(f"Haskap's safety check refused this command: "
                          f"{reason or 'no reason given'}\n")
         return REFUSED
-    bash = next((b for b in BASH if os.path.isfile(b) and os.access(b, os.X_OK)), None)
-    if bash is None:
+    shell = shell_argv(line, args[at + 1:])
+    if shell is None:
         sys.stderr.write("Haskap's checked shell found no bash to run the command in.\n")
         return REFUSED
     env = confine.without_loader_env(confine.without_client_only(os.environ))
@@ -123,7 +131,33 @@ def main(args: list[str]) -> int:
     except OSError:
         env[confine.CONFINED_ENV] = "0"
     # The line and the positional arguments after it ($0, $1...), exactly as given.
-    os.execve(bash, [bash, "--noprofile", "--norc", "-c", line, *args[at + 1:]], env)
+    return run(shell, env)
+
+
+# Returns: The shell invocation that runs ``line`` with the positional arguments ``rest``
+#   ($0, $1...): the real bash with no profile or rc file, or on Windows BusyBox's sh
+#   (WINDOWS_SH: a shell given -c reads no profile or rc file); None when there is none.
+def shell_argv(line: str, rest: list[str]) -> list[str] | None:
+    if sys.platform == "win32":
+        if not WINDOWS_SH or not os.path.isfile(WINDOWS_SH):
+            return None
+        return [WINDOWS_SH, "sh", "-c", line, *rest]
+    bash = next((b for b in BASH if os.path.isfile(b) and os.access(b, os.X_OK)), None)
+    return None if bash is None else [bash, "--noprofile", "--norc", "-c", line, *rest]
+
+
+# Runs ``shell`` (shell_argv) in this process's place with ``env``; on Windows, which has no
+# exec, started and waited for. Returns: its status there (REFUSED when it cannot start).
+def run(shell: list[str], env: dict) -> int:
+    if sys.platform == "win32":
+        import subprocess
+
+        try:
+            return subprocess.call(shell, env=env)
+        except OSError as exc:
+            sys.stderr.write(f"Haskap's checked shell could not start its shell: {exc}\n")
+            return REFUSED
+    os.execve(shell[0], shell, env)
     return REFUSED  # not reached
 
 

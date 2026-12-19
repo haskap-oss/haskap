@@ -64,7 +64,7 @@ NESTED = {
 def _sample(root: Path, files: dict[str, str]) -> Path:
     for rel, text in files.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text(text)
+        (root / rel).write_text(text, encoding="utf-8")
     return root
 
 
@@ -86,7 +86,10 @@ def _upstream(ws: Path, tmp: Path) -> set[tuple[str, int, str]]:
     shutil.copytree(ws, copy)
     done = subprocess.run([str(inst / mod.NODE), str(inst / mod.CLI), *mod.GLOBS], cwd=copy,
                           capture_output=True, text=True, timeout=120, check=False,
-                          env={"PATH": "/usr/bin:/bin", "HOME": str(tmp)})
+                          env={"PATH": "/usr/bin:/bin", "HOME": str(tmp),
+                               # (Node on Windows cannot start without its system folder.)
+                               **({"SYSTEMROOT": os.environ["SYSTEMROOT"]}
+                                  if os.name == "nt" else {})})
     assert done.returncode in mod.RAN, done.stderr
     return {(m[1], int(m[2]), m[3]) for m in re.finditer(
         r"^(\S+?):(\d+)(?::\d+)? (?:error|warning) ([^/\s]+)", done.stderr, re.MULTILINE)}
@@ -171,8 +174,8 @@ def test_a_persons_run_uses_its_own_output_formatters(tmp_path):
     outcome, out, _gate = scan(ID, ws, tmp_path)
     assert outcome.status == "completed", outcome
     assert ("README.md", "MD001") in _found(out)
-    assert "README.md:3 MD001" in (out / "reports" / "lint.txt").read_text()
-    assert "docs/a.md:5 MD009" in (out / "reports" / "sub" / "pkg.txt").read_text()
+    assert "README.md:3 MD001" in (out / "reports" / "lint.txt").read_text(encoding="utf-8")
+    assert "docs/a.md:5 MD009" in (out / "reports" / "sub" / "pkg.txt").read_text(encoding="utf-8")
     assert _tree(ws) == before
     names = {o.name for o in outcome.outputs}
     assert {"findings", "reports"} <= names, outcome.outputs
@@ -201,8 +204,8 @@ def test_fix_follows_each_folders_configuration(tmp_path):
         "keep/k.md": "# Keep\n\n\n\nText   \n"})
     outcome, _out, _gate = scan(ID, ws, tmp_path, point_id="fix")
     assert outcome.status == "completed", outcome
-    assert (ws / "README.md").read_text() == "# Title\n\nText\n"
-    assert (ws / "keep" / "k.md").read_text() == "# Keep\n\n\n\nText   \n"
+    assert (ws / "README.md").read_text(encoding="utf-8") == "# Title\n\nText\n"
+    assert (ws / "keep" / "k.md").read_text(encoding="utf-8") == "# Keep\n\n\n\nText   \n"
 
 
 # What it installs: the packages every .jsonc and .yaml options file names (formatters at
@@ -234,10 +237,10 @@ def test_it_installs_what_any_folders_options_name_that_the_project_lacks(tmp_pa
     # Its code options files, the ones it takes in their folder (run in the jail to learn what
     # they need: NEEDS), and code configuration files too.
     (ws / "e").mkdir()
-    (ws / "e" / ".markdownlint.cjs").write_text("module.exports = require('x-config');\n")
-    (ws / "e" / ".markdownlint.yaml").write_text("default: true\n")
+    (ws / "e" / ".markdownlint.cjs").write_text("module.exports = require('x-config');\n", encoding="utf-8")
+    (ws / "e" / ".markdownlint.yaml").write_text("default: true\n", encoding="utf-8")
     (ws / "f").mkdir()
-    (ws / "f" / ".markdownlint.mjs").write_text("export default {};\n")
+    (ws / "f" / ".markdownlint.mjs").write_text("export default {};\n", encoding="utf-8")
     assert [(d.relative_to(ws).as_posix(), f.name, opts, top)
             for d, f, opts, top in mod.code_files(ws)] == [
         ("c", ".markdownlint-cli2.cjs", True, False),
@@ -278,9 +281,9 @@ def test_it_installs_the_projects_formatters_from_npm(tmp_path, monkeypatch):
                               make_gate=lambda ptmp: way_out.HostsGate(hosts, parent=ptmp))
     assert outcome.status == "completed", outcome
     assert ("README.md", "MD001") in _found(out)
-    report = json.loads((out / "reports" / "markdownlint-cli2-results.json").read_text())
+    report = json.loads((out / "reports" / "markdownlint-cli2-results.json").read_text(encoding="utf-8"))
     assert any("MD001" in r["ruleNames"] for r in report), report
-    assert "MD001" in (out / "reports" / "junit.xml").read_text()
+    assert "MD001" in (out / "reports" / "junit.xml").read_text(encoding="utf-8")
     assert "registry.npmjs.org:443" in gate.reached() and gate.refused() == []
     assert not (ws / "node_modules").exists()
 
@@ -315,7 +318,7 @@ def test_it_installs_what_its_code_options_files_name_from_npm(tmp_path, monkeyp
     found = _found(out)
     assert ("README.md", "search-replace") in found and ("notes/n.md", "titlecase-rule") in {
         (u, r.split("/")[-1] if "titlecase" in r else r) for u, r in found}, found
-    report = json.loads((out / "reports" / "markdownlint-cli2-results.json").read_text())
+    report = json.loads((out / "reports" / "markdownlint-cli2-results.json").read_text(encoding="utf-8"))
     assert any("search-replace" in r["ruleNames"] for r in report), report
     # The version its package.json gives, installed into the run's scratch only.
     assert not (ws / "node_modules").exists()

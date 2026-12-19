@@ -1,5 +1,5 @@
 # tests/local_llm/world.py
-# Purpose: The stand-in world the local model tests share: pins of the three runtimes and their models whose downloads are local files (file:// URLs, so the installer's size and sha256 checks are real and nothing leaves this computer), a toolchains folder of the test's own, this computer's hardware as the test says, and a stand-in OpenAI-compatible model server program.
+# Purpose: The stand-in world the local model tests share: pins of the three runtimes and their models whose downloads are local files (file:// URLs; on Windows the registry over local HTTP, so the installer's size and sha256 checks are real and nothing leaves this computer), a toolchains folder of the test's own, this computer's hardware as the test says, and a stand-in OpenAI-compatible model server program.
 # Used by: tests/local_llm/test_local_llm_install.py, test_local_llm_server.py,
 #   test_local_llm_route.py, test_local_models_ui.py.
 
@@ -10,6 +10,8 @@ import io
 import json
 import sys
 import tarfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -82,8 +84,9 @@ def hf_file(root: Path, rev: str, name: str, data: bytes) -> dict:
 
 # The stand-in pins: llama_cpp (an archive whose program prints its version), ollama (a manifest
 # and two layers on a stand-in registry folder) and vllm (needs an NVIDIA card), each with two or
-# three models, every download a local file.
-def make_pins(root: Path) -> dict:
+# three models, every download a local file. ``registry``: where the registry folder is served
+# from, or None for its file URL.
+def make_pins(root: Path, registry: str | None = None) -> dict:
     root.mkdir(parents=True, exist_ok=True)
     program = b"#!/bin/sh\necho 'version: 1.0.0-dev (build 12359)'\n"
     data = targz(root / "llama.tar.gz", {"llama-b1/llama-server": program,
@@ -97,14 +100,14 @@ def make_pins(root: Path) -> dict:
     layers = []
     for kind, body in (("model", b"GGUF" + b"\2" * 3000), ("license", b"Apache License\n")):
         s, h = digest(body)
-        blob = reg / "v2" / "library" / "tiny" / "blobs" / f"sha256:{h}"
+        blob = reg / "v2" / "library" / "tiny" / "blobs" / BLOB.format(h)
         blob.parent.mkdir(parents=True, exist_ok=True)
         blob.write_bytes(body)
         layers.append({"mediaType": f"application/vnd.ollama.image.{kind}", "digest": f"sha256:{h}",
                        "size": s})
     cfg = b'{"model_format":"gguf"}'
     cs, ch = digest(cfg)
-    (reg / "v2" / "library" / "tiny" / "blobs" / f"sha256:{ch}").write_bytes(cfg)
+    (reg / "v2" / "library" / "tiny" / "blobs" / BLOB.format(ch)).write_bytes(cfg)
     manifest = json.dumps({"schemaVersion": 2, "config": {"digest": f"sha256:{ch}", "size": cs,
                                                            "mediaType": "x"},
                            "layers": layers}).encode()
@@ -136,7 +139,7 @@ def make_pins(root: Path) -> dict:
                 "label": "Ollama", "summary": "Popular.", "best_at": "Library", "version": "0.40.17",
                 "licence": "MIT", "url": (root / "llama.tar.gz").as_uri(), "size": size,
                 "sha256": sha, "unpack": "tar.gz", "binary": "llama-b1/llama-server",
-                "registry": reg.as_uri(),
+                "registry": registry or reg.as_uri(),
                 "models": {"tiny": {"label": "Tiny", "name": "tiny:1b", "family": "ibm",
                                     "memory_mb": 1024, "size": sum(x["size"] for x in layers) + cs,
                                     "manifest": {"path": str(root / "tiny.json"), "size": ms,
@@ -151,9 +154,44 @@ def make_pins(root: Path) -> dict:
         }}
 
 
+# A stand-in registry blob's file name, by its digest: sha256:<digest> as its URL names it; on
+# Windows, where ':' in a file name names a stream and a file URL may not hold one, sha256-<digest>
+# (served under its URL's name: _serve_registry).
+BLOB = "sha256-{}" if sys.platform == "win32" else "sha256:{}"
+
+
+# Returns: A server of the registry folder ``reg`` over HTTP on 127.0.0.1, each blob by its URL's
+#   name (BLOB), and its URL. The caller shuts it down.
+def _serve_registry(reg: Path) -> tuple[ThreadingHTTPServer, str]:
+    class Files(BaseHTTPRequestHandler):
+        # Answers a GET with the file at its path, or 404.
+        def do_GET(self):
+            rel = self.path.lstrip("/").replace("sha256:", "sha256-")
+            f = reg / rel
+            if ".." in rel.split("/") or not f.is_file():
+                self.send_error(404)
+                return
+            data = f.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        # Says nothing on stderr.
+        def log_message(self, *args):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Files)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
 @pytest.fixture
 def world(tmp_path, monkeypatch):
-    pins = make_pins(tmp_path / "pins")
+    # (On Windows the registry over HTTP, its blobs' names holding no ':': BLOB.)
+    srv, url = _serve_registry(tmp_path / "pins" / "registry") if sys.platform == "win32" \
+        else (None, None)
+    pins = make_pins(tmp_path / "pins", url)
     monkeypatch.setenv("HASKAP_TOOLCHAINS", str(tmp_path / "toolchains"))
     monkeypatch.setattr(catalogue, "declared", lambda: pins)
     machine = {"m": hardware.Machine(memory_mb=16384)}
@@ -168,6 +206,9 @@ def world(tmp_path, monkeypatch):
     yield {"pins": pins, "machine": machine, "trials": trials, "tmp": tmp_path}
     install._CANCEL.set()
     install._JOB.clear()
+    if srv is not None:
+        srv.shutdown()
+        srv.server_close()
 
 
 # Returns: The stand-in server program's argv for port (recording requests in seen).

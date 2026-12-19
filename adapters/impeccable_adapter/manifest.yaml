@@ -78,6 +78,13 @@ install:
       size: 21015360
       unpack: file
       to: bin/impeccable
+    # Windows x64: the project's own Windows build, under the name Windows runs it by (.exe).
+    windows-x64:
+      url: https://github.com/pbakaus/impeccable/releases/download/engine-v0.1.27/impeccable-windows-x64.exe
+      sha256: ba9627d4552bca5666020624d8e994aea8b8b44c46b995e18b5babad0f431fc8
+      size: 24274832
+      unpack: file
+      to: bin/impeccable.exe
   extra:
     linux-x64:
       # Chrome Headless Shell 156.0.8078.4, the browser its screenshots, detector scans and
@@ -89,7 +96,18 @@ install:
         unpack: zip
         to: browser
         strip: 1
+    windows-x64:
+      # The same Chrome Headless Shell's win64 build (the one Slidev's and Motion Canvas's
+      # Windows installations pin).
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
+        sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
+        size: 123826519
+        unpack: zip
+        to: browser
+        strip: 1
   program: bin/impeccable
+  programs:
+    windows-x64: bin/impeccable.exe
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -99,9 +117,14 @@ pack:
     - name: impeccable
       path: .agents/skills/impeccable
       risk: R1
-  tools:
-    # The engine, by the name its own messages and the skill's PATH fallback call it.
-    impeccable: bin/impeccable
+  # The engine, by the name its own messages and the skill's PATH fallback call it (Windows'
+  # named as Windows runs it).
+  platform_tools:
+    linux-x64: {impeccable: bin/impeccable}
+    linux-arm64: {impeccable: bin/impeccable}
+    darwin-x64: {impeccable: bin/impeccable}
+    darwin-arm64: {impeccable: bin/impeccable}
+    windows-x64: {impeccable: bin/impeccable.exe}
   env:
     # The launcher's own documented override: it runs this engine and downloads nothing.
     IMPECCABLE_BIN: "{install}/bin/impeccable"

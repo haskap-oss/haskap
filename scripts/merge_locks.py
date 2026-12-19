@@ -13,6 +13,13 @@
 #   commands): python scripts/merge_locks.py -o requirements.lock linux-x64=x64.lock
 #   linux-arm64=arm64.lock darwin-arm64=mac.lock (darwin-x64=intel-mac.lock too, for an entry
 #   that runs on an Intel Mac). Standard library only.
+#   With --onto LOCK, one Windows platform's lock is added to LOCK, a lockfile already merged
+#   (or one platform's): every pin LOCK has stays as it is for the platforms it was for, so
+#   nothing changes where it already installed; a package Windows pins the same is left
+#   unmarked, one it pins otherwise gets Windows' own pin marked for Windows and LOCK's marked
+#   for every other platform, and one LOCK has alone is marked for every other platform:
+#   python scripts/merge_locks.py --onto requirements.lock -o requirements.lock \
+#     windows-x64=win.lock
 
 from __future__ import annotations
 
@@ -28,6 +35,10 @@ MARKERS = {
     "darwin-arm64": "sys_platform == 'darwin'",
     "darwin-x64": "platform_machine == 'x86_64' and sys_platform == 'darwin'",
 }
+# The Windows platforms a lock may be added for (--onto), with the markers of that platform and
+# of every other one. Python's platform_machine on x86-64 Windows is "AMD64"; Windows on Arm is
+# not one of Haskap's Python platforms, so Windows' marker is the platform alone.
+ONTO = {"windows-x64": ("sys_platform == 'win32'", "sys_platform != 'win32'")}
 # The shorter marker of both Linux platforms together, and of both Macs together.
 LINUX = "sys_platform == 'linux'"
 DARWIN = "sys_platform == 'darwin'"
@@ -106,12 +117,70 @@ def merge(locks: dict[str, str]) -> str:
     return "\n".join(out) + "\n"
 
 
+# Returns: The requirement blocks of lockfile text ``text`` (merged: a requirement line may carry
+#   a marker), in order, each as (package name, its marker or "", the block).
+# Errors: ValueError for a block that is not a hash-locked requirement.
+def marked_blocks(text: str) -> list[tuple[str, str, str]]:
+    out: list[tuple[str, str, str]] = []
+    for block in re.split(r"\n(?=[A-Za-z0-9])", text.strip("\n")):
+        if block.startswith("#"):
+            continue
+        head = block.split("\n", 1)[0]
+        name = re.match(r"[A-Za-z0-9][A-Za-z0-9._-]*", head)
+        if not name or not head.endswith(" \\"):
+            raise ValueError(f"not a hash-locked requirement: {head}")
+        mark = head[:-2].partition(" ; ")[2].strip()
+        out.append((name.group(0).lower(), mark, block))
+    return out
+
+
+# Returns: The lockfile text of ``lock`` (already merged, or one platform's) with Windows
+#   platform ``platform``'s own lock ``added`` merged in (see --onto above), sorted by package
+#   name as uv sorts it, each package's blocks in their order.
+# Errors: ValueError for an unknown platform, a block of ``lock`` whose marker could already
+#   hold on Windows (it names win32), or a marker in ``added``.
+def onto(lock: str, platform: str, added: str) -> str:
+    if platform not in ONTO:
+        raise ValueError(f"--onto adds one of {', '.join(ONTO)}, not {platform}")
+    here, others = ONTO[platform]
+    new = blocks(added)
+    same: set[str] = set()
+    out: list[tuple[str, str]] = []
+    for name, mark, block in marked_blocks(lock):
+        if "win32" in mark:
+            raise ValueError(f"{name} is already pinned for Windows: {mark}")
+        if mark:
+            out.append((name, block))     # Linux's or a Mac's alone: never Windows'
+        elif name in new and pin(new[name]) == pin(block):
+            same.add(name)
+            out.append((name, block))
+        else:
+            out.append((name, marked(block, others)))
+    for name, block in new.items():
+        if name not in same:
+            out.append((name, marked(block, here)))
+    order = {name: i for i, name in enumerate(sorted({n for n, _ in out}))}
+    out.sort(key=lambda nb: order[nb[0]])
+    return "\n".join(b for _, b in out) + "\n"
+
+
 # Returns: Exit status 0 when the merged lock was written. Errors: argparse's usage, ValueError.
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Merge per-platform hash-locked lockfiles.")
     ap.add_argument("-o", "--output", required=True, type=Path)
+    ap.add_argument("--onto", type=Path, help="a lockfile to add one Windows platform's lock to")
     ap.add_argument("locks", nargs="+", help="PLATFORM=LOCKFILE, the first one's pins kept as is")
     args = ap.parse_args(argv)
+    if args.onto is not None:
+        if len(args.locks) != 1 or "=" not in args.locks[0]:
+            ap.error("--onto takes one PLATFORM=LOCKFILE")
+        platform, _, path = args.locks[0].partition("=")
+        if platform not in ONTO:
+            ap.error(f"--onto adds one of {', '.join(ONTO)}")
+        text = onto(args.onto.read_text(encoding="utf-8"), platform,
+                    Path(path).read_text(encoding="utf-8"))
+        args.output.write_text(text, encoding="utf-8", newline="\n")
+        return 0
     locks: dict[str, str] = {}
     for spec in args.locks:
         platform, _, path = spec.partition("=")

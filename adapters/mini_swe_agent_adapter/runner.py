@@ -17,15 +17,22 @@
 #   kept in its home after each run, and its inspector (the inspect entry point: mini-extra
 #   inspector, its Textual terminal UI) runs in a real terminal served on the jail's loopback by
 #   the pinned ttyd, opened from the run's page (Haskap's preview).
+#   On Windows its commands run in the pinned BusyBox's sh (HASKAP_SH: its environment class),
+#   its Python is its environment's Scripts\python.exe, and its inspector's terminal is ttyd's
+#   own Windows build (bin/ttyd.exe, the same release); jless has no Windows build, so its
+#   inspector says it is not installed there, as on Linux arm64.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import sys
 from pathlib import Path
 
 from adapters._shared import model_env
+from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -57,6 +64,8 @@ _LINE = re.compile(r"^\s*(config|set)\s*:\s*(\S.*?)\s*$", re.IGNORECASE)
 BENCH_CONFIGS = ("swebench", "swebench_backticks", "swebench_xml")
 BENCH_REFUSED = ("-m", "--model", "--model-class", "-o", "--output", "--environment-class",
                  "-c", "--config", "-l", "--cost-limit", "-y", "--yolo", "--exit-immediately")
+# Its inspector's module (mini-extra inspector).
+INSPECTOR = "minisweagent.run.utilities.mini_extra"
 # Its inspector's port (ttyd's own default), on the jail's loopback.
 INSPECT_PORT = 7681
 # Its trajectories kept across runs, in its home, for its inspector.
@@ -136,22 +145,48 @@ def _single(options: list[str]) -> bool:
     return any(a in ("-i", "--instance") or a.startswith("--instance=") for a in options)
 
 
-# Returns: The pinned ttyd (its installation's bin/ttyd, kept read-only as a downloaded file
-#   is) as a program the jail can run: a copy in the run's scratch, executable.
-# Errors: ValueError where it is not installed (it is pinned for Linux, where a live preview
-#   runs).
+# Returns: The pinned ttyd (its installation's bin/ttyd, bin/ttyd.exe on Windows) as a program
+#   the jail can run (adapters/_shared/ttyd.py).
+# Errors: ValueError where it is not installed (it is pinned for Linux and Windows, where a
+#   live preview runs).
 def runnable_ttyd(ctx) -> Path:
-    import shutil
+    from adapters._shared import ttyd
 
-    pinned = ctx.install_dir / "bin" / "ttyd"
+    pinned = ctx.install_dir / "bin" / ttyd.name()
     if not pinned.is_file():
-        raise ValueError("its inspector's terminal (ttyd) is pinned for Linux only, where a "
-                         "live preview runs")
-    ttyd = ctx.scratch / "bin" / "ttyd"
-    ttyd.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(pinned, ttyd)
-    ttyd.chmod(0o755)
-    return ttyd
+        raise ValueError("its inspector's terminal (ttyd) is pinned for Linux and Windows, "
+                         "where a live preview runs")
+    return ttyd.runnable(pinned, ctx.scratch / "bin" / ttyd.name())
+
+
+# Returns: Its environment's Python (Scripts\python.exe on Windows).
+def _python(ctx) -> Path:
+    from harness.entries import install
+
+    return install.venv_python(ctx.install_dir / "venv")
+
+
+# Returns: On Windows the pinned BusyBox, whose sh runs its commands.
+# Errors: ValueError when it is not installed.
+def _busybox() -> Path:
+    from harness.runtime import toolchains
+
+    found = toolchains.busybox()
+    if found is None:
+        raise ValueError("mini-swe-agent runs its commands on Windows in BusyBox's sh, which is "
+                         "not installed yet: .\\setup.ps1 install busybox installs it")
+    return found
+
+
+# Returns: The command of its inspector over ``where`` that ttyd starts (on Windows one short
+#   program written in its scratch folder: ttyd.windows_command).
+def _inspector(ctx, python: Path, where: Path) -> tuple[str, ...]:
+    if sys.platform != "win32":
+        return (str(python), "-m", INSPECTOR, "inspector", str(where))
+    from adapters._shared import ttyd
+
+    return (str(ttyd.windows_command(ctx.scratch / "bin" / "inspector.exe", python, INSPECTOR,
+                                     ("inspector", str(where)), called="mini-extra")),)
 
 
 # Effect: The trajectories of a finished run (its outputs' *.traj.json) kept in its home, a
@@ -202,7 +237,7 @@ class _Runner:
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("mini-swe-agent needs a task")
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        python = _python(ctx)
         shared = HERE.parent / "_shared" / "injail"
         trajectory = ctx.outputs_dir / "trajectory.traj.json"
         base = model_env.base_url(ctx)
@@ -210,7 +245,9 @@ class _Runner:
                                            ctx.workspace)
         if not text:
             raise ValueError("the task is empty")
-        argv = (str(python), "-m", "minisweagent.run.mini", "-y", "--exit-immediately",
+        # (On Windows through shim/haskap_mswea_run.py: prompt_toolkit with no console there.)
+        argv = (str(python), "-m", *(("haskap_mswea_run",) if sys.platform == "win32" else ()),
+                "minisweagent.run.mini", "-y", "--exit-immediately",
                 "-t", text,
                 "-m", model_env.litellm_model(ctx, _protocol(ctx.model)),
                 "--environment-class", "haskap_mswea_env.CheckedEnvironment",
@@ -226,7 +263,8 @@ class _Runner:
         interpreter = install.interpreter_root(ctx.install_dir)
         return LaunchPlan(argv=argv, env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, HERE / "shim", shared,
-                              *((interpreter,) if interpreter else ())),
+                              *((interpreter,) if interpreter else ()),
+                              *((_busybox().parent,) if sys.platform == "win32" else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))
 
     # Returns: Its environment: its folders in the run's scratch, its first-run setup, cost
@@ -237,7 +275,12 @@ class _Runner:
         return {
             "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
-            "PYTHONPATH": f"{HERE / 'shim'}:{shared}",
+            "PYTHONPATH": os.pathsep.join((str(HERE / "shim"), str(shared))),
+            # (Windows: the sh its commands run in, BusyBox's: shim/haskap_mswea_env.py.)
+            # (Windows: its output in UTF-8, as LANG gives it elsewhere; Python writes a pipe
+            # in the ANSI code page there, which cannot hold what a model writes.)
+            **({"HASKAP_SH": str(_busybox()), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+               if sys.platform == "win32" else {}),
             # The grant token for whichever provider LiteLLM's route is (never a key), and
             # kept out of every command it runs (its environment class: HASKAP_CLIENT_ONLY).
             **({k: ctx.proxy_token for k in GRANT_ENV} if model else {}),
@@ -258,7 +301,7 @@ class _Runner:
         text = Path(task).read_text(encoding="utf-8") if task is not None else ""
         rest, config, sets = task_settings(text, ctx.workspace, BENCH_CONFIGS, "swebench.yaml")
         options = bench_options(rest, ctx.workspace)
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        python = _python(ctx)
         shared = HERE.parent / "_shared" / "injail"
         single = _single(options)
         out = (["-o", str(ctx.outputs_dir / "instance" / "trajectory.traj.json"), "-y",
@@ -299,20 +342,19 @@ class _Runner:
         if not any(where.rglob("*.traj.json")):
             raise ValueError("there is no trajectory to inspect yet: run mini-swe-agent first, "
                              "or give it .traj.json files from your Library")
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        python = _python(ctx)
         env = {**self._env(ctx, model=False),
                # A real terminal (ttyd gives its program TERM=xterm-256color as well).
                "TERM": "xterm-256color", "COLORTERM": "truecolor",
                # Its jless (its e and E keys) found as it looks for it.
-               "PATH": f"{ctx.install_dir / 'bin'}:{python.parent}:/usr/bin:/bin"}
+               "PATH": jail_path(ctx.install_dir / "bin", python.parent)}
         env.pop("NO_COLOR", None)
         argv = (str(ttyd), "--interface", "127.0.0.1", "--port", str(INSPECT_PORT),
                 # Its keys reach the inspector; one browser tab at a time.
                 "--writable", "--max-clients", "1",
                 "--client-option", "titleFixed=mini-swe-agent inspector",
                 "--client-option", "disableLeaveAlert=true",
-                str(python), "-m", "minisweagent.run.utilities.mini_extra", "inspector",
-                str(where))
+                *_inspector(ctx, python, where))
         interpreter = install.interpreter_root(ctx.install_dir)
         return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch,
                           ro=(ctx.install_dir, HERE / "shim", where,

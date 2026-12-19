@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from typing import ClassVar
@@ -31,6 +32,10 @@ import yaml
 from harness.entries import broker, packs, registry
 from harness.runtime import container
 from tests.support.sources import assert_source
+
+NOT_WINDOWS = pytest.mark.skipif(sys.platform == "win32", reason=(
+    "Penpot runs only on Linux (its manifest names no Windows platform), so its brief "
+    "names the jail's paths"))
 
 
 def _entry() -> registry.Entry:
@@ -46,7 +51,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release_and_images():
     assert m.upstream.tag == "2.19.2"
     assert m.upstream.licence == "MPL-2.0"
     assert_source(e)
-    assert (e.source_dir / "LICENSE").read_text().startswith("Mozilla Public License")
+    assert (e.source_dir / "LICENSE").read_text(encoding="utf-8").startswith("Mozilla Public License")
     assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex", "opencode"]
     assert (m.shelf, m.group) == ("content", "design-copy")
     assert m.install.method == "none" and m.sandbox.needs == ("service-stack",)
@@ -65,7 +70,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release_and_images():
 # design) and Mailpit (mail it never sends here) are not started.
 def test_its_stack_is_its_composes_services():
     compose = yaml.safe_load((_entry().source_dir / "docker" / "images"
-                              / "docker-compose.yaml").read_text())
+                              / "docker-compose.yaml").read_text(encoding="utf-8"))
     images = {s["image"].split(":")[0].strip('"') for s in compose["services"].values()}
     assert {"penpotapp/frontend", "penpotapp/backend", "penpotapp/exporter", "penpotapp/mcp",
             "postgres", "valkey/valkey"} <= images
@@ -86,7 +91,7 @@ def test_its_stack_reaches_its_fonts_and_templates_alone():
     assert st.egress and m.network.hosts == ("fonts.googleapis.com", "fonts.gstatic.com",
                                              "raw.githubusercontent.com")
     locations = (_entry().source_dir / "docker/images/files/nginx-external-locations.conf")
-    assert set(re.findall(r"proxy_pass https://([a-z.]+)", locations.read_text())) == set(
+    assert set(re.findall(r"proxy_pass https://([a-z.]+)", locations.read_text(encoding="utf-8"))) == set(
         m.network.hosts)
     for name in ("backend", "exporter", "frontend"):
         flags = steps[name].env["PENPOT_FLAGS"].split()
@@ -101,7 +106,7 @@ def test_its_stack_reaches_its_fonts_and_templates_alone():
     assert steps["mcp"].argv == ("node", "index.js", "--multi-user")
     # Haskap's own steps reach only the stack's loopback.
     for f in (_entry().adapter_dir / "shim").glob("*.mjs"):
-        for url in re.findall(r"https?://[A-Za-z0-9][A-Za-z0-9.:-]*", f.read_text()):
+        for url in re.findall(r"https?://[A-Za-z0-9][A-Za-z0-9.:-]*", f.read_text(encoding="utf-8")):
             assert url in ("http://127.0.0.1:8080", "http://localhost:8080"), (f.name, url)
 
 
@@ -109,11 +114,11 @@ def test_its_stack_reaches_its_fonts_and_templates_alone():
 # filesystem and developer tools are never registered there).
 def test_it_offers_exactly_the_tools_of_penpots_server():
     src = _entry().source_dir / "mcp" / "packages" / "server" / "src"
-    server = (src / "PenpotMcpServer.ts").read_text()
+    server = (src / "PenpotMcpServer.ts").read_text(encoding="utf-8")
     always = re.search(r"const toolInstances: Tool<any>\[\] = \[(.*?)\];", server, re.DOTALL)
     classes = re.findall(r"new (\w+)\(", always.group(1))
     names = {re.search(r'getToolName\(\): string \{\s*return "(\w+)"',
-                       (src / "tools" / f"{c}.ts").read_text()).group(1) for c in classes}
+                       (src / "tools" / f"{c}.ts").read_text(encoding="utf-8")).group(1) for c in classes}
     mcp = _entry().manifest.sandbox.stack.mcp
     assert set(mcp.tools) == names == {"execute_code", "high_level_overview",
                                        "penpot_api_info", "export_shape"}
@@ -122,13 +127,14 @@ def test_it_offers_exactly_the_tools_of_penpots_server():
     assert mcp.code_tools == {"execute_code": "code"} and mcp.token_param == "userToken"
 
 
+@NOT_WINDOWS
 def test_its_brief_says_how_to_design_and_where_the_exports_go():
     e = _entry()
     text = packs.brief(e, Path("/out"), None, e.manifest.entry_points[0])
     assert "high_level_overview" in text and "execute_code" in text
     assert "export_shape" in text and "/out" in text and ".penpot" in text
     assert "sourcesanspro" in text and "uploadMediaData" in text
-    assert f"{e.source_dir}/mcp" in text
+    assert f"{e.source_dir.as_posix()}/mcp" in text
     assert "<!--" not in text
 
 
@@ -205,7 +211,7 @@ def test_codex_designs_in_its_own_penpot_and_penpot_exports_it(tmp_path, monkeyp
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     (tmp_path / "ws").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Design a square launch post.\n")
+    task.write_text("Design a square launch post.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     rroot = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
     on = {}

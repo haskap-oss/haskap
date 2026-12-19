@@ -5,6 +5,13 @@
 #     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
 #     requirements.in -o requirements.lock
 #   Each the newest release on PyPI two weeks before it was pinned; wheels only.
+#   Windows x64's slice (pywin32, which mcp needs there, is all it adds), compiled the same
+#   way for Windows and merged onto the lock, which keeps every block it has:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-pc-windows-msvc \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#     requirements.in -o win.lock
+#   python scripts/merge_locks.py --onto requirements.lock -o requirements.lock \
+#     windows-x64=win.lock
 # Used by: maintainers, when the pin moves.
 #
 # canvas-design draws .png pages with the skill's own fonts and .pdf pages; slack-gif-creator

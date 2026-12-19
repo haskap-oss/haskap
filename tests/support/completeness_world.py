@@ -37,7 +37,7 @@ CRITERIA = [
 # Errors: StopIteration when the log has no gate or no build on the gate's branch.
 # Side effects: rewrites the run's audit.jsonl.
 def make_incomplete(run_dir: Path, criteria=CRITERIA) -> dict:
-    lines = [json.loads(x) for x in (Path(run_dir) / "audit.jsonl").read_text().splitlines()]
+    lines = [json.loads(x) for x in (Path(run_dir) / "audit.jsonl").read_text(encoding="utf-8").splitlines()]
     gate = next(e for e in lines if e["event"] == "gate")
     build = next(e for e in lines if e["event"] == "build" and e["branch"] == gate["branch"])
     incomplete = [c["id"] for c in criteria if c["status"] != "covered"]
@@ -50,6 +50,6 @@ def make_incomplete(run_dir: Path, criteria=CRITERIA) -> dict:
     kept = [e for e in lines if e["event"] != "postrun_result"]
     at = kept.index(gate)
     kept.insert(at, {**rec, "ts": gate["ts"]})
-    (Path(run_dir) / "audit.jsonl").write_text("".join(json.dumps(e) + "\n" for e in kept))
+    (Path(run_dir) / "audit.jsonl").write_text("".join(json.dumps(e) + "\n" for e in kept), encoding="utf-8")
     af.validated(run_dir)
     return rec

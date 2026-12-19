@@ -30,9 +30,9 @@ def main() -> None:
     args.baseline = args.baseline or str(results / "first")
     args.treatment = args.treatment or str(results / "median3")
     base = {r["seed"]: r["comparisons"] for r in
-            json.loads((Path(args.baseline) / "raw.json").read_text())}
+            json.loads((Path(args.baseline) / "raw.json").read_text(encoding="utf-8"))}
     treat = {r["seed"]: r["comparisons"] for r in
-             json.loads((Path(args.treatment) / "raw.json").read_text())}
+             json.loads((Path(args.treatment) / "raw.json").read_text(encoding="utf-8"))}
     seeds = sorted(set(base) & set(treat))
     if not seeds:
         raise SystemExit("no paired seeds")
@@ -43,11 +43,11 @@ def main() -> None:
     supported = int(reduction >= args.threshold)
     (out / "metrics.json").write_text(json.dumps({
         "reduction": round(reduction, 6), "h1_supported": supported, "pairs": len(seeds)},
-        sort_keys=True) + "\n")
+        sort_keys=True) + "\n", encoding="utf-8")
     (out / "results.json").write_text(json.dumps({
         "hypothesis": "H1", "rule": f"reduction >= {args.threshold}",
         "reduction": reduction, "per_seed": dict(zip(seeds, per, strict=True)),
-        "confirmatory": True}, indent=1) + "\n")
+        "confirmatory": True}, indent=1) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

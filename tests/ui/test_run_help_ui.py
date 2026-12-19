@@ -35,7 +35,7 @@ def _fake_host(state, root) -> list[list[str]]:
         seen.append(list(argv))
         if argv[argv.index("host") + 1] == "explain":
             d = root / argv[argv.index("explain") + 1]
-            with open(d / "host" / "explanations.jsonl", "a") as fh:
+            with open(d / "host" / "explanations.jsonl", "a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"at": 1, "level": _arg(argv, "--level"),
                                      "status": "explained", "model": "claude-code/x",
                                      "text": "Your approval is needed because ..."}) + "\n")
@@ -59,11 +59,11 @@ def test_the_needs_you_card_explain_this_and_the_estimate(journey, tmp_path, mon
     monkeypatch.setattr(host_runs, "_project", lambda st: {"path": str(project), "name": "p"})
     d = _waiting(state.host_runs_root, "host-help1")
     (d / "proxy.jsonl").write_text(json.dumps({"grant_id": "g", "call_id": "review-check-x",
-                                               "status": 200}) + "\n")
+                                               "status": 200}) + "\n", encoding="utf-8")
     ui = host_runs._ui_dir(state, "host-help1")
     ui.mkdir(parents=True, exist_ok=True)
     (ui / "estimate.json").write_text(json.dumps({"total": {"requests": {
-        "low": 1, "median": 1, "high": 2}}, "words": "x"}))
+        "low": 1, "median": 1, "high": 2}}, "words": "x"}), encoding="utf-8")
     run_help_settings.save({"explain": {"level": "detailed"}})
     page = _page(journey, tmp_path)
     try:

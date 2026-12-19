@@ -19,6 +19,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +28,10 @@ import pytest
 
 from harness.entries import broker, install, manifest, packs, registry
 from tests.support.sources import assert_source
+
+# The Python the test's MCP client runs on in the jail: on Windows this one (the jail is given
+# its interpreter's folder), elsewhere the system's.
+PYTHON = sys.executable if sys.platform == "win32" else "/usr/bin/python3"
 
 HERE = Path(__file__).resolve().parents[2]
 TOOLS = ("translate_pdf",)
@@ -67,7 +72,7 @@ def test_its_environment_has_its_mcp_server():
     e = _entry()
     m = e.manifest
     assert m.upstream.licence == "AGPL-3.0-only"
-    assert "\nmcp==1.30.0 \\" in (e.adapter_dir / "requirements.lock").read_text()
+    assert "\nmcp==1.30.0 \\" in (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     # Its layout model and fonts, which its MCP server's translation uses too.
     assert {"assets/doclayout_yolo_docstructbench_imgsz1024.onnx",
             "assets/GoNotoKurrent-Regular.ttf",
@@ -85,11 +90,11 @@ def test_its_tool_is_exactly_the_one_upstream_registers():
     assert srv.command == "venv/bin/python"
     assert srv.args == ("-I", "{adapter}/shim/haskap_pdf2zh_mcp.py", "{source}", "{install}")
     assert srv.tools == TOOLS and srv.code_tools == {}
-    code = (e.source_dir / "pdf2zh" / "mcp_server.py").read_text()
+    code = (e.source_dir / "pdf2zh" / "mcp_server.py").read_text(encoding="utf-8")
     assert tuple(re.findall(r"@mcp\.tool\(\)\s+async def (\w+)\(", code)) == TOOLS
     # Its one translator.
     assert 'service="google"' in code
-    shim = (e.adapter_dir / "shim" / "haskap_pdf2zh_mcp.py").read_text()
+    shim = (e.adapter_dir / "shim" / "haskap_pdf2zh_mcp.py").read_text(encoding="utf-8")
     assert '["pdf2zh", "--mcp", "--onnx"' in shim
 
 
@@ -97,8 +102,8 @@ def test_its_tool_is_exactly_the_one_upstream_registers():
 
 def _installed(tmp_path: Path, monkeypatch) -> Path:
     inst = tmp_path / "inst"
-    (inst / "venv" / "bin").mkdir(parents=True)
-    (inst / "venv" / "bin" / "python").write_bytes(b"#!/bin/sh\n")
+    install.venv_bin(inst / "venv").mkdir(parents=True)
+    install.venv_python(inst / "venv").write_bytes(b"#!/bin/sh\n")
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     return inst
 
@@ -107,7 +112,7 @@ def test_its_server_is_the_shim_on_its_source_and_installation(tmp_path, monkeyp
     inst = _installed(tmp_path, monkeypatch)
     e = _entry()
     assert packs.mcp_servers(e) == {"pdf2zh": {
-        "command": str(inst / "venv" / "bin" / "python"),
+        "command": str(install.venv_python(inst / "venv")),
         "args": ["-I", f"{e.adapter_dir}/shim/haskap_pdf2zh_mcp.py", str(e.source_dir),
                  str(inst)],
         "env": {"HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1"},
@@ -117,7 +122,7 @@ def test_its_server_is_the_shim_on_its_source_and_installation(tmp_path, monkeyp
 def test_its_brief_says_how_to_translate_and_where_the_copies_go(tmp_path):
     text = packs.brief(_entry(), tmp_path / "out")
     assert "<!--" not in text and "{outputs}" not in text
-    for said in (*TOOLS, "absolute", f"{tmp_path}/out/", "-mono.pdf", "-dual.pdf",
+    for said in (*TOOLS, "absolute", f"{(tmp_path / 'out').as_posix()}/", "-mono.pdf", "-dual.pdf",
                  "Google"):
         assert said in text, said
     assert text.rstrip().endswith("## The task")
@@ -261,8 +266,9 @@ def test_the_jail_translates_a_pdf_with_its_tool_through_the_way_out(tmp_path, m
     ws.mkdir(parents=True)
     (ws / "notes.pdf").write_bytes(tiny_pdf())
     (ws / "ca.pem").write_bytes(ca)
-    (ws / "client.py").write_text(CLIENT)
-    ptmp = Path(tempfile.mkdtemp(prefix="hxm-", dir="/tmp"))
+    (ws / "client.py").write_text(CLIENT, encoding="utf-8")
+    # (A short folder: a Unix socket's path is at most 107 bytes.)
+    ptmp = Path(tempfile.mkdtemp(prefix="hxm-", dir=None if sys.platform == "win32" else "/tmp"))
     gates = []
     real_gate = way_out.HostsGate
 
@@ -286,7 +292,7 @@ def test_the_jail_translates_a_pdf_with_its_tool_through_the_way_out(tmp_path, m
                                 extra_hosts=_entry().manifest.network.hosts) as relay:
             req = {"entry": "claude-code", "pack": "pdf-math-translate",
                    "proxy_socket": entry_run._as_tmp(relay, ptmp),
-                   "plan": {"argv": ["/usr/bin/python3", "-I", str(ws / "client.py"),
+                   "plan": {"argv": [PYTHON, "-I", str(ws / "client.py"),
                                      srv["command"], *srv["args"]],
                             "env": {"HOME": str(ws), "TMPDIR": str(ws), **srv["env"],
                                     "REQUESTS_CA_BUNDLE": str(ws / "ca.pem")},

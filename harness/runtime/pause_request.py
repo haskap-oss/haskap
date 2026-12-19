@@ -13,6 +13,8 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 PAUSE_FILE = "pause.json"
 
 
@@ -30,7 +32,7 @@ def request_pause(run_dir: Path, by: str = "owner") -> Path:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(json.dumps({"requested_at": datetime.now(UTC).isoformat(
                 timespec="seconds"), "by": by}))
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -41,6 +43,6 @@ def request_pause(run_dir: Path, by: str = "owner") -> Path:
 # Returns: the parsed pause.json, or None when there is none or it cannot be read.
 def pause_requested(run_dir: Path) -> dict | None:
     try:
-        return json.loads((Path(run_dir) / PAUSE_FILE).read_text())
+        return json.loads((Path(run_dir) / PAUSE_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None

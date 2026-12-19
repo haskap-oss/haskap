@@ -24,7 +24,7 @@ NEW_PASSWORD = "another horse battery staple 7"
 
 # Returns: (the saved mail settings, the saved credential, access.json's text).
 def _saved() -> tuple:
-    return config.load().mail, config.smtp_password(), config.config_path().read_text()
+    return config.load().mail, config.smtp_password(), config.config_path().read_text(encoding="utf-8")
 
 
 # A failed repair (refused login, refused connection) answers 502 and keeps the working

@@ -1,14 +1,21 @@
 'use strict';
-// Canonical interface on every OS; macOS uses a local process without a VM.
+// desktop/electron/runtime.cjs
+// Canonical interface on every OS. macOS and Windows run a local API process without a VM
+// (local_backend.cjs); Linux runs setup.sh natively; Windows' Docker engine is an opt-in.
+// Used by: main.cjs, build.cjs (findPython), after_sign.cjs.
 const {spawn,spawnSync}=require('node:child_process');const path=require('node:path');const fs=require('node:fs');const crypto=require('node:crypto');const os=require('node:os');
-// Platform specifics live in backends/windows.cjs (Docker engine, py.exe) and
-// backends/linux.cjs (setup.sh installer); the Mac local API is local_backend.cjs.
+// Platform specifics live in backends/windows.cjs (the opt-in Docker engine, py.exe) and
+// backends/linux.cjs (setup.sh installer); the Mac and Windows local API is local_backend.cjs.
 const windows=require('./backends/windows.cjs'),linux=require('./backends/linux.cjs');
 // Windows/Linux packages ship per architecture. Each must run on a kernel of its own
 // architecture: a translated (emulated) userspace cannot supply the sandbox syscalls.
 const MACHINES={x64:['x86_64','amd64'],arm64:['aarch64','arm64']};
 function checkArch(platform=process.platform,arch=process.arch,machine=os.machine()){if(platform==='darwin')return;if(!Object.hasOwn(MACHINES,arch))throw Error('Windows/Linux execution requires an x86-64 or ARM64 build of Haskap. Other architectures cannot supply Haskap’s sandbox kernel.');if(platform==='linux'&&!MACHINES[arch].includes(String(machine).toLowerCase()))throw Error('This '+arch+' build is running on a '+machine+' kernel through emulation, which cannot supply Haskap’s sandbox. Install the Haskap package built for '+machine+'.');}
-function backendFor(platform=process.platform,requested=''){const fallback=platform==='darwin'?'native-macos':platform==='win32'?'docker':'native';const backend=requested||fallback;if(!['native','native-macos','native-windows','docker'].includes(backend)||backend==='native'&&platform!=='linux'||backend==='native-macos'&&platform!=='darwin'||backend==='native-windows'&&platform!=='win32'||platform==='darwin'&&backend!=='native-macos')throw Error('Unsupported platform/backend pairing. Linux runs agents natively; the Mac local API uses no VM and runs agents only behind its verified native isolation; Windows uses its existing Docker Linux engine, or the opt-in native-windows local API (HASKAP_DESKTOP_BACKEND=native-windows).');return backend;}
+// Returns: The backend for this platform: requested (HASKAP_DESKTOP_BACKEND) when it fits the
+//   platform, else its default: native-macos, native-windows (agents in Windows' AppContainer
+//   sandbox; no Docker, WSL or VM) or native Linux. Windows' Docker engine is HASKAP_DESKTOP_BACKEND=docker.
+// Errors: a backend this platform cannot run.
+function backendFor(platform=process.platform,requested=''){const fallback=platform==='darwin'?'native-macos':platform==='win32'?'native-windows':'native';const backend=requested||fallback;if(!['native','native-macos','native-windows','docker'].includes(backend)||backend==='native'&&platform!=='linux'||backend==='native-macos'&&platform!=='darwin'||backend==='native-windows'&&platform!=='win32'||platform==='darwin'&&backend!=='native-macos')throw Error('Unsupported platform/backend pairing. Linux runs agents natively; the Mac local API uses no VM and runs agents only behind its verified native isolation; Windows runs the native-windows local API, or its Docker Linux engine when HASKAP_DESKTOP_BACKEND=docker.');return backend;}
 function findPython(platform=process.platform,run=spawnSync){if(platform==='win32')return windows.findWindowsPython(run);const result=run('python3',['-I','-c','import sys; sys.exit(sys.version_info < (3,10))'],{encoding:'utf8',windowsHide:true,timeout:10000,shell:false});if(result.status===0)return{command:'python3',prefix:[]};throw Error('Install Python 3.10 or newer, then retry.');}
 function prepareRoot(source,userData,{platform=process.platform,arch=process.arch,machine=os.machine(),backend=backendFor(platform)}={}){if(backend!=='native')return source;if(platform!=='linux')throw Error('The native backend requires x86-64 or ARM64 Linux with the actual sandbox capabilities.');checkArch(platform,arch,machine);const manifest=JSON.parse(fs.readFileSync(path.join(source,'SOURCE-REVISION.json'),'utf8'));if(!/^[a-f0-9]{64}$/.test(manifest.digest))throw Error('The packaged source revision is invalid.');const destination=path.join(userData,'native-'+manifest.digest.slice(0,16));if(fs.existsSync(path.join(destination,'setup.sh')))return destination;fs.mkdirSync(userData,{recursive:true});const temporary=destination+'.'+crypto.randomBytes(6).toString('hex');try{fs.cpSync(source,temporary,{recursive:true,errorOnExist:true,force:false,dereference:false});fs.renameSync(temporary,destination);}catch(error){fs.rmSync(temporary,{recursive:true,force:true});throw error;}return destination;}
 // size: the install size of the Linux desktop's first start (light, medium or full) for 'run';

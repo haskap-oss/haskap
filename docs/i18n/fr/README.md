@@ -94,7 +94,7 @@ conversation.
 
 Sous Linux, il vous faut une machine x86-64 avec un noyau 6.12 ou plus récent. ARM64 fonctionne depuis les sources mais n'a pas
 été vérifié de bout en bout. Pour l'application Mac, voir [macOS](../../install/macos.md). La prise en charge native de Windows
-est expérimentale et doit être activée explicitement ; voir [Windows](../../install/windows.md).
+est expérimentale, sans Docker, WSL ni machine virtuelle ; voir [Windows](../../install/windows.md).
 
 ### Application de bureau (.deb)
 

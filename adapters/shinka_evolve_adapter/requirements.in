@@ -10,6 +10,10 @@
 #   included so the person can log a run to their own Weights & Biases account (the wandb
 #   account; off unless connected). Hydra is overridden to a release published as wheels
 #   (overrides.txt says why).
+#   On Windows x64 (--python-platform x86_64-pc-windows-msvc, the same flags) the same pins
+#   resolve, every wheel among the hashes already here, so merging that lock
+#   (python scripts/merge_locks.py --onto requirements.lock -o requirements.lock
+#   windows-x64=win.lock) changes nothing.
 # Used by: maintainers, when the pin moves. The source itself is run from catalog_upstream/shinka-evolve
 #   (source_use: path).
 openai

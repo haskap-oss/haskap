@@ -86,6 +86,17 @@ class Forward:
     # A transparent way out that carries these TCP ports too, for the person's own service
     # hosts its accounts name (manifest network.account_ports): a mail server's, IRC's.
     extra_ports: tuple[int, ...] = ()
+    # On Windows, which has no transparent way out: a way out that carries the entry's own mail
+    # checks (manifest network.mail: their MX look-ups and port-25 connections), through the
+    # jail's mail relay and the launch's debugger (harness.runtime.windows_mail_calls). A
+    # Linux jail carries them by its transparent way out (port 25 in ``extra_ports``).
+    mail: bool = False
+    # On Windows: a way out that carries its programs' own public web connections too, for a
+    # program that takes no proxy setting (manifest sandbox.windows_web_calls: SteamCMD), their
+    # look-ups and their connections to ports 80 and 443, through the same relay and the
+    # launch's debugger (harness.runtime.windows_mail_calls). A Linux jail carries them by its
+    # transparent way out.
+    web: bool = False
 
     # Returns: The bwrap arguments for the way out (in the order the forwarder needs).
     def mounts(self) -> tuple[str, ...]:
@@ -228,6 +239,17 @@ class JailSpec:
     # () for none. ``emulate_python`` is the system Python that launcher is run by.
     emulate: tuple[tuple[str, str], ...] = ()
     emulate_python: str = "/usr/bin/python3"
+    # Windows only: ports of this computer's loopback its programs name (a target app's, a
+    # service on this computer), which its in-jail forwarder serves. A container shares this
+    # computer's ports, so each is served on a free port of its own instead, and every
+    # "127.0.0.1:PORT" and "localhost:PORT" it is given is rewritten to that one
+    # (harness.runtime.windows_jail); a Linux jail's own network has the port itself.
+    loopback_ports: tuple[int, ...] = ()
+    # Windows only: the folders above its places listed and looked at as holding the way down
+    # alone (WinJail.lists_above), for a program that looks at every folder above its files (Node's
+    # module loader, git), where Windows lets a container see neither C:\ nor C:\Users; a Linux
+    # jail's folders above its places are bubblewrap's own, always there.
+    ways_down: bool = False
 
 
 # Where env_exec is bound in a jail without a way out (JailSpec.env_fd).

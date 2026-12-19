@@ -23,11 +23,11 @@ def _copy(tmp_path: Path) -> tuple[Path, Path]:
     ws = tmp_path / "ws"
     (ws / "tests").mkdir(parents=True)
     (ws / "src").mkdir()
-    (ws / "tests" / "test_calc.py").write_text(TESTS)
-    (ws / "src" / "app.py").write_text("def compute():\n    return 3\n")
+    (ws / "tests" / "test_calc.py").write_text(TESTS, encoding="utf-8")
+    (ws / "src" / "app.py").write_text("def compute():\n    return 3\n", encoding="utf-8")
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "test_secret.py").write_text("SECRET = 'hunter2'\ndef test_x():\n    pass\n")
+    (outside / "test_secret.py").write_text("SECRET = 'hunter2'\ndef test_x():\n    pass\n", encoding="utf-8")
     (ws / "out").symlink_to(outside)
     (ws / "alias").symlink_to(ws / "src")
     (tmp_path / "via").symlink_to(ws)

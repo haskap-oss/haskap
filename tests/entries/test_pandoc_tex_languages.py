@@ -9,13 +9,15 @@
 #   xelatex and lualatex; Greek with pdflatex; Russian with pdflatex and fontenc T2A, its text
 #   extractable from outline fonts.
 # Used by: pytest (scripts/run_tests.py collects it). A jailed run is skipped where pandoc is
-#   not installed (`harness entries install pandoc`) or bubblewrap cannot start a sandbox.
+#   not installed (`harness entries install pandoc`) or bubblewrap cannot start a sandbox, and
+#   off Linux, where TinyTeX's formats are used as it ships them (no install.builds).
 
 from __future__ import annotations
 
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -86,6 +88,11 @@ def test_its_build_configures_them_with_tex_lives_own_tools_offline():
 
 # ------------------------------------------------------------------ jailed real runs
 
+# Whether this computer's pandoc has every language's patterns and the Type 1 fonts configured
+# (its install.builds: Linux only).
+CONFIGURED = sys.platform.startswith("linux")
+
+
 # Returns: The text of the PDF at ``path`` (Poppler's pdftotext); with ``raw``, in the order it
 #   is drawn, each line as set (its default joins a word hyphenated across lines).
 def _pdf_text(path: Path, raw: bool = False) -> str:
@@ -115,11 +122,12 @@ GERMAN_SYLLABLES = ["Schiff-", "fahrts-", "ge-", "sell-", "schafts-", "ka-", "pi
 
 
 @pytest.mark.skipif(not _ready("pandoc"), reason="pandoc is not installed here, or no sandbox")
+@pytest.mark.skipif(not CONFIGURED, reason="its languages are configured by a build, on Linux only")
 @pytest.mark.parametrize("engine", ["pdflatex", "xelatex", "lualatex"])
 def test_german_is_hyphenated_by_german_patterns_with_each_latex_engine(tmp_path, engine):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "de.md").write_text(GERMAN)
+    (ws / "de.md").write_text(GERMAN, encoding="utf-8")
     outcome, out, _asked = pandoc_run(ws, tmp_path, point_id="convert", inputs=_task(
         tmp_path, f"file: de.md\nto: pdf\npandoc: --pdf-engine={engine}\n"))
     assert outcome.status == "completed", outcome.detail
@@ -129,10 +137,11 @@ def test_german_is_hyphenated_by_german_patterns_with_each_latex_engine(tmp_path
 
 
 @pytest.mark.skipif(not _ready("pandoc"), reason="pandoc is not installed here, or no sandbox")
+@pytest.mark.skipif(not CONFIGURED, reason="its languages are configured by a build, on Linux only")
 def test_greek_with_pdflatex_is_set_in_cbfonts_type1_fonts(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "el.md").write_text("---\nlang: el-GR\n---\n\nΚαλημέρα κόσμε, η γρήγορη αλεπού.\n")
+    (ws / "el.md").write_text("---\nlang: el-GR\n---\n\nΚαλημέρα κόσμε, η γρήγορη αλεπού.\n", encoding="utf-8")
     outcome, out, _asked = pandoc_run(ws, tmp_path, point_id="convert", inputs=_task(
         tmp_path, "file: el.md\nto: pdf\n"))
     assert outcome.status == "completed", outcome.detail
@@ -143,11 +152,12 @@ def test_greek_with_pdflatex_is_set_in_cbfonts_type1_fonts(tmp_path):
 
 
 @pytest.mark.skipif(not _ready("pandoc"), reason="pandoc is not installed here, or no sandbox")
+@pytest.mark.skipif(not CONFIGURED, reason="its languages are configured by a build, on Linux only")
 def test_russian_with_pdflatex_is_set_in_cm_super_and_its_text_extracts(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "ru.md").write_text("---\nlang: ru-RU\nfontenc: T2A\n---\n\n"
-                              "Съешь же ещё этих мягких французских булок, да выпей чаю.\n")
+                              "Съешь же ещё этих мягких французских булок, да выпей чаю.\n", encoding="utf-8")
     outcome, out, _asked = pandoc_run(ws, tmp_path, point_id="convert", inputs=_task(
         tmp_path, "file: ru.md\nto: pdf\n"))
     assert outcome.status == "completed", outcome.detail

@@ -55,6 +55,23 @@
 # allow: a Seatbelt policy cannot hold a listener to loopback, so no in-jail forwarder can serve
 # it there. The relay runs in Haskap's own unconfined process (Seatbelt does not nest).
 #
+# On Windows (``WIN``) the same relay runs with Windows' pieces, nothing run unconfined: the
+# browser is the pinned Chrome Headless Shell (Chrome for Testing's Windows build: the full
+# Chrome stops in an AppContainer, whose programs may make a named pipe only under
+# \\.\pipe\LOCAL\, where its crash reporter makes its own elsewhere), in an AppContainer
+# and job of its own made by Haskap's Windows launcher (harness.runtime.windows_jail,
+# windows_launch: no capability, so no network but its gate's forwarder in the same container;
+# readable only its own folder and the upload folders, writable only its private folders, the
+# downloads folder and a kept profile; the job held to MEMORY_MB and TASKS_MAX processes, every
+# process ended with it). Chrome's own sandbox cannot run inside an AppContainer (it makes
+# restricted tokens and AppContainers of its own for its renderers, which a program in one may
+# not), so it runs with --no-sandbox, as on Linux inside bubblewrap: every Chrome process,
+# renderers included, is in the browser's AppContainer, which is its sandbox. Its control
+# channel is a pair of pipes this process made, handed to Chrome by handle
+# (--remote-debugging-io-pipes). The entry reaches the relay as on Linux: its Unix socket
+# (Winsock's), served on the entry's own loopback by a forwarder in the entry's container
+# (windows_jail.SERVE_MOUNT) on a port of that launch's own, which HASKAP_BROWSER_CDP names.
+#
 # The design is not browser-use's: any entry that drives Chrome over CDP (Playwright's MCP
 # server, an agent's own CDP client) is given the same service by declaring the need. The
 # browser is the pinned Chrome Headless Shell the entry's installation holds (manifest
@@ -83,7 +100,7 @@ from email.message import Message
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-from harness.runtime import no_core
+from harness.runtime import file_lock, no_core
 
 RECORD = "browser.jsonl"
 # Where the entry's jail finds the relay: its socket, and the in-jail forwarder that makes
@@ -106,6 +123,9 @@ SCREENS = "browser-screens"
 SCREEN_EVERY = 2.0
 SCREEN_FOR = 600.0
 START_TIMEOUT = 30.0
+# Windows: how long a browser's jail may take to start, its launcher waiting its turn for the
+# access-list lock behind every other launch on this PC (windows_sandbox.one_change).
+WIN_START_TIMEOUT = 1800.0
 # The browser's jail runs in a systemd user scope of its own held to this memory (no swap) and
 # to this many processes and threads (harness.runtime.memory_limit); one that cannot be given
 # them is refused, never started without.
@@ -135,6 +155,25 @@ CHROME_FLAGS = ("--headless", "--remote-debugging-pipe", "--no-sandbox",
 # gate's loopback port; everything else as CHROME_FLAGS.
 MAC = sys.platform == "darwin"
 _MAC_DROP = ("--user-data-dir=", "--proxy-server=", "--disable-dev-shm-usage")
+# Windows: Chrome's options there: CHROME_FLAGS, its control channel on the two pipe handles it
+# inherits, and its network service's own sandbox off too (it would set access lists for a
+# sandbox of its own on the profile, which an AppContainer's program may not: the
+# AppContainer is that sandbox).
+WIN = sys.platform == "win32"
+_WIN_FEATURES = "--disable-features=MediaRouter,OptimizationHints,Translate,NetworkServiceSandbox"
+
+
+# Returns: Chrome's options on Windows, its control channel's pipes the inherited handles
+#   ``read`` (what it reads) and ``write``, its profile ``profile`` when one is kept.
+def win_flags(read: int, write: int, profile: Path | None = None) -> tuple[str, ...]:
+    out = []
+    for f in CHROME_FLAGS:
+        if f.startswith("--disable-features="):
+            f = _WIN_FEATURES
+        elif f.startswith("--user-data-dir=") and profile is not None:
+            f = f"--user-data-dir={profile}"
+        out.append(f)
+    return (*out, f"--remote-debugging-io-pipes={int(read)},{int(write)}")
 
 
 # Returns: Chrome's options on a Mac, with its profile in ``profile`` and its proxy ``proxy``.
@@ -359,8 +398,8 @@ class Record:
                            "entry_id": self.entry_id, "launch": self.launch, **row},
                           ensure_ascii=False) + "\n"
         with self._lock, contextlib.suppress(OSError):
-            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
-                         | os.O_CLOEXEC, 0o644)
+            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | file_lock.NOFOLLOW
+                         | file_lock.CLOEXEC, 0o644)
             try:
                 os.write(fd, line.encode("utf-8"))
             finally:
@@ -448,10 +487,23 @@ class BrowserService:
         self.launch = uuid.uuid4().hex[:12]
         self.record = Record(record, entry_id=entry_id, launch=self.launch)
         # Its real path: a Seatbelt policy names real paths, and Chrome resolves its profile
-        # (macOS's /tmp is a link to /private/tmp).
-        self.dir = Path(os.path.realpath(tempfile.mkdtemp(prefix="haskap-browser-",
+        # (macOS's /tmp is a link to /private/tmp). On Windows a short folder of this user's
+        # own (its socket's path is at most 107 bytes), which no other user may open.
+        if WIN:
+            from harness.runtime import windows_jail
+
+            parent = windows_jail.scratch_root()
+            parent.mkdir(parents=True, exist_ok=True)
+        self.dir = Path(os.path.realpath(tempfile.mkdtemp(prefix="hb-" if WIN else
+                                                          "haskap-browser-",
                                                           dir=str(parent or "/tmp"))))
         os.chmod(self.dir, 0o700)
+        if WIN:
+            from harness.runtime import windows_sandbox
+
+            windows_sandbox.make_owner_only(str(self.dir))
+        # Windows: the browser's jail (windows_jail.WinJail), its launcher being ``proc``.
+        self._jail = None
         self.socket = self.dir / "cdp.sock"
         self.endpoint = uuid.uuid4().hex
         # macOS: the loopback port the relay serves the entry on (``address``), and the
@@ -505,14 +557,21 @@ class BrowserService:
         if MAC:
             raise BrowserError("a Mac jail reaches the relay at its loopback address, not a "
                                "bound socket")
+        if WIN:
+            # Served on the entry's loopback by a forwarder in its own container, at CDP_PORT's
+            # stand-in (windows_jail.SERVE_MOUNT); nothing is bound in.
+            from harness.runtime.windows_jail import SERVE_MOUNT
+
+            return ((SERVE_MOUNT, str(self.socket), str(CDP_PORT)),)
         return (("--bind", str(self.socket), CDP_INSIDE),
                 ("--ro-bind", str(FORWARDER), FORWARD_INSIDE))
 
     # Returns: The entry's command ``argv`` started behind the forwarder to the relay, by the
-    #   system ``python``; on a Mac ``argv`` itself (the relay is reached at ``address``).
+    #   system ``python``; on a Mac ``argv`` itself (the relay is reached at ``address``), and on
+    #   Windows too (its forwarder is the jail's own: ``mounts``).
     @staticmethod
     def wrap(argv: list[str], python: str) -> list[str]:
-        if MAC:
+        if MAC or WIN:
             return list(argv)
         return [python, "-I", FORWARD_INSIDE, str(CDP_PORT), CDP_INSIDE, "--", *argv]
 
@@ -578,6 +637,9 @@ class BrowserService:
             if MAC:
                 self._start_mac(BrowserGate)
                 return self
+            if WIN:
+                self._start_windows(BrowserGate)
+                return self
             self.gate = BrowserGate(local=self.local, parent=self.dir)
             from harness.runtime import memory_limit
 
@@ -616,13 +678,13 @@ class BrowserService:
     def _hold_profile(self) -> None:
         if self.profile is None:
             return
-        import fcntl
+        from harness.runtime import file_lock
 
         self.profile.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd = os.open(self.profile.parent / f".{self.profile.name}.lock",
-                     os.O_RDWR | os.O_CREAT, 0o600)
+                     os.O_RDWR | os.O_CREAT | file_lock.BINARY, 0o600)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
         except OSError:
             os.close(fd)
             raise BrowserError(f"its browser profile {self.profile.name!r} is in use by "
@@ -680,6 +742,83 @@ class BrowserService:
         self.version = got["result"]
         self._setup()
         self._serve()
+
+    # Windows' start (see the module header): its gate, the pipes of its control channel, the
+    # browser in its jail started by Haskap's launcher with those pipes' handles (and no other
+    # of this process's), then set up and served as on Linux. Called inside start's handler.
+    def _start_windows(self, gate_class) -> None:
+        import msvcrt
+
+        from harness.runtime import windows_jail
+
+        why = windows_jail.problem()
+        if why:
+            raise BrowserError(f"the browser runs in a sandbox of its own, and {why}")
+        self.gate = gate_class(local=self.local, parent=self.dir)
+        to_r, self._to = os.pipe()
+        self._from, from_w = os.pipe()
+        try:
+            read, write = msvcrt.get_osfhandle(to_r), msvcrt.get_osfhandle(from_w)
+            for h in (read, write):
+                os.set_handle_inheritable(h, True)
+            self._jail = made = self.win_jail(read, write)
+            info = subprocess.STARTUPINFO()
+            # Only these two of this process's handles (and its standard ones) are inherited.
+            info.lpAttributeList = {"handle_list": [read, write]}
+            root = os.environ.get("SystemRoot", "C:\\Windows")
+            self.proc = subprocess.Popen(
+                made.argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE, startupinfo=info, close_fds=True,
+                env={"SystemRoot": root, "windir": root,
+                     **{k: os.environ[k] for k in ("LOCALAPPDATA", "TEMP", "TMP")
+                        if k in os.environ}},
+                creationflags=subprocess.CREATE_NO_WINDOW)
+        finally:
+            os.close(to_r)
+            os.close(from_w)
+        threading.Thread(target=self._read, daemon=True, name="browser-relay").start()
+        threading.Thread(target=self._drain, daemon=True).start()
+        # Its launcher makes its jail behind every other launch on this PC (one lock for every
+        # access-list change): waited for while the launcher runs, up to WIN_START_TIMEOUT.
+        done, got = threading.Event(), {}
+
+        def then(msg: dict) -> None:
+            got.update(msg)
+            done.set()
+
+        self._send("Browser.getVersion", then=then)
+        deadline = time.monotonic() + WIN_START_TIMEOUT
+        while not done.wait(0.25):
+            if self.proc.poll() is not None or time.monotonic() > deadline:
+                break
+        if "result" not in got:
+            raise BrowserError("the browser did not answer: " + self.tail())
+        self.version = got["result"]
+        self._setup()
+        self._serve()
+
+    # Returns: Windows: the browser's jail (windows_jail.build, its plan written): no network
+    #   but its way out (the gate, behind a forwarder in its container), its own folder and the
+    #   upload folders readable, the downloads folder and a kept profile writable, its job held
+    #   to MEMORY_MB and TASKS_MAX processes; Chrome given the pipe handles ``read`` and
+    #   ``write`` (inherited through the launcher: the plan's "inherit") and nothing else of
+    #   this process's environment.
+    def win_jail(self, read: int, write: int):
+        from harness.entries.broker import FORWARDER, PROXY_INSIDE
+        from harness.runtime import jail, windows_jail
+
+        mounts = [jail.ro(self.browser.parent), jail.rw(self.downloads),
+                  *(jail.ro(u) for u in self.uploads),
+                  *((jail.rw(self.profile),) if self.profile else ())]
+        forward = jail.Forward(socket=self.gate.path, forwarder=FORWARDER, port=GATE_PORT,
+                               python=sys.executable, inside=PROXY_INSIDE)
+        made = windows_jail.build(
+            jail.JailSpec(chdir=Path("/tmp"), mounts=tuple(mounts), forward=forward),
+            [str(self.browser), *win_flags(read, write, self.profile)],
+            memory_mb=MEMORY_MB, max_processes=TASKS_MAX)
+        made.plan["inherit"] = [int(read), int(write)]
+        made.write_plan(None)
+        return made
 
     # Returns: macOS: the browser's own temporary folder (made), its HOME, TMPDIR and working
     #   directory, as the Mac's other confined tools have theirs (confine.environment and cwd in
@@ -789,6 +928,11 @@ class BrowserService:
                 self._call("Browser.close", timeout=STOP_GRACE)
             with contextlib.suppress(subprocess.TimeoutExpired):
                 p.wait(timeout=STOP_GRACE)
+        if WIN and p is not None and self._jail is not None:
+            # Its whole job ended (every Chrome process and its forwarder); the launcher then
+            # takes its grants off and deletes its container, and its folder goes after it.
+            self._end_windows(p, self._jail)
+            p = None
         if p is not None and p.poll() is None:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(p.pid, 15)
@@ -813,13 +957,33 @@ class BrowserService:
             self._gate_relay.close()
         if self.gate is not None:
             self.gate.close()
-        import shutil
 
-        shutil.rmtree(self.dir, ignore_errors=True)
+        file_lock.rmtree(self.dir, ignore_errors=True)
         if self._profile_lock >= 0:
             with contextlib.suppress(OSError):
                 os.close(self._profile_lock)
             self._profile_lock = -1
+
+    # Windows: ends every process of the browser's job, then lets its launcher undo its jail
+    # (its grants and container: windows_launch.run's end), on a thread, its private folder
+    # removed after it. A launcher that is itself ended leaves its ledger, which the next
+    # sweep undoes (windows_jail.sweep).
+    @staticmethod
+    def _end_windows(p: subprocess.Popen, made) -> None:
+        from harness.runtime import windows_sandbox
+
+        with contextlib.suppress(OSError):
+            windows_sandbox.job_signal(made.job_name, "kill")
+
+        def after() -> None:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                p.wait(timeout=1800)
+            if p.poll() is not None:
+                made.close()
+
+        t = threading.Thread(target=after, daemon=True, name="browser-jail-end")
+        t.start()
+        t.join(STOP_GRACE)
 
     # ------------------------------------------------------------------ the browser's side
 
@@ -1107,12 +1271,12 @@ class BrowserService:
                         if not folder.is_symlink():
                             tmp = folder / f".{aid}.png.tmp"
                             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-                                         | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+                                         | file_lock.NOFOLLOW | file_lock.CLOEXEC, 0o600)
                             try:
                                 os.write(fd, base64.b64decode(data))
                             finally:
                                 os.close(fd)
-                            os.replace(tmp, folder / f"{aid}.png")
+                            file_lock.replace(tmp, folder / f"{aid}.png")
                 self._closed.wait(SCREEN_EVERY)
 
         threading.Thread(target=loop, name=f"browser-screen-{aid}", daemon=True).start()
@@ -1235,6 +1399,14 @@ class BrowserService:
             self._server = serve(self._client, "127.0.0.1", 0, process_request=http,
                                  max_size=MAX_MESSAGE, compression=None)
             self.port = int(self._server.socket.getsockname()[1])
+        elif WIN:
+            # Winsock's Unix socket (Python names none on Windows), in this user's own folder;
+            # the entry's container is granted it alone (windows_jail.SERVE_MOUNT).
+            from harness.runtime import winsock_unix
+
+            self._server = serve(self._client, sock=winsock_unix.unix_listen(str(self.socket)),
+                                 unix=True, process_request=http, max_size=MAX_MESSAGE,
+                                 compression=None)
         else:
             self._server = unix_serve(self._client, str(self.socket), process_request=http,
                                       max_size=MAX_MESSAGE, compression=None)

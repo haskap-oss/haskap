@@ -48,9 +48,10 @@ from harness.runtime import winsock_unix
 from harness.subscription import claude_code as cc
 
 SOCKET_INSIDE = "/run/haskap-signin.sock"
-# The variable naming that socket in the jail: on macOS a jail has no /run of its own, so the
-# broker names it here and the jail's environment carries where it really is
-# (macos_jail.MacJail.rewrite_env); on Linux it is SOCKET_INSIDE itself. Read by Haskap's
+# The variable naming that socket in the jail: on macOS and Windows a jail has no /run of its
+# own, so the broker names it here and the jail's environment carries where it really is
+# (macos_jail.MacJail.rewrite_env, windows_jail.WinJail.rewrite_env); on Linux it is
+# SOCKET_INSIDE itself. Read by Haskap's
 # wrapper as it is written and by the client and hook inside the jail
 # (adapters/_shared/host_agents.py, injail/signin_hold.py, injail/pretooluse_hook.py).
 SOCKET_ENV = "HASKAP_SIGNIN_SOCKET"
@@ -59,8 +60,10 @@ POLL_SECONDS = 0.2
 
 
 # Returns: The pid of the process at the other end of Unix socket ``conn``, as this process sees
-#   it (macOS: LOCAL_PEERPID; 0 where the system does not say).
+#   it (macOS: LOCAL_PEERPID; Windows: SIO_AF_UNIX_GETPEERPID; 0 where the system does not say).
 def _peer(conn: socket.socket) -> int:
+    if sys.platform == "win32":
+        return winsock_unix.peer_pid(conn)
     if sys.platform == "darwin":
         from harness.access import peers
 
@@ -75,8 +78,12 @@ def _peer(conn: socket.socket) -> int:
 
 
 # Returns: ``pid`` and each process it runs under, nearest first (from /proc; on macOS from the
-#   kernel's process table, harness.runtime.macos_process; at most 64).
+#   kernel's process table, harness.runtime.macos_process; on Windows from its process
+#   snapshot, harness.runtime.windows_process, each parent one started before its child, as a
+#   parent's pid Windows has given to a later process is not its parent; at most 64).
 def _ancestry(pid: int) -> list[int]:
+    if sys.platform == "win32":
+        return _windows_ancestry(pid)
     out: list[int] = []
     while pid > 1 and pid not in out and len(out) < 64:
         out.append(pid)
@@ -93,6 +100,23 @@ def _ancestry(pid: int) -> list[int]:
             pid = int(stat.rpartition(")")[2].split()[1])
         except (OSError, ValueError, IndexError):
             break
+    return out
+
+
+# Returns: _ancestry on Windows.
+def _windows_ancestry(pid: int) -> list[int]:
+    from harness.runtime import windows_process
+
+    table = windows_process.parents()
+    out: list[int] = []
+    row = windows_process.stat(pid, table)
+    while row is not None and pid > 4 and pid not in out and len(out) < 64:
+        out.append(pid)
+        pid = row["ppid"]
+        up = windows_process.stat(pid, table)
+        if up is None or int(up["start"]) > int(row["start"]):
+            break
+        row = up
     return out
 
 

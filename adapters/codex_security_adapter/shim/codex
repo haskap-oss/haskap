@@ -11,6 +11,9 @@
 #     Codex's sandbox before it scans, runs that command in the jail; no other is run so.
 #   * `codex exec ...` runs with Haskap's settings added; `codex app-server` too.
 #   * anything else (its plugin set-up, --version) is that Codex's own, unchanged.
+#   On Windows, where CODEX_CLI_PATH must name an .exe, this runs as the __main__.py of a program
+#   its runner writes from distlib's launcher (harness/runtime/windows_launcher.py); Windows has
+#   no exec, so Codex is started and waited for, its status this one's.
 # Used by: adapters/codex_security_adapter/runner.py. Standard library only.
 
 import json
@@ -24,13 +27,14 @@ def main(argv: list[str]) -> int:
     if not binary or not os.path.isfile(binary) or not settings:
         sys.stderr.write("codex: Haskap's settings for Codex Security's Codex were not given\n")
         return 127
-    me = os.path.realpath(__file__)
+    # (On Windows this program is the launcher, sys.argv[0]: the file Codex Security names.)
+    me = os.path.realpath(sys.argv[0] if sys.platform == "win32" else __file__)
     at, sub = _subcommand(argv)
     if sub == "sandbox":
         inner = argv[argv.index("--") + 1:] if "--" in argv else []
         if len(inner) == 2 and inner[1] == "--version" and os.path.realpath(inner[0]) in (
                 me, os.path.realpath(binary)):
-            os.execv(binary, [binary, "--version"])
+            _exec(binary, [binary, "--version"])
         sys.stderr.write("codex: only Codex's own test command is run outside its sandbox\n")
         return 2
     added = [x for s in settings for x in ("-c", s)]
@@ -38,13 +42,23 @@ def main(argv: list[str]) -> int:
         # Codex's own settings for a run inside another sandbox (the jail), its hooks (Haskap's
         # command check) run without asking to trust them.
         rest = argv[at + 1:]
-        os.execv(binary, [binary, *argv[:at], sub, *_without_sandbox(rest),
+        _exec(binary, [binary, *argv[:at], sub, *_without_sandbox(rest),
                           "--dangerously-bypass-approvals-and-sandbox",
                           "--dangerously-bypass-hook-trust", *added])
     if sub == "app-server":
-        os.execv(binary, [binary, *added, *argv])
-    os.execv(binary, [binary, *argv])
+        _exec(binary, [binary, *added, *argv])
+    _exec(binary, [binary, *argv])
     return 127
+
+
+# Runs ``argv`` in this process's place (os.execv); on Windows, which has no exec, started and
+# waited for, this process ending with its status.
+def _exec(binary: str, argv: list[str]) -> None:
+    if sys.platform == "win32":
+        import subprocess
+
+        sys.exit(subprocess.call(argv, executable=binary))
+    os.execv(binary, argv)
 
 
 # Codex's options before its subcommand that take a value (the next word, unless given as

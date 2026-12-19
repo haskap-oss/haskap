@@ -17,9 +17,12 @@
 #     agent's start environment or memory, nor pid 1's or the forwarder's, through /proc.
 #   The command is run as the agent gives it: one argument is a shell command line, run by
 #   /bin/bash -c; several starting with an option are a shell's (`-c line`, as an agent runs
-#   its shell), given to /bin/bash; otherwise a program and its arguments.
+#   its shell), given to /bin/bash; otherwise a program and its arguments. On Windows the
+#   program is started and waited for (no exec there), its status this one's, this process
+#   closed to it first (confine.protect_process), as it still holds the grants.
 # Used by: adapters/claude_code_adapter/runner.py (CLAUDE_CODE_SHELL_PREFIX),
-#   adapters/goose_adapter/runner.py (GOOSE_SHELL). Standard library only, run with the system
+#   adapters/goose_adapter/runner.py (GOOSE_SHELL),
+#   adapters/hermes_agent_adapter/windows_bash.py (command_env). Standard library only, run with the system
 #   python and -I.
 #   Its native form, haskap-helper (native/helpers/src/tool_shell.rs), does exactly what this does and is started in
 #   its place where it is built (injail/helper_bin.py): this script is the reference, and a
@@ -36,7 +39,9 @@ import confine
 PREFIX = "HASKAP_TOOL__"
 
 
-def main(argv: list[str]) -> int:
+# Returns: The environment a command is given: this process's, without the grants
+#   HASKAP_CLIENT_ONLY names, each tool's own route (HASKAP_TOOL__<name>) under its own name.
+def command_env() -> dict:
     env = dict(os.environ)
     # The grants first (a route of the same name, given next, is the tool's own).
     for name in env.pop("HASKAP_CLIENT_ONLY", "").split(","):
@@ -47,6 +52,11 @@ def main(argv: list[str]) -> int:
         value = env.pop(k)
         if name:
             env[name] = value
+    return env
+
+
+def main(argv: list[str]) -> int:
+    env = command_env()
     # One argument: a command line. Started as a shell (goose's GOOSE_SHELL, Codex's login
     # shell, OpenCode's shell: `shell -c line`, or no arguments at all): bash with those
     # options. Otherwise a program and its arguments.
@@ -61,6 +71,27 @@ def main(argv: list[str]) -> int:
     # In a Landlock domain of its own, so the command cannot read the agent's (or pid 1's, or
     # the forwarder's) environment or memory through /proc (confine.py).
     env[confine.CONFINED_ENV] = str(_confine())
+    if sys.platform == "win32":
+        # Windows has no exec (os.execve starts another process and ends this one at once, so
+        # its caller would not wait for the command): the command is started and waited for,
+        # found by its PATH as Windows finds a program (PATHEXT); no Landlock there. This
+        # process, which still holds the grants in its environment, is closed to every other
+        # process of the jail first (confine.protect_process), the command among them, which
+        # could otherwise open it and read them from its memory; nothing runs when it cannot be.
+        import shutil
+        import subprocess
+
+        if not confine.protect_process():
+            sys.stderr.write("tool_shell: this process could not be closed to the command, "
+                             "which would read the grant from it; not run\n")
+            return 126
+
+        found = cmd[0] if os.path.isabs(cmd[0]) else shutil.which(cmd[0], path=env.get("PATH"))
+        try:
+            return subprocess.call([found or cmd[0], *cmd[1:]], env=env)
+        except OSError as exc:
+            sys.stderr.write(f"tool_shell: {cmd[0]}: {exc}\n")
+            return 127
     os.execve(cmd[0] if os.path.isabs(cmd[0]) else _which(cmd[0], env), cmd, env)
     return 1
 

@@ -86,7 +86,7 @@ chuyện.
 
 Trên Linux, bạn cần x86-64 với kernel 6.12 trở lên. ARM64 chạy được từ mã nguồn nhưng chưa
 được kiểm chứng toàn bộ. Với ứng dụng Mac, xem [macOS](../../install/macos.md). Hỗ trợ Windows gốc
-đang ở mức thử nghiệm và phải tự bật; xem [Windows](../../install/windows.md).
+đang ở mức thử nghiệm, không cần Docker, WSL hay máy ảo; xem [Windows](../../install/windows.md).
 
 ### Ứng dụng desktop (.deb)
 

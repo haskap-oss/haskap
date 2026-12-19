@@ -3549,7 +3549,7 @@ mdurl==0.1.2 \
     # via
     #   -r requirements.in
     #   markdown-it-py
-memray==1.15.0 \
+memray==1.15.0 ; sys_platform != 'win32' \
     --hash=sha256:0045611f2da496e35d37a5ddfa2b6a74bbc82e47087924c07b3f520448297b26 \
     --hash=sha256:0794227dfa4b86a56137211fd5b8ec131e0bc4a5dc41c2f5a318ca56a22c9331 \
     --hash=sha256:145a3062d8bf631aa8dc4b0928585e201282634afc369799dae1a0b9ece59fd4 \
@@ -3594,7 +3594,7 @@ memray==1.15.0 \
     --hash=sha256:f4eb50295bd87a091a85ec71f0ee612c5d709df490fea8a3adc4410f5da4f695 \
     --hash=sha256:fb885f92833279d34addc607831352e91267b8e547ea861ad561a3dba64f6757
     # via -r requirements.in
-milvus-lite==2.4.11 \
+milvus-lite==2.4.11 ; sys_platform != 'win32' \
     --hash=sha256:551f56b49fcfbb330b658b4a3c56ed29ba9b692ec201edd1f2dade7f5e39957d \
     --hash=sha256:8e6ef27f7f84976f9fd0047b675ede746db2e0cc581c44a916ac9e71e0cef05d \
     --hash=sha256:9e563ae0dca1b41bfd76b90f06b2bcc474460fe4eba142c9bab18d2747ff843b \
@@ -5801,6 +5801,10 @@ pyproject-hooks==1.2.0 \
     #   -r requirements.in
     #   build
     #   poetry
+pyreadline3==3.5.6 ; sys_platform == 'win32' \
+    --hash=sha256:61e53218b99656091ddb077df9e71f25850e72e030b6183b39c9b7e6e4f4a9bf \
+    --hash=sha256:8449b734232e42a5dcd74048e39b60db2839a4c38cf3ae2bf7707d58b5389c0d
+    # via humanfriendly
 pysbd==0.3.4 \
     --hash=sha256:cd838939b7b0b185fcf86b0baf6636667dfb6e474743beeff878e9f42e022953
     # via
@@ -6040,6 +6044,65 @@ pytz==2024.2 \
     #   neo4j
     #   pandas
     #   yfinance
+pywin32==311 ; sys_platform == 'win32' \
+    --hash=sha256:0502d1facf1fed4839a9a51ccbcc63d952cf318f78ffc00a7e78528ac27d7a2b \
+    --hash=sha256:184eb5e436dea364dcd3d2316d577d625c0351bf237c4e9a5fabbcfa5a58b151 \
+    --hash=sha256:3aca44c046bd2ed8c90de9cb8427f581c479e594e99b5c0bb19b29c10fd6cb87 \
+    --hash=sha256:3ce80b34b22b17ccbd937a6e78e7225d80c52f5ab9940fe0506a1a16f3dab503 \
+    --hash=sha256:62ea666235135fee79bb154e695f3ff67370afefd71bd7fea7512fc70ef31e3d \
+    --hash=sha256:6c6f2969607b5023b0d9ce2541f8d2cbb01c4f46bc87456017cf63b73f1e2d8c \
+    --hash=sha256:718a38f7e5b058e76aee1c56ddd06908116d35147e133427e59a3983f703a20d \
+    --hash=sha256:750ec6e621af2b948540032557b10a2d43b0cee2ae9758c54154d711cc852d31 \
+    --hash=sha256:797c2772017851984b97180b0bebe4b620bb86328e8a884bb626156295a63b3b \
+    --hash=sha256:7b4075d959648406202d92a2310cb990fea19b535c7f4a78d3f5e10b926eeb8a \
+    --hash=sha256:a508e2d9025764a8270f93111a970e1d0fbfc33f4153b388bb649b7eec4f9b42 \
+    --hash=sha256:a733f1388e1a842abb67ffa8e7aad0e70ac519e09b0f6a784e65a136ec7cefd2 \
+    --hash=sha256:aba8f82d551a942cb20d4a83413ccbac30790b50efb89a75e4f586ac0bb8056b \
+    --hash=sha256:b7a2c10b93f8986666d0c803ee19b5990885872a7de910fc460f9b0c2fbf92ee \
+    --hash=sha256:b8c095edad5c211ff31c05223658e71bf7116daa0ecf3ad85f3201ea3190d067 \
+    --hash=sha256:c8015b09fb9a5e188f83b7b04de91ddca4658cee2ae6f3bc483f0b21a77ef6cd \
+    --hash=sha256:d03ff496d2a0cd4a5893504789d4a15399133fe82517455e78bad62efbb7f0a3 \
+    --hash=sha256:e0c4cfb0621281fe40387df582097fd796e80430597cb9944f0ae70447bacd91 \
+    --hash=sha256:e286f46a9a39c4a18b319c28f59b61de793654af2f395c102b4f819e584b5852 \
+    --hash=sha256:f95ba5a847cba10dd8c4d8fefa9f2a6cf283b8b88ed6178fa8a6c1ab16054d0d
+    # via
+    #   --override overrides.txt
+    #   deepsearch-glm
+    #   docker
+    #   docling-parse
+    #   jupyter-core
+    #   mcp
+    #   mpire
+    #   plumbum
+    #   portalocker
+pywin32-ctypes==0.2.3 ; sys_platform == 'win32' \
+    --hash=sha256:8a1513379d709975552d202d942d9837758905c8d01eb82b8bcc30918929e7b8 \
+    --hash=sha256:d162dc04946d704503b2edc4d55f3dba5c1d539ead017afa00142c38b9885755
+    # via
+    #   --override overrides.txt
+    #   keyring
+pywinpty==3.1.2 ; sys_platform == 'win32' \
+    --hash=sha256:03e2d2abe7c0df64db354233c83479b2b43d9fdd1badceea994259ca3819b203 \
+    --hash=sha256:0a40537712279ed74d5884b1af9037add1ed4b2e2339e9152268b582abad3a57 \
+    --hash=sha256:0cd10bc1a08dbb92c8d951f042c93510394862e08a7d1e5d5a3514f798cfdb0e \
+    --hash=sha256:197cb43a5a1c6ed5836907fdcb3f008883386bcdaa05ae0cfdf4848b3624e237 \
+    --hash=sha256:220e30a8cccd7f0be3356d4e3e56fdcda2ae45edc1de526b440c4031fe9308da \
+    --hash=sha256:30235f396856fbc03c9bb181b4e27bf50f7b355e432e5731729063d920a09867 \
+    --hash=sha256:50e6504a1d616542036221e3ae38363600b6839f958142c1950a661c938b3a1e \
+    --hash=sha256:6b351d5853e0899179f1e82a53c5ebd0d6ea8dca023f1b7f7082f2837002018a \
+    --hash=sha256:7af19f25e769f0c70f5920ce0964c508abdfe01e676cf05d5ed935848d8c782e \
+    --hash=sha256:804e90d912ba17a246972209c6ae0358ef7c9fe958c2e5388183521113e9131e \
+    --hash=sha256:81d83678211cc6f8cd2954e98a8a18d8e5de1e0666900a1df8da70f33572d34d \
+    --hash=sha256:980af688956fe78c87882682732e6eea45aa0b8d10a9628812e95878264d5204 \
+    --hash=sha256:a58997fa8519694725dca4a297aa7bebada3675263742cfb12fbc5eb09d466e7 \
+    --hash=sha256:b8c47556fbf19595898dd75f45763072ff1160b080eefabeae8cc43c5acbd720 \
+    --hash=sha256:d968dc4300b497f048318387781ed9931dc0038815f25b4f642a1749448769cb \
+    --hash=sha256:ed5c5ca288001590fbf1d5a52c6389f0f6ae7e4751bdc8b2f8f9c7249f266f9b \
+    --hash=sha256:fe0abcffd095642c78ba7c6abf4cc8129dce9568e97a1c9194eea23383d0de29
+    # via
+    #   jupyter-server
+    #   jupyter-server-terminals
+    #   terminado
 pyyaml==6.0.2 \
     --hash=sha256:01179a4a8559ab5de078078f37e5c1a30d76bb88519906844fd7bdea1b7729ff \
     --hash=sha256:0833f8694549e586547b576dcfaba4a6b55b9e96098b36cdc7ebefe667dfed48 \
@@ -7922,7 +7985,7 @@ tomlkit==0.13.2 \
     # via
     #   -r requirements.in
     #   poetry
-torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp311-cp311-linux_x86_64.whl \
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp311-cp311-linux_x86_64.whl ; sys_platform != 'win32' \
     --hash=sha256:07d7c9e069123d5af08b0cf0013d74f680b2d8be7d9e2cf561a52c90c55d9409
     # via
     #   -r requirements.in
@@ -7945,8 +8008,41 @@ torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp311-cp311-li
     #   torchvision
     #   unstructured-inference
     #   xgrammar
-torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.20.1%2Bcpu-cp311-cp311-linux_x86_64.whl \
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp311-cp311-win_amd64.whl ; sys_platform == 'win32' \
+    --hash=sha256:81531d4d5ca74163dc9574b87396531e546a60cceb6253303c7db6a21e867fdf
+    # via
+    #   -r requirements.in
+    #   accelerate
+    #   compressed-tensors
+    #   doclayout-yolo
+    #   docling-ibm-models
+    #   easyocr
+    #   effdet
+    #   marker-pdf
+    #   outlines
+    #   peft
+    #   pytorch-fid
+    #   safetensors
+    #   sentence-transformers
+    #   surya-ocr
+    #   texify
+    #   thop
+    #   timm
+    #   torchvision
+    #   unstructured-inference
+    #   xgrammar
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.20.1%2Bcpu-cp311-cp311-linux_x86_64.whl ; sys_platform != 'win32' \
     --hash=sha256:a4153bcc9f6219596c65761aa00588704e91e3db91d911c251e614f6140ed047
+    # via
+    #   -r requirements.in
+    #   doclayout-yolo
+    #   docling-ibm-models
+    #   easyocr
+    #   effdet
+    #   pytorch-fid
+    #   timm
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.20.1%2Bcpu-cp311-cp311-win_amd64.whl ; sys_platform == 'win32' \
+    --hash=sha256:ebdeb19a49da0b5d11cc512a76b24a43971e17cfb9c1ec42564d0e300670d5fa
     # via
     #   -r requirements.in
     #   doclayout-yolo
@@ -8364,7 +8460,7 @@ uvicorn==0.32.1 \
     #   -r requirements.in
     #   mcp
     #   openbb-core
-uvloop==0.21.0 \
+uvloop==0.21.0 ; sys_platform != 'win32' \
     --hash=sha256:0878c2640cf341b269b7e128b1a5fed890adc4455513ca710d77d5e93aa6d6a0 \
     --hash=sha256:10d66943def5fcb6e7b37310eb6b5639fd2ccbc38df1177262b0640c3ca68c1f \
     --hash=sha256:10da8046cc4a8f12c91a1c39d1dd1585c41162a15caaef165c2174db9ef18bdc \

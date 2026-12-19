@@ -42,6 +42,13 @@ import os
 import shlex
 import sys
 
+# Haskap's sockets through socket.AF_UNIX, or Winsock's on Windows (unix_client.py).
+try:
+    from . import unix_client
+except ImportError:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))     # python -I leaves it out
+    import unix_client
+
 
 # Returns: The code a code tool's call runs (``spec``: the argument holding it, or {"arg",
 #   "language"}), as the command line the check is shown.
@@ -54,8 +61,8 @@ def _shown(spec, tool_input: dict) -> str:
     return "python3 -c " + shlex.quote(text if code is not None else "")
 
 
-# Returns: Where the jail has Haskap's sign-in socket: /run/haskap-signin.sock, or (a Mac jail,
-#   which has no /run) where HASKAP_SIGNIN_SOCKET says (harness.entries.signin_hold.SOCKET_ENV,
+# Returns: Where the jail has Haskap's sign-in socket: /run/haskap-signin.sock, or (a Mac or
+#   Windows jail, which has no /run) where HASKAP_SIGNIN_SOCKET says (harness.entries.signin_hold.SOCKET_ENV,
 #   given on by injail/signin_hold.py).
 def _signin_socket() -> str:
     return os.environ.get("HASKAP_SIGNIN_SOCKET") or "/run/haskap-signin.sock"
@@ -65,12 +72,8 @@ def _signin_socket() -> str:
 # harness.entries.signin_hold), that it has been answered: it is asking for a tool. Best effort:
 # without it the hold is let go as it was (its transcript, its end, its longest).
 def _answered() -> None:
-    import socket
-
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(2)
-            s.connect(_signin_socket())
+        with unix_client.connect(_signin_socket(), 2) as s:
             s.sendall(b'{"op": "answered"}\n')
             s.recv(1)       # closed once it is done
     except (OSError, AttributeError):

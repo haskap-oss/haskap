@@ -33,7 +33,8 @@
 # unreal-engine-folder account's plain field) is checked and bound read-only into the jail at
 # its own path (pack.own_programs, harness.entries.own_programs), named as UNREAL_ENGINE_FOLDER,
 # with Engine/Binaries/Linux (UnrealEditor, UnrealEditor-Cmd) and Engine/Build/BatchFiles
-# (RunUAT.sh) first on the PATH; the folders a source-built engine writes in itself as it runs
+# (RunUAT.sh) first on the PATH (on Windows Engine/Binaries/Win64, with UnrealEditor.exe and
+# UnrealEditor-Cmd.exe, and RunUAT.bat, which its host's shell runs through cmd.exe); the folders a source-built engine writes in itself as it runs
 # (Engine/Saved, Engine/Intermediate, Engine/DerivedDataCache, AutomationTool's Saved) are
 # read-write over it where they are there. Its compilers are the engine's own (its bundled
 # clang toolchain and .NET for UnrealBuildTool). Epic's builds for Linux are x86-64 only. On a
@@ -89,8 +90,12 @@ pack:
     - name: Unreal Engine
       account: unreal-engine-folder
       field: UNREAL_ENGINE_FOLDER
-      marks: [Engine/Binaries/Linux/UnrealEditor, Engine/Binaries/Linux/UnrealEditor-Cmd]
-      bin: [Engine/Binaries/Linux, Engine/Build/BatchFiles]
+      # Epic's Linux build or one built from source; on Windows, the Epic Games Launcher's
+      # install or a source build (Engine/Binaries/Win64: UnrealEditor.exe,
+      # UnrealEditor-Cmd.exe). Only the folders that are there go on the PATH.
+      marks: [Engine/Binaries/Linux/UnrealEditor, Engine/Binaries/Linux/UnrealEditor-Cmd,
+              Engine/Binaries/Win64/UnrealEditor.exe, Engine/Binaries/Win64/UnrealEditor-Cmd.exe]
+      bin: [Engine/Binaries/Linux, Engine/Binaries/Win64, Engine/Build/BatchFiles]
       writes: [Engine/Saved, Engine/Intermediate, Engine/DerivedDataCache,
                Engine/Programs/AutomationTool/Saved]
 accounts: [unreal-engine-folder]
@@ -126,7 +131,9 @@ compute:
   # On a machine: the engine installed there at the same path as the folder named here,
   # checked there as here and bound read-only at that path (harness.entries.remote).
   machine: true
-  platforms: [linux-x64]
+  # Epic's Linux builds are x86-64 only; on Windows its x64 build (the Launcher's, or one built
+  # from source).
+  platforms: [linux-x64, windows-x64]
   gpu: optional
   memory_mb: 16384
 controls:

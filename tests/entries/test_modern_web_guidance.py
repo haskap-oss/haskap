@@ -8,8 +8,11 @@
 #   resolves that command to the pinned CLI with no network; telemetry is off. With the real
 #   pinned install and a sandbox, the documented search / retrieve / list / legacy-scan commands
 #   run in the pack's host jail with the network denied, and the guides are offered read-only.
-# Used by: pytest (scripts/run_tests.py collects it). The jailed run needs the pinned install
-#   (harness entries install modern-web-guidance) on Linux x86-64 and bubblewrap.
+#   On Windows the same wrapper and CLI run on the pinned node.exe through programs of their
+#   names (broker._windows_tool_programs), and the jailed commands run in Windows PowerShell, a
+#   host's shell there.
+# Used by: pytest (scripts/run_tests.py collects it). The jailed runs need the pinned install
+#   (harness entries install modern-web-guidance) and a sandbox (bubblewrap, or Windows').
 
 from __future__ import annotations
 
@@ -17,13 +20,13 @@ import base64
 import json
 import re
 import shutil
-import socket
 import subprocess
 
 import pytest
 
-from harness.entries import broker, install, packs, registry
+from harness.entries import install, packs, registry
 from harness.paths import harness_root
+from tests.support import pack_jail
 from tests.support.sources import assert_source
 
 PINNED_TGZ = ("https://registry.npmjs.org/modern-web-guidance/-/"
@@ -77,17 +80,25 @@ def test_the_runtime_is_pinned_to_the_npm_tarball_on_every_platform():
     assert m.install.method == "release"
     # The self-contained npm tarball, by url + sha256 + size, on every platform it runs on
     # (pure JS, so the same download each time).
-    assert set(m.install.release) == {"linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64"}
+    assert set(m.install.release) == {"linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64",
+                                      "windows-x64"}
     for plat, d in m.install.release.items():
         assert (d.url, d.sha256, d.size) == (PINNED_TGZ, PINNED_SHA, PINNED_SIZE), plat
         assert d.unpack == "tar.gz" and d.strip == 1
     # The CLI's bin is its program; it is never built or fetched from source.
     assert m.install.program == "skills/modern-web-guidance/modern-web.mjs"
+    # The same on Windows (a host runs it through a program of its name there).
+    assert not m.install.programs
     # Node 26.13.1, the shared Haskap pin (same URLs as config/toolchains.yaml), per platform.
     for plat, (node, *rest) in m.install.extra.items():
         assert not rest
-        assert node.url == f"https://nodejs.org/dist/v26.13.1/node-v26.13.1-{plat}.tar.xz"
         assert node.to == "node"
+        if plat == "windows-x64":
+            assert node.url == "https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip"
+            assert node.only == ("node-v26.13.1-win-x64/node.exe",
+                                 "node-v26.13.1-win-x64/LICENSE")
+            continue
+        assert node.url == f"https://nodejs.org/dist/v26.13.1/node-v26.13.1-{plat}.tar.xz"
 
 
 def test_the_npm_tarball_is_a_permanent_registry_download_not_mirrored():
@@ -119,17 +130,24 @@ def test_the_build_step_writes_exactly_the_committed_offline_wrapper():
     assert step[0] == "node" and step[1] == "-e"
     b64 = step[-1]
     assert base64.b64decode(b64).decode("utf-8") == _shim_source()
-    # Every platform builds the same wrapper.
+    # Every platform builds the same wrapper (on Windows from node.exe's own folder).
     for plat in m.install.release:
-        assert m.install.builds[plat][0].steps[0][-1] == b64
+        (b,) = m.install.builds[plat]
+        assert b.makes == ("bin/npx",) and b.steps == builds[0].steps, plat
+        assert b.path == (("node",) if plat == "windows-x64" else ("node/bin",)), plat
 
 
 def test_the_wrapper_resolves_the_documented_command_offline_with_telemetry_off():
     # It is the pack's `npx` (first on the host's PATH), execs the bundled CLI directly, and
     # never reaches npm or a registry; telemetry is forced off.
     m = _entry().manifest
-    assert m.pack.tools["npx"] == "bin/npx"
-    assert m.pack.tools["node"] == "node/bin/node"
+    for plat in m.install.release:
+        tools = m.pack.platform_tools[plat]
+        if plat == "windows-x64":
+            assert tools == {"node": "node/node.exe", "npx": "bin/npx",
+                             "modern-web-guidance": "skills/modern-web-guidance/modern-web.mjs"}
+        else:
+            assert tools["npx"] == "bin/npx" and tools["node"] == "node/bin/node"
     assert m.pack.env.get("DISABLE_TELEMETRY") == "1"       # telemetry off for the whole jail
     assert m.network.web == "none" and m.network.search == "none"
     src = _shim_source()
@@ -208,47 +226,30 @@ def test_the_documented_command_runs_in_a_network_denied_sandbox(tmp_path):
 def _jail_ready() -> bool:
     e = registry.get("modern-web-guidance")
     host = registry.get("claude-code")
-    return (e is not None and host is not None and _bwrap_works()
-            and install.platform_key() == "linux-x64"
+    return (e is not None and host is not None and pack_jail.jail_works()
             and install.installed(e) is not None and install.installed(host) is not None)
 
 
-# Runs ``script`` with /bin/sh in Modern Web Guidance's host jail (the pack's tools on PATH, its
-# source and installation read-only), offline (the jail has no network way out).
-def _jailed(tmp_path, script: str, timeout: int = 120) -> subprocess.CompletedProcess:
-    from harness.runtime.run_env import subprocess_env
-
-    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
-    ws = run / "ws"
-    ws.mkdir(parents=True, exist_ok=True)
-    (run / "home").mkdir(exist_ok=True)
-    ptmp.mkdir()
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
-    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
-    req = {"entry": "claude-code", "pack": "modern-web-guidance",
-           "proxy_socket": "/tmp/relay.sock",
-           "plan": {"argv": ["/bin/sh", "-c", script],
-                    "env": {"HOME": str(run / "home"), "TMPDIR": str(run / "home")},
-                    "chdir": str(ws), "ro": [], "rw": [str(run)]}}
-    cmd, env, tok = b.command(req)
-    try:
-        return subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
-                              capture_output=True, text=True, timeout=timeout, check=False)
-    finally:
-        relay.close()
+# Runs ``script`` (``windows``: its Windows PowerShell form) in Modern Web Guidance's host jail
+# (the pack's tools on PATH, its source and installation read-only), offline (the jail has no
+# network way out).
+def _jailed(tmp_path, script: str, windows: str) -> subprocess.CompletedProcess:
+    return pack_jail.run(tmp_path, "modern-web-guidance", script, windows=windows)[0]
 
 
 @pytest.mark.skipif(not _jail_ready(),
-                    reason="modern-web-guidance or Claude Code is not installed, not Linux "
-                           "x86-64, or bubblewrap cannot start a sandbox")
+                    reason="modern-web-guidance or Claude Code is not installed, or no "
+                           "sandbox starts here")
 def test_the_jail_runs_the_documented_cli_offline_and_telemetry_is_off(tmp_path):
     # The documented command, verbatim, in the real jail with no network: the offline npx
     # wrapper resolves it to the pinned CLI, which answers from its bundled static index.
     proc = _jailed(tmp_path, (
         'echo "TELEMETRY=$DISABLE_TELEMETRY"; '
         'npx -y modern-web-guidance@latest search "light dismiss dialog" '
-        "--skill-version 2026_11_16-268fb9ea; echo rc=$?"))
+        "--skill-version 2026_11_16-268fb9ea; echo rc=$?"), windows=(
+        "echo TELEMETRY=$env:DISABLE_TELEMETRY; "
+        "npx -y modern-web-guidance@latest search 'light dismiss dialog' "
+        "--skill-version 2026_11_16-268fb9ea; echo rc=$LASTEXITCODE"))
     assert proc.returncode == 0, (proc.stdout[-3000:], proc.stderr[-3000:])
     assert "TELEMETRY=1" in proc.stdout                      # telemetry off in the jail
     assert "rc=0" in proc.stdout
@@ -258,28 +259,38 @@ def test_the_jail_runs_the_documented_cli_offline_and_telemetry_is_off(tmp_path)
 
 
 @pytest.mark.skipif(not _jail_ready(),
-                    reason="modern-web-guidance or Claude Code is not installed, not Linux "
-                           "x86-64, or bubblewrap cannot start a sandbox")
+                    reason="modern-web-guidance or Claude Code is not installed, or no "
+                           "sandbox starts here")
 def test_the_jail_runs_retrieve_list_and_legacy_scan_offline(tmp_path):
     proc = _jailed(tmp_path, (
         'npx -y modern-web-guidance@latest list >/dev/null && echo list=ok; '
         'npx -y modern-web-guidance@latest retrieve "dialog" >/dev/null && echo retrieve=ok; '
         'printf "<marquee>x</marquee>\\n" > index.html; '
-        'npx -y modern-web-guidance@latest legacy-scan >/dev/null && echo legacy=ok'))
+        'npx -y modern-web-guidance@latest legacy-scan >/dev/null && echo legacy=ok'), windows=(
+        "npx -y modern-web-guidance@latest list > $null; if (!$LASTEXITCODE) { echo list=ok }; "
+        "npx -y modern-web-guidance@latest retrieve dialog > $null; "
+        "if (!$LASTEXITCODE) { echo retrieve=ok }; "
+        "Set-Content -Path index.html -Value '<marquee>x</marquee>'; "
+        "npx -y modern-web-guidance@latest legacy-scan > $null; "
+        "if (!$LASTEXITCODE) { echo legacy=ok }"))
     assert proc.returncode == 0, (proc.stdout[-3000:], proc.stderr[-3000:])
     for ok in ("list=ok", "retrieve=ok", "legacy=ok"):
         assert ok in proc.stdout, (ok, proc.stdout[-2000:], proc.stderr[-2000:])
 
 
 @pytest.mark.skipif(not _jail_ready(),
-                    reason="modern-web-guidance or Claude Code is not installed, not Linux "
-                           "x86-64, or bubblewrap cannot start a sandbox")
+                    reason="modern-web-guidance or Claude Code is not installed, or no "
+                           "sandbox starts here")
 def test_the_guides_are_bound_read_only_in_the_jail(tmp_path):
     # The pinned source (SKILL.md, guides, references) is offered read-only; a write is refused.
+    skill = (_entry().source_dir / "skills" / "modern-web-guidance").as_posix()
     proc = _jailed(tmp_path, (
         f'test -f "{_entry().source_dir}/skills/modern-web-guidance/SKILL.md" && echo have; '
         f'( : > "{_entry().source_dir}/skills/modern-web-guidance/x" ) 2>/dev/null '
-        "&& echo wrote || echo readonly"))
+        "&& echo wrote || echo readonly"), windows=(
+        f"if (Test-Path '{skill}/SKILL.md') {{ echo have }}; "
+        f"try {{ Set-Content -Path '{skill}/x' -Value x -ErrorAction Stop; echo wrote }} "
+        "catch { echo readonly }"))
     assert "have" in proc.stdout and "wrote" not in proc.stdout
     assert "readonly" in proc.stdout
     assert not (_entry().source_dir / "skills" / "modern-web-guidance" / "x").exists()

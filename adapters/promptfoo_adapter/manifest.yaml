@@ -123,6 +123,21 @@ install:
         sha256: 94e4337b70cbc5638f0935fbc46b9f242bc7416f657e3fbe924baf348404b53d
         unpack: zip
         to: browsers/chromium_headless_shell-1248
+    # Windows: nodejs.org's zip of the same release (node.exe at its top) and Chrome Headless
+    # Shell's win64 build, where Playwright looks for it there (chrome-headless-shell-win64/).
+    windows-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+        sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+        size: 37618919
+        unpack: zip
+        to: node
+        strip: 1
+        only: [node-v24.21.0-win-x64/node.exe, node-v24.21.0-win-x64/LICENSE]
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
+        sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
+        size: 123826519
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248
   # ModelAudit (promptfoo's scan-model runs `modelaudit`, its Python scanner of model files):
   # modelaudit 0.2.54 (MIT; the release current at promptfoo 0.125.1's, 2026-10-25) with its
   # h5, onnx, safetensors, dill, sevenzip, flax, joblib and tflite extras, on Python 3.11.18
@@ -252,10 +267,14 @@ pack:
   tools: {}
   mcp:
     promptfoo:
-      # The pinned Node 24.21.0 in its installation.
+      # The pinned Node 24.21.0 in its installation (node/node.exe on Windows, where Node's zip
+      # has it at its top).
       command: node/bin/node
-      args: ["--import", "{adapter}/shim/haskap_mcp_env.mjs",
-             "--import", "{adapter}/shim/haskap_node_preload.mjs",
+      platform_commands:
+        windows-x64: node/node.exe
+      # (Node's --import takes a URL: {adapter_url}, as a Windows path is not one.)
+      args: ["--import", "{adapter_url}/shim/haskap_mcp_env.mjs",
+             "--import", "{adapter_url}/shim/haskap_node_preload.mjs",
              "{install}/node_modules/promptfoo/dist/src/entrypoint.js",
              "mcp", "--transport", "stdio"]
       # The promptfoo entry's settings (adapters/promptfoo_adapter/runner.py: QUIET,

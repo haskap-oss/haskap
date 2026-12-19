@@ -31,6 +31,9 @@
 #   python scripts/merge_locks.py -o requirements.lock linux-x64=x86_64-manylinux_2_28.lock \
 #     linux-arm64=aarch64-manylinux_2_28.lock darwin-arm64=aarch64-apple-darwin.lock \
 #     darwin-x64=x86_64-apple-darwin.lock
+#   and Windows x64's (PLATFORM x86_64-pc-windows-msvc, as win.lock) added onto it:
+#   python scripts/merge_locks.py --onto requirements.lock -o requirements.lock \
+#     windows-x64=win.lock
 # Used by: maintainers, when the pin moves.
 scanpy==1.12.4
 anndata

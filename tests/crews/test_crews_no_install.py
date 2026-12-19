@@ -121,9 +121,9 @@ def test_an_offer_without_its_entry_runs_on_the_host_at_once(haskaps, monkeypatc
     run.world.script["coder"] = lambda _n: act(workspace={"app.py": FIXED})
     status = run.done(ray.node, sam.node)
     assert status["outcome"] == "completed", status
-    assert (run.world.workspace / "app.py").read_text() == FIXED
+    assert (run.world.workspace / "app.py").read_text(encoding="utf-8") == FIXED
     assert run.world.ran("coder") == 1            # by the host's own run, with no wait
-    assert json.loads((run.folder / crew_step.LOCAL).read_text())["why"].startswith(
+    assert json.loads((run.folder / crew_step.LOCAL).read_text(encoding="utf-8"))["why"].startswith(
         "Sam's Haskap doesn't have Coder for the step “Fix greet”")
     assert ("Sam's Haskap doesn't have Coder for the step “Fix greet”: it runs on Ray's "
             "Haskap instead." in notices(ray, cid))
@@ -139,9 +139,9 @@ def test_an_offer_without_its_entry_moves_to_a_teammate_who_has_it(haskaps, monk
     can(ray)                                     # not the host's either; Ana's has it
     run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     until(lambda: (ray.node.deliver(),
-                   json.loads((run.folder / "sent.json").read_text()).get("to")
+                   json.loads((run.folder / "sent.json").read_text(encoding="utf-8")).get("to")
                    if (run.folder / "sent.json").exists() else "")[-1] == ana.id)
-    sent = json.loads((run.folder / "sent.json").read_text())
+    sent = json.loads((run.folder / "sent.json").read_text(encoding="utf-8"))
     assert sent["tried"] == [sam.id] and sent["moved_from"] == sam.id
     assert ("Sam's Haskap doesn't have Coder for the step “Fix greet”: it moves to Ana's "
             "Haskap." in notices(ray, cid))
@@ -159,4 +159,4 @@ def test_when_nobody_else_can_run_it_it_waits_for_its_owner(haskaps, monkeypatch
     until(lambda: "Sam's Haskap needs Coder installed to run the step “Fix greet”: it waits "
                   "up to 1 hour for them." in notices(ray, cid))
     assert not (run.folder / crew_step.LOCAL).exists()
-    assert json.loads((run.folder / "sent.json").read_text())["to"] == sam.id
+    assert json.loads((run.folder / "sent.json").read_text(encoding="utf-8"))["to"] == sam.id

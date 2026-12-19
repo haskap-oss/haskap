@@ -1,6 +1,10 @@
 # adapters/scientific_skills_adapter/envs/velocity.in
 # Purpose: scvelo: scVelo with its SKILL.md's pins; loompy is only source; built from source in the install's jail (velocity.builds): loompy
 #   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override velocity-overrides.txt velocity.in -o velocity.lock
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and
+#   these pins as its constraints, then added onto velocity.lock (every other platform's pins
+#   left as they are): python scripts/merge_locks.py --onto velocity.lock -o velocity.lock \
+#     windows-x64=win.lock.
 # Used by: maintainers, when a pin moves.
 scvelo==0.3.4
 scanpy==1.12.4

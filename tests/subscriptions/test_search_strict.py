@@ -13,7 +13,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
 import threading
 
 import pytest
@@ -34,7 +36,7 @@ DYING_HOOK = '''
 import json, os, signal, sys
 data = sys.stdin.read()
 if not json.loads(data or "{}").get("session_id", "").startswith("haskap-check-"):
-    os.kill(os.getpid(), signal.SIGKILL)
+    os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
 import io
 sys.stdin = io.StringIO(data)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -42,6 +44,18 @@ exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                "real_gate_hook.py")).read(), "real_gate_hook.py", "exec"),
      {"__name__": "__main__"})
 '''
+
+
+# Makes ``path`` read-only to the runtime's sandbox (``on``) or writable again. On
+# Windows chmod only marks a folder, so this user is refused writing there instead:
+# a program in the sandbox (an AppContainer) needs this user's access as well as its own.
+def _read_only(path, on: bool) -> None:
+    if os.name != "nt":
+        os.chmod(path, 0o500 if on else 0o700)
+        return
+    me = os.environ["USERNAME"]
+    subprocess.run(["icacls", str(path), *(("/deny", f"{me}:(W)") if on else ("/remove:d", me))],
+                   check=True, capture_output=True)
 
 
 # Returns a Codex standalone search call for one query.
@@ -98,7 +112,7 @@ def _searches(out) -> list[dict]:
 @needs_codex()
 def test_under_strict_limits_a_codex_hook_that_cannot_start_means_no_search_is_offered(
         codex, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(codex_runtime, "system_python", lambda: "/nonexistent/python3")
+    monkeypatch.setattr(codex_runtime, "system_python", lambda: os.path.abspath("/nonexistent/python3"))
     seen = _script(codex, [_web("haskap berry")])
     a = _server(codex, "s", strict=True)
     a.start()
@@ -120,7 +134,7 @@ def test_under_strict_limits_a_codex_hook_that_cannot_start_means_no_search_is_o
 # counted as unasked.
 @needs_codex()
 def test_without_strict_limits_the_same_hook_still_fails_open_as_before(codex, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(codex_runtime, "system_python", lambda: "/nonexistent/python3")
+    monkeypatch.setattr(codex_runtime, "system_python", lambda: os.path.abspath("/nonexistent/python3"))
     _script(codex, [_web("haskap berry")])
     a = _server(codex, "s", strict=False)
     a.start()
@@ -144,16 +158,16 @@ def test_under_strict_limits_a_codex_hook_failing_mid_session_stops_the_turn_and
         real = codex_runtime.GATE_HOOK
         hook_dir = codex["tmp"] / "hook"
         hook_dir.mkdir()
-        (hook_dir / "real_gate_hook.py").write_text(real.read_text())
+        (hook_dir / "real_gate_hook.py").write_text(real.read_text(encoding="utf-8"), encoding="utf-8")
         dying = hook_dir / "search_gate_hook.py"
-        dying.write_text(DYING_HOOK)
+        dying.write_text(DYING_HOOK, encoding="utf-8")
         monkeypatch.setattr(codex_runtime, "GATE_HOOK", dying)
 
         # Copies the real hook into the runtime's home beside the dying one.
         def patch(a):
             # The real hook beside the dying one, in the runtime's home.
             a.home.mkdir(parents=True, exist_ok=True)
-            (a.home / "real_gate_hook.py").write_text(real.read_text())
+            (a.home / "real_gate_hook.py").write_text(real.read_text(encoding="utf-8"), encoding="utf-8")
     else:
         monkeypatch.setattr(codex_runtime, "GATE_HOOK_TIMEOUT", 1)
         monkeypatch.setattr(codex_runtime.AppServer, "_gate", lambda self, here, stop: None)
@@ -181,14 +195,16 @@ def test_under_strict_limits_a_codex_hook_failing_mid_session_stops_the_turn_and
     finally:
         a.close()
     # The residual: that one search may have been sent (Haskap's interrupt
-    # races Codex's request: either may come first).
+    # races Codex's request: either may come first, and the request may reach the
+    # provider only after the turn ended).
     assert sent_first <= 1
     # The next turn: Codex was started again without search, the thread resumed.
     assert a.withdrawn.startswith("a search ran without asking")
     assert a.boundary["search_withdrawn"] == a.withdrawn
     assert a.boundary["web_search"] == "disabled"
     assert all("web" not in _offered(b) and not _hosted(b) for b in seen[before:])
-    assert len(codex["search"]) == sent_first, "no search after the withdrawal"
+    assert len(codex["search"]) <= 1 and "haskap jam" not in json.dumps(codex["search"]), \
+        "no search after the withdrawal"
     assert out2.status in ("completed", "failed")
 
 
@@ -206,7 +222,7 @@ def test_a_codex_hook_that_fails_on_its_own_error_blocks_the_search(codex):  # n
         def gate_dir(thread_id):
             here = real(thread_id)
             if here is not None:
-                os.chmod(here, 0o500)
+                _read_only(here, True)
             return here
 
         a._gate_dir = gate_dir
@@ -218,7 +234,7 @@ def test_a_codex_hook_that_fails_on_its_own_error_blocks_the_search(codex):  # n
         out = a.run_turn(tid, [{"type": "text", "text": "find it"}], output_schema=None,
                          timeout=120)
     finally:
-        os.chmod(a.home / codex_runtime.GATE_DIR / tid, 0o700)
+        _read_only(a.home / codex_runtime.GATE_DIR / tid, False)
         a.close()
     assert codex["search"] == [], "the hook's own error blocked the search"
     assert "search_gate_unasked" not in a.boundary
@@ -317,7 +333,7 @@ def test_under_strict_limits_a_kimi_hook_that_cannot_start_means_no_search(kimi,
     kimi.real()
     searched = _serve_kimi_search(kimi.world)
     kimi.sign_in()
-    monkeypatch.setattr(ks, "_system_python", lambda: "/nonexistent/python3")
+    monkeypatch.setattr(ks, "hook_python", lambda: os.path.abspath("/nonexistent/python3"))
     asked = _kimi_script(kimi)
     s = _kimi_session(strict=True)
     try:

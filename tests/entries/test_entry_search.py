@@ -100,7 +100,7 @@ def test_the_search_service_counts_caps_and_records_each_search(tmp_path, monkey
     assert first["query"] == "haskap cold hardiness" and first["entry_id"] == "gpt-researcher"
     assert first["results"][0]["url"] == "https://en.wikipedia.org/wiki/Haskap"
     assert first["grant_id"] == gid and first["usage"]["requests"] == 2
-    calls = [json.loads(ln) for ln in (runs / "proxy.jsonl").read_text().splitlines()]
+    calls = [json.loads(ln) for ln in (runs / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
     searched = [c for c in calls if c["route"] == search_service.PATH]
     assert [c["status"] for c in searched] == [200, 200, 429, 403, 400, 403]
     assert all(c["billing"] == "subscription" for c in searched)
@@ -308,7 +308,7 @@ def test_gpt_researcher_searches_through_haskap_and_its_plugin_posts_to_the_serv
     assert e.manifest.network.search == "haskap" and not e.manifest.network.hosted_search
     assert e.manifest.controls["search"] == "recorded"
     shim = Path(e.adapter_dir) / "shim"
-    eps = (shim / "haskap_gptr_retriever-1.0.dist-info" / "entry_points.txt").read_text()
+    eps = (shim / "haskap_gptr_retriever-1.0.dist-info" / "entry_points.txt").read_text(encoding="utf-8")
     assert "haskap = haskap_gptr_retriever:HaskapSearch" in eps
     spec = importlib.util.spec_from_file_location("haskap_gptr_retriever_t",
                                                   shim / "haskap_gptr_retriever.py")
@@ -327,7 +327,7 @@ def test_gpt_researcher_searches_through_haskap_and_its_plugin_posts_to_the_serv
     assert [g["url"] for g in got] == ["https://en.wikipedia.org/wiki/Haskap",
                                        "https://example.org/haskap"]
     assert "hardy to -46 C" in got[0]["raw_content"] and got[0]["href"] == got[0]["url"]
-    note = json.loads(notes.read_text().splitlines()[0])
+    note = json.loads(notes.read_text(encoding="utf-8").splitlines()[0])
     assert note["query"] == "haskap hardiness site:wikipedia.org" and len(note["results"]) == 2
     monkeypatch.delenv("HASKAP_SEARCH_TOKEN")
     assert mod.HaskapSearch("q").search() == []

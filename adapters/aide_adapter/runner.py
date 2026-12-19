@@ -50,6 +50,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import sys
@@ -233,7 +234,7 @@ def cuda_site(ctx) -> Path | None:
         print(f"its GPU layer could not be installed, so it runs on the CPU: {exc}",
               file=sys.stderr)
         return None
-    found = sorted(env.glob("lib/python3*/site-packages")) if env is not None else []
+    found = install.venv_site_packages(env) if env is not None else []
     return found[0] if len(found) == 1 else None
 
 
@@ -250,7 +251,7 @@ def _env(ctx, source: Path) -> dict[str, str]:
         "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
         "XDG_CACHE_HOME": str(ctx.scratch / "cache"),
         # Its program first, then its own source.
-        "PYTHONPATH": ":".join(str(p) for p in (HERE / "shim", cuda, source) if p),
+        "PYTHONPATH": os.pathsep.join(str(p) for p in (HERE / "shim", cuda, source) if p),
         # Plots its scripts make are written, never shown.
         "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(ctx.scratch / "matplotlib"),
         # Both its clients at the proxy, with the grant token (never a key).
@@ -258,6 +259,13 @@ def _env(ctx, source: Path) -> dict[str, str]:
         "ANTHROPIC_BASE_URL": base, "ANTHROPIC_API_KEY": ctx.proxy_token,
         "DO_NOT_TRACK": "1",
     }
+
+
+# Returns: Its environment's interpreter (venv/bin/python; on Windows venv\Scripts\python.exe).
+def _python(ctx) -> Path:
+    from harness.entries import install
+
+    return install.venv_python(ctx.install_dir / "venv")
 
 
 # Returns: What its launch reads (read-only): its installation, source, shim and interpreter.
@@ -289,7 +297,7 @@ class _Runner:
         data = data_dir(ctx)
         desc_file = ctx.scratch / "task.md"
         desc_file.write_text(desc + "\n", encoding="utf-8")
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        python = _python(ctx)
         options = [
             f"data_dir={data}", f"desc_file={desc_file}",
             f"log_dir={ctx.outputs_dir}", f"workspace_dir={ctx.scratch / 'workspaces'}",
@@ -341,7 +349,7 @@ class _Runner:
             *option_models,
             *config,
         ]
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        python = _python(ctx)
         argv = (str(python), "-m", "haskap_aide_run", "--webui", str(app), "--", *options)
         env = {
             **_env(ctx, root),

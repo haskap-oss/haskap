@@ -91,8 +91,42 @@ test('Windows refuses a temporary folder whose name a command script cannot carr
   await assert.rejects(signin.openTerminal({platform:'win32',backend:'docker',tmpdir:tmp,spawnFn:fakeSpawn([])}),/characters/);
  }finally{fs.rmSync(path.dirname(tmp),{recursive:true,force:true});}
 });
+const NATIVE_PYTHON={command:'C:\\Program Files\\Haskap\\resources\\runtime\\python\\python.exe',prefix:['-B'],bundled:true};
+const NATIVE_ROOT='C:\\Program Files\\Haskap\\resources\\Haskap',NATIVE_DATA='C:\\Users\\Ada Lovelace\\AppData\\Roaming\\Haskap\\backend-data';
+test('native Windows opens a console on its launcher\'s --claude-signin: bundled Python, the local API\'s folders and environment',async()=>{
+ const tmp=scratch(),log=[];try{
+  assert.equal(signin.available('win32','native-windows'),true);
+  const result=await signin.openTerminal({platform:'win32',backend:'native-windows',tmpdir:tmp,root:NATIVE_ROOT,dataHome:NATIVE_DATA,windowsPython:()=>NATIVE_PYTHON,spawnFn:fakeSpawn(log)});
+  assert.equal(result.kind,'windows');assert(result.file.endsWith('Claude sign-in.cmd'));
+  assert.equal(log[0].command,'cmd.exe');assert.equal(log[0].options.shell,false);assert.equal(log[0].options.windowsVerbatimArguments,true);
+  assert.deepEqual(log[0].args,['/d','/s','/c','start "" "'+result.file+'"']);
+  // The console gets the local API's allowlisted environment (local_backend.cjs backendEnvironment), never the app's own secrets.
+  const env=log[0].options.env;assert(env&&env.PYTHONDONTWRITEBYTECODE==='1');
+  assert(!Object.keys(env).some(key=>/^(ANTHROPIC_|CLAUDE_CODE_OAUTH|HASKAP_)/i.test(key)));
+  const lines=fs.readFileSync(result.file,'utf8').split('\r\n');
+  const launcher=NATIVE_ROOT+'\\desktop\\native-windows\\runtime\\launcher.py';
+  const command=['"'+NATIVE_PYTHON.command+'"','"-B"','"-I"','"-B"','"'+launcher+'"','"--claude-signin"','"--source-root"','"'+NATIVE_ROOT+'"','"--data-root"','"'+NATIVE_DATA+'"'].join(' ');
+  assert.equal(lines.filter(line=>line===command).length,1);
+  assert(fs.existsSync(path.join(root,'desktop','native-windows','runtime','launcher.py')));
+  assert(!lines.some(line=>/docker/i.test(line)));
+  assert.equal(lines.at(-2),'(goto) 2>nul & rmdir /s /q "%~dp0."');assert(lines.includes('pause'));
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
+test('native Windows sign-in refuses a missing runtime identity and folders a command script cannot carry, leaving nothing',async()=>{
+ const tmp=scratch();try{
+  for(const [rootPath,dataPath,said] of [[null,NATIVE_DATA,/Start Haskap first/],[NATIVE_ROOT,null,/Start Haskap first/],['relative\\Haskap',NATIVE_DATA,/Start Haskap first/],
+    [NATIVE_ROOT,'C:\\Users\\a&b\\backend-data',/cannot carry safely/],['C:\\100%\\Haskap',NATIVE_DATA,/cannot carry safely/],[NATIVE_ROOT,'C:\\Users\\x\\',/cannot carry safely/]]){
+   const log=[];
+   await assert.rejects(signin.openTerminal({platform:'win32',backend:'native-windows',tmpdir:tmp,root:rootPath,dataHome:dataPath,windowsPython:()=>NATIVE_PYTHON,spawnFn:fakeSpawn(log)}),said);
+   assert.deepEqual(log,[]);assert.deepEqual(fs.readdirSync(tmp),[]);
+  }
+  // A Python the manifest check refused is said as it is, and nothing is opened.
+  await assert.rejects(signin.openTerminal({platform:'win32',backend:'native-windows',tmpdir:tmp,root:NATIVE_ROOT,dataHome:NATIVE_DATA,windowsPython:()=>{throw Error('no bundled Windows Python runtime');},spawnFn:fakeSpawn([])}),/no bundled Windows Python/);
+  assert.deepEqual(fs.readdirSync(tmp),[]);
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
 test('other hosts are unchanged: no item, and opening is refused',async()=>{
- for(const [platform,backend] of [['linux','docker'],['darwin','docker'],['win32','native'],['win32','native-windows']]){
+ for(const [platform,backend] of [['linux','docker'],['darwin','docker'],['win32','native'],['linux','native-windows'],['darwin','native-windows']]){
   assert.equal(signin.available(platform,backend),false);await assert.rejects(signin.openTerminal({platform,backend,spawnFn:fakeSpawn([])}),/not available/);
  }
 });

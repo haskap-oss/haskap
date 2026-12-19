@@ -164,7 +164,6 @@
  "First start": "पहली शुरुआत",
  "Startup output": "स्टार्टअप आउटपुट",
  "First start may download runtime dependencies and tools. An internet connection is required for those downloads.": "पहली शुरुआत में रनटाइम डिपेंडेंसी और टूल डाउनलोड हो सकते हैं। उन डाउनलोड के लिए इंटरनेट कनेक्शन ज़रूरी है।",
- "Python downloads ↗": "Python डाउनलोड ↗",
  "No startup output yet. Output and errors will appear here when Haskap starts.": "अभी कोई स्टार्टअप आउटपुट नहीं है। Haskap शुरू होने पर आउटपुट और त्रुटियाँ यहाँ दिखेंगी।",
  "Haskap checks your installation before stopping its backend. If the check fails, the app stays open and nothing is removed. For supported installations, removal runs here without a download or terminal; the app then closes and writes a removal receipt to your home folder.": "Haskap अपना बैकएंड रोकने से पहले आपका इंस्टॉलेशन जाँचता है। अगर जाँच विफल होती है, तो ऐप खुला रहता है और कुछ नहीं हटता। समर्थित इंस्टॉलेशन के लिए हटाना यहीं होता है, बिना डाउनलोड या टर्मिनल के; फिर ऐप बंद हो जाता है और आपके होम फ़ोल्डर में हटाने की रसीद लिखता है।",
  "Removes the application and its selected staged source copies. Your conversations, settings and credentials are kept.": "ऐप्लिकेशन और उसकी चुनी गई स्टेज की हुई सोर्स कॉपियाँ हटाता है। आपकी बातचीत, सेटिंग्स और क्रेडेंशियल रखे जाते हैं।",
@@ -266,5 +265,13 @@
  "Also install the Experiments: Crews and voice calls (about {size})": "प्रयोग भी इंस्टॉल करें: क्रू और वॉइस कॉल (लगभग {size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "भरोसेमंद लोगों के साथ काम करना, हर कोई अपने Haskap पर, और ग्रुप चैट में वॉइस कॉल। ये अभी तैयार हो रहे हैं। आप इन्हें बाद में सेटिंग्स, सिस्टम में जोड़ सकते हैं।",
  "Experiments: Crews and voice calls": "प्रयोग: क्रू और वॉइस कॉल",
- "An open-source software factory": "एक ओपन-सोर्स सॉफ़्टवेयर फ़ैक्टरी"
+ "An open-source software factory": "एक ओपन-सोर्स सॉफ़्टवेयर फ़ैक्टरी",
+ "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (संस्करण 1809) या उसके बाद का, या Windows 11। एडमिनिस्ट्रेटर अधिकारों की ज़रूरत नहीं है।",
+ "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64, या Windows 11 के साथ ARM64। मेल खाता Haskap पैकेज इंस्टॉल करें।",
+ "Git": "Git",
+ "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win)। हर रन आपके प्रोजेक्ट की git कॉपी में काम करता है।",
+ "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "एजेंट Windows के अपने सैंडबॉक्स (जॉब ऑब्जेक्ट में एक AppContainer) में चलते हैं, बिना Docker, WSL या वर्चुअल मशीन के। हर स्टार्ट पर सैंडबॉक्स की जाँच होती है; अगर कोई जाँच विफल होती है, तो एजेंट कमांड बंद कर दी जाती हैं और चैट उपलब्ध रहती है।",
+ "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Haskap के फ़ोल्डरों में ऐसे अक्षर हैं जिन्हें कमांड स्क्रिप्ट सुरक्षित रूप से नहीं ले जा सकती, इसलिए साइन-इन टर्मिनल नहीं खोला गया।",
+ "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "इस Haskap बिल्ड में Windows के लिए Python रनटाइम शामिल नहीं है। नेटिव Windows के लिए पैकेज किया हुआ Haskap ऐप चाहिए। कुछ भी शुरू नहीं किया गया।",
+ "The temporary folder name has characters a command script cannot carry safely.": "अस्थायी फ़ोल्डर के नाम में ऐसे अक्षर हैं जिन्हें कमांड स्क्रिप्ट सुरक्षित रूप से नहीं ले जा सकती।"
 }

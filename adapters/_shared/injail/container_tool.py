@@ -107,8 +107,10 @@ def run(path: str, image: str, argv: list[str], cwd: str, env: dict[str, str]) -
         remove()
         sys.exit(128 + signum)
 
-    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(sig, stop)
+    # (Windows has no SIGHUP; its console's Ctrl+Break is SIGBREAK there.)
+    for name in ("SIGTERM", "SIGINT", "SIGHUP", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), stop)
     try:
         _ok(*_call(path, "POST", f"/containers/{cid}/start"), "the container could not start")
         ex = _ok(*_call(path, "POST", f"/containers/{cid}/exec", {

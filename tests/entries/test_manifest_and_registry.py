@@ -18,7 +18,7 @@ import pytest
 import yaml
 
 from harness.entries import manifest, registry, support, upstream
-from tests.support import sources
+from tests.support import no_windows_build, sources
 
 COMMIT = "a" * 40
 
@@ -159,12 +159,12 @@ def _checkout(tmp_path, data=None, listed=("echo-agent",)):
     data = data or _m()
     adapters = tmp_path / "adapters"
     (adapters / "echo_agent_adapter").mkdir(parents=True)
-    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": list(listed)}))
-    (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data))
+    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": list(listed)}), encoding="utf-8")
+    (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
     src = tmp_path / "catalog_upstream" / "echo-agent"
     (src / "pkg").mkdir(parents=True)
-    (src / "pkg" / "main.py").write_text("print('echo')\n")
-    (src / "LICENSE").write_text("MIT\n")
+    (src / "pkg" / "main.py").write_text("print('echo')\n", encoding="utf-8")
+    (src / "LICENSE").write_text("MIT\n", encoding="utf-8")
     upstream.write_record(src, repo=BASE["upstream"]["repo"], commit=COMMIT, tag="v1.0.0",
                           licence="MIT", imported="2026-11-13")
     return src
@@ -208,7 +208,7 @@ def test_a_listed_entry_without_a_shelf_is_refused(tmp_path):
     with pytest.raises(ValueError, match="names its catalog shelf"):
         registry.entries(tmp_path)
     # The same adapter, not listed, still loads when asked for by its id.
-    (tmp_path / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": []}))
+    (tmp_path / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": []}), encoding="utf-8")
     assert registry.load_one("echo-agent", tmp_path).manifest.shelf is None
 
 
@@ -250,26 +250,31 @@ def test_a_pinned_commit_the_upstream_folder_does_not_hold_is_refused(tmp_path):
 def test_any_edit_to_the_upstream_copy_is_found(tmp_path):
     src = _checkout(tmp_path)
     e = registry.entries(tmp_path)["echo-agent"]
-    (src / "pkg" / "main.py").write_text("print('patched')\n")
+    (src / "pkg" / "main.py").write_text("print('patched')\n", encoding="utf-8")
     assert "changed since it was imported" in e.source_refusal()
 
 
 def test_a_new_file_or_a_mode_change_is_found_too(tmp_path):
     src = _checkout(tmp_path)
     e = registry.entries(tmp_path)["echo-agent"]
-    os.chmod(src / "pkg" / "main.py", 0o755)
-    assert "changed" in e.source_refusal()
-    os.chmod(src / "pkg" / "main.py", 0o644)
+    if sys.platform != "win32":
+        # (Windows has no executable bit: there a file's mode is git's, kept in
+        # upstream.MODES when the source is fetched, not the file's own.)
+        os.chmod(src / "pkg" / "main.py", 0o755)
+        assert "changed" in e.source_refusal()
+        os.chmod(src / "pkg" / "main.py", 0o644)
     assert e.source_refusal() == ""
-    (src / "extra.py").write_text("x = 1\n")
+    (src / "extra.py").write_text("x = 1\n", encoding="utf-8")
     assert "changed" in e.source_refusal()
 
 
 def test_support_matrix_names_every_missing_piece():
     m = manifest.EntryManifest.model_validate(_m())
-    assert support.refusal(m, "api_key") == ""
+    # (On Windows, which it names no build for, each is refused for that alone.)
+    here = no_windows_build.refusal(m)
+    assert support.refusal(m, "api_key") == here
     # A local model is a connection Haskap has now (harness.providers.local_models).
-    assert support.refusal(m, "local") == ""
+    assert support.refusal(m, "local") == here
     assert "machine" in support.refusal(m, "api_key", "machine")
     # A connection its manifest does not route is refused, named.
     closed = manifest.EntryManifest.model_validate(_m(models__connections__local="unsupported"))
@@ -296,6 +301,20 @@ def test_support_reports_a_sandbox_need_this_computer_cannot_give(monkeypatch):
         assert "this Mac's Linux VM" in support.refusal(m, "api_key")
         monkeypatch.setattr(local_vm, "state", lambda: {"ready": True})
         assert support.refusal(m, "api_key") == ""
+        return
+    if sys.platform == "win32":
+        # Windows gives a display (a desktop of the launch's own, display.WindowsDesktop) and
+        # no GPU (needs.WINDOWS_REFUSALS), asked of a stand-in for a PC this entry has a build
+        # for and whose sandbox works.
+        from harness.entries import install, needs
+        from harness.runtime import windows_jail
+
+        monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
+        monkeypatch.setattr(windows_jail, "problem", lambda: "")
+        assert needs.windows_problem("display") == ""
+        assert support.refusal(m, "api_key") == ""
+        gpu = manifest.EntryManifest.model_validate(_m(sandbox={"needs": ["gpu"]}))
+        assert needs.windows_problem("gpu") in support.refusal(gpu, "api_key")
         return
     monkeypatch.setattr(display, "problem", lambda: "needs Xvfb, which is not installed")
     assert "Xvfb" in support.refusal(m, "api_key")
@@ -352,3 +371,34 @@ def test_a_node_build_is_inside_its_source_and_installation_and_names_what_it_ma
             NodeBuild(**{**ok, **bad})
     with pytest.raises(ValidationError, match="pip-venv only"):
         Install(method="npm-ci", lockfile="package-lock.json", node_builds=[ok])
+
+
+# install.platform_method: an entry installed otherwise on some platforms (MLT: nothing on
+# Linux, where its programs run on a container image; a release on Windows) is read with this
+# platform's method as its method, every platform named; its release names only platforms
+# installed as one; an unknown platform is refused.
+def test_an_install_may_name_its_method_per_platform(monkeypatch):
+    from pydantic import ValidationError
+
+    from harness.entries.manifest import Install
+
+    zip_ = {"url": "https://a.example/x.zip", "sha256": "0" * 64, "unpack": "zip"}
+    doc = {"method": "none", "platform_method": {"windows-x64": "release"},
+           "release": {"windows-x64": zip_}, "program": "x.exe"}
+    monkeypatch.setattr(manifest, "_platform_key", lambda: "linux-x64")
+    here = Install.model_validate(doc)
+    assert here.method == "none" and here.method_on("windows-x64") == "release"
+    assert here.platform_method == {**{p: "none" for p in manifest.PLATFORMS},
+                                    "windows-x64": "release"}
+    monkeypatch.setattr(manifest, "_platform_key", lambda: "windows-x64")
+    assert Install.model_validate(doc).method == "release"
+    # Read again (a manifest's view is made once from its file, never from a view).
+    assert Install.model_validate(Install.model_validate(doc).model_dump()).method == "release"
+    with pytest.raises(ValidationError, match="not installed as a release"):
+        Install.model_validate({**doc, "release": {"windows-x64": zip_, "linux-x64": zip_}})
+    with pytest.raises(ValidationError, match="unknown platforms"):
+        Install.model_validate({**doc, "platform_method": {"plan9-x64": "release"}})
+    # Without it, a release's downloads are still for install.method release only.
+    with pytest.raises(ValidationError, match="release only"):
+        Install.model_validate({k: v for k, v in doc.items() if k != "platform_method"})
+    assert Install(method="npm-ci", lockfile="package-lock.json").platform_method == {}

@@ -100,7 +100,7 @@ def test_a_save_keeps_the_saved_values_under_the_environment(monkeypatch):
     # Retired keys (the old search limit and choices) are kept as they were, too.
     doc.update(limit_per_run=15, strict=True, profiles={"research": "off"})
     doc["kept_by_another_version"] = {"x": 1}
-    (paths.config_dir() / ss.NAME).write_text(json.dumps(doc))
+    (paths.config_dir() / ss.NAME).write_text(json.dumps(doc), encoding="utf-8")
     _hand_in(monkeypatch)
     assert ss.save({"paid_enabled": False})["ok"]
     assert cs.save_profile("builder", "auto")["ok"]
@@ -204,7 +204,7 @@ def test_concurrent_saves_from_two_processes_keep_both(monkeypatch):
 def test_a_damaged_saved_value_is_kept_as_it_was_by_an_unrelated_save(monkeypatch):
     (paths.config_dir()).mkdir(parents=True, exist_ok=True)
     (paths.config_dir() / ss.NAME).write_text(json.dumps(
-        {"version": 1, "enabled": "yes", "profiles": {"research": "sometimes"}}))
+        {"version": 1, "enabled": "yes", "profiles": {"research": "sometimes"}}), encoding="utf-8")
     _hand_in(monkeypatch)
     assert ss.save({"paid_enabled": True})["ok"]
     assert _fields(ss.NAME) == {"enabled": "yes", "paid": {"enabled": True},

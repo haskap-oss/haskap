@@ -73,7 +73,7 @@ PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
 ]
 
 # The files written for this index: every test in them is part of it.
-NEW_FILES = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "tests" / "journeys").glob("test_prelive_*.py")
+NEW_FILES = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "tests" / "journeys").glob("test_prelive_*.py")
                    if p.name != "test_prelive_index.py")
 
 # The pinned runtimes the set needs on this computer; --check reports a missing one.

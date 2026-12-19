@@ -19,14 +19,19 @@ import json
 import os
 import socket
 import struct
+import sys
 import tarfile
 from pathlib import Path
 
 import pytest
 
-from harness.runtime import container, container_engine, memory_limit
+from adapters._shared.injail import unix_client
+from harness.runtime import container, container_engine, memory_limit, winsock_unix
 from tests.entries.test_needs_jailed import _bash_layer
 from tests.entries.test_sandbox_needs import _digest, _FakeRegistry
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason=(
+    "Haskap's container engine runs each container in a bubblewrap jail, on Linux only"))
 
 # ------------------------------------------------------------------ a raw docker-py-ish client
 
@@ -35,8 +40,7 @@ class _Client:
         self.path = str(path)
 
     def _req(self, method: str, route: str, body: bytes = b"", ctype="application/json"):
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.connect(self.path)
+        s = unix_client.connect(self.path)
         head = f"{method} /v1.44{route} HTTP/1.1\r\nHost: docker\r\n"
         if body:
             head += f"Content-Type: {ctype}\r\nContent-Length: {len(body)}\r\n"
@@ -222,9 +226,7 @@ def test_a_container_is_a_haskap_sandbox_through_the_docker_socket(tmp_path, mon
 # Sends raw bytes to the engine and returns the response status line, reading
 # only until the head ends (a refusal must not wait for a body never sent).
 def _raw_status(path: Path, raw: bytes, *, half_close: bool = False) -> bytes:
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(10)
-    s.connect(str(path))
+    s = winsock_unix.connect(str(path), timeout=10)
     with s:
         s.sendall(raw)
         if half_close:

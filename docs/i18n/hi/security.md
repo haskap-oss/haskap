@@ -58,7 +58,7 @@ Google की apt repository से आता है, जिसकी signing ke
 Code, Codex और बाक़ी) का हर turn, हर saved एजेंट का turn और किसी entry से निकाला गया हर एजेंट
 अपनी अलग jail में चलता है, जिसे रन का entry broker शुरू करता है
 (`harness/entries/broker.py`, `harness/runtime/jail.py`)। Linux पर jail bubblewrap है; macOS
-पर एक deny-by-default Seatbelt policy; Windows पर (experimental, default रूप से बंद) एक job
+पर एक deny-by-default Seatbelt policy; Windows पर (experimental) एक job
 object के अंदर एक AppContainer। Haskap के अपने एजेंट (planner और बातचीत के guests) अपने plan
 का client उसके अपने bubblewrap sandbox में चलाते हैं, सिर्फ़ Haskap के tools के साथ। जहाँ jail
 नहीं बन पाती, वहाँ कुछ भी शुरू नहीं होता। देखें [Sandbox](#sandbox)।
@@ -589,7 +589,7 @@ containers, GPU, public web या interception की ज़रूरत है
 Linux VM में चलती है। Apple ने `sandbox-exec` को deprecate कर दिया है; Haskap startup पर इसे test
 करता है और इसके बिना commands चलाने से मना कर देता है ([macos.md](../../install/macos.md))।
 
-Windows: experimental, default रूप से बंद, और अभी किसी असली Windows PC पर verify नहीं किया गया
+Windows: experimental; एक Windows 11 PC (x64) पर चलाया गया है, Windows 10 या Windows on Arm पर अभी नहीं
 ([windows.md](../../install/windows.md))।
 
 कमज़ोर confinement के साथ चलाने के बजाय अस्वीकार किए जाते हैं:

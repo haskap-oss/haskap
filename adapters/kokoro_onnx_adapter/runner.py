@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
 import wave
 from pathlib import Path
@@ -71,7 +72,7 @@ def cuda_site(ctx) -> Path | None:
         print(f"its GPU layer could not be installed, so it runs on the CPU: {exc}",
               file=sys.stderr)
         return None
-    found = sorted(env.glob("lib/python3*/site-packages")) if env is not None else []
+    found = install.venv_site_packages(env) if env is not None else []
     return found[0] if len(found) == 1 else None
 
 
@@ -197,7 +198,9 @@ class _Runner:
         model, zh_model = precision_for(ctx, text)
         site = cuda_site(ctx)
         gpu = site is not None
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        from harness.entries import install
+
+        python = install.venv_python(ctx.install_dir / "venv")
         argv = (str(python), "-m", "haskap_kokoro_speak", "--text-file", str(given),
                 "--model", str(model or pinned_files.path_of(ctx.entry, ctx.install_dir, MODEL)),
                 "--voices", str(pinned_files.path_of(ctx.entry, ctx.install_dir, VOICES)),
@@ -228,10 +231,8 @@ class _Runner:
             # as kokoro-onnx[gpu] does: CUDA first, the CPU for the rest. The speak program
             # loads the layer's CUDA and cuDNN libraries first (--cuda: onnxruntime's
             # preload_dlls, how its cuda and cudnn extras are used).
-            env["PYTHONPATH"] = f"{HERE / 'shim'}:{site}"
+            env["PYTHONPATH"] = os.pathsep.join([str(HERE / "shim"), str(site)])
             del env["ONNX_PROVIDER"]
-        from harness.entries import install
-
         interpreter = install.interpreter_root(ctx.install_dir)
         ro = [ctx.install_dir, HERE / "shim", *((interpreter,) if interpreter else ()),
               *((Path(texts),) if texts is not None else ()),

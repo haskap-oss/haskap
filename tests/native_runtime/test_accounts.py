@@ -4,10 +4,17 @@ from __future__ import annotations
 import importlib.util
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
+
+# Mac or Linux only: Windows has none of it.
+pytestmark = pytest.mark.skipif(sys.platform == "win32",
+                                reason="the native Mac app's account discovery (desktop/native-macos), with POSIX paths")
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("native_accounts", ROOT / "desktop/native-macos/runtime/accounts.py")
@@ -53,7 +60,7 @@ class NativeAccountsTests(unittest.TestCase):
             home = Path(temp)
             binary = home / ".local/bin/claude"
             binary.parent.mkdir(parents=True)
-            binary.write_text("official fixture")
+            binary.write_text("official fixture", encoding="utf-8")
             binary.chmod(0o700)
             self.assertEqual(accounts.executable("claude-code", home=home), binary)
             self.assertIsNone(accounts.executable("unexpected", home=home))

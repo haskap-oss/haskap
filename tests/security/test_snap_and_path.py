@@ -81,7 +81,7 @@ def _on_snap_host() -> dict:
                            "--", sys.executable, "-c", ON_SNAP_HOST, str(ROOT), str(out)],
                           cwd=ROOT, capture_output=True, text=True, timeout=600, check=False)
     assert proc.returncode == 0 and out.is_file(), (proc.stdout[-3000:], proc.stderr[-3000:])
-    return json.loads(out.read_text())
+    return json.loads(out.read_text(encoding="utf-8"))
 
 
 # Boundary: snaps and PATH, on the planted snap host. git as a snap is refused

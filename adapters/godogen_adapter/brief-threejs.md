@@ -22,16 +22,25 @@ read its `SKILL.md` there and follow it when the runtime says to use asset-gen):
 
 It writes `CLAUDE.md` (`AGENTS.md` with `--agent codex`: godogen's runtime; follow it whichever
 agent you are) and `threejs.md` (the three.js guide) here. Read both, then follow them for the task.
-Its warning about `.godogen_assets` is expected. When `$GODOGEN_ASSETS` is set, this run has
+Its warning about `.godogen_assets` is expected.
+<!-- not windows -->
+When `$GODOGEN_ASSETS` is set, this run has
 godogen_assets' local generators (below): record its checkout first, as godogen's
 setup.md says, in a copy of godogen (its source here is read-only), and publish from
 that copy instead:
 
     cp -r {source} /tmp/godogen && echo "$GODOGEN_ASSETS" > /tmp/godogen/.godogen_assets
     bash /tmp/godogen/publish.sh --engine threejs --agent claude --out .
+<!-- /not windows -->
 
 ## 2. What this sandbox has, and what it does not
 
+<!-- windows -->
+- **Your shell.** On this Windows computer `bash` on your PATH is a POSIX shell (BusyBox's),
+  with `timeout`, `mkdir -p`, `cp`, `rsync` and the rest godogen's commands use: run
+  publish.sh and every shell command of the guide in it (`bash -c '<command>'` from
+  PowerShell). Paths are written with `/` (`C:/...`), which every program here reads.
+<!-- /windows -->
 - **Node.js 24.21.0**: `node`, `npm`, `npx`. Packages (three.js, Vite, TypeScript,
   playwright-core and anything the game uses) install from npm's registry at build time; the
   rest of the network is closed. Use only open-source packages.
@@ -46,6 +55,7 @@ that copy instead:
   here (SwiftShader): that is expected, keep scenes modest. Serve the game on 127.0.0.1 (the
   dev server or `npx vite preview --host 127.0.0.1`) while you capture, and stop it after.
   Nobody watches a dev server here: do not leave one running.
+<!-- not windows -->
 - **Asset generation (godogen's asset-gen skill).** It is published with the runtime.
   Without `$GODOGEN_ASSETS` it runs here as upstream sets it up without a godogen_assets
   checkout: the paid APIs. With it (the person said yes to godogen_assets here),
@@ -72,6 +82,12 @@ that copy instead:
   `qwen-image info` lists no prequantized model, run its one-time quantization
   (image/setup.sh's last step, several minutes, kept for later runs):
   `"$GODOGEN_ASSETS/image/.venv/bin/python" "$GODOGEN_ASSETS/image/quantize.py"`.
+<!-- /not windows -->
+<!-- windows -->
+- **Asset generation (godogen's asset-gen skill).** It is published with the runtime and runs
+  here as upstream sets it up without a godogen_assets checkout: the paid APIs
+  (godogen_assets' local generators are Linux's alone).
+<!-- /windows -->
   Its Python (xai-sdk, google-genai, rembg, pymatting) is the `python3` on your PATH,
   rembg's model is already installed, and `ffmpeg`, `ffprobe`, `magick` and `tripo` are on your PATH. Gemini
   images, TTS and Lyria go through Haskap's Gemini route on the person's Gemini API key

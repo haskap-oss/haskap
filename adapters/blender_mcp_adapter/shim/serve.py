@@ -34,7 +34,9 @@ import time
 from pathlib import Path
 
 PORT = 9876
-START_TIMEOUT = 60.0
+# (On Windows longer: Blender's first start in a fresh sandbox reads its 1.3 GB as the virus
+# scanner looks at each file.)
+START_TIMEOUT = 180.0 if sys.platform == "win32" else 60.0
 # The pack's accounts file under the host's home (manifest pack.accounts_env).
 ACCOUNTS_FILE = ".blender-mcp/accounts.env"
 # Each service's scene switch in the add-on, and the variables of the person's account that
@@ -69,7 +71,16 @@ PREMIUM = ("blendermcp_use_meshy", "blendermcp_use_hyper3d", "blendermcp_use_hun
 # Loads the add-on from its file under the name it is installed by, registers it, and turns
 # on its Poly Haven setting in every scene; its own timer then starts the bridge once
 # Blender's window is up (its auto-start default).
-LOAD = ("import importlib.util as u, sys, bpy; "
+# On Windows, first: Blender's own Python making a private folder (os.mkdir with mode 0o700,
+# as tempfile.mkdtemp does for the add-on's downloads) with the access list it inherits, as
+# Haskap's jail does for every Python it starts (harness.entries.install.JAIL_HOOK_LINE).
+# Since 3.12.4 such a folder gets an access list of its own, naming only the user, which the
+# jail's AppContainer may then not open.
+WINDOWS_MKDIR = ("import os; _mkdir = os.mkdir; "
+                 "os.mkdir = lambda path, mode=0o777, *, dir_fd=None: _mkdir("
+                 "path, 0o777 if mode == 0o700 else mode, dir_fd=dir_fd); ")
+LOAD = ((WINDOWS_MKDIR if sys.platform == "win32" else "")
+        + "import importlib.util as u, sys, bpy; "
         "s = u.spec_from_file_location('blender_mcp_addon', "
         "{path!r}); m = u.module_from_spec(s); sys.modules['blender_mcp_addon'] = m; "
         "s.loader.exec_module(m); m.register(); "

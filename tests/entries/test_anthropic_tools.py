@@ -6,8 +6,9 @@
 #   pinned Claude Code started with Haskap's controls (no person's or project's settings, its
 #   tools by name, web search and fetch off, Haskap's command hook), on the route's grant and
 #   never the host's sign-in, offered the project's commands as a plugin of copies, taking only
-#   the arguments skill-creator passes, never starting another; and the broker binding it in
-#   for a pack that names it.
+#   the arguments skill-creator passes, never starting another (on Windows with its PowerShell
+#   tool and the hook line the broker gives it, its grant kept from what it starts); and the
+#   broker binding it in for a pack that names it.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -24,6 +26,12 @@ from harness.entries import run as entry_run
 from harness.paths import harness_root
 
 WRAPPER = harness_root() / "adapters" / "_shared" / "injail" / "nested_claude.py"
+WINDOWS = sys.platform == "win32"
+# The interpreter a jail starts the wrapper with: its system Python; on Windows Haskap's own.
+PYTHON = (getattr(sys, "_base_executable", None) or sys.executable) if WINDOWS \
+    else "/usr/bin/python3"
+# On Windows, the hook line the broker gives it (HASKAP_NESTED_HOOK), as a stand-in.
+HOOK = "& { 'haskap-hook' }"
 
 
 def test_its_route_and_client_are_declared():
@@ -64,12 +72,28 @@ def test_on_the_claude_plan_the_route_is_answered_by_the_plans_own_client():
 
 
 def _fake_claude(tmp_path: Path) -> Path:
+    # (With its plugin folder's files, read while it runs: the wrapper removes its folder
+    # once the program it started has ended, as it does on Windows.)
+    source = ("import json, os, sys\n"
+              "a = sys.argv[1:]\n"
+              "d = a[a.index('--plugin-dir') + 1] if '--plugin-dir' in a else ''\n"
+              "files = {os.path.relpath(os.path.join(r, f), d).replace(os.sep, '/'):\n"
+              "         open(os.path.join(r, f), encoding='utf-8').read()\n"
+              "         for r, _, fs in os.walk(d) for f in fs} if d else {}\n"
+              "print(json.dumps({'argv': a, 'env': dict(os.environ), 'plugin': files}))\n")
+    if WINDOWS:
+        # (A program there: Windows starts only an .exe.)
+        from harness.runtime import windows_launcher
+
+        fake = tmp_path / "bin" / "claude-binary.exe"
+        if not fake.is_file():
+            windows_launcher.write_program(fake, PYTHON, source)
+        return fake
     fake = tmp_path / "bin" / "claude-binary"
     if fake.is_file():
         return fake
     fake.parent.mkdir()
-    fake.write_text("#!/usr/bin/python3 -I\nimport json, os, sys\n"
-                    "print(json.dumps({'argv': sys.argv[1:], 'env': dict(os.environ)}))\n")
+    fake.write_text("#!/usr/bin/python3 -I\n" + source, encoding="utf-8")
     fake.chmod(0o755)
     return fake
 
@@ -82,8 +106,10 @@ def _wrap(tmp_path: Path, args: list[str], cwd: Path, **env) -> subprocess.Compl
             "HASKAP_NESTED_CLAUDE_ENV": json.dumps({"DISABLE_AUTOUPDATER": "1"}),
             "SKILLS_ANTHROPIC_BASE_URL": "http://127.0.0.1:18080",
             "SKILLS_ANTHROPIC_API_KEY": "hx-grant", "CLAUDE_CODE_OAUTH_TOKEN": "must-not-pass",
-            "HTTPS_PROXY": "http://127.0.0.1:18080", "HASKAP_RISK_SOCKET": "/run/x.sock"}
-    return subprocess.run(["/usr/bin/python3", "-I", str(WRAPPER), *args], cwd=cwd,
+            "HTTPS_PROXY": "http://127.0.0.1:18080", "HASKAP_RISK_SOCKET": "/run/x.sock",
+            **({"SYSTEMROOT": os.environ["SYSTEMROOT"], "HASKAP_NESTED_HOOK": HOOK}
+               if WINDOWS else {})}
+    return subprocess.run([PYTHON, "-I", str(WRAPPER), *args], cwd=cwd,
                           capture_output=True, text=True, timeout=30, check=False,
                           env={**base, **env})
 
@@ -91,8 +117,8 @@ def _wrap(tmp_path: Path, args: list[str], cwd: Path, **env) -> subprocess.Compl
 def test_nested_claude_runs_the_pinned_claude_code_under_haskaps_controls(tmp_path):
     project = tmp_path / "proj"
     (project / ".claude" / "commands").mkdir(parents=True)
-    (project / ".claude" / "commands" / "pdf-skill-1234.md").write_text("---\ndescription: x\n---\n")
-    (project / ".claude" / "settings.json").write_text('{"hooks": {"Stop": []}}')
+    (project / ".claude" / "commands" / "pdf-skill-1234.md").write_text("---\ndescription: x\n---\n", encoding="utf-8")
+    (project / ".claude" / "settings.json").write_text('{"hooks": {"Stop": []}}', encoding="utf-8")
     r = _wrap(tmp_path, ["-p", "make a pdf", "--output-format", "stream-json", "--verbose",
                          "--include-partial-messages", "--model", "claude-sonnet-5-5"], project)
     assert r.returncode == 0, r.stderr
@@ -107,13 +133,25 @@ def test_nested_claude_runs_the_pinned_claude_code_under_haskaps_controls(tmp_pa
     assert "Bash" in flag["--allowedTools"].split(",") and flag["--max-turns"] == "30"
     settings = json.loads(flag["--settings"])
     hook = settings["hooks"]["PreToolUse"][0]
-    assert hook["matcher"] == "Bash" and "pretooluse_hook.py" in hook["hooks"][0]["command"]
+    if WINDOWS:
+        # Its PowerShell tool too, checked by the line PowerShell runs; its grant kept from
+        # what it starts by its own scrub and by the jail's launcher.
+        assert "PowerShell" in flag["--allowedTools"].split(",")
+        assert hook["matcher"] == "Bash|PowerShell"
+        assert hook["hooks"][0]["command"] == HOOK and hook["hooks"][0]["shell"] == "powershell"
+        assert env["CLAUDE_CODE_USE_POWERSHELL_TOOL"] == "1"
+        assert env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1"
+        assert env["HASKAP_CLIENT_ONLY"] == "ANTHROPIC_API_KEY"
+        assert Path(env["HASKAP_CLIENT_PROGRAM"]) == _fake_claude(tmp_path)
+        assert "SYSTEMROOT" in env
+    else:
+        assert hook["matcher"] == "Bash" and "pretooluse_hook.py" in hook["hooks"][0]["command"]
     assert settings["disableSkillShellExecution"] is True
     # The project's commands, given as a plugin of copies.
-    plugin = Path(flag["--plugin-dir"])
-    assert (plugin / "commands" / "pdf-skill-1234.md").is_file()
-    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text()) == {
-        "name": "project"}
+    assert flag["--plugin-dir"]
+    plugin = got["plugin"]
+    assert "commands/pdf-skill-1234.md" in plugin
+    assert json.loads(plugin[".claude-plugin/plugin.json"]) == {"name": "project"}
     # On the route's grant, never the host's sign-in or its gate; Haskap's quiet settings;
     # the risk socket kept for its hook; never another nested one.
     assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:18080"
@@ -154,6 +192,10 @@ def test_nested_claude_needs_a_grant_and_never_nests(tmp_path):
     r = _wrap(tmp_path, ["-p", "x"], tmp_path, HASKAP_NESTED_DEPTH="1")
     assert r.returncode == 2 and "may not start another" in r.stderr
     assert os.access(WRAPPER, os.X_OK)
+    if WINDOWS:
+        # There the broker's hook line is needed too.
+        r = _wrap(tmp_path, ["-p", "x"], tmp_path, HASKAP_NESTED_HOOK="")
+        assert r.returncode == 2 and "command check is not given" in r.stderr
 
 
 def test_the_broker_binds_the_pinned_claude_code_for_a_pack_that_names_it(tmp_path,
@@ -163,7 +205,7 @@ def test_the_broker_binds_the_pinned_claude_code_for_a_pack_that_names_it(tmp_pa
     home = tmp_path / "cc"
     home.mkdir()
     binary = home / "claude"
-    binary.write_text("x")
+    binary.write_text("x", encoding="utf-8")
     monkeypatch.setattr(cc, "installed", lambda: {"home": home, "binary": binary,
                                                   "version": "2"})
     monkeypatch.setattr(cc, "binary_refusal", lambda found: "")
@@ -175,6 +217,17 @@ def test_the_broker_binds_the_pinned_claude_code_for_a_pack_that_names_it(tmp_pa
     assert json.loads(env["HASKAP_NESTED_CLAUDE_ROUTE"]) == ["SKILLS_ANTHROPIC_BASE_URL",
                                                              "SKILLS_ANTHROPIC_API_KEY"]
     assert json.loads(env["HASKAP_NESTED_CLAUDE_ENV"])["DISABLE_AUTOUPDATER"] == "1"
+    if WINDOWS:
+        # There it is told Haskap's hook as the line PowerShell runs, and its link is a program
+        # named claude.exe that runs the wrapper (Windows runs only an .exe by name).
+        line = env[broker.NESTED_HOOK_ENV]
+        assert line.startswith("& {") and "pretooluse_hook.py" in line
+        made = broker._windows_tool_programs(pack, mounts, tmp_path / "ptmp")
+        (link,) = [m for m in made if m[0] == "--symlink"]
+        assert link[2] == "/run/haskap-pack-tools/claude" and link[1].endswith("claude.exe")
+        assert Path(link[1]).is_file()
+    else:
+        assert broker.NESTED_HOOK_ENV not in env
     assert broker._client_mounts(registry.get("scientific-writer")) == ([], {})
     monkeypatch.setattr(cc, "binary_refusal", lambda found: "not the published build")
     with pytest.raises(broker.Refused, match="not the published build"):

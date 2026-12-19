@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import socket
 import ssl
 import threading
@@ -22,6 +23,8 @@ from typing import ClassVar
 
 import pytest
 
+from adapters._shared.injail import unix_client
+from harness.runtime import winsock_unix
 from harness.subscription import claude_code as cc
 from harness.subscription import claude_runtime as cr
 from harness.subscription import zai_gate
@@ -95,9 +98,7 @@ def gate():
 
 # Sends request over the gate's Unix socket and returns the first reply bytes.
 def ask(gate, request: bytes, *, read: int = 4096) -> bytes:
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(10)
-    s.connect(str(gate.path))
+    s = unix_client.connect(str(gate.path), 10)
     try:
         s.sendall(request)
         return s.recv(read)
@@ -115,9 +116,7 @@ def connect(target: str) -> bytes:
 # Checks that CONNECT api.z.ai:443 is established, bytes pass unchanged, and only that
 # host is resolved and recorded as reached.
 def test_the_allowed_host_is_connected_through_the_resolver_and_bytes_pass_untouched(gate):
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(10)
-    s.connect(str(gate.path))
+    s = unix_client.connect(str(gate.path), 10)
     s.sendall(connect("api.z.ai:443"))
     assert s.recv(4096).startswith(b"HTTP/1.1 200 Connection established")
     s.sendall(b"\x16\x03\x01 not parsed, only carried")
@@ -236,33 +235,85 @@ def test_the_record_of_targets_is_bounded(gate):
 # Checks that an oversized header and a silent connection are dropped without resolving
 # anything.
 def test_a_header_that_never_ends_or_a_connection_that_says_nothing_is_dropped(gate):
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(10)
-    s.connect(str(gate.path))
+    s = unix_client.connect(str(gate.path), 10)
     s.sendall(b"CONNECT api.z.ai:443 HTTP/1.1\r\nX: " + b"a" * 20000)
     try:
         assert s.recv(4096) == b"", "closed, not answered"
     except ConnectionResetError:
         pass        # the same: dropped
     s.close()
-    quiet = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    quiet.connect(str(gate.path))
+    quiet = unix_client.connect(str(gate.path))
     quiet.close()       # a connection that says nothing and goes
     assert gate.asked == [] and gate.reached() == []
+
+
+# Checks that a loopback relay carries a connection's bytes untouched to its one loopback
+# target (no CONNECT asked), refuses to be made for any other host, and closes a
+# connection while its switch is off.
+def test_a_loopback_relay_carries_bytes_to_its_one_target_and_nowhere_else():
+    up = Upstream()
+    on = [True]
+    r = zai_gate.LoopbackRelay("127.0.0.1", up.port, admit=lambda: on[0])
+    try:
+        s = unix_client.connect(str(r.path), 10)
+        s.sendall(b"GET /v1/responses HTTP/1.1\r\n\r\n")
+        assert s.recv(4096) == b"echo:GET /v1/responses HTTP/1.1\r\n\r\n"
+        s.close()
+        assert r.reached() == [f"127.0.0.1:{up.port}"]
+        on[0] = False
+        s = unix_client.connect(str(r.path), 10)
+        s.settimeout(10)
+        assert s.recv(4096) == b"", "turned off: closed with nothing carried"
+        s.close()
+        assert up.connections == 1
+    finally:
+        r.close()
+        up.close()
+    for host, port in (("api.openai.com", 443), ("10.0.0.1", 80), ("127.0.0.1", 0)):
+        with pytest.raises(ValueError):
+            zai_gate.LoopbackRelay(host, port)
+
+
+# Checks that a gate given another port connects its host on that port alone, dialled
+# there (a stand-in named for the Windows sandbox: kimi_server._windows_way), and refuses 443.
+def test_a_gate_on_another_port_connects_that_port_only():
+    up = Upstream()
+    dialled: list = []
+
+    def resolve(host, port):
+        dialled.append((host, port))
+        return ("127.0.0.1", up.port)
+
+    g = zai_gate.Gate(("standin.invalid",), port=up.port, resolve=resolve)
+    try:
+        s = unix_client.connect(str(g.path), 10)
+        s.sendall(f"CONNECT standin.invalid:{up.port} HTTP/1.1\r\n\r\n".encode())
+        assert s.recv(4096).startswith(b"HTTP/1.1 200")
+        s.close()
+        assert dialled == [("standin.invalid", up.port)]
+        for target in ("standin.invalid:443", f"api.z.ai:{up.port}"):
+            s = unix_client.connect(str(g.path), 10)
+            s.sendall(f"CONNECT {target} HTTP/1.1\r\n\r\n".encode())
+            assert s.recv(4096).startswith(b"HTTP/1.1 403"), target
+            s.close()
+        assert g.reached() == [f"standin.invalid:{up.port}"]
+    finally:
+        g.close()
+        up.close()
 
 
 # Checks that the gate's socket is mode 0600 in a 0700 folder and is removed on close.
 def test_the_gate_is_private_and_is_gone_when_closed():
     g = zai_gate.Gate(("api.z.ai",))
     path = Path(g.path)
-    assert path.exists() and oct(path.stat().st_mode & 0o777) == "0o600"
-    assert oct(path.parent.stat().st_mode & 0o777) == "0o700"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert path.exists() and oct(path.stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct(path.parent.stat().st_mode & 0o777) == "0o700"
     g.close()
     assert not path.exists()
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     with pytest.raises(OSError):
-        s.connect(str(path))
-    s.close()
+        unix_client.connect(str(path), 5).close()
 
 
 # Checks that the gate only carries bytes: the client's TLS session is verified against
@@ -271,13 +322,11 @@ def test_a_tls_session_through_the_gate_is_the_clients_own(tmp_path):
     world = ZaiCodingWorld(tmp_path / "w")
     g = zai_gate.Gate(("api.z.ai",), resolve=lambda h, p: world.serve_tls())
     try:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(10)
-        s.connect(str(g.path))
+        s = unix_client.connect(str(g.path), 10)
         s.sendall(connect("api.z.ai:443"))
         assert s.recv(4096).startswith(b"HTTP/1.1 200")
         ctx = ssl.create_default_context(cafile=str(world.authority.pem))
-        tls = ctx.wrap_socket(s, server_hostname="api.z.ai")
+        tls = ctx.wrap_socket(winsock_unix.tls_ready(s), server_hostname="api.z.ai")
         body = json.dumps({"model": "glm-5.3", "stream": False, "messages": []}).encode()
         tls.sendall(b"POST " + MESSAGES.encode() + b"?beta=true HTTP/1.1\r\nHost: api.z.ai\r\n"
                     b"Authorization: Bearer " + KEY.encode() + b"\r\nContent-Type: application/json\r\n"
@@ -292,12 +341,11 @@ def test_a_tls_session_through_the_gate_is_the_clients_own(tmp_path):
             rest += tls.recv(65536)
         assert head.startswith(b"HTTP/1.1 200") and b"Hello from the stand-in." in rest
         # The same, as the wrong host: the certificate is not for it.
-        s2 = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s2.connect(str(g.path))
+        s2 = unix_client.connect(str(g.path))
         s2.sendall(connect("api.z.ai:443"))
         s2.recv(4096)
         with pytest.raises(ssl.SSLCertVerificationError):
-            ctx.wrap_socket(s2, server_hostname="api.anthropic.com")
+            ctx.wrap_socket(winsock_unix.tls_ready(s2), server_hostname="api.anthropic.com")
         assert world.foreign == [] and world.messages_requests()[0]["key_ok"]
     finally:
         g.close()

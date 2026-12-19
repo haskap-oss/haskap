@@ -23,9 +23,13 @@ from harness.entries import broker, install, manifest, registry
 from harness.runtime import confine_check, gpu, host_view
 
 # Godogen needs a virtual X display and its GPU environments are Linux's: on a Mac it runs
-# in this Mac's Linux VM, and natively is refused (test_sandbox_needs).
-pytestmark = pytest.mark.skipif(sys.platform == "darwin",
-                                reason="Godogen runs in this Mac's Linux VM")
+# in this Mac's Linux VM, and natively is refused (test_sandbox_needs). Windows has no build of
+# it (its manifest names linux-x64 alone), and the command checked here is bubblewrap's.
+pytestmark = [pytest.mark.skipif(sys.platform == "darwin",
+                                 reason="Godogen runs in this Mac's Linux VM"),
+              pytest.mark.skipif(sys.platform == "win32",
+                                 reason="Godogen runs only on Linux (its manifest names "
+                                        "linux-x64 alone), in a bubblewrap jail")]
 
 BWRAP = "/usr/bin/bwrap"
 
@@ -94,7 +98,7 @@ def _gpu(monkeypatch, nvidia: bool):
 def _mark(w, name: str = "cuda") -> Path:
     layer = w.inst / "envs" / name
     (layer / "bin").mkdir(parents=True)
-    (layer / install.GPU_MARK).write_text(install._gpu_pin(w.pack, name))
+    (layer / install.GPU_MARK).write_text(install._gpu_pin(w.pack, name), encoding="utf-8")
     return layer
 
 
@@ -154,7 +158,7 @@ def test_its_optional_set_here_is_bound_and_named_and_one_not_here_is_not(world,
     where = install.optional_dir(world.pack, "weights")
     where.mkdir(parents=True)
     (where / "w.bin").write_bytes(b"abc")
-    (where / install.OPTIONAL_MARK).write_text("x\n")
+    (where / install.OPTIONAL_MARK).write_text("x\n", encoding="utf-8")
     cmd, env, _ = world.command()
     assert env["HX_WEIGHTS"] == str(where.resolve() / "w.bin")
     i = [n for n, a in enumerate(cmd) if a == str(where.resolve())]

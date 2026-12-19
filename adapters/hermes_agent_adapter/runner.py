@@ -111,6 +111,16 @@
 #     pairing code (unauthorized_dm_behavior: ignore);
 #   * its configuration, its hook allowlist and its .env bound read-only (LaunchPlan.sealed),
 #     so nothing it does while it runs can change its settings or switch off its hook.
+#   On Windows (sys.platform == "win32"), in Windows' sandbox, the same, said Windows' way:
+#   * the bash it runs its commands with (HERMES_GIT_BASH_PATH, its own override) is
+#     windows_bash.py, as upstream's, Git for Windows', cannot start there (its header says why):
+#     each command without the grant, and no process holding it open to the jail's others
+#     (confine.protect_process, in the start-up guard, agent_start.py and that bash);
+#   * what names the way out, the browser relay or one of Haskap's sockets is a ${VARIABLE} in its
+#     configuration, which it fills in (hermes_cli/config.py), as the jail puts their real
+#     place in an environment, never in a file (_placed);
+#   * what it keeps is reached by junctions (a symbolic link needs an administrator there), and
+#     its pip and the pinned compilers are programs (harness.runtime.windows_launcher).
 # Used by: harness.entries.run (loaded from this file as RUNNER), harness.entries.setup (its
 #   Setup and what it keeps: home_listing, home_items, home_item_text, home_forget,
 #   check_extra).
@@ -120,11 +130,13 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import subprocess
+import sys
 from pathlib import Path
 
 import yaml
 
-from adapters._shared import grant_env, model_env
+from adapters._shared import grant_env, jail_path, model_env, skills
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -184,6 +196,14 @@ WEBAPP_INNER = 9130
 PRODUCTS = {"dashboard": ("web", "tui"), "webapp": ("web", "tui", "webapp")}
 FRONTENDS = "frontends"
 UPSTREAM_APPS = "upstream-apps/apps"
+# Windows: the variable its configuration reads its provider's address from (see the header).
+BASE_ENV = "HASKAP_HERMES_BASE"
+
+
+# Returns: ``value`` as its configuration names it: on Windows the variable ``name`` that holds
+#   it, as the jail puts a place's real address in the environment only.
+def _placed(name: str, value: str) -> str:
+    return "${" + name + "}" if sys.platform == "win32" else value
 
 
 # Returns: The transport it speaks to the proxy for ``ctx`` (its api_mode): Anthropic Messages
@@ -214,11 +234,17 @@ def _context(ctx) -> int | None:
     return int(c.context) if c is not None and c.context else None
 
 
-# Returns: The command line of its pre_tool_call hook (split by it with shlex, run without a
-#   shell): the shared PreToolUse hook with the system Python.
+# Returns: The command line of its pre_tool_call hook (split by it with shlex, or on Windows as
+#   Windows splits one, and run without a shell): the shared PreToolUse hook with the system
+#   Python (on Windows Haskap's own: a name is never aliased in a file).
 def hook_command() -> str:
     from adapters._shared.injail import helper_bin
 
+    if sys.platform == "win32":
+        from harness.subscription import codex_runtime
+
+        return subprocess.list2cmdline([codex_runtime.system_python(), "-I",
+                                        str(SHARED / "pretooluse_hook.py"), str(SHARED)])
     return shlex.join(helper_bin.argv(SHARED / "pretooluse_hook.py", SHARED))
 
 
@@ -228,9 +254,15 @@ def _web(ctx) -> dict:
     from adapters._shared import ask_tool, web_tool
 
     # Haskap's question to the person too (ask_tool), its call allowed as long as it waits.
+    own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
+    if sys.platform == "win32":
+        from adapters.gemini_cli_adapter import runner as gemini
+
+        # (Each value a variable of its environment: gemini.mcp_values, given in prepare.)
+        own = gemini.windows_servers(own)
     return {name: {"command": s["command"], "args": list(s["args"]), "env": dict(s["env"]),
                    "enabled": True, "timeout": max(180, int(s.get("tool_timeout_s") or 0))}
-            for name, s in {**web_tool.servers(ctx), **ask_tool.servers(ctx)}.items()}
+            for name, s in own.items()}
 
 
 # Returns: The address of Haskap's SearXNG-shaped search on the run's grant inside its jail
@@ -254,7 +286,8 @@ def cdp_url() -> str:
 def config(ctx) -> dict:
     bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
     context = _context(ctx)
-    model = {"default": bare, "provider": "custom", "base_url": model_env.base_url(ctx),
+    base = _placed(BASE_ENV, model_env.base_url(ctx))
+    model = {"default": bare, "provider": "custom", "base_url": base,
              # The grant token is read from this variable (never written here).
              "key_env": "HASKAP_GRANT", "api_mode": api_mode(ctx),
              **({"context_length": context} if context else {})}
@@ -268,12 +301,12 @@ def config(ctx) -> dict:
             "command": hook_command(), "timeout": HOOK_TIMEOUT, "fail_closed": True}]},
         # Its web search is Haskap's recorded search (its SearXNG backend), and only that.
         "web": {"search_backend": "searxng", "keyless_rescue": False},
-        "browser": {"cdp_url": cdp_url()},
+        "browser": {"cdp_url": _placed("BROWSER_CDP_URL", cdp_url())},
         # Its image generation: OpenAI's Images API at Haskap's proxy on the run's grant, paid by
         # the connection that makes images (manifest network.images); with fal.ai connected, its
         # own default (FAL) is used first.
         "image_gen": {"provider": "openai",
-                      "openai": {"base_url": model_env.base_url(ctx), "key_env": "HASKAP_GRANT"}},
+                      "openai": {"base_url": base, "key_env": "HASKAP_GRANT"}},
         "updates": {"check": False},
         "model_catalog": {"enabled": False},
         "plugins": {"auto_update_check_hours": 0, "auto_apply": False},
@@ -307,12 +340,17 @@ def kept_home(ctx) -> Path:
 # Returns: Its .env's text for ``ctx``: the accounts the person connected for it
 #   (harness.entries.accounts.env_for), one KEY="value" a line, its documented variables; and
 #   never everyone allowed on its gateway (GATEWAY_ALLOW_ALL_USERS false: only each bot's
-#   allowed users).
+#   allowed users). On Windows its webhook servers' ports and hosts are left to its environment,
+#   where Haskap gives each a port of the jail's own on loopback (harness.entries.inbound
+#   .inside; its .env would be read over them).
 def dotenv_text(ctx) -> str:
     from harness.entries import accounts
 
     lines = ['GATEWAY_ALLOW_ALL_USERS="false"']
     bots = bot_variables(ctx.entry.manifest) if ctx.entry_point.id in SURFACES else set()
+    if sys.platform == "win32":
+        bots |= {name for i in ctx.entry.manifest.network.inbound
+                 for name in (i.port_env, i.host_env)}
     for k, v in sorted(accounts.env_for(ctx.entry.manifest).items()):
         if k not in bots:
             lines.append(k + "=" + json.dumps(v))
@@ -384,6 +422,18 @@ def extras_layer(ctx, python: Path, scratch: Path) -> tuple[Path, Path, dict]:
            "HASKAP_EXTRAS_LOG": str(scratch / EXTRAS_LOG),
            "HASKAP_EXTRAS_BUILD_WHEELS": str(ctx.install_dir / BUILD_WHEELS)}
     # Its settings in the script itself, so a tool that trims its environment still has them.
+    if sys.platform == "win32":
+        from harness.runtime import windows_launcher
+
+        own = str(HERE / "extras.py")
+        source = "\n".join([
+            "# Written by Haskap (adapters/hermes_agent_adapter/runner.py): extras.py's pip.",
+            "import os", "import runpy", "import sys", f"os.environ.update({env!r})",
+            f"sys.argv = [{own!r}, 'pip', *sys.argv[1:]]",
+            f"runpy.run_path({own!r}, run_name='__main__')"]) + "\n"
+        for name in ("pip", "pip3"):
+            windows_launcher.write_program(pip_bin / f"{name}.exe", str(python), source)
+        return layer, pip_bin, env
     text = "#!/bin/sh\n" + " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items()) + \
         f" exec {shlex.quote(str(python))} -I {shlex.quote(str(HERE / 'extras.py'))} pip " \
         '"$@"\n'
@@ -420,18 +470,26 @@ def build_toolchain(ctx, scratch: Path, kept: Path) -> tuple[list[str], dict]:
     zig = program("zig")
     bin_dir = scratch / BUILD_BIN
     bin_dir.mkdir(parents=True, exist_ok=True)
+    windows = sys.platform == "win32"
     for name, sub in ZIG_PROGRAMS.items():
         f = bin_dir / name
+        if windows:
+            from harness.runtime import windows_launcher
+            from harness.subscription import codex_runtime
+
+            windows_launcher.write_command(f.with_name(f"{name}.exe"), [str(zig), sub],
+                                           codex_runtime.system_python())
+            continue
         f.write_text(f"#!/bin/sh\nexec {shlex.quote(str(zig))} {sub} \"$@\"\n", encoding="utf-8")
         f.chmod(0o755)
-    folders = [str(bin_dir)]
-    env = {"CC": str(bin_dir / "cc"), "CXX": str(bin_dir / "c++"), "AR": str(bin_dir / "ar"),
-           "HASKAP_RANLIB": str(bin_dir / "ranlib"),
+    folders, end = [str(bin_dir)], ".exe" if windows else ""
+    env = {"CC": str(bin_dir / f"cc{end}"), "CXX": str(bin_dir / f"c++{end}"),
+           "AR": str(bin_dir / f"ar{end}"), "HASKAP_RANLIB": str(bin_dir / f"ranlib{end}"),
            # CMake's toolchain file (it reads this variable from the environment): the same
            # programs, and the build option a pinned package needs with them.
            "CMAKE_TOOLCHAIN_FILE": str(HERE / "build-toolchain.cmake"),
-           "LDSHARED": f"{bin_dir / 'cc'} -pthread -shared",
-           "LDCXXSHARED": f"{bin_dir / 'c++'} -pthread -shared",
+           **({} if windows else {"LDSHARED": f"{bin_dir / 'cc'} -pthread -shared",
+                                  "LDCXXSHARED": f"{bin_dir / 'c++'} -pthread -shared"}),
            "ZIG_GLOBAL_CACHE_DIR": str(kept / "python-extras" / "zig-cache"),
            "ZIG_LOCAL_CACHE_DIR": str(kept / "python-extras" / "zig-cache")}
     if "cmake" in names:
@@ -458,8 +516,18 @@ def lock_path(entry) -> Path:
 
 # Returns: The site-packages of its read-only environment in installation ``install_dir``.
 def base_site(install_dir: Path) -> Path:
-    found = sorted((install_dir / "venv" / "lib").glob("python3*/site-packages"))
-    return found[0] if found else install_dir / "venv" / "lib" / "python3.14" / "site-packages"
+    from harness.entries import install
+
+    venv = install_dir / "venv"
+    return next(iter(install.venv_site_packages(venv)),
+                venv / ("Lib" if sys.platform == "win32" else "lib/python3.14") / "site-packages")
+
+
+# Makes ``place`` lead to the folder ``target`` (skills.link_to: a symbolic link, on Windows a
+#   junction), unless it does already.
+def _keep(target: Path, place: Path) -> None:
+    if not (place.is_symlink() or (sys.platform == "win32" and place.is_junction())):
+        skills.link_to(target, place)
 
 
 # Returns: What Haskap refused to install for it in this run (its pip's refusals), as a
@@ -494,6 +562,47 @@ def check_extra(entry, home: Path, request: str) -> dict:
             "source": [p["name"] for p in pkgs if extras.wheel_for(p, tags).get("source")]}
 
 
+# Returns: The bash its commands run in on Windows, written as ``folder``/bash.exe: a program
+#   (harness.runtime.windows_launcher) that runs windows_bash.py on Haskap's own Python.
+# Errors: ValueError when the pinned BusyBox, whose bash it is, is not installed.
+def write_windows_bash(folder: Path) -> Path:
+    from harness.runtime import windows_launcher
+    from harness.subscription import codex_runtime
+
+    source = "\n".join([
+        "# Written by Haskap (adapters/hermes_agent_adapter/runner.py): windows_bash.py.",
+        "import sys",
+        f"sys.path[:0] = [{str(SHARED)!r}, {str(HERE)!r}]",
+        "import windows_bash",
+        f"sys.exit(windows_bash.main(sys.argv[1:], {str(_busybox())!r}))"]) + "\n"
+    return windows_launcher.write_program(Path(folder) / "bash.exe",
+                                          codex_runtime.system_python(), source)
+
+
+# Returns: The pinned BusyBox.
+# Errors: ValueError when it is not installed.
+def _busybox() -> Path:
+    from harness.runtime import toolchains
+
+    found = toolchains.busybox()
+    if found is None:
+        raise ValueError("Hermes Agent's commands need a bash on Windows, Haskap's pinned BusyBox, "
+                         "which is not installed yet: .\\setup.ps1 install busybox installs it")
+    return found
+
+
+# Returns: What its jail must also read on Windows: its bash's BusyBox, and this PC's git.
+def _windows_ro() -> tuple[Path, ...]:
+    return (_busybox().parent, *jail_path.git_folder())
+
+
+# Returns: On Windows, the values of Haskap's MCP servers, which its configuration names (_web).
+def _mcp_values(ctx) -> dict[str, str]:
+    from adapters.gemini_cli_adapter import runner as gemini
+
+    return gemini.mcp_values(ctx)
+
+
 class _Runner:
 
     # Returns: The LaunchPlan of its entry point: solve (its CLI on the task, its JSON events
@@ -506,7 +615,10 @@ class _Runner:
         task = ctx.inputs.get("task")
         if point == "solve" and task is None:
             raise ValueError("Hermes Agent needs a task")
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        from harness.entries import install
+
+        windows = sys.platform == "win32"
+        python = install.venv_python(ctx.install_dir / "venv")
         if not python.exists():
             raise ValueError("the pinned Hermes Agent is not installed")
         src = ctx.entry.source_dir
@@ -516,9 +628,7 @@ class _Runner:
             d.mkdir(parents=True, exist_ok=True)
         kept = kept_home(ctx)
         for name in KEPT:
-            link = hermes / name
-            if not link.is_symlink():
-                link.symlink_to(kept / name, target_is_directory=True)
+            _keep(kept / name, hermes / name)
         # Where its own installer works (its dependency state and the environments it builds for
         # an extra a tool asks for, its uv cache and download partials: paths under its Hermes
         # home it always uses), kept in its extras' folder of the home Haskap keeps for it.
@@ -526,8 +636,7 @@ class _Runner:
             link, target = hermes / rel, kept / "python-extras" / "hermes" / rel
             target.mkdir(parents=True, exist_ok=True)
             link.parent.mkdir(parents=True, exist_ok=True)
-            if not link.is_symlink():
-                link.symlink_to(target, target_is_directory=True)
+            _keep(target, link)
         if not (hermes / STATE_DB).exists():
             from adapters.hermes_agent_adapter import sessions
 
@@ -541,7 +650,7 @@ class _Runner:
             encoding="utf-8")
         # Its connected accounts, only for this run: 0600, read-only in its jail, emptied when
         # the run ends (interpret).
-        fd = os.open(dotenv, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        fd = os.open(dotenv, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(dotenv_text(ctx))
         relay = s / "relay-plugins.toml"
@@ -552,7 +661,8 @@ class _Runner:
         # can read its environment or memory, nor its gateway's, through /proc.
         from adapters._shared import host_agents
 
-        shell = host_agents.write_confined_shell(s / CONFINED_SHELL_DIR)
+        shell = write_windows_bash(s / CONFINED_SHELL_DIR) if windows else \
+            host_agents.write_confined_shell(s / CONFINED_SHELL_DIR)
         layer, pip_bin, extras_env = extras_layer(ctx, python, s)
         if point == EXTRAS_POINT:
             # Its extras entry point: the extra Setup asked for, installed (and built from its
@@ -566,8 +676,10 @@ class _Runner:
                      *command_of(point, Path(task) if task else None)]
         if point in SURFACES:
             inner = surface_command(ctx, point, python, inner, kept)
-        # A shell started as `exec`, the arguments passed as arguments: its output kept whole.
-        argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
+        # A shell started as `exec`, the arguments passed as arguments: its output kept whole
+        # (on Windows, which has no /bin/sh, agent_start.py does that).
+        argv = ["/usr/bin/python3", "-I", str(SHARED / "agent_start.py"), *inner] if windows \
+            else ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
         searx = searxng_url(ctx)
         from harness.runtime import toolchains
 
@@ -575,21 +687,24 @@ class _Runner:
         build_bin, build_env = build_toolchain(ctx, s, kept)
         env = {
             "HOME": str(home), "TMPDIR": str(tmp), "LANG": "C.UTF-8", "TERM": "dumb",
-            "NO_COLOR": "1", "SHELL": str(shell),
+            "NO_COLOR": "1",
+            **({"HERMES_GIT_BASH_PATH": str(shell), BASE_ENV: model_env.base_url(ctx),
+                **_mcp_values(ctx)} if windows else {"SHELL": str(shell)}),
             # Haskap's confined shell first: the bash its terminal finds (see above).
             # Its pip (installing its Python extras from its uv.lock) and the scripts its
             # extras brought next; its pinned tools (computer use's desktop driver).
             # Then the pinned build toolchain (its cc and c++ are Zig's; CMake and Ninja).
-            "PATH": ":".join([str(shell.parent), str(pip_bin), str(layer.parent / "bin"),
-                              *(str(t) for t in tools), *build_bin, "/usr/bin", "/bin"]),
+            "PATH": jail_path.jail_path(shell.parent, pip_bin, layer.parent / "bin", *tools,
+                                        *build_bin, git=True),
             # Computer use's desktop driver: the pinned one (its documented override).
             **({"HERMES_CUA_DRIVER_CMD": str(toolchains.pinned_tool_home("cua_driver")
-                                             / "cua-driver")}
+                                             / ("cua-driver.exe" if windows else "cua-driver"))}
                if "cua_driver" in ctx.entry.manifest.install.toolchains else {}),
             # Haskap's start-up guard first (STARTUP: every program a process of its holding
             # the grant starts without it is confined), then its source, then its Python
             # extras' layer (over its read-only environment).
-            "PYTHONPATH": f"{STARTUP}:{src}:{layer}", "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONPATH": os.pathsep.join(map(str, (STARTUP, src, layer))),
+            "PYTHONDONTWRITEBYTECODE": "1",
             "HERMES_HOME": str(hermes), "HERMES_ACCEPT_HOOKS": "1",
             # Its package manager's store, kept across runs in the home Haskap keeps for it: what
             # it installs on first use (each artifact checked against its own lock's sha256).
@@ -618,13 +733,12 @@ class _Runner:
             # computer's own (build_toolchain).
             **build_env,
         }
-        from harness.entries import install
-
         interpreter = install.interpreter_root(ctx.install_dir)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, src, SHARED, HERE,
                               *((Path(task),) if task else ()),
-                              *tools, *((interpreter,) if interpreter else ())),
+                              *tools, *((interpreter,) if interpreter else ()),
+                              *(_windows_ro() if windows else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, s, kept),
                           sealed=(conf, allow, dotenv, shell.parent),
                           # Its Webapp's inner port (behind surfaces.py's listener).
@@ -696,7 +810,7 @@ def home_listing(home: Path) -> dict:
     def mds(folder: Path, pattern: str) -> list[str]:
         if not folder.is_dir():
             return []
-        return sorted(str(p.relative_to(home)) for p in folder.rglob(pattern)
+        return sorted(p.relative_to(home).as_posix() for p in folder.rglob(pattern)
                       if p.is_file() and not p.is_symlink())[:200]
 
     from adapters.hermes_agent_adapter import extras

@@ -189,7 +189,7 @@ def test_real_proxy_forwards_only_its_key_and_bounded_parameters(
     assert doc["max_tokens"] == 64 and "max_completion_tokens" not in doc
     assert doc["provider"]["max_price"]["request"] == 0
     assert doc["provider"]["require_parameters"] is True
-    assert GOOD not in log.read_text() and "unrelated-secret" not in log.read_text()
+    assert GOOD not in log.read_text(encoding="utf-8") and "unrelated-secret" not in log.read_text(encoding="utf-8")
 
 
 def test_insufficient_openrouter_credits_are_a_balance_limit():

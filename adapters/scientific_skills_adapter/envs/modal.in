@@ -5,5 +5,9 @@
 #       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
 #       modal.in -o modal.lock
 #   Each the newest release two weeks before it was pinned, within its bounds; wheels only.
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and
+#   these pins as its constraints, then added onto modal.lock (every other platform's pins
+#   left as they are): python scripts/merge_locks.py --onto modal.lock -o modal.lock \
+#     windows-x64=win.lock.
 # Used by: maintainers, when a pin moves.
 modal==1.6.0

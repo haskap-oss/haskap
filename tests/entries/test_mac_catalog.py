@@ -20,7 +20,14 @@ import pytest
 from harness.entries import install, needs, registry, support
 from harness.runtime import memory_limit
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 MAC = sys.platform == "darwin"
+# The polled limit is macOS's, checked here on Linux by standing in for its readings: it holds
+# POSIX process groups (os.getpgrp, os.killpg), which Windows has none of.
+POSIX_GROUPS = pytest.mark.skipif(sys.platform == "win32",
+                                  reason="the Mac's polled limit holds POSIX process groups "
+                                         "(os.getpgrp, os.killpg), which Windows has none of")
 
 
 def _m(entry_id):
@@ -76,8 +83,9 @@ def test_hosts_are_given_and_the_public_web_and_interception_are_refused(on_a_ma
     assert "hard-code" in needs.network_problem(_m("ui-ux-pro-max"))    # pack.intercept
 
 
-def test_linux_gives_the_network_as_before(monkeypatch):
-    monkeypatch.setattr(needs.sys, "platform", "linux")
+@pytest.mark.parametrize("platform", ["linux", "win32"])
+def test_linux_and_windows_give_the_network(monkeypatch, platform):
+    monkeypatch.setattr(needs.sys, "platform", platform)
     for eid in ("lychee", "bambooai", "osv-scanner"):
         assert needs.network_problem(_m(eid)) == ""
 
@@ -190,6 +198,7 @@ def _table(rows):
     return lambda: {pid: {"ppid": pp, "pgrp": pg, "state": "S"} for pid, (pp, pg) in rows.items()}
 
 
+@POSIX_GROUPS
 def test_the_polled_limit_holds_the_supervisors_tree_and_its_groups():
     own = os.getpgrp()
     rows = {100: (os.getpid(), 100),   # the supervisor (its own group)
@@ -202,6 +211,7 @@ def test_the_polled_limit_holds_the_supervisors_tree_and_its_groups():
     assert lim.members() == {100, 101, 102, 103}
 
 
+@POSIX_GROUPS
 def test_over_the_limit_every_process_is_killed_and_the_run_told():
     rows = {100: (os.getpid(), 100), 101: (100, 101), 102: (101, 101)}
     killed, told = [], []
@@ -210,12 +220,13 @@ def test_over_the_limit_every_process_is_killed_and_the_run_told():
         kill=lambda pid, sig: killed.append(("pid", pid, sig)),
         killpg=lambda pg, sig: killed.append(("pg", pg, sig)), on_exceeded=told.append)
     assert lim.check() is True
-    assert ("pg", 101, signal.SIGKILL) in killed and ("pid", 102, signal.SIGKILL) in killed
+    assert ("pg", 101, SIGKILL) in killed and ("pid", 102, SIGKILL) in killed
     assert lim.oom and told and "memory limit of 100 MB" in told[0]
     assert lim.stop()["oom"] is True and lim.stop()["peak_mb"] == 180
     assert lim.check() is False            # once
 
 
+@POSIX_GROUPS
 def test_too_many_processes_are_ended_too_and_under_both_nothing_is():
     rows = {100: (os.getpid(), 100), **{p: (100, 100) for p in range(101, 110)}}
     killed = []
@@ -227,6 +238,7 @@ def test_too_many_processes_are_ended_too_and_under_both_nothing_is():
     assert lim.check() is True and lim.too_many and killed
 
 
+@POSIX_GROUPS
 def test_a_reading_that_fails_ends_the_browser():
     told = []
 
@@ -252,7 +264,7 @@ def test_the_relays_browser_policy_on_a_mac(monkeypatch, tmp_path):
     app = tmp_path / "Google Chrome.app"
     exe = app / "Contents" / "MacOS" / "Google Chrome"
     exe.parent.mkdir(parents=True)
-    exe.write_text("")
+    exe.write_text("", encoding="utf-8")
     monkeypatch.setattr(browser_relay, "MAC", True)
     monkeypatch.setattr(host_view, "mac_chrome", lambda: (app,))
     monkeypatch.setattr(sandbox, "secret_paths", list)
@@ -357,6 +369,9 @@ def test_the_relays_loopback_port_serves_the_entrys_jail_alone(monkeypatch, tmp_
 
 # --------------------------------------------------------------- the Chrome policy's controls
 
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="the Seatbelt controls' folder is under macOS's /tmp "
+                           "(macos_seatbelt.PROBE_BASE), which Windows has none of")
 def test_the_controls_fixture_is_short_enough_for_a_socket(monkeypatch, tmp_path):
     import tempfile
 
@@ -439,7 +454,7 @@ def test_the_polled_limit_ends_a_real_group_on_this_mac():
         p.wait(timeout=10)
         lim.stop()
         assert told and lim.oom
-        assert p.returncode == -signal.SIGKILL
+        assert p.returncode == -SIGKILL
     finally:
         if p.poll() is None:
             p.kill()

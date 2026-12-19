@@ -44,7 +44,7 @@ test('startup keeps Haskap branding, removes the subtitle and pins every button 
 });
 function fixture(start=async()=>{}){
   const node=()=>({disabled:false,hidden:true,textContent:'',dataset:{},attributes:{},children:[],append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children;},setAttribute(name,value){this.attributes[name]=value;}});
-  const elements=Object.fromEntries(['status','log','log-empty','start','platform-requirements','requirements-title','python-doc','requirements-panel','requirements','startup-state','startup-details','card','welcome-title','lead','loader','loader-text','flow','steps','first-note','footer'].map(id=>[id,node()]));
+  const elements=Object.fromEntries(['status','log','log-empty','start','platform-requirements','requirements-title','requirements-panel','requirements','startup-state','startup-details','card','welcome-title','lead','loader','loader-text','flow','steps','first-note','footer'].map(id=>[id,node()]));
   const details=elements['startup-details'];details.open=false;let onStatus;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../startup/startup.js'),'utf8'),{document:{createElement:node,getElementById:id=>elements[id],querySelector:()=>details,querySelectorAll:()=>[]},window:{haskapDesktop:{start,onStatus:fn=>{onStatus=fn;}}}});
   return{elements,details,status:value=>onStatus(value)};
@@ -76,12 +76,13 @@ test('startup details show an empty state until non-whitespace output arrives',(
   assert.equal(ui.details.open,false);
   ui.status({busy:false,message:'Startup failed',log:'Missing dependency'});assert.equal(ui.details.open,true);assert.equal(ui.elements.log.hidden,false);
 });
-test('requirements use plain text and show Python downloads only on Windows',()=>{
+// Every platform's app carries its own Python, so the page offers no Python download.
+test('requirements use plain text, and no platform is sent to download Python',()=>{
   const ui=fixture();ui.status({requirements:{platform:'Windows',items:[['Python','<b>Python 3.10+</b>']]}});
-  assert.equal(ui.elements['python-doc'].hidden,false);
   assert.equal(ui.elements['requirements-title'].textContent,'Windows requirements');
   assert.equal(ui.elements['platform-requirements'].children[0].children[1].textContent,'<b>Python 3.10+</b>');
-  ui.status({requirements:{platform:'macOS',items:[]}});assert.equal(ui.elements['python-doc'].hidden,true);
+  const page=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
+  assert(!/python\.org|data-doc="python"/.test(page('startup/index.html')+page('main.cjs')));
 });
 test('startup failure reveals the log and enables retry',async()=>{
   const ui=fixture(async()=>{throw Error('Missing prerequisite');});

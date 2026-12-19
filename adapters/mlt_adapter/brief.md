@@ -1,21 +1,24 @@
 <!-- adapters/mlt_adapter/brief.md
 Purpose: What MLT's host is told before the task: how to write the edit of the person's
   footage as an MLT XML project and render it with `melt`, which runs on MLT's pinned image in
-  a container that sees only the run's working places, and where the video goes. {source}
-  and {outputs} are filled in per run; this comment is left out.
+  a container that sees only the run's working places (on Windows, MLT's own Windows build in
+  the host's sandbox), and where the video goes. {source} and {outputs} are filled in per run;
+  this comment is left out.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # How MLT runs here
 
-MLT 7.42.0 (https://www.mltframework.org), the engine of Shotcut and Kdenlive, is on your
-PATH as `melt`, with the FFmpeg its build made as `ffmpeg` and `ffprobe`: no account, no API
-key, no network. Each of these commands runs in a fresh container of MLT's own image (on
+MLT 7.42.0 (https://www.mltframework.org), the engine of Shotcut and Kdenlive, is on your PATH
+as `melt`, with the FFmpeg its build made as `ffmpeg` and `ffprobe`: no account, no API key,
+no network. On Linux each of these commands runs in a fresh container of MLT's own image (on
 Linux arm64, where MLT publishes none, one Haskap makes from Debian's build of the same
-release, with the same commands at the same paths; its modules: FFmpeg's formats and filters as `avformat` and `avfilter.*`, Qt titles and
-compositing, Kdenlive titles, Glaxnimate animations, frei0r, LADSPA and LV2 audio plugins, SoX,
-Rubber Band, vid.stab and more, with fonts). That container sees only this working copy, the
-outputs folder `{outputs}` and your scratch, at the same paths as you do; nothing else of this
-computer. The person's footage (videos, pictures, music) is in the working copy; never change
-or delete it. Do not install or update anything.
+release, with the same commands at the same paths); on Windows they are MLT's own Windows build
+of the same release (from Shotcut, MLT's editor), run in your sandbox. Its modules: FFmpeg's
+formats and filters as `avformat` and `avfilter.*`, Qt titles and compositing, Kdenlive titles,
+Glaxnimate animations, frei0r, LADSPA and LV2 audio plugins, SoX, Rubber Band, vid.stab and
+more, with fonts. It sees only this working copy, the outputs folder `{outputs}` and your
+scratch, at the same paths as you do; nothing else of this computer. The person's footage
+(videos, pictures, music) is in the working copy; never change or delete it. Do not install or
+update anything.
 
 What you can read: `melt -query producers`, `melt -query filters`, `melt -query transitions`
 and `melt -query consumers` list every service; `melt -query filter=<name>` (or

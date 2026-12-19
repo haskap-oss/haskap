@@ -5,7 +5,9 @@
 #   * vLLM, xFormers and Triton, never installed on the CPU (no code of Paper2All imports vllm;
 #     Triton is a CUDA builds' requirement);
 #   * the packages published only as source, built at install instead (source-builds.txt);
-#   * four of the freeze's own pins held where another pinned package asks otherwise.
+#   * four of the freeze's own pins held where another pinned package asks otherwise;
+#   * on Windows, pywin32 311 (deepsearch-glm asks 307 there, mcp 310 or newer) and pywin32-ctypes
+#     0.2.3, the version Windows' compile chose when pinned.
 # Used by: requirements.in's compile command (--overrides overrides.txt).
 asknews ; sys_platform == 'never'
 vllm ; sys_platform == 'never'
@@ -35,3 +37,5 @@ google-ai-generativelanguage==0.8.0
 langsmith==0.4.35
 httpx==0.28.1
 pydantic==2.11.7
+pywin32==311 ; sys_platform == "win32"
+pywin32-ctypes==0.2.3 ; sys_platform == "win32"

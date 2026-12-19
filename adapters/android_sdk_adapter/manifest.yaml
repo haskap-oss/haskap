@@ -36,6 +36,18 @@
 # Linux 6.7 or later), so whatever starts one runs it, the aapt2 the Android Gradle plugin
 # downloads from Maven into Gradle's cache among them; the JDK is Temurin's own arm64 build.
 # Its macOS downloads are not pinned yet, so a Mac is refused as not installed.
+# Windows x64: Google's own Windows archives of the same parts, laid out the same way. Google
+# names only a sha1 of each (repository2-3.xml), so each was fetched once (2026-12-18), its sha1
+# checked to be the one Google names, and pinned by the sha256 of what was fetched; Google no longer
+# lists platform-tools r37.0.1 (only r37.0.3 and later), whose file is pinned the same way, by
+# what it served; the two platforms are the same files as Linux's. The Android CLI's and
+# Temurin JDK's Windows builds are pinned by the sha256 their publishers give. There the SDK's
+# Java programs are .bat start scripts (sdkmanager, avdmanager, apkanalyzer, apksigner, d8),
+# which cmd.exe cannot start Java for in Windows' sandbox: each is a tool by its name all the
+# same (harness.entries.packs.tools finds its .bat, and runs it with
+# adapters/_shared/injail/java_bat.py, which reads it unchanged, starts the Java it names and
+# gives that Java the run's way out and home); its other programs are .exe files. The debug
+# keystore is made the same way, and the `android` wrapper is a BusyBox sh script there.
 # Google's Android CLI (`android`, the command line its android-cli skill drives) is pinned with
 # it, as Google publishes each release at a versioned address beside its "latest" one
 # (https://dl.google.com/android/cli/<version>/<platform>/android-cli, with the sha256 Google
@@ -91,7 +103,19 @@ install:
       strip: 1
     # The same (Java programs and their scripts), on the arm64 JDK.
     linux-arm64: *cmdline
+    # Its Windows archive (the same programs, with .bat start scripts), by the sha256 of the file
+    # whose sha1 is the one Google's repository2-3.xml names.
+    windows-x64:
+      url: https://dl.google.com/android/repository/commandlinetools-win-15641748_latest.zip
+      sha256: f911b4f03fbee117e2d22edb5f51a5efeae4e8c8aa78bb6bd3de4862ae299da6
+      size: 151965705
+      unpack: zip
+      to: sdk/cmdline-tools/latest
+      strip: 1
   program: sdk/cmdline-tools/latest/bin/sdkmanager
+  programs:
+    # (Its start script there.)
+    windows-x64: sdk/cmdline-tools/latest/bin/sdkmanager.bat
   extra:
     linux-x64:
       - &platform-tools
@@ -214,6 +238,43 @@ install:
         to: x86-64/root
         strip: 1
         only: [usr/lib/x86_64-linux-gnu, usr/share/doc/zlib1g/copyright]
+    # Windows x64: Google's Windows archives of the same parts (each sha1 checked against
+    # repository2-3.xml, pinned by its sha256), the same two platforms, Google's Android CLI for
+    # Windows and Temurin's Windows JDK by their published sha256.
+    windows-x64:
+      - url: https://dl.google.com/android/repository/platform-tools_r37.0.1-win.zip
+        sha256: 45f4d63113e895ebde0c90f194099a4676b6ac653bd28d54314a9e022bbc1a99
+        size: 8044989
+        unpack: zip
+        to: sdk
+      - url: https://dl.google.com/android/repository/build-tools_r36_windows.zip
+        sha256: aa1095cb14d83e483818a748a2c06faaeb8e601561b06a356a119a1b2ca280d3
+        size: 58699878
+        unpack: zip
+        to: sdk/build-tools/36.0.0
+        strip: 1
+      - *platform-36
+      - *platform-37
+      - url: https://dl.google.com/android/repository/android-ndk-r27c-windows.zip
+        sha256: 27e49f11e0cee5800983d8af8f4acd5bf09987aa6f790d4439dda9f3643d2494
+        size: 781511249
+        unpack: zip
+        to: sdk/ndk/27.2.12479018
+        strip: 1
+      - url: https://dl.google.com/android/repository/cmake-3.22.1-windows.zip
+        sha256: c9a9d568452a20cf27d703cb21ef9529dd67bda6be048c4d4b884acb3ac3a2b8
+        size: 16116742
+        unpack: zip
+        to: sdk/cmake/3.22.1
+      - {url: https://dl.google.com/android/cli/1.1.17205650/windows_x86_64/android-cli.exe,
+         sha256: 9ee3c5314655b8b52b4f3599be63a46ba84f8d5aa0f11c768178415c052378f1,
+         size: 62952088, unpack: file, to: android-cli/android-cli.exe}
+      - url: https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_windows_hotspot_17.0.21.1_2.zip
+        sha256: eafba0944f777abdc74d5aad16049c9b5a1275b6ce99e2939ba9f7f3e6f08c87
+        size: 191150540
+        unpack: zip
+        to: jdk
+        strip: 1
   # On Linux arm64, the jail its tools run in runs x86-64 programs through the pinned QEMU above
   # (registered in that jail's own binfmt_misc: harness.runtime.binfmt_jail), so every one of
   # Google's programs runs as it is, by whatever starts it: the Android Gradle plugin's own aapt2
@@ -241,6 +302,35 @@ install:
              "{install}/android-cli/android-cli", "{install}/android-cli/android"]
         makes: [android-cli/android]
     linux-arm64: *keystore
+    windows-x64:
+      # The same debug keystore, made by the Windows JDK's keytool.
+      - name: Android debug keystore
+        source: jdk
+        path: [jdk/bin]
+        steps:
+          - [keytool, -genkeypair, -keystore, "{install}/debug.keystore", -storetype, PKCS12,
+             -storepass, android, -keypass, android, -alias, androiddebugkey, -keyalg, RSA,
+             -keysize, "2048", -validity, "10000", -dname, "CN=Android Debug,O=Android,C=US",
+             -noprompt]
+        makes: [debug.keystore]
+      # The `android` its hosts run there: a BusyBox sh script that starts the pinned Android
+      # CLI beside it with --no-metrics (it does not end in exec: BusyBox's sh on Windows loses
+      # what a program started so writes).
+      - name: Android CLI without usage reports
+        source: android-cli
+        steps:
+          - - sh
+            - -c
+            - |
+              set -e
+              cat > '{install}/android-cli/android' <<'EOF'
+              #!/bin/sh
+              # Haskap's `android` (adapters/android_sdk_adapter/manifest.yaml): the pinned
+              # Android CLI with --no-metrics, Google's own opt-out of its usage reports.
+              "$(dirname "$(readlink -f "$0")")/android-cli.exe" --no-metrics "$@"
+              exit $?
+              EOF
+        makes: [android-cli/android]
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -301,8 +391,8 @@ compute:
   local: true
   machine: true
   # On Linux arm64 through QEMU (install.emulators), on this computer only: a machine's jail is
-  # not given the emulator yet.
-  platforms: [linux-x64, linux-arm64]
+  # not given the emulator yet. On Windows x64 its Windows builds.
+  platforms: [linux-x64, linux-arm64, windows-x64]
   gpu: none
   # A Gradle build's daemon and the NDK's compilers beside its host.
   memory_mb: 8192
@@ -321,4 +411,5 @@ risk:
     - The project's own Gradle build scripts and the SDK's tools run in the sandbox; each command the agent runs is checked first.
     - "A Gradle build's dependencies come from public repositories through the public-web way out; each connection is recorded."
 tests:
-  offline: [tests/entries/test_android_sdk.py, tests/entries/test_licence_accept.py]
+  offline: [tests/entries/test_android_sdk.py, tests/entries/test_licence_accept.py,
+            tests/entries/test_windows_vendor_packs.py]

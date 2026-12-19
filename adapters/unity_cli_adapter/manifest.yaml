@@ -65,6 +65,17 @@
 # Software Terms it names; or a Unity service account's key ID and secret (`unity auth login
 # --client-id ... --secret-from-stdin`, Unity's way for automation), or a licence serial
 # (`unity license activate --serial`), each passed to the Unity CLI and never kept by Haskap.
+#
+# Windows: the same 1.1.0, by the sha256 its manifest names. Its sign-in script runs in BusyBox's
+# sh (harness.entries.vendor_signins). There its own folder is %APPDATA%\UnityHub and the
+# editors' %LOCALAPPDATA%\Unity (Unity's docs: the CLI's proxy log, the editors' and the
+# licensing client's logs), which lead into the same folder of Haskap's for this entry
+# (platform_home). Its sign-in is asked for in its file store, as on Linux
+# (UNITY_INSECURE_STORAGE), since Windows' Credential Manager would keep it for that one sandbox;
+# where Unity keeps that file on Windows is in none of its pages, so both places it may be by its
+# Linux one are kept. A licence serial is not offered there: Unity keeps it in
+# %PROGRAMDATA%\Unity, for the whole computer, which no sandbox may write. Its connections use
+# Haskap's way out by the variables it reads (HTTPS_PROXY, its proxy settings page).
 schema: 1
 id: unity-cli
 name: Unity CLI
@@ -110,6 +121,12 @@ install:
       size: 39565688
       unpack: file
       to: unity-cli/unity
+    windows-x64:
+      url: https://public-cdn.cloud.unity3d.com/hub/prod/cli/1.1.0/unity-windows-x64.exe
+      sha256: 7c744f5e1e2304a403f9138a75ef4367998876d806472d718de06275249bceab
+      size: 48868776
+      unpack: file
+      to: unity-cli/unity.exe
   program: bin/unity
   builds:
     linux-x64: &builds
@@ -219,6 +236,73 @@ install:
               chmod 755 '{install}/bin/unity-signin'
         makes: [bin/unity, bin/unity-signin, bin/unity-without-keyring.py]
     linux-arm64: *builds
+    windows-x64:
+      # Haskap's `unity` and its sign-in there, as the two above but for what is Linux's alone:
+      # no kernel keyring to refuse, and no licence serial (see the header). Each is run in
+      # BusyBox's sh, which loses what a program it ends in (exec) writes, so neither does.
+      - name: Unity CLI
+        source: unity-cli
+        steps:
+          - - sh
+            - -c
+            - |
+              set -e
+              mkdir -p '{install}/bin'
+              cat > '{install}/bin/unity' <<'EOF'
+              #!/bin/sh
+              # Haskap's `unity` (adapters/unity_cli_adapter/manifest.yaml): the pinned Unity
+              # CLI, unchanged.
+              # (Windows names LOCALAPPDATA the sandbox's own folder, gone with it: here it is the
+              # home's, where Unity's folders are.)
+              export LOCALAPPDATA="$USERPROFILE\\AppData\\Local"
+              "$(dirname "$(readlink -f "$0")")/../unity-cli/unity.exe" "$@"
+              exit $?
+              EOF
+              cat > '{install}/bin/unity-signin' <<'EOF'
+              #!/bin/sh
+              # Haskap's Unity sign-in (adapters/unity_cli_adapter/manifest.yaml): Unity's own
+              # browser sign-in, a service account (Unity's way for automation) or Unity
+              # Personal, each through the Unity CLI's own commands; nothing typed is kept here.
+              set -e
+              # (Windows names LOCALAPPDATA the sandbox's own folder, gone with it: here it is the
+              # home's, where Unity's folders are.)
+              export LOCALAPPDATA="$USERPROFILE\\AppData\\Local"
+              unity="$(dirname "$(readlink -f "$0")")/../unity-cli/unity.exe"
+              # Unity Personal, only once the person accepts its terms here.
+              personal() {
+                echo "Unity Personal is Unity's free licence, under the Unity Editor Software Terms: https://unity.com/legal/editor-terms-of-service/software"
+                printf 'Do you accept those terms and activate Unity Personal (yes or no)? '
+                read -r yes || exit 2
+                case "$yes" in
+                  yes|Yes|YES|y|Y) "$unity" license activate --personal --accept-eula;;
+                  *) echo "Unity Personal was not activated.";;
+                esac
+              }
+              printf 'Sign in in your browser (1), with a Unity service account (2), or activate Unity Personal (3): '
+              read -r how || exit 2
+              case "$how" in
+                1)
+                  echo "Open the sign-in link below in your browser, on this computer or any other, and sign in there."
+                  "$unity" auth login --insecure-storage
+                  printf 'Activate Unity Personal too (yes or no)? '
+                  read -r also || exit 0
+                  case "$also" in yes|Yes|YES|y|Y) personal;; esac
+                  ;;
+                2)
+                  printf 'Service account key ID: '
+                  read -r id || exit 2
+                  case "$id" in ""|*[!A-Za-z0-9_.@-]*) echo "That is not a key ID."; exit 2;; esac
+                  printf 'Service account secret key (password): '
+                  read -r secret || exit 2
+                  printf '%s' "$secret" | "$unity" auth login --client-id "$id" \
+                    --secret-from-stdin --insecure-storage
+                  ;;
+                3) personal;;
+                *) echo "Answer 1, 2 or 3."; exit 2;;
+              esac
+              exit 0
+              EOF
+        makes: [bin/unity, bin/unity-signin]
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -246,7 +330,7 @@ pack:
     - name: Unity editors
       account: unity-editors
       field: UNITY_EDITORS_FOLDER
-      marks: ["*/Editor/Unity"]
+      marks: ["*/Editor/Unity", "*/Editor/Unity.exe"]
   # The person's own Unity sign-in and licence: the folders Unity keeps under a home, kept in
   # Haskap's folder for this entry, read-write in its host's jail.
   account:
@@ -254,6 +338,9 @@ pack:
     vendor: Unity
     adds: signing in with your Unity licence lets it compile, test and build your project with your own Unity editor
     home: [.config/unity3d, .local/share/unity3d, .local/share/unity-keyring, .config/unityhub]
+    platform_home:
+      windows-x64: [AppData/Roaming/UnityHub, AppData/Local/Unity, AppData/Local/unity-keyring,
+                    .local/share/unity-keyring]
     # Its credentials in a file in that folder: no system keyring is reachable in a jail.
     env:
       UNITY_INSECURE_STORAGE: "1"
@@ -266,7 +353,9 @@ pack:
     state_key: ""
     # A serial activated alone (`unity license activate --serial`, no sign-in): the Unity
     # Licensing Client's serial-based licence file, at Unity's documented Linux path; never read.
-    state_also: [home/.local/share/unity3d/Unity/Unity_lic.ulf]
+    # (And the same credential file where a Windows program would keep it.)
+    state_also: [home/.local/share/unity3d/Unity/Unity_lic.ulf,
+                 home/AppData/Local/unity-keyring/credentials.json]
 accounts: [unity-editors]
 account_use:
   # (Its unity-* skills compile, test and build with nothing else: the editors are the person's own.)
@@ -299,7 +388,7 @@ sandbox:
 compute:
   local: true
   machine: true
-  platforms: [linux-x64, linux-arm64]
+  platforms: [linux-x64, linux-arm64, windows-x64]
   gpu: none
   memory_mb: 8192
 controls:
@@ -317,7 +406,8 @@ risk:
     - "Its builds and the Package Manager reach Unity's services with your Unity sign-in through the public-web way out; each connection is recorded."
     - "It runs Unity's own programs, which are not open source, under Unity's Terms of Service, which you accept before it is installed; Haskap asks before a plan uses it whether your Unity licence covers the work."
 tests:
-  offline: [tests/entries/test_skill_packs.py, tests/entries/test_unity_unreal.py]
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_unity_unreal.py,
+            tests/entries/test_windows_vendor_packs.py]
   live: [claude_sub, chatgpt_sub]
 # Its own steps, from the unity-* skills it gives (catalog_upstream/gamedev-skills/skills/unity:
 # unity-csharp-scripting's agent checks, unity-build-pipeline's build).

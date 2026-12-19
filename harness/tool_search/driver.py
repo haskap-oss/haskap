@@ -26,7 +26,6 @@ from __future__ import annotations
 import base64
 import json
 import math
-import resource
 import sys
 import time
 
@@ -37,6 +36,12 @@ BATCH = 8
 # Lowers this process's limits to limits ([cpu seconds, memory MB, largest file MB]); no core
 # files. Threads stay allowed: the model runs on a few.
 def _limit(limits) -> None:
+    if sys.platform == "win32":
+        # Windows has no rlimits: a jail's job object holds its memory and processes
+        # (windows_sandbox.Limits); CPU time and file size are not limited there.
+        return
+    import resource
+
     try:
         cpu, mem, fsize = (int(x) for x in limits)
     except (TypeError, ValueError):
@@ -71,6 +76,11 @@ class Model:
             cfg = json.load(fh)
         self.torch = torch
         self.w = load_file(f"{where}/model.safetensors")
+        if sys.platform == "win32":
+            # PyTorch's Windows CPU build multiplies bfloat16 matrices about four times slower
+            # than float32 ones (measured 2026-12-12, torch 2.15.0+cpu): the weights are used in
+            # float32 there (2.4 GB instead of 1.2, within LIMITS).
+            self.w = {k: v.float() for k, v in self.w.items()}
         self.layers = int(cfg["num_hidden_layers"])
         self.heads = int(cfg["num_attention_heads"])
         self.kv_heads = int(cfg["num_key_value_heads"])

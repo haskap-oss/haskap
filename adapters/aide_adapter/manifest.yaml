@@ -126,8 +126,10 @@ compute:
   # Linux, x86-64 and arm64 (the PyTorch project's CPU-only builds for each; requirements.in
   # says what differs on arm64). Not macOS itself: every program its scripts start is checked
   # at Linux's kernel (execve-audit), so on a Mac it runs in the Mac's Linux VM, as arm64
-  # Linux (harness.machines.local_vm).
-  platforms: [linux-x64, linux-arm64]
+  # Linux (harness.machines.local_vm). And Windows x64, where each program is checked before it
+  # runs by Haskap's launcher (harness.runtime.windows_exec_guard), with the PyTorch project's
+  # CPU-only Windows builds.
+  platforms: [linux-x64, linux-arm64, windows-x64]
   # This computer's GPU device nodes when it has any: on an NVIDIA one its PyTorch is the CUDA
   # build (its cuda layer), on any other computer the CPU build.
   gpu: optional

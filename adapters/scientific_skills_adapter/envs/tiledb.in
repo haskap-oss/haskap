@@ -5,6 +5,10 @@
 #   channel and its own Docker images), so its local work runs in its official image on
 #   Haskap's container daemon (the brief names it)
 #   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 tiledb.in -o tiledb.lock
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and
+#   these pins as its constraints, then added onto tiledb.lock (every other platform's pins
+#   left as they are): python scripts/merge_locks.py --onto tiledb.lock -o tiledb.lock \
+#     windows-x64=win.lock.
 # Used by: maintainers, when a pin moves.
 tiledb-cloud==0.14.4
 tiledb

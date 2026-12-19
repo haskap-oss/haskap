@@ -299,8 +299,25 @@ install:
   # video pipelines start to read audio and video: the PyPI wheel portable-ffmpeg-full 0.5.0
   # Haskap pins for its own FFmpeg (config/toolchains.yaml ffmpeg, the same wheel and sha256
   # for each processor, as VideoLingo does for x86-64), its build archive's two programs,
-  # licence and SOURCE.txt only.
+  # licence and SOURCE.txt only. On Windows: the Tesseract project's own Windows installer of
+  # Tesseract 5.5.0 (the one OCRmyPDF pins), unpacked by Haskap's pinned 7-Zip in its sandbox,
+  # never run, its program and DLLs in the folder beside its language data; and the same
+  # FFmpeg wheel's Windows build.
   extra:
+    windows-x64:
+      - url: https://github.com/tesseract-ocr/tesseract/releases/download/5.5.0/tesseract-ocr-w64-setup-5.5.0.20241111.exe
+        sha256: f3fc4236425b690c8be756f35793f77394ee004be0a6460a440c754d892f68bc
+        unpack: nsis
+        to: tesseract/usr/share/tesseract-ocr/5
+        skip: ["$PLUGINSDIR", "$PLUGINSDIR/*", "doc", "doc/*", "*.html", "*.jar", "tesseract-uninstall.exe", "winpath.exe"]
+        size: 21381872
+      - url: https://files.pythonhosted.org/packages/fa/30/f905280d9de37b5bf8d89dced7721b41685d5b7a137d7ea862d0483493dd/portable_ffmpeg_full-0.5.0-py3-none-win_amd64.whl
+        sha256: cfeb70fbde4582cef12b930ba5fa6cba10657c3bf23a1b36f0baeee089fc0c64
+        size: 61834962
+        unpack: zip
+        member: portable_ffmpeg_full/ffmpeg.tar.xz
+        to: ffmpeg/bin
+        only: [ffmpeg.exe, ffprobe.exe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
     linux-x64:
       - url: https://launchpadlibrarian.net/835080542/tesseract-ocr_5.5.0-1build1_amd64.deb
         sha256: b3c3dc68fdc96ddad655f523194bc2a84c243648cffb9dc6a734877acc31ede8
@@ -1402,13 +1419,15 @@ compute:
   local: true
   machine: true
   # Linux, x86-64 and arm64 (Ubuntu's Tesseract, FFmpeg's wheel and the PyTorch project's
-  # CPU-only builds for each). Not macOS: its ASR engine, openai-whisper, is published only
+  # CPU-only builds for each), and Windows on x86-64 (the Tesseract project's Windows build,
+  # FFmpeg's wheel and PyTorch's CPU-only builds for Windows; openai-whisper and webrtcvad
+  # built as it installs, in a sandbox). Not macOS: its ASR engine, openai-whisper, is published only
   # as source and built as it installs (install.source_builds), and Haskap builds nothing
   # from source on a Mac (bubblewrap's jail is Linux's); on a Mac it runs in the Mac's Linux
   # VM, as arm64 Linux (harness.machines.local_vm). So its macOS-only parts (ocrmac, Apple's
   # Vision OCR; its MLX ASR models, on the Mac's GPU) are not offered: in that VM neither
   # Apple's frameworks nor the GPU are there.
-  platforms: [linux-x64, linux-arm64]
+  platforms: [linux-x64, linux-arm64, windows-x64]
   # This computer's GPU device nodes when it has any: on an NVIDIA one its models run on the
   # GPU (its cuda layer's PyTorch, Docling's own device choice "auto"), on any other computer
   # on the CPU.

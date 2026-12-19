@@ -21,8 +21,8 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -31,6 +31,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from harness.paths import copilot_home
+from harness.runtime import run_control
 from harness.runtime.language import kept
 from harness.subscription import copilot_cli as cli
 from harness.ui.words import saying, tr
@@ -69,7 +70,7 @@ def _account_path() -> Path:
 #   None. No secret.
 def account() -> dict | None:
     try:
-        rec = json.loads(_account_path().read_text())
+        rec = json.loads(_account_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     return rec if isinstance(rec, dict) and rec.get("state") in ("connected", "expired") else None
@@ -201,7 +202,7 @@ def _spawn_and_watch(aid: str, argv: list[str]) -> None:
         if _attempt.get("id") != aid or _attempt.get("status") != "starting":
             # Cancelled before it started.
             with contextlib.suppress(OSError, ProcessLookupError):
-                os.killpg(proc.pid, 15)
+                run_control.signal_popen_group(proc, signal.SIGTERM)
             proc.wait()
             return
         _proc[aid] = proc
@@ -227,7 +228,7 @@ def _watch(attempt_id: str, proc: subprocess.Popen) -> None:
                 _attempt.update(status="failed", message="The GitHub Copilot CLI named a sign-in "
                                                          "page Haskap will not show.")
                 with contextlib.suppress(OSError, ProcessLookupError):
-                    os.killpg(proc.pid, 15)
+                    run_control.signal_popen_group(proc, signal.SIGTERM)
                 continue
             _attempt.update(status="pending", verification_uri=page, user_code=code,
                             expires_at=time.time() + CODE_SECONDS)
@@ -302,7 +303,7 @@ def _kill(aid: str) -> None:
     proc = _proc.pop(aid, None)
     if proc is not None and proc.poll() is None:
         with contextlib.suppress(OSError, ProcessLookupError):
-            os.killpg(proc.pid, 15)
+            run_control.signal_popen_group(proc, signal.SIGTERM)
 
 
 # Returns: The attempt now (``view``); {"status": "unknown"} for no attempt or another id. A

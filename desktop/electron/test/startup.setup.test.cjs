@@ -28,7 +28,7 @@ function all(n,pred,out=[]){if(typeof n!=='string'){if(pred(n))out.push(n);for(c
 const byClass=(n,cls)=>all(n,x=>String(x.className).split(' ').includes(cls));
 const buttonNamed=(n,words)=>all(n,x=>x.tagName==='BUTTON'&&text(x)===words)[0];
 function startupWindow({check=async()=>({check:CHECK,sizes:OFFER,installed:null,more:false}),install=async()=>{},words=null}={}){
-  const ids=['status','log','log-empty','start','platform-requirements','requirements-title','python-doc','requirements-panel','requirements','startup-state','startup-details','card','welcome-title','lead','loader','loader-text','flow','steps','first-note','footer'];
+  const ids=['status','log','log-empty','start','platform-requirements','requirements-title','requirements-panel','requirements','startup-state','startup-details','card','welcome-title','lead','loader','loader-text','flow','steps','first-note','footer'];
   const elements=Object.fromEntries(ids.map(id=>[id,node(id==='start'?'button':'div')]));for(const id of ['flow','steps','loader','lead','first-note'])elements[id].hidden=true;
   let onStatus;const calls={check:0,install:[],closed:0,start:0};
   calls.language=[];
@@ -305,8 +305,8 @@ test('Linux commands: the check and a size are fixed arguments; other backends r
   assert.throws(()=>nativeCommand('/r','run',{size:'--required-only'}),/Unknown install size/);
   assert.throws(()=>nativeCommand('/r','stop',{size:'light'}),/Unknown install size/);
   assert.deepEqual(runtime.commandFor('/r','run',{platform:'linux',arch:'x64',machine:'x86_64',size:'full'}).args.slice(-2),['--size','full']);
-  assert.throws(()=>runtime.commandFor('/r','check',{platform:'win32',arch:'x64',machine:'x86_64',python:{command:'py',prefix:[]}}),/native Linux only/);
-  assert.throws(()=>runtime.commandFor('/r','run',{platform:'win32',arch:'x64',machine:'x86_64',python:{command:'py',prefix:[]},size:'light'}),/native Linux only/);
+  assert.throws(()=>runtime.commandFor('/r','check',{platform:'win32',arch:'x64',machine:'x86_64',backend:'docker',python:{command:'py',prefix:[]}}),/native Linux only/);
+  assert.throws(()=>runtime.commandFor('/r','run',{platform:'win32',arch:'x64',machine:'x86_64',backend:'docker',python:{command:'py',prefix:[]},size:'light'}),/native Linux only/);
 });
 
 test('the startup bridge stays minimal: fixed actions, and install takes one of three sizes',async()=>{

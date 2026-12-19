@@ -14,6 +14,12 @@
 #   An environment that declares a CUDA build toolchain (install.environments ``cuda``) is built
 #   with that toolchain's GCC, binutils and nvcc in Zig's place (harness.entries.cuda_toolchain:
 #   conda-forge's GCC and NVIDIA's CUDA packages, pinned by sha256), CUDA_HOME its folder.
+#   On Windows the jail is Haskap's own Windows one (an AppContainer and job with no network,
+#   harness.runtime.windows_jail), given the same folders; Zig's Windows build compiles for
+#   x86_64-windows-gnu (MinGW-w64 on the UCRT, Python's own C runtime), named to setuptools as
+#   its mingw32 compiler (CC, CXX and a configuration file DIST_EXTRA_CONFIG names), and links
+#   against the interpreter's own import library (libs\python3XY.lib); a build that runs CMake
+#   itself has no toolchain file there yet.
 # Used by: harness.entries.install (_environments_into), tests/entries/test_install_environments.py.
 #
 # A builds file (a manifest's ``builds``) holds one source archive per line, in build order:
@@ -58,6 +64,8 @@ import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from harness.runtime import file_lock, toolchains
 
 # The longest one archive's build may take.
 BUILD_TIMEOUT = 3600
@@ -184,6 +192,8 @@ def read_builds(path: Path) -> list[Archive]:
 def toolchain_env(build: Path, homes: dict[str, Path]) -> tuple[list[str], dict[str, str]]:
     from harness.runtime import toolchains
 
+    if sys.platform == "win32":
+        return _windows_toolchain_env(build, homes)
     decl = toolchains.declared()
 
     def program(name: str) -> Path:
@@ -205,6 +215,32 @@ def toolchain_env(build: Path, homes: dict[str, Path]) -> tuple[list[str], dict[
            "ZIG_GLOBAL_CACHE_DIR": str(build / "zig-cache"),
            "ZIG_LOCAL_CACHE_DIR": str(build / "zig-cache")}
     return [str(bin_dir), str(program("cmake").parent), str(program("ninja").parent)], env
+
+
+# The setuptools configuration a Windows build reads (DIST_EXTRA_CONFIG): its compiler is the
+# mingw32 one, whose programs are CC and CXX (Zig's), never Microsoft's Visual C++.
+WINDOWS_SETUPTOOLS_CFG = "[build]\ncompiler = mingw32\n\n[build_ext]\ncompiler = mingw32\n"
+
+
+# Returns: toolchain_env's answer on Windows: (the pinned tools' folders, the variables naming
+#   Zig to setuptools as its mingw32 compiler). A program's path is given with "/" and quoted,
+#   as setuptools splits CC the way a POSIX shell does.
+# Side effects: Writes the setuptools configuration (WINDOWS_SETUPTOOLS_CFG) into ``build``.
+def _windows_toolchain_env(build: Path, homes: dict[str, Path]) -> tuple[list[str], dict[str, str]]:
+    decl = toolchains.declared()
+
+    def program(name: str) -> Path:
+        return homes[name] / str((decl.get(name) or {}).get("binary", name))
+
+    zig = program("zig").as_posix()
+    cfg = build / "setuptools-mingw.cfg"
+    cfg.write_text(WINDOWS_SETUPTOOLS_CFG, encoding="utf-8")
+    env = {"CC": f'"{zig}" cc', "CXX": f'"{zig}" c++', "AR": f'"{zig}" ar',
+           "DIST_EXTRA_CONFIG": str(cfg),
+           "CMAKE_GENERATOR": "Ninja", "CMAKE_MAKE_PROGRAM": str(program("ninja")),
+           "ZIG_GLOBAL_CACHE_DIR": str(build / "zig-cache"),
+           "ZIG_LOCAL_CACHE_DIR": str(build / "zig-cache")}
+    return [str(program(t).parent) for t in TOOLS], env
 
 
 # Returns: The pinned build tools' homes, {"zig": Path, "cmake": Path, "ninja": Path}.
@@ -289,20 +325,20 @@ def _web_client(a: Archive, target: Path, build: Path, node: Path, binds, privat
          "npm_config_update_notifier": "false", "npm_config_offline": "true",
          "npm_config_yes": "false", "DO_NOT_TRACK": "1", "CI": "1"},
         harness_tools=False)
-    cmd = [str(node_bin / "npm"), "exec", "--offline", "--no", "--", *a.npx]
+    cmd = [*toolchains.npm_argv(node_bin), "exec", "--offline", "--no", "--", *a.npx]
     try:
         argv = sandbox.bwrap_argv(cmd, binds, private_tmp=private, cwd=client, network=False)
     except ValueError as exc:
         raise BuildError(str(exc)) from None
     argv[0] = shutil.which("bwrap") or argv[0]
     argv.insert(1, "--unshare-net")
-    proc = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=BUILD_TIMEOUT,
+    proc = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=BUILD_TIMEOUT,
                           check=False)
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout or "no detail").strip().splitlines()[-6:]
         raise BuildError(f"building {a.filename}'s web client ({' '.join(a.npx)}) failed: "
                          + " | ".join(tail)[-900:])
-    shutil.rmtree(client / "node_modules", ignore_errors=True)
+    file_lock.rmtree(client / "node_modules", ignore_errors=True)
 
 
 # Builds each of ``archives`` (already fetched into ``sources``, by filename) into a wheel and
@@ -350,7 +386,12 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
         tool_env = {k: v for k, v in tool_env.items() if not k.startswith("ZIG_")}
         tool_env.update(gcc_env)
     folders = [*map(str, build_path), *folders]
-    py = venv / "bin" / "python"
+    # The environment's interpreter: bin/python, on Windows Scripts\python.exe.
+    py = venv / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    if sys.platform == "win32":
+        # The folder its python.exe starts (pyvenv.cfg's home), with its standard library and
+        # its import library (libs), read-only in the jail.
+        interpreter = _windows_interpreter(venv) or interpreter
     built: list[Path] = []
     for n, a in enumerate(archives):
         if a.is_wheel:
@@ -371,29 +412,41 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
         target = _with_extras(a, sources, build / f"src-{n}") if a.unpacked \
             else sources / a.filename
         if a.npm and node is not None:
+            if sys.platform == "win32":
+                raise BuildError(f"{a.filename}'s web client ({a.npm}) is built with npm in "
+                                 "bubblewrap's sandbox, which has no Windows form yet")
             _web_client(a, target, build, node, binds, private)
-        # Through subprocess_env: the entry's own build variables (a.env, "{source}" its
-        # unpacked source folder) are catalog data, and a credential named among them is
-        # stripped like any other.
-        env = subprocess_env(
-            {"PATH": os.pathsep.join([*folders, str(venv / "bin"), "/usr/bin", "/bin"]),
-             "HOME": str(Path.home()), "LANG": "C.UTF-8",
-             "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
-             "UV_PYTHON_DOWNLOADS": "never", "UV_OFFLINE": "1", "SOURCE_DATE_EPOCH": "315532800",
-             **tool_env, **_placed(a, install, target if a.unpacked else None)},
-            harness_tools=False)
         cmd = [str(uv), "build", "--wheel", "--no-build-isolation", "--offline", "--quiet",
                "--python", str(py), "--out-dir", str(out), str(target)]
-        try:
-            argv = sandbox.bwrap_argv(cmd, binds, private_tmp=private, cwd=build, network=False)
-        except ValueError as exc:
-            raise BuildError(str(exc)) from None
-        argv[0] = shutil.which("bwrap") or argv[0]
-        # No network at all, not even the computer's loopback: a fresh one of its own.
-        argv.insert(1, "--unshare-net")
         before = {p.name for p in out.glob("*.whl")}
-        proc = subprocess.run(argv, env=env, capture_output=True, text=True,
-                              timeout=BUILD_TIMEOUT, check=False)
+        if sys.platform == "win32":
+            proc = _run_in_windows_jail(
+                cmd, binds, build=build, private=private,
+                env={"PATH": os.pathsep.join([*folders, str(venv / "Scripts"), *_system32()]),
+                     **tool_env, **_placed(a, install, target if a.unpacked else None)})
+        else:
+            # Through subprocess_env: the entry's own build variables (a.env, "{source}" its
+            # unpacked source folder) are catalog data, and a credential named among them is
+            # stripped like any other.
+            env = subprocess_env(
+                {"PATH": os.pathsep.join([*folders, str(venv / "bin"), "/usr/bin", "/bin"]),
+                 "HOME": str(Path.home()), "LANG": "C.UTF-8",
+                 "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
+                 "UV_PYTHON_DOWNLOADS": "never", "UV_OFFLINE": "1",
+                 "SOURCE_DATE_EPOCH": "315532800",
+                 **tool_env, **_placed(a, install, target if a.unpacked else None)},
+                harness_tools=False)
+            try:
+                argv = sandbox.bwrap_argv(cmd, binds, private_tmp=private, cwd=build,
+                                          network=False)
+            except ValueError as exc:
+                raise BuildError(str(exc)) from None
+            argv[0] = shutil.which("bwrap") or argv[0]
+            # No network at all, not even the computer's loopback: a fresh one of its own.
+            argv.insert(1, "--unshare-net")
+            proc = subprocess.run(argv, env=env, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace",
+                                  timeout=BUILD_TIMEOUT, check=False)
         made = sorted({p.name for p in out.glob("*.whl")} - before)
         if proc.returncode != 0 or len(made) != 1:
             tail = (proc.stderr or proc.stdout or "no detail").strip().splitlines()[-6:]
@@ -402,6 +455,66 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
         _install(uv, py, wheel, build, a)
         built.append(wheel)
     return built
+
+
+# Returns: Windows' own program folder (%SYSTEMROOT%\System32), for a build's PATH there.
+def _system32() -> list[str]:
+    root = os.environ.get("SYSTEMROOT") or os.environ.get("WINDIR") or ""
+    return [os.path.join(root, "System32")] if root else []
+
+
+# Returns: The folder holding the interpreter of the Python environment ``venv`` (its
+#   pyvenv.cfg's ``home``: on Windows python.exe is there, with its Lib and libs), or None.
+def _windows_interpreter(venv: Path) -> Path | None:
+    try:
+        lines = (Path(venv) / "pyvenv.cfg").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        key, _, value = line.partition("=")
+        if key.strip() == "home" and value.strip():
+            return Path(value.strip())
+    return None
+
+
+# Runs ``cmd`` (one archive's `uv build`) in a Windows jail of its own (an AppContainer and job,
+# harness.runtime.windows_jail): it reads ``binds``' read-only folders, writes ``build`` alone,
+# and has no network at all. ``env`` (its PATH and its build tools' variables) is given over
+# what every build has: its own empty home, temporary folder (``private``) and uv cache in
+# ``build``, uv offline with no configuration, and a fixed date for reproducible archives.
+# Returns: The finished process (its stdout and stderr captured as text).
+# Errors: BuildError when the jail cannot be made; subprocess.TimeoutExpired past BUILD_TIMEOUT.
+def _run_in_windows_jail(cmd: list[str], binds, *, build: Path, private: Path,
+                         env: dict[str, str]) -> subprocess.CompletedProcess:
+    from harness.runtime import jail, windows_jail
+    from harness.runtime.run_env import subprocess_env
+
+    home = build / "home"
+    home.mkdir(exist_ok=True)
+    seen: set[str] = set()
+    mounts: list[tuple[str, ...]] = []
+    for p in binds.read_only:
+        key = os.path.normcase(os.path.realpath(p))
+        if key not in seen and os.path.exists(p):
+            seen.add(key)
+            mounts.append(jail.ro(p))
+    mounts += [jail.rw(p) for p in binds.writable]
+    layout = jail.JailSpec(chdir=build, mounts=(*mounts, ("--unshare-net",)))
+    try:
+        argv = windows_jail.argv(layout, cmd, missing=BuildError(
+            "a build from source runs only in Windows' sandbox, which this PC cannot give: "
+            + windows_jail.problem()))
+    except (windows_jail.Unsupported, ValueError) as exc:
+        raise BuildError(f"the build's jail could not be made: {exc}") from None
+    run_env = subprocess_env(
+        {"HOME": str(home), "USERPROFILE": str(home), "TEMP": str(private),
+         "TMP": str(private), "TMPDIR": str(private), "LANG": "C.UTF-8",
+         "PYTHONUTF8": "1", "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
+         "UV_PYTHON_DOWNLOADS": "never", "UV_OFFLINE": "1", "SOURCE_DATE_EPOCH": "315532800",
+         **env},
+        harness_tools=False)
+    return subprocess.run(argv, env=run_env, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=BUILD_TIMEOUT, check=False)
 
 
 # Returns: Archive ``a``'s own build settings, "{install}" in each value made ``install``.
@@ -474,12 +587,18 @@ def _with_extras(a: Archive, sources: Path, dest: Path) -> Path:
 # the pinned ``uv``, from the file alone (no index, no dependencies).
 # Errors: BuildError when uv refuses it.
 def _install(uv: Path, py: Path, wheel: Path, build: Path, a: Archive) -> None:
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
+           "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
+           "UV_PYTHON_DOWNLOADS": "never"}
+    if sys.platform == "win32":
+        # Where Windows itself is (SYSTEMROOT and the rest), which uv needs there.
+        from harness.runtime.run_env import subprocess_env
+
+        env = subprocess_env(env, harness_tools=False)
     proc = subprocess.run([str(uv), "pip", "install", "--quiet", "--python", str(py),
                            "--no-deps", "--no-index", "--offline", str(wheel)],
-                          env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
-                               "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
-                               "UV_PYTHON_DOWNLOADS": "never"},
-                          capture_output=True, text=True, timeout=600, check=False)
+                          env=env,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, check=False)
     if proc.returncode != 0:
         raise BuildError(f"installing the wheel of {a.filename} failed: "
                          + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])

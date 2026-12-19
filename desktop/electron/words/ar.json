@@ -164,7 +164,6 @@
  "First start": "التشغيل الأول",
  "Startup output": "مخرجات بدء التشغيل",
  "First start may download runtime dependencies and tools. An internet connection is required for those downloads.": "قد يُنزّل التشغيل الأول تبعيات وقت التشغيل وأدوات. يلزم اتصال بالإنترنت لهذه التنزيلات.",
- "Python downloads ↗": "تنزيلات Python ↗",
  "No startup output yet. Output and errors will appear here when Haskap starts.": "لا مخرجات لبدء التشغيل بعد. ستظهر المخرجات والأخطاء هنا عند بدء Haskap.",
  "Haskap checks your installation before stopping its backend. If the check fails, the app stays open and nothing is removed. For supported installations, removal runs here without a download or terminal; the app then closes and writes a removal receipt to your home folder.": "يفحص Haskap التثبيت قبل إيقاف خادمه الخلفي. إذا فشل الفحص يبقى التطبيق مفتوحًا ولا يُزال شيء. في التثبيتات المدعومة تجري الإزالة هنا دون تنزيل أو طرفية؛ ثم يُغلق التطبيق ويكتب إيصال إزالة في مجلدك الرئيسي.",
  "Removes the application and its selected staged source copies. Your conversations, settings and credentials are kept.": "يزيل التطبيق ونسخ المصدر المجهّزة المحددة. يُحتفظ بمحادثاتك وإعداداتك وبيانات اعتمادك.",
@@ -266,5 +265,13 @@
  "Also install the Experiments: Crews and voice calls (about {size})": "ثبّت أيضًا التجارب: الأطقم والمكالمات الصوتية (نحو {size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "العمل مع أشخاص تثق بهم، كلٌّ على Haskap الخاص به، والمكالمات الصوتية في المحادثة الجماعية. ما زالت قيد التشكيل. يمكنك إضافتها لاحقًا من الإعدادات، النظام.",
  "Experiments: Crews and voice calls": "التجارب: الأطقم والمكالمات الصوتية",
- "An open-source software factory": "مصنع برمجيات مفتوح المصدر"
+ "An open-source software factory": "مصنع برمجيات مفتوح المصدر",
+ "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (الإصدار 1809) أو أحدث، أو Windows 11. لا حاجة إلى صلاحيات المسؤول.",
+ "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64، أو ARM64 مع Windows 11. ثبّت حزمة Haskap المطابقة.",
+ "Git": "Git",
+ "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). يعمل كل تشغيل في نسخة git من مشروعك.",
+ "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "يعمل الوكلاء في صندوق الحماية الخاص بـ Windows (حاوية AppContainer داخل كائن مهمة)، دون Docker أو WSL أو آلة افتراضية. يُفحص صندوق الحماية عند كل بدء تشغيل؛ إذا فشل فحص تُعطَّل أوامر الوكلاء، وتبقى الدردشة متاحة.",
+ "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "تحتوي مجلدات Haskap على أحرف لا يستطيع سكربت الأوامر حملها بأمان، لذلك لم تُفتح نافذة الطرفية لتسجيل الدخول.",
+ "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "لا يتضمن إصدار Haskap هذا بيئة تشغيل Python لنظام Windows. يحتاج Windows الأصلي إلى تطبيق Haskap مُحزَّم. لم يُشغَّل أي شيء.",
+ "The temporary folder name has characters a command script cannot carry safely.": "يحتوي اسم المجلد المؤقت على أحرف لا يستطيع سكربت الأوامر حملها بأمان."
 }

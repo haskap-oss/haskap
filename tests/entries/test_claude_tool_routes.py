@@ -19,6 +19,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -96,6 +97,8 @@ def test_a_route_its_client_reads_reaches_only_its_commands():
         entry_run.with_routes("X", plan, route, {"anthropic": TOOL})
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Haskap's tool shell starts each command "
+                    "with /bin/bash, as Claude Code's shell prefix in a Linux or macOS jail")
 def test_the_tool_shell_gives_routes_and_keeps_the_hosts_grant_out(tmp_path):
     env = {"ANTHROPIC_AUTH_TOKEN": HOST, "HASKAP_CLIENT_ONLY": "ANTHROPIC_AUTH_TOKEN",
            "HASKAP_TOOL__ANTHROPIC_API_KEY": TOOL, "KEEP": "1"}
@@ -241,8 +244,12 @@ class _Allow:
 
 @pytest.mark.skipif(_claude_binary() is None, reason="the pinned Claude Code is not installed")
 @NEEDS_PACK
+@pytest.mark.skipif(sys.platform == "win32", reason="this runs Claude Code outside a jail, "
+                    "through Haskap's tool shell; on Windows the jail's launcher gives a pack's "
+                    "routes to its commands (tests/native_runtime/test_windows_exec_guard.py)")
 def test_the_pinned_claude_code_uses_its_grant_and_its_commands_get_the_routes(tmp_path,
                                                                               monkeypatch):
+    from adapters.claude_code_adapter.runner import streamed
     from harness.entries.risk_service import RiskService
 
     real = _claude_binary()
@@ -254,7 +261,7 @@ def test_the_pinned_claude_code_uses_its_grant_and_its_commands_get_the_routes(t
     stand = _Messages(out)
     sock = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp")) / "risk.sock"
     service = RiskService(sock, _Allow(), agent=PACK).start()
-    inner = list(plan.argv[4:])
+    inner = list(plan.argv[len(streamed([])):])
     inner[0] = str(real)
     base = f"http://127.0.0.1:{stand.port}"
     env = {**given.env, "PATH": "/usr/bin:/bin", "HASKAP_RISK_SOCKET": str(sock),
@@ -273,12 +280,12 @@ def test_the_pinned_claude_code_uses_its_grant_and_its_commands_get_the_routes(t
     assert {s["auth"] for s in stand.seen} == {host}, stand.seen
     assert all(s["x-api-key"] in ("", HOST) for s in stand.seen)
     # The command it ran saw the route's key (and address), not its grant.
-    seen = dict(line.split("=", 1) for line in out.read_text().splitlines())
+    seen = dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines())
     assert seen.get("ANTHROPIC_API_KEY") == TOOL, seen
     assert "ANTHROPIC_AUTH_TOKEN" not in seen
     # Nor could it read its grant anywhere else: its process's /proc environ or memory
     # (its command ran in a Landlock domain of its own: injail/tool_shell.py).
-    assert grant_probe.found(Path(f"{out}.probe").read_text()) == "none"
+    assert grant_probe.found(Path(f"{out}.probe").read_text(encoding="utf-8")) == "none"
     assert any("env | grep" in c for c in _Allow.asked)
 
 

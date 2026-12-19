@@ -23,7 +23,6 @@ import contextlib
 import json
 import os
 import re
-import shutil
 import socket
 import tempfile
 import threading
@@ -31,9 +30,12 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from harness.runtime import sock_compat
+from harness.runtime import file_lock, sock_compat
 
 SOCKET_INSIDE = "/run/haskap-meter.sock"
+# The variable naming it where the jail has it, on a Mac or Windows, which have no /run: the
+# jail's environment gives where it really is (harness.entries.broker).
+SOCKET_ENV = "HASKAP_METER_SOCKET"
 RECORD = "meter.json"
 MAX_REQUEST = 4 * 1024 * 1024
 MAX_IDS = 100_000
@@ -165,7 +167,7 @@ class MeterService:
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     f.write(json.dumps(self.total(), indent=1))
-                os.replace(tmp, self.record)
+                file_lock.replace(tmp, self.record)
             except BaseException:
                 Path(tmp).unlink(missing_ok=True)
                 raise
@@ -187,4 +189,4 @@ def serve(*, bound: int, record: Path | None = None,
         yield svc
     finally:
         svc.close()
-        shutil.rmtree(d, ignore_errors=True)
+        file_lock.rmtree(d, ignore_errors=True)

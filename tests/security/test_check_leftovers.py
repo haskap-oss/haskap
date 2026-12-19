@@ -33,13 +33,13 @@ def _alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     # A zombie is gone for every purpose here.
-    with open(f"/proc/{pid}/stat") as f:
+    with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
         return f.read().split(") ", 1)[1][0] != "Z"
 
 
 # Returns the daemon's pid that the DAEMON script wrote to daemon.pid.
 def _pid(tmp_path) -> int:
-    return int((tmp_path / "daemon.pid").read_text().strip())
+    return int((tmp_path / "daemon.pid").read_text(encoding="utf-8").strip())
 
 
 # A setsid daemon left by a command that exits 0 is ended within 5 s, and the

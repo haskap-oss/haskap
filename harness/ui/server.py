@@ -2897,7 +2897,7 @@ class Handler(BaseHTTPRequestHandler):
             if not helper.is_file():
                 return self._json(404, {"error": tr("This installation does not include the "
                                                     "removal helper.")})
-            return self._json(200, {"filename": "haskap-uninstall.py", "source": helper.read_text()})
+            return self._json(200, {"filename": "haskap-uninstall.py", "source": helper.read_text(encoding="utf-8")})
         if path == "/api/attachments":
             # JSON like every other write (the same-site rule above depends on
             # it), with the file base64-encoded; read here, before the small
@@ -3390,6 +3390,12 @@ class _UIServer(ThreadingHTTPServer):
             from harness.machines import kvm_vm
 
             kvm_vm.stop_on_quit()
+        elif sys.platform == "win32":
+            # And on Windows this PC's (harness.machines.windows_vm: its own WSL distribution
+            # alone, or the QEMU it started).
+            from harness.machines import windows_vm
+
+            windows_vm.stop_on_quit()
 
     # Stops serving, then the continuations.
     def shutdown(self) -> None:

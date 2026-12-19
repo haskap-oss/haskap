@@ -11,10 +11,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pytest
 from seatbelt_check import sandbox_denies
 
 from harness.subscription import codex_runtime as cr
 from harness.subscription import native_codex as native
+
+# Mac or Linux only: Windows has none of it.
+pytestmark = pytest.mark.skipif(sys.platform == "win32",
+                                reason="the native Mac app's Codex (POSIX paths, /usr/bin/env)")
 
 
 class NativeCodexWorkflowTests(unittest.TestCase):
@@ -145,7 +150,7 @@ class NativeCodexWorkflowTests(unittest.TestCase):
                 return_value=Mock(returncode=0, stdout=json.dumps(sample)),
             ),
         ):
-            catalog = json.loads(cr.model_catalog(Path(temp)).read_text())["models"][0]
+            catalog = json.loads(cr.model_catalog(Path(temp)).read_text(encoding="utf-8"))["models"][0]
             self.assertIsNone(catalog["tool_mode"])
             self.assertIsNone(catalog["multi_agent_version"])
             self.assertIsNone(catalog["apply_patch_tool_type"])
@@ -159,7 +164,7 @@ class NativeCodexWorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             catalog = root / "catalog.json"
-            catalog.write_text('{"models":[]}')
+            catalog.write_text('{"models":[]}', encoding="utf-8")
             server = cr.AppServer(
                 token="private-oauth-test-value",
                 base_url="http://127.0.0.1:9/v1",
@@ -280,7 +285,7 @@ class NativeCodexOfflineTests(unittest.TestCase):
                                    home=root / "runtime", workdir=root / "work", tools_socket=tools.path)
             try:
                 runtime.home.mkdir(); runtime.workdir.mkdir()
-                outside = root / "outside"; outside.write_text("dummy-outside")
+                outside = root / "outside"; outside.write_text("dummy-outside", encoding="utf-8")
                 (runtime.home / "escape").symlink_to(outside)
                 probe = runtime.home / "policy-probe.py"
                 probe.write_text('''import json,pathlib,sys
@@ -291,7 +296,7 @@ for key,op in [('outside_read',lambda:outside.read_text()),('outside_write',lamb
  try:op();result[key]=True
  except PermissionError:result[key]=False
 print(json.dumps(result))
-''')
+''', encoding="utf-8")
                 binary = native.installed()["binary"]
                 fixed = native.command([str(binary), "app-server", "--listen", "stdio://"],
                                        home=runtime.home, workdir=runtime.workdir,
@@ -302,7 +307,7 @@ print(json.dumps(result))
                                          env=cr._base_env(runtime.home), cwd=runtime.workdir,
                                          capture_output=True, text=True, timeout=10, check=True)
                 self.assertEqual(json.loads(checked.stdout), {"positive": True, "outside_read": False, "outside_write": False, "symlink_read": False})
-                self.assertEqual(outside.read_text(), "dummy-outside")
+                self.assertEqual(outside.read_text(encoding="utf-8"), "dummy-outside")
                 runtime.start()
                 self.assertTrue(runtime.boundary["native_config_verified"])
                 self.assertEqual(runtime.boundary["verified_mcp_servers"], ["haskap"])

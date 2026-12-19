@@ -46,9 +46,12 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 from pathlib import Path
 
 from adapters._shared import grant_env, model_env
+from adapters._shared.jail_path import git_folder, jail_path
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -180,12 +183,27 @@ def model_settings(ctx, source: Path) -> dict | None:
     return out
 
 
+# Makes ``link`` lead to the folder ``target``: a symbolic link, or on Windows a junction
+# (which needs no privilege there, where a symbolic link does).
+def _link_folder(link: Path, target: Path) -> None:
+    if link.is_symlink() or (sys.platform == "win32" and link.is_junction()):
+        return
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
 class _Runner:
 
     # Returns: The LaunchPlan: Aider on the task, in the working copy, its grant guarded.
     # Errors: ValueError when it is not installed as pinned or has no task.
     def prepare(self, ctx):
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        from harness.entries import install
+
+        python = install.venv_python(ctx.install_dir / "venv")
         source = ctx.entry.source_dir
         if not python.is_file() or not (source / "aider" / "main.py").is_file():
             raise ValueError("the pinned Aider is not installed")
@@ -218,8 +236,7 @@ class _Runner:
         caches = homes.home(ctx.entry.id) / "caches"
         caches.mkdir(parents=True, exist_ok=True)
         (home / ".aider").mkdir(exist_ok=True)
-        if not (home / ".aider" / "caches").is_symlink():
-            (home / ".aider" / "caches").symlink_to(caches, target_is_directory=True)
+        _link_folder(home / ".aider" / "caches", caches)
         argv = [str(python), "-m", "haskap_aider", *mode,
                 "--model", name, "--no-check-update", "--no-show-release-notes",
                 "--analytics-disable", "--no-pretty", "--no-fancy-input",
@@ -264,9 +281,11 @@ class _Runner:
         env = {
             "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
-            "PYTHONUNBUFFERED": "1", "PYTHONPATH": f"{HERE / 'shim'}:{source}",
-            # Its pinned pandoc first (pypandoc finds it on PATH, so it downloads none).
-            "PATH": f"{ctx.install_dir / PANDOC}:{python.parent}:/usr/bin:/bin",
+            "PYTHONUNBUFFERED": "1",
+            "PYTHONPATH": os.pathsep.join([str(HERE / "shim"), str(source)]),
+            # Its pinned pandoc first (pypandoc finds it on PATH, so it downloads none); git
+            # (GitPython runs it from PATH) is on Windows in a folder of its own.
+            "PATH": jail_path(ctx.install_dir / PANDOC, python.parent, git=True),
             # Its scraper's Chromium: the Chrome Headless Shell its Playwright pins, installed
             # with it, so it never installs one (aider/scrape.py install_playwright).
             "PLAYWRIGHT_BROWSERS_PATH": str(ctx.install_dir / BROWSERS),
@@ -285,10 +304,8 @@ class _Runner:
             "STREAMLIT_SERVER_HEADLESS": "true", "STREAMLIT_BROWSER_GATHER_USAGE_STATS": "false",
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
         }
-        from harness.entries import install
-
         interpreter = install.interpreter_root(ctx.install_dir)
-        ro = [*((Path(task),) if task is not None else ()), ctx.install_dir, source, HERE / "shim", *((interpreter,) if interpreter else ()),
+        ro = [*git_folder(), *((Path(task),) if task is not None else ()), ctx.install_dir, source, HERE / "shim", *((interpreter,) if interpreter else ()),
               *((Path(notes),) if notes is not None else ()),
               *((Path(library),) if library is not None else ()),
               *((help_model,) if help_model is not None else ())]

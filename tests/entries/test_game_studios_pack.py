@@ -16,6 +16,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -58,7 +59,7 @@ def test_its_pin_licence_shelf_and_skills():
     found = {p.parent.name for p in e.source_dir.glob(".claude/skills/*/SKILL.md")}
     offered = {s.name for s in m.pack.skills}
     assert len(found) == 78 and found - offered == NOT_OFFERED and offered <= found
-    text = (e.adapter_dir / "manifest.yaml").read_text()
+    text = (e.adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
     for name in NOT_OFFERED:
         assert name in text, name
     # npm's registry, and itch.io's API and build storage for butler's uploads (on the
@@ -67,11 +68,28 @@ def test_its_pin_licence_shelf_and_skills():
     assert m.network.hosts == ("registry.npmjs.org", "itch.io", "api.itch.io",
                                "storage.googleapis.com") and m.network.web == "public"
     assert m.pack.companions == ("gamedev-skills", "steamcmd", "unity-cli", "unreal-engine")
-    assert m.pack.tools["butler"] == "butler/butler" and m.accounts == ("itch-io",)
+    assert m.accounts == ("itch-io",)
+    for plat, tools in m.pack.platform_tools.items():
+        win = plat == "windows-x64"
+        assert tools["butler"] == ("butler/butler.exe" if win else "butler/butler")
+        assert tools["node"] == ("node/node.exe" if win else "node/bin/node")
+        assert tools["npm"] == ("node/node_modules/npm/bin/npm-cli.js" if win
+                                else "node/bin/npm")
+        # On Windows its scripts' POSIX shell: the pinned BusyBox (Haskap's own pin) as bash.
+        assert tools.get("bash") == ("shell/bash.exe" if win else None)
+    shell = [d for d in m.install.extra["windows-x64"] if d.to == "shell/bash.exe"]
+    import yaml
+
+    from harness.paths import harness_root
+
+    pins = yaml.safe_load((harness_root() / "config" / "toolchains.yaml").read_text("utf-8"))
+    assert [(d.url, d.sha256) for d in shell] == [
+        (pins["busybox"]["win32-x64"]["url"], pins["busybox"]["win32-x64"]["sha256"])]
     assert {k: [d.url for d in v if "butler" in d.url] for k, v in m.install.extra.items()} == {
         p: [f"https://broth.itch.zone/butler/{b}/15.32.0/archive/default"]
         for p, b in (("linux-x64", "linux-amd64"), ("linux-arm64", "linux-arm64"),
-                     ("darwin-x64", "darwin-amd64"), ("darwin-arm64", "darwin-arm64"))}
+                     ("darwin-x64", "darwin-amd64"), ("darwin-arm64", "darwin-arm64"),
+                     ("windows-x64", "windows-amd64"))}
     assert [p.id for p in m.entry_points] == ["make-game", "change-game", "studio"]
 
 
@@ -95,7 +113,7 @@ def test_its_agents_are_on_every_host_and_only_narrowed(tmp_path, monkeypatch):
     # No settings of its own; its 15 hooks are its plugin's (its .claude/settings.json's, its
     # shipped .claude/hooks scripts), each command run through Haskap's check first.
     assert _flag(plan.argv, "--setting-sources") == ""
-    mine = json.loads((plugin / "hooks" / "hooks.json").read_text())["hooks"]
+    mine = json.loads((plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     commands = [h["command"] for groups in mine.values() for g in groups for h in g["hooks"]]
     assert len(commands) == 15 and all("hook_check.py" in c for c in commands)
     assert any("${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh" in c for c in commands)
@@ -106,7 +124,7 @@ def test_its_agents_are_on_every_host_and_only_narrowed(tmp_path, monkeypatch):
     binary.touch()
     monkeypatch.setattr(toolchains, "codex", lambda: {"binary": binary, "home": tmp_path})
     plan = codex.RUNNER.prepare(_ctx(tmp_path / "x", "codex", "api_key", "openai/gpt-5.5", ID))
-    roles = [tomllib.loads(f.read_text())
+    roles = [tomllib.loads(f.read_text(encoding="utf-8"))
              for f in (Path(plan.env["CODEX_HOME"]) / "agents").glob("*.toml")]
     assert {r["name"] for r in roles} == {f"{ID}:{n}" for n in names}
     assert all(set(r) == {"name", "description", "developer_instructions"} for r in roles)
@@ -124,7 +142,7 @@ def test_its_brief_names_files_that_are_there(tmp_path):
     e = _entry()
     for point in e.manifest.entry_points:
         text = packs.brief(e, tmp_path / "out", tmp_path / "studio", point)
-        assert f"bash {tmp_path}/studio/haskap-open.sh" in text and f"**{point.id}**" in text
+        assert f"bash {(tmp_path / 'studio').as_posix()}/haskap-open.sh" in text and f"**{point.id}**" in text
         for rel in re.findall(r"\.claude/(?:scripts|hooks|genres)/[A-Za-z0-9_./-]*[a-z]", text):
             assert (e.source_dir / rel).exists(), rel
     started = {n for n, folder in packs.skills(e)
@@ -133,12 +151,12 @@ def test_its_brief_names_files_that_are_there(tmp_path):
     for n in started:
         assert f"`{n}`" in text
     # The exact packages its scripts install at run time.
-    vendor = (e.source_dir / ".claude/scripts/vendor-three.sh").read_text()
+    vendor = (e.source_dir / ".claude/scripts/vendor-three.sh").read_text(encoding="utf-8")
     assert re.search(r"^THREE_VERSION=\d+\.\d+\.\d+$", vendor, re.MULTILINE)
     assert re.search(r"^ESBUILD_VERSION=\d+\.\d+\.\d+$", vendor, re.MULTILINE)
     assert e.manifest.pack.env["CI"] == "1"
     assert "CI environment variable is set" in (
-        e.source_dir / ".claude/hooks/update-check.sh").read_text()
+        e.source_dir / ".claude/hooks/update-check.sh").read_text(encoding="utf-8")
 
 
 def _open(tmp_path: Path, ws: Path, *args: str) -> subprocess.CompletedProcess:
@@ -164,14 +182,17 @@ def _need_installed():
         pytest.skip("claude-code-game-studios is not installed")
 
 
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="its opener is a bash script of its jail; Claude Code Game Studios "
+                           "runs only on Linux and macOS")
 def test_opening_the_studio_hides_its_files_and_replaces_none(tmp_path, monkeypatch):
     monkeypatch.setattr(packs, "tools", lambda e: (tmp_path, ()))
     ws = tmp_path / "a project with spaces"
     (ws / ".claude" / "scripts").mkdir(parents=True)
-    (ws / ".claude" / "scripts" / "game-read.sh").write_text("mine\n")
-    (ws / "project.yaml").write_text("mine: true\n")
-    (ws / "CLAUDE.md").write_text("mine\n")
-    (ws / "main.js").write_text("1\n")
+    (ws / ".claude" / "scripts" / "game-read.sh").write_text("mine\n", encoding="utf-8")
+    (ws / "project.yaml").write_text("mine: true\n", encoding="utf-8")
+    (ws / "CLAUDE.md").write_text("mine\n", encoding="utf-8")
+    (ws / "main.js").write_text("1\n", encoding="utf-8")
     _git(ws, "init", "-q")
     _git(ws, "add", "-A")
     _git(ws, "commit", "-q", "-m", "x")
@@ -211,7 +232,39 @@ def test_opening_the_studio_refuses_a_linked_folder(tmp_path, monkeypatch):
     assert r.returncode != 0 and "link" in r.stderr and not any(out.iterdir())
 
 
+# In its host's real jail (offline), as its host's shell starts them (on Windows from
+# PowerShell, its scripts on the pinned BusyBox it is given as bash): the studio opened, a
+# prototype made from its starter and pictured in the pinned headless browser, and npm there.
+def test_its_scripts_open_the_studio_make_and_picture_a_game_jailed(tmp_path):
+    from tests.support import pack_jail
+
+    _need_installed()
+    if not pack_jail.jail_works():
+        pytest.skip("no sandbox starts here")
+    studio = packs.prepare_workdir(_entry(), tmp_path / "run" / "scratch").as_posix()
+    steps = [f"bash {studio}/haskap-open.sh", "bash -c 'echo bash-ok; node --version'",
+             "bash .claude/scripts/one-shot-new.sh snail-post --question 'Is it fun?'",
+             "bash .claude/scripts/page-shot.sh prototypes/snail-post/index.html shot.png",
+             "npm --version"]
+    names = ["open", "bash", "new", "shot", "npm"]
+    proc, ws = pack_jail.run(
+        tmp_path, ID, "; ".join(f"{c}; echo {n}=$?" for c, n in zip(steps, names)),
+        windows="; ".join(f"{c}; echo {n}=$LASTEXITCODE" for c, n in zip(steps, names)),
+        timeout=1800)
+    out = proc.stdout
+    print(out, proc.stderr[-3000:])  # (shown when it fails)
+    for n in names:
+        assert f"{n}=0" in out, (n, out[-3000:], proc.stderr[-2000:])
+    assert "bash-ok" in out and "v24.21.0" in out
+    assert (ws / "prototypes/snail-post/index.html").is_file()
+    assert (ws / "shot.png").read_bytes().startswith(b"\x89PNG")
+    assert (ws / ".claude/.gitignore").read_text(encoding="utf-8") == "*\n"
+
+
 @pytest.mark.skipif(not _codex_ready(), reason="Codex is not installed or listed, or no sandbox")
+@pytest.mark.skipif(sys.platform == "win32", reason=(
+    "its commands are POSIX shell and curl, which Codex's Windows PowerShell does not run; the "
+    "jailed test above runs its scripts there"))
 def test_codex_jailed_makes_plays_and_shares_a_game(tmp_path):
     _need_installed()
     from tests.entries.test_engineering_packs import _codex_run
@@ -244,7 +297,7 @@ def test_codex_jailed_makes_plays_and_shares_a_game(tmp_path):
     assert by["screenshot"].path.read_bytes().startswith(b"\x89PNG")
     ws = tmp_path / "ws"
     assert (ws / "prototypes/snail-post/index.html").is_file() and (ws / "project.yaml").is_file()
-    assert (ws / ".claude/.gitignore").read_text() == "*\n"
+    assert (ws / ".claude/.gitignore").read_text(encoding="utf-8") == "*\n"
     assert_source(e)
     assert asked
     if shutil.which("git"):

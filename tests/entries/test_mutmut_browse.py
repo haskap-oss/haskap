@@ -9,7 +9,9 @@
 
 from __future__ import annotations
 
+import os
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -27,7 +29,7 @@ def test_its_browse_is_a_preview_entry_point(tmp_path):
     assert m.sandbox.preview and point.workspace == "rw"
     assert {d.to for d in m.install.extra["linux-x64"]} == {"bin/ttyd"}
     task = tmp_path / "task.md"
-    task.write_text("show-killed: on\n")
+    task.write_text("show-killed: on\n", encoding="utf-8")
     assert runner.task_settings(SimpleNamespace(inputs={"task": task}))["show_killed"] is True
 
 
@@ -38,11 +40,11 @@ def test_the_projects_type_checker_is_put_on_path():
     from adapters._shared import project_deps
     from adapters.mutmut_adapter import runner
 
-    base = "/entry/venv/bin:/usr/bin:/bin"
+    base = os.pathsep.join(["/entry/venv/bin", "/usr/bin", "/bin"])
     deps_env = {project_deps.ENV: "/home/u/project-deps/0123456789abcdef/site",
                 "PYTHONPATH": "/entry/shim:/shared/project_site"}
-    assert runner.path_with_project_scripts(base, deps_env) == (
-        "/home/u/project-deps/0123456789abcdef/site/bin:" + base)
+    scripts = Path("/home/u/project-deps/0123456789abcdef/site/bin")
+    assert runner.path_with_project_scripts(base, deps_env) == f"{scripts}{os.pathsep}{base}"
     # Without the project's dependencies, PATH is left alone.
     assert runner.path_with_project_scripts(base, {}) == base
 
@@ -60,7 +62,7 @@ def test_its_browse_serves_its_terminal_ui_and_applies_a_mutant(tmp_path, monkey
     assert outcome.status == "completed", outcome
     for d in ("out", "scratch"):
         shutil.rmtree(tmp_path / d, ignore_errors=True)
-    before = (ws / "src" / "calc.py").read_text()
+    before = (ws / "src" / "calc.py").read_text(encoding="utf-8")
     with preview_run.serving("mutmut", "browse", tmp_path, "", runner.BROWSE_PORT) as page:
         assert page.ports == [runner.BROWSE_PORT], page.ports
         got = page.get(runner.BROWSE_PORT, "/")
@@ -75,7 +77,7 @@ def test_its_browse_serves_its_terminal_ui_and_applies_a_mutant(tmp_path, monkey
         assert b"press enter to return to browser" in drawn, drawn[-3000:]
     assert page.outcome is not None and page.outcome.status == "stopped", page.outcome
     # The mutant it applied is the change in the working copy; its results are kept.
-    after = (ws / "src" / "calc.py").read_text()
+    after = (ws / "src" / "calc.py").read_text(encoding="utf-8")
     assert after != before, after
     assert not (ws / "mutants").exists()
     kept = list((tmp_path / "home" / "mutmut" / "results").glob("*/mutants"))

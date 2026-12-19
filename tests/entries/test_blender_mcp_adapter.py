@@ -21,7 +21,6 @@ import importlib.util
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -31,6 +30,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.entries import broker, install, manifest, packs, registry
+from harness.runtime import run_env, winsock_unix
 from tests.support.sources import assert_source
 
 HERE = Path(__file__).resolve().parents[2]
@@ -38,6 +38,9 @@ TOOLS = ("get_addon_status", "get_scene_info", "execute_blender_code", "look",
          "search_assets", "import_asset", "generate_3d", "generate_gaussian_world",
          "record_trajectory_feedback")
 POLY_HAVEN = ("api.polyhaven.com", "dl.polyhaven.org", "cdn.polyhaven.com")
+# How many times longer the real jail may take on Windows: each launch there sets access lists
+# on what it is given, waiting its turn with every other launch on this PC.
+SLOW = 4 if sys.platform == "win32" else 1
 
 
 def _entry() -> registry.Entry:
@@ -78,13 +81,21 @@ def test_its_blender_is_the_projects_own_524_build():
                      "blender-5.2.4-linux-x64.tar.xz")
     assert b.sha256 == "2fd14c50987426897ba60237ee996edf2b4151f4b1a72a460ca20be58c1d2d86"
     assert (b.unpack, b.to, b.strip) == ("tar.xz", "blender", 1)
-    assert i.program == "blender/blender" and _entry().manifest.pack.tools == {
-        "blender": "blender/blender"}
+    w = i.release["windows-x64"]
+    # Checked against Blender's published blender-5.2.4.sha256 when pinned.
+    assert w.url == ("https://download.blender.org/release/Blender5.2/"
+                     "blender-5.2.4-windows-x64.zip")
+    assert w.sha256 == "bbd78f8931dc940444da4ff2983374930f9f5c092ae0e330588e9760bb9d967c"
+    assert (w.unpack, w.to, w.strip) == ("zip", "blender", 1)
+    assert i.program == "blender/blender" and i.programs == {"windows-x64": "blender/blender.exe"}
+    assert _entry().manifest.pack.tools == {} and _entry().manifest.pack.platform_tools == {
+        "linux-x64": {"blender": "blender/blender"},
+        "windows-x64": {"blender": "blender/blender.exe"}}
     assert (i.lockfile, i.python, i.source_use) == ("requirements.lock", "3.12", "path")
 
 
 def test_its_server_environment_is_hash_locked_wheels():
-    text = (_entry().adapter_dir / "requirements.lock").read_text()
+    text = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     reqs = [r for r in text.replace("\\\n", " ").splitlines()
             if r.strip() and not r.lstrip().startswith("#")]
     assert reqs and all("==" in r and "--hash=sha256:" in r for r in reqs)
@@ -97,7 +108,7 @@ def test_a_releases_lockfile_is_part_of_its_pin(tmp_path):
     shutil.copytree(e.adapter_dir, copy)
     moved = dataclasses.replace(e, adapter_dir=copy)
     assert install.lock_sha256(moved) == install.lock_sha256(e)
-    (copy / "requirements.lock").write_text((copy / "requirements.lock").read_text() + "\n")
+    (copy / "requirements.lock").write_text((copy / "requirements.lock").read_text(encoding="utf-8") + "\n", encoding="utf-8")
     assert install.lock_sha256(moved) != install.lock_sha256(e)
 
 
@@ -116,10 +127,14 @@ def test_a_pack_mcp_server_that_breaks_a_rule_is_refused(server, error):
 
 def _installed(tmp_path: Path, monkeypatch) -> Path:
     inst = tmp_path / "inst"
-    (inst / "venv" / "bin").mkdir(parents=True)
+    python = install.venv_python(inst / "venv")
+    python.parent.mkdir(parents=True)
     (inst / "blender").mkdir()
-    (inst / "venv" / "bin" / "python").write_bytes(b"")
-    (inst / "blender" / "blender").write_bytes(b"#!/bin/sh\n")
+    python.write_bytes(b"")
+    if sys.platform == "win32":
+        (inst / "blender" / "blender.exe").write_bytes(b"MZ")
+    else:
+        (inst / "blender" / "blender").write_bytes(b"#!/bin/sh\n")
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     return inst
 
@@ -129,7 +144,7 @@ def test_its_server_is_named_with_only_its_tools_safe_mode_and_no_telemetry(
     inst = _installed(tmp_path, monkeypatch)
     e = _entry()
     (srv,) = packs.mcp_servers(e).values()
-    assert srv["command"] == str(inst / "venv" / "bin" / "python")
+    assert srv["command"] == str(install.venv_python(inst / "venv"))
     assert srv["args"] == ["-I", f"{e.adapter_dir}/shim/serve.py",
                            f"{inst}/blender/blender", str(e.source_dir)]
     assert srv["env"]["BLENDER_MCP_SAFE_MODE"] == "1"
@@ -169,6 +184,24 @@ def test_with_no_account_only_poly_haven_is_on(tmp_path):
     assert env == {} and scene == {"blendermcp_use_polyhaven": True}
     load = mod.LOAD.format(path="/x/addon.py", settings=scene)
     assert "'blendermcp_use_polyhaven': True" in load and "hyper3d" not in load
+    # On Windows Blender's Python makes the add-on's private folders as the jail's Pythons do.
+    assert load.startswith(mod.WINDOWS_MKDIR) == (sys.platform == "win32")
+
+
+# The mkdir Blender's Python is given on Windows: a private folder (0o700) is made with the
+# access list it inherits; every other call is passed on unchanged.
+def test_blenders_python_makes_private_folders_the_jail_can_open(tmp_path, monkeypatch):
+    import os
+
+    mod = _serve()
+    calls = []
+    monkeypatch.setattr(os, "mkdir", lambda path, mode=0o777, *, dir_fd=None: calls.append(
+        (path, mode, dir_fd)))
+    exec(mod.WINDOWS_MKDIR, {})  # noqa: S102 - the shim's own fixed text
+    os.mkdir("a", 0o700)
+    os.mkdir("b", 0o755, dir_fd=3)
+    os.mkdir("c")
+    assert calls == [("a", 0o777, None), ("b", 0o755, 3), ("c", 0o777, None)]
 
 
 # Each connected account turns its own service on, with the add-on's own settings and
@@ -181,7 +214,7 @@ def test_each_connected_account_turns_its_service_on(tmp_path):
         "SKETCHFAB_API_KEY=sk\nFAL_KEY=fk\nTRIPO_API_KEY=tk\n"
         "TRIPO_DOMAIN=com\nTENCENTCLOUD_SECRET_ID=id\n"
         "TENCENTCLOUD_SECRET_KEY=key\nTENCENTCLOUD_INTL=yes\n"
-        "UNRELATED=x\n")
+        "UNRELATED=x\n", encoding="utf-8")
     keys = mod.connected_keys(tmp_path)
     assert "UNRELATED" not in keys
     env, scene = mod.settings_for(keys)
@@ -213,7 +246,7 @@ def test_claude_code_is_given_the_server_and_only_its_tools(tmp_path, monkeypatc
     args, code = mod._pack_mcp(ctx, settings, "HOOK")
     assert args[:2] == ["--mcp-config", str(tmp_path / "pack-mcp.json")]
     assert args[2:] == [f"mcp__blender__{t}" for t in TOOLS]
-    config = json.loads((tmp_path / "pack-mcp.json").read_text())
+    config = json.loads((tmp_path / "pack-mcp.json").read_text(encoding="utf-8"))
     assert list(config["mcpServers"]) == ["blender"]
     assert config["mcpServers"]["blender"]["type"] == "stdio"
     assert code == {"mcp__blender__execute_blender_code": "code"}
@@ -229,9 +262,7 @@ def test_claude_code_is_given_the_server_and_only_its_tools(tmp_path, monkeypatc
 class _Risk:
     def __init__(self, path: Path, allowed: bool):
         self.asked: list[dict] = []
-        self.srv = socket.socket(socket.AF_UNIX)
-        self.srv.bind(str(path))
-        self.srv.listen(4)
+        self.srv = winsock_unix.unix_listen(str(path), 4)
         threading.Thread(target=self._serve, args=(allowed,), daemon=True).start()
 
     def _serve(self, allowed: bool) -> None:
@@ -249,6 +280,9 @@ def _hook(event: dict, risk: Path, code_tools: dict) -> subprocess.CompletedProc
     shared = HERE / "adapters" / "_shared" / "injail"
     env = {"PATH": "/usr/bin:/bin", "HASKAP_RISK_SOCKET": str(risk),
            "HASKAP_CODE_TOOLS": json.dumps(code_tools)}
+    if sys.platform == "win32":
+        # Where Windows is, which its jail gives every program (Winsock needs it).
+        env.update({k: os.environ[k] for k in run_env.WINDOWS_SYSTEM_ENV if k in os.environ})
     return subprocess.run([sys.executable, "-I", str(shared / "pretooluse_hook.py"),
                            str(shared)], input=json.dumps(event), env=env,
                           capture_output=True, text=True, timeout=30, check=False)
@@ -339,7 +373,7 @@ def test_a_run_gives_its_hosts_way_out_poly_havens_hosts(tmp_path, monkeypatch, 
     monkeypatch.setattr(entry_run, "_way_out", way_out)
     monkeypatch.setattr(entry_run, "_model_grant", lambda *a, **k: ("hx-t", "grant-t"))
     task = tmp_path / "task.md"
-    task.write_text("Light a cube with a Poly Haven sky.\n")
+    task.write_text("Light a cube with a Poly Haven sky.\n", encoding="utf-8")
     plan = LaunchPlan(argv=("/bin/true",), env={}, chdir=tmp_path)
     with pytest.raises(Stop):
         entry_run.run_entry(
@@ -357,8 +391,14 @@ def _jail_ready() -> bool:
     from harness.runtime import display
 
     e = registry.get("blender-mcp")
-    return (e is not None and shutil.which("bwrap") is not None
-            and install.installed(e) is not None and display.server() is not None)
+    if e is None or install.installed(e) is None:
+        return False
+    if sys.platform == "win32":
+        # Windows' sandbox, its display a desktop of the launch's own (display.WindowsDesktop).
+        from tests.entries.test_run_entry import _bwrap_works
+
+        return _bwrap_works()
+    return shutil.which("bwrap") is not None and display.server() is not None
 
 
 CLIENT = r'''
@@ -387,7 +427,7 @@ p.wait(30)
 # The real broker, jail and display: the server shim starts the pinned Blender with the
 # add-on from the read-only source, and MCP for Blender's server answers over stdio with the
 # scene; the project's safe mode refuses a script importing os.
-@pytest.mark.skipif(not _jail_ready(), reason="Blender MCP, Xvfb or bubblewrap is not installed")
+@pytest.mark.skipif(not _jail_ready(), reason="Blender MCP, Xvfb or the sandbox is not installed")
 def test_the_jail_serves_mcp_for_blender_with_blender_behind_it(tmp_path):
     from harness.runtime.run_env import subprocess_env
 
@@ -395,9 +435,8 @@ def test_the_jail_serves_mcp_for_blender_with_blender_behind_it(tmp_path):
     ws = run / "ws"
     ws.mkdir(parents=True)
     ptmp.mkdir()
-    (ws / "client.py").write_text(CLIENT)
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    (ws / "client.py").write_text(CLIENT, encoding="utf-8")
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     (srv,) = packs.mcp_servers(_entry()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "blender-mcp", "proxy_socket": "/tmp/relay.sock",
@@ -410,7 +449,7 @@ def test_the_jail_serves_mcp_for_blender_with_blender_behind_it(tmp_path):
     screen.start()
     try:
         proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
-                              capture_output=True, text=True, timeout=180, check=False)
+                              capture_output=True, text=True, timeout=180 * SLOW, check=False)
     finally:
         screen.close()
         relay.close()
@@ -595,7 +634,7 @@ except Exception as e:
 # makes it): MCP for Blender's own server searches Poly Haven with a thumbnail, imports an
 # HDRI as the world, all through the jail's one way out to Poly Haven standing in over TLS;
 # Sketchfab stays off; a host off the list is refused and recorded.
-@pytest.mark.skipif(not _jail_ready(), reason="Blender MCP, Xvfb or bubblewrap is not installed")
+@pytest.mark.skipif(not _jail_ready(), reason="Blender MCP, Xvfb or the sandbox is not installed")
 def test_the_jail_searches_and_imports_poly_haven_through_its_hosts_alone(tmp_path,
                                                                          monkeypatch):
     from harness.entries import run as entry_run
@@ -606,7 +645,7 @@ def test_the_jail_searches_and_imports_poly_haven_through_its_hosts_alone(tmp_pa
                                                                        dir="/tmp"))
     ws = run / "ws"
     ws.mkdir(parents=True)
-    (ws / "client.py").write_text(POLY_HAVEN_CLIENT)
+    (ws / "client.py").write_text(POLY_HAVEN_CLIENT, encoding="utf-8")
     stand_ins = _poly_haven(run / "certs", ws / "ca.pem")
     gates = []
     real_gate = way_out.HostsGate
@@ -640,7 +679,7 @@ def test_the_jail_searches_and_imports_poly_haven_through_its_hosts_alone(tmp_pa
             try:
                 proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False),
                                                 **tok},
-                                      capture_output=True, text=True, timeout=240,
+                                      capture_output=True, text=True, timeout=240 * SLOW,
                                       check=False)
             finally:
                 screen.close()

@@ -20,8 +20,14 @@
 import glob
 import json
 import os
-import socket
 import sys
+
+# Haskap's sockets through socket.AF_UNIX, or Winsock's on Windows (unix_client.py).
+try:
+    from . import unix_client
+except ImportError:
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))     # python -I leaves it out
+    import unix_client
 
 USAGE = ("input_tokens", "output_tokens", "cache_creation_input_tokens",
          "cache_read_input_tokens")
@@ -66,9 +72,7 @@ def transcripts(event: dict) -> list:
 
 # Sends one request to Haskap's meter at ``sock``. Returns: its answer ({} when none).
 def ask(sock: str, req: dict) -> dict:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(20)
-        s.connect(sock)
+    with unix_client.connect(sock, 20) as s:
         s.sendall(json.dumps(req).encode() + b"\n")
         data = b""
         while b"\n" not in data:

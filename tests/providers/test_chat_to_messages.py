@@ -337,7 +337,7 @@ def _world(monkeypatch, tmp_path, up, run=5.0):
 
 
 def _records(tmp_path) -> list[dict]:
-    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 def test_the_proxy_sends_a_chat_request_as_messages_and_meters_it(tmp_path, monkeypatch):

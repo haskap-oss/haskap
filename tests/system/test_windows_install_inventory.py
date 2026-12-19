@@ -34,10 +34,10 @@ class WindowsInventoryTests(unittest.TestCase):
 
     def test_unrelated_file_is_preserved_and_refused(self):
         sentinel = self.root / 'personal.txt'
-        sentinel.write_text('keep me')
+        sentinel.write_text('keep me', encoding="utf-8")
         with self.assertRaisesRegex(inventory.InventoryError, 'unrelated'):
             inventory.verify_inventory(self.root)
-        self.assertEqual(sentinel.read_text(), 'keep me')
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), 'keep me')
 
     def test_modified_or_missing_app_is_refused(self):
         (self.root / 'Haskap.exe').write_bytes(b'MZ-modified')
@@ -59,11 +59,11 @@ class WindowsInventoryTests(unittest.TestCase):
         outside = self.root.parent / 'personal'
         outside.mkdir()
         sentinel = outside / 'keep.txt'
-        sentinel.write_text('keep')
+        sentinel.write_text('keep', encoding="utf-8")
         (self.root / 'linked').symlink_to(outside, target_is_directory=True)
         with self.assertRaisesRegex(inventory.InventoryError, 'Links'):
             inventory.verify_inventory(self.root)
-        self.assertEqual(sentinel.read_text(), 'keep')
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), 'keep')
 
     def test_linked_parent_is_refused(self):
         alias = self.root.parent / 'alias'
@@ -73,7 +73,7 @@ class WindowsInventoryTests(unittest.TestCase):
 
     def test_malformed_manifest_and_identity_are_refused(self):
         path = self.root / inventory.MANIFEST
-        original = json.loads(path.read_text())
+        original = json.loads(path.read_text(encoding="utf-8"))
         malformed = [[], {}, {**original, 'app_id': 'unrelated.app'},
                      {**original, 'schema': True},
                      {**original, 'files': {'../personal': 'a' * 64}},
@@ -81,7 +81,7 @@ class WindowsInventoryTests(unittest.TestCase):
                      {**original, 'files': {inventory.UNINSTALLER: 'a' * 64}}]
         for document in malformed:
             with self.subTest(document=document):
-                path.write_text(json.dumps(document))
+                path.write_text(json.dumps(document), encoding="utf-8")
                 with self.assertRaises(inventory.InventoryError):
                     inventory.verify_inventory(self.root)
 
@@ -106,14 +106,14 @@ class WindowsInventoryTests(unittest.TestCase):
         outside = self.root.parent / 'personal'
         outside.mkdir()
         sentinel = outside / 'keep.txt'
-        sentinel.write_text('keep')
+        sentinel.write_text('keep', encoding="utf-8")
         junction = self.root / 'junction'
         subprocess.run(['cmd.exe', '/d', '/c', 'mklink', '/J', str(junction), str(outside)],
                        check=True, capture_output=True, timeout=10)
         try:
             with self.assertRaisesRegex(inventory.InventoryError, 'reparse'):
                 inventory.verify_inventory(self.root)
-            self.assertEqual(sentinel.read_text(), 'keep')
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), 'keep')
         finally:
             junction.rmdir()
 

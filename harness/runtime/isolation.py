@@ -129,9 +129,9 @@ def isolated_config(root: Path, source: Path | None = None) -> Path:
         shutil.copytree(src.parent / "modes", cfg / "modes", dirs_exist_ok=True)
     roots = {"runs_root": "runs", "copy_root": "copies", "archive_root": "archive",
              "snapshot_root": "snapshots", "project_root": "projects"}
-    lines = [ln for ln in src.read_text().splitlines()
+    lines = [ln for ln in src.read_text(encoding="utf-8").splitlines()
              if ln.split(":", 1)[0].strip() not in roots]
     lines += [f'{k}: "{Path(root) / v}"' for k, v in roots.items()]
     out = cfg / "pipeline.yaml"
-    out.write_text("\n".join(lines) + "\n")
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out

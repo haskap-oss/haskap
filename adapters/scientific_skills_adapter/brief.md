@@ -3,12 +3,20 @@ Purpose: What the Scientific Skills pack's host is told before the task: its pin
   environments its service skills' packages are already installed in (nothing is installed
   while it runs), and how the person's connected accounts reach it. {install} and {outputs}
   are filled in per run; this comment is left out.
+  {bin} and {exe} are where an environment keeps its programs and what their names end with
+  (Scripts and .exe on Windows); its Windows-only lines are between windows markers, and the
+  lines of the skills not offered on Windows between not-windows ones.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # Scientific Skills here
 
 The Scientific Skills pack's skills are offered to you; pick the ones that fit the task by
 their descriptions. On Linux arm64 the few that need what is published for Linux x86-64 alone
-are not offered, and the rows below for them do not apply.
+are not offered, and the rows below for them do not apply; nor on Windows those that need what
+has no Windows build (pysam, cellxgene-census, geniml, deeptools, pytdc, mageck, pathml,
+pufferlib, relion, diffdock, omero-integration, nextflow and the container skills below).
+<!-- windows -->
+Folders are written with `/`, which PowerShell, Python and every program here read.
+<!-- /windows -->
 
 - **Its scientific Python is the `python3` on your PATH** (NumPy, pandas, SciPy, RDKit, scanpy,
   Biopython, PyTorch on the CPU and some 450 more), read-only. Its TeX (`pdflatex`,
@@ -20,56 +28,61 @@ are not offered, and the rows below for them do not apply.
 
   | Skill | Use |
   | --- | --- |
-  | adaptyv | `{install}/envs/adaptyv/bin/python` (adaptyv-sdk at its commit) |
-  | alphagenome | `{install}/envs/alphagenome/bin/python` |
-  | benchling-integration | `{install}/envs/benchling/bin/python` (benchling-sdk 1.25.0, Biopython) |
-  | dnanexus-integration | `{install}/envs/dnanexus/bin/dx` and `.../bin/python` (dxpy 0.415.0) |
-  | esm | `{install}/envs/esm/bin/python` (esm 3.4.1.post1) |
-  | exa-search | `{install}/envs/exa/bin/python` and `.../bin/dotenv` |
-  | hypogenic | `{install}/envs/hypogenic/bin/python`, its commands in the same folder |
-  | lamindb | `{install}/envs/lamindb/bin/python` and `.../bin/lamin` |
-  | modal | `{install}/envs/modal/bin/python` and `.../bin/modal` |
-  | paperclip | `{install}/envs/paperclip/bin/paperclip` |
-  | pyzotero | `{install}/envs/pyzotero/bin/python` |
-  | tamarind | `{install}/envs/tamarind/bin/python`, its CLI in the same folder |
-  | transformers | `{install}/envs/transformers/bin/python` (Transformers 5.18, PyTorch on the CPU) |
-  | waypoint-bio | `{install}/envs/waypoint/bin/python` |
-  | hugging-science | `{install}/envs/transformers/bin/python` (its pins, with gradio-client) |
-  | cirq | `{install}/envs/cirq-google/bin/python` for cirq-google (Google's devices) |
-  | pennylane | `{install}/envs/pennylane/bin/python` for its device plugins (Qiskit, Cirq, IonQ, Braket) |
-  | citation-management | `{install}/envs/scholarly/bin/python` for its Google Scholar search |
-  | 13c-metabolic-flux | `{install}/envs/mfa/bin/python` (mfapy at its commit, NLopt) |
-  | deeptools | `{install}/envs/deeptools/bin/` (deepTools 4.0.0 and its commands) |
-  | etetoolkit | `{install}/envs/ete/bin/python` (ete4 4.4.0 with its rendering) |
-  | flowkit | `{install}/envs/flowkit/bin/python` (FlowKit 1.3.2) |
-  | histolab | `{install}/envs/histolab/bin/python` (histolab 0.7.0, OpenSlide; Python 3.10) |
-  | rowan | `{install}/envs/rowan/bin/python` (rowan-python 3.2.0, stjames 0.0.279, RDKit, pandas, FastAPI) |
-  | deepspot-m | `{install}/envs/deepspot/bin/python` (deepspotm 1.0.0, PyTorch 2.7.1 on the CPU, torchvision, Transformers, PEFT, Lightning, the Hugging Face Hub, AnnData); its tiling on histolab's |
-  | opentrons-integration | `{install}/envs/opentrons/bin/python` and `.../bin/opentrons_simulate` |
-  | phylogenetics | `{install}/envs/phylo/bin/python` (ete3 3.1.3, PyQt5) |
-  | pyhealth | `{install}/envs/pyhealth/bin/python` (PyHealth 2.1.0) |
-  | pytdc | `{install}/envs/pytdc/bin/python` (PyTDC 1.1.15; Python 3.11) |
-  | scvelo | `{install}/envs/velocity/bin/python` (scVelo 0.3.4 with its pins) |
-  | scvi-tools | `{install}/envs/scvi/bin/python` (scvi-tools 1.5.1, scanpy 1.12.4) |
-  | tellurium | `{install}/envs/tellurium/bin/python` (Tellurium 2.2.13.1 and its libraries) |
-  | torchdrug | `{install}/envs/torchdrug/bin/python` (TorchDrug 0.2.1, PyTorch 2.0; Python 3.10) |
-  | datalad | `{install}/envs/datalad/bin/datalad` (DataLad 1.6.5, with git-annex in the same folder) |
-  | timesfm-forecasting | `{install}/envs/timesfm/bin/python` (TimesFM 3.0.2 with PyTorch); load its checkpoints from `{install}/models/timesfm-2.5-200m-pytorch` (or `.../timesfm-3.0-pytorch`) in place of the Hugging Face name: they are pinned and installed, nothing is downloaded |
-  | vaex | `{install}/envs/vaex/bin/python` (vaex-core 4.19.0, vaex-hdf5, vaex-viz, vaex-ml) |
-  | transformers' ONNX export | `{install}/envs/waypoint/bin/python` (optimum-onnx needs Transformers 4.57) |
-  | mageck | `{install}/envs/mageck/bin/mageck` (MAGeCK 0.5.9.5 with RRA and mageckGSEA; Python 3.11); its `--pdf-report` needs R, which is not installed |
-  | pathml | `{install}/envs/pathml/bin/python` (PathML 3.0.8, OpenSlide and Bio-Formats on the pinned JDK, `JAVA_HOME` set; Python 3.11); call `javabridge.kill_vm()` when done with Bio-Formats, or Python waits for the JVM at exit |
-  | pufferlib | `{install}/envs/pufferlib/bin/python` and `.../bin/puffer` (PufferLib 3.0.0 with its Ocean environments and PuffeRL trainer, Gymnasium 0.29.1, PettingZoo 1.24.1, PyTorch on the CPU; Python 3.11); train with `--train.device cpu`, and leave `--train.compile` unset (its parser reads "False" as true); run it from a folder of the working copy (it links its `resources` folder into the current one) |
+  | adaptyv | `{install}/envs/adaptyv/{bin}/python{exe}` (adaptyv-sdk at its commit) |
+  | alphagenome | `{install}/envs/alphagenome/{bin}/python{exe}` |
+  | benchling-integration | `{install}/envs/benchling/{bin}/python{exe}` (benchling-sdk 1.25.0, Biopython) |
+  | dnanexus-integration | `{install}/envs/dnanexus/{bin}/dx{exe}` and `.../{bin}/python{exe}` (dxpy 0.415.0) |
+  | esm | `{install}/envs/esm/{bin}/python{exe}` (esm 3.4.1.post1) |
+  | exa-search | `{install}/envs/exa/{bin}/python{exe}` and `.../{bin}/dotenv{exe}` |
+  | hypogenic | `{install}/envs/hypogenic/{bin}/python{exe}`, its commands in the same folder |
+  | lamindb | `{install}/envs/lamindb/{bin}/python{exe}` and `.../{bin}/lamin{exe}` |
+  | modal | `{install}/envs/modal/{bin}/python{exe}` and `.../{bin}/modal{exe}` |
+  | paperclip | `{install}/envs/paperclip/{bin}/paperclip{exe}` |
+  | pyzotero | `{install}/envs/pyzotero/{bin}/python{exe}` |
+  | tamarind | `{install}/envs/tamarind/{bin}/python{exe}`, its CLI in the same folder |
+  | transformers | `{install}/envs/transformers/{bin}/python{exe}` (Transformers 5.18, PyTorch on the CPU) |
+  | waypoint-bio | `{install}/envs/waypoint/{bin}/python{exe}` |
+  | hugging-science | `{install}/envs/transformers/{bin}/python{exe}` (its pins, with gradio-client) |
+  | cirq | `{install}/envs/cirq-google/{bin}/python{exe}` for cirq-google (Google's devices) |
+  | pennylane | `{install}/envs/pennylane/{bin}/python{exe}` for its device plugins (Qiskit, Cirq, IonQ, Braket) |
+  | citation-management | `{install}/envs/scholarly/{bin}/python{exe}` for its Google Scholar search |
+  | 13c-metabolic-flux | `{install}/envs/mfa/{bin}/python{exe}` (mfapy at its commit, NLopt) |
+  | etetoolkit | `{install}/envs/ete/{bin}/python{exe}` (ete4 4.4.0 with its rendering) |
+  | flowkit | `{install}/envs/flowkit/{bin}/python{exe}` (FlowKit 1.3.2) |
+  | histolab | `{install}/envs/histolab/{bin}/python{exe}` (histolab 0.7.0, OpenSlide; Python 3.10) |
+  | rowan | `{install}/envs/rowan/{bin}/python{exe}` (rowan-python 3.2.0, stjames 0.0.279, RDKit, pandas, FastAPI) |
+  | deepspot-m | `{install}/envs/deepspot/{bin}/python{exe}` (deepspotm 1.0.0, PyTorch 2.7.1 on the CPU, torchvision, Transformers, PEFT, Lightning, the Hugging Face Hub, AnnData); its tiling on histolab's |
+  | opentrons-integration | `{install}/envs/opentrons/{bin}/python{exe}` and `.../{bin}/opentrons_simulate{exe}` |
+  | phylogenetics | `{install}/envs/phylo/{bin}/python{exe}` (ete3 3.1.3, PyQt5) |
+  | pyhealth | `{install}/envs/pyhealth/{bin}/python{exe}` (PyHealth 2.1.0) |
+  | scvelo | `{install}/envs/velocity/{bin}/python{exe}` (scVelo 0.3.4 with its pins) |
+  | scvi-tools | `{install}/envs/scvi/{bin}/python{exe}` (scvi-tools 1.5.1, scanpy 1.12.4) |
+  | tellurium | `{install}/envs/tellurium/{bin}/python{exe}` (Tellurium 2.2.13.1 and its libraries) |
+  | torchdrug | `{install}/envs/torchdrug/{bin}/python{exe}` (TorchDrug 0.2.1, PyTorch 2.0; Python 3.10) |
+  | datalad | `{install}/envs/datalad/{bin}/datalad{exe}` (DataLad 1.6.5, with git-annex in the same folder) |
+  | timesfm-forecasting | `{install}/envs/timesfm/{bin}/python{exe}` (TimesFM 3.0.2 with PyTorch); load its checkpoints from `{install}/models/timesfm-2.5-200m-pytorch` (or `.../timesfm-3.0-pytorch`) in place of the Hugging Face name: they are pinned and installed, nothing is downloaded |
+  | vaex | `{install}/envs/vaex/{bin}/python{exe}` (vaex-core 4.19.0, vaex-hdf5, vaex-viz, vaex-ml) |
+  | transformers' ONNX export | `{install}/envs/waypoint/{bin}/python{exe}` (optimum-onnx needs Transformers 4.57) |
+<!-- not windows -->
+  | deeptools | `{install}/envs/deeptools/{bin}/` (deepTools 4.0.0 and its commands) |
+  | pytdc | `{install}/envs/pytdc/{bin}/python{exe}` (PyTDC 1.1.15; Python 3.11) |
+  | mageck | `{install}/envs/mageck/{bin}/mageck{exe}` (MAGeCK 0.5.9.5 with RRA and mageckGSEA; Python 3.11); its `--pdf-report` needs R, which is not installed |
+  | pathml | `{install}/envs/pathml/{bin}/python{exe}` (PathML 3.0.8, OpenSlide and Bio-Formats on the pinned JDK, `JAVA_HOME` set; Python 3.11); call `javabridge.kill_vm()` when done with Bio-Formats, or Python waits for the JVM at exit |
+  | pufferlib | `{install}/envs/pufferlib/{bin}/python{exe}` and `.../{bin}/puffer{exe}` (PufferLib 3.0.0 with its Ocean environments and PuffeRL trainer, Gymnasium 0.29.1, PettingZoo 1.24.1, PyTorch on the CPU; Python 3.11); train with `--train.device cpu`, and leave `--train.compile` unset (its parser reads "False" as true); run it from a folder of the working copy (it links its `resources` folder into the current one) |
   | relion | `{install}/relion/bin/` (RELION 5.0.1's CPU programs, `relion_refine_mpi`, `relion_postprocess`, `relion_image_handler` and the rest, on your PATH) with MPICH's `mpirun`: run its helper as SKILL.md says (`mpirun -np 3 relion_refine_mpi`, ranks on this computer only); its Python tools (Blush, ModelAngelo, DynaMight, class ranker, Topaz, the `relion_python_*` commands) and GPU builds are not installed |
-  | omero-integration | `{install}/envs/omero/bin/python` (omero-py 5.22.1 with ZeroC IcePy 3.6.5) and `.../bin/omero` for its CLI; `omero import` needs `--clientdir {install}/omero-java/libs` |
-  | tiledbvcf | `{install}/envs/tiledb/bin/python` for TileDB Cloud (tiledb-cloud 0.14.4, TileDB-Py); `bcftools`, `bgzip` and `tabix` are on your PATH; local TileDB-VCF work runs in its own image through `docker` (`docker.io/tiledb/tiledbvcf-py:0.40.3@sha256:0162c99df3b0fa518ad55bf8b1a4c5c7be0356578a5b7de403103241052607d2`, or `docker.io/tiledb/tiledbvcf-cli:0.40.3@sha256:a474a1d3e58a3df565a9d0abcf4dd47b37d1e64ccc8eaefe74c97856498d5ac5` for its CLI) |
-  | diffdock | `{install}/envs/diffdock/bin/python -m inference` with `PYTHONPATH={install}/diffdock` (DiffDock v1.1.3, PyTorch 1.13.1 on the CPU; Python 3.10), run from a folder of the working copy (it writes its SO(3) tables into the current folder), with `TORCH_HOME={install}/models/torch` and `--model_dir {install}/models/diffdock/v1.1/score_model --confidence_model_dir {install}/models/diffdock/v1.1/confidence_model`: nothing is downloaded. `--protein_sequence` (ESMFold, which upstream runs on CUDA only): on this computer's NVIDIA GPU, when `{install}/envs/diffdock-cuda` and `$DIFFDOCK_ESMFOLD_TORCH_HOME` are both there, `{install}/envs/diffdock-cuda/bin/python -m inference` instead (its environment.yml's CUDA 11.7 stack with OpenFold) with `TORCH_HOME=$DIFFDOCK_ESMFOLD_TORCH_HOME` (the ESMFold, ESM-2 3B and 650M weights); without them, use `--protein_path` |
-  | nextflow | `{install}/envs/nfcore/bin/nf-core` for nf-core tools (4.1.0); `nextflow` (26.04.6 on the pinned JDK 17) and `nf-test` (0.9.5) are on your PATH; `-profile docker` runs on the container daemon below |
+  | omero-integration | `{install}/envs/omero/{bin}/python{exe}` (omero-py 5.22.1 with ZeroC IcePy 3.6.5) and `.../{bin}/omero{exe}` for its CLI; `omero import` needs `--clientdir {install}/omero-java/libs` |
+  | tiledbvcf | `{install}/envs/tiledb/{bin}/python{exe}` for TileDB Cloud (tiledb-cloud 0.14.4, TileDB-Py); `bcftools`, `bgzip` and `tabix` are on your PATH; local TileDB-VCF work runs in its own image through `docker` (`docker.io/tiledb/tiledbvcf-py:0.40.3@sha256:0162c99df3b0fa518ad55bf8b1a4c5c7be0356578a5b7de403103241052607d2`, or `docker.io/tiledb/tiledbvcf-cli:0.40.3@sha256:a474a1d3e58a3df565a9d0abcf4dd47b37d1e64ccc8eaefe74c97856498d5ac5` for its CLI) |
+  | diffdock | `{install}/envs/diffdock/{bin}/python{exe} -m inference` with `PYTHONPATH={install}/diffdock` (DiffDock v1.1.3, PyTorch 1.13.1 on the CPU; Python 3.10), run from a folder of the working copy (it writes its SO(3) tables into the current folder), with `TORCH_HOME={install}/models/torch` and `--model_dir {install}/models/diffdock/v1.1/score_model --confidence_model_dir {install}/models/diffdock/v1.1/confidence_model`: nothing is downloaded. `--protein_sequence` (ESMFold, which upstream runs on CUDA only): on this computer's NVIDIA GPU, when `{install}/envs/diffdock-cuda` and `$DIFFDOCK_ESMFOLD_TORCH_HOME` are both there, `{install}/envs/diffdock-cuda/{bin}/python{exe} -m inference` instead (its environment.yml's CUDA 11.7 stack with OpenFold) with `TORCH_HOME=$DIFFDOCK_ESMFOLD_TORCH_HOME` (the ESMFold, ESM-2 3B and 650M weights); without them, use `--protein_path` |
+  | nextflow | `{install}/envs/nfcore/{bin}/nf-core{exe}` for nf-core tools (4.1.0); `nextflow` (26.04.6 on the pinned JDK 17) and `nf-test` (0.9.5) are on your PATH; `-profile docker` runs on the container daemon below |
   | pacsomatic | its helper with `--profile docker` and `--executor local` (no cluster scheduler is on this computer), on the same Nextflow; a real tumour and normal pair needs far more memory than this run has |
-  | latchbio-integration | `{install}/envs/latch/bin/latch` and `.../bin/python` (latch 2.77.1); first `mkdir -p ~/.latch && ln -sf "$LATCH_TOKEN_FILE" ~/.latch/token` (never print it); register with `latch register --no-remote` (its remote registration needs SSH, which no run has) |
+  | latchbio-integration | `{install}/envs/latch/{bin}/latch{exe}` and `.../{bin}/python{exe}` (latch 2.77.1); first `mkdir -p ~/.latch && ln -sf "$LATCH_TOKEN_FILE" ~/.latch/token` (never print it); register with `latch register --no-remote` (its remote registration needs SSH, which no run has) |
+<!-- /not windows -->
+<!-- windows -->
+  | latchbio-integration | `{install}/envs/latch/{bin}/latch{exe}` and `.../{bin}/python{exe}` (latch 2.77.1); first copy `$env:LATCH_TOKEN_FILE` to `~/.latch/token` (`New-Item -ItemType Directory -Force ~/.latch; Copy-Item $env:LATCH_TOKEN_FILE ~/.latch/token`; never print it); `latch register` is not available here (its local build needs a container daemon, its remote one SSH) |
+<!-- /windows -->
   | paperzilla | `pz` (0.7.1) on your PATH, signed in from this entry's Setup (never run `pz login` yourself; if it says you are not signed in, say so and stop) |
   | pi-agent | `pi` (0.99.2), `node` and `npm` on your PATH; its packages (pi-subagents, pi-mcp-adapter, pi-interview, pi-web-access) at `{install}/node-packages/node_modules/<name>`: `pi install <that folder> -l` in place of `npm:<name>` |
-  | autoskill | `{install}/envs/autoskill/bin/python` (httpx, PyYAML, sentence-transformers 6.1.0, PyTorch on the CPU): copy its `config.yaml` into the working copy, set `embeddings.model` to `{install}/models/all-MiniLM-L6-v2` with `local_files_only: true` (pinned and installed: nothing is downloaded), and pass `--config <that copy>` and `--out` a folder of `{outputs}`. Screenpipe (`http://localhost:3030`, `SCREENPIPE_TOKEN`) and LM Studio (`http://localhost:1234/v1`, `LM_API_TOKEN` when set) are the person's own servers on this computer, reached as at home; `backend: claude` drafts on the run's model instead (through Haskap's proxy). Run it only when the task asks to analyse the person's own recent work |
+  | autoskill | `{install}/envs/autoskill/{bin}/python{exe}` (httpx, PyYAML, sentence-transformers 6.1.0, PyTorch on the CPU): copy its `config.yaml` into the working copy, set `embeddings.model` to `{install}/models/all-MiniLM-L6-v2` with `local_files_only: true` (pinned and installed: nothing is downloaded), and pass `--config <that copy>` and `--out` a folder of `{outputs}`. Screenpipe (`http://localhost:3030`, `SCREENPIPE_TOKEN`) and LM Studio (`http://localhost:1234/v1`, `LM_API_TOKEN` when set) are the person's own servers on this computer, reached as at home; `backend: claude` drafts on the run's model instead (through Haskap's proxy). Run it only when the task asks to analyse the person's own recent work |
 
   The optional plugins and companions other skills add (Qiskit's add-ons and IBM Runtime,
   Cirq's IonQ, AQT and Pasqal plugins, bbknn, pingouin, lifelines, the spike sorters, the BIDS
@@ -78,6 +91,7 @@ are not offered, and the rows below for them do not apply.
 
   Nothing is installed from PyPI while it runs: a package that is in none of these is not
   available here, so say which and carry on without it.
+<!-- not windows -->
 - **Containers**: `docker` on your PATH talks to a real container daemon (rootless Podman) for
   the skills that run their project's image: Nextflow's and pacsomatic's `-profile docker`,
   qiime2-amplicon (`quay.io/qiime2/qiime2:2026.7@sha256:de709e34b67aac3da63b253365eb6c08b5c0228c62fcdf51718d171ef938ea67`),
@@ -85,6 +99,12 @@ are not offered, and the rows below for them do not apply.
   `latch register --no-remote`. Images are pulled through the run's way out. A container sees
   only the run's writable folders (the working copy and `{outputs}`): copy a skill's own files
   and any input from elsewhere into the working copy first, and mount them from there.
+<!-- /not windows -->
+<!-- windows -->
+- **No containers here**: this Windows computer has no container daemon, so the skills that
+  run a project's image (nextflow, pacsomatic, qiime2-amplicon, cellprofiler, tiledbvcf) are
+  not offered, and `docker` is not on your PATH.
+<!-- /windows -->
 - **This computer's own servers**: only those this pack names: Screenpipe on port 3030 and LM
   Studio on 1234 (autoskill), and an Open Notebook whose connected address is on `localhost`.
 - **The browser** (fictiv, ginkgo-cloud-lab): the person's browser for these skills is

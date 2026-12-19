@@ -15,12 +15,12 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import os
 import time
 from pathlib import Path
 
 from harness import providers
+from harness.runtime import file_lock
 
 
 # The record file's path.
@@ -36,13 +36,13 @@ def _path() -> Path:
 def _locked():
     p = _path().with_suffix(".lock")
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "a") as fh:
+    with open(p, "a", encoding="utf-8") as fh:
         os.chmod(p, 0o600)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # Each route's record, or {} when there is none or the file is unreadable.

@@ -17,11 +17,11 @@ from __future__ import annotations
 import importlib.util
 import json
 import secrets
-import shutil
 from collections.abc import Callable
 from pathlib import Path
 
 from harness.entries import registry
+from harness.runtime import file_lock
 
 # An adapter's senders: its sender.py's SENDERS.
 FILE = "sender.py"
@@ -132,4 +132,4 @@ def for_run(entries, *, broker_path: str, tmp: Path, folder: Path, emit=None,
 
 # Removes ``folder`` (a send's work folder), whatever is in it.
 def done(folder: Path) -> None:
-    shutil.rmtree(folder, ignore_errors=True)
+    file_lock.rmtree(folder, ignore_errors=True)

@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -68,8 +69,9 @@ def test_its_parts_are_google_s_files_laid_out_as_sdkmanager_does():
     assert where["android-ndk-r27c-linux.zip"] == ("sdk/ndk/27.2.12479018", 1)
     assert where["platform-36_r02.zip"] == ("sdk/platforms", 0)
     assert where["OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz"] == ("jdk", 1)
-    assert set(m.install.release) == {"linux-x64", "linux-arm64"}
-    assert m.platforms == ("linux-x64", "linux-arm64")
+    # (Its Windows x64 parts: tests/entries/test_windows_vendor_packs.py.)
+    assert set(m.install.release) == {"linux-x64", "linux-arm64", "windows-x64"}
+    assert m.platforms == ("linux-x64", "linux-arm64", "windows-x64")
     # The debug keystore, made with the JDK's keytool when it is installed.
     keystore, cli = m.install.builds["linux-x64"]
     assert cli.makes == ("android-cli/android",) and m.pack.tools["android"] == cli.makes[0]
@@ -95,8 +97,11 @@ def test_android_skills_runs_only_once_its_licence_is_accepted(tmp_path, monkeyp
     _standin(inst)
     monkeypatch.setattr(install, "own_installed",
                         lambda e: inst if e.id == "android-sdk" else tmp_path / "skills")
-    (tmp_path / "skills" / "venv" / "bin").mkdir(parents=True)
-    (tmp_path / "skills" / "venv" / "bin" / "python3").write_text("")
+    # (Its Python environment's python, where this platform's environment has it.)
+    bin_dir = install.venv_bin(tmp_path / "skills" / "venv")
+    bin_dir.mkdir(parents=True)
+    (bin_dir / ("python.exe" if sys.platform == "win32" else "python3")).write_text(
+        "", encoding="utf-8")
     pack, mounts = broker._pack_tool_mounts(req, None)
     more, env = broker._companions(pack, None, mounts)
     assert pack.id == "android-skills"
@@ -109,7 +114,7 @@ def _standin(root: Path) -> None:
     m = _sdk().manifest
     for rel in m.pack.tools.values():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text("#!/bin/sh\n")
+        (root / rel).write_text("#!/bin/sh\n", encoding="utf-8")
         (root / rel).chmod(0o755)
     (root / "debug.keystore").write_bytes(b"ks")
 
@@ -208,8 +213,8 @@ def test_the_jail_exports_a_tiny_godot_project_to_a_signed_debug_apk(tmp_path, m
 def test_on_arm64_it_runs_google_s_x86_64_files_through_a_pinned_qemu():
     m = _sdk().manifest
     i = m.install
-    assert set(m.platforms) == {"linux-x64", "linux-arm64"}
-    assert registry.get("android-skills").manifest.platforms == ("linux-x64", "linux-arm64")
+    assert {"linux-x64", "linux-arm64"} <= set(m.platforms)
+    assert {"linux-x64", "linux-arm64"} <= set(registry.get("android-skills").manifest.platforms)
     assert i.release["linux-arm64"] == i.release["linux-x64"]
     sdk = "https://dl.google.com/android/repository/"
     google = [d for d in i.extra["linux-x64"] if d.url.startswith(sdk)]
@@ -242,7 +247,7 @@ def test_on_arm64_it_runs_google_s_x86_64_files_through_a_pinned_qemu():
 def test_its_emulator_is_given_to_android_skills_jail_on_arm64_only(tmp_path, monkeypatch):
     inst = tmp_path / "sdk"
     (inst / "x86-64").mkdir(parents=True)
-    (inst / "x86-64" / "qemu-x86_64").write_text("")
+    (inst / "x86-64" / "qemu-x86_64").write_text("", encoding="utf-8")
     skills = registry.get("android-skills")
     monkeypatch.setattr(install, "installed",
                         lambda e: inst if e.id == "android-sdk" else None)

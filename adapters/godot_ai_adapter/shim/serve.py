@@ -45,7 +45,9 @@ HTTP_PORT = 8000
 # The jail's own /tmp (a fresh tmpfs only this run sees).
 PRIVATE = Path("/tmp/godot-ai")
 WS_PORT = 9500
-START_TIMEOUT = 90.0
+# (On Windows longer: a first start in a fresh sandbox reads the server's Python packages and
+# Godot as the virus scanner looks at each file.)
+START_TIMEOUT = 300.0 if sys.platform == "win32" else 90.0
 PLUGIN = "res://addons/godot_ai/plugin.cfg"
 # A project for a working copy that has none: Godot 4's format, the compatibility renderer
 # (OpenGL, which the virtual display's software rendering draws), the plugin enabled.
@@ -83,11 +85,37 @@ def prepare_project(project: Path, source: Path) -> None:
     # Writable, as Godot's own import would leave it (the source is bound read-only).
     for p in (addon, *addon.rglob("*")):
         p.chmod(p.stat().st_mode | 0o200)
+    if sys.platform == "win32":
+        windows_capability_walk(addon)
     config = project / "project.godot"
     if not config.is_file():
         config.write_text(NEW_PROJECT, encoding="utf-8")
         return
     config.write_text(enable_plugin(config.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+# The plugin's check that no folder above its capability record is a link (utils/
+# transport_capability.gd _path_has_link) opens each one up to the drive's root, and takes one
+# it cannot open for a link: in Windows' sandbox (an AppContainer) no folder above the run's own
+# may be opened (C:\, C:\Users, the home), so the plugin would never read the record the server
+# wrote in the container's own LOCALAPPDATA and never connect. In the copy given to the editor
+# the walk ends at the first folder it may not open instead: every folder it may open, those
+# the run itself could change, is still checked for a link.
+WALK_FROM = "\t\tif directory == null or directory.is_link(current):\n\t\t\treturn true\n"
+WALK_TO = ("\t\tif directory == null:\n\t\t\treturn false  # (Haskap: Windows' sandbox)\n"
+           "\t\tif directory.is_link(current):\n\t\t\treturn true\n")
+
+
+# Changes the walk in the plugin copy ``addon`` as WALK_TO says (once: a copy changed already
+# is left as it is). Errors: SystemExit when the plugin's walk is not the one pinned.
+def windows_capability_walk(addon: Path) -> None:
+    f = addon / "utils" / "transport_capability.gd"
+    text = f.read_text(encoding="utf-8")
+    if WALK_TO in text:
+        return
+    if text.count(WALK_FROM) != 1:
+        sys.exit(f"{f}: its capability walk is not the one this shim knows")
+    f.write_text(text.replace(WALK_FROM, WALK_TO), encoding="utf-8", newline="")
 
 
 # Returns: Project settings ``text`` with the plugin in [editor_plugins] enabled (unchanged
@@ -117,8 +145,18 @@ def _answers(port: int) -> bool:
 
 
 # Returns: Whether a TCP connection to local ``port`` is established (the editor's WebSocket
-#   to the server), from the jail's own /proc/net/tcp.
-def connected(port: int) -> bool:
+#   to the server), from the jail's own /proc/net/tcp; on Windows, whether the server's log
+#   ``log`` says the editor's session connected.
+def connected(port: int, log: Path | None = None) -> bool:
+    if sys.platform == "win32":
+        # A program in Windows' sandbox (an AppContainer) may not list connections
+        # (GetExtendedTcpTable is refused there): the server's own line for the editor's
+        # session, once its WebSocket handshake is done (transport/websocket.py).
+        try:
+            return log is not None and "Session connected:" in log.read_text(
+                encoding="utf-8", errors="replace")
+        except OSError:
+            return False
     want = f"{port:04X}"
     for table in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
@@ -172,6 +210,11 @@ def _stop(proc: subprocess.Popen) -> None:
 def child_env(source: Path, private: Path = PRIVATE) -> dict:
     env = dict(os.environ)
     env.update(PYTHONPATH=str(source / "src"), PYTHONSAFEPATH="1", PYTHONNOUSERSITE="1")
+    if sys.platform == "win32":
+        # Godot AI refuses GODOT_AI_CAPABILITY_DIR on Windows and keeps both folders in
+        # LOCALAPPDATA\godot-ai (transport/capability.py, attach/ensure.py): in the jail, its
+        # container's own (Packages\<container>\AC), which only this run may use.
+        return env
     for var, name in (("GODOT_AI_CAPABILITY_DIR", "capabilities"),
                       ("GODOT_AI_RUNTIME_DIR", "runtime")):
         folder = private / name
@@ -186,11 +229,16 @@ def main(argv: list[str]) -> int:
     if len(argv) != 2:
         sys.exit("usage: serve.py GODOT SOURCE")
     godot, source = argv[0], Path(argv[1])
+    if sys.platform == "win32" and not os.path.isfile(godot):
+        # Its argument names Linux's build; on Windows Godot's Windows build is beside it as
+        # the pack's `godot` tool (harness.entries.install._windows_command_names).
+        godot = str(Path(godot).with_name("godot.exe"))
     project = Path.cwd()
     scratch = Path(os.environ.get("TMPDIR") or "/tmp")
     prepare_project(project, source)
     env = child_env(source)
-    os.environ.update({k: env[k] for k in ("GODOT_AI_CAPABILITY_DIR", "GODOT_AI_RUNTIME_DIR")})
+    os.environ.update({k: env[k] for k in ("GODOT_AI_CAPABILITY_DIR", "GODOT_AI_RUNTIME_DIR")
+                       if k in env})
     server_log, editor_log = scratch / "godot-ai-server.log", scratch / "godot-editor.log"
     server = _start([sys.executable, "-m", "godot_ai", "--transport", "streamable-http",
                      "--port", str(HTTP_PORT), "--ws-port", str(WS_PORT)],
@@ -199,7 +247,8 @@ def main(argv: list[str]) -> int:
           server_log)
     editor = _start([godot, "--editor", "--path", str(project), "--rendering-driver", "opengl3",
                      "--audio-driver", "Dummy"], editor_log, env, project)
-    _wait(lambda: connected(WS_PORT), editor, "Godot's editor (with Godot AI)", editor_log)
+    _wait(lambda: connected(WS_PORT, server_log), editor, "Godot's editor (with Godot AI)",
+          editor_log)
     sys.path.insert(0, str(source / "src"))
     from godot_ai import main as godot_ai
 

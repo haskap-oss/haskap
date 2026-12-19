@@ -15,16 +15,24 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from tests.support import readguard
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().relative_to(ROOT).as_posix()
+# The guard is a Linux user and mount namespace (readguard.usable); Windows has none, and there
+# the runner says the person's data is not hidden instead (tests/infra/test_test_isolation.py).
+NAMESPACES = pytest.mark.skipif(sys.platform == "win32",
+                                reason="the read guard is a Linux user and mount namespace; "
+                                       "Windows has none")
 
 
 # Checks that this session (started by scripts/run_tests.py or by pytest starting itself
 #   again) runs under a verified plan whose home is the account's, that the checkout's
 #   haskap-data, ~/haskap-livetest and the Codex and Claude sign-ins are hidden, nothing in
 #   the home is exposed, and the kept toolchains are readable but not writable.
+@NAMESPACES
 def test_this_session_runs_with_the_persons_data_hidden():
     spec = json.loads(os.environ[readguard.ENV])
     assert readguard.verify(spec) == []
@@ -77,6 +85,7 @@ print(json.dumps(out))
 #   copy's git history) cannot be read by a process inside the guard or its cat and git
 #   children, that the toolchains and repository can be read, and that writes to hidden or
 #   kept places fail.
+@NAMESPACES
 def test_planted_places_are_empty_to_every_process_inside(tmp_path):
     home, checkout = tmp_path / "home", tmp_path / "checkout"
     live = home / "haskap-livetest" / "checkout" / "haskap-data"
@@ -90,16 +99,16 @@ def test_planted_places_are_empty_to_every_process_inside(tmp_path):
     }
     for name, p in planted.items():
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(f"SECRET-{name}")
+        p.write_text(f"SECRET-{name}", encoding="utf-8")
     copy = live / "copies" / "notes"
     copy.mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(copy)], check=True)
     subprocess.run(["git", "-C", str(copy), "commit", "-q", "--allow-empty", "-m", "SECRET-commit"], check=True)
     tool = checkout / "haskap-data" / "toolchains" / "uv" / "VERSION"
     tool.parent.mkdir(parents=True)
-    tool.write_text("TOOL")
+    tool.write_text("TOOL", encoding="utf-8")
     repo = checkout / "README.md"
-    repo.write_text("REPO")
+    repo.write_text("REPO", encoding="utf-8")
     spec = readguard.plan(checkout=str(checkout), needed=[str(checkout / "README.md")],
                           keep=[str(checkout / "haskap-data" / "toolchains")], environ={}, home=str(home))
     reads = {**{k: str(v) for k, v in planted.items()}, "tool": str(tool), "repo": str(repo)}
@@ -115,7 +124,7 @@ def test_planted_places_are_empty_to_every_process_inside(tmp_path):
     assert all(out[k].startswith("error") for k in writes), out
     assert all(not p.exists() for p in map(Path, writes.values()))
     # Outside the namespace nothing changed.
-    assert all(p.read_text() == f"SECRET-{n}" for n, p in planted.items())
+    assert all(p.read_text(encoding="utf-8") == f"SECRET-{n}" for n, p in planted.items())
 
 
 _TWICE = r"""
@@ -151,7 +160,7 @@ print(json.dumps(out))
 #   renamed over it.
 def _replace(path: Path, text: str) -> None:
     tmp = path.with_name(path.name + ".tmp-1234")
-    tmp.write_text(text)
+    tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
 
 
@@ -159,6 +168,7 @@ def _replace(path: Path, text: str) -> None:
 #   session stay hidden, that the checkout under the home stays readable and writable from
 #   its working directory and sees host files, and that writes elsewhere in the home stay in
 #   the namespace.
+@NAMESPACES
 def test_a_file_the_host_replaces_during_the_session_stays_hidden(tmp_path):
     home = tmp_path / "home"
     checkout = home / "Documents" / "checkout"
@@ -170,11 +180,11 @@ def test_a_file_the_host_replaces_during_the_session_stays_hidden(tmp_path):
     }
     for name, p in planted.items():
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(f"SECRET-{name}")
+        p.write_text(f"SECRET-{name}", encoding="utf-8")
     tool = checkout / "haskap-data" / "toolchains" / "uv" / "VERSION"
     tool.parent.mkdir(parents=True)
-    tool.write_text("TOOL")
-    (checkout / "README.md").write_text("REPO")
+    tool.write_text("TOOL", encoding="utf-8")
+    (checkout / "README.md").write_text("REPO", encoding="utf-8")
     spec = readguard.plan(checkout=str(checkout), needed=[], keep=[str(tool.parents[1])], environ={},
                           home=str(home))
     later = home / "haskap-livetest2" / "ticket.md"
@@ -193,8 +203,8 @@ def test_a_file_the_host_replaces_during_the_session_stays_hidden(tmp_path):
         for name in ("claude", "codex", "keys"):
             _replace(planted[name], f"SECRET-{name}-replaced")
         later.parent.mkdir()
-        later.write_text("SECRET-later")
-        (checkout / "from-host.txt").write_text("HOST")
+        later.write_text("SECRET-later", encoding="utf-8")
+        (checkout / "from-host.txt").write_text("HOST", encoding="utf-8")
         out, err = proc.communicate("go\n", timeout=60)
     finally:
         proc.kill()
@@ -206,20 +216,21 @@ def test_a_file_the_host_replaces_during_the_session_stays_hidden(tmp_path):
     assert got["then"]["tool"] == "TOOL" and got["then"]["repo"] == "REPO"
     assert got["then"]["from_host"] == "HOST"
     assert got["verify"] == [] and got["exposed"] == [], got
-    assert got["w_checkout"] == "written" and (checkout / "written-inside.txt").read_text() == "INSIDE"
+    assert got["w_checkout"] == "written" and (checkout / "written-inside.txt").read_text(encoding="utf-8") == "INSIDE"
     # What is written in the home stays in the namespace.
     assert got["w_home"] == "written" and not (home / "x").exists()
-    assert planted["claude"].read_text() == "SECRET-claude-replaced"
+    assert planted["claude"].read_text(encoding="utf-8") == "SECRET-claude-replaced"
 
 
 # Checks that a directory descriptor handed down from before the masks is closed by the
 #   launcher (fchdir fails with "Bad file descriptor"), and that readguard.verify reports a
 #   place the plan says was bound back but is not there.
+@NAMESPACES
 def test_a_way_in_from_before_the_masks_is_refused(tmp_path):
     home = tmp_path / "home"
     checkout = home / "checkout"
     (checkout / "haskap-data" / "config").mkdir(parents=True)
-    (checkout / "haskap-data" / "config" / "provider-keys.json").write_text("SECRET")
+    (checkout / "haskap-data" / "config" / "provider-keys.json").write_text("SECRET", encoding="utf-8")
     spec = readguard.plan(checkout=str(checkout), needed=[], keep=[], environ={}, home=str(home))
     fd = os.open(checkout, os.O_RDONLY | os.O_DIRECTORY)
     probe = ("import json, os, sys; sys.path.insert(0, sys.argv[2]); from tests.support import readguard; "
@@ -242,6 +253,7 @@ def test_a_way_in_from_before_the_masks_is_refused(tmp_path):
 
 # Checks that a child pytest whose environment names the guard variable without the masks
 #   stops, naming the unmasked place.
+@NAMESPACES
 def test_a_session_that_only_says_it_is_guarded_is_refused(tmp_path):
     unmasked = tmp_path / "haskap-data"
     unmasked.mkdir()
@@ -267,6 +279,7 @@ def _without_guard() -> dict:
 
 # Checks that a plain pytest started without the guard runs the session check inside it and
 #   passes.
+@NAMESPACES
 def test_plain_pytest_starts_itself_in_the_guard():
     out = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                           f"{HERE}::test_this_session_runs_with_the_persons_data_hidden"],
@@ -278,6 +291,7 @@ def test_plain_pytest_starts_itself_in_the_guard():
 
 # Checks that scripts/run_tests.py with two workers, started without the guard, runs the
 #   session check inside it and passes.
+@NAMESPACES
 def test_the_runners_workers_start_in_the_guard():
     out = subprocess.run([sys.executable, "scripts/run_tests.py", "-n", "2", "--min-free-gb", "0",
                           f"{HERE}::test_this_session_runs_with_the_persons_data_hidden"],
@@ -290,6 +304,7 @@ def test_the_runners_workers_start_in_the_guard():
 # Checks that started_problems names the home as not masked when an exported plan names no
 #   places, that exposed finds a sign-in file by name, and that this session's own plan
 #   passes the same check.
+@NAMESPACES
 def test_an_exported_spec_that_leaves_places_out_is_refused(tmp_path, monkeypatch):
     started = os.environ[readguard.ENV]
     home = tmp_path / "home"
@@ -298,7 +313,7 @@ def test_an_exported_spec_that_leaves_places_out_is_refused(tmp_path, monkeypatc
     got = readguard.started_problems(str(tmp_path / "checkout"), home=str(home))
     assert got == [f"{home} is not masked"], got
     # The sign-ins are looked for by name too, whatever a spec bound back.
-    (home / ".claude.json").write_text("SECRET")
+    (home / ".claude.json").write_text("SECRET", encoding="utf-8")
     (home / ".codex").mkdir()
     assert readguard.exposed(str(home)) == [f"{home / '.claude.json'} is not masked"]   # .codex: empty
     # This session's own start passes the same check against the real home.
@@ -312,10 +327,10 @@ def test_an_exported_spec_that_leaves_places_out_is_refused(tmp_path, monkeypatc
 def test_a_linked_worktree_s_git_folders_are_found(tmp_path):
     main_git = tmp_path / "main" / ".git"
     (main_git / "worktrees" / "wt").mkdir(parents=True)
-    (main_git / "worktrees" / "wt" / "commondir").write_text("../..\n")
+    (main_git / "worktrees" / "wt" / "commondir").write_text("../..\n", encoding="utf-8")
     wt = tmp_path / "wt"
     wt.mkdir()
-    (wt / ".git").write_text(f"gitdir: {main_git / 'worktrees' / 'wt'}\n")
+    (wt / ".git").write_text(f"gitdir: {main_git / 'worktrees' / 'wt'}\n", encoding="utf-8")
     assert readguard.git_dirs(str(wt)) == [os.path.realpath(main_git)]
     own = tmp_path / "own"
     (own / ".git").mkdir(parents=True)

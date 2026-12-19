@@ -84,7 +84,7 @@ def _write_old_record() -> None:
         data = accounts._read()
         data["acknowledged"] = dict(OLD_RECORD)
         accounts._write({k: v for k, v in data.items() if k != "version"})
-    assert json.loads(accounts._permissions_path().read_text())["acknowledged"] == OLD_RECORD
+    assert json.loads(accounts._permissions_path().read_text(encoding="utf-8"))["acknowledged"] == OLD_RECORD
 
 
 # Returns what every page and run decides from: the routes, each model's

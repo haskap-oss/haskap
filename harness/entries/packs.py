@@ -33,6 +33,7 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,6 +41,7 @@ import yaml
 
 from harness.entries import registry
 from harness.entries.manifest import EntryManifest
+from harness.runtime import file_lock
 
 # A connection's provider (the route of "route/model") and the client protocol of the host
 # that speaks to it with an API key: an Anthropic key is Claude Code's, an OpenAI key Codex's.
@@ -384,7 +386,6 @@ def _not_plain_or_link(folder: str, names: list[str]) -> list[str]:
 #   tree may hold one, and following it would copy a host file into the jail's skill).
 def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
     import hashlib
-    import os
     import secrets
     import shutil
 
@@ -428,13 +429,13 @@ def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
     (tmp / "SKILL.md").write_text(body, encoding="utf-8")
     old = where.with_name(f".{where.name}.{secrets.token_hex(4)}.old")
     if where.exists():
-        os.replace(where, old)
+        file_lock.replace(where, old)
     try:
-        os.replace(tmp, where)
+        file_lock.replace(tmp, where)
     except OSError:
         # Another process made it first: its copy is the same.
-        shutil.rmtree(tmp, ignore_errors=True)
-    shutil.rmtree(old, ignore_errors=True)
+        file_lock.rmtree(tmp, ignore_errors=True)
+    file_lock.rmtree(old, ignore_errors=True)
     return where.resolve()
 
 
@@ -908,7 +909,11 @@ def checked_hooks(p: PackPlugin, shared: Path) -> dict | None:
 
 # Returns: The hooks.json of hooks folder ``hooks`` (a pack plugin's, or a pack's own plugin's:
 #   pack.plugin) with every command hook's command run through Haskap's check first
-#   (checked_hooks).
+#   (checked_hooks). On Windows, where Claude Code runs Haskap's hooks in PowerShell and there is
+#   no /bin/sh, each is the PowerShell line (claude_settings.windows_hook, "shell": "powershell")
+#   that runs the check's Windows form (injail/windows_hook_check.py, on Haskap's own
+#   interpreter), which runs the hook's POSIX line in the pinned BusyBox's sh once allowed.
+# Errors: ValueError on Windows when BusyBox is not installed (a hook could not run).
 def checked_hooks_of(hooks: Path, shared: Path, doc: dict | None = None) -> dict:
     import copy
     import json
@@ -918,12 +923,28 @@ def checked_hooks_of(hooks: Path, shared: Path, doc: dict | None = None) -> dict
            else json.loads((hooks / "hooks.json").read_text(encoding="utf-8")))
     from adapters._shared.injail import helper_bin
 
-    check = helper_bin.command(shared / "hook_check.py", shared, "--")
+    if sys.platform == "win32":
+        from adapters._shared.injail.claude_settings import windows_hook
+        from harness.runtime import toolchains
+        from harness.subscription import codex_runtime
+
+        busybox = toolchains.busybox()
+        if busybox is None:
+            raise ValueError("a plugin's hooks run on Windows in BusyBox's sh, which is not "
+                             "installed yet (.\\setup.ps1 install busybox)")
+        head = (codex_runtime.system_python(), "-I", str(shared / "windows_hook_check.py"),
+                str(shared), str(busybox), "--")
+    else:
+        check = helper_bin.command(shared / "hook_check.py", shared, "--")
     for groups in doc.get("hooks", {}).values():
         for group in groups if isinstance(groups, list) else []:
             for h in group.get("hooks", []) if isinstance(group, dict) else []:
                 if isinstance(h, dict) and h.get("type") == "command":
-                    h["command"] = f"{check} {shlex.quote(str(h['command']))}"
+                    if sys.platform == "win32":
+                        h["command"] = windows_hook((*head, str(h["command"])))
+                        h["shell"] = "powershell"
+                    else:
+                        h["command"] = f"{check} {shlex.quote(str(h['command']))}"
     return doc
 
 
@@ -960,8 +981,13 @@ NESTED_CODEX_HOME = "/run/haskap-nested-codex"
 def tools(pack: registry.Entry) -> tuple[Path | None, tuple[tuple[str, Path], ...]]:
     m = pack.manifest
     if m.pack is None or not (m.pack.tools or m.pack.platform_tools or m.pack.python
-                              or m.pack.adapter_tools
+                              or m.pack.adapter_tools or m.pack.platform_adapter_tools
                               or (m.pack.workdir and m.pack.workdir.links)):
+        return None, ()
+    if m.install.method == "none" and m.install.platform_method and not (
+            m.pack.adapter_tools or (m.pack.workdir and m.pack.workdir.links)):
+        # Installed otherwise elsewhere (install.platform_method), nothing here: its tools are
+        # another platform's.
         return None, ()
     from harness.entries import install
 
@@ -975,22 +1001,119 @@ def tools(pack: registry.Entry) -> tuple[Path | None, tuple[tuple[str, Path], ..
     here = {**m.pack.tools, **m.pack.platform_tools.get(install.platform_key(), {})}
     for name, rel in sorted(here.items()):
         real = (root / rel).resolve()
+        if sys.platform == "win32" and not real.exists() \
+                and real.with_name(real.name + ".exe").is_file():
+            # Its Windows build, named as on Linux and macOS with .exe (bun/bun is bun.exe).
+            real = real.with_name(real.name + ".exe")
+        elif sys.platform == "win32" and not real.exists() \
+                and real.with_name(real.name + ".bat").is_file():
+            # Or its start script there (a Java program's: the Android SDK's sdkmanager.bat).
+            real = real.with_name(real.name + ".bat")
         if root not in real.parents or not real.is_file():
             raise ValueError(f"{m.name}: tool {name} ({rel}) is not a program in its "
                              "installation")
         out.append((name, real))
-    # Haskap's own shims in its adapter folder (pack.adapter_tools), which its host's jail reads.
+    # Haskap's own shims in its adapter folder (pack.adapter_tools, and those of this platform
+    # alone: pack.platform_adapter_tools), which its host's jail reads.
     adapter = pack.adapter_dir.resolve()
-    for name, rel in sorted(m.pack.adapter_tools.items()):
+    shims = {**m.pack.adapter_tools,
+             **m.pack.platform_adapter_tools.get(install.platform_key(), {})}
+    for name, rel in sorted(shims.items()):
         real = (adapter / rel).resolve()
         if adapter not in real.parents or not real.is_file() or not os.access(real, os.X_OK):
             raise ValueError(f"{m.name}: tool {name} ({rel}) is not a program in its adapter "
                              "folder")
         out.append((name, real))
-    if m.pack.python and not (root / m.pack.python / "bin" / "python3").exists():
+    if m.pack.python and not (install.venv_bin(root / m.pack.python)
+                              / ("python.exe" if sys.platform == "win32" else "python3")).exists():
         raise ValueError(f"{m.name}: its Python environment ({m.pack.python}) is not in its "
                          "installation")
     return root, tuple(out)
+
+
+# What runs a Java program's Windows start script (a .bat) in a jail, where cmd.exe cannot.
+JAVA_BAT = Path(__file__).resolve().parents[2] / "adapters" / "_shared" / "injail" / "java_bat.py"
+
+
+# Returns: On Windows, the command that runs pack tool ``program`` (a file of ``pack``'s
+#   installation ``root``, or of its adapter folder), given its arguments after it: [program]
+#   itself for a Windows program (.exe); for a script, the interpreter its #! line (or, without
+#   one, its extension) names, then the script, as a #! line runs it on Linux and macOS:
+#   * Python (python, python3, python3.N; .py): the pack's own Python environment (pack.python),
+#     else Haskap's own interpreter, which the Windows jail trusts;
+#   * sh, bash, dash (.sh): the pinned BusyBox's sh;
+#   * node (.js, .mjs, .cjs): the pack's own Node (its tool "node"), else Haskap's pinned Node;
+#   * bun: the pack's own Bun (its tool "bun"), /dev/null in its options named NUL;
+#   * ruby (.rb): the pack's own Ruby (its tool "ruby": RubyGems' gem, Bundler's bundle);
+#   * a Java program's start script (.bat): JAVA_BAT, which starts its Java as it says;
+#   the #! line's own options kept. ``found``: the pack's tools, (name, program).
+# Errors: ValueError for a script whose interpreter has no Windows form here.
+def windows_command(pack: registry.Entry, root: Path | None, program: Path,
+                    found: tuple[tuple[str, Path], ...] = ()) -> list[str]:
+    import shlex
+
+    from harness.entries import install
+    from harness.runtime import toolchains
+
+    program = Path(program)
+    if program.suffix.lower() == ".exe":
+        return [str(program)]
+    if program.suffix.lower() == ".bat":
+        return [sys.executable, str(JAVA_BAT), str(program)]
+    try:
+        with open(program, "rb") as fh:
+            first = fh.readline(512)
+    except OSError as exc:
+        raise ValueError(f"{pack.manifest.name}: tool {program.name} cannot be read: {exc}") \
+            from exc
+    words: list[str] = []
+    if first.startswith(b"#!"):
+        words = shlex.split(first[2:].decode("utf-8", "replace").strip())
+        if words and os.path.basename(words[0]) == "env":
+            words = [w for w in words[1:] if w != "-S"]
+    name = os.path.basename(words[0]) if words else {
+        ".py": "python3", ".sh": "sh", ".js": "node", ".mjs": "node",
+        ".cjs": "node", ".rb": "ruby"}.get(program.suffix.lower(), "")
+    options = words[1:]
+    if name in ("python", "python3") or (name.startswith("python3.") and name[8:].isdigit()):
+        m = pack.manifest
+        own = (install.venv_python(Path(root) / m.pack.python)
+               if root is not None and m.pack is not None and m.pack.python else None)
+        python = str(own) if own is not None and own.is_file() else sys.executable
+        return [python, *options, str(program)]
+    if name in ("sh", "bash", "dash"):
+        busybox = toolchains.busybox()
+        if busybox is None:
+            raise ValueError(f"{pack.manifest.name}: tool {program.name} is a shell script, which "
+                             "runs on Windows in BusyBox's sh, not installed yet (.\\setup.ps1 "
+                             "install busybox)")
+        return [str(busybox), "sh", *[o for o in options if o != "-e"], *(
+            ["-e"] if "-e" in options else []), str(program)]
+    if name == "bun":
+        # The pack's own Bun (its tool "bun"); /dev/null in its options is Windows' NUL.
+        bun = dict(found).get("bun")
+        if bun is None:
+            raise ValueError(f"{pack.manifest.name}: tool {program.name} runs on Bun, which the "
+                             "pack does not give")
+        return [str(bun), *[o.replace("/dev/null", "NUL") for o in options], str(program)]
+    if name == "ruby":
+        # The pack's own Ruby (its tool "ruby"), which a Windows jail has no other of.
+        ruby = dict(found).get("ruby")
+        if ruby is None:
+            raise ValueError(f"{pack.manifest.name}: tool {program.name} runs on Ruby, which the "
+                             "pack does not give")
+        return [str(ruby), *options, str(program)]
+    if name == "node":
+        node = dict(found).get("node")
+        if node is None:
+            pinned = toolchains.node()
+            node = pinned["bin"] / "node.exe" if pinned is not None else None
+        if node is None:
+            raise ValueError(f"{pack.manifest.name}: tool {program.name} runs on Node, which is "
+                             "not installed here")
+        return [str(node), *options, str(program)]
+    raise ValueError(f"{pack.manifest.name}: tool {program.name} has no Windows form here (its "
+                     f"interpreter {name or 'is not named'})")
 
 
 # The container tool every link of a pack's container tools leads to (manifest
@@ -1043,7 +1166,9 @@ def python_bin(pack: registry.Entry, root: Path | None) -> str | None:
     m = pack.manifest
     if m.pack is None or not m.pack.python or root is None:
         return None
-    return str(Path(root).resolve() / m.pack.python / "bin")
+    from harness.entries import install
+
+    return str(install.venv_bin(Path(root).resolve() / m.pack.python))
 
 
 # Makes ``pack``'s working copy (manifest pack.workdir) in ``scratch``: its pinned source,
@@ -1061,7 +1186,7 @@ def prepare_workdir(pack: registry.Entry, scratch: Path) -> Path | None:
     if pack.source_dir is None or pack.source_refusal():
         raise ValueError(f"{m.name}'s pinned source is not as imported")
     dest = Path(scratch) / w.name
-    shutil.rmtree(dest, ignore_errors=True)
+    file_lock.rmtree(dest, ignore_errors=True)
     shutil.copytree(pack.source_dir, dest, symlinks=True,
                     ignore=shutil.ignore_patterns(".haskap-upstream.json"))
     if w.links:
@@ -1077,7 +1202,7 @@ def prepare_workdir(pack: registry.Entry, scratch: Path) -> Path | None:
             if place.is_symlink() or place.is_file():
                 place.unlink()
             elif place.is_dir():
-                shutil.rmtree(place)
+                file_lock.rmtree(place)
             place.mkdir(parents=True)
     for where, rel in sorted(w.files.items()):
         shutil.copyfile(pack.adapter_dir / rel, dest / where)
@@ -1142,7 +1267,11 @@ def checkout_source(pack: registry.Entry) -> Path | None:
 # a link, file or anything else where a folder of the layout belongs is removed (the entry
 # itself) and the folder made; each file the copy or the hub writes is made anew (the old
 # entry removed, the new one created exclusively), never written through; the marker is read
-# without following a link.
+# without following a link. Every step is harness.runtime.anchored's, the same on Windows (each
+# entry opened by its name in a held folder's handle, a junction taken for a link): there a
+# set's folder is laid out as a junction to it and a set's file as a copy (anchored.link_at),
+# since an ordinary user may make no symbolic link; a link in the source has no Windows form and
+# is refused.
 # Returns: The checkout's folder, or None for a pack without one or without its source
 #   (checkout_source).
 # Errors: ValueError when it is not installed as pinned, or its source is outside it;
@@ -1199,7 +1328,7 @@ def prepare_checkout(pack: registry.Entry) -> Path | None:
                     for f in od.files:
                         with _beneath(hub, f"{model}/snapshots/{commit}/{f.to}") as (at, ln):
                             _clear(at, ln)
-                            os.symlink((ready / f.to).resolve(), ln, dir_fd=at)
+                            anchored.link_at(at, ln, _in_set(ready, f.to))
             finally:
                 os.close(hub)
         for where, set_name in sorted(c.data.items()):
@@ -1213,43 +1342,43 @@ def prepare_checkout(pack: registry.Entry) -> Path | None:
                     continue
                 with _beneath(top, rel) as (d, ln):
                     _clear(d, ln)
-                    os.symlink((ready / f.to).resolve(), ln, dir_fd=d)
+                    anchored.link_at(d, ln, _in_set(ready, f.to))
     finally:
         os.close(top)
     return dest
 
 
-# Removes the entry ``name`` in the folder open as ``d`` whatever it is, never following a
-# link: a link, file or other entry unlinked itself, a folder removed with all it holds
-# (shutil.rmtree with dir_fd, which follows no link inside it). Nothing there is no error.
-def _clear(d: int, name: str) -> None:
-    import os
-    import shutil
-    import stat
+# Returns: The file or folder ``to`` of the data set at ``ready`` (its installed folder), resolved,
+#   as the checkout's link to it names it.
+# Errors: ValueError when it resolves outside the set's folder (a link in it to elsewhere).
+def _in_set(ready: Path, to: str) -> Path:
+    root = ready.resolve()
+    target = (root / to).resolve()
+    if root not in target.parents:
+        raise ValueError(f"{to} of the data set at {ready} is not inside it")
+    return target
 
-    try:
-        st = os.stat(name, dir_fd=d, follow_symlinks=False)
-    except FileNotFoundError:
-        return
-    if stat.S_ISDIR(st.st_mode):
-        shutil.rmtree(name, dir_fd=d)
-    else:
-        os.unlink(name, dir_fd=d)
+
+# Removes the entry ``name`` in the folder open as ``d`` whatever it is, never following a
+# link: a link (a junction on Windows), file or other entry removed itself, a folder removed
+# with all it holds, no link inside it followed (anchored.remove_at). Nothing there is no error.
+def _clear(d: int, name: str) -> None:
+    from harness.runtime import anchored
+
+    anchored.remove_at(d, name)
 
 
 # Returns: A descriptor (the caller closes it) of the real folder ``name`` in the folder open
 #   as ``d``, made when missing; anything else there (a link planted in its place, a file) is
 #   removed first, never followed.
 def _folder_at(d: int, name: str) -> int:
-    import os
-
     from harness.runtime import anchored
 
     try:
         return anchored.descend(d, name, create=True)
     except anchored.UnsafePath:
         _clear(d, name)
-        os.mkdir(name, 0o755, dir_fd=d)
+        anchored.mkdir_at(d, name)
         return anchored.descend(d, name)
 
 
@@ -1295,7 +1424,7 @@ def _remove_entry(top: int, rel: str, folders: bool = True) -> None:
                 return
             fds.append(d)
         try:
-            st = os.stat(names[-1], dir_fd=d, follow_symlinks=False)
+            st = anchored.lstat_at(d, names[-1])
         except FileNotFoundError:
             return
         if folders or not stat.S_ISDIR(st.st_mode):
@@ -1311,14 +1440,15 @@ def _remove_entry(top: int, rel: str, folders: bool = True) -> None:
 def _write_new(d: int, name: str, data: bytes, mode: int) -> None:
     import os
 
+    from harness.runtime import anchored
+
     _clear(d, name)
-    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                 0o600, dir_fd=d)
+    fd = anchored.create_at(d, name, 0o600)
     try:
         view = memoryview(data)
         while view:
             view = view[os.write(fd, view):]
-        os.fchmod(fd, mode)
+        file_lock.fchmod(fd, mode)
     finally:
         os.close(fd)
 
@@ -1328,48 +1458,59 @@ def _write_new(d: int, name: str, data: bytes, mode: int) -> None:
 # _write_new) with its mode and times plus its owner's write bit (the installation's files are
 # read-only; the copy's are the checkout's own), each folder a real one (_folder_at); names
 # matching ``skip`` (glob patterns, at any depth) left out; entries ``src`` does not hold kept.
+# A link in ``src`` (a junction too) is copied as a link (anchored.symlink_at: refused on
+# Windows, where none may be made).
 def _copy_into(src: Path, d: int, skip: tuple[str, ...]) -> None:
     import fnmatch
     import os
     import shutil
     import stat
 
+    from harness.runtime import anchored
+
     for entry in sorted(os.scandir(src), key=lambda e: e.name):
         if any(fnmatch.fnmatch(entry.name, p) for p in skip):
             continue
         st = entry.stat(follow_symlinks=False)
-        if stat.S_ISLNK(st.st_mode):
+        if stat.S_ISLNK(st.st_mode) or entry.is_junction():
             _clear(d, entry.name)
-            os.symlink(os.readlink(entry.path), entry.name, dir_fd=d)
+            anchored.symlink_at(d, entry.name, os.readlink(entry.path))
         elif stat.S_ISDIR(st.st_mode):
             sub = _folder_at(d, entry.name)
             try:
-                os.fchmod(sub, stat.S_IMODE(os.fstat(sub).st_mode) | 0o700)
+                file_lock.fchmod(sub, stat.S_IMODE(os.fstat(sub).st_mode) | 0o700)
                 _copy_into(Path(entry.path), sub, skip)
-                os.fchmod(sub, stat.S_IMODE(st.st_mode) | 0o700)
+                file_lock.fchmod(sub, stat.S_IMODE(st.st_mode) | 0o700)
             finally:
                 os.close(sub)
         elif stat.S_ISREG(st.st_mode):
             _clear(d, entry.name)
-            fd = os.open(entry.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-                         | os.O_CLOEXEC, 0o600, dir_fd=d)
+            fd = anchored.create_at(d, entry.name, 0o600)
             try:
                 with open(entry.path, "rb") as fin, os.fdopen(fd, "wb", closefd=False) as fout:
                     shutil.copyfileobj(fin, fout)
-                os.fchmod(fd, stat.S_IMODE(st.st_mode) | 0o200)
-                os.utime(fd, ns=(st.st_atime_ns, st.st_mtime_ns))
+                file_lock.fchmod(fd, stat.S_IMODE(st.st_mode) | 0o200)
+                anchored.set_times(fd, st.st_atime_ns, st.st_mtime_ns)
             finally:
                 os.close(fd)
 
 
 # Returns: The text of ``pack``'s brief (manifest pack.brief, a file in its adapter folder;
 #   entry point ``point``'s own brief instead, when it names one) with "{outputs}" made ``outputs_dir``, "{workdir}" its working copy (``workdir``,
-#   prepare_workdir), "{install}" its installation, "{source}" its
+#   prepare_workdir), "{install}" its installation, "{exe}" what a program's name ends with
+#   here (".exe" on Windows), "{bin}" the folder of a Python environment's programs here
+#   ("Scripts" on Windows, "bin" elsewhere: install.venv_bin), "{java_bat}" the program that
+#   runs a Java start script (.bat) in a Windows jail (JAVA_BAT, in the folder of Haskap's every
+#   host's jail reads), "{source}" its
 #   pinned source (bound read-only into its host's jail by the broker, so the host runs the
 #   pack's own programs, unmodified), "{<id>}" the installation of a vendor program it needs
 #   (pack.requires) and "{entry_point}" the id of the entry point it runs
 #   as (one brief for a pack whose entry points each start a different skill of it); "" for
-#   a pack without one.
+#   a pack without one. Its lines between "<!-- windows -->" and "<!-- /windows -->" are kept
+#   only on Windows, and those between "<!-- not windows -->" and "<!-- /not windows -->"
+#   only elsewhere (each marker on a line of its own, left out). Each folder is written with /
+#   on Windows too, which its programs, PowerShell and BusyBox's shell all read: in a shell's
+#   command or a JavaScript string, Windows' \ is an escape and would be lost.
 # Errors: ValueError when the brief names its installation and the pack is not installed.
 def brief(pack: registry.Entry, outputs_dir: Path, workdir: Path | None = None,
           point=None) -> str:
@@ -1381,9 +1522,15 @@ def brief(pack: registry.Entry, outputs_dir: Path, workdir: Path | None = None,
     if text.startswith("<!--"):
         # Its file's own header comment is for maintainers, not the host.
         text = text.split("-->", 1)[-1]
+    text = platform_sections(text, sys.platform == "win32")
     if "{install}" in text:
         root, _found = tools(pack)
-        text = text.replace("{install}", str(root))
+        text = text.replace("{install}", root.as_posix())
+    # What a program's file name ends with on this computer (.exe on Windows).
+    text = text.replace("{exe}", ".exe" if sys.platform == "win32" else "")
+    # Where a Python environment keeps its programs on this computer (Scripts on Windows).
+    text = text.replace("{bin}", "Scripts" if sys.platform == "win32" else "bin")
+    text = text.replace("{java_bat}", JAVA_BAT.as_posix())
     from harness.entries import install
 
     for need in install.requirements(pack):
@@ -1393,12 +1540,24 @@ def brief(pack: registry.Entry, outputs_dir: Path, workdir: Path | None = None,
             if here is None:
                 raise ValueError(f"{need.manifest.name} is not installed as pinned (harness "
                                  f"entries install {pack.id})")
-            text = text.replace("{" + need.id + "}", str(here.resolve()))
-    text = text.replace("{source}", str(pack.source_dir))
+            text = text.replace("{" + need.id + "}", here.resolve().as_posix())
+    text = text.replace("{source}", Path(pack.source_dir or "").as_posix())
     text = text.replace("{entry_point}", str(getattr(point, "id", "") or ""))
     if workdir is not None:
-        text = text.replace("{workdir}", str(workdir))
-    return text.replace("{outputs}", str(outputs_dir)).strip() + "\n"
+        text = text.replace("{workdir}", Path(workdir).as_posix())
+    return text.replace("{outputs}", Path(outputs_dir).as_posix()).strip() + "\n"
+
+
+# Returns: ``text`` (a brief) with its Windows sections (between "<!-- windows -->" and
+#   "<!-- /windows -->" lines) kept when ``windows`` and its other sections (between
+#   "<!-- not windows -->" and "<!-- /not windows -->") kept when not, the others left out, and
+#   each marker's line left out.
+def platform_sections(text: str, windows: bool) -> str:
+    def keep(match: re.Match) -> str:
+        return match.group(2) if (match.group(1) == "windows") == windows else ""
+
+    return re.sub(r"^<!-- (windows|not windows) -->\n(.*?)^<!-- /\1 -->\n", keep, text,
+                  flags=re.DOTALL | re.MULTILINE)
 
 
 # Returns: What the host's pre-tool check sees of MCP server ``server``'s tools (mcp_servers'
@@ -1415,9 +1574,24 @@ def _checked_tools(server) -> dict:
     return out
 
 
+# Returns: Argument ``arg`` of an MCP server of the installation at ``root``; on Windows, where
+#   it names a program of that installation (itself, or an option's value "--name=<path>") that
+#   has no file by that name, its Windows build there: the name with .exe (as a program its
+#   pack.env names, broker._windows_build).
+def _windows_arg(arg: str, root: str) -> str:
+    if sys.platform != "win32":
+        return arg
+    option, eq, value = arg.partition("=")
+    head, path = ("", arg) if arg.startswith(root) else (option + eq, value)
+    if (eq or head == "") and path.startswith(root) and not os.path.exists(path) \
+            and os.path.isfile(path + ".exe"):
+        return f"{head}{path}.exe"
+    return arg
+
+
 # Returns: The MCP servers ``pack`` gives its host, by name, each as {"command", "args",
 #   "env", "tools", "code_tools"} with its folders filled in ("{install}", "{source}",
-#   "{adapter}"); {} for a pack without any. "code_tools" holds what the host's pre-tool check
+#   "{adapter}", "{adapter_url}"); {} for a pack without any. "code_tools" holds what the host's pre-tool check
 #   sees: each code tool maps to the argument holding its code (Python), or to {"arg",
 #   "language"} for code in another language (GDScript), and a tool offered for some of its
 #   ops alone (its ops) to {"ops"} (with "arg" and "language" when it runs code too), as the
@@ -1443,6 +1617,7 @@ def mcp_servers(pack: registry.Entry) -> dict[str, dict]:
         raise ValueError(f"{m.name}'s MCP server is not installed as pinned (harness entries "
                          f"install {pack.id})")
     places = {"{install}": str(found), "{source}": str(pack.source_dir),
+              "{adapter_url}": pack.adapter_dir.resolve().as_uri(),
               "{adapter}": str(pack.adapter_dir)}
 
     def fill(text: str) -> str:
@@ -1459,13 +1634,27 @@ def mcp_servers(pack: registry.Entry) -> dict[str, dict]:
         connected = {a for a in m.accounts if (acc := accounts.ACCOUNTS.get(a)) is not None
                      and all(saved.get(f.env) for f in acc.fields if f.required)}
     for name, server in sorted(m.pack.mcp.items()):
-        command = Path(found) / server.command
+        # Its program on this platform (its platform_commands', else its command).
+        command = Path(found) / server.platform_commands.get(install.platform_key(),
+                                                             server.command)
+        if sys.platform == "win32" and command.parent.name == "bin" \
+                and command.name.startswith("python"):
+            command = install.venv_python(command.parent.parent)
+        elif sys.platform == "win32" and command.parent.name == "bin" \
+                and (command.parent.parent / "pyvenv.cfg").is_file():
+            # (A Python environment's console script: Scripts\<name>.exe on Windows.)
+            command = install.venv_bin(command.parent.parent) / (command.name + ".exe")
+        if sys.platform == "win32" and not command.exists() and command.suffix != ".exe" \
+                and command.with_name(command.name + ".exe").is_file():
+            # (A release's Windows build of the same program: its name with .exe.)
+            command = command.with_name(command.name + ".exe")
         if not command.exists():
             raise ValueError(f"{m.name}: MCP server {name}'s {server.command} is not in its "
                              "installation")
         mine = [a for n, a in sorted(server.by_account.items()) if n in connected]
         unset = {v for a in mine for v in a.unset}
-        out[name] = {"command": str(command), "args": [fill(a) for a in server.args],
+        out[name] = {"command": str(command),
+                     "args": [_windows_arg(fill(a), str(found)) for a in server.args],
                      "env": {k: fill(v) for k, v in server.env.items() if k not in unset},
                      "tools": [*server.tools, *(t for a in mine for t in a.tools)],
                      "code_tools": _checked_tools(server)}

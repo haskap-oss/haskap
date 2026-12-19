@@ -177,7 +177,8 @@ def test_the_claude_signin_is_claude_codes_own_in_a_terminal():
     out = claude_signin.start()
     rule = route_policy.restriction("claude-code", route_policy.SIGNIN_RELAY)
     assert out["status"] == "terminal" and out["error"] == rule.reason
-    assert "auth login --claudeai" in out["terminal"] and "CLAUDE_CONFIG_DIR=" in out["terminal"]
+    # (Its own configuration folder, named as the computer's terminal names a variable.)
+    assert "auth login --claudeai" in out["terminal"] and "CLAUDE_CONFIG_DIR" in out["terminal"]
     assert claude_signin._proc is None, "no Claude Code process was started by the page"
     assert claude_signin.view() == {"status": "none"}
     refused = claude_signin.submit("a-code-from-anthropics-page")

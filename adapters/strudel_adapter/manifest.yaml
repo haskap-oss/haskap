@@ -86,12 +86,39 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
+    windows-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
+        sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
+        size: 123826519
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+        sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+        size: 37618919
+        unpack: zip
+        to: node
+        strip: 1
+        only: [node-v24.21.0-win-x64/node.exe, node-v24.21.0-win-x64/LICENSE]
 pack:
   hosts: [claude-code, codex, opencode]
   skills: []
-  tools:
-    node: node/bin/node
-    chromium: browser/chrome-headless-shell
+  tools: {}
+  # Its pinned Node and Chrome Headless Shell, the same on every platform, Windows' named as
+  # Windows runs them (.exe).
+  platform_tools:
+    linux-x64:
+      node: node/bin/node
+      chromium: browser/chrome-headless-shell
+    darwin-x64:
+      node: node/bin/node
+      chromium: browser/chrome-headless-shell
+    darwin-arm64:
+      node: node/bin/node
+      chromium: browser/chrome-headless-shell
+    windows-x64:
+      node: node/node.exe
+      chromium: browser/chrome-headless-shell.exe
   # A copy of its pinned source (its packages and documentation) in the run's scratch, with
   # the installed packages bound read-only at node_modules and the renderer beside them.
   workdir:
@@ -129,7 +156,8 @@ sandbox:
 compute:
   local: true
   machine: true
-  # Its pinned Node and Chrome Headless Shell are built for each platform it runs on (install.extra).
+  # Its pinned Node and Chrome Headless Shell are built for each platform it runs on (install.extra),
+  # Windows x64 among them.
   gpu: none
   memory_mb: 3072
 controls:

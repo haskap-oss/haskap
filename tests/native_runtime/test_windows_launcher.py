@@ -1,8 +1,13 @@
-"""Native Windows launcher: the capability decision follows windows_sandbox only."""
+"""Native Windows launcher: the capability decision follows windows_sandbox only, and its
+--claude-signin runs the pinned Claude Code's own sign-in in the local API's Claude folder."""
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
+import os
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -59,6 +64,85 @@ class WindowsCapabilityTests(unittest.TestCase):
         env = launcher.native_environment(Path("D"), {"HASKAP_LAYOUT": "x"})
         self.assertNotIn("HASKAP_LAYOUT", env)
         self.assertEqual(env["HASKAP_HOME"], "D")
+
+
+def fake_claude_code(config: Path, found=None, refusal="", homes=None):
+    """harness.runtime.root_move and harness.subscription.claude_code stand-ins (sys.modules)."""
+    root_move = types.ModuleType("harness.runtime.root_move")
+    root_move.ensure_home = lambda: (homes.append(os.environ["HASKAP_HOME"])
+                                     if homes is not None else None)
+    cc = types.ModuleType("harness.subscription.claude_code")
+    cc.installed = lambda: found
+    cc.binary_refusal = lambda f: refusal
+    cc.config_dir = lambda: config
+    runtime, subscription = (types.ModuleType("harness.runtime"),
+                             types.ModuleType("harness.subscription"))
+    runtime.root_move, subscription.claude_code = root_move, cc
+    return {"harness": types.ModuleType("harness"), "harness.runtime": runtime,
+            "harness.runtime.root_move": root_move, "harness.subscription": subscription,
+            "harness.subscription.claude_code": cc}
+
+
+class WindowsClaudeSignInTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="haskap-signin-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        self.config = self.tmp / "data" / "subscriptions" / "claude-code" / "config"
+
+    def run_main(self, modules, *, tty=True, start_env=None):
+        runs, err = [], io.StringIO()
+
+        def run(argv, env, check):
+            runs.append((argv, env, check))
+            return types.SimpleNamespace(returncode=7)
+        with patch.dict(sys.modules, modules), patch.dict(os.environ, {}, clear=False), \
+                patch.object(launcher, "_START_ENV", start_env or {"PATH": "C:/Windows"}), \
+                patch.object(launcher.subprocess, "run", run), \
+                patch.object(sys.stdin, "isatty", lambda: tty, create=True), \
+                contextlib.redirect_stderr(err):
+            code = launcher.main(["--claude-signin", "--source-root", str(ROOT),
+                                  "--data-root", str(self.tmp / "data")])
+        return code, runs, err.getvalue()
+
+    def test_runs_the_pinned_claude_codes_sign_in_in_the_local_apis_folder(self):
+        homes = []
+        binary = self.tmp / "toolchains" / "claude.exe"
+        modules = fake_claude_code(self.config, {"binary": binary, "version": "2.1.332"},
+                                   homes=homes)
+        code, runs, err = self.run_main(modules, start_env={
+            "PATH": "C:/Windows", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_AUTH_TOKEN": "t",
+            "CLAUDE_CODE_OAUTH_TOKEN": "o", "HASKAP_LAYOUT": "docker"})
+        self.assertEqual((code, err), (7, ""))   # Claude Code's own exit code
+        self.assertEqual(homes, [str((self.tmp / "data").resolve())])
+        [(argv, env, check)] = runs
+        self.assertEqual(argv, [str(binary), "auth", "login", "--claudeai"])
+        self.assertFalse(check)
+        self.assertEqual(env["CLAUDE_CONFIG_DIR"], str(self.config))
+        self.assertTrue(self.config.is_dir())
+        # The --serve environment: the same HASKAP_HOME, no Docker layout, no API keys.
+        self.assertEqual(env["HASKAP_HOME"], str((self.tmp / "data").resolve()))
+        self.assertEqual(env["HASKAP_NATIVE_DESKTOP"], "1")
+        for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+                     "HASKAP_LAYOUT"):
+            self.assertNotIn(name, env)
+
+    def test_refuses_without_a_console_an_install_or_the_published_build(self):
+        binary = {"binary": self.tmp / "claude.exe"}
+        for modules, tty, said in (
+                (fake_claude_code(self.config, binary), False, "needs a console"),
+                (fake_claude_code(self.config, None), True, "Settings > System > Tools"),
+                (fake_claude_code(self.config, binary, refusal="not the published build"), True,
+                 "not the published build")):
+            code, runs, err = self.run_main(modules, tty=tty)
+            self.assertEqual((code, runs), (1, []))
+            self.assertTrue(err.startswith("Haskap Claude sign-in: ") and said in err, err)
+            self.assertFalse(self.config.exists())
+
+    def test_the_real_harness_says_claude_code_is_not_installed_in_an_empty_data_folder(self):
+        code, runs, err = self.run_main({})
+        self.assertEqual((code, runs), (1, []))
+        self.assertIn("pinned Claude Code is not installed yet", err)
+        self.assertFalse(self.config.exists())
 
 
 if __name__ == "__main__":

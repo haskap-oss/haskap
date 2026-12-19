@@ -94,7 +94,7 @@ def test_it_is_fetched_with_the_token_and_checked_against_its_pins(hub):
     where = install.fetch_optional(e, "sfx")
     assert (where / "model.safetensors").read_bytes() == WEIGHTS
     assert install.optional_ready(e, "sfx") == where
-    record = json.loads((where / install.GATED_RECORD).read_text())
+    record = json.loads((where / install.GATED_RECORD).read_text(encoding="utf-8"))
     assert record["sha256"] == {"model.safetensors": WEIGHTS_SHA,
                                 "config.json": hashlib.sha256(CONFIG).hexdigest()}
     # The token on every request to huggingface.co, and only as an unredirected header.

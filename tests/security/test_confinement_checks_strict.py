@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -21,7 +22,7 @@ def _foreign_pid() -> int | None:
         if not d.name.isdigit():
             continue
         try:
-            uid = next(int(line.split()[1]) for line in (d / "status").read_text().splitlines()
+            uid = next(int(line.split()[1]) for line in (d / "status").read_text(encoding="utf-8").splitlines()
                        if line.startswith("Uid:"))
         except (OSError, StopIteration, ValueError):
             continue
@@ -32,6 +33,10 @@ def _foreign_pid() -> int | None:
 
 # A refused signal to a process of another user does not pass the signal check: ordinary
 # permission rules refuse it with or without a Landlock domain.
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="confine.self_check checks a Landlock domain from inside (Linux); "
+                           "Windows' jail is checked by its probe's controls "
+                           "(tests/native_runtime/test_windows_sandbox.py)")
 def test_a_refused_signal_to_another_users_process_is_no_proof(monkeypatch):
     pid = _foreign_pid()
     if pid is None:

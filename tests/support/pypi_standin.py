@@ -80,9 +80,9 @@ class Index:
                 anchors.append(f'<a href="../../files/{w.name}#sha256={sha}">{w.name}</a>')
             (simple / name).mkdir(exist_ok=True)
             (simple / name / "index.html").write_text(
-                "<html><body>" + "".join(anchors) + "</body></html>\n")
+                "<html><body>" + "".join(anchors) + "</body></html>\n", encoding="utf-8")
             links.append(f'<a href="{name}/">{name}</a>')
-        (simple / "index.html").write_text("<html><body>" + "".join(links) + "</body></html>\n")
+        (simple / "index.html").write_text("<html><body>" + "".join(links) + "</body></html>\n", encoding="utf-8")
 
     # Builds the index and starts serving it on a daemon thread.
     # Returns: self.

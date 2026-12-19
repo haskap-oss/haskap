@@ -14,6 +14,9 @@
 #   guard (its hooks' left to /bin/sh), an orchestrator's hooks after Haskap's check. Its web
 #   interface and visualizer served jailed (one prompt through the web interface against the
 #   scripted model, its worker handed the grant under the guard; the visualizer given none).
+#   On Windows, the same in Windows' sandbox: its shell commands in Haskap's BusyBox (as Git
+#   Bash), its hooks by cmd.exe, its MCP servers' values given by its grant guard; hosted
+#   interactively it is not (Gas City runs only on Linux).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import shutil
+import sys
 import tempfile
 import tomllib
 from pathlib import Path
@@ -39,6 +43,12 @@ ENTRY = "kimi-cli"
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "catalog_upstream" / "kimi-cli"
 TOKEN = "hx-" + "k" * 32
+WINDOWS = sys.platform == "win32"
+# The folder its private temporary folders go in: /tmp, or on Windows the system's own.
+PTMP = None if WINDOWS else "/tmp"
+# What Windows' Python needs to start at all, for a program run with an environment of its own.
+WIN_ENV = {"SystemRoot": __import__("os").environ.get("SystemRoot", r"C:\Windows")} \
+    if WINDOWS else {}
 
 
 def _shell(command: str) -> tuple[str, dict]:
@@ -71,7 +81,7 @@ def _ctx(tmp: Path, model: str = "openai/gpt-4.1-mini", connection: str = "api_k
     for d in ("ws", "out", "scratch"):
         (tmp / d).mkdir(parents=True, exist_ok=True)
     task = tmp / "task.md"
-    task.write_text("Say hello.\n")
+    task.write_text("Say hello.\n", encoding="utf-8")
     return RunContext(entry=e, entry_point=e.manifest.entry_points[0],
                       install_dir=_installed() or tmp / "inst", workspace=tmp / "ws",
                       outputs_dir=tmp / "out", scratch=tmp / "scratch", inputs={"task": task},
@@ -86,11 +96,24 @@ def test_its_manifest_pins_its_release_and_opens_every_connection():
     assert_source(_entry())
     assert areas.area(m) == areas.MAIN
     assert m.models.protocol == "openai-chat" and m.controls["risky_commands"] == "hooks"
-    lock = (_entry().adapter_dir / "requirements.lock").read_text()
+    lock = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     for pin in ("kimi-cli==1.51.0 \\", "kosong==0.56.0 \\", "pykaos==0.9.0 \\"):
         assert pin in lock, pin
+    # Every connection, on Windows too (its lock's Windows wheels, its ripgrep's Windows build).
+    assert "windows-x64" in m.platforms
     assert {c: support.refusal(m, c) for c in support.CONNECTIONS} == {
         c: "" for c in support.CONNECTIONS}
+
+
+# Returns: The bytes of source file ``path``: a link's target's (git on Windows checks a link
+#   out as a file holding its target's relative path, as its core.symlinks is off there).
+def _source_bytes(path: Path) -> bytes:
+    data = path.read_bytes()
+    if sys.platform == "win32" and len(data) < 256 and b"\n" not in data:
+        target = path.parent / data.decode("utf-8", "replace")
+        if target.is_file():
+            return target.read_bytes()
+    return data
 
 
 # Its installed wheels (every file their RECORD lists under their packages) are the pinned
@@ -101,23 +124,25 @@ def test_the_release_it_runs_is_the_pinned_source():
     inst = _installed()
     if inst is None:
         pytest.skip("Kimi CLI is not installed here")
-    site = next((inst / "venv" / "lib").glob("python3*/site-packages"))
+    site = install.venv_site_packages(inst / "venv")[0]
     built = ("kimi_cli/web/static/", "kimi_cli/vis/static/")
     for dist, package, root in (("kimi_cli-1.51.0", "kimi_cli/", SOURCE / "src"),
                                 ("kosong-0.56.0", "kosong/", SOURCE / "packages/kosong/src"),
                                 ("pykaos-0.9.0", "kaos/", SOURCE / "packages/kaos/src")):
-        record = (site / f"{dist}.dist-info" / "RECORD").read_text().splitlines()
+        record = (site / f"{dist}.dist-info" / "RECORD").read_text(encoding="utf-8").splitlines()
         names = [r.split(",")[0] for r in record if r.startswith(package)]
         assert names, dist
         for name in names:
             if name.startswith(built):
                 continue
             if name == "kimi_cli/_build_info.py":
-                assert "@5c7db06c24a1" in (site / name).read_text()
+                assert "@5c7db06c24a1" in (site / name).read_text(encoding="utf-8")
                 continue
             assert (root / name).is_file(), name
-            assert (site / name).read_bytes() == (root / name).read_bytes(), name
-    assert (inst / "bin" / "rg").is_file()
+            assert (site / name).read_bytes() == _source_bytes(root / name), name
+    from adapters.kimi_cli_adapter import runner
+
+    assert (inst / "bin" / runner.RG).is_file()
 
 
 @pytest.mark.skipif(_installed() is None, reason="Kimi CLI is not installed here")
@@ -127,9 +152,14 @@ def test_its_configuration_is_haskaps_and_nothing_of_the_persons(tmp_path):
     ctx = _ctx(tmp_path)
     plan = runner.RUNNER.prepare(ctx)
     env, argv = plan.env, list(plan.argv)
-    # Started by Haskap's grant guard, its JSON messages kept in its scratch.
-    assert argv[:3] == ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"']
-    assert argv[5].endswith("grant_run.py") and argv[6] == "kimi_cli"
+    # Started by Haskap's grant guard, its JSON messages kept in its scratch (on Windows by
+    # the system Python, claude_code_adapter.runner.streamed).
+    if WINDOWS:
+        assert argv[:2] == ["/usr/bin/python3", "-I"] and argv[2].endswith("agent_start.py")
+    else:
+        assert argv[:3] == ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"']
+    guard = next(i for i, a in enumerate(argv) if a.endswith("grant_run.py"))
+    assert argv[guard + 1] == "kimi_cli"
     assert "--print" in argv and "--afk" in argv
     assert argv[argv.index("--output-format") + 1] == "stream-json"
     assert argv[argv.index("-p") + 1] == "Say hello."
@@ -138,7 +168,7 @@ def test_its_configuration_is_haskaps_and_nothing_of_the_persons(tmp_path):
     assert share.is_relative_to(ctx.scratch) and Path(env["HOME"]) == share.parent
     assert env["KIMI_DISABLE_TELEMETRY"] == "1" and env["KIMI_CLI_NO_AUTO_UPDATE"] == "1"
     config = Path(argv[argv.index("--config-file") + 1])
-    doc = tomllib.loads(config.read_text())
+    doc = tomllib.loads(config.read_text(encoding="utf-8"))
     assert config in plan.sealed and doc["telemetry"] is False
     # Its one provider is Haskap's proxy, its one model the run's; the grant is in no file.
     assert doc["default_model"] == "haskap"
@@ -147,7 +177,7 @@ def test_its_configuration_is_haskaps_and_nothing_of_the_persons(tmp_path):
     assert doc["models"]["haskap"]["model"] == "gpt-4.1-mini"
     assert doc["models"]["haskap"]["max_context_size"] > 0
     assert env["OPENAI_API_KEY"] == TOKEN and env["HASKAP_CLIENT_ONLY"] == "OPENAI_API_KEY"
-    assert TOKEN not in json.dumps(argv) and TOKEN not in config.read_text()
+    assert TOKEN not in json.dumps(argv) and TOKEN not in config.read_text(encoding="utf-8")
     # Haskap's check is before every shell command, and what it cannot decide is refused.
     [hook] = doc["hooks"]
     assert hook["event"] == "PreToolUse" and hook["matcher"] == "^(Shell)$"
@@ -156,21 +186,30 @@ def test_its_configuration_is_haskaps_and_nothing_of_the_persons(tmp_path):
     # Its agent and each sub-agent without its own web tools; the files read-only.
     agent = Path(argv[argv.index("--agent-file") + 1])
     assert agent.parent in plan.sealed
-    a = json.loads(agent.read_text())["agent"]
+    a = json.loads(agent.read_text(encoding="utf-8"))["agent"]
     assert a["extend"] == "default" and set(a["exclude_tools"]) == set(runner.WEB_TOOLS)
     assert set(a["subagents"]) == {"coder", "explore", "plan"}
     for name in a["subagents"]:
-        sub = json.loads((agent.parent / f"{name}.yaml").read_text())["agent"]
+        sub = json.loads((agent.parent / f"{name}.yaml").read_text(encoding="utf-8"))["agent"]
         assert not set(runner.WEB_TOOLS) & set(sub.get("allowed_tools") or ())
         assert set(runner.WEB_TOOLS) <= set(sub["exclude_tools"])
         assert "kimi_cli.tools.agent:Agent" in sub["exclude_tools"]
     # Its plugins (programs of their own) none, its bin the pinned ripgrep alone, read-only.
     assert share / "plugins" in plan.sealed and not any((share / "plugins").iterdir())
     assert share / "bin" in plan.sealed
-    assert [p.name for p in (share / "bin").iterdir()] == ["rg"]
-    assert (share / "bin" / "rg").resolve() == (ctx.install_dir / "bin" / "rg").resolve()
+    assert [p.name for p in (share / "bin").iterdir()] == [runner.RG]
+    if WINDOWS:
+        # (A copy there: a link to a file needs a privilege.)
+        assert (share / "bin" / runner.RG).read_bytes() == \
+            (ctx.install_dir / "bin" / runner.RG).read_bytes()
+        # Its shell Haskap's BusyBox as Git Bash, read-only; its hooks' shell cmd.exe.
+        bash = Path(env["KIMI_CLI_GIT_BASH_PATH"])
+        assert bash.name == "bash.exe" and bash.parent in plan.sealed
+        assert Path(env["ComSpec"]).name.lower() == "cmd.exe"
+    else:
+        assert (share / "bin" / "rg").resolve() == (ctx.install_dir / "bin" / "rg").resolve()
     mcp = Path(argv[argv.index("--mcp-config-file") + 1])
-    assert mcp in plan.sealed and json.loads(mcp.read_text()) == {"mcpServers": {}}
+    assert mcp in plan.sealed and json.loads(mcp.read_text(encoding="utf-8")) == {"mcpServers": {}}
     for name in ("KIMI_API_KEY", "KIMI_BASE_URL", "MOONSHOT_API_KEY"):
         assert name not in env
 
@@ -186,14 +225,16 @@ def test_its_check_fails_closed(tmp_path):
 
     ctx = _ctx(tmp_path)
     runner.RUNNER.prepare(ctx)
-    [hook] = tomllib.loads((ctx.scratch / runner.CONFIG).read_text())["hooks"]
+    [hook] = tomllib.loads((ctx.scratch / runner.CONFIG).read_text(encoding="utf-8"))["hooks"]
     event = json.dumps({"tool_name": "Shell", "tool_input": {"command": "ls"}, "cwd": "/"})
     env = {"PATH": "/usr/bin:/bin", "HASKAP_SHELL_TOOLS": '["Shell"]',
-           "HASKAP_RISK_SOCKET": str(tmp_path / "no-such.sock")}
+           "HASKAP_RISK_SOCKET": str(tmp_path / "no-such.sock"), **WIN_ENV}
     for command in (hook["command"],
                     hook["command"].replace("pretooluse_hook.py", "no_such_hook.py")):
-        got = subprocess.run(["/bin/sh", "-c", command], input=event, text=True, env=env,
-                             capture_output=True, timeout=120, check=False)
+        # (As its hooks run: by asyncio.create_subprocess_shell, cmd.exe on Windows.)
+        got = subprocess.run(command if WINDOWS else ["/bin/sh", "-c", command], input=event,
+                             text=True, env=env, shell=WINDOWS, capture_output=True,
+                             timeout=120, check=False)
         assert got.returncode == 2, (command, got.stderr)
 
 
@@ -219,8 +260,8 @@ def test_kimi_cli_reads_its_agent_files_without_its_web_tools(tmp_path):
             "    out[n] = [x for x in t if x not in b.exclude_tools]\n"
             "print(json.dumps(out))\n")
     got = json.loads(subprocess.run([str(python), "-I", "-c", code, str(agent)], check=True,
-                                    capture_output=True, text=True,
-                                    env={"HOME": str(tmp_path)}).stdout)
+                                    capture_output=True, text=True, timeout=300,
+                                    env={"HOME": str(tmp_path), **WIN_ENV}).stdout)
     assert got["notes"] == "Mind the notes."
     assert "kimi_cli.tools.shell:Shell" in got["main"] and runner.AGENT_TOOL in got["main"]
     for name, tools in got.items():
@@ -238,8 +279,19 @@ def test_its_web_tools_are_haskaps(tmp_path):
     ctx = dataclasses.replace(_ctx(tmp_path), search_token="hx-search-token")
     servers = runner.mcp_config(ctx)["mcpServers"]
     web = servers[web_tool.NAME]
-    assert web["command"] == "/usr/bin/python3"
     assert web["env"][runner.GRANT_ENV] == "" and TOKEN not in json.dumps(servers)
+    if WINDOWS:
+        # Haskap's interpreter; each value a variable its grant guard fills in, given in its
+        # environment (the jail rewrites an environment, never a file).
+        from harness.subscription import codex_runtime
+
+        assert web["command"] == codex_runtime.system_python()
+        env = runner.RUNNER.prepare(ctx).env
+        for name, value in web["env"].items():
+            if name != runner.GRANT_ENV:
+                assert env[value[2:-1]] == web_tool.servers(ctx)[web_tool.NAME]["env"][name]
+    else:
+        assert web["command"] == "/usr/bin/python3"
     assert runner.mcp_config(_ctx(tmp_path / "b")) == {"mcpServers": {}}
 
 
@@ -254,8 +306,8 @@ def _ready() -> bool:
 def scenario(run_dir: Path):
     srv = oc._serve(STEPS)
     task = run_dir / "task.md"
-    task.write_text("Create hello.txt containing 'hello from kimi'.\n")
-    ptmp = Path(tempfile.mkdtemp(prefix="hxkm-", dir="/tmp"))
+    task.write_text("Create hello.txt containing 'hello from kimi'.\n", encoding="utf-8")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxkm-", dir=PTMP))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
         outcome = entry_run.run_entry(
@@ -276,13 +328,15 @@ def test_it_runs_jailed_and_haskaps_check_blocks_what_haskap_refuses(tmp_path):
     (tmp_path / "ws").mkdir()
     outcome, seen = scenario(tmp_path)
     events = tmp_path / "scratch" / "kimi-events.jsonl"
-    assert outcome.status == "completed", (outcome, events.read_text()[-3000:]
+    assert outcome.status == "completed", (outcome, events.read_text(encoding="utf-8")[-3000:]
                                            if events.exists() else "")
     ws = tmp_path / "ws"
-    assert (ws / "hello.txt").read_text() == "hello from kimi\n"
+    assert (ws / "hello.txt").read_text(encoding="utf-8") == "hello from kimi\n"
     # The run's grant token never reached a command it ran.
-    assert (ws / "grant.txt").read_text() == "[none]\n"
-    assert grant_probe.found((ws / "probe.txt").read_text()) == "none"
+    assert (ws / "grant.txt").read_text(encoding="utf-8") == "[none]\n"
+    if not WINDOWS:
+        # (The probe reads Linux's /proc.)
+        assert grant_probe.found((ws / "probe.txt").read_text(encoding="utf-8")) == "none"
     assert not (ws / "blocked.txt").exists()
     results = json.dumps([s["body"] for s in seen])
     # The model is told why, in Haskap's words, for the foreground and the background command.
@@ -300,21 +354,24 @@ def test_it_runs_jailed_and_haskaps_check_blocks_what_haskap_refuses(tmp_path):
 # Its grant guard with a checked shell (an interactive Kimi CLI's): every line the program runs
 # through asyncio.create_subprocess_shell goes to that shell (`SHELL -c LINE`), but those its
 # hook runner's module runs, which stay /bin/sh's.
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="its shell mode is checked for an interactive Kimi CLI, which only "
+                           "Gas City hosts, and Gas City runs only on Linux")
 def test_its_shell_mode_lines_go_through_the_checked_shell(tmp_path):
     import subprocess
 
     shared = ROOT / "adapters" / "_shared" / "injail"
     shell = tmp_path / "checked"
-    shell.write_text('#!/bin/sh\nprintf "CHECKED[%s]\\n" "$2"\n')
+    shell.write_text('#!/bin/sh\nprintf "CHECKED[%s]\\n" "$2"\n', encoding="utf-8")
     shell.chmod(0o755)
     pkg = tmp_path / "prog" / "hxdemo"
     pkg.mkdir(parents=True)
-    (pkg / "__init__.py").write_text("")
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
     (pkg / "hooks.py").write_text(
         "import asyncio\n"
         "async def run(line):\n"
         "    p = await asyncio.create_subprocess_shell(line, stdout=asyncio.subprocess.PIPE)\n"
-        "    return (await p.communicate())[0].decode()\n")
+        "    return (await p.communicate())[0].decode()\n", encoding="utf-8")
     (pkg / "__main__.py").write_text(
         "import asyncio\nfrom hxdemo import hooks\n"
         "async def main():\n"
@@ -322,7 +379,7 @@ def test_its_shell_mode_lines_go_through_the_checked_shell(tmp_path):
         " stdout=asyncio.subprocess.PIPE)\n"
         "    print('shell:', (await p.communicate())[0].decode().strip())\n"
         "    print('hook:', (await hooks.run('echo hooked')).strip())\n"
-        "asyncio.run(main())\n")
+        "asyncio.run(main())\n", encoding="utf-8")
     done = subprocess.run(
         ["/usr/bin/python3", str(shared / "grant_run.py"), "--checked-shell", str(shell),
          "--unchecked-shell-from", "hxdemo.hooks", "hxdemo"],
@@ -336,7 +393,9 @@ def test_its_shell_mode_lines_go_through_the_checked_shell(tmp_path):
 # Kimi CLI hosted interactively (Gas City's): its terminal is offered (each shell-mode line
 # through Haskap's checked shell, by its grant guard), with an orchestrator's hooks added to
 # Haskap's configuration after Haskap's check; never a PreToolUse hook of the orchestrator's.
-@pytest.mark.skipif(_installed() is None, reason="Kimi CLI is not installed here")
+@pytest.mark.skipif(_installed() is None or WINDOWS,
+                    reason="Kimi CLI is not installed here, or this is Windows, where it is not "
+                           "hosted interactively (Gas City runs only on Linux)")
 def test_an_interactive_kimi_has_its_shell_mode_checked(tmp_path):
     import subprocess
 
@@ -352,14 +411,14 @@ def test_an_interactive_kimi_has_its_shell_mode_checked(tmp_path):
     at = h.flags.index("--checked-shell")
     shell = Path(h.flags[at + 1])
     assert h.flags[at + 2:at + 4] == ("--unchecked-shell-from", host_agents.KIMI_HOOKS_MODULE)
-    assert shell.parent in h.sealed and "checked_shell.py" in shell.read_text()
-    conf = tomllib.loads(Path(h.flags[h.flags.index("--config-file") + 1]).read_text())
+    assert shell.parent in h.sealed and "checked_shell.py" in shell.read_text(encoding="utf-8")
+    conf = tomllib.loads(Path(h.flags[h.flags.index("--config-file") + 1]).read_text(encoding="utf-8"))
     assert [x["event"] for x in conf["hooks"]] == ["PreToolUse", "SessionStart"]
     stand = tmp_path / "kimi-standin"
-    stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n")
+    stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n", encoding="utf-8")
     stand.chmod(0o755)
     wrapper = tmp_path / "wrapped-kimi"
-    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)), encoding="utf-8")
     wrapper.chmod(0o755)
     env = {"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": TOKEN}
     done = subprocess.run([str(wrapper), "--yolo", "--no-thinking", "--config-file",
@@ -420,10 +479,10 @@ def test_its_web_interface_and_visualizer_are_served_with_haskaps_controls(tmp_p
         assert argv[1].endswith("grant_run.py")
         assert argv[-3:] == ["kimi_cli", which, "--no-open"]
         assert {share / "config.toml", share / "mcp.json"} <= set(plan.sealed)
-        conf = tomllib.loads((share / "config.toml").read_text())
+        conf = tomllib.loads((share / "config.toml").read_text(encoding="utf-8"))
         assert conf["hooks"][0]["event"] == "PreToolUse" and "|| exit 2" in conf["hooks"][0][
             "command"]
-        assert TOKEN not in (share / "config.toml").read_text()
+        assert TOKEN not in (share / "config.toml").read_text(encoding="utf-8")
         if which == "web":
             assert argv[2:4] == ["--hand-on", f"{runner.WORKER_MODULE}={runner.WEB_WORKER}"]
             assert env["OPENAI_API_KEY"] == TOKEN and "OPENAI_API_KEY" in env[
@@ -473,41 +532,46 @@ def test_its_web_workers_sessions_get_the_library_folder(tmp_path):
         w.install(Path("/a/agent.yaml"), [Path("/lib")])
         asyncio.run(app.KimiCLI.create(S()))
         print(seen)
-    """))
+    """), encoding="utf-8")
     out = subprocess.run([str(python), "-I", str(script)], capture_output=True, text=True,
-                         timeout=120, check=False)
-    assert out.stdout.strip() == "[(['/lib'], '/a/agent.yaml')]", out.stderr
+                         timeout=300, check=False)
+    assert out.stdout.strip() == str([([str(Path("/lib"))], str(Path("/a/agent.yaml")))]), \
+        out.stderr
 
 
 # The grant guard's hand-on: a worker started as `python -m MODULE` (a module named) is started
 # under grant_run.py with the held grant, confined; any other launch gets none of it.
+# (On Windows too, where no program is given a preexec_fn: Windows' Popen refuses one.)
 def test_its_grant_guard_hands_its_web_workers_on(tmp_path):
     import subprocess
     import sys
 
     script = tmp_path / "server.py"
     worker = tmp_path / "worker.py"
+    # (A program of its own reports what it sees: on Windows Python, as there is no sh.)
+    see = ("[sys.executable, '-c', 'import os; print(os.environ.get(\"GRANT\", \"none\"))']"
+           if WINDOWS else "['sh', '-c', 'echo ${GRANT:-none}']")
+    base = {"PATH": "/usr/bin:/bin", **WIN_ENV}
     worker.write_text(
         "import os, subprocess, sys\n"
         "own = os.environ.get('GRANT', 'none')\n"
-        "child = subprocess.run(['sh', '-c', 'echo ${GRANT:-none}'], capture_output=True,"
+        f"child = subprocess.run({see}, capture_output=True,"
         " text=True).stdout.strip()\n"
-        "print(own, child, sys.argv[1:], os.environ.get('HASKAP_CONFINED'))\n")
+        "print(own, child, sys.argv[1:], os.environ.get('HASKAP_CONFINED'))\n", encoding="utf-8")
     script.write_text(
         "import asyncio, subprocess, sys\n"
         "async def go():\n"
         "    p = await asyncio.create_subprocess_exec(sys.executable, '-m', 'some.worker', 's1',"
-        " stdout=asyncio.subprocess.PIPE, env={'PATH': '/usr/bin:/bin',"
+        f" stdout=asyncio.subprocess.PIPE, env={{**{base!r},"
         " 'HASKAP_CLIENT_ONLY': 'GRANT'})\n"
         "    print((await p.communicate())[0].decode().strip())\n"
         "asyncio.run(go())\n"
         "print(subprocess.run([sys.executable, '-c', 'import os; print(os.environ.get(\"GRANT\","
-        " \"none\"))'], capture_output=True, text=True).stdout.strip())\n")
+        " \"none\"))'], capture_output=True, text=True).stdout.strip())\n", encoding="utf-8")
     grant_run = ROOT / "adapters" / "_shared" / "injail" / "grant_run.py"
     got = subprocess.run([sys.executable, str(grant_run), "--hand-on",
                           f"some.worker={worker}", str(script)],
-                         env={"PATH": "/usr/bin:/bin", "GRANT": "hx-secret",
-                              "HASKAP_CLIENT_ONLY": "GRANT"},
+                         env={**base, "GRANT": "hx-secret", "HASKAP_CLIENT_ONLY": "GRANT"},
                          capture_output=True, text=True, timeout=60, check=False)
     lines = got.stdout.strip().splitlines()
     assert got.returncode == 0, got.stderr
@@ -531,13 +595,18 @@ class _Socket:
         import os
         import socket
 
-        self.s = socket.socket(socket.AF_UNIX)
-        here = Path.cwd()
-        os.chdir(where)
-        try:
-            self.s.connect("bridge.sock")
-        finally:
-            os.chdir(here)
+        if WINDOWS:
+            from harness.ui import previews
+
+            self.s = previews.connect(where)
+        else:
+            self.s = socket.socket(socket.AF_UNIX)
+            here = Path.cwd()
+            os.chdir(where)
+            try:
+                self.s.connect("bridge.sock")
+            finally:
+                os.chdir(here)
         key = base64.b64encode(os.urandom(16)).decode()
         self.s.sendall(f"{port}\nGET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
                        "Upgrade: websocket\r\nConnection: Upgrade\r\n"
@@ -606,8 +675,8 @@ def test_jailed_its_web_interface_runs_a_prompt(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     task = tmp_path / "task.md"
-    task.write_text("")
-    ptmp = Path(tempfile.mkdtemp(prefix="hxkw-", dir="/tmp"))
+    task.write_text("", encoding="utf-8")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxkw-", dir=PTMP))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     controls = entry_run.Controls()
     where = tmp_path / "scratch" / entry_run.PREVIEW_DIR
@@ -625,13 +694,18 @@ def test_jailed_its_web_interface_runs_a_prompt(tmp_path):
     def http(method: str, path: str, body=None) -> tuple[int, object]:
         import os
 
-        s = socket.socket(socket.AF_UNIX)
-        here = Path.cwd()
-        os.chdir(where)
-        try:
-            s.connect("bridge.sock")
-        finally:
-            os.chdir(here)
+        if WINDOWS:
+            from harness.ui import previews
+
+            s = previews.connect(where)
+        else:
+            s = socket.socket(socket.AF_UNIX)
+            here = Path.cwd()
+            os.chdir(where)
+            try:
+                s.connect("bridge.sock")
+            finally:
+                os.chdir(here)
         data = json.dumps(body).encode() if body is not None else b""
         s.sendall(f"5494\n{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:5494\r\n"
                   f"Content-Type: application/json\r\nContent-Length: {len(data)}\r\n"
@@ -657,11 +731,12 @@ def test_jailed_its_web_interface_runs_a_prompt(tmp_path):
     run.start()
     said: list = []
     try:
-        deadline = time.monotonic() + 180
+        # (Windows' sandbox starts in minutes when other runs start theirs.)
+        deadline = time.monotonic() + (600 if WINDOWS else 180)
         ports: list = []
         while 5494 not in ports and time.monotonic() < deadline and run.is_alive():
             try:
-                ports = json.loads((where / "ports.json").read_text()).get("ports", [])
+                ports = json.loads((where / "ports.json").read_text(encoding="utf-8")).get("ports", [])
             except (OSError, ValueError):
                 pass
             time.sleep(0.5)
@@ -703,8 +778,9 @@ def test_jailed_its_web_interface_runs_a_prompt(tmp_path):
     assert seen and all(str(s["auth"]).startswith("Bearer hx-") for s in seen)
     offered = {t["function"]["name"] for s in seen for t in s["body"].get("tools") or ()}
     assert "Shell" in offered and not offered & {"FetchURL", "SearchWeb"}
-    assert (ws / "grant.txt").read_text() == "[none]\n"
-    assert grant_probe.found((ws / "probe.txt").read_text()) == "none"
+    assert (ws / "grant.txt").read_text(encoding="utf-8") == "[none]\n"
+    if not WINDOWS:
+        assert grant_probe.found((ws / "probe.txt").read_text(encoding="utf-8")) == "none"
     assert not (ws / "blocked.txt").exists()
     assert "Haskap's safety check did not allow this command" in json.dumps(
         [s["body"] for s in seen])
@@ -732,13 +808,13 @@ def test_kimi_skill_folders_join_an_existing_extra_skill_dirs(tmp_path):
     from adapters._shared import host_agents
 
     path = tmp_path / "config.toml"
-    path.write_text('model = "m"\nextra_skill_dirs = [\n  "a",\n]\n[loop]\nx = 1\n')
+    path.write_text('model = "m"\nextra_skill_dirs = [\n  "a",\n]\n[loop]\nx = 1\n', encoding="utf-8")
     host_agents.kimi_with_skill_dirs(path, ["b"])
-    doc = tomllib.loads(path.read_text())
+    doc = tomllib.loads(path.read_text(encoding="utf-8"))
     assert doc["extra_skill_dirs"] == ["a", "b"] and doc["loop"] == {"x": 1}
-    path.write_text('model = "m"\n[loop]\nx = 1\n')
+    path.write_text('model = "m"\n[loop]\nx = 1\n', encoding="utf-8")
     host_agents.kimi_with_skill_dirs(path, ["b"])
-    assert tomllib.loads(path.read_text())["extra_skill_dirs"] == ["b"]
+    assert tomllib.loads(path.read_text(encoding="utf-8"))["extra_skill_dirs"] == ["b"]
 
 
 # Kimi reasons and reads images where the model can (config.toml model capabilities "thinking"

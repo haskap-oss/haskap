@@ -10,14 +10,14 @@
 from __future__ import annotations
 
 import os
-
-try:
-    import fcntl
-except ImportError:                      # Windows: msvcrt's byte-range lock instead
-    fcntl = None
 import threading
 from contextlib import contextmanager
 from pathlib import Path
+
+# The cross-process lock itself: an flock, on Windows LockFileEx on one byte past any
+# file's end, waiting as long as it takes (harness.runtime.file_lock.flock), the same
+# lock every other Haskap lock file takes there.
+from harness.runtime import file_lock as _runtime_lock
 
 
 # One lock file's state in this process: the thread holding it, how deep, the
@@ -61,15 +61,9 @@ def held(path: Path):
         return
     state.wait.acquire()
     try:
-        fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | _runtime_lock.NOFOLLOW, 0o600)
         try:
-            if fcntl is not None:
-                fcntl.flock(fd, fcntl.LOCK_EX)
-            else:
-                import msvcrt
-
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            _runtime_lock.flock(fd, _runtime_lock.LOCK_EX)
         except BaseException:
             os.close(fd)
             raise
@@ -78,11 +72,6 @@ def held(path: Path):
             yield
         finally:
             state.owner, state.depth, state.fd = None, 0, None
-            if fcntl is None:
-                import msvcrt
-
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
             os.close(fd)
     finally:
         state.wait.release()

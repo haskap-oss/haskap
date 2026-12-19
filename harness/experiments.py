@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import threading
 import time
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 ID = "experiments"
 NAME = "Experiments: Crews and voice calls"
@@ -48,7 +49,7 @@ def _mark(value: bool) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps({"on": value, "at": round(time.time(), 3)}), encoding="utf-8")
-    os.replace(tmp, p)
+    file_lock.replace(tmp, p)
 
 
 # Returns: What installing them downloads, in bytes (the voices and the stage's tools that are
@@ -68,12 +69,13 @@ def download_bytes() -> int:
 
 
 # Returns: What they download in all, whatever is on this computer (for the install-size step).
-def total_bytes() -> int:
+#   ``where``: the computer whose voice wheels are counted (harness.voice.speech.here(), default).
+def total_bytes(where: str | None = None) -> int:
     from harness.voice import speech, stage
 
     total = 0
     with contextlib.suppress(Exception):
-        total += sum(f[3] for f in speech.wanted(speech.declared()))
+        total += sum(f[3] for f in speech.wanted(speech.declared(), where))
     with contextlib.suppress(Exception):
         total += sum(int(p.get("size") or 0)
                      for p in (stage.declared().get("packages") or {}).values())

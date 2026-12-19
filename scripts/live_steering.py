@@ -108,7 +108,7 @@ def main(entry: str, model: str) -> int:
         steering.Mailbox.apply_doc = real
     print(f"\nthe step ended {rec['status']}: {str(rec.get('detail') or '')[:400]}")
     log = run_dir / "proxy.jsonl"
-    rows = [json.loads(x) for x in log.read_text().splitlines()] if log.is_file() else []
+    rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
     entry_rows = [r for r in rows if str(r.get("role")).startswith("entry:")]
     print("\nthe entry's model requests (proxy.jsonl):")
     for r in entry_rows:

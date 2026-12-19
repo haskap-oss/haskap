@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -133,12 +134,12 @@ def _prune(root: Path, keep: Path) -> None:
 
 # Returns: The environment that makes the entry's Python, and every Python it starts, find the
 #   installed dependencies after its own packages (its sitecustomize appends them to sys.path),
-#   with ``pythonpath`` (its own PYTHONPATH, ":"-joined) kept. {} without them.
+#   with ``pythonpath`` (its own PYTHONPATH, joined with os.pathsep) kept. {} without them.
 def env(deps: Deps, pythonpath: str = "") -> dict[str, str]:
     if deps.folder is None:
         return {}
     return {ENV: str(deps.folder / "site"),
-            "PYTHONPATH": ":".join(x for x in (pythonpath, str(INJAIL)) if x)}
+            "PYTHONPATH": os.pathsep.join(x for x in (pythonpath, str(INJAIL)) if x)}
 
 
 # Returns: The folders the entry's jail reads for them (the installed set and the

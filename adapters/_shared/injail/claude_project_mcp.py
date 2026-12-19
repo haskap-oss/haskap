@@ -399,6 +399,17 @@ def main(argv: list[str]) -> int:
         at = command.index(MARK)
         command = [*command[:at], *folder_dirs(spec, os.getcwd()), *command[at:]]
     out = with_servers(command, given)
+    if sys.platform == "win32":
+        # Windows has no exec: os.execv starts another process with its arguments joined
+        # unquoted (an empty one, or one with spaces, lost) and ends this one at once, so its
+        # caller would not wait for it. The agent is started and waited for instead.
+        import subprocess
+
+        try:
+            return subprocess.call(out)
+        except OSError as exc:
+            sys.stderr.write(f"Haskap could not start the agent: {exc}\n")
+            return 64
     os.execv(out[0], out)
     return 64  # not reached
 

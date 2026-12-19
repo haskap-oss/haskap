@@ -29,7 +29,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from harness.runtime import toolchains
+from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
 
 BUILD_SECONDS = 1800
@@ -67,7 +67,7 @@ def binary() -> Path | None:
             return None
         home = home_dir(decl)
         exe = home / "bin" / "git"
-        if exe.is_file() and (home / toolchains.MARKER).read_text().strip() == decl["sha256"]:
+        if exe.is_file() and (home / toolchains.MARKER).read_text(encoding="utf-8").strip() == decl["sha256"]:
             return exe
     except Exception:  # noqa: BLE001 - no own git found: the PATH git, version-checked, is used
         return None
@@ -149,12 +149,12 @@ def install() -> str:
         done = subprocess.run(["make", f"-j{min(os.cpu_count() or 1, 16)}", f"prefix={home}",
                                *MAKE_FLAGS, "install"], cwd=str(tops[0]),
                               env=subprocess_env(_system_path_env(), harness_tools=False),
-                              capture_output=True, text=True, timeout=BUILD_SECONDS, check=False)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=BUILD_SECONDS, check=False)
         if done.returncode != 0:
             tail = " | ".join((done.stderr or done.stdout).strip().splitlines()[-4:])[-600:]
             raise InstallError(f"refused: building git {version} failed: {tail or 'no output'}")
         built = home / "bin" / "git"
-        said = subprocess.run([str(built), "--version"], capture_output=True, text=True,
+        said = subprocess.run([str(built), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                               timeout=30, check=False, cwd="/",
                               env=subprocess_env(_system_path_env(),
                                                  harness_tools=False)).stdout.strip()
@@ -163,8 +163,8 @@ def install() -> str:
             raise InstallError(f"refused: the built git says {said!r}"
                                + (f" ({problem})" if problem else "")
                                + f", not git version {version}; nothing was installed")
-        (home / toolchains.MARKER).write_text(decl["sha256"] + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+        (home / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return (f"git {version} built for Haskap at {dest} (source checked against its pinned "
             f"sha256; {int(time.monotonic() - started)} s)")

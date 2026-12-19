@@ -12,13 +12,17 @@
 #   run's model as its "oracle" profile, held in its process; tom_consult and
 #   sleeptime_compute: its Tom agent, its user model kept in its home); workflow,
 #   start_child_conversation and delegate are refused (REFUSED_TOOLS says why).
+#   On Windows its terminal is its own there (its WindowsTerminal: a PowerShell session), found on
+#   its PATH, and its hook's line is one cmd.exe reads, its settings in the environment.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
-from adapters._shared import model_env
+from adapters._shared import jail_path, model_env
 from adapters._shared.injail import helper_bin
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
 from harness.runtime import request_limit
@@ -82,25 +86,47 @@ def _protocol(model: str) -> str:
     return wire.protocol_of(a.id) if a is not None else wire.OPENAI_CHAT
 
 
+# Returns: (its PreToolUse hook's command line, which checks every command its terminal runs; what
+#   that needs in the environment; the folders of its PATH). A POSIX shell's line names its own
+#   settings; on Windows its SDK runs the line with cmd.exe, so they are the environment's, and
+#   PowerShell, its terminal there, is on its PATH.
+def _hook(shared: Path, risk_socket: str) -> tuple[str, dict[str, str], tuple[Path, ...]]:
+    script = shared / "pretooluse_hook.py"
+    if sys.platform != "win32":
+        return ("HASKAP_SHELL_TOOLS='[\"terminal\"]' "
+                f"HASKAP_RISK_SOCKET={risk_socket} {helper_bin.command(script, shared)}"), {}, ()
+    import subprocess
+
+    from adapters.qwen_code_adapter import runner as qwen
+    from harness.subscription import codex_runtime
+
+    line = subprocess.list2cmdline([codex_runtime.system_python(), "-I", str(script), str(shared)])
+    return (line, {"HASKAP_SHELL_TOOLS": '["terminal"]', "HASKAP_RISK_SOCKET": risk_socket},
+            (Path(qwen.windows_powershell()).parent,))
+
+
 class _Runner:
 
     def prepare(self, ctx):
+        from harness.entries import install
+
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("OpenHands needs a task")
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        python = install.venv_python(ctx.install_dir / "venv")
         shared = HERE.parent / "_shared" / "injail"
         src = ctx.entry.source_dir
-        hook = (f"HASKAP_SHELL_TOOLS='[\"terminal\"]' HASKAP_RISK_SOCKET={ctx.risk_socket} "
-                + helper_bin.command(shared / "pretooluse_hook.py", shared))
+        hook, hook_env, folders = _hook(shared, ctx.risk_socket)
         s = ctx.scratch
         env = {
             "HOME": str(s), "TMPDIR": str(s), "LANG": "C.UTF-8", "TERM": "dumb",
             "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
             # The SDK and its tools from the read-only source, and func-timeout (its browser
             # tool's, pinned as its lock's source archive: the manifest's data) beside them.
-            "PYTHONPATH": f"{src / 'openhands-sdk'}:{src / 'openhands-tools'}:"
-                          f"{ctx.install_dir / 'pylibs'}",
+            "PYTHONPATH": os.pathsep.join(str(p) for p in (
+                src / "openhands-sdk", src / "openhands-tools", ctx.install_dir / "pylibs")),
+            **({"PATH": jail_path.jail_path(*folders, git=True)} if folders else {}),
+            **hook_env,
             "HASKAP_OH_MODEL": model_env.litellm_model(ctx, _protocol(ctx.model)),
             "HASKAP_OH_BASE_URL": model_env.base_url(ctx),
             "HASKAP_OH_TOKEN": ctx.proxy_token, "HASKAP_OH_HOOK": hook,
@@ -171,12 +197,10 @@ class _Runner:
         if servers:
             env["HASKAP_OH_MCP"] = json.dumps(servers)
         argv = (str(python), str(HERE / "shim" / "haskap_openhands.py"), str(task))
-        from harness.entries import install
-
         interpreter = install.interpreter_root(ctx.install_dir)
         return LaunchPlan(argv=argv, env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, src, HERE / "shim", shared, Path(task),
-                              *((interpreter,) if interpreter else ())),
+                              *((interpreter,) if interpreter else ()), *jail_path.git_folder()),
                           rw=tuple(rw))
 
     def interpret(self, ctx, returncode, outputs, problems):

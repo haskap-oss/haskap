@@ -51,12 +51,12 @@ def test_it_is_google_s_android_skills_unmodified_and_apache_licensed():
         "7f7b21730a605d112ca9f79b6e40105ce7b670ee")
     assert m.upstream.licence == "Apache-2.0"
     assert_source(e)
-    assert "Apache License" in (e.source_dir / "LICENSE.txt").read_text()
+    assert "Apache License" in (e.source_dir / "LICENSE.txt").read_text(encoding="utf-8")
     assert m.pack.hosts == ("claude-code", "codex", "opencode") and packs.problems(e) == []
     for host in m.pack.hosts:
         assert m.controls == registry.get(host).manifest.controls
     # Every skill its plugin manifest lists, android-cli with the SDK's pinned Android CLI.
-    listed = json.loads((e.source_dir / ".claude-plugin/plugin.json").read_text())["skills"]
+    listed = json.loads((e.source_dir / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["skills"]
     offered = {s.path for s in m.pack.skills}
     assert {p.removeprefix("./") for p in listed} == offered
     assert len(m.pack.skills) == 42
@@ -77,9 +77,10 @@ def test_it_needs_the_sdk_whose_pin_and_folder_are_the_earlier_entry_s():
     assert registry.required() == ["android-sdk"]
     # Its folder is its pin's (it moved from terms20190116-fd97730385cd when its Linux arm64
     # parts were pinned, from terms20190116-ddd47f61740d when pins became its files' content,
-    # not their addresses, and from terms20190116-26ef12230eab when Google's Android CLI was
-    # pinned with it); the licence the person accepted is kept as it was (below).
-    assert install.install_dir(sdk).name == "terms20190116-394e8ec8587c"
+    # not their addresses, from terms20190116-26ef12230eab when Google's Android CLI was
+    # pinned with it, and from terms20190116-394e8ec8587c when its Windows x64 parts were); the
+    # licence the person accepted is kept as it was (below).
+    assert install.install_dir(sdk).name == "terms20190116-5ee488d27394"
     assert e.manifest.pack.requires == {
         "android-sdk": "Google's Android SDK and your acceptance of its licence"}
     # Its licence is the SDK's, recorded under the SDK's own id (an earlier acceptance counts).
@@ -201,7 +202,8 @@ def test_its_brief_names_where_the_sdk_is(tmp_path, monkeypatch):
     monkeypatch.setattr(install, "own_installed",
                         lambda x: sdk_root if x.id == "android-sdk" else tmp_path)
     text = packs.brief(_skills(), tmp_path / "out")
-    assert f"{sdk_root.resolve()}/sdk" in text and f"{sdk_root.resolve()}/debug.keystore" in text
+    sdk = sdk_root.resolve().as_posix()
+    assert f"{sdk}/sdk" in text and f"{sdk}/debug.keystore" in text
     assert "{android-sdk}" not in text and "Google's **Android CLI** is installed as" in text
 
 

@@ -40,6 +40,7 @@ import json
 import re
 import select
 import socket
+import sys
 import threading
 import time
 import uuid
@@ -56,6 +57,15 @@ def text(t: str, **kw) -> dict:
 # A function call reply, with extra reply keys (namespace, fault, think, usage, headers).
 def call(name: str, arguments: dict, **kw) -> dict:
     return {"call": name, "arguments": arguments, **kw}
+
+
+# Returns: The command Codex's shell on this system runs to write ``line`` (one line, no quotes in
+#   it) as the file ``path``: printf on Linux and macOS, Set-Content in Windows PowerShell (where
+#   Codex runs its commands, and which has no printf).
+def write_line(path, line: str) -> str:
+    if sys.platform == "win32":
+        return f"Set-Content -Encoding utf8 -Path '{path}' -Value '{line}'"
+    return f"printf '{line}\\n' > {path}"
 
 
 # A script of ``steps`` in order (the last one from then on) whose model waits for a command, as a

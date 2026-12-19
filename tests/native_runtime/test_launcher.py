@@ -12,6 +12,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
+# Mac or Linux only: Windows has none of it.
+pytestmark = pytest.mark.skipif(sys.platform == "win32",
+                                reason="the native Mac app's launcher (desktop/native-macos), with POSIX paths")
+
 ROOT = Path(__file__).resolve().parents[2]
 
 

@@ -64,7 +64,7 @@ turno de um agente salvo e cada agente extraído de uma entrada roda em um jail
 próprio, iniciado pelo broker de entradas da execução
 (`harness/entries/broker.py`, `harness/runtime/jail.py`). No Linux, o jail é o
 bubblewrap; no macOS, uma política Seatbelt que nega por padrão; no Windows
-(experimental, desligado por padrão), um AppContainer dentro de um job object.
+(experimental), um AppContainer dentro de um job object.
 Os agentes do próprio Haskap (o planejador e os convidados de uma conversa)
 executam o cliente do seu plano em um sandbox bubblewrap próprio, só com as
 ferramentas do Haskap. Onde um jail não pode ser criado, nada é iniciado. Veja
@@ -670,8 +670,8 @@ da web pública ou de interceptação é recusada ali, ou roda na VM Linux opcio
 A Apple descontinuou o `sandbox-exec`; o Haskap o testa na inicialização e se
 recusa a executar comandos sem ele ([macos.md](../../install/macos.md)).
 
-Windows: experimental, desligado por padrão e ainda não verificado em um PC
-Windows real ([windows.md](../../install/windows.md)).
+Windows: experimental; executado em um PC com Windows 11 (x64), ainda não no Windows 10
+nem no Windows on Arm ([windows.md](../../install/windows.md)).
 
 Recusados em vez de rodar com confinamento mais fraco:
 

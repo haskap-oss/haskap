@@ -164,7 +164,6 @@
  "First start": "Premier démarrage",
  "Startup output": "Sortie du démarrage",
  "First start may download runtime dependencies and tools. An internet connection is required for those downloads.": "Le premier démarrage peut télécharger des dépendances d’exécution et des outils. Une connexion Internet est nécessaire pour ces téléchargements.",
- "Python downloads ↗": "Téléchargements Python ↗",
  "No startup output yet. Output and errors will appear here when Haskap starts.": "Aucune sortie de démarrage pour l’instant. La sortie et les erreurs apparaîtront ici au démarrage de Haskap.",
  "Haskap checks your installation before stopping its backend. If the check fails, the app stays open and nothing is removed. For supported installations, removal runs here without a download or terminal; the app then closes and writes a removal receipt to your home folder.": "Haskap vérifie votre installation avant d’arrêter son backend. Si la vérification échoue, l’app reste ouverte et rien n’est supprimé. Pour les installations prises en charge, la suppression s’effectue ici, sans téléchargement ni terminal ; l’app se ferme ensuite et écrit un reçu de suppression dans votre dossier personnel.",
  "Removes the application and its selected staged source copies. Your conversations, settings and credentials are kept.": "Supprime l’application et les copies de sources préparées sélectionnées. Vos conversations, réglages et identifiants sont conservés.",
@@ -266,5 +265,13 @@
  "Also install the Experiments: Crews and voice calls (about {size})": "Installer aussi les Expériences : Équipes et appels vocaux (environ {size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "Travailler avec des personnes de confiance, chacune sur son propre Haskap, et les appels vocaux dans une discussion de groupe. Ils sont encore en cours de mise au point. Vous pourrez les ajouter plus tard dans Réglages, Système.",
  "Experiments: Crews and voice calls": "Expériences : Équipes et appels vocaux",
- "An open-source software factory": "Une usine logicielle open source"
+ "An open-source software factory": "Une usine logicielle open source",
+ "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (version 1809) ou ultérieure, ou Windows 11. Aucun droit d’administrateur n’est nécessaire.",
+ "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64, ou ARM64 avec Windows 11. Installez le paquet Haskap correspondant.",
+ "Git": "Git",
+ "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). Chaque exécution travaille dans une copie git de votre projet.",
+ "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "Les agents s’exécutent dans le bac à sable propre à Windows (un AppContainer dans un objet de tâche), sans Docker, WSL ni machine virtuelle. Le bac à sable est vérifié à chaque démarrage ; si une vérification échoue, les commandes des agents sont désactivées et le chat reste disponible.",
+ "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Les dossiers de Haskap contiennent des caractères qu’un script de commandes ne peut pas transmettre en toute sécurité : le terminal de connexion n’a donc pas été ouvert.",
+ "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "Cette version de Haskap n’inclut pas d’environnement Python pour Windows. Windows natif nécessite une application Haskap empaquetée. Rien n’a été démarré.",
+ "The temporary folder name has characters a command script cannot carry safely.": "Le nom du dossier temporaire contient des caractères qu’un script de commandes ne peut pas transmettre en toute sécurité."
 }

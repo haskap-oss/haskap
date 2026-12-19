@@ -40,6 +40,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # The run folder's record of the steps moved or stopped (beside the host's other records).
 RECORD = "refusals.json"
 # The state folder's record across runs, read when planning.
@@ -220,7 +222,7 @@ def remember(host_dir: Path, row: dict) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(json.dumps(rows, indent=1))
-        os.replace(tmp, path)
+        file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

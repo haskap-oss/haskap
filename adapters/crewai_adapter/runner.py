@@ -41,10 +41,13 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import sys
 from pathlib import Path
 
 from adapters._shared import grant_env, model_env, project_deps, search_env
+from adapters._shared.jail_path import jail_path
 from adapters._shared.project_copy import SKIPPED, copy_project
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -281,6 +284,8 @@ class _Runner:
     # Returns: The launch of the project of ``ctx``'s entry point.
     # Errors: ValueError without a task, or for a project or settings it cannot run.
     def prepare(self, ctx):
+        from harness.entries import install
+
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("crewAI needs a task")
@@ -322,15 +327,18 @@ class _Runner:
             if not project.is_dir() or (project != copy.resolve()
                                         and copy.resolve() not in project.parents):
                 raise ValueError(f"there is no folder {asked['project']!r} in the working copy")
-            venv = ctx.workspace / asked["project"] / ".venv" / "lib"
-            own_packages = next((p for p in sorted(venv.glob("python3.12/site-packages"))
+            venv = ctx.workspace / asked["project"] / ".venv"
+            # Its packages' folder: lib/python3.12/site-packages, on Windows Lib\site-packages.
+            own_packages = next((p for p in sorted(venv.glob(
+                                     "Lib/site-packages" if sys.platform == "win32"
+                                     else "lib/python3.12/site-packages"))
                                  if p.is_dir() and ctx.workspace.resolve() in
                                  p.resolve().parents), None)
             ro.append(ctx.workspace)
             storage = storage_of(ctx, asked["project"])
             # The project's own dependencies, for crewAI's Python (its tools and code import
             # them).
-            deps = project_deps.install(ctx, ctx.install_dir / "venv" / "bin" / "python",
+            deps = project_deps.install(ctx, install.venv_python(ctx.install_dir / "venv"),
                                         project)
             if deps.note:
                 (ctx.outputs_dir / "project-deps.txt").write_text(deps.note + "\n",
@@ -348,7 +356,7 @@ class _Runner:
             # other on the run's own model).
             "roles": overlay, "allowed": allowed,
             "storage": str(storage) if storage else ""}, indent=1), encoding="utf-8")
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        python = install.venv_python(ctx.install_dir / "venv")
         home = ctx.scratch / "home"
         home.mkdir(parents=True, exist_ok=True)
         env = {
@@ -358,8 +366,8 @@ class _Runner:
             "XDG_DATA_HOME": str(storage / "data" if storage else home / "data"),
             "XDG_CACHE_HOME": str(home / "cache"),
             "XDG_CONFIG_HOME": str(home / "config"),
-            "PATH": f"{python.parent}:/usr/bin:/bin",
-            "PYTHONPATH": ":".join(str(p) for p in (HERE / "shim", own_packages) if p),
+            "PATH": jail_path(python.parent),
+            "PYTHONPATH": os.pathsep.join(str(p) for p in (HERE / "shim", own_packages) if p),
             # Its model client at the proxy with the grant (VLLM_BASE_URL, VLLM_API_KEY), and
             # the model every LLM of the run is (its own default, and its overlay's).
             **model_env.for_manifest(ctx),
@@ -389,8 +397,6 @@ class _Runner:
             if deps is not None:
                 env.update(project_deps.env(deps, env["PYTHONPATH"]))
                 ro += list(project_deps.ro(deps))
-        from harness.entries import install
-
         interpreter = install.interpreter_root(ctx.install_dir)
         ro += [ctx.install_dir, HERE / "shim", *((interpreter,) if interpreter else ())]
         # With Haskap's grant guard in its process: no program it starts holds, or can read,

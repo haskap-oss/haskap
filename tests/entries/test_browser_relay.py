@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -136,10 +137,10 @@ class StandInClient:
 
     def prepare(self, ctx):
         self.folder.mkdir(parents=True, exist_ok=True)
-        (self.folder / "client.py").write_text(CLIENT)
-        (self.folder / "plan.json").write_text(json.dumps(self.steps))
+        (self.folder / "client.py").write_text(CLIENT, encoding="utf-8")
+        (self.folder / "plan.json").write_text(json.dumps(self.steps), encoding="utf-8")
         interpreter = install.interpreter_root(ctx.install_dir)
-        return LaunchPlan(argv=(str(ctx.install_dir / "venv" / "bin" / "python"), "-I",
+        return LaunchPlan(argv=(str(install.venv_python(ctx.install_dir / "venv")), "-I",
                                 str(self.folder / "client.py"), str(self.folder / "plan.json"),
                                 str(ctx.outputs_dir / "said.json")),
                           env={"HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch)},
@@ -213,20 +214,22 @@ def _run(tmp_path: Path, steps: list, pages: int = 20, during=None, machine: str
             machine=machine)
 
     (tmp_path / "ws").mkdir(exist_ok=True)
-    (tmp_path / "task.md").write_text("stand-in\n")
+    (tmp_path / "task.md").write_text("stand-in\n", encoding="utf-8")
     t = threading.Thread(target=go, daemon=True)
     try:
         t.start()
         if during is not None:
             during(record, events)
-        t.join(timeout=240)
+        # (On Windows the entry's jail and the browser's each start behind every other launch
+        # on this PC: windows_sandbox.one_change.)
+        t.join(timeout=1800 if sys.platform == "win32" else 240)
     finally:
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
         shutil.rmtree(rroot, ignore_errors=True)
     assert not t.is_alive(), "the run did not end"
     said_path = tmp_path / "out" / "said.json"
-    said = json.loads(said_path.read_text()) if said_path.is_file() else []
+    said = json.loads(said_path.read_text(encoding="utf-8")) if said_path.is_file() else []
     return box["outcome"], said, browser_relay.rows(record / browser_relay.RECORD), events
 
 
@@ -369,7 +372,7 @@ def test_a_download_lands_only_in_the_runs_folder_and_is_handed_on(tmp_path, sit
     assert len(done) == 1 and done[0]["bytes"] == 8 and len(done[0]["sha256"]) == 64
     assert Path(done[0]["path"]).parent.parent.name == "browser-downloads"
     got = tmp_path / "out" / "downloads" / "file.csv"
-    assert got.read_text() == "a,b\n1,2\n"
+    assert got.read_text(encoding="utf-8") == "a,b\n1,2\n"
     assert [o.name for o in outcome.outputs] == ["downloads"]
     # The run's safety check knows it was downloaded this run, where it is now.
     assert str(got) in {d["path"] for d in browser_relay.downloads_of(tmp_path / "record")}
@@ -467,8 +470,8 @@ def test_one_approval_passes_only_that_actions_own_requests(tmp_path):
 def test_a_file_reaches_a_page_only_from_inside_the_upload_folders(tmp_path):
     up = tmp_path / "up"
     up.mkdir()
-    (up / "ok.txt").write_text("ok")
-    (tmp_path / "secret").write_text("no")
+    (up / "ok.txt").write_text("ok", encoding="utf-8")
+    (tmp_path / "secret").write_text("no", encoding="utf-8")
     (up / "link").symlink_to(tmp_path / "secret")
     svc, _sent = _service(tmp_path, uploads=(up,))
     for method, params in (("DOM.setFileInputFiles", lambda f: {"files": [f]}),
@@ -527,3 +530,112 @@ def test_a_planted_link_is_not_written_through_for_an_approval(tmp_path):
     assert victim.read_text() == "the person's own file"
     assert not (folder / browser_approval.PENDING).is_symlink()
     assert browser_approval.pending(tmp_path)["id"] == asked["id"] == "b1-x"
+
+
+# On Windows the browser's control channel is the two pipe handles it inherits (Chrome reads them
+# from --remote-debugging-io-pipes beside --remote-debugging-pipe), its network service's own
+# sandbox is off (the AppContainer is its sandbox), and everything else is CHROME_FLAGS: its
+# proxy the gate's forwarder, no sandbox of Chrome's own, a kept profile where one is given.
+def test_on_windows_chrome_is_given_its_pipes_by_handle():
+    flags = browser_relay.win_flags(120, 124)
+    assert flags[-1] == "--remote-debugging-io-pipes=120,124"
+    assert "--remote-debugging-pipe" in flags and "--no-sandbox" in flags
+    assert f"--proxy-server=http://127.0.0.1:{browser_relay.GATE_PORT}" in flags
+    (features,) = [f for f in flags if f.startswith("--disable-features=")]
+    assert "NetworkServiceSandbox" in features and "Translate" in features
+    kept = browser_relay.win_flags(1, 2, Path("C:/kept/profile"))
+    assert f"--user-data-dir={Path('C:/kept/profile')}" in kept
+    assert not any(f.startswith("--user-data-dir=/tmp") for f in kept)
+
+
+# On Windows the entry's jail is given the relay as a socket served on its loopback by a
+# forwarder in its own container (windows_jail.SERVE_MOUNT), its command not wrapped.
+def test_on_windows_the_entry_reaches_the_relay_by_a_served_socket(tmp_path, monkeypatch):
+    from harness.runtime import windows_jail
+
+    monkeypatch.setattr(browser_relay, "WIN", True)
+    monkeypatch.setattr(browser_relay, "MAC", False)
+    svc = browser_relay.BrowserService.__new__(browser_relay.BrowserService)
+    svc.socket = tmp_path / "cdp.sock"
+    assert svc.mounts() == ((windows_jail.SERVE_MOUNT, str(svc.socket),
+                             str(browser_relay.CDP_PORT)),)
+    assert browser_relay.BrowserService.wrap(["prog", "a"], "py") == ["prog", "a"]
+
+
+def _windows_ready() -> str:
+    import sys
+
+    from harness.runtime import toolchains, windows_jail
+
+    if sys.platform != "win32":
+        return "Windows' sandbox"
+    if windows_jail.problem():
+        return "Windows' sandbox does not pass its checks here"
+    if toolchains.pinned_tool("relay_browser") is None:
+        return "the relay's pinned browser is not installed here"
+    return ""
+
+
+# For real on Windows: the pinned Chrome Headless Shell in an AppContainer of its own (no network
+# but its gate's forwarder, readable only its folder), driven through the relay's socket, opens
+# a page of the stand-in site on loopback through its gate, counted and recorded; a private
+# address is refused; it is gone with its job when the relay closes.
+@pytest.mark.skipif(bool(_windows_ready()), reason=_windows_ready() or "ready")
+def test_on_windows_the_relay_s_browser_runs_in_a_jail_of_its_own(tmp_path, site):
+    from websockets.sync.client import connect
+
+    from harness.runtime import toolchains, windows_sandbox, winsock_unix
+
+    record = tmp_path / "browser.jsonl"
+    svc = browser_relay.BrowserService(toolchains.pinned_tool("relay_browser"), record=record,
+                                       downloads=tmp_path / "dl", local=True)
+    try:
+        svc.start()
+        assert "HeadlessChrome" in svc.version.get("product", "")
+        job = svc._jail.job_name
+        pids = windows_sandbox.job_pids(job)
+        assert pids
+        ws = connect(f"ws://127.0.0.1:{browser_relay.CDP_PORT}/devtools/browser/{svc.endpoint}",
+                     sock=winsock_unix.unix_connect(str(svc.socket)), unix=True,
+                     max_size=2 ** 28)
+        n = [0]
+
+        def call(method, params=None, session=None):
+            n[0] += 1
+            msg = {"id": n[0], "method": method, "params": params or {}}
+            if session:
+                msg["sessionId"] = session
+            ws.send(json.dumps(msg))
+            while True:
+                got = json.loads(ws.recv())
+                if got.get("id") == n[0]:
+                    return got
+
+        tab = call("Target.createTarget", {"url": "about:blank"})["result"]["targetId"]
+        s = call("Target.attachToTarget", {"targetId": tab, "flatten": True})["result"][
+            "sessionId"]
+        call("Page.enable", {}, s)
+        assert "error" not in call("Page.navigate", {"url": site + "/"}, s)
+        text = ""
+        for _ in range(80):
+            got = call("Runtime.evaluate", {"expression": "(document.querySelector('h1') || "
+                                            "{}).textContent || ''", "returnByValue": True}, s)
+            text = got["result"]["result"].get("value") or ""
+            if text:
+                break
+            time.sleep(0.25)
+        assert text == "Hello stand-in"
+        refused = call("Page.navigate", {"url": "http://10.0.0.1/"}, s)
+        assert "error" in refused or refused["result"].get("errorText")
+        ws.close()
+    finally:
+        svc.close()
+    rows = browser_relay.rows(record)
+    assert [r["status"] for r in rows if r.get("url") == site + "/"][:2] == ["opened",
+                                                                              "answered"]
+    # Every process of its job ended with it.
+    for _ in range(40):
+        if not any(windows_sandbox.process_alive(p) for p in pids):
+            break
+        time.sleep(0.25)
+    assert not any(windows_sandbox.process_alive(p) for p in pids)

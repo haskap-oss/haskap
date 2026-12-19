@@ -6,6 +6,12 @@ Purpose: What SteamCMD's host is told before the task: which steamcmd to use, th
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # SteamCMD here
 
+<!-- windows -->
+Your shell is Windows PowerShell: `~/Steam` is `$env:USERPROFILE\Steam`, where Valve's
+`steamcmd.exe` is. The copy in the project's Steamworks SDK not to use is
+`tools\ContentBuilder\builder\steamcmd.exe`.
+
+<!-- /windows -->
 The `steam-publish` skill is offered to you. **SteamCMD** is `steamcmd` on your PATH: Valve's
 own program, in a folder of its own (`~/Steam`) that it updates itself in (its first run
 downloads the rest of it from Valve). Use this `steamcmd`, not a copy in the project's

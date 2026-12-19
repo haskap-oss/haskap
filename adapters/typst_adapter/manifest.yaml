@@ -68,12 +68,35 @@ install:
       unpack: tar.xz
       strip: 1
       size: 14438168
+    # Windows: the project's own zips of the same release, each sha256 equal to the digest
+    # GitHub records for the asset; their one top folder is left out too.
+    windows-x64:
+      url: https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-pc-windows-msvc.zip
+      sha256: 19ce3551153c2fe7ee9fa2f95208310c8f4d3209fedb699e0333faf8913f6736
+      unpack: zip
+      strip: 1
+      size: 22463684
+    windows-arm64:
+      url: https://github.com/typst/typst/releases/download/v0.15.1/typst-aarch64-pc-windows-msvc.zip
+      sha256: 4ab28e1b71ec3184d38d580ab797f499b6770d952b6b19167be5cea5c2662e14
+      unpack: zip
+      strip: 1
+      size: 21246627
   program: typst
+  programs:
+    windows-x64: typst.exe
+    windows-arm64: typst.exe
 pack:
   hosts: [claude-code, codex, opencode]
   skills: []
-  tools:
-    typst: typst
+  # The compiler is typst.exe in Windows' builds.
+  platform_tools:
+    linux-x64: {typst: typst}
+    linux-arm64: {typst: typst}
+    darwin-x64: {typst: typst}
+    darwin-arm64: {typst: typst}
+    windows-x64: {typst: typst.exe}
+    windows-arm64: {typst: typst.exe}
   brief: brief.md
 entry_points:
   - id: typeset

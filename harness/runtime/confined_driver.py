@@ -259,9 +259,11 @@ def run(args: list[str], *, cwd: Path, writable: list[Path], readable: list[Path
 def _why(code: int, stderr: str) -> str:
     import signal
 
-    if code in (-signal.SIGXCPU, 128 + signal.SIGXCPU):
+    # (Windows has neither signal: a limit there ends the job instead.)
+    xcpu, xfsz = getattr(signal, "SIGXCPU", None), getattr(signal, "SIGXFSZ", None)
+    if xcpu is not None and code in (-xcpu, 128 + xcpu):
         return "cpu"
-    if code in (-signal.SIGXFSZ, 128 + signal.SIGXFSZ):
+    if xfsz is not None and code in (-xfsz, 128 + xfsz):
         return "output"
     if code != 0 and ("MemoryError" in stderr or "bad_alloc" in stderr
                       or "Cannot allocate memory" in stderr):

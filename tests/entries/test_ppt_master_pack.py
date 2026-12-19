@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import tempfile
@@ -44,7 +45,7 @@ def test_ppt_master_is_a_sound_pack_on_claude_code_or_codex():
     assert m.upstream.commit == "ce92fb43e4ade9c701f4c869e286f13fce743c72"
     assert m.upstream.tag == "v6.9.0" and m.upstream.licence == "MIT"
     for f in ("LICENSE", "skills/ppt-master/LICENSE"):
-        assert "Hugo He" in (e.source_dir / f).read_text()
+        assert "Hugo He" in (e.source_dir / f).read_text(encoding="utf-8")
     assert_source(e)
     assert packs.problems(e) == []
     for host in m.pack.hosts:
@@ -60,7 +61,7 @@ def test_ppt_master_is_a_sound_pack_on_claude_code_or_codex():
 def test_its_environment_is_hash_locked_with_its_converters_and_its_network_features():
     e = _entry()
     assert (e.manifest.install.method, e.manifest.install.python) == ("pip-venv", "3.12")
-    text = (e.adapter_dir / "requirements.lock").read_text().replace("\\\n", " ")
+    text = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8").replace("\\\n", " ")
     reqs = [r for r in text.splitlines() if r.strip() and not r.lstrip().startswith("#")]
     assert reqs and all("==" in r and "--hash=sha256:" in r for r in reqs)
     names = {r.split("==")[0] for r in reqs}
@@ -84,7 +85,7 @@ def test_its_pdf_converter_runs_offline(tmp_path):
     inst = install.installed(_entry())
     if inst is None:
         pytest.skip("ppt-master is not installed here")
-    python = inst / "venv" / "bin" / "python"
+    python = install.venv_python(inst / "venv")
     pdf = tmp_path / "notes.pdf"
     make = ("import fitz, sys; d = fitz.open(); p = d.new_page(); "
             "p.insert_text((72, 72), 'Haskap berries ripen in early summer.'); "
@@ -93,10 +94,11 @@ def test_its_pdf_converter_runs_offline(tmp_path):
     script = _entry().source_dir / "skills/ppt-master/scripts/source_to_md/pdf_to_md.py"
     proc = subprocess.run([str(python), "-B", str(script), str(pdf)], cwd=tmp_path,
                           capture_output=True, text=True, timeout=120, check=False,
-                          env={"PATH": f"{python.parent}:/usr/bin:/bin", "HOME": str(tmp_path)})
+                          env={"PATH": os.pathsep.join([str(python.parent), "/usr/bin", "/bin"]),
+                               "HOME": str(tmp_path), **_windows_env()})
     assert proc.returncode == 0, proc.stderr[-1500:]
     made = [p for p in tmp_path.rglob("*.md")]
-    assert made and "Haskap berries" in made[0].read_text(), (made, proc.stdout[-500:])
+    assert made and "Haskap berries" in made[0].read_text(encoding="utf-8"), (made, proc.stdout[-500:])
 
 
 @pytest.mark.parametrize("change,error", [
@@ -116,13 +118,30 @@ def test_only_a_pack_with_its_own_python_environment_may_name_one():
         manifest.EntryManifest.model_validate(_doc(install=install_doc))
 
 
+# Returns: What a Windows program needs of its environment (SystemRoot, for Winsock and the
+#   system's DLLs), with UTF-8 output as a Linux C.UTF-8 locale gives; {} elsewhere.
+def _windows_env() -> dict:
+    if sys.platform != "win32":
+        return {}
+    from harness.runtime import run_env
+
+    return {**{k: os.environ[k] for k in run_env.WINDOWS_SYSTEM_ENV if k in os.environ},
+            "PYTHONUTF8": "1"}
+
+
+# Its environment's interpreter, as packs.tools looks for it (bin/python3; Scripts\python.exe).
+def _venv_python(inst: Path) -> Path:
+    return install.venv_bin(inst / "venv") / ("python.exe" if sys.platform == "win32"
+                                              else "python3")
+
+
 def _installed(tmp_path: Path, monkeypatch) -> Path:
     inst = tmp_path / "inst"
-    (inst / "venv" / "bin").mkdir(parents=True)
-    (inst / "venv" / "bin" / "python3").write_bytes(b"")
+    _venv_python(inst).parent.mkdir(parents=True)
+    _venv_python(inst).write_bytes(b"")
     interp = tmp_path / "interp"
     (interp / "bin").mkdir(parents=True)
-    (inst / "venv" / "pyvenv.cfg").write_text(f"home = {interp / 'bin'}\n")
+    (inst / "venv" / "pyvenv.cfg").write_text(f"home = {interp / 'bin'}\n", encoding="utf-8")
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     return inst
 
@@ -130,6 +149,9 @@ def _installed(tmp_path: Path, monkeypatch) -> Path:
 @pytest.mark.skipif(sys.platform == "darwin",
                     reason="reads web pages itself through a Linux network namespace: on a Mac "
                            "it runs in this Mac's Linux VM, and natively is refused")
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="checks bubblewrap's binds; on Windows its jail grants the same "
+                           "folders, which the jailed Codex test below runs in")
 def test_the_broker_puts_its_python_first_with_its_interpreter_and_skill(tmp_path, monkeypatch):
     inst = _installed(tmp_path, monkeypatch)
     ws, ptmp = tmp_path / "run" / "ws", tmp_path / "ptmp"
@@ -157,7 +179,7 @@ def test_the_broker_puts_its_python_first_with_its_interpreter_and_skill(tmp_pat
 
 def test_a_missing_environment_is_refused(tmp_path, monkeypatch):
     inst = _installed(tmp_path, monkeypatch)
-    (inst / "venv" / "bin" / "python3").unlink()
+    _venv_python(inst).unlink()
     with pytest.raises(ValueError, match="Python environment"):
         packs.tools(_entry())
 
@@ -169,8 +191,8 @@ def test_the_brief_says_ask_at_its_stops_its_pictures_and_where_the_deck_goes(tm
     assert "<!--" not in text and "{outputs}" not in text and "{source}" not in text
     assert "No network" not in text and "Nobody is there" not in text
     for said in ("mcp__haskap-ask__ask_person", "BLOCKING", "chat branch", "OPENAI_BASE_URL", "Open live preview",
-                 f"{_entry().source_dir}/skills/ppt-master",
-                 f"-o {tmp_path}/out/deck.pptx", "do not install anything"):
+                 f"{_entry().source_dir.as_posix()}/skills/ppt-master",
+                 f"-o {(tmp_path / 'out').as_posix()}/deck.pptx", "do not install anything"):
         assert said in text, said
 
 
@@ -212,8 +234,8 @@ def test_codex_jailed_makes_a_deck_with_ppt_masters_own_scripts(tmp_path):
 
     out, ws = tmp_path / "out", tmp_path / "ws"
     ws.mkdir()
-    (ws / "slide.svg").write_text(SLIDE)
-    sd = f"{_entry().source_dir}/skills/ppt-master"
+    (ws / "slide.svg").write_text(SLIDE, encoding="utf-8")
+    sd = f"{_entry().source_dir.as_posix()}/skills/ppt-master"
     build = (f'S="{sd}"; command -v python3; python3 "$S/scripts/attribution_guard.py" '
              f'&& echo guard-ok; python3 "$S/scripts/project_manager.py" init demo '
              f'--quick-generate >/dev/null; P=$(ls -d projects/demo_*); cp slide.svg '
@@ -221,12 +243,27 @@ def test_codex_jailed_makes_a_deck_with_ppt_masters_own_scripts(tmp_path):
              f'--quick-generate --canonical-authoring --stage final --json >/dev/null; '
              f'python3 "$S/scripts/svg_to_pptx.py" "$P" --quick-generate --no-notes '
              f'-o {out}/deck.pptx >/dev/null; echo "rc=$?"')
-    steps = [call("exec_command", {"cmd": build, "yield_time_ms": 120000}),
+    if sys.platform == "win32":
+        # Codex's shell there is Windows PowerShell; python3 is the pack's own python3.exe.
+        build = (f"$S='{sd}'; (Get-Command python3).Source; "
+                 'python3 "$S/scripts/attribution_guard.py"; '
+                 "if ($LASTEXITCODE -eq 0) { echo guard-ok }; "
+                 'python3 "$S/scripts/project_manager.py" init demo --quick-generate | Out-Null; '
+                 "$P = (Get-ChildItem -Directory projects/demo_*)[0].FullName; "
+                 'Copy-Item slide.svg "$P/svg_output/01_cover.svg"; '
+                 'python3 "$S/scripts/svg_quality_checker.py" "$P" --quick-generate '
+                 "--canonical-authoring --stage final --json | Out-Null; "
+                 'python3 "$S/scripts/svg_to_pptx.py" "$P" --quick-generate --no-notes '
+                 f"-o '{out}/deck.pptx' | Out-Null; echo \"rc=$LASTEXITCODE\"")
+    # (Up to half an hour there: a Windows jail's programs start slower.)
+    wait = 1800000 if sys.platform == "win32" else 120000
+    steps = [call("exec_command", {"cmd": build, "yield_time_ms": wait}),
              text("Done: one slide, deck.pptx.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Make a one-slide deck titled Haskap berries.\n")
-    ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
+    task.write_text("Make a one-slide deck titled Haskap berries.\n", encoding="utf-8")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir=None if sys.platform == "win32"
+                                 else "/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
     Checker.asked = []
@@ -241,14 +278,16 @@ def test_codex_jailed_makes_a_deck_with_ppt_masters_own_scripts(tmp_path):
         b.stop()
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)
+    assert stand.responses(), outcome
     first = stand.responses()[0]["body"]
     results = [i for r in stand.responses() for i in (r["body"].get("input") or [])
                if isinstance(i, dict) and i.get("type") == "function_call_output"]
     said = str(results[-1].get("output")) if results else ""
     assert outcome.status == "completed", (outcome, said[-2000:])
     inst = str(install.installed(_entry()).resolve())
-    assert f"{inst}/venv/bin/python3" in said and "guard-ok" in said and "rc=0" in said, \
-        said[-2000:]
+    py3 = (install.venv_bin(Path(inst) / "venv") / "python3.exe" if sys.platform == "win32"
+           else f"{inst}/venv/bin/python3")
+    assert str(py3) in said and "guard-ok" in said and "rc=0" in said, said[-2000:]
     assert "Quick" in str(first) and "/ppt-master/SKILL.md" in str(first)
     deck = out / "deck.pptx"
     assert artifacts.check_file("deck", deck) == ""
@@ -291,8 +330,9 @@ def test_its_picture_backends_and_accounts_are_wired(tmp_path, monkeypatch):
                                                          "FAL_KEY": "fal-standin"})
     got = entry_run._write_accounts_env(m, plan, scratch)
     assert got == scratch / "home" / ".ppt-master" / ".env"
-    assert got.read_text() == "BFL_API_KEY=bfl-standin\nFAL_KEY=fal-standin\n"
-    assert got.stat().st_mode & 0o777 == 0o600
+    assert got.read_text(encoding="utf-8") == "BFL_API_KEY=bfl-standin\nFAL_KEY=fal-standin\n"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert got.stat().st_mode & 0o777 == 0o600
     outside = SimpleNamespace(env={"HOME": str(tmp_path / "elsewhere")})
     with pytest.raises(entry_run.EntryRefused, match="outside the run's own folder"):
         entry_run._write_accounts_env(m, outside, scratch)

@@ -76,7 +76,8 @@ def test_japanese_is_pinned_for_every_computer_the_engine_runs_on(monkeypatch):
         assert [f["name"] for f in files] == names, (plat, machine)
         assert all(f["url"].startswith("https://files.pythonhosted.org/") and len(f["sha256"]) == 64
                    for f in files)
-        assert f"cp312-cp312-{'macosx' if plat == 'darwin' else 'manylinux'}" in files[-1]["url"]
+        build = {"darwin": "macosx", "win32": "win_amd64"}.get(plat, "manylinux")
+        assert f"cp312-cp312-{build}" in files[-1]["url"]
     misaki = pin["packages"][0]
     assert "misaki/cutlet.py" in misaki["keep"] and "misaki/data/ja_words.txt" in misaki["keep"]
     langs = [v for v in speech.voices() if v.lang == "ja"]

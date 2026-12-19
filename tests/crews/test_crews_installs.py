@@ -182,7 +182,7 @@ def test_a_step_that_waits_too_long_runs_on_the_hosts_haskap(haskaps, monkeypatc
     run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     run.world.script["coder"] = lambda _n: act(workspace={"app.py": FIXED})
     until(lambda: (ray.node.deliver(), sam.node.runs.offers(crew_id))[-1])
-    wait = json.loads((run.folder / "wait.json").read_text())
+    wait = json.loads((run.folder / "wait.json").read_text(encoding="utf-8"))
     assert wait["owner"] == sam.id
     # Before the crew's rule (1 hour) nothing happens.
     later(ray, 3000)
@@ -195,13 +195,13 @@ def test_a_step_that_waits_too_long_runs_on_the_hosts_haskap(haskaps, monkeypatc
     later(ray, 3700)
     status = run.done(ray.node, sam.node)
     assert status["outcome"] == "completed", status
-    assert (run.world.workspace / "app.py").read_text() == FIXED
-    assert json.loads((run.folder / crew_step.LOCAL).read_text())["why"].startswith(
+    assert (run.world.workspace / "app.py").read_text(encoding="utf-8") == FIXED
+    assert json.loads((run.folder / crew_step.LOCAL).read_text(encoding="utf-8"))["why"].startswith(
         "Sam's Haskap did not start the step “Fix greet” within 1 hour")
     assert sam.node.runs.offers(crew_id)[0]["state"] == "cancelled"
     assert ("Sam's Haskap did not start the step “Fix greet” within 1 hour: it runs on Ray's "
             "Haskap instead." in notices(ray, cid))
-    journal = (run.world.run_dir / "host" / "loop" / "journal.jsonl").read_text()
+    journal = (run.world.run_dir / "host" / "loop" / "journal.jsonl").read_text(encoding="utf-8")
     assert '"crew_local": true' in journal
     assert run.world.ran("coder") == 1            # here, by the host's own run
     assert not ray.node.crew_view(crew_id)["waiting"]
@@ -221,20 +221,20 @@ def test_waiting_too_long_moves_it_or_ends_it_by_the_crews_rule(haskaps, monkeyp
     # delivery worker's own round can be passed over while another holds it.)
     until(lambda: (host_round(ray, crew_id), ray.node.deliver(),
                    ana.node.runs.offers(crew_id))[-1], 20)
-    sent = json.loads((run.folder / "sent.json").read_text())
+    sent = json.loads((run.folder / "sent.json").read_text(encoding="utf-8"))
     assert sent["to"] == ana.id and sent["tried"] == [sam.id]
     # Sam's copy of the step says why it was taken back, from the host's saying.
     until(lambda: any(o.get("why_say") for o in sam.node.runs.offers(crew_id)))
     assert [o["why"] for o in sam.node.runs.offers_view(crew_id)] == ["it waited too long for you"]
     # Ana's wait starts anew.
-    assert json.loads((run.folder / "wait.json").read_text())["owner"] == ana.id
+    assert json.loads((run.folder / "wait.json").read_text(encoding="utf-8"))["owner"] == ana.id
     assert ("Sam's Haskap did not start the step “Fix greet” within 15 minutes: it moves to "
             "Ana's Haskap." in notices(ray, cid))
     # Ana does not start it either, and no one else (nor the host) can run it: it ends.
     later(ray, 3000)
     status = run.done(ray.node, ana.node, sam.node)
     assert status["outcome"] == "external_blocker"
-    got = json.loads((run.folder / "result" / "result.json").read_text())
+    got = json.loads((run.folder / "result" / "result.json").read_text(encoding="utf-8"))
     assert "Ana's Haskap did not start the step “Fix greet” within 15 minutes" in got["detail"]
     assert ("Ana's Haskap did not start the step “Fix greet” within 15 minutes: no one else "
             "could run it, so it ended." in notices(ray, cid))
@@ -268,7 +268,7 @@ def test_a_started_step_has_no_deadline(haskaps, monkeypatch, tmp_path):
     ray.node.deliver()
     assert not (run.folder / crew_step.LOCAL).exists() and not (run.folder / "result").exists()
     (run.folder / "result").mkdir()
-    (run.folder / "result" / "result.json").write_text(json.dumps({"status": "failed"}))
+    (run.folder / "result" / "result.json").write_text(json.dumps({"status": "failed"}), encoding="utf-8")
     run.done(ray.node)
 
 

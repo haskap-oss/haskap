@@ -148,7 +148,7 @@ class ProcessVisibility(unittest.TestCase):
     def test_tightened_profile_keeps_ordinary_tools_working(self):
         work = self.tmp / "tools"
         work.mkdir(exist_ok=True)
-        (work / "hello.c").write_text('#include <stdio.h>\nint main(void){puts("hello");return 0;}\n')
+        (work / "hello.c").write_text('#include <stdio.h>\nint main(void){puts("hello");return 0;}\n', encoding="utf-8")
         policy = macos_seatbelt.profile([work])
         commands = [
             [sys.executable, "-I", "-S", "-c",
@@ -176,6 +176,7 @@ class ProcessVisibility(unittest.TestCase):
             self.assertTrue(done.stdout.strip(), argv)
 
 
+@unittest.skipIf(sys.platform == "win32", "the Mac's developer tools folders in its Seatbelt policy")
 class DeveloperToolsGrant(unittest.TestCase):
     """The /usr/bin xcrun shims can load the active developer directory, and nothing wider."""
 

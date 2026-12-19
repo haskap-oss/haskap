@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections import Counter
 
 from harness.entries import (
@@ -122,12 +123,16 @@ def test_a_skill_two_plugins_share_is_each_plugins_own_on_claude_code(tmp_path):
 
     e = registry.load_one(ID)
     made = skills.make_pack_plugins(ID, packs.skills(e), tmp_path, tmp_path)
-    # Linked into its plugin under its own folder's name: sales:call-prep, common-room:call-prep.
+    # Linked into its plugin under its own folder's name: sales:call-prep, common-room:call-prep
+    # (on Windows, which makes no link without a privilege, a directory junction).
+    def linked(p):
+        return p.is_symlink() or (sys.platform == "win32" and p.is_junction())
+
     for plugin in ("sales", "common-room"):
         link = tmp_path / plugin / "skills" / "call-prep"
-        assert link.is_symlink() and _name(link / "SKILL.md") == "call-prep"
+        assert linked(link) and _name(link / "SKILL.md") == "call-prep"
         assert not (tmp_path / plugin / "skills" / f"{plugin}-call-prep").exists()
-    assert (tmp_path / "legal" / "skills" / "review-contract").is_symlink()
+    assert linked(tmp_path / "legal" / "skills" / "review-contract")
     assert len(made.folders) == len(PLUGINS) and made.rest == ()
     assert packs.qualified("call-prep", "sales-call-prep", "sales")
     assert not packs.qualified("call-prep", "sales-call-prep", "")
@@ -198,10 +203,14 @@ def test_pdf_viewers_own_server_is_pinned():
     assert set(pdf.tools) == {"list_pdfs", "read_pdf_bytes", "display_pdf", "interact",
                               "poll_pdf_commands", "save_pdf"}
     # Its Node on every computer the entry installs on, at node/.
-    assert pdf.command == "node/bin/node" == m.pack.tools["node"]
+    # (Each platform's on its host's PATH too: node.exe on Windows.)
+    assert pdf.command == "node/bin/node" and not m.pack.tools
+    assert all(t["node"] == "node/bin/node" + (".exe" if p.startswith("windows") else "")
+               for p, t in m.pack.platform_tools.items())
     assert set(m.install.extra) == set(m.install.release)
-    assert all(x[0].to == "node" and "node-v26.13.1" in x[0].url
-               for x in m.install.extra.values())
+    # (On Windows its node.exe at node/bin, where node/bin/node names it.)
+    assert all(x[0].to == ("node/bin" if p.startswith("windows") else "node")
+               and "node-v26.13.1" in x[0].url for p, x in m.install.extra.items())
     assert set(m.network.hosts) == {"arxiv.org", "www.arxiv.org"}
     assert any("MCP App" in n for n in m.notices)
 
@@ -227,7 +236,7 @@ def test_its_python_has_what_the_data_and_bio_research_scripts_run_on():
     # scvi-tools a layer on Linux, its source-only packages built there, PyTorch on the CPU;
     # nothing the main environment pins pinned again in it.
     scvi = m.install.environments["scvi"]
-    assert scvi.layered and scvi.platforms == ("linux-x64", "linux-arm64")
+    assert scvi.layered and scvi.platforms == ("linux-x64", "linux-arm64", "windows-x64")
     builds = (e.adapter_dir / scvi.builds).read_text()
     assert "docrep-0.3.2.tar.gz" in builds and "loompy-3.0.8.tar.gz" in builds
     layer = (e.adapter_dir / scvi.lockfile).read_text()
@@ -236,8 +245,12 @@ def test_its_python_has_what_the_data_and_bio_research_scripts_run_on():
              if re.match(r"^[A-Za-z0-9]", ln) and "==" in ln} & pinned
     assert not again, again
     # Nextflow on Java 17, the container daemon where this computer gives one, the public web.
-    assert {"java", "nextflow"} <= set(m.pack.tools) and m.pack.env["JAVA_HOME"] == "{install}/jdk"
-    assert set(m.install.release) == {"linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"}
+    # (Not Nextflow on Windows: its launcher is a bash script, and Nextflow asks for WSL there.)
+    for plat, tools in m.pack.platform_tools.items():
+        assert "java" in tools and ("nextflow" in tools) != plat.startswith("windows"), plat
+    assert m.pack.env["JAVA_HOME"] == "{install}/jdk"
+    assert set(m.install.release) == {"linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64",
+                                      "windows-x64"}
     assert "nextflow-26.04.6-dist" in m.install.data[0].url
     assert m.sandbox.optional_needs == ("container-daemon",) and m.network.web == "public"
     # Only scvi-tools' Python on a Mac stays out.
@@ -251,3 +264,83 @@ def test_it_works_on_every_connection_with_both_its_ways():
     assert {p.id for p in m.entry_points} == {"work", "analyse"}
     assert all(p.uses == "change" for p in m.entry_points)
     assert m.graph.flow("analyse") is not m.graph.flow("work")
+
+
+def _installed():
+    from harness.entries import install
+    from tests.entries.test_run_entry import _bwrap_works
+
+    e = registry.get(ID)
+    if e is None or not _bwrap_works():
+        return None
+    return install.installed(e)
+
+
+# Returns: The POSIX shell a host runs a command line with: the jail's /bin/sh; on Windows the
+#   pinned BusyBox's sh, copied into ``into`` (a folder the jail may use).
+def _shell(into):
+    import shutil
+    import sys
+
+    import pytest
+
+    if sys.platform != "win32":
+        return ["/bin/sh", "-c"]
+    from harness.runtime import toolchains
+
+    busybox = toolchains.busybox()
+    if busybox is None:
+        pytest.skip("BusyBox, the shell of commands on Windows, is not installed")
+    return [str(shutil.copy2(busybox, into / busybox.name)), "sh", "-c"]
+
+
+# Its host's jail, as the broker makes it for a run of the pack (on Windows its AppContainer):
+# the data plugin's Python and bio-research's scvi-tools layer import, Java 17 starts, and PDF
+# Viewer's own MCP server answers an MCP initialize on its pinned Node.
+def test_jailed_its_python_java_and_pdf_server_run(tmp_path):
+    import subprocess
+    import sys
+
+    import pytest
+
+    from harness.entries import broker
+    from harness.runtime import winsock_unix
+    from harness.runtime.run_env import subprocess_env
+
+    dest = _installed()
+    if dest is None:
+        pytest.skip("Knowledge Work is not installed here, or no sandbox")
+    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    ws = run / "ws"
+    ws.mkdir(parents=True)
+    ptmp.mkdir()
+    server = (dest / "node-packages" / "node_modules" / "@modelcontextprotocol" / "server-pdf"
+              / "dist" / "index.js").as_posix()
+    init = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "t", "version": "1"}}})
+    scvi = "import scvi; " if (dest / "envs" / "scvi").is_dir() else ""
+    py = ("import pandas, scanpy, duckdb, statsmodels; " + scvi
+          + "print('py-ok', pandas.__version__)")
+    # (The MCP server waits for more after its answer: it is given 60 seconds, then ended.)
+    cmd_line = (f"python -c \"{py}\" && java -version 2>&1 | head -1 && "
+                f"{{ echo '{init}'; sleep 60; }} | timeout 90 node {server} --stdio > mcp.out "
+                "2>&1; head -c 600 mcp.out; echo")
+    req = {"entry": "claude-code", "pack": ID, "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": [*_shell(run), cmd_line],
+                    "env": {"HOME": str(ws), "TMPDIR": str(ws)},
+                    "chdir": str(ws), "ro": [], "rw": [str(run)]}}
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    cmd, env, tok = b.command(req)
+    try:
+        proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
+                              capture_output=True, text=True, timeout=600, check=False)
+    finally:
+        relay.close()
+    out = proc.stdout
+    assert proc.returncode == 0 and "py-ok" in out, (out, proc.stderr[-2000:])
+    assert 'version "17.0.21' in out, out
+    assert '"serverInfo"' in out and '"id":1' in out, out
+    if sys.platform == "win32":
+        assert scvi, "scvi-tools' layer is installed on Windows too"

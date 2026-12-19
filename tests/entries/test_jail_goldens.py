@@ -28,6 +28,14 @@ BASE = [BWRAP, "--die-with-parent", "--new-session", "--unshare-pid", "--unshare
         "--tmpfs", "/run", *HOST]
 
 
+# The goldens pin a bubblewrap command (on a Mac a Seatbelt one); on Windows the same JailSpec
+# is an AppContainer and job (harness.runtime.windows_jail), started from a plan file, with no
+# command line of grants to pin.
+NOT_ON_WINDOWS = pytest.mark.skipif(
+    sys.platform == "win32", reason="a bubblewrap golden: on Windows a jail is an AppContainer "
+                                    "and job (harness.runtime.windows_jail), not a command line")
+
+
 @pytest.fixture
 def host(monkeypatch, tmp_path):
     home = tmp_path / "user"
@@ -64,6 +72,7 @@ def _assert_seatbelt(got, inner, *, chdir, ro, rw, not_rw=()):
 
 # Codex: empty home, binary directory read-only, its home writable, the work directory
 # writable only when outside the home, then the sockets.
+@NOT_ON_WINDOWS
 def test_codex_jail_argv_golden(host, tmp_path):
     from harness.subscription import codex_runtime
 
@@ -82,6 +91,7 @@ def test_codex_jail_argv_golden(host, tmp_path):
 
 
 # A work directory inside the runtime's home is not bound a second time.
+@NOT_ON_WINDOWS
 def test_codex_jail_argv_golden_workdir_inside_home(host, tmp_path):
     from harness.subscription import codex_runtime
 
@@ -100,6 +110,7 @@ def test_codex_jail_argv_golden_workdir_inside_home(host, tmp_path):
 # set inside it, then the sockets.
 @pytest.mark.skipif(sys.platform == "darwin",
                     reason="a bubblewrap golden; Kimi Code on a Mac has its own jail (kimi_macos)")
+@NOT_ON_WINDOWS
 def test_kimi_jail_argv_golden(host, tmp_path, monkeypatch):
     from harness.subscription import kimi_server
 
@@ -121,6 +132,7 @@ def test_kimi_jail_argv_golden(host, tmp_path, monkeypatch):
 @pytest.mark.skipif(sys.platform == "darwin",
                     reason="a bubblewrap golden; on a Mac Claude Code's jail is a Seatbelt "
                            "policy (test_claude_code_adapter)")
+@NOT_ON_WINDOWS
 def test_claude_jail_argv_golden(host, tmp_path, monkeypatch):
     from harness.subscription import claude_code
 
@@ -144,6 +156,7 @@ def test_claude_jail_argv_golden(host, tmp_path, monkeypatch):
 @pytest.mark.skipif(sys.platform == "darwin",
                     reason="a bubblewrap golden; on a Mac Claude Code's jail is a Seatbelt "
                            "policy (test_claude_code_adapter)")
+@NOT_ON_WINDOWS
 def test_claude_jail_argv_golden_with_forwarder(host, tmp_path, monkeypatch):
     from harness.subscription import claude_code
 
@@ -170,7 +183,8 @@ def test_claude_jail_argv_golden_with_forwarder(host, tmp_path, monkeypatch):
 
 
 # Without bwrap (on a Mac, without a sandbox it can start: no sandbox-exec, or Kimi Code's
-# checked sandbox not ready) every jail refuses to start rather than run unconfined.
+# checked sandbox not ready; on Windows, no AppContainer) every jail refuses to start rather
+# than run unconfined.
 def test_jails_refuse_without_bwrap(monkeypatch, tmp_path):
     from harness.subscription import codex_runtime, kimi_server
 
@@ -180,6 +194,10 @@ def test_jails_refuse_without_bwrap(monkeypatch, tmp_path):
 
         monkeypatch.setattr(macos_jail, "problem", lambda: "no sandbox-exec on this Mac")
         monkeypatch.setattr(kimi_macos, "readiness", lambda: (False, "NOT READY: no sandbox"))
+    if sys.platform == "win32":
+        from harness.runtime import windows_jail
+
+        monkeypatch.setattr(windows_jail, "problem", lambda: "no AppContainer on this PC")
     with pytest.raises(codex_runtime.RuntimeUnavailable):
         codex_runtime.jail_argv(["codex"], home=tmp_path, workdir=tmp_path,
                                 binary_dir=Path("/opt/codex"))
@@ -193,6 +211,7 @@ def test_jails_refuse_without_bwrap(monkeypatch, tmp_path):
 @pytest.mark.skipif(sys.platform == "darwin",
                     reason="systemd-resolved's socket and --unshare-net are Linux's; a Mac "
                            "jail's network is its Seatbelt policy")
+@NOT_ON_WINDOWS
 def test_no_network_hides_the_host_resolver(host, tmp_path, monkeypatch):
     from harness.runtime import jail
 

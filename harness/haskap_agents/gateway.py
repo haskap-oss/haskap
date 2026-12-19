@@ -46,6 +46,7 @@ import time
 from pathlib import Path
 
 from harness import providers
+from harness.runtime import file_lock
 from harness.subscription import classify, codex_runtime
 from harness.subscription import claude_code as cc
 from harness.subscription import claude_runtime as crt
@@ -193,8 +194,8 @@ class GatewayRuntime(crt.ClaudeRuntime):
         except cc.Unavailable as exc:
             raise crt.RuntimeUnavailable(str(exc)) from exc
         bridge = cc.home(self.profile) / "mcp_bridge.py"
-        if not bridge.is_file() or bridge.read_text() != crt.BRIDGE.read_text():
-            bridge.write_text(crt.BRIDGE.read_text())
+        if not bridge.is_file() or bridge.read_text(encoding="utf-8") != crt.BRIDGE.read_text(encoding="utf-8"):
+            bridge.write_text(crt.BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
         self._bridge = bridge
         self.auth = {"auth_method": "haskap_grant", "subscription": "", "org": ""}
         self.boundary = {"runtime": self.profile.route, "cli_version": found["version"],
@@ -209,8 +210,16 @@ class GatewayRuntime(crt.ClaudeRuntime):
         return {"version": found["version"]}
 
     # Haskap's MCP server entry, started with an empty environment: Claude Code gives a server
-    # it starts its own whole environment, which here holds the grant token.
+    # it starts its own whole environment, which here holds the grant token. Windows has no
+    # ``env -i``: there the bridge replaces its environment itself at start.
     def _haskap_server(self, args: list[str]) -> dict:
+        import sys
+
+        if sys.platform == "win32":
+            from harness.subscription import mcp_bridge
+
+            return {crt.MCP_SERVER: {"type": "stdio", "command": cc.system_python(),
+                                     "args": [*args[:2], mcp_bridge.FORGET, *args[2:]]}}
         return {crt.MCP_SERVER: {"type": "stdio", "command": "/usr/bin/env",
                                  "args": ["-i", cc.system_python(), *args]}}
 
@@ -415,7 +424,7 @@ class GatewaySession:
                                               else {}))
         finally:
             if staged is not None:
-                shutil.rmtree(staged, ignore_errors=True)
+                file_lock.rmtree(staged, ignore_errors=True)
         self._keep()
         if result.status != "completed" and len(self.ledger.refusals) > refused_before:
             return self._spent(int(result.requests or 0))

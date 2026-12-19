@@ -50,7 +50,7 @@ def test_each_is_pinned_apart_unchanged_with_its_licences(part):
     m = e.manifest
     licence, line = NON_FREE[part]
     d = e.part_dir(part)
-    assert str(d).endswith(f"{upstream.NONFREE}/{SCIENCE}/{part}")
+    assert d.as_posix().endswith(f"{upstream.NONFREE}/{SCIENCE}/{part}")
     assert manifest.part_path(m, part) == f"{upstream.NONFREE}/{SCIENCE}/{part}"
     assert_source(e)
     assert packs.problems(e) == []
@@ -124,7 +124,9 @@ def test_its_brief_names_their_environments_keys_and_the_ask_tool():
     for key in ("HF_TOKEN", "ROWAN_API_KEY"):
         assert f"`{key}`" in raw
     assert "never print it" in raw.lower() and "skip it" in raw
-    assert "{install}/envs/rowan/bin/python" in raw and "{install}/envs/deepspot/bin/python" in raw
+    # (Each environment's interpreter where it is on this computer: {bin} and {exe}.)
+    assert "{install}/envs/rowan/{bin}/python{exe}" in raw \
+        and "{install}/envs/deepspot/{bin}/python{exe}" in raw
 
 
 # ------------------------------------------------------------------ DeepSpot-M
@@ -133,7 +135,7 @@ def test_deepspot_m_installs_its_package_and_pytorch_by_hash_and_its_tiler():
     e = _entry()
     i = e.manifest.install
     env = i.environments["deepspot"]
-    lock = (e.adapter_dir / env.lockfile).read_text()
+    lock = (e.adapter_dir / env.lockfile).read_text(encoding="utf-8")
     pins = dict(re.findall(r"^([a-z0-9][a-z0-9._-]*)==(\S+) \\", lock, re.MULTILINE))
     # The versions its SKILL.md was checked with.
     assert pins["deepspotm"] == "1.0.0" and pins["transformers"] == "5.18.0"
@@ -147,7 +149,7 @@ def test_deepspot_m_installs_its_package_and_pytorch_by_hash_and_its_tiler():
     # histolab environment.
     tiler = i.environments["histolab"]
     assert tiler.python == "3.10" and tiler.builds and tiler.build_requirements
-    assert "histolab==0.7.0" in (e.adapter_dir / tiler.lockfile).read_text()
+    assert "histolab==0.7.0" in (e.adapter_dir / tiler.lockfile).read_text(encoding="utf-8")
     assert tiler.preload == ("{site}/openslide_bin/libopenslide.so.1",)
     # Its gated weights are never installed, carried or mirrored: no data pins them.
     assert not any("DeepSpotM" in d.url for d in i.data)
@@ -160,9 +162,11 @@ def _url_pins(lock: str, name: str) -> dict[str, str]:
         rf"^{name} @ (\S+)(?: ; ([^\\\n]+?))? \\$", lock, re.MULTILINE)}
 
 
-def test_deepspot_m_pins_pytorchs_cpu_builds_for_each_linux():
+# deepspot-m's PyTorch and torchvision are PyTorch's own CPU builds, pinned by URL for Linux
+# x86-64, Linux arm64 and Windows x64 alike.
+def test_deepspot_m_pins_pytorchs_cpu_builds_for_each_platform():
     e = _entry()
-    lock = (e.adapter_dir / e.manifest.install.environments["deepspot"].lockfile).read_text()
+    lock = (e.adapter_dir / e.manifest.install.environments["deepspot"].lockfile).read_text(encoding="utf-8")
     base = "https://download-r2.pytorch.org/whl/cpu/"
     for name, version, arm in (("torch", "2.7.1", "2.7.1%2Bcpu"),
                                ("torchvision", "0.22.1", "0.22.1")):
@@ -170,7 +174,8 @@ def test_deepspot_m_pins_pytorchs_cpu_builds_for_each_linux():
             "platform_machine == 'x86_64' and sys_platform == 'linux'":
                 f"{base}{name}-{version}%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl",
             "platform_machine == 'aarch64' and sys_platform == 'linux'":
-                f"{base}{name}-{arm}-cp312-cp312-manylinux_2_28_aarch64.whl"}
+                f"{base}{name}-{arm}-cp312-cp312-manylinux_2_28_aarch64.whl",
+            "sys_platform == 'win32'": f"{base}{name}-{version}%2Bcpu-cp312-cp312-win_amd64.whl"}
 
 
 def test_deepspot_m_uses_the_persons_hugging_face_token_for_its_gated_weights():
@@ -184,8 +189,8 @@ def test_deepspot_m_uses_the_persons_hugging_face_token_for_its_gated_weights():
     # The revision its SKILL.md pins, an immutable commit, in the brief, the manifest and its
     # model cache.
     rev = "48be27af436a50e5c74175680ac2b7b2596a506b"
-    assert f'revision="{rev}"' in (e.adapter_dir / m.pack.brief).read_text()
-    assert rev in (e.part_dir("deepspot-m") / "skills/deepspot-m/SKILL.md").read_text()
+    assert f'revision="{rev}"' in (e.adapter_dir / m.pack.brief).read_text(encoding="utf-8")
+    assert rev in (e.part_dir("deepspot-m") / "skills/deepspot-m/SKILL.md").read_text(encoding="utf-8")
     assert [(r.repo, r.revision) for r in m.cache.revisions] == [("ratschlab/DeepSpotM", rev)]
     assert any("huggingface.co/ratschlab/DeepSpotM" in n for n in m.notices)
 
@@ -204,7 +209,7 @@ def test_deepspot_m_says_its_risk():
 
 def test_rowan_installs_its_client_by_hash():
     e = _entry()
-    lock = (e.adapter_dir / e.manifest.install.environments["rowan"].lockfile).read_text()
+    lock = (e.adapter_dir / e.manifest.install.environments["rowan"].lockfile).read_text(encoding="utf-8")
     pins = dict(re.findall(r"^([a-z0-9][a-z0-9._-]*)==(\S+) \\", lock, re.MULTILINE))
     assert pins["rowan-python"] == "3.2.0" and pins["stjames"] == "0.0.279"
     assert "rdkit" in pins
@@ -250,12 +255,13 @@ def test_rowans_skill_is_never_mirrored_and_each_install_fetches_it_from_its_ori
 
 def test_restore_and_install_fetch_each_part():
     import subprocess
+    import sys
 
     from harness.entries import install
 
     # The restore script names each part as <entry>/<part>; install restores each part's own
-    # copy beside the entry's.
-    out = subprocess.run([str(registry.root() / ".venv/bin/python"),
+    # copy beside the entry's. (Run by Haskap's own Python, the one running these tests.)
+    out = subprocess.run([sys.executable,
                           str(registry.root() / "scripts/upstream_restore.py"), "--non-free",
                           f"{SCIENCE}/what-if-oracle"], capture_output=True, text=True,
                          timeout=120, check=False)

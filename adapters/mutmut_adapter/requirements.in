@@ -6,5 +6,9 @@
 #     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-10-29 \
 #     --no-emit-package mutmut requirements.in -o requirements.lock
 #   Each at the newest release on PyPI the day after 3.8.1 (2026-10-28), within its bounds.
+#   Windows x64's own lock (colorama, which click needs there, is its one addition) is compiled
+#   with --python-platform x86_64-pc-windows-msvc and the same flags into win.lock, then added:
+#   python scripts/merge_locks.py --onto requirements.lock -o requirements.lock \
+#     windows-x64=win.lock
 # Used by: maintainers, when the pin moves.
 mutmut==3.8.1

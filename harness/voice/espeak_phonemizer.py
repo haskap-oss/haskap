@@ -38,7 +38,6 @@ import glob
 import json
 import os
 import re
-import resource
 import sys
 
 MARK = "HASKAP_ESPEAK "
@@ -53,6 +52,12 @@ IPA_TIED = 0x02 | 0x80 | (ord("^") << 8)
 
 
 def _limit(limits) -> None:
+    if sys.platform == "win32":
+        # Windows has no rlimits: a jail's job object holds its memory and processes
+        # (windows_sandbox.Limits); CPU time and file size are not limited there.
+        return
+    import resource
+
     try:
         cpu, mem, fsize = (int(x) for x in limits)
     except (TypeError, ValueError):
@@ -68,7 +73,8 @@ def _limit(limits) -> None:
 
 
 def _answer(obj: dict) -> None:
-    sys.stdout.write(MARK + json.dumps(obj, ensure_ascii=False) + "\n")
+    # (ASCII, \\u escapes for the rest: a pipe on Windows is in its ANSI code page.)
+    sys.stdout.write(MARK + json.dumps(obj) + "\n")
     sys.stdout.flush()
 
 
@@ -83,7 +89,8 @@ class _Voice(ctypes.Structure):
 class Espeak:
     def __init__(self, folder: str):
         libs = sorted(glob.glob(os.path.join(folder, "libespeak-ng.so*"))
-                      + glob.glob(os.path.join(folder, "libespeak-ng*.dylib")),
+                      + glob.glob(os.path.join(folder, "libespeak-ng*.dylib"))
+                      + glob.glob(os.path.join(folder, "espeak-ng.dll")),
                       key=len)
         if not libs:
             raise OSError(f"no libespeak-ng in {folder}")

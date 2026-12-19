@@ -4872,12 +4872,21 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 # Ends a request waiting on a provider: shuts its socket down, so the thread reading it
-# sees the connection end. Not closed: that thread owns the socket.
+# sees the connection end. Not closed, since that thread owns the socket, except on Windows,
+# where a shutdown wakes no read already waiting and only closing the socket's handle ends it:
+# the handle is taken from the socket object first (its reader's file keeps the object open,
+# so the object's own close would wait for it), so the reading thread gets an error at once
+# and nothing closes that handle again.
 def _cut(sock) -> None:
     import socket
 
     with contextlib.suppress(OSError):
         socket.socket.shutdown(sock, socket.SHUT_RDWR)
+    if sys.platform == "win32":
+        with contextlib.suppress(OSError, ValueError):
+            fd = socket.socket.detach(sock)
+            if fd >= 0:
+                socket.close(fd)
 
 
 # Returns: The route's switch state now (on, off or disconnected), for a request sent

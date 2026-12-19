@@ -31,6 +31,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -248,7 +249,9 @@ class _Runner:
         ctx.scratch.mkdir(parents=True, exist_ok=True)
         (ctx.scratch / "LLM_CONFIG.json").write_text(
             json.dumps(llm_config(bare, provider, gemini_search), indent=1), encoding="utf-8")
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        from harness.entries import install
+
+        python = install.venv_python(ctx.install_dir / "venv")
         web = bool(ctx.search_token) or gemini_search
         argv = (str(python), "-m", "haskap_bamboo_run", "--question", question,
                 "--data", str(data), "--out", str(ctx.outputs_dir), "--mode", mode,
@@ -263,7 +266,7 @@ class _Runner:
             "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONUNBUFFERED": "1", "XDG_CACHE_HOME": str(ctx.scratch / "cache"),
             "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(ctx.scratch / "matplotlib"),
-            "PYTHONPATH": f"{HERE / 'shim'}:{ctx.entry.source_dir}",
+            "PYTHONPATH": os.pathsep.join([str(HERE / "shim"), str(ctx.entry.source_dir)]),
             # Its own settings (bambooai/bambooai.py, google_search.py): the local kernel, and
             # its synthesis infographic on (its own SVG renderer drawing its model's outline:
             # no image model); its web search is Haskap's (the shim), or with search: gemini
@@ -280,8 +283,6 @@ class _Runner:
             # puts the run's Gemini grant in its place; the proxy adds the real key).
             **({"GEMINI_API_KEY": ctx.proxy_token} if gemini_search else {}),
         }
-        from harness.entries import install
-
         interpreter = install.interpreter_root(ctx.install_dir)
         ro = [ctx.install_dir, ctx.entry.source_dir, HERE / "shim", ctx.workspace,
               *((interpreter,) if interpreter else ())]
@@ -309,7 +310,9 @@ class _Runner:
         home = homes.home(ctx.entry.id) / "bambooai"
         home.mkdir(parents=True, exist_ok=True)
         app_config(ctx.entry.source_dir, home, bare, provider)
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        from harness.entries import install
+
+        python = install.venv_python(ctx.install_dir / "venv")
         executor_source = ctx.entry.source_dir / "containers" / "executor"
         exec_dir = ctx.scratch / "executor"
         # The shim (haskap_bamboo_app) is the GRANT_RUN target: it starts the executor as a
@@ -340,8 +343,6 @@ class _Runner:
             **way_out_env(ctx),
             **sweat,
         }
-        from harness.entries import install
-
         interpreter = install.interpreter_root(ctx.install_dir)
         ro = [ctx.install_dir, ctx.entry.source_dir, HERE / "shim",
               *((interpreter,) if interpreter else ())]

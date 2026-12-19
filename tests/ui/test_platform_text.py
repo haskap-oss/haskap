@@ -15,7 +15,7 @@ LINUX_ONLY = re.compile(r"setup\.sh|sudo apt|apt-get|execution computer|computer
 
 
 def _help_paragraphs_with_setup_sh() -> list[str]:
-    html = (ROOT / "harness/ui/index.html").read_text()
+    html = (ROOT / "harness/ui/index.html").read_text(encoding="utf-8")
     block = html[html.index("const HELP = ["):html.index("// The paragraphs of Help question x")]
     # A question with desk paragraphs (Using a terminal) shows those behind every desktop app,
     # the Mac app included (index.html helpParas), never its source-checkout steps.
@@ -189,7 +189,7 @@ def test_compute_and_execution_computer_say_this_mac():
 
 
 def test_linux_and_container_pages_keep_their_text():
-    html = (ROOT / "harness/ui/index.html").read_text()
+    html = (ROOT / "harness/ui/index.html").read_text(encoding="utf-8")
     # Every Mac-only branch in the page is behind nativeMac(); the Linux text is still there.
     assert "on {host} or through the HTTPS gateway" in html
     # "How access works" (a pop-up since the Settings rebuild, cf143f62) names the terminal's
@@ -199,11 +199,11 @@ def test_linux_and_container_pages_keep_their_text():
     assert "cmds = {list: '.venv/bin/harness access sessions list', revoke: 'revoke'}" in html
     assert "On the computer that runs Haskap, run ./setup.sh in the Haskap folder" in html
     for source in ("harness/compute/resources.py",):
-        assert "This PC" in (ROOT / source).read_text()
+        assert "This PC" in (ROOT / source).read_text(encoding="utf-8")
 
 
 def test_mac_access_and_setup_fallback_text_is_branched_on_the_mac():
-    html = (ROOT / "harness/ui/index.html").read_text()
+    html = (ROOT / "harness/ui/index.html").read_text(encoding="utf-8")
     # "How access works" (accessHow, the Settings rebuild's pop-up, cf143f62): the Mac's words
     # first, behind nativeMac(); the gateway, the sign-out refusal and the terminal's session
     # commands only off the Mac.
@@ -235,13 +235,51 @@ def test_mac_missing_program_hints_do_not_say_choose_install_for_git_or_ssh(monk
     assert capabilities.setup_hint("git") == capabilities.SETUP["git"]
 
 
+def test_windows_git_steps_name_git_for_windows_in_the_persons_language(monkeypatch):
+    import sys
+
+    from harness import install
+    from harness.machines import capabilities
+    from harness.runtime import host_git, language, own_git
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(own_git, "binary", lambda: None)
+    monkeypatch.setattr(own_git, "declared", lambda: {"version": "2.53.0"})
+    monkeypatch.setattr(language, "current", lambda: "en")
+    # No git at all: Git for Windows in Program Files, never apt or Apple's tools.
+    monkeypatch.setattr(host_git, "on_path", lambda: (_ for _ in ()).throw(FileNotFoundError()))
+    missing = install._git()
+    assert missing.state == "missing" and missing.detail == install.windows_git()
+    assert "Git for Windows" in missing.detail and "Program Files" in missing.detail
+    assert not LINUX_ONLY.search(missing.detail) and "xcode-select" not in missing.detail
+    assert capabilities.setup_hint("git") == install.windows_git()
+    # Too old: the version it has and the current Git for Windows, not ./setup.sh's own build.
+    monkeypatch.setattr(host_git, "on_path", lambda: "C:/Program Files/Git/cmd/git.exe")
+    monkeypatch.setattr(host_git, "version_problem", lambda path: "too old")
+    monkeypatch.setattr(host_git, "version_text", lambda path: "2.20.1.windows.1")
+    old = install._git()
+    assert old.state == "missing" and not old.installable and old.version == "2.20.1.windows.1"
+    assert old.detail.startswith("Git for Windows 2.20.1.windows.1 is older than Haskap needs")
+    assert not LINUX_ONLY.search(old.detail)
+    # Both in the person's language.
+    monkeypatch.setattr(language, "current", lambda: "fr")
+    assert install.windows_git().startswith("Installez Git for Windows")
+    assert install._git().detail.startswith("Git for Windows 2.20.1.windows.1 est plus ancien")
+    # A Linux host keeps apt's words.
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(language, "current", lambda: "en")
+    monkeypatch.delenv("HASKAP_NATIVE_DESKTOP", raising=False)
+    monkeypatch.delenv("HASKAP_DESKTOP_CONTAINER", raising=False)
+    assert capabilities.setup_hint("git") == capabilities.SETUP["git"]
+
+
 def test_other_claude_code_is_named_without_running_it(monkeypatch, tmp_path):
     from harness.subscription import native_claude
 
     versions = tmp_path / ".local/share/claude/versions"
     versions.mkdir(parents=True)
     real = versions / "2.1.330"
-    real.write_text("#!/bin/sh\nexit 99\n")   # would fail the check if it were run
+    real.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")   # would fail the check if it were run
     real.chmod(0o755)
     (tmp_path / ".local/bin").mkdir(parents=True)
     (tmp_path / ".local/bin/claude").symlink_to(real)
@@ -255,7 +293,7 @@ def test_other_claude_code_is_named_without_running_it(monkeypatch, tmp_path):
     assert "administrator" in said and "setup.sh" not in said
     # Not a versions link: no version is made up.
     (tmp_path / ".local/bin/claude").unlink()
-    (tmp_path / ".local/bin/claude").write_text("x")
+    (tmp_path / ".local/bin/claude").write_text("x", encoding="utf-8")
     (tmp_path / ".local/bin/claude").chmod(0o755)
     assert native_claude.other_install()["version"] == ""
     assert native_claude.other_words(native_claude.other_install()).startswith("A different")
@@ -277,7 +315,7 @@ def test_mac_claude_card_names_the_other_version(monkeypatch):
 def test_claude_card_offers_the_install_instead_of_a_dead_button():
     from pathlib import Path
 
-    page = (Path(__file__).resolve().parents[2] / "harness/ui/index.html").read_text()
+    page = (Path(__file__).resolve().parents[2] / "harness/ui/index.html").read_text(encoding="utf-8")
     body = page[page.index("function claudeActions("):page.index("function claudeTerminal(")]
     assert "rt.install_action === 'install-official-cli'" in body
     assert "appInstallControl({id: 'claude-code'}" in body

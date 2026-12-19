@@ -53,12 +53,11 @@ _BATCH = re.compile(r"batch file cannot be (?:the jail's program|started in the 
 
 
 # Returns: Every reason an entry is refused on Windows for what it needs (harness.entries.needs
-#   WINDOWS_REFUSALS and WINDOWS_NETWORK, support.WINDOWS_EXEC_CHECK), as worded there.
+#   WINDOWS_REFUSALS, support.WINDOWS_EXEC_CHECK), as worded there.
 def _windows_refusals() -> list[str]:
     from harness.entries import needs, support
 
-    return [*needs.WINDOWS_REFUSALS.values(), *needs.WINDOWS_NETWORK.values(),
-            support.WINDOWS_EXEC_CHECK]
+    return [*needs.WINDOWS_REFUSALS.values(), support.WINDOWS_EXEC_CHECK]
 
 
 def _nt(code: int | None) -> int | None:

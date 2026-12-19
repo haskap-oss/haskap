@@ -58,6 +58,14 @@ install:
         to: bin
         strip: 1
         only: [ripgrep-15.0.0-aarch64-unknown-linux-gnu/rg]
+    # Windows x64: the build it picks there (x86_64-pc-windows-msvc), its rg.exe alone.
+    windows-x64:
+      - url: https://github.com/BurntSushi/ripgrep/releases/download/15.0.0/ripgrep-15.0.0-x86_64-pc-windows-msvc.zip
+        sha256: 21a98bf42c4da97ca543c010e764cc6dec8b9b7538d05f8d21874016385e0860
+        unpack: zip
+        to: bin
+        strip: 1
+        only: [ripgrep-15.0.0-x86_64-pc-windows-msvc/rg.exe]
 entry_points:
   - id: change
     summary: Makes the change the task asks for in the working copy.
@@ -122,8 +130,9 @@ sandbox:
 compute:
   local: true
   machine: true
-  # Its environment's wheels and the pinned ripgrep are Linux builds.
-  platforms: [linux-x64, linux-arm64]
+  # Its environment's wheels and the pinned ripgrep: Linux builds, and Windows x64's (its
+  # lock's Windows-only dependencies marked so, uvloop marked for every other platform).
+  platforms: [linux-x64, linux-arm64, windows-x64]
   gpu: none
   memory_mb: 2048
 controls:

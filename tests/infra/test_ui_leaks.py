@@ -12,7 +12,10 @@ import os
 import subprocess
 import sys
 import threading
+import types
 from pathlib import Path
+
+import pytest
 
 from tests.support import ui_leaks
 
@@ -36,6 +39,10 @@ class _Server:
 
 # Checks that a process started while a registered UI was open carries its mark, and that
 #   after the UI closes the guard reports it, kills it and forgets the UI.
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="the guard finds a marked process by its /proc environment, which Windows "
+                           "lacks; there a worker's job ends it (test_the_guard_stops_a_run_a_closed_ui_left_going "
+                           "checks the UI's own runs)")
 def test_the_guard_finds_and_stops_what_a_closed_ui_left_running():
     state, server = _State(), _Server()
     mark = ui_leaks.register(server, state)
@@ -54,3 +61,22 @@ def test_the_guard_finds_and_stops_what_a_closed_ui_left_running():
             child.kill()
             child.wait()
     assert Path(f"/proc/{child.pid}").exists() is False or child.returncode is not None
+
+
+# Checks that a run a closed UI left going is reported and stopped by the guard through the
+#   UI's own state, with no mark to read: the way it finds one on Windows too.
+def test_the_guard_stops_a_run_a_closed_ui_left_going():
+    state, server = _State(), _Server()
+    ui_leaks.register(server, state)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    state.started["run-1"] = types.SimpleNamespace(process=child)
+    try:
+        server.server_close()
+        found = ui_leaks.check()
+        assert found and f"runs [{child.pid}]" in found[0], found
+        assert child.wait(10) is not None, "the guard stopped it"
+        assert ui_leaks.check() == [], "and forgot the UI"
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()

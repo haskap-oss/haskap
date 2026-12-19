@@ -56,7 +56,9 @@ To record a demo:
    tape types to commands that work offline. Haskap checks every program a typed command
    starts before it runs, and a refused one fails with "Operation not permitted" and says
    why; keep the hidden `set +m` first (it turns off the shell's job notices, which that
-   check would otherwise print as "Stopped" and "Done" lines).
+   check would otherwise print as "Stopped" and "Done" lines). On Windows there is no bash:
+   write `Set Shell powershell` (or `Set Shell cmd`) and type that shell's commands, with no
+   `set +m` line.
 2. Check it, then record it: `vhs validate demo.tape`, then `vhs demo.tape`. It prints each
    command as it plays and then `Creating ...` for each output. If it fails, fix the tape and
    run it again.

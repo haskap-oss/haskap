@@ -56,19 +56,19 @@ def _code_run(root: Path) -> Path:
     (d / "host" / "candidates" / "abc123def456").mkdir(parents=True)
     m = registry.get("superpowers").manifest
     wf = host_runs.workflow_of(m, m.entry_points[0], "Fix the greeting", shared=True, model="")
-    (d / "host" / "workflow.json").write_text(json.dumps(wf))
+    (d / "host" / "workflow.json").write_text(json.dumps(wf), encoding="utf-8")
     (d / "host" / "run.json").write_text(json.dumps({"run_id": RID, "model": "a/b", "max_usd": 2,
-                                                     "started": "2026-11-18T10:00:00+00:00"}))
+                                                     "started": "2026-11-18T10:00:00+00:00"}), encoding="utf-8")
     (d / "host" / "status.json").write_text(json.dumps({
         "status": "waiting", "reason": "person", "node": "approve", "question": "Keep it?",
-        "approval_mode": {"mode": "ask", "mode_name": "Ask", "why": "You decide."}}))
+        "approval_mode": {"mode": "ask", "mode_name": "Ask", "why": "You decide."}}), encoding="utf-8")
     folder = d / "host" / "candidates" / "abc123def456"
-    (folder / "change.patch").write_text(_patch())
+    (folder / "change.patch").write_text(_patch(), encoding="utf-8")
     (d / "host" / "candidate.json").write_text(json.dumps({"id": "abc123def456",
-                                                           "folder": str(folder)}))
+                                                           "folder": str(folder)}), encoding="utf-8")
     (d / "host" / "changes.json").write_text(json.dumps({"added": ["docs/long.md"],
                                                          "changed": ["app.py"], "removed": [],
-                                                         "count": 2}))
+                                                         "count": 2}), encoding="utf-8")
     rows = [{"ts": "2026-11-18T10:00:00Z", "event": "host_started", "resumed": False},
             {"ts": "2026-11-18T10:00:01Z", "event": "adapter_started", "entry_id": "superpowers",
              "model": "a/b", "connection": "api_key", "state": "run",
@@ -80,7 +80,7 @@ def _code_run(root: Path) -> Path:
              "node_type": "check", "outcome": "passed", "detail": "checked the change"},
             {"ts": "2026-11-18T10:00:03Z", "event": "host_paused", "node": "approve",
              "reason": "person", "question": "Keep it?"}]
-    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     return d
 
 

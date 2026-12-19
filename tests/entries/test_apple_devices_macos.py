@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import dataclasses
 import os
-import pwd
 import socket
 import sys
 from pathlib import Path
 
 import pytest
+
+# The account database these tests stand in for macOS's is POSIX's: none on Windows.
+pwd = pytest.importorskip("pwd", reason="POSIX's account database (pwd); none on Windows")
 
 from harness.entries import broker, install, manifest, registry, support
 

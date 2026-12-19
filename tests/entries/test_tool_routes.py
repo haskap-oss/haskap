@@ -31,7 +31,7 @@ from pathlib import Path
 import pytest
 
 from harness.entries import broker, install, intercept, manifest
-from harness.runtime import jail
+from harness.runtime import jail, winsock_unix
 
 KEY = "sk-or-v1-standin-key-never-real-0001"
 MODEL = "anthropic/claude-sonnet-5.5"
@@ -77,7 +77,7 @@ def test_intercepted_hosts_are_model_providers_haskap_stands_in_for():
 def test_the_runs_authority_signs_each_host_and_its_key_is_never_written(tmp_path):
     where = intercept.prepare(tmp_path / "ic", ["openrouter.ai", "api.openai.com"],
                               {"openrouter": "hx-a", "openai": "hx-b"})
-    routes = json.loads((where / intercept.ROUTES).read_text())
+    routes = json.loads((where / intercept.ROUTES).read_text(encoding="utf-8"))
     assert routes == {"openrouter.ai": {"provider": "openrouter", "strip": "/api/v1",
                                         "token": "hx-a"},
                       "api.openai.com": {"provider": "openai", "strip": "/v1", "token": "hx-b"}}
@@ -87,7 +87,8 @@ def test_the_runs_authority_signs_each_host_and_its_key_is_never_written(tmp_pat
     assert b"PRIVATE KEY" not in (where / intercept.CA_FILE).read_bytes()
     assert (where / intercept.BUNDLE).read_bytes().endswith((where / intercept.CA_FILE)
                                                             .read_bytes())
-    assert oct(where.stat().st_mode & 0o777) == "0o700"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct(where.stat().st_mode & 0o777) == "0o700"
     # Each host's certificate is trusted through the run's authority, for that host.
     srv = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     srv.load_cert_chain(where / "host-openrouter.ai.pem")
@@ -103,11 +104,13 @@ def test_the_runs_authority_signs_each_host_and_its_key_is_never_written(tmp_pat
     t.start()
     with cli.wrap_socket(b, server_hostname="openrouter.ai") as c:
         c.sendall(b"hello")
-    t.join(10)
+        # (Closed once it is read: Windows resets a connection closed with the server's session
+        # tickets unread, and the reset drops what the server had not read yet.)
+        t.join(10)
     assert out["got"] == b"hello"
     env = intercept.ca_env(Path("/run/x"))
-    assert env["SSL_CERT_FILE"] == env["REQUESTS_CA_BUNDLE"] == "/run/x/bundle.pem"
-    assert env["NODE_EXTRA_CA_CERTS"] == "/run/x/ca.pem"
+    assert env["SSL_CERT_FILE"] == env["REQUESTS_CA_BUNDLE"] == str(Path("/run/x/bundle.pem"))
+    assert env["NODE_EXTRA_CA_CERTS"] == str(Path("/run/x/ca.pem"))
     with pytest.raises(ValueError):
         intercept.prepare(tmp_path / "x", ["openrouter.ai"], {})
 
@@ -137,6 +140,8 @@ def test_the_forwarder_answers_and_rewrites_an_intercepted_host(tmp_path):
                        transparent=True, intercept=where)
     argv = fwd.wrap(["tool"])
     assert argv[argv.index("--intercept") + 1] == jail.Forward.intercept_inside
+    if sys.platform == "win32":
+        return      # (no bind mounts: harness.runtime.windows_jail names it there instead)
     m = fwd.mounts()
     assert m[m.index(str(where)) + 1] == jail.Forward.intercept_inside
 
@@ -149,7 +154,10 @@ def _req(tmp_path, monkeypatch, hosts):
     inst, ws, ptmp = tmp_path / "inst", tmp_path / "run" / "ws", tmp_path / "ptmp"
     for d in (ws, ptmp):
         d.mkdir(parents=True)
-    _standin_install(inst)
+    engine = _standin_install(inst)
+    if sys.platform == "win32":
+        # (The engine's name there: the manifest's Windows tool is bin/impeccable.exe.)
+        engine.with_name("impeccable.exe").write_bytes(b"MZ")
     (ptmp / "relay.sock").touch()
     monkeypatch.setattr(install, "installed", lambda e: inst)
     monkeypatch.setattr(install, "interpreter_root", lambda p: None)
@@ -157,7 +165,9 @@ def _req(tmp_path, monkeypatch, hosts):
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"])
     return b, {"op": "launch", "entry": "claude-code", "pack": "impeccable",
                "proxy_socket": "/tmp/relay.sock", "intercept_dir": "/tmp/ic",
-               "plan": {"argv": ["/bin/true"], "env": {}, "chdir": str(ws), "ro": [],
+               "plan": {"argv": [str(ws / "tool.exe") if sys.platform == "win32"
+                                 else "/bin/true"],
+                        "env": {}, "chdir": str(ws), "ro": [],
                         "rw": [str(ws)]}}
 
 
@@ -182,8 +192,19 @@ def test_the_broker_stands_in_only_for_hosts_the_manifest_names(tmp_path, monkey
                         lambda i, base=None: fake if i == "impeccable" else get(i, base))
     b, req = _req(tmp_path, monkeypatch, ["openrouter.ai"])
     cmd, env, _tok = b.command(req)
-    assert env["SSL_CERT_FILE"] == f"{jail.Forward.intercept_inside}/bundle.pem"
-    assert "--intercept" in cmd and str((tmp_path / "ptmp" / "ic").resolve()) in cmd
+    if sys.platform == "win32":
+        # An AppContainer has no network of its own: a client CONNECTs through its proxy, and
+        # its forwarder stands in for the host (the folder read only, its program told where
+        # it is); the host is not left out of the proxy.
+        where = str((tmp_path / "ptmp" / "ic").resolve())
+        assert env["SSL_CERT_FILE"] == str(Path(where) / "bundle.pem")
+        plan = json.loads(Path(cmd[-1]).read_text(encoding="utf-8"))
+        assert plan["forward"]["intercept"] == where
+        assert env["HTTPS_PROXY"] == f"http://127.0.0.1:{plan['forward']['port']}"
+        assert "openrouter.ai" not in env["NO_PROXY"]
+    else:
+        assert env["SSL_CERT_FILE"] == f"{jail.Forward.intercept_inside}/bundle.pem"
+        assert "--intercept" in cmd and str((tmp_path / "ptmp" / "ic").resolve()) in cmd
     # A host the manifest does not name is refused.
     b2, req2 = _req(tmp_path / "two", monkeypatch, ["openrouter.ai", "api.openai.com"])
     with pytest.raises(broker.Refused, match="may not stand in"):
@@ -241,9 +262,7 @@ def _proxy(tmp_path, monkeypatch, up):
 # A Unix socket that joins each connection to the proxy's port: the run's way out, as the
 # jail's forwarder sees it.
 def _relay(path: Path, port: int):
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    srv.bind(str(path))
-    srv.listen(16)
+    srv = winsock_unix.unix_listen(str(path), 16)
 
     def pipe(a, b):
         try:
@@ -273,7 +292,7 @@ def _relay(path: Path, port: int):
 
 
 def _records(tmp_path):
-    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 TOOL = """
@@ -298,9 +317,19 @@ def _netjail_ready() -> bool:
     return ready()
 
 
-@pytest.mark.skipif(not _netjail_ready(), reason="no sandbox, or ip and nft are missing")
+def _jail_ready() -> bool:
+    if sys.platform == "win32":
+        from harness.runtime import windows_jail
+
+        return not windows_jail.problem()
+    return _netjail_ready()
+
+
+@pytest.mark.skipif(not _jail_ready(), reason="no sandbox, or ip and nft are missing")
 def test_a_tool_with_a_hard_coded_openrouter_address_reaches_the_proxy_in_its_jail(
         tmp_path, monkeypatch):
+    from pathlib import PurePosixPath
+
     from harness.runtime import netjail_forward
 
     up = _OpenRouter()
@@ -308,14 +337,24 @@ def test_a_tool_with_a_hard_coded_openrouter_address_reaches_the_proxy_in_its_ja
     sock = _relay(tmp_path / "way.sock", int(p.base_url.rsplit(":", 1)[1]))
     where = intercept.prepare(tmp_path / "ic", ["openrouter.ai"], {"openrouter": token})
     tool = tmp_path / "tool.py"
-    tool.write_text(TOOL)
+    tool.write_text(TOOL, encoding="utf-8")
+    env = {"PATH": "/usr/bin:/bin",
+           **intercept.ca_env(PurePosixPath(jail.Forward.intercept_inside))}
+    if sys.platform == "win32":
+        # An AppContainer has no network of its own: the tool's client CONNECTs through its
+        # proxy (its forwarder, the jail's one way out), which stands in for the host.
+        python = sys.executable
+        transparent = False
+        env.update({"SYSTEMROOT": os.environ["SYSTEMROOT"],
+                    "HTTPS_PROXY": "http://127.0.0.1:18080"})
+    else:
+        python, transparent = "/usr/bin/python3", True
     fwd = jail.Forward(socket=tmp_path / "way.sock", forwarder=Path(netjail_forward.__file__),
-                       port=18080, python="/usr/bin/python3", transparent=True,
-                       intercept=where)
-    spec = jail.JailSpec(chdir=tmp_path, mounts=(jail.ro(tool),), forward=fwd)
-    argv = jail.argv(spec, ["/usr/bin/python3", "-I", str(tool), MODEL],
-                     missing=RuntimeError())
-    env = {"PATH": "/usr/bin:/bin", **intercept.ca_env(Path(jail.Forward.intercept_inside))}
+                       port=18080, python=python, transparent=transparent, intercept=where)
+    # (A Windows jail starts only in a folder it is given.)
+    mounts = (jail.ro(tmp_path),) if sys.platform == "win32" else (jail.ro(tool),)
+    spec = jail.JailSpec(chdir=tmp_path, mounts=mounts, forward=fwd)
+    argv = jail.argv(spec, [python, "-I", str(tool), MODEL], missing=RuntimeError())
     try:
         got = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False,
                              env=env)
@@ -345,10 +384,13 @@ def test_a_tool_that_honours_its_base_url_variable_is_metered_on_the_runs_grant(
                      "OPENROUTER_API_KEY": token}
     assert entry_run.route_env((route,), {}) == {}
     tool = tmp_path / "tool.py"
-    tool.write_text(TOOL)
+    tool.write_text(TOOL, encoding="utf-8")
     try:
         # Here the run's proxy is on its own port (in a jail, PROXY_PORT reaches it).
         env = {**given, "OPENROUTER_BASE_URL": p.base_url, "PATH": "/usr/bin:/bin"}
+        if sys.platform == "win32":
+            # (Windows starts no socket in a program without its system folder.)
+            env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
         got = subprocess.run([sys.executable, "-I", str(tool), MODEL], capture_output=True,
                              text=True, timeout=60, check=False, env=env)
         # Without a grant of the run, the proxy refuses it.

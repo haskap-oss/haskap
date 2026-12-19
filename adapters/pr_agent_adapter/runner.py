@@ -33,6 +33,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 from adapters._shared import model_env
@@ -419,13 +420,51 @@ def vector_store(ctx, db: str) -> tuple[tuple[str, ...], dict[str, str]]:
     return (host,), env
 
 
+# Returns: What it needs on Windows: this computer's git (host_git.git_binary) named to its
+#   shim (HASKAP_GIT) and to GitPython, which its local git provider reads the clone with; and
+#   Python's UTF-8 mode, as its output (emoji among it) is written to the jail's pipe, which
+#   Python would otherwise write in the ANSI code page (pr-agent then fails its review); and
+#   its tokenizer files (windows_tiktoken).
+def _windows_env(ctx) -> dict[str, str]:
+    from harness.runtime import host_git
+
+    git = host_git.git_binary()
+    return {"HASKAP_GIT": git, "GIT_PYTHON_GIT_EXECUTABLE": git, "PYTHONUTF8": "1",
+            **windows_tiktoken(ctx.install_dir, ctx.scratch)}
+
+
+# Returns: {its tokenizer folder, named to tiktoken and to LiteLLM} on Windows, where LiteLLM's
+#   wheel (win_amd64) bundles its tiktoken files (cl100k_base, o200k_base...) with CRLF line
+#   endings: tiktoken finds them failing its hash and downloads them instead, which the jail
+#   has no way to. Their LF copies in the run's scratch, which tiktoken's hash then matches
+#   (LiteLLM sets TIKTOKEN_CACHE_DIR to its own folder unless CUSTOM_TIKTOKEN_CACHE_DIR names
+#   another). {} without the folder.
+def windows_tiktoken(install_dir: Path, scratch: Path) -> dict[str, str]:
+    from harness.entries import install
+
+    found = [p / "litellm" / "litellm_core_utils" / "tokenizers"
+             for p in install.venv_site_packages(Path(install_dir) / "venv")]
+    found = [p for p in found if p.is_dir()]
+    if not found:
+        return {}
+    dest = Path(scratch) / "tiktoken"
+    dest.mkdir(parents=True, exist_ok=True)
+    for f in found[0].iterdir():
+        # (tiktoken names each file by the SHA-1 of its URL.)
+        if f.is_file() and len(f.name) == 40:
+            (dest / f.name).write_bytes(f.read_bytes().replace(b"\r\n", b"\n"))
+    return {"TIKTOKEN_CACHE_DIR": str(dest), "CUSTOM_TIKTOKEN_CACHE_DIR": str(dest)}
+
+
 class _Runner:
 
     def prepare(self, ctx):
         if ctx.entry_point.id == GITHUB_POINT:
             return self._github(ctx)
+        from harness.entries import install
+
         tool = ctx.entry_point.id if ctx.entry_point.id in TOOLS else "review"
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        python = install.venv_python(ctx.install_dir / "venv")
         out, scratch = ctx.outputs_dir, ctx.scratch
         argv = [str(python), "-I", str(HERE / "shim" / "haskap_pr_agent.py"), tool,
                 str(ctx.workspace), str(out), str(scratch)]
@@ -442,8 +481,6 @@ class _Runner:
         ro = [ctx.install_dir, ctx.entry.source_dir, HERE / "shim", ctx.workspace,
               *((Path(diff),) if diff is not None else ()),
               *((Path(task),) if task is not None else ())]
-        from harness.entries import install
-
         interpreter = install.interpreter_root(ctx.install_dir)
         if interpreter is not None:
             ro.append(interpreter)
@@ -472,6 +509,7 @@ class _Runner:
             "ANTHROPIC__KEY": ctx.proxy_token, "ANTHROPIC_API_BASE": base,
             "ANTHROPIC_BASE_URL": base,
             "LITELLM_LOCAL_MODEL_COST_MAP": "True",
+            **(_windows_env(ctx) if sys.platform == "win32" else {}),
         }
 
     # Returns: The launch plan of its GitHub mode: its CLI on the task's pull request or issue
@@ -511,7 +549,7 @@ class _Runner:
                "HASKAP_SHARED": str(shared),
                **({ask_person.SOCKET_ENV: ask_person.SOCKET_INSIDE}
                   if getattr(ctx, "asks", False) else {})}
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        python = install.venv_python(ctx.install_dir / "venv")
         argv = (str(python), "-I", str(HERE / "shim" / "haskap_pr_agent_github.py"), str(out),
                 *(("--dry-run",) if dry else ()), "--", *args)
         task = ctx.inputs.get("task")

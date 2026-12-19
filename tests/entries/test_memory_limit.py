@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from harness.runtime import memory_limit
@@ -121,6 +123,9 @@ def test_the_managers_variables_reach_systemd_run_alone_not_the_entry(monkeypatc
 
 # A browser process spawned out of its jail's groups (posix_spawn with SETSID) is still held to
 # the polled limit: the jail's policy mark finds it.
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="the Mac's polled limit holds POSIX process groups "
+                           "(os.getpgrp, os.killpg), which Windows has none of")
 def test_polled_limit_counts_marked_processes():
     from harness.runtime.memory_limit import PolledLimit
 

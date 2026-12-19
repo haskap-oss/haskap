@@ -91,10 +91,10 @@ def test_a_steps_live_details(journey, tmp_path, monkeypatch):
         cid = page.js("const r = await post('/api/agents/planner', {request: 'Fix login', connection: '"
                       + planner_standin.CONNECTION + "'}); return r.id", timeout=60)
         d = stage(root, monkeypatch, rid=RID, start=start, said=said.isoformat(), cid=cid)
-        (d / "host" / "status.json").write_text(json.dumps({"status": "running"}))
+        (d / "host" / "status.json").write_text(json.dumps({"status": "running"}), encoding="utf-8")
         driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host", RID],
                                   start_new_session=True)
-        (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}))
+        (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}), encoding="utf-8")
         # (Once Haskap's first reply is saved, so its save keeps the run.)
         for _ in range(200):
             v = planner.get(cid)

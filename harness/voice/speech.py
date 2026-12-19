@@ -41,7 +41,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.runtime import private_json, toolchains
+from harness.runtime import file_lock, private_json, toolchains
 from harness.ui.words import tr
 from harness.voice import runtime
 
@@ -209,10 +209,17 @@ def smart_turn(decl: dict | None = None) -> dict:
     return pin if _complete(pin, "model") else {}
 
 
+# Returns: This computer's key in the pins of wheels built per computer ("linux-x86_64",
+#   "win32-amd64"): sys.platform and the machine.
+def here() -> str:
+    return f"{sys.platform}-{platform.machine().lower()}"
+
+
 # Returns: The files to fetch: [(folder, name, url, size, sha256)]. The Smart Turn model is
-#   included when it is pinned (optional); the speech model and the VAD are required.
+#   included when it is pinned (optional); the speech model and the VAD are required. ``where``:
+#   the computer whose wheels are counted (here(), default).
 # Errors: ValueError when a required pin is incomplete.
-def wanted(decl: dict | None = None) -> list[tuple[str, str, str, int, str]]:
+def wanted(decl: dict | None = None, where: str | None = None) -> list[tuple[str, str, str, int, str]]:
     decl = declared() if decl is None else decl
     out = []
     extra = tuple(p for p in (*LEXICONS, *RULES) if _complete(decl, p))
@@ -234,12 +241,12 @@ def wanted(decl: dict | None = None) -> list[tuple[str, str, str, int, str]]:
         out.append((SMART_TURN, Path(str(f["path"])).name,
                     runtime.file_url(st, str(f["path"])), int(f["size"]),
                     str(f["sha256"]).lower()))
-    wheel, copying = phonemizer_files(decl)
+    wheel, copying = phonemizer_files(decl, where)
     if wheel:
         for f in (wheel, copying):
             out.append((PHONEMIZER, _url_name(f["url"]), str(f["url"]), int(f["size"]),
                         str(f["sha256"]).lower()))
-    for f in japanese_files(decl):
+    for f in japanese_files(decl, where):
         out.append((JAPANESE, _url_name(f["url"]), str(f["url"]), int(f["size"]),
                     str(f["sha256"]).lower()))
     return out
@@ -248,15 +255,15 @@ def wanted(decl: dict | None = None) -> list[tuple[str, str, str, int, str]]:
 # Returns: The packages of Japanese's reader for this computer, each {name, url, size, sha256,
 #   keep: [paths or folders/ kept], strip: the archive's leading folder}, when voice.speech
 #   .japanese pins every one of them completely for this computer; else [] (Japanese is then
-#   said as before: its kanji with the Mandarin voices).
-def japanese_files(decl: dict | None = None) -> list[dict]:
+#   said as before: its kanji with the Mandarin voices). ``where``: the computer (here(), default).
+def japanese_files(decl: dict | None = None, where: str | None = None) -> list[dict]:
     pin = (declared() if decl is None else decl).get(JAPANESE) or {}
-    here = f"{sys.platform}-{platform.machine().lower()}"
+    key = where or here()
     out = []
     for pkg in pin.get("packages") or []:
         if not isinstance(pkg, dict):
             return []
-        f = (pkg.get("wheels") or {}).get(here) if pkg.get("wheels") else pkg
+        f = (pkg.get("wheels") or {}).get(key) if pkg.get("wheels") else pkg
         if not (isinstance(f, dict) and f.get("url") and f.get("size") and f.get("sha256")
                 and pkg.get("name") and pkg.get("keep")):
             return []
@@ -273,11 +280,11 @@ def _url_name(url) -> str:
 
 # Returns: (wheel, copying): the pins of eSpeak NG's wheel for this computer and of its GPL text,
 #   when voice.speech.phonemizer pins both completely and a wheel is built for this computer;
-#   else ({}, {}) (its languages are then said with the English voices).
-def phonemizer_files(decl: dict | None = None) -> tuple[dict, dict]:
+#   else ({}, {}) (its languages are then said with the English voices). ``where``: the computer
+#   (here(), default).
+def phonemizer_files(decl: dict | None = None, where: str | None = None) -> tuple[dict, dict]:
     pin = (declared() if decl is None else decl).get(PHONEMIZER) or {}
-    here = f"{sys.platform}-{platform.machine().lower()}"
-    wheel = (pin.get("wheels") or {}).get(here) or {}
+    wheel = (pin.get("wheels") or {}).get(where or here()) or {}
     copying = pin.get("copying") or {}
 
     def whole(f):
@@ -413,7 +420,7 @@ def find() -> Installed | None:
         return None
     home = home_dir(decl)
     try:
-        if (home / toolchains.MARKER).read_text().strip() != digest(decl):
+        if (home / toolchains.MARKER).read_text(encoding="utf-8").strip() != digest(decl):
             return None
     except OSError:
         return None
@@ -521,7 +528,7 @@ def install(progress=None) -> str:
         if japanese_files(decl):
             info["japanese"] = {k: (decl.get(JAPANESE) or {}).get(k) for k in ("name", "licence")}
             info["japanese"].update(_unpack_japanese(home, decl))
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         inst = _installed_at(home, decl)
         heard = self_check(rt, inst)
         info["check"] = {"said": CHECK_SENTENCE, "seconds": heard}
@@ -535,16 +542,16 @@ def install(progress=None) -> str:
             got = phonemizer_check(rt, inst)
             info["phonemizer"] = {**info.get("phonemizer", {}), **got}
             if not got.get("available"):
-                shutil.rmtree(home / PHONEMIZER / "espeak", ignore_errors=True)
+                file_lock.rmtree(home / PHONEMIZER / "espeak", ignore_errors=True)
         # Japanese's reader too: when the check sentence is not said it is taken out.
         if inst.japanese:
             got = japanese_check(rt, inst)
             info["japanese"] = {**info.get("japanese", {}), **got}
             if not got.get("available"):
-                shutil.rmtree(home / JAPANESE, ignore_errors=True)
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(digest(decl) + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+                file_lock.rmtree(home / JAPANESE, ignore_errors=True)
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest(decl) + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"The voices are installed at {dest}"
 
@@ -601,7 +608,8 @@ def _unpack(src: Path, dest: Path, keep: list[str], strip: str = "", skip=None) 
 
 
 # Unpacks eSpeak NG's wheel (fetched into home/phonemizer/) into home/phonemizer/espeak/: only
-#   its regular files under the pinned folder (keep: libespeak-ng and espeak-ng-data; no Python),
+#   its regular files under the pinned folder (keep: libespeak-ng, espeak-ng.dll on Windows, and
+#   espeak-ng-data; no Python),
 #   then removes the wheel; the GPL text stays beside it (home/phonemizer/COPYING).
 # Returns: {"files": how many were unpacked}.
 # Errors: InstallError when the wheel holds no libespeak-ng and espeak-ng-data, or a member's
@@ -619,9 +627,10 @@ def _unpack_phonemizer(home: Path, decl: dict) -> dict:
     if inner.is_dir():
         for child in inner.iterdir():
             shutil.move(str(child), str(dest / child.name))
-    shutil.rmtree(dest / ".unpacked", ignore_errors=True)
+    file_lock.rmtree(dest / ".unpacked", ignore_errors=True)
     src.unlink()
-    if not any(p.name.startswith("libespeak-ng") for p in dest.glob("*")) \
+    if not any(p.name.startswith("libespeak-ng") or p.name == "espeak-ng.dll"
+               for p in dest.glob("*")) \
             or not (dest / "espeak-ng-data").is_dir():
         raise InstallError("refused: eSpeak NG's wheel holds no libespeak-ng and espeak-ng-data")
     return {"files": n}

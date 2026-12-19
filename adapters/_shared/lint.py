@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import json
+import re
+import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -23,10 +25,23 @@ SKIPPED = frozenset({".git", "node_modules", ".venv", "venv", "site-packages", "
 
 
 # Returns: ``argv`` run so that its standard output is written to ``dest`` (the program is
-#   started by exec, so its exit status is the program's own).
+#   started by exec, so its exit status is the program's own). Windows has no /bin/sh and no
+#   exec: there the system Python (SYSTEM_PYTHON, which Windows' jail runs as its trusted
+#   interpreter) runs it with its output to the file and exits with its status.
 def to_file(dest: Path, argv: Iterable[object]) -> list[str]:
+    if sys.platform == "win32":
+        return [SYSTEM_PYTHON, "-I", "-c", TO_FILE_PY, str(dest), *(str(a) for a in argv)]
     return ["/bin/sh", "-c", 'out=$1; shift; exec "$@" > "$out"', "sh", str(dest),
             *(str(a) for a in argv)]
+
+
+# The system Python a jail's helpers name: on Windows the jail's trusted interpreter stands for
+# it (harness.runtime.windows_jail.SYSTEM_PYTHON).
+SYSTEM_PYTHON = "/usr/bin/python3"
+# What to_file runs on Windows: argv[2:] with its standard output written to argv[1].
+TO_FILE_PY = ("import subprocess, sys\n"
+              "with open(sys.argv[1], 'wb') as out:\n"
+              "    sys.exit(subprocess.call(sys.argv[2:], stdout=out))\n")
 
 
 # Returns: A SARIF 2.1.0 log of one run of a tool (``driver``: its name, rules and so on)
@@ -46,8 +61,27 @@ def relative(uri: str, workspace: Path) -> str:
     # A file:// URI is percent-encoded (a space is %20); a bare path is taken as it is.
     if uri.startswith("file://"):
         uri = unquote(uri.removeprefix("file://"))
+    if sys.platform == "win32":
+        uri = _windows_relative(uri, Path(workspace).resolve())
     uri = uri.removeprefix(root)
     return uri.removeprefix("./")
+
+
+# Returns: ``uri`` (a file URI's path, or a path) relative to ``workspace`` with / between its
+#   parts when it is a Windows path inside it: a file URI's path is /C:/..., and a tool may
+#   write either separator and another case of the same folder. Anything else unchanged.
+def _windows_relative(uri: str, workspace: Path) -> str:
+    from pathlib import PureWindowsPath
+
+    if re.match(r"^/[A-Za-z]:[/\\]", uri):
+        uri = uri[1:]
+    p = PureWindowsPath(uri)
+    if not p.is_absolute():
+        return uri
+    try:
+        return p.relative_to(PureWindowsPath(workspace)).as_posix()
+    except ValueError:
+        return uri
 
 
 # Makes every artifact location in SARIF file ``path`` relative to ``workspace`` (in place).

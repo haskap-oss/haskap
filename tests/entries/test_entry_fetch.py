@@ -96,14 +96,14 @@ def test_a_page_is_fetched_saved_and_recorded_and_the_limit_holds(service, monke
     import hashlib
 
     assert hashlib.sha256(saved.read_bytes()).hexdigest() == row["text_sha256"]
-    assert "began breeding" in saved.read_text() and len(row["sha256"]) == 64
+    assert "began breeding" in saved.read_text(encoding="utf-8") and len(row["sha256"]) == 64
     assert row["ts"] and row["fetched_at"]
     pages = search_service.pages_for_check(run)
     assert set(pages) == {f"{site}/haskap"}
     # Fetched after the report: not what it could have quoted.
     assert search_service.pages_for_check(run, until=time.time() - 3600) == {}
     # A saved page changed since: not checked against.
-    saved.write_text("something else")
+    saved.write_text("something else", encoding="utf-8")
     assert search_service.pages_for_check(run) == {}
 
 
@@ -167,7 +167,7 @@ def test_gpt_researchers_retriever_reads_the_pages_until_the_fetches_are_used_up
     assert "began breeding haskap" in got[0]["raw_content"]       # the page itself
     assert "began breeding" not in got[1]["raw_content"]          # fetches used up: snippet
     assert "Another page." in got[1]["raw_content"]
-    note = json.loads((tmp_path / "notes.jsonl").read_text().splitlines()[0])
+    note = json.loads((tmp_path / "notes.jsonl").read_text(encoding="utf-8").splitlines()[0])
     assert note["read"] == [got[0]["url"]]
 
 
@@ -183,7 +183,7 @@ def test_paperqa_adds_the_pages_one_search_finds_as_text_papers(service, monkeyp
     papers.mkdir()
     web = mod.web_papers("Who bred the haskap?", papers)
     assert sorted(web) == ["web-1.txt", "web-2.txt"] and all(w["read"] for w in web.values())
-    text = (papers / "web-1.txt").read_text()
+    text = (papers / "web-1.txt").read_text(encoding="utf-8")
     assert text.startswith("Haskap breeding\nURL: ") and "began breeding haskap" in text
     rows = search_service.searches(service["run"])
     assert [r.get("kind", "search") for r in rows] == ["search", "fetch", "fetch"]

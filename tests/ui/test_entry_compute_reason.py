@@ -30,10 +30,13 @@ def test_one_shared_reason_is_said_and_differing_ones_are_summed_up(monkeypatch)
 # connection here (its connections all work on a machine, just not on this computer).
 def test_a_machine_only_entry_points_at_the_machine(monkeypatch):
     from harness.compute import resources
+    from harness.entries import install
     from harness.machines import incus, placement
 
     m = registry.get("artex").manifest
     assert m.compute.local is False and m.compute.machine is True
+    # (A machine runs what was installed here, so this computer is one its platform list names.)
+    monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     monkeypatch.setattr(incus, "local_socket", lambda: None)
     monkeypatch.setattr(resources, "list_resources", list)
     monkeypatch.setattr(placement, "any_ready", lambda: "needs a machine, and none is added")

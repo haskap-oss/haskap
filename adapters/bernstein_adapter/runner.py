@@ -14,14 +14,23 @@
 #   the grant (HASKAP_CLIENT_ONLY: host_agents.orchestrator_commands_env). Bernstein's
 #   own telemetry, update checks and network policy have nothing to reach: its jail's only
 #   way out is the run's.
+#   On Windows its agents' wrappers are programs it finds on its PATH as any other
+#   (host_agents: <command>.exe), the test command runs in BusyBox's sh (--sh), git is this
+#   PC's (in its jail's PATH), and the grant reaches its agents through the environment it
+#   gives them (its shim lets the grant's variable through Bernstein's allow-list there), as no
+#   process of its jail can read another's start environment there (its own process is closed to
+#   them: injail/confine.protect_process, and so is each of its workers holding the grant, still
+#   observable to it: shim/sitecustomize.py).
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from adapters._shared import host_agents
+from adapters._shared.jail_path import git_folder, jail_path
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -102,7 +111,9 @@ class _Runner:
             **({"workdirs": tuple(attempt_dir(ctx, n) for n in range(1, attempts + 1))}
                if host == "codex" else {}))
         inside = () if apart else (hosted,)
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        from harness.entries import install
+
+        python = install.venv_python(ctx.install_dir / "venv")
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         if host == "opencode":
             # Bernstein's OpenCode adapter takes a model qualified by its provider (its
@@ -120,6 +131,18 @@ class _Runner:
         tests = ctx.inputs.get("tests")
         if tests is not None:
             argv += ["--tests", str(tests)]
+        windows = sys.platform == "win32"
+        sh = ()
+        if windows:
+            # (Its test command's shell: BusyBox's sh, which Windows has in place of /bin/sh.)
+            from harness.runtime import toolchains
+
+            busybox = toolchains.busybox()
+            if busybox is None:
+                raise ValueError("Bernstein runs its test command on Windows in BusyBox's sh, "
+                                 "which is not installed yet: .\\setup.ps1 install busybox")
+            argv += ["--sh", str(busybox)]
+            sh = (busybox.parent,)
         if bound:
             from harness.entries import meter_service
 
@@ -135,7 +158,7 @@ class _Runner:
             "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONUNBUFFERED": "1", "PYTHONPATH": str(HERE / "shim"),
-            "PATH": f"{hosted.bin_dir}:{python.parent}:/usr/bin:/bin",
+            "PATH": jail_path(hosted.bin_dir, python.parent, git=windows),
             "HASKAP_INJAIL": str(shared),
             # Nothing of Bernstein's reaches out: its telemetry off (DO_NOT_TRACK and its own
             # switch), no OpenTelemetry export, and its update check is opt-in (unset).
@@ -143,13 +166,13 @@ class _Runner:
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
         }
         (ctx.scratch / "home").mkdir(parents=True, exist_ok=True)
-        from harness.entries import install
-
         interpreter = install.interpreter_root(ctx.install_dir)
         # The task and test command files, read-only.
         shared_ro = (Path(task), *((Path(tests),) if tests is not None else ()))
         ro = [*shared_ro, ctx.install_dir, HERE / "shim", shared,
-              *(p for h in inside for p in h.ro), *((interpreter,) if interpreter else ())]
+              *(p for h in inside for p in h.ro), *((interpreter,) if interpreter else ()),
+              # (On Windows BusyBox's folder and this PC's git's: elsewhere both are the system's.)
+              *sh, *(git_folder() if windows else ())]
         rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch,
               *(p for h in inside for p in h.rw if p not in (ctx.workspace, ctx.outputs_dir))]
         # Its goose's own jail: its adapter's places, the task, and the attempts' worktrees and
@@ -166,6 +189,9 @@ class _Runner:
                           # A hosted Copilot CLI's sealed session homes and plugin copies,
                           # written by Haskap (host_agents.offered_skills).
                           offered_skills=host_agents.offered_skills(inside),
+                          # Its agent when it runs in this jail, whose manifest's Windows needs
+                          # the jail is given (a hosted Copilot CLI's pipes by their names).
+                          hosted=host_agents.in_jail(inside),
                           # Its Codex agents' login shell: Haskap's confined shell, so no
                           # command an agent runs can read a start environment through /proc.
                           login_shell=next((h.login_shell for h in inside), None),

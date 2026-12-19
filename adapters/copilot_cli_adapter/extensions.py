@@ -37,9 +37,12 @@ import mmap
 import os
 import shutil
 import struct
+import sys
 import tarfile
 import uuid
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim"
@@ -131,7 +134,9 @@ def _unpack(binary: Path, into: Path) -> None:
 
 # Returns: The package of the pinned ``binary`` unpacked in its cache folder ``cache_home``
 #   (COPILOT_CACHE_HOME: pkg/<platform>/<version>, where it looks for it), as its loader would
-#   unpack it there (into a folder of its own first, then moved into place).
+#   unpack it there (into a folder of its own first, then moved into place: on Windows tried
+#   again for a moment while the virus scanner still reads what was just written, file_lock
+#   .replace).
 # Errors: ValueError as _unpack; OSError when the folder cannot be written.
 def unpack(binary: Path, cache_home: Path) -> Path:
     platform, version = _platform(binary)
@@ -143,7 +148,7 @@ def unpack(binary: Path, cache_home: Path) -> Path:
     try:
         tmp.mkdir()
         _unpack(Path(binary), tmp)
-        os.rename(tmp, final)
+        file_lock.replace(tmp, final)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return final
@@ -188,8 +193,12 @@ def write_run(scratch: Path, package: Path, shared: Path, risk_socket: str,
         shutil.copyfile(SHIM / name, folder / name)
     from adapters._shared.injail import helper_bin
 
-    spec = {"launcher": helper_bin.argv(Path(shared) / "tool_shell.py"),
+    # (On Windows no launcher: its process is not started again in a domain of its own there,
+    # haskap_extension_bootstrap.mjs says why; its check runs on the jail's trusted Python.)
+    windows = sys.platform == "win32"
+    spec = {"launcher": [] if windows else helper_bin.argv(Path(shared) / "tool_shell.py"),
             "check": str(Path(shared) / "code_check.py"), "risk_socket": risk_socket,
+            "python": _python() if windows else "/usr/bin/python3",
             "hooks": str(folder / HOOKS), "upstream": str(folder / "upstream" / PRELOADS[0]),
             # Its pinned package and Haskap's own folder: the code not checked as it loads.
             "trusted": [str(package), str(folder)],
@@ -212,6 +221,13 @@ def write_run(scratch: Path, package: Path, shared: Path, risk_socket: str,
     stub = folder / "extension_bootstrap.mjs"
     stub.write_text(text, encoding="utf-8")
     return folder, (stub, boot)
+
+
+# Returns: The Python Haskap's check runs on in Windows' sandbox: the jail's trusted interpreter.
+def _python() -> str:
+    from harness.subscription import codex_runtime
+
+    return codex_runtime.system_python()
 
 
 # Returns: Whether the file ``path`` is Haskap's stub (False when it cannot be read).

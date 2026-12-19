@@ -20,13 +20,13 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.access import files
+from harness.runtime import file_lock
 
 VERSION = 2
 # What the pages and ./setup.sh status say about a settings file of another version.
@@ -254,7 +254,7 @@ def _keep_malformed(path: Path) -> Path | None:
     except (OSError, ValueError):
         pass
     kept = path.with_name(f"{path.name}.{why}-{time.strftime('%Y%m%d-%H%M%S')}")
-    os.replace(path, kept)
+    file_lock.replace(path, kept)
     return kept
 
 

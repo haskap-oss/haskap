@@ -14,11 +14,17 @@
 #   PATH and the Hub cache offline, and naming nothing when no part is installed (a computer
 #   without an NVIDIA GPU). The manifest refuses a checkout variable of Haskap's own and a hub
 #   that is not <org>/<repo>@<commit>. Its parts' builds: kimodo-viser's web client built before
-#   its wheel (--npm), and mesh's Eigen submodules from GitHub's archives of their commits.
+#   its wheel (--npm), and mesh's Eigen submodules from GitHub's archives of their commits. On
+#   Windows (harness.runtime.anchored's Windows form): the same copy kept until its set changes,
+#   a set's folder laid out as a junction and a set's file (and a Hub snapshot's) as a copy, and
+#   the junctions, hard links and symbolic links a jail plants in it never followed, each
+#   removed itself.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -31,6 +37,22 @@ REV = "d26bb61231c349cf6b7896fa83353113880e1ba3"
 
 @pytest.fixture
 def godogen(tmp_path, monkeypatch):
+    if sys.platform == "win32":
+        # (Its links are symbolic links in these; Windows' own cases, with junctions and
+        # copies, use godogen_anywhere below.)
+        pytest.skip("these check the checkout's symbolic links and the Linux broker's binds")
+    return _stand_in(tmp_path, monkeypatch)
+
+
+# Godogen with a stand-in installation and godogen_assets here, on any system.
+@pytest.fixture
+def godogen_anywhere(tmp_path, monkeypatch):
+    return _stand_in(tmp_path, monkeypatch)
+
+
+# Returns: (godogen's entry, its stand-in installation, {set: its stand-in folder}), godogen_assets
+#   laid out as its optional data set is once fetched, Haskap's data in ``tmp_path``.
+def _stand_in(tmp_path, monkeypatch):
     from harness import paths
 
     root = tmp_path / "install"
@@ -38,12 +60,12 @@ def godogen(tmp_path, monkeypatch):
     # godogen_assets, as its optional data set lays it out once fetched.
     ga = tmp_path / "store" / "godogen-assets"
     (ga / "godogen_assets" / "bin").mkdir(parents=True)
-    (ga / "godogen_assets" / "bin" / "qwen-image").write_text("#!/usr/bin/env bash\n")
+    (ga / "godogen_assets" / "bin" / "qwen-image").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
     (ga / "godogen_assets" / "image").mkdir()
-    (ga / "godogen_assets" / "image" / "cli.py").write_text("print('cli')\n")
+    (ga / "godogen_assets" / "image" / "cli.py").write_text("print('cli')\n", encoding="utf-8")
     (ga / "godogen_assets" / "image" / "cli.py").chmod(0o444)
     (ga / "godogen_assets" / "rig" / "Make-It-Animatable" / "data").mkdir(parents=True)
-    (ga / "godogen_assets" / "rig" / "Make-It-Animatable" / "data" / ".gitkeep").write_text("")
+    (ga / "godogen_assets" / "rig" / "Make-It-Animatable" / "data" / ".gitkeep").write_text("", encoding="utf-8")
     monkeypatch.setattr(paths, "data_dir", lambda: tmp_path / "data")
     monkeypatch.setattr(install, "installed", lambda e: root)
     here = {"godogen-assets": ga}
@@ -55,19 +77,19 @@ def test_the_checkout_is_a_writable_copy_kept_until_its_set_changes(godogen):
     e, _root, _here = godogen
     where = packs.prepare_checkout(e)
     assert where == packs.checkout_dir(e) and where.name == "godogen_assets"
-    assert (where / "image" / "cli.py").read_text() == "print('cli')\n"
-    (where / "image" / "cli.py").write_text("tuned by the host\n")
+    assert (where / "image" / "cli.py").read_text(encoding="utf-8") == "print('cli')\n"
+    (where / "image" / "cli.py").write_text("tuned by the host\n", encoding="utf-8")
     # Each part's .venv is an empty folder, where the broker binds its environment.
     assert (where / "image" / ".venv").is_dir() and not any((where / "image" / ".venv").iterdir())
     assert (where / "voice" / ".venv").is_dir()
     (where / "image" / "models" / "qwen-image-2.1-int8").mkdir(parents=True)
     packs.prepare_checkout(e)
-    assert (where / "image" / "cli.py").read_text() == "tuned by the host\n"
+    assert (where / "image" / "cli.py").read_text(encoding="utf-8") == "tuned by the host\n"
     # The set changed (a new pin): its files are copied again, the cache kept.
     moved = _here["godogen-assets"].rename(_here["godogen-assets"].with_name("ga2"))
     _here["godogen-assets"] = moved
     packs.prepare_checkout(e)
-    assert (where / "image" / "cli.py").read_text() == "print('cli')\n"
+    assert (where / "image" / "cli.py").read_text(encoding="utf-8") == "print('cli')\n"
     assert (where / "image" / "models" / "qwen-image-2.1-int8").is_dir()
 
 
@@ -76,13 +98,13 @@ def test_its_hub_cache_holds_the_sets_that_are_here(godogen, tmp_path, monkeypat
     ready = tmp_path / "store" / "qwen-image"
     for f in e.manifest.install.optional_data["qwen-image"].files:
         (ready / f.to).parent.mkdir(parents=True, exist_ok=True)
-        (ready / f.to).write_text(f.to)
+        (ready / f.to).write_text(f.to, encoding="utf-8")
     _here["qwen-image"] = ready
     where = packs.prepare_checkout(e)
     top = where / "hf-hub" / "models--Qwen--Qwen-Image-2.1"
-    assert (top / "refs" / "main").read_text() == REV
+    assert (top / "refs" / "main").read_text(encoding="utf-8") == REV
     link = top / "snapshots" / REV / "transformer" / "config.json"
-    assert link.is_symlink() and link.read_text() == "transformer/config.json"
+    assert link.is_symlink() and link.read_text(encoding="utf-8") == "transformer/config.json"
     # Qwen3-TTS was not fetched: nothing of it.
     assert sorted(p.name for p in (where / "hf-hub").iterdir()) == ["models--Qwen--Qwen-Image-2.1"]
 
@@ -96,15 +118,15 @@ def test_soma_x_is_in_the_hub_cache_under_its_release_tag(godogen, tmp_path):
     ready = tmp_path / "store" / "soma-x"
     for f in d.files:
         (ready / f.to).parent.mkdir(parents=True, exist_ok=True)
-        (ready / f.to).write_text(f.to)
+        (ready / f.to).write_text(f.to, encoding="utf-8")
     here["soma-x"] = ready
     where = packs.prepare_checkout(e)
     top = where / "hf-hub" / "models--nvidia--soma-x"
     commit = "d281db2d01553f7230c56e764cec00fe27ef23f7"
     assert [p.name for p in (top / "refs").iterdir()] == ["v0.3.3"]
-    assert (top / "refs" / "v0.3.3").read_text() == commit
+    assert (top / "refs" / "v0.3.3").read_text(encoding="utf-8") == commit
     core = top / "snapshots" / commit / "SOMA_neutral.npz"
-    assert core.is_symlink() and core.read_text() == "SOMA_neutral.npz"
+    assert core.is_symlink() and core.read_text(encoding="utf-8") == "SOMA_neutral.npz"
     assert (top / "snapshots" / commit / "MHR" / "mhr_model_lod1.pt").is_symlink()
     # A hub_ref is a name of the set's own hub's revision.
     for bad in ({"hub_ref": "../main", "hub": f"a/b@{commit}"}, {"hub_ref": "v1"}):
@@ -162,7 +184,7 @@ def test_its_sets_are_laid_out_where_its_setup_downloads_them(godogen, tmp_path)
             p = ready / f.to
             p.parent.mkdir(parents=True, exist_ok=True)
             if f.unpack == "file":
-                p.write_text(f.to)
+                p.write_text(f.to, encoding="utf-8")
             else:
                 p.mkdir()
         here[name] = ready
@@ -172,7 +194,7 @@ def test_its_sets_are_laid_out_where_its_setup_downloads_them(godogen, tmp_path)
                                                           "blender").resolve()
     mia = where / "rig" / "Make-It-Animatable"
     weights = mia / "output" / "best" / "new" / "bw.pth"
-    assert weights.is_symlink() and weights.read_text() == "output/best/new/bw.pth"
+    assert weights.is_symlink() and weights.read_text(encoding="utf-8") == "output/best/new/bw.pth"
     # The set's file replaces the copy's own there, as `hf download --local-dir` does.
     assert (mia / "data" / ".gitkeep").is_symlink()
     (mia / "data" / "Mixamo").mkdir()
@@ -207,7 +229,7 @@ def test_links_a_jail_plants_in_the_checkout_are_never_followed(godogen, tmp_pat
             p = ready / f.to
             p.parent.mkdir(parents=True, exist_ok=True)
             if f.unpack == "file":
-                p.write_text(f.to)
+                p.write_text(f.to, encoding="utf-8")
             else:
                 p.mkdir()
         here[name] = ready
@@ -216,9 +238,9 @@ def test_links_a_jail_plants_in_the_checkout_are_never_followed(godogen, tmp_pat
     (home / "deps").mkdir(parents=True)
     victims = {n: home / n for n in (".bashrc", ".profile", "venv-file", "deps/blender")}
     for n, p in victims.items():
-        p.write_text(f"the person's own {n}\n")
+        p.write_text(f"the person's own {n}\n", encoding="utf-8")
     (home / "elsewhere").mkdir()
-    (home / "elsewhere" / ".gitkeep").write_text("keep\n")
+    (home / "elsewhere" / ".gitkeep").write_text("keep\n", encoding="utf-8")
     # Inside the jail: links (and a hard link) planted for the host's next run.
     (where / packs.CHECKOUT_MARK).unlink()
     os.symlink(victims[".bashrc"], where / packs.CHECKOUT_MARK)
@@ -238,13 +260,13 @@ def test_links_a_jail_plants_in_the_checkout_are_never_followed(godogen, tmp_pat
     os.symlink(home / "elsewhere", where / "rig" / "Make-It-Animatable" / "data")
     packs.prepare_checkout(e)
     for n, p in victims.items():
-        assert not p.is_symlink() and p.read_text() == f"the person's own {n}\n", n
-    assert (home / "elsewhere" / ".gitkeep").read_text() == "keep\n"
+        assert not p.is_symlink() and p.read_text(encoding="utf-8") == f"the person's own {n}\n", n
+    assert (home / "elsewhere" / ".gitkeep").read_text(encoding="utf-8") == "keep\n"
     assert sorted(x.name for x in (home / "elsewhere").iterdir()) == [".gitkeep"]
     # The checkout is whole again, inside itself.
-    assert (where / packs.CHECKOUT_MARK).read_text().strip().endswith("godogen_assets")
+    assert (where / packs.CHECKOUT_MARK).read_text(encoding="utf-8").strip().endswith("godogen_assets")
     assert not (where / packs.CHECKOUT_MARK).is_symlink()
-    assert (where / "image" / "cli.py").read_text() == "print('cli')\n"
+    assert (where / "image" / "cli.py").read_text(encoding="utf-8") == "print('cli')\n"
     assert (where / "bin" / "qwen-image").stat().st_nlink == 1
     venv = where / "image" / ".venv"
     assert venv.is_dir() and not venv.is_symlink() and not any(venv.iterdir())
@@ -255,14 +277,14 @@ def test_links_a_jail_plants_in_the_checkout_are_never_followed(godogen, tmp_pat
     (where / packs.CHECKOUT_MARK).unlink()
     os.symlink(victims[".bashrc"], where / packs.CHECKOUT_MARK)
     packs.prepare_checkout(e)
-    assert victims[".bashrc"].read_text() == "the person's own .bashrc\n"
+    assert victims[".bashrc"].read_text(encoding="utf-8") == "the person's own .bashrc\n"
     # The hub's folder replaced by a link: removed itself, the cache made inside.
     hub = where / "hf-hub"
     shutil.rmtree(hub)
     os.symlink(home / "elsewhere", hub)
     packs.prepare_checkout(e)
     assert hub.is_dir() and not hub.is_symlink()
-    assert (home / "elsewhere" / ".gitkeep").read_text() == "keep\n"
+    assert (home / "elsewhere" / ".gitkeep").read_text(encoding="utf-8") == "keep\n"
 
 
 def test_a_checkout_not_made_gives_nothing(godogen):
@@ -296,7 +318,7 @@ def test_godogens_parts_wait_for_godogen_assets_with_first_use_weights():
         assert e.gpu == gpu[at] and e.with_data == "godogen-assets"
         assert e.platforms == ("linux-x64",)
     # The rig part's PyTorch is the CPU build: bin/mia-rig runs it on the CPU.
-    rig = (ADAPTER / "envs" / "assets-rig.lock").read_text()
+    rig = (ADAPTER / "envs" / "assets-rig.lock").read_text(encoding="utf-8")
     assert "torch-2.1.2%2Bcpu" in rig and "pytorch3d-0.7.7%2Bpt2.1.2cpu" in rig
     assert "cu121" not in rig and "nvidia-" not in rig
     for name in ("qwen-image", "qwen-tts-design", "qwen-tts-base"):
@@ -376,7 +398,7 @@ def test_kimodo_visers_web_client_is_built_and_eigen_is_a_stable_archive():
             ("https://codeload.github.com/eigen-mirror/eigen/tar.gz/"
              "21e4582d1739107337a03460c81412981130373e"),
             "399bbf2c2239b286f21edfebfe1430a689c0995acd32e8017701346f6d35be7a")}
-    assert "gitlab.com" not in (ADAPTER / "envs" / "assets-mesh.builds").read_text().split(
+    assert "gitlab.com" not in (ADAPTER / "envs" / "assets-mesh.builds").read_text(encoding="utf-8").split(
         "# Used by:")[1]
 
 
@@ -494,3 +516,125 @@ def test_godogen_assets_is_asked_about_once_before_the_sets_laid_out_in_it(godog
     else:
         # Asked once and not answered: never asked about on a run again.
         assert fetched == [] and not ask_person.pending(second) and not ask_person.ended(second)
+
+
+# Lays out godogen's Blender and Make-It-Animatable sets (and Qwen-Image's Hub snapshot) in
+#   ``tmp_path``'s stand-in store, each file holding its own name, and names them here.
+def _sets_here(e, here, tmp_path, names=("blender", "make-it-animatable", "qwen-image")):
+    sets = e.manifest.install.optional_data
+    for name in names:
+        ready = tmp_path / "store" / name
+        for f in sets[name].files:
+            p = ready / f.to
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if f.unpack == "file" or sets[name].hub:
+                p.write_text(f.to, encoding="utf-8")
+            else:
+                p.mkdir()
+        here[name] = ready
+
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows' junctions and copies")
+
+
+# On Windows the checkout is the same writable copy kept until its set changes; a set's folder
+# is laid out as a junction to it (made through the held folder), a set's file and a Hub
+# snapshot's file as a copy (an ordinary user may make no symbolic link), each removed again
+# with its set.
+@windows_only
+def test_on_windows_a_sets_folder_is_a_junction_and_its_file_a_copy(godogen_anywhere, tmp_path):
+    e, _root, here = godogen_anywhere
+    _sets_here(e, here, tmp_path)
+    where = packs.prepare_checkout(e)
+    assert (where / "image" / "cli.py").read_text(encoding="utf-8") == "print('cli')\n"
+    (where / "image" / "cli.py").write_text("tuned by the host\n", encoding="utf-8")
+    assert (where / "image" / ".venv").is_dir() and not (where / "image" / ".venv").is_junction()
+    blender = where / "deps" / "blender"
+    assert blender.is_junction() and blender.resolve() == (tmp_path / "store" / "blender" /
+                                                           "blender").resolve()
+    weights = where / "rig" / "Make-It-Animatable" / "output" / "best" / "new" / "bw.pth"
+    assert not weights.is_symlink() and weights.read_text(encoding="utf-8") == "output/best/new/bw.pth"
+    snap = where / "hf-hub" / "models--Qwen--Qwen-Image-2.1" / "snapshots" / REV
+    assert (snap / "transformer" / "config.json").read_text(encoding="utf-8") == \
+        "transformer/config.json"
+    packs.prepare_checkout(e)
+    assert (where / "image" / "cli.py").read_text(encoding="utf-8") == "tuned by the host\n"
+    del here["make-it-animatable"]
+    packs.prepare_checkout(e)
+    assert not weights.exists() and blender.is_junction()
+    assert (tmp_path / "store" / "make-it-animatable" / "output" / "best" / "new" /
+            "bw.pth").read_text(encoding="utf-8") == "output/best/new/bw.pth"
+
+
+# On Windows, what a jail plants in the checkout (a junction at the marker, at a part's .venv,
+# at a data link's folder and at the hub, a hard link at a pinned file, a symbolic link at a
+# pinned file where this user may make one) never sends the next prepare_checkout out of it:
+# each is removed itself, the person's folders and files untouched, the layout made again.
+@windows_only
+def test_on_windows_junctions_a_jail_plants_in_the_checkout_are_never_followed(godogen_anywhere,
+                                                                              tmp_path):
+    import _winapi
+    import shutil
+
+    e, _root, here = godogen_anywhere
+    _sets_here(e, here, tmp_path, ("blender", "make-it-animatable"))
+    where = packs.prepare_checkout(e)
+    home = tmp_path / "home"
+    (home / "elsewhere").mkdir(parents=True)
+    (home / "elsewhere" / ".gitkeep").write_text("keep\n", encoding="utf-8")
+    (home / "venv-file").write_text("the person's own venv-file\n", encoding="utf-8")
+    (home / ".profile").write_text("the person's own .profile\n", encoding="utf-8")
+    (where / packs.CHECKOUT_MARK).unlink()
+    _winapi.CreateJunction(str(home / "elsewhere"), str(where / packs.CHECKOUT_MARK))
+    (where / "image" / ".venv").rmdir()
+    _winapi.CreateJunction(str(home / "elsewhere"), str(where / "image" / ".venv"))
+    (where / "bin" / "qwen-image").unlink()
+    os.link(home / "venv-file", where / "bin" / "qwen-image")
+    data = where / "rig" / "Make-It-Animatable" / "data"
+    shutil.rmtree(data)
+    _winapi.CreateJunction(str(home / "elsewhere"), str(data))
+    os.rmdir(where / "deps" / "blender")
+    (where / "deps").rmdir()
+    _winapi.CreateJunction(str(home), str(where / "deps"))
+    symlinked = True
+    (where / "image" / "cli.py").unlink()
+    try:
+        os.symlink(home / ".profile", where / "image" / "cli.py")
+    except OSError:
+        symlinked = False
+        (where / "image" / "cli.py").write_text("print('cli')\n", encoding="utf-8")
+    packs.prepare_checkout(e)
+    assert sorted(x.name for x in (home / "elsewhere").iterdir()) == [".gitkeep"]
+    assert (home / "elsewhere" / ".gitkeep").read_text(encoding="utf-8") == "keep\n"
+    assert (home / "venv-file").read_text(encoding="utf-8") == "the person's own venv-file\n"
+    assert (home / ".profile").read_text(encoding="utf-8") == "the person's own .profile\n"
+    assert sorted(x.name for x in home.iterdir()) == [".profile", "elsewhere", "venv-file"]
+    mark = where / packs.CHECKOUT_MARK
+    assert not mark.is_junction() and mark.read_text(encoding="utf-8").strip().endswith(
+        "godogen_assets")
+    venv = where / "image" / ".venv"
+    assert venv.is_dir() and not venv.is_junction() and not any(venv.iterdir())
+    assert (where / "bin" / "qwen-image").stat().st_nlink == 1
+    assert not data.is_junction() and (data / ".gitkeep").read_text(encoding="utf-8") == \
+        "data/.gitkeep"
+    assert not (where / "deps").is_junction() and (where / "deps" / "blender").is_junction()
+    if symlinked:
+        assert not (where / "image" / "cli.py").is_symlink()
+        assert (where / "image" / "cli.py").read_text(encoding="utf-8") == "print('cli')\n"
+    hub = where / "hf-hub"
+    shutil.rmtree(hub)
+    _winapi.CreateJunction(str(home / "elsewhere"), str(hub))
+    packs.prepare_checkout(e)
+    assert hub.is_dir() and not hub.is_junction()
+    assert sorted(x.name for x in (home / "elsewhere").iterdir()) == [".gitkeep"]
+
+
+# A data set whose file resolves outside its own folder (a link in the set to elsewhere) is
+# never laid out in the checkout.
+def test_a_sets_file_outside_its_folder_is_refused(tmp_path):
+    ready = tmp_path / "set"
+    (ready / "sub").mkdir(parents=True)
+    (ready / "sub" / "f.bin").write_bytes(b"x")
+    assert packs._in_set(ready, "sub/f.bin") == (ready / "sub" / "f.bin").resolve()
+    with pytest.raises(ValueError):
+        packs._in_set(ready, "../elsewhere")

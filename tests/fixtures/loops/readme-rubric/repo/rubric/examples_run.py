@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-blocks = re.findall(r"```sh\n(.*?)```", (ROOT / "README.md").read_text(), re.DOTALL)
+blocks = re.findall(r"```sh\n(.*?)```", (ROOT / "README.md").read_text(encoding="utf-8"), re.DOTALL)
 cases = []
 for b in blocks:
     lines = [x for x in b.splitlines() if x.strip()]
@@ -29,4 +29,4 @@ for cmd, want in cases:
 score = round(10 * ok / len(cases), 2) if cases else 0.0
 out = Path(os.environ.get("HASKAP_OUT") or ".")
 out.mkdir(parents=True, exist_ok=True)
-(out / "metrics.json").write_text(json.dumps({"examples": score}) + "\n")
+(out / "metrics.json").write_text(json.dumps({"examples": score}) + "\n", encoding="utf-8")

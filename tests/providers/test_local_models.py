@@ -106,7 +106,7 @@ def test_the_setup_is_saved_read_and_cleared_without_a_key(server):
     assert local_models.load() == setup
     assert local_models.refs() == ["local/qwen3-coder:30b", "local/gpt-oss-20b"]
     # The file holds the address and the models: nothing secret.
-    assert set(json.loads(local_models._path().read_text())) == {"address", "models"}
+    assert set(json.loads(local_models._path().read_text(encoding="utf-8"))) == {"address", "models"}
     with pytest.raises(local_models.LocalModelError, match="at least one model"):
         local_models.save(server, [])
     local_models.clear()

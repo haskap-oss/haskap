@@ -5,8 +5,10 @@
 #   The sources are the *.dot and *.gv files of a folder (and the GraphML, GML, GXL and Matrix
 #   Market files it turns into DOT first with Graphviz's own converters), or else the ```dot
 #   (```graphviz, ```gv) blocks of the task. Each dot is held to an address-space limit (on
-#   Linux: macOS does not hold a process to one) and a time limit. A source dot could not draw leaves no
-#   file (a partial one is removed) and is named, with dot's own words, in the summary.
+#   Linux: macOS does not hold a process to one) and a time limit (on Windows, which has no
+#   such limit for one process, to the time limit alone, its jail's job holding them all to the
+#   entry's memory). A source dot could not draw leaves no file (a partial one is removed) and
+#   is named, with dot's own words, in the summary.
 #   With --libs (a build whose programs carry no run path and whose plugins have no
 #   configuration: Debian's arm64 packages), each program finds the build's libraries
 #   through LD_LIBRARY_PATH, and its plugins through a configuration dot -c writes into a
@@ -25,11 +27,13 @@ import argparse
 import json
 import os
 import re
-import resource
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+if sys.platform != "win32":
+    import resource
 
 SUMMARY = "render.json"
 GRAPHS = "graphs"
@@ -74,19 +78,24 @@ def from_task(task: Path, work: Path) -> Path:
 def dot_words(text: str, root: Path) -> str:
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     errs = [ln for ln in lines if ln.lower().startswith("error")] or lines[-3:]
-    return "; ".join(errs).replace(str(root) + "/", "")[:2000]
+    return "; ".join(errs).replace(str(root) + os.sep, "").replace(str(root) + "/", "")[:2000]
 
 
-# Returns: A function limiting the process it runs in (before dot starts) to ``memory_mb``
-#   of address space (not on macOS, which cannot lower it: setrlimit refuses, and its kernel
-#   would not hold a process to it) and ``seconds`` of processor time.
-def _limits(memory_mb: int, seconds: int):
+# Returns: subprocess.run's arguments limiting the process it starts (before dot starts) to
+#   ``memory_mb`` of address space (not on macOS, which cannot lower it: setrlimit refuses, and
+#   its kernel would not hold a process to it) and ``seconds`` of processor time; none on
+#   Windows, which starts no function in a new process (its jail's job holds every process to
+#   the entry's memory, and the run's time limit holds each).
+def _limits(memory_mb: int, seconds: int) -> dict:
+    if sys.platform == "win32":
+        return {}
+
     def apply() -> None:
         if memory_mb > 0 and sys.platform != "darwin":
             size = memory_mb << 20
             resource.setrlimit(resource.RLIMIT_AS, (size, size))
         resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds + 5))
-    return apply
+    return {"preexec_fn": apply}
 
 
 # Returns: None (every program runs with this environment) when ``libs`` is None; else the
@@ -109,7 +118,7 @@ def runtime_env(dot: str, libs: Path | None, timeout: int, memory_mb: int) -> di
     try:
         done = subprocess.run([dot, "-c"], env=env, capture_output=True, text=True,
                               timeout=timeout + 30, check=False,
-                              preexec_fn=_limits(memory_mb, timeout))
+                              **_limits(memory_mb, timeout))
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(f"dot -c could not run: {exc}") from None
     if done.returncode != 0 or not (plugins / "config8").is_file():
@@ -148,7 +157,7 @@ def draw(dot: str, root: Path, rel: str, name: str, out: Path, formats: list[str
             done = subprocess.run([dot, *options, f"-T{fmt}", "-o", str(stage), str(src)],
                                   cwd=str(src.parent), capture_output=True, text=True,
                                   timeout=timeout + 30, check=False, env=env,
-                                  preexec_fn=_limits(memory_mb, timeout))
+                                  **_limits(memory_mb, timeout))
             ok = done.returncode == 0 and stage.is_file() and stage.stat().st_size > 0
             words = dot_words(done.stderr + done.stdout, root)
             if ok and words and fmt == formats[0]:
@@ -182,7 +191,7 @@ def piped(tools: Path, src: Path, pipe: list[list[str]], timeout: int, memory_mb
             done = subprocess.run([str(tools / tool), *args], input=data, cwd=str(src.parent),
                                   capture_output=True, text=True, timeout=timeout + 30,
                                   check=False, env=env,
-                                  preexec_fn=_limits(memory_mb, timeout))
+                                  **_limits(memory_mb, timeout))
         except subprocess.TimeoutExpired:
             return None, f"{tool} did not finish within {timeout} s"
         except OSError as exc:
@@ -195,15 +204,38 @@ def piped(tools: Path, src: Path, pipe: list[list[str]], timeout: int, memory_mb
     return data, ""
 
 
+# Returns: A new, empty folder of this run's own in the temporary folder, named from ``prefix``.
+#   (Not tempfile.mkdtemp on Windows: from Python 3.12.4 it makes the folder with an access list
+#   for its owner alone, which Windows' sandbox, an AppContainer, cannot set; mkdtemp reads
+#   that refusal as a name already taken and tries its next name, ten thousand times.)
+def new_folder(prefix: str) -> Path:
+    import tempfile
+
+    if sys.platform != "win32":
+        return Path(tempfile.mkdtemp(prefix=prefix))
+    import secrets
+
+    for _ in range(100):
+        path = Path(tempfile.gettempdir()) / f"{prefix}{secrets.token_hex(6)}"
+        try:
+            path.mkdir()
+        except FileExistsError:
+            continue
+        return path
+    raise FileExistsError(f"no free name for a {prefix}* folder")
+
+
 # Returns: (the DOT that converter ``converter`` (beside dot) makes from source ``src``, "") or
 #   (None, why not): the converter reads the graph file (GraphML, GML, GXL or Matrix Market) and
 #   writes DOT to its standard output, with ``env`` (runtime_env's; None: this one).
 def convert(tools: Path, src: Path, converter: str, timeout: int, memory_mb: int,
             env: dict | None = None):
+    program = converter + (".exe" if sys.platform == "win32" else "")
     try:
-        done = subprocess.run([str(tools / converter), str(src)], cwd=str(src.parent),
-                              capture_output=True, text=True, timeout=timeout + 30,
-                              check=False, env=env, preexec_fn=_limits(memory_mb, timeout))
+        done = subprocess.run([str(tools / program), str(src)], cwd=str(src.parent),
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout + 30, check=False, env=env,
+                              **_limits(memory_mb, timeout))
     except subprocess.TimeoutExpired:
         return None, f"{converter} did not finish within {timeout} s"
     except OSError as exc:
@@ -250,15 +282,13 @@ def main(argv: list[str] | None = None) -> int:
         env = runtime_env(args.dot, args.libs, args.timeout, args.memory_mb) if rels else None
     except RuntimeError as exc:
         setup = str(exc)
-    import tempfile
-
     tools = Path(args.dot).parent
     # A source that is not DOT is turned into DOT first by its converter (graphml2gv and the
     # rest), into a folder of this run's; a DOT source is drawn where it is, so a graph's own
     # relative references (an image= attribute) still resolve. The tools pipe (if any) and the
     # kept piped graph go in another.
-    source_root = Path(tempfile.mkdtemp(prefix="haskap-gvin-"))
-    piped_root = Path(tempfile.mkdtemp(prefix="haskap-piped-"))
+    source_root = new_folder("haskap-gvin-")
+    piped_root = new_folder("haskap-piped-")
     rows = []
     for rel in rels:
         if setup:

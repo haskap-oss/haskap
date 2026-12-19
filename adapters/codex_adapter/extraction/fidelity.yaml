@@ -11,6 +11,7 @@
 # custom: [{name, input}], items: [...], think, usage, fault: cut, fail: {code},
 # incomplete: reason} or {status: <HTTP error>, error: {...}}
 # (harness.extract.responses_standin). "$session" is the session a command left running.
+# A case whose commands are bash's has the same ones for PowerShell under ``windows``.
 schema: 1
 method: wire
 entry_point: change
@@ -30,6 +31,11 @@ cases:
              last_message: Both files are written.,
              arms: ["tool.dispatch:unified_exec", "apply_patch.result:applied",
                     "turn.next:final", "model.profile:direct"]}
+    windows:
+      script:
+        - exec: ['[IO.File]::WriteAllText("$PWD\a.txt", "hi`n"); "made"']
+        - custom: [{name: apply_patch, input: "*** Begin Patch\n*** Add File: b.txt\n+bee\n*** End Patch\n"}]
+        - say: Both files are written.
 
   - id: hook-blocks
     summary: Haskap's check refuses a command through the PreToolUse hook; it never runs.
@@ -51,6 +57,13 @@ cases:
       - say: Done.
     expect: {exit_status: completed,
              arms: ["exec.result:exited_nonzero", "exec.output:truncated", "exec.start:failed"]}
+    windows:
+      script:
+        - exec: ['"out"; Start-Sleep -Milliseconds 300; [Console]::Error.WriteLine("err"); exit 3']
+        - exec: ["1..30000"]
+        - calls: [{name: exec_command, arguments: {cmd: pwd, workdir: missing}}]
+        - calls: [{name: exec_command, arguments: {cmd: pwd, login: true}}]
+        - say: Done.
 
   - id: sessions
     summary: A command outlasts its yield and keeps running; write_stdin waits for it to end;
@@ -64,6 +77,13 @@ cases:
     expect: {exit_status: completed,
              arms: ["exec.result:running", "write_stdin.session:known",
                     "write_stdin.session:unknown", "tool.dispatch:write_stdin"]}
+    windows:
+      # (A command is waited on for ten seconds at least there.)
+      script:
+        - calls: [{name: exec_command, arguments: {cmd: "Start-Sleep 14; 'slept'", yield_time_ms: 250}}]
+        - calls: [{name: write_stdin, arguments: {session_id: $session, chars: "", yield_time_ms: 30000}}]
+        - calls: [{name: write_stdin, arguments: {session_id: 999, chars: "x"}}]
+        - say: Done.
 
   - id: bad-calls
     summary: A tool it does not have, a freeform tool it does not have, arguments that are not
@@ -312,6 +332,12 @@ cases:
       - say: Done.
     expect: {exit_status: completed, files: {a.txt: "hi\n", q.txt: "q\n"},
              arms: ["tool.dispatch:code_mode_exec", "code_mode.script:completed"]}
+    windows:
+      script:
+        - custom:
+            - name: exec
+              input: "const r = await tools.exec_command({cmd: \"[IO.File]::WriteAllText(\\\"$PWD/a.txt\\\", \\\"hi`n\\\"); 'made'\"});\ntext(r);\nconst p = await tools.apply_patch(\"*** Begin Patch\\n*** Add File: q.txt\\n+q\\n*** End Patch\\n\");\ntext(p);"
+        - say: Done.
 
   - id: code-mode-failures
     summary: Scripts that fail - a nested command the hook refuses, a thrown error, a nested
@@ -397,3 +423,12 @@ cases:
       - say: Done.
     expect: {exit_status: completed,
              arms: ["exec.start:escalation_rejected", "exec.start:unknown_environment"]}
+    windows:
+      script:
+        - calls: [{name: exec_command, arguments: {cmd: echo hi, sandbox_permissions: require_escalated,
+                                                   justification: why}}]
+        - calls: [{name: exec_command, arguments: {cmd: echo hi, environment_id: other}}]
+        - calls: [{name: exec_command, arguments: {cmd: "1..400", max_output_tokens: 50}}]
+        - calls: [{name: exec_command, arguments: {cmd: "echo %OS%", shell: cmd}}]
+        - calls: [{name: exec_command, arguments: {cmd: echo hi, tty: true}}]
+        - say: Done.

@@ -200,6 +200,14 @@ process's CPU and memory.
 
 ## This PC's Linux VM
 
+On Windows, **Settings → Machines** shows a different VM under the same name
+(`harness/machines/windows_vm.py`): it is not a machine to place steps on but, like the Mac's,
+where an entry that runs Linux containers runs (the run itself stays on Windows). It is a WSL 2
+distribution of Haskap's own where Windows has WSL 2, else Debian in QEMU emulated in software;
+no administrator is asked, and your own WSL distributions, Docker and `.wslconfig` are never
+touched. [Installing on Windows](../install/windows.md#linux-containers-this-pcs-linux-vm) says
+what it pins and how it is held to its limits.
+
 On a Linux PC with KVM, **Settings → Machines** offers a small Debian VM on this PC as a
 machine of its own (`harness/machines/kvm_vm.py`): set it up once, and steps placed on it run
 there as on a machine reached by SSH alone (no Incus): each in Haskap's bubblewrap sandbox, as

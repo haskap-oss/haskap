@@ -10,7 +10,8 @@
 #   An entry extracted through the wire (extraction.yaml ``method: wire``: Codex CLI, whose
 #   clone cannot be built here) has no clone or behaviour step: "capture" records the first
 #   request the original sends for each model (wire/<model>.json, which the spec is built
-#   from and checked against), and its fidelity suite compares the original with the
+#   from and checked against; on Windows wire/windows/<model>.json, which the spec's own part
+#   for Windows is built from), and its fidelity suite compares the original with the
 #   extracted spec request by request, measuring coverage on the original's traffic.
 # Used by: maintainers, when an entry's adapter is added or its pin moves. Never at run time.
 #
@@ -88,12 +89,13 @@ def _behaviour(cfg, c: clone.Clone, work: Path) -> bool:
 def _capture(cfg) -> bool:
     from harness.extract import declarations, wire
 
+    dest = cfg.folder / "wire" / ("windows" if sys.platform == "win32" else "")
+
     models = list(declarations.read_codex_models(
         cfg.entry.source_dir / "codex-rs" / "models-manager" / "models.json"))
     models.append(cfg.capture["fallback_model"])
-    got = wire.capture(cfg.entry.id, "change", cfg.capture.get("provider", "openai"), models,
-                       cfg.folder / "wire")
-    print(f"capture: {len(got)} first requests in {cfg.folder / 'wire'}")
+    got = wire.capture(cfg.entry.id, "change", cfg.capture.get("provider", "openai"), models, dest)
+    print(f"capture: {len(got)} first requests in {dest}")
     return len(got) == len(models)
 
 

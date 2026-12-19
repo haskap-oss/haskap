@@ -24,7 +24,6 @@
 
 from __future__ import annotations
 
-import os
 from datetime import datetime
 from pathlib import Path
 
@@ -36,11 +35,9 @@ STATES = ("running", "waiting", "paused", "ended", "interrupted")
 
 # Returns: True when process pid is alive on this computer.
 def _alive(pid) -> bool:
-    try:
-        os.kill(int(pid), 0)
-    except (OSError, ValueError, TypeError):
-        return False
-    return True
+    from harness.runtime import run_control
+
+    return run_control.pid_alive(pid)
 
 
 # Returns: One host run's listing: {"run_id", "state", "status" (host/status.json, {} when

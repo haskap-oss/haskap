@@ -104,11 +104,14 @@ pack:
       note: "Its Blender module (about 262 MB) is downloaded from PyPI the first time a run renders."
     - {name: robot-simulation, path: skills/robot-simulation, risk: R1}
     - {name: sendcutsend, path: skills/sendcutsend, risk: R1}
-  tools:
-    cad: venv/bin/cad
+  # Its `cad` command (venv/Scripts/cad.exe on Windows), and OrcaSlicer where it is pinned.
   platform_tools:
     linux-x64:
+      cad: venv/bin/cad
       orca-slicer: orca/OrcaSlicer.AppImage
+    darwin-x64: {cad: venv/bin/cad}
+    darwin-arm64: {cad: venv/bin/cad}
+    windows-x64: {cad: venv/Scripts/cad.exe}
   # print3d's `python scripts/orca_presets.py`: this environment's Python.
   python: venv
   mcp:
@@ -166,8 +169,11 @@ compute:
   # (harness.entries.remote); its display, when it needs one, is an Xvfb of its own there.
   machine: true
   # No Linux Arm wheel: lib3mf publishes one for Linux x86-64 (its macOS wheel is
-  # universal, so both Macs are served).
-  platforms: [linux-x64, darwin-x64, darwin-arm64]
+  # universal, so both Macs are served), and one for Windows x64, where every package of its
+  # universal lock has a wheel too (but kicad's, which its marker leaves out: the pcb skill's
+  # KiCad checks are Linux x86-64's and Apple silicon's). Its snapshots are drawn on a desktop
+  # of the run's own there (harness.runtime.display.WindowsDesktop).
+  platforms: [linux-x64, darwin-x64, darwin-arm64, windows-x64]
   gpu: none
   memory_mb: 4096
 # Delivered by its host's adapter, exactly as the host delivers them.

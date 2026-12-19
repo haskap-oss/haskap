@@ -63,12 +63,12 @@ def test_this_installations_own_places_and_the_persons_files_are_followed(tmp_pa
     monkeypatch.delenv("HASKAP_LAYOUT", raising=False)
     ticket = own / "tickets" / "0001-T-1.md"
     ticket.parent.mkdir(parents=True)
-    ticket.write_text("# T-1\n")
+    ticket.write_text("# T-1\n", encoding="utf-8")
     assert recorded_file(str(ticket)) == str(ticket)
     assert own_data.refusal(ticket) == ""
     person = tmp_path / "projects" / "app" / "TICKET.md"
     person.parent.mkdir(parents=True)
-    person.write_text("# T-2\n")
+    person.write_text("# T-2\n", encoding="utf-8")
     assert recorded_file(str(person)) == str(person)
     # And a copy in the active XDG layout's data root is its own too.
     monkeypatch.setenv("HASKAP_LAYOUT", "xdg")
@@ -95,7 +95,7 @@ def test_other_installations_are_recognised(tmp_path, make):
 def test_a_custom_root_is_recognised_by_its_marker(tmp_path):
     root = tmp_path / "their-haskap"
     root.mkdir()
-    (root / ".haskap-root.json").write_text("{}")
+    (root / ".haskap-root.json").write_text("{}", encoding="utf-8")
     assert own_data.other_installation(root / "runs" / "run-1" / "x") == str(root)
     assert own_data.other_installation(tmp_path / "no-marker" / "x") == ""
 

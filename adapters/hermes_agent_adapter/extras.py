@@ -42,7 +42,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -261,12 +260,12 @@ def wheel_for(p: dict, tags: list, source: bool = True) -> dict:
 
 
 # The build backend's hooks (PEP 517), run in a process of its own: argv is the build
-# environment, the backend ("module:object"), its backend-path (":"-joined, may be empty), the
+# environment, the backend ("module:object"), its backend-path (os.pathsep-joined, may be empty), the
 # hook ("requires" or "wheel") and the folder for the wheel. Prints its answer as JSON last.
 _HOOK = r"""
 import importlib, json, os, sys
 benv, backend, bpath, hook, out = sys.argv[1:6]
-sys.path[:0] = [benv] + [os.path.abspath(p) for p in bpath.split(":") if p]
+sys.path[:0] = [benv] + [os.path.abspath(p) for p in bpath.split(os.pathsep) if p]
 mod, _, obj = backend.partition(":")
 b = importlib.import_module(mod)
 for part in [x for x in obj.split(".") if x]:
@@ -324,7 +323,7 @@ def _build_system(src: Path) -> tuple[list[str], str, list[str]]:
 
 def _run_hook(python: str, benv: Path, src: Path, backend: str, bpath: list[str], hook: str,
               out: Path, env: dict):
-    proc = subprocess.run([python, "-I", "-c", _HOOK, str(benv), backend, ":".join(bpath), hook,
+    proc = subprocess.run([python, "-I", "-c", _HOOK, str(benv), backend, os.pathsep.join(bpath), hook,
                            str(out)], cwd=src, env=env, capture_output=True, text=True,
                           timeout=BUILD_TIMEOUT, check=False)
     tail = (proc.stdout + proc.stderr)[-1500:]
@@ -356,6 +355,8 @@ def _build_env(work: Path) -> dict:
     env.setdefault("CMAKE_POLICY_VERSION_MINIMUM", "3.5")
     env["TMPDIR"] = str(work)
     env["HOME"] = str(work)
+    if sys.platform == "win32":
+        env.update(TEMP=str(work), TMP=str(work), USERPROFILE=str(work))
     return env
 
 
@@ -491,15 +492,34 @@ def _unpack(whl: Path, layer: Path, site: Path, python: str) -> None:
                 dest.chmod(0o755)
 
 
+# Holds the layer's lock while the block runs, waiting for another run of it to let go. Its own:
+# this file runs in the jail, where Haskap's modules cannot be imported.
 @contextlib.contextmanager
 def _locked(layer: Path):
     layer.mkdir(parents=True, exist_ok=True)
-    with open(layer / ".lock", "a") as fh:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+    with open(layer / ".lock", "a+b") as fh:
+        if sys.platform == "win32":
+            import msvcrt
+
+            while True:
+                fh.seek(0)
+                try:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.2)
+        else:
+            import fcntl
+
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            if sys.platform == "win32":
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
 def _read(path: Path) -> list:
@@ -780,7 +800,7 @@ def listing(home: Path, lock_path: Path | None) -> dict:
 def toolchain_said() -> str:
     cc = os.environ.get("CC", "cc")
     own = [n for n in ("gcc", "g++", "cc", "c++", "clang", "cmake", "make")
-           if shutil.which(n, path="/usr/bin:/usr/local/bin:/bin")]
+           if sys.platform != "win32" and shutil.which(n, path="/usr/bin:/usr/local/bin:/bin")]
     return (f"Source builds use {cc}; the computer's own compilers are "
             + (f"visible here ({', '.join(own)})." if own else "hidden from this jail."))
 

@@ -75,7 +75,7 @@ của một host agent (Claude Code, Codex và các agent khác), mỗi lượt 
 và mỗi agent tách ra từ một mục đều chạy trong jail riêng, được khởi động bởi
 entry broker của lượt chạy (`harness/entries/broker.py`, `harness/runtime/jail.py`).
 Trên Linux, jail là bubblewrap; trên macOS là một chính sách Seatbelt mặc định từ chối mọi thứ; trên
-Windows (thử nghiệm, mặc định tắt) là một AppContainer trong một job object.
+Windows (thử nghiệm) là một AppContainer trong một job object.
 Các agent riêng của Haskap (planner và các khách mời của một cuộc trò chuyện) chạy
 client của gói trong một sandbox bubblewrap riêng, chỉ với các công cụ của Haskap.
 Nơi nào không tạo được jail, không có gì khởi động. Xem [Sandbox](#sandbox).
@@ -628,8 +628,8 @@ từ chối ở đó, hoặc chạy trong Linux VM tùy chọn. Apple đã ngừ
 `sandbox-exec`; Haskap kiểm tra nó lúc khởi động và từ chối chạy lệnh khi không có
 nó ([macos.md](../../install/macos.md)).
 
-Windows: thử nghiệm, mặc định tắt, và chưa được kiểm chứng trên một PC Windows
-thật ([windows.md](../../install/windows.md)).
+Windows: thử nghiệm; đã chạy trên một PC Windows 11 (x64), chưa chạy trên Windows 10
+hay Windows on Arm ([windows.md](../../install/windows.md)).
 
 Bị từ chối thay vì chạy với mức giới hạn yếu hơn:
 

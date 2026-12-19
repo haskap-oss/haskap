@@ -37,7 +37,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.runtime import private_json, toolchains
+from harness.runtime import file_lock, private_json, toolchains
 from harness.ui.words import catalog_text, tr
 from harness.voice import runtime
 
@@ -135,7 +135,7 @@ def installed(c: Choice) -> bool:
     if c.default:
         return runtime.find() is not None
     try:
-        return (home_dir(c) / toolchains.MARKER).read_text().strip() == digest(c)
+        return (home_dir(c) / toolchains.MARKER).read_text(encoding="utf-8").strip() == digest(c)
     except OSError:
         return False
 
@@ -159,7 +159,7 @@ def settings_file() -> Path:
 #   none or unreadable.
 def saved() -> dict:
     try:
-        raw = json.loads(settings_file().read_text())
+        raw = json.loads(settings_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return raw if isinstance(raw, dict) else {}
@@ -293,12 +293,12 @@ def install_choice(cid: str, progress=None) -> str:
         info = {"format": 1, "digest": digest(c), "id": c.id,
                 "model": {"name": c.name, "kind": c.kind, "licence": c.licence,
                           "source": c.source, "revision": c.revision}}
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
         heard = self_check(c, rt, home)
         info["check"] = {"heard": heard}
-        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(digest(c) + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        (home / toolchains.MARKER).write_text(digest(c) + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"{c.name} installed at {dest}; the check clip was heard as: {heard!r}"
 
@@ -472,10 +472,13 @@ def remove(cid: str) -> None:
                              name=c.name))
     with _LOCK:
         _INSTALLS.pop(cid, None)
+        running = list(_CHECKING.get(cid) or [])
+    for t in running:
+        t.join(timeout=120)
     root = toolchains.install_root()
     for home in root.glob(f"{PREFIX}{c.id}-*") if root.is_dir() else []:
         if home.is_dir() and home.parent == root:
-            shutil.rmtree(home)
+            file_lock.rmtree(home)
     with private_json.locked("voice.lock"):
         doc = saved()
         if doc.get("model") == cid:
@@ -489,6 +492,9 @@ def remove(cid: str) -> None:
 # Each model's file check before it is used: (id, each file's path, size and mtime) ->
 #   {"state": "checking" | "ok" | "bad", "error"}.
 _CHECKS: dict[tuple, dict] = {}
+# The file checks running now, by model id (remove waits for them: Windows deletes no file that
+#   is open).
+_CHECKING: dict[str, list[threading.Thread]] = {}
 # Where Settings shows the speech models (the page's address).
 SETTINGS_ADDRESS = "#settings/look/voice"
 
@@ -541,8 +547,14 @@ def _start_check(key: tuple, c: Choice, model: runtime.Model) -> None:
             why = tr("it could not be checked ({error})", error=exc)
         with _LOCK:
             _CHECKS[key] = {"state": "bad" if why else "ok", "error": why}
+            running = _CHECKING.get(c.id) or []
+            if threading.current_thread() in running:
+                running.remove(threading.current_thread())
 
-    threading.Thread(target=work, name=f"voice-check-{c.id}", daemon=True).start()
+    t = threading.Thread(target=work, name=f"voice-check-{c.id}", daemon=True)
+    with _LOCK:
+        _CHECKING.setdefault(c.id, []).append(t)
+        t.start()
 
 
 # Returns: Whether the microphone can listen now, for the mic and call buttons and Settings:

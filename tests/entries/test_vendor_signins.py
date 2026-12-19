@@ -11,7 +11,9 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
+import sys
 
 import pytest
 
@@ -29,7 +31,8 @@ def test_its_folder_is_private_and_a_secret_path():
 
     d = accounts.ensure("impeccable")
     assert d == accounts.folder("impeccable") and d.parent == accounts.root()
-    assert stat.S_IMODE(d.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(d.stat().st_mode) == 0o700
     assert accounts.root() in sandbox.secret_paths()
 
 
@@ -38,9 +41,9 @@ def test_signed_in_is_read_from_the_vendors_marker_only(tmp_path):
     assert not accounts.signed_in(a, tmp_path / "none")
     state = tmp_path / "account" / "0123456789abcdef" / "state.json"
     state.parent.mkdir(parents=True)
-    state.write_text(json.dumps({"signed_in": False}))
+    state.write_text(json.dumps({"signed_in": False}), encoding="utf-8")
     assert not accounts.signed_in(a, tmp_path)
-    state.write_text(json.dumps({"signed_in": True, "issuer": "https://api.impeccable.style"}))
+    state.write_text(json.dumps({"signed_in": True, "issuer": "https://api.impeccable.style"}), encoding="utf-8")
     assert accounts.signed_in(a, tmp_path)
 
 
@@ -58,7 +61,15 @@ def test_the_sign_in_is_the_vendors_own_command_and_the_card_shows_no_path(tmp_p
     assert not any(str(where) in str(v) or str(inst) in str(v) for v in card.values())
     assert accounts.blocker(_impeccable()) == ""
     got = accounts.launch(_impeccable(), "signin")
-    assert got["argv"] == [f"{inst}/bin/impeccable", "login"]
+    if sys.platform == "win32":
+        # A script, which Windows cannot start by its first line: started on the interpreter
+        # it names (as a pack's tools are there), whose folder the sign-in's sandbox reads.
+        from pathlib import Path
+
+        assert got["argv"][-2:] == [str(inst / "bin" / "impeccable"), "login"]
+        assert got["reads"] == [Path(got["argv"][0]).parent]
+    else:
+        assert got["argv"] == [f"{inst}/bin/impeccable", "login"] and got["reads"] == []
     assert got["env"] == {"IMPECCABLE_HOME": str(where), "IMPECCABLE_CREDENTIAL_STORE": "file"}
     assert accounts.launch(_impeccable(), "signout")["argv"][-1] == "logout"
     monkeypatch.setattr(install, "installed", lambda e: None)
@@ -71,24 +82,30 @@ def _req(tmp_path, monkeypatch):
     inst, ws, ptmp = tmp_path / "inst", tmp_path / "run" / "ws", tmp_path / "ptmp"
     for d in (ws, ptmp):
         d.mkdir(parents=True)
-    _standin_install(inst)
+    engine = _standin_install(inst)
+    program = "/bin/true"
+    if sys.platform == "win32":
+        # (The engine's name there, and a program in a place its host is given.)
+        engine.with_name("impeccable.exe").write_bytes(b"MZ")
+        program = str(ws / "host.exe")
+        (ws / "host.exe").write_bytes(b"MZ")
     (ptmp / "relay.sock").touch()
     monkeypatch.setattr(install, "installed", lambda e: inst)
     monkeypatch.setattr(install, "interpreter_root", lambda p: None)
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"])
     return b, {"op": "launch", "entry": "claude-code", "pack": "impeccable",
                "proxy_socket": "/tmp/relay.sock",
-               "plan": {"argv": ["/bin/true"], "env": {}, "chdir": str(ws), "ro": [],
+               "plan": {"argv": [program], "env": {}, "chdir": str(ws), "ro": [],
                         "rw": [str(ws)]}}
 
 
 def test_the_host_is_given_the_account_folder_read_write(tmp_path, monkeypatch):
     b, req = _req(tmp_path, monkeypatch)
-    cmd, env, _tok = b.command(req)
+    got = b._launch(req)
     where = str(accounts.folder("impeccable").resolve())
-    assert env["IMPECCABLE_HOME"] == where and env["IMPECCABLE_CREDENTIAL_STORE"] == "file"
-    i = cmd.index(where)
-    assert cmd[i - 1] == "--bind" and cmd[i + 1] == where
+    assert got.env["IMPECCABLE_HOME"] == where
+    assert got.env["IMPECCABLE_CREDENTIAL_STORE"] == "file"
+    assert ("--bind", where, where) in got.layout.mounts
     # A machine's run has no sign-in (it stays on this computer); its tools work signed out.
     got = b._launch(req, remote=True)
     assert "IMPECCABLE_HOME" not in got.env

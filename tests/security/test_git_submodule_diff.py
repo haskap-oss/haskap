@@ -30,18 +30,18 @@ def test_a_submodules_diff_driver_does_not_run(tmp_path):
     copy = tmp_path / "copy"
     copy.mkdir()
     _git(copy, "init", "-q")
-    (copy / "f.txt").write_text("x\n")
+    (copy / "f.txt").write_text("x\n", encoding="utf-8")
     _git(copy, "add", "f.txt")
     _git(copy, "commit", "-qm", "base")
     sub = copy / "sub"
     sub.mkdir()
     _git(sub, "init", "-q")
-    (sub / ".gitattributes").write_text("* diff=trap\n")
-    (sub / "g.txt").write_text("one\n")
+    (sub / ".gitattributes").write_text("* diff=trap\n", encoding="utf-8")
+    (sub / "g.txt").write_text("one\n", encoding="utf-8")
     _git(sub, "add", "-A")
     _git(sub, "commit", "-qm", "s1")
     first = _git(sub, "rev-parse", "HEAD")
-    (sub / "g.txt").write_text("two\n")
+    (sub / "g.txt").write_text("two\n", encoding="utf-8")
     _git(sub, "commit", "-qam", "s2")
     second = _git(sub, "rev-parse", "HEAD")
     marker = tmp_path / "DRIVER_RAN"

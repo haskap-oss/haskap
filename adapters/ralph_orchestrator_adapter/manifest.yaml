@@ -29,6 +29,10 @@ install:
   method: release
   # The project's own builds of v2.12.0 (static for Linux), each sha256 checked against
   # its published sha256.sum and per-file .sha256 when pinned.
+  # No Windows build: its release targets (Cargo.toml's workspace.metadata.dist) are Linux and
+  # macOS alone, "Windows excluded: Ralph requires Unix PTY and signal handling", and its
+  # source cannot be built for Windows either (ralph-adapters depends on nix, a Unix-only crate,
+  # on every platform, and its agents' executors use Unix process groups and signals).
   release:
     linux-x64:
       url: https://github.com/mikeyobrien/ralph-orchestrator/releases/download/v2.12.0/ralph-cli-x86_64-unknown-linux-musl.tar.xz

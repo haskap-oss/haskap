@@ -11,7 +11,7 @@
 #   harness.extract.executor's walk of the flow. Every prompt, tool schema, request field,
 #   output format and error text it uses is read from the spec; the tools themselves run as
 #   the spec names them: commands through bash as unified exec runs them (sessions, yield,
-#   output truncation), patches through the pinned binary's own apply_patch, hooks as the
+#   output truncation; on Windows PowerShell, as the pinned Codex runs them there), patches through the pinned binary's own apply_patch, hooks as the
 #   configured commands with the spec's payload, code-mode scripts through the pinned
 #   code-mode host (harness.extract.code_mode).
 # Used by: harness.extract.wire (fidelity), tests/extract/test_codex_extraction.py. A host
@@ -22,12 +22,11 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
-import pty
 import random
 import re
 import shutil
-import signal
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -43,6 +42,7 @@ from harness.extract.executor import (
     SpecError,
     _confine,
     _Failed,
+    _kill_group,
     confined_abi,
     confined_child,
 )
@@ -336,8 +336,38 @@ class _Process:
         self.done.set()
 
 
+# Where Codex looks for PowerShell when PATH has none (shell-command/src/shell_detect.rs).
+PWSH = r"C:\Program Files\PowerShell\7\pwsh.exe"
+POWERSHELL = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+# What Codex puts before every PowerShell command (shell-command/src/powershell.rs).
+UTF8_OUTPUT = "try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\n"
+
+
+# Returns: The program Codex runs as shell ``name``: a "powershell" is PowerShell 7 where it is
+#   installed, else Windows PowerShell (get_powershell_shell); any other as PATH has it by its
+#   file name, else as named.
+def shell_program(name: str) -> str:
+    if re.split(r"[\\/]", name)[-1].lower() in ("powershell", "pwsh"):
+        return (shutil.which("pwsh") or (PWSH if os.path.isfile(PWSH) else None)
+                or shutil.which("powershell") or POWERSHELL)
+    return shutil.which(os.path.basename(name)) or name
+
+
+# Returns: The command line that runs ``command`` in ``shell`` (Shell.derive_exec_args): a
+#   PowerShell's with UTF-8 output asked for first, cmd.exe's, or a POSIX shell's.
+def shell_argv(shell: str, command: str, login: bool) -> list[str]:
+    name = re.split(r"[\\/]", shell)[-1].lower().removesuffix(".exe")
+    if name in ("powershell", "pwsh"):
+        if not command.lstrip().startswith(UTF8_OUTPUT):
+            command = UTF8_OUTPUT + command
+        return [shell, *([] if login else ["-NoProfile"]), "-Command", command]
+    if name == "cmd":
+        return [shell, "/c", command]
+    return [shell, "-lc" if login else "-c", command]
+
+
 class UnifiedExec:
-    """Commands as Codex's unified exec runs them: ``shell -lc|-c cmd`` in its own session
+    """Commands as Codex's unified exec runs them: ``shell_argv`` in its own session
     (pipes, stdin closed, stderr joined to stdout; or a PTY), waited on up to the yield time;
     one still running is kept under a random session id for write_stdin."""
 
@@ -349,7 +379,14 @@ class UnifiedExec:
     def start(self, argv: list[str], cwd: str, tty: bool) -> _Process:
         # Each command in a Landlock domain of its own (confined), as the original's run through
         # its confined login shell.
-        if tty:
+        if tty and sys.platform == "win32":
+            from harness.runtime import windows_terminal
+
+            proc = windows_terminal.Program(argv, cwd=cwd, env=self.env)
+            p = _Process(proc, proc.shown, master=proc.typed)
+        elif tty:
+            import pty  # POSIX only; imported here so this module imports on Windows too
+
             master, slave = pty.openpty()
             proc = subprocess.Popen(argv, cwd=cwd, env=self.env, stdin=slave, stdout=slave,
                                     stderr=slave, start_new_session=True, close_fds=True,
@@ -387,8 +424,8 @@ class UnifiedExec:
     def close(self) -> None:
         for p in self.sessions.values():
             try:
-                os.killpg(p.proc.pid, signal.SIGKILL)
-            except OSError:
+                _kill_group(p.proc)
+            except (OSError, subprocess.SubprocessError):
                 pass
         self.sessions.clear()
 
@@ -420,7 +457,8 @@ class HookResult:
 
 
 # Runs the hooks of ``event`` whose matcher matches ``tool`` (or one of ``aliases``) with
-# ``payload`` on standard input, each as ``/bin/sh -c command``.
+# ``payload`` on standard input, each as ``/bin/sh -c command``, or on Windows as Codex runs one
+# in its session's shell, PowerShell ({python}: the Python this runs on).
 # Returns: The HookResult: blocked when one exits 2 with a reason on stderr.
 def run_hooks(hooks: list, event: str, tool: str, aliases: list, payload: dict, env: dict,
               cwd: str) -> HookResult:
@@ -433,10 +471,15 @@ def run_hooks(hooks: list, event: str, tool: str, aliases: list, payload: dict, 
             continue
         for h in group.get("hooks") or []:
             ran += 1
-            command = h["command"].replace("{adapters}", str(ADAPTERS))
+            command = h["command"]
+            for name, value in (("{adapters}", str(ADAPTERS)), ("{python}", sys.executable)):
+                command = command.replace(
+                    name, value.replace("'", "''") if sys.platform == "win32" else value)
+            argv = [shell_program("powershell"), "-NoProfile", "-Command", command] \
+                if sys.platform == "win32" else ["/bin/sh", "-c", command]
             try:
-                r = subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload),
-                                   capture_output=True, text=True, cwd=cwd, env=env,
+                r = subprocess.run(argv, input=json.dumps(payload),
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd, env=env,
                                    timeout=int(h.get("timeout") or 600), check=False,
                                    preexec_fn=confined_child())
             except subprocess.TimeoutExpired:
@@ -450,11 +493,21 @@ def run_hooks(hooks: list, event: str, tool: str, aliases: list, payload: dict, 
 # --- the executor ---------------------------------------------------------------------------
 
 # Returns: The host's IANA time zone as Codex reads it (TZ when it names one, else the zone
-#   /etc/localtime links to), or "UTC".
+#   /etc/localtime links to; on Windows the one its own ICU gives), or "UTC".
 def local_timezone() -> str:
     tz = os.environ.get("TZ", "").lstrip(":")
     if "/" in tz and not tz.startswith("/"):
         return tz
+    if sys.platform == "win32":
+        import ctypes
+
+        name, error = ctypes.create_unicode_buffer(128), ctypes.c_int()
+        try:
+            length = ctypes.WinDLL("icu.dll").ucal_getDefaultTimeZone(name, len(name),
+                                                                      ctypes.byref(error))
+        except (OSError, AttributeError):
+            return "UTC"
+        return name.value if length > 0 and error.value <= 0 else "UTC"
     try:
         target = os.path.realpath("/etc/localtime")
     except OSError:
@@ -648,7 +701,9 @@ class ResponsesExecutor(Executor):
         # As Haskap's confined shell says, in the original's, which Landlock ABI confines it.
         env[_confine().CONFINED_ENV] = str(confined_abi())
         self.command_env = env
-        self.exec = UnifiedExec(self.settings["shell_program"], env, env["HOME"])
+        shell = self.settings["shell_program"]
+        self.exec = UnifiedExec(shell_program(shell) if sys.platform == "win32" else shell,
+                                env, env["HOME"])
 
     # Op: the first input items, from the profile's context.
     def _op_init_context(self, node, h) -> None:
@@ -876,11 +931,12 @@ class ResponsesExecutor(Executor):
             self._record([("exec.start", "failed")])
             raise _ToolFailed(rt["spawn_failed"])
         login = args["login"] if args.get("login") is not None else rt["login_by_default"]
-        shell = self.settings["shell_program"]
-        if args.get("shell"):
-            shell = shutil.which(os.path.basename(args["shell"])) or args["shell"]
-        argv = [shell, "-lc" if login else "-c", args["cmd"]]
-        yield_ms = min(max(int(args["yield_time_ms"]), rt["min_yield_ms"]), rt["max_yield_ms"])
+        if login and rt.get("login_refused"):
+            raise _ToolFailed(rt["login_refused"])
+        shell = shell_program(args["shell"]) if args.get("shell") else self.exec.shell
+        argv = shell_argv(shell, args["cmd"], login)
+        yield_ms = min(max(int(args["yield_time_ms"]), rt["min_command_yield_ms"]),
+                       rt["max_yield_ms"])
         t0 = time.monotonic()
         p = self.exec.start(argv, cwd, bool(args.get("tty")))
         out, code = self.exec.collect(p, yield_ms)
@@ -983,7 +1039,7 @@ class ResponsesExecutor(Executor):
         if not program:
             raise SpecError("apply_patch needs the pinned binary (apply_patch_program)")
         r = subprocess.run([program, self.meta["tools_runtime"]["apply_patch"]["argv1"], patch],
-                           cwd=cwd, capture_output=True, text=True, check=False, timeout=120,
+                           cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=120,
                            env=self.command_env, preexec_fn=confined_child())
         if r.returncode == 0:
             return True, r.stdout

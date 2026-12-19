@@ -21,10 +21,12 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
 from adapters._shared import model_env, project_deps, scanner, source_metadata
+from adapters._shared.jail_path import jail_path
 from adapters._shared.project_copy import copy_project
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -82,11 +84,13 @@ def seconds(ctx) -> int:
 class _Runner:
 
     def prepare(self, ctx):
+        from harness.entries import install
+
         project = copy_project(ctx.workspace, ctx.scratch / "project")
         names = modules(ctx, project)
         if not names:
             raise ValueError("it found no Python module to write tests for")
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        python = install.venv_python(ctx.install_dir / "venv")
         options = scanner.task_options(ctx, "pynguin", REFUSED)
         # The project's own dependencies, for Pynguin's Python (its modules import them).
         deps = project_deps.install(ctx, python, project)
@@ -99,9 +103,9 @@ class _Runner:
         home.mkdir(parents=True, exist_ok=True)
         env = {"HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
                "NO_COLOR": "1", "TERM": "dumb", "PYTHONDONTWRITEBYTECODE": "1",
-               "PYTHONPATH": ":".join([str(SHIM), str(ctx.entry.source_dir / "src"),
-                                       str(meta), str(code)]),
-               "PATH": f"{python.parent}:/usr/bin:/bin", "PYNGUIN_DANGER_AWARE": "1",
+               "PYTHONPATH": os.pathsep.join([str(SHIM), str(ctx.entry.source_dir / "src"),
+                                              str(meta), str(code)]),
+               "PATH": jail_path(python.parent), "PYNGUIN_DANGER_AWARE": "1",
                "HASKAP_PYNGUIN_OPTIONS": json.dumps(options)}
         env.update(project_deps.env(deps, env["PYTHONPATH"]))
         if ctx.entry_point.id == WITH_MODEL:
@@ -109,8 +113,6 @@ class _Runner:
                 raise ValueError("its model-assisted mode needs the run's model")
             env.update(model_env.for_manifest(ctx))
             env["HASKAP_PYNGUIN_MODEL"] = ctx.model.split("/", 1)[-1]
-        from harness.entries import install
-
         root = install.interpreter_root(ctx.install_dir)
         argv = [str(python), "-m", "haskap_pynguin", str(code), str(ctx.workspace),
                 str(ctx.outputs_dir), str(seconds(ctx)), *names]

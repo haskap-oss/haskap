@@ -12,8 +12,13 @@ from pathlib import Path
 
 
 # Returns: {"TIKTOKEN_CACHE_DIR": LiteLLM's bundled tokenizer folder} for the installation
-#   at ``install_dir``, or {} when it has no LiteLLM.
+#   at ``install_dir``, or {} when it has no LiteLLM. Its environment's site-packages is where
+#   each platform puts it (install.venv_site_packages: lib/python3.*/site-packages, on Windows
+#   Lib\site-packages).
 def tiktoken_env(install_dir: Path) -> dict[str, str]:
-    found = sorted((Path(install_dir) / "venv" / "lib").glob(
-        "python3*/site-packages/litellm/litellm_core_utils/tokenizers"))
+    from harness.entries import install
+
+    found = [p / "litellm" / "litellm_core_utils" / "tokenizers"
+             for p in install.venv_site_packages(Path(install_dir) / "venv")]
+    found = [p for p in found if p.is_dir()]
     return {"TIKTOKEN_CACHE_DIR": str(found[0])} if found else {}

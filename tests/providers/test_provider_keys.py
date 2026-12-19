@@ -69,8 +69,10 @@ def test_a_saved_key_is_private_masked_and_never_returned(here):
     _no_secret(st, GOOD)
     _no_secret([pk.status(p) for p in pk.PROVIDERS], GOOD)
     f = provider_keys_path()
-    assert stat.S_IMODE(f.stat().st_mode) == 0o600
-    assert stat.S_IMODE(f.parent.stat().st_mode) == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(f.parent.stat().st_mode) == 0o700
     assert not str(f).startswith(str(Path(__file__).resolve().parents[2])), "outside the checkout"
 
 

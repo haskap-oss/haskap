@@ -44,7 +44,7 @@ Google Chrome は Google の apt リポジトリから入手し、その署名�
 
 **すべてのエージェントとカタログエントリーはジェイルの中で実行されます。**
 各カタログエントリー、ホストエージェント（Claude Code、Codex など）の各ターン、保存済みエージェントの各ターン、エントリーから抽出された各エージェントは、実行のエントリーブローカーが起動する専用のジェイルの中で実行されます（`harness/entries/broker.py`、`harness/runtime/jail.py`）。
-Linux ではジェイルは bubblewrap、macOS ではデフォルト拒否の Seatbelt ポリシー、Windows（試験的、デフォルトでオフ）ではジョブオブジェクト内の AppContainer です。
+Linux ではジェイルは bubblewrap、macOS ではデフォルト拒否の Seatbelt ポリシー、Windows（試験的）ではジョブオブジェクト内の AppContainer です。
 Haskap 自身のエージェント（プランナーと会話のゲスト）は、プランのクライアントを専用の bubblewrap サンドボックスの中で、Haskap のツールだけを持たせて実行します。
 ジェイルを作れない場合は、何も起動しません。
 [サンドボックス](#サンドボックス) を参照してください。
@@ -431,7 +431,7 @@ macOS（Mac アプリ、アルファ版）: ジェイルは Seatbelt ポリシ�
 macOS にはネットワーク名前空間がなく、プロセスが起動する各プログラムのチェックもないので、それらのいずれか、ディスプレイ、コンテナー、GPU、公開 Web、インターセプトを必要とするエントリーは、そこでは拒否されるか、オプションの Linux VM の中で実行されます。
 Apple は `sandbox-exec` を非推奨にしています。Haskap は起動時にそれをテストし、それがなければコマンドの実行を拒否します（[macos.md](../../install/macos.md)）。
 
-Windows: 試験的で、デフォルトでオフであり、まだ実際の Windows PC では検証されていません（[windows.md](../../install/windows.md)）。
+Windows: 試験的です。Windows 11 PC（x64）で実行済みですが、Windows 10 や Windows on Arm ではまだ実行していません（[windows.md](../../install/windows.md)）。
 
 弱い閉じ込めで実行するのではなく、拒否されるもの:
 

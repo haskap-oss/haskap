@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 from adapters._shared import grant_env, model_env
@@ -229,11 +230,11 @@ class _Runner:
         # Its optional Weights & Biases logging, only once the person has connected their W&B
         # account (its key given to the run's environment, never logged; the run logs its
         # generations, scores and best programs to their W&B account).
-        from harness.entries import accounts
+        from harness.entries import accounts, install
 
         saved = accounts.env_for(ctx.entry.manifest)
         wandb_key = saved.get("WANDB_API_KEY", "")
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        python = install.venv_python(ctx.install_dir / "venv")
         argv = (str(python), "-I", str(SHIM), "--python", str(python),
                 "--source", str(ctx.entry.source_dir), "--task-text", str(given),
                 "--task-dir", str(folder), "--work", str(ctx.scratch / "shinka"),
@@ -265,10 +266,12 @@ class _Runner:
             # ShinkaEvolve logs to their own W&B account (harness.entries.accounts.env_for).
             **(wandb_env(ctx, saved) if wandb_key else {"WANDB_MODE": "disabled"}),
         }
+        if sys.platform == "win32":
+            # Its log and its evaluations' logs are UTF-8 (its rich output), not the code page
+            # Windows would give a file.
+            env["PYTHONUTF8"] = "1"
         ro = [ctx.install_dir, ctx.entry.source_dir, HERE / "shim", grant_env.SHARED,
               *((folder,) if folder != ctx.workspace else ())]
-        from harness.entries import install
-
         interpreter = install.interpreter_root(ctx.install_dir)
         if interpreter:
             ro.append(interpreter)
@@ -287,7 +290,7 @@ class _Runner:
         except ValueError:
             root = homes.home(ctx.entry.id) / RESULTS
         root.mkdir(parents=True, exist_ok=True)
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        python = install.venv_python(ctx.install_dir / "venv")
         interpreter = install.interpreter_root(ctx.install_dir)
         env = {"HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
                "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",

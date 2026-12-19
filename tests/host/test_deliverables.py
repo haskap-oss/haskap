@@ -87,7 +87,7 @@ def test_by_entry_in_workflow_order_with_sets_versions_and_verdicts(tmp_path, mo
     assert report["view"] == "document" and report["renderable"]
     assert (report["entry_name"], report["check_words"]) == ("Researcher", "Checks passed")
     assert [e["version"] for e in report["earlier"]] == [1]
-    assert (w.run_dir / report["items"][0]["path"]).read_text().startswith("# Round 2")
+    assert (w.run_dir / report["items"][0]["path"]).read_text(encoding="utf-8").startswith("# Round 2")
     set_ = sprites["deliverables"][0]
     assert set_["set"] and set_["progress"] == {"made": 3, "expected": None}
     assert [i["name"] for i in set_["items"]] == ["sprite-0.png", "sprite-1.png", "sprite-2.png"]
@@ -118,7 +118,7 @@ def test_a_code_change_and_a_step_still_running(tmp_path, monkeypatch):
     rows += [{"ts": f"2026-11-18T10:00:0{i + 1}+00:00", "event": "adapter_signal",
               "state": "sprites", "entry_id": "artist", "signal": "file",
               "path": f"outputs/bat-{i}.png", "change": "added", "size": 400} for i in range(8)]
-    (run_dir / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (run_dir / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     live = dv.of_run(run_dir)["groups"][0]
     d = live["deliverables"][0]
     assert live["state"] == "working" and d["in_progress"] and d["set"]
@@ -140,7 +140,7 @@ def test_a_code_change_is_shown_as_its_diff_from_the_runs_records(tmp_path, monk
     host = w.run_dir / graph.HOST_DIR
     graph.write_json(host / "run.json", {"base": w.base})
     # The person's repository changes after the run: what is shown is the run's copy.
-    (w.repo / "app.py").write_text("print('changed by the person')\n")
+    (w.repo / "app.py").write_text("print('changed by the person')\n", encoding="utf-8")
     got = dv.change_of(w.run_dir)
     assert got["source"] == "working_copy" and "not checked yet" in got["source_words"]
     by = {f["path"]: f for f in got["files"]}
@@ -164,7 +164,7 @@ def test_a_code_change_is_shown_as_its_diff_from_the_runs_records(tmp_path, monk
         "diff --git a/old.txt b/old.txt\ndeleted file mode 100644\n--- a/old.txt\n+++ /dev/null\n"
         "@@ -1 +0,0 @@\n-gone\n\\ No newline at end of file\n"
         "diff --git a/logo.png b/logo.png\nnew file mode 100644\n"
-        "Binary files /dev/null and b/logo.png differ\n")
+        "Binary files /dev/null and b/logo.png differ\n", encoding="utf-8")
     graph.write_json(host / "candidate.json", {"folder": str(folder)})
     got = dv.change_of(w.run_dir)
     assert got["source"] == "candidate" and (got["added"], got["removed"]) == (1, 2)

@@ -44,7 +44,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from harness.runtime import memory_limit, podman_one_id, toolchains
+from harness.runtime import file_lock, memory_limit, podman_one_id, toolchains
 
 # The port the way out is served on inside the daemon's network namespace.
 PROXY_PORT = 3128
@@ -324,7 +324,7 @@ class PodmanEngine:
                            env={"PATH": "/usr/bin:/bin", **memory_limit.bus_env()})
         _rmtree(self.work / "runroot")
         _rmtree(self.work / "libpod")
-        shutil.rmtree(self._dir, ignore_errors=True)
+        file_lock.rmtree(self._dir, ignore_errors=True)
         self.emit({"event": "adapter_control", "control": "container_daemon_stopped"})
 
 

@@ -25,6 +25,11 @@
 #     linux-arm64=aarch64-manylinux_2_28.lock
 #   On Linux arm64 Demucs' sphn, which publishes no aarch64 wheel, is kept out of the wheel lock
 #   (overrides.txt) and built from its source at install (sphn-builds.txt).
+#   Windows x64's lock is compiled the same way with --python-platform x86_64-pc-windows-msvc
+#   into win.lock (its sphn the wheel sphn publishes for Windows), then added onto it, every
+#   other platform's pins left as they are:
+#   python scripts/merge_locks.py --onto requirements.lock -o requirements.lock \
+#     windows-x64=win.lock
 # Used by: maintainers, when the pin moves.
 librosa>=0.11,<2
 numpy>=2.1,<3
@@ -55,7 +60,7 @@ qwen-asr==0.0.6
 silero-vad>=6.2.3,<6.3
 transformers>=4.57.6,<5
 huggingface-hub>=0.36.2,<1
-# PyTorch 2.8.0 as the PyTorch project's own CPU-only builds, for x86-64 and for arm64 (its
+# PyTorch 2.8.0 as the PyTorch project's own CPU-only builds, for x86-64, arm64 and Windows (its
 # arm64 torchaudio and torchvision builds are the CPU-only ones without the +cpu name).
 torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.8.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
 torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.8.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
@@ -63,6 +68,9 @@ torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.8.0%2Bcpu-cp31
 torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.8.0-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
 torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.23.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
 torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.23.0-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.8.0%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == "win32"
+torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.8.0%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == "win32"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.23.0%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == "win32"
 syllables>=1.1.5,<2
 pypinyin>=0.55,<1
 xmltodict>=1.0.4,<2

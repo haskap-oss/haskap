@@ -71,7 +71,7 @@ def mmdc_words(text: str, root: Path) -> str:
     picked = lines[at:at + 4] if at is not None else lines[-3:]
     # Node's stack trace lines say nothing a person can act on.
     picked = [ln.strip() for ln in picked if not ln.lstrip().startswith("at ")]
-    return "; ".join(picked).replace(str(root) + "/", "")[:2000]
+    return "; ".join(picked).replace(str(root) + os.sep, "").replace(str(root) + "/", "")[:2000]
 
 
 # Returns: The name each source's files take under the diagrams folder: its path without
@@ -83,18 +83,25 @@ def names_for(rels: list[str]) -> dict[str, str]:
 
 
 # Runs ``argv`` in ``cwd`` in a process group of its own, which is ended when it exits or
-# after ``timeout`` seconds (the browser it started goes with it).
+# after ``timeout`` seconds (the browser it started goes with it). On Windows, which has no
+# process groups to signal, mmdc alone is ended after the time limit (Puppeteer closes its
+# browser when mmdc ends; one left behind is ended with the run's job).
 # Returns: (its exit code, None after the time limit; its output and errors).
 def run_group(argv: list[str], cwd: Path, timeout: int) -> tuple[int | None, str]:
+    windows = sys.platform == "win32"
     proc = subprocess.Popen(argv, cwd=str(cwd), stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                            stderr=subprocess.STDOUT, text=True, start_new_session=not windows)
     try:
         text, _ = proc.communicate(timeout=timeout)
         code: int | None = proc.returncode
     except subprocess.TimeoutExpired:
         code = None
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
+        if windows:
+            if code is None:
+                proc.kill()
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
     if code is None:

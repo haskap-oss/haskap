@@ -13,7 +13,8 @@ wherever the skill names `.agents/skills/impeccable/...` or `reference/...`, rea
 
 - **Its engine is installed: use every command.** Wherever the skill runs
   `.agents/skills/impeccable/scripts/impeccable <command>`, run
-  `{source}/.agents/skills/impeccable/scripts/impeccable <command>`. The launcher runs the
+  `{source}/.agents/skills/impeccable/scripts/impeccable <command>` (on Windows its own
+  Windows launcher, `scripts/impeccable.cmd <command>`). The launcher runs the
   engine Haskap installed for this pinned version (its own `IMPECCABLE_BIN` setting), so it
   downloads nothing; `impeccable` on your PATH is the same engine. Run the skill's setup with
   `context` first, as it says, and follow its normal path, not its "Launcher unavailable" one.

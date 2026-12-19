@@ -11,9 +11,12 @@
 #   pinned source (models-manager/models.json, models-manager/prompt.md, the permissions,
 #   collaboration-mode and compaction templates: harness.extract.declarations), the request
 #   the pinned binary sends for each model (wire/<model>.json, captured by
-#   `scripts/extract_entry.py codex capture` through harness.extract.wire), and the code of
+#   `scripts/extract_entry.py codex capture` through harness.extract.wire; on Windows
+#   wire/windows/<model>.json, its tools described for PowerShell), and the code of
 #   the pinned source for the loop's rules and texts (each one checked to still be there).
-#   Building fails when the source and the wire disagree.
+#   Building fails when the source and the wire disagree. The document is Codex's on Linux
+#   and macOS; metadata.haskap.windows holds what is different on Windows (agentspec.
+#   for_system), from the same builder over the Windows wire and the source's Windows rules.
 # Used by: scripts/extract_entry.py (loaded from this file; ``build(entry)``), tests/extract.
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ from harness.extract import declarations
 FLOW_ID = "codex.change"
 HERE = Path(__file__).resolve().parent
 WIRE = HERE / "wire"
+WINDOWS_WIRE = WIRE / "windows"
 FALLBACK_SLUG = "gpt-5.4"  # captured as the model the catalogue does not know
 CAPTURE_TASK = "HX_CAPTURE_TASK: say done."
 
@@ -179,7 +183,7 @@ def nested_tools(description: str) -> list[dict]:
 
 
 # Returns: the ServerTool component of a captured tool schema.
-def _tool_component(tid: str, schema: dict, src: Path) -> dict:
+def _tool_component(tid: str, schema: dict, src: Path, windows: bool) -> dict:
     name = schema["name"]
     params = schema.get("parameters") or {}
     inputs = [spec.prop(k, str(v.get("type") or "string"), str(v.get("description") or ""))
@@ -190,7 +194,9 @@ def _tool_component(tid: str, schema: dict, src: Path) -> dict:
     h = {"wire_schema": schema, "implementation": _IMPL.get(name, "unknown"),
          "argument_fields": _FIELDS.get(name)}
     if name == "exec_command":
-        h["runs"] = ("a login bash (-lc unless login=false) in its own session, in cwd (or "
+        h["runs"] = (("PowerShell (-NoProfile -Command, UTF-8 output asked for first)" if windows
+                      else "a login bash (-lc unless login=false)")
+                     + " in its own session, in cwd (or "
                      "workdir under it), with unified exec's environment; pipes with stdin "
                      "closed, stdout and stderr merged as their output arrives (writes made "
                      "at the same moment come in no fixed order), or a PTY when tty is true; "
@@ -230,20 +236,49 @@ def _tool_component(tid: str, schema: dict, src: Path) -> dict:
                           haskap=h, inputs=inputs, outputs=[spec.prop("output", "string")])
 
 
+# Returns: What unified exec does only on Windows, under the adapter's settings there (runner.py
+#   WINDOWS_SETTINGS: no login shell), each rule checked to be in the source.
+def _windows_rules(src: Path) -> dict:
+    refused = "login shell is disabled by config; omit `login` or set it to false."
+    return {
+        "login_refused": refused,
+        "windows_sources": [
+            _require(src, "core/src/tools/handlers/unified_exec.rs", refused,
+                     "None => allow_login_shell,"),
+            _require(src, "core/src/unified_exec/mod.rs",
+                     "WINDOWS_INITIAL_EXEC_YIELD_TIME_FLOOR_MS: u64 = 10_000"),
+            _require(src, "core/src/shell.rs", 'args.push("-NoProfile".to_string());'),
+            _require(src, "shell-command/src/powershell.rs",
+                     "try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}"),
+            _require(src, "shell-command/src/shell_detect.rs",
+                     r'C:\Program Files\PowerShell\7\pwsh.exe')]}
+
+
 # --- the document ---------------------------------------------------------------------------
 
+# Returns: The agent's document, with its differences on Windows.
+# Errors: SpecBuildError when the source and either wire disagree.
 def build(entry) -> dict:
+    doc = _document(entry, WIRE, windows=False)
+    doc["metadata"]["haskap"]["windows"] = spec.differences(
+        doc, _document(entry, WINDOWS_WIRE, windows=True))
+    return doc
+
+
+# Returns: The agent's document on one system, from the requests captured there (``wire``).
+def _document(entry, wire: Path, *, windows: bool) -> dict:
     root = Path(entry.source_dir)
     src = root / "codex-rs"
     m = entry.manifest
     catalogue = declarations.read_codex_models(src / "models-manager" / "models.json")
     fallback_prompt = (src / "models-manager" / "prompt.md").read_text(encoding="utf-8")
     records = {p.stem: json.loads(p.read_text(encoding="utf-8"))
-               for p in sorted(WIRE.glob("*.json"))}
+               for p in sorted(wire.glob("*.json"))}
     missing = sorted(set(catalogue) - set(records))
     if missing or FALLBACK_SLUG not in records:
-        raise SpecBuildError(f"no capture for {missing or [FALLBACK_SLUG]}: run "
-                             "`scripts/extract_entry.py codex capture`")
+        raise SpecBuildError(f"no capture for {missing or [FALLBACK_SLUG]} in {wire}: run "
+                             "`scripts/extract_entry.py codex capture`"
+                             + (" on Windows" if windows else ""))
     templates: dict[str, str] = {}
     tool_ids: dict[str, str] = {}
     tools: list[dict] = []
@@ -260,7 +295,7 @@ def build(entry) -> dict:
             n = sum(1 for t in tools if t["name"] == base)
             tid = base if n == 0 else f"{base}.{n + 1}"
             tool_ids[key] = tid
-            tools.append(_tool_component(tid, schema, src))
+            tools.append(_tool_component(tid, schema, src, windows))
         return tool_ids[key]
 
     for slug in [*catalogue, FALLBACK_SLUG]:
@@ -308,7 +343,7 @@ def build(entry) -> dict:
             "context_window": info.context_window if info else 272000,
             "auto_compact_token_limit": (info.context_window if info else 272000) * 9 // 10,
             "truncation_tokens": (info.truncation_tokens if info else 10000),
-            "captured": f"wire/{slug}.json",
+            "captured": f"{wire.relative_to(HERE).as_posix()}/{slug}.json",
         }
     # Method 1 against method 2: the permissions text in the first developer message.
     perm = (src / "prompts/templates/permissions/sandbox_mode/danger_full_access.md").read_text(
@@ -432,29 +467,34 @@ def build(entry) -> dict:
     # without_subagents: agents.enabled=false, as an orchestrator's agent runs it).
     for needed in ('"^Bash$"', "HOOK_TIMEOUT = 120", "danger-full-access",
                    "approval_policy=\"never\"", "def without_subagents",
-                   "command_env_exclude(),"):
+                   "command_env_exclude(),",
+                   'WINDOWS_SETTINGS = ("allow_login_shell=false",)'):
         if needed not in runner_text:
             raise SpecBuildError(f"runner.py no longer sets {needed}")
     # The commands' environment as Codex builds it under the adapter's settings
     # (codex-rs/protocol/src/shell_environment.rs create_env): every variable the process has
     # (inherit "all"), its default *KEY*/*SECRET*/*TOKEN* exclusion not applied (the policy's
     # ignore_default_excludes defaults to true: config/src/shell_environment_policy.rs), and
-    # the adapter's exclude (runner.py COMMAND_ENV_EXCLUDE: the grant's variable) left out.
+    # the adapter's exclude (runner.py COMMAND_ENV_EXCLUDE: the grant's variable) left out. (What
+    # it adds there on Windows the extracted agent's own program leaves out itself:
+    # harness/host/extracted_injail.py.)
     from adapters.codex_adapter import runner as codex_runner
+    from harness.subscription import search_gate_check
 
     env_policy = {"inherit": "all", "ignore_default_excludes": True,
                   "default_excludes": ["*KEY*", "*SECRET*", "*TOKEN*"],
-                  "exclude": list(codex_runner.COMMAND_ENV_EXCLUDE),
+                  "exclude": [codex_runner.KEY_ENV],
                   "sources": [_require(src, "config/src/shell_environment_policy.rs",
                                        "toml.ignore_default_excludes.unwrap_or(true)",
                                        "EnvironmentVariablePattern::new_case_insensitive"),
                               _require(src, "protocol/src/shell_environment.rs",
                                        'new_case_insensitive("*KEY*")',
                                        "Step 3 - Apply custom excludes.")]}
+    hook_argv = ["{python}", "-I", f"{shared}/pretooluse_hook.py", shared]
     hook = {"event": "PreToolUse", "matcher": "^Bash$",
             "hooks": [{"type": "command", "timeout": 120,
-                       "command": f"/usr/bin/python3 -I {shlex.quote(f'{shared}/pretooluse_hook.py')} "
-                                  f"{shlex.quote(str(shared))}"}]}
+                       "command": (search_gate_check.powershell_command(hook_argv) if windows
+                                   else shlex.join(["/usr/bin/python3", *hook_argv[1:]]))}]}
 
     settings = {
         "model": {"type": "string", "default": "gpt-5.5", "set_by": "the workflow (-m)",
@@ -465,9 +505,12 @@ def build(entry) -> dict:
                            "set_by": "the adapter (the provider/ prefix is dropped)"},
         "cwd": {"type": "string", "default": "", "set_by": "the run (-C, the workspace)"},
         "codex_home": {"type": "string", "default": "", "set_by": "the adapter (CODEX_HOME)"},
-        "shell_program": {"type": "string", "default": "/bin/bash",
-                          "set_by": "the user's shell (bash in its jail)"},
-        "shell_name": {"type": "string", "default": "bash", "set_by": "the user's shell"},
+        "shell_program": {"type": "string",
+                          "default": "powershell" if windows else "/bin/bash",
+                          "set_by": "the user's shell (bash in its jail; on Windows PowerShell, "
+                                    "found as Codex finds it)"},
+        "shell_name": {"type": "string", "default": "powershell" if windows else "bash",
+                       "set_by": "the user's shell"},
         "timezone": {"type": "string", "default": "", "set_by": "the host (IANA name)"},
         "current_date": {"type": "string", "default": "", "set_by": "the host's clock"},
         "hooks": {"type": "array", "default": [hook], "set_by": "the adapter (-c hooks...)"},
@@ -605,7 +648,9 @@ def build(entry) -> dict:
     tools_runtime = {
         "unified_exec": {
             "env": exec_env, "env_policy": env_policy,
-            "login_by_default": True, "min_yield_ms": 250,
+            "login_by_default": not windows,
+            # (An answer to write_stdin waits from the same least time on every system.)
+            "min_yield_ms": 250, "min_command_yield_ms": 10000 if windows else 250,
             "max_yield_ms": 30000, "min_empty_yield_ms": 5000, "max_background_ms": 300000,
             "default_max_output_tokens": 10000, "session_ids": "random in 1000..100000",
             "format": {"chunk": "Chunk ID: {chunk_id}", "wall_time": "Wall time: {seconds} seconds",
@@ -627,6 +672,7 @@ def build(entry) -> dict:
                              'error 2)\\")" }'),
             "sources": [where["exec_out"], where["exec_env"], where["yield"],
                         where["truncation"]],
+            **(_windows_rules(src) if windows else {}),
         },
         "code_mode": {
             "host": "codex-code-mode-host --listen stdio, beside the pinned binary",

@@ -48,7 +48,6 @@ import base64
 import json
 import os
 import queue
-import resource
 import sys
 import threading
 
@@ -58,6 +57,12 @@ RATE = 16000
 
 
 def _limit(limits) -> None:
+    if sys.platform == "win32":
+        # Windows has no rlimits: a jail's job object holds its memory and processes
+        # (windows_sandbox.Limits); CPU time and file size are not limited there.
+        return
+    import resource
+
     try:
         cpu, mem, fsize = (int(x) for x in limits)
     except (TypeError, ValueError):

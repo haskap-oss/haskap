@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 from harness import experiments, setup_sizes
+from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.ui.test_catalog_and_results import call, ui  # noqa: F401 - the fixture
 
 pytestmark = pytest.mark.experiments_off
@@ -29,7 +30,7 @@ def fake_downloads(monkeypatch):
                         lambda: have.update(voice=True) or "voice input installed")
     monkeypatch.setattr(speech, "find", lambda: object() if have["speech"] else None)
     monkeypatch.setattr(stage, "find", lambda: object() if have["stage"] else None)
-    monkeypatch.setattr(speech, "wanted", lambda decl=None: [("m", "a", "u", 200_000_000, "s")])
+    monkeypatch.setattr(speech, "wanted", lambda decl=None, where=None: [("m", "a", "u", 200_000_000, "s")])
     monkeypatch.setattr(stage, "declared", lambda: {"packages": {"x": {"size": 38_000_000}}})
 
     def put_speech(progress=None):
@@ -90,6 +91,8 @@ def test_setup_offers_them_beside_any_size():
 # Off, the page shows neither: no Crews in Settings (its address opens System's Experiments,
 # which offers Install), and no voice call button in voice mode.
 @pytest.mark.browser
+@pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
+@pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}")
 def test_off_the_page_hides_crews_and_calls(journey, tmp_path):
     from tests.ui.test_settings_ui import _page
 

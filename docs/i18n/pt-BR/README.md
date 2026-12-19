@@ -88,7 +88,7 @@ os encadeia em um único pipeline que você executa a partir de uma conversa.
 
 No Linux, você precisa de x86-64 com kernel 6.12 ou posterior. ARM64 funciona a partir do código-fonte, mas não
 foi verificado de ponta a ponta. Para o app de Mac, veja [macOS](../../install/macos.md). O suporte nativo ao Windows
-é experimental e opcional; veja [Windows](../../install/windows.md).
+é experimental, sem Docker, WSL nem máquina virtual; veja [Windows](../../install/windows.md).
 
 ### App de desktop (.deb)
 

@@ -101,7 +101,7 @@ def test_no_other_file_writes_the_version_again():
     literal = re.compile(rf"""["']({re.escape(VERSION)}|{re.escape(VERSION_LABEL)})["']""")
     found = []
     for path in [*sorted((ROOT / "harness").rglob("*.py")), ROOT / "setup.sh", ROOT / "Makefile"]:
-        for n, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+        for n, line in enumerate(path.read_text(errors="replace", encoding="utf-8").splitlines(), 1):
             if literal.search(line):
                 found.append(f"{path.relative_to(ROOT)}:{n}: {line.strip()}")
     assert found == []

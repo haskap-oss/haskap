@@ -954,7 +954,7 @@ REAL = os.environ.get("REAL_PICKER", "")
 def test_the_owner_s_real_plans(plan, tmp_path, monkeypatch, width, height):
     from harness.ui import model_picker
 
-    real = json.loads(Path(REAL).read_text())
+    real = json.loads(Path(REAL).read_text(encoding="utf-8"))
     monkeypatch.setattr(model_picker, "models", lambda *a, **k: real)
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:

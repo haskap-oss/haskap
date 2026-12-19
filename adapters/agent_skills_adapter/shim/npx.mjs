@@ -3,7 +3,9 @@
 // scripts/audit-a11y.sh) runs `npx --yes @axe-core/cli@4.13.0 ...` and `npx --yes pa11y@9.1.1 ...`,
 // and its browser testing skill names `npx -y chrome-devtools-mcp@latest`: each of those runs the
 // copy pinned in this installation (node-packages/, by the lockfile's integrity hashes), offline.
-// Anything else is npm's own npx, unchanged. Self-locating: <install>/bin/npx -> <install>.
+// Anything else is npm's own npx, unchanged (in node/lib/node_modules, or on Windows, where Node's
+// zip is unpacked into node/bin, node/bin/node_modules). Self-locating: <install>/bin/npx ->
+// <install>.
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -40,8 +42,9 @@ if (pinned && ["", "latest", pinned[0]].includes(version)) {
   r = spawnSync(process.execPath, [join(modules, pinned[1]), ...argv.slice(i + 1)],
     { stdio: "inherit" });
 } else {
-  r = spawnSync(process.execPath,
-    [join(root, "node", "lib", "node_modules", "npm", "bin", "npx-cli.js"), ...argv],
+  const npm = process.platform === "win32" ? join(root, "node", "bin", "node_modules", "npm")
+    : join(root, "node", "lib", "node_modules", "npm");
+  r = spawnSync(process.execPath, [join(npm, "bin", "npx-cli.js"), ...argv],
     { stdio: "inherit" });
 }
 process.exit(r.status === null ? 1 : r.status);

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -466,14 +467,14 @@ class _Runner:
             if f.is_file() and not f.is_symlink() and not kept.is_symlink() and (
                     not kept.is_file() or _downloaded(f) > _downloaded(kept)):
                 shutil.copyfile(f, kept)
-        python = ctx.install_dir / "venv" / "bin" / "python"
-        argv = [str(python), "-m", "haskap_guarddog_scan", str(listed), str(ctx.outputs_dir),
-                str(tmp), str(verify), str(ctx.scratch / "remote.json")]
-        env = scanner.env(ctx, PYTHONPATH=f"{SHIM}:{ctx.entry.source_dir}",
-                          PYTHONDONTWRITEBYTECODE="1", **settings,
-                          GUARDDOG_TOP_PACKAGES_CACHE_LOCATION=str(cache))
         from harness.entries import install
 
+        python = install.venv_python(ctx.install_dir / "venv")
+        argv = [str(python), "-m", "haskap_guarddog_scan", str(listed), str(ctx.outputs_dir),
+                str(tmp), str(verify), str(ctx.scratch / "remote.json")]
+        env = scanner.env(ctx, PYTHONPATH=os.pathsep.join([str(SHIM), str(ctx.entry.source_dir)]),
+                          PYTHONDONTWRITEBYTECODE="1", **settings,
+                          GUARDDOG_TOP_PACKAGES_CACHE_LOCATION=str(cache))
         root = install.interpreter_root(ctx.install_dir)
         region, endpoint = AWS_REGION, False
         if any(s3_bucket(p["name"]) for p in remote):

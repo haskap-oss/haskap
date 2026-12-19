@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +18,9 @@ import pytest
 from harness.entries import install, registry
 from harness.entries import run as entry_run
 from harness.runtime import proxy
+
+HOST = "codex"
+OTHER_HOST = "claude-code"
 
 
 class _Stop(Exception):
@@ -39,7 +43,7 @@ def _prepared(tmp_path, monkeypatch, entry: str, mint, *, off: bool = False):
         raise _Stop
 
     task = tmp_path / "task.md"
-    task.write_text("Look something up.\n")
+    task.write_text("Look something up.\n", encoding="utf-8")
     state = proxy.ProxyState({}, generations={})
     state.search_off = off
     with pytest.raises(_Stop):
@@ -69,7 +73,7 @@ def test_with_no_search_connection_a_host_agent_still_reads_pages(tmp_path, monk
     def mint(kw):
         return ("hx-p", "grant-p", "") if kw["fetch_only"] else ("", "", "no search connection")
 
-    asked, ctx = _prepared(tmp_path, monkeypatch, "codex", mint)
+    asked, ctx = _prepared(tmp_path, monkeypatch, HOST, mint)
     assert asked == [{"fetch_only": False}, {"fetch_only": True}]
     assert ctx.search_token == "hx-p" and ctx.search_refusal == "no search connection"
     (srv,) = web_tool.servers(ctx).values()
@@ -79,7 +83,7 @@ def test_with_no_search_connection_a_host_agent_still_reads_pages(tmp_path, monk
 def test_a_run_with_search_off_gets_no_grant_and_no_web_tools(tmp_path, monkeypatch):
     from adapters._shared import web_tool
 
-    asked, ctx = _prepared(tmp_path, monkeypatch, "claude-code",
+    asked, ctx = _prepared(tmp_path, monkeypatch, OTHER_HOST,
                            lambda kw: ("hx-s", "grant-s", ""), off=True)
     assert asked == [] and ctx.search_token == ""
     assert ctx.search_refusal == "web search is off for this run"
@@ -104,4 +108,12 @@ def test_each_host_names_haskaps_web_tools_as_its_own_tools(tmp_path):
     assert 'mcp_servers.haskap-web.enabled_tools=["fetch", "search"]' in over
     web = opencode._web(ctx("opencode"))["mcp"]["servers"]["haskap-web"]
     assert web["type"] == "local" and web["codemode"] is False
-    assert web["environment"]["HASKAP_SEARCH_TOKEN"] == "hx-t"
+    token = web["environment"]["HASKAP_SEARCH_TOKEN"]
+    if sys.platform == "win32":
+        # (On Windows a variable of its environment it fills in, which holds the token:
+        # gemini_cli_adapter.runner.mcp_values.)
+        from adapters.gemini_cli_adapter import runner as gemini
+
+        assert token.startswith("{env:HASKAP_MCP_") and token.endswith("}"), token
+        token = gemini.mcp_values(ctx("opencode"))[token[5:-1]]
+    assert token == "hx-t"

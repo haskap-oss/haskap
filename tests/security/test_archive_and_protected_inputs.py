@@ -184,13 +184,33 @@ def test_each_reading_runs_confined_with_only_an_empty_scratch_writable(repo, mo
 
     monkeypatch.setattr(archive_reader.subprocess, "run", spy)
     monkeypatch.setenv("SECRET_TOKEN", "do-not-pass")
-    if confine.abi() >= 1:
+    granted = {}
+    if sys.platform == "win32":
+        # Windows' sandbox (an AppContainer and job, windows_jail.confine_argv) is given its
+        # places in a plan file, not on the command line: they are read where confine.command
+        # is asked for them.
+        real_command = confine.command
+
+        # Records the places the reader's jail is given, then makes its command.
+        def command(argv, writable, **kw):
+            granted.update(argv=list(argv), writable=[str(w) for w in writable],
+                           readable=[str(r) for r in kw.get("readable", ())])
+            return real_command(argv, writable, **kw)
+
+        monkeypatch.setattr(confine, "command", command)
+    if confine.abi() >= 1 or sys.platform == "win32":
         assert "result" in _ask(repo / "parts.zip", "list")
     else:
         _ask(repo / "parts.zip", "list")
     argv = seen["argv"]
-    assert argv[:4] == [sys.executable, *confine.PYTHON_FLAGS, str(confine.CONFINE_PY)]
-    writes = [argv[i + 1] for i, a in enumerate(argv) if a == "--write"]
+    if sys.platform == "win32":
+        assert granted["argv"][:-1] == [sys.executable, *confine.PYTHON_FLAGS,
+                                        str(archive_reader.WORKER)]
+        writes = granted["writable"]
+        assert granted["readable"] == [str(repo / "parts.zip"), str(archive_reader.WORKER)]
+    else:
+        assert argv[:4] == [sys.executable, *confine.PYTHON_FLAGS, str(confine.CONFINE_PY)]
+        writes = [argv[i + 1] for i, a in enumerate(argv) if a == "--write"]
     assert len(writes) == 1 and Path(writes[0]).name.startswith("haskap-archive-")
     assert str(repo) not in writes[0], "the repository is never writable to the reader"
     assert "SECRET_TOKEN" not in seen["env"]

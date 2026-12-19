@@ -13,6 +13,7 @@ from __future__ import annotations
 import functools
 import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,13 @@ from harness.runtime import gpu, jail
 from tests.entries.test_manifest_and_registry import _m
 
 BDF = "0000:01:00.0"
+
+# Linux's NVIDIA device nodes, /proc and /sys, given to a bubblewrap jail; a PCI device's folder
+# is named like 0000:01:00.0, a name Windows does not allow.
+pytestmark = pytest.mark.skipif(sys.platform == "win32",
+                                reason="Linux's NVIDIA device nodes and /sys PCI folders "
+                                       "(named like 0000:01:00.0, a name Windows does not "
+                                       "allow), given to a bubblewrap jail")
 
 
 # Returns: (dev, proc, sys) under ``tmp`` as a computer with one NVIDIA GPU (driver loaded,

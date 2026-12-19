@@ -71,7 +71,7 @@
 
 Linux에서는 커널 6.12 이상의 x86-64가 필요합니다. ARM64는 소스에서 동작하지만 처음부터 끝까지
 검증되지는 않았습니다. Mac 앱은 [macOS](../../install/macos.md)를 참고하세요. 네이티브 Windows
-지원은 실험적이며 직접 켜야 합니다. [Windows](../../install/windows.md)를 참고하세요.
+지원은 실험적이며 Docker, WSL, 가상 머신 없이 동작합니다. [Windows](../../install/windows.md)를 참고하세요.
 
 ### 데스크톱 앱 (.deb)
 

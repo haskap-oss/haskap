@@ -86,7 +86,21 @@ install:
       unpack: tar.xz
       to: node
       strip: 1
+    # Windows x64: nodejs.org's zip of the same release (sha256 from its SHASUMS256.txt), npm
+    # and npx its own npm.cmd and npx.cmd (their PowerShell scripts left out, so a host's
+    # PowerShell runs them whatever its execution policy; corepack and the setup scripts too).
+    windows-x64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+      sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+      size: 37618919
+      unpack: zip
+      to: node
+      strip: 1
+      skip: ["*/*.ps1", "*/corepack*", "*/install_tools.bat", "*/nodevars.bat",
+             "*/node_modules/corepack/*"]
   program: node/bin/node
+  programs:
+    windows-x64: node/node.exe
   # Chrome Headless Shell 156.0.8078.4 (the other entries' pin), which plays and pictures games;
   # and butler 15.32.0 (MIT, itchio/butler v15.32.0), itch.io's upload tool its share-link
   # doc uses to put a build on the person's itch.io page, from itch.io's own builds
@@ -128,17 +142,44 @@ install:
       - {url: https://broth.itch.zone/butler/darwin-arm64/15.32.0/archive/default,
          sha256: f1c460f08c02686b49f8da74344e5578ece9ea1a8bae1779445b5d98e0a794b3,
          size: 10041882, unpack: zip, to: butler}
+    # Windows x64: the same browser's win64 zip (the other entries' pin), butler's own Windows
+    # build (butler.exe and its 7-Zip libraries), and the POSIX shell its scripts run in
+    # (open.sh, its hooks, page-shot.sh and its other .claude/scripts, all sh), which Windows
+    # does not have: busybox-w32, the build Haskap pins for its workspace's shell
+    # (config/toolchains.yaml's busybox: the same file and sha256), named bash.exe, which it
+    # runs as its POSIX shell (`bash haskap-open.sh`), running a #! script by its interpreter.
+    windows-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
+        sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
+        size: 123826519
+        unpack: zip
+        to: browser
+        strip: 1
+      - {url: https://broth.itch.zone/butler/windows-amd64/15.32.0/archive/default,
+         sha256: 5902c488b86bb3518ca00bf4e706d7687f229e3f0f28653cd943348ea9ec8878,
+         size: 10857018, unpack: zip, to: butler}
+      - {url: https://frippery.org/files/busybox/busybox-w64-FRP-6354-g5f09fb446.exe,
+         sha256: 95343c871869cc0ab57ecec26b2f9af0370eb9c954f7e5ddd017163e4e0d09a0,
+         size: 707072, unpack: file, to: shell/bash.exe}
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
   # One brief for every entry point, naming what each starts ({entry_point}).
   brief: brief.md
-  tools:
-    node: node/bin/node
-    npm: node/bin/npm
-    npx: node/bin/npx
-    chrome-headless-shell: browser/chrome-headless-shell
-    butler: butler/butler
+  # Each its Windows build on Windows (a .exe; npm's own npm-cli.js and npx-cli.js, which a
+  # host runs through programs of their names: broker._windows_tool_programs), with the
+  # POSIX shell its scripts run in there.
+  platform_tools:
+    linux-x64: &unix_tools {node: node/bin/node, npm: node/bin/npm, npx: node/bin/npx,
+                            chrome-headless-shell: browser/chrome-headless-shell,
+                            butler: butler/butler}
+    linux-arm64: *unix_tools
+    darwin-x64: *unix_tools
+    darwin-arm64: *unix_tools
+    windows-x64: {node: node/node.exe, npm: node/node_modules/npm/bin/npm-cli.js,
+                  npx: node/node_modules/npm/bin/npx-cli.js,
+                  chrome-headless-shell: browser/chrome-headless-shell.exe,
+                  butler: butler/butler.exe, bash: shell/bash.exe}
   # Its own documented switches: the browser its checks use is the pinned one (open.sh's
   # .claude/haskap-browser, which starts it without a sandbox inside the run's); no
   # update check (it is off when CI is set), no npm notices.
@@ -310,6 +351,8 @@ account_use:
   itch-io: {why: "Upload your game's build to your own itch.io page with butler, after you say yes to each upload."}
 sandbox:
   workspace: rw
+  # On Windows esbuild, building a web project lists every folder above the project.
+  windows_lists_above: true
 compute:
   local: true
   machine: true

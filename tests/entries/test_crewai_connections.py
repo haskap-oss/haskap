@@ -221,12 +221,12 @@ def on_provider(tmp_path, monkeypatch, provider: str, point: str, *, no_schema=F
 def holds(r, point: str) -> None:
     assert r.outcome.status == "completed", (r.outcome, r.record)
     if point == "report":
-        assert (r.out / "report.md").read_text() == REPORT.replace(URL, FOUND[0])
+        assert (r.out / "report.md").read_text(encoding="utf-8") == REPORT.replace(URL, FOUND[0])
         assert r.record["planning"] is True and r.record["searches"]
         assert [s["to"] for s in r.record["steps"] if s["what"] == "handed to a coworker"] == [
             "Senior Researcher"]
     else:
-        assert json.loads((r.out / "result.json").read_text()) == {"title": "T", "words": 2}
+        assert json.loads((r.out / "result.json").read_text(encoding="utf-8")) == {"title": "T", "words": 2}
 
 
 @pytest.mark.parametrize("point", ["report", "run"])
@@ -419,7 +419,7 @@ def test_it_runs_on_every_plan(request, tmp_path, monkeypatch, plan, point):
     mine = [c for c in calls if c.provider == route]
     assert mine and all(c.status == 200 and c.billing == "subscription" for c in mine), calls
     if point == "run":
-        assert "3 kg" in (r.out / "result.md").read_text()
+        assert "3 kg" in (r.out / "result.md").read_text(encoding="utf-8")
         assert r.record["searches"][0]["query"] == "haskap"
     elif plan != "copilot":
         FOUND[0] = WIKI

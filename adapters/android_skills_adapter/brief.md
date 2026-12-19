@@ -36,6 +36,13 @@ installed; it allows the SDK only for making apps for Android.
   read-only, so `sdkmanager` lists what is installed but installs nothing more: build with the
   pinned build-tools and platforms (set `compileSdk` to 36 or 37 if the project asks for one
   that is not here, and say so).
+<!-- windows -->
+- **On Windows** your shell is Windows PowerShell, and `cmd.exe` cannot start Java for a `.bat`
+  file in this sandbox: run the project's Gradle wrapper as
+  `python3 "{java_bat}" .\gradlew.bat <tasks>` (it starts the wrapper's own Java command, with the
+  way out and home folder Java needs), never `.\gradlew.bat` itself. The SDK's own tools
+  (`sdkmanager`, `apksigner`, `d8` and the rest) are programs of those names already.
+<!-- /windows -->
 - **Check what you built**: `apksigner verify --print-certs <apk>` and `zipalign -c -P 16 -v 4
   <apk>`; `apkanalyzer manifest print <apk>` shows its manifest. There is no device or emulator
   here: say what you checked and what needs a phone.

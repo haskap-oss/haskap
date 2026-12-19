@@ -2,7 +2,9 @@
 # Purpose: Runs an entry point that serves a page for the person (manifest sandbox.preview) in
 #   its real jail, waits for its page's port in its preview bridge's list, and lets a test ask
 #   it through the bridge as Haskap's previews do (harness.ui.previews), then stops the run as
-#   the person would (Controls.stop).
+#   the person would (Controls.stop). On Windows the bridge's socket is reached as
+#   harness.ui.previews reaches it there (winsock_unix), and the broker's folder is made in the
+#   system's temporary folder (there is no /tmp).
 # Used by: tests/entries/test_videolingo_adapter.py, tests/entries/test_promptfoo_adapter.py,
 #   tests/entries/test_shinka_evolve_adapter.py, tests/entries/test_bambooai_adapter.py.
 
@@ -12,6 +14,7 @@ import json
 import os
 import shutil
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -39,6 +42,23 @@ class _Checker:
         return risk_checker.Decision(True, "fine")
 
 
+# Returns: A socket connected to the preview bridge of run folder ``where`` (its bridge.sock;
+#   on Windows, whose Python names no AF_UNIX, through Winsock's: harness.runtime.winsock_unix).
+def bridge_socket(where: Path) -> socket.socket:
+    if sys.platform == "win32":
+        from harness.runtime import winsock_unix
+
+        return winsock_unix.unix_connect(str(where / "bridge.sock"), 20)
+    s = socket.socket(socket.AF_UNIX)
+    here = Path.cwd()
+    os.chdir(where)        # its socket's path, relative: a short one
+    try:
+        s.connect("bridge.sock")
+    finally:
+        os.chdir(here)
+    return s
+
+
 # The page being served: its bridge's port list, a GET through the bridge, and, once the
 # block ends, the run's outcome.
 class Served:
@@ -51,13 +71,7 @@ class Served:
     #   the bridge refuses the port); with ``body`` (JSON), to a POST of it; ``cookie`` sent
     #   with either.
     def get(self, port: int, path: str, body: dict | None = None, cookie: str = "") -> bytes:
-        s = socket.socket(socket.AF_UNIX)
-        here = Path.cwd()
-        os.chdir(self.where)        # its socket's path, relative: a short one
-        try:
-            s.connect("bridge.sock")
-        finally:
-            os.chdir(here)
+        s = bridge_socket(self.where)
         s.settimeout(20)
         data = json.dumps(body).encode() if body is not None else b""
         s.sendall(f"{port}\n{'POST' if body is not None else 'GET'} {path} HTTP/1.1\r\n"
@@ -86,10 +100,10 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
     ws = tmp_path / "ws"
     ws.mkdir(exist_ok=True)
     task = tmp_path / "task.md"
-    task.write_text(task_text)
+    task.write_text(task_text, encoding="utf-8")
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _NoModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
+    ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir=None if sys.platform == "win32" else "/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
     controls = entry_run.Controls()
@@ -108,10 +122,14 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
     run = threading.Thread(target=go, daemon=True)
     run.start()
     try:
-        deadline = time.monotonic() + 180
+        # (Up to half an hour: on Windows a jail's start waits for the access-list lock every
+        # launch on the PC shares, behind every other launch there, and its access lists are
+        # put on a large installation, as ZAP's release and Java are, before its program
+        # starts. It ends as soon as the page listens, or the run ends.)
+        deadline = time.monotonic() + 1800
         while port not in served.ports and time.monotonic() < deadline and run.is_alive():
             try:
-                served.ports = json.loads((served.where / "ports.json").read_text()).get(
+                served.ports = json.loads((served.where / "ports.json").read_text(encoding="utf-8")).get(
                     "ports", [])
             except (OSError, ValueError):
                 pass

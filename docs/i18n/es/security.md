@@ -68,8 +68,8 @@ los demás), cada turno de un agente guardado y cada agente extraído de una
 entrada se ejecutan en una jaula propia, iniciada por el intermediario de
 entradas de la ejecución (`harness/entries/broker.py`,
 `harness/runtime/jail.py`). En Linux la jaula es bubblewrap; en macOS, una
-política Seatbelt que deniega por defecto; en Windows (experimental,
-desactivado por defecto), un AppContainer dentro de un job object. Los agentes
+política Seatbelt que deniega por defecto; en Windows (experimental),
+un AppContainer dentro de un job object. Los agentes
 propios de Haskap (el planificador y los invitados de una conversación)
 ejecutan el cliente de su plan en un sandbox de bubblewrap propio, solo con
 las herramientas de Haskap. Donde no se puede crear una jaula, no se inicia
@@ -719,8 +719,8 @@ ejecuta en la VM de Linux opcional. Apple ha declarado obsoleto
 `sandbox-exec`; Haskap lo prueba al arrancar y se niega a ejecutar comandos
 sin él ([macos.md](../../install/macos.md)).
 
-Windows: experimental, desactivado por defecto y aún no verificado en un PC
-Windows real ([windows.md](../../install/windows.md)).
+Windows: experimental; probado en un PC con Windows 11 (x64), aún no en Windows 10
+ni en Windows on Arm ([windows.md](../../install/windows.md)).
 
 Se rechazan en lugar de ejecutarse con un confinamiento más débil:
 

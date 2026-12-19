@@ -63,7 +63,7 @@ def key_tag(value: str) -> str:
 # Side effects: appends to `log`; writes the port to `portfile` atomically; serves forever.
 def standin(log: str, portfile: str, delay: str) -> None:
     lock = threading.Lock()
-    out = open(log, "a", buffering=1)  # noqa: SIM115 - open for the process's life
+    out = open(log, "a", buffering=1, encoding="utf-8")  # noqa: SIM115 - open for the process's life
     wait = float(delay)
 
     # The stand-in's HTTP/1.1 request handler.
@@ -100,7 +100,7 @@ def standin(log: str, portfile: str, delay: str) -> None:
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     srv.daemon_threads = True
-    Path(portfile + ".tmp").write_text(str(srv.server_address[1]))
+    Path(portfile + ".tmp").write_text(str(srv.server_address[1]), encoding="utf-8")
     os.replace(portfile + ".tmp", portfile)
     srv.serve_forever()
 
@@ -185,7 +185,7 @@ def _drive(p, o: Path, upstream: str, threads: str, burst: str, stop_proxy: bool
     ts = [threading.Thread(target=loop) for _ in range(int(threads))]
     for t in ts:
         t.start()
-    (o / "hammering").write_text("1")
+    (o / "hammering").write_text("1", encoding="utf-8")
     try:
         _await_file(o / "burst")
     finally:
@@ -213,7 +213,7 @@ def _drive(p, o: Path, upstream: str, threads: str, burst: str, stop_proxy: bool
         p.stop()
     (o / "results.json").write_text(json.dumps({"hammer": results, "burst": burst_results,
                                                 "retry": retried, "held": held,
-                                                "pid": os.getpid()}))
+                                                "pid": os.getpid()}), encoding="utf-8")
 
 
 # An unsandboxed Haskap process, started before the disconnection with the key exported and saved
@@ -234,16 +234,16 @@ def stale(out: str, upstream: str, threads: str, burst: str) -> None:
     credentials.harden_environment(["ANTHROPIC_API_KEY"])
     proxy_mod.UPSTREAM["anthropic"] = upstream
     with proxy_mod.egress(runs_root=o, run_id="stale") as p:
-        (o / "held-at-start.json").write_text(json.dumps(_held(p)))
+        (o / "held-at-start.json").write_text(json.dumps(_held(p)), encoding="utf-8")
         _drive(p, o, upstream, threads, burst, stop_proxy=False)
     # What a child of this process inherits now (every child's environment
     # goes through `subprocess_env`).
     child = subprocess.run([sys.executable, "-c", "import os; print('ANTHROPIC_API_KEY' in os.environ)"],
                            env=subprocess_env(dict(os.environ)), capture_output=True, text=True,
                            check=False)
-    res = json.loads((o / "results.json").read_text())
+    res = json.loads((o / "results.json").read_text(encoding="utf-8"))
     res["child_inherits"] = child.stdout.strip() == "True"
-    (o / "results.json").write_text(json.dumps(res))
+    (o / "results.json").write_text(json.dumps(res), encoding="utf-8")
 
 
 # A subscription runtime's stand-in: one process per turn whose requests go out on connections of
@@ -263,14 +263,14 @@ class _HammerRuntime:
         # configuration directory or a Kimi CLI session do).
         self.credential = "race-runtime-credential-0000"
         self.copy = out / f"session-credential-{os.getpid()}.json"
-        self.copy.write_text(json.dumps({"token": self.credential}))
+        self.copy.write_text(json.dumps({"token": self.credential}), encoding="utf-8")
 
     # Drops what it held after a disconnection: the in-memory credential and the on-disk copy.
     # Side effects: deletes the copy; writes OUT/purged.json with the clock.
     def purge(self):
         self.credential = ""
         self.copy.unlink(missing_ok=True)
-        (self.out / "purged.json").write_text(json.dumps({"at": time.monotonic()}))
+        (self.out / "purged.json").write_text(json.dumps({"at": time.monotonic()}), encoding="utf-8")
 
     # Nothing to start; returns an empty handshake.
     def start(self):
@@ -295,7 +295,7 @@ class _HammerRuntime:
         if p is not None:
             pids = switchgate.kill_tree(p)
             (self.out / "killed.json").write_text(json.dumps(
-                {"pids": pids, "at": time.monotonic()}))
+                {"pids": pids, "at": time.monotonic()}), encoding="utf-8")
 
     # Starts the `runtime` process for this turn and waits until it ends, the turn is cancelled or
     # `timeout` passes.
@@ -342,13 +342,13 @@ def plan(tmp: str, out: str, route: str, upstream: str) -> None:
     s = broker.Session(provider=provider, model="race-model", instructions="x",
                        tools_socket=None)
     s.open()
-    (o / "plan-open").write_text("1")
+    (o / "plan-open").write_text("1", encoding="utf-8")
     first = s.turn(text="go", images=[], output_schema=None)
     second = s.turn(text="go on", images=[], output_schema=None)
     s.close()
     (o / "plan.json").write_text(json.dumps({"first": first, "second": second,
                                              "cut_at": s.cut_at,
-                                             "disconnected": s.disconnected}))
+                                             "disconnected": s.disconnected}), encoding="utf-8")
 
 
 # The stand-in runtime process: 8 threads sending requests to `upstream` without pause, forever.

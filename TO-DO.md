@@ -695,26 +695,30 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
 ## 8. Windows (L), after Linux and macOS
 
 - [ ] Native Windows support (a sandbox for Windows, or WSL 2), Haskap's controls there, every
-      entry's Windows parts; goose's data folder; syft's `attest` (cosign for windows-amd64, a
-      launcher without /bin/sh).
+      entry's Windows parts; goose's data folder.
 - [ ] The native backend on a real Windows PC: it is built (entries in an AppContainer and job
       object of their own, harness/runtime/windows_jail.py, windows_sandbox.py, windows_launch.py,
-      behind readiness checks that refuse every entry until they pass; the desktop app's opt-in
-      HASKAP_DESKTOP_BACKEND=native-windows) but not yet run on one. Run
-      `py -3.12 scripts\windows_check.py` on Windows 10 and 11 (x64 and Arm) and fix what it finds;
-      carry the backend's packages in the Windows installer (desktop/electron/stage_runtime.py);
-      check each entry pinned for Windows live; then make native the default over Docker.
+      behind readiness checks that refuse every entry until they pass; the desktop app's default
+      backend, on the installer's own Python and locked packages, with Docker as the opt-in
+      HASKAP_DESKTOP_BACKEND=docker). Run `py -3.12 scripts\windows_check.py` on Windows 10 and
+      11 (x64 and Arm) and fix what it finds; run the installed app on Windows 11 on Arm (its
+      x64 Python under emulation); check each entry pinned for Windows live.
       Refused on Windows today, each with its reason: entries whose tools read the public web
       themselves or need interception, a display, a browser, containers, the GPU, a live preview,
       a login shell, and the exec-time command check.
 - [ ] Open on Windows, to settle on a real PC: whether a grant's ACL change follows junctions out
-      of the granted folder; harness/anthropic anchored.py opens folders with O_DIRECTORY and
-      dir_fd at import, so repo copies cannot be made on Windows yet; harness/github/drafts.py
-      still locks with fcntl.
+      of the granted folder; harness/github/drafts.py still locks with fcntl.
 - [ ] Windows pins in each entry's install section (S per entry). Pinned: gitleaks, osv-scanner,
       vale, opencode (x64 and Arm), opengrep, goose, auto-editor (x64), ruff, shellcheck, typos,
       pandoc, syft, trivy. The rest have no Windows build at their pinned version, need a Python
       shim or Linux-only extras, or are refused on Windows.
+- [x] Linux containers on Windows: this PC's Linux VM (harness/machines/windows_vm.py), a WSL 2
+      distribution of Haskap's own, else Debian in a pinned QEMU, where Strix, AI Scientist v3,
+      Penpot and the skill packs' container skills (Scientific Skills, Knowledge Work, Trail of
+      Bits) run. Both passed tests/machines/test_real_windows_vm.py on Windows 11 (2026-12-19:
+      WSL 2 set up in about 2 minutes, QEMU in about 9 under TCG with 1 GB and one core), each
+      running mutmut and mini-SWE-agent through Haskap's broker in their jails there, and a
+      memory change holding from the next start.
 - [x] The Windows desktop CI jobs pass (x64 and arm64, 2026-12-03; see section 1).
 
 ## 9. Crews (new)

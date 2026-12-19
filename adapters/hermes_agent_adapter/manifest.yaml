@@ -135,6 +135,11 @@ install:
         sha256: 661c298b4821edebead0c91edd2b00374d67ad7c5a1f7a91d4442633b79d6a72
         unpack: file
         to: build-wheels/cffi-2.1.1-cp314-cp314-macosx_11_0_arm64.whl
+    windows-x64:
+      - url: https://files.pythonhosted.org/packages/a7/06/1c3e01e3ba14c39f6d10bfbac52753b7e22259e38088e5cfe1d704918690/cffi-2.1.1-cp314-cp314-win_amd64.whl
+        sha256: 3222ba5d678f80a030e6afbcc33dc1ae5cb45facabb61cee2c7016b8432fde48
+        unpack: file
+        to: build-wheels/cffi-2.1.1-cp314-cp314-win_amd64.whl
   # Computer use's desktop driver (cua-driver 0.52.0, the build its own package lock pins), put
   # first on its PATH in its jail; and the pinned build toolchain of the extras it builds from
   # source (Zig as its C and C++ compiler, CMake, Ninja), never the computer's own.
@@ -361,7 +366,7 @@ compute:
   machine: true
   # No macOS Intel wheels: brotlicffi and cryptography publish macOS
   # wheels for Apple silicon only.
-  platforms: [linux-x64, linux-arm64, darwin-arm64]
+  platforms: [linux-x64, linux-arm64, darwin-arm64, windows-x64]
   gpu: none
   memory_mb: 4096
 controls:

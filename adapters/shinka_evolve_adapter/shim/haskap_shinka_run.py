@@ -32,7 +32,7 @@ from pathlib import Path
 # Marks this process (which holds the grant token in its environment) non-dumpable, so no
 # other process of the jail can read its /proc environ (injail/confine.py, from HASKAP_SHARED).
 # Returns: What its child must run before its program starts: made dumpable again, so the exec
-#   check can read the program it starts (None when not marked).
+#   check can read the program it starts (None when not marked, or where nothing need be run).
 def _not_dumpable():
     shared = os.environ.get("HASKAP_SHARED")
     if not shared:
@@ -40,7 +40,8 @@ def _not_dumpable():
     sys.path.insert(0, shared)
     import confine
 
-    return confine.dumpable_again if confine.not_dumpable() else None
+    # (Windows, where not_dumpable closes the process, starts no program through a function.)
+    return confine.dumpable_again if confine.not_dumpable() and sys.platform != "win32" else None
 
 
 # Returns: The task folder's initial program (initial.<ext>, ShinkaEvolve's contract), or None.

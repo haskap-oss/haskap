@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from harness.entries import install, optional_terms, registry, setup
@@ -70,4 +72,5 @@ def test_turn_on_and_off_through_its_route_for_the_text_shown(installed):
                                                                       "sha256": ga["sha256"]})
     assert optional_terms.answer(e, "godogen-assets") == "off"
     path = optional_terms.record_path("godogen", "godogen-assets")
-    assert path.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert path.stat().st_mode & 0o777 == 0o600

@@ -28,6 +28,7 @@ import json
 import os
 import re
 import shlex
+import sys
 from pathlib import Path
 
 try:
@@ -149,6 +150,15 @@ def read_json(path) -> tuple[dict | None, str]:
 #   given: one that names ``grant`` (or a variable of Haskap's), one whose ``env`` sets a
 #   variable that changes what its checked line runs (claude_settings.claude_env_loads: PATH,
 #   LD_PRELOAD, NODE_OPTIONS, BASH_FUNC_*...), or one Haskap cannot read as a command line.
+# Returns: ``risk_socket`` (the run's) as an agent's settings name it for a server or hook it
+#   starts: on Windows, where the jail puts a place's real address only in the environment it
+#   starts the agent with, never in a file, the agent's own variable holding it
+#   (${HASKAP_RISK_SOCKET}, which Gemini CLI, Qwen Code and GitHub Copilot CLI expand in their
+#   settings; Qwen Code not in a project's .mcp.json: qwen_servers); elsewhere the path itself.
+def risk_value(risk_socket: str) -> str:
+    return "${HASKAP_RISK_SOCKET}" if sys.platform == "win32" and risk_socket else risk_socket
+
+
 def wrap(cfg, server, risk_socket: str, grant: str, *, command_key: str = "command",
          args_key: str = "args", env_key: str = "env") -> tuple[dict | None, str]:
     if not isinstance(cfg, dict):
@@ -189,13 +199,17 @@ def wrap(cfg, server, risk_socket: str, grant: str, *, command_key: str = "comma
 #   injail/project_hook.py, told the hook by its id in ``spec``: the file listing each hook's
 #   own line, or the list itself (a mapping), written into the command as base64): no line of
 #   the project's is in it, so nothing the agent fills into its settings' text can reach the
-#   shell that starts the runner.
-def hook_command(spec, hook_id: str) -> str:
+#   shell that starts the runner. ``line``: what makes the command of the runner's arguments
+#   (the runner, the list, the id), where the agent's shell is not a POSIX one (Windows
+#   PowerShell: claude_code_adapter.runner.hook_line); a POSIX shell's by default.
+def hook_command(spec, hook_id: str, line=None) -> str:
     if isinstance(spec, dict):
         target = "b64:" + base64.urlsafe_b64encode(
             json.dumps(spec, separators=(",", ":")).encode("utf-8")).decode("ascii")
     else:
         target = str(spec)
+    if line is not None:
+        return line(HOOK, target, hook_id)
     return (f"/usr/bin/python3 -I {shlex.quote(HOOK)} {shlex.quote(target)} "
             f"{shlex.quote(hook_id)}")
 
@@ -257,11 +271,13 @@ _PLAIN_WORDS = re.compile(r"[A-Za-z0-9_\-./=:,@+%\s'\"]+")
 #   would change what a checked line runs (hook_env_given), its name kept (its command, where
 #   it had none, so its hooksConfig.disabled still names it); its tools.discoveryCommand (plain
 #   words, as Gemini CLI splits it) run by ``shell``, and its tools.callCommand by Haskap's tool
-#   caller (TOOL_CALL, told it by ``tool_call_env``), which runs `<it> <tool name>` by ``shell``.
-#   Every other setting as it is.
+#   caller (``tool_call``: TOOL_CALL, or on Windows a program of it; told it by
+#   ``tool_call_env``), which runs `<it> <tool name>` by ``shell``. ``hook_line``: hook_command's
+#   ``line`` (on Windows, where Gemini CLI runs its hooks in PowerShell). Every other setting as
+#   it is.
 def gemini_settings(workspace, server, shell, spec, risk_socket: str, own=(),
-                    grant: str = "GEMINI_API_KEY") -> tuple[dict | None, list[str], dict,
-                                                            list[str]]:
+                    grant: str = "GEMINI_API_KEY", *, tool_call=TOOL_CALL, hook_line=None
+                    ) -> tuple[dict | None, list[str], dict, list[str]]:
     doc, why = read_json(Path(workspace) / GEMINI_SETTINGS)
     said = [f"its .gemini/settings.json ({why})"] if why else []
     hooks_spec = {"shell": str(shell), "deciding": list(GEMINI_DECIDING), "shell_tools":
@@ -325,15 +341,16 @@ def gemini_settings(workspace, server, shell, spec, risk_socket: str, own=(),
                     entry = {"line": h["command"], "event": event,
                              "env": {k: str(v) for k, v in env.items() if k not in left}}
                     hooks_spec["hooks"][hook_id] = entry
-                    line = hook_command(spec, hook_id) if spec is not None else hook_command(
-                        {**hooks_spec, "hooks": {hook_id: entry}}, hook_id)
+                    line = hook_command(spec if spec is not None else
+                                        {**hooks_spec, "hooks": {hook_id: entry}}, hook_id,
+                                        hook_line)
                     kept.append({**{k: v for k, v in h.items() if k != "env"},
                                  "name": h.get("name") or h["command"], "command": line})
                 out_groups.append({**g, "hooks": kept})
             given[event] = out_groups
         copy["hooks"] = given
     tools = doc.get("tools") if isinstance(doc.get("tools"), dict) else {}
-    tools_copy, call, s = tool_commands(tools, shell, grant, "Gemini CLI")
+    tools_copy, call, s = tool_commands(tools, shell, grant, "Gemini CLI", tool_call)
     said += s
     if call:
         hooks_spec["tool_call"] = call
@@ -350,9 +367,9 @@ def gemini_settings(workspace, server, shell, spec, risk_socket: str, own=(),
 #   ``shell`` (Haskap's checked shell: checked first, run confined and without the grant); its
 #   callCommand, which the agent starts as a program with the tool's name its one argument and
 #   the call's JSON arguments on its standard input, replaced by Haskap's tool caller
-#   (TOOL_CALL), which runs `<it> <name>` by ``shell``. One naming ``grant`` (or a variable of
-#   Haskap's) not given.
-def tool_commands(tools: dict, shell, grant: str, agent: str
+#   (``tool_call``: TOOL_CALL, or a program of it where a script cannot be started by name), which
+#   runs `<it> <name>` by ``shell``. One naming ``grant`` (or a variable of Haskap's) not given.
+def tool_commands(tools: dict, shell, grant: str, agent: str, tool_call=None
                   ) -> tuple[dict, dict | None, list[str]]:
     said: list[str] = []
     tools_copy = dict(tools)
@@ -384,7 +401,7 @@ def tool_commands(tools: dict, shell, grant: str, agent: str
         else:
             # (The agent starts it as a program, the tool's name its one argument: Haskap's
             # tool caller in its place runs `<it> <name>` by the checked shell.)
-            tools_copy["callCommand"] = TOOL_CALL
+            tools_copy["callCommand"] = str(tool_call or TOOL_CALL)
             out_call = {"shell": str(shell), "call": call}
     return tools_copy, out_call, said
 
@@ -437,8 +454,8 @@ def qwen_refusal(workspace) -> str:
 #   in ``workspace`` giving its tools.discoveryCommand and tools.callCommand through Haskap's
 #   checked shell ``shell`` (tool_commands, as Gemini CLI's), the variables Qwen Code is
 #   started with for Haskap's tool caller (TOOL_CALL_ENV; {} for none), what is not given,
-#   each said). A file with no tool commands is left as it is.
-def qwen_tools(workspace, copies: dict, shell, grant: str = "OPENAI_API_KEY"
+#   each said; ``tool_call`` as tool_commands'). A file with no tool commands is left as it is.
+def qwen_tools(workspace, copies: dict, shell, grant: str = "OPENAI_API_KEY", tool_call=None
                ) -> tuple[dict, dict, list[str]]:
     path = Path(workspace) / QWEN_SETTINGS
     doc = copies.get(path)
@@ -448,7 +465,7 @@ def qwen_tools(workspace, copies: dict, shell, grant: str = "OPENAI_API_KEY"
     if not isinstance(tools, dict) or not (tools.get("discoveryCommand")
                                            or tools.get("callCommand")):
         return copies, {}, []
-    given, call, said = tool_commands(tools, shell, grant, "Qwen Code")
+    given, call, said = tool_commands(tools, shell, grant, "Qwen Code", tool_call)
     out = {**copies, path: {**doc, "tools": given}}
     env = {TOOL_CALL_ENV: json.dumps(call, separators=(",", ":"))} if call else {}
     return out, env, said
@@ -484,11 +501,18 @@ def qwen_servers(workspace, server, risk_socket: str, own=(), grant: str = "OPEN
             if name in own:
                 said.append(f"its MCP server {name} in {rel} (named as one of Haskap's own)")
                 continue
-            wrapped, why = wrap(cfg, server, risk_socket, grant)
+            inherited = sys.platform == "win32" and rel == QWEN_MCP and bool(risk_socket)
+            wrapped, why = wrap(cfg, server, "" if inherited else risk_socket, grant)
             if wrapped is None:
                 said.append(f"its MCP server {name} in {rel} ({why})")
                 names = [n for n in names if n != name]
                 continue
+            if inherited and isinstance(wrapped.get("env"), dict):
+                # Windows: Qwen Code expands no variable in a project's .mcp.json (only in its
+                # settings files), so its checked server takes the run's socket from Qwen
+                # Code's own environment, which each server it starts inherits, where the jail
+                # put its real address; none the project names stands in for it.
+                wrapped["env"].pop("HASKAP_RISK_SOCKET", None)
             given[name] = wrapped
             if name not in names:
                 names.append(name)
@@ -592,24 +616,36 @@ COPILOT_PLUGIN_KEYS = ("enabledPlugins", "extraKnownMarketplaces")
 #   CLI's its "bash". One from a hooks file in the folder ``hook_dir`` has COPILOT_HOOK_DIR that
 #   folder, as Copilot CLI gives a hook file's hooks (`copilot help hooks`), not the folder
 #   Haskap writes its copy in; its own env's COPILOT_HOOK_DIR wins, as in Copilot CLI (checked
-#   with the pinned 1.0.119, 2026-12-02).
+#   with the pinned 1.0.119, 2026-12-02). On Windows, where Copilot CLI runs a hook's
+#   "powershell" line in PowerShell 7, that line (or its "command"), run by ``shell`` Haskap's
+#   checked PowerShell, the hook given as PowerShell's line; ``python`` what the filter runs on.
 def _copilot_hook(event: str, h, shell, root: Path, claude: bool,
-                  hook_dir: str = "") -> tuple[dict | None, str]:
+                  hook_dir: str = "", python: str = "/usr/bin/python3"
+                  ) -> tuple[dict | None, str]:
     if not isinstance(h, dict):
         return None, f"a {event} hook entry Copilot CLI would not take"
     kind = h.get("type", "command")
-    line = h.get("command") if claude else (h.get("bash") or h.get("command"))
+    windows = sys.platform == "win32"
+    own = "powershell" if windows else "bash"
+    line = h.get("command") if claude else (h.get(own) or h.get("command"))
+    if kind == "command" and not claude and not line and h.get("bash" if windows else "powershell"):
+        return None, (f"its {event} hook with no {own} line (Copilot CLI runs a hook's {own} line "
+                      f"on {'Windows' if windows else 'Linux and macOS'})")
     if kind != "command" or not isinstance(line, str) or not line:
         return None, (f"its {event} hook of type {kind!r} (only command hooks are given, each "
                       "run by Haskap's checked shell)")
+    quote = _ps_quote if windows else shlex.quote
     if event in COPILOT_DECIDING:
-        run = (f"/usr/bin/python3 -I {shlex.quote(COPILOT_HOOK_FILTER)} "
-               f"{shlex.quote(str(shell))} -- {shlex.quote(line)}")
+        run = (f"{quote(python)} -I {quote(COPILOT_HOOK_FILTER)} "
+               f"{quote(str(shell))} -- {quote(line)}")
     else:
-        run = f"{shlex.quote(str(shell))} -c {shlex.quote(line)}"
+        run = f"{quote(str(shell))} -c {quote(line)}"
+    if windows:
+        # (PowerShell runs a quoted program by its call operator.)
+        run = "& " + run
     drop = ("command", "bash", "powershell", "windows", "osx", "linux", "env", "cwd")
     out = {**{k: v for k, v in h.items() if k not in drop}, "type": "command",
-           ("command" if claude else "bash"): run}
+           ("command" if claude else own): run}
     env = h.get("env") if isinstance(h.get("env"), dict) else {}
     out_env = {**({"COPILOT_HOOK_DIR": hook_dir} if hook_dir else {}),
                **{k: str(v) for k, v in env.items() if hook_env_given(k, {})}}
@@ -622,11 +658,18 @@ def _copilot_hook(event: str, h, shell, root: Path, claude: bool,
                           "command runs)" for k in left)
 
 
+# Returns: ``text`` as one word of a PowerShell line (single-quoted, each ' doubled).
+def _ps_quote(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
 # Returns: ({event: [...]} of one hooks mapping ``hooks`` (a hooks file's, a settings file's),
-#   each hook given as _copilot_hook gives it, a matcher group's hooks one by one; what is not
-#   given, each said); ``hook_dir`` the folder of the hooks file they are from ("" for none).
+#   each hook given as _copilot_hook gives it (``python`` as there), a matcher group's hooks one
+#   by one; what is not given, each said); ``hook_dir`` the folder of the hooks file they are
+#   from ("" for none).
 def _copilot_hook_map(hooks, shell, root: Path, claude: bool,
-                      hook_dir: str = "") -> tuple[dict, list[str]]:
+                      hook_dir: str = "", python: str = "/usr/bin/python3"
+                      ) -> tuple[dict, list[str]]:
     out: dict = {}
     said: list[str] = []
     for event, items in (hooks.items() if isinstance(hooks, dict) else ()):
@@ -634,7 +677,8 @@ def _copilot_hook_map(hooks, shell, root: Path, claude: bool,
             group = isinstance(item, dict) and isinstance(item.get("hooks"), list)
             kept = []
             for h in (item["hooks"] if group else [item]):
-                given, why = _copilot_hook(event, h, shell, root, claude or group, hook_dir)
+                given, why = _copilot_hook(event, h, shell, root, claude or group, hook_dir,
+                                           python)
                 if why:
                     said.append(why)
                 if given is not None:
@@ -648,9 +692,10 @@ def _copilot_hook_map(hooks, shell, root: Path, claude: bool,
 #   hooks to add to its user settings (Claude Code's form, from the project's .claude settings),
 #   what is not given, each said) of the project in ``workspace``, each hook's line run by
 #   ``shell`` (Haskap's checked shell), a deciding one's answer filtered
-#   (copilot_project_hook.py): its .github/hooks files, its repository settings'
-#   hookDirectories' and inline hooks, and Claude Code's settings' hooks.
-def copilot_hooks(workspace, shell) -> tuple[dict, dict, list[str]]:
+#   (copilot_project_hook.py, run on ``python``): its .github/hooks files, its repository
+#   settings' hookDirectories' and inline hooks, and Claude Code's settings' hooks.
+def copilot_hooks(workspace, shell, python: str = "/usr/bin/python3"
+                  ) -> tuple[dict, dict, list[str]]:
     ws = Path(workspace)
     files: dict = {}
     said: list[str] = []
@@ -675,12 +720,12 @@ def copilot_hooks(workspace, shell) -> tuple[dict, dict, list[str]]:
             if why or doc is None:
                 said.append(f"its hooks file {f.name} ({why or 'not read'})")
                 continue
-            hooks, s = _copilot_hook_map(doc.get("hooks"), shell, ws, False, str(d))
+            hooks, s = _copilot_hook_map(doc.get("hooks"), shell, ws, False, str(d), python)
             said += s
             if hooks:
                 files[f"project-{len(files)}-{f.name}"] = {**doc, "hooks": hooks}
     for n, hooks in enumerate(inline):
-        given, s = _copilot_hook_map(hooks, shell, ws, False)
+        given, s = _copilot_hook_map(hooks, shell, ws, False, python=python)
         said += s
         if given:
             files[f"project-settings-{n}.json"] = {"version": 1, "hooks": given}
@@ -689,7 +734,7 @@ def copilot_hooks(workspace, shell) -> tuple[dict, dict, list[str]]:
         doc, why = read_json(ws / rel)
         if why:
             said.append(f"its {rel} ({why})")
-        given, s = _copilot_hook_map((doc or {}).get("hooks"), shell, ws, True)
+        given, s = _copilot_hook_map((doc or {}).get("hooks"), shell, ws, True, python=python)
         said += s
         for event, groups in given.items():
             claude.setdefault(event, []).extend(groups)
@@ -833,11 +878,13 @@ COPILOT_HOME_STATE_FILES = ("session-store.db", "settings.json.lock",
 #   settings.json changed by the session's own command did not change the hooks that ran).
 #   The home is written by Haskap outside the jail, where the jail sees it read-only
 #   (injail/project_session.py, harness.entries.copilot_sessions), so no other session's
-#   agent can change it before Copilot CLI reads it.
-def copilot_session_home(shared, folder, shell, state) -> tuple[dict, dict, list[str], list[str]]:
+#   agent can change it before Copilot CLI reads it. ``python``: what a deciding hook's answer
+#   is filtered on (copilot_hooks).
+def copilot_session_home(shared, folder, shell, state, python: str = "/usr/bin/python3"
+                         ) -> tuple[dict, dict, list[str], list[str]]:
     shared, folder, state = Path(shared), Path(folder), Path(state)
     own = json.loads((shared / "settings.json").read_text(encoding="utf-8"))
-    files, claude, said = copilot_hooks(folder, shell)
+    files, claude, said = copilot_hooks(folder, shell, python)
     given_settings, s = copilot_settings(folder)
     said += s
     said += [f"its {k} (Haskap's setting is the run's)" for k in given_settings if k in own]
@@ -858,6 +905,11 @@ def copilot_session_home(shared, folder, shell, state) -> tuple[dict, dict, list
         (state / name).mkdir(parents=True, exist_ok=True)
         links[name] = str(state / name)
     links.update({name: str(state / name) for name in COPILOT_HOME_STATE_FILES})
+    if sys.platform == "win32":
+        # (There each is a hard link to its file, so the file is made first, empty, as
+        # Copilot CLI finds a new one: harness.entries.copilot_sessions._link.)
+        for name in COPILOT_HOME_STATE_FILES:
+            (state / name).touch(exist_ok=True)
     return {"settings.json": json.dumps(merged, indent=2) + "\n"}, links, given, said
 
 # ---- pi
@@ -1213,9 +1265,14 @@ def _codex_mcp_hook(event: str, matcher, h: dict, servers) -> tuple[str | None, 
 #   (through ``wrap``), its command hooks (each line by ``shell``; PreToolUse and
 #   PermissionRequest answers filtered by claude_project_hook.py) and mcp_tool hooks
 #   (_codex_mcp_hook), its how-it-works settings (CODEX_SETTINGS, leaf by leaf); never what
-#   CODEX_NOT_GIVEN names.
+#   CODEX_NOT_GIVEN names. Where Codex starts no stdio server (Windows' sandbox), ``serve``
+#   (name, the wrapped server, the project's table) gives a server it would start, as the `-c`
+#   settings of where it is served (its cwd with it); ``line`` makes a hook's command of its
+#   arguments (``python`` running the filter) in the shell Codex runs hooks in, a POSIX
+#   shell's by default.
 def codex_config(workspace, server, shell, risk_socket: str, own=(),
-                 key_env: str = "HASKAP_CODEX_GRANT", taken=()
+                 key_env: str = "HASKAP_CODEX_GRANT", taken=(), *, serve=None, line=None,
+                 python: str = "/usr/bin/python3"
                  ) -> tuple[list[str], list[str], bool, list[str]]:
     import tomllib
 
@@ -1257,16 +1314,20 @@ def codex_config(workspace, server, shell, risk_socket: str, own=(),
                 said.append(f"its MCP server {name} ({why})")
                 continue
             started = True
-            over += [f"{k}.command={toml_string(wrapped['command'])}",
-                     f"{k}.args={toml_list(wrapped['args'])}",
-                     *(f"{k}.env.{e}={toml_string(v)}" for e, v in sorted(wrapped["env"].items())),
-                     *([f"{k}.env_vars={toml_list(cfg['env_vars'])}"]
-                       if isinstance(cfg.get("env_vars"), list) else [])]
+            over += serve(name, wrapped, cfg) if serve is not None else [
+                f"{k}.command={toml_string(wrapped['command'])}",
+                f"{k}.args={toml_list(wrapped['args'])}",
+                *(f"{k}.env.{e}={toml_string(v)}" for e, v in sorted(wrapped["env"].items())),
+                *([f"{k}.env_vars={toml_list(cfg['env_vars'])}"]
+                  if isinstance(cfg.get("env_vars"), list) else [])]
         elif "url" not in cfg:
             said.append(f"its MCP server {name} (neither a command nor a URL)")
             continue
         given_servers.append(name)
-        over += [f"{k}.{key}={toml_value(v)}" for key, v in cfg.items() if key in CODEX_MCP_KEYS]
+        # (A served server's cwd is where it is started, given with it by ``serve``.)
+        served = serve is not None and "command" in cfg
+        over += [f"{k}.{key}={toml_value(v)}" for key, v in cfg.items()
+                 if key in CODEX_MCP_KEYS and not (served and key == "cwd")]
         said += [f"its MCP server {name}'s {key}" for key in cfg
                  if key not in CODEX_MCP_KEYS and key not in ("command", "args", "env", "env_vars")]
     pre: list[str] = []
@@ -1296,13 +1357,10 @@ def codex_config(workspace, server, shell, risk_socket: str, own=(),
                                 "hooks, run by Haskap's checked shell, and mcp_tool hooks are "
                                 "given)")
                     continue
-                line = h["command"]
-                if event in CODEX_DECIDING:
-                    command = (f"/usr/bin/python3 -I {shlex.quote(str(HOOK_FILTER))} "
-                               f"{shlex.quote(str(shell))} {shlex.quote(allowed)} -- "
-                               f"{shlex.quote(line)}")
-                else:
-                    command = f"{shlex.quote(str(shell))} -c {shlex.quote(line)}"
+                own_line = h["command"]
+                command = (line or shlex.join)(
+                    [python, "-I", str(HOOK_FILTER), str(shell), allowed, "--", own_line]
+                    if event in CODEX_DECIDING else [str(shell), "-c", own_line])
                 kept.append("{type=\"command\", command=" + toml_string(command)
                             + (f", timeout={int(h['timeout'])}"
                                if isinstance(h.get("timeout"), int) else "")

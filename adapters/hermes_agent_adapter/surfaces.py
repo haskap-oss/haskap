@@ -181,7 +181,9 @@ def _pipe(a: socket.socket, b: socket.socket) -> None:
 # Serves ``handle(conn)`` for each connection to 127.0.0.1:``port`` while ``alive()`` holds.
 def serve(port: int, handle, alive) -> None:
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    # (On Windows SO_REUSEADDR would let another program take the port while it is served.)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE if sys.platform == "win32"
+                   else socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", port))
     srv.listen(32)
     srv.settimeout(1.0)
@@ -240,16 +242,20 @@ def acp_page(port: int, headers: dict, here: str) -> bytes:
     url = f"http://localhost:{at}/?__haskap_preview={token}"
     connect = str(Path(here) / "acp_connect.py")
     args = json.dumps(["-I", connect, url])
+    # The editor's Python: the system's; on Windows, which may have none, Hermes' own.
+    python, join = "python3", shlex.join
+    if sys.platform == "win32":
+        python, join = sys._base_executable, subprocess.list2cmdline
     return f"""<!doctype html><meta charset="utf-8"><title>Hermes Agent: ACP</title>
 <body style="font-family: system-ui, sans-serif; max-width: 46em; margin: 2em auto; line-height: 1.5">
 <h1>Hermes Agent's ACP server</h1>
 <p>Your editor reaches Hermes Agent in its sandbox through this preview while the run is open.
 Add it to your editor as an ACP agent with this command (it works until you close this
 preview):</p>
-<pre style="white-space: pre-wrap; background: #8881; padding: 1em">{html.escape(shlex.join(["python3", "-I", connect, url]))}</pre>
+<pre style="white-space: pre-wrap; background: #8881; padding: 1em">{html.escape(join([python, "-I", connect, url]))}</pre>
 <p>Zed (settings.json):</p>
 <pre style="white-space: pre-wrap; background: #8881; padding: 1em">"agent_servers": {{
-  "Hermes Agent (Haskap)": {{"command": "python3", "args": {html.escape(args)}}}
+  "Hermes Agent (Haskap)": {{"command": {html.escape(json.dumps(python))}, "args": {html.escape(args)}}}
 }}</pre>
 <p>Open the same project in your editor as this run's working copy: Hermes works on the
 run's copy of it, and its changes are the run's change.</p>
@@ -441,6 +447,9 @@ def main(argv: list[str]) -> int:
             return 1
         env.update(product_env(products, cache))
     if a.mode == "build":
+        if sys.platform == "win32":
+            # (Windows has no exec: os.execve would end this process at once.)
+            return subprocess.call(command, env=env)
         os.execve(command[0], command, env)
     here = str(Path(__file__).resolve().parent)
     if a.mode == "acp":

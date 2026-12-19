@@ -39,13 +39,13 @@ def _library(tmp_path: Path, profiles: dict[str, dict] = ()):
     root = tmp_path / "lib"
     shutil.copytree(BUILTIN / "profiles", root / "profiles")
     for name, body in dict(profiles).items():
-        (root / "profiles" / f"{name}.yaml").write_text(yaml.safe_dump(body))
+        (root / "profiles" / f"{name}.yaml").write_text(yaml.safe_dump(body), encoding="utf-8")
     return root
 
 
 # Returns the built-in profile `pid` as parsed YAML.
 def _profile(pid: str) -> dict:
-    return yaml.safe_load((BUILTIN / "profiles" / f"{pid}.yaml").read_text())
+    return yaml.safe_load((BUILTIN / "profiles" / f"{pid}.yaml").read_text(encoding="utf-8"))
 
 
 # --------------------------------------------------------------- the library

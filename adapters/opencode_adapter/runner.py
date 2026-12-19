@@ -71,6 +71,16 @@
 #   (adapters/_shared/injail/project_session.py), with its AGENTS.md (the folder named to its
 #   terminal, `opencode <dir>`, read as that folder), its plugins (this configuration folder's
 #   plugin/ and plugins/ link the folder each session works in: _project) and plugin packages.
+#   On Windows (sys.platform == "win32") its project's own opencode.exe, in Windows' sandbox,
+#   naming its pipes itself (the manifest's sandbox.windows_pipes). Its shell is Windows
+#   PowerShell, the one it runs there (checked as above; a project command's shell block by
+#   Haskap's checked PowerShell, host_agents.write_checked_powershell). No command can read the
+#   grant from OpenCode: its processes are closed to the jail's other programs as they start
+#   (harness.runtime.windows_private), and so is the one that starts it and keeps its events
+#   (injail/agent_start.py, in the place of /bin/sh). What names the way out or one of Haskap's
+#   sockets is a variable in its configuration ({env:...}), as the jail puts their real place in
+#   an environment, never in a file. A project's plugin file is loaded in place through a file of
+#   one import (a symbolic link needs an administrator there), a plugin folder by a junction.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -78,9 +88,10 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import sys
 from pathlib import Path
 
-from adapters._shared import model_env, skills
+from adapters._shared import jail_path, model_env, skills
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -93,6 +104,8 @@ PLUGINS_RECORD = "opencode-plugins-loaded.jsonl"
 # The variable its provider reads the run's grant token from: its own, and never a command's
 # (Haskap's plugin leaves it out of every shell's environment: HASKAP_CLIENT_ONLY).
 GRANT_ENV = "HASKAP_GRANT"
+# Windows: the variable its provider's address is read from (see the header).
+BASE_ENV = "HASKAP_OPENCODE_BASE"
 # The provider id the run's model is named under in its configuration ("haskap/<model>").
 PROVIDER = "haskap"
 # Its JSON events, kept whole in its scratch for ``interpret``.
@@ -178,6 +191,12 @@ def _wire(ctx) -> tuple[str, str]:
     return "@opencode/ai/providers/openai-compatible", base
 
 
+# Returns: ``value`` as its configuration file names it: on Windows the variable ``name`` that
+#   holds it, as the jail puts a place's real address in the environment only.
+def _placed(name: str, value: str) -> str:
+    return "{env:" + name + "}" if sys.platform == "win32" and value else value
+
+
 # Returns: The token limits Haskap's catalogue records for ``ctx.model`` on its route
 #   ({"context", "output"}), or {} when it records none.
 def _limits(ctx) -> dict:
@@ -213,7 +232,7 @@ def config(ctx, skill_folder: Path | None = None, notes: Path | None = None) -> 
                      {"action": "provider.use", "resource": PROVIDER, "effect": "allow"}],
         "providers": {PROVIDER: {
             "name": "Haskap", "package": package,
-            "settings": {"baseURL": base, "apiKey": "{env:" + GRANT_ENV + "}"},
+            "settings": {"baseURL": _placed(BASE_ENV, base), "apiKey": "{env:" + GRANT_ENV + "}"},
             "models": {bare: model}}},
         **({"skills": [str(skill_folder)]} if skill_folder is not None else {}),
         **({"instructions": instructions} if (instructions := [
@@ -344,6 +363,18 @@ def _mcp(ctx) -> dict:
     remote = packs.remote_mcp_servers(pack) if pack is not None else {}
     if not own and not local and not remote:
         return {}
+    if sys.platform == "win32":
+        # By Haskap's own interpreter ("/usr/bin/python3" is aliased on a command line, never in
+        # a file), each value of Haskap's own a variable of its environment (gemini_cli_adapter.
+        # runner.mcp_values), which OpenCode fills in.
+        from adapters.gemini_cli_adapter import runner as gemini
+        from harness.subscription import codex_runtime
+
+        own = {name: {**s, "env": {k: "{env:" + v[2:-1] + "}" for k, v in s["env"].items()}}
+               for name, s in gemini.windows_servers(own).items()}
+        local = {name: {**s, "command": codex_runtime.system_python()
+                        if s["command"] == "/usr/bin/python3" else s["command"]}
+                 for name, s in local.items()}
     servers = {
         # (It starts a local server with its own environment over these: the grant's
         # variable emptied, so no server holds the grant token.)
@@ -394,8 +425,12 @@ class _Runner:
             raise ValueError("OpenCode needs a task")
         home, conf = ctx.scratch / "home", ctx.scratch / "opencode-config"
         from adapters._shared import host_agents
+        from adapters.qwen_code_adapter import runner as qwen
 
-        shell = host_agents.write_confined_shell(ctx.scratch / "confined-shell")
+        windows = sys.platform == "win32"
+        # (Windows PowerShell itself on Windows, where OpenCode's process is closed to it.)
+        shell = Path(qwen.windows_powershell()) if windows else \
+            host_agents.write_confined_shell(ctx.scratch / "confined-shell")
         for d in (home, conf):
             d.mkdir(parents=True, exist_ok=True)
         folder, pack_ro = None, ()
@@ -413,8 +448,10 @@ class _Runner:
                           if not line.lstrip().lower().startswith("opencode:"))
         inner = [str(program), "run", "--standalone", "--format", "json", "--title", TITLE,
                  *extra, message]
+        shared = HERE.parent / "_shared" / "injail"
         # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
-        argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
+        argv = ["/usr/bin/python3", "-I", str(shared / "agent_start.py"), *inner] if windows \
+            else ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
         hosts: tuple[str, ...] = ()
         http_hosts: tuple[str, ...] = ()
         if self._install is not None:
@@ -422,17 +459,19 @@ class _Runner:
             # through its way out), then given: injail/package_install.py. (Of their hosts,
             # those of a tarball by plain http: port 80 too.)
             install, hosts, http_hosts = self._install
-            helper = HERE.parent / "_shared" / "injail" / "package_install.py"
-            argv[2] = (f"given=$(/usr/bin/python3 -I {shlex.quote(str(helper))} \"$HASKAP_OC_INSTALL\" "
-                       "--opencode-sh) || exit 65; eval \"$given\"; unset HASKAP_OC_INSTALL; "
-                       + argv[2])
+            helper = shared / "package_install.py"
+            if not windows:      # (There agent_start.py does it.)
+                argv[2] = (f"given=$(/usr/bin/python3 -I {shlex.quote(str(helper))} "
+                           "\"$HASKAP_OC_INSTALL\" --opencode-sh) || exit 65; eval \"$given\"; "
+                           "unset HASKAP_OC_INSTALL; " + argv[2])
         xdg = ctx.scratch / "xdg"
         env = {
             **QUIET,
             "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8", "TERM": "dumb",
-            "NO_COLOR": "1", "SHELL": "/bin/bash",
+            "NO_COLOR": "1", **({} if windows else {"SHELL": "/bin/bash"}),
             # Its bundled ripgrep first: its search tools find it there and download none.
-            "PATH": f"{program.parent}:/usr/bin:/bin",
+            "PATH": jail_path.jail_path(program.parent, *((shell.parent,) if windows else ()),
+                                        git=True),
             "OPENCODE_CONFIG_DIR": str(conf),
             "XDG_CONFIG_HOME": str(xdg / "config"), "XDG_DATA_HOME": str(xdg / "data"),
             "XDG_CACHE_HOME": str(xdg / "cache"), "XDG_STATE_HOME": str(xdg / "state"),
@@ -447,6 +486,7 @@ class _Runner:
             # The pack's MCP tools that run code, each checked by Haskap's plugin first.
             **({"HASKAP_CODE_TOOLS": json.dumps(code_tools(ctx))} if code_tools(ctx) else {}),
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
+            **(self._windows_env(ctx, program) if windows else {}),
             # The project's own plugins, each checked as it loads (preload/haskap_preload.js).
             **project_env,
             # Its plugin packages, which Haskap installs before it starts.
@@ -460,12 +500,12 @@ class _Runner:
         # and the folder of links to the skills offered: read-only to it, so it can change
         # neither during the run.
         # Haskap's in-jail helpers, read-only: its web tools' server is one (web_tool).
-        shared = HERE.parent / "_shared" / "injail"
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir, PLUGIN, PRELOAD.parent, shared, *pack_ro),
+                          ro=(ctx.install_dir, PLUGIN, PRELOAD.parent, shared, *pack_ro,
+                              *jail_path.git_folder()),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
                           sealed=(conf, *((folder,) if folder is not None else ()),
-                                  shell.parent, *project_ro),
+                                  *(() if windows else (shell.parent,)), *project_ro),
                           # The project's own MCP servers, marked by the checked server: every
                           # program they start checked at exec.
                           # npm's registry and its git packages' hosts, on port 443, for
@@ -473,6 +513,16 @@ class _Runner:
                           hosts=hosts, http_hosts=http_hosts,
                           exec_check_marked=any(p.name == "opencode-project-server"
                                                 for p in project_ro))
+
+    # Returns: What its environment holds on Windows alone: its provider's address, the values of
+    #   Haskap's MCP servers (the header says why), and its own ``program``, what it starts being
+    #   given neither those nor its grant by the jail's launcher (harness.runtime.windows_private).
+    def _windows_env(self, ctx, program: Path) -> dict[str, str]:
+        from adapters.gemini_cli_adapter import runner as gemini
+        from harness.runtime import windows_private
+
+        return {BASE_ENV: _wire(ctx)[1], windows_private.CLIENT_ENV: str(program),
+                **gemini.mcp_values(ctx)}
 
     # Returns: (Haskap's ``doc`` with the project's own configuration added (project_parts,
     #   project_config.opencode_merged: a pack's or Haskap's own of the same name kept), and
@@ -491,7 +541,9 @@ class _Runner:
         from adapters._shared.injail import project_config
         from adapters.roo_cli_adapter import runner as roo
 
-        shell = host_agents.write_checked_shell(ctx.scratch / "opencode-checked-shell")
+        windows = sys.platform == "win32"
+        shell = (host_agents.write_checked_powershell if windows else
+                 host_agents.write_checked_shell)(ctx.scratch / "opencode-checked-shell")
         if ctx.inputs.get("hosted"):
             doc = project_config.opencode_merged(doc, {}, shell)
             if ctx.inputs.get("project_session"):
@@ -509,19 +561,21 @@ class _Runner:
                     link.symlink_to(f"/proc/self/cwd/.opencode/{name}")
                 doc["plugins"] = [p for p in doc.get("plugins") or [] if p != str(PLUGIN)]
             return doc, (shell.parent,), {}
-        server = roo.write_checked_server(ctx.scratch / "opencode-project-server",
-                                          HERE.parent / "_shared" / "injail")
+        folder = ctx.scratch / "opencode-project-server"
+        server = host_agents.write_checked_server(folder) if windows else \
+            roo.write_checked_server(folder, HERE.parent / "_shared" / "injail")
         own = set((doc.get("mcp") or {}).get("servers") or {})
-        parts, said = project_parts(ctx.workspace, server, ctx.risk_socket or "", own)
+        parts, said = project_parts(ctx.workspace, server,
+                                    _placed("HASKAP_RISK_SOCKET", ctx.risk_socket or ""), own)
         doc = project_config.opencode_merged(doc, parts, shell, str(PLUGIN))
         entries = []
-        links = conf / "plugins"
+        links, given = conf / "plugins", []
         for p in parts["plugins"]:
             if (links / p["name"]).exists():
                 said.append(f"its plugin {p['rel']} (another of its plugins has its name)")
                 continue
             links.mkdir(exist_ok=True)
-            (links / p["name"]).symlink_to(p["path"])
+            given += _give_plugin(Path(p["path"]), links / p["name"])
             entries.append({"rel": p["rel"], "path": p["path"]})
         entries += [{"rel": d, "path": d} for d in parts["plugin_dirs"]]
         sealed: tuple[Path, ...] = (shell.parent, *((server.parent,) if parts["servers"] else ()))
@@ -534,7 +588,8 @@ class _Runner:
             env = {"BUN_INSPECT_PRELOAD": str(PRELOAD), PLUGINS_ENV: json.dumps({
                 "entries": entries, "record": str(ctx.scratch / PLUGINS_RECORD),
                 "check": str(HERE.parent / "_shared" / "injail" / "code_check.py"),
-                "trusted": [str(ctx.install_dir), str(PLUGIN), str(PRELOAD.parent),
+                **self._windows_spec(),
+                "trusted": [str(ctx.install_dir), str(PLUGIN), str(PRELOAD.parent), *given,
                             str(HERE.parent / "_shared" / "injail")]})}
         if parts.get("packages"):
             # Its plugin packages (npm or git "plugins" entries, which OpenCode installs itself,
@@ -561,12 +616,21 @@ class _Runner:
                     "preload": str(PRELOAD), "said": str(ctx.scratch / WITHHELD),
                     "preload_spec": {"record": str(ctx.scratch / PLUGINS_RECORD),
                                      "check": str(shared / "code_check.py"),
+                                     **self._windows_spec(),
                                      "trusted": [str(ctx.install_dir), str(PLUGIN),
                                                  str(PRELOAD.parent), str(shared)]}},
                     tuple(parts["package_hosts"]), tuple(parts.get("package_http_hosts") or ()))
                 sealed += (node.parent.parent,)
         (ctx.scratch / WITHHELD).write_text(json.dumps(said) + "\n", encoding="utf-8")
         return doc, sealed, env
+
+    # Returns: What Haskap's preload is told on Windows alone: the Python its check runs on.
+    def _windows_spec(self) -> dict[str, str]:
+        if sys.platform != "win32":
+            return {}
+        from harness.subscription import codex_runtime
+
+        return {"python": codex_runtime.system_python()}
 
     # Returns: completed when it exited 0 with no error event and every output present;
     #   failed otherwise, saying what it reported.
@@ -590,6 +654,24 @@ class _Runner:
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"OpenCode exited with status {returncode}{said}"
                               + (f": {why}" if why else ".") + withheld_said(ctx.scratch))
+
+
+# Gives OpenCode the project's plugin ``path`` (a file or a folder) as ``link`` in its
+#   configuration folder, loaded in place: a symbolic link; on Windows (which asks for an
+#   administrator for one) a junction to a folder, and for a file one that imports it.
+# Returns: The file of Haskap's own it wrote for that, if any.
+def _give_plugin(path: Path, link: Path) -> list[str]:
+    if sys.platform != "win32":
+        link.symlink_to(path)
+    elif path.is_dir():
+        import _winapi
+
+        _winapi.CreateJunction(str(path.resolve()), str(link))
+    else:
+        link.write_text(f"export {{ default }} from {json.dumps(path.resolve().as_uri())}\n",
+                        encoding="utf-8")
+        return [str(link)]
+    return []
 
 
 # Writes project notes from Haskap's memory (the "notes" input, harness.entries.step) as an

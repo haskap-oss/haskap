@@ -164,7 +164,6 @@
  "First start": "Lần khởi động đầu",
  "Startup output": "Đầu ra khởi động",
  "First start may download runtime dependencies and tools. An internet connection is required for those downloads.": "Lần khởi động đầu có thể tải xuống các phụ thuộc runtime và công cụ. Cần kết nối internet cho các lượt tải đó.",
- "Python downloads ↗": "Tải Python ↗",
  "No startup output yet. Output and errors will appear here when Haskap starts.": "Chưa có đầu ra khởi động. Đầu ra và lỗi sẽ hiện ở đây khi Haskap khởi động.",
  "Haskap checks your installation before stopping its backend. If the check fails, the app stays open and nothing is removed. For supported installations, removal runs here without a download or terminal; the app then closes and writes a removal receipt to your home folder.": "Haskap kiểm tra bản cài của bạn trước khi dừng backend. Nếu bước kiểm tra thất bại, ứng dụng vẫn mở và không có gì bị gỡ. Với các bản cài được hỗ trợ, việc gỡ chạy ngay tại đây mà không cần tải xuống hay terminal; sau đó ứng dụng đóng lại và ghi biên nhận gỡ cài đặt vào thư mục home của bạn.",
  "Removes the application and its selected staged source copies. Your conversations, settings and credentials are kept.": "Gỡ ứng dụng và các bản sao mã nguồn đã chọn đi kèm. Cuộc trò chuyện, cài đặt và thông tin xác thực của bạn được giữ lại.",
@@ -266,5 +265,13 @@
  "Also install the Experiments: Crews and voice calls (about {size})": "Cài thêm Thử nghiệm: Nhóm và cuộc gọi thoại (khoảng {size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "Làm việc với những người bạn tin tưởng, mỗi người trên Haskap của riêng mình, và cuộc gọi thoại trong trò chuyện nhóm. Các tính năng này vẫn đang được hoàn thiện. Bạn có thể thêm chúng sau trong Cài đặt, Hệ thống.",
  "Experiments: Crews and voice calls": "Thử nghiệm: Nhóm và cuộc gọi thoại",
- "An open-source software factory": "Một xưởng phần mềm mã nguồn mở"
+ "An open-source software factory": "Một xưởng phần mềm mã nguồn mở",
+ "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (phiên bản 1809) trở lên, hoặc Windows 11. Không cần quyền quản trị viên.",
+ "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64, hoặc ARM64 với Windows 11. Hãy cài gói Haskap tương ứng.",
+ "Git": "Git",
+ "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). Mỗi lần chạy làm việc trong một bản sao git của dự án của bạn.",
+ "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "Agent chạy trong sandbox riêng của Windows (một AppContainer trong một job object), không cần Docker, WSL hay máy ảo. Sandbox được kiểm tra mỗi lần khởi động; nếu một bước kiểm tra thất bại, lệnh của agent bị tắt và chat vẫn dùng được.",
+ "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Thư mục của Haskap có ký tự mà tập lệnh không thể truyền an toàn, nên cửa sổ dòng lệnh đăng nhập chưa được mở.",
+ "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "Bản dựng Haskap này không kèm môi trường chạy Python cho Windows. Windows gốc cần ứng dụng Haskap đã đóng gói. Chưa có gì được khởi động.",
+ "The temporary folder name has characters a command script cannot carry safely.": "Tên thư mục tạm có ký tự mà tập lệnh không thể truyền an toàn."
 }

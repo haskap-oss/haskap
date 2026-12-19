@@ -74,7 +74,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from harness.entries import install, registry
 from harness.entries import packs as packs_mod
@@ -106,6 +106,9 @@ CONTAINER_TOOLS_ENV = "HASKAP_CONTAINER_TOOLS"
 # The loopback port the forwarder listens on inside every entry's jail (the jail has a
 # network namespace of its own, so the port is the same for every entry).
 PROXY_PORT = 18080
+# Windows: the variable telling a jail's programs where its way out listens ("127.0.0.1:PORT",
+# rewritten by the jail to its forwarder's own port, as this computer's loopback is shared).
+PROXY_ADDR_ENV = "HASKAP_PROXY_ADDR"
 SYSTEM_BIN = (Path("/usr/bin"), Path("/bin"), Path("/usr/local/bin"))
 # The stdlib forwarder run inside the jail (127.0.0.1:PROXY_PORT to the proxy relay).
 FORWARDER = Path(__file__).resolve().parent.parent / "subscription" / "claude_forward.py"
@@ -144,7 +147,10 @@ def _real(raw: str) -> Path:
 #   ``swapped`` files ((Haskap's copy, the file it is seen as): a project's file Haskap gives
 #   rewritten, LaunchPlan.swapped) has the copy bound read-only over the file, both regular
 #   files reached through no link, the copy inside one of its sealed paths, the folders on the
-#   way to the file bound again as for a cover, so neither can be moved aside; inside a sealed
+#   way to the file bound again as for a cover, so neither can be moved aside (on Windows, which
+#   cannot show one file in another's place, the file is covered by the empty device instead:
+#   the jail cannot read it at all, and the adapter gives the copy where its program also reads
+#   it); inside a sealed
 #   folder (already read-only, where nothing can be moved) none is bound again, so it stays
 #   read-only (GitHub Copilot CLI's unpacked package, its extension bootstrap swapped).
 # Errors: Refused for a folder outside its binds, not absolute or normal, or reached
@@ -208,7 +214,8 @@ def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named,
                 rebound.add(inside)
                 out.append(("--bind", str(host), str(inside)))
         if kind == "swapped":
-            out.append(("--ro-bind", str(_swap_copy(copies[named], sealed, binds)),
+            copy = _swap_copy(copies[named], sealed, binds)
+            out.append(("--ro-bind", "/dev/null" if sys.platform == "win32" else str(copy),
                         str(named)))
             continue
         if skip or (kind == "sealed" and not writable):
@@ -488,9 +495,13 @@ def _protections() -> dict:
                 "exec_record": False}
     if sys.platform == "win32":
         # Its whole jail is one AppContainer and job: a command it starts is in both; its
-        # environment reaches it through an inherited handle only. Landlock is Linux's.
+        # environment reaches it through an inherited handle only. Landlock is Linux's. Its
+        # launcher records (and checks) every program the jail starts where it can
+        # (harness.runtime.windows_exec_guard).
+        from harness.runtime import windows_exec_guard
+
         return {"start_env": "descriptor", "landlock": 0, "jail": "appcontainer",
-                "exec_record": False}
+                "exec_record": not windows_exec_guard.problem()}
     from adapters._shared.injail import confine
 
     v = confine.abi()
@@ -502,6 +513,24 @@ def _close_fds(*fds: int) -> None:
     for fd in fds:
         with contextlib.suppress(OSError):
             os.close(fd)
+
+
+# Returns: Whether ``program`` (a run's command) is one it may start: a full path inside
+#   ``given`` (what it is given to read or write), or a system program (SYSTEM_BIN). A system
+#   program is named as on Linux ("/usr/bin/python3"): on Windows such a name has no drive, and
+#   the Windows jail gives it its own form there (windows_jail._build). On Windows Windows' own
+#   system programs too, in its System32 folder (which every AppContainer may read and run, as
+#   a Linux jail's /usr/bin).
+def _command_allowed(program: str, given: list[Path]) -> bool:
+    first = Path(program)
+    if not (first.is_absolute() or program.startswith("/")):
+        return False
+    if sys.platform == "win32" and first.is_absolute():
+        system32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+        if os.path.normcase(str(first.parent.resolve())) == os.path.normcase(
+                str(system32.resolve())):
+            return True
+    return _within(first.parent.resolve(), given) or first.parent in SYSTEM_BIN
 
 
 def _system_python() -> str:
@@ -676,6 +705,10 @@ class _Launch:
     # private folder and the names of its container and job), made by cmd() and ended by
     # unmake(); None elsewhere and before cmd().
     win: object = None
+    # On Windows: its live preview's folder and the ports not listed there ({"dir",
+    # "exclude"}), for its launcher, which lists the ports its job's programs listen on (an
+    # AppContainer may not read Windows' table of them); None for none.
+    preview: dict | None = None
     # On macOS: the loopback endpoints of Haskap's own services its policy allows besides its
     # way out (its browser relay's, already listening when its jail is built).
     endpoints: tuple[str, ...] = ()
@@ -792,6 +825,10 @@ class _Launch:
                                               python=_system_python(),
                                               memory_mb=self.memory_mb or None,
                                               max_processes=self.tasks_max or None)
+                if self.preview is not None:
+                    # (Nor the ports its forwarder serves this computer's on: not a page.)
+                    self.win.plan["preview"] = {**self.preview, "exclude": sorted(
+                        {*self.preview.get("exclude", ()), *self.win.loopback.values()})}
             except windows_jail.Unsupported as exc:
                 raise Refused(f"{self.entry.manifest.name} cannot run on this Windows PC yet: "
                               f"{exc}") from exc
@@ -849,7 +886,7 @@ class Broker:
                 made = Path(d) / "b.sock"
                 srv.bind(str(made))
                 os.chmod(made, 0o600)
-                os.replace(made, self.path)
+                file_lock.replace(made, self.path)
             srv.listen(16)
         self._srv = srv
         threading.Thread(target=self._accept, daemon=True, name="entry-broker").start()
@@ -1001,6 +1038,12 @@ class Broker:
         with self._lock:
             self._commanded.append(got)
         cmd = got.cmd()
+        if got.win is not None:
+            # (What its programs need there, as a launch over the socket is given it.)
+            self._windows_needs(got, req)
+            got.win.plan["inherit_env"] = True
+            got.win.plan["aliases"] = [list(a) for a in got.win.aliases]
+            got.win.write_plan(None)
         if got.mac is not None and got.mac.relay is not None:
             got.mac.relay.open_to_this_mac()
         if browser is not None and got.mac is not None:
@@ -1064,9 +1107,18 @@ class Broker:
                 sub_python = install.interpreter_root(sub_dir)
                 if sub_python is not None:
                     readable.append(sub_python.resolve())
+                # And what its pinned binary runs with on Windows (a hosted GitHub Copilot
+                # CLI's PowerShell 7 and Node).
+                readable += _windows_companions(sub)
         # A pack that gives its host an engine's programs (harness.entries.packs.tools): its
         # installation read-only, and a link per program first on PATH.
         pack_entry, pack_mounts = _pack_tool_mounts(req, self.base)
+        # (Windows: each tool that is no .exe of its name, a program of its own; by the path of
+        # the tool's own file, for its settings that name it, below.)
+        tool_programs: dict[str, str] = {}
+        if sys.platform == "win32" and pack_entry is not None:
+            pack_mounts = _windows_tool_programs(pack_entry, pack_mounts, self.private_tmp,
+                                                 tool_programs)
         writable = list(self.writable)
         if req.get("signin") and entry.manifest.sandbox.signin and remote:
             raise Refused(f"{entry.manifest.name} uses the plan's own sign-in, which never "
@@ -1097,6 +1149,8 @@ class Broker:
             from harness.runtime import toolchains
 
             readable.append(toolchains.pinned_tool_home(name).resolve())
+        # What its pinned binary runs with on Windows, read-only.
+        readable += _windows_companions(entry)
         if getattr(getattr(entry.manifest, "install", None), "toolchain", "") == "claude-code":
             # On a Mac the pinned Claude Code is the native one (harness.subscription.
             # native_claude: Haskap's own copy, or the official install), read-only: the
@@ -1111,6 +1165,10 @@ class Broker:
             # The interpreter its installed environment was made from (its python is a
             # link to it), read-only.
             readable.append(interpreter.resolve())
+        if sys.platform == "win32":
+            # Windows' stand-ins for the system programs a Linux jail has in /bin and /usr/bin,
+            # read-only: the pinned BusyBox (its sh) and this PC's git.
+            readable += _windows_system_folders()
         # Each path is checked where it really is (links resolved), and bound there at the
         # path the run named, so links inside the entry's installation still lead to it.
         ro_named = [(Path(str(p)), _real(str(p))) for p in plan.get("ro") or []]
@@ -1133,9 +1191,7 @@ class Broker:
         chdir = _real(str(plan.get("chdir") or ""))
         if not _within(chdir, [*ro, *rw]):
             raise Refused(f"its working directory {chdir} is not one it may use")
-        first = Path(argv[0])
-        if not first.is_absolute() or not (_within(first.parent.resolve(), [*ro, *rw])
-                                           or first.parent in SYSTEM_BIN):
+        if not _command_allowed(argv[0], [*ro, *rw]):
             raise Refused(f"its command {argv[0]} is not in what it may run")
         # Its one way out: the socket the run made (the proxy relay, or a gate), behind the
         # in-jail forwarder; none at all for an entry that calls no model and reaches no host
@@ -1206,11 +1262,13 @@ class Broker:
         if remote and "container" in sandbox_needs:
             raise Refused(f"{entry.manifest.name} needs {_NEED_WORDS['container']}, which "
                           "Haskap gives only on this computer so far")
-        if sys.platform in ("darwin", "win32"):
+        if sys.platform in ("darwin", "win32") and not remote:
             # On a Mac (and on Windows) every need is given only where this computer can give it
             # (harness.entries.needs.problem, "" when it can): a browser is (the verified
             # Chrome under Seatbelt's Chrome policy), and a need that gets a macOS form later
-            # passes here and is then given below exactly as on Linux. Nothing is left out.
+            # passes here and is then given below exactly as on Linux. Nothing is left out. A
+            # launch on a machine is given its needs there (support._machine_gap said which a
+            # machine gives), not this computer's.
             from harness.entries import needs as mac_needs
 
             for need in (*sandbox_needs, *(("gpu",) if mac_needs.gpu_mode(entry.manifest)
@@ -1222,11 +1280,25 @@ class Broker:
                     raise Refused(f"{m.name} {why}")
         root, image_env = _container_root(entry.manifest)
         env = {**image_env, **{str(k): str(v) for k, v in (plan.get("env") or {}).items()}}
+        if "PATH" not in env and sys.platform == "win32" and not remote:
+            # The system's program folders, as a Linux jail's /usr/bin and /bin are: on this
+            # Windows PC its System32 (and BusyBox's POSIX names), so a shell that looks a
+            # command up on PATH alone (PowerShell, as Claude Code's PowerShell tool runs every
+            # command) finds cmd, where /usr/bin:/bin names nothing.
+            from adapters._shared.jail_path import jail_path
+
+            env["PATH"] = jail_path()
         env.setdefault("PATH", "/usr/bin:/bin")
         # ONNX Runtime's own telemetry (the 1DS upload its Linux wheels carry from 1.31, to
         # Microsoft's events host) off for every entry, by its own switch: an entry that reads
         # the public web would otherwise send it out through its way out.
         env.setdefault("ORT_DISABLE_TELEMETRY", "1")
+        if sys.platform == "win32" and proxy_sock is not None and not remote:
+            # Windows: where its way out listens, as the jail rewrites it in the environment
+            # (its loopback is this computer's, so the port is the jail's pick): read by what
+            # names the proxy in a file the jail does not rewrite (an orchestrator's agents'
+            # wrappers, adapters/_shared/host_agents.PROXY_ADDR_ENV).
+            env[PROXY_ADDR_ENV] = f"127.0.0.1:{PROXY_PORT}"
         # The third-party accounts its skill pack declares (manifest accounts: an itch.io key
         # for butler, a lab platform's token) that the person connected in the pack's Setup
         # (harness.entries.accounts), under each tool's own variable. They pass to the jail as
@@ -1239,8 +1311,8 @@ class Broker:
 
             pack_secrets = entry_accounts.env_for(pack_m)
         if pack_m is not None and pack_m.pack is not None:
-            # Its tools' own settings (manifest pack.env, checked to be none of Haskap's or a
-            # control's), never over one the host set; "{install}" in one is its read-only
+            # Its tools' own settings (manifest pack.env, with this platform's platform_env,
+            # checked to be none of Haskap's or a control's), never over one the host set; "{install}" in one is its read-only
             # installation (a TeX tree of its own, TEXMFHOME). One that is a path in its
             # installation which this platform's installation does not have (a browser pinned
             # for Linux x86-64 only) is not set, so the tool looks where it always does.
@@ -1251,7 +1323,7 @@ class Broker:
                 if ready is not None:
                     mounts.append(("--ro-bind", str(ready.resolve()), str(ready.resolve())))
             inst = None
-            for k, v in pack_m.pack.env.items():
+            for k, v in pack_m.pack.env_on(install.platform_key()).items():
                 optional = re.fullmatch(r"\{optional:([a-z0-9][a-z0-9_-]{0,63})\}(/.*)?", v)
                 if optional:
                     # The folder of one of its optional data sets (install.optional_data),
@@ -1267,6 +1339,12 @@ class Broker:
                         raise Refused(f"{pack_m.name} is not installed as pinned")
                     whole = v.startswith("{install}/") and v.count("{install}") == 1
                     v = v.replace("{install}", str(inst.resolve()))
+                    if whole:
+                        v = _windows_build(v)
+                        # On Windows a setting naming one of its tools that is a script
+                        # (Agent Skills' Chrome for axe's ChromeDriver and pa11y's Puppeteer,
+                        # which start it as a program) names that tool's program instead.
+                        v = tool_programs.get(_program_key(v), v)
                     if whole and not Path(v).exists():
                         continue
                 env.setdefault(k, v)
@@ -1306,7 +1384,7 @@ class Broker:
                 for k, v in own_env.items():
                     env.setdefault(k, v)
             if own_path:
-                env["PATH"] = ":".join([*dict.fromkeys(own_path), env["PATH"]])
+                env["PATH"] = os.pathsep.join([*dict.fromkeys(own_path), env["PATH"]])
             if pack_m.pack.browser_signins and not remote:
                 # The sign-ins of the sites the person chose from a browser on this computer, as
                 # its cookie import reads them (its adapter's browser_signins.py): a copy of
@@ -1347,6 +1425,10 @@ class Broker:
             home = self.private_tmp.with_name(
                 f"{self.private_tmp.name}.nested-codex-{secrets.token_hex(4)}")
             more, client_env = _client_mounts(pack_entry, self.base, env=env, home=home)
+            if sys.platform == "win32":
+                # (Each a program of its name there, which runs its wrapper: Windows runs only
+                # an .exe by name.)
+                more = _windows_tool_programs(pack_entry, more, self.private_tmp)
             pack_mounts = [*pack_mounts, *more]
             env.update(client_env)
         if pack_mounts:
@@ -1358,7 +1440,12 @@ class Broker:
             # Its own Python environment's bin (pack.python) first, then its tools before it.
             pybin = python_bin(pack_entry, install.installed(pack_entry))
             if pybin is not None:
-                env["PATH"] = f"{pybin}:{env['PATH']}"
+                env["PATH"] = os.pathsep.join([pybin, env["PATH"]])
+                if sys.platform == "win32" and not remote:
+                    # Its scripts' output in UTF-8, as in a Linux jail's C.UTF-8 locale: on
+                    # Windows Python would write a pipe in the ANSI code page and stop at the
+                    # first character it has not (a check mark, a CJK title).
+                    env.setdefault("PYTHONUTF8", "1")
                 # On this computer's NVIDIA GPU, when its manifest takes the GPU: each GPU
                 # environment of its own (install.environments with gpu) installed on this
                 # first run given the GPU when it is not yet, each layer of them (layered)
@@ -1373,9 +1460,10 @@ class Broker:
                         layer = None
                     if layer is not None and \
                             pack_entry.manifest.install.environments[gpu_env].layered:
-                        env["PATH"] = f"{layer / 'bin'}:{env['PATH']}"
+                        env["PATH"] = os.pathsep.join([str(install.venv_bin(layer)), env["PATH"]])
             if any(m[0] == "--symlink" for m in pack_mounts):
-                env["PATH"] = f"{TOOLS_INSIDE}:{env['PATH']}"
+                env["PATH"] = os.pathsep.join(_with_tools(env["PATH"].split(os.pathsep),
+                                                          pack_mounts, pybin))
         if pack_m is not None and pack_m.pack is not None and pack_m.pack.checkout is not None \
                 and not remote:
             # Its checkout kept across its runs (pack.checkout: godogen_assets' tools, made by
@@ -1431,7 +1519,20 @@ class Broker:
             if not str(req.get("proxy_socket") or ""):
                 raise Refused("its target app is reached through its way out, and it has none")
             forwarded.append(port)
-        if forwarded:
+        if forwarded and sys.platform == "win32" and not remote:
+            # Windows: a container shares this computer's ports, so the target's own is the
+            # target's: the forwarder listens on another the jail picks for each
+            # (JailSpec.loopback_ports, told to it by HASKAP_LOOPBACK_PORTS), and the launch's
+            # debugger carries each connection its programs make to the target's own port there
+            # (harness.runtime.windows_mail_calls), so they are told the target's real address,
+            # as without Haskap; it CONNECTs to the target's own, through its way out by
+            # host:port, which the jail rewrites to where its way out listens.
+            fwd = str(shared / "target_forward.py")
+            mounts.append(("--ro-bind", fwd, fwd))
+            argv = [_system_python(), "-I", fwd, "--way-out", f"127.0.0.1:{PROXY_PORT}",
+                    *(x for p in forwarded for x in ("--target", f"127.0.0.1:{p}")),
+                    "--", *argv]
+        elif forwarded:
             fwd = str(shared / "target_forward.py")
             mounts.append(("--ro-bind", fwd, fwd))
             argv = [_system_python(), "-I", fwd, "--way-out", str(PROXY_PORT),
@@ -1439,6 +1540,7 @@ class Broker:
                       for x in ("--target", f"{'127.0.0.1' if t[0] == 'localhost' else t[0]}:{t[1]}")),
                     "--", *argv]
         preview_dir = str(req.get("preview_dir") or "")
+        preview = None
         # On a machine, its live preview and the port its entry point exposes to this computer
         # (run.py's inbound.serve_machine_bridge): the bridge there opens connections home
         # through this socket, tunnelled home (remote.Launch.tunnels), each carrying one
@@ -1454,11 +1556,8 @@ class Broker:
                     pack_m is not None and pack_m.sandbox.preview)):
             # Its live preview (manifest sandbox.preview): the bridge in its jail, in a folder of
             # the run's it may write, bound at its own path (harness.ui.previews reads it).
-            if sys.platform == "win32" and not remote:
-                raise Refused(f"{entry.manifest.name} shows a live preview, which needs a "
-                              "network namespace of its own for the page it serves; Windows "
-                              "gives a program none without an administrator, so Haskap does "
-                              "not give it there")
+            # (On Windows the page is served on its AppContainer's loopback, which only the
+            # container's own processes reach, the bridge among them.)
             if sys.platform == "darwin" and not remote:
                 # The bridge serves the page on a port inside the jail's own network. A Mac
                 # jail has none: its port would be the whole Mac's, and a Seatbelt policy
@@ -1487,9 +1586,23 @@ class Broker:
             if preview_dial is not None:
                 mounts.append(("--bind", str(preview_dial), PREVIEW_DIAL_INSIDE))
                 own += ["--dial", PREVIEW_DIAL_INSIDE]
+            if sys.platform == "win32" and not remote:
+                # Windows' Python has no socket.AF_UNIX: the bridge makes its socket through
+                # winsock_unix, and closes itself to the jail's other programs (it holds the
+                # run's grant) through confine.py, each read-only at its own path.
+                from harness.runtime import winsock_unix
+
+                unix_py = str(Path(winsock_unix.__file__).resolve())
+                confine_py = str(shared / "confine.py")
+                mounts += [("--ro-bind", unix_py, unix_py), ("--ro-bind", confine_py, confine_py)]
+                own += ["--unix-module", unix_py, "--confine-module", confine_py]
             argv = [_system_python(), "-I", str(shared / "preview_bridge.py"), str(where),
                     "--exclude", str(PROXY_PORT), "--exclude", str(jail.WEB_TCP_PORT),
                     "--exclude", str(jail.WEB_DNS_PORT), *own, "--", *argv]
+            if sys.platform == "win32" and not remote:
+                preview = {"dir": str(where), "exclude": sorted(
+                    {PROXY_PORT, jail.WEB_TCP_PORT, jail.WEB_DNS_PORT,
+                     *(int(own[k + 1]) for k in range(len(own) - 1) if own[k] == "--exclude")})}
         inbound_dir = str(req.get("inbound_dir") or "")
         if inbound_dir:
             # Its servers the person's own services call into (manifest network.inbound:
@@ -1497,9 +1610,9 @@ class Broker:
             # listeners on this computer reach (harness.entries.inbound), only for its ports.
             if not getattr(getattr(entry.manifest, "network", None), "inbound", ()):
                 raise Refused(f"{entry.manifest.name} runs no server for a service to call into")
-            if remote or not sys.platform.startswith("linux"):
+            if remote or not (sys.platform.startswith("linux") or sys.platform == "win32"):
                 raise Refused(f"{entry.manifest.name}'s webhooks are carried into its jail on "
-                              "Linux on this computer only")
+                              "Linux and Windows on this computer only")
             ports = req.get("inbound_ports") or ()
             if not ports or any(not isinstance(p, int) or isinstance(p, bool)
                                 or not 1024 <= p <= 65535
@@ -1514,24 +1627,50 @@ class Broker:
             bridge = str(shared / "preview_bridge.py")
             if ("--ro-bind", bridge, bridge) not in mounts:
                 mounts.append(("--ro-bind", bridge, bridge))
+            unix: list[str] = []
+            if sys.platform == "win32":
+                # Windows' Python has no socket.AF_UNIX: the bridge makes its socket through
+                # winsock_unix, and closes itself through confine.py, each read-only at its own
+                # path (as its preview's does).
+                from harness.runtime import winsock_unix
+
+                unix_py = str(Path(winsock_unix.__file__).resolve())
+                confine_py = str(shared / "confine.py")
+                for f in (unix_py, confine_py):
+                    if ("--ro-bind", f, f) not in mounts:
+                        mounts.append(("--ro-bind", f, f))
+                unix = ["--unix-module", unix_py, "--confine-module", confine_py]
             argv = [_system_python(), "-I", bridge, str(where),
                     "--exclude", str(PROXY_PORT), "--exclude", str(jail.WEB_TCP_PORT),
                     "--exclude", str(jail.WEB_DNS_PORT),
-                    *(x for p in forwarded for x in ("--exclude", str(p))), "--", *argv]
+                    *(x for p in forwarded for x in ("--exclude", str(p))), *unix, "--", *argv]
         # Public web pages, for an entry (or a pack) that reads them itself: its jail's network
         # sends every connection to ports 80 and 443, and every DNS query, to its way out
         # (jail.Forward ``transparent``, harness.runtime.netjail), so its tools need no proxy
         # setting (some refuse one on loopback).
         reads_web = (_web(entry.manifest) or (pack_m is not None and _web(pack_m))) \
             and not apple
-        if _hosts(entry.manifest) or (pack_m is not None and _hosts(pack_m)):
+        # On Windows an AppContainer has no network of its own and no transparent way out
+        # (harness.runtime.windows_jail): its public web pages go through the way out's proxy,
+        # which its proxy variables name (http:// and https://), and the same gate checks them.
+        web_by_proxy = reads_web and sys.platform == "win32"
+        # So are the model hosts its tools hard-code (manifest intercept), stood in for by the
+        # forwarder when a client CONNECTs to one (harness.runtime.windows_forward): a client
+        # that ignores the proxy variables reaches nothing at all.
+        intercept_by_proxy = bool(req.get("intercept_dir")) and sys.platform == "win32"
+        by_proxy = web_by_proxy or intercept_by_proxy
+        if (_hosts(entry.manifest) or (pack_m is not None and _hosts(pack_m)) or by_proxy):
             # Its own hosts (or its skill pack's), through the same way out as the proxy
             # (harness.entries.way_out):
             # a client that honours the usual proxy variables CONNECTs through it.
-            for name in ("HTTPS_PROXY", "https_proxy"):
+            plain = ("HTTP_PROXY", "http_proxy") if web_by_proxy else ()
+            for name in ("HTTPS_PROXY", "https_proxy", *plain):
                 env.setdefault(name, f"http://127.0.0.1:{PROXY_PORT}")
             for name in ("NO_PROXY", "no_proxy"):
                 env.setdefault(name, "127.0.0.1,localhost")
+            if by_proxy:
+                # Node's own fetch and https honour the proxy variables only when asked.
+                env.setdefault("NODE_USE_ENV_PROXY", "1")
         risk = str(req.get("risk_socket") or "")
         if risk:
             mounts.append(("--bind", str(self._tmp_path(risk)), RISK_INSIDE))
@@ -1545,6 +1684,10 @@ class Broker:
 
             sock = self._tmp_path(meter_sock)
             mounts.append(("--bind", str(sock), meter_service.SOCKET_INSIDE))
+            if sys.platform == "win32":
+                # A Windows jail has no /run: its sessions' hooks find the socket by this name,
+                # which the jail's environment gives where it really is.
+                env[meter_service.SOCKET_ENV] = meter_service.SOCKET_INSIDE
             if remote:
                 tunnelled.append(sock)
         ask_sock = str(req.get("ask_socket") or "")
@@ -1597,9 +1740,9 @@ class Broker:
                 # wrapper, which asks this service first.
                 signin = signin_hold.Service(self.private_tmp)
                 mounts.append(("--bind", str(signin.path), signin_hold.SOCKET_INSIDE))
-                if sys.platform == "darwin":
-                    # A Mac jail has no /run: the wrapper and its hook find the socket by
-                    # this name, which the jail's environment gives where it really is.
+                if sys.platform != "linux":
+                    # A Mac or Windows jail has no /run: the wrapper and its hook find the
+                    # socket by this name, which the jail's environment gives where it really is.
                     env[signin_hold.SOCKET_ENV] = signin_hold.SOCKET_INSIDE
         engine = None
         daemon_req = machine_engine = machine_stack = machine_appliance = None
@@ -1669,8 +1812,8 @@ class Broker:
             if any(m[0] == "--symlink" for m in more):
                 from harness.entries.packs import TOOLS_INSIDE
 
-                if TOOLS_INSIDE not in env["PATH"].split(":"):
-                    env["PATH"] = f"{TOOLS_INSIDE}:{env['PATH']}"
+                if TOOLS_INSIDE not in env["PATH"].split(os.pathsep):
+                    env["PATH"] = os.pathsep.join([*_tools_path(more), env["PATH"]])
         if "machine-appliance" in sandbox_needs:
             # An appliance on the machine's OWN container daemon (sandbox.needs
             # "machine-appliance"): for an upstream project whose containers run as several
@@ -1724,15 +1867,24 @@ class Broker:
                               "address, which Haskap stands in for only on this computer's "
                               "system places so far")
             inside = jail.Forward.intercept_inside
-            for k, v in intercept_mod.ca_env(Path(inside)).items():
+            for k, v in intercept_mod.ca_env(PurePosixPath(inside)).items():
                 env[k] = v
             # A client that honours the proxy variables (set above for an entry with hosts of
             # its own) would CONNECT through the way out to a host stood in for, which the way
             # out does not carry: it reaches those hosts directly, where the forwarder answers.
             for name in ("NO_PROXY", "no_proxy"):
-                if name in env:
+                if name in env and not intercept_by_proxy:
                     env[name] = ",".join([env[name], *sorted(
                         intercept_mod.hosts_in(intercept_dir))])
+        if web_by_proxy and proxy_sock is not None and not remote:
+            # A Python program that ignores or refuses its proxy variables (claude-seo's
+            # scripts take a proxy at a loopback address for an unsafe one) looks each page's
+            # host up through the way out and reaches it there all the same, as a Linux jail's
+            # transparent way out carries it (harness/runtime/windows_python: HASKAP_TUNNEL_WEB,
+            # through its forwarder at HASKAP_TUNNEL_WAY_OUT, rewritten by the jail to where it
+            # listens); the gate checks each look-up and connection as on Linux.
+            env["HASKAP_TUNNEL_WEB"] = "80,443"
+            env["HASKAP_TUNNEL_WAY_OUT"] = f"127.0.0.1:{PROXY_PORT}"
         # Its WHOIS look-ups (network.whois): port 43 redirected to its way out too.
         whois = _whois(entry.manifest) or (pack_m is not None and _whois(pack_m))
         # Its mail checks (network.mail): port 25 redirected to its way out too.
@@ -1751,14 +1903,51 @@ class Broker:
                for p in asked):
             raise Refused("its service hosts' ports are not TCP ports")
         service_ports = tuple(sorted({*asked, *((25,) if mail else ())}))
-        transparent = reads_web or whois or bool(service_ports) or intercept_dir is not None
+        # On Windows, its mail checks are carried by the jail's mail relay instead
+        # (jail.Forward mail).
+        windows_mail = False
+        if sys.platform == "win32" and not remote and proxy_sock is not None \
+                and (whois or asked):
+            # Windows has no transparent way out: its WHOIS look-ups and its service hosts'
+            # ports are carried by name instead. A client that honours the proxy variables
+            # CONNECTs through the way out to the host and port (the gate allows a service host
+            # on its own ports, and a WHOIS server by its name on 43); a Python program's own
+            # socket to one of those ports is made the same way by the jail's sitecustomize
+            # (harness/runtime/windows_python: HASKAP_TUNNEL_PORTS, through its forwarder at
+            # HASKAP_TUNNEL_WAY_OUT, rewritten by the jail to where it listens).
+            for name in ("HTTPS_PROXY", "https_proxy"):
+                env.setdefault(name, f"http://127.0.0.1:{PROXY_PORT}")
+            for name in ("NO_PROXY", "no_proxy"):
+                env.setdefault(name, "127.0.0.1,localhost")
+            env["HASKAP_TUNNEL_PORTS"] = ",".join(
+                str(p) for p in sorted({*asked, *((43,) if whois else ())}))
+            env["HASKAP_TUNNEL_WAY_OUT"] = f"127.0.0.1:{PROXY_PORT}"
+            whois, service_ports = False, ()
+        if sys.platform == "win32" and not remote and proxy_sock is not None and mail:
+            # Its mail checks (a native program's own MX look-ups and port-25 connections:
+            # lychee's) are carried by the launch's debugger to the jail's mail relay, which asks
+            # the gate for each as Linux's in-jail resolver and relay do
+            # (harness.runtime.windows_mail_calls, harness.runtime.windows_forward --mail): the
+            # gate allows and records each as on Linux.
+            windows_mail, service_ports = True, ()
+        # Its programs' own public web connections, for one that takes no proxy setting
+        # (sandbox.windows_web_calls: SteamCMD's update downloads and Steam connections): their
+        # look-ups and connections to ports 80 and 443 carried by the launch's debugger to the
+        # jail's relay, and on to the gate, as Linux's transparent way out carries them
+        # (harness.runtime.windows_mail_calls, jail.Forward web).
+        windows_web = (sys.platform == "win32" and not remote and proxy_sock is not None
+                       and reads_web and any(
+                           m is not None and getattr(m.sandbox, "windows_web_calls", False)
+                           for m in (entry.manifest, pack_m)))
+        transparent = ((reads_web and not web_by_proxy) or whois or bool(service_ports)
+                       or (intercept_dir is not None and not intercept_by_proxy))
         appliance_launch = "machine-appliance" in sandbox_needs
         forward = None if proxy_sock is None else jail.Forward(
             socket=proxy_sock,
             forwarder=Path(netjail_forward.__file__) if transparent else FORWARDER,
             port=PROXY_PORT, python=_system_python(), inside=PROXY_INSIDE,
             transparent=transparent, intercept=intercept_dir, whois=whois,
-            extra_ports=service_ports)
+            extra_ports=service_ports, mail=windows_mail, web=windows_web)
         if appliance_launch:
             # The appliance's launcher (trusted Haskap code) keeps the machine's own network: it
             # drives the appliance on the machine's loopback, and reads nothing from the public
@@ -1854,7 +2043,10 @@ class Broker:
                                # a machine of the same platform (remote.py ships each
                                # emulator and the machine's agent registers it there).
                                emulate=_emulators(entry, pack_entry, self.base),
-                               emulate_python=_system_python())
+                               emulate_python=_system_python(),
+                               # (Windows: the target's ports, served on others in the jail.)
+                               loopback_ports=tuple(forwarded) if sys.platform == "win32"
+                               and not remote else ())
         # Credentials are stripped (subprocess_env), whatever variable holds them; a
         # Haskap grant token is not one (it is worth nothing outside the run's proxy, and
         # only until the grant is revoked), so a variable holding exactly one passes, under
@@ -1956,7 +2148,8 @@ class Broker:
                        daemon=daemon_req, machine_engine=machine_engine,
                        machine_stack=machine_stack, machine_appliance=machine_appliance,
                        machine_keys=machine_keys,
-                       machine_own=tuple(machine_own), closers=tuple(closers))
+                       machine_own=tuple(machine_own), closers=tuple(closers),
+                       preview=preview)
 
     # Returns: The KeyPlan of a launch of ``entry`` (with skill pack ``pack_m``, or None) on a
     #   machine (harness.entries.intercept.plan), its KeyGate started (``gate``) when it gives a
@@ -1974,13 +2167,12 @@ class Broker:
             return None
         keys = intercept_mod.plan(pack, entry.manifest)
         if keys.swaps and proxy_sock is not None:
-            import shutil
 
             gate = intercept_mod.KeyGate(proxy_sock, keys.swaps, parent=self.private_tmp)
             closers.append(gate.close)
             where = Path(self.private_tmp) / f"keys-ca-{os.urandom(6).hex()}"
             gate.write_ca(where)
-            closers.append(lambda: shutil.rmtree(where, ignore_errors=True))
+            closers.append(lambda: file_lock.rmtree(where, ignore_errors=True))
             mounts.append(("--ro-bind", str(where), intercept_mod.KEYS_CA_INSIDE))
             env.update(intercept_mod.keys_env(Path(intercept_mod.KEYS_CA_INSIDE), env))
             keys.gate = gate
@@ -2018,6 +2210,14 @@ class Broker:
         env.update(entry_cache.env(holder.manifest.cache))
         return session, report
 
+    # Returns: The entries of the host agents an orchestrator ``entry`` runs in this launch's
+    #   own jail (its plan's "hosted": LaunchPlan.hosted), each one its manifest's ``agents``
+    #   names; any other name the plan gives is left out.
+    def _hosted_entries(self, entry, req: dict) -> list:
+        offered = set(getattr(entry.manifest, "agents", ()) or ())
+        named = [str(h) for h in (req.get("plan") or {}).get("hosted") or ()]
+        return [registry.get(h, self.base) for h in dict.fromkeys(named) if h in offered]
+
     # The kernel-level exec check for one launch (harness.runtime.execve_guard), not yet
     # started: it refuses for an entry whose risky_commands delivery is execve-audit and
     # records every exec of any entry whose run names a record (in its writable places).
@@ -2027,14 +2227,16 @@ class Broker:
     #   (support.MAC_EXEC_CHECK: there is no unprivileged equivalent of seccomp user
     #   notification); a launch that only asked for a record of its execs runs without one,
     #   which the run is told ("exec_record" of _protections), as it is a record and not a
-    #   protection. A launch whose plan has exec_check_marked (its processes marked for the
+    #   protection. On Windows the jail's launcher is its check (harness.runtime.
+    #   windows_exec_guard, asked for in its plan: "exec_check"), and None is returned. A
+    #   launch whose plan has exec_check_marked (its processes marked for the
     #   check are checked at exec: a Roo Code project's MCP servers) has a guard that enforces
     #   for them alone, where the kernel can (execve_guard's marked), its risk service their
     #   check; where it cannot, they run confined only, as the plan's adapter says.
     def _exec_guard(self, got: _Launch, req: dict):
         enforce, record = self._guard_wanted(got, req)
         marked = bool((req.get("plan") or {}).get("exec_check_marked")) and got.risk is not None
-        if not enforce and record is None and not marked:
+        if not enforce and record is None and not marked and sys.platform != "win32":
             return None
         if sys.platform == "darwin":
             from harness.entries import support
@@ -2043,10 +2245,25 @@ class Broker:
                 raise Refused(f"{got.entry.manifest.name} {support.MAC_EXEC_CHECK}")
             return None
         if sys.platform == "win32":
+            # Windows: the jail's launcher checks every program of the tree before it runs, as
+            # its debugger (harness.runtime.windows_exec_guard), with this run's risk service
+            # and record, named in its plan. A launch that only marks processes for the check
+            # (exec_check_marked) runs them confined only, as its plan's adapter says.
             from harness.entries import support
+            from harness.runtime import windows_exec_guard
 
-            if enforce:
-                raise Refused(f"{got.entry.manifest.name} {support.WINDOWS_EXEC_CHECK}")
+            win = getattr(got, "win", None)
+            self._windows_needs(got, req)
+            if not enforce and record is None:
+                return None
+            if win is None or windows_exec_guard.problem():
+                if enforce:
+                    raise Refused(f"{got.entry.manifest.name} {support.WINDOWS_EXEC_CHECK}")
+                return None
+            win.plan["exec_check"] = {"enforce": enforce,
+                                      "record": str(record) if record is not None else "",
+                                      "risk": str(got.risk) if got.risk else "",
+                                      "agent": got.entry.id}
             return None
         try:
             guard = execve_guard.ExecGuard(
@@ -2061,6 +2278,26 @@ class Broker:
         if jail.started(got.layout, got.argv) != list(got.argv):
             guard.trust(jail.started(got.layout, got.argv))
         return guard
+
+    # Gives the Windows jail of ``got`` (built: _Launch.cmd) what the manifest of its entry, of
+    #   the pack its host runs (``req``), or of a host agent its orchestrator runs in this jail
+    #   (_hosted_entries: a hosted GitHub Copilot CLI's), says its programs need there:
+    #   their named pipes by their own names (sandbox.windows_pipes: LibreOffice's
+    #   \\.\pipe\OSL_PIPE_..., which it makes before anything else and, refused, waits for
+    #   without end) and the folders above its places listed, empty
+    #   (sandbox.windows_lists_above). For every launch on Windows,
+    #   whoever starts it (a launch over the broker's socket, _exec_guard, or ``command``'s
+    #   caller): the same jail either way. Nothing elsewhere, or with no Windows jail.
+    def _windows_needs(self, got: _Launch, req: dict) -> None:
+        win = getattr(got, "win", None)
+        if sys.platform != "win32" or win is None:
+            return
+        pack = registry.get(str(req["pack"]), self.base) if req.get("pack") else None
+        asking = (got.entry, pack, *self._hosted_entries(got.entry, req))
+        if any(e is not None and e.manifest.sandbox.windows_pipes for e in asking):
+            win.plan["pipe_names"] = True
+        if any(e is not None and e.manifest.sandbox.windows_lists_above for e in asking):
+            win.lists_above()
 
     # Returns: (whether execs are refused, the record's path or None) for ``got``: refused
     #   for an entry whose risky_commands delivery is execve-audit, and for a host running a
@@ -2432,6 +2669,9 @@ class Broker:
             return None
         from harness.runtime import display
 
+        if sys.platform == "win32":
+            # A desktop of its own, made with its AppContainer (display.WindowsDesktop).
+            return display.WindowsDesktop()
         found = display.server()
         if found is None:
             raise Refused(f"{entry.manifest.name} {display.problem()}")
@@ -2496,7 +2736,7 @@ class Broker:
                     raw.resolve() in homes_of or not _within(raw.resolve(), homes_of):
                 raise Refused("its browser's profile must be a folder of the home Haskap "
                               f"keeps for it: {asked['profile']}")
-            raw.mkdir(mode=0o700, parents=True, exist_ok=True)
+            file_lock.mkdir_private(raw, parents=True, exist_ok=True)
             profile = raw.resolve()
         try:
             pages = int(asked.get("max_pages", browser_relay.PAGE_LIMIT))
@@ -2573,10 +2813,11 @@ class Broker:
                     return self._serve_remote(req, f, send)
                 screen = self.display_for(req)
                 browser = self.browser_for(req, from_browser)
-                if browser is not None and sys.platform == "darwin":
+                if browser is not None and sys.platform in ("darwin", "win32"):
                     # On a Mac the entry reaches the relay at a loopback port the relay takes
-                    # when it starts, and its jail's policy must name that port: so its
-                    # browser is up before its jail is built, not after.
+                    # when it starts, and its jail's policy must name that port; on Windows
+                    # the relay's socket is granted to the jail (an ACL on the file), so it
+                    # must be there: so its browser is up before its jail is built, not after.
                     browser.start()
                 got = self._launch(req, display=screen, browser=browser)
                 # Its environment reaches its program through a descriptor (JailSpec.env_fd),
@@ -2596,7 +2837,7 @@ class Broker:
                     with self._lock:
                         self._displays.add(screen)
                     screen.start()
-                if browser is not None and sys.platform != "darwin":
+                if browser is not None and sys.platform not in ("darwin", "win32"):
                     # Its own browser and relay, up before it starts, down when it ends.
                     browser.start()
                 if got.stack is not None:
@@ -3069,6 +3310,11 @@ def _pack_tool_mounts(req: dict, base: Path | None):
     if root is not None:
         out += [("--ro-bind", str(root), str(root)),
                 *(("--symlink", str(p), f"{packs.TOOLS_INSIDE}/{name}") for name, p in found)]
+        # (Haskap's own shims among them, pack.platform_adapter_tools: their folder in its
+        # adapter, which is read above only for a pack with MCP servers.)
+        if not pack.manifest.pack.mcp:
+            out += [("--ro-bind", d, d) for d in dict.fromkeys(
+                str(p.parent) for _n, p in found if root not in p.parents)]
     ctools = packs.container_tools(pack)
     if ctools:
         # Its programs that run on its pinned images: each a link to Haskap's container tool,
@@ -3200,7 +3446,9 @@ def _companions(pack, base: Path | None, taken: list[tuple[str, ...]], *,
     names = {Path(m[2]).name for m in taken if m[0] == "--symlink"}
     out: list[tuple[str, ...]] = []
     env: dict[str, str] = {}
-    own = p.account.home if p.account is not None else ()
+    from harness.entries import vendor_signins
+
+    own = vendor_signins.homes_of(p.account) if p.account is not None else ()
     accounts_given: set[str] = {pack.id}
 
     def given(other, root, found) -> None:
@@ -3236,8 +3484,10 @@ def _companions(pack, base: Path | None, taken: list[tuple[str, ...]], *,
             if name not in names:
                 names.add(name)
                 out.append(("--symlink", str(prog), f"{packs.TOOLS_INSIDE}/{name}"))
-        for k, v in other.manifest.pack.env.items():
+        for k, v in other.manifest.pack.env_on(install.platform_key()).items():
             v = v.replace("{install}", str(root))
+            if v.startswith(str(root) + "/"):
+                v = _windows_build(v)
             if not (v.startswith(str(root) + "/") and not Path(v).exists()):
                 env.setdefault(k, v)
 
@@ -3325,7 +3575,9 @@ def _home_links(pack, home: Path) -> list[tuple[str, ...]]:
 #   its vendor (pack.account, harness.entries.vendor_signins) to a jail whose home is ``home``:
 #   Haskap's folder for it read-write at its own path, the account's settings for its tools, and
 #   the vendor's own folders under a home (pack.account home) from that folder, read-write at
-#   their places under ``home``, except those named in ``skip``.
+#   their places under ``home``, except those named in ``skip`` (on Windows each a junction
+#   there, made now: vendor_signins.link_home).
+# Errors: Refused when one cannot be put there.
 def _account_mounts(entry_id: str, account, home: Path, *,
                     skip: tuple[str, ...] = ()) -> tuple[list[tuple[str, ...]], dict[str, str]]:
     from harness.entries import vendor_signins as accounts
@@ -3333,9 +3585,17 @@ def _account_mounts(entry_id: str, account, home: Path, *,
     where = accounts.ensure(entry_id).resolve()
     out: list[tuple[str, ...]] = [("--bind", str(where), str(where))]
     for kept, at in accounts.home_binds(account, where, home):
-        if at.relative_to(home).as_posix() not in skip:
+        if at.relative_to(home).as_posix() in skip:
+            continue
+        if sys.platform == "win32" and home != Path.home():
+            try:
+                accounts.link_home(kept, at)
+            except (OSError, ValueError) as exc:
+                raise Refused(f"{entry_id}'s own account cannot be given to this run: "
+                              f"{exc}") from exc
+        else:
             out.append(("--bind", str(kept), str(at)))
-    return out, accounts.env(account, where)
+    return out, {**accounts.home_env(account, home), **accounts.env(account, where)}
 
 
 # Returns: (the jail arguments, the environment) giving pack ``pack``'s scripts the host
@@ -3346,7 +3606,9 @@ def _account_mounts(entry_id: str, account, home: Path, *,
 #   (harness.subscription.claude_code.QUIET); for "codex", the pinned Codex the same way
 #   (_codex_client_mounts); ([], {}) for a pack with none. ``env`` is the host's environment
 #   so far (read, never changed) and ``home`` a folder of the run's own, not yet made, for the
-#   nested Codex's placeholder home.
+#   nested Codex's placeholder home. On Windows each is also told Haskap's command check as the
+#   line PowerShell runs (NESTED_HOOK_ENV: _windows_nested_hook), which each runs its hooks in
+#   there.
 # Errors: Refused when a pinned client is not installed, or is not the published build.
 def _client_mounts(pack, base: Path | None = None, env: dict | None = None,
                    home: Path | None = None) -> tuple[list[tuple[str, ...]], dict[str, str]]:
@@ -3362,7 +3624,25 @@ def _client_mounts(pack, base: Path | None = None, env: dict | None = None,
     if "gemini-cli" in p.clients:
         more, more_env = _gemini_client_mounts(pack, base)
         mounts, out = [*mounts, *more], {**out, **more_env}
+    if sys.platform == "win32" and mounts:
+        out[NESTED_HOOK_ENV] = _windows_nested_hook(base)
     return mounts, out
+
+
+# On Windows, the variable telling a nested client's wrapper (injail/nested_claude.py,
+# nested_codex.py, nested_gemini.py) Haskap's command check as the line PowerShell runs.
+NESTED_HOOK_ENV = "HASKAP_NESTED_HOOK"
+
+
+# Returns: Haskap's PreToolUse hook (injail/pretooluse_hook.py) as the line Windows PowerShell
+#   runs it, on the jail's trusted interpreter (claude_code_adapter.runner.hook_line): what each
+#   nested client runs its hooks in on Windows.
+def _windows_nested_hook(base: Path | None = None) -> str:
+    from adapters.claude_code_adapter import runner as claude
+    from harness.paths import harness_root
+
+    shared = ((base or harness_root()) / "adapters" / "_shared" / "injail").resolve()
+    return claude.hook_line(shared / "pretooluse_hook.py", shared)
 
 
 # Returns: (the jail arguments, the environment) giving pack ``pack``'s scripts `gemini`
@@ -3430,6 +3710,9 @@ def _claude_client_mounts(pack, base: Path | None = None) -> tuple[list[tuple[st
 #   holding only the placeholder sign-in for the way the run reaches OpenAI's models
 #   (HASKAP_NESTED_CODEX_ACCOUNT in ``env``, set by harness.entries.run: "chatgpt" when the
 #   route is answered by the ChatGPT plan), named as CODEX_HOME unless the host has its own.
+#   On Windows its hook is the line PowerShell runs and it has no login shell, as the Codex
+#   entry there; the Codex entry's shim that serves its MCP servers over HTTP is copied beside
+#   that home, read-only (HASKAP_NESTED_CODEX_MCP), with the interpreter that runs it.
 # Errors: Refused when the pinned Codex is not installed, or its home cannot be written.
 def _codex_client_mounts(pack, base: Path | None, env: dict,
                          home: Path | None) -> tuple[list[tuple[str, ...]], dict[str, str]]:
@@ -3457,27 +3740,49 @@ def _codex_client_mounts(pack, base: Path | None, env: dict,
     shared = wrapper.parent.resolve()
     from adapters._shared.injail import helper_bin
 
-    hook = helper_bin.command(shared / "pretooluse_hook.py", shared)
+    windows = sys.platform == "win32"
+    hook = _windows_nested_hook(base) if windows \
+        else helper_bin.command(shared / "pretooluse_hook.py", shared)
     account = "chatgpt" if env.get("HASKAP_NESTED_CODEX_ACCOUNT") == "chatgpt" else "apikey"
     try:
-        home.mkdir(mode=0o700)
+        file_lock.mkdir_private(home)
         fd = os.open(home / "auth.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW,
                      0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(nested_codex.placeholder_auth(account), fh)
     except OSError as exc:
         raise Refused(f"the nested Codex's home could not be made: {exc.strerror}") from exc
+    settings = nested_settings(f"http://127.0.0.1:{PROXY_PORT}", route.key_env, hook)
+    served: list[tuple[str, ...]] = []
+    if windows:
+        # Its settings there as the Codex entry's (no login shell), and the Codex entry's shim
+        # that serves its MCP servers over HTTP, copied with the bridge it runs beside the home
+        # (nested_codex._served), on the jail's trusted interpreter.
+        from adapters.codex_adapter.runner import MCP_HTTP_SHIM, WINDOWS_SETTINGS
+        from harness.subscription import codex_mcp_http, codex_runtime, mcp_bridge
+
+        settings["after"] += list(WINDOWS_SETTINGS)
+        mcp = home.with_name(home.name + "-mcp")
+        try:
+            file_lock.mkdir_private(mcp)
+            for src in (MCP_HTTP_SHIM, Path(codex_mcp_http.__file__), Path(mcp_bridge.__file__)):
+                shutil.copyfile(src, mcp / src.name)
+        except OSError as exc:
+            raise Refused(f"the nested Codex's tools could not be set up: {exc.strerror}") \
+                from exc
+        served = [("--ro-bind", str(mcp.resolve()), str(mcp.resolve()))]
     out = {"HASKAP_NESTED_CODEX": str(Path(found["binary"]).resolve()),
            "HASKAP_NESTED_CODEX_ROUTE": json.dumps([route.base_url_env, route.key_env]),
            "HASKAP_NESTED_CODEX_ACCOUNT": account,
-           "HASKAP_NESTED_CODEX_CONFIG": json.dumps(nested_settings(
-               f"http://127.0.0.1:{PROXY_PORT}", route.key_env, hook))}
+           "HASKAP_NESTED_CODEX_CONFIG": json.dumps(settings),
+           **({"HASKAP_NESTED_CODEX_MCP": str(mcp.resolve()),
+               "HASKAP_NESTED_PYTHON": codex_runtime.system_python()} if windows else {})}
     if "CODEX_HOME" not in env:
         out["CODEX_HOME"] = packs.NESTED_CODEX_HOME
     codex_home = Path(found["home"]).resolve()
     return [("--ro-bind", str(codex_home), str(codex_home)),
             ("--ro-bind", str(shared), str(shared)),
-            ("--ro-bind", str(home.resolve()), packs.NESTED_CODEX_HOME),
+            ("--ro-bind", str(home.resolve()), packs.NESTED_CODEX_HOME), *served,
             ("--symlink", str(wrapper.resolve()), f"{packs.TOOLS_INSIDE}/codex")], out
 
 
@@ -3551,7 +3856,7 @@ def _checkout_mounts(pack, env: dict) -> list[tuple[str, ...]]:
     for name in c.env_also:
         env[name] = str(real)
     if c.path:
-        env["PATH"] = ":".join([*(str(real / p) for p in c.path), env["PATH"]])
+        env["PATH"] = os.pathsep.join([*(str(real / p) for p in c.path), env["PATH"]])
     if c.hub:
         env.setdefault("HF_HUB_CACHE", str(real / c.hub))
         env.setdefault("HF_HUB_OFFLINE", "1")
@@ -3635,6 +3940,155 @@ def _library_paths(pack, env: dict) -> dict[str, str]:
 # Returns: The sandbox needs manifest ``m`` names (none for a manifest without them).
 def _needs(m) -> tuple[str, ...]:
     return tuple(getattr(getattr(m, "sandbox", None), "needs", ()) or ())
+
+
+# Returns: ``path`` (a program or file of an installation), or on Windows, where the
+#   installation has none by that name, its Windows build there: the name with .exe, or for a
+#   Python environment's bin/<program> its Scripts\<program>.exe (bin/python its python.exe).
+def _windows_build(path: str) -> str:
+    if sys.platform != "win32" or os.path.exists(path):
+        return path
+    p = Path(path)
+    if p.parent.name == "bin" and (p.parent.parent / "pyvenv.cfg").is_file():
+        env = p.parent.parent
+        alt = install.venv_python(env) if p.name in ("python", "python3") else \
+            install.venv_bin(env) / (p.name + ".exe")
+        if alt.is_file():
+            return str(alt)
+    if os.path.isfile(path + ".exe"):
+        return path + ".exe"
+    return path
+
+
+# What an entry's pinned binary runs with on Windows, installed with it (GitHub Copilot CLI's
+# PowerShell 7 and Node: install.WINDOWS_COMPANIONS), and its own package where Haskap unpacked
+# it (install.WINDOWS_UNPACKED): the folders an entry, or an orchestrator hosting it, may read.
+# Nothing elsewhere. Used by Broker's check of what a run binds.
+def _windows_companions(entry) -> list[Path]:
+    binary_tool = getattr(getattr(entry.manifest, "install", None), "toolchain", "")
+    if sys.platform != "win32" or binary_tool not in install.WINDOWS_COMPANIONS:
+        return []
+    found = [install.companion_folder(name) for name in install.WINDOWS_COMPANIONS[binary_tool]]
+    out = [f.resolve() for f in found if f is not None]
+    if binary_tool in install.WINDOWS_UNPACKED:
+        from harness.runtime import toolchains
+
+        out.append((toolchains.install_root() / install.WINDOWS_UNPACKED[binary_tool]).resolve())
+    return out
+
+
+# Returns: On Windows the folders standing in for a Linux jail's system programs (/bin/sh,
+#   /usr/bin/git) that a launch may read: the pinned BusyBox's and this PC's git's, as installed.
+def _windows_system_folders() -> list[Path]:
+    from adapters._shared.jail_path import git_folder
+    from harness.runtime import toolchains
+
+    busybox = toolchains.busybox()
+    return [*((busybox.parent.resolve(),) if busybox is not None else ()),
+            *(p.resolve() for p in git_folder())]
+
+
+# Returns: ``mounts`` (the jail arguments giving ``pack``'s host its tools: _pack_tool_mounts)
+#   where, on Windows, each tool link whose program a host could not run by the tool's name
+#   (a script, or a program of another name: Windows runs only an .exe by name) leads instead to
+#   a program of the tool's name (harness.runtime.windows_launcher) that runs it as its #! line
+#   says (packs.windows_command), written in a folder beside ``private_tmp`` for that pack,
+#   read-only in the jail.
+#   ``made_for``, when given, is filled with each program written, by its tool's file
+#   (_program_key).
+# Errors: Refused when a tool has no Windows form.
+def _windows_tool_programs(pack, mounts, private_tmp: Path,
+                           made_for: dict[str, str] | None = None) -> list[tuple[str, ...]]:
+    from harness.entries import packs
+    from harness.runtime import windows_launcher
+
+    links = [m for m in mounts if m[0] == "--symlink" and len(m) == 3
+             and m[2].startswith(packs.TOOLS_INSIDE + "/")]
+    root = install.installed(pack)
+    found = tuple((m[2].rsplit("/", 1)[1], Path(m[1])) for m in links)
+    folder = Path(private_tmp).with_name(f"{Path(private_tmp).name}.pack-tools") / pack.id
+    out, made = [], False
+    for m in mounts:
+        if m not in links:
+            out.append(m)
+            continue
+        name, program = m[2].rsplit("/", 1)[1], Path(m[1])
+        if program.name.lower() == f"{name}.exe".lower() or program == packs.CONTAINER_TOOL:
+            out.append(m)
+            continue
+        alias = program.with_name(f"{name}.exe")
+        if program.suffix.lower() == ".exe" and alias.is_file():
+            # Its copy under the tool's name, which install made (a program that acts by the
+            # name it is started by, as Bun's bunx).
+            out.append((m[0], str(alias), m[2]))
+            continue
+        try:
+            command = packs.windows_command(pack, root, program, found)
+            exe = windows_launcher.write_command(folder / f"{name}.exe", command, sys.executable)
+        except (ValueError, windows_launcher.LauncherMissing) as exc:
+            raise Refused(str(exc)) from exc
+        out.append(("--symlink", str(exe), m[2]))
+        if made_for is not None:
+            made_for[_program_key(str(program))] = str(exe)
+        made = True
+    if made:
+        out.append(("--ro-bind", str(folder), str(folder)))
+        # (Each interpreter's folder too: BusyBox's and Node's, where a tool runs on one.)
+        from harness.runtime import toolchains
+
+        java = [packs.JAVA_BAT] if any(p.suffix.lower() == ".bat" for _n, p in found) else []
+        for extra in (toolchains.busybox(), (toolchains.node() or {}).get("bin"), *java):
+            if extra is not None:
+                d = Path(extra) if Path(extra).is_dir() else Path(extra).parent
+                out.append(("--ro-bind", str(d), str(d)))
+    return out
+
+
+# Returns: How a program's path is compared with another's: its real path, case folded as
+#   Windows compares names.
+def _program_key(path: str) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
+# Returns: The folders a jail's PATH names for the tools ``mounts`` link (each a "--symlink"
+#   into packs.TOOLS_INSIDE): that one folder, or on Windows, where a jail makes no link (each
+#   link's place is only renamed, harness.runtime.windows_jail), the folder each tool really
+#   is in, in their order.
+def _tools_path(mounts) -> list[str]:
+    from harness.entries.packs import TOOLS_INSIDE
+
+    if sys.platform != "win32":
+        return [TOOLS_INSIDE]
+    return list(dict.fromkeys(os.path.dirname(m[1]) for m in mounts
+                              if m[0] == "--symlink" and len(m) == 3
+                              and m[2].startswith(TOOLS_INSIDE + "/")))
+
+
+# Returns: ``path`` (a jail's PATH, as a list) with the folders of the tools ``mounts`` link
+#   (_tools_path) first, as a pack's tools are before everything else on Linux. On Windows,
+#   where each is the folder the tool really is in, that folder holds every other program beside
+#   it too (LibreOffice's program folder its own python.exe, a Python with none of the pack's
+#   packages), which there would stand in for the pack's own Python (``pybin``, its
+#   environment's bin, on ``path``) that a Linux jail's tools folder, holding only the tools,
+#   leaves first after them: so a folder is put after ``pybin`` instead, unless a tool of it
+#   has a program of its name in ``pybin`` (a tool comes first, as on Linux).
+def _with_tools(path: list[str], mounts, pybin: str | None) -> list[str]:
+    folders = _tools_path(mounts)
+    if sys.platform != "win32" or pybin is None or pybin not in path:
+        return [*folders, *path]
+    from harness.entries.packs import TOOLS_INSIDE
+
+    # (A tool in the pack's Python bin itself is found there already.)
+    folders = [f for f in folders if os.path.normcase(f) != os.path.normcase(pybin)]
+    named: dict[str, set[str]] = {}
+    for m in mounts:
+        if m[0] == "--symlink" and len(m) == 3 and m[2].startswith(TOOLS_INSIDE + "/"):
+            named.setdefault(os.path.dirname(m[1]), set()).add(m[2].rsplit("/", 1)[1])
+    first = [f for f in folders if any(
+        os.path.isfile(os.path.join(pybin, n + ext)) for n in named.get(f, ())
+        for ext in ("", ".exe", ".com"))]
+    at = path.index(pybin) + 1
+    return [*first, *path[:at], *[f for f in folders if f not in first], *path[at:]]
 
 
 # Returns: The model hosts manifest ``m`` has Haskap stand in for (models.intercept, or a

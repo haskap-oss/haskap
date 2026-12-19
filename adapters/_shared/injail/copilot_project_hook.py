@@ -33,8 +33,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import risk_client
 
 # Copilot CLI's shell tool, by its own name and by Claude Code's (as it names it to a hook in
-# Claude Code's form), whose changed command must pass Haskap's check.
-SHELL_TOOLS = ("bash", "Bash", "shell")
+# Claude Code's form), whose changed command must pass Haskap's check: bash, or on Windows
+# powershell (PowerShell in Claude Code's form).
+SHELL_TOOLS = ("bash", "Bash", "shell", "powershell", "PowerShell")
 
 
 # Returns: Why changed arguments ``new`` of the call ``given`` describes are refused ("" when

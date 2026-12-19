@@ -56,6 +56,13 @@ install:
       unpack: zip
       to: browser
       strip: 1
+    windows-x64:
+      url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
+      sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
+      size: 123826519
+      unpack: zip
+      to: browser
+      strip: 1
   # Node 24.21.0, the build config/toolchains.yaml pins (checked against nodejs.org's
   # SHASUMS256.txt): its program and licence only.
   extra:
@@ -87,6 +94,14 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
+    windows-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+        sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+        size: 37618919
+        unpack: zip
+        to: node
+        strip: 1
+        only: [node-v24.21.0-win-x64/node.exe, node-v24.21.0-win-x64/LICENSE]
   # Playwright Test 1.64.1 from the npm registry: @playwright/test, playwright and
   # playwright-core, its whole dependency tree on Linux (none has another dependency there).
   # Each sha256 is of the tarball whose sha512 matched the registry's published integrity.
@@ -111,7 +126,14 @@ pack:
   hosts: [claude-code, codex, opencode]
   tools:
     playwright: packages/node_modules/playwright/cli.js
-    node: node/bin/node
+  # Its pinned Node, Windows' named as Windows runs it (.exe); on Windows its tool playwright
+  # (cli.js) is run by this Node (harness.entries.packs.windows_command).
+  platform_tools:
+    linux-x64: {node: node/bin/node}
+    linux-arm64: {node: node/bin/node}
+    darwin-x64: {node: node/bin/node}
+    darwin-arm64: {node: node/bin/node}
+    windows-x64: {node: node/node.exe}
   brief: brief.md
 entry_points:
   - id: test-app

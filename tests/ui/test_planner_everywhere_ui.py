@@ -194,12 +194,12 @@ def test_the_run_page_resumes_on_a_saved_machine(world, tmp_path, monkeypatch): 
     rid = "host-20261114-000000-abcdef"
     d = state.host_runs_root / rid / "host"
     d.mkdir(parents=True)
-    (d / "run.json").write_text(json.dumps({"run_id": rid, "model": CLAUDE, "max_usd": 1.0}))
+    (d / "run.json").write_text(json.dumps({"run_id": rid, "model": CLAUDE, "max_usd": 1.0}), encoding="utf-8")
     (d / "workflow.json").write_text(json.dumps({
         "format": "haskap-host/1", "name": "x", "start": "run",
         "nodes": [{"id": "run", "type": "entry", "entry": "gitleaks", "entry_point": "scan"}],
-        "edges": []}))
-    (d / "status.json").write_text(json.dumps({"status": "paused", "reason": "person"}))
+        "edges": []}), encoding="utf-8")
+    (d / "status.json").write_text(json.dumps({"status": "paused", "reason": "person"}), encoding="utf-8")
     page = Page(tmp_path / "chrome", width=1280, height=900)
     try:
         signin.open_signed_in(page, world, f"/#entryrun/{rid}")

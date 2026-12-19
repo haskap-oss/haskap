@@ -27,6 +27,7 @@ import tempfile
 from pathlib import Path
 
 from harness.paths import guard_write, token_path
+from harness.runtime import file_lock
 from harness.runtime.credentials import (
     credentials_in_sandbox_files,
     exported,
@@ -128,10 +129,10 @@ def save_token(token: str) -> Path:
     os.chmod(p.parent, 0o700)
     fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".github-token-")
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(token + "\n")
-        os.replace(tmp, p)
+        file_lock.replace(tmp, p)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -189,10 +190,10 @@ def forget_token() -> bool:
     marker.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=marker.parent, prefix=".github-disconnected-")
     try:
-        os.fchmod(fd, 0o600)
+        file_lock.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(json.dumps({"at": datetime.now(UTC).isoformat(timespec="seconds")}))
-        os.replace(tmp, marker)
+        file_lock.replace(tmp, marker)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

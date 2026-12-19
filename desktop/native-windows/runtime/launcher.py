@@ -1,9 +1,14 @@
 """Start the real Haskap API as a local Windows process: no Docker, no WSL, no VM.
 
-Opt-in (HASKAP_DESKTOP_BACKEND=native-windows); Docker stays the Windows default.
-Stdout is a private, one-line JSON handshake to the owning desktop application (same
-contract as desktop/native-macos/runtime/launcher.py); it can carry a first-run setup
-grant, so never print or log it. Diagnostics go to stderr. --check is read-only.
+The Windows desktop app's default backend (desktop/electron/local_backend.cjs starts it; its
+Docker engine is the opt-in, HASKAP_DESKTOP_BACKEND=docker), run on the installer's own
+Python with Haskap's locked packages (desktop/electron/stage_runtime.py --windows-runtime),
+which also runs --check on it before packaging. Stdout is a private, one-line JSON
+handshake to the owning desktop application (same contract as
+desktop/native-macos/runtime/launcher.py); it can carry a first-run setup grant, so never
+print or log it. Diagnostics go to stderr. --check is read-only. --claude-signin runs Claude
+Code's own sign-in at the console the app's "Sign in to Claude in Terminal" opens
+(desktop/electron/signin.cjs).
 Catalog entries are enabled only when harness.runtime.windows_sandbox.available() says
 the AppContainer + Job object sandbox works; otherwise chat only, never unconfined.
 """
@@ -16,6 +21,7 @@ import json
 import os
 import signal
 import socket
+import subprocess
 import sys
 from pathlib import Path
 
@@ -184,12 +190,52 @@ def doctor(source: Path, output) -> int:
     return 0
 
 
+def claude_signin(source: Path, data: Path) -> int:
+    """Claude Code's own sign-in at this console, into the native backend's Claude folder.
+
+    What the Docker route runs in its container (desktop/windows/backend/entrypoint.py
+    _claude_signin), on this PC: the pinned, verified Claude Code with the CLAUDE_CONFIG_DIR the
+    local API's Claude sessions use (same --data-root, same environment as --serve). The person
+    pastes Anthropic's code at Claude Code's own prompt; Haskap reads and relays nothing. API keys
+    are left out so the subscription is used. A child process, not exec: Windows has no exec, and
+    its os.execv does not quote arguments. Returns Claude Code's exit code.
+    """
+    if not sys.stdin.isatty():
+        raise RuntimeError("Claude Code's sign-in needs a console: choose Sign in to Claude in "
+                           "Terminal in Haskap's Account menu.")
+    os.environ.clear()
+    os.environ.update(native_environment(data, _START_ENV))
+    if str(source) not in sys.path:
+        sys.path.insert(0, str(source))
+    from harness.runtime import root_move
+
+    root_move.ensure_home()  # the owner-only data folder, as --serve makes it
+    from harness.subscription import claude_code as cc
+
+    found = cc.installed()
+    if not found:
+        raise RuntimeError("Haskap's pinned Claude Code is not installed yet: install it in "
+                           "Haskap's Settings > System > Tools, then sign in again.")
+    refusal = cc.binary_refusal(found)
+    if refusal:
+        raise RuntimeError(refusal)
+    config = cc.config_dir()
+    config.mkdir(mode=0o700, parents=True, exist_ok=True)
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
+    env["CLAUDE_CONFIG_DIR"] = str(config)
+    binary = str(found["binary"])
+    return subprocess.run([binary, "auth", "login", "--claudeai"], env=env, check=False).returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--check", action="store_true", help="read-only prerequisite report")
     action.add_argument("--serve", action="store_true", help="start the actual local API")
     action.add_argument("--doctor", action="store_true", help="print the sandbox readiness report")
+    action.add_argument("--claude-signin", action="store_true",
+                        help="run Claude Code's own sign-in at this console")
     parser.add_argument("--source-root", type=Path, default=default_source())
     parser.add_argument("--data-root", type=Path, default=default_data())
     parser.add_argument("--port", type=int, default=0, help="loopback port; 0 chooses a free port")
@@ -199,6 +245,12 @@ def main(argv: list[str] | None = None) -> int:
     source, data = args.source_root.expanduser().resolve(), args.data_root.expanduser().resolve()
     if args.doctor:
         return doctor(source, sys.stdout)
+    if args.claude_signin:
+        try:
+            return claude_signin(source, data)
+        except (OSError, RuntimeError) as exc:
+            print(f"Haskap Claude sign-in: {exc}", file=sys.stderr)
+            return 1
     if str(source) not in sys.path:
         sys.path.insert(0, str(source))
     status = report(source, data)

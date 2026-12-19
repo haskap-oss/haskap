@@ -53,7 +53,22 @@ install:
       sha256: eaf6c0c143e56dd9fa97bfb6df25ea9c1ebce40245f056a0768cf1a6c15d3064
       unpack: tar.gz
       strip: 1
+    # Windows: the project's own builds of the same release, each sha256 equal to its line in
+    # the SHA256SUMS file the release publishes; laid out as the others (bin/d2.exe).
+    windows-x64:
+      url: https://github.com/d2lang/d2/releases/download/v0.9.0/d2-v0.9.0-windows-amd64.tar.gz
+      sha256: 5f63b643de8f5a6dfb922d172e1b5496e4caf47497c33c4427cf1127f28c340f
+      unpack: tar.gz
+      strip: 1
+    windows-arm64:
+      url: https://github.com/d2lang/d2/releases/download/v0.9.0/d2-v0.9.0-windows-arm64.tar.gz
+      sha256: dd05cab459410c287d7ca3eb9cf78145a071742ee8e1b81a0122f84f471883e1
+      unpack: tar.gz
+      strip: 1
   program: bin/d2
+  programs:
+    windows-x64: bin/d2.exe
+    windows-arm64: bin/d2.exe
 entry_points:
   - id: render
     summary: Draws every D2 source it is given as SVG and PNG.

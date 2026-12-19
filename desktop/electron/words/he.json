@@ -164,7 +164,6 @@
  "First start": "הפעלה ראשונה",
  "Startup output": "פלט ההפעלה",
  "First start may download runtime dependencies and tools. An internet connection is required for those downloads.": "ההפעלה הראשונה עשויה להוריד תלויות של סביבת ההרצה וכלים. ההורדות האלה דורשות חיבור לאינטרנט.",
- "Python downloads ↗": "הורדות Python ↗",
  "No startup output yet. Output and errors will appear here when Haskap starts.": "עדיין אין פלט הפעלה. פלט ושגיאות יופיעו כאן כש-Haskap יופעל.",
  "Haskap checks your installation before stopping its backend. If the check fails, the app stays open and nothing is removed. For supported installations, removal runs here without a download or terminal; the app then closes and writes a removal receipt to your home folder.": "Haskap בודק את ההתקנה שלך לפני שהוא עוצר את השרת שלו. אם הבדיקה נכשלת, האפליקציה נשארת פתוחה ושום דבר לא מוסר. בהתקנות נתמכות, ההסרה מתבצעת כאן בלי הורדה ובלי טרמינל; אחר כך האפליקציה נסגרת וכותבת קבלת הסרה לתיקיית הבית שלך.",
  "Removes the application and its selected staged source copies. Your conversations, settings and credentials are kept.": "מסיר את האפליקציה ואת עותקי המקור המוכנים שנבחרו. השיחות, ההגדרות ופרטי הגישה שלך נשמרים.",
@@ -266,5 +265,13 @@
  "Also install the Experiments: Crews and voice calls (about {size})": "להתקין גם את הניסויים: צוותים ושיחות קוליות (כ-{size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "עבודה עם אנשים שסומכים עליהם, כל אחד ב-Haskap משלו, ושיחות קוליות בצ'אט קבוצתי. הם עדיין בעיצוב. אפשר להוסיף אותם מאוחר יותר בהגדרות, מערכת.",
  "Experiments: Crews and voice calls": "ניסויים: צוותים ושיחות קוליות",
- "An open-source software factory": "מפעל תוכנה בקוד פתוח"
+ "An open-source software factory": "מפעל תוכנה בקוד פתוח",
+ "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (גרסה 1809) ואילך, או Windows 11. אין צורך בהרשאות מנהל.",
+ "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64, או ARM64 עם Windows 11. יש להתקין את חבילת Haskap המתאימה.",
+ "Git": "Git",
+ "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). כל הרצה עובדת בעותק git של הפרויקט שלך.",
+ "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "הסוכנים רצים בארגז החול של Windows עצמה (AppContainer בתוך אובייקט עבודה), בלי Docker, WSL או מכונה וירטואלית. ארגז החול נבדק בכל הפעלה; אם בדיקה נכשלת, פקודות הסוכנים מושבתות והצ׳אט נשאר זמין.",
+ "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "בתיקיות של Haskap יש תווים שסקריפט פקודות אינו יכול להעביר בבטחה, ולכן מסוף הכניסה לא נפתח.",
+ "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "גרסת Haskap זו אינה כוללת סביבת הרצה של Python ל-Windows. Windows מקורי דורש אפליקציית Haskap ארוזה. לא הופעל דבר.",
+ "The temporary folder name has characters a command script cannot carry safely.": "בשם התיקייה הזמנית יש תווים שסקריפט פקודות אינו יכול להעביר בבטחה."
 }

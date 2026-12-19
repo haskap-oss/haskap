@@ -48,8 +48,10 @@ def serve(spec: dict) -> int:
         if ttyd.poll() is None:
             ttyd.terminate()
 
-    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-        signal.signal(sig, stop)
+    # (Windows has no SIGHUP; its console's Ctrl+Break is SIGBREAK there.)
+    for name in ("SIGTERM", "SIGINT", "SIGHUP", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), stop)
     return ttyd.wait()
 
 

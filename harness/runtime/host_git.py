@@ -109,7 +109,7 @@ def _version_of(path: str) -> tuple[int, ...] | None:
     key = (path, st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
     if key not in _versions:
         try:
-            said = subprocess.run([path, "--version"], capture_output=True, text=True,
+            said = subprocess.run([path, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                   timeout=30, check=False, cwd="/", stdin=subprocess.DEVNULL,
                                   env={"PATH": "/usr/bin:/bin", "LC_ALL": "C",
                                        **_ISOLATED}).stdout
@@ -266,7 +266,7 @@ def run_confined(repo: Path | str, *args: str, writable: Sequence[Path | str] = 
     from harness.runtime import confine, confine_check, own_git
 
     confine_check.require_confined("git")
-    native = sys.platform == "darwin"
+    native = sys.platform in ("darwin", "win32")   # reads denied by default there
     read_scope = [*readable, *own_git.read_roots()] if hidden else []
     if native:
         # Native policies deny reads by default. The caller chose this
@@ -276,7 +276,7 @@ def run_confined(repo: Path | str, *args: str, writable: Sequence[Path | str] = 
     # Haskap's own git stays readable under a read scope that hides the toolchains.
     argv = confine.command([git_binary(), "-C", str(repo), *SAFE_CONFIG, *args],
                            [str(p) for p in writable], parent=os.getpid(), hidden=hidden,
-                           readable=read_scope)
+                           readable=read_scope, ways_down=True)
     return subprocess.run(
         argv, capture_output=True, check=False, timeout=timeout,
         text=True, encoding="utf-8", errors="replace",
@@ -292,10 +292,11 @@ def run_confined_bytes(repo: Path | str, *args: str, writable: Sequence[Path | s
     from harness.runtime import confine, confine_check, own_git
 
     confine_check.require_confined("git")
-    native = sys.platform == "darwin"
+    native = sys.platform in ("darwin", "win32")   # reads denied by default there
     argv = confine.command([git_binary(), "-C", str(repo), *SAFE_CONFIG, *args],
                            [str(p) for p in writable], parent=os.getpid(),
-                           readable=[str(Path(repo).resolve()), *own_git.read_roots()] if native else ())
+                           readable=[str(Path(repo).resolve()), *own_git.read_roots()] if native else (),
+                           ways_down=True)
     return subprocess.run(
         argv, capture_output=True, check=False, timeout=timeout,
         **({"cwd": str(Path(repo).resolve())} if native else {}),

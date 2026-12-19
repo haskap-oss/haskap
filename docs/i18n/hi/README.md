@@ -86,7 +86,7 @@ project को सौंपता है जो ठीक उसी step के 
 
 Linux पर आपको x86-64 और kernel 6.12 या उससे नया चाहिए। ARM64 source से चलता है, लेकिन उसे शुरू से
 अंत तक verify नहीं किया गया है। Mac app के लिए [macOS](../../install/macos.md) देखें। Native Windows
-support प्रायोगिक है और opt-in है; देखें [Windows](../../install/windows.md)।
+support प्रायोगिक है, और इसके लिए Docker, WSL या virtual machine की ज़रूरत नहीं है; देखें [Windows](../../install/windows.md)।
 
 ### Desktop app (.deb)
 

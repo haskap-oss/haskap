@@ -2,7 +2,8 @@
 # Purpose: Downloads, verifies against pinned digests, and installs the pinned toolchains (not uv), Google Chrome, the document readers and Haskap's own git.
 # Used by: harness.install (the `harness setup` command, which ./setup.sh hands over to).
 # Installs the toolchains config/toolchains.yaml pins (Node, Codex, Claude Code, the
-# Kimi Code CLI, GitHub Copilot CLI) under toolchains.install_root(), and Google Chrome system-wide; uv is
+# Kimi Code CLI, GitHub Copilot CLI) under toolchains.install_root(), and Google Chrome (system-wide
+# on Linux, into the toolchains on a Mac and on Windows); uv is
 # installed by ./setup.sh itself. Nothing here uses a credential or signs in.
 # Verified before anything is unpacked: Node's tarball against the pinned sha256; an npm
 # registry tarball (Codex, Claude Code) against the pinned sha512 (required) and the
@@ -23,7 +24,13 @@
 # or darwin-x64 pins with the same checks; a toolchain with no pin for this Mac is refused
 # before any download, with the reason. Google Chrome installs on a Mac from Google's universal
 # disk image, taken only when the image and the copied app carry Google's Developer ID
-# signature (team EQHXZ8M8AV) and pass notarization (install_chrome).
+# signature (team EQHXZ8M8AV) and pass notarization (install_chrome). On Windows a Chrome the
+# person installed is used once Windows accepts the Authenticode signature of every program and
+# library in its folder, signed by the pinned "Google LLC" (harness.runtime.windows_signature);
+# otherwise Google's own offline installer of one version, by the sha256 Google's update server
+# gives for it (pinned), is never run: its Chrome archive is taken out of it as it downloads and
+# unpacked by the pinned 7-Zip into the toolchains folder (no administrator, no updater), and
+# what it holds must pass the same signature check (install_chrome).
 # Google Chrome (Debian or Ubuntu, x86_64 or aarch64): Google's signing key must have the pinned
 # fingerprint, gpgv must report a valid signature by that primary key on the repository's
 # InRelease, the package list must match the signed index's sha256, and the .deb must match
@@ -47,7 +54,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from harness.runtime import mirror, toolchains
+from harness.runtime import file_lock, mirror, toolchains
 from harness.runtime.run_env import subprocess_env
 
 # The record, in an installed toolchain's folder, of where its download came from:
@@ -95,9 +102,22 @@ def _original_or_mirror(url: str, sha256: str, attempt) -> str:
     return "mirror"
 
 
+# Gives the toolchain folder ``dest``, just moved into place from its staging folder, the access
+#   list of the folder it is now in (on Windows; nothing elsewhere): a staging folder Python
+#   makes there keeps to its owner alone and inherits nothing, and a folder moved keeps the list
+#   it had, so the jail's grants on the toolchains' folder would not reach it
+#   (windows_sandbox.inherit_again).
+def _inherit(dest: Path) -> None:
+    if sys.platform != "win32":
+        return
+    from harness.runtime import windows_sandbox
+
+    windows_sandbox.inherit_again(str(dest))
+
+
 # Writes FETCHED_FROM into the new toolchain folder ``folder``.
 def _note_fetched(folder: Path, url: str, source: str) -> None:
-    (folder / FETCHED_FROM).write_text(json.dumps({"url": url, "source": source}) + "\n")
+    (folder / FETCHED_FROM).write_text(json.dumps({"url": url, "source": source}) + "\n", encoding="utf-8")
 
 
 # Refuses a declaration that cannot be installed on this machine (toolchains.unavailable: on
@@ -109,6 +129,29 @@ def _require_pin(name: str, decl: dict) -> None:
     if why:
         _refuse(f"refused: {name} cannot be installed on this {toolchains.platform_tag()} "
                 f"computer: {why}; nothing was downloaded")
+
+
+# Unpacks the zip archive ``archive`` (already checked against its pin) into ``into`` as the data
+# filter unpacks a tarball: every member a plain file or folder inside ``into``; one whose name is
+# absolute, has a drive, climbs out with "..", or is a link is refused before anything is written.
+# Errors: InstallError naming the member; zipfile and OSError errors propagate.
+def _unzip(archive: Path, into: Path) -> None:
+    import stat as _stat
+    import zipfile
+
+    root = into.resolve()
+    with zipfile.ZipFile(archive) as z:
+        members = z.infolist()
+        for m in members:
+            name = m.filename.replace("\\", "/")
+            parts = [p for p in name.split("/") if p not in ("", ".")]
+            mode = m.external_attr >> 16
+            if (name.startswith("/") or ":" in name or ".." in parts
+                    or _stat.S_ISLNK(mode)
+                    or not (root / Path(*parts)).resolve().is_relative_to(root)):
+                _refuse(f"refused: {archive.name} holds {m.filename!r}, which would land outside "
+                        "its folder or is a link; nothing was installed")
+        z.extractall(root)
 
 
 # Installs the pinned Node from its declared URL unless node() already reports it installed.
@@ -139,16 +182,20 @@ def install_node() -> str:
                                  f"{node_decl['sha256']}")
 
         came = _original_or_mirror(node_decl["url"], node_decl["sha256"], attempt)
-        with tarfile.open(archive) as tar:
-            tar.extractall(tmp, filter="data")
+        if archive.suffix == ".zip":
+            _unzip(archive, Path(tmp))          # Node's Windows archive
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(tmp, filter="data")
         unpacked = Path(tmp) / dest.name
         if not unpacked.is_dir():
             _refuse(f"refused: {archive.name} does not unpack to {dest.name}; nothing was "
                     "installed")
-        (unpacked / toolchains.MARKER).write_text(node_decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(node_decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, node_decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
+        _inherit(dest)
     return f"Node {node_decl['version']} installed at {dest} (sha256 checked)"
 
 
@@ -182,15 +229,151 @@ def install_uv() -> str:
 
         came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
         unpacked = Path(tmp) / "unpacked"
-        with tarfile.open(archive) as tar:
-            tar.extractall(unpacked, filter="data")
+        if archive.suffix == ".zip":
+            unpacked.mkdir()
+            _unzip(archive, unpacked)        # uv's Windows archive
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(unpacked, filter="data")
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: {archive.name} does not hold {decl['binary']}; nothing was installed")
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
+        _inherit(dest)
     return f"uv {decl['version']} installed at {dest} (sha256 checked)"
+
+
+# Installs the pinned BusyBox (Windows: the shell of workspace commands) unless toolchains.busybox()
+# already reports it: its one program, checked against its pinned sha256, with its copies under the
+# names a POSIX /bin gives it (toolchains.POSIX_NAMES, in toolchains.POSIX_FOLDER).
+# Returns: A line for the person.
+# Errors: InstallError where it is not pinned (Linux and macOS) or the download is not the pinned
+# file (nothing installed); network and OSError errors propagate.
+def install_busybox() -> str:
+    decl = toolchains.declared().get("busybox") or {}
+    _require_pin("busybox", decl)
+    found = toolchains.busybox()
+    if found is not None:
+        install_windows_launcher()
+        return f"BusyBox {decl['version']} is installed at {found.parent}"
+    dest = toolchains.busybox_home_dir(decl)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        home = Path(tmp) / "home"
+        home.mkdir()
+        exe = home / "busybox.exe"
+
+        def attempt(url: str) -> None:
+            with urllib.request.urlopen(url, timeout=300) as resp, open(exe, "wb") as fh:
+                shutil.copyfileobj(resp, fh)
+            with exe.open("rb") as source:
+                got = hashlib.file_digest(source, "sha256").hexdigest()
+            if got != decl["sha256"]:
+                _refuse(f"refused: {Path(decl['url']).name} has sha256 {got}, not the pinned "
+                        f"{decl['sha256']}")
+
+        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
+        (home / "python3").write_bytes(toolchains.PYTHON3_SHIM.encode("ascii"))
+        (home / toolchains.POSIX_FOLDER).mkdir()
+        for name in toolchains.POSIX_NAMES:
+            shutil.copyfile(exe, home / toolchains.POSIX_FOLDER / f"{name}.exe")
+        (home / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
+        _note_fetched(home, decl["url"], came)
+        file_lock.rmtree(dest, ignore_errors=True)
+        home.rename(dest)
+        _inherit(dest)
+    install_windows_launcher()
+    return f"BusyBox {decl['version']} installed at {dest} (sha256 checked)"
+
+
+# Installs the pinned Windows launcher (distlib's t64.exe, config/toolchains.yaml windows_launcher)
+# unless toolchains.windows_launcher() already reports it: pip's own copy in Haskap's environment
+# when it is the pinned file (pip vendors distlib), else the pinned wheel, checked against its
+# sha256 and size, and the launcher in it against its own.
+# Returns: A line for the person.
+# Errors: InstallError where it is not pinned or a file is not the pinned one (nothing installed);
+#   network and OSError errors propagate.
+def install_windows_launcher() -> str:
+    import io
+
+    decl = toolchains.declared().get("windows_launcher") or {}
+    _require_pin("windows_launcher", decl)
+    found = toolchains.windows_launcher()
+    if found is not None:
+        return f"The Windows launcher {decl['version']} is installed at {found.parent}"
+    want = decl["binary_sha256"]
+    data = b""
+    try:
+        import pip
+
+        vendored = Path(pip.__file__).parent / "_vendor" / decl["binary"]
+        data = vendored.read_bytes()
+    except (ImportError, OSError):
+        data = b""
+    if hashlib.sha256(data).hexdigest() != want:
+        with urllib.request.urlopen(decl["url"], timeout=300) as resp:
+            wheel = resp.read(int(decl["size"]) + 1)
+        got = hashlib.sha256(wheel).hexdigest()
+        if got != decl["sha256"] or len(wheel) != int(decl["size"]):
+            _refuse(f"refused: {Path(decl['url']).name} has sha256 {got}, not the pinned "
+                    f"{decl['sha256']}")
+        data = zipfile.ZipFile(io.BytesIO(wheel)).read(decl["binary"])
+        if hashlib.sha256(data).hexdigest() != want:
+            _refuse(f"refused: {decl['binary']} in the pinned wheel is not the pinned launcher")
+    dest = toolchains.windows_launcher_home_dir(decl)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        home = Path(tmp) / "home"
+        home.mkdir()
+        (home / "launcher.exe").write_bytes(data)
+        (home / toolchains.MARKER).write_text(want + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
+        home.rename(dest)
+        _inherit(dest)
+    return f"The Windows launcher {decl['version']} installed at {dest} (sha256 checked)"
+
+
+# Installs the pinned PowerShell 7 (Windows: GitHub Copilot CLI's shell) unless toolchains.pwsh()
+# already reports it: its portable zip, checked against its pinned sha256, unpacked whole (the
+# data filter's rules: no member outside its folder, no link).
+# Returns: A line for the person.
+# Errors: InstallError where it is not pinned (Linux and macOS), the download is not the pinned
+# file or it does not hold its program (nothing installed); network and OSError errors propagate.
+def install_pwsh() -> str:
+    decl = toolchains.declared().get("pwsh") or {}
+    _require_pin("PowerShell 7", decl)
+    found = toolchains.pwsh()
+    if found is not None:
+        return f"PowerShell {decl['version']} is installed at {found.parent}"
+    dest = toolchains.pwsh_home_dir(decl)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        archive = Path(tmp) / Path(decl["url"]).name
+
+        def attempt(url: str) -> None:
+            with urllib.request.urlopen(url, timeout=300) as resp, open(archive, "wb") as fh:
+                shutil.copyfileobj(resp, fh)
+            with archive.open("rb") as source:
+                got = hashlib.file_digest(source, "sha256").hexdigest()
+            if got != decl["sha256"]:
+                _refuse(f"refused: {archive.name} has sha256 {got}, not the pinned "
+                        f"{decl['sha256']}")
+
+        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
+        home = Path(tmp) / "home"
+        home.mkdir()
+        _unzip(archive, home)
+        if not (home / str(decl.get("binary") or "pwsh.exe")).is_file():
+            _refuse(f"refused: {archive.name} does not hold {decl.get('binary')}; nothing was "
+                    "installed")
+        (home / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
+        _note_fetched(home, decl["url"], came)
+        file_lock.rmtree(dest, ignore_errors=True)
+        home.rename(dest)
+        _inherit(dest)
+    return f"PowerShell {decl['version']} installed at {dest} (sha256 checked)"
 
 
 # Installs the pinned Python ``version`` a catalog entry's environment is built from
@@ -227,15 +410,105 @@ def install_entry_python(version: str) -> Path:
 
         came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
         unpacked = Path(tmp) / "unpacked"
-        with tarfile.open(archive) as tar:
-            tar.extractall(unpacked, filter="data")
+        if archive.suffix == ".zip":
+            unpacked.mkdir()
+            _unzip(archive, unpacked)        # uv's Windows archive
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(unpacked, filter="data")
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: Python {decl['version']}'s archive does not hold "
                     f"{decl['binary']}; nothing was installed")
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
+        _inherit(dest)
+    return dest / decl["binary"]
+
+
+# Returns: ``argv`` (a program and what it is given) run in Windows' sandbox, an AppContainer of
+#   its own with no network, reading beneath ``readable`` and writing beneath ``writable``
+#   alone, with no input (harness.runtime.windows_jail.confine_argv).
+# Errors: InstallError when it cannot be confined, does not end within ``timeout`` seconds, or
+#   ends with a status other than 0 (its last lines named).
+def run_confined(argv: list[str], writable: list[Path], readable: list[Path], what: str,
+                 timeout: int = 3600) -> None:
+    from harness.runtime import windows_jail
+
+    try:
+        cmd = windows_jail.confine_argv([str(a) for a in argv], [str(p) for p in writable],
+                                        readable=[str(p) for p in readable])
+    except (ValueError, RuntimeError, windows_jail.Unsupported) as exc:
+        _refuse(f"refused: {what} could not be confined: {exc}")
+    try:
+        proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout, check=False,
+                              env=subprocess_env(harness_tools=False))
+    except subprocess.TimeoutExpired:
+        _refuse(f"refused: {what} did not end within {timeout} seconds")
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "no detail").strip().splitlines()[-4:]
+        _refuse(f"refused: {what} failed (status {proc.returncode}): " + " | ".join(tail)[-600:])
+
+
+# Installs the pinned 7-Zip (config/toolchains.yaml seven_zip) unless it is installed as pinned:
+# its standalone 7zr.exe (bootstrap_url) and its installer, each checked against its sha256,
+# then 7z.exe, 7z.dll and License.txt taken out of the installer (a 7z archive behind a stub)
+# by 7zr.exe in Windows' sandbox (run_confined); the installer itself is never run. Windows only.
+# Returns: Its 7z.exe.
+# Errors: InstallError off Windows, for a download that is not as pinned, or when 7zr.exe fails.
+# Side effects: Downloads into a temporary folder under install_root(), copies the three files
+#   out of the sandbox's folder (a file the sandbox writes carries Windows' low integrity label,
+#   and a program so labelled runs at low integrity, unable to write the folders it is given; a
+#   copy is labelled as its new folder is), writes the marker (the installer's sha256) and
+#   renames that folder into place.
+def install_seven_zip() -> Path:
+    found = toolchains.pinned_tool("seven_zip")
+    if found is not None:
+        return found
+    decl = toolchains.declared().get("seven_zip") or {}
+    _require_pin("7-Zip", decl)
+    if sys.platform != "win32" or not decl.get("bootstrap_url"):
+        _refuse("refused: 7-Zip is pinned for Windows only")
+    dest = toolchains.pinned_tool_home("seven_zip", decl)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        given, unpacked, kept = Path(tmp) / "given", Path(tmp) / "unpacked", Path(tmp) / "kept"
+        for folder in (given, unpacked, kept):
+            folder.mkdir()
+
+        def fetch(url: str, sha256: str, to: Path) -> str:
+            def attempt(u: str) -> None:
+                with urllib.request.urlopen(u, timeout=900) as resp, open(to, "wb") as fh:
+                    shutil.copyfileobj(resp, fh)
+                with to.open("rb") as source:
+                    got = hashlib.file_digest(source, "sha256").hexdigest()
+                if got != sha256:
+                    _refuse(f"refused: {Path(url).name} has sha256 {got}, not the pinned "
+                            f"{sha256}")
+
+            return _original_or_mirror(url, sha256, attempt)
+
+        bootstrap = Path(tmp) / "7zr" / "7zr.exe"
+        bootstrap.parent.mkdir()
+        fetch(decl["bootstrap_url"], decl["bootstrap_sha256"], bootstrap)
+        installer = given / "7-zip-installer.exe"
+        came = fetch(decl["url"], decl["sha256"], installer)
+        run_confined([bootstrap, "x", "-y", "-bd", f"-o{unpacked}", str(installer),
+                      "7z.exe", "7z.dll", "License.txt"], [unpacked], [given],
+                     "taking 7-Zip out of its installer")
+        if not (unpacked / decl["binary"]).is_file() or not (unpacked / "7z.dll").is_file():
+            _refuse("refused: 7-Zip's installer does not hold 7z.exe and 7z.dll; nothing was "
+                    "installed")
+        for name in (decl["binary"], "7z.dll", "License.txt"):
+            if (unpacked / name).is_file():
+                shutil.copyfile(unpacked / name, kept / name)
+        (kept / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
+        _note_fetched(kept, decl["url"], came)
+        file_lock.rmtree(dest, ignore_errors=True)
+        kept.rename(dest)
+        _inherit(dest)
     return dest / decl["binary"]
 
 
@@ -310,10 +583,11 @@ def install_pinned_tool(name: str) -> Path:
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: {name}'s archive does not hold {decl['binary']}; nothing was "
                     "installed")
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
+        _inherit(dest)
     return dest / decl["binary"]
 
 
@@ -469,8 +743,12 @@ def _install_package(decl: dict, dest: Path) -> str:
         came = _original_or_mirror(decl["url"], decl.get("sha256", ""), attempt)
         sha256 = digests[0]
         unpacked = Path(tmp) / "unpacked"
-        with tarfile.open(archive) as tar:
-            tar.extractall(unpacked, filter="data")
+        if archive.suffix == ".zip":
+            unpacked.mkdir()
+            _unzip(archive, unpacked)        # uv's Windows archive
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(unpacked, filter="data")
         binary = unpacked / decl["binary"]
         if decl.get("binary_sha256"):
             # The executable itself, as its publisher lists it (Claude Code:
@@ -487,10 +765,11 @@ def _install_package(decl: dict, dest: Path) -> str:
             (unpacked / "bin" / decl["command"]).symlink_to(
                 os.path.relpath(binary, unpacked / "bin"))
         # Every pinned digest matched above, so this marker is the pin itself.
-        (unpacked / toolchains.MARKER).write_text(toolchains.package_marker(decl) + "\n")
+        (unpacked / toolchains.MARKER).write_text(toolchains.package_marker(decl) + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
+        _inherit(dest)
     return sha256
 
 
@@ -508,21 +787,35 @@ def _package_digests(archive: Path) -> tuple[str, str, str]:
 REGISTRY = "https://registry.npmjs.org/"
 
 
+# Returns: The PATH and home an npm run with the Node in ``node_bin`` is given, its home being
+#   ``scratch``: Node's folder and the system's (/usr/bin and /bin; on Windows System32, with
+#   SystemRoot, which Windows programs need, and USERPROFILE and APPDATA, where npm looks for
+#   its home there).
+def _npm_home(node_bin: Path, scratch: Path) -> dict[str, str]:
+    if sys.platform == "win32":
+        root = os.environ.get("SystemRoot", r"C:\Windows")
+        return {"PATH": os.pathsep.join([str(node_bin), os.path.join(root, "System32"), root]),
+                "SystemRoot": root, "HOME": str(scratch), "USERPROFILE": str(scratch),
+                "APPDATA": str(scratch / "AppData"), "LOCALAPPDATA": str(scratch / "AppData")}
+    return {"PATH": f"{node_bin}:/usr/bin:/bin", "HOME": str(scratch)}
+
+
 # Runs ``npm ci --ignore-scripts --omit=optional`` in ``work`` (which holds package.json
 # and package-lock.json) against REGISTRY with the Node in ``node_bin``: HOME and the npm
 # cache in ``scratch``, empty user and global npmrc files, PATH limited to Node's bin and
 # the system folders, credentials and *_API_KEY removed (run_env.subprocess_env), and only
 # LANG and the TLS and proxy variables passed through. No install script runs. With
 # ``legacy_peer_deps``, --legacy-peer-deps (a project whose own install passes it: viser's
-# web client, whose lock holds peers its packages' ranges do not name).
+# web client, whose lock holds peers its packages' ranges do not name). An hour at most: a
+# lock of a few thousand packages (Slidev's) on a slow connection takes longer than 15 minutes.
 # Returns: The CompletedProcess (not checked). Network access.
-def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
+def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 3600,
            optional: bool = False, legacy_peer_deps: bool = False
            ) -> subprocess.CompletedProcess:
     empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
-    empty.write_text("")
-    empty_global.write_text("")
-    env = {"PATH": f"{node_bin}:/usr/bin:/bin", "HOME": str(scratch),
+    empty.write_text("", encoding="utf-8")
+    empty_global.write_text("", encoding="utf-8")
+    env = {**_npm_home(node_bin, scratch),
            "npm_config_cache": str(scratch / "cache"), "npm_config_userconfig": str(empty),
            "npm_config_globalconfig": str(empty_global), "npm_config_update_notifier": "false",
            "LANG": os.environ.get("LANG", "C.UTF-8")}
@@ -533,12 +826,12 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
     # Optional packages are left out unless asked for (``optional``: a lock whose native
     # builds are this platform's optional packages, as some bundlers' are); npm takes
     # only those for this platform, each checked against the lock like any other.
-    return subprocess.run([str(node_bin / "npm"), "ci", "--ignore-scripts",
+    return subprocess.run([*toolchains.npm_argv(node_bin), "ci", "--ignore-scripts",
                            *([] if optional else ["--omit=optional"]),
                            *(["--legacy-peer-deps"] if legacy_peer_deps else []),
                            "--no-audit", "--no-fund", f"--registry={REGISTRY}"],
                           cwd=work, env=subprocess_env(env, harness_tools=False),
-                          capture_output=True, text=True, timeout=timeout, check=False)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
 
 
 # Runs one of a project's own `npm run <script>` build steps in ``work`` on the pinned Node,
@@ -551,9 +844,9 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
 def npm_run(work: Path, node_bin: Path, scratch: Path, script: str, *,
             timeout: float = 1800) -> subprocess.CompletedProcess:
     empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
-    empty.write_text("")
-    empty_global.write_text("")
-    env = {"PATH": f"{node_bin}:/usr/bin:/bin", "HOME": str(scratch),
+    empty.write_text("", encoding="utf-8")
+    empty_global.write_text("", encoding="utf-8")
+    env = {**_npm_home(node_bin, scratch),
            "npm_config_cache": str(scratch / "cache"), "npm_config_userconfig": str(empty),
            "npm_config_globalconfig": str(empty_global), "npm_config_update_notifier": "false",
            # The build reaches no network: npm stays offline and the project's build tools
@@ -561,10 +854,10 @@ def npm_run(work: Path, node_bin: Path, scratch: Path, script: str, *,
            "npm_config_offline": "true", "DO_NOT_TRACK": "1", "TURBO_TELEMETRY_DISABLED": "1",
            "NO_UPDATE_NOTIFIER": "1", "HUSKY": "0", "CI": "1",
            "LANG": os.environ.get("LANG", "C.UTF-8")}
-    return subprocess.run([str(node_bin / "npm"), "run", script, "--offline", "--no-audit",
+    return subprocess.run([*toolchains.npm_argv(node_bin), "run", script, "--offline", "--no-audit",
                            "--no-fund"],
                           cwd=work, env=subprocess_env(env, harness_tools=False),
-                          capture_output=True, text=True, timeout=timeout, check=False)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
 
 
 # Installs the pinned Kimi Code CLI with the pinned Node's npm ci, unless kimi_code() reports it.
@@ -613,26 +906,34 @@ def install_kimi_code() -> str:
         if proc.returncode != 0:
             _refuse("refused: npm ci did not install the pinned Kimi Code CLI: "
                              + (proc.stderr.strip().splitlines() or ["no detail"])[-1])
-        installed = json.loads((work / "node_modules" / decl["package"] / "package.json").read_text())
+        installed = json.loads((work / "node_modules" / decl["package"] / "package.json").read_text(encoding="utf-8"))
         if installed.get("version") != decl["version"] or not (work / decl["entry"]).is_file():
             _refuse("refused: npm ci installed another version of the Kimi Code CLI")
-        (work / toolchains.MARKER).write_text(decl["lockfile_sha256"] + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+        (work / toolchains.MARKER).write_text(decl["lockfile_sha256"] + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         work.rename(dest)
+        _inherit(dest)
     return (f"Kimi Code CLI {decl['version']} installed at {dest} (every package checked "
             "against the lockfile's sha512)")
 
 
 # ------------------------------------------------------------------ Google Chrome
 
-# Returns why setup installs no Chrome on this computer ("" where it can): on macOS, the
-# reason config/toolchains.yaml's browser darwin block gives when it declares none.
+# Returns why setup installs no Chrome on this computer ("" where it can): on macOS and Windows,
+# the reason config/toolchains.yaml's browser block for this machine gives when it declares none
+# (on Windows also when it pins no versioned installer by its sha256, or no signer to check
+# Chrome against).
 def chrome_unavailable() -> str:
-    if not toolchains.is_darwin():
+    darwin = toolchains.is_darwin()
+    if not darwin and sys.platform != "win32":
         return ""
     decl = toolchains.declared().get("browser") or {}
-    return toolchains.unavailable(decl) or ("" if decl.get("url") else
-                                            "no verifiable Chrome is pinned for macOS")
+    if darwin:
+        return toolchains.unavailable(decl) or ("" if decl.get("url") else
+                                                "no verifiable Chrome is pinned for macOS")
+    return toolchains.unavailable(decl) or (
+        "" if all(decl.get(k) for k in ("version", "url", "sha256", "signer", "binary")) else
+        "no verifiable Chrome is pinned for Windows")
 
 
 # Returns the Chrome app folder installed under the toolchains on a Mac (verified at install,
@@ -644,7 +945,7 @@ def chrome_app() -> Path | None:
     decl = toolchains.declared().get("browser") or {}
     home = toolchains.install_root() / f"chrome-{toolchains.platform_tag()}"
     try:
-        marker = (home / toolchains.MARKER).read_text().strip()
+        marker = (home / toolchains.MARKER).read_text(encoding="utf-8").strip()
     except OSError:
         return None
     app = home / str(decl.get("app") or "Google Chrome.app")
@@ -709,32 +1010,174 @@ def _verified_bundle(candidate: Path, decl: dict) -> Path | None:
 # Returns the Google Chrome app bundle a Mac may run (its real path), or None: the toolchains'
 # copy (chrome_app: installed and marked from the pinned declaration), then SYSTEM_CHROME_APP,
 # each only when _verified_bundle accepts it against the declaration's team, bundle id and
-# executable. None off macOS and when no verifiable Chrome is declared for this Mac.
+# executable. On Windows the folder of the first Google Chrome of windows_chrome_folders (this
+# user's, every user's, then the pinned one in the toolchains) that _verified_windows_folder
+# accepts against the declaration's signer. None elsewhere and when no verifiable Chrome is declared
+# for this Mac or PC.
 def resolve_chrome_app() -> Path | None:
-    if not toolchains.is_darwin() or chrome_unavailable():
+    darwin = toolchains.is_darwin()
+    if not (darwin or sys.platform == "win32") or chrome_unavailable():
         return None
     decl = toolchains.declared().get("browser") or {}
+    if not darwin:
+        for folder in windows_chrome_folders():
+            if (found := _verified_windows_folder(folder, decl)) is not None:
+                return found
+        return None
     for candidate in (chrome_app(), SYSTEM_CHROME_APP):
         if candidate is not None and (app := _verified_bundle(candidate, decl)) is not None:
             return app
     return None
 
 
-# Returns the executable inside resolve_chrome_app(), or None.
+# Returns the executable inside resolve_chrome_app(), or None. On Windows that folder holds the
+# program itself (the declaration's binary names it inside the pinned installation's home), so
+# it is the binary's own name there.
 def resolve_chrome_executable() -> Path | None:
     app = resolve_chrome_app()
     binary = (toolchains.declared().get("browser") or {}).get("binary")
-    return app / binary if app and binary else None
+    if not (app and binary):
+        return None
+    return app / binary if toolchains.is_darwin() else app / Path(binary).name
 
 
-# Returns whether a usable verified Chrome is installed: on a Mac, one resolve_chrome_app
-# accepts (checked now, not only at install); elsewhere google-chrome or google-chrome-stable
-# is on PATH or /opt/google/chrome/chrome exists.
+# Returns whether a usable verified Chrome is installed: on a Mac or Windows, one
+# resolve_chrome_app accepts (checked now, not only at install); elsewhere google-chrome or
+# google-chrome-stable is on PATH or /opt/google/chrome/chrome exists.
 def chrome_installed() -> bool:
-    if toolchains.is_darwin():
+    if toolchains.is_darwin() or sys.platform == "win32":
         return resolve_chrome_executable() is not None
     return bool(shutil.which("google-chrome") or shutil.which("google-chrome-stable")
                 or Path("/opt/google/chrome/chrome").exists())
+
+
+# Where Google's installer puts Chrome on Windows, as the environment names them, in the order
+# they are tried: for this Windows user, then for every user (Program Files, then its 32-bit one).
+WINDOWS_CHROME_FOLDERS = ("LOCALAPPDATA", "ProgramFiles", "ProgramW6432", "ProgramFiles(x86)")
+# The programs and libraries of a Chrome folder whose signatures are checked (every one there).
+_WINDOWS_CODE = (".exe", ".dll")
+# Of those, Chrome's own (its program's version folder's), which only the pinned signer may sign.
+_WINDOWS_OWN = ("chrome.dll", "chrome_elf.dll")
+
+
+# Returns: The folders Google Chrome may be installed in on Windows, in the order they are tried:
+#   the person's own (WINDOWS_CHROME_FOLDERS, each <it>\Google\Chrome\Application, each once),
+#   then the pinned one in the toolchains (pinned_windows_chrome), when it is there.
+def windows_chrome_folders() -> list[Path]:
+    out: list[Path] = []
+    for var in WINDOWS_CHROME_FOLDERS:
+        base = os.environ.get(var)
+        folder = Path(base) / "Google" / "Chrome" / "Application" if base else None
+        if folder is not None and all(os.path.normcase(folder) != os.path.normcase(f) for f in out):
+            out.append(folder)
+    pinned = pinned_windows_chrome(toolchains.declared().get("browser") or {})
+    return [*out, pinned] if pinned is not None else out
+
+
+# Returns: The folder Google Chrome for Windows is installed in from declaration ``decl``
+#   (chrome-<version>-<platform> under the toolchains).
+def windows_chrome_home(decl: dict) -> Path:
+    return toolchains.install_root() / f"chrome-{decl.get('version', '')}-{toolchains.platform_tag()}"
+
+
+# Returns: The folder holding the pinned Google Chrome's program (the declaration's ``binary``,
+#   Chrome-bin\chrome.exe) when it is installed as pinned (its marker the pinned installer's
+#   sha256), else None. Not checked here: resolve_chrome_app checks its signatures as every
+#   Chrome's.
+def pinned_windows_chrome(decl: dict) -> Path | None:
+    if not (decl.get("version") and decl.get("sha256") and decl.get("binary")):
+        return None
+    home = windows_chrome_home(decl)
+    try:
+        marker = (home / toolchains.MARKER).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    exe = home / str(decl["binary"])
+    return exe.parent if marker == decl["sha256"] and exe.is_file() else None
+
+
+# Returns: Every program and library (_WINDOWS_CODE) in ``folder`` and the folders below it,
+#   sorted; None when any folder or file there is a link or a junction (what is checked must be
+#   what is there) or it cannot be read.
+def _windows_code(folder: Path) -> list[Path] | None:
+    out: list[Path] = []
+    todo = [folder]
+    try:
+        while todo:
+            with os.scandir(todo.pop()) as entries:
+                for e in entries:
+                    if e.is_symlink() or e.is_junction():
+                        return None
+                    if e.is_dir(follow_symlinks=False):
+                        todo.append(Path(e.path))
+                    elif e.name.lower().endswith(_WINDOWS_CODE):
+                        out.append(Path(e.path))
+    except OSError:
+        return None
+    return sorted(out)
+
+
+# Returns: What identifies the code ``files`` hold now, cheaply: each one's (name, index, size,
+#   modification time); None when one is gone.
+def _code_key(files: list[Path]) -> tuple | None:
+    out = []
+    for f in files:
+        try:
+            st = os.stat(f, follow_symlinks=False)
+        except OSError:
+            return None
+        out.append((str(f), st.st_ino, st.st_size, st.st_mtime_ns))
+    return tuple(out)
+
+
+# Returns: ``folder`` (absolute) when it is a Google Chrome Application folder this PC may run:
+#   no link or junction in it or at it; its program (the declaration's ``binary``'s name) there, with
+#   the version folder its version resource names holding chrome.dll; and Windows accepting the
+#   Authenticode signature of every program and library in it (windows_signature.signer), signed
+#   by the pinned ``signer``, or, for one that is not Chrome's own (chrome.exe, chrome.dll,
+#   chrome_elf.dll), by one of ``also_signed_by``. Else None. A pass is reused while the files
+#   (_code_key) and the pins are unchanged; a failure is never cached.
+def _verified_windows_folder(folder: Path, decl: dict) -> Path | None:
+    from harness.runtime import windows_signature
+
+    signer, binary = str(decl.get("signer") or ""), str(decl.get("binary") or "")
+    also = tuple(str(a) for a in decl.get("also_signed_by") or ())
+    if not (signer and binary):
+        return None
+    folder = Path(os.path.abspath(folder))
+    try:
+        if not folder.is_dir() or os.path.normcase(os.path.realpath(folder)) != \
+                os.path.normcase(str(folder)):
+            return None
+    except OSError:
+        return None
+    exe = folder / Path(binary).name
+    version = windows_signature.file_version(exe) if exe.is_file() else ""
+    if not version or not (folder / version / "chrome.dll").is_file():
+        return None
+    files = _windows_code(folder)
+    key = _code_key(files) if files else None
+    if key is None or exe not in files:
+        return None
+    pins = (signer, also)
+    if _VERIFIED.get(str(folder)) == (key, pins):
+        return folder
+    _VERIFIED.pop(str(folder), None)
+    own = {os.path.normcase(exe), *(os.path.normcase(folder / version / n) for n in _WINDOWS_OWN)}
+    for f in files:
+        try:
+            who = windows_signature.signer(f)
+        except (windows_signature.SignatureError, OSError):
+            return None
+        names = {who.common_name, who.organization}
+        if names == {signer}:
+            continue
+        if os.path.normcase(f) in own or not any(names == {a} for a in also):
+            return None
+    if _code_key(files) != key:      # changed while it was being checked
+        return None
+    _VERIFIED[str(folder)] = (key, pins)
+    return folder
 
 
 def _chrome_marker(decl: dict) -> str:
@@ -747,8 +1190,8 @@ def _chrome_marker(decl: dict) -> str:
 # for every other spawn here: one of these runs the Chrome just downloaded (--version),
 # which is handed no key of the person's either.
 def _mac_tool(argv: list[str], timeout: int = 600) -> tuple[int, str]:
-    done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False,
-                          env=subprocess_env())
+    done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, check=False, env=subprocess_env())
     return done.returncode, (done.stdout or "") + (done.stderr or "")
 
 
@@ -826,11 +1269,157 @@ def _install_chrome_mac() -> str:
         code, version = _mac_tool([str(executable), "--version"], timeout=60)
         if code != 0:
             _refuse(f"refused: the copied Chrome does not run: {version.strip()[:300]}")
-        (staged / toolchains.MARKER).write_text(_chrome_marker(decl) + "\n")
-        shutil.rmtree(dest, ignore_errors=True)
+        (staged / toolchains.MARKER).write_text(_chrome_marker(decl) + "\n", encoding="utf-8")
+        file_lock.rmtree(dest, ignore_errors=True)
         staged.rename(dest)
+        _inherit(dest)
     return (f"{version.strip()} installed at {dest} (Google's Developer ID signature, team "
             f"{decl['team_id']}, and notarization checked)")
+
+
+# Returns: (file offset, size) of the resource named ``name`` (any type and language) in the PE
+#   file whose first bytes are ``head``, or None when it is not there (or not inside ``head``'s
+#   resource folder's first part). Reads only Windows' own layout: the section table, then the
+#   .rsrc section's directory tree.
+def _pe_resource(head: bytes, name: str) -> tuple[int, int] | None:
+    import struct
+
+    try:
+        pe = struct.unpack_from("<I", head, 0x3C)[0]
+        if head[pe:pe + 4] != b"PE\0\0":
+            return None
+        count, opt = struct.unpack_from("<H", head, pe + 6)[0], struct.unpack_from("<H", head, pe + 20)[0]
+        rsrc = None
+        for i in range(count):
+            sec, _vsize, va, _rsize, raw = struct.unpack_from("<8sIIII", head, pe + 24 + opt + 40 * i)
+            if sec.rstrip(b"\0") == b".rsrc":
+                rsrc = (va, raw)
+        if rsrc is None:
+            return None
+        va, raw = rsrc
+
+        # Returns: The name a resource folder entry's label at ``off`` gives.
+        def label(off: int) -> str:
+            n = struct.unpack_from("<H", head, raw + off)[0]
+            return head[raw + off + 2:raw + off + 2 + 2 * n].decode("utf-16-le")
+
+        # Returns: (offset, size) of the first resource named ``name`` below the folder at
+        #   ``off`` (``depth`` 0 types, 1 names, 2 languages), or None.
+        def walk(off: int, depth: int, named: bool):
+            _c, _t, _ma, _mi, nn, ni = struct.unpack_from("<IIHHHH", head, raw + off)
+            for i in range(nn + ni):
+                ident, data = struct.unpack_from("<II", head, raw + off + 16 + 8 * i)
+                this = named or (depth == 1 and bool(ident & 0x80000000)
+                                 and label(ident & 0x7FFFFFFF).upper() == name.upper())
+                if data & 0x80000000:
+                    if depth < 2:
+                        got = walk(data & 0x7FFFFFFF, depth + 1, this)
+                        if got:
+                            return got
+                elif this:
+                    rva, size = struct.unpack_from("<II", head, raw + data)
+                    return raw + rva - va, size
+            return None
+
+        return walk(0, 0, False)
+    except (struct.error, UnicodeDecodeError):
+        return None
+
+
+# Installs Google Chrome on Windows into the toolchains folder (no administrator) unless a Chrome
+# that passes its signature check is there already (resolve_chrome_app: the person's own, or the
+# pinned one installed before): Google's offline installer of the pinned version (its URL, size
+# and the sha256 Google's update server gives for it) is downloaded and checked whole, but only
+# its Chrome archive (the BN resource CHROME.7Z) is kept as it comes; the installer is never run,
+# so no Google updater is installed and Chrome never updates itself (a newer one comes as a new
+# pin). The archive is unpacked by the pinned 7-Zip in Windows' sandbox, and every program and
+# library it holds must pass the signature check every Chrome passes (_verified_windows_folder:
+# Google LLC's, or a pinned other publisher's for a library not Chrome's own) before it is
+# marked installed.
+# Returns: A line for the person.
+# Errors: InstallError when nothing is pinned for this PC, its download is not the pinned one,
+#   has no Chrome archive, or what it holds fails the signature check (nothing is installed);
+#   network and OSError propagate.
+def _install_chrome_windows() -> str:
+    decl = toolchains.declared().get("browser") or {}
+    _require_pin("Google Chrome", decl)
+    why = chrome_unavailable()
+    if why:
+        _refuse(f"refused: Google Chrome cannot be installed on this PC: {why}")
+    have = resolve_chrome_app()
+    if have is not None:
+        return f"Google Chrome is installed at {have}"
+    seven = install_seven_zip()
+    dest = windows_chrome_home(decl)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    pinned = int(decl.get("size") or 0)
+    with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".chrome-") as tmp:
+        given, out, kept = Path(tmp) / "given", Path(tmp) / "out", Path(tmp) / "kept"
+        for folder in (given, out, kept):
+            folder.mkdir()
+        archive = given / "chrome.7z"
+
+        # Downloads the installer from ``url``, keeping only its Chrome archive, and checks the
+        # whole download against the pinned sha256 and size.
+        def attempt(url: str) -> None:
+            digest, size, head, where = hashlib.sha256(), 0, b"", None
+            with urllib.request.urlopen(url, timeout=900) as resp, open(archive, "wb") as fh:
+                while chunk := resp.read(1 << 20):
+                    start = size
+                    size += len(chunk)
+                    digest.update(chunk)
+                    if size > pinned > 0:
+                        _refuse("refused: Google Chrome's installer is larger than pinned")
+                    if where is None:
+                        # Its resource folder is at its start: found once enough of it is here.
+                        head += chunk
+                        if len(head) >= (4 << 20) or size >= pinned:
+                            where = _pe_resource(head, "CHROME.7Z")
+                            if where is None:
+                                _refuse("refused: Google Chrome's installer holds no Chrome "
+                                        "archive (CHROME.7Z)")
+                            chunk, start, head = head, 0, b""
+                        else:
+                            continue
+                    off, length = where
+                    lo, hi = max(off, start), min(off + length, start + len(chunk))
+                    if lo < hi:
+                        fh.write(chunk[lo - start:hi - start])
+            if digest.hexdigest() != decl["sha256"] or (pinned and size != pinned):
+                _refuse(f"refused: Google Chrome's installer has sha256 {digest.hexdigest()} "
+                        f"({size} bytes), not the pinned {decl['sha256']}")
+
+        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
+        # Unpacked in Windows' sandbox (reading only the archive's folder, writing only its own),
+        # then each plain file copied out and the sandbox's own deleted as it goes: a file the
+        # sandbox wrote carries the low integrity label, and a program so labelled runs at low
+        # integrity; a copy is labelled as its new folder is.
+        run_confined([seven, "x", "-y", "-bd", "-snl-", f"-o{out}", str(archive)], [out], [given],
+                     "unpacking Google Chrome's archive", timeout=1800)
+        archive.unlink()
+        for root, _dirs, files in os.walk(out):
+            for f in files:
+                src = Path(root) / f
+                if src.is_symlink():
+                    _refuse(f"refused: Google Chrome's archive holds a link, {f!r}")
+                to = kept / src.relative_to(out)
+                to.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, to)
+                src.unlink()
+        exe = kept / str(decl["binary"])
+        if not exe.is_file():
+            _refuse(f"refused: Google Chrome's archive does not hold {decl['binary']}")
+        if _verified_windows_folder(exe.parent, decl) is None:
+            _refuse(f"refused: what Google Chrome's installer holds is not all validly signed by "
+                    f"{decl['signer']}; nothing was installed")
+        _VERIFIED.pop(str(exe.parent), None)
+        (kept / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
+        _note_fetched(kept, decl["url"], came)
+        file_lock.rmtree(dest, ignore_errors=True)
+        kept.rename(dest)
+        _inherit(dest)
+    return (f"Google Chrome {decl['version']} installed at {dest} (Google's sha256 of its "
+            f"installer and {decl['signer']}'s signature on every program and library checked)")
 
 
 # Downloads url's body, reading at most limit + 1 bytes.
@@ -961,14 +1550,14 @@ def download_chrome(dest_dir: Path) -> tuple[Path, str]:
     inrelease.write_bytes(_fetch(f"{repo}/dists/stable/InRelease", limit=1_000_000))
     release = dest_dir / "Release"
     check = subprocess.run([gpgv, "--status-fd", "1", "--keyring", str(keyring), "--output",
-                            str(release), str(inrelease)], capture_output=True, text=True,
+                            str(release), str(inrelease)], capture_output=True, text=True, encoding="utf-8", errors="replace",
                            timeout=60, check=False, env=subprocess_env())
     # VALIDSIG <signing subkey> ... <primary key>: the primary is the pinned one.
     signers = [line.split()[-1] for line in check.stdout.splitlines()
                if line.startswith("[GNUPG:] VALIDSIG ")]
     if check.returncode != 0 or want.replace(" ", "") not in signers:
         _refuse("refused: Google's repository index is not signed by the pinned key")
-    listed = _sha256_section(release.read_text())
+    listed = _sha256_section(release.read_text(encoding="utf-8"))
     arch = _DEB_ARCH.get(toolchains.machine(), "amd64")
     path = f"main/binary-{arch}/Packages.gz"
     if path not in listed:
@@ -992,7 +1581,8 @@ def download_chrome(dest_dir: Path) -> tuple[Path, str]:
 
 
 # Installs Google Chrome unless chrome_installed(): on a Mac into the toolchains (_install_chrome_mac),
-# elsewhere with sudo apt-get.
+# on Windows into the toolchains from Google's pinned offline installer, never run
+# (_install_chrome_windows), elsewhere with sudo apt-get.
 # Returns: A line for the person.
 # Errors: InstallError when the machine is not x86_64 or aarch64 Debian or Ubuntu with apt-get, sudo is
 # missing, apt fails or Chrome is still not found afterwards; and through download_chrome.
@@ -1003,6 +1593,8 @@ def download_chrome(dest_dir: Path) -> tuple[Path, str]:
 def install_chrome() -> str:
     if toolchains.is_darwin():
         return _install_chrome_mac()
+    if sys.platform == "win32":
+        return _install_chrome_windows()
     if chrome_installed():
         return "Google Chrome is installed"
     if toolchains.machine() not in _DEB_ARCH or not (Path("/etc/debian_version").exists()
@@ -1132,10 +1724,11 @@ def install_ffmpeg() -> str:
             _refuse(f"refused: the pinned FFmpeg build's ffmpeg has sha256 {got}, not the "
                     f"pinned {decl.get('ffmpeg_sha256')}; nothing was installed")
         (unpacked / "ffmpeg").chmod(0o755)
-        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
         _note_fetched(unpacked, decl["url"], came)
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
+        _inherit(dest)
     return (f"FFmpeg {decl['version']} installed at {dest} (the wheel's size and sha256, and "
             "its ffmpeg's sha256, checked)")
 
@@ -1167,4 +1760,5 @@ INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "k
               "git": install_git, "voice": install_voice, "ffmpeg": install_ffmpeg,
               "incus": install_incus, "ansible": install_ansible,
               "tool-search": install_tool_search, "copilot": install_copilot,
-              "experiments": install_experiments}
+              "experiments": install_experiments, "busybox": install_busybox,
+              "pwsh": install_pwsh}

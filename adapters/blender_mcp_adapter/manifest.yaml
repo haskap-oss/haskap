@@ -10,8 +10,9 @@
 # MCP for Blender is two pieces: a Blender add-on (addon.py) that opens a socket bridge inside
 # a running Blender, and an MCP server (src/blender_mcp) an agent calls. It is a skill pack
 # (harness.entries.packs) on Claude Code or Codex that gives its host:
-# * Blender 5.2.4 (GPL-2.0-or-later, run unmodified), the project's own Linux build, checked
-#   against its pinned sha256 (Blender's published blender-5.2.4.sha256), as `blender` on PATH;
+# * Blender 5.2.4 (GPL-2.0-or-later, run unmodified), the project's own Linux or Windows build,
+#   checked against its pinned sha256 (Blender's published blender-5.2.4.sha256), as `blender`
+#   on PATH;
 # * the MCP server, started by shim/serve.py inside the host's jail: Blender's window opens on
 #   the run's virtual display with the add-on loaded from the pinned source, then the server
 #   runs from the pinned source in its own environment (requirements.lock, exported unchanged
@@ -62,7 +63,19 @@ install:
       unpack: tar.xz
       to: blender
       strip: 1
+    windows-x64:
+      # The project's own portable Windows build (x64), checked against its pinned sha256
+      # (the same blender-5.2.4.sha256). 406 MB download, 1.3 GB unpacked. Its window goes on
+      # a desktop of the run's own (harness.runtime.display.WindowsDesktop), with the GPU's
+      # OpenGL.
+      url: https://download.blender.org/release/Blender5.2/blender-5.2.4-windows-x64.zip
+      sha256: bbd78f8931dc940444da4ff2983374930f9f5c092ae0e330588e9760bb9d967c
+      unpack: zip
+      to: blender
+      strip: 1
   program: blender/blender
+  programs:
+    windows-x64: blender/blender.exe
   # The MCP server's own environment (wheels only, every one by its hash), run from the
   # pinned source.
   lockfile: requirements.lock
@@ -70,8 +83,10 @@ install:
   source_use: path
 pack:
   hosts: [claude-code, codex, opencode]
-  tools:
-    blender: blender/blender
+  # Blender itself, blender/blender.exe on Windows.
+  platform_tools:
+    linux-x64: {blender: blender/blender}
+    windows-x64: {blender: blender/blender.exe}
   # The keys of the asset and generator accounts the person connected, which shim/serve.py
   # loads into Blender's environment.
   accounts_env: .blender-mcp/accounts.env

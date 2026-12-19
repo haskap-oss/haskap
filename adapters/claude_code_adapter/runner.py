@@ -87,11 +87,24 @@
 #   only the built-in tools its capabilities name (narrowed, BY_CAPABILITY), the others refused
 #   by name; its words and skills come as the notes file above, and its last message is kept as
 #   its answer (answer.md in its outputs folder), handed to the next step.
-# Used by: harness.entries.run (loaded from this file as RUNNER).
+#   On Windows (sys.platform == "win32") it is the pinned win32-x64 build, in Windows' sandbox:
+#   its shell is its PowerShell tool (which it turns on where there is no Git Bash, and none is
+#   given), checked by the same hook, and its hooks run in PowerShell (search_gate_check
+#   .hook_command's PowerShell form); its stream is kept by the system Python (streamed), not
+#   by /bin/sh; its grant is kept out of every command, hook and server it starts by its own
+#   documented scrub (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB), in the place of Haskap's tool shell,
+#   which starts commands in a Landlock domain; a skill pack's own routes reach what it starts
+#   by their own names through the jail's launcher (harness.runtime.windows_private), as the
+#   tool shell gives them on Linux; and its MCP servers start by Haskap's own
+#   interpreter, what of their environment names a place in the jail given to them through
+#   variables of its own (${VAR} in --mcp-config), which the jail rewrites.
+# Used by: harness.entries.run (loaded from this file as RUNNER); its ``streamed`` by the other
+#   host agents' runners.
 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from adapters._shared import model_env, skills
@@ -106,8 +119,19 @@ HOOK_TIMEOUT = 120
 # mode what asks is refused.
 # Its sub-agents' tool (Agent; Task in older versions) too: a sub-agent runs under its own
 # controls (above).
-TOOLS = ("Bash", "Read", "Edit", "Write", "MultiEdit", "Glob", "Grep", "LS", "NotebookEdit",
+# On Windows its shell is its PowerShell tool (above): allowed beside Bash, checked the same.
+SHELLS = ("Bash", "PowerShell") if sys.platform == "win32" else ("Bash",)
+TOOLS = (*SHELLS, "Read", "Edit", "Write", "MultiEdit", "Glob", "Grep", "LS", "NotebookEdit",
          "TodoWrite", "Agent", "Task")
+# On Windows: its hooks run in PowerShell; the meter's socket as the jail shows it, by a variable
+# the jail rewrites (a hook's line in its settings is not); each MCP server's value, by a
+# variable of its own (MCP_VALUE).
+HOOK_SHELL = {"shell": "powershell"} if sys.platform == "win32" else {}
+METER_SOCKET_ENV = "HASKAP_METER_SOCKET"  # (harness.entries.meter_service.SOCKET_ENV)
+MCP_VALUE = "HASKAP_MCP_{}_{}"
+# Its stream kept whole in its scratch where there is no /bin/sh (Windows): the system Python
+# starts the program with the arguments it is given, its output the stream, its status its own.
+AGENT_START = Path(__file__).resolve().parent.parent / "_shared" / "injail" / "agent_start.py"
 # Off whatever the mode, for it and its sub-agents: its own web search and fetch (the run's
 # search and pages are through Haskap, and its sandbox reaches no web).
 DENIED = ("WebSearch", "WebFetch")
@@ -158,7 +182,7 @@ ALWAYS = ("TodoWrite", "Agent", "Task")
 BY_CAPABILITY = {"read_files": ("Read", "Glob", "Grep", "LS"),
                  "code_search": ("Grep", "Glob"),
                  "edit_files": ("Edit", "Write", "MultiEdit", "NotebookEdit"),
-                 "run_commands": ("Bash",), "run_tests": ("Bash",)}
+                 "run_commands": SHELLS, "run_tests": SHELLS}
 # Where a saved agent's last message is kept, in its outputs folder: its answer, handed on.
 ANSWER = "answer.md"
 # In its scratch: the working copy's own agents (--agents), the plugin naming its commands and
@@ -191,6 +215,31 @@ PROJECT_LOCAL_MD = "project-local-md"
 # The input naming a launch made for an orchestrator (adapters/_shared/host_agents.py), which
 # gives the working copy's own configuration itself, after the orchestrator's.
 HOSTED = "hosted"
+
+
+# Returns: The command that starts ``inner`` with its standard output written whole to the file
+#   $HASKAP_STREAM names, its exit status its own: a shell started as `exec`, the arguments
+#   passed as arguments; on Windows, which has no /bin/sh, the system Python (AGENT_START). Always
+#   four arguments before ``inner``.
+def streamed(inner) -> list[str]:
+    if sys.platform == "win32":
+        return ["/usr/bin/python3", "-I", str(AGENT_START), *inner]
+    return ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
+
+
+# Returns: The hook command line that runs Haskap's helper ``script`` with ``args``
+#   (helper_bin.command); on Windows, the line PowerShell runs (search_gate_check.hook_command),
+#   by Haskap's own interpreter, with ``tail`` (PowerShell's own words) after the arguments.
+def hook_line(script: Path, *args, tail: str = "") -> str:
+    if sys.platform != "win32":
+        return helper_bin.command(script, *args)
+    from harness.subscription import codex_runtime, search_gate_check
+
+    mark = "HASKAP-TAIL-7c1e"
+    line = search_gate_check.hook_command(
+        (codex_runtime.system_python(), "-I", str(script), *map(str, args),
+         *((mark,) if tail else ())), windows_shell="powershell")
+    return line.replace(f"'{mark}'", tail) if tail else line
 
 
 # Returns: (the built-in tools a saved agent with ``capabilities`` is allowed, of ``tools``; the
@@ -244,9 +293,9 @@ class _Runner:
                 raise ValueError("Claude Code is not signed in with a Claude account (run its "
                                  "own sign-in from Settings, Model providers)")
         shared = HERE.parent / "_shared" / "injail"
-        hook = helper_bin.command(shared / "pretooluse_hook.py", shared)
-        settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
-            {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT}]}],
+        hook = hook_line(shared / "pretooluse_hook.py", shared)
+        settings = {"hooks": {"PreToolUse": [{"matcher": "|".join(SHELLS), "hooks": [
+            {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT, **HOOK_SHELL}]}],
             **_meter_hooks(shared)},
             "disableSkillShellExecution": True, **_library_settings(ctx)}
         stream = ctx.scratch / STREAM
@@ -318,7 +367,7 @@ class _Runner:
             argv = ["/usr/bin/python3", "-I", str(shared / "session_notes.py"), str(stream),
                     str(given), "--", *inner]
         else:
-            argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
+            argv = streamed(inner)
         home = ctx.scratch / "home"
         home.mkdir(parents=True, exist_ok=True)
         # A sound client a program it runs may start (a browser's) keeps its runtime folder in
@@ -345,9 +394,12 @@ class _Runner:
                # 2026-11-18; 2.1.328 and 2.1.332 defer them when it is unset).
                "ENABLE_TOOL_SEARCH": "false",
                # Each command its shell runs starts through Haskap's tool shell: a pack's own
-               # routes given to it, its own grant (ANTHROPIC_AUTH_TOKEN) not.
-               "CLAUDE_CODE_SHELL_PREFIX": helper_bin.program(shared / TOOL_SHELL,
-                                                              ctx.scratch / TOOL_SHELL_DIR),
+               # routes given to it, its own grant (ANTHROPIC_AUTH_TOKEN) not. (On Windows,
+               # its own scrub instead, _windows_env, and the jail's launcher gives the routes:
+               # harness.runtime.windows_private.)
+               **({} if sys.platform == "win32" else {
+                   "CLAUDE_CODE_SHELL_PREFIX": helper_bin.program(
+                       shared / TOOL_SHELL, ctx.scratch / TOOL_SHELL_DIR)}),
                "HASKAP_CLIENT_ONLY": OWN_KEY,
                **({"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"} if ctx.skills else {}),
                **({"HASKAP_CODE_TOOLS": json.dumps(code_tools), "MCP_TIMEOUT": "90000"}
@@ -356,6 +408,8 @@ class _Runner:
                # (adapters/_shared/ask_tool.py): MCP_TOOL_TIMEOUT, in milliseconds.
                **({"MCP_TOOL_TIMEOUT": str(_ask_timeout_ms())}
                   if any(a.startswith("mcp__haskap-ask__") for a in mcp_args) else {})}
+        if sys.platform == "win32":
+            env.update(_windows_env(ctx, mcp_args, program))
         if packs.skills_name(ctx.skills, "model"):
             # A skill may name a model for itself ("model: sonnet"): each such name is the run's
             # model, so no skill moves the run to another.
@@ -412,7 +466,7 @@ class _Runner:
         if plan:
             argv = [*argv[:argv.index("--") + 1], *inner]
         else:
-            argv = [*argv[:4], *inner]
+            argv = streamed(inner)
         # The plugin folder naming the skills offered is read-only to it, so it cannot add a
         # skill (or a hook, a command, an agent) to it while it runs.
         # On a Mac the pinned Claude Code is Haskap's own copy under the person's home
@@ -461,8 +515,12 @@ class _Runner:
 def _meter_hooks(shared: Path) -> dict:
     from harness.entries import meter_service
 
-    run = [{"type": "command", "timeout": HOOK_TIMEOUT, "command":
-            helper_bin.command(shared / METER_HOOK, meter_service.SOCKET_INSIDE)}]
+    if sys.platform == "win32":
+        # (Its socket as the jail shows it: by the variable _windows_env sets, rewritten.)
+        line = hook_line(shared / METER_HOOK, tail=f"$env:{METER_SOCKET_ENV}")
+    else:
+        line = helper_bin.command(shared / METER_HOOK, meter_service.SOCKET_INSIDE)
+    run = [{"type": "command", "timeout": HOOK_TIMEOUT, "command": line, **HOOK_SHELL}]
     return {"PostToolUse": [{"matcher": "*", "hooks": run}],
             "PostToolUseFailure": [{"matcher": "*", "hooks": run}],
             "Stop": [{"hooks": run}], "SubagentStop": [{"hooks": run}],
@@ -488,6 +546,8 @@ def _mcp(ctx, settings: dict, hook: str) -> tuple[list[str], dict[str, str]]:
     if not servers and not remote:
         return [], {}
     config = ctx.scratch / "pack-mcp.json"
+    if sys.platform == "win32":
+        servers = _windows_servers(servers)
     # Each server's environment with its grant's variables emptied (OWN_KEY, RELAY_KEY): whatever
     # Claude Code passes a server of its own environment, no server holds the grant token.
     config.write_text(json.dumps({"mcpServers": {
@@ -505,8 +565,55 @@ def _mcp(ctx, settings: dict, hook: str) -> tuple[list[str], dict[str, str]]:
             for t, arg in s["code_tools"].items()}
     if code:
         settings["hooks"]["PreToolUse"].append({"matcher": "|".join(sorted(code)), "hooks": [
-            {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT}]})
+            {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT, **HOOK_SHELL}]})
     return ["--mcp-config", str(config), *allowed], code
+
+
+# Returns: ``servers`` as Claude Code on Windows starts them: "/usr/bin/python3" (which the jail
+#   aliases on a command line, never in a file) Haskap's own interpreter, and each value of its
+#   environment by a variable of its own (MCP_VALUE, "${VAR}" in --mcp-config, which Claude Code
+#   expands): those that name a place in the jail (its sockets, the way out's port) the jail
+#   rewrites in its environment, as in no file (_windows_values gives them).
+def _windows_servers(servers: dict) -> dict:
+    from harness.subscription import codex_runtime
+
+    out = {}
+    for n, (name, s) in enumerate(servers.items()):
+        out[name] = {**s, "command": codex_runtime.system_python()
+                     if s["command"] == "/usr/bin/python3" else s["command"],
+                     "env": {k: "${" + MCP_VALUE.format(n, i) + "}"
+                             for i, k in enumerate(s["env"])}}
+    return out
+
+
+# Returns: {MCP_VALUE name: value} of ``ctx``'s MCP servers, as _windows_servers names them.
+def _windows_values(ctx) -> dict:
+    from adapters._shared import ask_tool, web_tool
+    from harness.entries import packs, registry
+
+    pack = registry.get(ctx.pack) if ctx.pack else None
+    servers = {**(packs.mcp_servers(pack) if pack is not None else {}),
+               **web_tool.servers(ctx), **ask_tool.servers(ctx)}
+    return {MCP_VALUE.format(n, i): v for n, s in enumerate(servers.values())
+            for i, v in enumerate(s["env"].values())}
+
+
+# Returns: What its environment holds on Windows (beside the rest): its PowerShell tool on, its
+#   own scrub of its grant from every command, hook and MCP server it starts (Claude Code's
+#   documented CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "strip Anthropic and cloud provider
+#   credentials from subprocess environments"), its shell tools named to Haskap's hook, the
+#   meter's socket for its meter hook (METER_SOCKET_ENV), and its MCP servers' values
+#   (_windows_values), when it has any (``mcp_args``), which the jail's launcher keeps, with its
+#   grant, from all that ``program``, its own, starts (harness.runtime.windows_private).
+def _windows_env(ctx, mcp_args, program: Path) -> dict:
+    from harness.entries import meter_service
+    from harness.runtime import windows_private
+
+    return {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1",
+            "HASKAP_SHELL_TOOLS": json.dumps(list(SHELLS)),
+            METER_SOCKET_ENV: meter_service.SOCKET_INSIDE,
+            windows_private.CLIENT_ENV: str(program),
+            **(_windows_values(ctx) if mcp_args else {})}
 
 
 # Its earlier name (a pack's servers alone), kept for the tests that call it so.

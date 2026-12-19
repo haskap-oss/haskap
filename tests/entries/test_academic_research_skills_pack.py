@@ -26,9 +26,11 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -38,6 +40,8 @@ import pytest
 
 from adapters._shared.injail import helper_bin
 from harness.entries import areas, manifest, packs, registry, upstream
+from harness.runtime import winsock_unix
+from tests.entries.test_pack_plugins import _linked
 from tests.entries.test_skill_packs import _claude_plan, _ctx, _flag
 from tests.support.sources import assert_source
 
@@ -70,15 +74,15 @@ def test_it_is_pinned_at_its_release_unchanged_with_its_licence():
     # Kept apart, in the non-free folder, with the same record and tree hash as any source.
     assert m.source.path == f"nonfree_upstream/{ID}"
     assert (e.source_dir.parent.name, e.source_dir.name) == (upstream.NONFREE, ID)
-    record = json.loads((e.source_dir / upstream.RECORD).read_text())
+    record = json.loads((e.source_dir / upstream.RECORD).read_text(encoding="utf-8"))
     assert record["commit"] == COMMIT and record["tag"] == "v3.24.3"
     assert record["licence"] == "CC-BY-NC-4.0" and record["tree_sha256"] == TREE
     assert upstream.tree_sha256(e.source_dir) == TREE
     assert_source(e)
-    lic = (e.source_dir / "LICENSE").read_text()
+    lic = (e.source_dir / "LICENSE").read_text(encoding="utf-8")
     assert "Attribution-NonCommercial 4.0 International" in lic and "Cheng-I Wu" in lic
     # Its own plugin manifest says the same version and licence.
-    plugin = json.loads((e.source_dir / ".claude-plugin" / "plugin.json").read_text())
+    plugin = json.loads((e.source_dir / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert plugin["version"] == "3.24.3" and plugin["license"] == "CC-BY-NC-4.0"
     assert plugin["name"] == ID
 
@@ -177,7 +181,7 @@ def test_its_cross_model_calls_go_through_the_proxy_on_the_runs_grant():
     assert prices.price_of("openai/gpt-6-astra") is not None
     assert prices.price_of("gemini/gemini-4-argon") is not None
     # Its instructions call those addresses with those variables, unchanged.
-    doc = (_entry().source_dir / "shared" / "cross_model_verification.md").read_text()
+    doc = (_entry().source_dir / "shared" / "cross_model_verification.md").read_text(encoding="utf-8")
     assert "https://api.openai.com/v1/responses" in doc and "$OPENAI_API_KEY" in doc
     assert "generativelanguage.googleapis.com" in doc and "$GOOGLE_AI_API_KEY" in doc
 
@@ -196,7 +200,7 @@ def test_its_plugin_agents_and_hooks_are_offered_as_shipped():
              for f in parts["agents"].glob("*.md")}
     assert tools["screening-reviewer-agent"] == "Read, Grep"
     assert all("Bash" not in t and "Web" not in t for t in tools.values())
-    hooks = json.loads((parts["hooks"] / "hooks.json").read_text())["hooks"]
+    hooks = json.loads((parts["hooks"] / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     assert sorted(hooks) == ["PreToolUse", "SessionStart"]
     assert hooks["PreToolUse"][0]["matcher"] == "Write|Edit|MultiEdit|Bash"
 
@@ -211,9 +215,9 @@ def _copy_with(tmp_path: Path, agent_head: str = "", hook: dict | None = None) -
     shutil.copy(e.source_dir / "hooks" / "run_guard.sh", src / "hooks")
     shutil.copy(e.source_dir / "scripts" / "announce-ars-loaded.sh", src / "scripts")
     if agent_head:
-        (src / "agents" / "odd.md").write_text(f"---\n{agent_head}\n---\nAn agent.\n")
+        (src / "agents" / "odd.md").write_text(f"---\n{agent_head}\n---\nAn agent.\n", encoding="utf-8")
     if hook is not None:
-        (src / "hooks" / "hooks.json").write_text(json.dumps({"hooks": hook}))
+        (src / "hooks" / "hooks.json").write_text(json.dumps({"hooks": hook}), encoding="utf-8")
     return registry.Entry(manifest=e.manifest, adapter_dir=e.adapter_dir, source_dir=src)
 
 
@@ -264,19 +268,23 @@ def test_a_plugin_is_only_for_claude_code_and_names_real_folders():
 def test_claude_code_is_given_its_skills_agents_and_hooks_read_only(tmp_path, monkeypatch):
     _c, plan = _claude_plan(tmp_path, monkeypatch, ID)
     plugin = Path(_flag(plan.argv, "--plugin-dir"))
-    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text()) == {"name": ID}
+    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")) == {"name": ID}
     assert sorted(p.name for p in (plugin / "skills").iterdir()) == sorted(SKILLS)
     src = _entry().source_dir.resolve()
+    # (Each a link, or on Windows a junction: skills.link_to.)
     for part in ("agents", "scripts"):
-        assert (plugin / part).is_symlink() and (plugin / part).resolve() == src / part
+        assert _linked(plugin / part) and (plugin / part).resolve() == src / part
         assert src / part in plan.ro
-    # Its hooks: its own programs linked as shipped, and Haskap's hooks.json, its own with
-    # every command a hook runs checked by Haskap first (adapters/_shared/injail/hook_check.py).
+    # Its hooks: its own programs linked as shipped (on Windows copied unchanged), and Haskap's
+    # hooks.json, its own with every command a hook runs checked by Haskap first
+    # (adapters/_shared/injail/hook_check.py).
     hooks = plugin / "hooks"
-    assert hooks.is_dir() and not hooks.is_symlink() and src / "hooks" in plan.ro
-    assert (hooks / "run_guard.sh").resolve() == src / "hooks" / "run_guard.sh"
-    given = json.loads((hooks / "hooks.json").read_text())["hooks"]
-    shipped = json.loads((src / "hooks" / "hooks.json").read_text())["hooks"]
+    assert hooks.is_dir() and not _linked(hooks) and src / "hooks" in plan.ro
+    assert _linked(hooks / "run_guard.sh", src / "hooks")
+    if sys.platform != "win32":
+        assert (hooks / "run_guard.sh").resolve() == src / "hooks" / "run_guard.sh"
+    given = json.loads((hooks / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    shipped = json.loads((src / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     check = Path(__file__).resolve().parents[2] / "adapters" / "_shared" / "injail" / "hook_check.py"
     native = helper_bin.binary(check) or "/usr/bin/python3 -I"
     assert sorted(given) == sorted(shipped)
@@ -285,6 +293,11 @@ def test_claude_code_is_given_its_skills_agents_and_hooks_read_only(tmp_path, mo
             assert group.get("matcher") == shipped[event][i].get("matcher")
             for j, h in enumerate(group["hooks"]):
                 was = shipped[event][i]["hooks"][j]["command"]
+                if sys.platform == "win32":
+                    # (On Windows the PowerShell line running windows_hook_check.py on Haskap's
+                    # own interpreter, which runs it in BusyBox's sh: packs.checked_hooks_of.)
+                    assert h["shell"] == "powershell" and h["command"] == _windows_hook(check, was)
+                    continue
                 # (`/usr/bin/python3 -I`, or the native haskap-helper where one is built and
                 # current: adapters._shared.injail.helper_bin.)
                 assert h["command"].startswith(("/usr/bin/python3 -I ", f"{native} ")) and \
@@ -325,7 +338,7 @@ def test_the_brief_names_the_skill_the_checkpoints_and_what_is_off(tmp_path, poi
     p = next(x for x in e.manifest.entry_points if x.id == point)
     text = packs.brief(e, tmp_path / "out", point=p)
     assert f"You were started as **{point}**" in text and f"`{point}`: `{skill}`" in text
-    assert str(e.source_dir) in text and f"{tmp_path / 'out'}/report.md" in text
+    assert e.source_dir.as_posix() in text and f"{(tmp_path / 'out').as_posix()}/report.md" in text
     assert "{" + "source}" not in text and "{" + "entry_point}" not in text
     # The person answers its checkpoints, its dialogue modes and its consent questions during
     # the run, through Haskap's ask tool; its pipeline goes on past each, as ARS does by default.
@@ -339,18 +352,55 @@ def test_the_brief_names_the_skill_the_checkpoints_and_what_is_off(tmp_path, poi
     assert "`ARS_CROSS_MODEL` is set" in text and "consent" in text
     assert "gemini-4-argon" in text and "`pandoc` (3.13) and `tectonic` (0.17.0)" in text
     m = _entry().manifest
-    assert (m.install.method, m.pack.tools) == (
-        "release", {"pandoc": "pandoc/bin/pandoc", "tectonic": "tectonic/tectonic"})
+    # Its two programs on its host's PATH, each a .exe on Windows (x64 alone: Pandoc publishes
+    # no Windows Arm64 build).
+    assert m.install.method == "release" and m.pack.tools == {}
+    assert set(m.pack.platform_tools) == set(m.install.release) == {
+        "linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "windows-x64"}
+    for plat, tools in m.pack.platform_tools.items():
+        exe = ".exe" if plat.startswith("windows-") else ""
+        assert tools == ({"pandoc": f"pandoc/pandoc{exe}", "tectonic": f"tectonic/tectonic{exe}"}
+                         if exe else {"pandoc": "pandoc/bin/pandoc",
+                                      "tectonic": "tectonic/tectonic"})
+        assert m.install.programs.get(plat, m.install.program) == tools["pandoc"]
     assert not text.startswith("<!--")
+
+
+# Returns: The PowerShell line a Windows hook ``was`` is given by (packs.checked_hooks_of): Haskap's
+#   interpreter running windows_hook_check.py beside ``check``, told the pinned BusyBox.
+def _windows_hook(check: Path, was: str) -> str:
+    from adapters._shared.injail.claude_settings import windows_hook
+    from harness.runtime import toolchains
+    from harness.subscription import codex_runtime
+
+    shared = check.parent
+    return windows_hook((codex_runtime.system_python(), "-I", str(shared / "windows_hook_check.py"),
+                         str(shared), str(toolchains.busybox()), "--", was))
 
 
 # ------------------------------------------------------------------ its hooks, as shipped
 
+# Returns: (the command running the hook program ``script`` as its hooks.json runs it, `bash
+#   <script>`; the environment it runs in): bash with /usr/bin:/bin, or on Windows the pinned
+#   BusyBox's bash, as windows_hook_check.py runs a hook there, with Haskap's own interpreter's
+#   folder as PATH (a Windows jail's PATH names it first) and Windows' own SYSTEMROOT.
+def _bash(script: Path) -> tuple[list[str], dict[str, str]]:
+    if sys.platform != "win32":
+        return ["bash", str(script)], {"PATH": "/usr/bin:/bin"}
+    from harness.runtime import toolchains
+    from harness.subscription import codex_runtime
+
+    busybox = toolchains.busybox()
+    assert busybox is not None, "BusyBox, which runs a plugin's hooks on Windows, is installed"
+    return [str(busybox), "bash", str(script)], {
+        "PATH": str(Path(codex_runtime.system_python()).parent),
+        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""), "TMPDIR": tempfile.gettempdir()}
+
+
 def _guard(plugin: Path, payload: dict) -> dict:
-    proc = subprocess.run(["bash", str(plugin / "hooks" / "run_guard.sh")],
-                          input=json.dumps(payload), capture_output=True, text=True,
-                          env={"PATH": "/usr/bin:/bin", "CLAUDE_PLUGIN_ROOT": str(plugin)},
-                          timeout=60, check=True)
+    argv, env = _bash(plugin / "hooks" / "run_guard.sh")
+    proc = subprocess.run(argv, input=json.dumps(payload), capture_output=True, text=True,
+                          env={**env, "CLAUDE_PLUGIN_ROOT": str(plugin)}, timeout=60, check=True)
     return json.loads(proc.stdout)
 
 
@@ -374,13 +424,13 @@ def test_its_hooks_run_as_shipped_from_the_plugin_folder(tmp_path, monkeypatch):
     shell = _guard(plugin, {**agent, "tool_name": "Bash", "tool_input": {"command": "ls"}})
     assert shell["hookSpecificOutput"]["permissionDecision"] == "deny"
     # Its guard never answers "allow" (which would skip Haskap's own rules).
-    guard = (_entry().source_dir / "scripts" / "ars_write_scope_guard.py").read_text()
+    guard = (_entry().source_dir / "scripts" / "ars_write_scope_guard.py").read_text(encoding="utf-8")
     assert '"permissionDecision": "allow"' not in guard
     # The announce: its routing rules, and no update check (ARS_UPDATE_CHECK=0).
-    env = {"PATH": "/usr/bin:/bin", "CLAUDE_PLUGIN_ROOT": str(plugin),
-           **_entry().manifest.pack.env, "HOME": str(tmp_path)}
-    proc = subprocess.run(["bash", str(plugin / "scripts" / "announce-ars-loaded.sh")],
-                          input='{"source": "startup"}', capture_output=True, text=True,
+    argv, env = _bash(plugin / "scripts" / "announce-ars-loaded.sh")
+    env = {**env, "CLAUDE_PLUGIN_ROOT": str(plugin), **_entry().manifest.pack.env,
+           "HOME": str(tmp_path)}
+    proc = subprocess.run(argv, input='{"source": "startup"}', capture_output=True, text=True,
                           env=env, timeout=60, check=True)
     said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
     assert "academic-research-skills:deep-research" in said and "routing" in said.lower()
@@ -400,12 +450,13 @@ def _claude_binary():
 # agents under the plugin's name, and its SessionStart hook ran and announced it.
 @pytest.mark.skipif(_claude_binary() is None, reason="the pinned Claude Code is not installed")
 def test_the_pinned_claude_code_loads_its_skills_agents_and_hooks(tmp_path, monkeypatch):
+    from adapters.claude_code_adapter.runner import streamed
     from harness.entries.risk_service import RiskService
     from tests.entries.test_pack_plugins import _Checker
 
     real = _claude_binary()
     ctx, plan = _claude_plan(tmp_path, monkeypatch, ID)
-    inner = list(plan.argv[4:])
+    inner = list(plan.argv[len(streamed([])):])
     inner[0] = str(real)
     # Haskap's check, which each command its hooks run is asked about first.
     sock = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp")) / "risk.sock"
@@ -414,6 +465,10 @@ def test_the_pinned_claude_code_loads_its_skills_agents_and_hooks(tmp_path, monk
     env = {**plan.env, **_entry().manifest.pack.env, "PATH": "/usr/bin:/bin",
            "ANTHROPIC_API_KEY": "sk-ant-none", "ANTHROPIC_BASE_URL": "http://127.0.0.1:9",
            "CLAUDE_CONFIG_DIR": str(ctx.scratch / "config"), "HASKAP_RISK_SOCKET": str(sock)}
+    if sys.platform == "win32":
+        # (On Windows its hooks are PowerShell lines, which it finds on this PATH, with
+        # Windows' own SYSTEMROOT: as test_pack_plugins._hook runs them.)
+        env.update(PATH=os.environ.get("PATH", ""), SYSTEMROOT=os.environ.get("SYSTEMROOT", ""))
     (ctx.scratch / "config").mkdir(exist_ok=True)
     try:
         proc = subprocess.run(inner, env=env, cwd=ctx.workspace, stdin=subprocess.DEVNULL,
@@ -518,7 +573,7 @@ def test_jailed_its_synthesis_agent_keeps_to_its_tools_and_its_guard(tmp_path, m
     ws, out = tmp_path / "ws", tmp_path / "out"
     ws.mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Synthesise the sources in this folder.\n")
+    task.write_text("Synthesise the sources in this folder.\n", encoding="utf-8")
     stand = _Messages(ws, out)
     monkeypatch.setattr(entry_run, "_search_grant", lambda *a, **kw: ("hx-s", "", ""))
     ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
@@ -545,13 +600,21 @@ def test_jailed_its_synthesis_agent_keeps_to_its_tools_and_its_guard(tmp_path, m
     assert not (ws / "phase4_report" / "out.md").exists()
     assert "ARS scope guard: academic-research-skills:synthesis-agent may not write " \
         "phase4_report/out.md" in subs[1]["text"], subs[1]["text"][-600:]
-    assert (ws / "phase3_synthesis" / "synthesis.md").read_text() == "themes\n"
+    assert (ws / "phase3_synthesis" / "synthesis.md").read_text(encoding="utf-8") == "themes\n"
     # The main session's own write went through.
-    assert (out / "report.md").read_text().startswith("# Report")
+    assert (out / "report.md").read_text(encoding="utf-8").startswith("# Report")
     assert_source(_entry())
 
 
 # ------------------------------------------------------------------ its graph
+
+# Returns: The shell a pack's command runs in: /bin/sh, or on Windows the pinned BusyBox's sh
+#   (a copy in ``into``, which the jail may read).
+def _shell(into) -> list[str]:
+    from tests.entries.test_anthropic_skills_pack import _shell as shell
+
+    return shell(into)
+
 
 def _tools_ready() -> bool:
     from harness.entries import install
@@ -560,11 +623,38 @@ def _tools_ready() -> bool:
     return install.installed(_entry()) is not None and _bwrap_works()
 
 
-# The real jail, offline: its host finds Pandoc and Tectonic first on its PATH, and Pandoc makes
-# the Word copy of a Markdown paper there, as ARS's DOCX output does.
+# Each program its host is given on this computer (pandoc.exe and tectonic.exe on Windows), run
+# confined with no network (harness.runtime.confine: an AppContainer on Windows): Pandoc makes
+# the Word copy of a Markdown paper, as ARS's DOCX output does.
+@pytest.mark.skipif(not _tools_ready(), reason="its tools are not installed, or no sandbox")
+def test_its_pinned_pandoc_and_tectonic_run_confined_offline(tmp_path):
+    import zipfile
+
+    from harness.runtime import confine
+
+    root, found = packs.tools(_entry())
+    tools = dict(found)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "paper.md").write_text("# Haskap\n\nA berry of the far north.\n", encoding="utf-8")
+    said = ""
+    for args in ([str(tools["tectonic"]), "--version"],
+                 [str(tools["pandoc"]), "paper.md", "-o", "paper.docx"]):
+        r = subprocess.run(confine.command(args, [ws], readable=[root]), cwd=ws,
+                           capture_output=True, text=True, timeout=600, check=False,
+                           stdin=subprocess.DEVNULL)
+        assert r.returncode == 0, (r.stdout[-2000:], r.stderr[-2000:])
+        said += r.stdout
+    assert "Tectonic 0.17.0" in said
+    assert "word/document.xml" in zipfile.ZipFile(ws / "paper.docx").namelist()
+
+
+# The real jail, offline: its host finds Pandoc and Tectonic first on its PATH (the jail's link to
+# each; on Windows, which makes no link, its own program where it is installed), and Pandoc makes
+# the Word copy of a Markdown paper there, as ARS's DOCX output does. Its shell is copied into the
+# folder the jail may write, which it may run (a run's programs are those it may read or write).
 @pytest.mark.skipif(not _tools_ready(), reason="its tools are not installed, or no sandbox")
 def test_jailed_pandoc_makes_its_docx_and_tectonic_is_on_its_path(tmp_path):
-    import socket
     import zipfile
 
     from harness.entries import broker
@@ -574,14 +664,13 @@ def test_jailed_pandoc_makes_its_docx_and_tectonic_is_on_its_path(tmp_path):
     ws = run / "ws"
     ws.mkdir(parents=True)
     ptmp.mkdir()
-    (ws / "paper.md").write_text("# Haskap\n\nA berry of the far north.\n")
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    (ws / "paper.md").write_text("# Haskap\n\nA berry of the far north.\n", encoding="utf-8")
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     cmd_line = ("command -v pandoc tectonic && tectonic --version && "
                 "pandoc paper.md -o paper.docx && echo made")
     req = {"entry": "claude-code", "pack": ID, "proxy_socket": "/tmp/relay.sock",
-           "plan": {"argv": ["/bin/sh", "-c", cmd_line],
+           "plan": {"argv": [*_shell(ws), cmd_line],
                     "env": {"HOME": str(ws), "TMPDIR": str(ws)},
                     "chdir": str(ws), "ro": [], "rw": [str(ws)]}}
     cmd, env, tok = b.command(req)
@@ -591,7 +680,15 @@ def test_jailed_pandoc_makes_its_docx_and_tectonic_is_on_its_path(tmp_path):
     finally:
         relay.close()
     assert proc.returncode == 0 and "made" in proc.stdout, (proc.stdout, proc.stderr[-2000:])
-    assert "/run/haskap-pack-tools/pandoc" in proc.stdout and "Tectonic 0.17.0" in proc.stdout
+    assert "Tectonic 0.17.0" in proc.stdout
+    if sys.platform == "win32":
+        found = dict(packs.tools(_entry())[1])
+        first = proc.stdout.splitlines()[0].strip()
+        first += "" if first.lower().endswith(".exe") else ".exe"
+        assert os.path.normcase(os.path.normpath(first)) == os.path.normcase(
+            os.path.normpath(found["pandoc"])), proc.stdout
+    else:
+        assert "/run/haskap-pack-tools/pandoc" in proc.stdout
     assert "word/document.xml" in zipfile.ZipFile(ws / "paper.docx").namelist()
 
 
@@ -609,14 +706,14 @@ def test_its_codex_transport_has_the_nested_pinned_codex_on_its_openai_route(tmp
                                                                   "OPENAI_API_KEY")
     home = tmp_path / "codex"
     home.mkdir()
-    (home / "codex").write_text("x")
+    (home / "codex").write_text("x", encoding="utf-8")
     monkeypatch.setattr(toolchains, "codex", lambda: {"home": home, "binary": home / "codex",
                                                       "version": "0.171.0"})
     where = tmp_path / "placeholder"
     mounts, env = broker._client_mounts(_entry(), env={"HASKAP_NESTED_CODEX_ACCOUNT": "chatgpt"},
                                         home=where)
     assert ("--ro-bind", str(where.resolve()), packs.NESTED_CODEX_HOME) in mounts
-    assert json.loads((where / "auth.json").read_text())["auth_mode"] == "chatgpt"
+    assert json.loads((where / "auth.json").read_text(encoding="utf-8"))["auth_mode"] == "chatgpt"
     assert json.loads(env["HASKAP_NESTED_CODEX_ROUTE"]) == ["OPENAI_BASE_URL", "OPENAI_API_KEY"]
     assert env["CODEX_HOME"] == packs.NESTED_CODEX_HOME
     text = packs.brief(_entry(), tmp_path / "out")
@@ -635,7 +732,6 @@ def _codex_jail_ready() -> bool:
 # sign-in and `codex login status`) finds it available, unmodified.
 @pytest.mark.skipif(not _codex_jail_ready(), reason="the pinned Codex or bubblewrap is missing")
 def test_jailed_its_own_detection_finds_the_codex_transport(tmp_path):
-    import socket
 
     from harness.entries import broker
     from harness.runtime.run_env import subprocess_env
@@ -644,8 +740,7 @@ def test_jailed_its_own_detection_finds_the_codex_transport(tmp_path):
     ws = run / "ws"
     ws.mkdir(parents=True)
     ptmp.mkdir()
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     script = _entry().source_dir / "scripts" / "cross_model_codex_transport.py"
     req = {"entry": "claude-code", "pack": ID, "proxy_socket": "/tmp/relay.sock",
@@ -694,9 +789,16 @@ def test_its_graph_draws_each_entry_point_with_its_checkpoints_and_checks():
 
 # ------------------------------------------------------------------ Haskap asks first
 
-def test_haskap_asks_the_non_commercial_question_before_a_plan_uses_it(tmp_path):
+def test_haskap_asks_the_non_commercial_question_before_a_plan_uses_it(tmp_path, monkeypatch):
+    from harness.entries import install
     from harness.haskap_agents import planner
     from tests.haskap_agents.test_haskap_agents import CLAUDE, TASK, _error, opener
+
+    # (Installed here, as the question is its licence's, not its install's: that question is
+    # tests/haskap_agents/test_install_questions.py's.)
+    real = install.installed
+    monkeypatch.setattr(install, "installed", lambda e: (
+        tmp_path / "installed" if getattr(e, "id", "") == ID else real(e)))
 
     plan = {**TASK, "plan": [{"entry": ID, "entry_point": "research", "does": "research it"}],
             "alternatives": []}

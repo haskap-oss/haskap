@@ -106,6 +106,6 @@ def test_no_stored_favicon_or_icon_remains():
     stored = sorted(p.name for p in ASSETS.rglob("*") if p.suffix.lower() in (".png", ".ico", ".icns"))
     assert stored == [], stored
     assert (ASSETS / "haskap-oss.svg").is_file()
-    manifest = (ASSETS / "site.webmanifest").read_text()
+    manifest = (ASSETS / "site.webmanifest").read_text(encoding="utf-8")
     for name in ("icon-192.png", "icon-512.png"):
         assert f"/assets/{name}" in manifest and name in brand.DERIVED

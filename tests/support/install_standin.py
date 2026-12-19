@@ -55,7 +55,7 @@ class InstallStandIn:
         rows.update(sizes_of or {})
         data = Path(tmp_path) / "entry-sizes.json"
         data.write_text(json.dumps({"format": 1, "measured": "2026-11-18", "entries": rows,
-                                    "total_bytes": 58_300_000_000}))
+                                    "total_bytes": 58_300_000_000}), encoding="utf-8")
         monkeypatch.setattr(sizes, "DATA", data)
         monkeypatch.setattr(sizes, "_cache", {"mtime": None, "data": {}})
         monkeypatch.setattr(sizes, "free_space", lambda: self.free)

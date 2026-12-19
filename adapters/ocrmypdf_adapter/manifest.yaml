@@ -27,6 +27,18 @@
 # validates it), as before Ghostscript was added; "ocrmypdf: --pdfa-backend auto" (or
 # ghostscript, or a Ghostscript-only option) uses Ghostscript as upstream does, and
 # "--rasterizer ghostscript" draws pages with it.
+# On Windows x64: Tesseract 5.5.0 as the Tesseract project's own Windows build (its installer,
+# tesseract-ocr-w64-setup-5.5.0.20241111.exe, from the release on its GitHub repository: the
+# program, its libraries beside it, and its tessdata configs and pdf.ttf), and Ghostscript
+# 10.08.1 as Artifex's own Windows build (gs10081w64.exe: gswin64c, its DLL, its lib files
+# and fonts); each installer is unpacked by the pinned 7-Zip in Windows' sandbox, never run
+# (install.release/extra "unpack: nsis"). Tesseract's files are laid out where its Linux
+# package puts its tessdata (tesseract/usr/share/tesseract-ocr/5), so the pinned language data
+# lands beside its configs on every platform. unpaper (--clean, --clean-final), jbig2enc and
+# pngquant (--optimize 2 and 3), whose projects publish no Windows build, are MSYS2's Windows
+# builds, with the libraries they load (for unpaper, the FFmpeg 9.1 libraries it reads and
+# writes its pages with and theirs: some 181 MB of packages, 143 MB unpacked), from its signed
+# package database.
 schema: 1
 id: ocrmypdf
 name: OCRmyPDF
@@ -50,10 +62,22 @@ upstream:
 source:
   path: catalog_upstream/ocrmypdf
 install:
-  # Linux only: the Tesseract project publishes no macOS build of its own (its Mac users build
-  # it or take a third party's package), so its programs are pinned from Ubuntu's own packages.
+  # Linux and Windows: the Tesseract project publishes no macOS build of its own (its Mac users
+  # build it or take a third party's package), so on Linux its programs are pinned from
+  # Ubuntu's own packages, on Windows from its own Windows installer.
   method: release
   release:
+    windows-x64:
+      url: https://github.com/tesseract-ocr/tesseract/releases/download/5.5.0/tesseract-ocr-w64-setup-5.5.0.20241111.exe
+      # The sha256 of the release asset (GitHub records no digest for this older release).
+      sha256: f3fc4236425b690c8be756f35793f77394ee004be0a6460a440c754d892f68bc
+      unpack: nsis
+      to: tesseract/usr/share/tesseract-ocr/5
+      # Its installer's own plug-ins, uninstaller, manuals and the Java viewer its training
+      # tools use are left out.
+      skip: ["$PLUGINSDIR", "$PLUGINSDIR/*", "doc", "doc/*", "*.html", "*.jar",
+             "tesseract-uninstall.exe", "winpath.exe"]
+      size: 21381872
     linux-x64:
       url: https://launchpadlibrarian.net/835080542/tesseract-ocr_5.5.0-1build1_amd64.deb
       sha256: b3c3dc68fdc96ddad655f523194bc2a84c243648cffb9dc6a734877acc31ede8
@@ -61,6 +85,655 @@ install:
       to: tesseract
       size: 331084
   extra:
+    windows-x64:
+      # Ghostscript 10.08.1 (AGPL-3.0-or-later), Artifex's own Windows build: its installer
+      # from its release (ArtifexSoftware/ghostpdl-downloads gs10081), by the sha256 GitHub
+      # records for it; for PDF/A through Ghostscript and --rasterizer ghostscript. OCRmyPDF
+      # runs it as gswin64c, found first on its PATH (runner.py).
+      - url: https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/gs10081/gs10081w64.exe
+        sha256: e661bfbbbbbd3935a5b6f26dd5e5856e3b1434288178a1132be1cdd5fc28adb8
+        unpack: nsis
+        to: tools/gs
+        skip: ["$PLUGINSDIR", "$PLUGINSDIR/*", "doc", "doc/*", "examples", "examples/*",
+               "uninstgs.exe", "uninstgs.exe.nsis", "vcredist_x64.exe", "bin/gswin64.exe",
+               "*.lib"]
+        size: 65097816
+      # unpaper 7.0.0 (GPL-2.0-only; --clean and --clean-final), jbig2enc 0.32 (Apache-2.0;
+      # JBIG2 for --optimize 2 and 3) and pngquant 3.0.3 with libimagequant
+      # (GPL-3.0-or-later; --optimize 2 and 3), whose projects publish no Windows build:
+      # MSYS2's UCRT64 packages of them and of the libraries they load (leptonica, libpng,
+      # libtiff, libwebp, libjpeg-turbo, openjpeg, giflib, jbigkit, lcms2, LERC, libdeflate,
+      # zlib, xz, zstd, gettext's and libiconv's runtimes, GCC's runtime and winpthreads; and
+      # for unpaper FFmpeg 9.1's avcodec, avformat, avutil and swresample, which it reads and
+      # writes its pages with, and every library those load: its codecs' (aom, dav1d, rav1e,
+      # SVT-AV1, libvpx, x264, x265, xvidcore, libjxl, opus, vorbis, theora, speex, lame, ...),
+      # its protocols' (GnuTLS, OpenSSL's libcrypto, libssh, SRT, rtmpdump, ...) and librsvg's
+      # with Cairo, Pango, GLib and HarfBuzz; each under its own free licence), by the sha256
+      # and size in MSYS2's ucrt64 database, whose signature was checked against MSYS2's
+      # development key (5F944B027F7FE2091985AA2EFA11531AA0AA7F57, from MSYS2's keyring). The
+      # libraries are exactly the DLLs the three programs import, read from each DLL's import
+      # table down to Windows' own. Only those DLLs, and unpaper.exe, jbig2.exe and
+      # pngquant.exe, are unpacked, side by side in tools/msys2 (each package's licence files
+      # kept with them, in tools/msys2/licenses, where the package has them), where Windows
+      # loads a program's DLLs from its own folder first; OCRmyPDF finds the three programs on
+      # its PATH (runner.py).
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-aom-3.15.3-1-any.pkg.tar.zst
+        sha256: 0fcdc93058a9b937e4f4faa0d6b03aa901c2ef568f5bb68ed88bd9c05a7a33f7
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libaom.dll, ucrt64/share/licenses/aom]
+        size: 3800930
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-brotli-1.2.1-2-any.pkg.tar.zst
+        sha256: bbb3902c8d814bb32e8dee71859ec8742f74ed94ef3e8d2da23518caf329e168
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only:
+          - ucrt64/bin/libbrotlicommon.dll
+          - ucrt64/bin/libbrotlidec.dll
+          - ucrt64/bin/libbrotlienc.dll
+          - ucrt64/share/licenses/brotli
+        size: 522187
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-bzip2-1.0.8-4-any.pkg.tar.zst
+        sha256: f03a2174034ddd2d96cecd34f617c5f8e2ef86c812b8d2bb3b8875257f2c8bfa
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libbz2-1.dll, ucrt64/share/licenses/bzip2]
+        size: 94396
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-cairo-1.18.6-2-any.pkg.tar.zst
+        sha256: 021c0a4d1df463d08d0cac170818a7cbaccaa5b09ac6edc7948e461cb5a46e85
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only:
+          - ucrt64/bin/libcairo-2.dll
+          - ucrt64/bin/libcairo-gobject-2.dll
+          - ucrt64/share/licenses/cairo
+        size: 893167
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-dav1d-1.5.5-1-any.pkg.tar.zst
+        sha256: 9c52b6d0beb6f1b82107be11d7f98be5b8132b00c787949eba59d5cddc415b84
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libdav1d-7.dll, ucrt64/share/licenses/dav1d]
+        size: 902194
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-expat-2.11.0-1-any.pkg.tar.zst
+        sha256: 7bdbb4069fa5540252e03dd91e4914278d1f3735514da7adf45396fba071e7a7
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libexpat-1.dll, ucrt64/share/licenses/expat]
+        size: 205658
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-ffmpeg-9.1-3-any.pkg.tar.zst
+        sha256: bab3d20a1fe44f160fc6bf270e393c71857f486b7b341b3398003a5c8e781df5
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only:
+          - ucrt64/bin/avcodec-63.dll
+          - ucrt64/bin/avformat-63.dll
+          - ucrt64/bin/avutil-61.dll
+          - ucrt64/bin/swresample-7.dll
+        size: 34304597
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-fontconfig-2.18.4-1-any.pkg.tar.zst
+        sha256: 27e97626d0c9198f4967a8256c98f3ed4f46ec82956dc671cbc2c1de631e45de
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libfontconfig-1.dll, ucrt64/share/licenses/fontconfig]
+        size: 301262
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-freetype-2.15.0-1-any.pkg.tar.zst
+        sha256: a9a691f71d1a553099c54ca666e611abfb2b4ff08dae24f2a5af72e22a7e5feb
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libfreetype-6.dll, ucrt64/share/licenses/freetype]
+        size: 640235
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-fribidi-1.0.18-1-any.pkg.tar.zst
+        sha256: 4837d3626349c617aaa2db3d116f9b7ea208b11644f507a6a83eab36bb3ac920
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libfribidi-0.dll, ucrt64/share/licenses/fribidi]
+        size: 85961
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gdk-pixbuf2-2.44.8-1-any.pkg.tar.zst
+        sha256: aacfe4bdf635b1ad5bd50ffe9b106f9256e5aee567aec37d4fabe142a0353419
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libgdk_pixbuf-2.0-0.dll, ucrt64/share/licenses/gdk-pixbuf2]
+        size: 820387
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst
+        sha256: ba693dda4ac375af76ce481ff3a6e7481286546cc7dc6d56c7021dae34084157
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only:
+          - ucrt64/bin/libasprintf-0.dll
+          - ucrt64/bin/libintl-8.dll
+          - ucrt64/share/licenses/gettext-runtime
+        size: 417977
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-giflib-6.1.3-2-any.pkg.tar.zst
+        sha256: 13454826342505ddff8f38e2646bb1ce70ad3356778a8a0142815e6e4ac2ec4e
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libgif-7.dll]
+        size: 115045
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-glib2-2.90.2-2-any.pkg.tar.zst
+        sha256: a14bb884f790219db1210b2d259b96c354327ce2b9ac0794f179e23885237629
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only:
+          - ucrt64/bin/libgio-2.0-0.dll
+          - ucrt64/bin/libglib-2.0-0.dll
+          - ucrt64/bin/libgmodule-2.0-0.dll
+          - ucrt64/bin/libgobject-2.0-0.dll
+          - ucrt64/share/licenses/glib2
+        size: 8298731
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gmp-6.3.0-3-any.pkg.tar.zst
+        sha256: c9b9a57e997e450ce420adc8878aac8a5625b918f40eba399a38b0d2cbc5aa91
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libgmp-10.dll]
+        size: 702295
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gnutls-3.8.14-1-any.pkg.tar.zst
+        sha256: 830c3dad6434b2a68a13178474761df8e417f53c43e0101fe110057246240460
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libgnutls-30.dll]
+        size: 2414981
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-graphite2-1.3.15-1-any.pkg.tar.zst
+        sha256: 34ca1f88bff10ef182a6b1c8e5622d5029f13b05748e361af13b552b422ea849
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libgraphite2.dll, ucrt64/share/licenses/graphite2]
+        size: 152553
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gsm-1.0.24-1-any.pkg.tar.zst
+        sha256: 13a27cb11190c7c7c75fa9d1b227bad9044c70a2430ea87931773daca32a13b1
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libgsm.dll, ucrt64/share/licenses/gsm]
+        size: 68289
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-harfbuzz-15.2.0-2-any.pkg.tar.zst
+        sha256: 70fc614d535313c5b5476b79f3febf8486172b8e3cb99ef42f0f8cb9aa4642a1
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libharfbuzz-0.dll, ucrt64/share/licenses/harfbuzz]
+        size: 5884850
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-highway-1.4.0-3-any.pkg.tar.zst
+        sha256: 4d2ed7c528c2323e1bf05921963181412b7a33eee1cde798fdd7e613f59b2ab3
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libhwy.dll, ucrt64/share/licenses/highway]
+        size: 1578590
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-jbig2enc-0.32-1-any.pkg.tar.zst
+        sha256: c4f97b80203e5d6604e18693b25feb95309a9f30613c2dece6862b5165aec972
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/jbig2.exe, ucrt64/bin/libjbig2enc-0.dll, ucrt64/share/licenses/jbig2enc]
+        size: 104632
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-jbigkit-2.2-1-any.pkg.tar.zst
+        sha256: 19cca297cc393036972d6cef1c42e63271241a3334df4e573c980f05b2a825ad
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libjbig-0.dll, ucrt64/share/licenses/jbigkit]
+        size: 122602
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-lame-4.1-1-any.pkg.tar.zst
+        sha256: 62680c16fdcc8f1498551c9fca8996852de020af3e6294ee291781214a9520c0
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libmp3lame-0.dll]
+        size: 421519
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-lcms2-2.20-1-any.pkg.tar.zst
+        sha256: 4e1d12047e72c63832f2b50c2fc87c7ec9d2e5a8bd40ce6e820ccbeedf2e7b8f
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only:
+          - ucrt64/bin/liblcms2-2.dll
+          - ucrt64/bin/liblcms2_fast_float-2.dll
+          - ucrt64/share/licenses/lcms2
+        size: 400105
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-leptonica-1.87.0-2-any.pkg.tar.zst
+        sha256: 2bdd380afc8d0eadb510224b470f1d7655990d34de67dffd3f1d85298008c16d
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libleptonica-6.dll, ucrt64/share/licenses/leptonica]
+        size: 1315714
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-lerc-4.3.1-1-any.pkg.tar.zst
+        sha256: 80336f65b73bf6eaa3e84581dc1ddfce8b6bdba2f53031c128bb764501bf9ed0
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libLerc.dll, ucrt64/share/licenses/lerc]
+        size: 376388
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libbluray-1.5.0-1-any.pkg.tar.zst
+        sha256: 1713a92076608db29c6d67dab95da04150d671dbdddf010ed9ee90049bd2e2ed
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libbluray-4.dll, ucrt64/share/licenses/libbluray]
+        size: 337157
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libdatrie-0.2.14-1-any.pkg.tar.zst
+        sha256: ea92777801ad325278193a362967540752ae37035016df2f6bcee2d89928a195
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libdatrie-1.dll, ucrt64/share/licenses/libdatrie]
+        size: 80929
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libdeflate-1.27-1-any.pkg.tar.zst
+        sha256: eb22af2c0fa5c4873073fbc5f3741cc153a494d9e39fbadf33f0d8983f69bbe4
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libdeflate.dll, ucrt64/share/licenses/libdeflate]
+        size: 98620
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libffi-3.8.3-1-any.pkg.tar.zst
+        sha256: b34142533d04a900377450afd19f634a520cb2bd22d44ab42bdd6de4c35191f5
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libffi-8.dll, ucrt64/share/licenses/libffi]
+        size: 55126
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst
+        sha256: bc0ae31c582e0847964b4c8c4b55bb2404a9b7ddce7ebf0b176b6693b76e0c62
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libgcc_s_seh-1.dll, ucrt64/share/licenses/libgcc]
+        size: 77135
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libgme-0.6.6-1-any.pkg.tar.zst
+        sha256: 79203e019c0a65f0672dc8104d28aad9e900eb5212eae0f4a2b3eaa043f12c55
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libgme.dll, ucrt64/share/licenses/libgme]
+        size: 266177
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libgomp-16.2.0-7-any.pkg.tar.zst
+        sha256: ca3c10421830f19247c701bec9a2ac8f3d6514685c8c9d1733fd5c89fa2da3ef
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libgomp-1.dll, ucrt64/share/licenses/libgomp]
+        size: 311448
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst
+        sha256: 8a45dc317a285a036bddd79e01505d67b79e44ff49fc3f6e7177a5ea98d098cf
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only:
+          - ucrt64/bin/libcharset-1.dll
+          - ucrt64/bin/libiconv-2.dll
+          - ucrt64/share/licenses/libiconv
+        size: 742799
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libidn2-2.3.8-5-any.pkg.tar.zst
+        sha256: 64d0be239a20c841919f5f3d085c77cb9c631e4ecbfcfb14ba7ca668b5026ebc
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libidn2-0.dll]
+        size: 173272
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libjpeg-turbo-3.2.1-1-any.pkg.tar.zst
+        sha256: 8eed77c1e0d6de7f8822687f7b1dfa32cda09394806ef67b23399e63de1a92a6
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only:
+          - ucrt64/bin/libjpeg-8.dll
+          - ucrt64/bin/libturbojpeg.dll
+          - ucrt64/share/licenses/libjpeg-turbo
+        size: 788153
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libjxl-0.13.0-1-any.pkg.tar.zst
+        sha256: 85c7c2d81b153a3219072cca8a9fd331a0829a8ecc15b891df995460d4e4ffee
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only:
+          - ucrt64/bin/libjxl.dll
+          - ucrt64/bin/libjxl_cms.dll
+          - ucrt64/bin/libjxl_threads.dll
+          - ucrt64/share/licenses/libjxl
+        size: 2677982
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-liblc3-1.1.3-1-any.pkg.tar.zst
+        sha256: e97b0b2f9d7b9e5452f883e01cbad504624f4fb036fe889ddd3ba6cec254c5aa
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/liblc3-1.dll, ucrt64/share/licenses/liblc3]
+        size: 119705
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libmodplug-0.8.9.2-1-any.pkg.tar.zst
+        sha256: 216f8bae02098c2ed6f9ce8cb63bc2e2cccc0ee0dc676c778649975f656e6372
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libmodplug-1.dll, ucrt64/share/licenses/libmodplug]
+        size: 252739
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libogg-1.3.6-1-any.pkg.tar.zst
+        sha256: 110a34239e8f122da15e041b2601e2f3c6d4c909d738bdf978700601e0f64449
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libogg-0.dll, ucrt64/share/licenses/libogg]
+        size: 216262
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libpng-1.6.59-2-any.pkg.tar.zst
+        sha256: 6cc296f5029220e1a226c4bc50294212b20ab8fcabeb00b5a002667f4a882edc
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libpng16-16.dll, ucrt64/share/licenses/libpng]
+        size: 401066
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-librsvg-2.63.5-1-any.pkg.tar.zst
+        sha256: c8c9555e4d8d5b9a98eb95e16215f7f51700b3fa7ace2657462cc3e3ff188765
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/librsvg-2-2.dll, ucrt64/share/licenses/librsvg]
+        size: 54353204
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libsoxr-0.1.3-6-any.pkg.tar.zst
+        sha256: 29ace511f4ca8c2f58a218837478eb15b99246690849ef8e6d679cc7fc70fe69
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libsoxr.dll, ucrt64/share/licenses/libsoxr]
+        size: 189690
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libssh-0.12.2-2-any.pkg.tar.zst
+        sha256: 94792281ae1291582ad84e39a6c67eae1982ba8e46012af6ddaeeb4f67bf2e0e
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libssh.dll]
+        size: 421646
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst
+        sha256: 4dd4b216b0e92ffa160127dd50620372609e98cb219ff1c5dcb9b3fbfe153253
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libstdc++-6.dll, ucrt64/share/licenses/libstdc++]
+        size: 795665
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libtasn1-4.21.0-2-any.pkg.tar.zst
+        sha256: 3aebc3458de49f6c8bc22aabcc9f8eddec643d8d01bd56f683aa1074b0998f6f
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libtasn1-6.dll, ucrt64/share/licenses/libtasn1]
+        size: 200559
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libthai-0.1.30-1-any.pkg.tar.zst
+        sha256: c90ebbca3e7b4c34f4b3ffa501ba8d00cdaf6340cff7db3c46d79d5e01ef207c
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libthai-0.dll, ucrt64/share/licenses/libthai]
+        size: 214246
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libtheora-1.2.0-2-any.pkg.tar.zst
+        sha256: c02d4c2dd88103e1689e4b873b1d1b0f8550378717dcee1a6044f9986b8f99a5
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libtheoradec-2.dll, ucrt64/bin/libtheoraenc-2.dll]
+        size: 351062
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libtiff-4.7.2-2-any.pkg.tar.zst
+        sha256: 258e08a91e6b1703d41730ffe6080c2a40968fe90896b45716c1b41042775076
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libtiff-6.dll, ucrt64/bin/libtiffxx-6.dll, ucrt64/share/licenses/libtiff]
+        size: 709209
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libunistring-1.5-1-any.pkg.tar.zst
+        sha256: 4e95c884bba699a77973645ea39a106708c68011e40d793088a72e58ebbc25f5
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libunistring-5.dll, ucrt64/share/licenses/libunistring]
+        size: 876487
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libva-2.24.1-1-any.pkg.tar.zst
+        sha256: bd3c2aabe37534f17aaa11a5d846034b56b6890767abcbfb2e8c3fd9153a1a6f
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libva.dll, ucrt64/bin/libva_win32.dll, ucrt64/share/licenses/libva]
+        size: 246531
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libvorbis-1.3.7-3-any.pkg.tar.zst
+        sha256: d013d2c7489b175299f9ea8bd9b70cf456337943b0f13e6eb470beb6c3fc251f
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libvorbis-0.dll, ucrt64/bin/libvorbisenc-2.dll]
+        size: 367465
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libvpl-2.17.0-1-any.pkg.tar.zst
+        sha256: ae9c80f22fa62e533fbef09d4650e1152588e905b9a42b8f7ae4a2c12c27ae77
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libvpl-2.dll, ucrt64/share/licenses/libvpl]
+        size: 378143
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libvpx-1.17.0-1-any.pkg.tar.zst
+        sha256: 8ff6919dbb88ea26ce28d22fd81d6f0d6e200cf56a4dd81ffc2d33124fe98024
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libvpx-1.dll]
+        size: 1625301
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libwebp-1.6.0-1-any.pkg.tar.zst
+        sha256: 34ff8396c403d484c8777ad49ad0fc06dfb94fadf6f14bcf84d50c45bc6fd17e
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only:
+          - ucrt64/bin/libsharpyuv-0.dll
+          - ucrt64/bin/libwebp-7.dll
+          - ucrt64/bin/libwebpdecoder-3.dll
+          - ucrt64/bin/libwebpdemux-2.dll
+          - ucrt64/bin/libwebpmux-3.dll
+          - ucrt64/share/licenses/libwebp
+        size: 623411
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst
+        sha256: 521ff237e112e56378d0a29457e88dabdccc1d8d1718d26cd813ab22e25ea875
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libwinpthread-1.dll, ucrt64/share/licenses/libwinpthread]
+        size: 39344
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libx264-0.165.r3222.b35605a-3-any.pkg.tar.zst
+        sha256: 10d3817153fc05832643ebc5da9aec940b4ae2d9dadb6643ac3c282985880434
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libx264-165.dll]
+        size: 819270
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libxml2-2.15.4-3-any.pkg.tar.zst
+        sha256: e774c85139c004ce9b4085474d6b3450526c718d2e8c555a87e47adc11f376b1
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libxml2-16.dll, ucrt64/share/licenses/libxml2]
+        size: 1003188
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-mpg123-1.34.1-1-any.pkg.tar.zst
+        sha256: 1525d88d026995ca728e402e44077ed44617cc67d3234f56e81993ccd0401571
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libmpg123-0.dll, ucrt64/share/licenses/mpg123]
+        size: 710859
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-nettle-4.0-1-any.pkg.tar.zst
+        sha256: 47b49f1723ef2c75ff3042b6e463910c47cdffa3342e175b6409fb9d630e64ed
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libhogweed-7.dll, ucrt64/bin/libnettle-9.dll]
+        size: 576939
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-opencore-amr-0.1.6-1-any.pkg.tar.zst
+        sha256: 65c6b5a2795ff12fd1839fa52b59785210ca1c2154fcbb73d7ea39767ea11fc4
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libopencore-amrnb-0.dll, ucrt64/bin/libopencore-amrwb-0.dll]
+        size: 174483
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-openjpeg2-2.5.4-2-any.pkg.tar.zst
+        sha256: 2a4c148052b6f8e47abe5e98b29fd8942e2e3c17722ff00f172b1630897a10b9
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only:
+          - ucrt64/bin/libopenjp2-7.dll
+          - ucrt64/bin/libopenjpip-7.dll
+          - ucrt64/share/licenses/openjpeg
+        size: 454223
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-openssl-4.1.1-2-any.pkg.tar.zst
+        sha256: 13573870b96706a91d1670f641aaf9828d471105a272f14ef01eba9c9d66dfaf
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libcrypto-4-x64.dll, ucrt64/share/licenses/openssl]
+        size: 12571752
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-opus-1.6.1-2-any.pkg.tar.zst
+        sha256: bb114bcf26225f50f874497ebfd6b8224fff2a20bda3f8ee45cd07ce5f02657b
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libopus-0.dll, ucrt64/share/licenses/opus]
+        size: 344930
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-p11-kit-0.26.6-1-any.pkg.tar.zst
+        sha256: 837ec9421987bc663bcac1bdc6bb4d3250e1449bc5cc406cdb769d2a89d6df6f
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libp11-kit-0.dll]
+        size: 668098
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-pango-1.59.0-1-any.pkg.tar.zst
+        sha256: 28358ded1df195f4c9838f4be0de12a5762299709a97c5850b160399899316ed
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only:
+          - ucrt64/bin/libpango-1.0-0.dll
+          - ucrt64/bin/libpangocairo-1.0-0.dll
+          - ucrt64/bin/libpangoft2-1.0-0.dll
+          - ucrt64/bin/libpangowin32-1.0-0.dll
+          - ucrt64/share/licenses/pango
+        size: 966422
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-pcre2-10.50-2-any.pkg.tar.zst
+        sha256: 27d024ddb232d43f899f7f0e858a27606d4948b97b206d9cd1046b0bffc3e9c2
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libpcre2-8-0.dll, ucrt64/share/licenses/pcre2]
+        size: 2503111
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-pixman-0.46.4-3-any.pkg.tar.zst
+        sha256: 4c01b986563d2b5f7ad6fcec2d0ec9915d2f242ddac5eacddc19971964241cc5
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libpixman-1-0.dll, ucrt64/share/licenses/pixman]
+        size: 356199
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-pngquant-3.0.3-1-any.pkg.tar.zst
+        sha256: 084352e218625fbc46c3bc7bd4a0e0dfb266ad305fbce86ddc46e15a735ebaf0
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/pngquant.exe, ucrt64/share/licenses/pngquant]
+        size: 307588
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-rav1e-0.8.1-1-any.pkg.tar.zst
+        sha256: 00a03a734f96f66405ad79bae2ffb1c5cf2b050ef90a4ffa508ddbfdb64c0fb1
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/librav1e.dll, ucrt64/share/licenses/rav1e]
+        size: 2450140
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-rtmpdump-2.6-2-any.pkg.tar.zst
+        sha256: a62df12a96f6a7c5945bd2e3c437af6c04503475e897d437e772ff153fe4acba
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/librtmp-1.dll]
+        size: 129306
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-speex-1.2.1-1-any.pkg.tar.zst
+        sha256: bed78c12555879a6463a6585b01fea72746143c0e98d7015ae99b8e9bb8daba4
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libspeex-1.dll, ucrt64/share/licenses/speex]
+        size: 542036
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-srt-1.5.7-2-any.pkg.tar.zst
+        sha256: 92ebd6aa062f7285f23435b8fd0607e6d6e18a5e807327a18aba1fc4fd8df46d
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libsrt.dll, ucrt64/share/licenses/srt]
+        size: 796157
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-svt-av1-4.3.1-1-any.pkg.tar.zst
+        sha256: ee06ad6b0d5bd4539ed7404fb2adb307e8323e50cb2387d33bb394268945335d
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libSvtAv1Enc-4.dll, ucrt64/share/licenses/svt-av1]
+        size: 7328491
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-unpaper-7.0.0-3-any.pkg.tar.zst
+        sha256: 166e594d11619e31bf9e59c8a93ba3599fe622fbe059b921753cc662313f3c2f
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/unpaper.exe]
+        size: 366858
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-x265-4.4-1-any.pkg.tar.zst
+        sha256: 1ad04233ceaed4d46a4047ad0c81ea06bf4016ad487f6c3a3e39c60f18ba3721
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libx265-224.dll]
+        size: 13212307
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-xvidcore-1.3.7-5-any.pkg.tar.zst
+        sha256: 4aa825b97f073dafc328e0c1f6e7d2574b42dc0c0e91eb71f908ded6926a1284
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/xvidcore.dll]
+        size: 332115
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-xz-5.8.5-1-any.pkg.tar.zst
+        sha256: 7e4c5483916e2e8419c0804a570ddc1cf1e437f4ec88e245d8c4ebad8e30102d
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/liblzma-5.dll, ucrt64/share/licenses/xz]
+        size: 1136875
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-zlib-1.4-3-any.pkg.tar.zst
+        sha256: 6fdf77245cf360cb487e5494178092fc6108fdc6271f8c058af84cf679be9356
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only:
+          - ucrt64/bin/libz-1.dll
+          - ucrt64/bin/libzlibwapi.dll
+          - ucrt64/bin/zlib1.dll
+          - ucrt64/share/licenses/zlib
+        size: 924740
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-zstd-1.6.0-1-any.pkg.tar.zst
+        sha256: d3595d9ea9f2f8dc40c497c7386a4a666479833d9b46cc3a4ea8b70cf524e0e5
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libzstd.dll, ucrt64/share/licenses/zstd]
+        size: 564732
+      - url: https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-zvbi-0.2.46-1-any.pkg.tar.zst
+        sha256: 310c6ca10acdb65f0ac974216a0476b29ae97e2ed138128ca17bea1263263f7e
+        unpack: tar.zst
+        to: tools/msys2
+        strip: 2
+        only: [ucrt64/bin/libzvbi-0.dll, ucrt64/share/licenses/zvbi]
+        size: 325424
     linux-x64:
       - url: https://launchpadlibrarian.net/835080540/libtesseract5_5.5.0-1build1_amd64.deb
         sha256: 67a4c0589b2178ea82db69cb83d0fdcee21f3e509b52819fcc359d8461555d6d
@@ -198,6 +871,8 @@ install:
         only: [usr/lib]
         size: 17218
   program: tesseract/usr/bin/tesseract
+  programs:
+    windows-x64: tesseract/usr/share/tesseract-ocr/5/tesseract.exe
   data:
     # tesseract-ocr/tessdata_fast at 87416418 (Apache-2.0): English, and orientation and
     # script detection (for --rotate-pages); beside Tesseract's own configs in its package's

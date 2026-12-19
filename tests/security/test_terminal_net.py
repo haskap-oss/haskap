@@ -34,7 +34,10 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime import confine, confine_net, sandbox, terminal_net
+# The terminal's network filter is Linux's (seccomp and network namespaces).
+confine_net = pytest.importorskip("harness.runtime.confine_net", reason="Linux only (seccomp)")
+
+from harness.runtime import confine, sandbox, terminal_net
 from tests.support.research_standin import resolve
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -367,7 +370,7 @@ print(json.dumps(out))
 def test_the_proxy_resolves_names_itself_and_refuses_private_answers(tmp_path):
     hosts = tmp_path / "hosts"
     hosts.write_text("127.0.0.1 localhost\n127.0.0.1 pypi.org\n10.1.2.3 registry.npmjs.org\n"
-                     "169.254.169.254 files.pythonhosted.org\n127.0.0.1 mirror.haskap.test\n")
+                     "169.254.169.254 files.pythonhosted.org\n127.0.0.1 mirror.haskap.test\n", encoding="utf-8")
     srv = _Server(("127.0.0.1", 0), _text(b"MIRROR"))
     INDEX = srv.server_port
     try:

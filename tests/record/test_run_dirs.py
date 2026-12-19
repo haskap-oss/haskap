@@ -19,7 +19,7 @@ from harness.record import library, run_dirs
 def _run(run_dir, *names):
     run_dir.mkdir(parents=True)
     (run_dir / "audit.jsonl").write_text("".join(
-        json.dumps({"ts": "2026-11-01T00:00:00+00:00", "event": n}) + "\n" for n in names))
+        json.dumps({"ts": "2026-11-01T00:00:00+00:00", "event": n}) + "\n" for n in names), encoding="utf-8")
     return run_dir
 
 
@@ -87,5 +87,5 @@ def test_the_library_holds_back_a_file_an_active_run_uses(tmp_path):
     d = hr.write_run(root, "host-1", status={"status": "waiting", "node": "approve"})
     row = {"uses": [{"run_id": "host-1"}, {"run_id": "host-gone"}, {"run_id": ""}]}
     assert library.active_uses([root], row) == ["host-1"]
-    (d / "host" / "status.json").write_text(json.dumps({"status": "ended"}))
+    (d / "host" / "status.json").write_text(json.dumps({"status": "ended"}), encoding="utf-8")
     assert library.active_uses([root], row) == []

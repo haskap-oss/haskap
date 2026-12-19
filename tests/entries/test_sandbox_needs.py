@@ -27,6 +27,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import broker, install, manifest, needs, registry, support, way_out
 from harness.entries import run as entry_run
 from harness.machines import local_vm
@@ -48,6 +49,13 @@ IMAGE = {"ref": "docker.io/library/python", "digest": DIGEST, "tag": "3.12-slim"
 
 def _manifest(**changes) -> manifest.EntryManifest:
     return manifest.EntryManifest.model_validate(_m(**changes))
+
+
+# A container's image is a Linux root, run only by Linux's jail: Windows refuses the container
+# need (needs.WINDOWS_REFUSALS), so it never pulls or unpacks one.
+LINUX_CONTAINER = pytest.mark.skipif(sys.platform == "win32",
+                                     reason="a container image is a Linux root, run only in "
+                                            "Linux's jail (Windows refuses the container need)")
 
 
 # ---------------------------------------------------------------------------------------
@@ -117,6 +125,10 @@ def test_the_gpu_is_required_by_the_need_or_compute_and_optional_only_by_compute
 
 @pytest.fixture
 def probes(monkeypatch):
+    if sys.platform == "win32":
+        # The stand-in entry names no platforms, so it is built for Linux and macOS: on Windows
+        # the matrix is read as on x64 Linux, each need as this computer gives it.
+        monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     found = {"display": "", "container": "", "gpu": ""}
     monkeypatch.setattr(needs, "problem", lambda need: found[need])
     return found
@@ -137,6 +149,20 @@ def test_a_need_is_supported_exactly_where_this_computer_can_give_it(probes, nee
         why = support.refusal(m, "api_key")
         assert why.startswith(f"Echo agent {local_vm.reason(m)}, which on a Mac runs in this "
                               "Mac's Linux VM"), why
+        assert all(support.refusal(m, "api_key", k) for k in support.COMPUTE)
+        return
+    if sys.platform == "win32" and need == "container":
+        # On Windows a container is given by this PC's Linux VM (harness.machines.windows_vm
+        # .reason): supported exactly when it is set up, else refused saying so and how.
+        from harness.machines import windows_vm
+
+        monkeypatch.setattr(windows_vm, "state", lambda: {"ready": True})
+        assert support.refusal(m, "api_key") == ""
+        monkeypatch.setattr(windows_vm, "state", dict)
+        monkeypatch.setattr(windows_vm, "unavailable", lambda: "")
+        why = support.refusal(m, "api_key")
+        assert why.startswith(f"Echo agent {windows_vm.reason(m)}, which on Windows runs in "
+                              "this PC's Linux VM"), why
         assert all(support.refusal(m, "api_key", k) for k in support.COMPUTE)
         return
     assert support.refusal(m, "api_key") == ""
@@ -163,13 +189,16 @@ def test_needs_are_refused_off_linux_macos_and_windows(monkeypatch):
     monkeypatch.setattr(needs.sys, "platform", "freebsd14")
     assert "only on Linux and macOS" in needs.problem("container")
     monkeypatch.setattr(needs.sys, "platform", "win32")
-    assert "WSL or a virtual machine" in needs.problem("container")
+    assert "this PC's Linux VM" in needs.problem("container")
 
 
 # ---------------------------------------------------------------------------------------
 # The GPU
 # ---------------------------------------------------------------------------------------
 
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="a PCI device's folder is named with a colon, which Windows does not "
+                           "allow in a file name; a GPU is passed into Linux's jail only")
 def test_gpu_device_nodes_and_their_sys_folders_are_found(tmp_path):
     dev, sys_ = tmp_path / "dev", tmp_path / "sys"
     (dev / "dri").mkdir(parents=True)
@@ -199,7 +228,7 @@ def test_no_gpu_is_refused_by_name(tmp_path):
     assert "no /dev/dri render node" in gpu.problem(found)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root may open any node")
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root may open any node")
 def test_a_gpu_node_this_user_cannot_open_is_not_shown(tmp_path):
     (tmp_path / "dev").mkdir()
     node = tmp_path / "dev" / "kfd"
@@ -225,6 +254,7 @@ def host(monkeypatch, tmp_path):
     return home
 
 
+@LINUX_CONTAINER
 def test_a_container_jail_has_the_image_as_root_and_the_same_controls(host, tmp_path):
     rootfs = tmp_path / "rootfs"
     root = jail.Root(rootfs=rootfs, loader="/usr/lib/x-test/ld.so",
@@ -302,6 +332,7 @@ def _layer(path: Path, members: list[tuple]) -> Path:
 GZ = "application/vnd.oci.image.layer.v1.tar+gzip"
 
 
+@LINUX_CONTAINER
 def test_layers_unpack_rootless_with_whiteouts_and_nothing_outside_the_root(tmp_path):
     rootfs = tmp_path / "img" / "rootfs"
     rootfs.mkdir(parents=True)
@@ -326,8 +357,10 @@ def test_layers_unpack_rootless_with_whiteouts_and_nothing_outside_the_root(tmp_
     assert (rootfs / "usr" / "bin" / "through-link").read_bytes() == b"l"
     # No setuid; the owner can always change what a later layer replaces; no devices.
     mode = (rootfs / "usr" / "bin" / "tool").stat().st_mode
-    assert mode & 0o7000 == 0 and mode & 0o600 == 0o600
-    assert (rootfs / "usr" / "bin").stat().st_mode & 0o700 == 0o700
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert mode & 0o7000 == 0 and mode & 0o600 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert (rootfs / "usr" / "bin").stat().st_mode & 0o700 == 0o700
     assert not (rootfs / "dev" / "null").exists()
     assert os.path.samefile(rootfs / "etc" / "hl", rootfs / "usr" / "bin" / "tool")
 
@@ -335,6 +368,7 @@ def test_layers_unpack_rootless_with_whiteouts_and_nothing_outside_the_root(tmp_
 ZSTD = "application/vnd.oci.image.layer.v1.tar+zstd"
 
 
+@LINUX_CONTAINER
 def test_a_zstd_layer_unpacks_without_the_systems_zstd(tmp_path, monkeypatch):
     import zstandard
 
@@ -415,6 +449,7 @@ def images(tmp_path, monkeypatch):
     return tmp_path / "images"
 
 
+@LINUX_CONTAINER
 def test_an_image_is_pulled_by_digest_checked_and_unpacked(tmp_path, images):
     layer = _layer(tmp_path / "l", [("dir", "etc/"), ("file", "etc/os-release", b"ID=test\n")])
     reg = _FakeRegistry(layer.read_bytes())
@@ -487,6 +522,9 @@ def test_only_https_is_fetched():
 @pytest.mark.skipif(sys.platform == "darwin",
                     reason="a Mac refuses a display natively (display.problem): it runs in "
                            "this Mac's Linux VM")
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="Windows refuses a virtual display (needs.WINDOWS_REFUSALS): Xvfb "
+                           "runs in Linux's jail only")
 def test_the_display_server_runs_in_a_jail_of_its_own_on_a_private_socket(host, tmp_path):
     pinned = tmp_path / "xvfb"
     d = display.Display(display.Server(binary=pinned / "usr/bin/Xvfb", binds=(pinned,)),
@@ -503,12 +541,16 @@ def test_the_display_server_runs_in_a_jail_of_its_own_on_a_private_socket(host, 
                          "-nolisten", "tcp", "-nolisten", "local", "-noreset"]
         assert d.mounts() == (("--bind", str(d.dir), "/tmp/.X11-unix"),)
         assert d.env() == {"DISPLAY": ":99"}
-        assert d.dir.stat().st_mode & 0o777 == 0o700
+        if os.name != "nt":  # Windows has no permission bits: its access lists decide
+            assert d.dir.stat().st_mode & 0o777 == 0o700
     finally:
         d.close()
     assert not d.dir.exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="Xvfb is looked for on Linux only: Windows refuses a virtual display "
+                           "before (needs.WINDOWS_REFUSALS)")
 def test_without_an_x_server_the_display_is_refused_naming_how_to_get_one(monkeypatch):
     if sys.platform == "darwin":
         # macOS has no Xvfb to install as an ordinary user: a display entry runs in this Mac's
@@ -579,9 +621,7 @@ def _proxy(c: socket.socket) -> None:
 
 
 def _ask(path: Path, data: bytes) -> tuple[socket.socket, bytes]:
-    s = socket.socket(socket.AF_UNIX)
-    s.settimeout(5)
-    s.connect(str(path))
+    s = unix_client.connect(str(path), 5)
     s.sendall(data)
     return s, s.recv(4096)
 
@@ -684,6 +724,9 @@ def test_the_way_out_is_chosen_by_one_rule_and_refusals_become_events(tmp_path, 
 
 @pytest.fixture
 def brokered(tmp_path, monkeypatch, host):
+    if sys.platform == "win32":
+        pytest.skip("checks the broker's bubblewrap (Linux) or Seatbelt (macOS) command; a "
+                    "Windows jail's launch is checked by tests/native_runtime/test_windows_jail.py")
     inst, ws, ptmp = tmp_path / "inst", tmp_path / "run" / "ws", tmp_path / "ptmp"
     for d in (inst, ws, ptmp):
         d.mkdir(parents=True)

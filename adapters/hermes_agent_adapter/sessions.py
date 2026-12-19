@@ -31,11 +31,12 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import os
 import re
 import sqlite3
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 # Its session history's tables keyed by their own ids, merged by key.
 KEYED = ("system_prompts", "sessions", "session_model_usage")
@@ -65,13 +66,14 @@ def _ro(db: Path) -> str:
 
 @contextlib.contextmanager
 def _locked(db: Path):
+
     lock = db.with_name(db.name + ".merge-lock")
     with open(lock, "a") as fh:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # Gives a run its copy of the home's session store: ``run_db`` to work on and ``base_db`` to

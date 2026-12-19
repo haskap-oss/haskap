@@ -43,6 +43,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from harness.access import files
+from harness.runtime import file_lock
 
 # How often a session's last use is written back: often enough to keep the
 # idle limit honest across a restart, rarely enough that polling does not
@@ -74,9 +75,20 @@ def _process_started() -> str:
             return _utc(int(start) / 1_000_000)
         except (OSError, ValueError, ImportError):
             return ""
+    if sys.platform == "win32":
+        try:
+            from harness.runtime import windows_process
+
+            # Its creation time: 100 ns ticks since 1601-01-01 (UTC).
+            start = (windows_process.stat(os.getpid()) or {}).get("start") or ""
+            if not start:
+                return ""
+            return _utc(int(start) / 10_000_000 - 11_644_473_600)
+        except (OSError, ValueError, ImportError):
+            return ""
     try:
-        fields = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()
-        boot = next(float(line.split()[1]) for line in Path("/proc/stat").read_text().splitlines()
+        fields = Path("/proc/self/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()
+        boot = next(float(line.split()[1]) for line in Path("/proc/stat").read_text(encoding="utf-8").splitlines()
                     if line.startswith("btime "))
         return _utc(boot + int(fields[19]) / os.sysconf("SC_CLK_TCK"))
     except (OSError, ValueError, IndexError, StopIteration):
@@ -94,7 +106,7 @@ def _record_writer(path: Path, reason: str, count: int) -> None:
                        "argv": [a[:120] for a in sys.argv[:12]]}) + "\n"
     log = writers_path(path)
     try:
-        fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND | file_lock.NOFOLLOW, 0o600)
         with os.fdopen(fd, "a") as fh:
             fh.write(line)
         if log.stat().st_size > WRITERS_MAX:

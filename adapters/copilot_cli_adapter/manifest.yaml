@@ -31,7 +31,7 @@ source:
   path: nonfree_upstream/copilot-cli
 install:
   # Haskap's pinned Copilot CLI (its npm package's native build, its binary's sha256 the one in
-  # GitHub's release); on Linux, x86-64 and arm64.
+  # GitHub's release); on Linux, x86-64 and arm64, and Windows x64.
   method: binary
   toolchain: copilot
 entry_points:
@@ -69,11 +69,16 @@ network:
   search: haskap
 sandbox:
   workspace: rw
+  # On Windows its runtime names the pipes of every program it starts itself, and its module
+  # loader looks at every folder above its files (C:\ and C:\Users too).
+  windows_pipes: true
+  windows_lists_above: true
 compute:
   local: true
   machine: true
-  # Haskap's pinned Copilot CLI is built for Linux (config/toolchains.yaml copilot).
-  platforms: [linux-x64, linux-arm64]
+  # Haskap's pinned Copilot CLI is built for Linux and Windows x64 (config/toolchains.yaml
+  # copilot), on Windows with the PowerShell 7 and Node it runs on.
+  platforms: [linux-x64, linux-arm64, windows-x64]
   gpu: none
   memory_mb: 2048
 controls:

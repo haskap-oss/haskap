@@ -164,7 +164,6 @@
  "First start": "İlk başlatma",
  "Startup output": "Başlangıç çıktısı",
  "First start may download runtime dependencies and tools. An internet connection is required for those downloads.": "İlk başlatma çalışma ortamı bağımlılıklarını ve araçları indirebilir. Bu indirmeler için internet bağlantısı gerekir.",
- "Python downloads ↗": "Python indirmeleri ↗",
  "No startup output yet. Output and errors will appear here when Haskap starts.": "Henüz başlangıç çıktısı yok. Haskap başladığında çıktı ve hatalar burada görünür.",
  "Haskap checks your installation before stopping its backend. If the check fails, the app stays open and nothing is removed. For supported installations, removal runs here without a download or terminal; the app then closes and writes a removal receipt to your home folder.": "Haskap, arka ucunu durdurmadan önce kurulumunuzu kontrol eder. Kontrol başarısız olursa uygulama açık kalır ve hiçbir şey kaldırılmaz. Desteklenen kurulumlarda kaldırma burada indirme veya terminal olmadan çalışır; ardından uygulama kapanır ve ana klasörünüze bir kaldırma makbuzu yazar.",
  "Removes the application and its selected staged source copies. Your conversations, settings and credentials are kept.": "Uygulamayı ve seçili hazırlanmış kaynak kopyalarını kaldırır. Konuşmalarınız, ayarlarınız ve kimlik bilgileriniz korunur.",
@@ -266,5 +265,13 @@
  "Also install the Experiments: Crews and voice calls (about {size})": "Deneyleri de kur: Ekipler ve sesli aramalar (yaklaşık {size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "Güvendiğiniz kişilerle, herkes kendi Haskap'inde çalışmak ve grup sohbetinde sesli aramalar. Hâlâ şekilleniyorlar. Onları daha sonra Ayarlar, Sistem bölümünden ekleyebilirsiniz.",
  "Experiments: Crews and voice calls": "Deneyler: Ekipler ve sesli aramalar",
- "An open-source software factory": "Açık kaynaklı bir yazılım fabrikası"
+ "An open-source software factory": "Açık kaynaklı bir yazılım fabrikası",
+ "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (sürüm 1809) veya üzeri ya da Windows 11. Yönetici hakları gerekmez.",
+ "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64 ya da Windows 11 yüklü ARM64. Eşleşen Haskap paketini yükleyin.",
+ "Git": "Git",
+ "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). Her çalıştırma projenizin bir git kopyasında çalışır.",
+ "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "Ajanlar Docker, WSL veya sanal makine olmadan Windows’un kendi korumalı alanında (bir iş nesnesi içindeki AppContainer) çalışır. Korumalı alan her başlangıçta kontrol edilir; bir kontrol başarısız olursa ajan komutları devre dışı kalır ve sohbet kullanılabilir kalır.",
+ "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Haskap'ın klasörlerinde bir komut betiğinin güvenle taşıyamayacağı karakterler var, bu yüzden oturum açma terminali açılmadı.",
+ "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "Bu Haskap derlemesinde Windows için paketlenmiş bir Python çalışma ortamı yok. Yerel Windows paketlenmiş bir Haskap uygulaması gerektirir. Hiçbir şey başlatılmadı.",
+ "The temporary folder name has characters a command script cannot carry safely.": "Geçici klasörün adında bir komut betiğinin güvenle taşıyamayacağı karakterler var."
 }

@@ -36,7 +36,7 @@ def _valid_limit(value: object) -> bool:
 # Returns: The saved limit in GB, or zero when unset or unreadable.
 def limit_gb() -> float:
     try:
-        raw = json.loads((private_json.config_dir() / FILE).read_text())
+        raw = json.loads((private_json.config_dir() / FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return 0.0
     value = raw.get("limit_gb", 0) if isinstance(raw, dict) else 0

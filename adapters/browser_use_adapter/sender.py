@@ -122,7 +122,7 @@ def feedback(req: dict, ctx) -> dict:
     if installed is None:
         return {"sent": False, "text": "browser-use is not installed as pinned here: nothing "
                                        "was sent."}
-    python = installed / "venv" / "bin" / "python"
+    python = install.venv_python(installed / "venv")
     interpreter = install.interpreter_root(installed)
     ro = [installed, ctx.entry.source_dir, HERE / "shim", *([interpreter] if interpreter else [])]
     work = ctx.work("feedback")

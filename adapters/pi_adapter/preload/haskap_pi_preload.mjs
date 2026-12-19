@@ -21,6 +21,9 @@
 //     Haskap's list (HASKAP_PI_CHECK "record"), which the outcome names.
 //   Its variables (NODE_OPTIONS among them) are then taken out of this process's environment, so
 //   no program pi starts loads this file or sees them.
+//   On Windows the check is asked by the system Python (HASKAP_PYTHON, set by the runner there:
+//   "/usr/bin/python3" names it only on the jail's own command line), with Windows' system
+//   folder (SystemRoot), which Python starts with there.
 // Used by: adapters/pi_adapter/runner.py, adapters/_shared/injail/project_session.py. Node's own
 //   modules only.
 
@@ -52,6 +55,10 @@ const RECORD = spec.record || "";
 // and what each part of a longer file overlaps the one before by.
 const MAX_SHOWN = 16000;
 const OVERLAP = 2000;
+// The Python the check is asked by, and what it is given beside the risk socket.
+const WINDOWS = process.platform === "win32";
+const PYTHON = WINDOWS && env.HASKAP_PYTHON ? env.HASKAP_PYTHON : "/usr/bin/python3";
+const PYTHON_ENV = WINDOWS && env.SystemRoot ? { SystemRoot: env.SystemRoot } : {};
 // How long one part's check may take (its answer can wait for the person's approval).
 const ASK_TIMEOUT_MS = 600000;
 
@@ -64,9 +71,12 @@ const real = (p) => {
 };
 const trusted = (spec.trusted || []).map(real);
 const isTrusted = (f) => trusted.some((r) => f === r || f.startsWith(r + path.sep));
+// (A file in the project by its relative path, written with "/" on Windows too, as it is shown
+// and said everywhere else.)
 const named = (f) => {
 	const cwd = process.cwd();
-	return f.startsWith(cwd + path.sep) ? path.relative(cwd, f) : f;
+	const shown = f.startsWith(cwd + path.sep) ? path.relative(cwd, f) : f;
+	return WINDOWS ? shown.split(path.sep).join("/") : shown;
 };
 const sha256 = (text) => crypto.createHash("sha256").update(text).digest("hex");
 
@@ -104,9 +114,10 @@ function parts(text, head) {
 // Returns: Haskap's answer ({allowed, reason}) about ``commands``; every failure a refusal.
 function ask(commands) {
 	if (!CHECK) return { allowed: false, reason: "Haskap's safety check is not reachable" };
-	const r = spawnSync("/usr/bin/python3", ["-I", CHECK], {
+	const r = spawnSync(PYTHON, ["-I", CHECK], {
 		input: JSON.stringify({ commands, cwd: process.cwd() }),
-		env: { HASKAP_RISK_SOCKET: env.HASKAP_RISK_SOCKET || "" },
+		env: { ...PYTHON_ENV, HASKAP_RISK_SOCKET: env.HASKAP_RISK_SOCKET || "" },
+		windowsHide: true,
 		timeout: ASK_TIMEOUT_MS * Math.max(commands.length, 1), encoding: "utf8",
 	});
 	try {

@@ -39,6 +39,8 @@ import threading
 import time
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # How Haskap's tools name a workspace file.
 PREFIX = "@workspace/"
 # One extraction: at most this many files, and bytes unpacked; an entry of at least RATIO_FLOOR
@@ -81,6 +83,15 @@ class WorkspaceError(ValueError):
 # the workspace, a zip bomb, no confinement here, no room): a WorkspaceError, said as refused.
 class WorkspaceRefused(WorkspaceError):
     pass
+
+
+# Why a command is not run in the workspace on Windows: it runs in a POSIX shell, which the
+# risky-command check reads, and there that is BusyBox's (Git for Windows' sh ends at once in an
+# AppContainer; a command in another shell would not be the one checked), which is not installed.
+NO_SHELL_HERE = ("The command was not run: on Windows, commands in Haskap's workspace run in "
+                 "BusyBox's POSIX shell, which is not installed yet; .\\setup.ps1 install "
+                 "busybox installs it. Reading, writing, searching and extracting files in the "
+                 "workspace still work.")
 
 
 def _lock(cid: str) -> threading.RLock:
@@ -150,7 +161,7 @@ def remove(cid: str, root: Path | None = None) -> bool:
     there = folder(cid, root)
     had = there.is_dir()
     if had and not there.is_symlink():
-        shutil.rmtree(there, ignore_errors=True)
+        file_lock.rmtree(there, ignore_errors=True)
     for p in (_meta_path(cid, root), audit_path(cid, root)):
         with contextlib.suppress(OSError):
             p.unlink()
@@ -205,7 +216,7 @@ class Workspace:
     def ensure(self) -> Path:
         if self.dir.is_symlink():
             raise WorkspaceError("The workspace folder is not a plain folder; nothing was done.")
-        self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        file_lock.mkdir_private(self.dir, parents=True, exist_ok=True)
         return self.dir
 
     # Returns: ``raw`` (with or without PREFIX, relative to the workspace or absolute in it) as
@@ -251,7 +262,7 @@ class Workspace:
     # Opens workspace file ``p`` for reading, never through a link, and checks it is still
     # inside the workspace once open.
     def _open(self, p: Path):
-        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
         real = os.path.realpath(f"/proc/self/fd/{fd}") if os.path.exists("/proc/self/fd") \
             else os.path.realpath(p)
         base = os.path.realpath(self.dir)
@@ -505,7 +516,7 @@ class Workspace:
             try:
                 st = os.lstat(cur)
             except FileNotFoundError:
-                os.mkdir(cur, 0o700)
+                file_lock.mkdir_private(cur)
                 continue
             if not stat.S_ISDIR(st.st_mode):
                 raise WorkspaceError(f"{cur.relative_to(self.dir).as_posix()} is not a folder.")
@@ -536,9 +547,9 @@ class Workspace:
                     incoming = max(0, incoming - st.st_size)
             self.check_room(incoming)
             self._parents(rel)
-            flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | (
+            flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0) | (
                 os.O_APPEND if append else os.O_TRUNC)
-            fd = os.open(p, flags, 0o600)
+            fd = os.open(p, flags | getattr(os, "O_BINARY", 0), 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
             size = os.lstat(p).st_size
@@ -600,7 +611,7 @@ class Workspace:
             else:
                 n = sum(len(f) for _d, _s, f in os.walk(p, followlinks=False))
                 freed = tree_bytes(p)
-                shutil.rmtree(p)
+                file_lock.rmtree(p)
             self.forget(rel)
         return rel, n, freed
 
@@ -624,12 +635,12 @@ class Workspace:
             taken = [p.name for p in parent.iterdir()] if parent.is_dir() else []
             final = same_name.free_name(base, taken)
             rel = f"{where}/{final}" if where else final
-            fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            fd = os.open(src, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
             with os.fdopen(fd, "rb") as f_in:
                 size = os.fstat(f_in.fileno()).st_size
                 self.check_room(size)
-                out = os.open(self.path(rel), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-                              | os.O_CLOEXEC, 0o600)
+                out = os.open(self.path(rel), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+                              | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
                 with os.fdopen(out, "wb") as f_out:
                     shutil.copyfileobj(f_in, f_out, 1024 * 1024)
             self.note(rel, origin, about)
@@ -648,12 +659,13 @@ class Workspace:
             python=Path(sys.executable), flags=("-I", "-S", "-B"), shown=(),
             mark="HASKAP_WS_RESULT ", name="workspace")
 
-    def _confined(self, req: dict, limits, started=None) -> dict:
+    def _confined(self, req: dict, limits, started=None, readable: list[Path] = ()) -> dict:
         from harness.runtime import confined_driver
 
         try:
             return confined_driver.request(req, cwd=self.dir, writable=[self.dir],
-                                           limits=limits, driver=self._driver(), on_start=started)
+                                           readable=list(readable), limits=limits,
+                                           driver=self._driver(), on_start=started)
         except confined_driver.Unavailable as exc:
             return {"ok": False, "refused": f"it cannot run confined here ({exc}), so nothing "
                                             "ran"}
@@ -696,7 +708,7 @@ class Workspace:
                                   "max_files": EXTRACT_FILES, "max_bytes": room,
                                   "max_ratio": MAX_RATIO, "ratio_floor": RATIO_FLOOR}, limits)
             if not res.get("ok"):
-                shutil.rmtree(staging, ignore_errors=True)
+                file_lock.rmtree(staging, ignore_errors=True)
                 why = res.get("refused") or res.get("error") or "it could not be extracted"
                 raise (WorkspaceRefused if res.get("refused") else WorkspaceError)(
                     f"{rel} was not extracted: {why}. Nothing of it was kept.")
@@ -737,6 +749,15 @@ class Workspace:
         command = str(command or "").strip()
         if not command:
             raise WorkspaceError("Give the command to run.")
+        shell, readable = ["/bin/sh", "-c"], []
+        if sys.platform == "win32":
+            # BusyBox's sh: the POSIX shell that runs in Windows' sandbox.
+            from harness.runtime import toolchains
+
+            busybox = toolchains.busybox()
+            if busybox is None:
+                raise WorkspaceRefused(NO_SHELL_HERE)
+            shell, readable = [str(busybox), "sh", "-c"], [busybox.parent]
         seconds = min(max(float(seconds or COMMAND_SECONDS), 1.0), float(COMMAND_MAX))
         decision = download_scope.check_command(command, "haskap")
         if not decision.allowed:
@@ -753,14 +774,18 @@ class Workspace:
             # (Its folder is made by the command's worker, only when the output is long.)
             save_to = self.path(OUTPUTS) / f"command-{n}.txt"
         python_bin = str(Path(sys.executable).parent)
+        path_env = f"{python_bin}:/usr/local/bin:/usr/bin:/bin"
+        if sys.platform == "win32":
+            system = os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "System32")
+            path_env = os.pathsep.join([python_bin, str(readable[0]), system])
         file_mb = max(1, min(512, self.room() // (1024 * 1024) + 1))
         limits = confined_driver.Limits(cpu_seconds=int(seconds) * 2 + 10, memory_mb=2048,
                                         wall_seconds=seconds + 20, output_bytes=600_000,
                                         file_mb=file_mb)
         res = self._confined({"op": "run", "command": command, "cwd": str(self.dir),
                               "seconds": seconds, "save_to": str(save_to), "inline": INLINE,
-                              "path_env": f"{python_bin}:/usr/local/bin:/usr/bin:/bin"}, limits,
-                              started=live)
+                              "path_env": path_env, "shell": shell}, limits, started=live,
+                              readable=readable)
         if not res.get("ok"):
             why = res.get("refused") or res.get("error") or "it gave no answer"
             raise (WorkspaceRefused if res.get("refused") else WorkspaceError)(

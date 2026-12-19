@@ -1,3 +1,7 @@
+colorama==0.4.6 ; sys_platform == 'win32' \
+    --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
+    --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
+    # via tqdm
 contourpy==1.3.2 \
     --hash=sha256:0475b1f6604896bc7c53bb070e355e9321e1bc0d381735421a2d2068ec56531f \
     --hash=sha256:106fab697af11456fcba3e352ad50effe493a90f893fca6c2ca5c033820cea92 \
@@ -793,18 +797,33 @@ sympy==1.14.0 \
     --hash=sha256:d3d3fe8df1e5a0b42f0e7bdf50541697dbe7d23746e894990c030e2b05e72517 \
     --hash=sha256:e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5
     # via torch
-torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.0.0%2Bcpu-cp310-cp310-linux_x86_64.whl \
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.0.0%2Bcpu-cp310-cp310-linux_x86_64.whl ; sys_platform != 'win32' \
     --hash=sha256:7c9e668462cd0813fc4baaeaa137efce2516e73cf381120846edf45d4ec21174
     # via
     #   -r torchdrug.in
     #   torchdrug
-torch-cluster @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_cluster-1.6.3%2Bpt20cpu-cp310-cp310-linux_x86_64.whl \
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.0.0%2Bcpu-cp310-cp310-win_amd64.whl ; sys_platform == 'win32' \
+    --hash=sha256:82e5b6fbff93c7381325ba5cc2362849adbea2edd24fca013ee172eb288d6ca5
+    # via
+    #   -r torchdrug.in
+    #   torchdrug
+torch-cluster @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_cluster-1.6.3%2Bpt20cpu-cp310-cp310-linux_x86_64.whl ; sys_platform != 'win32' \
     --hash=sha256:c97e7a2f3796890e095b214b0850ebbc5acb40643f03ca700774312b322580ea
     # via
     #   -r torchdrug.in
     #   torchdrug
-torch-scatter @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_scatter-2.1.2%2Bpt20cpu-cp310-cp310-linux_x86_64.whl \
+torch-cluster @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_cluster-1.6.3%2Bpt20cpu-cp310-cp310-win_amd64.whl ; sys_platform == 'win32' \
+    --hash=sha256:88674103d31f17648be0483922bb1d89e7364e0848abcd82ca1282185112cd52
+    # via
+    #   -r torchdrug.in
+    #   torchdrug
+torch-scatter @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_scatter-2.1.2%2Bpt20cpu-cp310-cp310-linux_x86_64.whl ; sys_platform != 'win32' \
     --hash=sha256:935a09ea195a6f439816eda886674b43b971adfdf92890a3ebd238673efb49ea
+    # via
+    #   -r torchdrug.in
+    #   torchdrug
+torch-scatter @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_scatter-2.1.2%2Bpt20cpu-cp310-cp310-win_amd64.whl ; sys_platform == 'win32' \
+    --hash=sha256:2acbf7abe506efc7600e54be41e2e486c5802f4cdbfa680966130519344b6ad8
     # via
     #   -r torchdrug.in
     #   torchdrug

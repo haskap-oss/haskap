@@ -4,8 +4,9 @@
 #   only connected accounts' are listened for, at the port the account names (upstream's
 #   default otherwise) and on loopback unless its host variable names an address; and, in the
 #   real jail through the broker, a request to that port on this computer reaches the server
-#   inside the jail (on the jail's own loopback) through the bridge, recorded; a port it does not
-#   declare, or an entry without inbound servers, is refused.
+#   inside the jail (on the jail's own loopback; on Windows, whose jail's ports are the PC's, at
+#   a port of its own there, given by the account's variables) through the bridge, recorded; a
+#   port it does not declare, or an entry without inbound servers, is refused.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -46,12 +47,12 @@ def test_where_webhooks_cannot_be_carried_in_it_says_so_for_each_connected_accou
     m = registry.get("hermes-agent").manifest
     monkeypatch.setattr(accounts, "connected", lambda a: a in {"hermes-line", "hermes-sms"})
     monkeypatch.setattr(accounts, "env_for", lambda m: {})
-    # Linux on this computer carries them: nothing to say.
+    # Linux and Windows on this computer carry them: nothing to say.
     assert inbound.unavailable(m, "linux", False) == []
+    assert inbound.unavailable(m, "win32", False) == []
     mac = inbound.unavailable(m, "darwin", False)
     assert len(mac) == 2 and all("not carried in on a Mac" in w and "loosen" in w for w in mac)
     assert "hermes-line" in mac[0] and "hermes-sms" in mac[1] and "run it on Linux" in mac[0]
-    assert all("on Windows" in w for w in inbound.unavailable(m, "win32", False))
     # A jail on a machine (the Mac's Linux VM too): not carried either.
     assert all("on a machine" in w for w in inbound.unavailable(m, "linux", True))
     # No account connected, or an entry with no inbound servers: nothing to say.
@@ -72,6 +73,29 @@ def test_a_manifest_names_unprivileged_ports_by_their_variables():
             InboundPort(account="x", **bad)
 
 
+# On Windows each connected account's server listens at a free port of its own on the jail's
+# loopback (the PC's), told by its port and host variables, an account sharing another's port
+# with it; Haskap still listens at the account's own. Elsewhere each listens at its own.
+def test_on_windows_each_webhook_server_listens_at_a_port_of_its_own(monkeypatch):
+    from harness.entries import accounts
+
+    m = registry.get("hermes-agent").manifest
+    on = {"hermes-bluebubbles", "hermes-line", "hermes-sms"}
+    monkeypatch.setattr(accounts, "connected", lambda a: a in on)
+    monkeypatch.setattr(accounts, "env_for", lambda m: {"LINE_PORT": "8645",
+                                                        "LINE_HOST": "0.0.0.0"})
+    listen = inbound.listeners(m)
+    assert [p for _h, p, _a in listen] == [8645, 8080]
+    assert inbound.inside(m, listen, "linux") == ({8645: 8645, 8080: 8080}, {})
+    ports, env = inbound.inside(m, listen, "win32")
+    assert set(ports) == {8645, 8080} and len(set(ports.values())) == 2
+    assert all(1024 <= p <= 65535 and p not in (8645, 8080) for p in ports.values())
+    assert env == {"BLUEBUBBLES_WEBHOOK_PORT": str(ports[8645]),
+                   "BLUEBUBBLES_WEBHOOK_HOST": "127.0.0.1",
+                   "LINE_PORT": str(ports[8645]), "LINE_HOST": "127.0.0.1",
+                   "SMS_WEBHOOK_PORT": str(ports[8080]), "SMS_WEBHOOK_HOST": "127.0.0.1"}
+
+
 def _free_port() -> int:
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -81,8 +105,8 @@ def _free_port() -> int:
 
 
 # The real jail: a server on the jail's own loopback answers a request made to this
-# computer's port, carried in through the bridge.
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux jails only")
+# computer's port, carried in through the bridge (on Windows, to the port of its own there).
+@pytest.mark.skipif(not inbound.carried(sys.platform), reason="Linux and Windows jails only")
 def test_in_the_jail_a_webhook_on_this_computer_reaches_its_server(tmp_path, monkeypatch):
     import dataclasses
     import shutil
@@ -107,7 +131,9 @@ def test_in_the_jail_a_webhook_on_this_computer_reaches_its_server(tmp_path, mon
     monkeypatch.setattr(registry, "get",
                         lambda i, *a, **k: entry if i == "d2" else got_entry(i, *a, **k))
     port = _free_port()
-    ptmp = Path(tempfile.mkdtemp(prefix="hxin-", dir="/tmp"))
+    # (On Windows its server's port of its own, as inbound.inside gives it.)
+    there = _free_port() if sys.platform == "win32" else port
+    ptmp = Path(tempfile.mkdtemp(prefix="hxin-", dir=None if sys.platform == "win32" else "/tmp"))
     run_dir = tmp_path / "run"
     folder = run_dir / inbound.DIR
     folder.mkdir(parents=True)
@@ -121,7 +147,7 @@ def test_in_the_jail_a_webhook_on_this_computer_reaches_its_server(tmp_path, mon
         "        self.wfile.write(b'in the jail: ' + body)\n"
         "        open('got.txt', 'wb').write(body)\n"
         "    def log_message(self, *a): pass\n"
-        f"s = http.server.HTTPServer(('127.0.0.1', {port}), H)\n"
+        f"s = http.server.HTTPServer(('127.0.0.1', {there}), H)\n"
         "s.handle_request()\n")
     events: list = []
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
@@ -140,12 +166,13 @@ def test_in_the_jail_a_webhook_on_this_computer_reaches_its_server(tmp_path, mon
             except OSError:
                 time.sleep(0.2)
     try:
-        with inbound.serve([("127.0.0.1", port, "hermes-bluebubbles")], folder, events.append):
+        with inbound.serve([("127.0.0.1", port, "hermes-bluebubbles")], folder, events.append,
+                           {port: there}):
             request = {"op": "launch", "entry": entry.id,
                        "plan": {"argv": ["/usr/bin/python3", "-c", server], "env": {},
                                 "chdir": str(run_dir), "ro": [], "rw": [str(run_dir)]},
                        "proxy_socket": "", "signin": False, "risk_socket": "",
-                       "inbound_dir": str(folder), "inbound_ports": [port]}
+                       "inbound_dir": str(folder), "inbound_ports": [there]}
             t = threading.Thread(target=post, daemon=True)
             t.start()
             got: list = []
@@ -164,12 +191,15 @@ def test_in_the_jail_a_webhook_on_this_computer_reaches_its_server(tmp_path, mon
 
 
 # An entry that runs no such server is refused a bridge for one.
-def test_an_entry_without_inbound_servers_is_refused(tmp_path):
+def test_an_entry_without_inbound_servers_is_refused(tmp_path, monkeypatch):
     import tempfile
 
-    from harness.entries import broker
+    from harness.entries import broker, install
 
-    ptmp = Path(tempfile.mkdtemp(prefix="hxin-", dir="/tmp"))
+    # (D2, installed here as far as the broker knows.)
+    monkeypatch.setattr(install, "installed", lambda e: tmp_path)
+    monkeypatch.setattr(install, "interpreter_root", lambda p: None)
+    ptmp = Path(tempfile.mkdtemp(prefix="hxin-", dir=None if sys.platform == "win32" else "/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path])
     with pytest.raises(broker.Refused, match="no server for a service"):
         b.command({"entry": "d2", "plan": {"argv": ["/bin/true"], "env": {},

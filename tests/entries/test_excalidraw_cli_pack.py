@@ -36,11 +36,17 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
     assert_source(e)
     assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex", "opencode"]
     assert m.install.method == "npm-ci" and m.compute.machine is True
-    assert set(m.pack.tools) == {"excalidraw", "node", "chromium"}
+    assert set(m.pack.tools) == {"excalidraw"}
+    # Its pinned Node and Chrome Headless Shell are each platform's own (Windows' .exe files).
+    assert set(m.pack.platform_tools) == set(m.platforms) and all(
+        {"node", "chromium"} <= set(t) for t in m.pack.platform_tools.values())
     assert set(m.pack.env) == {"EXCALIDRAW_NO_UPDATE_NOTIFIER", "NO_UPDATE_NOTIFIER"}
-    text = packs.brief(e, Path("/out"))
+    if install.installed(e) is None:
+        pytest.skip("Excalidraw's tools are not installed here")
+    out = Path("/out")   # (on Windows \out)
+    text = packs.brief(e, out)
     fonts = install.installed(e) / "excalidraw-fonts" if install.installed(e) else None
-    assert "/out/diagram.excalidraw" in text and "--fonts-url " in text
+    assert f"{out.as_posix()}/diagram.excalidraw" in text and "--fonts-url " in text
     assert "excalidraw-fonts/" in text
     # Its per-frame export (excalidraw render --all-frames / --frame-id), written to frames/,
     # as a draw output: a deck's slides, or one frame of a drawing a person gave in their Library.
@@ -57,11 +63,19 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
 
 
 def test_its_lockfile_pins_only_open_source_packages():
-    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text())
+    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text(encoding="utf-8"))
     pkgs = {k: v for k, v in lock["packages"].items() if k}
     assert pkgs["node_modules/@excalidraw/cli"]["version"] == "0.3.0"
     assert all(v.get("integrity", "").startswith("sha512-") for v in pkgs.values())
     assert [k for k, v in pkgs.items() if not OPEN.search(v.get("license", ""))] == []
+
+
+# Returns: Whether Codex, the host its real run is driven by, runs on this computer (not on
+#   Windows yet: its manifest names no Windows build).
+def _codex_runs_here() -> bool:
+    from harness.entries import support
+
+    return support.refusal(registry.get("codex").manifest, "api_key") == ""
 
 
 def _ready() -> bool:
@@ -69,10 +83,10 @@ def _ready() -> bool:
     from tests.entries.test_run_entry import _bwrap_works
 
     return (install.installed(registry.get("excalidraw-cli")) is not None
-            and toolchains.codex() is not None and _bwrap_works())
+            and toolchains.codex() is not None and _codex_runs_here() and _bwrap_works())
 
 
-@pytest.mark.skipif(not _ready(), reason="Excalidraw, Codex or bubblewrap is missing")
+@pytest.mark.skipif(not _ready(), reason="Excalidraw, Codex (here) or the sandbox is missing")
 def test_codex_draws_an_editable_diagram_in_the_jail(tmp_path):
     from harness.entries import kinds as artifacts
     from harness.entries import run as entry_run
@@ -94,7 +108,7 @@ def test_codex_draws_an_editable_diagram_in_the_jail(tmp_path):
     steps = [call("exec_command", {"cmd": cmd}), text("Done: a berry-picking flowchart.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Draw how we decide when to make jam.\n")
+    task.write_text("Draw how we decide when to make jam.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     Checker.asked = []
@@ -110,10 +124,10 @@ def test_codex_draws_an_editable_diagram_in_the_jail(tmp_path):
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    scene = json.loads((out / "diagram.excalidraw").read_text())
+    scene = json.loads((out / "diagram.excalidraw").read_text(encoding="utf-8"))
     assert scene["type"] == "excalidraw" and len(scene["elements"]) > 5
     assert any("Make jam" in (el.get("text") or "") for el in scene["elements"])
-    svg = (out / "diagram.svg").read_text()
+    svg = (out / "diagram.svg").read_text(encoding="utf-8")
     assert svg.startswith("<svg") and "svg-source:excalidraw" in svg
     # Its Chinese label is drawn in Excalidraw's own CJK font, read from the installation.
     assert "Xiaolai" in svg

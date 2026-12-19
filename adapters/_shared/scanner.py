@@ -17,6 +17,7 @@ import json
 from collections.abc import Iterable
 from pathlib import Path
 
+from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan, Outcome, OutputFile, RunContext
 
 # The file every scanner writes its findings to, in the outputs folder (its manifest's
@@ -37,7 +38,8 @@ def program(ctx: RunContext) -> Path:
 
 
 # Returns: The environment a scanner runs with: its home, cache and temporary folder in
-#   its scratch, plain output, and ``extra``; nothing else (no key, no token).
+#   its scratch, plain output, the system's programs and git on its PATH, and ``extra``;
+#   nothing else (no key, no token).
 def env(ctx: RunContext, **extra: str) -> dict[str, str]:
     home = ctx.scratch / "home"
     cache = ctx.scratch / "cache"
@@ -45,7 +47,7 @@ def env(ctx: RunContext, **extra: str) -> dict[str, str]:
         d.mkdir(parents=True, exist_ok=True)
     return {"HOME": str(home), "XDG_CACHE_HOME": str(cache), "XDG_CONFIG_HOME": str(home),
             "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8", "NO_COLOR": "1",
-            "PATH": "/usr/bin:/bin", **extra}
+            "PATH": jail_path(git=True), **extra}
 
 
 # Returns: Whether the run may read the scanned project's own configuration (its rules,

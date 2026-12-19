@@ -28,7 +28,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -36,6 +35,12 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows: msvcrt's lock on the file's first byte in its place
+    fcntl = None
+    import msvcrt
 
 # How long one package's install may take.
 TIMEOUT = 600
@@ -53,12 +58,20 @@ def environment(spec: dict, root: Path) -> dict:
         if not p.exists():
             p.write_text("", encoding="utf-8")
     (root / "home").mkdir(exist_ok=True)
-    env = {"PATH": f"{Path(spec['node']).parent}:/usr/bin:/bin", "HOME": str(root / "home"),
+    # (On Windows the agent's own PATH, which names the system's folders and git's, and what
+    # every program needs there.)
+    windows = {k: os.environ[k] for k in ("SystemRoot", "TEMP", "TMP", "PATHEXT", "ComSpec",
+                                          "PATH") if k in os.environ} \
+        if sys.platform == "win32" else {}
+    path = os.pathsep.join([str(Path(spec["node"]).parent), windows.get("PATH")
+                            or "/usr/bin:/bin"])
+    env = {**windows, "PATH": path, "HOME": str(root / "home"),
+           **({"USERPROFILE": str(root / "home")} if windows else {}),
            "LANG": "C.UTF-8", "npm_config_cache": str(root / "cache"),
            "npm_config_userconfig": str(root / "npmrc"),
            "npm_config_globalconfig": str(root / "npmrc-global"),
            "npm_config_update_notifier": "false", "GIT_TERMINAL_PROMPT": "0",
-           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
            "GIT_CONFIG_COUNT": str(len(GIT_ONLY_HTTPS)),
            **{f"GIT_CONFIG_KEY_{i}": k for i, (k, _v) in enumerate(GIT_ONLY_HTTPS)},
            **{f"GIT_CONFIG_VALUE_{i}": v for i, (_k, v) in enumerate(GIT_ONLY_HTTPS)}}
@@ -97,11 +110,24 @@ class _Lock:
 
     def __enter__(self):
         self.f = open(self.path, "a")
-        fcntl.flock(self.f, fcntl.LOCK_EX)
-        return self
+        if fcntl is not None:
+            fcntl.flock(self.f, fcntl.LOCK_EX)
+            return self
+        self.f.seek(0)
+        while True:
+            # (LK_LOCK gives up after 10 seconds; another install may take minutes.)
+            try:
+                msvcrt.locking(self.f.fileno(), msvcrt.LK_LOCK, 1)
+                return self
+            except OSError:
+                continue
 
     def __exit__(self, *a):
-        fcntl.flock(self.f, fcntl.LOCK_UN)
+        if fcntl is not None:
+            fcntl.flock(self.f, fcntl.LOCK_UN)
+        else:
+            self.f.seek(0)
+            msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
         self.f.close()
 
 
@@ -209,19 +235,23 @@ def npm_tool(dest: Path) -> tuple[Path, Path] | None:
     from harness.runtime import toolchains
 
     found = toolchains.node()
-    home = Path(found["home"]) if found else None
-    if home is None or not (home / "bin" / "node").is_file() \
-            or not (home / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js").is_file():
+    if not found:
+        return None
+    # (Windows' Node has its program and its npm at the top of its folder.)
+    home = Path(found["home"])
+    program = home / toolchains.NODE_PROGRAM
+    npm = (home if sys.platform == "win32" else home / "lib") / "node_modules" / "npm"
+    if not program.is_file() or not (npm / "bin" / "npm-cli.js").is_file():
         return None
     dest = Path(dest)
     shutil.rmtree(dest, ignore_errors=True)
     (dest / "bin").mkdir(parents=True)
-    node = dest / "bin" / "node"
+    node = dest / "bin" / program.name
     # A copy, never a link: ``dest`` is in the run's own scratch, which the run writes (it is
     # sealed read-only only in the jail that uses it), and a link would make the pinned Node,
     # and every installation sharing its file (harness.entries.shared_files), one write away.
-    shutil.copy2(home / "bin" / "node", node)
-    shutil.copytree(home / "lib" / "node_modules" / "npm", dest / "npm", symlinks=True)
+    shutil.copy2(program, node)
+    shutil.copytree(npm, dest / "npm", symlinks=True)
     return node, dest / "npm" / "bin" / "npm-cli.js"
 
 
@@ -244,14 +274,12 @@ def opencode_plugins(spec: dict, out: dict) -> tuple[list, list[dict], list[str]
     return plugins, entries, said
 
 
-# Returns: The sh (for an OpenCode launch's eval) that gives it ``spec``'s plugin packages
-#   installed: a configuration of its own naming each package's folder before Haskap's own
-#   plugin (OPENCODE_CONFIG_CONTENT, so Haskap's hooks run last), and Haskap's preload told to
-#   check each as it loads, every file again as it loads (HASKAP_OC_PLUGINS, the run's own
-#   entries kept). What is not given is added to ``spec``'s "said" file.
-def opencode_sh(spec: dict) -> str:
-    import shlex
-
+# Returns: {variable: value} that gives an OpenCode launch ``spec``'s plugin packages installed: a
+#   configuration of its own naming each package's folder before Haskap's own plugin
+#   (OPENCODE_CONFIG_CONTENT, so Haskap's hooks run last), and Haskap's preload told to check
+#   each as it loads, every file again as it loads (HASKAP_OC_PLUGINS, the run's own entries
+#   kept). What is not given is added to ``spec``'s "said" file.
+def opencode_env(spec: dict) -> dict[str, str]:
     plugins, entries, said = opencode_plugins(spec, install(spec))
     told = dict(spec.get("preload_spec") or {})
     try:
@@ -267,10 +295,15 @@ def opencode_sh(spec: dict) -> str:
             have = []
         Path(spec["said"]).write_text(json.dumps([*have, *said]) + "\n", encoding="utf-8")
     content = {"plugins": [*plugins, spec["plugin"]]}
-    return "\n".join([
-        f"export OPENCODE_CONFIG_CONTENT={shlex.quote(json.dumps(content))}",
-        f"export HASKAP_OC_PLUGINS={shlex.quote(json.dumps(told))}",
-        f"export BUN_INSPECT_PRELOAD={shlex.quote(spec['preload'])}"]) + "\n"
+    return {"OPENCODE_CONFIG_CONTENT": json.dumps(content), "HASKAP_OC_PLUGINS": json.dumps(told),
+            "BUN_INSPECT_PRELOAD": str(spec["preload"])}
+
+
+# Returns: The sh that sets opencode_env(``spec``)'s variables (for an OpenCode launch's eval).
+def opencode_sh(spec: dict) -> str:
+    import shlex
+
+    return "".join(f"export {k}={shlex.quote(v)}\n" for k, v in opencode_env(spec).items())
 
 
 def main(argv: list[str]) -> int:

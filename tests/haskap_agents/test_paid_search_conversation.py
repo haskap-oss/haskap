@@ -62,8 +62,8 @@ def test_one_search_on_the_key_is_recorded_and_counts_toward_the_conversation(tm
     assert key_spend_cap.spent() == pytest.approx(0.01)
     for f in tmp_path.rglob("*"):
         if f.is_file():
-            assert sv.KEYS["glm"] not in f.read_text()
-    assert "haskap hardiness" not in (conv.place() / "proxy.jsonl").read_text()
+            assert sv.KEYS["glm"] not in f.read_text(encoding="utf-8")
+    assert "haskap hardiness" not in (conv.place() / "proxy.jsonl").read_text(encoding="utf-8")
 
 
 def test_it_stops_at_the_conversations_limit_with_nothing_sent(tmp_path, glm):
@@ -75,7 +75,7 @@ def test_it_stops_at_the_conversations_limit_with_nothing_sent(tmp_path, glm):
         researcher.web_search(conv, "three", "local/m")
     assert len(glm.seen) == 2 and paid_search.spent(conv.place()) == pytest.approx(0.02)
     # What its model sessions spent counts too.
-    (conv.place() / "ledger.json").write_text(json.dumps({"usd": 0.02, "limit": 0.1}))
+    (conv.place() / "ledger.json").write_text(json.dumps({"usd": 0.02, "limit": 0.1}), encoding="utf-8")
     conv.spend_allowance = lambda: 0.04
     with pytest.raises(researcher.ResearchError, match="used up"):
         researcher.web_search(conv, "four", "local/m")
@@ -90,7 +90,7 @@ def test_a_failed_one_is_kept_at_its_estimate_and_never_sent_again(tmp_path, glm
     assert len(glm.seen) == 1 and paid_search.spent(conv.place()) == pytest.approx(0.01)
     assert researcher.searches(conv)[-1]["cost_usd"] == 0.01
     # A spending record that cannot be read spends nothing more.
-    (conv.place() / paid_search.SPEND).write_text("not json")
+    (conv.place() / paid_search.SPEND).write_text("not json", encoding="utf-8")
     glm.script = [sv.found("glm")]
     with pytest.raises(researcher.ResearchError, match="used up"):
         researcher.web_search(conv, "two", "local/m")

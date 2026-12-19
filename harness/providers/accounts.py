@@ -25,7 +25,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import math
 import os
@@ -37,6 +36,7 @@ from pathlib import Path
 from harness import desktop_host, providers
 from harness.catalog import capabilities
 from harness.providers import Adapter, api_limits, route_policy
+from harness.runtime import file_lock
 from harness.runtime.language import kept as _kept
 from harness.runtime.language import shown
 from harness.ui.words import saying, tr
@@ -113,13 +113,13 @@ def _permissions_path() -> Path:
 def _locked():
     p = _permissions_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p.with_suffix(".lock"), "a") as fh:
+    with open(p.with_suffix(".lock"), "a", encoding="utf-8") as fh:
         os.chmod(p.with_suffix(".lock"), 0o600)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # The permissions file, or {} when missing, unreadable or not an object.
@@ -142,7 +142,7 @@ def _write(data: dict) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump({"version": 1, **data}, fh, indent=1, sort_keys=True)
-        os.replace(tmp, p)
+        file_lock.replace(tmp, p)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

@@ -261,7 +261,7 @@ class ChatGPT(Plan):
                 f = self.switches / "plan-reset"
                 headers = ({"x-codex-primary-used-percent": "100",
                             "x-codex-primary-window-minutes": "300",
-                            "x-codex-primary-reset-at": f.read_text().strip()}
+                            "x-codex-primary-reset-at": f.read_text(encoding="utf-8").strip()}
                            if f.exists() else {})
                 last = (body.get("input") or [{}])[-1]
                 if not (isinstance(last, dict) and last.get("type") == "function_call_output"):
@@ -280,7 +280,7 @@ class ChatGPT(Plan):
                 f = self.switches / "plan-reset"
                 headers = ({"x-codex-primary-used-percent": "100",
                             "x-codex-primary-window-minutes": "300",
-                            "x-codex-primary-reset-at": f.read_text().strip()}
+                            "x-codex-primary-reset-at": f.read_text(encoding="utf-8").strip()}
                            if f.exists() else {})
                 acted = any(it.get("type") == "function_call_output"
                             for it in body.get("input") or [])
@@ -328,14 +328,14 @@ class ChatGPT(Plan):
 
     # Writes the plan-limit switch (and plan-reset with `reset_at`).
     def limit(self, reset_at: float | None) -> None:
-        (self.switches / "plan-limit").write_text("1")
+        (self.switches / "plan-limit").write_text("1", encoding="utf-8")
         if reset_at:
-            (self.switches / "plan-reset").write_text(str(int(reset_at)))
+            (self.switches / "plan-reset").write_text(str(int(reset_at)), encoding="utf-8")
 
     # Holds Haskap's requests (``on``), or lets them go.
     def hold(self, on: bool = True) -> None:
         f = self.switches / "planner-hold"
-        f.write_text("1") if on else f.unlink(missing_ok=True)
+        f.write_text("1", encoding="utf-8") if on else f.unlink(missing_ok=True)
 
     # Removes both switches.
     def clear(self) -> None:
@@ -716,4 +716,4 @@ def api(ui: dict, method: str, path: str, body: dict | None = None) -> tuple[int
 # A run's audit events; [] without an audit log.
 def audit_of(ui: dict, run_id: str) -> list[dict]:
     path = ui["state"].runs_root / run_id / "audit.jsonl"
-    return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []

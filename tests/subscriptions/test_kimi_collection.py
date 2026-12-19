@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import threading
 import time
 
@@ -72,7 +73,7 @@ def _switch(kimi, name: str, value: str | None) -> None:
     if value is None:
         p.unlink(missing_ok=True)
     else:
-        p.write_text(value)
+        p.write_text(value, encoding="utf-8")
 
 
 # Sets the stand-in reply for each prompt by a word found in the latest user message
@@ -182,7 +183,7 @@ def test_text_and_tool_calls_interleaved_stay_in_their_turn(kimi):
 
     from tests.subscriptions.test_kimi_runtime import Tools
 
-    where = Path(tempfile.mkdtemp(prefix="kt-", dir="/tmp"))
+    where = Path(tempfile.mkdtemp(prefix="kt-", dir=None if sys.platform == "win32" else "/tmp"))
     tools = Tools(where)
 
     # Stand-in Kimi reply: words and a check call, then the answer; the second prompt

@@ -5,6 +5,9 @@
 #   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
 #     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-11 \
 #     requirements.in -o requirements.lock
+#   and for Windows x64 the same with --python-platform x86_64-pc-windows-msvc -o win.lock,
+#   added onto it: python scripts/merge_locks.py --onto requirements.lock -o requirements.lock \
+#     windows-x64=win.lock
 #   Everything as it was on PyPI the day after v1.4.0 was released (2026-11-10), so its open
 #   ranges resolve to what its release ran with.
 # Used by: maintainers, when the pin moves. The source itself is built from oss/spec-kit

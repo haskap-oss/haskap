@@ -63,6 +63,9 @@ install:
   # Linux only so far: Gas City, beads and Dolt all publish macOS builds of this version (their
   # checksums files cover them), but the city needs flock, and tmux, jq and lsof are pinned here
   # as Debian packages, so a Mac would have to bring all four itself.
+  # No Windows build: its release (.goreleaser.yml) builds gc for Linux and macOS alone, and its
+  # source cannot be built for Windows either (gc locks its files with syscall.Flock, which
+  # Windows has not); every session of a city runs in tmux, which has no Windows build.
   method: release
   release:
     linux-x64:

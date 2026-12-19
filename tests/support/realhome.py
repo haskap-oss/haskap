@@ -238,8 +238,8 @@ def _stamp(t: float) -> str:
 # When process `pid` started (seconds since the epoch), from /proc; None when unknown.
 def _proc_started(pid: str) -> float | None:
     try:
-        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-        boot = next(float(line.split()[1]) for line in Path("/proc/stat").read_text().splitlines()
+        fields = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()
+        boot = next(float(line.split()[1]) for line in Path("/proc/stat").read_text(encoding="utf-8").splitlines()
                     if line.startswith("btime "))
         return boot + int(fields[19]) / os.sysconf("SC_CLK_TCK")
     except (OSError, ValueError, IndexError, StopIteration):
@@ -249,7 +249,7 @@ def _proc_started(pid: str) -> float | None:
 # The parent pid of `pid` from /proc, or None.
 def _parent(pid: str) -> str | None:
     try:
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1]
+        return Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[1]
     except (OSError, IndexError):
         return None
 
@@ -265,6 +265,8 @@ def _within(path: str, root: str) -> bool:
 # ancestors are left out.
 # Returns: one line each (pid, start, cwd, command line), at most 20.
 def users(roots: list[str], checkout: str, *, exclude: int | None = None) -> list[str]:
+    if not os.path.isdir("/proc"):
+        return []                          # (macOS, Windows: no /proc to read them from)
     me, mine = str(os.getpid()), set()
     p = me
     while p and p not in mine and p != "0":

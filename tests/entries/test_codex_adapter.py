@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -31,13 +32,20 @@ class Checker:
 STEPS = [call("exec_command", {"cmd": "printf 'hello from codex\\n' > hello.txt"}),
          call("exec_command", {"cmd": "touch blocked.txt"}),
          text("Done: hello.txt written.")]
+# On Windows Codex's shell is Windows PowerShell (its default there): the same steps as a model
+# writes them for it.
+if sys.platform == "win32":
+    STEPS = [call("exec_command", {"cmd": "[IO.File]::WriteAllText(\"$PWD\\hello.txt\", "
+                                          "\"hello from codex`n\")"}),
+             call("exec_command", {"cmd": "New-Item -ItemType File blocked.txt"}),
+             text("Done: hello.txt written.")]
 
 
 def scenario(run_dir: Path):
     stand = Responses(lambda body, n: STEPS[min(n, len(STEPS) - 1)])
     task = run_dir / "task.md"
-    task.write_text("Create hello.txt containing 'hello from codex'.\n")
-    ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
+    task.write_text("Create hello.txt containing 'hello from codex'.\n", encoding="utf-8")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir=None if sys.platform == "win32" else "/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
         outcome = entry_run.run_entry(
@@ -67,6 +75,8 @@ def test_its_manifest_routes_and_controls():
     if e is None:
         pytest.skip("Codex is not listed in this checkout")
     assert e.manifest.controls["risky_commands"] == "hooks"
+    # Its pinned Windows x64 build runs in Windows' sandbox too.
+    assert "windows-x64" in e.manifest.platforms
     assert support.refusal(e.manifest, "api_key") == ""
     # On the ChatGPT plan it is the plan's own client: its requests are relayed with the
     # plan's token, which never enters its jail (tests/entries/test_plan_relay.py).
@@ -102,7 +112,7 @@ def test_it_runs_jailed_and_its_hook_blocks_what_haskap_refuses(tmp_path):
     (tmp_path / "ws").mkdir()
     outcome, stand, results = scenario(tmp_path)
     assert outcome.status == "completed", outcome
-    assert (tmp_path / "ws" / "hello.txt").read_text() == "hello from codex\n"
+    assert (tmp_path / "ws" / "hello.txt").read_text(encoding="utf-8") == "hello from codex\n"
     assert not (tmp_path / "ws" / "blocked.txt").exists()
     assert "Haskap's safety check did not allow" in str(results[-1].get("output"))
     assert all(r["authorized"] for r in stand.responses())

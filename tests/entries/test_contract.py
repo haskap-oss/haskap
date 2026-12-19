@@ -20,7 +20,7 @@ import yaml
 from harness.entries import manifest, registry, support
 from harness.paths import harness_root
 
-LISTED = (yaml.safe_load((harness_root() / "adapters" / "index.yaml").read_text())
+LISTED = (yaml.safe_load((harness_root() / "adapters" / "index.yaml").read_text(encoding="utf-8"))
           or {}).get("entries") or []
 
 
@@ -108,7 +108,9 @@ def test_what_this_computer_lacks_is_not_a_gap(monkeypatch):
 def test_another_platform_is_this_computers_lack_and_said_on_the_page(monkeypatch):
     from harness.entries import install
 
+    # No entry is Linux x86-64's alone any more (BambooAI runs on Windows x64 too): one is made.
     m = _manifest("bambooai")
+    m = m.model_copy(update={"compute": m.compute.model_copy(update={"platforms": ("linux-x64",)})})
     assert m.platforms == ("linux-x64",)
     monkeypatch.setattr(install, "platform_key", lambda: "linux-arm64")
     why = support.refusal(m, "api_key", "local")

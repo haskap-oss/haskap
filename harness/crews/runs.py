@@ -50,6 +50,7 @@ from pathlib import Path
 from harness.crews import copies, store, transport, wire
 from harness.crews import crew as crew_mod
 from harness.crews import rules as crew_rules
+from harness.runtime import file_lock
 from harness.ui.words import known_saying, saying, saying_text
 
 _log = logging.getLogger(__name__)
@@ -941,7 +942,7 @@ class Runs:
                 raise store.CrewWrong("{n} of this crew's steps already wait for a decision on this "
                                   "Haskap", n=WAITING_MOST)
             d = self._offer_dir(step)
-            shutil.rmtree(d, ignore_errors=True)
+            file_lock.rmtree(d, ignore_errors=True)
             d.mkdir(parents=True, exist_ok=True)
             shutil.move(str(body), str(d / "base.tar"))
             self._save_offer(off)
@@ -1140,7 +1141,7 @@ class Runs:
             off.update(state="declined", why=str(why or "")[:500])
             self._save_offer(off)
         self._tell(off, "status", state="declined", words=off["why"])
-        shutil.rmtree(self._offer_dir(step) / "work", ignore_errors=True)
+        file_lock.rmtree(self._offer_dir(step) / "work", ignore_errors=True)
         with contextlib.suppress(OSError):
             (self._offer_dir(step) / "base.tar").unlink()
         return off
@@ -1203,7 +1204,7 @@ class Runs:
         repo = ""
         work = self._offer_dir(off["step"]) / "work"
         if off["shared"]:
-            shutil.rmtree(work, ignore_errors=True)
+            file_lock.rmtree(work, ignore_errors=True)
             try:
                 copies.unpack(self._offer_dir(off["step"]) / "base.tar", work)
             except copies.CopyError as exc:
@@ -1325,12 +1326,12 @@ class Runs:
                     return                      # (its run is still stopping: its copy in use)
         if age > KEEP_RECORD:
             with self.mu:
-                shutil.rmtree(d, ignore_errors=True)
+                file_lock.rmtree(d, ignore_errors=True)
         elif age > KEEP_COPIES:
             for name in ("base.tar", "result.tar"):
                 with contextlib.suppress(OSError):
                     (d / name).unlink()
-            shutil.rmtree(d / "work", ignore_errors=True)
+            file_lock.rmtree(d / "work", ignore_errors=True)
 
     # Follows this Haskap's runs of crew ``doc``'s steps: says to the host when one waits for
     #   you or ran out of usage, and sends back what each made once it ends.
@@ -1640,7 +1641,7 @@ def crew_step_base() -> str:
 
 def _read(path: Path):
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(file_lock.read_text(Path(path), encoding="utf-8"))
     except (OSError, ValueError, UnicodeDecodeError):
         return None
 
@@ -1674,7 +1675,7 @@ def _confirm_of(eid: str) -> str:
 # Errors: copies.CopyError for a body that is not a result.
 def _put_result(folder: Path, meta: dict, body: Path | None) -> None:
     part = folder / "result.part"
-    shutil.rmtree(part, ignore_errors=True)
+    file_lock.rmtree(part, ignore_errors=True)
     part.mkdir(parents=True)
     outputs: list = []
     try:
@@ -1684,10 +1685,10 @@ def _put_result(folder: Path, meta: dict, body: Path | None) -> None:
         doc["outputs"] = outputs
         _write(part / "result.json", doc)
         final = folder / "result"
-        shutil.rmtree(final, ignore_errors=True)
+        file_lock.rmtree(final, ignore_errors=True)
         part.rename(final)
     finally:
-        shutil.rmtree(part, ignore_errors=True)
+        file_lock.rmtree(part, ignore_errors=True)
 
 
 # The change a run made could not be read on this Haskap (its Git failed).

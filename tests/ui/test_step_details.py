@@ -56,7 +56,7 @@ def _past(root: Path, rid: str, seconds: int) -> None:
     d = root / rid
     (d / "host").mkdir(parents=True)
     (d / "host" / "workflow.json").write_text(json.dumps(
-        planner.plan_to_workflow(TASK, PLAN[:1])))
+        planner.plan_to_workflow(TASK, PLAN[:1])), encoding="utf-8")
     _jsonl(d / "audit.jsonl", [
         {"ts": "2026-11-10T10:00:00Z", "event": "adapter_started", "entry_id": "claude-code",
          "entry_point": "change", "model": LUNA, "state": WRITE, "grant_id": "old"},
@@ -86,12 +86,12 @@ def _running(root: Path, rid: str = "host-d1", start: str = "2026-11-21T10:00:01
     d = root / rid
     (d / "host").mkdir(parents=True)
     wf = planner.plan_to_workflow(TASK, PLAN)
-    (d / "host" / "workflow.json").write_text(json.dumps(wf))
+    (d / "host" / "workflow.json").write_text(json.dumps(wf), encoding="utf-8")
     (d / "host" / "run.json").write_text(json.dumps({
         "run_id": rid, "model": "claude-code/claude-opus-5-5", "max_usd": 2,
         "started": "2026-11-21T10:00:00+00:00",
-        "modifiers": _spread_modifiers(wf)}))
-    (d / "host" / "status.json").write_text(json.dumps({"status": "running"}))
+        "modifiers": _spread_modifiers(wf)}), encoding="utf-8")
+    (d / "host" / "status.json").write_text(json.dumps({"status": "running"}), encoding="utf-8")
     _jsonl(d / "audit.jsonl", [
         {"ts": "2026-11-21T10:00:00Z", "event": "host_started", "resumed": False},
         {"ts": start, "event": "adapter_started", "entry_id": "claude-code",
@@ -104,7 +104,7 @@ def _running(root: Path, rid: str = "host-d1", start: str = "2026-11-21T10:00:01
     ui_dir = root / ".ui" / rid
     ui_dir.mkdir(parents=True)
     (ui_dir / "started.json").write_text(json.dumps({
-        "run_id": rid, "plan": {"conversation": cid, "task_version": 1, "workflow": "plan"}}))
+        "run_id": rid, "plan": {"conversation": cid, "task_version": 1, "workflow": "plan"}}), encoding="utf-8")
     return d
 
 
@@ -212,7 +212,7 @@ def test_spend_in_dollars(tmp_path):
         {"grant_id": "g1", "call_id": "c1", "status": 200, "calculated_usd": 0.25},
         {"grant_id": "g1", "call_id": "c1", "status": 200, "calculated_usd": 0.5},
         {"grant_id": "g1", "call_id": "c1", "status": 429, "calculated_usd": 9},
-        {"grant_id": "g2", "call_id": "c2", "status": 200}]))
+        {"grant_id": "g2", "call_id": "c2", "status": 200}]), encoding="utf-8")
     runs = {"a": [{"grants": ["g1"]}], "b": [{"grants": ["g2"]}], "c": [{"grants": []}]}
     assert step_details.spend(tmp_path, runs) == {
         "a": {"requests": 2, "usd": 0.75}, "b": {"requests": 1, "usd": None},

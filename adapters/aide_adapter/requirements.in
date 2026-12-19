@@ -10,6 +10,10 @@
 #   x86-64's lock exactly; the rest each with its platforms' marker):
 #   python scripts/merge_locks.py -o requirements.lock linux-x64=x86_64-manylinux_2_28.lock \
 #     linux-arm64=aarch64-manylinux_2_28.lock
+#   and Windows x64's, compiled the same way with --python-platform x86_64-pc-windows-msvc
+#   into win.lock, added onto it (every other platform's pins left as they are):
+#   python scripts/merge_locks.py --onto requirements.lock -o requirements.lock \
+#     windows-x64=win.lock
 #   (one universal compile would fork on Pythons it never runs on: bayesian-optimization's
 #   numpy and scipy markers). On Linux arm64, spaCy (which fastai needs) is 3.7.5 with thinc
 #   8.2.5: thinc 8.3.4, which spaCy 3.8.7 needs, has no aarch64 wheel.
@@ -70,6 +74,9 @@ torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0%2Bcpu-c
 torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
 torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
 torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.9.0-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == "win32"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == "win32"
+torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.9.0%2Bcpu-cp312-cp312-win_amd64.whl ; sys_platform == "win32"
 gensim
 scikit-image
 opencv-python

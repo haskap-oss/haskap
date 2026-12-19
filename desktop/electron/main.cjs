@@ -20,16 +20,18 @@ let startup=null,workspace=null,busy=false,allowedOrigin=null,logTail='',current
 // Notifications (haskap://app/notify and /tray, policy.appAction): the tray choice the page last gave (Settings > Notifications, off by default),
 // the tray icon while the window is hidden to it, whether the app is quitting, and the notifications still shown.
 let keepInTray=false,tray=null,quitting=false;const shownNotes=new Set();
-const docs={python:'https://www.python.org/downloads/',support:'https://github.com/haskap-oss/Haskap'};
+const docs={support:'https://github.com/haskap-oss/Haskap'};
 const source=app.isPackaged?path.join(process.resourcesPath,'Haskap'):path.join(__dirname,'staged','Haskap');
 let nativeRoot=null,backendStarted=false;
 const backend=runtime.backendFor(process.platform,process.env.HASKAP_DESKTOP_BACKEND||'');
-// Mac and the opt-in native-windows backend run one managed local API process (no VM).
+// Mac and Windows (native-windows, its default) run one managed local API process (no VM).
 const localApi=['native-macos','native-windows'].includes(backend);
 const dataHome=path.join(app.getPath('userData'),'backend-data');
 const requirements={
   darwin:{platform:'macOS',items:[['Operating system','macOS 13 or later.'],['Runtime','Python 3.12 is bundled. No separate Python, Homebrew or virtual machine is required.'],['Agent isolation','Agent commands require all native isolation checks to pass at startup. If a check fails, agent commands are disabled; chat remains available.']]},
-  win32:{platform:'Windows',items:[['Architecture','x86-64 or ARM64. Install the matching Haskap package.'],['Python','Included with Haskap. Nothing to install.'],['Container engine','Docker Desktop for Windows (docs.docker.com/desktop/setup/install/windows-install), using Linux containers. If it is installed but not running, Start Haskap starts it for you.'],['Agent isolation','The engine must support Landlock ABI 6 or later, seccomp user notification and bubblewrap. Kernel capabilities are checked at startup; WSL alone does not establish compatibility.'],['Resource limits','CPU and memory limits are configured in Docker or WSL settings. Haskap does not change them.']]},
+  // Windows: the native backend (agents in Windows' AppContainer sandbox, on the installer's own
+  // Python), or Docker's Linux engine when HASKAP_DESKTOP_BACKEND=docker asked for it.
+  win32:{platform:'Windows',items:backend==='docker'?[['Architecture','x86-64 or ARM64. Install the matching Haskap package.'],['Python','Included with Haskap. Nothing to install.'],['Container engine','Docker Desktop for Windows (docs.docker.com/desktop/setup/install/windows-install), using Linux containers. If it is installed but not running, Start Haskap starts it for you.'],['Agent isolation','The engine must support Landlock ABI 6 or later, seccomp user notification and bubblewrap. Kernel capabilities are checked at startup; WSL alone does not establish compatibility.'],['Resource limits','CPU and memory limits are configured in Docker or WSL settings. Haskap does not change them.']]:[['Operating system','Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.'],['Architecture','x86-64, or ARM64 with Windows 11. Install the matching Haskap package.'],['Python','Included with Haskap. Nothing to install.'],['Git','Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.'],['Agent isolation','Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.']]},
   linux:{platform:'Linux',items:[['Architecture','x86-64 or ARM64. Install the matching Haskap package; architecture emulation is not supported.'],['Agent isolation','Landlock ABI 6 or later, seccomp user notification and bubblewrap.'],['System packages','Required system packages must be installed before startup. The desktop app cannot request sudo authorization.']]}
 }[process.platform];
 // The Linux desktop's first start (setup_flow.cjs): setupState is where this computer is
@@ -115,8 +117,9 @@ async function runWorkspaceCommand(command){
   return false;
 }
 // Opens the person's own terminal on Claude Code's sign-in (signin.cjs: fixed command, verified binary; nothing from a page).
+// The native local API runs from the packaged source itself, so its sign-in needs no started backend.
 // The menu action returns once the terminal is open; a sign-in that ends without success is reported afterwards, separately.
-async function claudeSignInInTerminal(){try{const opened=await signin.openTerminal({backend,dataHome,root:nativeRoot});void opened.exited.then(({code})=>{if(code)void dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'warning',message:t('Claude sign-in did not complete'),detail:t('The sign-in terminal closed with exit code {code}. Choose {command} again to retry.',{code,command:t('Sign in to Claude in Terminal…').replace(/…$/,'')}),buttons:[t('OK')]}).catch(()=>{});});}catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:t('Could not open the Claude sign-in terminal'),detail:said(error),buttons:[t('OK')]});}}
+async function claudeSignInInTerminal(){try{const opened=await signin.openTerminal({backend,dataHome,root:nativeRoot||(localApi?source:null)});void opened.exited.then(({code})=>{if(code)void dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'warning',message:t('Claude sign-in did not complete'),detail:t('The sign-in terminal closed with exit code {code}. Choose {command} again to retry.',{code,command:t('Sign in to Claude in Terminal…').replace(/…$/,'')}),buttons:[t('OK')]}).catch(()=>{});});}catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:t('Could not open the Claude sign-in terminal'),detail:said(error),buttons:[t('OK')]});}}
 // The workspace's own loopback origin is trusted (policy.backendURL already refuses
 // anything but 127.0.0.1), so it opens in the system browser without the external-link
 // confirmation. The browser keeps its own session and signs in as the owner.
@@ -277,7 +280,9 @@ async function startBackend(action='run',{size=null,experiments=false}={}){
       if(installing)finishInstall(size);
       createWorkspace(url);resultMessage='Haskap’s workspace is ready.';
       if(installing){if(unseen)notifyInstalled();if(hadWorkspace&&startup&&!startup.isDestroyed())startup.close();}}else{if(action==='stop')backendStarted=false;}}
-  catch(error){if(installing){installFailed=true;refreshProgress();if(startup&&!startup.isDestroyed()&&!startup.isVisible())startup.show();}resultMessage=action==='run'||action==='link'||action==='recover-owner'?(installing?'Installing could not finish. It picks up where it left off when you try again; see Startup details.':'Haskap could not start. Check prerequisites and the startup log.'):'The backend action could not complete. Check the startup log; your saved data is preserved.';resultLog='\n'+String(error.message||error)+'\n';}
+  // The startup log says an error the app itself throws (local_backend.cjs windowsPythonFor's refusal) in the
+  // language through its catalogue (t), as the dialogs do (said); any other text is logged as it is.
+  catch(error){if(installing){installFailed=true;refreshProgress();if(startup&&!startup.isDestroyed()&&!startup.isVisible())startup.show();}resultMessage=action==='run'||action==='link'||action==='recover-owner'?(installing?'Installing could not finish. It picks up where it left off when you try again; see Startup details.':'Haskap could not start. Check prerequisites and the startup log.'):'The backend action could not complete. Check the startup log; your saved data is preserved.';resultLog='\n'+t(String(error.message||error))+'\n';}
   finally{busy=false;updateApplicationMenu();status(resultMessage,{log:resultLog,isBusy:false});}
 }
 // A size finished installing: recorded (the largest finished size is kept), the watch on the

@@ -6,6 +6,10 @@
 #   uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 \
 #     --only-binary :all: --generate-hashes --no-header --overrides overrides.txt \
 #     requirements.in -o requirements.lock
+#   and Windows x64's, compiled the same way with --python-platform x86_64-pc-windows-msvc into
+#   win.lock, added onto it (every Linux pin left as it is):
+#   python scripts/merge_locks.py --onto requirements.lock -o requirements.lock \
+#     windows-x64=win.lock
 #   Every version is pinned, so nothing newer can be picked whenever it is compiled again; the
 #   lock is its freeze plus setuptools (which `pip freeze` leaves out), each wheel by its hash.
 #   As the freeze has it, except:
@@ -14,6 +18,13 @@
 #     NVIDIA's (CUDA 12.4's libraries, Triton) is installed on a computer without an NVIDIA GPU;
 #     the CUDA builds the freeze names, with those libraries, are its NVIDIA environment
 #     (envs/cuda.in), installed only where there is one.
+#   * On Windows: PyTorch's Windows CPU builds of the same releases; memray (a profiler that runs
+#     only on Linux and macOS), milvus-lite (Milvus's local server, published for Linux and
+#     macOS alone) and uvloop (which does not support Windows) left out, as they are wherever
+#     Paper2All is installed on Windows; pywin32 at 311 (overrides.txt): docling's
+#     deepsearch-glm 1.0.0 asks for 307 exactly there and mcp 1.13.0 for 310 or newer, so the
+#     newer one both its MCP code and docling run on; and what its packages need only there
+#     (pywin32-ctypes for keyring, pyreadline3 for humanfriendly, pywinpty for terminado).
 #   * vLLM 0.6.6.post1 and xFormers 0.0.28.post3 (its CUDA kernels) are left out: no code of
 #     Paper2All imports vllm; its "vllm_*" models are camel's VLLM platform, which talks to a
 #     vLLM server over HTTP at the address its config names.
@@ -290,8 +301,8 @@ matplotlib-inline==0.1.7
 mcp==1.13.0
 mdit-py-plugins==0.4.2
 mdurl==0.1.2
-memray==1.15.0
-milvus-lite==2.4.11
+memray==1.15.0 ; sys_platform != "win32"
+milvus-lite==2.4.11 ; sys_platform != "win32"
 mistral_common==1.5.1
 mistralai==1.5.0
 mistune==3.1.0
@@ -600,7 +611,7 @@ url-normalize==1.4.3
 urllib3==2.3.0
 uuid7==0.1.0
 uvicorn==0.32.1
-uvloop==0.21.0
+uvloop==0.21.0 ; sys_platform != "win32"
 virtualenv==20.29.1
 warc3-wet==0.2.5
 watchdog==6.0.0
@@ -628,5 +639,7 @@ zipp==3.21.0
 zlib-state==0.1.9
 zopfli==0.2.3.post1
 zstandard==0.23.0
-torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp311-cp311-linux_x86_64.whl
-torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.20.1%2Bcpu-cp311-cp311-linux_x86_64.whl
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp311-cp311-linux_x86_64.whl ; sys_platform == "linux"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.20.1%2Bcpu-cp311-cp311-linux_x86_64.whl ; sys_platform == "linux"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp311-cp311-win_amd64.whl ; sys_platform == "win32"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.20.1%2Bcpu-cp311-cp311-win_amd64.whl ; sys_platform == "win32"

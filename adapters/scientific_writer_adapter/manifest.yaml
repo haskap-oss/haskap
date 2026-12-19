@@ -46,6 +46,9 @@
 #   in the poster's options, which baposter's key parser refuses, and pictures it does not
 #   ship); posters written to baposter's own syntax compile.
 # * pdftoppm (Ubuntu 26.04's poppler-utils, on the system's libpoppler) for slide pictures.
+# On Windows x64: TinyTeX's Windows build of the same release (its programs as .exe files, and
+# TeX Live's own Perl for its script programs), the same added packages, and poppler-windows'
+# pdftoppm.
 # * Its scripts' Python (requirements.in says which), first on its host's PATH.
 # * Its citation lookups reach only CrossRef, DataCite, doi.org, PubMed's E-utilities, arXiv
 #   and Google Scholar (network.hosts); its Google Scholar search (scholarly) scrapes a
@@ -73,10 +76,10 @@ source:
 install:
   # TinyTeX v2026.11 (rstudio/tinytex-releases, its own published sha256), unpacked rootless.
   method: release
-  # Linux only so far: TinyTeX publishes a macOS universal build of this release
-  # (TinyTeX-v2026.11.tgz, its programs under bin/universal-darwin), but every TeX program is
-  # named here under bin/x86_64-linux and pdftoppm comes from Ubuntu's poppler, which publishes
-  # no macOS build, so a Mac needs per-platform tool paths and another pdftoppm.
+  # Linux x86-64 and Windows x64 so far: TinyTeX publishes a macOS universal build of this
+  # release (TinyTeX-v2026.11.tgz, its programs under bin/universal-darwin), but pdftoppm comes
+  # from Ubuntu's poppler on Linux and poppler-windows on Windows, neither of which publishes a
+  # macOS build, so a Mac needs its tool paths and another pdftoppm.
   release:
     linux-x64:
       url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-x86_64-v2026.11.tar.xz
@@ -85,46 +88,64 @@ install:
       unpack: tar.xz
       to: tex
       strip: 1
+    # TinyTeX's Windows build of the same release (its .zip, by its published sha256): its
+    # programs under bin/windows, and the Perl TeX Live for Windows ships (tlpkg/tlperl), which
+    # its script programs (latexmk, texcount, epstopdf) run on.
+    windows-x64:
+      url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-v2026.11.zip
+      sha256: a13d14ba987873d1bdf81773f5bdfcc34537882b825dd2134f61eb6ee21d5f69
+      size: 247432160
+      unpack: zip
+      to: tex
+      strip: 1
   extra:
     linux-x64:
       # The poster and slide packages TinyTeX lacks, from TeX Live 2025's frozen final archive
       # (each by sha256), into a TeX tree of its own (TEXMFHOME).
-      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/tikzposter.tar.xz
+      - &tikzposter
+        url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/tikzposter.tar.xz
         sha256: 279e1236324cf2093c82ecd3fae685f2ad2fb914713f582c75c98bb25d0fbae7
         size: 11280
         unpack: tar.xz
         to: texmf-extra
-      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/beamerposter.tar.xz
+      - &beamerposter
+        url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/beamerposter.tar.xz
         sha256: d1a478f9d6625b9f5886d1b914d00e4bc465cafb72a1e90a0269dcf9dce3a97a
         size: 7468
         unpack: tar.xz
         to: texmf-extra
-      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/pgfplots.tar.xz
+      - &pgfplots
+        url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/pgfplots.tar.xz
         sha256: a2ee56ad9544e0bea4de064a77381ae78dcb7b9931ee16203589c68bfc7b11ee
         size: 531076
         unpack: tar.xz
         to: texmf-extra
-      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/qrcode.tar.xz
+      - &qrcode
+        url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/qrcode.tar.xz
         sha256: e08376a81013459b1f5a604bd0a638c779741e412c696582c71ba25766a28dd7
         size: 19632
         unpack: tar.xz
         to: texmf-extra
-      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/sfmath.tar.xz
+      - &sfmath
+        url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/sfmath.tar.xz
         sha256: 5504834aa461b470af7456df293e976f37474fd6ddd77f3ad8c6d4b5d996f100
         size: 4456
         unpack: tar.xz
         to: texmf-extra
-      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/a0poster.tar.xz
+      - &a0poster
+        url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/a0poster.tar.xz
         sha256: 57d3720551d8e8028e4d7f7cd3398dd6437f663c789a4beb78202777e44e70a8
         size: 3308
         unpack: tar.xz
         to: texmf-extra
-      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/type1cm.tar.xz
+      - &type1cm
+        url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/type1cm.tar.xz
         sha256: d5524dc314b611761d634fef5c9daa47c2a27fc26f8bfe5b65c136c59aa54b4b
         size: 2052
         unpack: tar.xz
         to: texmf-extra
-      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/xurl.tar.xz
+      - &xurl
+        url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/xurl.tar.xz
         sha256: 6f5ab54b384710ed7a9c1f43cb6f4fbb8e7f8564a545ec16c565375ceb4dd95e
         size: 1612
         unpack: tar.xz
@@ -134,7 +155,8 @@ install:
       # code.google.com/p/baposter, survives only as Google's Code Archive of its repository
       # (its last change of 24 October 2011), pinned here by the archive's sha256. Only the
       # class and its licence are unpacked, into the same TeX tree.
-      - url: https://storage.googleapis.com/google-code-archive-source/v2/code.google.com/baposter/source-archive.zip
+      - &baposter
+        url: https://storage.googleapis.com/google-code-archive-source/v2/code.google.com/baposter/source-archive.zip
         sha256: 999609c4c1b45007dd9703b0d57ab73600e316d6fd3eb8d254829846a50ad113
         size: 94135853
         unpack: zip
@@ -148,7 +170,28 @@ install:
         size: 231296
         unpack: deb
         to: poppler
+    # Windows x64: the same TeX packages and baposter, and poppler-windows 26.09.0 (Poppler's
+    # own Windows build, as Anthropic Skills pins it) for pdftoppm, its libraries beside it.
+    windows-x64:
+      - *tikzposter
+      - *beamerposter
+      - *pgfplots
+      - *qrcode
+      - *sfmath
+      - *a0poster
+      - *type1cm
+      - *xurl
+      - *baposter
+      - url: https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip
+        sha256: 7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0
+        size: 43709956
+        unpack: zip
+        to: poppler
+        strip: 1
+        only: [poppler-26.09.0/Library/bin, poppler-26.09.0/share/poppler]
   program: tex/bin/x86_64-linux/pdftex
+  programs:
+    windows-x64: tex/bin/windows/pdftex.exe
   # Its scripts' Python (requirements.in says what and why), every wheel by its hash.
   lockfile: requirements.lock
   python: "3.12"
@@ -214,38 +257,71 @@ pack:
   companion_uses: {anthropic-skills: "Word, PDF, PowerPoint and Excel documents",
                    paper2all: "Paper websites, posters and videos"}
   # Its own programs on its host's PATH: TeX (with the helpers it starts itself, such as
-  # mktexpk drawing a font at a size) and pdftoppm.
-  tools:
-    pdftex: tex/bin/x86_64-linux/pdftex
-    pdflatex: tex/bin/x86_64-linux/pdflatex
-    xetex: tex/bin/x86_64-linux/xetex
-    xelatex: tex/bin/x86_64-linux/xelatex
-    luatex: tex/bin/x86_64-linux/luatex
-    luahbtex: tex/bin/x86_64-linux/luahbtex
-    lualatex: tex/bin/x86_64-linux/lualatex
-    latexmk: tex/bin/x86_64-linux/latexmk
-    bibtex: tex/bin/x86_64-linux/bibtex
-    biber: tex/bin/x86_64-linux/biber
-    makeindex: tex/bin/x86_64-linux/makeindex
-    texcount: tex/bin/x86_64-linux/texcount
-    dvipdfmx: tex/bin/x86_64-linux/dvipdfmx
-    dvips: tex/bin/x86_64-linux/dvips
-    extractbb: tex/bin/x86_64-linux/extractbb
-    epstopdf: tex/bin/x86_64-linux/epstopdf
-    kpsewhich: tex/bin/x86_64-linux/kpsewhich
-    kpseaccess: tex/bin/x86_64-linux/kpseaccess
-    kpsestat: tex/bin/x86_64-linux/kpsestat
-    kpsereadlink: tex/bin/x86_64-linux/kpsereadlink
-    mktexpk: tex/bin/x86_64-linux/mktexpk
-    mktextfm: tex/bin/x86_64-linux/mktextfm
-    mktexmf: tex/bin/x86_64-linux/mktexmf
-    mktexfmt: tex/bin/x86_64-linux/mktexfmt
-    mktexlsr: tex/bin/x86_64-linux/mktexlsr
-    mf: tex/bin/x86_64-linux/mf
-    mf-nowin: tex/bin/x86_64-linux/mf-nowin
-    gftopk: tex/bin/x86_64-linux/gftopk
-    luaotfload-tool: tex/bin/x86_64-linux/luaotfload-tool
-    pdftoppm: poppler/usr/bin/pdftoppm
+  # mktexpk drawing a font at a size) and pdftoppm, each platform's own build (on Windows as
+  # Windows names them).
+  platform_tools:
+    linux-x64:
+      pdftex: tex/bin/x86_64-linux/pdftex
+      pdflatex: tex/bin/x86_64-linux/pdflatex
+      xetex: tex/bin/x86_64-linux/xetex
+      xelatex: tex/bin/x86_64-linux/xelatex
+      luatex: tex/bin/x86_64-linux/luatex
+      luahbtex: tex/bin/x86_64-linux/luahbtex
+      lualatex: tex/bin/x86_64-linux/lualatex
+      latexmk: tex/bin/x86_64-linux/latexmk
+      bibtex: tex/bin/x86_64-linux/bibtex
+      biber: tex/bin/x86_64-linux/biber
+      makeindex: tex/bin/x86_64-linux/makeindex
+      texcount: tex/bin/x86_64-linux/texcount
+      dvipdfmx: tex/bin/x86_64-linux/dvipdfmx
+      dvips: tex/bin/x86_64-linux/dvips
+      extractbb: tex/bin/x86_64-linux/extractbb
+      epstopdf: tex/bin/x86_64-linux/epstopdf
+      kpsewhich: tex/bin/x86_64-linux/kpsewhich
+      kpseaccess: tex/bin/x86_64-linux/kpseaccess
+      kpsestat: tex/bin/x86_64-linux/kpsestat
+      kpsereadlink: tex/bin/x86_64-linux/kpsereadlink
+      mktexpk: tex/bin/x86_64-linux/mktexpk
+      mktextfm: tex/bin/x86_64-linux/mktextfm
+      mktexmf: tex/bin/x86_64-linux/mktexmf
+      mktexfmt: tex/bin/x86_64-linux/mktexfmt
+      mktexlsr: tex/bin/x86_64-linux/mktexlsr
+      mf: tex/bin/x86_64-linux/mf
+      mf-nowin: tex/bin/x86_64-linux/mf-nowin
+      gftopk: tex/bin/x86_64-linux/gftopk
+      luaotfload-tool: tex/bin/x86_64-linux/luaotfload-tool
+      pdftoppm: poppler/usr/bin/pdftoppm
+    windows-x64:
+      pdftex: tex/bin/windows/pdftex.exe
+      pdflatex: tex/bin/windows/pdflatex.exe
+      xetex: tex/bin/windows/xetex.exe
+      xelatex: tex/bin/windows/xelatex.exe
+      luatex: tex/bin/windows/luatex.exe
+      luahbtex: tex/bin/windows/luahbtex.exe
+      lualatex: tex/bin/windows/lualatex.exe
+      latexmk: tex/bin/windows/latexmk.exe
+      bibtex: tex/bin/windows/bibtex.exe
+      biber: tex/bin/windows/biber.exe
+      makeindex: tex/bin/windows/makeindex.exe
+      texcount: tex/bin/windows/texcount.exe
+      dvipdfmx: tex/bin/windows/dvipdfmx.exe
+      dvips: tex/bin/windows/dvips.exe
+      extractbb: tex/bin/windows/extractbb.exe
+      epstopdf: tex/bin/windows/epstopdf.exe
+      kpsewhich: tex/bin/windows/kpsewhich.exe
+      kpseaccess: tex/bin/windows/kpseaccess.exe
+      kpsestat: tex/bin/windows/kpsestat.exe
+      kpsereadlink: tex/bin/windows/kpsereadlink.exe
+      mktexpk: tex/bin/windows/mktexpk.exe
+      mktextfm: tex/bin/windows/mktextfm.exe
+      mktexmf: tex/bin/windows/mktexmf.exe
+      mktexfmt: tex/bin/windows/mktexfmt.exe
+      mktexlsr: tex/bin/windows/mktexlsr.exe
+      mf: tex/bin/windows/mf.exe
+      mf-nowin: tex/bin/windows/mf-nowin.exe
+      gftopk: tex/bin/windows/gftopk.exe
+      luaotfload-tool: tex/bin/windows/luaotfload-tool.exe
+      pdftoppm: poppler/Library/bin/pdftoppm.exe
   # Its scripts' Python, first on its host's PATH.
   python: venv
   # Its scripts' OpenRouter requests (research-lookup, generate-image, scientific-schematics,
@@ -297,6 +373,10 @@ account_use:
   google-custom-search: {why: "paper-2-web's poster logo search with Google's Custom Search."}
 sandbox:
   workspace: rw
+  # On Windows TeX (kpathsea) and TeX Live's script runner find each folder's name as it
+  # is written by searching the folder above it for it, from the drive's root down:
+  # the folders above its places listed, holding only the way down to them.
+  windows_lists_above: true
 compute:
   local: true
   machine: true

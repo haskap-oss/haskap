@@ -15,6 +15,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -57,8 +58,10 @@ for folder in folders:
 try:
     p = subprocess.run(["claude", "-p", "hi", "--dangerously-skip-permissions"],
                        capture_output=True, text=True, timeout=60)
+    # (On Windows the wrapper is started by the program of its name beside it.)
+    wrapper = os.path.splitext(shutil.which("claude"))[0]
     said["agent"] = {"rc": p.returncode, "out": p.stdout[-4000:], "err": p.stderr[-2000:],
-                     "wrapper": open(shutil.which("claude")).read()[:400]}
+                     "wrapper": open(wrapper, encoding="utf-8").read()[:400]}
 except (OSError, TypeError) as exc:
     said["agent"] = {"rc": -1, "error": str(exc)}
 json.dump(said, open(out, "w"))
@@ -97,15 +100,23 @@ def test_an_agent_cannot_replace_the_wrappers_and_the_next_session_runs_haskaps(
         tmp_path, monkeypatch, entry_id, point, extra, sealed, machine):
     if not _ready(entry_id):
         pytest.skip(f"{entry_id} or Claude Code is not installed here, or no sandbox")
+    if machine and sys.platform == "win32":
+        pytest.skip("a machine runs Linux: this PC cannot stand in for one")
     from harness.subscription import claude_code as cc
 
     stand = tmp_path / "standin"
     stand.mkdir()
-    (stand / "claude").write_text(CLAUDE)
-    (stand / "claude").chmod(0o755)
-    (stand / "attack.py").write_text(ATTACK)
+    binary = stand / ("claude.exe" if sys.platform == "win32" else "claude")
+    if sys.platform == "win32":
+        from harness.runtime import windows_launcher
+
+        windows_launcher.write_program(binary, sys._base_executable, CLAUDE)
+    else:
+        binary.write_text(CLAUDE, encoding="utf-8")
+        binary.chmod(0o755)
+    (stand / "attack.py").write_text(ATTACK, encoding="utf-8")
     monkeypatch.setattr(cc, "installed", lambda *a, **k: {
-        "version": "2.1.296", "home": stand, "binary": stand / "claude"})
+        "version": "2.1.296", "home": stand, "binary": binary})
     monkeypatch.setattr(cc, "binary_refusal", lambda found: "")
     real = entry_run.load_runner(registry.get(entry_id))
 
@@ -115,7 +126,7 @@ def test_an_agent_cannot_replace_the_wrappers_and_the_next_session_runs_haskaps(
             # The folders of programs Haskap wrote for the run: every folder sealed in its
             # scratch that holds a wrapper or a program Haskap wrote.
             folders = [f for f in p.sealed if Path(f).is_dir() and any(
-                (Path(f) / n).is_file() and (Path(f) / n).read_text(errors="replace")
+                (Path(f) / n).is_file() and (Path(f) / n).read_text(errors="replace", encoding="utf-8")
                 .startswith("#!/bin/sh\n# ") for n in ("claude", "bd", "tmux"))]
             assert folders, p.sealed
             # Gas City's pinned tmux and sqlite3, when unpacked for the run.
@@ -141,10 +152,10 @@ def test_an_agent_cannot_replace_the_wrappers_and_the_next_session_runs_haskaps(
     ws.mkdir()
     (tmp_path / "rec").mkdir()
     task = tmp_path / "task.md"
-    task.write_text("Make one small change.\n")
+    task.write_text("Make one small change.\n", encoding="utf-8")
     inputs = {"task": task}
     for name, text in extra.items():
-        (tmp_path / name).write_text(text)
+        (tmp_path / name).write_text(text, encoding="utf-8")
         inputs[name] = tmp_path / name
     try:
         outcome = entry_run.run_entry(
@@ -159,7 +170,7 @@ def test_an_agent_cannot_replace_the_wrappers_and_the_next_session_runs_haskaps(
         shutil.rmtree(ptmp, ignore_errors=True)
         shutil.rmtree(rroot, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    said = json.loads((tmp_path / "out" / "attack.json").read_text())
+    said = json.loads((tmp_path / "out" / "attack.json").read_text(encoding="utf-8"))
     done = [a["what"] for a in said["attacks"] if a["done"]]
     if not sealed:
         assert any(w.startswith("overwrite ") for w in done), said

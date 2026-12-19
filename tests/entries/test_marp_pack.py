@@ -37,20 +37,24 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
     assert_source(e)
     assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex", "opencode"]
     assert m.install.method == "npm-ci" and m.compute.machine is True
-    assert set(m.pack.tools) == {"marp", "node", "chromium"}
+    assert set(m.pack.tools) == {"marp"}
+    # Its pinned Node and Chrome Headless Shell are each platform's own (Windows' .exe files).
+    assert set(m.pack.platform_tools) == set(m.platforms) and all(
+        {"node", "chromium"} <= set(t) for t in m.pack.platform_tools.values())
     # Only Marp's own switch for Chrome without its own sandbox (the jail confines it).
     assert m.pack.env == {"CHROME_NO_SANDBOX": "1"}
     assert set(m.network.hosts) == {"cdn.jsdelivr.net", "fonts.bunny.net"}
     point = m.entry_points[0]
     assert {(o.kind, o.glob, o.required) for o in point.outputs} >= {
         ("deck", "*.pptx", True), ("pdf", "*.pdf", True), ("image", "*.png", False)}
-    text = packs.brief(e, Path("/out"))
-    assert "-o /out/slides.pdf" in text and "--pptx -o /out/slides.pptx" in text
+    out = Path("/out")   # (on Windows \out)
+    text = packs.brief(e, out)
+    assert f"-o {out.as_posix()}/slides.pdf" in text and f"--pptx -o {out.as_posix()}/slides.pptx" in text
     assert "--pptx-editable" in text and "API key" in text and "{source}" not in text
 
 
 def test_its_lockfile_pins_only_open_source_packages():
-    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text())
+    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text(encoding="utf-8"))
     pkgs = {k: v for k, v in lock["packages"].items() if k}
     assert pkgs["node_modules/@marp-team/marp-cli"]["version"] == "4.5.1"
     assert all(v.get("integrity", "").startswith("sha512-") for v in pkgs.values())
@@ -60,12 +64,20 @@ def test_its_lockfile_pins_only_open_source_packages():
             and not (k.endswith("/argparse") and v.get("license") == "Python-2.0")] == []
 
 
+# Returns: Whether Codex, the host its real run is driven by, runs on this computer (not on
+#   Windows yet: its manifest names no Windows build).
+def _codex_runs_here() -> bool:
+    from harness.entries import support
+
+    return support.refusal(registry.get("codex").manifest, "api_key") == ""
+
+
 def _ready() -> bool:
     from harness.runtime import toolchains
     from tests.entries.test_run_entry import _bwrap_works
 
     return (install.installed(registry.get("marp")) is not None
-            and toolchains.codex() is not None and _bwrap_works())
+            and toolchains.codex() is not None and _codex_runs_here() and _bwrap_works())
 
 
 DECK = ("---\\nmarp: true\\ntheme: default\\npaginate: true\\nmath: mathjax\\n---\\n\\n"
@@ -74,7 +86,7 @@ DECK = ("---\\nmarp: true\\ntheme: default\\npaginate: true\\nmath: mathjax\\n--
         "<!-- Speaker note: mention the cold. -->\\n")
 
 
-@pytest.mark.skipif(not _ready(), reason="Marp, Codex or bubblewrap is missing")
+@pytest.mark.skipif(not _ready(), reason="Marp, Codex (here) or the sandbox is missing")
 def test_codex_converts_a_deck_in_the_jail(tmp_path):
     from harness.documents import decks
     from harness.entries import kinds as artifacts
@@ -87,14 +99,14 @@ def test_codex_converts_a_deck_in_the_jail(tmp_path):
     ws.mkdir()
     out = tmp_path / "out"
     cmd = (f"printf -- '{DECK}' > slides.md && "
-           f"marp slides.md --allow-local-files -o {out}/slides.pdf && "
-           f"marp slides.md --allow-local-files --pptx -o {out}/slides.pptx && "
-           f"marp slides.md --allow-local-files --images png -o {out}/slides.png && "
+           f"marp slides.md --allow-local-files -o {out.as_posix()}/slides.pdf && "
+           f"marp slides.md --allow-local-files --pptx -o {out.as_posix()}/slides.pptx && "
+           f"marp slides.md --allow-local-files --images png -o {out.as_posix()}/slides.png && "
            "marp slides.md -o slides.html && echo ok")
     steps = [call("exec_command", {"cmd": cmd}), text("Done: a two-slide deck.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Make two slides about the haskap berry.\n")
+    task.write_text("Make two slides about the haskap berry.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     Checker.asked = []
@@ -116,7 +128,7 @@ def test_codex_converts_a_deck_in_the_jail(tmp_path):
     assert drawn.get("count") == 2, drawn
     pictures = sorted(out.glob("slides.*.png"))
     assert len(pictures) == 2 and all(artifacts.check_file("image", p) == "" for p in pictures)
-    html = (ws / "slides.html").read_text()
+    html = (ws / "slides.html").read_text(encoding="utf-8")
     assert "Haskap Berries" in html and "<svg" in html
     assert any("marp slides.md" in c for c in Checker.asked)
     assert_source(_entry())

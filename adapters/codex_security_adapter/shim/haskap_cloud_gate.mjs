@@ -19,9 +19,11 @@
 //   unanswered), "status", "file"}]}), kept current after each upload, and upload-<n>.json
 //   (or upload-<n>-<field>.<ext> for a form's file), each upload's body as it would be sent.
 
+import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const BASE = (process.env.CODEX_SECURITY_CLOUD_BASE_URL ?? "").replace(/\/+$/u, "");
 const OUT = process.env.HASKAP_CLOUD_OUT ?? "";
@@ -50,18 +52,61 @@ function keep(name, data) {
   return name;
 }
 
+// What sends one line to Haskap's ask socket and prints the one it answers, on Windows, where
+// Node connects to named pipes alone and not to a Unix socket (adapters/_shared/injail/
+// unix_client.py does): its own folder, the socket.
+const ASK_BY_PYTHON = `
+import sys
+sys.path.insert(0, sys.argv[1])
+import unix_client
+with unix_client.connect(sys.argv[2]) as s:
+    s.sendall(sys.stdin.buffer.readline())
+    data = b""
+    while b"\\n" not in data:
+        chunk = s.recv(1 << 16)
+        if not chunk:
+            break
+        data += chunk
+sys.stdout.buffer.write(data)
+`;
+
+// Returns: What Haskap's ask socket ``path`` answers to ``line``, as text, asked by the run's
+//   Python (PYTHON). Rejects when it could not be asked.
+function askByPython(path, line) {
+  return new Promise((resolve, reject) => {
+    const shared = fileURLToPath(new URL("../../_shared/injail/", import.meta.url));
+    const p = spawn(process.env.PYTHON || "python", ["-I", "-c", ASK_BY_PYTHON, shared, path],
+                    { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    let data = "", said = "";
+    p.stdout.setEncoding("utf8").on("data", (chunk) => { data += chunk; });
+    p.stderr.setEncoding("utf8").on("data", (chunk) => { said += chunk; });
+    p.stdin.on("error", () => {});
+    p.on("error", reject);
+    p.on("close", (code) => (code === 0 ? resolve(data)
+      : reject(new Error(said.trim().split("\n").pop() || `exit code ${code}`))));
+    p.stdin.end(line);
+  });
+}
+
 // Returns: The person's answer ({"answered", "choice", ...}) to ``question`` through
 //   Haskap's ask socket, or {"answered": false, "why"} when the run cannot ask.
 function ask(question, choices) {
   const path = process.env.HASKAP_ASK_SOCKET ?? "";
   if (!path) return Promise.resolve({ answered: false, why: "this run has no way to ask" });
+  const line = JSON.stringify({ op: "ask", question: question.slice(0, MAX_QUESTION),
+                                choices, other: false }) + "\n";
+  if (process.platform === "win32") {
+    return askByPython(path, line).then((data) => {
+      const got = JSON.parse(data.split("\n", 1)[0] || "{}");
+      return got && typeof got === "object" ? got : { answered: false, why: "no answer" };
+    }).catch((err) => ({ answered: false, why: `Haskap could not be asked (${err.message})` }));
+  }
   return new Promise((resolve) => {
     let data = "";
     const sock = connect(path);
     sock.setEncoding("utf8");
     sock.on("connect", () => {
-      sock.write(JSON.stringify({ op: "ask", question: question.slice(0, MAX_QUESTION),
-                                  choices, other: false }) + "\n");
+      sock.write(line);
     });
     sock.on("data", (chunk) => {
       data += chunk;

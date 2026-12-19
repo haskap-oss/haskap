@@ -159,7 +159,9 @@ export function withoutClientOnly(event, names = clientOnly()) {
 
 // Starts the shell through Haskap's confined shell (HASKAP_CONFINED_SHELL, a "bash" that runs
 // bash in a Landlock domain of its own: adapters/_shared/injail/tool_shell.py), so no command
-// can read OpenCode's start environment or memory through /proc. In place.
+// can read OpenCode's start environment or memory through /proc. On Windows that is Windows
+// PowerShell itself, OpenCode's own process being closed to it (harness/runtime/windows_private.py). In
+// place.
 export function confined(event, shell = process.env.HASKAP_CONFINED_SHELL) {
   if (event && shell) event.shell = shell
   return event
@@ -167,9 +169,11 @@ export function confined(event, shell = process.env.HASKAP_CONFINED_SHELL) {
 
 // Returns: A shell command that runs nothing but says Haskap refused `reason` and fails (126),
 //   in place of a command the check did not allow (the shell domain's create.before event
-//   cannot fail, but its command may be changed before the shell starts).
-export function refusedCommand(reason) {
+//   cannot fail, but its command may be changed before the shell starts). On Windows, as
+//   PowerShell, its shell there, reads one.
+export function refusedCommand(reason, windows = process.platform === "win32") {
   const said = `Haskap's safety check did not allow this command: ${reason}`
+  if (windows) return `[Console]::Error.WriteLine('${said.replace(/['\u2018\u2019]/g, "$&$&")}'); exit 126`
   return `printf '%s\\n' '${said.replace(/'/g, "'\\''")}' >&2; exit 126`
 }
 

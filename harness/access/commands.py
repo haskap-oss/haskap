@@ -21,6 +21,7 @@ from pathlib import Path
 
 from harness.access import config, device_certs, owner, sessions
 from harness.access import setup as access_setup
+from harness.runtime import file_lock
 
 
 # Adds the access subcommand and its subcommands to harness's argparse
@@ -180,7 +181,7 @@ def cmd_certs_make(args: argparse.Namespace) -> int:
     except device_certs.DeviceCertError as exc:
         return _fail(f"not made: {exc}")
     try:
-        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.BINARY, 0o600)
         with os.fdopen(fd, "wb") as fh:
             fh.write(made.p12)
     except OSError as exc:

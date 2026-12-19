@@ -58,6 +58,7 @@ import yaml
 
 from harness.machines import local_vm, registry, ssh_machine, tunnel
 from harness.machines.registry import MachineError
+from harness.runtime import file_lock
 from harness.runtime.language import kept, shown
 from harness.ui.words import N_, known_saying, saying, saying_text, tr, tr_known
 
@@ -149,7 +150,7 @@ def _save(**change) -> dict:
         tmp = _state_path().with_name("vm.json.new")
         tmp.write_text(json.dumps(s, indent=1, sort_keys=True), encoding="utf-8")
         os.chmod(tmp, 0o600)
-        os.replace(tmp, _state_path())
+        file_lock.replace(tmp, _state_path())
         return s
 
 
@@ -158,7 +159,7 @@ def _save(**change) -> dict:
 
 def _meminfo() -> str:
     try:
-        return Path("/proc/meminfo").read_text()
+        return Path("/proc/meminfo").read_text(encoding="utf-8")
     except OSError:
         return ""
 
@@ -222,7 +223,7 @@ def kvm_problem(dev: str = "/dev/kvm") -> str:
                            "module loaded, or Haskap itself runs in a VM or container that does "
                            "not pass KVM through"))
     try:
-        fd = os.open(dev, os.O_RDWR | os.O_CLOEXEC)
+        fd = os.open(dev, os.O_RDWR | file_lock.CLOEXEC)
         os.close(fd)
     except OSError:
         return kept(saying("your user cannot open /dev/kvm. Haskap never uses sudo for it: add "
@@ -237,7 +238,7 @@ def _which(name: str) -> str:
 
 def _version_of(binary: str) -> tuple[int, ...]:
     try:
-        out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=20,
+        out = subprocess.run([binary, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
                              check=False, env=subprocess_env()).stdout
     except (OSError, subprocess.TimeoutExpired):
         return ()
@@ -357,7 +358,7 @@ def _keygen(path: Path, comment: str) -> None:
     if path.exists():
         return
     p = subprocess.run([_which("ssh-keygen") or "ssh-keygen", "-q", "-t", "ed25519", "-N", "",
-                        "-C", comment, "-f", str(path)], capture_output=True, text=True,
+                        "-C", comment, "-f", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=30, check=False, env=subprocess_env())
     if p.returncode != 0:
         raise MachineError("A key for the Linux VM could not be made: {why}",
@@ -375,10 +376,10 @@ def keys(keygen=None) -> dict:
     d = secrets_dir()
     keygen(d / "id_ed25519", "haskap-pc-vm-login")
     keygen(d / "host_ed25519", "haskap-pc-vm-host")
-    host_pub = (d / "host_ed25519.pub").read_text().strip()
+    host_pub = (d / "host_ed25519.pub").read_text(encoding="utf-8").strip()
     tunnel.pin(HOST_ALIAS, 22, [f"{HOST_ALIAS} {' '.join(host_pub.split()[:2])}"])
-    return {"login": d / "id_ed25519", "login_pub": (d / "id_ed25519.pub").read_text().strip(),
-            "host": (d / "host_ed25519").read_text(), "host_pub": host_pub}
+    return {"login": d / "id_ed25519", "login_pub": (d / "id_ed25519.pub").read_text(encoding="utf-8").strip(),
+            "host": (d / "host_ed25519").read_text(encoding="utf-8"), "host_pub": host_pub}
 
 
 # The guest's SSH server: Haskap's user alone, its key alone (root's, outside its home), no
@@ -470,11 +471,11 @@ def cloud_init(k: dict) -> tuple[str, str]:
 # cloud-init's NoCloud source), 0600, with ``iso_tool``.
 def write_seed(iso: Path, user: str, meta: str, iso_tool: str, *, call=subprocess.run) -> None:
     work = iso.with_name("seed")
-    shutil.rmtree(work, ignore_errors=True)
+    file_lock.rmtree(work, ignore_errors=True)
     work.mkdir(mode=0o700)
     try:
         for name, text in (("user-data", user), ("meta-data", meta)):
-            (work / name).write_text(text)
+            (work / name).write_text(text, encoding="utf-8")
             os.chmod(work / name, 0o600)
         head = [iso_tool, "-as", "mkisofs"] if Path(iso_tool).name == "xorriso" else [iso_tool]
         p = call([*head, "-quiet", "-output", str(iso), "-volid", "cidata", "-joliet", "-rock",
@@ -485,7 +486,7 @@ def write_seed(iso: Path, user: str, meta: str, iso_tool: str, *, call=subproces
                                why=str(p.stderr or "").strip()[-300:])
         os.chmod(iso, 0o600)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        file_lock.rmtree(work, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- the machine record
@@ -555,7 +556,7 @@ def argv(qemu: str, conf: dict, *, port: int, first_boot: bool = False) -> list[
 #   QEMU on this VM's disk is not it).
 def pid() -> int:
     try:
-        n = int(_paths()["pid"].read_text().strip())
+        n = int(_paths()["pid"].read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return 0
     with contextlib.suppress(ChildProcessError, OSError):
@@ -563,7 +564,7 @@ def pid() -> int:
             return 0
     try:
         cmd = Path(f"/proc/{n}/cmdline").read_bytes().split(b"\0")
-        st = Path(f"/proc/{n}/stat").read_text()
+        st = Path(f"/proc/{n}/stat").read_text(encoding="utf-8")
     except OSError:
         return 0
     if st.rsplit(")", 1)[-1].split()[:1] == ["Z"]:
@@ -614,7 +615,7 @@ def create(*, progress=None, opener=urllib.request.urlopen, call=subprocess.run,
             raise MachineError("The Linux VM's disk could not be made: {why}",
                                why=str(r.stderr or "").strip()[-300:])
         os.chmod(part, 0o600)
-        os.replace(part, p["disk"])
+        file_lock.replace(part, p["disk"])
         _save(created=time.time(), booted=False, ready=False, port=_port(),
               image=str(pin().get("url") or ""))
     return state()
@@ -656,7 +657,7 @@ def start(*, popen=subprocess.Popen, wait=None, tools_=None) -> dict:
         with open(p["log"], "ab") as log:
             proc = popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                          start_new_session=True, env=subprocess_env())
-        p["pid"].write_text(str(proc.pid))
+        p["pid"].write_text(str(proc.pid), encoding="utf-8")
         try:
             (wait or wait_ssh)(FIRST_BOOT_WAIT if first else BOOT_WAIT, proc)
         except MachineError:
@@ -680,7 +681,7 @@ def wait_ssh(seconds: float, proc=None, *, ssh_run=tunnel.run) -> None:
         if proc is not None and proc.poll() is not None:
             tail = ""
             with contextlib.suppress(OSError, IndexError):
-                tail = _paths()["log"].read_text(errors="replace").strip().splitlines()[-1]
+                tail = _paths()["log"].read_text(errors="replace", encoding="utf-8").strip().splitlines()[-1]
             if not tail[:300]:
                 raise MachineError("This PC's Linux VM did not start: QEMU ended")
             raise MachineError("This PC's Linux VM did not start: {why}", why=tail[:300])
@@ -749,7 +750,7 @@ def _alive(n: int) -> bool:
     except OSError:
         return False
     with contextlib.suppress(OSError):
-        if Path(f"/proc/{n}/stat").read_text().rsplit(")", 1)[-1].split()[:1] == ["Z"]:
+        if Path(f"/proc/{n}/stat").read_text(encoding="utf-8").rsplit(")", 1)[-1].split()[:1] == ["Z"]:
             return False
     return True
 
@@ -770,7 +771,7 @@ def remove() -> str:
         h = home()
         with contextlib.suppress(OSError):
             os.chmod(h / "base.qcow2", 0o600)
-        shutil.rmtree(h, ignore_errors=True)
+        file_lock.rmtree(h, ignore_errors=True)
         for name in ("id_ed25519", "id_ed25519.pub", "host_ed25519", "host_ed25519.pub"):
             with contextlib.suppress(OSError):
                 (secrets_dir() / name).unlink()

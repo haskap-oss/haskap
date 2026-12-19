@@ -15,9 +15,10 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
-import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -26,20 +27,25 @@ from pathlib import Path
 import pytest
 import yaml
 
+from adapters._shared.injail import unix_client
 from harness.entries import ask_person, broker, install, upstream
 from harness.entries import run as entry_run
 from harness.paths import harness_root
-from harness.runtime import proxy, risk_checker
+from harness.runtime import proxy, risk_checker, run_env
 from tests.entries.test_manifest_and_registry import COMMIT, _m
 
 SHARED = harness_root() / "adapters" / "_shared" / "injail"
 MCP = SHARED / "haskap_ask_mcp.py"
+# The Python the in-jail server runs on: the system's, or on Windows (no /usr/bin) this one.
+PYTHON = sys.executable if sys.platform == "win32" else "/usr/bin/python3"
+# Where Windows is, which a Windows jail gives every program (Winsock needs it): none elsewhere.
+WINDOWS_ENV = ({k: os.environ[k] for k in run_env.WINDOWS_SYSTEM_ENV if k in os.environ}
+               if sys.platform == "win32" else {})
 
 
 def _ask(path: Path, doc: dict, out: dict) -> threading.Thread:
     def go() -> None:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.connect(str(path))
+        with unix_client.connect(str(path)) as s:
             s.sendall(json.dumps(doc).encode() + b"\n")
             data = b""
             while b"\n" not in data:
@@ -132,8 +138,7 @@ def test_the_run_ending_or_the_tool_going_away_withdraws_it(tmp_path):
     # A tool that hangs up while it waits.
     run2 = tmp_path / "r2"
     with ask_person.serve(run2) as svc2:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.connect(str(svc2.path))
+        s = unix_client.connect(str(svc2.path))
         s.sendall(json.dumps({"op": "ask", "question": "Second?"}).encode() + b"\n")
         _wait_pending(run2)
         s.close()
@@ -163,9 +168,9 @@ def _rpc(proc, msg: dict) -> None:
 
 def test_the_mcp_server_asks_and_answers_pings_while_it_waits(tmp_path):
     with ask_person.serve(tmp_path, entry_id="claude-code") as svc:
-        proc = subprocess.Popen(["/usr/bin/python3", "-I", str(MCP)], stdin=subprocess.PIPE,
+        proc = subprocess.Popen([PYTHON, "-I", str(MCP)], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, text=True,
-                                env={ask_person.SOCKET_ENV: str(svc.path)})
+                                env={**WINDOWS_ENV, ask_person.SOCKET_ENV: str(svc.path)})
         try:
             _rpc(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize",
                         "params": {"protocolVersion": "2025-06-18"}})
@@ -194,9 +199,9 @@ def test_the_mcp_server_asks_and_answers_pings_while_it_waits(tmp_path):
 def test_the_command_form_says_when_no_answer_came(tmp_path, monkeypatch):
     monkeypatch.setenv("HASKAP_ENTRY_QUESTION_MAX_S", "1")
     with ask_person.serve(tmp_path) as svc:
-        r = subprocess.run(["/usr/bin/python3", "-I", str(MCP), "--ask", "Hello?"],
+        r = subprocess.run([PYTHON, "-I", str(MCP), "--ask", "Hello?"],
                            capture_output=True, text=True, timeout=30, check=False,
-                           env={ask_person.SOCKET_ENV: str(svc.path)})
+                           env={**WINDOWS_ENV, ask_person.SOCKET_ENV: str(svc.path)})
     assert r.returncode == 3 and "no answer came" in r.stderr
 
 
@@ -226,7 +231,7 @@ def test_the_host_agents_are_given_it_with_their_limits_past_the_longest_wait(tm
     cc = runner("claude_code")
     args, _code = cc._mcp(full, {"hooks": {"PreToolUse": []}}, "hook")
     assert "mcp__haskap-ask__ask_person" in args
-    assert "haskap-ask" in json.loads(Path(args[1]).read_text())["mcpServers"]
+    assert "haskap-ask" in json.loads(Path(args[1]).read_text(encoding="utf-8"))["mcpServers"]
     assert cc._ask_timeout_ms() == 5120 * 1000
     over, _e, _c = runner("codex")._mcp(full, "hook")
     assert "mcp_servers.haskap-ask.tool_timeout_sec=5120" in over
@@ -321,12 +326,12 @@ def jailed(tmp_path, monkeypatch):
     ad = co / "adapters" / "echo_agent_adapter"
     ad.mkdir(parents=True)
     shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared")
-    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
-    (ad / "manifest.yaml").write_text(yaml.safe_dump(_m()))
-    (ad / "runner.py").write_text(RUNNER)
+    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}), encoding="utf-8")
+    (ad / "manifest.yaml").write_text(yaml.safe_dump(_m()), encoding="utf-8")
+    (ad / "runner.py").write_text(RUNNER, encoding="utf-8")
     src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
-    (src / "asker.py").write_text(ASKER)
+    (src / "asker.py").write_text(ASKER, encoding="utf-8")
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
                           licence="MIT", imported="2026-11-13")
     inst = tmp_path / "inst"
@@ -336,7 +341,7 @@ def jailed(tmp_path, monkeypatch):
     (run_dir / "ws").mkdir(parents=True)
     task = run_dir / "inputs" / "task.md"
     task.parent.mkdir()
-    task.write_text("Ask.")
+    task.write_text("Ask.", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir],
                       base=co).start()
@@ -367,7 +372,7 @@ def _states(marker: str) -> list[str]:
         try:
             with open(f"/proc/{name}/cmdline", "rb") as fh:
                 cmd = fh.read().replace(b"\0", b" ").decode()
-            with open(f"/proc/{name}/stat") as fh:
+            with open(f"/proc/{name}/stat", encoding="utf-8") as fh:
                 st = fh.read().rpartition(")")[2].split()[0]
         except OSError:
             continue
@@ -393,7 +398,7 @@ def test_the_jail_is_held_while_it_waits_and_the_answer_reaches_it(jailed):
     threading.Thread(target=person, daemon=True).start()
     outcome = _run(jailed, on_event=events.append)
     assert outcome.status == "completed", outcome
-    report = (jailed["run"] / "out" / "report.md").read_text()
+    report = (jailed["run"] / "out" / "report.md").read_text(encoding="utf-8")
     assert "rc: 0" in report and "answer: Blue" in report and "please" in report
     # Its whole jail stopped while the question waited, its grant still alive.
     assert seen["states"] and set(seen["states"]) == {"T"}, seen
@@ -424,7 +429,7 @@ def test_a_pause_asked_while_it_waits_is_honoured_after_the_answer(jailed):
     outcome = _run(jailed, controls=controls)
     assert outcome.status == "completed", outcome
     assert seen["report"] is False and set(seen["states"]) <= {"T"}, seen
-    assert "answer: Red" in (jailed["run"] / "out" / "report.md").read_text()
+    assert "answer: Red" in (jailed["run"] / "out" / "report.md").read_text(encoding="utf-8")
 
 
 @needs_jail

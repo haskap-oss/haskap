@@ -164,7 +164,6 @@
  "First start": "첫 시작",
  "Startup output": "시작 출력",
  "First start may download runtime dependencies and tools. An internet connection is required for those downloads.": "첫 시작 시 런타임 종속성과 도구를 다운로드할 수 있습니다. 이 다운로드에는 인터넷 연결이 필요합니다.",
- "Python downloads ↗": "Python 다운로드 ↗",
  "No startup output yet. Output and errors will appear here when Haskap starts.": "아직 시작 출력이 없습니다. Haskap이 시작되면 출력과 오류가 여기에 표시됩니다.",
  "Haskap checks your installation before stopping its backend. If the check fails, the app stays open and nothing is removed. For supported installations, removal runs here without a download or terminal; the app then closes and writes a removal receipt to your home folder.": "Haskap은 백엔드를 중지하기 전에 설치를 확인합니다. 확인에 실패하면 앱은 열린 상태로 유지되고 아무것도 제거되지 않습니다. 지원되는 설치에서는 다운로드나 터미널 없이 여기에서 제거가 진행되며, 그 후 앱이 닫히고 홈 폴더에 제거 확인서를 기록합니다.",
  "Removes the application and its selected staged source copies. Your conversations, settings and credentials are kept.": "애플리케이션과 선택된 스테이징 소스 사본을 제거합니다. 대화, 설정, 자격 증명은 유지됩니다.",
@@ -266,5 +265,13 @@
  "Also install the Experiments: Crews and voice calls (about {size})": "실험 기능도 설치: 크루와 음성 통화(약 {size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "믿을 수 있는 사람들과 각자 자기 Haskap에서 함께 일하는 기능과 그룹 채팅의 음성 통화입니다. 아직 다듬는 중입니다. 나중에 설정의 시스템에서 추가할 수 있습니다.",
  "Experiments: Crews and voice calls": "실험 기능: 크루와 음성 통화",
- "An open-source software factory": "오픈 소스 소프트웨어 공장"
+ "An open-source software factory": "오픈 소스 소프트웨어 공장",
+ "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10(버전 1809) 이상 또는 Windows 11. 관리자 권한은 필요하지 않습니다.",
+ "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64, 또는 Windows 11이 설치된 ARM64. 일치하는 Haskap 패키지를 설치하세요.",
+ "Git": "Git",
+ "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows(git-scm.com/downloads/win). 모든 실행은 프로젝트의 git 사본에서 작업합니다.",
+ "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "에이전트는 Docker, WSL 또는 가상 머신 없이 Windows 자체 샌드박스(작업 개체 안의 AppContainer)에서 실행됩니다. 샌드박스는 시작할 때마다 검사되며, 검사에 실패하면 에이전트 명령이 비활성화되고 채팅은 계속 사용할 수 있습니다.",
+ "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Haskap 폴더에 명령 스크립트가 안전하게 다룰 수 없는 문자가 있어 로그인 터미널을 열지 않았습니다.",
+ "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "이 Haskap 빌드에는 Windows용 Python 런타임이 포함되어 있지 않습니다. 네이티브 Windows에는 패키지된 Haskap 앱이 필요합니다. 아무것도 시작하지 않았습니다.",
+ "The temporary folder name has characters a command script cannot carry safely.": "임시 폴더 이름에 명령 스크립트가 안전하게 다룰 수 없는 문자가 있습니다."
 }

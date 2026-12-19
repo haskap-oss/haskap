@@ -20,10 +20,12 @@ from __future__ import annotations
 import dataclasses
 import importlib.util
 import json
+import os
 import re
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,6 +33,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.entries import broker, install, manifest, packs, registry
+from harness.runtime import winsock_unix
 from tests.support.sources import assert_source
 
 HERE = Path(__file__).resolve().parents[2]
@@ -87,10 +90,10 @@ def test_its_tools_are_upstreams_share_evaluation_on_a_cloud_account():
     mcp = _entry().source_dir / "src" / "commands" / "mcp"
     registered = []
     for f in sorted((mcp / "tools").glob("*.ts")):
-        registered += re.findall(r"server\.tool\(\s*'([a-z_]+)'", f.read_text())
+        registered += re.findall(r"server\.tool\(\s*'([a-z_]+)'", f.read_text(encoding="utf-8"))
     assert set(registered) == {*TOOLS, "share_evaluation"} and len(registered) == 14
     # Each registered by server.ts.
-    server = (mcp / "server.ts").read_text()
+    server = (mcp / "server.ts").read_text(encoding="utf-8")
     assert server.count("server);") >= 13
     srv = _entry().manifest.pack.mcp["promptfoo"]
     assert srv.tools == TOOLS and srv.code_tools == {}
@@ -132,10 +135,15 @@ def test_its_settings_routes_hosts_and_accounts_are_the_promptfoo_entrys():
 
 # ------------------------------------------------------------------ server, brief, hosts
 
+# Its pinned Node where this platform's build has it: node/bin/node, on Windows node/node.exe.
+def _node(inst: Path) -> Path:
+    return inst / "node" / ("node.exe" if sys.platform == "win32" else "bin/node")
+
+
 def _installed(tmp_path: Path, monkeypatch) -> Path:
     inst = tmp_path / "inst"
-    (inst / "node" / "bin").mkdir(parents=True)
-    (inst / "node" / "bin" / "node").write_bytes(b"")
+    _node(inst).parent.mkdir(parents=True)
+    _node(inst).write_bytes(b"")
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     # (No account connected unless a test says so: the person's own saved ones are not read.)
     from harness.entries import accounts
@@ -148,9 +156,11 @@ def test_its_server_is_promptfoo_on_its_node_with_both_preloads(tmp_path, monkey
     inst = _installed(tmp_path, monkeypatch)
     e = _entry()
     (srv,) = packs.mcp_servers(e).values()
-    assert srv["command"] == str(inst / "node" / "bin" / "node")
-    assert srv["args"] == ["--import", f"{e.adapter_dir}/shim/haskap_mcp_env.mjs",
-                           "--import", f"{e.adapter_dir}/shim/haskap_node_preload.mjs",
+    assert srv["command"] == str(_node(inst))
+    # (Each preload as a file: URL, which Node's --import takes on every platform.)
+    shim = f"{e.adapter_dir.resolve().as_uri()}/shim"
+    assert srv["args"] == ["--import", f"{shim}/haskap_mcp_env.mjs",
+                           "--import", f"{shim}/haskap_node_preload.mjs",
                            f"{inst}/node_modules/promptfoo/dist/src/entrypoint.js",
                            "mcp", "--transport", "stdio"]
     assert srv["env"]["PLAYWRIGHT_BROWSERS_PATH"] == f"{inst}/browsers"
@@ -160,7 +170,7 @@ def test_its_server_is_promptfoo_on_its_node_with_both_preloads(tmp_path, monkey
 def test_its_brief_says_how_to_test_and_where_the_report_goes(tmp_path):
     text = packs.brief(_entry(), tmp_path / "out")
     assert "<!--" not in text and "{outputs}" not in text
-    for said in (*TOOLS, f"{tmp_path}/out/report.md", "Haskap's proxy", "pwd"):
+    for said in (*TOOLS, f"{(tmp_path / 'out').as_posix()}/report.md", "Haskap's proxy", "pwd"):
         assert said in text, said
     assert text.rstrip().endswith("## The task")
     # share_evaluation is said to be there only with the person's promptfoo Cloud account.
@@ -236,10 +246,12 @@ def test_its_environment_preload_gives_its_routes_and_none_of_its_hosts_grant(tm
             "k: process.env.ANTHROPIC_API_KEY, own: process.env.ANTHROPIC_AUTH_TOKEN, "
             "pre: Object.keys(process.env).filter(k => k.startsWith('HASKAP_TOOL__')), "
             "j: process.env.HASKAP_INJAIL, t: process.env.HASKAP_TRANSFORMERS_CACHE}))")
+    # (Node's --import takes a URL, a Windows path being none; Windows' own folder for Node.)
+    shim = (_entry().adapter_dir / "shim" / "haskap_mcp_env.mjs").resolve()
+    system = {"SYSTEMROOT": os.environ["SYSTEMROOT"]} if sys.platform == "win32" else {}
     proc = subprocess.run(
-        [str(inst / "node" / "bin" / "node"), "--import",
-         str(_entry().adapter_dir / "shim" / "haskap_mcp_env.mjs"), "-e", show],
-        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
+        [str(_node(inst)), "--import", shim.as_uri(), "-e", show],
+        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), **system,
              "HASKAP_TOOL__ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
              "HASKAP_TOOL__ANTHROPIC_API_KEY": "hx-tool", "ANTHROPIC_AUTH_TOKEN": "hx-host",
              "HASKAP_CLIENT_ONLY": "ANTHROPIC_AUTH_TOKEN"},
@@ -297,10 +309,9 @@ def test_the_jail_serves_its_tools_and_validates_a_config(tmp_path, monkeypatch)
     run, ptmp = tmp_path / "run", Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     ws = run / "ws"
     ws.mkdir(parents=True)
-    (ws / "client.py").write_text(CLIENT)
-    (ws / "promptfooconfig.yaml").write_text(CONFIG)
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    (ws / "client.py").write_text(CLIENT, encoding="utf-8")
+    (ws / "promptfooconfig.yaml").write_text(CONFIG, encoding="utf-8")
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     (srv,) = packs.mcp_servers(_entry()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "promptfoo", "proxy_socket": "/tmp/relay.sock",
@@ -364,19 +375,19 @@ def test_codex_jailed_validates_a_config_with_promptfoos_server(tmp_path, monkey
     from harness.entries import accounts
     from harness.entries import run as entry_run
     from harness.runtime import proxy
-    from tests.support.standin_responses import Responses, call, text
+    from tests.support.standin_responses import Responses, call, text, write_line
 
     monkeypatch.setattr(accounts, "env_for", lambda m: {})
     ws, out = tmp_path / "ws", tmp_path / "out"
     ws.mkdir()
-    (ws / "promptfooconfig.yaml").write_text(CONFIG)
+    (ws / "promptfooconfig.yaml").write_text(CONFIG, encoding="utf-8")
     steps = [call("validate_promptfoo_config", {"configPaths": [str(ws / "promptfooconfig.yaml")]},
                   namespace="mcp__promptfoo"),
-             call("exec_command", {"cmd": f"printf 'The config is valid.\\n' > {out}/report.md"}),
+             call("exec_command", {"cmd": write_line(f"{out}/report.md", "The config is valid.")}),
              text("The config is valid.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Check my promptfooconfig.yaml.\n")
+    task.write_text("Check my promptfooconfig.yaml.\n", encoding="utf-8")
     record = tmp_path / "record"
     record.mkdir()
     ptmp = Path(tempfile.mkdtemp(prefix="hxpc-", dir="/tmp"))
@@ -437,7 +448,7 @@ def test_its_cloud_tools_and_settings_are_the_persons_account_or_off(tmp_path, m
     args, _code = _runner("claude_code")._pack_mcp(
         SimpleNamespace(pack="promptfoo", scratch=tmp_path), settings, "HOOK")
     assert args[2:] == [f"mcp__promptfoo__{t}" for t in (*TOOLS, "share_evaluation")]
-    assert "pf-key" not in (tmp_path / "pack-mcp.json").read_text()
+    assert "pf-key" not in (tmp_path / "pack-mcp.json").read_text(encoding="utf-8")
     ctx = SimpleNamespace(pack="promptfoo", workspace=tmp_path, web_grant="", ask_grant="")
     codex = _runner("codex")
     over, _hooks, _code_tools = codex._mcp(ctx, "HOOK")
@@ -500,9 +511,7 @@ class CloudStandin:
         self.connects: list[str] = []
         self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.tls.load_cert_chain(str(crt), str(key))
-        self.listener = socket.socket(socket.AF_UNIX)
-        self.listener.bind(str(sock))
-        self.listener.listen(16)
+        self.listener = winsock_unix.unix_listen(str(sock), 16)
         threading.Thread(target=self._accept, daemon=True).start()
 
     def close(self) -> None:
@@ -658,8 +667,8 @@ def test_the_jail_shares_an_eval_and_generates_remotely_on_the_persons_cloud_acc
     ws, certs = run / "ws", run / "certs"
     ws.mkdir(parents=True)
     certs.mkdir()
-    (ws / "client.py").write_text(CLOUD_CLIENT)
-    (ws / "promptfooconfig.yaml").write_text(CONFIG)
+    (ws / "client.py").write_text(CLOUD_CLIENT, encoding="utf-8")
+    (ws / "promptfooconfig.yaml").write_text(CONFIG, encoding="utf-8")
     crt, key = _cert(certs, "api.promptfoo.app")
     cloud = CloudStandin(ptmp / "relay.sock", crt, key)
     (srv,) = packs.mcp_servers(_entry()).values()
@@ -706,8 +715,8 @@ def test_the_jail_shares_an_eval_and_generates_remotely_on_the_persons_cloud_acc
         generated, [r["path"] for r in cloud.requests])
     red = json.loads(generated["result"]["content"][0]["text"])
     assert red["success"], red
-    assert PROBE in (ws / "redteam.yaml").read_text()
-    saved = (ws / ".promptfoo" / "promptfoo.yaml").read_text()
+    assert PROBE in (ws / "redteam.yaml").read_text(encoding="utf-8")
+    saved = (ws / ".promptfoo" / "promptfoo.yaml").read_text(encoding="utf-8")
     assert CLOUD_EMAIL in saved and "pf-cloud-key" not in saved
 
 
@@ -724,7 +733,7 @@ def test_what_a_server_gives_on_an_account_is_checked():
                 {"tools": ["no spaces"]}):
         with pytest.raises(ValueError):
             PackMcp(**base, by_account={"promptfoo-cloud": bad})
-    doc = yaml.safe_load((_entry().adapter_dir / "manifest.yaml").read_text())
+    doc = yaml.safe_load((_entry().adapter_dir / "manifest.yaml").read_text(encoding="utf-8"))
     doc["pack"]["mcp"]["promptfoo"]["by_account"] = {"github": {"tools": ["share_evaluation"]}}
     with pytest.raises(ValueError, match="by_account names accounts it does not declare"):
         EntryManifest.model_validate(doc)
@@ -749,7 +758,7 @@ def test_a_run_reaches_google_sheets_only_when_its_task_asks(tmp_path, monkeypat
             ("Evaluate my config.\nremote tests: on\n", False, ("docs.google.com",)),
             ("remote tests: on\n", True, ("docs.google.com", "oauth2.googleapis.com",
                                           "sheets.googleapis.com"))):
-        task.write_text(text)
+        task.write_text(text, encoding="utf-8")
         monkeypatch.setattr(accounts, "connected", lambda a, signed=signed: (
             signed and a == "google-service-account"))
         got = entry_run._on_request(host.manifest, _entry(), plan, {"task": task})
@@ -780,7 +789,7 @@ def test_its_sharepoint_and_azure_hosts_come_from_the_accounts_settings(tmp_path
     host = registry.get("codex")
     plan = LaunchPlan(argv=("/bin/true",), env={}, chdir=Path("/"), ro=(), rw=())
     task = tmp_path / "task.md"
-    task.write_text("Evaluate my config.\nremote tests: on\n")
+    task.write_text("Evaluate my config.\nremote tests: on\n", encoding="utf-8")
     settings = {"SHAREPOINT_BASE_URL": "https://contoso.sharepoint.com/sites/evals",
                 "AZURE_STORAGE_CONNECTION_STRING": (
                     "DefaultEndpointsProtocol=https;AccountName=EvalData;AccountKey=a2V5;"
@@ -802,7 +811,7 @@ def test_its_sharepoint_and_azure_hosts_come_from_the_accounts_settings(tmp_path
     settings["AZURE_STORAGE_CONNECTION_STRING"] = "UseDevelopmentStorage=true"
     got = entry_run._on_request(host.manifest, _entry(), plan, {"task": task})
     assert got.hosts == ("docs.google.com",)
-    task.write_text("Evaluate my config.\n")
+    task.write_text("Evaluate my config.\n", encoding="utf-8")
     assert entry_run._on_request(host.manifest, _entry(), plan, {"task": task}) is plan
     # A "{VARIABLE}" host is an account's own setting only, never a manifest's "" hosts.
     from harness.entries.manifest import Network
@@ -826,7 +835,7 @@ def test_a_blob_named_only_as_it_runs_is_reached_by_its_pattern_on_request(tmp_p
     host = registry.get("codex")
     plan = LaunchPlan(argv=("/bin/true",), env={}, chdir=Path("/"), ro=(), rw=())
     task = tmp_path / "task.md"
-    task.write_text("Evaluate my config.\nremote tests: on\n")
+    task.write_text("Evaluate my config.\nremote tests: on\n", encoding="utf-8")
     monkeypatch.setattr(accounts, "env_for", lambda m: {})
     blob = "*.blob.core.windows.net"
     for connected, hosts in (((), ("docs.google.com",)),
@@ -845,7 +854,7 @@ def test_a_blob_named_only_as_it_runs_is_reached_by_its_pattern_on_request(tmp_p
     with pytest.raises(entry_run.EntryRefused):
         entry_run._account_patterns(host.manifest, _entry(), dataclasses.replace(
             plan, host_patterns=("*.queue.core.windows.net",)), (blob,))
-    task.write_text("Evaluate my config.\n")
+    task.write_text("Evaluate my config.\n", encoding="utf-8")
     assert entry_run._asked_on_request(host.manifest, _entry(), {"task": task}) == ((), ())
     assert entry_run._on_request(host.manifest, _entry(), plan, {"task": task}) is plan
     assert Network.model_validate({"on_request": {"": [blob]}}).on_request == {"": (blob,)}
@@ -879,7 +888,7 @@ def test_codex_jailed_evaluates_tests_from_a_google_sheet_on_request(tmp_path, m
         _service_account,
         _tls,
     )
-    from tests.support.standin_responses import Responses, call, text
+    from tests.support.standin_responses import Responses, call, text, write_line
 
     ca, certs = _tls(tmp_path, GOOGLE_HOSTS)
     google = _Google(certs / "leaf.pem", certs / "leaf.key")
@@ -891,14 +900,14 @@ def test_codex_jailed_evaluates_tests_from_a_google_sheet_on_request(tmp_path, m
     ws.mkdir()
     config = ws / "promptfooconfig.yaml"
     config.write_text("prompts: ['{{question}}']\nproviders: [echo]\n"
-                      f"tests: https://docs.google.com/spreadsheets/d/{sheet}/edit#gid=0\n")
+                      f"tests: https://docs.google.com/spreadsheets/d/{sheet}/edit#gid=0\n", encoding="utf-8")
     steps = [call("run_evaluation", {"configPath": str(config), "write": True},
                   namespace="mcp__promptfoo"),
-             call("exec_command", {"cmd": f"printf 'It passed.\\n' > {out}/report.md"}),
+             call("exec_command", {"cmd": write_line(f"{out}/report.md", "It passed.")}),
              text("It passed.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Evaluate my promptfooconfig.yaml.\nremote tests: on\n")
+    task.write_text("Evaluate my promptfooconfig.yaml.\nremote tests: on\n", encoding="utf-8")
     record = tmp_path / "record"
     record.mkdir()
     ptmp = Path(tempfile.mkdtemp(prefix="hxpc-", dir="/tmp"))
@@ -965,7 +974,7 @@ def test_codex_jailed_evaluates_tests_from_sharepoint_or_azure_on_request(tmp_pa
         _patch_way_out,
         _tls,
     )
-    from tests.support.standin_responses import Responses, call, text
+    from tests.support.standin_responses import Responses, call, text, write_line
 
     ca, certs = _tls(tmp_path, MS_HOSTS)
     pem, app_cert = _app_certificate()
@@ -995,14 +1004,14 @@ def test_codex_jailed_evaluates_tests_from_sharepoint_or_azure_on_request(tmp_pa
     ws, out = tmp_path / "ws", tmp_path / "out"
     ws.mkdir()
     config = ws / "promptfooconfig.yaml"
-    config.write_text(f"prompts: ['{{{{question}}}}']\nproviders: [echo]\ntests: '{tests}'\n")
+    config.write_text(f"prompts: ['{{{{question}}}}']\nproviders: [echo]\ntests: '{tests}'\n", encoding="utf-8")
     steps = [call("run_evaluation", {"configPath": str(config), "write": True},
                   namespace="mcp__promptfoo"),
-             call("exec_command", {"cmd": f"printf 'It passed.\\n' > {out}/report.md"}),
+             call("exec_command", {"cmd": write_line(f"{out}/report.md", "It passed.")}),
              text("It passed.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Evaluate my promptfooconfig.yaml.\nremote tests: on\n")
+    task.write_text("Evaluate my promptfooconfig.yaml.\nremote tests: on\n", encoding="utf-8")
     record = tmp_path / "record"
     record.mkdir()
     ptmp = Path(tempfile.mkdtemp(prefix="hxpc-", dir="/tmp"))

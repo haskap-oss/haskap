@@ -66,7 +66,7 @@ const ASK_TIMEOUT_MS = 600000;
 const CODE = /\.(?:[cm]?[jt]sx?)$/;
 // The packages OpenCode gives a plugin itself (packages/plugin/src/runtime.ts), which it refuses
 // from a plugin's own node_modules: left to it.
-const FOREIGN = /\/node_modules\/(?:@opencode\/plugin|effect)\//;
+const FOREIGN = /[\\/]node_modules[\\/](?:@opencode[\\/]plugin|effect)[\\/]/;
 const OWN_SPEC = /^(?:@opencode\/plugin|effect)(?:\/|$)/;
 
 const sha256 = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
@@ -78,14 +78,17 @@ const real = (p) => {
 	}
 };
 const trusted = (spec.trusted || []).map(real);
-const isTrusted = (f) => f.startsWith("/$bunfs/") || f.startsWith("B:/~BUN/")
+// The system Python, which runs Haskap's check (on Windows the one Haskap names).
+const PYTHON = spec.python || "/usr/bin/python3";
+const isTrusted = (f) => f.startsWith("/$bunfs/") || /^B:[\\/]~BUN[\\/]/.test(f)
 	|| trusted.some((r) => f === r || f.startsWith(r + path.sep));
 
 // Returns: How ``file`` is named to the person and the check: relative to the working folder
-//   when it is there, its path otherwise.
+//   when it is there (written with "/" on every system, Windows too), its path otherwise.
 function named(file) {
 	const cwd = process.cwd();
-	return file.startsWith(cwd + path.sep) ? path.relative(cwd, file) : file;
+	return file.startsWith(cwd + path.sep)
+		? path.relative(cwd, file).split(path.sep).join("/") : file;
 }
 
 // Writes one row of what loaded (or was refused) to Haskap's list of it (best effort).
@@ -126,10 +129,11 @@ function parts(text, head) {
 function ask(commands) {
 	if (!CHECK) return { allowed: false, reason: "Haskap's safety check is not reachable" };
 	try {
-		const r = Bun.spawnSync(["/usr/bin/python3", "-I", CHECK], {
+		const r = Bun.spawnSync([PYTHON, "-I", CHECK], {
 			stdin: Buffer.from(JSON.stringify({ commands, cwd: process.cwd() })),
 			stdout: "pipe", stderr: "inherit",
-			env: { HASKAP_RISK_SOCKET: env.HASKAP_RISK_SOCKET || "" },
+			env: { HASKAP_RISK_SOCKET: env.HASKAP_RISK_SOCKET || "",
+				...(env.SystemRoot ? { SystemRoot: env.SystemRoot } : {}) },
 			timeout: ASK_TIMEOUT_MS * Math.max(commands.length, 1),
 		});
 		const a = JSON.parse(r.stdout.toString("utf8").trim().split("\n").pop() || "{}");
@@ -245,7 +249,7 @@ const quote = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 // a plugin, and the files allowed above (those too with RECHECK: their answers are kept, so
 // each is asked about again only when its bytes changed).
 const skip = [
-	"/\\$bunfs/", "B:/~BUN/",
+	"/\\$bunfs/", "B:[\\\\/]~BUN[\\\\/]",
 	...trusted.map((r) => quote(r + path.sep)),
 	...(RECHECK ? [] : [...allowed].map((f) => quote(f) + "$")),
 ];

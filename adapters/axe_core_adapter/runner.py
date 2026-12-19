@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from adapters._shared import scanner
@@ -26,7 +27,8 @@ from harness.entries.contract import Outcome
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_axe.mjs"
 # Where the pinned browser and axe-core's own script are in the installation.
-BROWSER = "browser/chrome-headless-shell"
+BROWSER = ("browser/chrome-headless-shell.exe" if sys.platform == "win32"
+           else "browser/chrome-headless-shell")
 AXE = "node_modules/axe-core/axe.min.js"
 SUFFIXES = (".html", ".htm")
 MAX_PAGES = 50
@@ -48,7 +50,7 @@ def pages_in(folder: Path) -> list[str]:
 
 
 # Where the pinned Node is in the installation (its manifest's install.data).
-NODE = "node/bin/node"
+NODE = "node/node.exe" if sys.platform == "win32" else "node/bin/node"
 
 
 # Returns: The public web pages the task names ("url: https://…", one a line, at most

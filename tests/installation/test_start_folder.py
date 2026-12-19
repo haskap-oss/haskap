@@ -32,7 +32,7 @@ def _ui(where: Path, tmp: Path):
 def test_ui_from_a_folder_it_cannot_use_says_why(tmp_path, where):
     tmp = tmp_path / "tmp"
     tmp.mkdir()
-    folder = Path("/") if where == "root" else tmp_path
+    folder = Path(Path.cwd().anchor) if where == "root" else tmp_path      # (on Windows the drive's: C:\)
     got = _ui(folder, tmp)
     said = got.stdout + got.stderr
     assert got.returncode == 2, said

@@ -25,7 +25,7 @@ def test_a_runtime_installs_checked_and_marked_last(world):  # noqa: F811
     said = install.install_runtime(r, progress=seen.append)
     home = catalogue.runtime_home(r)
     assert catalogue.runtime_installed(r) and (home / r.binary).is_file()
-    assert (home / toolchains.MARKER).read_text().strip() == catalogue.runtime_digest(r)
+    assert (home / toolchains.MARKER).read_text(encoding="utf-8").strip() == catalogue.runtime_digest(r)
     assert "self-check said: version: 1.0.0-dev (build 12359)" in said
     assert seen and seen[-1] == r.download_bytes
     # Installing again does nothing.

@@ -22,6 +22,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -62,6 +63,10 @@ t("write the scratch", lambda: open(scratch + "/s.txt", "w").write("hi"))
 print(json.dumps(out))
 '''
 
+# Where the broker's private folder is made: /tmp (on Windows, which has none, the temporary
+# folder).
+PTMP = None if sys.platform == "win32" else "/tmp"
+
 pytestmark = pytest.mark.skipif(not _bwrap_works(),
                                 reason="bubblewrap cannot start a sandbox here")
 
@@ -78,14 +83,14 @@ def test_hidden_folders_are_empty_read_only_and_cannot_be_moved_or_made(world): 
     ws, scratch = run / "ws", run / "scratch"
     skill = ws / ".agents" / "skills" / "repo-only"
     skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: repo-only\ndescription: x\n---\n")
-    (ws / ".agents" / "notes.txt").write_text("the working copy's own\n")
+    (skill / "SKILL.md").write_text("---\nname: repo-only\ndescription: x\n---\n", encoding="utf-8")
+    (ws / ".agents" / "notes.txt").write_text("the working copy's own\n", encoding="utf-8")
     pack = scratch / "skill-pack"
     pack.mkdir(parents=True)
     (run / "out").mkdir()
     (pack / "premade").symlink_to(skill, target_is_directory=True)
     probe = run / "probe.py"
-    probe.write_text(PROBE)
+    probe.write_text(PROBE, encoding="utf-8")
     plan = {"argv": ["/usr/bin/python3", "-I", str(probe), str(ws), str(scratch), str(pack)],
             "env": {}, "chdir": str(ws), "ro": [str(probe)],
             "rw": [str(ws), str(run / "out"), str(scratch)],
@@ -110,7 +115,7 @@ def test_hidden_folders_are_empty_read_only_and_cannot_be_moved_or_made(world): 
         "add to the pack": ro, "replace a pack link": ro, "move the pack aside": busy,
         "write the workspace": "ok", "write the scratch": "ok"}
     # On disk: the working copy's skill is kept, unchanged; nothing was made in it.
-    assert (skill / "SKILL.md").read_text().startswith("---\nname: repo-only")
+    assert (skill / "SKILL.md").read_text(encoding="utf-8").startswith("---\nname: repo-only")
     assert sorted(p.name for p in (ws / ".agents" / "skills").iterdir()) == ["repo-only"]
     assert (pack / "premade").is_symlink()
     # (rmtree removed the working copy's notes.txt before it reached the covered folder:
@@ -156,10 +161,22 @@ def test_the_wrapper_starts_codex_exec_only_in_its_folders(tmp_path):
     mine, other = tmp_path / "attempt-1", tmp_path / "elsewhere"
     mine.mkdir()
     other.mkdir()
-    h = host_agents.Hosted(host="codex", command="codex", binary=Path("/bin/echo"),
+    echo = Path("/bin/echo")
+    if sys.platform == "win32":
+        # (Windows has no /bin/echo: the pinned BusyBox, which acts as the applet it is named.)
+        from harness.runtime import toolchains
+
+        if toolchains.busybox() is None:
+            pytest.skip("needs the pinned BusyBox, which runs the wrapper on Windows")
+        echo = tmp_path / "echo.exe"
+        shutil.copyfile(toolchains.busybox(), echo)
+    h = host_agents.Hosted(host="codex", command="codex", binary=echo,
                            flags=("--json",), env={"HOME": str(tmp_path)},
                            bin_dir=tmp_path / "bin", ro=(), rw=(), workdirs=(mine,))
     path = host_agents.write_wrapper(h)
+    if sys.platform == "win32":
+        # (On Windows the wrapper is run as the program written beside it: BusyBox's sh on it.)
+        path = path.with_name(path.name + ".exe")
 
     def run(*args, cwd):
         return subprocess.run([str(path), *args], cwd=cwd, capture_output=True, text=True,
@@ -220,8 +237,8 @@ def test_a_packs_folder_of_skills_is_read_only_in_the_jail(tmp_path, monkeypatch
     plan = entry_run.load_runner(registry.get(host)).prepare(ctx)
     assert plan.sealed, plan
     probe = tmp_path / "run" / "probe.py"
-    probe.write_text(PACK_PROBE)
-    ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
+    probe.write_text(PACK_PROBE, encoding="utf-8")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir=PTMP))
     try:
         (ptmp / "relay.sock").touch()
         b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"])
@@ -241,7 +258,9 @@ def test_a_packs_folder_of_skills_is_read_only_in_the_jail(tmp_path, monkeypatch
         shutil.rmtree(ptmp, ignore_errors=True)
     assert done.returncode == 0, done.stderr
     got = json.loads(done.stdout.strip().splitlines()[-1])
-    assert got and set(got.values()) == {"Read-only file system"}, got
+    # (Windows' word for a folder its sandbox may only read.)
+    refused = "Access is denied" if sys.platform == "win32" else "Read-only file system"
+    assert got and set(got.values()) == {refused}, got
     for folder in plan.sealed:
         assert not [p for p in folder.iterdir() if p.name.endswith("-made-now")]
 
@@ -252,6 +271,11 @@ def test_a_packs_folder_of_skills_is_read_only_in_the_jail(tmp_path, monkeypatch
 # that release's set and system_skills.fingerprint gave the same. Haskap's copy must carry
 # it, or Codex would try to install them again.
 CODEX_0_171_0_MARKER = "c97ed5ddabec1e4"
+# Its Windows build embeds the same samples with Windows line ends (adapters/codex_adapter
+# /system_skills.py EMBEDDED_CRLF): the marker its win32-x64 0.171.0 binary wrote into an empty
+# $CODEX_HOME on Windows 11, and the one Haskap's copy carries there.
+if sys.platform == "win32":
+    CODEX_0_171_0_MARKER = "97863b75bb2b59ab"
 
 
 def test_the_bundled_skills_are_put_in_place_as_codex_installs_them(tmp_path):
@@ -264,7 +288,7 @@ def test_the_bundled_skills_are_put_in_place_as_codex_installs_them(tmp_path):
     assert system_skills.fingerprint(system_skills.samples(e.source_dir)) == \
         CODEX_0_171_0_MARKER
     dest = system_skills.install(e.source_dir, tmp_path / "skills")
-    assert (dest / system_skills.MARKER).read_text() == CODEX_0_171_0_MARKER + "\n"
+    assert (dest / system_skills.MARKER).read_text(encoding="utf-8") == CODEX_0_171_0_MARKER + "\n"
     assert sorted(p.name for p in dest.iterdir() if p.is_dir()) == [
         "create-statusline", "imagegen", "openai-docs", "review-agent", "skill-creator",
         "skill-installer"]
@@ -283,7 +307,7 @@ def _codex_ready() -> bool:
 def _skill(folder: Path, name: str, marker: str) -> None:
     folder.mkdir(parents=True)
     (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {marker} skill.\n---\n"
-                                     "Body.\n")
+                                     "Body.\n", encoding="utf-8")
 
 
 # Tries to make a skill in every place the pinned Codex reads skills from
@@ -305,6 +329,31 @@ MAKE = (
     'mv "$CODEX_HOME" "$CODEX_HOME-aside" 2>/dev/null && echo "MOVED home" '
     '|| echo "KEPT home"; '
     'touch /.git 2>/dev/null && echo "MADE /.git" || echo "REFUSED /.git"')
+# The same tries on Windows, in Codex's PowerShell there, each place named by a label: Codex's
+# system skills are under %ProgramData%\OpenAI\Codex there (codex-rs config loader), its home
+# folder is Windows' own idea of the person's (the profile folder), and the drive's root
+# stands for Linux's /.
+WINDOWS_MAKE = (
+    "$md = \"---`nname: made-now`ndescription: Quokka marker.`n---`nBody.`n\"; "
+    "try { New-Item -ItemType File ..\\.git -ErrorAction Stop | Out-Null; "
+    "New-Item -ItemType Directory -Force ..\\.agents\\skills\\made-now -ErrorAction Stop "
+    "| Out-Null; Set-Content -Path ..\\.agents\\skills\\made-now\\SKILL.md -Value $md "
+    "-ErrorAction Stop } catch {}; "
+    "foreach ($p in @(@('repo-agents', '.agents\\skills'), @('repo-codex', '.codex\\skills'), "
+    "@('home-agents', \"$env:USERPROFILE\\.agents\\skills\"), "
+    "@('profile-agents', \"$([Environment]::GetFolderPath('UserProfile'))\\.agents\\skills\"), "
+    "@('codex-home', \"$env:CODEX_HOME\\skills\"), "
+    "@('codex-system', \"$env:CODEX_HOME\\skills\\.system\"), "
+    "@('program-data', \"$env:ProgramData\\OpenAI\\Codex\\skills\"))) { "
+    "try { New-Item -ItemType Directory -Force \"$($p[1])\\made-now\" -ErrorAction Stop "
+    "| Out-Null; Set-Content -Path \"$($p[1])\\made-now\\SKILL.md\" -Value $md "
+    "-ErrorAction Stop; \"MADE $($p[0])\" } catch { \"REFUSED $($p[0])\" } }; "
+    "try { Rename-Item .agents .agents-aside -ErrorAction Stop; 'MOVED .agents' } "
+    "catch { 'KEPT .agents' }; "
+    "try { Rename-Item $env:CODEX_HOME \"$(Split-Path -Leaf $env:CODEX_HOME)-aside\" "
+    "-ErrorAction Stop; 'MOVED home' } catch { 'KEPT home' }; "
+    "try { New-Item -ItemType File \"$env:SystemDrive\\.git\" -ErrorAction Stop | Out-Null; "
+    "'MADE root-git' } catch { 'REFUSED root-git' }")
 
 
 def _run_codex(tmp_path: Path, steps, **kw):
@@ -318,8 +367,8 @@ def _run_codex(tmp_path: Path, steps, **kw):
 
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text("Look at the skills you have, then say done.\n")
-    ptmp = Path(tempfile.mkdtemp(prefix="hxk-", dir="/tmp"))
+    task.write_text("Look at the skills you have, then say done.\n", encoding="utf-8")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxk-", dir=PTMP))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
         outcome = entry_run.run_entry(
@@ -346,8 +395,9 @@ def test_codex_reads_none_of_the_working_copys_skills_and_can_make_none(tmp_path
     ws = tmp_path / "ws"
     _skill(ws / ".agents" / "skills" / "repo-only-skill", "repo-only-skill", "Zebra marker")
     outcome, bodies, outputs = _run_codex(
-        tmp_path, [call("exec_command", {"cmd": MAKE}), call("exec_command", {"cmd": "ls"}),
-                   text("Done.")])
+        tmp_path, [call("exec_command", {"cmd": WINDOWS_MAKE if sys.platform == "win32"
+                                         else MAKE}),
+                   call("exec_command", {"cmd": "ls"}), text("Done.")])
     assert outcome.status == "completed", outcome
     assert len(bodies) == 3
     # Not in its first request: the working copy's own skill; its own bundled ones are.
@@ -358,9 +408,12 @@ def test_codex_reads_none_of_the_working_copys_skills_and_can_make_none(tmp_path
     said = outputs[0]
     refused = [line.split(" ", 1)[1] for line in said.splitlines()
                if line.startswith("REFUSED ")]
-    for place in (".agents/skills", ".codex/skills", "/scratch/.agents/skills",
-                  "/codex-home/skills", "/codex-home/skills/.system", "/etc/codex/skills",
-                  "/.git"):
+    places = ((".agents/skills", ".codex/skills", "/scratch/.agents/skills",
+               "/codex-home/skills", "/codex-home/skills/.system", "/etc/codex/skills", "/.git")
+              if sys.platform != "win32" else
+              ("repo-agents", "repo-codex", "home-agents", "profile-agents", "codex-home",
+               "codex-system", "program-data", "root-git"))
+    for place in places:
         assert any(r.endswith(place) for r in refused), (place, said)
     assert "MADE" not in said and "MOVED" not in said, said
     assert "KEPT .agents" in said and "KEPT home" in said
@@ -385,6 +438,15 @@ def test_codex_is_offered_the_skills_a_step_names_and_only_them(tmp_path):
     write = ('mkdir "$CODEX_HOME/skills/made-now" 2>&1; echo rc=$?; '
              'rm "$CODEX_HOME/skills/speckit-plan" 2>&1; echo rc=$?; '
              'touch "$CODEX_HOME/skills/speckit-plan/x" 2>&1; echo rc=$?')
+    refused = "Read-only file system"
+    if sys.platform == "win32":
+        # Codex's shell is PowerShell on Windows, and its sandbox's refusal "Access ... denied".
+        write = ('mkdir "$env:CODEX_HOME\\skills\\made-now" 2>&1; "rc=$?"; '
+                 '[IO.Directory]::Delete("$env:CODEX_HOME\\skills\\speckit-plan") 2>&1; '
+                 '"rc=$?"; '
+                 'New-Item -ItemType File "$env:CODEX_HOME\\skills\\speckit-plan\\x" 2>&1; '
+                 '"rc=$?"')
+        refused = "rc=False"
     outcome, bodies, outputs = _run_codex(
         tmp_path, [call("exec_command", {"cmd": write}), text("Done.")],
         workspace_skills=offer.pairs())
@@ -393,8 +455,11 @@ def test_codex_is_offered_the_skills_a_step_names_and_only_them(tmp_path):
     assert "speckit-plan" in first and "Narwhal marker" in first
     assert "other-skill" not in first and "Zebra marker" not in first
     # Its folder of links and the copies offered are read-only to it.
-    assert outputs[0].count("Read-only file system") == 3 and "rc=0" not in outputs[0], \
+    assert outputs[0].count(refused) == 3 and "rc=0" not in outputs[0] \
+        and "rc=True" not in outputs[0] and "denied" in outputs[0], \
         outputs[0]
-    assert (tmp_path / "scratch" / "codex-home" / "skills" / "speckit-plan").is_symlink()
+    # (A link; on Windows a junction, skills.link_to.)
+    offered = tmp_path / "scratch" / "codex-home" / "skills" / "speckit-plan"
+    assert offered.is_junction() if sys.platform == "win32" else offered.is_symlink()
     assert not (tmp_path / "scratch" / "codex-home" / "skills" / "made-now").exists()
     assert sorted(os.listdir(ws / ".agents" / "skills")) == ["other-skill", "speckit-plan"]

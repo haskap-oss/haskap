@@ -134,11 +134,14 @@ def step_needs(m, inf: dict | None = None, connection: str = "") -> dict:
 
 
 def _exception(m, connection: str) -> str:
+    from harness.entries import support
     from harness.host import modifiers
 
+    # An entry whose adapter does not run it on a machine at all (compute.machine) says so first:
+    # adapter_refusal leaves that declared category out, as it is no gap of a connection.
+    if why := support.compute_refusal(m, "machine"):
+        return why
     if connection:
-        from harness.entries import support
-
         try:
             return support.adapter_refusal(m, connection, "machine")
         except ValueError:

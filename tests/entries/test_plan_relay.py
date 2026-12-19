@@ -146,7 +146,11 @@ def _manifest(toolchain: str, chatgpt: str = "native") -> entry_manifest.EntryMa
     return entry_manifest.EntryManifest.model_validate(doc)
 
 
-def test_the_native_route_is_only_for_the_plans_own_client():
+def test_the_native_route_is_only_for_the_plans_own_client(monkeypatch):
+    from harness.entries import install
+
+    # (mini-swe-agent runs on Linux: on it, the plan's client is what decides.)
+    monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     assert support.refusal(_manifest("codex"), "chatgpt_sub") == ""
     why = support.refusal(_manifest("kimi_code"), "chatgpt_sub")
     assert "not a ChatGPT plan's own client" in why

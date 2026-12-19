@@ -26,7 +26,7 @@ def test_a_reaped_process_s_pid_and_its_tree_are_left_alone(monkeypatch):
     monkeypatch.setattr(switchgate, "_children", lambda: {proc.pid: [stranger_child]})
     killed: list[int] = []
     monkeypatch.setattr(os, "kill", lambda pid, sig: killed.append(pid))
-    monkeypatch.setattr(os, "killpg", lambda pgid, sig: None)
+    monkeypatch.setattr(os, "killpg", lambda pgid, sig: None, raising=False)   # none on Windows
     assert switchgate.kill_tree(proc, wait=0.1) == []
     assert killed == []
 

@@ -16,7 +16,7 @@ from harness.ui import host_runs
 def _young_run(tmp_path, run_id="host-20261123-111106-ed783e"):
     folder = tmp_path / run_id
     (folder / "host").mkdir(parents=True)
-    (folder / "host" / "run.json").write_text(json.dumps({"goal": "g", "started": "2026-11-23"}))
+    (folder / "host" / "run.json").write_text(json.dumps({"goal": "g", "started": "2026-11-23"}), encoding="utf-8")
     return folder
 
 
@@ -34,7 +34,7 @@ def test_a_run_whose_process_lives_is_starting_then_interrupted_when_it_is_gone(
 
 def test_a_run_with_a_status_is_never_called_starting(tmp_path, monkeypatch):
     folder = _young_run(tmp_path)
-    (folder / "host" / "status.json").write_text(json.dumps({"status": "ended", "outcome": "x"}))
+    (folder / "host" / "status.json").write_text(json.dumps({"status": "ended", "outcome": "x"}), encoding="utf-8")
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
     try:
         monkeypatch.setitem(host_runs._PROCS, folder.name, (proc, "start"))

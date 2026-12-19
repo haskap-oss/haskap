@@ -35,8 +35,11 @@ def mine():
 # leader of its own session) proves nothing about that session; a seed entry counts only with
 # its own start time.
 def test_a_session_is_gathered_only_when_the_root_led_its_own(mine):
+    # (On Windows a virtual environment's python.exe starts the real interpreter as its child:
+    # the kid is started as the interpreter itself, so it has no child of its own.)
+    python = "sys._base_executable" if sys.platform == "win32" else "sys.executable"
     code = ("import subprocess, sys, time\n"
-            "k = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
+            f"k = subprocess.Popen([{python}, '-c', 'import time; time.sleep(300)'])\n"
             "print(k.pid, flush=True)\ntime.sleep(300)\n")
     leader = subprocess.Popen([sys.executable, "-c", code], start_new_session=True,
                               stdout=subprocess.PIPE, text=True)

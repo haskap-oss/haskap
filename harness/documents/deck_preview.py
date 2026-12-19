@@ -33,7 +33,6 @@ import json
 import math
 import os
 import posixpath
-import resource
 import signal
 import struct
 import sys
@@ -74,6 +73,12 @@ class Refused(Exception):
 # Lowers this process's limits ([cpu seconds, memory MB, largest file MB]); no core files and
 # no new processes.
 def _limit(limits) -> None:
+    if sys.platform == "win32":
+        # Windows has no rlimits: a jail's job object holds its memory and processes
+        # (windows_sandbox.Limits); CPU time and file size are not limited there.
+        return
+    import resource
+
     try:
         cpu, mem, fsize = (int(x) for x in limits)
     except (TypeError, ValueError):

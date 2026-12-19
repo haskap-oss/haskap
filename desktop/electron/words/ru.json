@@ -164,7 +164,6 @@
  "First start": "Первый запуск",
  "Startup output": "Вывод запуска",
  "First start may download runtime dependencies and tools. An internet connection is required for those downloads.": "При первом запуске могут скачиваться зависимости среды выполнения и инструменты. Для этих загрузок нужно подключение к интернету.",
- "Python downloads ↗": "Загрузки Python ↗",
  "No startup output yet. Output and errors will appear here when Haskap starts.": "Вывода запуска пока нет. Вывод и ошибки появятся здесь, когда Haskap запустится.",
  "Haskap checks your installation before stopping its backend. If the check fails, the app stays open and nothing is removed. For supported installations, removal runs here without a download or terminal; the app then closes and writes a removal receipt to your home folder.": "Haskap проверяет вашу установку, прежде чем остановить бэкенд. Если проверка не пройдена, приложение остаётся открытым и ничего не удаляется. Для поддерживаемых установок удаление идёт прямо здесь, без загрузок и терминала; затем приложение закрывается и записывает квитанцию об удалении в вашу домашнюю папку.",
  "Removes the application and its selected staged source copies. Your conversations, settings and credentials are kept.": "Удаляет приложение и выбранные подготовленные копии исходников. Ваши беседы, настройки и учётные данные сохраняются.",
@@ -266,5 +265,13 @@
  "Also install the Experiments: Crews and voice calls (about {size})": "Установить и экспериментальные функции: Crews и голосовые звонки (около {size})",
  "Working with people you trust, each on their own Haskap, and voice calls in a group chat. They are still being shaped. You can add them later in Settings, System.": "Работа с людьми, которым вы доверяете, каждый на своём Haskap, и голосовые звонки в групповом чате. Они ещё дорабатываются. Их можно добавить позже в «Настройках», «Система».",
  "Experiments: Crews and voice calls": "Экспериментальные функции: Crews и голосовые звонки",
- "An open-source software factory": "Фабрика программного обеспечения с открытым исходным кодом"
+ "An open-source software factory": "Фабрика программного обеспечения с открытым исходным кодом",
+ "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (версия 1809) или новее либо Windows 11. Права администратора не нужны.",
+ "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64 или ARM64 с Windows 11. Установите подходящий пакет Haskap.",
+ "Git": "Git",
+ "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). Каждый запуск работает в git-копии вашего проекта.",
+ "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "Агенты работают в собственной песочнице Windows (AppContainer внутри объекта задания), без Docker, WSL и виртуальной машины. Песочница проверяется при каждом запуске; если проверка не пройдена, команды агентов отключаются, а чат остаётся доступен.",
+ "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "В папках Haskap есть символы, которые командный сценарий не может безопасно передать, поэтому терминал для входа не был открыт.",
+ "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "В этой сборке Haskap нет встроенной среды выполнения Python для Windows. Для нативного Windows нужно упакованное приложение Haskap. Ничего не запущено.",
+ "The temporary folder name has characters a command script cannot carry safely.": "В имени временной папки есть символы, которые командный сценарий не может безопасно передать."
 }

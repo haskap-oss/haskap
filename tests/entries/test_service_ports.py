@@ -14,15 +14,14 @@ import socket
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import registry, way_out
 
 ADDRESS = "203.0.113.25"
 
 
 def _ask(gate: way_out.HostsGate, request: bytes) -> tuple[bytes, socket.socket]:
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(5)
-    s.connect(str(gate.path))
+    s = unix_client.connect(str(gate.path), 5)
     s.sendall(request)
     got = b""
     while b"\r\n\r\n" not in got:
@@ -234,6 +233,6 @@ def test_a_service_hosts_connections_are_recorded(gate, monkeypatch):
     _got, s = _ask(gate, f"CONNECT {ADDRESS}:993 HTTP/1.1\r\n\r\n".encode())
     s.close()
     here.close()
-    rows = [json.loads(x) for x in gate.record.read_text().splitlines()]
+    rows = [json.loads(x) for x in gate.record.read_text(encoding="utf-8").splitlines()]
     assert {(r["target"], r["allowed"], r.get("service")) for r in rows} >= {
         ("imap.example.org:dns", True, True), (f"{ADDRESS}:993", True, True)}

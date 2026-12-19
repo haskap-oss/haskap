@@ -49,7 +49,7 @@ import re
 import secrets
 from pathlib import Path
 
-from adapters._shared import agent_project, host_agents
+from adapters._shared import agent_project, host_agents, jail_path
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -380,6 +380,17 @@ def workflow_args(settings: dict, source: str, doc: dict, key: str) -> list[str]
             *(x for n, v in inputs.items() for x in ("-i", f"{n}={v}"))]
 
 
+# Returns: Its environment's Python (venv/bin/python; on Windows venv\Scripts\python.exe).
+# Errors: ValueError when its specify program is not in the installation.
+def _python(ctx) -> Path:
+    from harness.entries import install
+
+    venv = Path(ctx.install_dir) / "venv"
+    if not any((install.venv_bin(venv) / name).is_file() for name in ("specify", "specify.exe")):
+        raise ValueError("spec-kit's specify is not in its installation")
+    return install.venv_python(venv)
+
+
 class _Runner:
 
     # Returns: The launch of the entry point ``ctx`` runs (init, or its workflow engine).
@@ -396,9 +407,7 @@ class _Runner:
 
         integration = integration_of(ctx.inputs.get("task"))
         options, further = task_options(ctx.inputs.get("task"))
-        python = ctx.install_dir / "venv" / "bin" / "python"
-        if not (ctx.install_dir / "venv" / "bin" / "specify").is_file():
-            raise ValueError("spec-kit's specify is not in its installation")
+        python = _python(ctx)
         home = ctx.scratch / "home"
         home.mkdir(parents=True, exist_ok=True)
         # The person's GitHub, GitHub Enterprise and Bitbucket tokens for its catalogue
@@ -408,7 +417,7 @@ class _Runner:
                "TERM": "dumb", "NO_COLOR": "1", "COLUMNS": "120",
                "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
                "XDG_CACHE_HOME": str(ctx.scratch / "cache"),
-               "XDG_CONFIG_HOME": str(home / ".config"), "PATH": "/usr/bin:/bin"}
+               "XDG_CONFIG_HOME": str(home / ".config"), "PATH": jail_path.jail_path()}
         interpreter = install.interpreter_root(ctx.install_dir)
         ro = (ctx.install_dir, SHIM.parent, *((interpreter,) if interpreter else ()))
         argv = init_argv(python, integration, tuple(options))
@@ -435,9 +444,7 @@ class _Runner:
         task = ctx.inputs.get("task")
         if ctx.more:
             raise ValueError("spec-kit's workflow steps run on one connection")
-        python = ctx.install_dir / "venv" / "bin" / "python"
-        if not (ctx.install_dir / "venv" / "bin" / "specify").is_file():
-            raise ValueError("spec-kit's specify is not in its installation")
+        python = _python(ctx)
         settings = workflow_settings(task)
         options, further = task_options(task)
         ws = Path(ctx.workspace)
@@ -519,7 +526,9 @@ class _Runner:
             "XDG_CACHE_HOME": str(ctx.scratch / "cache"),
             "XDG_CONFIG_HOME": str(home / ".config"),
             # Its steps find their agents' CLIs first on its PATH: Haskap's wrappers.
-            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            # (On Windows each wrapper is <command>.exe there, and this PC's git, which its
+            # steps and extensions run, is on the jail's PATH after it.)
+            "PATH": jail_path.jail_path(bin_dir, git=True),
             # Its run's ID, so its state is found after it (its engine reads this variable).
             "SPECKIT_WORKFLOW_RUN_ID": run_id,
             # Every program it starts but its agents' wrappers without the grant's variables
@@ -528,7 +537,8 @@ class _Runner:
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
         }
         interpreter = install.interpreter_root(ctx.install_dir)
-        ro = [ctx.install_dir, SHIM.parent, shared, *((Path(task),) if task else ()),
+        ro = [ctx.install_dir, SHIM.parent, shared, *jail_path.git_folder(),
+              *((Path(task),) if task else ()),
               *((interpreter,) if interpreter else ()), *(p for h in inside for p in h.ro)]
         rw = [ws, Path(ctx.outputs_dir), ctx.scratch, *(p for h in inside for p in h.rw)]
         jails = tuple(host_agents.agent_jail(h, ctx.connection, rw=(ws,)) for h in apart)
@@ -547,6 +557,9 @@ class _Runner:
             # by Haskap: host_agents.offered_skills.)
             offered_skills=host_agents.offered_skills(inside,
                                                       offered_dir if rendered else None),
+            # Its agents that run in this jail, whose manifests' Windows needs the jail is given
+            # (a hosted Copilot CLI's pipes by their names).
+            hosted=host_agents.in_jail(inside),
             login_shell=next((h.login_shell for h in inside if h.login_shell), None),
             agent_jails=jails, meter_bound=bound,
             model_names=names, gemini_client=any(h.gemini_client for h in hosted),

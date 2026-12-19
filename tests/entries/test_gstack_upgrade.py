@@ -26,11 +26,12 @@ gstack_bun_archive_sha256() {{
       darwin-x64) echo {} ;;
       linux-x64) echo {} ;;
       linux-aarch64) echo {} ;;
+      windows-x64) echo {} ;;
       *) return 1 ;;
     esac ;;
   esac
 }}
-""".format("a" * 64, "b" * 64, "c" * 64, "d" * 64)
+""".format("a" * 64, "b" * 64, "c" * 64, "d" * 64, "f" * 64)
 LOCK = """{
   "packages": {
     "playwright-core": ["playwright-core@1.65.2", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-AAAA"],
@@ -89,10 +90,15 @@ def test_the_plan_takes_what_the_release_changes(tmp_path, net):
     rel = p["install.release"]["linux-x64"]
     assert rel["url"].endswith("/bun-v1.4.5/bun-linux-x64.zip") and rel["sha256"] == "c" * 64
     assert p["install.release"]["darwin-arm64"]["sha256"] == "a" * 64
+    assert p["install.release"]["windows-x64"]["url"].endswith("/bun-v1.4.5/bun-windows-x64.zip")
+    assert p["install.release"]["windows-x64"]["sha256"] == "f" * 64
     here = install.platform_key()
     tos = [f["to"] for f in p["install.extra"][here]]
-    assert "browsers/chromium-1255" in tos and "browsers/chromium_headless_shell-1255" in tos
-    assert all("159.0.8154.6" in u for u in net) and len(net) == 2
+    # (Windows pins Chrome Headless Shell alone: the full Chrome does not start in its jail.)
+    full = here != "windows-x64"
+    assert ("browsers/chromium-1255" in tos) == full
+    assert "browsers/chromium_headless_shell-1255" in tos
+    assert all("159.0.8154.6" in u for u in net) and len(net) == 1 + full
     names = {s["name"]: s for s in p["pack.skills"]}
     assert names["ci-audit"]["risk"] == "R3" and "v1.111.1.0" in names["ci-audit"]["note"]
     assert "retro" not in names and "office-hours" in names

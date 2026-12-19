@@ -31,6 +31,22 @@ import sys
 RAN = (0, 1)
 
 
+# How bandit-baseline is started: as its module; on Windows with its one call of the program
+#   "bandit" made as `python -m bandit`, since Windows starts only a program file by name (the
+#   shell script written beside it elsewhere is not one).
+BASELINE = (["-c", ("import subprocess, sys\n"
+             "real = subprocess.check_output\n"
+             "def run(cmd, *a, **k):\n"
+             "    if cmd and cmd[0] == 'bandit':\n"
+             "        cmd = [sys.executable, '-m', 'bandit', *cmd[1:]]\n"
+             "    return real(cmd, *a, **k)\n"
+             "subprocess.check_output = run\n"
+             "sys.argv[0] = 'bandit-baseline'\n"
+             "from bandit.cli.baseline import main\n"
+             "sys.exit(main())\n")]
+            if sys.platform == "win32" else ["-m", "bandit.cli.baseline"])
+
+
 def _git(git: str, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run([git, *args], check=False, capture_output=True, text=True)
 
@@ -70,7 +86,18 @@ def main(argv: list[str]) -> int:
                   file=sys.stderr)
             return 2
     shutil.rmtree(dest, ignore_errors=True)
-    cloned = _git(git, "clone", "--quiet", "--no-hardlinks", ws, dest)
+    if sys.platform == "win32":
+        # Git for Windows lists a local repository's refs through git-upload-pack, which it
+        # starts with its own MSYS sh, and MSYS does not run in Windows' sandbox: the commits
+        # are carried in a bundle instead, which git reads and writes itself.
+        bundle = dest + ".bundle"
+        cloned = _git(git, "-C", ws, "bundle", "create", bundle, "--all")
+        if cloned.returncode == 0:
+            cloned = _git(git, "clone", "--quiet", bundle, dest)
+        if os.path.exists(bundle):
+            os.remove(bundle)
+    else:
+        cloned = _git(git, "clone", "--quiet", "--no-hardlinks", ws, dest)
     if cloned.returncode != 0:
         print(f"the working copy could not be cloned: {cloned.stderr.strip()}", file=sys.stderr)
         return 2
@@ -85,7 +112,7 @@ def main(argv: list[str]) -> int:
     status = None
     for fmt, path in reports:
         result = os.path.join(dest, f"bandit_baseline_result.{fmt}")
-        code = subprocess.run([got["python"], "-m", "bandit.cli.baseline", *args, "-f", fmt],
+        code = subprocess.run([got["python"], *BASELINE, *args, "-f", fmt],
                               cwd=dest, env=env, check=False).returncode
         if os.path.isfile(result):
             shutil.move(result, path)

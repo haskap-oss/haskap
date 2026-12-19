@@ -8,7 +8,7 @@
 # unmodified.
 #
 # Imported whole (scripts/upstream_import.py, 2026-11-20): every plugin and the licence. All
-# 97 of its skills are offered. The two SKILL.md files under code-improver/tests/fixtures
+# 97 of its skills are offered on Linux and macOS, and 93 on Windows x64 (below). The two SKILL.md files under code-improver/tests/fixtures
 # (review-pr, panel-review) are kept but not offered: they are fixtures of code-improver's own
 # tests, not skills of the pack.
 # The tools its skills run are installed with it (install.method release), each the project's
@@ -27,6 +27,23 @@
 # (GPL-2.0), built here with OCaml 5.5.2 (LGPL-2.1 with the OCaml linking exception), itself built
 # from its source on the pinned Zig (install.builds); ProVerif's GTK simulator (proverif_interact)
 # is not built, as it needs GTK's libraries.
+# On Windows x64 each is that project's own Windows build of the same release (install.release
+# and install.extra windows-x64), by the same kind of checksum, with these differences: Rust's
+# windows-gnu toolchain with its own MinGW linker; LLVM 23.1.5 as llvm-mingw 20261104 builds it
+# (Apache-2.0 WITH LLVM-exception; its scripts ISC; the mingw-w64 headers and runtime under their
+# own permissive licences), whose Clang links against the free mingw-w64 C runtime and carries
+# libFuzzer, AddressSanitizer and UBSan, where LLVM's own Windows build targets Microsoft's C
+# library and SDK, which are not open source; GNU Make 4.4.1 as llvm-mingw builds it
+# (mingw32-make, given as `make`); Ruby 3.4.5 from RubyInstaller 3.4.5-1's 7z archive
+# (BSD-3-Clause for its own parts), unpacked by the pinned 7-Zip, never run; ProVerif 2.05's own
+# Windows build (proverif.exe, proveriftotex.exe); and busybox-w32 (GPL-2.0-only), Haskap's own
+# pin, as `bash` and `sh` for its skills' shell scripts. Not on Windows: Valgrind (no Windows
+# build: constant-time-testing's Timecop step), AFL++ (no Windows build) and the container
+# daemon (sandbox.platform_needs), so aflpp, atheris (whose own builds are Linux's and macOS'),
+# ossfuzz (Docker images) and ruzzy (Linux only, as its README says) are offered on Linux and
+# macOS only (PackSkill.platforms); devcontainer-setup, trailmark and codeql say their container
+# steps are not there. Once this PC's Linux VM is set up (harness.machines.windows_vm), the pack
+# runs in it on Windows instead, as on Linux: its container daemon and all its skills.
 # What a skill fetches when it runs (PyPI packages through uv, crates, npm and Go modules,
 # Maven Central, Solidity compilers, Semgrep's rule registry, Lean's Mathlib cache, a target
 # app's Firebase endpoints) comes through the public-web way out (network.web), each
@@ -37,14 +54,15 @@
 #   is the catalog's CodeQL entry, in the non-free area (adapters/codeql_adapter), not part of
 #   this pack (main never needs non-free).
 # * AFL++ on macOS: its source builds run in a Linux sandbox; AFL++ itself supports macOS
-#   poorly (no LLVM build of the pack's for Intel Macs, no persistent-mode shared memory).
+#   poorly (no LLVM build of the pack's for Intel Macs, no persistent-mode shared memory). On
+#   Windows: AFL++ publishes nothing for Windows.
 # Docker and kind (atheris', OSS-Fuzz's, devcontainer-setup's, CodeQL's and Trailmark's container
 # steps) run on a real container daemon (sandbox.needs container-daemon, harness.runtime
 # .podman_engine): the pinned rootless Podman in a sandbox of its own outside the run's jail,
 # reached over the Docker socket bound into it, with the pinned Docker CLI and kind (on Podman's
 # provider) on its host's PATH; its image pulls and its containers reach only the run's way out,
 # each connection recorded. On a machine the same daemon runs there, in its own sandbox
-# (harness.entries.remote). Linux only.
+# (harness.entries.remote). Linux only (rootless Podman is Linux's).
 # * Burp Suite: PortSwigger's own program, not open source and not in the catalog. Its
 #   burpsuite-project-parser skill is offered as it ships and says so when Burp is not there.
 # * second-opinion's Antigravity: its host reports that review as skipped. Its plugins' slash
@@ -106,7 +124,17 @@ install:
       unpack: tar.gz
       to: uv
       strip: 1
+    # Windows x64: uv's own Windows zip (uv.exe and uvx.exe at its top), by the sha256 its
+    # release publishes beside it (equal to GitHub's digest of the asset).
+    windows-x64:
+      url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-pc-windows-msvc.zip
+      sha256: 75d05de6762778c31ee183398de7dd15093fad0ed90b1f236d8205ea5ec00c90
+      size: 18043715
+      unpack: zip
+      to: uv
   program: uv/uv
+  programs:
+    windows-x64: uv/uv.exe
   # AFL++ built from its pinned source on Linux, in a sandbox of its own with no network
   # (harness.entries.source_build), on this pack's own pinned LLVM 23.1.5 (AFL++'s LLVM mode,
   # afl-clang-fast and afl-clang-lto, is built against it and compiles with its Clang) and
@@ -706,6 +734,121 @@ install:
         sha256: c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b
         unpack: zip
         to: ninja
+    # Windows x64: each tool's own Windows build of the same release, by the same kind of
+    # checksum (checked 2026-12-17), each program named as on Linux with .exe; what has none is
+    # named in this file's header.
+    windows-x64:
+      # Rust 1.99.1's windows-gnu toolchain, with rust-mingw, its own MinGW linker, so a crate
+      # builds with no Visual Studio (as Godogen pins it): by the sha256 in
+      # channel-rust-1.99.1.toml.
+      - {url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-pc-windows-gnu.tar.xz,
+         sha256: a48f186defb3d57538b34e14a24a94f6e29906f191630b627dcb091198bae438, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-pc-windows-gnu.tar.xz,
+         sha256: b17e3bc962ff24b3bc47a750d838defed85b280746250e3a3ad029e6c1a29dd7, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-pc-windows-gnu.tar.xz,
+         sha256: e4b9107e9f655d37200c884294e74930829f236a3e81982fc678e9fc56ae9a6b, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-x86_64-pc-windows-gnu.tar.xz,
+         sha256: a578f900285f6537d4332608e51c9591e2aa6a82da7ed0d079d2ee9530cd3f01, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-x86_64-pc-windows-gnu.tar.xz,
+         sha256: 36c0066126ea9462412dd52deac1c603e645812a8b251fb255beec61a31000ef, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/rust-mingw-1.99.1-x86_64-pc-windows-gnu.tar.xz,
+         sha256: 1dca8e0d253565dbf21296eabc3e8d6e06e607e92c59dc00e3ecff902fe3d5ae, unpack: tar.xz, to: rust, strip: 2}
+      # Go 1.27.4: go.dev/dl's sha256.
+      - {url: https://go.dev/dl/go1.27.4.windows-amd64.zip,
+         sha256: 178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e,
+         size: 79077744, unpack: zip, to: go, strip: 1}
+      # Temurin JDK 25.0.5.1+2: Adoptium's sha256 (its .sha256.txt beside the zip).
+      - {url: "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_windows_hotspot_25.0.5.1_2.zip",
+         sha256: 849d380ab0a64d9098e7d3a2de28beb73841c3b255c8284f019ccd8748c5eb5b,
+         size: 141295462, unpack: zip, to: jdk, strip: 1}
+      # The .NET 9 SDK 9.0.319: Microsoft's sha512 checked (as Godogen pins it).
+      - {url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-win-x64.zip,
+         sha256: f5f64b89e984a55b8ae570b9e421adca749fe328757b210992ae026d4898466c,
+         size: 298314331, unpack: zip, to: dotnet}
+      # LLVM 23.1.5 as llvm-mingw 20261104 builds it for Windows (the release of Martin
+      # Storsjo's llvm-mingw, an LLVM developer's, whose build-llvm.sh pins llvmorg-23.1.5):
+      # Clang, LLD, LLDB, clang-tidy, clang-format, the llvm-* tools, with the mingw-w64
+      # headers and C runtime (UCRT), libc++, libFuzzer, AddressSanitizer and UBSan, so a
+      # program builds, links and runs with no Visual Studio (LLVM's own Windows build targets
+      # Microsoft's C library and SDK, which are not open source); and GNU Make 4.4.1, which it
+      # builds as mingw32-make. GitHub's sha256 of the release asset. Left out: its toolchains
+      # for other Windows machines (32-bit x86, ARMv7, ARM64) and the BusyBox its own wrapper
+      # scripts use.
+      - url: https://github.com/mstorsjo/llvm-mingw/releases/download/20261104/llvm-mingw-20261104-ucrt-x86_64.zip
+        sha256: 552191b5754c49a5a20723276a6fc56541ea1922c4c50b7b669022333fc1b40f
+        size: 191037046
+        unpack: zip
+        to: llvm
+        strip: 1
+        skip:
+          - "*/i686-w64-mingw32/*"
+          - "*/armv7-w64-mingw32/*"
+          - "*/aarch64-w64-mingw32/*"
+          - "*/bin/i686-w64-*"
+          - "*/bin/armv7-w64-*"
+          - "*/bin/aarch64-w64-*"
+          - "*/bin/arm64ec-w64-*"
+          - "*/busybox/*"
+      # Lean 4.36.0 with Lake: GitHub's sha256.
+      - {url: https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-windows.zip,
+         sha256: 5af5f955df6cfe37082d71c56c7d47fe620faa9f59e14b917b43976c08dc676b,
+         size: 889655772, unpack: zip, to: lean, strip: 1}
+      # Foundry 1.10.0 (forge.exe, cast.exe, anvil.exe, chisel.exe at its top): its .sha256
+      # beside the zip (equal to GitHub's digest).
+      - {url: https://github.com/foundry-rs/foundry/releases/download/v1.10.0/foundry_v1.10.0_win32_amd64.zip,
+         sha256: 7228dda08fdee1d1aa0210b171285f12734e19dbbbb23611c0669e97202e880b,
+         size: 127843801, unpack: zip, to: foundry}
+      # Echidna 2.4.0 (echidna.exe): GitHub's sha256.
+      - {url: https://github.com/crytic/echidna/releases/download/v2.4.0/echidna-2.4.0-x86_64-windows.zip,
+         sha256: 3e29e5031667dfddeb7554cd6945e30942e74e457e80d6b73266ec4ad427da75,
+         size: 23363912, unpack: zip, to: echidna}
+      # YARA-X 1.24.0 (yr.exe): GitHub's sha256.
+      - {url: https://github.com/VirusTotal/yara-x/releases/download/v1.24.0/yara-x-v1.24.0-x86_64-pc-windows-msvc.zip,
+         sha256: 8b68b49e051b2d2787a74df5588fcf65d41bd21b27689061fd16a80516cb9336,
+         size: 9102014, unpack: zip, to: yara-x}
+      # GitHub CLI 2.105.0 (bin/gh.exe): its gh_2.105.0_checksums.txt.
+      - {url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_windows_amd64.zip,
+         sha256: 8813a72c899900afaa10e3fec8fbc64b908c89dbfe837e95ed2fa500fc140627,
+         size: 15212614, unpack: zip, to: gh}
+      # Ruby 3.4.5: RubyInstaller 3.4.5-1's own archive (the Ruby its installer installs,
+      # BSD-3-Clause for RubyInstaller's parts), published for Windows only as a 7z archive,
+      # unpacked by the pinned 7-Zip in Windows' sandbox, never run; GitHub's sha256.
+      - {url: https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-3.4.5-1/rubyinstaller-3.4.5-1-x64.7z,
+         sha256: 61634b204f808deec191a6819e4c25c7b3005d84537b24c4fbe7c604aeece89f,
+         size: 16080999, unpack: 7z, to: ruby, strip: 1}
+      # Node.js 24.21.0: by its SHASUMS256.txt, without the launchers a host would run npm
+      # through by programs of their names (npm and npx are its own scripts, on node.exe).
+      - {url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip,
+         sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541,
+         size: 37618919, unpack: zip, to: node, strip: 1,
+         skip: ["*/*.ps1", "*/corepack*", "*/install_tools.bat", "*/nodevars.bat",
+                "*/node_modules/corepack/*", node-v24.21.0-win-x64/npm, node-v24.21.0-win-x64/npx,
+                node-v24.21.0-win-x64/npm.cmd, node-v24.21.0-win-x64/npx.cmd]}
+      # CMake 4.4.4 and Ninja 1.13.2: Haskap's own pins (config/toolchains.yaml).
+      - {url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-windows-x86_64.zip,
+         sha256: bace36e94b31c68ab6fa295f26dfa11219e0701cf7c94b0284a7d1cb13dac536,
+         unpack: zip, to: cmake, strip: 1}
+      - {url: https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip,
+         sha256: 07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65,
+         unpack: zip, to: ninja}
+      # ProVerif 2.05 (GPL-2.0; mermaid-to-proverif): its project's own Windows build
+      # (proverif.exe and proveriftotex.exe, which need only Windows' own libraries), by the
+      # sha256 of its archive as downloaded from its site on 2026-12-17 (it publishes none, as
+      # for its source above); its GTK simulator (proverif_interact) and 32-bit builds left out.
+      - url: https://bblanche.gitlabpages.inria.fr/proverif/proverifbin2.05.tar.gz
+        sha256: 7b402ce05343e8819c8f05b871105c06d96d5c86556035fa3db4ad24c0820a32
+        size: 14797875
+        unpack: tar.gz
+        to: proverif
+        strip: 1
+        only: [proverif2.05/proverif.exe, proverif2.05/proveriftotex.exe,
+               proverif2.05/cryptoverif.pvl, proverif2.05/LICENSE, proverif2.05/README]
+      # busybox-w32 (GPL-2.0-only), Haskap's own pin (config/toolchains.yaml busybox), as
+      # bash.exe: the POSIX shell its skills' shell scripts and `bash -c` lines run in (as
+      # Claude Code Game Studios'); also `sh`.
+      - {url: https://frippery.org/files/busybox/busybox-w64-FRP-6354-g5f09fb446.exe,
+         sha256: 95343c871869cc0ab57ecec26b2f9af0370eb9c954f7e5ddd017163e4e0d09a0,
+         size: 707072, unpack: file, to: shell/bash.exe}
   data:
     # Maven 3.9.16 (CodeQL's and the Java targets' builds): Apache's sha512 checked when pinned.
     - url: https://dlcdn.apache.org/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.tar.gz
@@ -805,7 +948,7 @@ pack:
       risk: R2
       note: >-
         It can build and try the dev container it writes on Haskap's container daemon (rootless
-        Podman, Linux only).
+        Podman, Linux only); on macOS and Windows it writes the dev container without trying it.
     - name: dimensional-analysis
       path: plugins/dimensional-analysis/skills/dimensional-analysis
       risk: R1
@@ -837,7 +980,8 @@ pack:
       path: plugins/modern-cpp/skills/modern-cpp
       risk: R1
       note: >-
-        Its GCC steps use this computer's GCC where it has one; Clang is installed.
+        Its GCC steps use this computer's GCC where it has one; Clang is installed (on Windows
+        llvm-mingw's, whose gcc and g++ are Clang under those names).
     - {name: modern-python, path: plugins/modern-python/skills/modern-python, risk: R1}
     - {name: mutation-testing, path: plugins/mutation-testing/skills/mutation-testing, risk: R0}
     - {name: open-sourcing, path: plugins/open-sourcing/skills/open-sourcing, risk: R1}
@@ -887,10 +1031,17 @@ pack:
       risk: R1
       note: >-
         AFL++ (built from its source on Linux), Clang and Rust run here; GCC is not given (Clang
-        builds every sanitizer).
+        builds every sanitizer). On Windows Clang is llvm-mingw's, with AddressSanitizer and
+        UBSan.
+    # Not on Windows (each offered on Linux and macOS, as before): AFL++ has no Windows build
+    # (WinAFL is another program); atheris publishes builds for Linux and macOS only and its
+    # own setup is Docker; OSS-Fuzz's helper builds and runs Docker images, and Haskap's
+    # container daemon is rootless Podman, which runs on Linux only; ruzzy supports Linux only
+    # (its README sends macOS and Windows to its Dockerfile).
     - name: aflpp
       path: plugins/testing-handbook-skills/skills/aflpp
       risk: R1
+      platforms: [linux-x64, linux-arm64, darwin-x64, darwin-arm64]
       note: >-
         AFL++ 5.03c is built from its pinned source on Linux (afl-fuzz, afl-clang-fast,
         afl-clang-lto, afl-cmin and the rest); its QEMU, Unicorn and Frida binary-only modes are
@@ -898,6 +1049,7 @@ pack:
     - name: atheris
       path: plugins/testing-handbook-skills/skills/atheris
       risk: R2
+      platforms: [linux-x64, linux-arm64, darwin-x64, darwin-arm64]
       note: >-
         Its Docker steps run on Haskap's container daemon (rootless Podman, Linux only); atheris
         itself installs with uv.
@@ -906,7 +1058,8 @@ pack:
       path: plugins/testing-handbook-skills/skills/constant-time-testing
       risk: R1
       note: >-
-        Valgrind is installed on Linux only: it publishes no build for current Macs.
+        Valgrind is installed on Linux only: it publishes no build for current Macs or for
+        Windows; dudect runs everywhere.
     - {name: coverage-analysis, path: plugins/testing-handbook-skills/skills/coverage-analysis, risk: R1}
     - name: fuzzing-dictionary
       path: plugins/testing-handbook-skills/skills/fuzzing-dictionary
@@ -924,11 +1077,15 @@ pack:
     - name: ossfuzz
       path: plugins/testing-handbook-skills/skills/ossfuzz
       risk: R2
+      platforms: [linux-x64, linux-arm64, darwin-x64, darwin-arm64]
       note: >-
         OSS-Fuzz's own helper builds its images on Haskap's container daemon (rootless Podman,
         Linux only, OSS-Fuzz's base images pulled through the run's way out); its build scripts
         and fuzzers also run here with Clang, make and Rust.
-    - {name: ruzzy, path: plugins/testing-handbook-skills/skills/ruzzy, risk: R1}
+    - name: ruzzy
+      path: plugins/testing-handbook-skills/skills/ruzzy
+      risk: R1
+      platforms: [linux-x64, linux-arm64, darwin-x64, darwin-arm64]
     - {name: testing-handbook-generator, path: plugins/testing-handbook-skills/skills/testing-handbook-generator, risk: R1}
     - {name: wycheproof, path: plugins/testing-handbook-skills/skills/wycheproof, risk: R1}
     - {name: audit-augmentation, path: plugins/trailmark/skills/audit-augmentation, risk: R1}
@@ -948,7 +1105,8 @@ pack:
       path: plugins/trailmark/skills/trailmark
       risk: R2
       note: >-
-        Its kind steps run on Haskap's container daemon (rootless Podman, Linux only).
+        Its kind steps run on Haskap's container daemon (rootless Podman, Linux only), not on
+        macOS or Windows.
     - {name: trailmark-finding-triage, path: plugins/trailmark/skills/trailmark-finding-triage, risk: R1}
     - {name: trailmark-review-gate, path: plugins/trailmark/skills/trailmark-review-gate, risk: R0}
     - {name: trailmark-structural, path: plugins/trailmark/skills/trailmark-structural, risk: R1}
@@ -961,8 +1119,6 @@ pack:
   # Its tools, by the command names its skills call them by: the same path on every computer
   # (pack.tools), or where it differs (pack.platform_tools).
   tools:
-    uv: uv/uv
-    uvx: uv/uvx
     cargo: rust/bin/cargo
     rustc: rust/bin/rustc
     rustdoc: rust/bin/rustdoc
@@ -974,12 +1130,8 @@ pack:
     gofmt: go/bin/gofmt
     dotnet: dotnet/dotnet
     mvn: maven/bin/mvn
-    node: node/bin/node
-    npm: node/bin/npm
-    npx: node/bin/npx
     ruby: ruby/bin/ruby
     gem: ruby/bin/gem
-    bundle: ruby/bin/bundle
     lean: lean/bin/lean
     lake: lean/bin/lake
     forge: foundry/forge
@@ -992,6 +1144,12 @@ pack:
     ninja: ninja/ninja
   platform_tools:
     linux-x64: &linux
+      uv: uv/uv
+      uvx: uv/uvx
+      node: node/bin/node
+      npm: node/bin/npm
+      npx: node/bin/npx
+      bundle: ruby/bin/bundle
       java: jdk/bin/java
       javac: jdk/bin/javac
       jar: jdk/bin/jar
@@ -1036,12 +1194,24 @@ pack:
       afl-persistent-config: aflplusplus/bin/afl-persistent-config
     linux-arm64: *linux
     darwin-x64:
+      uv: uv/uv
+      uvx: uv/uvx
+      node: node/bin/node
+      npm: node/bin/npm
+      npx: node/bin/npx
+      bundle: ruby/bin/bundle
       java: jdk/Contents/Home/bin/java
       javac: jdk/Contents/Home/bin/javac
       jar: jdk/Contents/Home/bin/jar
       cmake: cmake/CMake.app/Contents/bin/cmake
       ctest: cmake/CMake.app/Contents/bin/ctest
     darwin-arm64:
+      uv: uv/uv
+      uvx: uv/uvx
+      node: node/bin/node
+      npm: node/bin/npm
+      npx: node/bin/npx
+      bundle: ruby/bin/bundle
       java: jdk/Contents/Home/bin/java
       javac: jdk/Contents/Home/bin/javac
       jar: jdk/Contents/Home/bin/jar
@@ -1054,6 +1224,39 @@ pack:
       ld.lld: llvm/bin/ld.lld
       lldb: llvm/bin/lldb
       llvm-config: llvm/bin/llvm-config
+      llvm-symbolizer: llvm/bin/llvm-symbolizer
+      llvm-profdata: llvm/bin/llvm-profdata
+      llvm-cov: llvm/bin/llvm-cov
+      llvm-objdump: llvm/bin/llvm-objdump
+      llvm-ar: llvm/bin/llvm-ar
+    # Windows x64: each its .exe (install copies one named as the command where the program is
+    # named otherwise: make.exe of mingw32-make.exe, sh.exe of bash.exe); Node's npm and npx
+    # are its own scripts, on its node.exe; RubyGems' gem is a Ruby script, and Bundler's
+    # bundle its gem's own (RubyInstaller's bin/bundle is a batch file); mvn is Maven's own
+    # POSIX script, in BusyBox's sh (harness.entries.packs.windows_command).
+    windows-x64:
+      uv: uv/uv.exe
+      uvx: uv/uvx.exe
+      java: jdk/bin/java
+      javac: jdk/bin/javac
+      jar: jdk/bin/jar
+      cmake: cmake/bin/cmake
+      ctest: cmake/bin/ctest
+      node: node/node
+      npm: node/node_modules/npm/bin/npm-cli.js
+      npx: node/node_modules/npm/bin/npx-cli.js
+      bundle: ruby/lib/ruby/gems/3.4.0/gems/bundler-2.6.9/exe/bundle
+      make: llvm/bin/mingw32-make
+      bash: shell/bash
+      sh: shell/bash
+      proverif: proverif/proverif
+      proveriftotex: proverif/proveriftotex
+      clang: llvm/bin/clang
+      clang++: llvm/bin/clang++
+      clang-tidy: llvm/bin/clang-tidy
+      clang-format: llvm/bin/clang-format
+      ld.lld: llvm/bin/ld.lld
+      lldb: llvm/bin/lldb
       llvm-symbolizer: llvm/bin/llvm-symbolizer
       llvm-profdata: llvm/bin/llvm-profdata
       llvm-cov: llvm/bin/llvm-cov
@@ -1184,6 +1387,15 @@ sandbox:
   workspace: rw
   # A real container daemon for its Docker and kind steps (harness.runtime.podman_engine).
   needs: [container-daemon]
+  # On Windows natively, where Haskap runs no container daemon (its Podman is Linux's), its
+  # skills run without one: those whose purpose is containers are not offered there
+  # (pack.skills). Once this PC's Linux VM is set up, the whole pack runs there instead, as on
+  # Linux, with the daemon and every skill (harness.machines.windows_vm.reason reads the Linux
+  # needs named here).
+  platform_needs:
+    windows-x64: []
+    linux-x64: [container-daemon]
+    linux-arm64: [container-daemon]
 compute:
   local: true
   machine: true

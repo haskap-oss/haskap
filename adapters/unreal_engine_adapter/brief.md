@@ -10,7 +10,10 @@ The unreal-* skills are offered to you, with the person's own **Unreal Engine** 
 `$UNREAL_ENGINE_FOLDER` (read-only; its own `Engine/Saved`, `Engine/Intermediate` and
 `Engine/DerivedDataCache` writable where it has them). Its programs are on your PATH:
 `UnrealEditor-Cmd` and `UnrealEditor` (Engine/Binaries/Linux) and `RunUAT.sh`
-(Engine/Build/BatchFiles; where a skill says `RunUAT`, run `RunUAT.sh`).
+(Engine/Build/BatchFiles; where a skill says `RunUAT`, run `RunUAT.sh`). On Windows they are
+`UnrealEditor-Cmd.exe` and `UnrealEditor.exe` (Engine/Binaries/Win64) and `RunUAT.bat`, a
+batch file: run it as `cmd /c RunUAT.bat ...`, and build with `Engine\Build\BatchFiles\Build.bat`
+the same way.
 
 - If `UNREAL_ENGINE_FOLDER` is not set, the person has not named their engine's folder: write
   the C++ and the project files and say that building and checking need the folder named in the
@@ -19,8 +22,8 @@ The unreal-* skills are offered to you, with the person's own **Unreal Engine** 
   call under `timeout`: a first build of a project's C++ or a first cook can take a long time.
   Build the project's C++ with `RunUAT.sh BuildCookRun -build -noP4 ...` or the engine's
   `Engine/Build/BatchFiles/Linux/Build.sh`.
-- Package for **Linux** (`-platform=Linux`) unless the task names another platform and the
-  engine has its SDK.
+- Package for **Linux** (`-platform=Linux`; on Windows **Win64**, `-platform=Win64`) unless the
+  task names another platform and the engine has its SDK.
 - The engine and Epic's content are Epic's under its Unreal Engine EULA: never copy the
   engine's files into the project or the outputs, beyond what a packaged build carries.
 - Put packaged builds and the reports the task asks for in `{outputs}`; the project stays in

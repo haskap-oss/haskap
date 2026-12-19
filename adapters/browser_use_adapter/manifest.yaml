@@ -257,8 +257,9 @@ compute:
   local: true
   machine: true
   # No macOS Intel wheels: cryptography publishes macOS wheels for Apple
-  # silicon only.
-  platforms: [linux-x64, linux-arm64, darwin-arm64]
+  # silicon only. On Windows x64 its browser is the relay's Chrome Headless Shell in an
+  # AppContainer of its own (harness.runtime.browser_relay).
+  platforms: [linux-x64, linux-arm64, darwin-arm64, windows-x64]
   gpu: none
   memory_mb: 4096
 controls:

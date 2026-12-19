@@ -22,23 +22,42 @@ read its `SKILL.md` there and follow it when the runtime says to use asset-gen):
 
 It writes `CLAUDE.md` (`AGENTS.md` with `--agent codex`: godogen's runtime; follow it whichever
 agent you are) and `bevy.md` (the Bevy guide) here. Read both, then follow them for the task. Its
-warning about `.godogen_assets` is expected. When `$GODOGEN_ASSETS` is set, this run has
+warning about `.godogen_assets` is expected.
+<!-- not windows -->
+When `$GODOGEN_ASSETS` is set, this run has
 godogen_assets' local generators (below): record its checkout first, as godogen's
 setup.md says, in a copy of godogen (its source here is read-only), and publish from
 that copy instead:
 
     cp -r {source} /tmp/godogen && echo "$GODOGEN_ASSETS" > /tmp/godogen/.godogen_assets
     bash /tmp/godogen/publish.sh --engine bevy --agent claude --out .
+<!-- /not windows -->
 
 ## 2. What this sandbox has, and what it does not
 
+<!-- windows -->
+- **Your shell.** On this Windows computer `bash` on your PATH is a POSIX shell (BusyBox's),
+  with `timeout`, `mkdir -p`, `cp`, `rsync` and the rest godogen's commands use: run
+  publish.sh and every shell command of the guide in it (`bash -c '<command>'` from
+  PowerShell). Paths are written with `/` (`C:/...`), which every program here reads.
+<!-- /windows -->
+<!-- not windows -->
 - **Rust 1.99.1**: `cargo`, `rustc`, `rustfmt` (`cargo fmt`). Crates (Bevy and anything the
   game uses) download from crates.io at build time; the rest of the network is closed. Use
   only open-source crates. The ALSA, libudev, Wayland and xkbcommon files Bevy links against
   are installed with the toolchain and already found by its builds: change nothing about pkg-config or linking.
+<!-- /not windows -->
+<!-- windows -->
+- **Rust 1.99.1**: `cargo`, `rustc`, `rustfmt` (`cargo fmt`), its windows-gnu toolchain,
+  which links with its own MinGW linker (no Visual Studio is needed or here). Crates (Bevy
+  and anything the game uses) download from crates.io at build time; the rest of the network
+  is closed. Use only open-source crates. Bevy uses Windows' own libraries: change nothing
+  about linking.
+<!-- /windows -->
 - **Builds are slow here**: Cargo runs two compiler jobs at a time. Build once with
   `cargo build` and reuse it; prefer `cargo check` while iterating. Keep Bevy's default
   features.
+<!-- not windows -->
 - **Asset generation (godogen's asset-gen skill).** It is published with the runtime.
   Without `$GODOGEN_ASSETS` it runs here as upstream sets it up without a godogen_assets
   checkout: the paid APIs. With it (the person said yes to godogen_assets here),
@@ -65,6 +84,12 @@ that copy instead:
   `qwen-image info` lists no prequantized model, run its one-time quantization
   (image/setup.sh's last step, several minutes, kept for later runs):
   `"$GODOGEN_ASSETS/image/.venv/bin/python" "$GODOGEN_ASSETS/image/quantize.py"`.
+<!-- /not windows -->
+<!-- windows -->
+- **Asset generation (godogen's asset-gen skill).** It is published with the runtime and runs
+  here as upstream sets it up without a godogen_assets checkout: the paid APIs
+  (godogen_assets' local generators are Linux's alone).
+<!-- /windows -->
   Its Python (xai-sdk, google-genai, rembg, pymatting) is the `python3` on your PATH,
   rembg's model is already installed, and `ffmpeg`, `ffprobe`, `magick` and `tripo` are on your PATH. Gemini
   images, TTS and Lyria go through Haskap's Gemini route on the person's Gemini API key
@@ -72,10 +97,19 @@ that copy instead:
   3D their Tripo account (`TRIPO_API_KEY`), each connected on Godogen's page. Every call costs
   the person money: generate only what the task asks for, and if a key is missing, say which
   account to connect and make that asset in code.
+<!-- not windows -->
 - **A virtual display with software rendering** (Vulkan through llvmpipe). Use the guide's
   offscreen capture binary, and make the proof video as its Capture section says, encoding it
   with the `ffmpeg` on your PATH into `{outputs}/video.mp4`. Also save one frame of the game in
   action as `{outputs}/screenshot.png`.
+<!-- /not windows -->
+<!-- windows -->
+- **A desktop of its own** (never on the person's screen), with this computer's graphics
+  card, which Bevy draws with. Use the guide's offscreen capture binary, and make the proof
+  video as its Capture section says, encoding it with the `ffmpeg` on your PATH into
+  `{outputs}/video.mp4`. Also save one frame of the game in action as
+  `{outputs}/screenshot.png`.
+<!-- /windows -->
 - Nothing can answer a prompt: pass every answer as an option.
 - Keep the run small: a compact, working game beats an ambitious unfinished one.
 

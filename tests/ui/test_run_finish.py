@@ -271,8 +271,8 @@ def _second_round(w, g, argv, tmp_path):
     if follow.get("merge_base"):
         # (As `harness host run` lays it: the base merged in, the conflicts marked.)
         assert host_cli._merge_base_in(r.workspace, w.root, follow)
-        assert "<<<<<<<" in (r.workspace / "app.py").read_text()
-    task = json.loads((host_runs._ui_dir(g["state"], rid) / "workflow.json").read_text())
+        assert "<<<<<<<" in (r.workspace / "app.py").read_text(encoding="utf-8")
+    task = json.loads((host_runs._ui_dir(g["state"], rid) / "workflow.json").read_text(encoding="utf-8"))
     r.wf = _wf_revisable()
     r.wf["nodes"][0]["task"] = next(n["task"] for n in task["nodes"] if n["id"] == "code")
     r.settings = {k: v for k, v in SETTINGS.items() if k not in ("fail_to_pass", "protected")}
@@ -310,18 +310,18 @@ def test_a_failing_check_and_fix_it_push_to_the_same_pull_request(tmp_path, monk
     assert [c for c in g["fake"].calls if c[0] != "GET" and c[1] != "/graphql"] == posted
     argv = g["seen"][-1]
     assert argv[argv.index("host") + 1] == "run"
-    applied = json.loads((w.run_dir / "host" / "applied.json").read_text())
+    applied = json.loads((w.run_dir / "host" / "applied.json").read_text(encoding="utf-8"))
     assert argv[argv.index("--start-ref") + 1] == applied["commit"]
     follow = json.loads(argv[argv.index("--follow-up") + 1])
     assert follow["number"] == 1 and follow["branch"] == "haskap/host-test"
     assert follow["head_sha"] == final and follow["base_branch"] == "main"
-    task = (host_runs._ui_dir(g["state"], out["run_id"]) / "workflow.json").read_text()
+    task = (host_runs._ui_dir(g["state"], out["run_id"]) / "workflow.json").read_text(encoding="utf-8")
     assert "ci / lint" in task and "E501 line too long" in task and "From Haskap" in task
     assert _view(g, w.run_id)["finish"]["stage"] == "fixing"
     # The second round, approved: its fix goes to the same branch, the same pull request.
     r, _follow = _second_round(w, g, argv, tmp_path)
     started = host_runs._ui_dir(g["state"], r.run_id) / "started.json"
-    host_runs._write(started, {**json.loads(started.read_text()), "run_id": r.run_id,
+    host_runs._write(started, {**json.loads(started.read_text(encoding="utf-8")), "run_id": r.run_id,
                                "works_on": "project", "follow_up": follow})
     f = _view(g, r.run_id)["finish"]
     # Its Done card says it is the fix for #1, and what it fixes there.
@@ -357,7 +357,7 @@ def test_a_follow_up_never_overwrites_a_branch_that_moved(tmp_path, monkeypatch)
     other = tmp_path / "other"
     _git(tmp_path, "clone", "-q", str(g["bare"]), str(other))
     _git(other, "checkout", "-q", "haskap/host-test")
-    (other / "NOTES.md").write_text("mine\n")
+    (other / "NOTES.md").write_text("mine\n", encoding="utf-8")
     _git(other, "add", "NOTES.md")
     _git(other, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "mine")
     _git(other, "push", "-q", "origin", "haskap/host-test")
@@ -388,14 +388,14 @@ def test_a_review_asking_for_changes_and_a_merge_conflict(tmp_path, monkeypatch)
     assert f["pr"]["changes"]["url"].endswith("#review-9")
     code, out = run_finish.fix(g["state"], w.run_id)
     assert code == 202, out
-    task = (host_runs._ui_dir(g["state"], out["run_id"]) / "workflow.json").read_text()
+    task = (host_runs._ui_dir(g["state"], out["run_id"]) / "workflow.json").read_text(encoding="utf-8")
     assert "Please add a docstring to greet." in task and "@maria" in task
     # A merge conflict: main changed the same line meanwhile.
     w2, g2 = _waiting(tmp_path / "two", monkeypatch)
     _open(w2, g2)
     other = tmp_path / "two" / "other"
     _git(tmp_path, "clone", "-q", str(g2["bare"]), str(other))
-    (other / "app.py").write_text("def greet():\n    return 'howdy'\n")
+    (other / "app.py").write_text("def greet():\n    return 'howdy'\n", encoding="utf-8")
     _git(other, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qam", "howdy")
     _git(other, "push", "-q", "origin", "main")
     watch = run_finish.poll(g2["state"], w2.run_id, now=time.time())
@@ -403,7 +403,7 @@ def test_a_review_asking_for_changes_and_a_merge_conflict(tmp_path, monkeypatch)
     assert _view(g2, w2.run_id)["finish"]["stage"] == "conflict"
     code, out = run_finish.fix(g2["state"], w2.run_id)
     assert code == 202, out
-    task = (host_runs._ui_dir(g2["state"], out["run_id"]) / "workflow.json").read_text()
+    task = (host_runs._ui_dir(g2["state"], out["run_id"]) / "workflow.json").read_text(encoding="utf-8")
     assert "conflicts with main" in task and "conflict markers" in task
     argv = g2["seen"][-1]
     follow = json.loads(argv[argv.index("--follow-up") + 1])
@@ -435,7 +435,7 @@ def test_ask_for_changes_only_where_the_workflow_takes_it(tmp_path, monkeypatch)
     assert not host_runs.revisable(wf, tmp_path, "check") and not host_runs.revisable(wf, tmp_path, "")
     (tmp_path / "audit.jsonl").write_text("".join(
         json.dumps({"event": "host_step", "node": "approve", "node_type": "person",
-                    "outcome": "revise"}) + "\n" for _ in range(2)))
+                    "outcome": "revise"}) + "\n" for _ in range(2)), encoding="utf-8")
     assert not host_runs.revisable(wf, tmp_path, "approve")      # its two rounds used
 
 
@@ -506,9 +506,9 @@ def test_every_failed_check_and_the_comments_on_lines_reach_the_card(tmp_path, m
     assert _view(g, w.run_id)["finish"]["stage"] == "ready"
     code, out = run_finish.fix(g["state"], w.run_id)
     assert code == 202, out
-    task = (host_runs._ui_dir(g["state"], out["run_id"]) / "workflow.json").read_text()
+    task = (host_runs._ui_dir(g["state"], out["run_id"]) / "workflow.json").read_text(encoding="utf-8")
     assert "Rename greet to hello?" in task
-    started = json.loads((host_runs._ui_dir(g["state"], out["run_id"]) / "started.json").read_text())
+    started = json.loads((host_runs._ui_dir(g["state"], out["run_id"]) / "started.json").read_text(encoding="utf-8"))
     assert started["fixes"] == {"number": 1, "kind": "comments", "who": "maria", "n": 1}, started
 
 
@@ -574,8 +574,8 @@ def test_a_decision_before_a_step_is_go_on_and_the_last_one_is_the_finish():
 def _folder(tmp_path, rows, wf=None):
     d = tmp_path / "run"
     (d / "host").mkdir(parents=True)
-    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-    (d / "host" / "workflow.json").write_text(json.dumps(wf or {"nodes": [], "edges": []}))
+    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    (d / "host" / "workflow.json").write_text(json.dumps(wf or {"nodes": [], "edges": []}), encoding="utf-8")
     return d
 
 

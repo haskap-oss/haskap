@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def test_every_claude_code_haskap_starts_has_the_watchdog_on():
     assert cr.NO_FALLBACK[cr.WATCHDOG_ENV] == "1"
 
 
-# Reads the environment the turn's Claude Code process was started with from /proc.
+# Reads the environment the turn's Claude Code process was started with from /proc (Linux).
 def _launched_with(rt) -> dict:
     raw = Path(f"/proc/{rt.proc.pid}/environ").read_bytes().split(b"\0")
     return dict(x.decode(errors="replace").split("=", 1) for x in raw if b"=" in x)
@@ -75,11 +76,22 @@ def _stalled_turn(world, monkeypatch, fault: str, *, schema=None, watchdog: str 
 
     # Wraps ClaudeRuntime._event to capture the launched process's environment once.
     def spy(self, ev, st, out):
-        if "env" not in seen and self.proc is not None:
+        if "env" not in seen and self.proc is not None and sys.platform != "win32":
             seen["env"] = _launched_with(self)
         return orig(self, ev, st, out)
 
     monkeypatch.setattr(cr.ClaudeRuntime, "_event", spy)
+    if sys.platform == "win32":
+        # Windows has no /proc, and the process is the jail's launcher, which hands Claude Code
+        # the environment it is given (harness.runtime.windows_jail): that one is read.
+        orig_command = cr.ClaudeRuntime._command
+
+        def command(self, argv):
+            jailed, given = orig_command(self, argv)
+            seen.setdefault("env", dict(given))
+            return jailed, given
+
+        monkeypatch.setattr(cr.ClaudeRuntime, "_command", command)
     start = time.monotonic()
     out = rt.run_turn(sid, [{"type": "text", "text": "Do the task."}], output_schema=schema,
                       timeout=timeout)

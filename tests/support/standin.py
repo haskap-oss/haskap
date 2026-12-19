@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -33,16 +34,22 @@ def write_config(tmp: Path, *, modes: bool = False) -> Path:
     cfg = tmp / "cfg"
     cfg.mkdir()
     lines = []
-    for line in (ROOT / "config/pipeline.yaml").read_text().splitlines():
+
+    # A path as a YAML string: JSON's quoting is YAML's, so a Windows path's backslashes stay.
+    def q(p) -> str:
+        return json.dumps(str(p))
+
+    for line in (ROOT / "config/pipeline.yaml").read_text(encoding="utf-8").splitlines():
         key = line.split(":", 1)[0]
         if key == "runs_root":
-            line = f'runs_root: "{tmp / "runs"}"'
+            line = f"runs_root: {q(tmp / 'runs')}"
         elif key == "test_command":
-            line = f'test_command: "{sys.executable} -m pytest -q"'
+            # Split as a POSIX command line later: the interpreter named with "/" only.
+            line = f"test_command: {q(Path(sys.executable).as_posix() + ' -m pytest -q')}"
         lines.append(line)
-    lines += [f'copy_root: "{tmp / "copies"}"', f'archive_root: "{tmp / "archive"}"',
-              f'snapshot_root: "{tmp / "snapshots"}"', f'project_root: "{tmp / "projects"}"']
-    (cfg / "pipeline.yaml").write_text("\n".join(lines) + "\n")
+    lines += [f"copy_root: {q(tmp / 'copies')}", f"archive_root: {q(tmp / 'archive')}",
+              f"snapshot_root: {q(tmp / 'snapshots')}", f"project_root: {q(tmp / 'projects')}"]
+    (cfg / "pipeline.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
     if modes:
         shutil.copytree(ROOT / "config" / "modes", cfg / "modes")
     return cfg / "pipeline.yaml"
@@ -94,16 +101,16 @@ def seed_github(tmp: Path, *, empty: bool = False, webapp: bool | str = False) -
         return bare, f"file://{gh}"
     (seed / "src").mkdir()
     (seed / "src" / "paginate.py").write_text(
-        "def total_pages(items, per_page):\n    return len(items) // per_page\n")
-    (seed / "test_paginate.py").write_text("def test_nothing():\n    pass\n")
+        "def total_pages(items, per_page):\n    return len(items) // per_page\n", encoding="utf-8")
+    (seed / "test_paginate.py").write_text("def test_nothing():\n    pass\n", encoding="utf-8")
     if webapp == "build":
         from tests.support import webapp_fixture
 
         webapp_fixture.write(seed)
     elif webapp:
         (seed / "site").mkdir()
-        (seed / "site" / "index.html").write_text(COUNTER_HTML)
-        (seed / "site" / "app.js").write_text(COUNTER_JS)
+        (seed / "site" / "index.html").write_text(COUNTER_HTML, encoding="utf-8")
+        (seed / "site" / "app.js").write_text(COUNTER_JS, encoding="utf-8")
     git(seed, "add", "-A")
     git(seed, "commit", "-qm", "seed")
     git(seed, "push", "-q", "origin", "main")
@@ -366,4 +373,4 @@ def stop_runs(ui: dict, timeout: float = 20.0) -> None:
         try:
             proc.wait(timeout=timeout)
         except Exception:  # noqa: BLE001 - it did not stop in time
-            testroot.signal_child(proc, signal.SIGKILL)
+            testroot.signal_child(proc, testroot.KILL)

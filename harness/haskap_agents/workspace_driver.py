@@ -39,7 +39,23 @@ class Refused(Exception):
     pass
 
 
+# The mode a folder made here is given: 0700; none on Windows, where CPython (3.12.4 on) makes
+# a 0700 folder with a protected access list of its own, which a program in an AppContainer
+# may not make (access denied). There the folder inherits the list of the workspace it is
+# made in, the person's own with this jail's grant.
+_PRIVATE = {} if sys.platform == "win32" else {"mode": 0o700}
+
+
+# Makes folder ``path``, private (_PRIVATE).
+def _mkdir(path: str) -> None:
+    os.mkdir(path, **_PRIVATE)
+
+
 def _limit(cpu: int, memory_mb: int, file_mb: int) -> None:
+    if sys.platform == "win32":
+        # Windows has no rlimits: the jail's job object holds its memory and processes
+        # (windows_sandbox.Limits); CPU time and file size are not limited there.
+        return
     import resource
 
     for which, value in ((resource.RLIMIT_CPU, cpu), (resource.RLIMIT_AS, memory_mb * 1024 * 1024),
@@ -89,7 +105,7 @@ class _Out:
             try:
                 st = os.lstat(cur)
             except FileNotFoundError:
-                os.mkdir(cur, 0o700)
+                _mkdir(cur)
                 self.folders += 1
                 continue
             if not stat.S_ISDIR(st.st_mode):
@@ -105,7 +121,7 @@ class _Out:
         where = self.folder("/".join(parts[:-1])) if len(parts) > 1 else self.dest
         path = os.path.join(where, parts[-1])
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0),
                          0o600)
         except FileExistsError:
             self.skip(rel, "an entry of the same name came first")
@@ -251,7 +267,7 @@ def extract(req: dict) -> dict:
     if not k:
         return {"ok": False, "refused": "it is not an archive Haskap extracts (ZIP, tar, "
                                         "tar.gz, tar.xz or tar.bz2)"}
-    os.mkdir(dest, 0o700)
+    _mkdir(dest)
     out = _Out(dest, int(req["max_files"]), int(req["max_bytes"]))
     try:
         if k == "zip":
@@ -283,6 +299,22 @@ def _head(path: str) -> tuple[str, int]:
     return data.decode("utf-8", "replace"), size
 
 
+# Ends the command's process group. Windows has none: the shell itself is ended, and what it
+#   started ends with this driver's jail, whose job ends every process in it when the driver does.
+def _end_group(proc) -> None:
+    if sys.platform == "win32":
+        if proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
 def run(req: dict) -> dict:
     here = os.path.dirname(os.path.abspath(__file__))
     out_path, err_path = os.path.join(here, "stdout.txt"), os.path.join(here, "stderr.txt")
@@ -292,23 +324,19 @@ def run(req: dict) -> dict:
     started = time.monotonic()
     timed_out = False
     with open(out_path, "wb") as o, open(err_path, "wb") as e:
-        proc = subprocess.Popen(["/bin/sh", "-c", str(req["command"])], cwd=str(req["cwd"]),
+        # (/bin/sh; on Windows BusyBox's sh, which the request names.)
+        shell = [str(a) for a in (req.get("shell") or ["/bin/sh", "-c"])]
+        proc = subprocess.Popen([*shell, str(req["command"])], cwd=str(req["cwd"]),
                                 stdin=subprocess.DEVNULL, stdout=o, stderr=e, env=env,
                                 start_new_session=True)
         try:
             proc.wait(timeout=seconds)
         except subprocess.TimeoutExpired:
             timed_out = True
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except OSError:
-                pass
+            _end_group(proc)
             proc.wait()
     # Whatever it left running in its group goes too.
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except OSError:
-        pass
+    _end_group(proc)
     stdout, out_bytes = _head(out_path)
     stderr, err_bytes = _head(err_path)
     saved = ""
@@ -316,8 +344,8 @@ def run(req: dict) -> dict:
     if save_to and (out_bytes > int(req.get("inline") or 0) or err_bytes > int(req.get("inline") or 0)):
         import shutil
 
-        os.makedirs(os.path.dirname(save_to), mode=0o700, exist_ok=True)
-        fd = os.open(save_to, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+        os.makedirs(os.path.dirname(save_to), **_PRIVATE, exist_ok=True)
+        fd = os.open(save_to, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0),
                      0o600)
         with os.fdopen(fd, "wb") as dst:
             for name, src in (("output", out_path), ("errors", err_path)):

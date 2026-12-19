@@ -24,9 +24,10 @@ would set itself up from the network). Run its scripts as `python3 {source}/scri
   admits public addresses on ports 80 and 443 only and counts each against this run's web
   limit, so keep the crawl small (at most 20 pages unless the task says otherwise). Its
   specialist agents are here (seo-technical, seo-content, seo-visual...): hand each its part
-  as the skill says. Run its scripts
-  with `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy python3 ...`: they
-  refuse a proxy at a loopback address, and need none here.
+  as the skill says. Run its scripts with no proxy variables set: they refuse a proxy at a
+  loopback address, and need none here. In a POSIX shell, `env -u HTTPS_PROXY -u https_proxy
+  -u HTTP_PROXY -u http_proxy python3 ...`; in PowerShell, `Remove-Item Env:HTTPS_PROXY,
+  Env:https_proxy, Env:HTTP_PROXY, Env:http_proxy -ErrorAction SilentlyContinue` first.
 
 Every one of its skills is offered (`seo` routes to them). Its browser works: Playwright and
 the pinned Chrome Headless Shell are installed (screenshots, rendering, visual checks with

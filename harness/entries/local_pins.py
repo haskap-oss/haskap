@@ -39,6 +39,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 FOLDER = "entry-pins"
 # What switches every local pin off for this process (a script that writes the checkout's own
 # records from its shipped pins: scripts/tool_search_skills.py).
@@ -210,14 +212,12 @@ def _lock_path(entry_id: str) -> Path:
 
 # Returns: Whether an installation of entry ``entry_id``'s upgrade is under way (its lock held).
 def _locked(entry_id: str) -> bool:
-    import fcntl
-
     try:
         fd = os.open(_lock_path(entry_id), os.O_RDONLY)
     except OSError:
         return False
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
     except OSError:
         return True
     finally:
@@ -230,8 +230,6 @@ def _locked(entry_id: str) -> bool:
 # installer; marks it ready (applied from then on) or failed with why (the shipped pin kept).
 # Returns: The record after.
 def install_upgrade(entry_id: str) -> dict:
-    import fcntl
-
     from harness.entries import install, registry, upstream
 
     rec = read(entry_id)
@@ -240,7 +238,7 @@ def install_upgrade(entry_id: str) -> dict:
     root().mkdir(parents=True, exist_ok=True)
     fd = os.open(_lock_path(entry_id), os.O_WRONLY | os.O_CREAT, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
     except OSError:
         os.close(fd)
         return rec
@@ -252,10 +250,10 @@ def install_upgrade(entry_id: str) -> dict:
         if upstream.refusal(src, commit):
             # Its source at exactly that commit, with a record and tree hash of its own.
             if src.exists():
-                shutil.rmtree(src)
+                file_lock.rmtree(src)
             work = src.with_name(f".{commit}.fetch")
             if work.exists():
-                shutil.rmtree(work)
+                file_lock.rmtree(work)
             work.mkdir(parents=True)
             upstream.fetch(entry.manifest.upstream.repo, commit, work)
             upstream.write_record(work, repo=entry.manifest.upstream.repo, commit=commit,
@@ -274,7 +272,7 @@ def install_upgrade(entry_id: str) -> dict:
                                "error": f"{type(exc).__name__}: {exc}"[:2000], "at": _now()})
     finally:
         with contextlib.suppress(OSError):
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            file_lock.flock(fd, file_lock.LOCK_UN)
         os.close(fd)
     return rec
 

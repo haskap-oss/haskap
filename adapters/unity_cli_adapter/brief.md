@@ -9,6 +9,11 @@ Used by: harness.entries.packs.brief (manifest pack.brief). -->
 The unity-* skills are offered to you. **The Unity CLI** is `unity` on your PATH (Unity's own
 program, 1.1.0). Start with `unity skill show`: Unity's own guide to its commands for agents.
 
+<!-- windows -->
+- **Your shell is Windows PowerShell**: the editors folder is `$env:UNITY_EDITORS_FOLDER`, and an
+  editor's program is `V\Editor\Unity.exe`. There is no `timeout` to put before a command: give a
+  long one your own tool's time limit.
+<!-- /windows -->
 - **Drive Unity only through `unity`.** Unity's Terms of Service let an AI agent use Unity only
   through the Unity command line interface. Never start the editor program yourself (`Unity
   -batchmode ...`, `.../Editor/Unity`), even where a skill shows that command line: do the same

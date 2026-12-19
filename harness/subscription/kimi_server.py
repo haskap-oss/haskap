@@ -20,7 +20,7 @@
 # Haskap makes its 127.0.0.1 listener and hands it over. Its own token: rotated before each start (``kimi web rotate-token``),
 # read from the CLI's file per request and sent only when the connection's server side
 # belongs to the process Haskap started (``_owned_by``, through ``/proc``; on macOS
-# libproc's socket tables, harness.runtime.macos_sockets). One
+# libproc's socket tables, harness.runtime.macos_sockets; on Windows its TCP table). One
 # instance: started on demand under a lock, recorded with its pid, start time, boot id
 # and port, reused by this user's Haskap processes, stopped when idle (``IDLE_SECONDS``)
 # or when its starting process exits; only the recorded process is ever signalled
@@ -32,12 +32,10 @@ from __future__ import annotations
 
 import atexit
 import contextlib
-import fcntl
 import hashlib
 import http.client
 import json
 import os
-import shutil
 import subprocess
 import sys
 import threading
@@ -51,7 +49,7 @@ from harness.paths import (
     kimi_code_runtime_path,
 )
 from harness.paths import local_only as _local_only
-from harness.runtime import run_control, toolchains
+from harness.runtime import file_lock, run_control, toolchains
 
 CONTRACT_FILE = "config/kimi-code/server-contract.json"
 PROVIDER = "managed:kimi-code"
@@ -62,7 +60,10 @@ STANDIN_PREFIX = "HASKAP_KIMI_STANDIN_"
 OAUTH_HOST_ENV = "KIMI_CODE_OAUTH_HOST"
 BASE_URL_ENV = "KIMI_CODE_BASE_URL"
 IDLE_SECONDS = 900
-START_SECONDS = 60
+# Seconds a sandboxed start (its token's rotation, its server's first healthy answer) may take.
+# On Windows a jail's launch first waits for the one lock every Haskap process on the computer
+# takes to change an access list (windows_sandbox), which other launches may hold for a minute.
+START_SECONDS = 180 if sys.platform == "win32" else 60
 # Seconds the server has to end after SIGTERM before SIGKILL (``_kill``).
 KILL_GRACE = 5.0
 TIMEOUT_S = 15.0
@@ -138,13 +139,34 @@ def gate_root() -> Path:
 # ``WebSearch``, run with the system Python.
 # Errors: ServerError through ``_system_python``.
 def _gate_hook() -> list[str]:
-    import shlex
+    from harness.subscription import search_gate_check
 
     hook = kimi_code_home() / GATE_HOOK.name
-    command = " ".join(shlex.quote(x) for x in (_system_python(), "-I", str(hook),
-                                                str(gate_root())))
+    command = search_gate_check.hook_command((hook_python(), "-I", str(hook),
+                                              str(gate_root())))
     return ["[[hooks]]", 'event = "PreToolUse"', f"matcher = {json.dumps('^' + SEARCH_TOOL + '$')}",
             f"command = {json.dumps(command)}", f"timeout = {GATE_HOOK_TIMEOUT}", ""]
+
+
+# Returns: What the CLI's environment holds for its search hook to start: on Windows the
+#   hook's program on PATH (search_gate_check.cmd_env: the CLI runs hooks through cmd.exe);
+#   elsewhere nothing.
+def hook_env() -> dict[str, str]:
+    if sys.platform != "win32":
+        return {}
+    from harness.subscription import search_gate_check
+
+    return search_gate_check.cmd_env(hook_python())
+
+
+# Returns: The interpreter the search hook runs with: on Windows the base one, whose folder
+#   can be on the CLI's PATH (a virtual environment's folder never is: run_env.subprocess_env
+#   leaves Haskap's own folders out of a runtime's), elsewhere the system one.
+# Errors: ServerError through ``_system_python``.
+def hook_python() -> str:
+    if sys.platform == "win32":
+        return getattr(sys, "_base_executable", "") or sys.executable
+    return _system_python()
 
 
 # The CLI's tool allow-list: Haskap's tools, plus ``WebSearch`` when granted.
@@ -215,12 +237,12 @@ def prepare_home(search: bool = False, compaction: dict | None = None) -> Path:
         for name in OWN_FILES_REMOVED:
             target = root / name
             if target.is_dir() and not target.is_symlink():
-                shutil.rmtree(target, ignore_errors=True)
+                file_lock.rmtree(target, ignore_errors=True)
             else:
                 target.unlink(missing_ok=True)
     cfg = cli / "config.toml"
     try:
-        text = cfg.read_text()
+        text = cfg.read_text(encoding="utf-8")
     except OSError:
         text = ""
     new = _config_text(text, search, compaction)
@@ -233,21 +255,22 @@ def prepare_home(search: bool = False, compaction: dict | None = None) -> Path:
                                             if k in LOOP_SETTINGS}:
         raise ServerError("start_failed", "Haskap could not set where the Kimi Code CLI compacts.")
     hook = kimi_code_home() / GATE_HOOK.name
-    if not hook.is_file() or hook.read_text() != GATE_HOOK.read_text():
-        hook.write_text(GATE_HOOK.read_text())
-    gate_root().mkdir(mode=0o700, exist_ok=True)
+    if not hook.is_file() or hook.read_text(encoding="utf-8") != GATE_HOOK.read_text(encoding="utf-8"):
+        hook.write_text(GATE_HOOK.read_text(encoding="utf-8"), encoding="utf-8")
+    file_lock.mkdir_private(gate_root(), exist_ok=True)
     if new != text:
         tmp = cfg.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as fh:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.BINARY, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(new)
-        tmp.replace(cfg)
+        # (On Windows the running CLI may have it open for a moment: file_lock.replace.)
+        file_lock.replace(tmp, cfg)
     return cli
 
 
 # The pinned version's server contract (``CONTRACT_FILE``).
 def contract() -> dict:
-    return json.loads((harness_root() / CONTRACT_FILE).read_text())
+    return json.loads((harness_root() / CONTRACT_FILE).read_text(encoding="utf-8"))
 
 
 # The Kimi Code CLI version pinned in ``config/toolchains.yaml``, or "".
@@ -278,9 +301,13 @@ def installed() -> dict | None:
     return {**found, "standin": False}
 
 
-# The system ``python3`` (for the stand-in CLI and Haskap's hook).
+# The system ``python3`` (for the stand-in CLI and Haskap's hook); on Windows Haskap's own
+# interpreter, as codex_runtime.system_python: the Windows jail grants its folder (and a virtual
+# environment's pyvenv.cfg and base interpreter) read to the container.
 # Errors: ServerError ``unavailable`` when there is none.
 def _system_python() -> str:
+    if sys.platform == "win32":
+        return sys.executable
     for c in ("/usr/bin/python3", "/usr/local/bin/python3"):
         if os.access(c, os.X_OK):
             return c
@@ -314,6 +341,12 @@ def _env(home: Path, **extra: str) -> dict[str, str]:
         from harness.subscription import kimi_macos
 
         env.update(kimi_macos.environment())
+    if sys.platform == "win32":
+        # Windows' own folders (Node and Python need SystemRoot's) and the hook's program
+        # (``hook_env``), and outside a local-only process the Kimi gate as its proxy
+        # (``_windows_way``).
+        env.update(hook_env())
+        env.update(_windows_way()[1])
     from harness.runtime.run_env import subprocess_env
 
     return subprocess_env({**env, **extra}, harness_tools=False)
@@ -355,7 +388,9 @@ def jail_argv(argv: list[str], *, ro: list[Path], home: Path, workdir: Path,
     root = kimi_code_home()
     mounts = [*(jail.ro(p) for p in ro), jail.rw(root), jail.setenv("HOME", home),
               *(jail.rw(sock) for sock in sockets)]
-    return jail.argv(jail.JailSpec(chdir=Path(workdir), mounts=tuple(mounts)), argv,
+    forward = _windows_way()[0] if network and sys.platform == "win32" else None
+    return jail.argv(jail.JailSpec(chdir=Path(workdir), mounts=tuple(mounts), forward=forward),
+                     argv,
                      missing=ServerError("unavailable", "Bubblewrap (bwrap) is not installed, "
                                                         "so the Kimi Code CLI cannot be kept in a "
                                                         "sandbox of its own."))
@@ -372,26 +407,36 @@ def cli_argv(found: dict, *args: str) -> tuple[list[str], list[Path]]:
             Path(switches).mkdir(parents=True, exist_ok=True)
             ro.append(Path(switches))
         return [_system_python(), "-I", str(script), *args], ro
+    # (On Windows the sandbox gives every Node program the flags it needs there: NODE_OPTIONS,
+    # windows_jail.WinJail.rewrite_env.)
     return ([str(found["node"]), str(found["entry"]), *args],
             [Path(found["node_home"]), Path(found["home"])])
 
 
-# A process's start time (/proc/<pid>/stat field 22; on macOS libproc's, through
-# run_control.proc_stat), so a reused pid is not taken for ours; "" when gone.
+# A process's start time (/proc/<pid>/stat field 22; on macOS libproc's and on Windows its
+# creation time, through run_control.proc_stat), so a reused pid is not taken for ours; ""
+# when gone.
 def _start_time(pid: int) -> str:
-    if sys.platform == "darwin":
+    if sys.platform in ("darwin", "win32"):
         return str((run_control.proc_stat(pid) or {}).get("start") or "")
     try:
-        raw = Path(f"/proc/{pid}/stat").read_text()
+        raw = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
     except OSError:
         return ""
     return raw.rsplit(")", 1)[-1].split()[19] if ")" in raw else ""
 
 
 # Every process's children by parent pid, read from ``/proc`` (on macOS from libproc's
-# process table, macos_process.table).
+# process table, macos_process.table; on Windows from its process snapshot,
+# windows_process.parents).
 def _children() -> dict[int, list[int]]:
     out: dict[int, list[int]] = {}
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+
+        for pid, ppid in windows_process.parents().items():
+            out.setdefault(int(ppid), []).append(int(pid))
+        return out
     if sys.platform == "darwin":
         from harness.runtime import macos_process
 
@@ -402,7 +447,7 @@ def _children() -> dict[int, list[int]]:
         if not d.isdigit():
             continue
         try:
-            raw = Path(f"/proc/{d}/stat").read_text()
+            raw = Path(f"/proc/{d}/stat").read_text(encoding="utf-8")
             ppid = int(raw.rsplit(")", 1)[-1].split()[1])
         except (OSError, ValueError, IndexError):
             continue
@@ -423,6 +468,19 @@ def tree(pid: int) -> set[int]:
     return seen
 
 
+# The module that reads which process holds a socket where there is no /proc: macOS's
+# libproc tables (harness.runtime.macos_sockets) or Windows' TCP table
+# (harness.runtime.windows_process), which offer the same listening_ports and owner_problem.
+def _socket_tables():
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+
+        return windows_process
+    from harness.runtime import macos_sockets
+
+    return macos_sockets
+
+
 # The socket inodes the processes ``pids`` hold open.
 def _inodes(pids: set[int]) -> set[int]:
     found = set()
@@ -439,20 +497,19 @@ def _inodes(pids: set[int]) -> set[int]:
     return found
 
 
-# Loopback ports a process of ``pid``'s tree listens on (on macOS from libproc's
-# socket tables, harness.runtime.macos_sockets, in place of /proc/net).
+# Loopback ports a process of ``pid``'s tree listens on (on macOS and Windows from their
+# socket tables, ``_socket_tables``, in place of /proc/net).
 def listening_ports(pid: int) -> list[int]:
-    if sys.platform == "darwin":
-        from harness.runtime import macos_sockets
-
-        return macos_sockets.listening_ports(tree(pid))
+    if sys.platform in ("darwin", "win32"):
+        sockets = _socket_tables()
+        return sockets.listening_ports(tree(pid))
     from harness.providers.kimi_usage import _proc_address
 
     mine = _inodes(tree(pid))
     ports = []
     for name in ("tcp", "tcp6"):
         try:
-            lines = Path(f"/proc/net/{name}").read_text().splitlines()[1:]
+            lines = Path(f"/proc/net/{name}").read_text(encoding="utf-8").splitlines()[1:]
         except OSError:
             continue
         for line in lines:
@@ -470,11 +527,10 @@ def listening_ports(pid: int) -> list[int]:
 # Returns: "" when it does; otherwise why the token is not sent.
 def _owned_by(sock, pid: int) -> str:
     port = sock.getpeername()[1]
-    if sys.platform == "darwin":
-        # libproc's socket tables in place of /proc/net and /proc/<pid>/fd.
-        from harness.runtime import macos_sockets
-
-        found = macos_sockets.owner_problem(sock, lambda: tree(pid))
+    if sys.platform in ("darwin", "win32"):
+        # libproc's socket tables (Windows': its TCP table with each row's process) in place
+        # of /proc/net and /proc/<pid>/fd.
+        found = _socket_tables().owner_problem(sock, lambda: tree(pid))
         if found == "not_found":
             return f"Haskap could not tell which program answered on port {port}, so nothing was sent."
         if found:
@@ -509,19 +565,19 @@ _owned: dict[str, subprocess.Popen] = {}
 def _locked():
     p = kimi_code_runtime_path().with_suffix(".lock")
     p.parent.mkdir(parents=True, exist_ok=True)
-    with _LOCK, open(p, "a") as fh:
+    with _LOCK, open(p, "a", encoding="utf-8") as fh:
         os.chmod(p, 0o600)
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
 # The running server's record, or {} when none or unreadable.
 def _record() -> dict:
     try:
-        rec = json.loads(kimi_code_runtime_path().read_text())
+        rec = json.loads(kimi_code_runtime_path().read_text(encoding="utf-8"))
         return rec if isinstance(rec, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -534,13 +590,13 @@ def _save_record(rec: dict) -> None:
     _write_private(kimi_code_runtime_path(), rec)
 
 
-# A process's state letter from ``/proc/<pid>/stat`` (on macOS run_control.proc_stat's),
+# A process's state letter from ``/proc/<pid>/stat`` (on macOS and Windows run_control.proc_stat's),
 # or "" when gone.
 def _state_of(pid: int) -> str:
-    if sys.platform == "darwin":
+    if sys.platform in ("darwin", "win32"):
         return str((run_control.proc_stat(pid) or {}).get("state") or "")
     try:
-        raw = Path(f"/proc/{pid}/stat").read_text()
+        raw = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
     except OSError:
         return ""
     return raw.rsplit(")", 1)[-1].split()[0] if ")" in raw else ""
@@ -565,7 +621,7 @@ def _alive(rec: dict) -> bool:
 # Errors: ServerError ``no_token`` when there is none.
 def token() -> str:
     try:
-        value = (cli_home() / "server.token").read_text().strip()
+        value = (cli_home() / "server.token").read_text(encoding="utf-8").strip()
     except OSError:
         value = ""
     if not value:
@@ -575,7 +631,8 @@ def token() -> str:
 
 # Makes the CLI issue a new server token (``kimi web rotate-token``), so a token from
 # an earlier start stops working. Its printed output is not read.
-# Errors: ServerError ``start_failed`` when it fails; subprocess.TimeoutExpired after 60 s.
+# Errors: ServerError ``start_failed`` when it fails; subprocess.TimeoutExpired after
+#   START_SECONDS.
 def _rotate(found: dict, home: Path, workdir: Path) -> None:
     argv, ro = cli_argv(found, "web", "rotate-token")
     from harness.runtime.run_env import subprocess_env
@@ -583,8 +640,8 @@ def _rotate(found: dict, home: Path, workdir: Path) -> None:
     # No network: it only writes the token file.
     proc = subprocess.run(jail_argv(argv, ro=ro, home=home, workdir=workdir, network=False),
                           env=subprocess_env(_env(home), harness_tools=False),
-                          capture_output=True, text=True, timeout=60, check=False,
-                          stdin=subprocess.DEVNULL, cwd=workdir)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=START_SECONDS,
+                          check=False, stdin=subprocess.DEVNULL, cwd=workdir)
     # The token is printed; it is not read from here, and never logged.
     if proc.returncode != 0 or not (cli_home() / "server.token").is_file():
         raise ServerError("start_failed", "The Kimi Code CLI could not make a server token.",
@@ -619,11 +676,20 @@ def _start() -> dict:
             argv = kimi_macos.with_preload(argv)
         extra = kimi_macos.listener_env(lsock)
         spawn_kw = {"pass_fds": (lsock.fileno(),)}
+    elif sys.platform == "win32":
+        # Reached through the relay in its sandbox (kimi_relay): Windows lets nothing outside
+        # an AppContainer connect to a listener inside it.
+        wanted = _free_port()
+        inner, ro = cli_argv(found, "web", "--no-open", "--port", str(wanted))
+        relay = _relay_ready()
+        argv = [_system_python(), "-I", str(relay / "kimi_relay.py"), str(relay),
+                str(relay / RELAY_SOCKET), str(wanted), "--", *inner]
     else:
         argv, ro = cli_argv(found, "web", "--no-open", "--port", str(_free_port()))
     log = None
     try:
         jailed = jail_argv(argv, ro=ro, home=home, workdir=workdir,
+                           sockets=[_relay_dir()] if sys.platform == "win32" else (),
                            listener=(lsock.fileno(), lsock.getsockname()[1]) if lsock else None)
         log = (kimi_code_home() / "server.log").open("ab")
         os.chmod(kimi_code_home() / "server.log", 0o600)
@@ -647,7 +713,11 @@ def _start() -> dict:
         # The port the CLI bound (it moves on when the one asked for is
         # taken), found among its own listening sockets by the documented
         # liveness probe.
-        port = next((p for p in listening_ports(proc.pid) if _healthy(p)), 0)
+        if sys.platform == "win32":
+            # The port it was asked for, the one its relay carries to.
+            port = wanted if wanted in listening_ports(proc.pid) and _healthy(wanted) else 0
+        else:
+            port = next((p for p in listening_ports(proc.pid) if _healthy(p)), 0)
         if port:
             break
         time.sleep(0.1)
@@ -682,9 +752,154 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+# ------------------------------------------------------------------ Windows: in and out
+#
+# Windows' sandbox (an AppContainer) has no network of its own and lets nothing outside it
+# connect to a listener inside it. Haskap reaches the server through a relay in the same
+# sandbox (kimi_relay: a Unix socket in a folder of this user's alone, carried to the
+# server's port), and the CLI reaches out through one way (``_windows_way``).
+
+# The relay's socket file, in the folder the relay's code is copied to.
+RELAY_SOCKET = "w.sock"
+
+
+# Returns: The relay's folder: in the CLI's own folder when its socket's path fits a Unix
+#   socket's 107 bytes, else a short one of this user's own local application data.
+def _relay_dir() -> Path:
+    home = kimi_code_home()
+    if len(str(home / "relay" / RELAY_SOCKET).encode()) <= 107:
+        return home / "relay"
+    from harness.runtime import socket_path
+
+    tag = hashlib.sha256(str(home).encode()).hexdigest()[:10]
+    return Path(socket_path.SHORT_DIR) / f"hk-kimi-{tag}"
+
+
+# Returns: The relay's folder, this user's alone, with a fresh copy of the relay and of the
+#   Winsock module it listens with, and no socket left from an earlier server.
+# Errors: OSError when it cannot be made.
+def _relay_ready() -> Path:
+    import shutil
+
+    from harness.runtime import windows_sandbox
+
+    d = _relay_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    windows_sandbox.make_owner_only(str(d))
+    here = Path(__file__).resolve().parent
+    shutil.copyfile(here / "kimi_relay.py", d / "kimi_relay.py")
+    shutil.copyfile(here.parent / "runtime" / "winsock_unix.py", d / "winsock_unix.py")
+    (d / RELAY_SOCKET).unlink(missing_ok=True)
+    return d
+
+
+# This process's way out of the CLI's sandbox on Windows ({key: gate}) and its lock.
+_WAY: dict = {}
+_WAY_LOCK = threading.Lock()
+
+
+# The name the pinned CLI is given for a loopback stand-in on Windows (``_windows_way``).
+STANDIN_HOST = "kimi-standin.invalid"
+
+
+# Returns: (the jail.Forward of the CLI's way out on Windows, the environment that sends it
+#   there). Outside a local-only process an allow-list gate to the CLI's sign-in and API
+#   hosts on 443 (macos_net.KIMI_HOSTS, as on a Mac), as its proxy. In a local-only one, the
+#   stand-in on this computer's loopback (its sign-in host and API share one port): the
+#   stand-in CLI reaches it through a relay to that port alone, at its own address, which the
+#   Windows jail rewrites to its forwarder's; the pinned CLI through a gate for that port
+#   alone, as its proxy, naming it ``STANDIN_HOST``. The pinned CLI keys its sign-in by its
+#   sign-in host and API addresses, and a forwarder's port differs in each sandbox: the name
+#   keeps both the same in every one, so a turn finds the sign-in the server made. (None, {})
+#   when a local-only process names no loopback stand-in. One per process, remade when the
+#   stand-in moves, closed when the process ends.
+# Errors: ServerError ``unavailable`` for stand-ins on two ports.
+def _windows_way() -> tuple[object, dict[str, str]]:
+    from urllib.parse import urlsplit
+
+    from harness.runtime import jail
+    from harness.subscription import claude_code as cc
+    from harness.subscription import zai_gate
+
+    env: dict[str, str] = {}
+    if _local_only():
+        named = {n: urlsplit(os.environ.get(n, "")) for n in (OAUTH_HOST_ENV, BASE_URL_ENV)}
+        named = {n: u for n, u in named.items() if u.hostname in zai_gate.LOOPBACK}
+        ends = {(u.hostname, u.port or (443 if u.scheme == "https" else 80))
+                for u in named.values()}
+        if not ends:
+            return None, {}
+        if len(ends) > 1:
+            raise ServerError("unavailable", "The Kimi stand-ins' sign-in host and API are on "
+                                             "two ports; Windows' sandbox reaches one.")
+        host, port = ends.pop()
+        if os.environ.get(STANDIN_ENV):
+            key = ("relay", host, port)
+        else:
+            key = ("named", host, port)
+            env = {n: u._replace(netloc=f"{STANDIN_HOST}:{port}").geturl()
+                   for n, u in named.items()}
+    else:
+        key = ("gate",)
+    with _WAY_LOCK:
+        if key not in _WAY:
+            for old in _WAY.values():
+                old.close()
+            _WAY.clear()
+            if key[0] == "relay":
+                _WAY[key] = zai_gate.LoopbackRelay(key[1], key[2])
+            elif key[0] == "named":
+                target = (key[1], key[2])
+                _WAY[key] = zai_gate.Gate((STANDIN_HOST,), port=key[2],
+                                          resolve=lambda _host, _port: target)
+            else:
+                from harness.runtime.macos_net import KIMI_HOSTS
+
+                _WAY[key] = zai_gate.Gate(KIMI_HOSTS)
+        way = _WAY[key]
+    port = key[2] if key[0] == "relay" else cc.STANDIN_PORT
+    forward = jail.Forward(socket=Path(way.path), forwarder=cc.FORWARD, port=port,
+                           python=_system_python())
+    if key[0] == "relay":
+        return forward, {}
+    proxy = f"http://127.0.0.1:{port}"
+    return forward, {**env, "HTTPS_PROXY": proxy, "https_proxy": proxy, "HTTP_PROXY": proxy,
+                     "http_proxy": proxy, "ALL_PROXY": proxy, "all_proxy": proxy,
+                     "NO_PROXY": "", "no_proxy": ""}
+
+
+# Closes this process's Windows way out (``_windows_way``), if one was made.
+def _close_way() -> None:
+    with _WAY_LOCK:
+        for way in _WAY.values():
+            way.close()
+        _WAY.clear()
+
+
+atexit.register(_close_way)
+
+
+# An HTTP connection to the server: on Windows through the relay's socket (its folder is
+# this user's and the server's sandbox's alone, so whoever answers there is the server),
+# elsewhere to its loopback port.
+def _connection(port: int, timeout: float) -> http.client.HTTPConnection:
+    if sys.platform != "win32":
+        return http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    path = str(_relay_dir() / RELAY_SOCKET)
+
+    # An HTTPConnection that connects to the relay's socket.
+    class Relayed(http.client.HTTPConnection):
+        def connect(self):
+            from adapters._shared.injail import unix_client
+
+            self.sock = unix_client.connect(path, self.timeout)
+
+    return Relayed("127.0.0.1", port, timeout=timeout)
+
+
 # The documented liveness probe (``/api/v1/healthz``, no token).
 def _healthy(port: int) -> bool:
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    conn = _connection(port, 2)
     try:
         conn.request("GET", "/api/v1/healthz")
         resp = conn.getresponse()
@@ -838,7 +1053,7 @@ def _call(rec: dict, method: str, path: str, body: dict | None = None, *,
     from harness.providers import wire
 
     port, pid = int(rec["port"]), int(rec["pid"])
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    conn = _connection(port, timeout)
     conn.auto_open = 0
     try:
         try:
@@ -846,7 +1061,9 @@ def _call(rec: dict, method: str, path: str, body: dict | None = None, *,
         except OSError as exc:
             raise ServerError("unreachable", "The Kimi Code CLI server stopped answering. Try "
                                              "again.", [type(exc).__name__]) from None
-        why = _owned_by(conn.sock, pid)
+        # (On Windows the relay's socket, in a folder of this user's and the server's
+        # sandbox's alone, is the server's: ``_connection``.)
+        why = "" if sys.platform == "win32" else _owned_by(conn.sock, pid)
         if why:
             raise ServerError("unverified_server", why)
         payload = json.dumps(body).encode() if body is not None else None

@@ -283,7 +283,7 @@ def registry_login(ctx, registry: str) -> dict[str, str]:
         key = DOCKER_HUB_KEY if authority == "index.docker.io" else authority
         login = base64.b64encode(f"{user}:{password}".encode()).decode()
         path = folder / "config.json"
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({"auths": {key: {"auth": login}}}, f)
         env["DOCKER_CONFIG"] = str(folder)

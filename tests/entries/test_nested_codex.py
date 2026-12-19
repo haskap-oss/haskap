@@ -12,6 +12,9 @@
 #   `codex login status` reports the plan, `codex exec` and the app-server reach the stand-in
 #   provider with the grant and have their shell commands checked, and in a real jailed run of
 #   Trail of Bits Skills on a Codex host second-opinion's `codex exec` runs nested in the jail.
+#   On Windows its hook is the line the broker gives it, Haskap's web tools are served to it over
+#   HTTP by the Codex entry's shim, and the jail's launcher is told to keep its grant from what it
+#   starts.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -34,29 +38,51 @@ from harness.paths import harness_root
 WRAPPER = harness_root() / "adapters" / "_shared" / "injail" / "nested_codex.py"
 ROUTE = json.dumps(["SKILLS_OPENAI_BASE_URL", "SKILLS_OPENAI_API_KEY"])
 GRANT = "hx-" + "g" * 32
+WINDOWS = sys.platform == "win32"
+# The interpreter a jail starts the wrapper with: its system Python; on Windows Haskap's own.
+PYTHON = (getattr(sys, "_base_executable", None) or sys.executable) if WINDOWS \
+    else "/usr/bin/python3"
+# On Windows, the hook line the broker gives it, as a stand-in.
+HOOK = "& { 'haskap-hook' }"
+
+
+# Returns: ``source`` (a Python program) as a program at ``path`` (on Windows ``path``.exe, as
+#   Windows starts only an .exe).
+def _program(path: Path, source: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if WINDOWS:
+        from harness.runtime import windows_launcher
+
+        return windows_launcher.write_program(path.with_name(path.name + ".exe"), PYTHON,
+                                              source)
+    path.write_text("#!/usr/bin/python3 -I\n" + source, encoding="utf-8")
+    path.chmod(0o755)
+    return path
 
 
 def _fake_codex(tmp_path: Path) -> Path:
-    fake = tmp_path / "bin" / "codex-binary"
+    fake = tmp_path / "bin" / ("codex-binary.exe" if WINDOWS else "codex-binary")
     if fake.is_file():
         return fake
-    fake.parent.mkdir()
-    fake.write_text("#!/usr/bin/python3 -I\nimport json, os, sys\n"
+    return _program(tmp_path / "bin" / "codex-binary",
+                    "import json, os, sys\n"
                     "home = os.environ.get('CODEX_HOME', '')\n"
                     "auth = json.load(open(os.path.join(home, 'auth.json'))) if home and "
                     "os.path.isfile(os.path.join(home, 'auth.json')) else None\n"
                     "print(json.dumps({'argv': sys.argv[1:], 'env': dict(os.environ), "
                     "'auth': auth}))\n")
-    fake.chmod(0o755)
-    return fake
 
 
 def _settings(base: str = "http://127.0.0.1:18080") -> str:
-    from adapters.codex_adapter.runner import nested_settings
+    from adapters.codex_adapter.runner import WINDOWS_SETTINGS, nested_settings
 
     shared = WRAPPER.parent
-    return json.dumps(nested_settings(base, "SKILLS_OPENAI_API_KEY",
-                                      f"/usr/bin/python3 -I {shared}/pretooluse_hook.py {shared}"))
+    hook = HOOK if WINDOWS else f"/usr/bin/python3 -I {shared}/pretooluse_hook.py {shared}"
+    settings = nested_settings(base, "SKILLS_OPENAI_API_KEY", hook)
+    if WINDOWS:
+        # (As the broker gives them there.)
+        settings["after"] += list(WINDOWS_SETTINGS)
+    return json.dumps(settings)
 
 
 def _wrap(tmp_path: Path, args: list[str], binary: Path | None = None, stdin: str | None = None,
@@ -67,10 +93,18 @@ def _wrap(tmp_path: Path, args: list[str], binary: Path | None = None, stdin: st
             "HASKAP_NESTED_CODEX_ACCOUNT": "chatgpt",
             "SKILLS_OPENAI_BASE_URL": "http://127.0.0.1:18080", "SKILLS_OPENAI_API_KEY": GRANT,
             "OPENAI_API_KEY": "must-not-pass", "CODEX_HOME": str(tmp_path / "callers-home"),
-            "HTTPS_PROXY": "http://127.0.0.1:18080", "HASKAP_RISK_SOCKET": "/run/x.sock"}
-    return subprocess.run(["/usr/bin/python3", "-I", str(WRAPPER), *args], cwd=tmp_path,
+            "HTTPS_PROXY": "http://127.0.0.1:18080", "HASKAP_RISK_SOCKET": "/run/x.sock",
+            **({"SYSTEMROOT": os.environ["SYSTEMROOT"]} if WINDOWS else {})}
+    return subprocess.run([PYTHON, "-I", str(WRAPPER), *args], cwd=tmp_path,
                           capture_output=True, text=True, timeout=60, check=False,
                           input=stdin, env={**base, **env})
+
+
+# The real pinned Codex driven through its wrapper here talks to Haskap's risk service on a Unix
+# socket under /tmp: Linux's and macOS's form.
+IN_JAIL = pytest.mark.skipif(sys.platform == "win32",
+                             reason="checks the real Codex through a Linux or macOS jail's "
+                                    "risk socket")
 
 
 def _c(argv: list[str]) -> list[str]:
@@ -92,7 +126,7 @@ def test_a_client_is_declared_with_its_route():
 
 def test_codex_exec_runs_the_pinned_codex_under_haskaps_controls(tmp_path):
     (tmp_path / "callers-home").mkdir()
-    (tmp_path / "callers-home" / "config.toml").write_text('model_provider = "elsewhere"\n')
+    (tmp_path / "callers-home" / "config.toml").write_text('model_provider = "elsewhere"\n', encoding="utf-8")
     r = _wrap(tmp_path, ["exec", "-c", 'model="gpt-5.6-sol"', "-c",
                          'model_reasoning_effort="xhigh"', "--sandbox", "read-only",
                          "--ephemeral", "--output-schema", "schema.json", "-o", "out.json", "-"],
@@ -112,7 +146,8 @@ def test_codex_exec_runs_the_pinned_codex_under_haskaps_controls(tmp_path):
     assert "model_providers.haskap.base_url=\"http://127.0.0.1:18080\"" in c
     assert 'model_providers.haskap.env_key="SKILLS_OPENAI_API_KEY"' in c
     assert "features.hooks=true" in c and "features.multi_agent=false" in c
-    assert any(s.startswith("hooks.PreToolUse=") and "pretooluse_hook.py" in s for s in c)
+    assert any(s.startswith("hooks.PreToolUse=") and ("haskap-hook" if WINDOWS else
+                                                      "pretooluse_hook.py") in s for s in c)
     assert 'shell_environment_policy.set.HASKAP_NESTED_DEPTH="1"' in c
     # A home of its own, made fresh: the caller's CODEX_HOME is never read.
     assert env["CODEX_HOME"] == env["HOME"] and env["CODEX_HOME"].startswith(str(tmp_path))
@@ -123,6 +158,13 @@ def test_codex_exec_runs_the_pinned_codex_under_haskaps_controls(tmp_path):
     assert env["SKILLS_OPENAI_API_KEY"] == GRANT and "OPENAI_API_KEY" not in env
     assert "HTTPS_PROXY" not in env and env["HASKAP_RISK_SOCKET"] == "/run/x.sock"
     assert env["HASKAP_NESTED_DEPTH"] == "1"
+    if WINDOWS:
+        # The broker's hook line, no login shell, and what it starts holds no grant.
+        assert any(s.startswith("hooks.PreToolUse=") and "haskap-hook" in s for s in c)
+        assert "allow_login_shell=false" in c
+        assert env["HASKAP_CLIENT_ONLY"] == "SKILLS_OPENAI_API_KEY"
+        assert Path(env["HASKAP_CLIENT_PROGRAM"]) == _fake_codex(tmp_path)
+        assert c[-1].startswith("shell_environment_policy.exclude=") and "HASKAP_MCP_*" in c[-1]
 
 
 def test_the_placeholder_sign_in_holds_no_secret():
@@ -181,12 +223,35 @@ def test_it_needs_a_grant_and_never_nests(tmp_path):
 
 
 def test_haskaps_web_tools_are_given_with_a_search_grant(tmp_path):
-    r = _wrap(tmp_path, ["exec", "x"], HASKAP_SEARCH_TOKEN="hx-" + "s" * 32,
+    served = {}
+    if WINDOWS:
+        # Served over HTTP by the Codex entry's shim, which the broker copies beside its home.
+        from adapters.codex_adapter.runner import MCP_HTTP_SHIM
+        from harness.subscription import codex_mcp_http, mcp_bridge
+
+        mcp = tmp_path / "mcp"
+        mcp.mkdir()
+        for src in (MCP_HTTP_SHIM, Path(codex_mcp_http.__file__), Path(mcp_bridge.__file__)):
+            shutil.copyfile(src, mcp / src.name)
+        served = {"HASKAP_NESTED_CODEX_MCP": str(mcp), "HASKAP_NESTED_PYTHON": PYTHON}
+    token = "hx-" + "s" * 32
+    r = _wrap(tmp_path, ["exec", "x"], HASKAP_SEARCH_TOKEN=token,
               HASKAP_FETCH_URL="http://127.0.0.1:18080/haskap/fetch",
-              HASKAP_SEARCH_URL="http://127.0.0.1:18080/haskap/search")
+              HASKAP_SEARCH_URL="http://127.0.0.1:18080/haskap/search", **served)
+    assert r.returncode == 0, r.stderr
     c = _c(json.loads(r.stdout)["argv"])
-    assert any(s.startswith("mcp_servers.haskap-web.args=") and "haskap_web_mcp.py" in s
-               for s in c)
+    if WINDOWS:
+        env = json.loads(r.stdout)["env"]
+        assert any(s.startswith('mcp_servers.haskap-web.url="http://127.0.0.1:') for s in c)
+        assert 'mcp_servers.haskap-web.bearer_token_env_var="HASKAP_MCP_TOKEN"' in c
+        assert len(env["HASKAP_MCP_TOKEN"]) == 64 and token in env.values()
+        # Without the shim's folder it says so and starts nothing.
+        no = _wrap(tmp_path, ["exec", "x"], HASKAP_SEARCH_TOKEN=token,
+                   HASKAP_FETCH_URL="http://127.0.0.1:18080/haskap/fetch")
+        assert no.returncode == 2 and "cannot be served" in no.stderr and not no.stdout
+    else:
+        assert any(s.startswith("mcp_servers.haskap-web.args=") and "haskap_web_mcp.py" in s
+                   for s in c)
     assert 'mcp_servers.haskap-web.enabled_tools=["fetch", "search"]' in c
     assert json.loads(r.stdout)["env"].get("HASKAP_SEARCH_TOKEN") is None
     plain = _c(json.loads(_wrap(tmp_path, ["exec", "x"]).stdout)["argv"])
@@ -222,14 +287,12 @@ def test_the_app_server_relay_checks_each_request():
 
 
 def test_the_app_server_relay_passes_whole_lines(tmp_path):
-    fake = tmp_path / "bin" / "app"
-    fake.parent.mkdir()
-    fake.write_text("#!/usr/bin/python3 -I\nimport json, sys\n"
+    fake = _program(tmp_path / "bin" / "app",
+                    "import json, sys\n"
                     "for line in sys.stdin:\n"
                     "    m = json.loads(line)\n"
                     "    print(json.dumps({'id': m.get('id'), 'result': {'saw': m, "
                     "'argv': sys.argv[1:]}}), flush=True)\n")
-    fake.chmod(0o755)
     lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
              {"jsonrpc": "2.0", "id": 2, "method": "account/login/start", "params": {}},
              {"jsonrpc": "2.0", "id": 3, "method": "thread/start", "params": {}}]
@@ -249,7 +312,7 @@ def test_the_broker_binds_the_pinned_codex_for_a_pack_that_names_it(tmp_path, mo
     home = tmp_path / "codex"
     home.mkdir()
     binary = home / "codex"
-    binary.write_text("x")
+    binary.write_text("x", encoding="utf-8")
     monkeypatch.setattr(toolchains, "codex", lambda: {"home": home, "binary": binary,
                                                       "version": "0.171.0"})
     pack = registry.get("trail-of-bits-skills")
@@ -259,14 +322,27 @@ def test_the_broker_binds_the_pinned_codex_for_a_pack_that_names_it(tmp_path, mo
     assert ("--ro-bind", str(home.resolve()), str(home.resolve())) in mounts
     assert ("--symlink", str(WRAPPER.resolve()), f"{packs.TOOLS_INSIDE}/codex") in mounts
     assert ("--ro-bind", str(where.resolve()), packs.NESTED_CODEX_HOME) in mounts
-    assert json.loads((where / "auth.json").read_text())["auth_mode"] == "chatgpt"
-    assert oct((where / "auth.json").stat().st_mode & 0o777) == "0o600"
+    assert json.loads((where / "auth.json").read_text(encoding="utf-8"))["auth_mode"] == "chatgpt"
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert oct((where / "auth.json").stat().st_mode & 0o777) == "0o600"
     assert env["HASKAP_NESTED_CODEX"] == str(binary.resolve())
     assert json.loads(env["HASKAP_NESTED_CODEX_ROUTE"]) == ["SKILLS_OPENAI_BASE_URL",
                                                             "SKILLS_OPENAI_API_KEY"]
     assert env["CODEX_HOME"] == packs.NESTED_CODEX_HOME
     settings = json.loads(env["HASKAP_NESTED_CODEX_CONFIG"])
     assert 'model_providers.haskap.base_url="http://127.0.0.1:18080"' in settings["after"]
+    if WINDOWS:
+        # Its hook the line PowerShell runs, no login shell, and the Codex entry's shim for its
+        # MCP servers copied beside its home, read-only, with the interpreter that runs it.
+        hook = next(s for s in settings["after"] if s.startswith("hooks.PreToolUse="))
+        assert "& {" in hook and "pretooluse_hook.py" in hook
+        assert "allow_login_shell=false" in settings["after"]
+        mcp = Path(env["HASKAP_NESTED_CODEX_MCP"])
+        assert (mcp / "codex_mcp_stdio_http.py").is_file() and (mcp / "mcp_bridge.py").is_file()
+        assert ("--ro-bind", str(mcp), str(mcp)) in mounts
+        assert Path(env["HASKAP_NESTED_PYTHON"]).is_file()
+    else:
+        assert "HASKAP_NESTED_CODEX_MCP" not in env
     # A Codex host keeps its own CODEX_HOME (its shells are given the placeholder by its
     # adapter), and on a key the placeholder is an API key's.
     _m, env = broker._client_mounts(pack, env={"CODEX_HOME": "/own"}, home=tmp_path / "p2")
@@ -300,6 +376,7 @@ def _pinned():
 needs_codex = pytest.mark.skipif(_pinned() is None, reason="the pinned Codex is not installed")
 
 
+@IN_JAIL
 @needs_codex
 @pytest.mark.parametrize("account, said", [("chatgpt", "Logged in using ChatGPT"),
                                            ("apikey", "API key configured")])
@@ -329,6 +406,7 @@ def _risk(tmp_path: Path):
     return RiskService(sock, checker, agent="trail-of-bits-skills").start(), checker, sock
 
 
+@IN_JAIL
 @needs_codex
 def test_codex_exec_reaches_the_provider_on_the_grant_with_its_commands_checked(tmp_path):
     from tests.support.standin_responses import Responses, call, text
@@ -353,15 +431,16 @@ def test_codex_exec_reaches_the_provider_on_the_grant_with_its_commands_checked(
     assert posts and all(q["body"]["model"] == "gpt-5.6-sol" for q in posts)
     assert {q["auth_sha256"] for q in posts} == {
         hashlib.sha256(f"Bearer {GRANT}".encode()).hexdigest()}
-    assert (tmp_path / "done.txt").read_text().strip() == "nested-ok"
+    assert (tmp_path / "done.txt").read_text(encoding="utf-8").strip() == "nested-ok"
     assert any("echo nested-ok" in c for c in checker.asked)
     assert any("blocked.txt" in c for c in checker.asked)
-    assert json.loads((tmp_path / "out.json").read_text()) == {"findings": []}
+    assert json.loads((tmp_path / "out.json").read_text(encoding="utf-8")) == {"findings": []}
     # Its tools: no sub-agents of its own.
     names = {t.get("name") for q in posts for t in q["body"].get("tools") or []}
     assert not names & {"spawn_agent", "wait_agent", "send_input"}
 
 
+@IN_JAIL
 @needs_codex
 def test_codex_app_server_runs_a_turn_through_the_relay(tmp_path):
     from tests.support.standin_responses import Responses, call, text
@@ -429,7 +508,7 @@ def test_codex_app_server_runs_a_turn_through_the_relay(tmp_path):
         stand.close()
         service.close()
         shutil.rmtree(sock.parent, ignore_errors=True)
-    assert (tmp_path / "app.txt").read_text().strip() == "via-app"
+    assert (tmp_path / "app.txt").read_text(encoding="utf-8").strip() == "via-app"
     assert any("echo via-app" in c for c in checker.asked)
     posts = [q for q in stand.requests if q["path"].endswith("/responses")]
     assert {q["auth_sha256"] for q in posts} == {
@@ -473,7 +552,7 @@ def test_second_opinion_runs_the_nested_codex_in_a_jailed_run(tmp_path):
     ws.mkdir()
     out = tmp_path / "out"
     task = tmp_path / "task.md"
-    task.write_text("Get a second opinion from Codex on my change.\n")
+    task.write_text("Get a second opinion from Codex on my change.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     checker = _Checker()
@@ -489,10 +568,10 @@ def test_second_opinion_runs_the_nested_codex_in_a_jailed_run(tmp_path):
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    assert json.loads((ws / "review.json").read_text())["overall_correctness"] == "correct"
-    assert (ws / "nested.txt").read_text().strip() == "nested"
-    assert "API key configured" in (ws / "status.txt").read_text()
-    assert json.loads((ws / "placeholder.json").read_text())["auth_mode"] == "apikey"
+    assert json.loads((ws / "review.json").read_text(encoding="utf-8"))["overall_correctness"] == "correct"
+    assert (ws / "nested.txt").read_text(encoding="utf-8").strip() == "nested"
+    assert "API key configured" in (ws / "status.txt").read_text(encoding="utf-8")
+    assert json.loads((ws / "placeholder.json").read_text(encoding="utf-8"))["auth_mode"] == "apikey"
     # Both the skill's command and the nested Codex's own were checked first.
     assert any("codex exec" in c for c in checker.asked)
     assert any("echo nested" in c for c in checker.asked)
@@ -503,10 +582,18 @@ def test_second_opinion_runs_the_nested_codex_in_a_jailed_run(tmp_path):
 
 # A caller that starts `codex` with a bare environment (ARS's citation transport: only PATH,
 # HOME, CODEX_HOME and the locale) still gets Haskap's settings and the run's grant, taken
-# from the process that started it, and nothing else of that process's environment.
+# from the process that started it, and nothing else of that process's environment. On Windows
+# `codex` is the program the broker writes there (harness.runtime.windows_launcher: a launcher and
+# the Pythons it starts between), and Windows' own variables are taken too.
 def test_a_bare_environment_takes_haskaps_settings_from_the_caller(tmp_path):
-    parent = ("import subprocess, sys\n"
-              "r = subprocess.run(['/usr/bin/python3', '-I', sys.argv[1], 'login', 'status'],\n"
+    codex = [PYTHON, "-I", str(WRAPPER)]
+    if WINDOWS:
+        from harness.runtime import windows_launcher
+
+        codex = [str(windows_launcher.write_command(tmp_path / "tools" / "codex.exe", codex,
+                                                    sys.executable))]
+    parent = ("import json, subprocess, sys\n"
+              "r = subprocess.run([*json.loads(sys.argv[1]), 'login', 'status'],\n"
               "                   env={'PATH': '/usr/bin:/bin', 'HOME': sys.argv[2],\n"
               "                        'CODEX_HOME': sys.argv[2]}, capture_output=True,\n"
               "                   text=True)\n"
@@ -515,11 +602,36 @@ def test_a_bare_environment_takes_haskaps_settings_from_the_caller(tmp_path):
            "HASKAP_NESTED_CODEX": str(_fake_codex(tmp_path)),
            "HASKAP_NESTED_CODEX_ROUTE": ROUTE, "HASKAP_NESTED_CODEX_CONFIG": _settings(),
            "HASKAP_NESTED_CODEX_ACCOUNT": "chatgpt", "SKILLS_OPENAI_API_KEY": GRANT,
-           "SOMETHING_ELSE": "not taken"}
-    run = subprocess.run(["/usr/bin/python3", "-I", "-c", parent, str(WRAPPER),
+           "SOMETHING_ELSE": "not taken",
+           **({k: os.environ[k] for k in ("SYSTEMROOT", "TEMP") if k in os.environ}
+              if WINDOWS else {})}
+    run = subprocess.run([PYTHON, "-I", "-c", parent, json.dumps(codex),
                           str(tmp_path / "callers-home")], capture_output=True, text=True,
                          timeout=60, check=False, env=env)
     assert run.returncode == 0, run.stderr
     got = json.loads(run.stdout)
     assert got["argv"] == ["login", "status"] and got["auth"]["auth_mode"] == "chatgpt"
     assert got["env"]["SKILLS_OPENAI_API_KEY"] == GRANT and "SOMETHING_ELSE" not in got["env"]
+    if WINDOWS:
+        # (Windows' own, which the caller dropped, as a program there needs them.)
+        assert got["env"]["SYSTEMROOT"] == os.environ["SYSTEMROOT"]
+
+
+# Windows: nothing is taken where no process above holds Haskap's settings (a child started by
+# this test, which holds none, finds none), and the nearest that does is found past one that
+# does not.
+@pytest.mark.skipif(not WINDOWS, reason="Windows' form of reading the caller's environment")
+def test_on_windows_only_a_caller_holding_haskaps_settings_is_read():
+    probe = [PYTHON, "-I", "-c", ("import json, sys; sys.path.insert(0, sys.argv[1]); "
+             "import nested_codex as n; print(json.dumps(n._windows_caller_env()))"),
+             str(WRAPPER.parent)]
+    bare = {k: v for k, v in os.environ.items() if k.upper() != "HASKAP_NESTED_CODEX"}
+    none = subprocess.run(probe, capture_output=True, text=True, timeout=60, check=True, env=bare)
+    assert json.loads(none.stdout) == {}
+    # (A caller holding them, which starts a program without them, which starts the probe.)
+    between = [PYTHON, "-I", "-c", ("import os, subprocess, sys; sys.exit(subprocess.call("
+               "sys.argv[1:], env={k: v for k, v in os.environ.items() "
+               "if k.upper() != 'HASKAP_NESTED_CODEX'}))")]
+    got = subprocess.run([*between, *probe], capture_output=True, text=True, timeout=60,
+                         check=True, env={**bare, "HASKAP_NESTED_CODEX": "from-the-caller"})
+    assert json.loads(got.stdout).get("HASKAP_NESTED_CODEX") == "from-the-caller"

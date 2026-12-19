@@ -19,10 +19,9 @@ from __future__ import annotations
 # Returns: {"sent": whether an upgrade was started, "text": what to tell the agent}, for request
 #   ``req`` ({"op": "send", "sender": "gstack-upgrade"}) of a run whose gstack is ctx.entry.
 def upgrade(req: dict, ctx) -> dict:
+    from adapters.gstack_adapter import upgrade as up
     from harness.entries import local_pins
     from harness.ui.words import tr
-
-    from adapters.gstack_adapter import upgrade as up
 
     entry = ctx.entry
     now = {"tag": entry.manifest.upstream.tag, "commit": entry.manifest.upstream.commit}

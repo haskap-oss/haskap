@@ -94,14 +94,20 @@ test('doctor runs the real launcher probe report read-only, never a shell or a b
  const failing=doctor('/source',{spawnProcess,platform:'darwin',python:'/fixture/python'});runs[1].child.emit('close',2);await assert.rejects(failing,/could not run \(exit 2\).*stays blocked/);
 });
 
-test('native-windows runs the Windows launcher with the bundled Python and a system-only PATH',async()=>{
- const {EventEmitter}=require('node:events');const {windowsPythonFor,launcherFor}=require('../local_backend.cjs');
+// The local API on Windows keeps the person's PATH (Git for Windows is found there, as for
+// setup.ps1's Haskap), never their secrets; the Mac's keeps system folders only.
+test('native-windows runs the Windows launcher with the bundled Python, keeping PATH for git',async()=>{
+ const {EventEmitter}=require('node:events');const {windowsPythonFor,launcherFor,backendEnvironment}=require('../local_backend.cjs');
  const bundled={command:'C:\\Haskap\\resources\\runtime\\python\\python.exe',prefix:['-B'],bundled:true};
- assert.deepEqual(windowsPythonFor({},bundled),bundled);assert.throws(()=>windowsPythonFor({},null),/no bundled Windows Python/);
- assert.equal(windowsPythonFor({HASKAP_NATIVE_PYTHON:'D:\\py\\python.exe'},null).command,'D:\\py\\python.exe');
+ assert.throws(()=>windowsPythonFor({},[]),/no bundled Windows Python/);
+ assert.equal(windowsPythonFor({HASKAP_NATIVE_PYTHON:'D:\\py\\python.exe'},[]).command,'D:\\py\\python.exe');
  assert.equal(launcherFor('C:\\app','win32'),'C:\\app\\desktop\\native-windows\\runtime\\launcher.py');
  const env=cleanEnvironment({Path:'C:\\Evil',SystemRoot:'C:\\Windows',HASKAP_X:'1',PYTHONPATH:'x',TEMP:'C:\\T'},'win32');
  assert.equal(env.PATH,'C:\\Windows\\System32;C:\\Windows');assert.equal(env.Path,undefined);assert.equal(env.HASKAP_X,undefined);assert.equal(env.PYTHONPATH,undefined);assert.equal(env.TEMP,'C:\\T');
+ const base={Path:'C:\\Program Files\\Git\\cmd;C:\\Windows\\System32',SystemRoot:'C:\\Windows',OPENAI_API_KEY:'sk-example',PYTHONPATH:'x'};
+ const backendEnv=backendEnvironment('win32',base);
+ assert.equal(backendEnv.PATH,base.Path);assert.equal(backendEnv.OPENAI_API_KEY,undefined);assert.equal(backendEnv.PYTHONPATH,undefined);
+ assert.equal(backendEnvironment('darwin',{PATH:'/opt/homebrew/bin:/usr/bin'}).PATH,'/usr/bin:/bin:/usr/sbin:/sbin');
  const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.killed=false;child.exitCode=null;let seen;
  const backend=new LocalBackend({platform:'win32',python:bundled,spawnProcess:(c,a,o)=>{seen={c,a,o};return child;},timeout:1000});
  const started=backend.start('C:\\app','C:\\data');child.stdout.emit('data',Buffer.from(JSON.stringify({...record,setup_grant:undefined})+'\n'));

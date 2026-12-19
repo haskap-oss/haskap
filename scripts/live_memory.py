@@ -54,8 +54,8 @@ def main(argv: list[str]) -> int:
     try:
         project = tmp / "project"
         project.mkdir()
-        (project / "app.py").write_text("def greet():\n    return 'hi'\n")
-        (project / "Makefile").write_text("check:\n\tpython -m pytest -q\n")
+        (project / "app.py").write_text("def greet():\n    return 'hi'\n", encoding="utf-8")
+        (project / "Makefile").write_text("check:\n\tpython -m pytest -q\n", encoding="utf-8")
         db = SqliteStore(tmp / "memory.sqlite3")
         memory.store = lambda path=None: db          # this check's own store
         agents = tmp / "agents"

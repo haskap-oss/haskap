@@ -2,21 +2,24 @@
 # k2-fsa project), its Python bindings and the core library they load (which carries the ONNX
 # Runtime, MIT). Wheels only, each checked against the sha256 PyPI publishes for it, installed
 # with --no-deps into their own folder. One hash per platform build (Linux x86_64 and aarch64,
-# macOS arm64, x86_64 and universal2), CPython 3.12; uv takes the one for this computer.
-# checked 2026-11-22 against https://pypi.org/pypi/sherpa-onnx/2.0.3/json and
-# https://pypi.org/pypi/sherpa-onnx-core/2.0.3/json (released 2026-11-22).
+# macOS arm64, x86_64 and universal2, Windows x64), CPython 3.12; uv takes the one for this
+# computer. checked 2026-11-22 against https://pypi.org/pypi/sherpa-onnx/2.0.3/json and
+# https://pypi.org/pypi/sherpa-onnx-core/2.0.3/json (released 2026-11-22); the Windows x64 ones
+# 2026-12-12.
 sherpa-onnx==2.0.3 \
     --hash=sha256:e45a7d3b1e664b8ef684f86d85ef36e33bda75f3649428151d6fb896a75117d7 \
     --hash=sha256:f0e84872b49ad8c8b6d85ccc38e0f6e8f2fcc1a204f7c6def1879c7da9018a1a \
     --hash=sha256:2cd31b9dd8d5bed1629905c15fbf16b9bba56e77a13eb9229674382afe324b93 \
     --hash=sha256:f8f2accab6d2b350fefe62d474541bdd804b88345d22eae773e0b54b6e55e348 \
-    --hash=sha256:e2c65b89e971ee21300cbb559aee1b4c0414b13cbcabb2bce0d83cac42d35bf5
+    --hash=sha256:e2c65b89e971ee21300cbb559aee1b4c0414b13cbcabb2bce0d83cac42d35bf5 \
+    --hash=sha256:3bb7862b9e02c78deda2d201d56e1dacc203a1519d4b800782a471e1f0a9a18e
 sherpa-onnx-core==2.0.3 \
     --hash=sha256:3c4e54ed9ac03ef8cc9b7340dc18a1203017bdd0e4ecc9923562560006d881e0 \
     --hash=sha256:6db4c9e70d49ba38f4cd54c121a05bb63b6085b42867216086144e445ac603c1 \
     --hash=sha256:ca19ab0ae8c78b9a0a987ebd1aa69b73e3b7490733646e831db46260dab85316 \
     --hash=sha256:6a86b5dc271aca8aa69e8311cb6f1c0726cb6c0f94f1547b14e3eb9f9375c9fb \
-    --hash=sha256:867f910966e7eb22b6e7a52227b469eb6acd9a98536562655e4bc404cf017c9c
+    --hash=sha256:867f910966e7eb22b6e7a52227b469eb6acd9a98536562655e4bc404cf017c9c \
+    --hash=sha256:798ba3803b6461bac9eca5a7f3927f04e7a54173155e3f0479e6abd89bb4bc59
 
 # --- SMART TURN ---
 # The semantic end-of-turn runtime of a voice call (harness/voice/smart_turn_driver.py): the
@@ -32,16 +35,20 @@ sherpa-onnx-core==2.0.3 \
 # One hash per platform build, CPython 3.12; uv takes the one for this computer. The pure-VAD
 # fallback is for a genuine runtime failure only (the model not yet downloaded, or inference
 # failing), never a platform exclusion. checked 2026-11-24 against
-# https://pypi.org/pypi/onnxruntime/1.23.2/json and https://pypi.org/pypi/numpy/2.5.5/json.
+# https://pypi.org/pypi/onnxruntime/1.23.2/json and https://pypi.org/pypi/numpy/2.5.5/json; the
+# Windows x64 ones 2026-12-12 (onnxruntime 1.23.2 has no wheel for Windows on ARM, which the
+# speech engine therefore leaves out too).
 onnxruntime==1.23.2 \
     --hash=sha256:0f9b4ae77f8e3c9bee50c27bc1beede83f786fe1d52e99ac85aa8d65a01e9b77 \
     --hash=sha256:76ff670550dc23e58ea9bc53b5149b99a44e63b34b524f7b8547469aaa0dcb8c \
     --hash=sha256:b8f029a6b98d3cf5be564d52802bb50a8489ab73409fa9db0bf583eabb7c2321 \
-    --hash=sha256:218295a8acae83905f6f1aed8cacb8e3eb3bd7513a13fe4ba3b2664a19fc4a6b
+    --hash=sha256:218295a8acae83905f6f1aed8cacb8e3eb3bd7513a13fe4ba3b2664a19fc4a6b \
+    --hash=sha256:25de5214923ce941a3523739d34a520aac30f21e631de53bba9174dc9c004435
 numpy==2.5.5 \
     --hash=sha256:704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507 \
     --hash=sha256:a0750f2156d53446caca85663d0b65d67214e1664b9050454a731ea1418d176a \
     --hash=sha256:b96e9ee49ccbdb5676359f852a4497f7a9c5df6c377d8877f5330d6fd3ff42e4 \
     --hash=sha256:a3856a97e48ed8371c680fb04120b99fbcc29f2076ebe6dc3deb34f77947c5ca \
     --hash=sha256:7da9a248f149cfbb220c6da964a59c8d051d516704f7758acfb81eb382a05d97 \
-    --hash=sha256:f5e8603f0892d1b848e12124863b5b29af72383ee9b25ddc6fe4967d4c1ee6ef
+    --hash=sha256:f5e8603f0892d1b848e12124863b5b29af72383ee9b25ddc6fe4967d4c1ee6ef \
+    --hash=sha256:919eb420662b0b4ba34889df503f3d5329775b0c1d5f7e5f5af4fba8315b1e30

@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Stage the canonical checkout and shared desktop adapter; never starts a backend.
 
-With --runtime TAG (darwin-arm64 or darwin-x64) it also stages the Mac app's own Python:
+With --runtime TAG (darwin-arm64 or darwin-x64) it also stages the Mac app's own Python, and
+with --windows-runtime TAG (win32-x64 or win32-arm64) the Windows installer's:
 python-build-standalone's relocatable CPython pinned in config/toolchains.yaml
 (python_runtime), checked against its pinned sha256, with Haskap's requirements.lock
 installed by the pinned uv (also checked by sha256) with --require-hashes, and a
 RUNTIME-MANIFEST.json that records the sha256 of every file. --verify DIR re-checks a staged
 or packaged runtime against its manifest and the current pins. Only the Python standard library is used, so
-any Python 3.10+ can run it; downloads go through macOS's curl (system trust store).
+any Python 3.10+ can run it; downloads go through the system's curl (its trust store).
+Used by: desktop/electron/build.cjs (every package), desktop/native-macos/runtime/bootstrap.py
+(the pin reader and verified download), tests/installation/test_runtime_staging.py.
 """
 from __future__ import annotations
 
@@ -21,6 +24,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -218,7 +222,7 @@ def stage(destination: Path = DEFAULT) -> dict:
         manifest = {'digest': fingerprint.hexdigest(), 'sourceFiles': count,
                     'canonicalSource': 'current checkout', 'runtimeStarted': False,
                     'nativeLinux': True, 'macBackend': 'local Python process; no VM; agent isolation port pending',
-                    'windowsBackend': 'existing local Docker Linux engine'}
+                    'windowsBackend': 'local Python process in AppContainer sandboxes; no Docker, WSL or VM'}
         manifest['frontend'] = verify_frontend(destination)
         manifest.update(_git_revision())
         (destination / 'SOURCE-REVISION.json').write_text(json.dumps(manifest, indent=2) + '\n')
@@ -324,10 +328,19 @@ def fetch_verified(url: str, sha256: str, folder: Path) -> Path:
     return target
 
 
+# Returns: The plain environment uv and the staged interpreter run in while staging: system
+#   folders only on PATH, home, temp and uv's cache inside the work folder, no uv config and no
+#   Python downloads, plus the proxy and certificate variables a download may need. On Windows
+#   also SystemRoot (Winsock and Python's random need it) and the profile folders, all in work.
 def _build_env(work: Path) -> dict:
     env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(work), 'LANG': 'C.UTF-8',
            'UV_CACHE_DIR': str(work / 'uv-cache'), 'UV_PYTHON_DOWNLOADS': 'never',
            'UV_NO_CONFIG': '1', 'PYTHONDONTWRITEBYTECODE': '1', 'TMPDIR': str(work)}
+    if os.name == 'nt':
+        system = os.environ.get('SystemRoot', r'C:\Windows')
+        env.update({'SystemRoot': system, 'PATH': system + r'\System32;' + system,
+                    'TEMP': str(work), 'TMP': str(work), 'USERPROFILE': str(work),
+                    'APPDATA': str(work), 'LOCALAPPDATA': str(work)})
     for name in ('HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy', 'SSL_CERT_FILE'):
         if os.environ.get(name):
             env[name] = os.environ[name]
@@ -403,26 +416,8 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
             for item in (destination / 'python' / 'bin').iterdir():
                 if item.name not in bin_before:
                     item.unlink()
-            # The checks below run with -B so they leave no bytecode of their own behind.
-            probe = subprocess.run([str(python), '-I', '-B', '-c',
-                                    ('import importlib,json,sys\n'
-                                    f'for m in {IMPORTS!r}: importlib.import_module(m)\n'
-                                    'print(json.dumps(list(sys.version_info[:3])))')],
-                                   env=env, cwd=work, capture_output=True, text=True, timeout=300, check=False)
-            if probe.returncode != 0:
-                detail = (probe.stderr.strip().splitlines() or ['no detail'])[-1]
-                raise ValueError('Refused: the staged Python cannot import its packages: ' + detail)
-            version = '.'.join(str(n) for n in json.loads(probe.stdout.strip().splitlines()[-1]))
-            if version != python_pin.get('version'):
-                raise ValueError(f'Refused: the staged Python is {version}, not the pinned {python_pin.get("version")}.')
-            check = subprocess.run([str(python), '-I', '-B', str(source / 'desktop/native-macos/runtime/launcher.py'),
-                                    '--check', '--source-root', str(source), '--data-root',
-                                    str(work / 'data')], env=env, cwd=work, capture_output=True,
-                                   text=True, timeout=300, check=False)
-            report = json.loads((check.stdout.strip().splitlines() or ['{}'])[-1])
-            if check.returncode != 0 or report.get('missing_packages') or not report.get('python_supported'):
-                raise ValueError('Refused: the launcher check failed on the staged Python: '
-                                 + json.dumps({k: report.get(k) for k in ('missing_packages', 'python_supported', 'source_valid')}))
+            _check_staged(python, python_pin.get('version'),
+                          source / 'desktop/native-macos/runtime/launcher.py', source, env, work)
             _compile_bytecode(python, destination / 'python' / 'lib', env=env, cwd=work)
         files, links = _files(destination)
         manifest = {
@@ -440,6 +435,33 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
     except BaseException:
         shutil.rmtree(destination, ignore_errors=True)
         raise
+
+
+# Runs the staged interpreter once before it is accepted: it imports IMPORTS, is the pinned
+# version, and the platform's local API launcher (--check, read-only, with this checkout as its
+# source) finds every package it needs.
+# Errors: ValueError naming what failed; nothing is accepted after one.
+def _check_staged(python: Path, version_pinned: str | None, launcher: Path, source: Path,
+                  env: dict, work: Path) -> None:
+    # The checks below run with -B so they leave no bytecode of their own behind.
+    probe = subprocess.run([str(python), '-I', '-B', '-c',
+                            ('import importlib,json,sys\n'
+                            f'for m in {IMPORTS!r}: importlib.import_module(m)\n'
+                            'print(json.dumps(list(sys.version_info[:3])))')],
+                           env=env, cwd=work, capture_output=True, text=True, timeout=300, check=False)
+    if probe.returncode != 0:
+        detail = (probe.stderr.strip().splitlines() or ['no detail'])[-1]
+        raise ValueError('Refused: the staged Python cannot import its packages: ' + detail)
+    version = '.'.join(str(n) for n in json.loads(probe.stdout.strip().splitlines()[-1]))
+    if version != version_pinned:
+        raise ValueError(f'Refused: the staged Python is {version}, not the pinned {version_pinned}.')
+    check = subprocess.run([str(python), '-I', '-B', str(launcher), '--check', '--source-root',
+                            str(source), '--data-root', str(work / 'data')], env=env, cwd=work,
+                           capture_output=True, text=True, timeout=300, check=False)
+    report = json.loads((check.stdout.strip().splitlines() or ['{}'])[-1])
+    if check.returncode != 0 or report.get('missing_packages') or not report.get('python_supported'):
+        raise ValueError('Refused: the launcher check failed on the staged Python: '
+                         + json.dumps({k: report.get(k) for k in ('missing_packages', 'python_supported', 'source_valid')}))
 
 
 SITECUSTOMIZE = (
@@ -460,15 +482,18 @@ def timestamp_bytecode(lib: Path) -> list[Path]:
     return found
 
 
-def _compile_bytecode(python: Path, lib: Path, *, env: dict, cwd: Path) -> None:
+def _compile_bytecode(python: Path, lib: Path, *, env: dict, cwd: Path,
+                      site: Path | None = None) -> None:
     """Compile all bytecode checked by source hash, not mtime, after every import check.
 
     Copying or downloading the app changes mtimes, so timestamp bytecode would be rewritten
-    on first run and break the app's signature seal. Any cache written so far is removed and
-    everything is compiled afresh (-f) by a compiler that itself writes nothing (-B). A
-    sitecustomize.py turns bytecode writing off for every later start of this interpreter.
+    on first run and break the app's signature seal (on Windows, the installer's removal
+    inventory, which refuses any file added after packing). Any cache written so far is
+    removed and everything is compiled afresh (-f) by a compiler that itself writes nothing
+    (-B). A sitecustomize.py in site, the standard library's folder (lib/python3.12 on a Mac,
+    Lib itself on Windows), turns bytecode writing off for every later start of this interpreter.
     """
-    site = next(lib.glob('python3.*'), None)
+    site = site or next(lib.glob('python3.*'), None)
     # Written first so it is compiled with everything else (an uncompiled one would get its
     # own cache written on the first start, before it can turn writing off).
     if site is not None and not (site / 'sitecustomize.py').exists():
@@ -504,13 +529,11 @@ def verify_runtime(runtime: Path, source: Path | None = ROOT) -> dict:
     if _tree_digest(files, links) != manifest['digest']:
         raise ValueError('Bundled runtime digest differs from its manifest')
     if source is not None:
-        pin = read_pin('python_runtime', manifest['platform'],
+        pin = read_pin('python_runtime', WINDOWS_PINS.get(manifest['platform'], manifest['platform']),
                        (source / 'config/toolchains.yaml').read_text(encoding='utf-8'))
         if pin.get('sha256') != manifest['python']['sha256'] or pin.get('url') != manifest['python']['url']:
             raise ValueError('Bundled Python is not the one config/toolchains.yaml pins for ' + manifest['platform'])
-        # The Windows runtime carries the interpreter alone (no packages to lock).
-        if (manifest['platform'] in TAGS
-                and _sha256(source / 'requirements.lock') != manifest['requirements_lock_sha256']):
+        if _sha256(source / 'requirements.lock') != manifest['requirements_lock_sha256']:
             raise ValueError('Bundled packages were installed from another requirements.lock')
     return {'platform': manifest['platform'], 'files': len(files), 'symlinks': len(links),
             'digest': manifest['digest'], 'python': manifest['python']['version']}
@@ -518,11 +541,27 @@ def verify_runtime(runtime: Path, source: Path | None = ROOT) -> dict:
 
 # ------------------------------------------------------------------ the Windows Python runtime
 
-# What the Docker launcher (scripts/desktop.py) imports; the bundled interpreter must run them.
-WINDOWS_IMPORTS = ('argparse', 'html', 'json', 'shlex', 'socket', 'ssl', 'tarfile', 'tempfile',
-                   'urllib.request', 'webbrowser')
+# The python_runtime pin each Windows installer carries. cryptography, fastuuid, litellm and
+# tiktoken (all in requirements.lock) publish no wheel for Windows on Arm, so the ARM64
+# installer carries the x64 interpreter and the x64 wheels, which Windows 11 on Arm runs through
+# its own x64 emulation; the app's sandbox check at every start still decides whether agents run.
+WINDOWS_PINS = {'win32-x64': 'win32-x64', 'win32-arm64': 'win32-x64'}
+# The build computer's machine name (platform.machine()) to its tag: uv runs on it.
+WINDOWS_HOSTS = {'AMD64': 'win32-x64', 'ARM64': 'win32-arm64'}
 
 
+# Returns: The tag of this Windows PC, whose pinned uv installs the packages.
+# Errors: ValueError off Windows or on a machine with no pinned uv.
+def windows_host_tag() -> str:
+    if os.name != 'nt':
+        raise ValueError('The Windows Python runtime is staged on Windows only (it runs the staged interpreter).')
+    tag = WINDOWS_HOSTS.get(platform.machine().upper())
+    if tag is None:
+        raise ValueError('No pinned uv for this Windows PC: ' + platform.machine())
+    return tag
+
+
+# Unpacks a pinned tar archive into destination, refusing links and paths that leave it.
 def _extract(archive: Path, destination: Path) -> None:
     with tarfile.open(archive) as tar:
         if hasattr(tarfile, 'data_filter'):
@@ -536,56 +575,104 @@ def _extract(archive: Path, destination: Path) -> None:
         tar.extractall(destination)
 
 
-def stage_windows_python(destination: Path = RUNTIME_DEFAULT, tag: str = 'win32-x64',
-                         source: Path = ROOT, run_check: bool = True) -> dict:
-    """Stage the pinned relocatable Python the Windows installer carries for its launcher.
+# Unpacks the pinned uv's zip (Windows' uv ships as one) into destination, refusing any member
+# whose path would leave it.
+def _unzip(archive: Path, destination: Path) -> None:
+    root = destination.resolve()
+    with zipfile.ZipFile(archive) as bundle:
+        for name in bundle.namelist():
+            target = (destination / name).resolve()
+            if root not in (target, *target.parents):
+                raise ValueError('Refused: unexpected archive member ' + name)
+        bundle.extractall(destination)
 
-    The Windows backend runs inside Docker, and its host-side launcher needs only the
-    standard library, so this is python-build-standalone's interpreter with no packages:
-    checked against its pinned sha256, extracted, run once (when this machine can run that
-    architecture) and recorded file by file in RUNTIME-MANIFEST.json.
+
+def stage_windows_python(destination: Path = RUNTIME_DEFAULT, tag: str = 'win32-x64',
+                         source: Path = ROOT) -> dict:
+    """Stage the pinned Python and locked packages the Windows installer carries.
+
+    Haskap's native Windows backend (desktop/native-windows/runtime/launcher.py) runs on it, as
+    the Mac app's local API runs on its own, so nobody installs Python, Docker, WSL or a VM:
+    python-build-standalone's interpreter checked against its pinned sha256, requirements.lock
+    installed into it by the pinned uv with --require-hashes and wheels only (nothing is built),
+    run once to import its packages and pass the launcher's check, its bytecode compiled checked
+    by hash, and every file recorded in RUNTIME-MANIFEST.json. Staged on a Windows PC, x64 or
+    Arm (the x64 interpreter runs on both).
     """
     if tag not in WINDOWS_TAGS:
         raise ValueError('Unknown Windows runtime platform: ' + tag)
     destination = destination.resolve()
     if destination.exists():
         raise ValueError('Runtime staging directory exists; remove generated desktop/electron/staged first.')
+    host = windows_host_tag()
     text = (source / 'config/toolchains.yaml').read_text(encoding='utf-8')
-    pin = read_pin('python_runtime', tag, text)
-    if pin.get('unavailable') or not pin.get('url') or not pin.get('binary'):
-        raise ValueError('config/toolchains.yaml pins no Python runtime for ' + tag)
+    python_pin, uv_pin = read_pin('python_runtime', WINDOWS_PINS[tag], text), read_pin('uv', host, text)
+    for name, pin in (('python_runtime', python_pin), ('uv', uv_pin)):
+        if pin.get('unavailable') or not (pin.get('url') and pin.get('sha256') and pin.get('binary')):
+            raise ValueError(f'Refused: config/toolchains.yaml pins no {name} for {tag}.')
+    lock = source / 'requirements.lock'
     destination.mkdir(parents=True)
     try:
         with tempfile.TemporaryDirectory(prefix='haskap-runtime-') as temporary:
-            _extract(fetch_verified(pin['url'], pin['sha256'], Path(temporary)), destination)
-        python = destination / pin['binary']
-        if not python.is_file():
-            raise ValueError(f'The pinned runtime has no {pin["binary"]}; nothing was staged.')
-        if run_check:
-            probe = ('import sys, ' + ', '.join(WINDOWS_IMPORTS) + '; '
-                     'sys.exit(0 if sys.version_info[:2] == (3, 12) else 3)')
-            subprocess.run([str(python), '-I', '-B', '-c', probe], check=True, timeout=120,
-                           capture_output=True)
+            work = Path(temporary)
+            _extract(fetch_verified(python_pin['url'], python_pin['sha256'], work), destination)
+            _unzip(fetch_verified(uv_pin['url'], uv_pin['sha256'], work), work / 'uv')
+            uv = work / 'uv' / uv_pin['binary']
+            python = destination / python_pin['binary']
+            if not python.is_file() or not uv.is_file():
+                raise ValueError('Refused: the pinned archives do not hold the declared Python and uv.')
+            scripts = python.parent / 'Scripts'
+            scripts_before = {p.name for p in scripts.iterdir()} if scripts.is_dir() else None
+            env = _build_env(work)
+            shutil.copyfile(lock, work / 'requirements.lock')
+            # As setup.ps1 installs it: exactly the locked set, each against its hash. Wheels
+            # only: a package that would have to be built from source is refused, not compiled.
+            subprocess.run([str(uv), 'pip', 'install', '--quiet', '--python', str(python),
+                            '--link-mode', 'copy', '--no-config', '--break-system-packages',
+                            '--require-hashes', '--no-deps', '--only-binary', ':all:',
+                            '-r', 'requirements.lock'], check=True, env=env, cwd=work, timeout=3600)
+            # Console scripts uv wrote carry this build's absolute path; the app runs the
+            # interpreter itself, so only what the interpreter shipped in Scripts is kept.
+            if scripts.is_dir():
+                if scripts_before is None:
+                    shutil.rmtree(scripts)
+                else:
+                    for item in scripts.iterdir():
+                        if item.name not in scripts_before:
+                            item.unlink()
+            # The launcher's check without the sandbox probe: staging never makes AppContainers.
+            _check_staged(python, python_pin.get('version'),
+                          source / 'desktop/native-windows/runtime/launcher.py', source,
+                          {**env, 'HASKAP_NATIVE_WORKFLOWS': '0'}, work)
+            lib = python.parent / 'Lib'
+            _compile_bytecode(python, lib, env=env, cwd=work, site=lib)
         # The NSIS inventory (desktop/windows/install_inventory.py) refuses empty folders and
-        # any file added after packing, so the tree is left without either: no empty
-        # directories here, and the app always runs this interpreter with -B.
+        # any file added after packing, so the tree has no empty folder, and the app always
+        # runs this interpreter with -B over the bytecode compiled above.
         for folder in sorted((p for p in destination.rglob('*') if p.is_dir()),
                              key=lambda p: len(p.parts), reverse=True):
-            if folder.name == '__pycache__' or not any(folder.iterdir()):
-                shutil.rmtree(folder)
+            if not any(folder.iterdir()):
+                folder.rmdir()
         files, links = _files(destination)
-        manifest = {'format': 1, 'platform': tag,
-                    'python': {'version': pin['version'], 'url': pin['url'], 'sha256': pin['sha256']},
-                    'binary': pin['binary'], 'files': files, 'symlinks': links,
-                    'digest': _tree_digest(files, links)}
-        (destination / MANIFEST).write_text(json.dumps(manifest, indent=1) + '\n')
-        return {'platform': tag, 'files': len(files), 'python': pin['version'],
-                'executed': run_check, 'digest': manifest['digest']}
+        manifest = {
+            'format': 1, 'platform': tag,
+            'python': {'version': python_pin['version'], 'release': python_pin.get('release', ''),
+                       'url': python_pin['url'], 'sha256': python_pin['sha256'],
+                       'binary': python_pin['binary']},
+            'uv': {'version': uv_pin.get('version', ''), 'url': uv_pin['url'], 'sha256': uv_pin['sha256']},
+            'requirements_lock_sha256': _sha256(lock),
+            'files': files, 'symlinks': links, 'digest': _tree_digest(files, links),
+        }
+        (destination / MANIFEST).write_text(json.dumps(manifest, indent=1, sort_keys=True) + '\n')
+        return {k: v for k, v in manifest.items() if k not in ('files', 'symlinks')} | {
+            'fileCount': len(files), 'symlinkCount': len(links)}
     except BaseException:
         shutil.rmtree(destination, ignore_errors=True)
         raise
 
 
+# Stages the source and, when asked, one platform's Python runtime, then prints the result
+# as JSON; --verify only re-checks a staged or packaged runtime.
 def main(argv: list[str]) -> int:
     import argparse
 
@@ -594,9 +681,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument('--runtime', metavar='TAG', choices=TAGS,
                         help='also stage the pinned Python runtime for this Mac platform')
     parser.add_argument('--windows-runtime', metavar='TAG', choices=WINDOWS_TAGS,
-                        help="also stage the pinned Python the Windows installer carries")
-    parser.add_argument('--no-run-check', action='store_true',
-                        help='do not execute the staged Windows interpreter (cross-architecture builds)')
+                        help="also stage the pinned Python and packages the Windows installer carries")
     parser.add_argument('--runtime-destination', type=Path, default=RUNTIME_DEFAULT)
     parser.add_argument('--verify', type=Path, metavar='RUNTIME',
                         help='only verify a staged or packaged runtime folder')
@@ -609,8 +694,7 @@ def main(argv: list[str]) -> int:
         result['runtime'] = stage_python(args.runtime_destination, args.runtime)
         result['runtimeVerified'] = verify_runtime(args.runtime_destination)
     elif args.windows_runtime:
-        result['runtime'] = stage_windows_python(args.runtime_destination, args.windows_runtime,
-                                                 run_check=not args.no_run_check)
+        result['runtime'] = stage_windows_python(args.runtime_destination, args.windows_runtime)
         result['runtimeVerified'] = verify_runtime(args.runtime_destination)
     print(json.dumps(result, indent=2))
     return 0

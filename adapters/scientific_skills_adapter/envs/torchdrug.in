@@ -1,10 +1,18 @@
 # adapters/scientific_skills_adapter/envs/torchdrug.in
 # Purpose: torchdrug: TorchDrug 0.2.1 with its SKILL.md's pins (PyTorch 2.0.0 here on the CPU, NumPy 1.26.4, SciPy 1.13.1, rdkit-pypi, fair-esm), on Python 3.10, the newest it supports; torch-scatter and torch-cluster are the PyG project's own builds for PyTorch 2.0.0
 #   Compiled: uv pip compile --python-version 3.10 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 torchdrug.in -o torchdrug.lock
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and
+#   these pins as its constraints, then added onto torchdrug.lock (every other platform's pins
+#   left as they are): python scripts/merge_locks.py --onto torchdrug.lock -o torchdrug.lock \
+#     windows-x64=win.lock. There PyTorch 2.0.0, torch-scatter and
+#   torch-cluster are the PyTorch and PyG projects' CPU-only Windows builds, by their address.
 # Used by: maintainers, when a pin moves.
-torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.0.0%2Bcpu-cp310-cp310-linux_x86_64.whl
-torch-scatter @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_scatter-2.1.2%2Bpt20cpu-cp310-cp310-linux_x86_64.whl
-torch-cluster @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_cluster-1.6.3%2Bpt20cpu-cp310-cp310-linux_x86_64.whl
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.0.0%2Bcpu-cp310-cp310-linux_x86_64.whl ; sys_platform == "linux"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.0.0%2Bcpu-cp310-cp310-win_amd64.whl ; sys_platform == "win32"
+torch-scatter @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_scatter-2.1.2%2Bpt20cpu-cp310-cp310-linux_x86_64.whl ; sys_platform == "linux"
+torch-scatter @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_scatter-2.1.2%2Bpt20cpu-cp310-cp310-win_amd64.whl ; sys_platform == "win32"
+torch-cluster @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_cluster-1.6.3%2Bpt20cpu-cp310-cp310-linux_x86_64.whl ; sys_platform == "linux"
+torch-cluster @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_cluster-1.6.3%2Bpt20cpu-cp310-cp310-win_amd64.whl ; sys_platform == "win32"
 torchdrug==0.2.1
 numpy==1.26.4
 scipy==1.13.1

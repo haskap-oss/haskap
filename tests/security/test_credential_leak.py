@@ -54,13 +54,13 @@ def clean_credential_state():
 def target(tmp_path):
     repo = tmp_path / "target"
     (repo / "src").mkdir(parents=True)
-    (repo / "src" / "a.py").write_text("x = 1\n")
+    (repo / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
     dump = repo / "dump_env.py"
     dump.write_text(
         "import os, pathlib\n"
         "pathlib.Path(__file__).with_name('env.txt').write_text(\n"
         "    '\\n'.join(f'{k}={v}' for k, v in os.environ.items()))\n"
-        "print('no tests ran')\n"
+        "print('no tests ran')\n", encoding="utf-8"
     )
     for args in (["init", "-q", "."], ["config", "user.email", "t@t.t"],
                  ["config", "user.name", "t"], ["add", "-A"],
@@ -73,7 +73,7 @@ def target(tmp_path):
 # Returns the environment the target's test command wrote; asserts it ran.
 def _dumped(env_file: Path) -> str:
     assert env_file.exists(), "the target's test command never ran"
-    return env_file.read_text()
+    return env_file.read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------- preflight and command dispatch
@@ -190,7 +190,13 @@ def test_ordinary_environment_still_reaches_the_suite(target,
 
     repo, command, env_file = target
     os.environ["HASKAP_NOT_A_SECRET"] = "stray"
-    run_tests(command=f"SUITE_SETTING=keep-me {command}", cwd=repo, timeout=120)
+    # (A variable set for one command: POSIX sh's prefix; cmd.exe's `set`, on Windows.)
+    setting = "SUITE_SETTING=keep-me " if sys.platform != "win32" else "set SUITE_SETTING=keep-me&& "
+    if sys.platform == "win32":
+        # (cmd.exe in Windows' sandbox starts a program by its name on PATH, never by a full
+        # path: a command of cmd.exe's own names it so, and Haskap's interpreter is on PATH.)
+        command = f'python "{repo / "dump_env.py"}"'
+    run_tests(command=f"{setting}{command}", cwd=repo, timeout=120)
     dumped = _dumped(env_file)
     assert "SUITE_SETTING=keep-me" in dumped
     assert "PATH=" in dumped and "HOME=" in dumped
@@ -201,9 +207,13 @@ def test_ordinary_environment_still_reaches_the_suite(target,
 # credentials and any *_API_KEY, whether or not a configuration names them; under a
 # test it adds only HASKAP_TEST_MODE.
 def test_a_removed_provider_s_keys_still_never_reach_a_subprocess():
+    from harness.runtime import run_env
     from harness.runtime.run_env import subprocess_env
 
     env = subprocess_env(base={"PATH": "/usr/bin", "GEMINI_API_KEY": "g", "GOOGLE_API_KEY": "k",
                                "GOOGLE_APPLICATION_CREDENTIALS": "/creds.json",
                                "SOMEONES_API_KEY": "s", "KEEP_ME": "1"}, harness_tools=False)
-    assert set(env) == {"PATH", "KEEP_ME", "HASKAP_TEST_MODE"} and env["HASKAP_TEST_MODE"] == "1"
+    # (On Windows also where Windows is, which every program there needs: run_env.WINDOWS_SYSTEM_ENV.)
+    system = set(run_env.WINDOWS_SYSTEM_ENV) if sys.platform == "win32" else set()
+    assert set(env) - system == {"PATH", "KEEP_ME", "HASKAP_TEST_MODE"}
+    assert env["HASKAP_TEST_MODE"] == "1"

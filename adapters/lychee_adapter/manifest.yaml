@@ -48,7 +48,17 @@ install:
       sha256: c9d3740ea2d891854d37116c9fba840f37b6e7c89d330e7db84ac333631c4977
       unpack: tar.gz
       strip: 1
+    # Windows x64: the project's own zip of the same release, its sha256 equal to the .sha256
+    # file it publishes beside it (it publishes no Windows build for Arm). Its one top folder is
+    # named by platform, so it is left out.
+    windows-x64:
+      url: https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-pc-windows-msvc.zip
+      sha256: 32975d1493ee1a975d6bb41e4fb56fe419cb442ded628bb772ba2e614acfacad
+      unpack: zip
+      strip: 1
   program: lychee
+  programs:
+    windows-x64: lychee.exe
 entry_points:
   - id: check
     summary: Checks every link between the working copy's own files, offline.

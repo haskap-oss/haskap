@@ -6,6 +6,10 @@
 #     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_34 \
 #       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
 #       datalad.in -o datalad.lock
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and
+#   these pins as its constraints, then added onto datalad.lock (every other platform's pins
+#   left as they are): python scripts/merge_locks.py --onto datalad.lock -o datalad.lock \
+#     windows-x64=win.lock.
 # Used by: maintainers, when a pin moves.
 datalad==1.6.5
 datalad-container==1.2.6

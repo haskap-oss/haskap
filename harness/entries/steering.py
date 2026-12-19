@@ -41,6 +41,7 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.runtime import file_lock
 from harness.ui.words import Said
 
 FOLDER = "steering"
@@ -67,7 +68,7 @@ def _write(path: Path, doc: dict) -> None:
         json.dump(doc, f, sort_keys=True)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+    file_lock.replace(tmp, path)
 
 
 def _read(path: Path) -> dict | None:

@@ -15,6 +15,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
+import sys
 from pathlib import Path
 
 import pytest
@@ -39,7 +41,12 @@ def _entry(entry_id: str) -> registry.Entry:
     return e
 
 
-@pytest.mark.parametrize("entry_id", ENTRIES)
+# Each, skipped on a computer it does not run on (its manifest's platforms).
+@pytest.mark.parametrize("entry_id", [
+    pytest.param(e, marks=pytest.mark.skipif(
+        install.platform_key() not in registry.get(e).manifest.platforms,
+        reason=f"{e} does not run on {install.platform_key()}"))
+    for e in ENTRIES])
 def test_its_manifest_calls_no_model_and_works_on_every_connection(entry_id):
     e = _entry(entry_id)
     m = e.manifest
@@ -70,16 +77,16 @@ def test_every_installed_python_package_is_open_source(entry_id):
     inst = install.installed(_entry(entry_id))
     if inst is None:
         pytest.skip(f"{entry_id} is not installed here")
-    site = next((inst / "venv" / "lib").glob("python3*/site-packages"))
+    site = install.venv_site_packages(inst / "venv")[0]
     closed = [info.name for info in site.glob("*.dist-info")
               if not OPEN.search(" ".join(re.findall(
                   r"^(?:License-Expression|License|Classifier: License ::.*?)[: ]+(.*)$",
-                  (info / "METADATA").read_text(errors="replace"), re.MULTILINE)))]
+                  (info / "METADATA").read_text(errors="replace", encoding="utf-8"), re.MULTILINE)))]
     assert closed == []
 
 
 def test_the_markdownlint_lockfile_pins_only_open_source_packages():
-    lock = json.loads((_entry("markdownlint-cli2").adapter_dir / "package-lock.json").read_text())
+    lock = json.loads((_entry("markdownlint-cli2").adapter_dir / "package-lock.json").read_text(encoding="utf-8"))
     pkgs = {k: v for k, v in lock["packages"].items() if k}
     assert pkgs["node_modules/markdownlint-cli2"]["version"] == "0.24.1"
     assert all(v.get("integrity", "").startswith("sha512-") for v in pkgs.values())
@@ -104,7 +111,7 @@ BANDIT_SAMPLE = {
 def _sample(root: Path, files: dict[str, str]) -> Path:
     for rel, text in files.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text(text)
+        (root / rel).write_text(text, encoding="utf-8")
     return root
 
 
@@ -169,7 +176,7 @@ def test_bandit_on_clean_code_completes_with_no_findings(tmp_path):
     outcome, out, _gate = scan("bandit", ws, tmp_path)
     assert outcome.status == "completed", outcome
     assert _results(out) == [] and "(none)" in outcome.detail
-    assert json.loads((out / scanner.FINDINGS).read_text())["runs"][0]["tool"]["driver"][
+    assert json.loads((out / scanner.FINDINGS).read_text(encoding="utf-8"))["runs"][0]["tool"]["driver"][
         "name"] == "Bandit"
 
 
@@ -186,7 +193,7 @@ def test_bandit_writes_the_reports_the_task_asks_for_beside_its_findings(tmp_pat
     ws = _sample(tmp_path / "ws", BANDIT_SAMPLE)
     task = tmp_path / "task.md"
     task.write_text("formats: sarif, csv, custom, html, json, screen, txt, xml, yaml\n"
-                    "bandit: --msg-template '{relpath}:{line} {test_id}'\n")
+                    "bandit: --msg-template '{relpath}:{line} {test_id}'\n", encoding="utf-8")
     outcome, out, _gate = scan("bandit", ws, tmp_path, inputs={"task": task}, as_check=True)
     assert outcome.status == "completed", outcome
     found = {(r["ruleId"], _where(r)[0]) for r in _results(out)}
@@ -195,17 +202,17 @@ def test_bandit_writes_the_reports_the_task_asks_for_beside_its_findings(tmp_pat
     assert sorted(p.name for p in rep.iterdir()) == sorted(
         f"bandit.{ext}" for ext in ("csv", "custom.txt", "html", "json", "screen.txt", "txt",
                                     "xml", "yaml"))
-    ids = {r["test_id"] for r in json.loads((rep / "bandit.json").read_text())["results"]}
+    ids = {r["test_id"] for r in json.loads((rep / "bandit.json").read_text(encoding="utf-8"))["results"]}
     assert {"B602", "B301"} <= ids
     assert {r["test_id"] for r in csv.DictReader((rep / "bandit.csv").open())} == ids
     assert ET.parse(rep / "bandit.xml").getroot().tag == "testsuite"
-    assert {r["test_id"] for r in yaml.safe_load((rep / "bandit.yaml").read_text())[
+    assert {r["test_id"] for r in yaml.safe_load((rep / "bandit.yaml").read_text(encoding="utf-8"))[
         "results"]} == ids
-    assert "<html" in (rep / "bandit.html").read_text()
-    assert "B602" in (rep / "bandit.txt").read_text()
-    assert "B602" in (rep / "bandit.screen.txt").read_text()
-    assert re.search(r"app/run\.py:\d+ B602", (rep / "bandit.custom.txt").read_text())
-    task.write_text("formats: pdf\n")
+    assert "<html" in (rep / "bandit.html").read_text(encoding="utf-8")
+    assert "B602" in (rep / "bandit.txt").read_text(encoding="utf-8")
+    assert "B602" in (rep / "bandit.screen.txt").read_text(encoding="utf-8")
+    assert re.search(r"app[/\\]run\.py:\d+ B602", (rep / "bandit.custom.txt").read_text(encoding="utf-8"))
+    task.write_text("formats: pdf\n", encoding="utf-8")
     with pytest.raises(ValueError, match="writes no report pdf"):
         scan("bandit", ws, tmp_path, inputs={"task": task})
 
@@ -221,24 +228,24 @@ def test_bandit_leaves_out_what_its_baseline_lists(tmp_path):
     ws = _sample(tmp_path / "ws", {
         "app/old.py": "import pickle\n\n\ndef load(blob):\n    return pickle.loads(blob)\n"})
     task = tmp_path / "task.md"
-    task.write_text("formats: json\n")
+    task.write_text("formats: json\n", encoding="utf-8")
     outcome, out, _gate = scan("bandit", ws, tmp_path, inputs={"task": task})
     assert outcome.status == "completed", outcome
     shutil.copyfile(out / "reports" / "bandit.json", ws / "baseline.json")
     shutil.rmtree(out)
     (ws / "app" / "new.py").write_text("import subprocess\n\n\ndef run(cmd):\n"
-                                       "    return subprocess.call(cmd, shell=True)\n")
-    task.write_text("bandit: -b baseline.json\nformats: txt, json\n")
+                                       "    return subprocess.call(cmd, shell=True)\n", encoding="utf-8")
+    task.write_text("bandit: -b baseline.json\nformats: txt, json\n", encoding="utf-8")
     outcome, out, _gate = scan("bandit", ws, tmp_path, inputs={"task": task})
     assert outcome.status == "completed", outcome
     found = {(r["ruleId"], _where(r)[0]) for r in _results(out)}
     assert found == {("B404", "new.py"), ("B602", "new.py")}, found
-    assert {r["test_id"] for r in json.loads((out / "reports" / "bandit.json").read_text())[
+    assert {r["test_id"] for r in json.loads((out / "reports" / "bandit.json").read_text(encoding="utf-8"))[
         "results"]} == {"B404", "B602"}
-    assert "B301" not in (out / "reports" / "bandit.txt").read_text()
+    assert "B301" not in (out / "reports" / "bandit.txt").read_text(encoding="utf-8")
     # The same baseline, named by the project's .bandit.
     shutil.rmtree(out)
-    (ws / ".bandit").write_text("[bandit]\nbaseline = baseline.json\n")
+    (ws / ".bandit").write_text("[bandit]\nbaseline = baseline.json\n", encoding="utf-8")
     outcome, out, _gate = scan("bandit", ws, tmp_path)
     assert outcome.status == "completed", outcome
     assert {r["ruleId"] for r in _results(out)} == {"B404", "B602"}
@@ -246,10 +253,10 @@ def test_bandit_leaves_out_what_its_baseline_lists(tmp_path):
     for line, why in (("bandit: -b baseline.json\nformats: csv\n", "no csv report with a baseline"),
                       ("bandit: -b ../outside.json\n", "not a file of the working copy"),
                       ("bandit: --msg-template '{line}'\n", "custom report")):
-        task.write_text(line)
+        task.write_text(line, encoding="utf-8")
         with pytest.raises(ValueError, match=why):
             scan("bandit", ws, tmp_path, inputs={"task": task})
-    task.write_text("bandit: -b baseline.json\n")
+    task.write_text("bandit: -b baseline.json\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Haskap sets"):
         scan("bandit", ws, tmp_path, inputs={"task": task}, as_check=True)
 
@@ -272,14 +279,14 @@ def test_bandit_baseline_reports_only_what_the_last_commit_adds(tmp_path):
     subprocess.run([*git, "add", "."], check=True)
     subprocess.run([*git, "commit", "-qm", "one"], check=True)
     (ws / "app" / "new.py").write_text("import subprocess\n\n\ndef run(cmd):\n"
-                                       "    return subprocess.call(cmd, shell=True)\n")
+                                       "    return subprocess.call(cmd, shell=True)\n", encoding="utf-8")
     subprocess.run([*git, "add", "."], check=True)
     subprocess.run([*git, "commit", "-qm", "two"], check=True)
     head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True,
                           text=True).stdout
     before = _tree(ws)
     task = tmp_path / "task.md"
-    task.write_text("formats: txt, html\n")
+    task.write_text("formats: txt, html\n", encoding="utf-8")
     outcome, out, _gate = scan("bandit", ws, tmp_path, point_id="baseline",
                                inputs={"task": task})
     assert outcome.status == "completed", outcome
@@ -291,20 +298,20 @@ def test_bandit_baseline_reports_only_what_the_last_commit_adds(tmp_path):
     rep = out / "reports"
     assert sorted(p.name for p in rep.iterdir()) == [
         "bandit-baseline.html", "bandit-baseline.json", "bandit-baseline.txt"]
-    assert {r["test_id"] for r in json.loads((rep / "bandit-baseline.json").read_text())[
+    assert {r["test_id"] for r in json.loads((rep / "bandit-baseline.json").read_text(encoding="utf-8"))[
         "results"]} == {"B404", "B602"}
-    assert "B301" not in (rep / "bandit-baseline.txt").read_text()
+    assert "B301" not in (rep / "bandit-baseline.txt").read_text(encoding="utf-8")
     assert _tree(ws) == before
     assert subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True,
                           text=True).stdout == head
     # Uncommitted changes to a tracked file: refused, as bandit-baseline refuses them.
     shutil.rmtree(out)
-    (ws / "app" / "old.py").write_text("x = 1\n")
+    (ws / "app" / "old.py").write_text("x = 1\n", encoding="utf-8")
     outcome, out, _gate = scan("bandit", ws, tmp_path, point_id="baseline")
     assert outcome.status == "failed" and "dirty" in outcome.detail, outcome
     for line, why in (("formats: csv\n", "writes no report csv"),
                       ("bandit: -b x.json\n", "makes its own baseline")):
-        task.write_text(line)
+        task.write_text(line, encoding="utf-8")
         with pytest.raises(ValueError, match=why):
             scan("bandit", ws, tmp_path, point_id="baseline", inputs={"task": task})
 
@@ -456,17 +463,17 @@ def test_vale_checks_the_files_vale_reads_whose_reader_is_installed(tmp_path):
     inst = tmp_path / "inst"
     for f in ("venv/bin/python", "ruby/bin/ruby", "xslt/bin/xsltproc", "typst2vast/typst2vast"):
         (inst / f).parent.mkdir(parents=True, exist_ok=True)
-        (inst / f).write_text("")
+        (inst / f).write_text("", encoding="utf-8")
     read = mod.readers(inst)
     assert {"rst2html", "xsltproc", "typst2vast"} <= read and "dita" not in read
     assert "asciidoctor" not in read
     env, _ro = mod.reading_env(inst, tmp_path / "bin", read)
-    assert env["PATH"].split(":")[:2] == [str(tmp_path / "bin"), str(inst / "typst2vast")]
+    assert env["PATH"].split(os.pathsep)[:2] == [str(tmp_path / "bin"), str(inst / "typst2vast")]
     assert env["VALE_GRAMMARS_PATH"] == str(inst / "styles/config/grammars")
-    assert (tmp_path / "bin" / "rst2html").read_text().startswith(
+    assert (tmp_path / "bin" / "rst2html").read_text(encoding="utf-8").startswith(
         f"#!{inst / 'venv/bin/python'}\n")
-    assert "LD_LIBRARY_PATH=" + str(inst / "xslt/lib") in (
-        tmp_path / "bin" / "xsltproc").read_text()
+    assert "LD_LIBRARY_PATH=" + shlex.quote(str(inst / "xslt/lib")) in (
+        tmp_path / "bin" / "xsltproc").read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------------------ GuardDog
@@ -507,7 +514,7 @@ def test_guarddog_flags_the_malicious_packages_offline(tmp_path):
     before = _tree(ws)
     outcome, out, _gate = scan("guarddog", ws, tmp_path)
     assert outcome.status == "completed", outcome
-    report = json.loads((out / "guarddog.json").read_text())
+    report = json.loads((out / "guarddog.json").read_text(encoding="utf-8"))
     scanned = {Path(p["path"]).name for p in report["packages"]}
     assert scanned == {"left-pad", "helper", "sneaky", "evil-helper-0.0.1.tgz"}, scanned
     # Its verify read requirements.txt (offline here: its registry could not be reached, which
@@ -553,7 +560,7 @@ def test_guarddog_lines_give_its_options_and_settings(tmp_path):
     from harness.entries.contract import RunContext
 
     task = tmp_path / "task.md"
-    task.write_text("guarddog: --include-dev-dependencies GUARDDOG_MAX_FILE_COUNT=5\n")
+    task.write_text("guarddog: --include-dev-dependencies GUARDDOG_MAX_FILE_COUNT=5\n", encoding="utf-8")
     ws = tmp_path / "ws"
     ws.mkdir()
     (tmp_path / "scratch").mkdir()
@@ -578,10 +585,10 @@ def test_guarddog_settings_reach_it_in_its_jail(tmp_path):
     ws = tmp_path / "ws"
     _guarddog_sample(ws)
     task = tmp_path / "task.md"
-    task.write_text("guarddog: GUARDDOG_MAX_FILE_COUNT=1\n")
+    task.write_text("guarddog: GUARDDOG_MAX_FILE_COUNT=1\n", encoding="utf-8")
     outcome, out, _gate = scan("guarddog", ws, tmp_path, inputs={"task": task})
     assert outcome.status == "completed", outcome
-    report = json.loads((out / "guarddog.json").read_text())
+    report = json.loads((out / "guarddog.json").read_text(encoding="utf-8"))
     [tgz] = [p for p in report["packages"] if p["uri"] == "dist/evil-helper-0.0.1.tgz"]
     assert "exceeding maximum allowed count (1)" in json.dumps(tgz["result"]), tgz
 
@@ -629,7 +636,7 @@ def test_guarddog_flags_a_go_module_folder_in_its_jail(tmp_path):
     outcome, out, _gate = scan("guarddog", ws, tmp_path, inputs={"library": lib.parent},
                                ro=(lib.parent,))
     assert outcome.status == "completed", outcome
-    report = json.loads((out / "guarddog.json").read_text())
+    report = json.loads((out / "guarddog.json").read_text(encoding="utf-8"))
     gos = [p for p in report["packages"] if p["ecosystem"] == "go"]
     assert sorted(p["path"] for p in gos) == sorted([str(ws), str(lib)]), gos
     assert all(not (p["result"].get("errors") or {}) for p in gos), gos
@@ -684,19 +691,22 @@ def _run_entry(entry_id: str, point: str, ws: Path, run_dir: Path, inputs=None,
     return outcome, run_dir / "out", checker
 
 
+# A program the sample's tests start, checked before it runs: /bin/true, on Windows Python
+# itself (the jail's interpreter, which a test finds as sys.executable).
+TOOL = "[sys.executable, '-c', 'pass']" if sys.platform == "win32" else "['/bin/true']"
 PROJECT = {
     "src/calc.py": ("def add(a, b):\n    return a + b\n\n\n"
                     "def is_adult(age):\n    return age >= 18\n"),
     # Its tests check add well but is_adult only far from the boundary: a mutant of >= to >
     # survives.
-    "tests/test_calc.py": ("import subprocess\n\nfrom calc import add, is_adult\n\n\n"
+    "tests/test_calc.py": ("import subprocess\nimport sys\n\nfrom calc import add, is_adult\n\n\n"
                            "def test_add():\n    assert add(2, 3) == 5\n"
                            "    assert add(-1, 1) == 0\n\n\n"
                            "def test_is_adult():\n    assert is_adult(40)\n"
                            "    assert not is_adult(3)\n\n\n"
                            # A program its tests start, checked before it runs.
                            "def test_a_tool_runs():\n"
-                           "    assert subprocess.run(['/bin/true']).returncode == 0\n"),
+                           f"    assert subprocess.run({TOOL}).returncode == 0\n"),
     "pyproject.toml": ("[tool.mutmut]\nsource_paths = [\"src/\"]\n"
                        "pytest_add_cli_args_test_selection = [\"tests/\"]\n\n"
                        "[tool.pytest.ini_options]\npythonpath = [\"src\"]\n"),
@@ -709,10 +719,10 @@ def test_mutmut_scores_the_tests_and_shows_the_mutant_they_miss(tmp_path):
     before = _tree(ws)
     outcome, out, _checker = _run_entry("mutmut", "score", ws, tmp_path)
     assert outcome.status == "completed", outcome
-    data = json.loads((out / "mutation.json").read_text())
+    data = json.loads((out / "mutation.json").read_text(encoding="utf-8"))
     assert 0 < data["score_percent"] < 100, data
     assert data["stats"]["survived"] >= 1
-    report = (out / "mutation-report.md").read_text()
+    report = (out / "mutation-report.md").read_text(encoding="utf-8")
     assert "Score:" in report and "is_adult" in report and "> 18" in report, report
     assert _tree(ws) == before
     # The program its tests started was checked before it ran (the safety check's own rules
@@ -720,7 +730,9 @@ def test_mutmut_scores_the_tests_and_shows_the_mutant_they_miss(tmp_path):
     from harness.runtime import execve_guard
 
     rows = execve_guard.read_record(tmp_path / execve_guard.RECORD_NAME)
-    assert any(r["argv"][:1] == ["/bin/true"] and r["via"] != "launch"
+    tool = (lambda a: a[1:2] == ["-c"] and a[0].lower().endswith("python.exe")) \
+        if sys.platform == "win32" else (lambda a: a[:1] == ["/bin/true"])
+    assert any(tool(r["argv"]) and r["via"] != "launch"
                and r["decision"] == "allow" for r in rows), rows
     assert {r["via"] for r in rows} >= {"launch"}, rows
 
@@ -744,29 +756,29 @@ def test_mutmut_keeps_its_results_and_applies_a_mutant(tmp_path, monkeypatch):
 
     outcome, out, _c = _run_entry("mutmut", "score", ws, tmp_path)
     assert outcome.status == "completed", outcome
-    badge = json.loads((out / "mutation-badge.json").read_text())
+    badge = json.loads((out / "mutation-badge.json").read_text(encoding="utf-8"))
     assert badge["label"] == "mutation" and badge["message"].endswith("%")
-    data = json.loads((out / "mutation.json").read_text())
+    data = json.loads((out / "mutation.json").read_text(encoding="utf-8"))
     survivor = next(n for n, s in sorted(data["mutants"].items())
                     if s == "survived" and "is_adult" in n)
-    assert "The tests that run this code" in (out / "mutation-report.md").read_text()
+    assert "The tests that run this code" in (out / "mutation-report.md").read_text(encoding="utf-8")
     ctx = type("C", (), {"workspace": ws, "entry": type("E", (), {"id": "mutmut"})()})()
     kept = mutmut_runner.cache_dir(ctx) / "mutants"
     assert kept.is_dir()
     # A second run of the chosen mutant, with one worker, from its kept results.
     task = tmp_path / "again.md"
-    task.write_text(f"mutants: {survivor}\nworkers: 1\n")
+    task.write_text(f"mutants: {survivor}\nworkers: 1\n", encoding="utf-8")
     fresh()
     again, out2, _c = _run_entry("mutmut", "score", ws, tmp_path, inputs={"task": task})
     assert again.status == "completed", again
-    assert json.loads((out2 / "mutation.json").read_text())["mutants"][survivor] == "survived"
+    assert json.loads((out2 / "mutation.json").read_text(encoding="utf-8"))["mutants"][survivor] == "survived"
     # Applied to the working copy: the boundary moved, as its diff showed.
     apply = tmp_path / "apply.md"
-    apply.write_text(f"mutant: {survivor}\n")
+    apply.write_text(f"mutant: {survivor}\n", encoding="utf-8")
     fresh()
     done, _out3, _c = _run_entry("mutmut", "apply", ws, tmp_path, inputs={"task": apply})
     assert done.status == "completed", done
-    assert "age > 18" in (ws / "src" / "calc.py").read_text()
+    assert "age > 18" in (ws / "src" / "calc.py").read_text(encoding="utf-8")
     assert not (ws / "mutants").exists()
 
 
@@ -790,21 +802,22 @@ def test_pynguin_keeps_every_module_the_task_names(tmp_path):
     assert len(found) == runner.MAX_MODULES
 
 
+@pytest.mark.skipif(not _ready("pynguin"), reason="Pynguin is not installed here, or no sandbox")
 def test_pynguin_writes_tests_that_pass_into_the_working_copy(tmp_path):
     ws = _sample(tmp_path / "ws", {"src/calc.py": PROJECT["src/calc.py"]})
     task = tmp_path / "task.md"
-    task.write_text("module: calc\nseconds: 10\n")
+    task.write_text("module: calc\nseconds: 10\n", encoding="utf-8")
     outcome, out, _checker = _run_entry("pynguin", "generate", ws, tmp_path,
                                         inputs={"task": task})
     assert outcome.status == "completed", outcome
-    data = json.loads((out / "pynguin.json").read_text())
+    data = json.loads((out / "pynguin.json").read_text(encoding="utf-8"))
     assert [m["module"] for m in data["modules"]] == ["calc"], data
     assert data["modules"][0]["coverage"] > 0.5, data
     written = ws / "tests" / "pynguin" / "test_calc.py"
-    text = written.read_text()
+    text = written.read_text(encoding="utf-8")
     assert "import calc" in text and "def test_" in text, text
     # Only its tests were added; the code is unchanged.
-    assert (ws / "src" / "calc.py").read_text() == PROJECT["src/calc.py"]
+    assert (ws / "src" / "calc.py").read_text(encoding="utf-8") == PROJECT["src/calc.py"]
     assert sorted(p.relative_to(ws).as_posix() for p in ws.rglob("*") if p.is_file()) == [
         "src/calc.py", "tests/pynguin/test_calc.py"]
     # The tests it wrote pass against the code (run here, with the pinned pytest).
@@ -875,7 +888,7 @@ def test_pynguin_asks_the_runs_model_through_the_proxy_alone(tmp_path):
                                      "        return 'open'\n    return 'shut'\n")
     ws = _sample(tmp_path / "ws", {"src/calc.py": code})
     task = tmp_path / "task.md"
-    task.write_text("module: calc\nseconds: 20\n")
+    task.write_text("module: calc\nseconds: 20\n", encoding="utf-8")
     model = _ChatModel()
     try:
         outcome, out, _checker = _run_entry("pynguin", "generate-with-model", ws, tmp_path,
@@ -884,7 +897,7 @@ def test_pynguin_asks_the_runs_model_through_the_proxy_alone(tmp_path):
     finally:
         model.close()
     assert outcome.status == "completed", outcome
-    data = json.loads((out / "pynguin.json").read_text())
+    data = json.loads((out / "pynguin.json").read_text(encoding="utf-8"))
     assert data["model"] == "gpt-5.4" and [m["module"] for m in data["modules"]] == ["calc"]
     assert model.seen, "Pynguin asked no model"
     assert all(s["path"].endswith("/chat/completions") for s in model.seen)
@@ -895,7 +908,7 @@ def test_pynguin_asks_the_runs_model_through_the_proxy_alone(tmp_path):
     assert "calc.py" in json.dumps(model.seen[0]["body"]) or "is_adult" in json.dumps(
         model.seen[0]["body"])
     written = ws / "tests" / "pynguin" / "test_calc.py"
-    assert "def test_" in written.read_text()
+    assert "def test_" in written.read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(not _ready("vale"), reason="Vale is not installed here, or no sandbox")
@@ -904,7 +917,7 @@ def test_vale_uses_the_styles_the_task_picks(tmp_path):
 
     e = _entry("vale")
     task = tmp_path / "task.md"
-    task.write_text("styles: write-good, proselint\n")
+    task.write_text("styles: write-good, proselint\n", encoding="utf-8")
     ws = _sample(tmp_path / "ws", {"README.md": "# Notes\n\nIt was very unique.\n"})
     ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0],
                      install_dir=install.installed(e), workspace=ws,
@@ -915,11 +928,11 @@ def test_vale_uses_the_styles_the_task_picks(tmp_path):
     from harness.entries import run as entry_run
 
     entry_run.load_runner(e).prepare(ctx)
-    ini = (tmp_path / "scratch" / "haskap-vale.ini").read_text()
+    ini = (tmp_path / "scratch" / "haskap-vale.ini").read_text(encoding="utf-8")
     assert "BasedOnStyles = Vale, write-good, proselint" in ini
     for name in ("write-good", "proselint", "Google", "Readability", "alex", "Microsoft"):
         assert (install.installed(e) / "styles" / name / "LICENSE").is_file(), name
-    task.write_text("styles: Nothing\n")
+    task.write_text("styles: Nothing\n", encoding="utf-8")
     with pytest.raises(ValueError, match="no Vale style Nothing"):
         entry_run.load_runner(e).prepare(ctx)
 
@@ -963,20 +976,20 @@ def test_vale_fixes_the_working_copy(tmp_path):
     ws = _vale_package_project(tmp_path / "ws")
     outcome, out, _gate = scan("vale", ws, tmp_path, point_id="fix")
     assert outcome.status == "completed", outcome
-    assert (ws / "docs/a.md").read_text() == "# Colours\n\nThe color is red.\n"
+    assert (ws / "docs/a.md").read_text(encoding="utf-8") == "# Colours\n\nThe color is red.\n"
     assert not (ws / "styles" / "Mine").exists()
-    [row] = json.loads((out / "vale-fix.json").read_text())
+    [row] = json.loads((out / "vale-fix.json").read_text(encoding="utf-8"))
     assert row["Applied"] == 1, row
     # With no configuration of its own: the styles the task picks, on its prose files.
     plain = _sample(tmp_path / "second" / "plain", {"README.md": "# Setup\n\nWe will utilize the tool.\n",
                                          ".venv/x.md": "We will utilize it.\n"})
     task = tmp_path / "task.md"
-    task.write_text("styles: Microsoft\n")
+    task.write_text("styles: Microsoft\n", encoding="utf-8")
     outcome, out, _gate = scan("vale", plain, tmp_path / "second", point_id="fix",
                                inputs={"task": task})
     assert outcome.status == "completed", outcome
-    assert (plain / "README.md").read_text() == "# Setup\n\nWe will use the tool.\n"
-    assert (plain / ".venv/x.md").read_text() == "We will utilize it.\n"
+    assert (plain / "README.md").read_text(encoding="utf-8") == "# Setup\n\nWe will use the tool.\n"
+    assert (plain / ".venv/x.md").read_text(encoding="utf-8") == "We will utilize it.\n"
 
 
 # Its metrics entry point: `vale ls-metrics` on the working copy, its JSON kept.
@@ -986,7 +999,7 @@ def test_vale_lists_the_metrics_of_the_working_copy(tmp_path):
                                    "b.txt": "Plain words.\n"})
     outcome, out, _gate = scan("vale", ws, tmp_path, point_id="metrics")
     assert outcome.status == "completed", outcome
-    data = json.loads((out / "vale-metrics.json").read_text())
+    data = json.loads((out / "vale-metrics.json").read_text(encoding="utf-8"))
     assert {Path(k).name for k in data} == {"a.md", "b.txt"}, data
     assert data[next(k for k in data if k.endswith("a.md"))]["sentences"] == 2, data
 
@@ -1028,7 +1041,7 @@ def test_guarddog_verifies_a_requirements_file_through_exactly_its_hosts(tmp_pat
                               make_gate=lambda ptmp: way_out.HostsGate(hosts, parent=ptmp,
                                                                        whois=True))
     assert outcome.status == "completed", outcome
-    report = json.loads((out / "guarddog.json").read_text())
+    report = json.loads((out / "guarddog.json").read_text(encoding="utf-8"))
     [deps] = [f["dependencies"] for f in report["dependency_files"]]
     assert [(d["name"], d["version"]) for d in deps] == [("six", "1.17.0")], deps
     assert "pypi.org:443" in gate.reached() and gate.refused() == [], (gate.reached(),
@@ -1049,12 +1062,12 @@ def test_guarddog_verifies_npm_dev_dependencies_when_asked(tmp_path, monkeypatch
         {"name": "x", "version": "1.0.0", "dependencies": {"is-number": "7.0.0"},
          "devDependencies": {"is-odd": "3.0.1"}})})
     task = tmp_path / "task.md"
-    task.write_text("guarddog: --include-dev-dependencies -r threat-npm-preinstall-script\n")
+    task.write_text("guarddog: --include-dev-dependencies -r threat-npm-preinstall-script\n", encoding="utf-8")
     outcome, out, gate = scan("guarddog", ws, tmp_path, inputs={"task": task},
                               make_gate=lambda ptmp: way_out.HostsGate(
                                   ("registry.npmjs.org",), parent=ptmp))
     assert outcome.status == "completed", outcome
-    report = json.loads((out / "guarddog.json").read_text())
+    report = json.loads((out / "guarddog.json").read_text(encoding="utf-8"))
     [deps] = [f["dependencies"] for f in report["dependency_files"]]
     assert sorted((d["name"], d["version"]) for d in deps) == [
         ("is-number", "7.0.0"), ("is-odd", "3.0.1")], deps
@@ -1068,7 +1081,7 @@ def test_guarddog_verifies_npm_dev_dependencies_when_asked(tmp_path, monkeypatch
 def test_a_persons_run_reads_the_projects_own_settings(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "app.py").write_text("import subprocess\nsubprocess.call('ls', shell=True)  # nosec\n")
+    (ws / "app.py").write_text("import subprocess\nsubprocess.call('ls', shell=True)  # nosec\n", encoding="utf-8")
     outcome, out, _gate = scan("bandit", ws, tmp_path)
     assert outcome.status == "completed", outcome
     # Its nosec'd shell call is not reported; the import on line 1 still is.
@@ -1076,8 +1089,8 @@ def test_a_persons_run_reads_the_projects_own_settings(tmp_path):
     md = tmp_path / "md"
     md.mkdir()
     (md / "README.md").write_text("# Title\n\nA line that is long enough to pass the eighty character "
-                                  "limit of the default rules, by quite a lot of words.\n")
-    (md / ".markdownlint.json").write_text('{"MD013": false}\n')
+                                  "limit of the default rules, by quite a lot of words.\n", encoding="utf-8")
+    (md / ".markdownlint.json").write_text('{"MD013": false}\n', encoding="utf-8")
     outcome, out, _gate = scan("markdownlint-cli2", md, tmp_path)
     assert outcome.status == "completed", outcome
     assert not any(r.get("ruleId", "").startswith("MD013") for r in _results(out))
@@ -1178,10 +1191,10 @@ def test_markdownlint_installs_a_custom_rule_from_npm(tmp_path, monkeypatch):
 def test_markdownlint_fixes_the_working_copy(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "README.md").write_text("# Title\n\n\n\nText   \n")
+    (ws / "README.md").write_text("# Title\n\n\n\nText   \n", encoding="utf-8")
     outcome, _out, _gate = scan("markdownlint-cli2", ws, tmp_path, point_id="fix")
     assert outcome.status == "completed", outcome
-    assert (ws / "README.md").read_text() == "# Title\n\nText\n"
+    assert (ws / "README.md").read_text(encoding="utf-8") == "# Title\n\nText\n"
 
 
 # What a Mac (or Windows) installation cannot read is said: the files Vale would check whose
@@ -1194,12 +1207,12 @@ def test_vale_says_which_files_it_could_not_read_for_want_of_a_reader(tmp_path):
     ws, lib, inst = tmp_path / "ws", tmp_path / "lib", tmp_path / "inst"
     for f in ("a.md", "b.typ", "sub/c.typ", "node_modules/x.typ", "d.rst"):
         (ws / f).parent.mkdir(parents=True, exist_ok=True)
-        (ws / f).write_text("x")
+        (ws / f).write_text("x", encoding="utf-8")
     (lib / "e.typ").parent.mkdir(parents=True)
-    (lib / "e.typ").write_text("x")
+    (lib / "e.typ").write_text("x", encoding="utf-8")
     # A Mac's installation: Docutils there, no typst2vast.
     (inst / "venv/bin").mkdir(parents=True)
-    (inst / "venv/bin/python").write_text("")
+    (inst / "venv/bin/python").write_text("", encoding="utf-8")
     read = mod.readers(inst)
     assert "typst2vast" not in read and "rst2html" in read
     words = mod.unread_words(ws, read, lib)
@@ -1210,6 +1223,6 @@ def test_vale_says_which_files_it_could_not_read_for_want_of_a_reader(tmp_path):
     assert out.startswith("Vale found 2 prose alerts. Note: 3 Typst files")
     # With typst2vast installed (Linux), or none to read: the detail is unchanged.
     (inst / "typst2vast").mkdir()
-    (inst / "typst2vast/typst2vast").write_text("")
+    (inst / "typst2vast/typst2vast").write_text("", encoding="utf-8")
     assert mod.with_unread(ctx, "done.") == "done."
     assert mod.unread_words(tmp_path / "none", read) == []

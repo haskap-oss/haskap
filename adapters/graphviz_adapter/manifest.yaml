@@ -84,6 +84,20 @@ install:
       unpack: zip
       strip: 1
       only: [Graphviz-16.1.1-Darwin/bin, Graphviz-16.1.1-Darwin/lib]
+    # The Graphviz project's own Windows build (x64, Release, made with CMake and MSVC on
+    # Windows 10 by its release pipeline), its sha256 the one GitLab records for the file (and
+    # the .sha256 published beside it). Unlike the others it carries every library it loads
+    # (cairo, pango, expat, gts, the MSVC runtime...) as DLLs beside its programs in bin/, with
+    # its plugins and their configuration (config8) there too, so it needs nothing of this
+    # computer's. Its graph tools are beside dot as on Linux. The project publishes no build
+    # for Windows on Arm.
+    windows-x64:
+      url: https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.1/windows_10_cmake_Release_Graphviz-16.1.1-win64.zip
+      sha256: 72b1f3a9a1fd3f6e726478c1e044a95483a8fbddec13ba2fb395438d75d001b4
+      size: 9765989
+      unpack: zip
+      strip: 1
+      only: [Graphviz-16.1.1-win64/bin]
   extra:
     linux-x64:
       # GTS 0.7.6 (LGPL-2.0-or-later), which Graphviz's neato, fdp, sfdp, circo, twopi,
@@ -241,6 +255,8 @@ install:
           - usr/lib/aarch64-linux-gnu/libgts-0.7.so.5.0.1
           - usr/share/doc/libgts-0.7-5t64/copyright
   program: bin/dot
+  programs:
+    windows-x64: bin/dot.exe
 entry_points:
   - id: render
     summary: Draws every DOT source it is given as SVG, PNG and PDF.

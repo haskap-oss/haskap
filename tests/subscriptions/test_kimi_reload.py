@@ -118,9 +118,9 @@ def test_a_session_recorded_outside_haskaps_kimi_sessions_is_not_loaded_without_
         state = s.server.journal(tid).parents[2] / "state.json"
     finally:
         s.close()
-    record = json.loads(state.read_text())
+    record = json.loads(state.read_text(encoding="utf-8"))
     record["cwd"] = str(ks.kimi_code_home() / "elsewhere" / "work")
-    state.write_text(json.dumps(record))
+    state.write_text(json.dumps(record), encoding="utf-8")
     s2 = _session(tools)
     try:
         opened = s2.open(resume_thread=tid)

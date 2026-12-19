@@ -56,7 +56,7 @@ def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui,
     meta = get(ui, "/api/meta")
     assert meta["repo_chosen"] is True and meta["repo_clone_of"] == FULL
     # A local change in the clone, made by hand.
-    (clone / "notes.txt").write_text("mine\n")
+    (clone / "notes.txt").write_text("mine\n", encoding="utf-8")
 
     _, r = post(ui, "/api/github/disconnect", {})
     seen = len(fake.calls)
@@ -86,7 +86,7 @@ def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui,
 
     # Kept: the clone and its local change, the Haskap sign-in (these requests carry it) and
     # the provider connection.
-    assert (clone / "notes.txt").read_text() == "mine\n" and (clone / ".git").is_dir()
+    assert (clone / "notes.txt").read_text(encoding="utf-8") == "mine\n" and (clone / ".git").is_dir()
     assert provider_keys.saved_key("ANTHROPIC_API_KEY") == "sk-ant-unrelated-connection-000000000000"
 
     # Connecting again works: the repository can be chosen and published.
@@ -116,7 +116,7 @@ def test_a_local_checkout_chosen_by_path_is_not_cleared(ui, tmp_path):
 def test_a_fetch_with_the_old_token_is_refused(world):
     auth.save_token(TOKEN)
     seed = world["tmp"] / "seed"
-    (seed / "later.txt").write_text("later\n")
+    (seed / "later.txt").write_text("later\n", encoding="utf-8")
     git(seed, "add", "-A"); git(seed, "commit", "-qm", "later"); git(seed, "push", "-q", "origin", "main")
     before = git(world["clone"], "rev-parse", "HEAD")
     auth.forget_token()

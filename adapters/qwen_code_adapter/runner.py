@@ -49,11 +49,26 @@
 #     without the grant (HASKAP_CLIENT_ONLY names OPENAI_API_KEY).
 #   For a skill pack the pack's skills are given in its user skills folder, read-only. Project
 #   notes from Haskap's memory (the "notes" input) are its user QWEN.md, its global context.
+#   On Windows (sys.platform == "win32") it runs on the pinned Node's win32-x64 build, in
+#   Windows' sandbox, as Gemini CLI does there: every command and hook in Windows PowerShell
+#   (its getShellConfiguration's choice when ComSpec names PowerShell; Haskap's check the line
+#   PowerShell runs, claude_code_adapter.runner.hook_line), with the grant left out of every
+#   program it starts by Haskap's Node preload in the jail (harness/runtime/
+#   windows_node_stdio.cjs drops the variables HASKAP_CLIENT_ONLY names), not by the confined
+#   shell, which is a Linux one; its commands through Node's child processes, not its PTY;
+#   its events kept by the system Python (claude_code_adapter.runner.streamed); Haskap's MCP
+#   servers started by Haskap's own interpreter, their values by variables of their own, which
+#   it expands in its settings (gemini_cli_adapter.runner.mcp_servers); a pack's skills given
+#   as junctions to their read-only folders (a link needs a privilege there); a project's own
+#   servers by Haskap's checked server (host_agents.write_checked_server's Windows program) and
+#   its tool commands by Haskap's checked PowerShell (host_agents.write_checked_powershell), its
+#   tool caller a program of its own (host_agents.write_tool_call).
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from adapters._shared import model_env
@@ -61,7 +76,12 @@ from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
 CLI = Path("node_modules") / "@qwen-code" / "qwen-code" / "cli-entry.js"
-NODE = Path("node") / "bin" / "node"
+# On Windows its bundled CLI, started as its launcher (CLI) would start it, with --expose-gc,
+# but by Haskap: the launcher starts it as a program of its own there, and every program it
+# starts is given its environment without the grant (windows_node_stdio.cjs, HASKAP_CLIENT_ONLY).
+WINDOWS_CLI = CLI.with_name("cli.js")
+# (The win32-x64 zip's node.exe at the top of its folder: manifest install.extra windows-x64.)
+NODE = Path("node") / "node.exe" if sys.platform == "win32" else Path("node") / "bin" / "node"
 # Its JSON events, kept whole in its scratch for ``interpret``.
 EVENTS = "qwen-events.jsonl"
 HOME_DIR = "qwen-home"
@@ -127,6 +147,11 @@ def mcp_servers(ctx) -> dict:
     from adapters._shared import ask_tool, web_tool
 
     own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
+    if sys.platform == "win32":
+        # (By Haskap's own interpreter, its values by variables it expands: as Gemini CLI's.)
+        from adapters.gemini_cli_adapter import runner as gemini
+
+        own = gemini.windows_servers(own)
     return {name: {"command": s["command"], "args": list(s["args"]),
                    # The grant's variable emptied, so no server holds the grant token.
                    "env": {**dict(s["env"]), GRANT_ENV: ""},
@@ -142,7 +167,11 @@ def settings(ctx, hook: str) -> dict:
         # Its own web tools off: Haskap's are its web search and page reading.
         # Every tool approved (YOLO from its settings: a project's own hooks stay withheld,
         # as Qwen Code withholds them unless YOLO is asked for on its command line).
-        "tools": {"approvalMode": "yolo", "exclude": ["web_search", "web_fetch"]},
+        "tools": {"approvalMode": "yolo", "exclude": ["web_search", "web_fetch"],
+                  # (On Windows its commands through Node's child processes, whose environment
+                  # Haskap's preload rids of the grant, never its PTY.)
+                  **({"shell": {"enableInteractiveShell": False}}
+                     if sys.platform == "win32" else {})},
         **({"mcpServers": servers} if servers else {}),
         "general": {"enableAutoUpdate": False},
         "privacy": {"usageStatisticsEnabled": False},
@@ -179,11 +208,14 @@ class _Runner:
         qwen_dir = home / ".qwen"
         for d in (home, qwen_dir):
             d.mkdir(parents=True, exist_ok=True)
-        shell = host_agents.write_confined_shell(ctx.scratch / "confined-shell")
+        windows = sys.platform == "win32"
+        # (On Windows its commands and hooks run in PowerShell: no confined shell.)
+        shell = None if windows else \
+            host_agents.write_confined_shell(ctx.scratch / "confined-shell")
         shared = HERE.parent / "_shared" / "injail"
-        from adapters._shared.injail import helper_bin
+        from adapters.claude_code_adapter import runner as claude
 
-        hook = helper_bin.command(shared / "pretooluse_hook.py", shared)
+        hook = claude.hook_line(shared / "pretooluse_hook.py", shared)
         settings_file = ctx.scratch / SYSTEM_SETTINGS
         settings_file.write_text(json.dumps(settings(ctx, hook), indent=2) + "\n",
                                  encoding="utf-8")
@@ -193,7 +225,13 @@ class _Runner:
             skills_dir.mkdir(exist_ok=True)
             for name, path in ctx.skills:
                 link = skills_dir / name
-                if not link.exists():
+                if link.exists():
+                    continue
+                if windows:
+                    import _winapi
+
+                    _winapi.CreateJunction(str(Path(path).resolve()), str(link))
+                else:
                     link.symlink_to(Path(path))
         notes = ctx.inputs.get("notes")
         if notes is not None:
@@ -206,18 +244,23 @@ class _Runner:
         tool_env: dict[str, str] = {}
         if not ctx.inputs.get("hosted"):
             names, node_options, project_ro, tool_env = self._project(ctx, servers)
-        inner = [str(node), *node_options, str(cli), "-p", Path(task).read_text(encoding="utf-8"),
+        program = ([*node_options, "--expose-gc", str(ctx.install_dir / WINDOWS_CLI)]
+                   if windows else [*node_options, str(cli)])
+        inner = [str(node), *program, "-p", Path(task).read_text(encoding="utf-8"),
                  "--output-format", "stream-json", "--auth-type", "openai", "-m", _bare(ctx),
                  # One value, its names comma-separated (a second would be read as a prompt):
                  # Haskap's servers alone.
                  "--allowed-mcp-server-names", ",".join([*servers, *names] or [NO_MCP])]
         # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
-        argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
+        argv = claude.streamed(inner)
         env = {
             "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8", "TERM": "dumb",
             "NO_COLOR": "1", "CI": "1",
-            # Its `bash` is Haskap's confined shell: every command and hook it runs.
-            "PATH": f"{shell.parent}:{node.parent}:/usr/bin:/bin",
+            # Its `bash` is Haskap's confined shell: every command and hook it runs. (On Windows
+            # its Node and Windows PowerShell, which ComSpec names: its shell there.)
+            "PATH": gemini_windows_path(node) if windows
+            else f"{shell.parent}:{node.parent}:/usr/bin:/bin",
+            **({"ComSpec": windows_powershell()} if windows else {}),
             "QWEN_CODE_SYSTEM_SETTINGS_PATH": str(settings_file),
             "QWEN_TELEMETRY_ENABLED": "false",
             "QWEN_CODE_MODELS_DEV_REFRESH": "off",
@@ -233,6 +276,7 @@ class _Runner:
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
             # What Haskap's tool caller runs the project's tools.callCommand by.
             **tool_env,
+            **mcp_values(ctx),
         }
         pack_ro = tuple(Path(p) for _n, p in ctx.skills)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
@@ -241,7 +285,8 @@ class _Runner:
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
                           # Its settings and its confined shell are read-only to it, as are
                           # Haskap's copies of the project's files and its checked server.
-                          sealed=(settings_file, shell.parent, *project_ro),
+                          sealed=(settings_file, *((shell.parent,) if shell else ()),
+                                  *project_ro),
                           # The project's own MCP servers, marked by the checked server: every
                           # program they start checked at exec.
                           exec_check_marked=bool(project_ro))
@@ -259,10 +304,21 @@ class _Runner:
 
         folder = ctx.scratch / PROJECT_DIR
         folder.mkdir(parents=True, exist_ok=True)
-        server = roo.write_checked_server(folder / "server", HERE.parent / "_shared" / "injail")
-        copies, names, said = project_servers(ctx.workspace, server, ctx.risk_socket or "", own)
-        shell = host_agents.write_checked_shell(folder / "checked-shell")
-        copies, tool_env, s = project_config.qwen_tools(ctx.workspace, copies, shell, GRANT_ENV)
+        if sys.platform == "win32":
+            # Windows: its servers by Haskap's checked server as a program of its own, and its
+            # tool commands by Haskap's checked PowerShell, the shell Qwen Code runs them in
+            # there.
+            server = host_agents.write_checked_server(folder / "server")
+            shell = host_agents.write_checked_powershell(folder / "checked-shell")
+        else:
+            server = roo.write_checked_server(folder / "server",
+                                              HERE.parent / "_shared" / "injail")
+            shell = host_agents.write_checked_shell(folder / "checked-shell")
+        copies, names, said = project_servers(
+            ctx.workspace, server, project_config.risk_value(ctx.risk_socket or ""), own)
+        copies, tool_env, s = project_config.qwen_tools(
+            ctx.workspace, copies, shell, GRANT_ENV,
+            host_agents.write_tool_call(folder / "tool-call"))
         said += s
         (folder / "withheld.json").write_text(json.dumps(said) + "\n", encoding="utf-8")
         if not copies:
@@ -290,6 +346,30 @@ class _Runner:
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Qwen Code exited with status {returncode}{detail}"
                               + (f": {why}" if why else ".") + withheld_said(ctx.scratch))
+
+
+# Returns: On Windows, {variable: value} of Haskap's MCP servers' values, as mcp_servers names
+#   them (gemini_cli_adapter.runner.mcp_values); {} elsewhere.
+def mcp_values(ctx) -> dict:
+    from adapters.gemini_cli_adapter import runner as gemini
+
+    return gemini.mcp_values(ctx)
+
+
+# Returns: Its PATH on Windows: its Node's folder, Windows' system folder and Windows
+#   PowerShell's (gemini_cli_adapter.runner._windows_path).
+def gemini_windows_path(node: Path) -> str:
+    from adapters.gemini_cli_adapter import runner as gemini
+
+    return gemini._windows_path(node)
+
+
+# Returns: Windows PowerShell's program on this PC (ComSpec for it: its shell on Windows).
+def windows_powershell() -> str:
+    import os
+
+    root = os.environ.get("SystemRoot") or r"C:\Windows"
+    return os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 
 
 # Returns: The JSON events of a stream-json record, in order ([] when unreadable).

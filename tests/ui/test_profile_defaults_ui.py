@@ -68,7 +68,7 @@ OPEN_ALL = ("for (const b of document.querySelectorAll('#defaults-preview [data-
 # Returns the saved agent profiles from the profiles file, or {} when it does not exist.
 def _stored() -> dict:
     p = ap._path()
-    return json.loads(p.read_text())["profiles"] if p.exists() else {}
+    return json.loads(p.read_text(encoding="utf-8"))["profiles"] if p.exists() else {}
 
 
 # The journey world with every profile cleared, the simulated connections installed and
@@ -203,7 +203,7 @@ def test_apply_previews_keeps_your_own_choice_and_restore_puts_it_back(world, tm
         assert with_kimi - {"spec"}, sorted(with_kimi)
         backups = pd.backups()
         assert len(backups) == 1
-        kept = json.loads((ap._path().parent / pd.BACKUP_DIR / backups[0]["name"]).read_text())
+        kept = json.loads((ap._path().parent / pd.BACKUP_DIR / backups[0]["name"]).read_text(encoding="utf-8"))
         assert kept["profiles"] == before
         _shot(page, f"profiles-after-apply-{size}-standin.png", "#profiles-heading")
         page.js("await until(() => document.querySelector('#defaults-apply:not([disabled])'), 30000); return 1")

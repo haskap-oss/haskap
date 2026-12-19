@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -48,7 +49,13 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
     assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex", "opencode"]
     assert [s.name for s in m.pack.skills] == ["slidev"]
     assert m.install.method == "npm-ci" and m.compute.machine is True
-    assert set(m.pack.tools) == {"slidev", "node", "chromium"} and m.pack.env == {}
+    assert set(m.pack.tools) == {"slidev"} and m.pack.env == {}
+    # Its pinned Node and Chrome Headless Shell are each platform's own (Windows' .exe files),
+    # and so are its bundler's, parser's and CSS engine's native builds (optional packages).
+    assert set(m.pack.platform_tools) == set(m.platforms) and "windows-x64" in m.platforms
+    assert all(set(t) == {"node", "chromium"} for t in m.pack.platform_tools.values())
+    assert m.pack.platform_tools["windows-x64"]["chromium"].endswith(".exe")
+    assert m.install.optional_packages is True
     assert set(m.network.hosts) == {"fonts.googleapis.com", "fonts.gstatic.com",
                                     "www.plantuml.com"}
     point = m.entry_points[0]
@@ -63,14 +70,25 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
 def test_its_brief_names_the_installed_cli():
     e = _entry()
     text = packs.brief(e, Path("/out"))
-    assert "--format pdf --output /out/slides --executable-path " in text
+    assert f"--format pdf --output {Path('/out').as_posix()}/slides --executable-path " in text
+    assert ("chrome-headless-shell.exe" in text) == (sys.platform == "win32")
+    # The installation's folder in the Vite config is written with / (a JavaScript string).
+    assert f"allow: ['{install.installed(e).resolve().as_posix()}/node_modules']" in text
     assert "cacheDir: '.vite-cache'" in text and "/node_modules'] }" in text and "slidev build slides.md --out dist" in text
     assert "API key" in text and "{source}" not in text and "{install}" not in text
 
 
 def test_its_lockfile_pins_only_open_source_packages():
-    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text())
+    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text(encoding="utf-8"))
     pkgs = {k: v for k, v in lock["packages"].items() if k}
+    # Each platform's native builds are optional packages npm ci takes for the computer it
+    # installs on (Linux x86-64's and Windows x64's among them), none named by the project.
+    for name in ("@oxc-parser/binding-{}", "@rolldown/binding-{}", "lightningcss-{}"):
+        for plat in ("linux-x64-gnu", "win32-x64-msvc"):
+            pkg = pkgs[f"node_modules/{name.format(plat)}"]
+            assert pkg["optional"] is True and not pkg.get("hasInstallScript")
+    assert not any("binding" in d or "lightningcss-" in d
+                   for d in lock["packages"][""]["dependencies"])
     assert pkgs["node_modules/@slidev/cli"]["version"] == "53.1.0"
     assert pkgs["node_modules/playwright-core"]["version"] == "1.63.0"
     assert all(v.get("integrity", "").startswith("sha512-") for v in pkgs.values())
@@ -80,7 +98,7 @@ def test_its_lockfile_pins_only_open_source_packages():
     root = install.installed(_entry())
     if root is not None:
         for k in ("node_modules/khroma/license", "node_modules/zigpty/LICENSE"):
-            assert (root / k).read_text().startswith(("The MIT License", "MIT License"))
+            assert (root / k).read_text(encoding="utf-8").startswith(("The MIT License", "MIT License"))
 
 
 def _ready() -> bool:
@@ -123,7 +141,7 @@ VITE = ("export default { plugins: [{ name: 'installed-slidev', enforce: 'post',
         "} } }) }] }\n")
 
 
-@pytest.mark.skipif(not _ready(), reason="Slidev, Codex or bubblewrap is missing")
+@pytest.mark.skipif(not _ready(), reason="Slidev, Codex or the sandbox is missing")
 def test_codex_exports_and_builds_a_deck_in_the_jail(tmp_path):
     from harness.documents import decks
     from harness.entries import kinds as artifacts
@@ -135,19 +153,30 @@ def test_codex_exports_and_builds_a_deck_in_the_jail(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     # The deck as the agent would write it (written here: the stand-in only runs commands).
-    (ws / "slides.md").write_text(DECK)
+    (ws / "slides.md").write_text(DECK, encoding="utf-8")
     (ws / "vite.config.mts").write_text(
-        VITE.replace("{install}", str(install.installed(_entry()))))
+        VITE.replace("{install}", str(install.installed(_entry()))), encoding="utf-8")
     out = tmp_path / "out"
-    browser = install.installed(_entry()) / "browser" / "chrome-headless-shell"
-    export = f"slidev export slides.md --output {out}/slides --executable-path {browser}"
-    cmd = (f"{export} --format pdf && {export} --format pptx && {export} --format png && "
-           "slidev build slides.md --out dist && echo ok")
+    if sys.platform == "win32":
+        # Codex's shell is PowerShell on Windows; `slidev` is a launcher of its own there
+        # (broker._windows_tool_programs), on the pinned node.exe.
+        (ws / "vite.config.mts").write_text(VITE.replace(
+            "{install}", install.installed(_entry()).resolve().as_posix()), encoding="utf-8")
+        browser = install.installed(_entry()) / "browser" / "chrome-headless-shell.exe"
+        export = f"slidev export slides.md --output '{out}\\slides' --executable-path '{browser}'"
+        cmd = "; ".join(f"{c}; if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}" for c in (
+            f"{export} --format pdf", f"{export} --format pptx", f"{export} --format png",
+            "slidev build slides.md --out dist")) + "; echo ok"
+    else:
+        browser = install.installed(_entry()) / "browser" / "chrome-headless-shell"
+        export = f"slidev export slides.md --output {out}/slides --executable-path {browser}"
+        cmd = (f"{export} --format pdf && {export} --format pptx && {export} --format png && "
+               "slidev build slides.md --out dist && echo ok")
     steps = [call("exec_command", {"cmd": cmd, "yield_time_ms": 600000}),
              text("Done: a two-slide deck.")]
     stand = Responses(waiting(steps))
     task = tmp_path / "task.md"
-    task.write_text("Make two slides about the haskap berry.\n")
+    task.write_text("Make two slides about the haskap berry.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     Checker.asked = []

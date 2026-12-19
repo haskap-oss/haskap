@@ -219,7 +219,7 @@ def test_a_run_recorded_before_the_event_existed_still_reads(tmp_path):
     # A host run records its own marker, not the loop engine's in-run behaviours.
     assert older[0]["features"] == ["host/1"] and older[0]["schema_version"] == events.SCHEMA
     assert len(events.parse_all(older)) == 3
-    (tmp_path / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in older))
+    (tmp_path / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in older), encoding="utf-8")
     assert [e["event"] for e in host_runs.events_of(tmp_path)] == [
         "run_start", "adapter_started", "adapter_finished"]
     # A newer one has it, and its page says it in words.
@@ -227,7 +227,7 @@ def test_a_run_recorded_before_the_event_existed_still_reads(tmp_path):
                                   grant_role="entry:echo", use="model", requests=4,
                                   reason="finished"), older[2]]
     assert len(events.parse_all(newer)) == 4
-    (tmp_path / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in newer))
+    (tmp_path / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in newer), encoding="utf-8")
     said = [e["text"] for e in host_runs.events_of(tmp_path)
             if e["event"] == "adapter_grant_revoked"]
     assert said == [("Haskap withdrew its model access for echo (grant-1) after 4 requests, "

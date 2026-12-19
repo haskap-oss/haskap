@@ -260,10 +260,15 @@ class _Handler(BaseHTTPRequestHandler):
 
         start = time.monotonic()
         # poll, not select: this test process can hold descriptors numbered 1024 or higher.
-        poller = select.poll()
-        poller.register(self.connection, select.POLLIN)
+        # Windows has no poll, and its select counts sockets, whatever their numbers.
+        if hasattr(select, "poll"):
+            poller = select.poll()
+            poller.register(self.connection, select.POLLIN)
+            ready = lambda: poller.poll(200)
+        else:
+            ready = lambda: select.select([self.connection], [], [], 0.2)[0]
         while time.monotonic() - start < seconds:
-            if poller.poll(200):
+            if ready():
                 try:
                     gone = not self.connection.recv(1, socket.MSG_PEEK)
                 except OSError:

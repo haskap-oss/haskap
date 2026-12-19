@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from pathlib import Path
 
 from harness.entries.contract import LaunchPlan, Outcome
@@ -234,8 +235,10 @@ def rapidocr_models(ctx, lang: str) -> tuple[Path, list[Path]]:
 
     farm = ctx.scratch / "rapidocr-models"
     farm.mkdir(parents=True, exist_ok=True)
-    for bundled in ctx.install_dir.glob("venv/lib/python3*/site-packages/rapidocr/models/*.onnx"):
-        _link(farm / bundled.name, bundled)
+    bundled = [m for site in install.venv_site_packages(ctx.install_dir / "venv")
+               for m in site.glob("rapidocr/models/*.onnx")]
+    for model in bundled:
+        _link(farm / model.name, model)
     kinds = {RAPIDOCR_MODELS[p] for p in lang.split("+") if p in RAPIDOCR_MODELS}
     if {"eslav", "cyrillic"} <= kinds:
         kinds.discard("eslav")
@@ -249,9 +252,28 @@ def rapidocr_models(ctx, lang: str) -> tuple[Path, list[Path]]:
     return farm, folders
 
 
-# Makes ``link`` a symbolic link to ``target`` (replacing one already there).
+# Makes ``link`` a symbolic link to ``target`` (replacing one already there). On Windows, where a
+# symbolic link needs an administrator or Developer Mode, a folder is a junction to it and a file
+# a copy of it (never a hard link: the access list the jail is given on the run's scratch folder
+# would then be the installation's file's too).
 def _link(link: Path, target: Path) -> None:
     link.parent.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        import shutil
+
+        if link.is_dir() and not link.is_junction():
+            shutil.rmtree(link)
+        elif link.is_junction():
+            link.rmdir()
+        elif link.exists():
+            link.unlink()
+        if target.is_dir():
+            import _winapi
+
+            _winapi.CreateJunction(str(target), str(link))
+        else:
+            shutil.copyfile(target, link)
+        return
     if link.is_symlink() or link.exists():
         link.unlink()
     link.symlink_to(target)
@@ -278,6 +300,11 @@ def engine(ctx, options: list[str]) -> str:
 # its others: auto (PDF/A when it can make one, else a plain PDF) and none (the text only).
 PDFA = ("pdfa", "pdfa-1", "pdfa-2", "pdfa-3")
 OUTPUT_TYPES = ("pdf", *PDFA, "auto", "none")
+# Its output file when it makes no PDF ("none"): the null device, or on Windows "-" (stdout, to
+# which "none" writes nothing), as its own message says: there its report compares the output
+# file's name, a string, with Path(os.devnull), which never match, so it checks NUL as a PDF
+# and says the generated PDF is invalid (_pipelines/_common.py report_output_pdf).
+NO_PDF = "-" if sys.platform == "win32" else os.devnull
 
 
 # Returns: The output type the task names ("output: pdfa"), else "pdf".
@@ -333,12 +360,18 @@ def ghostscript_env(tools: Path, files: Path | None) -> dict[str, str]:
     home = init.parent.parent
     path = (init, home / "lib", home / "Resource" / "Font", *((files,) if files else ()),
             tools / "usr" / "share" / "fonts")
-    return {"GS_LIB": ":".join(str(p) for p in path),
+    return {"GS_LIB": os.pathsep.join(str(p) for p in path),
             "GS_OPTIONS": f"-sGenericResourceDir={home / 'Resource'}/ "
                           f"-sICCProfilesDir={home / 'iccprofiles'}/"}
 
 
 SHIM = Path(__file__).resolve().parent / "shim"
+
+
+# Returns: Windows' own program folder (%SYSTEMROOT%\System32), for PATH there.
+def _system32() -> list[str]:
+    root = os.environ.get("SYSTEMROOT") or os.environ.get("WINDIR") or ""
+    return [os.path.join(root, "System32")] if root else []
 
 
 class _Runner:
@@ -348,7 +381,9 @@ class _Runner:
         src = files[0][0]
         inst = ctx.install_dir
         tess, tools = inst / "tesseract", inst / "tools"
-        python = inst / "venv" / "bin" / "python"
+        from harness.entries import install
+
+        python = install.venv_python(inst / "venv")
         out = ctx.outputs_dir
         kind = output_type(ctx)
         mode, options = task_options(ctx)
@@ -373,7 +408,7 @@ class _Runner:
             a.split("=", 1)[0] in ("--rotate-pages", "--deskew") for a in options)             else ["--rotate-pages", "--deskew"]
         common = ["--language", lang, *straighten, "--output-type", kind,
                   *pdfa, "--jobs", "2", *(("--mode", mode) if mode else ()), *picks, *options]
-        target = os.devnull if kind == "none" else str(out / OUTPUT)
+        target = NO_PDF if kind == "none" else str(out / OUTPUT)
         if len(files) == 1:
             argv = [str(python), "-m", "ocrmypdf", *common, "--sidecar", str(out / SIDECAR),
                     str(src), target]
@@ -389,18 +424,25 @@ class _Runner:
             argv = [str(python), str(SHIM / "haskap_ocr_each.py"), str(plan)]
         libs = ":".join(dict.fromkeys(
             str(p.parent) for root in (tess, tools) for p in root.glob("usr/lib/*/lib*.so*")))
+        if sys.platform == "win32":
+            # The Tesseract project's Windows build (its DLLs beside tesseract.exe, in the
+            # folder its tessdata is in), Artifex's Ghostscript (gswin64c, its DLL beside
+            # it) and MSYS2's unpaper, jbig2 and pngquant (their DLLs beside them: unpaper's
+            # FFmpeg and what it loads too), then Windows' own programs; no library path.
+            path = os.pathsep.join([str(tessdata(inst).parent), str(tools / "gs" / "bin"),
+                                    str(tools / "msys2"), *_system32()])
+        else:
+            path = f"{tess / 'usr' / 'bin'}:{tools / 'usr' / 'bin'}:/usr/bin:/bin"
         env = {"HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
                "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
                "PYTHONPATH": str(ctx.entry.source_dir / "src"),
                # Its engine and helper programs: the pinned Tesseract first on PATH, then the
                # pinned unpaper, jbig2, pngquant and gs; their libraries and Tesseract's
                # language data the installation's.
-               "PATH": f"{tess / 'usr' / 'bin'}:{tools / 'usr' / 'bin'}:/usr/bin:/bin",
-               "LD_LIBRARY_PATH": libs, "TESSDATA_PREFIX": str(data),
+               "PATH": path, **({"LD_LIBRARY_PATH": libs} if sys.platform != "win32" else {}),
+               "TESSDATA_PREFIX": str(data),
                "OMP_THREAD_LIMIT": "1",
                **ghostscript_env(tools, ghostscript_files(ctx.scratch, tools))}
-        from harness.entries import install
-
         interpreter = install.interpreter_root(inst)
         ro = [inst, ctx.entry.source_dir, ctx.workspace, SHIM, *fetched,
               *dict.fromkeys(p.parent for p, _r in files if not p.is_relative_to(ctx.workspace)),
@@ -430,13 +472,13 @@ class _Runner:
         text = ctx.outputs_dir / SIDECAR
         if not (ctx.outputs_dir / OUTPUT).is_file():
             if text.is_file() and output_type(ctx) == "none":
-                words = len(text.read_text(errors="replace").split())
+                words = len(text.read_text(encoding="utf-8", errors="replace").split())
                 return Outcome(status="completed", outputs=outputs,
                                detail=f"OCRmyPDF read the text: {words} words.")
             return Outcome(status="failed", outputs=outputs,
                            problems=(f"{OUTPUT}: not produced",),
                            detail="OCRmyPDF wrote no searchable PDF.")
-        words = len(text.read_text(errors="replace").split())
+        words = len(text.read_text(encoding="utf-8", errors="replace").split())
         return Outcome(status="completed", outputs=outputs,
                        detail=f"OCRmyPDF made the PDF searchable: {words} words read.")
 

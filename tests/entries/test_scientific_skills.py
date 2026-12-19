@@ -27,7 +27,9 @@ from typing import ClassVar
 
 import pytest
 
+from adapters._shared.injail import unix_client
 from harness.entries import broker, install, packs, registry
+from harness.runtime import winsock_unix
 from tests.support.sources import assert_source
 
 # Modules the offered skills' scripts import that the main environment and its extras layer
@@ -92,15 +94,30 @@ X64_ONLY_PACKAGES = {"pybigwig", "primer3-py", "pyopenms", "hdbscan", "scikit-su
                      "geniml", "gtars", "bioservices", "pycalphad", "pybamm", "neuroconv"}
 
 
+# Its main environment's packages left out on Windows x64 (requirements.in: no Windows build of
+# them, or of what they need), and the skills that need them, or another environment, program or
+# image with no Windows build, offered elsewhere alone (the top of its manifest says why).
+WINDOWS_OFF_PACKAGES = {"pysam", "pybigwig", "cellxgene-census", "tiledbsoma", "geniml"}
+WINDOWS_OFF_SKILLS = {"pysam", "cellxgene-census", "geniml", "deeptools", "pytdc",
+                      "omero-integration", "diffdock", "pufferlib", "relion", "mageck", "pathml",
+                      "nextflow", "pacsomatic", "qiime2-amplicon", "cellprofiler", "tiledbvcf"}
+
+
 # Returns: {package: its pin line} of hash-locked lockfile ``text`` on ``platform`` (its markers
-#   evaluated as on that platform's Python 3.12); a package pinned twice there fails.
+#   evaluated as on that platform's Python 3.12: "linux-x64", "linux-arm64" or "windows-x64");
+#   a package pinned twice there fails.
 def _pins_for(text: str, platform: str) -> dict[str, str]:
     from packaging.markers import Marker
 
-    env = {"sys_platform": platform.split("-")[0],
-           "platform_machine": {"x64": "x86_64", "arm64": "aarch64"}[platform.split("-")[1]],
-           "python_version": "3.12", "python_full_version": "3.12.0",
-           "platform_system": "Linux", "implementation_name": "cpython", "os_name": "posix"}
+    if platform == "windows-x64":
+        env = {"sys_platform": "win32", "platform_machine": "AMD64", "python_version": "3.12",
+               "python_full_version": "3.12.0", "platform_system": "Windows",
+               "implementation_name": "cpython", "os_name": "nt"}
+    else:
+        env = {"sys_platform": platform.split("-")[0],
+               "platform_machine": {"x64": "x86_64", "arm64": "aarch64"}[platform.split("-")[1]],
+               "python_version": "3.12", "python_full_version": "3.12.0",
+               "platform_system": "Linux", "implementation_name": "cpython", "os_name": "posix"}
     out: dict[str, str] = {}
     for ln in text.splitlines():
         if not ln or ln[0].isspace() or ln[0] == "#":
@@ -134,7 +151,7 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
     assert len(kept) == 174 and offered == kept | parts
     assert not kept & parts and set(m.nonfree_parts) == parts
     assert {s.name for s in m.pack.skills if s.part} == parts
-    header = (e.adapter_dir / "manifest.yaml").read_text()
+    header = (e.adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
     for name in kept - offered:
         assert f"# * {name}:" in header or f" {name}," in header or f", {name}:" in header, name
     # Those that ask OpenRouter themselves go through the proxy on the run's grant.
@@ -161,7 +178,7 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
     # Every offered skill's own licence (its front matter) is an open one, but its non-free
     # parts'.
     for s in (s for s in m.pack.skills if not s.part):
-        front = (e.source_dir / s.path / "SKILL.md").read_text()[:3000]
+        front = (e.source_dir / s.path / "SKILL.md").read_text(encoding="utf-8")[:3000]
         lic = re.search(r"^license:\s*(.*)$", front, re.MULTILINE)
         assert lic is None or not re.search(r"(?i)noncommercial|NC-SA|proprietary",
                                             lic.group(1)), s.name
@@ -170,7 +187,7 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
 
 
 def test_its_environment_is_hash_locked_wheels_with_cpu_torch():
-    lock = (_entry().adapter_dir / "requirements.lock").read_text()
+    lock = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     pins = [ln for ln in lock.splitlines() if ln and not ln[0].isspace() and ln[0] != "#"]
     assert all(("==" in ln or " @ https://download-r2.pytorch.org/whl/cpu/" in ln)
                and ln.rstrip().endswith("\\") for ln in pins)
@@ -188,6 +205,18 @@ def test_its_environment_is_hash_locked_wheels_with_cpu_torch():
     # x86-64's alone (requirements.in), and the skills that need it are offered there alone.
     assert "x86_64" in x64["torch"] and "aarch64" in arm["torch"] and "aarch64" in arm["torchvision"]
     assert X64_ONLY_PACKAGES <= set(x64) and not X64_ONLY_PACKAGES & set(arm)
+    # And Windows x64's own pins (scripts/merge_locks.py --onto): its PyTorch the CPU-only
+    # Windows build; what has a Windows wheel there too, what has none left out.
+    win = _pins_for(lock, "windows-x64")
+    assert len(win) > 400 and not set(win) & NOT_INSTALLED
+    assert not any(n.startswith(("nvidia-", "triton", "jax-cuda")) for n in win), win
+    for need in ("rdkit", "scanpy", "astropy", "biopython", "pymatgen", "qiskit", "pymc",
+                 "torch", "torch-geometric", "cantera"):
+        assert need in win, need
+    assert "win_amd64" in win["torch"] and "+cpu" in win["torch"].replace("%2B", "+")
+    assert "win_amd64" in win["torchvision"]
+    assert not WINDOWS_OFF_PACKAGES & set(win)
+    assert X64_ONLY_PACKAGES - WINDOWS_OFF_PACKAGES <= set(win)
 
 
 # Each service SDK a skill installs is in a hash-locked environment of its own, at its
@@ -203,7 +232,7 @@ def test_its_service_sdks_are_hash_locked_environments_installed_with_it():
     assert envs["extras"].layered and not any(e.layered for n, e in envs.items()
                                               if n != "extras")
     for name, env in envs.items():
-        text = (e.adapter_dir / env.lockfile).read_text()
+        text = (e.adapter_dir / env.lockfile).read_text(encoding="utf-8")
         pins = [ln for ln in text.splitlines() if ln and not ln[0].isspace() and ln[0] != "#"]
         assert pins and all(("==" in ln or " @ https://download-r2.pytorch.org/whl/cpu/" in ln
                              or (name == "diffdock-cuda"
@@ -215,19 +244,19 @@ def test_its_service_sdks_are_hash_locked_environments_installed_with_it():
             from harness.entries import py_source_build
 
             assert py_source_build.read_builds(e.adapter_dir / env.builds), name
-    pins = {n: (e.adapter_dir / envs[n].lockfile).read_text() for n in envs}
+    pins = {n: (e.adapter_dir / envs[n].lockfile).read_text(encoding="utf-8") for n in envs}
     assert "\nbenchling-sdk==1.25.0 " in pins["benchling"]
     assert "\nmodal==1.6.0 " in pins["modal"] and "\nhypogenic==0.3.5 " in pins["hypogenic"]
     assert "\nlamindb==2.10.0 " in pins["lamindb"] and "\nesm==3.4.1.post1 " in pins["esm"]
     assert "\ntransformers==5.18.0 " in pins["transformers"]
     assert "\nwaypoint-bio==1.0.2 " in pins["waypoint"]
-    assert "dxpy-0.415.0.tar.gz" in (e.adapter_dir / envs["dnanexus"].builds).read_text()
+    assert "dxpy-0.415.0.tar.gz" in (e.adapter_dir / envs["dnanexus"].builds).read_text(encoding="utf-8")
     assert "cdf207819ed5a58e0c127453626d2bce125c8064" in (
-        e.adapter_dir / envs["adaptyv"].builds).read_text()
-    brief = (e.adapter_dir / e.manifest.pack.brief).read_text()
+        e.adapter_dir / envs["adaptyv"].builds).read_text(encoding="utf-8")
+    brief = (e.adapter_dir / e.manifest.pack.brief).read_text(encoding="utf-8")
     assert "uv pip install --python python3 --target" not in brief
     for skill, (name, _mod) in SERVICE_ENVS.items():
-        assert f"| {skill} | `{{install}}/envs/{name}/bin/" in brief, skill
+        assert f"| {skill} | `{{install}}/envs/{name}/{{bin}}/" in brief, skill
 
 
 # The model weights a skill's own code loads are pinned by sha256 from their official source
@@ -248,7 +277,7 @@ def test_its_skills_model_weights_are_pinned_and_installed():
         d = data[f"models/all-MiniLM-L6-v2/{f}"]
         assert d.url == ("https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/"
                          f"resolve/{rev}/{f}") and d.size and len(d.sha256) == 64
-    brief = (e.adapter_dir / e.manifest.pack.brief).read_text()
+    brief = (e.adapter_dir / e.manifest.pack.brief).read_text(encoding="utf-8")
     assert "{install}/models/timesfm-2.5-200m-pytorch" in brief
     assert "{install}/models/all-MiniLM-L6-v2" in brief
     inst = install.installed(e)
@@ -270,8 +299,9 @@ def _imports() -> set[str]:
     e = _entry()
     found: set[str] = set()
     for s in e.manifest.pack.skills:
-        if s.name in SERVICE_ENVS:
-            # Its scripts run on its own environment, checked in its jail below.
+        if s.name in SERVICE_ENVS or not packs.offered_here(e.manifest, s):
+            # Its scripts run on its own environment, checked in its jail below (or it is not
+            # offered on this computer).
             continue
         folder = e.source_dir / s.path
         local = {p.stem for p in folder.rglob("*.py")} | {p.name for p in folder.rglob("*")
@@ -305,7 +335,6 @@ def _pack_browser(b: broker.Broker, req: dict, run: Path):
 
 # Runs ``code`` with the pack's Python in its host's real jail (offline), in ``ws``.
 def _jailed_python(tmp_path: Path, code: str, timeout: int = 900, ro: tuple = ()):
-    import socket
     import tempfile
 
     from harness.runtime.run_env import subprocess_env
@@ -314,9 +343,8 @@ def _jailed_python(tmp_path: Path, code: str, timeout: int = 900, ro: tuple = ()
     ptmp = Path(tempfile.mkdtemp(prefix="hxsp-", dir="/tmp"))
     ws = run / "ws"
     ws.mkdir(parents=True, exist_ok=True)
-    (ws / "probe.py").write_text(code)
-    relay = socket.socket(socket.AF_UNIX)
-    relay.bind(str(ptmp / "relay.sock"))
+    (ws / "probe.py").write_text(code, encoding="utf-8")
+    relay = winsock_unix.unix_bind(str(ptmp / "relay.sock"))
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     req = {"entry": "claude-code", "pack": "scientific-skills", "proxy_socket": "/tmp/relay.sock",
            "plan": {"argv": ["/bin/sh", "-c", "python3 probe.py"],
@@ -349,7 +377,9 @@ def test_every_module_its_skills_import_loads_in_its_jail(tmp_path):
     import json
 
     out = json.loads(proc.stdout.strip().splitlines()[-1])
-    assert "/venv/bin/python" in out["python"]
+    python = Path(out["python"])
+    assert python.parent.name == ("Scripts" if sys.platform == "win32" else "bin") \
+        and python.parent.parent.name == "venv", out["python"]
     assert out["bad"] == {}, out["bad"]
 
 
@@ -416,7 +446,7 @@ def test_its_public_databases_are_read_through_the_public_web_way_out(tmp_path, 
     (ws / "probe.py").write_text(
         "import requests\n"
         f"r = requests.get('https://{name}/ols4/api/ontologies/go', timeout=30)\n"
-        "print(r.json()['ontologyId'])\n")
+        "print(r.json()['ontologyId'])\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
     gate = way_out.HostsGate((), parent=ptmp, record=run / way_out.RECORD,
                              entry_id="claude-code", web=True, web_limit=10, local=False)
@@ -451,18 +481,23 @@ def test_a_connected_account_and_its_service_environments_reach_its_jail(tmp_pat
     from harness.entries import accounts
 
     monkeypatch.setattr(accounts, "env_for", lambda m: {"BENCHLING_API_KEY": "bk-test-key"})
-    inst = install.installed(_entry())
-    pairs = sorted(set(SERVICE_ENVS.values()))
+    e = _entry()
+    inst = install.installed(e)
+    # The environments of the skills offered on this computer, each by its own interpreter.
+    here = {s.name for s in e.manifest.pack.skills if packs.offered_here(e.manifest, s)}
+    pairs = sorted({v for k, v in SERVICE_ENVS.items() if k in here})
+    pythons = {name: str(install.venv_python(inst / "envs" / name)) for name, _mod in pairs}
+    extras = [m for m in EXTRAS if not (sys.platform == "win32" and m == "tiledbsoma_ml")]
     code = ("import os, subprocess\n"
             "print('key=' + os.environ.get('BENCHLING_API_KEY', ''))\n"
             "print(subprocess.run(['uv', '--version'], capture_output=True, text=True)"
             ".stdout.strip())\n"
             "print('offline=' + os.environ.get('UV_OFFLINE', ''))\n"
             f"for name, mod in {pairs!r}:\n"
-            f"    py = '{inst}/envs/' + name + '/bin/python'\n"
+            f"    py = {pythons!r}[name]\n"
             "    r = subprocess.run([py, '-c', 'import ' + mod], capture_output=True, text=True)\n"
             "    print(name, 'ok' if r.returncode == 0 else 'bad ' + r.stderr[-1500:].replace(chr(10), ' | '))\n"
-            f"for mod in {EXTRAS!r}:\n"
+            f"for mod in {extras!r}:\n"
             "    r = subprocess.run(['python3', '-c', 'import ' + mod], capture_output=True,\n"
             "                       text=True)\n"
             "    print('extra', mod, 'ok' if r.returncode == 0 else 'bad ' + r.stderr[-1500:].replace(chr(10), ' | '))\n")
@@ -472,7 +507,7 @@ def test_a_connected_account_and_its_service_environments_reach_its_jail(tmp_pat
     assert "offline=1" in proc.stdout
     for name, _mod in pairs:
         assert f"{name} ok" in proc.stdout, proc.stdout
-    for mod in EXTRAS:
+    for mod in extras:
         assert f"extra {mod} ok" in proc.stdout, proc.stdout
 
 
@@ -507,10 +542,12 @@ def test_the_programs_its_later_skills_run_are_pinned():
     assert bcf.source == "bcftools-src" and bcf.toolchains == ("zig",) \
         and bcf.path == ("make/usr/bin",) and "bcftools/bin/bcftools" in bcf.makes
     assert m.install.node_packages == "node-packages/package-lock.json"
-    lock = (_entry().adapter_dir / m.install.node_packages).read_text()
+    lock = (_entry().adapter_dir / m.install.node_packages).read_text(encoding="utf-8")
     assert '"node_modules/@earendil-works/pi-coding-agent"' in lock and '"integrity"' in lock
     t = m.pack.tools
-    assert t["java"] == "jdk/bin/java" and t["nextflow"] == "nextflow/nextflow"
+    for plat in ("linux-x64", "linux-arm64"):
+        lt = m.pack.platform_tools[plat]
+        assert lt["java"] == "jdk/bin/java" and lt["nextflow"] == "nextflow/nextflow", plat
     assert t["pz"] == "pz/pz"
     for plat in ("linux-x64", "linux-arm64"):
         assert m.pack.platform_tools[plat]["bcftools"] == "bcftools/bin/bcftools", plat
@@ -522,7 +559,7 @@ def test_the_programs_its_later_skills_run_are_pinned():
     assert "container-daemon" in m.sandbox.optional_needs and "container-daemon" not in m.sandbox.needs
     assert m.pack.account is not None and m.pack.account.vendor == "Paperzilla"
     assert "PZ_TOKENS_PATH" in m.pack.account.env
-    brief = (_entry().adapter_dir / m.pack.brief).read_text()
+    brief = (_entry().adapter_dir / m.pack.brief).read_text(encoding="utf-8")
     assert "quay.io/qiime2/qiime2:2026.7@sha256:" in brief and "cellprofiler/cellprofiler:4.2.8" \
         in brief and "tiledbvcf-py:0.40.3@sha256:" in brief
     # DiffDock's source and weights are Linux x86-64's, as its environment is.
@@ -549,8 +586,9 @@ X64_ONLY_SKILLS = {"deeptools", "geniml", "gtars", "primer-design", "pyopenms", 
 def test_it_runs_on_linux_arm64_with_the_skills_that_work_there(monkeypatch):
     e = _entry()
     m = e.manifest
-    assert m.platforms == ("linux-x64", "linux-arm64")
-    assert m.install.programs == {"linux-arm64": "tex/bin/aarch64-linux/pdftex"}
+    assert m.platforms == ("linux-x64", "linux-arm64", "windows-x64")
+    assert m.install.programs == {"linux-arm64": "tex/bin/aarch64-linux/pdftex",
+                                  "windows-x64": "tex/bin/windows/pdftex.exe"}
     assert "TinyTeX-linux-arm64-" in m.install.release["linux-arm64"].url
     arm = {d.to: d for d in m.install.extra["linux-arm64"]}
     x64 = {d.to: d for d in m.install.extra["linux-x64"]}
@@ -573,12 +611,14 @@ def test_it_runs_on_linux_arm64_with_the_skills_that_work_there(monkeypatch):
     assert "relion_refine_mpi" in tools["linux-x64"] and "mpirun" not in tools["linux-arm64"]
     assert not any("x86_64" in v for v in m.pack.tools.values())
     # Each environment locked for both (Linux arm64's own PyTorch), but those for Linux x86-64
-    # alone.
+    # alone (some of them Windows x64's too).
     envs = m.install.environments
-    x64_envs = {n for n, env in envs.items() if env.platforms == ("linux-x64",)}
+    x64_envs = {n for n, env in envs.items()
+                if env.platforms and "linux-arm64" not in env.platforms}
     assert x64_envs == {"deeptools", "diffdock", "diffdock-cuda", "esm", "phylo", "pytdc",
                         "tellurium", "torchdrug", "omero", "pufferlib"}
-    assert all(not env.platforms for n, env in envs.items() if n not in x64_envs)
+    assert all(not env.platforms or env.platforms == ("linux-x64", "linux-arm64")
+               for n, env in envs.items() if n not in x64_envs)
     for name, env in envs.items():
         if name in x64_envs:
             continue
@@ -589,22 +629,30 @@ def test_it_runs_on_linux_arm64_with_the_skills_that_work_there(monkeypatch):
             assert "aarch64" in pins["torch"], name
     extras = _pins_for((e.adapter_dir / envs["extras"].lockfile).read_text(), "linux-arm64")
     assert not {"bidscoin", "ibllib"} & set(extras)
-    # The skills that need what is Linux x86-64's alone name it; the rest name nothing.
-    only = {s.name for s in m.pack.skills if s.platforms}
+    # The skills that need what is Linux x86-64's alone name it (with Windows x64 where that
+    # has it too); those that need what Windows has no build of name both Linux platforms;
+    # the rest name nothing.
+    only = {s.name for s in m.pack.skills if s.platforms and "linux-arm64" not in s.platforms}
     assert only == X64_ONLY_SKILLS
-    assert all(s.platforms == ("linux-x64",) for s in m.pack.skills if s.platforms)
+    assert {s.platforms for s in m.pack.skills if s.platforms} == {
+        ("linux-x64",), ("linux-x64", "windows-x64"), ("linux-x64", "linux-arm64")}
     for skill, (env, _mod) in SERVICE_ENVS.items():
         assert skill in only or env not in x64_envs, skill
-    assert not only & {s.name for s in m.pack.skills if s.part}
+    assert not {s.name for s in m.pack.skills if s.platforms} & {
+        s.name for s in m.pack.skills if s.part}
     # Offered: every skill on Linux x86-64; on Linux arm64 and in a Mac's Linux VM, all but those.
+    groups = {}
+    for s in m.pack.skills:
+        if s.platforms:
+            groups.setdefault(s.platforms, []).append(s.name)
     for plat, everything in (("linux-x64", True), ("linux-arm64", False),
                              ("darwin-arm64", False)):
         monkeypatch.setattr(install, "platform_key", lambda p=plat: p)
         assert {s.name for s in m.pack.skills if not packs.offered_here(m, s)} == (
             set() if everything else only), plat
-        assert packs.platform_skills(m) == [{"platforms": ["linux-x64"], "here": everything,
-                                             "skills": [s.name for s in m.pack.skills
-                                                        if s.platforms]}], plat
+        here = plat.replace("darwin-", "linux-")
+        assert packs.platform_skills(m) == [{"platforms": list(p), "here": here in p,
+                                             "skills": names} for p, names in groups.items()]
 
 
 # A skill's platforms are some of its entry's: one naming a platform its entry does not run on,
@@ -616,7 +664,8 @@ def test_a_skills_platforms_are_some_of_its_entrys():
 
     data = yaml.safe_load((_entry().adapter_dir / "manifest.yaml").read_text())
     skill = next(s for s in data["pack"]["skills"] if s["name"] == "relion")
-    for bad in (["darwin-arm64"], ["linux-x64", "linux-arm64"], ["linux-x64", "linux-x64"]):
+    for bad in (["darwin-arm64"], ["linux-x64", "linux-arm64", "windows-x64"],
+                ["linux-x64", "linux-x64"]):
         skill["platforms"] = bad
         with pytest.raises(ValueError, match="platforms"):
             EntryManifest.model_validate(data)
@@ -630,32 +679,35 @@ def test_a_skills_platforms_are_some_of_its_entrys():
 @pytest.mark.skipif(not _ready(), reason="Scientific Skills is not installed, or no sandbox")
 def test_its_later_skills_programs_run_in_its_jail(tmp_path):
     inst = install.installed(_entry())
+    # pz and Pi everywhere; the JDK, Nextflow, nf-test, bcftools, MAGeCK, RELION, PufferLib and
+    # pathml's Java bridge on Linux alone (their skills are not offered on Windows).
+    probes = {"pz": (["pz", "--version"], {}), "pi": (["pi", "--version"], {})}
+    if sys.platform != "win32":
+        probes.update({
+            "java": (["java", "-version"], {}),
+            "nextflow": (["nextflow", "-version"], {"NXF_HOME": ".nextflow",
+                                                    "NXF_OFFLINE": "true"}),
+            "nf-test": (["nf-test", "version"], {"NXF_HOME": ".nextflow"}),
+            "bcftools": (["bcftools", "--version"], {}),
+            "mageck": ([f"{inst}/envs/mageck/bin/mageck", "--version"], {}),
+            "relion": (["relion_refine_mpi", "--version"], {}),
+            "mpirun": (["mpirun", "-np", "2", "true"], {}),
+            "puffer": ([f"{inst}/envs/pufferlib/bin/python", "-c", "import pufferlib.pufferl"],
+                       {}),
+            "rra": (["test", "-x", f"{inst}/envs/mageck/bin/RRA"], {}),
+            "pathml": ([f"{inst}/envs/pathml/bin/python", "-c", (
+                "import javabridge, bioformats, pathml; "
+                "javabridge.start_vm(class_path=bioformats.JARS, run_headless=True); "
+                "print('jvm', javabridge.get_env().get_version()); javabridge.kill_vm()")], {}),
+        })
     code = f'''
 import json, os, subprocess
-def run(*argv, env=None):
-    r = subprocess.run(list(argv), capture_output=True, text=True, timeout=600,
-                       env={{**os.environ, **(env or {{}})}})
+def run(argv, env):
+    env = {{k: (os.path.join(os.getcwd(), v) if k == "NXF_HOME" else v) for k, v in env.items()}}
+    r = subprocess.run(argv, capture_output=True, text=True, timeout=600,
+                       env={{**os.environ, **env}})
     return (r.returncode, (r.stdout + r.stderr)[-400:])
-home = os.getcwd()
-out = {{
-    "java": run("java", "-version"),
-    "nextflow": run("nextflow", "-version", env={{"NXF_HOME": home + "/.nextflow",
-                                               "NXF_OFFLINE": "true"}}),
-    "nf-test": run("nf-test", "version", env={{"NXF_HOME": home + "/.nextflow"}}),
-    "pz": run("pz", "--version"),
-    "bcftools": run("bcftools", "--version"),
-    "pi": run("pi", "--version"),
-    "mageck": run("{inst}/envs/mageck/bin/mageck", "--version"),
-    "relion": run("relion_refine_mpi", "--version"),
-    "mpirun": run("mpirun", "-np", "2", "true"),
-    "puffer": run("{inst}/envs/pufferlib/bin/python", "-c", "import pufferlib.pufferl"),
-    "rra": run("test", "-x", "{inst}/envs/mageck/bin/RRA"),
-    "pathml": run("{inst}/envs/pathml/bin/python", "-c",
-                  "import javabridge, bioformats, pathml; "
-                  "javabridge.start_vm(class_path=bioformats.JARS, run_headless=True); "
-                  "print('jvm', javabridge.get_env().get_version()); javabridge.kill_vm()"),
-}}
-print(json.dumps(out))
+print(json.dumps({{k: run(*v) for k, v in {probes!r}.items()}}))
 '''
     proc = _jailed_python(tmp_path, code)
     assert proc.returncode == 0, proc.stderr[-3000:]
@@ -664,10 +716,11 @@ print(json.dumps(out))
     out = json.loads(proc.stdout.strip().splitlines()[-1])
     bad = {k: v for k, v in out.items() if v[0] != 0}
     assert bad == {}, bad
-    assert "17.0.21" in out["java"][1] and "26.04.6" in out["nextflow"][1]
-    assert "0.7.1" in out["pz"][1] and "bcftools 1.24" in out["bcftools"][1]
-    assert "0.99.2" in out["pi"][1] and "0.5.9.5" in out["mageck"][1]
-    assert "5.0.1" in out["relion"][1]
+    assert "0.7.1" in out["pz"][1] and "0.99.2" in out["pi"][1]
+    if sys.platform != "win32":
+        assert "17.0.21" in out["java"][1] and "26.04.6" in out["nextflow"][1]
+        assert "bcftools 1.24" in out["bcftools"][1] and "0.5.9.5" in out["mageck"][1]
+        assert "5.0.1" in out["relion"][1]
 
 
 # autoskill in its host's real jail, as a run gives it: the person's own Screenpipe (3030) and
@@ -737,16 +790,16 @@ def test_autoskill_reads_the_persons_local_servers_from_its_jail(tmp_path):
     run_dir = tmp_path / "run"
     ws = run_dir / "ws"
     ws.mkdir(parents=True)
-    config = (skill / "config.yaml").read_text().replace(
+    config = (skill / "config.yaml").read_text(encoding="utf-8").replace(
         "model: sentence-transformers/all-MiniLM-L6-v2", f"model: {model}").replace(
         "local_files_only: false", "local_files_only: true")
-    (ws / "config.yaml").write_text(config)
+    (ws / "config.yaml").write_text(config, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxas-", dir="/tmp"))
     services = entry_run.run_services(registry.get("claude-code").manifest, e)
     gate = way_out.HostsGate((), parent=ptmp, services=services, local=False)
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
-        cmd = [str(inst / "envs" / "autoskill" / "bin" / "python"),
+        cmd = [str(install.venv_python(inst / "envs" / "autoskill")),
                str(skill / "scripts" / "run.py"), "--start", "2026-09-21T00:00:00Z",
                "--end", "2026-09-22T00:00:00Z", "--config", str(ws / "config.yaml"),
                "--out", str(ws / "proposed"), "--skills-dir", str(e.source_dir / "skills")]
@@ -775,8 +828,8 @@ def test_autoskill_reads_the_persons_local_servers_from_its_jail(tmp_path):
     assert exited.get("event") == "exited" and exited["returncode"] == 0, (exited, got[-20:])
     assert seen[0] == "3030 GET /search Bearer sp-token" and "1234 POST /v1/chat/completions" in seen
     drafts = list((ws / "proposed").glob("*/new-skills/imagej-particle-counts/SKILL.md"))
-    assert drafts and "ImageJ" in drafts[0].read_text()
-    report = next((ws / "proposed").glob("*/report.md")).read_text()
+    assert drafts and "ImageJ" in drafts[0].read_text(encoding="utf-8")
+    report = next((ws / "proposed").glob("*/report.md")).read_text(encoding="utf-8")
     assert "verdict: **novel**" in report
 
 
@@ -807,7 +860,7 @@ def test_fictiv_and_ginkgo_work_the_persons_accounts_in_the_relay_browser(tmp_pa
     for name, note in notes.items():
         assert "live view" in note and "Allow" in note and "own browser" not in note, name
     brief = packs.brief(e, tmp_path / "out") if install.installed(e) is not None else \
-        (e.adapter_dir / "brief.md").read_text()
+        (e.adapter_dir / "brief.md").read_text(encoding="utf-8")
     assert "browser_handover" in brief and "Never ask for, or type, a password" in brief
     assert "no browser holds" not in brief
     assert any("fictiv and ginkgo-cloud-lab" in r for r in m.risk.reasons)
@@ -946,8 +999,7 @@ def test_the_person_signs_in_in_the_live_view_and_the_sign_in_is_kept(tmp_path):
                 c, _ = lst.accept()
             except OSError:
                 return
-            u = socket.socket(socket.AF_UNIX)
-            u.connect(str(holder["svc"].socket))
+            u = unix_client.connect(str(holder["svc"].socket))
             for x, y in ((c, u), (u, c)):
                 threading.Thread(target=pipe, args=(x, y), daemon=True).start()
 

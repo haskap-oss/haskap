@@ -88,11 +88,11 @@ def main() -> None:
                      "comparisons": quicksort_comparisons(make_input(args.dist, args.n, seed),
                                                           args.pivot)})
     counts = [r["comparisons"] for r in rows]
-    (out / "raw.json").write_text(json.dumps(rows, indent=1) + "\n")
+    (out / "raw.json").write_text(json.dumps(rows, indent=1) + "\n", encoding="utf-8")
     (out / "metrics.json").write_text(json.dumps({
         "comparisons_mean": statistics.fmean(counts),
         "comparisons_median": statistics.median(counts),
-        "runs": len(counts)}, sort_keys=True) + "\n")
+        "runs": len(counts)}, sort_keys=True) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

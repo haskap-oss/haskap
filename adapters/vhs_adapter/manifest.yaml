@@ -10,7 +10,7 @@
 # moments. It runs ttyd (the terminal, served on the jail's own loopback), opens it in a
 # headless browser and takes each frame from there, then FFmpeg joins the frames.
 # Its three helpers are pinned beside it, each the build for the platform it runs on (Linux
-# x86-64 and arm64), each checked against its sha256:
+# x86-64 and arm64, Windows x64), each checked against its sha256:
 # - ttyd 1.7.7 (tsl0922/ttyd, MIT): the project's own static build, checked against the
 #   SHA256SUMS it publishes with the release;
 # - the Chrome Headless Shell the other entries use (VHS finds it on its PATH as `chrome`, the
@@ -18,7 +18,10 @@
 #   of a browser is never needed and could not reach the web);
 # - the FFmpeg builds Motion Canvas's exporter runs (@ffmpeg-installer/linux-x64 4.1.0 and
 #   @ffmpeg-installer/linux-arm64 4.1.4, GPL-3.0, johnvansickle.com's static builds, the same
-#   npm tarballs, checked by their sha256 here and their integrity hashes there).
+#   npm tarballs, checked by their sha256 here and their integrity hashes there); on Windows
+#   @ffmpeg-installer/win32-x64 4.1.0 (GPL-3.0, gyan.dev's static build).
+# On Windows VHS's own Windows build plays the tape in cmd.exe (its default there) or
+# PowerShell, in ttyd's own Windows build.
 # Not here: `vhs publish` (uploads a GIF to vhs.charm.sh, a Charm service) has no way out and
 # is refused; `vhs serve` (an SSH server) and `vhs record` (a person typing) have no use in a
 # run.
@@ -67,6 +70,13 @@ install:
       unpack: tar.gz
       strip: 1
       only: [vhs_0.12.1_Linux_arm64/vhs, vhs_0.12.1_Linux_arm64/LICENSE]
+    windows-x64:
+      url: https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Windows_x86_64.zip
+      sha256: acaefb840663123fb9cf4a211b5ca8d14bf248e30780a0a436fab7a675615f26
+      size: 8790346
+      unpack: zip
+      strip: 1
+      only: [vhs_0.12.1_Windows_x86_64/vhs.exe, vhs_0.12.1_Windows_x86_64/LICENSE]
   extra:
     linux-x64:
       # ttyd 1.7.7 (MIT), the terminal VHS records: the project's own static build, its
@@ -111,17 +121,49 @@ install:
         to: ffmpeg
         strip: 1
         only: [package/ffmpeg, package/package.json]
+    windows-x64:
+      # ttyd 1.7.7's own Windows build (x86-64, despite its name), its sha256 the one the
+      # release's SHA256SUMS gives.
+      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.win32.exe
+        sha256: e33a27501b10b96981335bcba938b1145c7f52551a343e72160f00ab71832b37
+        size: 1409024
+        unpack: file
+        to: bin/ttyd.exe
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
+        sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
+        size: 123826519
+        unpack: zip
+        to: browser
+        strip: 1
+      # FFmpeg (GPL-3.0): the @ffmpeg-installer/win32-x64 4.1.0 npm tarball, the one Motion
+      # Canvas's lockfile pins for Windows.
+      - url: https://registry.npmjs.org/@ffmpeg-installer/win32-x64/-/win32-x64-4.1.0.tgz
+        sha256: 2aa313be3585994d710197bc4196f5fcbb6a1469be1013b24d200e45d773592f
+        size: 22202240
+        unpack: tar.gz
+        to: ffmpeg
+        strip: 1
+        only: [package/ffmpeg.exe, package/package.json]
   program: vhs
+  programs:
+    windows-x64: vhs.exe
 pack:
   hosts: [claude-code, codex, opencode]
   skills: []
-  tools:
-    vhs: vhs
-    ttyd: bin/ttyd
-    # VHS looks for `chrome` first on its PATH (go-rod's launcher), so this one is found
-    # before any browser of the computer's.
-    chrome: browser/chrome-headless-shell
-    ffmpeg: ffmpeg/ffmpeg
+  # VHS looks for `chrome` first on its PATH (go-rod's launcher), so this one is found before
+  # any browser of the computer's. Windows' named as Windows runs them (.exe).
+  platform_tools:
+    linux-x64: &tools
+      vhs: vhs
+      ttyd: bin/ttyd
+      chrome: browser/chrome-headless-shell
+      ffmpeg: ffmpeg/ffmpeg
+    linux-arm64: *tools
+    windows-x64:
+      vhs: vhs.exe
+      ttyd: bin/ttyd.exe
+      chrome: browser/chrome-headless-shell.exe
+      ffmpeg: ffmpeg/ffmpeg.exe
   env:
     # VHS's own switch for starting its browser without Chrome's own sandbox, as its Docker
     # image does: that sandbox needs a user namespace of its own, which cannot be made inside
@@ -162,12 +204,15 @@ network:
   search: none
 sandbox:
   workspace: rw
+  # On Windows its terminal (ttyd) names its pipes itself.
+  windows_pipes: true
 compute:
   local: true
   machine: true
   # Its pinned VHS, ttyd, Chrome Headless Shell and FFmpeg are built for Linux x86-64 and arm64
-  # (install.release, install.extra); not a Mac, for which ttyd publishes no build.
-  platforms: [linux-x64, linux-arm64]
+  # (install.release, install.extra), and Windows x64; not a Mac, for which ttyd publishes no
+  # build.
+  platforms: [linux-x64, linux-arm64, windows-x64]
   gpu: none
   memory_mb: 3072
 controls:

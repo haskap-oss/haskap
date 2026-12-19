@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -15,9 +16,13 @@ from harness.machines import registry
 
 
 def _memory_mb() -> int:
+    if sys.platform == "win32":
+        from harness.runtime import windows_process
+
+        return windows_process.memory_bytes() // (1024 * 1024)
     try:
         return int(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / (1024 * 1024))
-    except (OSError, ValueError):
+    except (AttributeError, OSError, ValueError):
         return 0
 
 

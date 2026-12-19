@@ -79,6 +79,10 @@ def test_a_need_reason_is_english_kept_and_shown(lang, monkeypatch):
     monkeypatch.setattr(install, "platform_key", lambda: m.platforms[0])
     monkeypatch.setattr(display, "problem", lambda: NO_BWRAP)
     monkeypatch.setattr(needs, "network_problem", lambda _m: "")
+    # Its other needs given (its browser's sandbox needs bubblewrap too): the display alone
+    # is missing.
+    real = needs.problem
+    monkeypatch.setattr(needs, "problem", lambda need: real(need) if need == "display" else "")
 
     why = support.here_refusal(m, "api_key")
     assert why == f"{m.name} {NO_BWRAP}" and isinstance(why, str)

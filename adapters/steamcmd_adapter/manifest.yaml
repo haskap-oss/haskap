@@ -44,6 +44,26 @@
 # needs a sandbox with its own network, which Haskap gives only on Linux
 # (harness.entries.vendor_signin_session).
 #
+# Windows x64: Valve's Windows bootstrapper (steamcmd.zip: one steamcmd.exe, signed by Valve), pinned
+# by the sha256 of the file Valve served (Valve publishes none; unchanged since 2013), with a
+# launcher and sign-in of Haskap's for it (install.builds windows-x64, BusyBox sh scripts) that do
+# what Linux's do: steamcmd.exe is copied into ~/Steam once and runs from there, where it updates
+# itself. It runs in Windows' sandbox (an AppContainer) as it is. SteamCMD takes no proxy setting
+# (in Windows' sandbox with HTTP_PROXY and HTTPS_PROXY naming the way out it made no connection to
+# it and stopped, "Steam needs to be online to update", tried 2026-12-18), and Windows gives a
+# sandboxed program's own connections no transparent way out without an administrator: so its
+# calls are carried instead (sandbox.windows_web_calls: harness.runtime.windows_mail_calls), its
+# name look-ups (getaddrinfo, gethostbyname) answered by the way out's gate and its connections to
+# ports 80 and 443 (by connect, and by ConnectEx, which it asks WSAIoctl for and connects to
+# Steam with) made through the jail's relay to the gate, which allows them by its rules for
+# the public web and records each, as a Linux jail's transparent way out does; in every module of
+# each process, steamclient64.dll (which it loads later) among them. The bootstrapper is a 32-bit
+# program, whose calls are not carried; its first start, which updates it to Valve's current
+# SteamCMD (64-bit: steamcmd.exe, steamclient64.dll; checked 2026-12-18), is its sign-in, in the
+# sandbox a sign-in has (Windows' own internet access), and every run then starts the updated one,
+# whose own later updates are carried. Its launcher says so when it has not been updated yet.
+# Carried so, it signed in to Steam anonymously in Windows' sandbox (tried 2026-12-18).
+#
 # Sign-in: SteamCMD signs in with the person's Steam account, Steam Guard included, only at its
 # own prompts. The person presses Sign in on this entry's page (or on a plan's card that waits
 # for it); its sign-in (bin/steam-signin) asks their Steam account name, then SteamCMD's own
@@ -95,6 +115,14 @@ install:
       size: 2428561
       unpack: tar.gz
       to: steamcmd-bootstrap
+    # Valve's Windows bootstrapper (steamcmd.exe, signed by Valve), by the sha256 of the file
+    # Valve served on 2026-12-18 (unchanged since 2013-12-06: its Last-Modified and ETag).
+    windows-x64:
+      url: https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip
+      sha256: 7669b170dee42db8ee2273775ed7dfb2d173bdba1b849f70d2c7b379290bce13
+      size: 774825
+      unpack: zip
+      to: steamcmd-bootstrap
   program: bin/steamcmd
   builds:
     linux-x64:
@@ -145,6 +173,52 @@ install:
               exec "$(dirname "$(readlink -f "$0")")/steamcmd" +login "$name" +quit
               EOF
               chmod 755 '{install}/bin/steamcmd' '{install}/bin/steam-signin'
+        makes: [bin/steamcmd, bin/steam-signin]
+    windows-x64:
+      # The same two for Windows, run in BusyBox's sh (harness.entries.packs.windows_command):
+      # `steamcmd` copies the pinned steamcmd.exe into ~/Steam once and runs it from there (once
+      # updated, Valve's Windows build is 64-bit and needs nothing of the computer's), and says so
+      # when it has not been updated yet (no steamclient64.dll: the sign-in updates it);
+      # `steam-signin` is the same questions. Neither ends in exec: BusyBox's sh on Windows loses
+      # what a program started so writes.
+      - name: SteamCMD launcher
+        source: steamcmd-bootstrap
+        steps:
+          - - sh
+            - -c
+            - |
+              set -e
+              mkdir -p '{install}/bin'
+              cat > '{install}/bin/steamcmd' <<'EOF'
+              #!/bin/sh
+              # Haskap's launcher for Valve's SteamCMD on Windows
+              # (adapters/steamcmd_adapter/manifest.yaml). SteamCMD updates itself where
+              # steamcmd.exe is, so it runs from ~/Steam, copied once from the pinned bootstrapper
+              # and SteamCMD's own from then on.
+              inst=$(dirname "$(dirname "$(readlink -f "$0")")")
+              root="$HOME/Steam"
+              if [ ! -f "$root/steamcmd.exe" ]; then
+                mkdir -p "$root" && cp "$inst/steamcmd-bootstrap/steamcmd.exe" "$root/" || exit 1
+              fi
+              if [ -z "$HASKAP_STEAM_SIGNIN" ] && [ ! -f "$root/steamclient64.dll" ]; then
+                echo "SteamCMD has not been updated yet: press Sign in on SteamCMD's page in Haskap first, which updates it." >&2
+              fi
+              "$root/steamcmd.exe" "$@"
+              exit $?
+              EOF
+              cat > '{install}/bin/steam-signin' <<'EOF'
+              #!/bin/sh
+              # Haskap's Steam sign-in on Windows (adapters/steamcmd_adapter/manifest.yaml): the
+              # account name, then SteamCMD's own +login, which asks for the password and the Steam
+              # Guard code at its own prompts.
+              printf 'Your Steam account name: '
+              read -r name || exit 2
+              case "$name" in
+                ""|*[!A-Za-z0-9_]*) echo "A Steam account name is letters, digits and _ only."; exit 2;;
+              esac
+              HASKAP_STEAM_SIGNIN=1 sh "$(dirname "$(readlink -f "$0")")/steamcmd" +login "$name" +quit
+              exit $?
+              EOF
         makes: [bin/steamcmd, bin/steam-signin]
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
@@ -202,6 +276,9 @@ network:
   web: public
 sandbox:
   workspace: rw
+  # On Windows SteamCMD takes no proxy setting, so its name look-ups and its connections to ports
+  # 80 and 443 are carried to the public-web way out (harness.runtime.windows_mail_calls).
+  windows_web_calls: true
 notices:
   - >-
     SteamCMD's Linux build is 32-bit: it needs this computer's 32-bit C library (lib32gcc-s1 on
@@ -209,7 +286,7 @@ notices:
 compute:
   local: true
   machine: true
-  platforms: [linux-x64]
+  platforms: [linux-x64, windows-x64]
   gpu: none
   memory_mb: 2048
 controls:
@@ -227,7 +304,8 @@ risk:
     - "SteamCMD updates itself from Valve's servers on its first run and whenever Valve publishes a new build, so the program that runs is newer than the pinned bootstrapper; it runs only in the sandbox, in its own folder."
     - "It runs Valve's own program, which is not open source, under the Steam Subscriber Agreement, which you accept before it is installed; Haskap asks before a plan uses it whether your Steam account and Steamworks agreement cover the work."
 tests:
-  offline: [tests/entries/test_skill_packs.py, tests/entries/test_steamcmd.py]
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_steamcmd.py,
+            tests/entries/test_windows_vendor_packs.py]
   live: [claude_sub, chatgpt_sub]
 # Its own steps, from the steam-publish skill it gives (catalog_upstream/gamedev-skills/skills/
 # workflows/steam-publish: Workflow 3 to 6, Pattern 2 and 3, Verify).

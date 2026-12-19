@@ -50,6 +50,7 @@ import json
 import os
 from pathlib import Path
 from urllib.parse import unquote, urlparse
+from urllib.request import url2pathname
 
 from adapters._shared import lint, scanner, source_metadata
 from adapters.gitleaks_adapter.runner import SHIM, asked_formats, each_format
@@ -232,15 +233,22 @@ def _baseline_findings(ctx, new_json: Path | None = None) -> None:
         new = json.loads((new_json or ctx.scratch / NEW_JSON).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"its reports with the baseline cannot be read ({exc})") from exc
-    keep = {(r.get("test_id"), os.path.normpath(str(r.get("filename"))), r.get("line_number"),
+    # Each file as one path whichever way a report names it: relative to where Bandit ran or
+    # whole, a file: URI (on Windows /C:/... and any case) or a plain one.
+    ran_in = ctx.workspace if scanner.honours_project(ctx) else ctx.scratch
+
+    def same(path: str) -> str:
+        return os.path.normcase(os.path.abspath(os.path.join(str(ran_in), path)))
+
+    keep = {(r.get("test_id"), same(str(r.get("filename"))), r.get("line_number"),
              r.get("col_offset")) for r in new.get("results") or []}
 
     def key(result: dict) -> tuple:
         loc = (result.get("locations") or [{}])[0].get("physicalLocation") or {}
         uri = str((loc.get("artifactLocation") or {}).get("uri") or "")
-        path = unquote(urlparse(uri).path) if uri.startswith("file:") else unquote(uri)
+        path = url2pathname(urlparse(uri).path) if uri.startswith("file:") else unquote(uri)
         region = loc.get("region") or {}
-        return (result.get("ruleId"), os.path.normpath(path), region.get("startLine"),
+        return (result.get("ruleId"), same(path), region.get("startLine"),
                 (region.get("startColumn") or 1) - 1)
 
     for run in log.get("runs") or []:
@@ -299,13 +307,13 @@ class _Runner:
             source_metadata.setup_cfg_entry_points(source / "setup.cfg"))
         own = scanner.honours_project(ctx)
         options = scanner.task_options(ctx, "bandit", REFUSED + (() if own else CHECK_REFUSED))
-        python = ctx.install_dir / "venv" / "bin" / "python"
-        if getattr(getattr(ctx, "entry_point", None), "id", "scan") == "baseline":
-            from harness.entries import install
+        from harness.entries import install
 
+        python = install.venv_python(ctx.install_dir / "venv")
+        if getattr(getattr(ctx, "entry_point", None), "id", "scan") == "baseline":
             root = install.interpreter_root(ctx.install_dir)
             (ctx.scratch / ALL_SARIF).unlink(missing_ok=True)
-            env = scanner.env(ctx, PYTHONPATH=f"{source}:{meta}", PYTHONDONTWRITEBYTECODE="1",
+            env = scanner.env(ctx, PYTHONPATH=os.pathsep.join([str(source), str(meta)]), PYTHONDONTWRITEBYTECODE="1",
                               PYTHONSAFEPATH="1")
             return baseline_plan(ctx, python, options, env, (
                 ctx.install_dir, ctx.workspace, source, *((root,) if root else ())))
@@ -377,7 +385,7 @@ class _Runner:
                     *(["--msg-template", template] if n == "custom" and template else [])]))
             # (Its screen formatter prints its report, whatever -o names.)
             argv = each_format(argv, runs, RAN, stdout=("screen",))
-        env = scanner.env(ctx, PYTHONPATH=f"{source}:{meta}", PYTHONDONTWRITEBYTECODE="1",
+        env = scanner.env(ctx, PYTHONPATH=os.pathsep.join([str(source), str(meta)]), PYTHONDONTWRITEBYTECODE="1",
                           PYTHONSAFEPATH="1")
         from harness.entries import install
 

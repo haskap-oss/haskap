@@ -99,6 +99,13 @@
 #     0.5.0 Haskap pins for its own FFmpeg and HyperFrames uses, by PyPI's sha256; its macOS
 #     Intel wheel too), and GitHub's gh 2.105.0 and GitLab's glab 1.138.0 (Matt Pocock Skills'
 #     pins) for reading pull requests, their checks and review comments.
+# On Windows x64 the same, from each project's own Windows files (Bun's, Chrome for Testing's,
+# FFmpeg's, gh's and glab's, by the same sources' sha256), its build run in Git for Windows' bash as
+# gstack's ./setup runs it there, its browser's server on Node 24.21.0 (nodejs.org's Windows build:
+# gstack's Windows server bundle, since Bun cannot drive Playwright's Chrome on Windows), and
+# Haskap's Chrome compiled from shim/chrome.ts by the pinned Bun (Windows runs no #! script by its
+# name: install.bun_builds platform_steps), which runs Chrome Headless Shell for every launch, the
+# full Chrome not starting in Windows' sandbox; a headed launch has its live view all the same.
 # Its skills name their install as ~/.claude/skills/gstack: the installation's copy is linked
 # there in its host's home (pack.home_links), read-only; on the hosts that read GSTACK_ROOT it
 # is that too. Its state (~/.gstack: learnings, decisions, saved context, retro history, plans,
@@ -208,7 +215,16 @@ install:
       unpack: zip
       to: bun
       strip: 1
+    windows-x64:
+      url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-windows-x64.zip
+      sha256: cd2c0fccc78f3ede1f50ca827a15f063eda13d4d150a3d0674f4f6e323d864a5
+      size: 54731706
+      unpack: zip
+      to: bun
+      strip: 1
   program: bun/bun
+  programs:
+    windows-x64: bun/bun.exe
   # gbrain 0.60.776.0 (MIT, garrytan/gbrain, the release current at gstack's pin: tag
   # v0.60.776.0, commit 3a360389f152), GitHub's archive of that commit by its sha256 and size,
   # for setup-gbrain and sync-gbrain (built below).
@@ -292,6 +308,30 @@ install:
       - {url: "https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/packages/generic/glab/1%2E138%2E0/glab_1%2E138%2E0_darwin_amd64%2Etar%2Egz",
          sha256: 2b24e47d386bfe955bf943f70bcca9e30f76d45d8da1d21fbc6829d20760bf2d,
          size: 22274571, unpack: tar.gz, to: glab}
+    # Windows: the same Chrome Headless Shell 158.0.8127.18 (Google's own Windows file: md5 and
+    # size as Google's storage records them), the one Chrome that starts in Windows' sandbox
+    # (shim/chrome.ts says why), FFmpeg's Windows wheel, gh's and glab's Windows zips, and Node
+    # 24.21.0 (nodejs.org's Windows build, by its SHASUMS256.txt): gstack's browser runs its
+    # server on Node on Windows (browse/scripts/build-node-server.sh: Bun cannot drive
+    # Playwright's Chrome there), which its compiled browse starts as `node`.
+    windows-x64:
+      - {url: https://cdn.playwright.dev/builds/cft/158.0.8127.18/win64/chrome-headless-shell-win64.zip,
+         sha256: fdd3721ad0299ddd419d170ce8ab89aecf8631d157b85215474b4a70c8dcd061,
+         size: 129186142, unpack: zip, to: browsers/chromium_headless_shell-1254}
+      - {url: https://files.pythonhosted.org/packages/fa/30/f905280d9de37b5bf8d89dced7721b41685d5b7a137d7ea862d0483493dd/portable_ffmpeg_full-0.5.0-py3-none-win_amd64.whl,
+         sha256: cfeb70fbde4582cef12b930ba5fa6cba10657c3bf23a1b36f0baeee089fc0c64,
+         size: 61834962, unpack: zip, member: portable_ffmpeg_full/ffmpeg.tar.xz, to: ffmpeg/bin,
+         only: [ffmpeg.exe, ffprobe.exe, FFmpeg-GPL-3.0.txt, SOURCE.txt]}
+      - {url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_windows_amd64.zip,
+         sha256: 8813a72c899900afaa10e3fec8fbc64b908c89dbfe837e95ed2fa500fc140627,
+         size: 15212614, unpack: zip, to: gh}
+      - {url: "https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/packages/generic/glab/1%2E138%2E0/glab_1%2E138%2E0_windows_amd64%2Ezip",
+         sha256: 71861d71896de594bc20cc0dec21067fdd981187b85dafaa32096ab2436dc7af,
+         size: 21770663, unpack: zip, to: glab}
+      - {url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip,
+         sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541,
+         size: 37618919, unpack: zip, to: node, strip: 1,
+         only: [node-v24.21.0-win-x64/node.exe, node-v24.21.0-win-x64/LICENSE]}
   # gstack built as its ./setup builds it: `bun run build` (scripts/build.sh) on a copy of the
   # pinned source with its bun.lock's packages; then its state folder's seed (gstack-config's
   # own key: telemetry off; the telemetry question's marker), copied
@@ -318,6 +358,14 @@ install:
         - [bash, "-c", 'cp "$2" "$3" "$4" "$5" "$6" "$1/bin/" && chmod 755 "$1/bin/capy-run.ts" "$1/bin/gh" "$1/bin/git"',
            copy, "{install}", "{adapter}/shim/capy.ts", "{adapter}/shim/capy-run.ts",
            "{adapter}/shim/gstack-mcp.ts", "{adapter}/shim/gh", "{adapter}/shim/git"]
+      # Windows runs no #! script by its name (its build itself is gstack's bash script, run in
+      # Git for Windows' bash as gstack's ./setup asks there): Haskap's Chrome is shim/chrome.ts
+      # compiled by the pinned Bun (bin/chrome.exe, in place of shim/chrome).
+      platform_steps:
+        windows-x64:
+          - [bun, build, --compile, --no-compile-autoload-dotenv, --no-compile-autoload-bunfig,
+             "{adapter}/shim/chrome.ts", --outfile, "{install}/bin/chrome"]
+          - [bash, "-c", 'rm -f "$1/bin/chrome"', windows, "{install}"]
       makes:
         - gstack/browse/dist/browse
         - gstack/browse/dist/find-browse
@@ -448,7 +496,9 @@ pack:
     - {name: ios-design-review, path: ios-design-review, risk: R2, platforms: [darwin-arm64, darwin-x64],
        note: "On a Mac with Xcode and your iPhone or iPad plugged in (ios-device): it reviews your app's screens on the device."}
   # Its programs, first on its host's PATH: Bun (its helper programs run on it), its compiled
-  # browser and PDF tool (package.json's bin), FFmpeg, gh and glab.
+  # browser and PDF tool (package.json's bin), FFmpeg, gh and glab. Windows: its programs as
+  # Windows names them (.exe), each under the name it is called by, and the Node its browser's
+  # server runs on there.
   # gh and git are Haskap's gates in front of the pinned gh (gh/bin/gh) and the jail's git: a
   # merge, push or workflow run on a server waits for the person's yes (shim/gh, shim/git).
   tools:
@@ -476,6 +526,10 @@ pack:
     linux-arm64: {secret-tool: bin/secret-tool}
     darwin-x64: {security: bin/security}
     darwin-arm64: {security: bin/security}
+    # Windows: the Node its browser's server runs on there. (Its programs are their Windows
+    # builds there, named with .exe: bun/bun is bun.exe, bunx a copy of it, bunx.exe; its
+    # scripts run on the interpreter their #! line names: harness.entries.packs.windows_command.)
+    windows-x64: {node: node/node.exe}
   # The sign-ins of the sites the person chose from a browser on this computer, given to each
   # run on this computer as gstack's cookie import reads them (browser_signins.py).
   browser_signins: true

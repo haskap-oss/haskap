@@ -23,6 +23,7 @@ from pathlib import Path
 
 from harness.crews import crew as crew_mod
 from harness.crews import wire
+from harness.runtime import file_lock
 
 # Who is speaking in the host's conversation when it is not you: {"id", "name"} or None.
 # How long edit waits for a conversation a turn holds to open before it waits for the lock.
@@ -67,7 +68,7 @@ def _path(root: Path, cid: str) -> Path:
 
 
 def _read(root: Path, cid: str) -> dict:
-    return json.loads(_path(root, cid).read_text(encoding="utf-8"))
+    return json.loads(file_lock.read_text(_path(root, cid), encoding="utf-8"))
 
 
 def _write(root: Path, doc: dict) -> None:

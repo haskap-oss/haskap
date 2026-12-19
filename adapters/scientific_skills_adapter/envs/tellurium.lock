@@ -192,6 +192,12 @@ charset-normalizer==3.5.2 \
     --hash=sha256:fd1fbe0f116b6e55da77aca2c6ddcddcfac2186cbf78bdebf40fc156efca389d \
     --hash=sha256:fe9753dfee015c570d73df76f899f18444d41388bffcde097deba51c4fadbb9f
     # via requests
+colorama==0.4.6 ; sys_platform == 'win32' \
+    --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
+    --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
+    # via
+    #   ipython
+    #   pytest
 comm==0.2.3 \
     --hash=sha256:2dc8048c10962d55d7ad693be1e7045d891b7ce8d999c97963a5e3e99c055971 \
     --hash=sha256:c615d91d75f7f04f095b30d1c1711babd43bdc6419c1be9886a85f2f4e489417
@@ -949,7 +955,7 @@ parso==0.8.7 \
     --hash=sha256:a8926eb2a1b915486941fdbd31e86a4baf88fe8c210f25f2f35ecec5b574ca1c \
     --hash=sha256:eaaac4c9fdd5e9e8852dc778d2d7405897ec510f2a298071453e5e3a07914bb1
     # via jedi
-pexpect==4.9.0 \
+pexpect==4.9.0 ; sys_platform != 'win32' \
     --hash=sha256:7236d1e080e4936be2dc3e326cec0af72acf9212a7e1d060210e70a47e253523 \
     --hash=sha256:ee7d41123f3c9911050ea2c2dac107568dc43b2d3b0c7557a33212c398ead30f
     # via ipython
@@ -1084,7 +1090,7 @@ psutil==7.2.2 \
     --hash=sha256:eed63d3b4d62449571547b60578c5b2c4bcccc5387148db46e0c2313dad0ee00 \
     --hash=sha256:fd04ef36b4a6d599bbdb225dd1d3f51e00105f6d48a28f006da7f9822f2606d8
     # via ipython
-ptyprocess==0.7.0 \
+ptyprocess==0.7.0 ; sys_platform != 'win32' \
     --hash=sha256:4b41f3967fce3af57cc7e94b888626c18bf37a083e3651ca8feeb66d492fef35 \
     --hash=sha256:5c5d0a3b48ceee0b48485e0c26037c0acd7d29765ca3fbb5cb3831d347423220
     # via pexpect
@@ -1406,6 +1412,24 @@ pyzmq==27.3.0 \
 requests==2.34.2 \
     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0 \
     --hash=sha256:f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed
+    # via tellurium
+rrplugins==2.11.0 ; sys_platform == 'win32' \
+    --hash=sha256:1e34df9a12110789d5bd40355754c149d7152e6bc409fed346a4d69a79404c57 \
+    --hash=sha256:1ec4c4195672b1ce198c2d5295fef69e3f4fa6e40790f74f7a7c1a1022ce9c42 \
+    --hash=sha256:28657afe2aa90c8a4783692b329702fd5922c1a90aa2f629f6044583163e4d3a \
+    --hash=sha256:2fd81bfc6659aa61966a8d120c9076e991d5f2b125b62ac2ac5789c33f2c7c72 \
+    --hash=sha256:44980b49b1c0e4e6d61fa9f9bba6125c49d12042e8ec2229367059b6429a26fe \
+    --hash=sha256:58d8cbf0b0b6b00d3850614d62108ebf7ad1a4c2fe016ceea220a0bd465c0c25 \
+    --hash=sha256:784a2f752fb6fdbc7c2c3c2467dec46401549f3daf0380a8d01ed967f1e74097 \
+    --hash=sha256:90532540338028ac4620bd9d14f1419a6a1f05ab18598d0a2ab41f5765f130af \
+    --hash=sha256:9cd4eeadb9822a2d1528362434edc9f99f833bccbafaaa7abc23de32d89d8692 \
+    --hash=sha256:a4d071ecaa72eda709eba4557d3cc5b1ed7ab143183788540020e55a1810c76b \
+    --hash=sha256:a94c14e8e7c440e80ff32164fbef630d5c4a9fadcdf1982d2902b7b3500ace9a \
+    --hash=sha256:b789fe3541307bfb2c64dc65dea043f4d5071f30dbc074cdd16d28bb9e8f4931 \
+    --hash=sha256:c944e314b1f910a1eb03f910111197061328896af483ba9caeac2ec6122a24a9 \
+    --hash=sha256:d27beb1e180b1448d17a59020157785f2ae03835d7fecf1a9f413e9371e9fa66 \
+    --hash=sha256:d596d6382dc71a07944450ff7544059e4d3295294feb900e7fa37144314f4462 \
+    --hash=sha256:e67bc169d72782ffb406694e7b54bf2b2d75fec2823d8cc72fad59579034eecf
     # via tellurium
 scipy==1.18.1 \
     --hash=sha256:011413b7426b75012840e35649e00fe0a2c3bae89fed433876e3a99251572efc \

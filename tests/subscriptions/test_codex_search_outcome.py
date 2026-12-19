@@ -21,7 +21,7 @@ def _server(tmp_path):
     home = tmp_path / "home"
     (home / "sessions").mkdir(parents=True)
     rec = home / "sessions" / "rollout-t1.jsonl"
-    rec.write_text(json.dumps({"type": "session_meta", "payload": {}}) + "\n")
+    rec.write_text(json.dumps({"type": "session_meta", "payload": {}}) + "\n", encoding="utf-8")
     a = codex_runtime.AppServer(token="", base_url="http://127.0.0.1:9", home=home,
                                 workdir=tmp_path / "work", on_item=seen.append, search=True)
     a._note_record({"id": "t1", "path": str(rec)})
@@ -31,7 +31,7 @@ def _server(tmp_path):
 
 # Appends one response item to the rollout ``rec``.
 def _add(rec, payload: dict) -> None:
-    with open(rec, "a") as fh:
+    with open(rec, "a", encoding="utf-8") as fh:
         fh.write(json.dumps({"type": "response_item", "payload": payload}) + "\n")
 
 
@@ -81,15 +81,15 @@ def test_only_whole_new_lines_of_its_own_record_are_read(tmp_path):
     a._unsettled = {"c1": _item("c1")}
     line = json.dumps({"type": "response_item", "payload": {
         "type": "function_call_output", "call_id": "c1", "output": []}})
-    with open(rec, "a") as fh:
+    with open(rec, "a", encoding="utf-8") as fh:
         fh.write(line[:20])
     a._settle("t1")
     assert a._unsettled and not seen
-    with open(rec, "a") as fh:
+    with open(rec, "a", encoding="utf-8") as fh:
         fh.write(line[20:] + "\n")
     a._settle("t1")
     assert seen and seen[0]["status"] == "completed"
     outside = tmp_path / "elsewhere.jsonl"
-    outside.write_text("")
+    outside.write_text("", encoding="utf-8")
     a._note_record({"id": "t2", "path": str(outside)})
     assert "t2" not in a._records

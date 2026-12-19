@@ -118,6 +118,16 @@ install:
       unpack: zip
       to: pandoc
       strip: 1
+    # Windows x64: Pandoc's own zip of the same release (pandoc.exe at its folder's top), its
+    # sha256 the digest GitHub records for it, checked by download. Pandoc publishes no
+    # Windows Arm64 build, nor Tectonic one, so it runs on Windows x64 alone.
+    windows-x64:
+      url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-windows-x86_64.zip
+      sha256: 23e1f2e978a3df80db8bf65c9c59534f41a23140480cfb4f783a882ab7dc6a4e
+      size: 42983200
+      unpack: zip
+      to: pandoc
+      strip: 1
   extra:
     linux-x64:
       - url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-unknown-linux-musl.tar.gz
@@ -143,7 +153,17 @@ install:
         size: 21790177
         unpack: tar.gz
         to: tectonic
+    # Tectonic's own MSVC build of the same release (tectonic.exe alone), its sha256 the
+    # digest GitHub records for it, checked by download.
+    windows-x64:
+      - url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-pc-windows-msvc.zip
+        sha256: f61ce51f0b0ade1015b7de7ef368541c5424e9756ecbd0d7af97d6d48030845f
+        size: 21060223
+        unpack: zip
+        to: tectonic
   program: pandoc/bin/pandoc
+  programs:
+    windows-x64: pandoc/pandoc.exe
 pack:
   # Claude Code first: it is the Claude plan's own client, and the plugin's own; Codex is the
   # ChatGPT plan's.
@@ -182,10 +202,13 @@ pack:
   clients: [codex]
   # One brief for every entry point, naming the skill each starts ({entry_point}).
   brief: brief.md
-  # Its DOCX and PDF output's programs, on its host's PATH.
-  tools:
-    pandoc: pandoc/bin/pandoc
-    tectonic: tectonic/tectonic
+  # Its DOCX and PDF output's programs, on its host's PATH (each a .exe on Windows).
+  platform_tools:
+    linux-x64: {pandoc: pandoc/bin/pandoc, tectonic: tectonic/tectonic}
+    linux-arm64: {pandoc: pandoc/bin/pandoc, tectonic: tectonic/tectonic}
+    darwin-x64: {pandoc: pandoc/bin/pandoc, tectonic: tectonic/tectonic}
+    darwin-arm64: {pandoc: pandoc/bin/pandoc, tectonic: tectonic/tectonic}
+    windows-x64: {pandoc: pandoc/pandoc.exe, tectonic: tectonic/tectonic.exe}
 entry_points:
   - id: pipeline
     summary: >-

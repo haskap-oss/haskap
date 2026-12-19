@@ -25,6 +25,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -43,6 +44,13 @@ from harness.entries import vendor_signins as accounts
 ID = "steamcmd"
 TERMS_URL = ("https://raw.githubusercontent.com/OpenTermsArchive/contrib-versions/"
              "70b40b5ea16f152a30f852587da7a5057a2fd2ab/Steam/Terms%20of%20Service.md")
+
+# Its Linux form (Valve's 32-bit bootstrapper on the computer's own 32-bit C library): its
+# sign-in script, its launch and what it gives a pack's host there. Its Windows form is checked
+# by tests/entries/test_windows_vendor_packs.py.
+LINUX_ONLY = pytest.mark.skipif(sys.platform == "win32",
+                                reason="SteamCMD's Linux form (its Windows form: "
+                                       "test_windows_vendor_packs.py)")
 
 
 def _e(entry_id: str = ID) -> registry.Entry:
@@ -80,7 +88,7 @@ def test_it_is_non_free_under_the_steam_subscriber_agreement():
     assert rec["terms"]["sha256"] == m.install.accept.sha256
     assert m.upstream.licence_files == ("TERMS.txt",) and m.install.accept.file == "TERMS.txt"
     if not upstream.missing_source(e.source_dir):
-        text = (e.source_dir / "TERMS.txt").read_text()
+        text = (e.source_dir / "TERMS.txt").read_text(encoding="utf-8")
         assert text.startswith("### STEAM® SUBSCRIBER AGREEMENT")
         assert "last updated on September 10, 2026" in text
 
@@ -107,7 +115,9 @@ def test_it_gives_steam_publish_at_r3_with_its_reasons():
 
 def test_its_bootstrapper_runtime_and_launcher_are_pinned():
     m = _e().manifest
-    assert set(m.install.release) == {"linux-x64"} and m.compute.platforms == ("linux-x64",)
+    # (Its Windows bootstrapper is pinned and offered too: test_windows_vendor_packs.py.)
+    assert set(m.install.release) == {"linux-x64", "windows-x64"}
+    assert m.compute.platforms == ("linux-x64", "windows-x64")
     assert m.install.release["linux-x64"].sha256 == (
         "cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c")
     # Its 32-bit build runs on the computer's own 32-bit C library, as Valve's instructions say
@@ -147,17 +157,18 @@ def test_its_steam_folder_and_sign_in(tmp_path, monkeypatch):
         argv, _env, _scrub = vendor_signin_session.jailed(_e())
         assert "HOME" in argv and argv[argv.index("HOME") + 1] == f"{where}/home"
     (where / "home" / "Steam" / "config").mkdir(parents=True)
-    (where / "home" / "Steam" / "config" / "loginusers.vdf").write_text('"users" {}\n')
+    (where / "home" / "Steam" / "config" / "loginusers.vdf").write_text('"users" {}\n', encoding="utf-8")
     assert accounts.card(_e())["signed_in"] is True
 
 
+@LINUX_ONLY
 def test_its_sign_in_script_asks_only_the_account_name(tmp_path):
     [build] = _e().manifest.install.builds["linux-x64"]
     inst = tmp_path / "inst"
     (inst / "steamcmd-bootstrap").mkdir(parents=True)
     subprocess.run(["sh", "-c", build.steps[0][2].replace("{install}", str(inst))], check=True)
     # A stand-in for the launcher: what it was given.
-    (inst / "bin" / "steamcmd").write_text('#!/bin/sh\necho "steamcmd $*"\n')
+    (inst / "bin" / "steamcmd").write_text('#!/bin/sh\necho "steamcmd $*"\n', encoding="utf-8")
     for name, said in (("gabe_n", "steamcmd +login gabe_n +quit"),
                        ("x;rm -rf ~", "letters, digits and _ only"), ("", "letters, digits")):
         out = subprocess.run([str(inst / "bin" / "steam-signin")], input=name + "\n",
@@ -178,11 +189,12 @@ def _launch(tmp_path: Path, req_extra: dict, argv: list[str]):
     return b, b.command(req), run
 
 
+@LINUX_ONLY
 def test_its_host_runs_steamcmd_from_its_installation_with_its_steam_folder(
         tmp_path, monkeypatch, accepted):
     inst = tmp_path / "inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\n")
+    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\n", encoding="utf-8")
     (inst / "bin" / "steamcmd").chmod(0o755)
     real = install.installed
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == ID else real(e))
@@ -201,6 +213,7 @@ def test_its_host_runs_steamcmd_from_its_installation_with_its_steam_folder(
         _launch(tmp_path, {"no_way_out": True}, ["/bin/true"])
 
 
+@LINUX_ONLY
 def test_game_dev_skills_and_game_studios_use_it_where_it_is_installed(tmp_path, monkeypatch,
                                                                        accepted):
     gds, ccgs = _e("gamedev-skills").manifest, _e("claude-code-game-studios").manifest
@@ -210,7 +223,7 @@ def test_game_dev_skills_and_game_studios_use_it_where_it_is_installed(tmp_path,
     assert ccgs.network.web == "public"
     inst = tmp_path / "inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\n")
+    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\n", encoding="utf-8")
     (inst / "bin" / "steamcmd").chmod(0o755)
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == ID else None)
     pack = _e("claude-code-game-studios")
@@ -226,10 +239,11 @@ def test_game_dev_skills_and_game_studios_use_it_where_it_is_installed(tmp_path,
 # A companion's own account (SteamCMD's Steam folder) is given in the pack's run as in its own:
 # Haskap's folder for it read-write, ~/Steam and ~/.steam from it, only where it is installed
 # and accepted, and never on a machine (no home given).
+@LINUX_ONLY
 def test_a_companion_run_is_given_its_steam_folder(tmp_path, monkeypatch, accepted):
     inst = tmp_path / "inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\n")
+    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\n", encoding="utf-8")
     (inst / "bin" / "steamcmd").chmod(0o755)
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == ID else None)
     home = tmp_path / "home"
@@ -267,13 +281,13 @@ def test_a_game_dev_skills_jail_sees_steamcmds_steam_folder(tmp_path, monkeypatc
 
     inst = tmp_path / "inst"
     (inst / "bin").mkdir(parents=True)
-    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\necho stand-in steamcmd\n")
+    (inst / "bin" / "steamcmd").write_text("#!/bin/sh\necho stand-in steamcmd\n", encoding="utf-8")
     (inst / "bin" / "steamcmd").chmod(0o755)
     real = install.installed
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == ID else real(e))
     marker = accounts.ensure(ID) / "home" / "Steam" / "config"
     marker.mkdir(parents=True, exist_ok=True)
-    (marker / "loginusers.vdf").write_text('"users" {}\n')
+    (marker / "loginusers.vdf").write_text('"users" {}\n', encoding="utf-8")
     proc = _jailed(tmp_path, 'cat "$HOME/Steam/config/loginusers.vdf"; steamcmd;'
                              ' test -d "$HOME/.steam" && echo dot-steam', timeout=120)
     out = proc.stdout + proc.stderr

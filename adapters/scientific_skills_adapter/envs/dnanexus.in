@@ -5,6 +5,10 @@
 #       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
 #       dnanexus.in -o dnanexus.lock
 #   Each the newest release two weeks before it was pinned, within its bounds; wheels only.
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and these
+#   pins as its constraints, then added onto dnanexus.lock (python scripts/merge_locks.py
+#   --onto dnanexus.lock -o dnanexus.lock windows-x64=win.lock): there dxpy's requirements.txt
+#   asks for pyreadline3 and colorama in place of xattr (which it asks for on Linux alone).
 # Used by: maintainers, when a pin moves.
 argcomplete>=3.5.2
 websocket-client>=1.6.0,<=1.9.0
@@ -16,4 +20,6 @@ crc32c>=2.7.1,<2.10.0
 awscrt>=0.23.4,<0.37.0
 pandas==2.2.3
 numpy<2.0.0
-xattr==1.1.4
+xattr==1.1.4 ; sys_platform != "win32"
+pyreadline3==3.5.6 ; sys_platform == "win32"
+colorama>=0.4.4,<=0.4.6 ; sys_platform == "win32"

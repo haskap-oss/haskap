@@ -45,11 +45,22 @@
 #   notes from Haskap's memory (the "notes" input) are its agent's additional role
 #   instructions (its system prompt's ROLE_ADDITIONAL). A project's own AGENTS.md and skills
 #   are read as Kimi CLI reads them.
+#   On Windows (sys.platform == "win32") it runs from its environment's Windows paths
+#   (Scripts\python.exe, Lib\site-packages), in Windows' sandbox: its shell, which needs Git
+#   Bash there, is Haskap's pinned BusyBox (harness.runtime.toolchains.busybox, as workspace
+#   commands run on Windows) as a copy named bash.exe in its scratch, read-only, named by its
+#   own KIMI_CLI_GIT_BASH_PATH; its hooks run by cmd.exe (Python's shell there), Haskap's check
+#   by Haskap's own interpreter; the pinned ripgrep (rg.exe) and a pack's skills copied and
+#   linked by junction into its folder (a link needs a privilege there); the grant kept from
+#   every program it starts by the same grant guard (its Popen gives each an environment
+#   without it); its events kept by the system Python (claude_code_adapter.runner.streamed).
 # Used by: harness.entries.run (loaded from this file as RUNNER), adapters/_shared/host_agents.py.
 
 from __future__ import annotations
 
 import json
+import os
+import sys
 from pathlib import Path
 
 from adapters._shared import grant_env, model_env
@@ -80,6 +91,10 @@ GRANT_ENV = "OPENAI_API_KEY"
 DEFAULT_CONTEXT = 131072
 # Its user folder's entries that would add tools or skills of their own, given read-only.
 SEALED_DIRS = ("plugins", "bin")
+# The pinned ripgrep's program (manifest install.extra), as its Grep tool names it.
+RG = "rg.exe" if sys.platform == "win32" else "rg"
+# On Windows: its shell, a copy of Haskap's pinned BusyBox named as Git Bash (windows_shell).
+WINDOWS_SHELL_DIR = "kimi-shell"
 # Its user skills folders beside ~/.kimi/skills (skill/__init__.py), read-only and empty.
 OTHER_SKILL_DIRS = (".claude/skills", ".codex/skills", ".agents/skills", ".config/agents/skills")
 
@@ -91,9 +106,12 @@ def _bare(ctx) -> str:
 # Returns: Its environment's Python and its kimi_cli package folder.
 # Errors: ValueError when it is not installed as pinned.
 def installed(ctx) -> tuple[Path, Path]:
-    python = ctx.install_dir / "venv" / "bin" / "python"
-    package = next(iter(sorted((ctx.install_dir / "venv" / "lib").glob(
-        "python3*/site-packages/kimi_cli"))), None)
+    from harness.entries import install
+
+    venv = ctx.install_dir / "venv"
+    python = install.venv_python(venv)
+    package = next((site / "kimi_cli" for site in install.venv_site_packages(venv)
+                    if (site / "kimi_cli").is_dir()), None)
     if not python.is_file() or package is None or not (package / "__main__.py").is_file():
         raise ValueError("the pinned Kimi CLI is not installed")
     return python, package
@@ -155,6 +173,15 @@ def mcp_config(ctx) -> dict:
     from adapters._shared import ask_tool, web_tool
 
     own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
+    if sys.platform == "win32":
+        # Windows: Haskap's interpreter, each value a variable of its environment the grant
+        # guard fills in (grant_guard.windows_values; the jail rewrites an environment, never
+        # a file).
+        from adapters.gemini_cli_adapter import runner as gemini
+
+        return {"mcpServers": {name: {"command": s["command"], "args": list(s["args"]),
+                                      "env": {**s["env"], GRANT_ENV: ""}}
+                               for name, s in gemini.windows_servers(own).items()}}
     return {"mcpServers": {name: {"command": s["command"], "args": list(s["args"]),
                                   # The grant's variable emptied, so no server holds it.
                                   "env": {**dict(s["env"]), GRANT_ENV: ""}}
@@ -203,16 +230,29 @@ def write_home(ctx, scratch: Path) -> tuple[Path, tuple[Path, ...]]:
     for name in SEALED_DIRS:
         (share / name).mkdir(exist_ok=True)
         sealed.append(share / name)
-    rg = ctx.install_dir / "bin" / "rg"
-    link = share / "bin" / "rg"
-    if rg.is_file() and not link.is_symlink():
+    windows = sys.platform == "win32"
+    # (On Windows its rg.exe, copied: a link to a file needs a privilege there.)
+    rg = ctx.install_dir / "bin" / RG
+    link = share / "bin" / RG
+    if rg.is_file() and windows and not link.exists():
+        import shutil
+
+        shutil.copyfile(rg, link)
+    elif rg.is_file() and not windows and not link.is_symlink():
         link.symlink_to(rg)
-    # A pack's skills, its only user skills (each a link to its read-only folder).
+    # A pack's skills, its only user skills (each a link to its read-only folder; on Windows a
+    # junction).
     skills = share / "skills"
     skills.mkdir(exist_ok=True)
     for name, path in getattr(ctx, "skills", ()) or ():
         own = skills / name
-        if not own.exists():
+        if own.exists():
+            continue
+        if windows:
+            import _winapi
+
+            _winapi.CreateJunction(str(Path(path).resolve()), str(own))
+        else:
             own.symlink_to(Path(path))
     sealed.append(skills)
     for rel in OTHER_SKILL_DIRS:
@@ -233,6 +273,8 @@ def options(ctx, config: Path, agent: Path, mcp: Path,
 # Returns: The environment it runs with: ``share`` its user folder (~/.kimi), ``python`` its
 #   environment's Python.
 def environment(ctx, share: Path, python: Path) -> dict[str, str]:
+    if sys.platform == "win32":
+        return _windows_environment(ctx, share, python)
     return {
         "HOME": str(share.parent), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
         "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
@@ -248,6 +290,60 @@ def environment(ctx, share: Path, python: Path) -> dict[str, str]:
         "HASKAP_SHELL_TOOLS": json.dumps(SHELL_TOOLS),
         **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
     }
+
+
+# Returns: environment()'s on Windows: its own Python, its ripgrep and Windows' system folder on
+#   its PATH (os.pathsep), its shell Haskap's BusyBox as Git Bash (windows_shell), cmd.exe (its
+#   hooks' shell there) by its own ComSpec.
+def _windows_environment(ctx, share: Path, python: Path) -> dict[str, str]:
+    from adapters._shared import jail_path
+    from adapters.gemini_cli_adapter import runner as gemini
+
+    shell = windows_shell(ctx.scratch / WINDOWS_SHELL_DIR)
+    root = os.environ.get("SystemRoot") or r"C:\Windows"
+    return {
+        "HOME": str(share.parent), "USERPROFILE": str(share.parent), "TMPDIR": str(ctx.scratch),
+        "LANG": "C.UTF-8", "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1",
+        "PATH": jail_path.jail_path(python.parent, ctx.install_dir / "bin", shell.parent),
+        "ComSpec": os.path.join(root, "System32", "cmd.exe"),
+        "KIMI_CLI_GIT_BASH_PATH": str(shell),
+        "KIMI_SHARE_DIR": str(share),
+        "KIMI_DISABLE_TELEMETRY": "1", "KIMI_CLI_NO_AUTO_UPDATE": "1",
+        "OPENAI_BASE_URL": model_env.base_url(ctx),
+        GRANT_ENV: ctx.proxy_token,
+        "HASKAP_SHELL_TOOLS": json.dumps(SHELL_TOOLS),
+        **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
+        # Its MCP servers' values, which its grant guard gives them (mcp_config).
+        **gemini.mcp_values(ctx),
+    }
+
+
+# Returns: On Windows, its shell: Haskap's pinned BusyBox copied into ``folder`` as bash.exe
+#   (pi_adapter.runner.windows_shell: Kimi CLI runs `bash -c` there, as on Linux).
+# Errors: ValueError when the pinned BusyBox is not installed.
+def windows_shell(folder: Path) -> Path:
+    from adapters.pi_adapter import runner as pi
+
+    try:
+        return pi.windows_shell(folder)
+    except ValueError:
+        raise ValueError("Kimi CLI needs a bash on Windows, Haskap's pinned BusyBox, which is "
+                         "not installed") from None
+
+
+# Returns: The hook line that runs Haskap's check (``script``, its helpers ``shared``), any
+#   ending of it but "allowed" (0) refusing: its hooks let a command run on any other code. On
+#   Windows the line cmd.exe runs (its hooks' shell there), by Haskap's own interpreter.
+def hook_line(script: Path, shared: Path) -> str:
+    if sys.platform != "win32":
+        return helper_bin.command(script, shared) + " || exit 2"
+    import subprocess
+
+    from harness.subscription import codex_runtime
+
+    return subprocess.list2cmdline([codex_runtime.system_python(), "-I", str(script),
+                                    str(shared)]) + " || exit 2"
 
 
 # Its entry points that serve a page in its jail, opened by the person from the run's page
@@ -280,7 +376,7 @@ def served_plan(ctx):
     python, package = installed(ctx)
     which = ctx.entry_point.id
     shared = HERE.parent / "_shared" / "injail"
-    hook = helper_bin.command(shared / "pretooluse_hook.py", shared) + " || exit 2"
+    hook = hook_line(shared / "pretooluse_hook.py", shared)
     share, sealed = write_home(ctx, ctx.scratch)
     config = share / "config.toml"
     config.write_text(config_text(ctx, hook), encoding="utf-8")
@@ -312,8 +408,8 @@ def served_plan(ctx):
             *((Path(library),) if library is not None else ())),
         rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
         # Its configuration, MCP servers, agent files and the folders that would add plugins,
-        # programs or skills are read-only.
-        sealed=(config, mcp, agent.parent, *sealed)))
+        # programs or skills are read-only (on Windows its shell too).
+        sealed=(config, mcp, agent.parent, *sealed, *windows_sealed(ctx))))
     if which == "web":
         at = next(i for i, a in enumerate(plan.argv) if a.endswith("grant_run.py")) + 1
         plan = dataclasses.replace(plan, argv=(*plan.argv[:at], "--hand-on",
@@ -337,7 +433,7 @@ class _Runner:
         shared = HERE.parent / "_shared" / "injail"
         # Any ending of Haskap's check but "allowed" (0) refuses: its hooks let a command run
         # on any other code.
-        hook = helper_bin.command(shared / "pretooluse_hook.py", shared) + " || exit 2"
+        hook = hook_line(shared / "pretooluse_hook.py", shared)
         share, sealed = write_home(ctx, ctx.scratch)
         config = ctx.scratch / CONFIG
         config.write_text(config_text(ctx, hook), encoding="utf-8")
@@ -366,8 +462,8 @@ class _Runner:
             rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
             # Its configuration (its hooks, its one provider), its agent files, its MCP
             # servers and its folders that would add plugins, programs or skills are
-            # read-only.
-            sealed=(config, mcp, agent.parent, *sealed)))
+            # read-only (on Windows its shell too).
+            sealed=(config, mcp, agent.parent, *sealed, *windows_sealed(ctx))))
         # Its JSON messages kept whole: a shell started as `exec`, the arguments passed as
         # arguments.
         return _streamed(plan)
@@ -398,8 +494,14 @@ class _Runner:
 def _streamed(plan):
     import dataclasses
 
-    argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *plan.argv]
-    return dataclasses.replace(plan, argv=tuple(argv))
+    from adapters.claude_code_adapter import runner as claude
+
+    return dataclasses.replace(plan, argv=tuple(claude.streamed(plan.argv)))
+
+
+# Returns: On Windows its shell's folder (windows_shell), to keep read-only; () elsewhere.
+def windows_sealed(ctx) -> tuple[Path, ...]:
+    return (ctx.scratch / WINDOWS_SHELL_DIR,) if sys.platform == "win32" else ()
 
 
 # Returns: (the JSON messages of its stream-json output, in order; the lines of it that are

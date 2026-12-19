@@ -90,6 +90,36 @@ install:
         only: [roo-cli-darwin-arm64/bin, roo-cli-darwin-arm64/lib,
                roo-cli-darwin-arm64/extension, roo-cli-darwin-arm64/.env,
                roo-cli-darwin-arm64/node_modules/@vscode/ripgrep/bin/rg]
+    # Windows x64, which Roo Code publishes no tarball for: the pinned Node's Windows zip (by
+    # its SHASUMS256.txt line), the CLI's JavaScript from the linux-x64 tarball (its bundle, the
+    # extension bundle and .env: every file of them byte for byte the same in each platform's
+    # tarball, only ripgrep differing), and ripgrep's own Windows build of the release
+    # @vscode/ripgrep 1.17.0 pins (15.0.0, its lib/postinstall.js VERSION; by the sha256 and
+    # size GitHub gives) as rg.exe where the extension looks for it there
+    # (src/services/ripgrep: node_modules/@vscode/ripgrep/bin/rg.exe under its app root). Not
+    # its launcher (bin/roo), which cannot start on Windows: Haskap starts its bundle as the
+    # launcher would (runner.WINDOWS_CLI).
+    windows-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+        sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+        size: 37618919
+        unpack: zip
+        to: node
+        strip: 1
+        only: [node-v24.21.0-win-x64/node.exe, node-v24.21.0-win-x64/LICENSE]
+      - url: https://github.com/RooCodeInc/Roo-Code/releases/download/cli-v0.1.17/roo-cli-linux-x64.tar.gz
+        sha256: 4f007b9016bb0792943680890f5aa0b52279ee168437100b9f4d32240be5b538
+        size: 24389653
+        unpack: tar.gz
+        strip: 1
+        only: [roo-cli-linux-x64/lib, roo-cli-linux-x64/extension, roo-cli-linux-x64/.env]
+      - url: https://github.com/BurntSushi/ripgrep/releases/download/15.0.0/ripgrep-15.0.0-x86_64-pc-windows-msvc.zip
+        sha256: 21a98bf42c4da97ca543c010e764cc6dec8b9b7538d05f8d21874016385e0860
+        size: 1805250
+        unpack: zip
+        to: node_modules/@vscode/ripgrep/bin
+        strip: 1
+        only: [ripgrep-15.0.0-x86_64-pc-windows-msvc/rg.exe]
 entry_points:
   - id: change
     summary: Makes the change the task asks for in the working copy.
@@ -128,8 +158,12 @@ sandbox:
 compute:
   local: true
   machine: true
-  # The platforms Roo Code publishes the CLI for.
-  platforms: [linux-x64, linux-arm64, darwin-arm64]
+  # The platforms Roo Code publishes the CLI for (its release workflow's matrix: darwin-arm64,
+  # linux-x64, linux-arm64), and Windows x64, which it publishes no tarball for (its install.sh
+  # refuses Windows, and the repository is archived): there its JavaScript, which is the same
+  # on every platform, runs on the pinned Windows Node with ripgrep's Windows build
+  # (install.extra windows-x64).
+  platforms: [linux-x64, linux-arm64, darwin-arm64, windows-x64]
   gpu: none
   memory_mb: 2048
 controls:

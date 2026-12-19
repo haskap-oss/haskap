@@ -33,10 +33,12 @@ from pathlib import Path
 REPO = "https://github.com/garrytan/gstack"
 # Bun's archive names, by Haskap's platform (gstack's GSTACK_BUN_TARGETS name them alike).
 BUN_TARGETS = {"linux-x64": "linux-x64", "linux-arm64": "linux-aarch64",
-               "darwin-arm64": "darwin-aarch64", "darwin-x64": "darwin-x64"}
-# Chrome for Testing's platform names in Playwright's builds, by Haskap's platform.
+               "darwin-arm64": "darwin-aarch64", "darwin-x64": "darwin-x64",
+               "windows-x64": "windows-x64"}
+# Chrome for Testing's platform names in Playwright's builds, by Haskap's platform (on Windows
+# gstack's pin holds Chrome Headless Shell alone: the full Chrome does not start in its jail).
 CFT = {"linux-x64": "linux64", "linux-arm64": "linux-arm64", "darwin-arm64": "mac-arm64",
-       "darwin-x64": "mac-x64"}
+       "darwin-x64": "mac-x64", "windows-x64": "win64"}
 NPM = "https://registry.npmjs.org"
 UNREVIEWED = ("Added by your upgrade to gstack {tag}: Haskap has not reviewed it, so a run that "
               "uses it asks you every time.")
@@ -84,12 +86,12 @@ def newer(a: dict, b: dict) -> bool:
 #   them, and its GSTACK_BUN_DEFAULT.
 def bun_records(source: Path) -> tuple[str, dict[str, dict[str, str]]]:
     text = (Path(source) / "bin" / "gstack-bun-version.sh").read_text(encoding="utf-8")
-    default = re.search(r'^GSTACK_BUN_DEFAULT="([0-9.]+)"', text, re.M)
+    default = re.search(r'^GSTACK_BUN_DEFAULT="([0-9.]+)"', text, re.MULTILINE)
     out: dict[str, dict[str, str]] = {}
     for block in re.finditer(r'^\s*([0-9]+\.[0-9]+\.[0-9]+)\) case "\$1" in\n(.*?)\n\s*esac', text,
-                             re.M | re.S):
+                             re.MULTILINE | re.DOTALL):
         out[block.group(1)] = dict(re.findall(r"^\s*([a-z0-9-]+)\) echo ([0-9a-f]{64}) ;;",
-                                              block.group(2), re.M))
+                                              block.group(2), re.MULTILINE))
     if not default:
         raise ValueError("gstack's bin/gstack-bun-version.sh names no GSTACK_BUN_DEFAULT")
     return default.group(1), out
@@ -98,7 +100,7 @@ def bun_records(source: Path) -> tuple[str, dict[str, dict[str, str]]]:
 # Returns: (version, sha512 integrity) of package ``name`` in bun.lock ``text``.
 def lock_package(text: str, name: str) -> tuple[str, str]:
     m = re.search(r'^\s*"' + re.escape(name) + r'": \["' + re.escape(name)
-                  + r'@([0-9][^"]*)", "[^"]*", \{.*?\}, "(sha512-[A-Za-z0-9+/=]+)"\]', text, re.M)
+                  + r'@([0-9][^"]*)", "[^"]*", \{.*?\}, "(sha512-[A-Za-z0-9+/=]+)"\]', text, re.MULTILINE)
     if not m:
         raise ValueError(f"gstack's bun.lock pins no {name}")
     return m.group(1), m.group(2)
@@ -150,7 +152,7 @@ def skills(current: list[dict], source: Path, tag: str) -> list[dict]:
         if rel in have:
             continue
         m = re.search(r"^name:\s*['\"]?([A-Za-z0-9_.-]+)", f.read_text(encoding="utf-8",
-                                                                         errors="replace"), re.M)
+                                                                         errors="replace"), re.MULTILINE)
         name = m.group(1) if m else rel
         if name in names:
             continue                            # a second folder of a skill it has (connect-chrome)

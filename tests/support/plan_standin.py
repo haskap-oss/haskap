@@ -110,7 +110,7 @@ class PlanWorld:
         if not f.exists():
             return {}
         return {"x-codex-primary-used-percent": "100", "x-codex-primary-window-minutes": "300",
-                "x-codex-primary-reset-at": f.read_text().strip()}
+                "x-codex-primary-reset-at": f.read_text(encoding="utf-8").strip()}
 
     # The Responses stand-in's answer to request `n`: 503 with plan-down; approaches; the builder's
     # terminal call then its report (or the 429 limit with plan-limit); a reviewer's look then pass.

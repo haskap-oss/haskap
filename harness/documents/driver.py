@@ -25,7 +25,6 @@ import json
 import math
 import os
 import re
-import resource
 import signal
 import sys
 import time
@@ -56,6 +55,12 @@ DEFAULT_QUERY_SECONDS = 20.0
 # core files and no new processes. Applied to itself, so they hold for every library it
 # runs.
 def _limit(limits) -> None:
+    if sys.platform == "win32":
+        # Windows has no rlimits: a jail's job object holds its memory and processes
+        # (windows_sandbox.Limits); CPU time and file size are not limited there.
+        return
+    import resource
+
     try:
         cpu, mem, fsize = (int(x) for x in limits)
     except (TypeError, ValueError):

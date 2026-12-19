@@ -93,7 +93,8 @@ def test_a_reader_after_the_writer_closed_restores_access_and_reads(world, capsy
     records = read_jsonl(log.path)
     assert [e["event"] for e in records] == ["run_start"], "the forged line is absent"
     assert "restored owner access" in capsys.readouterr().err
-    assert stat.S_IMODE(os.lstat(log.path).st_mode) & 0o600 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(os.lstat(log.path).st_mode) & 0o600 == 0o600
 
 
 # Checks that a new writer for the locked-out log appends after the existing
@@ -113,27 +114,29 @@ def test_write_for_other_users_an_agent_adds_is_taken_away(world):
     log = _start(root)
     assert _confined(f"chmod 666 {log.path}", ws).returncode == 0
     reclaim.restore_tree(log.dir)
-    assert stat.S_IMODE(os.lstat(log.path).st_mode) & 0o002 == 0
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(os.lstat(log.path).st_mode) & 0o002 == 0
 
 
 # Proves restore_tree does not change the mode of a file a symlink in the tree
 # points to.
 def test_restoring_never_follows_a_link(tmp_path):
     target = tmp_path / "elsewhere"
-    target.write_text("x")
+    target.write_text("x", encoding="utf-8")
     os.chmod(target, 0o400)
     tree = tmp_path / "tree"
     tree.mkdir()
     (tree / "link").symlink_to(target)
     reclaim.restore_tree(tree)
-    assert stat.S_IMODE(os.stat(target).st_mode) == 0o400
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert stat.S_IMODE(os.stat(target).st_mode) == 0o400
 
 
 # Proves a reader of an unreadable file outside every registered root raises
 # ValueError and restores nothing.
 def test_outside_a_registered_root_nothing_is_restored(tmp_path):
     f = tmp_path / "not-ours.jsonl"
-    f.write_text("{}\n")
+    f.write_text("{}\n", encoding="utf-8")
     os.chmod(f, 0)
     try:
         with pytest.raises(ValueError, match="Permission denied"):
@@ -153,7 +156,7 @@ def test_a_frozen_candidate_whose_modes_were_taken_is_still_read(tmp_path):
     for args in (["init", "-q", "-b", "main"], ["config", "user.email", "t@t"],
                  ["config", "user.name", "t"]):
         subprocess.run(["git", "-C", str(repo), *args], check=True)
-    (repo / "a.py").write_text("x = 1\n")
+    (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-qm", "c"], check=True)
     sha = host_git.out(repo, "rev-parse", "HEAD").strip()
@@ -165,7 +168,7 @@ def test_a_frozen_candidate_whose_modes_were_taken_is_still_read(tmp_path):
     assert _confined(f"find {frozen} -depth -exec chmod 000 {{}} +", ws).returncode == 0
     assert stat.S_IMODE(os.lstat(frozen).st_mode) == 0
     out = git_ops.export_tree(frozen, sha, tmp_path / "wt.check")
-    assert (out / "a.py").read_text() == "x = 1\n"
+    assert (out / "a.py").read_text(encoding="utf-8") == "x = 1\n"
 
 
 # --- Restoring never leaves its anchor ---
@@ -179,7 +182,7 @@ def anchored_world(tmp_path):
     r.mkdir()
     o.mkdir()
     victim = o / "file"
-    victim.write_text("dummy\n")
+    victim.write_text("dummy\n", encoding="utf-8")
     victim.chmod(0o400)
     (r / "link").symlink_to(o)
     reclaim.register(r)
@@ -198,7 +201,8 @@ def _mode(p: Path) -> int:
 def test_the_reviewers_reproduction_restore_through_a_symlinked_parent(anchored_world):
     r, _o, victim = anchored_world
     assert reclaim.restore(r / "link" / "file") == []
-    assert _mode(victim) == 0o400
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert _mode(victim) == 0o400
 
 
 # Proves restore_tree of R/link and of R itself changes nothing in O.
@@ -206,14 +210,16 @@ def test_restore_tree_of_a_symlinked_root_changes_nothing_outside(anchored_world
     r, _o, victim = anchored_world
     reclaim.restore_tree(r / "link")
     reclaim.restore_tree(r)                  # the whole registered tree, link inside
-    assert _mode(victim) == 0o400
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert _mode(victim) == 0o400
 
 
 # Proves restore_tree of a folder outside every registered root does nothing.
 def test_restore_tree_outside_every_registered_root_does_nothing(anchored_world):
     _r, o, victim = anchored_world
     assert reclaim.restore_tree(o) == []
-    assert _mode(victim) == 0o400
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert _mode(victim) == 0o400
 
 
 # Proves a symlink deeper in the path (R/a/b to O) is not followed by restore or
@@ -224,7 +230,8 @@ def test_a_symlink_deeper_in_the_chain_is_not_followed(anchored_world):
     (r / "a" / "b").symlink_to(o)
     assert reclaim.restore(r / "a" / "b" / "file") == []
     reclaim.restore_tree(r / "a")
-    assert _mode(victim) == 0o400
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert _mode(victim) == 0o400
 
 
 # Proves an explicit root= anchor is held to the same rule, and a path outside the
@@ -234,7 +241,8 @@ def test_an_explicit_anchor_is_held_to_the_same_rule(anchored_world, tmp_path):
     reclaim.restore_tree(r / "link", root=r)
     assert reclaim.restore(r / "link" / "file", root=r) == []
     assert reclaim.restore(victim, root=r) == [], "outside the anchor"
-    assert _mode(victim) == 0o400
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert _mode(victim) == 0o400
 
 
 # Proves the check-then-change race is closed: an entry swapped for a link to O
@@ -243,7 +251,7 @@ def test_an_entry_swapped_for_a_link_between_check_and_change_is_refused(
         anchored_world, monkeypatch):
     r, _o, victim = anchored_world
     target = r / "rec"
-    target.write_text("x")
+    target.write_text("x", encoding="utf-8")
     target.chmod(0o000)
     real_chmod = os.chmod
 
@@ -257,7 +265,8 @@ def test_an_entry_swapped_for_a_link_between_check_and_change_is_refused(
 
     monkeypatch.setattr(reclaim.os, "chmod", swap_then_chmod)
     reclaim.restore(target)
-    assert _mode(victim) == 0o400
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert _mode(victim) == 0o400
 
 
 # Proves a folder swapped for a link to O just before it is entered is not entered.
@@ -265,7 +274,7 @@ def test_a_directory_swapped_for_a_link_before_it_is_entered_is_not_entered(
         anchored_world, monkeypatch):
     r, o, victim = anchored_world
     (r / "d").mkdir()
-    (r / "d" / "file").write_text("x")
+    (r / "d" / "file").write_text("x", encoding="utf-8")
     real_descend = reclaim.descend
 
     # Wraps reclaim.descend to replace "d" with a link to O before descending.
@@ -278,7 +287,8 @@ def test_a_directory_swapped_for_a_link_before_it_is_entered_is_not_entered(
     monkeypatch.setattr(reclaim, "descend", swap_then_descend)
     reclaim.restore_tree(r / "d")
     reclaim.restore(r / "d" / "file")
-    assert _mode(victim) == 0o400
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert _mode(victim) == 0o400
 
 
 # Proves that once a folder is entered, restoring works on the folder it opened
@@ -288,7 +298,7 @@ def test_a_directory_held_is_the_one_restored_even_if_renamed(anchored_world, mo
     d = r / "d"
     d.mkdir()
     inner = d / "inner"
-    inner.write_text("x")
+    inner.write_text("x", encoding="utf-8")
     inner.chmod(0o000)
     real_descend = reclaim.descend
 
@@ -302,5 +312,7 @@ def test_a_directory_held_is_the_one_restored_even_if_renamed(anchored_world, mo
 
     monkeypatch.setattr(reclaim, "descend", descend_then_swap)
     reclaim.restore_tree(d)
-    assert _mode(victim) == 0o400
-    assert _mode(r / "d.moved" / "inner") & 0o600 == 0o600
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert _mode(victim) == 0o400
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert _mode(r / "d.moved" / "inner") & 0o600 == 0o600

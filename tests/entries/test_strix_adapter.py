@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -83,7 +85,7 @@ def test_every_connection_is_named():
 # ------------------------------------------------------------------ lockfile
 
 def test_its_lockfile_is_hash_locked():
-    text = (_entry().adapter_dir / "requirements.lock").read_text()
+    text = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     reqs = [r for r in text.replace("\\\n", " ").splitlines()
             if r.strip() and not r.lstrip().startswith("#")]
     assert reqs and all("==" in r and "--hash=sha256:" in r for r in reqs)
@@ -97,7 +99,7 @@ def _plan(tmp_path):
 
     e = _entry()
     task = tmp_path / "target.md"
-    task.write_text("http://localhost:9090\n")
+    task.write_text("http://localhost:9090\n", encoding="utf-8")
     (tmp_path / "inst" / "venv" / "bin").mkdir(parents=True)
     (tmp_path / "inst" / "venv" / "bin" / "python").write_bytes(b"#!/usr/bin/env python3\n")
     (tmp_path / "s" / "strix_runs").mkdir(parents=True)
@@ -223,6 +225,9 @@ def test_the_old_buggy_argv_would_be_rejected():
 
 # The forwarder a container's command starts through finds a bare program name ("sh") on the
 # PATH there, as the container's own start would.
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="Strix runs only on Linux (its manifest names Linux alone): the "
+                           "forwarder starts a container's command in Linux's jail")
 def test_a_bare_program_name_is_found_by_the_forwarder(tmp_path):
     import contextlib
     import os
@@ -248,12 +253,12 @@ def test_a_bare_program_name_is_found_by_the_forwarder(tmp_path):
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL)
         assert proc.wait(timeout=30) == 0
-    assert out.read_text().strip() == "started"
+    assert out.read_text(encoding="utf-8").strip() == "started"
     for d in os.listdir("/proc"):
         with (contextlib.suppress(OSError, ValueError),
               open(f"/proc/{d}/cmdline", "rb") as fh):
             if str(way).encode() in fh.read().split(b"\0"):
-                os.kill(int(d), signal.SIGKILL)
+                os.kill(int(d), getattr(signal, "SIGKILL", signal.SIGTERM))
 
 
 # Its targets, instruction, mode and options come from the task's lines; the Library's files
@@ -267,10 +272,10 @@ def test_its_targets_instruction_and_mode_come_from_the_task(tmp_path, monkeypat
     e = _entry()
     task = tmp_path / "target.md"
     task.write_text("target: https://app.example\ntarget: .\nmode: quick\n"
-                    "Focus on the login flow.\nstrix: --max-turns 40 --scope-mode diff\n")
+                    "Focus on the login flow.\nstrix: --max-turns 40 --scope-mode diff\n", encoding="utf-8")
     lib = tmp_path / "lib"
     lib.mkdir()
-    (lib / "words.txt").write_text("admin\n")
+    (lib / "words.txt").write_text("admin\n", encoding="utf-8")
     (tmp_path / "inst" / "venv" / "bin").mkdir(parents=True)
     ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0],
                      install_dir=tmp_path / "inst", workspace=tmp_path / "ws",
@@ -285,12 +290,12 @@ def test_its_targets_instruction_and_mode_come_from_the_task(tmp_path, monkeypat
     assert argv[argv.index("--workspace-file") + 1] == str(lib / "words.txt")
     assert argv[argv.index("--max-turns") + 1] == "40"
     assert plan.env["EXA_API_KEY"] == "exa-key" and "OTHER" not in plan.env
-    task.write_text("target: https://x\nstrix: --config other.toml\n")
+    task.write_text("target: https://x\nstrix: --config other.toml\n", encoding="utf-8")
     import pytest
 
     with pytest.raises(ValueError, match="json file"):
         runner.RUNNER.prepare(ctx)
-    task.write_text("strix: -t https://x\n")
+    task.write_text("strix: -t https://x\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Haskap sets"):
         runner.RUNNER.prepare(ctx)
 
@@ -312,9 +317,9 @@ def test_its_config_file_and_resume_come_from_the_task(tmp_path, monkeypatch):
     (ws / "conf").mkdir(parents=True)
     mine = ws / "conf" / "strix.json"
     mine.write_text(json.dumps({"env": {"STRIX_REASONING_EFFORT": "low",
-                                        "DEDUPE_LLM_API_BASE": "https://elsewhere"}}))
+                                        "DEDUPE_LLM_API_BASE": "https://elsewhere"}}), encoding="utf-8")
     task = tmp_path / "target.md"
-    task.write_text("target: https://app.example\nstrix: --config conf/strix.json\n")
+    task.write_text("target: https://app.example\nstrix: --config conf/strix.json\n", encoding="utf-8")
     (tmp_path / "inst" / "venv" / "bin").mkdir(parents=True)
     ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0],
                      install_dir=tmp_path / "inst", workspace=ws,
@@ -325,8 +330,9 @@ def test_its_config_file_and_resume_come_from_the_task(tmp_path, monkeypatch):
     plan = runner.RUNNER.prepare(ctx)
     argv = list(plan.argv)
     copy = Path(argv[argv.index("--config") + 1])
-    assert copy.is_relative_to(tmp_path / "s") and copy.read_text() == mine.read_text()
-    assert copy.stat().st_mode & 0o777 == 0o600
+    assert copy.is_relative_to(tmp_path / "s") and copy.read_text(encoding="utf-8") == mine.read_text(encoding="utf-8")
+    if os.name != "nt":  # Windows has no permission bits: its access lists decide
+        assert copy.stat().st_mode & 0o777 == 0o600
     assert plan.env["DEDUPE_LLM_API_BASE"] == plan.env["LLM_API_BASE"]
     assert plan.chdir == tmp_path / "home" / "runs" and plan.chdir in plan.rw
     ns = _strix_scan_parser().parse_args(argv[argv.index("strix.interface.main") + 1:])
@@ -335,7 +341,7 @@ def test_its_config_file_and_resume_come_from_the_task(tmp_path, monkeypatch):
     # instruction; what it wrote there is this run's outputs.
     runs = tmp_path / "home" / "runs" / "strix_runs"
     (runs / "app-example_1a2b").mkdir(parents=True)
-    task.write_text("Now check the password reset too.\nstrix: --resume app-example_1a2b\n")
+    task.write_text("Now check the password reset too.\nstrix: --resume app-example_1a2b\n", encoding="utf-8")
     plan = runner.RUNNER.prepare(ctx)
     argv = list(plan.argv)
     assert "-t" not in argv and argv[argv.index("--resume") + 1] == "app-example_1a2b"
@@ -343,7 +349,7 @@ def test_its_config_file_and_resume_come_from_the_task(tmp_path, monkeypatch):
     ns = _strix_scan_parser().parse_args(argv[argv.index("strix.interface.main") + 1:])
     assert ns.resume == "app-example_1a2b" and not ns.target
     (runs / "app-example_1a2b" / "findings.sarif").write_text(
-        json.dumps({"version": "2.1.0", "runs": [{"results": []}]}))
+        json.dumps({"version": "2.1.0", "runs": [{"results": []}]}), encoding="utf-8")
     (runs / "other_9z").mkdir()
     out = runner.RUNNER.interpret(ctx, 0, (), ())
     assert (tmp_path / "out" / "strix" / "app-example_1a2b" / "findings.sarif").is_file()
@@ -381,7 +387,7 @@ def test_its_interactive_mode_is_its_terminal_interface_in_a_preview(tmp_path, m
     (inst / runner.TUI_PROGRAM).parent.mkdir(parents=True)
     (inst / runner.TUI_PROGRAM).write_bytes(b"tui")
     task = tmp_path / "target.md"
-    task.write_text("target: http://localhost:9090\nmode: quick\nLook at its login.\n")
+    task.write_text("target: http://localhost:9090\nmode: quick\nLook at its login.\n", encoding="utf-8")
     ctx = RunContext(entry=e, entry_point=point, install_dir=inst, workspace=tmp_path / "ws",
                      outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
                      inputs={"target": task}, connection="api_key",
@@ -510,7 +516,7 @@ def test_its_interactive_mode_runs_live_with_its_container(tmp_path, monkeypatch
     monkeypatch.setattr(preview_run, "_NoModel", _model_handler(seen))
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     target = tmp_path / "target.md"
-    target.write_text("target: http://127.0.0.1:8099/\nmode: quick\nLook at it.\n")
+    target.write_text("target: http://127.0.0.1:8099/\nmode: quick\nLook at it.\n", encoding="utf-8")
     runs = tmp_path / "home" / "strix" / "runs" / "strix_runs"
     with preview_run.serving("strix", "interactive", tmp_path, "", runner.TUI_PORT,
                              inputs={"target": target}) as page:
@@ -549,7 +555,7 @@ def test_its_headless_run_runs_live_with_its_container(tmp_path, monkeypatch):
     monkeypatch.setattr(preview_run, "_NoModel", _model_handler(seen))
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     target = tmp_path / "target.md"
-    target.write_text("target: http://127.0.0.1:8099/\nmode: quick\nLook at it.\n")
+    target.write_text("target: http://127.0.0.1:8099/\nmode: quick\nLook at it.\n", encoding="utf-8")
     # (No page: the block is entered once the run has ended.)
     with preview_run.serving("strix", "test", tmp_path, "", -1,
                              inputs={"target": target}) as page:
@@ -561,3 +567,21 @@ def test_its_headless_run_runs_live_with_its_container(tmp_path, monkeypatch):
     out = tmp_path / "out"
     assert (out / "findings.sarif.json").is_file() and (out / "report.md").is_file()
     assert list((out / "strix").glob("*/penetration_test_report.md"))
+
+
+# Strix's terminal shim and the container tool start on Windows too (their Linux jail is in this
+# PC's Linux VM, but the scripts are Haskap's own and load anywhere): each signal they name
+# directly is one this platform's signal module has (Windows has no SIGHUP), the others only
+# when present.
+@pytest.mark.parametrize("script", ["adapters/strix_adapter/shim/haskap_strix_tui.py",
+                                    "adapters/_shared/injail/container_tool.py"])
+def test_its_scripts_name_only_signals_this_platform_has(script):
+    import ast
+    import signal
+
+    tree = ast.parse((Path(__file__).resolve().parents[2] / script).read_text(encoding="utf-8"))
+    named = {n.attr for n in ast.walk(tree)
+             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+             and n.value.id == "signal" and n.attr.startswith("SIG") and n.attr.isupper()}
+    assert all(hasattr(signal, s) for s in named), sorted(s for s in named
+                                                          if not hasattr(signal, s))

@@ -138,7 +138,7 @@ def test_the_pinned_kimi_code_cli_catalogue_agrees_with_the_registry():
     from harness.runtime import toolchains
 
     found = toolchains.kimi_code()
-    text = next(Path(found["home"]).rglob("kimi-code/dist/main.mjs")).read_text(errors="replace")
+    text = next(Path(found["home"]).rglob("kimi-code/dist/main.mjs")).read_text(errors="replace", encoding="utf-8")
     m = re.search(r'\\"kimi-code-plan-global\\":(\{)', text)
     assert m, "the pinned Kimi Code CLI no longer bundles its kimi-code-plan table"
     i, depth = m.start(1), 0
@@ -200,7 +200,7 @@ def test_the_policy_lift_is_honoured_only_in_the_suites_own_processes(tmp_path, 
              "print(repr(r.reason('kimi-code', r.CLIENT)))")
     fake = tmp_path / "haskap-tests-fake"
     fake.mkdir()
-    (fake / ".haskap-test-owner").write_text(json.dumps({"uuid": "x", "root": "/elsewhere"}))
+    (fake / ".haskap-test-owner").write_text(json.dumps({"uuid": "x", "root": "/elsewhere"}), encoding="utf-8")
     base = {k: v for k, v in os.environ.items() if k != "HASKAP_TEST_ROOT"}
     for extra in ({},                                                  # an installed Haskap
                   {"HASKAP_TEST_ROOT": str(tmp_path)},                 # not a run root

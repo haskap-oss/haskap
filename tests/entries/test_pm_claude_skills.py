@@ -127,10 +127,13 @@ def test_codex_jailed_follows_a_pack_skill(tmp_path, point, skill, wrote):
             return risk_checker.Decision(True, "fine")
 
     skills = '"$CODEX_HOME/skills"'
-    steps = [call("exec_command", {"cmd": f"head -3 {skills}/{skill}/SKILL.md"}),
+    # (Each given two minutes to finish: a jailed command on a busy Windows PC may take more
+    # than Codex's default ten seconds to start.)
+    wait = {"yield_time_ms": 120000}
+    steps = [call("exec_command", {"cmd": f"head -3 {skills}/{skill}/SKILL.md", **wait}),
              call("exec_command", {"cmd": f"printf '# Done\\n\\nOne line.\\n' > {wrote} "
-                                          "&& echo wrote"}),
-             call("exec_command", {"cmd": f"touch {skills}/{skill}/x; echo rc=$?"}),
+                                          "&& echo wrote", **wait}),
+             call("exec_command", {"cmd": f"touch {skills}/{skill}/x; echo rc=$?", **wait}),
              text("Done.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     (tmp_path / "ws").mkdir()
@@ -154,7 +157,7 @@ def test_codex_jailed_follows_a_pack_skill(tmp_path, point, skill, wrote):
     outputs = [str(i.get("output")) for r in stand.responses()
                for i in (r["body"].get("input") or [])
                if isinstance(i, dict) and i.get("type") == "function_call_output"]
-    assert any(f"name: {skill}" in o for o in outputs)
+    assert any(f"name: {skill}" in o for o in outputs), outputs
     assert any("Read-only file system" in o or "rc=1" in o for o in outputs)
     assert (tmp_path / "ws" / wrote).is_file()
     assert_source(registry.entries()[pack_id])

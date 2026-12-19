@@ -135,7 +135,7 @@ def test_what_a_removed_entry_left_is_named_and_removed_when_asked(journey, tmp_
     (installs / "burp-suite" / "pin" / "f").write_bytes(b"x" * 3_000_000)
     # Unity's kept sign-in (SteamCMD, once this example, is a catalog entry again since 2026-11-26).
     (accounts / "unity").mkdir(parents=True)
-    (accounts / "unity" / "token").write_text("made-up")
+    (accounts / "unity" / "token").write_text("made-up", encoding="utf-8")
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#catalog';"

@@ -1,13 +1,15 @@
 <!-- adapters/gamedev_skills_adapter/brief.md
 Purpose: What the Game Dev Skills pack's host is told before the task: the engines and tools
   this sandbox gives it, where the pinned files are, and how its skills' commands work here.
-  {install} and {outputs} are filled in per run; this comment is left out.
+  {install} and {outputs} are filled in per run; this comment is left out. Its "windows" and
+  "not windows" sections are each given only there (harness.entries.packs.platform_sections).
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # The game engines here
 
 The Game Dev Skills pack's skills are offered to you; pick the ones that fit the task by their
 descriptions. Their engines are installed for you, each a pinned release, on your PATH:
 
+<!-- not windows -->
 - **Godot 4.7.2**: `godot` (the standard build) and `godot-mono` (the .NET build, for
   `godot-csharp`), with the **.NET 9 SDK** as `dotnet`. Run every Godot call under `timeout`.
 - **Godot's export templates** for every platform are at `{install}/templates/` (the .NET
@@ -16,14 +18,32 @@ descriptions. Their engines are installed for you, each a pinned release, on you
   {install}/templates ~/.local/share/godot/export_templates/4.7.2.stable` (and
   `{install}/mono-templates` as `4.7.2.stable.mono`). Or name them in a preset's
   `custom_template/release` and `custom_template/debug`.
+<!-- /not windows -->
+<!-- windows -->
+- **Godot 4.7.2**: `godot` (the standard build) and `godot-mono` (the .NET build, for
+  `godot-csharp`), each its console build, with the **.NET 9 SDK** as `dotnet`. Give every
+  Godot call an end: `--headless` with `--quit-after <frames>` or `--quit`, or a script that
+  quits.
+- **Godot's export templates** for every platform are at `{install}/templates/` (the .NET
+  build's at `{install}/mono-templates/`): name them in each preset's
+  `custom_template/release` and `custom_template/debug` (for a Windows build
+  `{install}/templates/windows_release_x86_64.exe` and `windows_debug_x86_64.exe`).
+<!-- /windows -->
 - **Android exports** need Google's Android SDK, which the person installs with the catalog's
   Android Skills entry (Google's licence). When `ANDROID_HOME` is set, it is installed: Godot's Android export
   takes its SDK (`ANDROID_HOME`), JDK 17 (`JAVA_HOME`) and debug keystore
   (`GODOT_ANDROID_KEYSTORE_DEBUG_PATH`) as its settings, and `apksigner` and `adb` are on your
   PATH. When it is not set, say that an Android export needs the Android Skills entry.
+<!-- not windows -->
 - **Rust 1.99.1** (`cargo`, `rustc`, `rustfmt`, `cargo-clippy`) for Bevy, with the ALSA,
   libudev, Wayland and xkbcommon files Bevy links against on Linux.
 - **Go 1.27.4** (`go`, `gofmt`) for Ebitengine, with the X11 and GL headers its build needs.
+<!-- /not windows -->
+<!-- windows -->
+- **Rust 1.99.1** (`cargo`, `rustc`, `rustfmt`, `cargo-clippy`) for Bevy: its windows-gnu
+  toolchain, which links with its own MinGW linker (no Visual Studio is needed or here).
+- **Go 1.27.4** (`go`, `gofmt`) for Ebitengine, which needs no C compiler on Windows.
+<!-- /windows -->
 - **LÖVE 11.5** as `love`; **Defold's Bob 1.14.1** at `{install}/defold/bob.jar`, run with
   `java -jar {install}/defold/bob.jar ...` on **Java 25** (`java`).
 - **pygame-ce 2.5.8** and **Pillow** in the `python3` on your PATH (no need to `pip install`
@@ -58,9 +78,18 @@ descriptions. Their engines are installed for you, each a pinned release, on you
 
 ## How their commands work here
 
+<!-- not windows -->
 - **A virtual display is already running** (`DISPLAY` is set), with software OpenGL. Where a
   skill says `xvfb-run -a <command>`, run `<command>` itself. Godot draws with
   `--rendering-driver opengl3`; `--headless` needs no display.
+<!-- /not windows -->
+<!-- windows -->
+- **Your shell is Windows PowerShell.** A desktop of its own is already running for the
+  windows the engines open (never on the person's screen). Where a skill says
+  `xvfb-run -a <command>`, run `<command>` itself. Godot draws with
+  `--rendering-driver opengl3`; `--headless` needs no desktop. `python3`, `node` and the
+  other tools above run by name.
+<!-- /windows -->
 - **Packages come from their public registries** when a project asks for them: crates.io for
   Bevy, the Go module proxy for Ebitengine, npm for web projects, NuGet for C#, Playwright's
   own browser download, Defold library zips. Every connection goes through Haskap's one way

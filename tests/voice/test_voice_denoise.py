@@ -96,7 +96,7 @@ def test_the_pins_are_checked_and_their_licences_allowed():
         assert f.source == "https://huggingface.co/Ceva-IP/DPDFNet"
     # Smallest first, as Settings lists them.
     assert [f.size for f in cat] == sorted(f.size for f in cat)
-    notices = (harness_root() / "THIRD_PARTY_NOTICES.md").read_text()
+    notices = (harness_root() / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     assert "GTCRN" in notices and "csukuangfj/speech-enhancement-models" in notices
     assert "DPDFNet" in notices and "Ceva-IP/DPDFNet" in notices
     assert "denoise" not in runtime.pinned(decl)

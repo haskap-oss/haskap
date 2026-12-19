@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -480,7 +481,24 @@ def _merge(dest: Path, sources: list[Path]) -> None:
         if len(dirs) > 1:
             _merge(dest / name, dirs)
         elif not (dest / name).exists():
-            (dest / name).symlink_to(found[0])
+            _link(dest / name, found[0])
+
+
+# Makes ``link`` a symbolic link to ``target``. On Windows, where a symbolic link needs an
+# administrator or Developer Mode, a folder is a junction to it and a file a copy of it (never a
+# hard link: the access list the jail is given on the run's scratch folder would then be the
+# installation's file's too).
+def _link(link: Path, target: Path) -> None:
+    if sys.platform != "win32":
+        link.symlink_to(target)
+    elif target.is_dir():
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        import shutil
+
+        shutil.copyfile(target, link)
 
 
 # Returns: The environment Docling's KServe v2 OCR engine is given from the person's kserve-ocr
@@ -528,9 +546,19 @@ def _hf_cache(hub: Path, where: Path, files) -> None:
         org, name, commit, path = m.groups()
         repo = hub / f"models--{org}--{name}"
         link = repo / "snapshots" / commit / path
-        link.parent.mkdir(parents=True, exist_ok=True)
-        if not link.exists():
-            link.symlink_to(where / f.to)
+        snapshot = repo / "snapshots" / commit
+        base = f.to[:-len(path)].rstrip("/") if f.to.endswith("/" + path) else ""
+        if sys.platform == "win32" and base:
+            # On Windows the snapshot is a junction to the folder holding the repository's
+            # pinned files (laid out as in the repository) rather than a copy of each; nothing
+            # is ever written through it.
+            if not snapshot.exists():
+                snapshot.parent.mkdir(parents=True, exist_ok=True)
+                _link(snapshot, where / base)
+        else:
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if not link.exists():
+                _link(link, where / f.to)
         (repo / "refs").mkdir(exist_ok=True)
         (repo / "refs" / "main").write_text(commit, encoding="utf-8")
 
@@ -562,7 +590,7 @@ def cuda_site(ctx) -> Path | None:
         print(f"its GPU layer could not be installed, so it runs on the CPU: {exc}",
               file=sys.stderr)
         return None
-    found = sorted(env.glob("lib/python3*/site-packages")) if env is not None else []
+    found = install.venv_site_packages(env) if env is not None else []
     return found[0] if len(found) == 1 else None
 
 
@@ -577,9 +605,17 @@ class _Runner:
         docs = documents_dir(ctx, options.get("urls", ()))
         lang = language(ctx, options["ocr_engine"])
         inst = ctx.install_dir
-        python = inst / "venv" / "bin" / "python"
+        python = install.venv_python(inst / "venv")
         tess = inst / "tesseract"
         libs = next((str(p.parent) for p in tess.glob("usr/lib/*/libtesseract.so*")), "")
+        if sys.platform == "win32":
+            # The Tesseract project's Windows build (its DLLs beside tesseract.exe, in the folder
+            # its tessdata is in), the pinned FFmpeg, then Windows' own programs; no library path.
+            root = os.environ.get("SYSTEMROOT") or os.environ.get("WINDIR") or ""
+            path = os.pathsep.join([str(tessdata(inst).parent), str(inst / "ffmpeg" / "bin"),
+                                    *((os.path.join(root, "System32"),) if root else ())])
+        else:
+            path = f"{tess / 'usr' / 'bin'}:{inst / 'ffmpeg' / 'bin'}:/usr/bin:/bin"
         cache = ctx.scratch / "cache"
         cache.mkdir(parents=True, exist_ok=True)
         ro_more: list[Path] = []
@@ -638,8 +674,7 @@ class _Runner:
             "TERM": "dumb", "NO_COLOR": "1",
             # Its OCR engine: the pinned Tesseract first on PATH, its libraries and its
             # language data the installation's; and the pinned FFmpeg its ASR pipeline starts.
-            "PATH": f"{tess / 'usr' / 'bin'}:{inst / 'ffmpeg' / 'bin'}:/usr/bin:/bin",
-            "LD_LIBRARY_PATH": libs,
+            "PATH": path, **({"LD_LIBRARY_PATH": libs} if sys.platform != "win32" else {}),
             "TESSDATA_PREFIX": str(tessdata(inst)),
             "HASKAP_DOCLING_OCR_LANG": lang,
             "HASKAP_DOCLING_OUTPUTS": ",".join(outputs), "HASKAP_DOCLING_IMAGES": images,
@@ -659,7 +694,7 @@ class _Runner:
             # Its NVIDIA GPU: the cuda layer's PyTorch (CUDA 12.8 builds, NVIDIA's libraries)
             # found before the main environment's CPU builds, and Docling's own device choice
             # (auto: CUDA when PyTorch sees the GPU), as its CLI's default --device does.
-            env["PYTHONPATH"] = f"{HERE / 'shim'}:{site}"
+            env["PYTHONPATH"] = f"{HERE / 'shim'}{os.pathsep}{site}"
             env["HASKAP_DOCLING_DEVICE"] = "auto"
         if point_id in (DESCRIBE, VLM):
             # Its pictures described by the run's model: its API picture description at

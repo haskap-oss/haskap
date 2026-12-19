@@ -40,16 +40,16 @@ def glb() -> bytes:
 # The vendored files are the pinned ones, from the npm tarball PINS.json names, and the licence
 # is kept beside them.
 def test_the_vendored_three_files_are_the_pinned_ones():
-    pins = json.loads((model_frame.FRAME / model_frame.THREE / "PINS.json").read_text())
+    pins = json.loads((model_frame.FRAME / model_frame.THREE / "PINS.json").read_text(encoding="utf-8"))
     assert (pins["version"], pins["tarball"]) == (
         "0.184.0", "https://registry.npmjs.org/three/-/three-0.184.0.tgz")
     assert pins["integrity"].startswith("sha512-") and len(pins["tarball_sha256"]) == 64
     assert model_frame.altered() == []
-    assert "MIT License" in (model_frame.FRAME / model_frame.THREE / "LICENSE").read_text()
+    assert "MIT License" in (model_frame.FRAME / model_frame.THREE / "LICENSE").read_text(encoding="utf-8")
     on_disk = {p.relative_to(model_frame.FRAME / model_frame.THREE).as_posix()
                for p in (model_frame.FRAME / model_frame.THREE).rglob("*") if p.is_file()}
     assert on_disk == set(pins["files"]) | {"PINS.json"}
-    assert "harness/ui/model3d_frame" in (ROOT / "THIRD_PARTY_NOTICES.md").read_text()
+    assert "harness/ui/model3d_frame" in (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
 
 
 # The frame is served with its sandboxing policy, readable cross-origin for its module scripts;

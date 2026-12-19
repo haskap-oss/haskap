@@ -7,7 +7,7 @@
 # Godogen is not a program: it is a publisher (publish.sh) that writes a game repo's
 # instructions (CLAUDE.md, an engine guide, its asset-gen skill) for Claude Code or Codex,
 # which then build the game. So it is a skill pack (harness.entries.packs) that gives its host
-# two more things: the engine its guide runs (Godot 4.7.2, the project's own Linux build and
+# two more things: the engine its guide runs (Godot 4.7.2, the project's own build and
 # its web export templates, each checked against its pinned sha256, which was checked against
 # Godot's published SHA512-SUMS.txt) as `godot` on the host's PATH, and a brief
 # (brief.md) saying how to publish godogen's runtime with its own publish.sh, what this
@@ -91,7 +91,17 @@ install:
       sha256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
       unpack: zip
       to: bin
+    # Windows x64: its win64 zip, its program and its console build, which writes to the shell
+    # it is started from (the one its hosts run).
+    windows-x64:
+      url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip
+      sha256: 731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953
+      size: 86013866
+      unpack: zip
+      to: bin
   program: bin/Godot_v4.7.2-stable_linux.x86_64
+  programs:
+    windows-x64: bin/Godot_v4.7.2-stable_win64_console.exe
   # asset-gen's Python (requirements.in says what and why), every wheel by its hash.
   lockfile: requirements.lock
   python: "3.12"
@@ -275,72 +285,142 @@ install:
         to: imagemagick/magick
       # Tripo's CLI 0.11.2 (MIT), asset-gen's 3D path, with its dependencies exactly as npm
       # resolves them (each sha256 is of the tarball whose sha512 matched npm's integrity).
-      - url: https://registry.npmjs.org/@clack/core/-/core-1.6.0.tgz
+      - &tripo_clack_core
+        url: https://registry.npmjs.org/@clack/core/-/core-1.6.0.tgz
         sha256: eb6115a68af58d1e4bb4813caebd5b1b106f8df2884321f59086b63b88c6c2f7
         size: 15155
         unpack: tar.gz
         to: tripo/node_modules/@clack/core
         strip: 1
-      - url: https://registry.npmjs.org/@clack/prompts/-/prompts-1.9.0.tgz
+      - &tripo_clack_prompts
+        url: https://registry.npmjs.org/@clack/prompts/-/prompts-1.9.0.tgz
         sha256: 9aaf9cc3bed05f92decf2aa6d495a28f29f8ec8185f2913d07f12b458f443c69
         size: 23452
         unpack: tar.gz
         to: tripo/node_modules/@clack/prompts
         strip: 1
-      - url: https://registry.npmjs.org/commander/-/commander-15.1.0.tgz
+      - &tripo_commander
+        url: https://registry.npmjs.org/commander/-/commander-15.1.0.tgz
         sha256: 308f16a324f6d0c889c1a388858868d84e1b4eb4e2bf856caa001f01c1c55bdf
         size: 52575
         unpack: tar.gz
         to: tripo/node_modules/commander
         strip: 1
-      - url: https://registry.npmjs.org/fast-string-truncated-width/-/fast-string-truncated-width-3.0.3.tgz
+      - &tripo_fast_string_truncated_width
+        url: https://registry.npmjs.org/fast-string-truncated-width/-/fast-string-truncated-width-3.0.3.tgz
         sha256: b5dace35423470b453ed5dba20419052124b8a65cb233833f17e5483523b5eb1
         size: 4390
         unpack: tar.gz
         to: tripo/node_modules/fast-string-truncated-width
         strip: 1
-      - url: https://registry.npmjs.org/fast-string-width/-/fast-string-width-3.0.2.tgz
+      - &tripo_fast_string_width
+        url: https://registry.npmjs.org/fast-string-width/-/fast-string-width-3.0.2.tgz
         sha256: 72daf113df209b0e55a227ff5f62683ca99da07b59c5da36a2da62920cb3752a
         size: 1805
         unpack: tar.gz
         to: tripo/node_modules/fast-string-width
         strip: 1
-      - url: https://registry.npmjs.org/fast-wrap-ansi/-/fast-wrap-ansi-0.2.2.tgz
+      - &tripo_fast_wrap_ansi
+        url: https://registry.npmjs.org/fast-wrap-ansi/-/fast-wrap-ansi-0.2.2.tgz
         sha256: f6b4a10f346b4405f01a1734be4c29b1aba315977f409ed11ea12ff2d3fae051
         size: 3549
         unpack: tar.gz
         to: tripo/node_modules/fast-wrap-ansi
         strip: 1
-      - url: https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz
+      - &tripo_picocolors
+        url: https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz
         sha256: d3aedb2807967b7eb37fd11b03b7e3701e725af79c650d0812ff7213f8f882d9
         size: 2625
         unpack: tar.gz
         to: tripo/node_modules/picocolors
         strip: 1
-      - url: https://registry.npmjs.org/sisteransi/-/sisteransi-2.0.0.tgz
+      - &tripo_sisteransi
+        url: https://registry.npmjs.org/sisteransi/-/sisteransi-2.0.0.tgz
         sha256: 0fa6313eaf621f0ead04c74995d08d4e7125c5e142b5be739a4ca68a83ddea8a
         size: 2908
         unpack: tar.gz
         to: tripo/node_modules/sisteransi
         strip: 1
-      - url: https://registry.npmjs.org/tripo-cli/-/tripo-cli-0.11.2.tgz
+      - &tripo_tripo_cli
+        url: https://registry.npmjs.org/tripo-cli/-/tripo-cli-0.11.2.tgz
         sha256: fc9266ba8234880c98f6dd0244f309538e3abd5e63da9aadcf534ed04591241d
         size: 171465
         unpack: tar.gz
         to: tripo/node_modules/tripo-cli
         strip: 1
-      - url: https://registry.npmjs.org/undici/-/undici-6.29.1.tgz
+      - &tripo_undici
+        url: https://registry.npmjs.org/undici/-/undici-6.29.1.tgz
         sha256: 29c4b8e0b2d86cb8795571c1959012ce057a14ecfd34858335f47c31e770a04f
         size: 297796
         unpack: tar.gz
         to: tripo/node_modules/undici
         strip: 1
-      - url: https://registry.npmjs.org/yaml/-/yaml-2.9.1.tgz
+      - &tripo_yaml
+        url: https://registry.npmjs.org/yaml/-/yaml-2.9.1.tgz
         sha256: 4ef6c54cf559b8a207b7b518378230805a1c84af239b14960e8c67c7d59de5d3
         size: 112114
         unpack: tar.gz
         to: tripo/node_modules/yaml
         strip: 1
+    # Windows x64: each the same release's own Windows build, by the same kind of checksum (the
+    # pins Haskap's other entries use): Godot's .NET build; the .NET SDK's zip; Rust's
+    # windows-gnu toolchain with rust-mingw, its own linker, so Bevy builds with no Visual
+    # Studio (Bevy links Windows' own libraries there, so no packages of Linux's); Node.js,
+    # without the launchers a host runs npm through by programs of their names; the Chrome
+    # Headless Shell; FFmpeg; ImageMagick's portable build (a 7z archive alone, by GitHub's
+    # sha256 of the release asset), its `magick` without the copies of it under other names;
+    # Tripo's CLI, the same packages; and busybox-w32 named bash.exe, the POSIX shell godogen's
+    # publish.sh and its guides' commands run in (as Claude Code Game Studios'; `rsync`, which
+    # publish.sh calls, is shim/rsync.py, pack.platform_adapter_tools).
+    windows-x64:
+      - {url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_mono_win64.zip,
+         sha256: a2a48473a7414c5f19fab690518caebb738c09ef9601f6bd2388676a7f53b3c0,
+         size: 116582061, unpack: zip, to: mono, strip: 1}
+      - {url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-win-x64.zip,
+         sha256: f5f64b89e984a55b8ae570b9e421adca749fe328757b210992ae026d4898466c,
+         size: 298314331, unpack: zip, to: dotnet}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-pc-windows-gnu.tar.xz,
+         sha256: a48f186defb3d57538b34e14a24a94f6e29906f191630b627dcb091198bae438, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-pc-windows-gnu.tar.xz,
+         sha256: b17e3bc962ff24b3bc47a750d838defed85b280746250e3a3ad029e6c1a29dd7, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-pc-windows-gnu.tar.xz,
+         sha256: e4b9107e9f655d37200c884294e74930829f236a3e81982fc678e9fc56ae9a6b, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-x86_64-pc-windows-gnu.tar.xz,
+         sha256: a578f900285f6537d4332608e51c9591e2aa6a82da7ed0d079d2ee9530cd3f01, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://static.rust-lang.org/dist/2026-10-15/rust-mingw-1.99.1-x86_64-pc-windows-gnu.tar.xz,
+         sha256: 1dca8e0d253565dbf21296eabc3e8d6e06e607e92c59dc00e3ecff902fe3d5ae, unpack: tar.xz, to: rust, strip: 2}
+      - {url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip,
+         sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541,
+         size: 37618919, unpack: zip, to: node, strip: 1,
+         skip: ["*/*.ps1", "*/corepack*", "*/install_tools.bat", "*/nodevars.bat",
+                "*/node_modules/corepack/*", node-v24.21.0-win-x64/npm, node-v24.21.0-win-x64/npx,
+                node-v24.21.0-win-x64/npm.cmd, node-v24.21.0-win-x64/npx.cmd]}
+      - {url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip,
+         sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c,
+         size: 123826519, unpack: zip, to: browser, strip: 1}
+      - {url: https://files.pythonhosted.org/packages/fa/30/f905280d9de37b5bf8d89dced7721b41685d5b7a137d7ea862d0483493dd/portable_ffmpeg_full-0.5.0-py3-none-win_amd64.whl,
+         sha256: cfeb70fbde4582cef12b930ba5fa6cba10657c3bf23a1b36f0baeee089fc0c64,
+         size: 61834962, unpack: zip, member: portable_ffmpeg_full/ffmpeg.tar.xz, to: ffmpeg/bin,
+         only: [ffmpeg.exe, ffprobe.exe, FFmpeg-GPL-3.0.txt, SOURCE.txt]}
+      - {url: https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-35/ImageMagick-7.1.2-35-portable-Q16-HDRI-x64.7z,
+         sha256: 34db4364da26c88d6b8cc5bbc1fff22b85d00d3b399c82fe85ee4790efacbbf1,
+         size: 12117825, unpack: 7z, to: imagemagick,
+         skip: [compare.exe, composite.exe, conjure.exe, identify.exe, mogrify.exe, montage.exe,
+                stream.exe, ChangeLog.md]}
+      - {url: https://frippery.org/files/busybox/busybox-w64-FRP-6354-g5f09fb446.exe,
+         sha256: 95343c871869cc0ab57ecec26b2f9af0370eb9c954f7e5ddd017163e4e0d09a0,
+         size: 707072, unpack: file, to: shell/bash.exe}
+      - *tripo_clack_core
+      - *tripo_clack_prompts
+      - *tripo_commander
+      - *tripo_fast_string_truncated_width
+      - *tripo_fast_string_width
+      - *tripo_fast_wrap_ansi
+      - *tripo_picocolors
+      - *tripo_sisteransi
+      - *tripo_tripo_cli
+      - *tripo_undici
+      - *tripo_yaml
   # PortAudio built from that source with the pinned Zig, as its CMake build compiles it
   # (its common and Unix sources, PA_LITTLE_ENDIAN) with no host audio API compiled in, as the
   # shared library sounddevice loads on Linux (soname libportaudio.so.2), with its licence; its
@@ -402,7 +482,10 @@ install:
   # (pack.checkout data). TRELLIS.2's are pinned for its mesh part, not fetched until it is
   # installed. Stable Audio 3 small-sfx (gated: the person's Hugging Face token; Stability AI
   # Community License) is not pinned here: its small files' sha256 can be read only with that
-  # token.
+  # token. Every one is for Linux x86-64: godogen_assets' own setup and launchers, its CUDA
+  # environments and the programs it fetches (Blender, Rhubarb, FBX2glTF) are Linux's, so on
+  # Windows none is asked about and asset-gen has its paid APIs, as upstream's publish.sh sets
+  # it up without a checkout.
   optional_data:
     # godogen_assets at d637eba8 (2026-10-01), the commit these weights and environments were
     # pinned for, GitHub's archive of it, copied into the pack's checkout (pack.checkout),
@@ -419,6 +502,7 @@ install:
     godogen-assets:
       why: "godogen_assets, its author's local generators (htdt/godogen_assets), with the code its parts fetch (Make-It-Animatable, Auto-Rig Pro, the 3DGS Render add-on, FBX2glTF, TRELLIS.2, Kimodo and kimodo-practical): rigged and animated characters, held props, lip-sync and sound effects and, on an NVIDIA GPU, images, 3D models, new moves and voice lines made on this computer instead of the paid APIs."
       first_use: true
+      platforms: [linux-x64]
       terms: "no licence: htdt/godogen_assets has no licence file at its pinned commit and GitHub names none, so its author has given no one permission to use, change or share it, and you use it at your own discretion (choosealicense.com's \"No License\", https://choosealicense.com/no-permission/); the FBX2glTF program it fetches includes Autodesk's FBX SDK, under Autodesk's own licence, and its 3D-model part (on an NVIDIA GPU) builds NVIDIA's nvdiffrast and nvdiffrec and code of instant-ngp, under NVIDIA's Source Code Licenses (non-commercial use only, https://github.com/NVlabs/nvdiffrast/blob/main/LICENSE.txt)"
       programs: [godogen_assets/rig/Make-It-Animatable/util/FBX2glTF]
       files:
@@ -452,6 +536,7 @@ install:
     blender:
       why: "Blender 4.5.14 LTS, the headless Blender godogen_assets' mia-rig, lipsync and asset-blender run."
       first_use: true
+      platforms: [linux-x64]
       files:
         - {url: https://download.blender.org/release/Blender4.5/blender-4.5.14-linux-x64.tar.xz,
            sha256: 9ba871ff2ecd36526b77432745980b7e6664ecd0c7ca11c48849073dcfe06da3, size: 378045212,
@@ -463,6 +548,7 @@ install:
     lipsync:
       why: "Rhubarb Lip Sync 1.14.0 and MediaPipe's Face Landmarker model, godogen_assets' lipsync."
       first_use: true
+      platforms: [linux-x64]
       files:
         - {url: https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip,
            sha256: a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667, size: 87225003,
@@ -475,6 +561,7 @@ install:
     qwen-image:
       why: "Qwen-Image-2.1, godogen_assets' qwen-image (text to image, transparent PNGs, edits) on an NVIDIA GPU (about 33 GB)."
       first_use: true
+      platforms: [linux-x64]
       gpu: nvidia
       hub: Qwen/Qwen-Image-2.1@d26bb61231c349cf6b7896fa83353113880e1ba3
       terms: "the Qwen Research License (Qwen/Qwen-Image-2.1's LICENSE: research use only, not commercial)"
@@ -538,6 +625,7 @@ install:
     qwen-tts-design:
       why: "Qwen3-TTS 1.7B VoiceDesign, qwen-tts design: voice lines from a voice description, on an NVIDIA GPU."
       first_use: true
+      platforms: [linux-x64]
       gpu: nvidia
       hub: Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign@5ecdb67327fd37bb2e042aab12ff7391903235d3
       files:
@@ -572,6 +660,7 @@ install:
     qwen-tts-base:
       why: "Qwen3-TTS 1.7B Base, qwen-tts clone: voice lines in the voice of a reference clip, on an NVIDIA GPU."
       first_use: true
+      platforms: [linux-x64]
       gpu: nvidia
       hub: Qwen/Qwen3-TTS-12Hz-1.7B-Base@fd4b254389122332181a7c3db7f27e918eec64e3
       files:
@@ -609,6 +698,7 @@ install:
     trellis2:
       why: "TRELLIS.2-4B, gen3d: textured 3D models from an image, on an NVIDIA GPU (about 15 GB)."
       first_use: true
+      platforms: [linux-x64]
       gpu: nvidia
       files:
         - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/.gitattributes,
@@ -654,6 +744,7 @@ install:
     dinov3:
       why: "DINOv3 ViT-L/16, gen3d's image encoder (TRELLIS.2), on an NVIDIA GPU."
       first_use: true
+      platforms: [linux-x64]
       gpu: nvidia
       hub: camenduru/dinov3-vitl16-pretrain-lvd1689m@3c276edd87d6f6e569ff0c4400e086807d0f3881
       terms: "the DINOv3 License (its LICENSE.md, Meta's https://ai.meta.com/resources/models-and-libraries/dinov3-license: royalty-free use, copying and changes, shared only under the same licence; no use for military, weapons, nuclear or espionage purposes or by anyone under trade sanctions, no reverse engineering, and DINO credited in published research)"
@@ -677,6 +768,7 @@ install:
     birefnet:
       why: "BiRefNet, gen3d's background removal (TRELLIS.2), on an NVIDIA GPU."
       first_use: true
+      platforms: [linux-x64]
       gpu: nvidia
       hub: ZhengPeng7/BiRefNet@e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4
       files:
@@ -705,6 +797,7 @@ install:
     trellis-image-large:
       why: "TRELLIS-image-large's sparse-structure decoder, gen3d (TRELLIS.2), on an NVIDIA GPU."
       first_use: true
+      platforms: [linux-x64]
       gpu: nvidia
       hub: microsoft/TRELLIS-image-large@25e0d31ffbebe4b5a97464dd851910efc3002d96
       files:
@@ -721,6 +814,7 @@ install:
     llama-3-8b-instruct:
       why: "Meta Llama 3 8B Instruct, the text encoder of gen-moves (Kimodo's LLM2Vec), on an NVIDIA GPU (about 16 GB)."
       first_use: true
+      platforms: [linux-x64]
       gpu: nvidia
       hub: NousResearch/Meta-Llama-3-8B-Instruct@53346005fb0ef11d3b6a83b12c895cca40156b6c
       terms: "the Meta Llama 3 Community License (its LICENSE, https://llama.meta.com/llama3/license: royalty-free use, copying and changes, under its Acceptable Use Policy, https://llama.meta.com/llama3/use-policy; neither it nor its output used to improve any other large language model; its licence given and \"Built with Meta Llama 3\" shown with anything shared that uses it; a licence from Meta needed above 700 million monthly users)"
@@ -759,6 +853,7 @@ install:
     llm2vec-mntp:
       why: "LLM2Vec's MNTP adapter for Llama 3 8B, gen-moves' text encoder, on an NVIDIA GPU."
       first_use: true
+      platforms: [linux-x64]
       gpu: nvidia
       hub: McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp@31474e395ada192e8ed1586db6be79fb3b70c9c0
       files:
@@ -787,6 +882,7 @@ install:
     llm2vec-supervised:
       why: "LLM2Vec's supervised adapter for Llama 3 8B, gen-moves' text encoder, on an NVIDIA GPU."
       first_use: true
+      platforms: [linux-x64]
       gpu: nvidia
       hub: McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp-supervised@baa8ebf04a1c2500e61288e7dad65e8ae42601a7
       files:
@@ -805,6 +901,7 @@ install:
     kimodo-soma-rp:
       why: "Kimodo-SOMA-RP v1.1, gen-moves' motion model, on an NVIDIA GPU."
       first_use: true
+      platforms: [linux-x64]
       gpu: nvidia
       hub: nvidia/Kimodo-SOMA-RP-v1.1@6c9233af1180b8151e3c4703477104af5dce9dd5
       terms: "the NVIDIA Open Model License (its LICENSE, https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/: commercial use and derivative models allowed, under its terms, including that bypassing the model's safety guardrails ends the licence)"
@@ -841,6 +938,7 @@ install:
     soma-x:
       why: "SOMA-X's body model assets (v0.3.3), which Kimodo's viewer (kimodo.viz, kimodo_demo) draws its SOMA characters with."
       first_use: true
+      platforms: [linux-x64]
       hub: nvidia/soma-x@d281db2d01553f7230c56e764cec00fe27ef23f7
       hub_ref: v0.3.3
       files:
@@ -921,6 +1019,7 @@ install:
     stable-audio-3-small-sfx:
       why: "Stable Audio 3 small-sfx, stable-audio's sound effects and ambience loops (with its T5Gemma text encoder)."
       first_use: true
+      platforms: [linux-x64]
       account: huggingface
       hub: stabilityai/stable-audio-3-small-sfx@05ca3857881c94a2b84026b1111c537d78f5f9f0
       terms: "the Stability AI Community License (its LICENSE.md, https://stability.ai/community-license-agreement: free for research, non-commercial use and commercial use by those with under 1 million US dollars of annual revenue, an Enterprise licence from Stability AI above), with its T5Gemma text encoder under Google's Gemma Terms of Use (https://ai.google.dev/gemma/terms); your Hugging Face account accepts them on the model's page before it can download it"
@@ -966,6 +1065,7 @@ install:
     make-it-animatable:
       why: "Make-It-Animatable's weights and data, mia-rig: rigging a humanoid model (about 2.4 GB)."
       first_use: true
+      platforms: [linux-x64]
       gpu: ""
       files:
         - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/data/.gitkeep,
@@ -1007,23 +1107,36 @@ pack:
   # given Godot on its PATH by the broker and the brief before its task by the run; the
   # brief publishes godogen's runtime as CLAUDE.md for both (Codex is told to follow it).
   hosts: [claude-code, codex, opencode]
+  # (On Windows each is its .exe, or where it is elsewhere there, in platform_tools.)
   tools:
-    godot: bin/Godot_v4.7.2-stable_linux.x86_64
-    godot-mono: mono/Godot_v4.7.2-stable_mono_linux.x86_64
     dotnet: dotnet/dotnet
     cargo: rust/bin/cargo
     rustc: rust/bin/rustc
     rustdoc: rust/bin/rustdoc
     rustfmt: rust/bin/rustfmt
     cargo-fmt: rust/bin/cargo-fmt
-    node: node/bin/node
-    npm: node/bin/npm
-    npx: node/bin/npx
     chrome-headless-shell: browser/chrome-headless-shell
     ffmpeg: ffmpeg/bin/ffmpeg
     ffprobe: ffmpeg/bin/ffprobe
     magick: imagemagick/magick
     tripo: tripo/node_modules/tripo-cli/dist/cli.js
+  platform_tools:
+    linux-x64:
+      godot: bin/Godot_v4.7.2-stable_linux.x86_64
+      godot-mono: mono/Godot_v4.7.2-stable_mono_linux.x86_64
+      node: node/bin/node
+      npm: node/bin/npm
+      npx: node/bin/npx
+    windows-x64:
+      godot: bin/Godot_v4.7.2-stable_win64_console.exe
+      godot-mono: mono/Godot_v4.7.2-stable_mono_win64_console.exe
+      node: node/node.exe
+      npm: node/node_modules/npm/bin/npm-cli.js
+      npx: node/node_modules/npm/bin/npx-cli.js
+      bash: shell/bash.exe
+  # publish.sh copies its skill with rsync, which Windows does not have.
+  platform_adapter_tools:
+    windows-x64: {rsync: shim/rsync.py}
   # asset-gen's Python, first on the host's PATH.
   python: venv
   # godogen_assets' checkout, as its README sets one up, made only once the person has said yes

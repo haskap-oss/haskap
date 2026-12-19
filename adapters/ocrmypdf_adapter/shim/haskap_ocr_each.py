@@ -34,12 +34,14 @@ def main(argv: list[str]) -> int:
         if plan.get("pdf", True):
             pdf.parent.mkdir(parents=True, exist_ok=True)
         else:
-            pdf = Path(os.devnull)
+            # No PDF: the null device, or "-" on Windows (runner.NO_PDF says why).
+            pdf = Path("-" if os.name == "nt" else os.devnull)
         text.parent.mkdir(parents=True, exist_ok=True)
         ran = subprocess.run([plan["python"], "-m", "ocrmypdf", *plan["options"], "--sidecar",
                               str(text), src, str(pdf)], stdin=subprocess.DEVNULL, check=False)
         status = {0: "done", 6: "already-text"}.get(ran.returncode, "failed")
-        words = len(text.read_text(errors="replace").split()) if text.is_file() else 0
+        words = len(text.read_text(encoding="utf-8", errors="replace").split()) \
+            if text.is_file() else 0
         rows.append({"file": rel, "status": status, "exit": ran.returncode, "words": words})
         print(f"{rel}: {status}", flush=True)
     (out / "ocr.json").write_text(json.dumps({"files": rows}, indent=1) + "\n",

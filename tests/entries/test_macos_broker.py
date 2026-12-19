@@ -21,8 +21,15 @@ import pytest
 
 from harness.entries import broker, install, registry
 from harness.entries.manifest import EntryManifest
-from harness.runtime import macos_jail
+from harness.runtime import macos_jail, winsock_unix
 from tests.entries.test_manifest_and_registry import _m
+
+# A Seatbelt policy built and checked (got.cmd()) on a POSIX computer standing in for a Mac:
+# Windows cannot stand in, its paths (C:\...) being no Mac's and its libc no Mac's either.
+POSIX_STAND_IN = pytest.mark.skipif(sys.platform == "win32",
+                                    reason="a POSIX computer stands in for a Mac here; its "
+                                           "Seatbelt policy is checked against this "
+                                           "computer's paths and libc")
 
 
 # A broker for a run on "macOS", with one installed entry made from ``changes`` to the
@@ -34,7 +41,7 @@ def mac(tmp_path, monkeypatch):
         home, scratch, tmp = (tmp_path / n for n in ("home", "scratch", "tmp"))
         for d in (inst, src, work, out, home, scratch, tmp):
             d.mkdir(exist_ok=True)
-        (inst / "python3").write_text("#!/bin/sh\n")
+        (inst / "python3").write_text("#!/bin/sh\n", encoding="utf-8")
         entry = SimpleNamespace(id="echo-agent",
                                 manifest=EntryManifest.model_validate(_m(**changes)),
                                 adapter_dir=src, source_dir=src)
@@ -43,13 +50,9 @@ def mac(tmp_path, monkeypatch):
         monkeypatch.setattr(install, "installed", lambda e: inst)
         monkeypatch.setattr(install, "interpreter_root", lambda d: None)
         relay_sock = tmp / "relay.sock"
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        srv.bind(str(relay_sock))
-        srv.listen(2)
+        srv = winsock_unix.unix_listen(str(relay_sock), 2)
         risk_sock = tmp / "risk.sock"
-        risk = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        risk.bind(str(risk_sock))
-        risk.listen(2)
+        risk = winsock_unix.unix_listen(str(risk_sock), 2)
         real_build = macos_jail.build
         monkeypatch.setattr(macos_jail, "build",
                             lambda layout, argv, **kw: real_build(
@@ -167,6 +170,7 @@ def test_a_login_shell_and_a_live_preview_are_refused(mac):
 
 # The browser need: its relay is already listening on a loopback port of its own, which is the
 # one more endpoint the entry's policy allows; nothing is bound into the jail for it.
+@POSIX_STAND_IN
 def test_the_browser_relay_is_the_one_extra_endpoint(mac, monkeypatch):
     from harness.entries import needs as entry_needs
 
@@ -189,12 +193,13 @@ def test_the_browser_relay_is_the_one_extra_endpoint(mac, monkeypatch):
 # (macOS cannot show an empty folder at another place, and an unreadable one is not weaker),
 # and a folder it may read but never change keeps its reads with every write denied, the
 # unlinking of the folders on the way to it included.
+@POSIX_STAND_IN
 def test_hidden_and_sealed_places(mac):
     world = mac()
     hidden = world.work / "skills"
     sealed = world.work / "links"
     sealed.mkdir()
-    (sealed / "a.md").write_text("x")
+    (sealed / "a.md").write_text("x", encoding="utf-8")
     plan = {**world.request["plan"], "hidden": [str(hidden)], "sealed": [str(sealed)]}
     got = world.broker._launch({**world.request, "plan": plan})
     got.cmd()
@@ -208,13 +213,14 @@ def test_hidden_and_sealed_places(mac):
 # A plan whose builds use only its pinned toolchain gets none of this Mac's own compilers:
 # /usr/bin's shims, what they load in the active developer directory, Homebrew's and the
 # headers of both are denied (on Linux they are covered with an empty device instead).
+@POSIX_STAND_IN
 def test_no_system_build_tools_on_a_mac(mac, monkeypatch, tmp_path):
     from harness.entries import broker as broker_mod
     from harness.runtime import macos_seatbelt
 
     clt = tmp_path / "CommandLineTools"
     (clt / "usr" / "bin").mkdir(parents=True)
-    (clt / "usr" / "bin" / "clang").write_text("#!/bin/sh\n")
+    (clt / "usr" / "bin" / "clang").write_text("#!/bin/sh\n", encoding="utf-8")
     (clt / "SDKs").mkdir()
     monkeypatch.setattr(macos_seatbelt, "developer_readable", lambda: [str(clt)])
     world = mac()                      # this Linux machine as a Mac, from here on

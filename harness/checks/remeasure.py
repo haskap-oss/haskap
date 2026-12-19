@@ -25,6 +25,8 @@ import re
 import shutil
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 TIMEOUT = 1800
 OUTPUT_CHARS = 4000
 
@@ -145,7 +147,7 @@ def run(candidate: Path, dest: Path, rel: str, script: bytes, command: str,
 
     tree = Path(dest) / "tree"
     if tree.exists():
-        shutil.rmtree(tree)
+        file_lock.rmtree(tree)
     shutil.copytree(candidate, tree, symlinks=True, ignore=shutil.ignore_patterns(".git"))
     target = tree / rel
     if target.is_symlink() or target.is_dir():

@@ -167,20 +167,32 @@ def test_a_renewal_mark_left_by_an_ended_process_is_let_go(tmp_path, monkeypatch
     config = cc.config_dir()
     config.mkdir(parents=True)
     mark, owner = config / cc.CLAUDE_MARK, config / cc.CLAUDE_MARK_OWNER
-    mine = os.readlink("/proc/self/ns/pid")
+    # Claude Code's name for where its pid is: a pid namespace on Linux, the computer on
+    # Windows (one set of pids for every sandbox).
+    if sys.platform == "win32":
+        import socket
+
+        mine, prefix, elsewhere = "win32:" + socket.gethostname().lower(), "", "win32:another-pc"
+    else:
+        mine, prefix, elsewhere = os.readlink("/proc/self/ns/pid"), "linux::", "pid:[1]"
 
     def left(pid: int, domain: str) -> None:
         mark.mkdir(exist_ok=True)
-        owner.write_text(json.dumps({"pid": pid, "pidDomain": "linux::" + domain}))
+        owner.write_text(json.dumps({"pid": pid, "pidDomain": prefix + domain}), encoding="utf-8")
 
     # Its owner's process is this one: it runs, so the mark is waited for, and kept.
     left(os.getpid(), mine)
     with cc.SignInHold(wait=5) as h:
         assert h.held and h.waited >= 1.0 and mark.exists()
-    # Its owner's process has ended (in this namespace, or in a sandbox no process is in).
-    gone = subprocess.Popen(["/bin/true"])
+    # Its owner's process has ended (in this namespace, or in a sandbox no process is in; on
+    # Windows only this computer's: another's is waited for).
+    gone = subprocess.Popen([sys.executable, "-c", "0"])
     gone.wait()
-    for pid, domain in ((gone.pid, mine), (2, "pid:[1]")):
+    if sys.platform == "win32":
+        left(gone.pid, elsewhere)
+        with cc.SignInHold(wait=5) as h:
+            assert h.held and h.waited >= 1.0 and mark.exists()
+    for pid, domain in ((gone.pid, mine),) + (() if sys.platform == "win32" else ((2, elsewhere),)):
         left(pid, domain)
         with cc.SignInHold(wait=5) as h:
             assert h.held and h.waited < 1.0 and not mark.exists() and not owner.exists()

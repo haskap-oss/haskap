@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import copy
+import os
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,7 @@ def _no_sleep(_s: float) -> None:
     return None
 
 
+# (Its jail's PYTHONPATH joined with this system's separator: ";" on Windows.)
 def test_settings_reach_the_original_as_documented_options(tmp_path):
     suite = fidelity.load_suite(CFG.fidelity)
     doc = agentspec.load(CFG.spec)
@@ -51,7 +53,8 @@ def test_settings_reach_the_original_as_documented_options(tmp_path):
     plan = w.prepare(Ctx())
     assert plan.argv == ("py", "-m", "minisweagent.run.mini", "-l", "0.3",
                          "-c", "agent.step_limit=2")
-    assert plan.env["PYTHONPATH"] == f"{tmp_path}/clone/src:{tmp_path}/observe:/shim"
+    assert plan.env["PYTHONPATH"] == os.pathsep.join(
+        (str(tmp_path / "clone" / "src"), str(tmp_path / "observe"), "/shim"))
     assert plan.env["HX_OBSERVE_FILE"] == str(tmp_path / "out" / fidelity.OBSERVE_FILE)
     assert plan.ro == (Path("/i"), tmp_path / "clone", tmp_path / "observe")
     plain = fidelity._Wrapped(Inner(), suite, doc, {}, None, None).prepare(Ctx())

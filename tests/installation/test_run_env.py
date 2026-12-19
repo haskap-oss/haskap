@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from harness.runtime import run_env
 from harness.runtime.run_env import script_dirs, subprocess_env
 from harness.runtime.testing import run_tests
 
@@ -36,7 +37,7 @@ BARE_ENV: dict[str, str] = {}
 @pytest.fixture
 def foreign_project(tmp_path):
     (tmp_path / "test_thing.py").write_text(
-        "def test_ok():\n    assert True\n"
+        "def test_ok():\n    assert True\n", encoding="utf-8"
     )
     return tmp_path
 
@@ -108,6 +109,9 @@ def test_run_tests_passes_from_a_foreign_cwd(foreign_project, monkeypatch):
     monkeypatch.chdir(Path(os.sep))          # cwd is not the repo
     # The test's own scratch Haskap folders stay named: the run's read scope looks them up.
     kept = {k: v for k, v in os.environ.items() if k.startswith(("HASKAP_", "XDG_"))}
+    if sys.platform == "win32":     # where Windows is, and the person's folder: no Windows session lacks them
+        kept.update({k: os.environ[k] for k in (*run_env.WINDOWS_SYSTEM_ENV, "USERPROFILE")
+                     if k in os.environ})
     monkeypatch.setattr(os, "environ", {**BARE_ENV, **kept})
     results = run_tests(command="pytest -q", cwd=foreign_project, timeout=120)
     assert results.passed, results.summary
@@ -197,11 +201,11 @@ def test_an_existing_pythonpath_is_kept(tmp_path):
 def test_without_the_cwd_on_pythonpath_that_project_fails(tmp_path):
     project = tmp_path / "copy"
     (project / "mypkg").mkdir(parents=True)
-    (project / "mypkg" / "__init__.py").write_text("VALUE = 7\n")
+    (project / "mypkg" / "__init__.py").write_text("VALUE = 7\n", encoding="utf-8")
     (project / "tests").mkdir()
-    (project / "tests" / "conftest.py").write_text("from mypkg import VALUE\n")
+    (project / "tests" / "conftest.py").write_text("from mypkg import VALUE\n", encoding="utf-8")
     (project / "tests" / "test_it.py").write_text(
-        "from mypkg import VALUE\n\ndef test_v():\n    assert VALUE == 7\n"
+        "from mypkg import VALUE\n\ndef test_v():\n    assert VALUE == 7\n", encoding="utf-8"
     )
     proc = subprocess.run(
         "pytest -q", shell=True, cwd=str(project), capture_output=True, text=True,
@@ -242,10 +246,10 @@ def test_the_only_uncovered_spawner_is_the_one_with_no_python_process():
         path = ROOT / name
         assert path.exists(), f"{name} is excluded but does not exist"
         assert path.suffix != ".py", f"{name} is Python; it cannot be excluded"
-        assert "python" not in path.read_text().lower(), (
+        assert "python" not in path.read_text(encoding="utf-8").lower(), (
             f"{name} starts a Python process, so it is no longer out of scope")
 
-    shell_scripts = {str(p.relative_to(ROOT))
+    shell_scripts = {p.relative_to(ROOT).as_posix()
                      for top in (ROOT / "scripts", ROOT / "dev/tools")
                      for p in top.rglob("*.sh")}
     assert shell_scripts == _NOT_PYTHON, (
@@ -261,7 +265,7 @@ def test_anything_that_loads_credentials_also_hardens_them():
 
     checked = 0
     for path in _every_spawning_source():
-        src = path.read_text()
+        src = path.read_text(encoding="utf-8")
         calls = {ast.unparse(c.func) for c in ast.walk(ast.parse(src))
                  if isinstance(c, ast.Call)}
         if not calls & {"apply_saved_provider_keys", "credentials.apply_saved_provider_keys"}:
@@ -314,9 +318,21 @@ REVIEWED = {
     # only Windows' system names (SystemRoot, windir, SystemDrive, LOCALAPPDATA, TEMP, TMP) and a
     # PATH of Haskap's interpreter folder and System32; the program's environment goes by handle.
     ("harness/runtime/windows_jail.py", "popen"),
+    # main() of the Kimi relay (standard library only, copied into the folder its Windows sandbox
+    # is given) starts the Kimi Code server as its child inside that sandbox, with the relay's
+    # own environment: kimi_server._env's literal names, which the jail's plan gives it.
+    ("harness/subscription/kimi_relay.py", "main"),
+    # main() of Codex's tool bridge on Windows (standard library only, copied into Codex's home)
+    # starts Codex's app server as its child inside the same sandbox, with the bridge's own
+    # environment: codex_runtime._base_env's literal names, which the jail's plan gives it.
+    ("harness/subscription/codex_mcp_http.py", "main"),
     # main() of the Windows check starts the launcher with only Windows' system names
     # (SystemRoot, windir, LOCALAPPDATA, TEMP, TMP) from the person's own shell.
     ("scripts/windows_check.py", "main"),
+    # _kill_group() ends a timed-out extraction command's tree on Windows with taskkill, given
+    # only SystemRoot (where Windows is; Windows' own tools need it). The module runs in a jail
+    # from copies of its files, so it imports no subprocess_env.
+    ("harness/extract/executor.py", "_kill_group"),
     # _controls() runs the Seatbelt probe children with a literal three-key env
     # (PATH/HOME/TMPDIR into its own temporary folder) plus FIXTURE_ENVIRONMENT;
     # nothing from os.environ is inherited.
@@ -418,7 +434,7 @@ def test_no_subprocess_anywhere_inherits_a_raw_environment():
     SPAWNS = {"run", "Popen", "check_output", "check_call", "call"}
     seen = 0
     for path in _every_spawning_source():
-        tree = ast.parse(path.read_text())
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         rel = path.relative_to(ROOT).as_posix()
         for call in ast.walk(tree):
             if not (isinstance(call, ast.Call)
@@ -470,12 +486,13 @@ def test_an_application_gets_the_machine_s_tools_not_the_harness_s(monkeypatch):
     from harness.runtime.run_env import script_dirs, subprocess_env
 
     monkeypatch.setattr(credentials, "_CREDENTIAL_NAMES", {"ANTHROPIC_API_KEY"})
-    base = {"PATH": ":".join([*script_dirs(), "/usr/bin", "/bin"]),
+    base = {"PATH": os.pathsep.join([*script_dirs(), "/usr/bin", "/bin"]),
             "ANTHROPIC_API_KEY": "sk-ant-not-for-the-app-000000"}
     env = subprocess_env(base=base, harness_tools=False)
-    assert env["PATH"].split(":") == ["/usr/bin", "/bin"]
+    assert env["PATH"].split(os.pathsep) == ["/usr/bin", "/bin"]
     assert "ANTHROPIC_API_KEY" not in env
-    assert subprocess_env(base=base)["PATH"].split(":")[0] in script_dirs(), "a suite still gets ours"
+    assert subprocess_env(base=base)["PATH"].split(os.pathsep)[0] in script_dirs(), \
+        "a suite still gets ours"
 
 
 # The UI's own spawn (UIState.popen, every child's default): without an env it gives
@@ -505,3 +522,16 @@ def test_the_ui_s_spawn_never_hands_on_its_own_environment(tmp_path, monkeypatch
     # Python itself may add LC_CTYPE (its C locale coercion); nothing else is added.
     got = seen(env=given)
     assert {k: got[k] for k in given} == given and set(got) - set(given) <= {"LC_CTYPE"}
+
+
+# On Windows the variables naming where Windows is are kept, from an explicit base too: without
+# SYSTEMROOT a child cannot load Winsock (WSAEPROVIDERFAILUREINIT, failed name lookups).
+def test_windows_keeps_where_windows_is(monkeypatch):
+    monkeypatch.setattr(run_env.sys, "platform", "win32")
+    monkeypatch.setenv("SYSTEMROOT", r"C:\Windows")
+    monkeypatch.setenv("WINDIR", r"C:\Windows")
+    env = run_env.subprocess_env({"PATH": r"C:\bin"}, harness_tools=False)
+    assert env["SYSTEMROOT"] == r"C:\Windows" and env["WINDIR"] == r"C:\Windows"
+    # One the caller gave, in any case, stays as given.
+    env = run_env.subprocess_env({"PATH": r"C:\bin", "SystemRoot": r"D:\Win"})
+    assert env["SystemRoot"] == r"D:\Win" and "SYSTEMROOT" not in env

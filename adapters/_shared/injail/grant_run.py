@@ -56,7 +56,7 @@ def main() -> None:
     if checked:
         grant_guard.check_shell_lines(checked, tuple(exempt))
     sys.argv = [args[0], *args[1:]]
-    if os.sep in args[0] and os.path.isfile(args[0]):
+    if (os.sep in args[0] or (os.altsep or os.sep) in args[0]) and os.path.isfile(args[0]):
         # A script, as `python SCRIPT`: its own folder first on the path.
         sys.path[:] = [os.path.dirname(os.path.abspath(args[0])), *given]
         runpy.run_path(args[0], run_name="__main__")

@@ -28,6 +28,17 @@ from pathlib import Path
 LEVEL = {"threat": "error", "capability": "note"}
 
 
+# Returns: Whether GuardDog's own kernel-level sandbox (nono, guarddog.sandbox.is_available) can
+#   start here. nono has no Windows build, so it is not installed there (requirements.lock's
+#   marker) and GuardDog scans without it (its --no-sandbox), inside Haskap's jail alone.
+def _sandbox_available() -> bool:
+    if sys.platform == "win32":
+        return False
+    from guarddog.sandbox import is_available
+
+    return is_available()
+
+
 def _sarif(rows: list[dict], descriptions: dict[str, str]) -> dict:
     results, rules = [], {}
     for row in rows:
@@ -39,6 +50,8 @@ def _sarif(rows: list[dict], descriptions: dict[str, str]) -> dict:
                 rule) or f"GuardDog rule: {rule}"}, "defaultConfiguration": {"level": level}})
             for f in found:
                 where, _, line = str(f.get("location") or "").rpartition(":")
+                if sys.platform == "win32":
+                    where = where.replace("\\", "/")     # (a SARIF uri's separator)
                 # (A Go module that is the working copy itself has the uri ".".)
                 base = row["uri"] if row["uri"] != "." else ""
                 uri = (base + "/" + where).lstrip("/") if where and not row.get("archive") \
@@ -108,9 +121,7 @@ def _rule_param(eco, rules, exclude):
 def _remote(remote: dict, tmp: Path) -> list[dict]:
     import subprocess
 
-    from guarddog.sandbox import is_available
-
-    sandbox = is_available()
+    sandbox = _sandbox_available()
     rows = []
     for p in remote.get("packages") or ():
         url = "://" in p["name"]
@@ -156,7 +167,6 @@ def main(argv: list[str]) -> int:
     remote_rows = _remote(remote, tmp)
     from guarddog.analyzer.sourcecode import get_sourcecode_rules
     from guarddog.ecosystems import ECOSYSTEM
-    from guarddog.sandbox import apply_sandbox, is_available
     from guarddog.scanners import get_package_scanner
     from guarddog.utils.archives import safe_extract
 
@@ -166,8 +176,10 @@ def main(argv: list[str]) -> int:
     if remote.get("metadata") and targets:
         info = json.loads(Path(remote["metadata"]).read_text(encoding="utf-8"))
     zip_password = remote["zip_password"].encode() if remote.get("zip_password") else None
-    sandboxed = is_available()
+    sandboxed = _sandbox_available()
     if sandboxed and targets:
+        from guarddog.sandbox import apply_sandbox
+
         apply_sandbox(scan_paths=[t["path"] for t in targets],
                       writable_paths=[str(out), str(tmp)])
     rows, descriptions = list(remote_rows), {}
@@ -214,7 +226,9 @@ def main(argv: list[str]) -> int:
 def _layered(args: list[str]) -> None:
     import sysconfig
 
-    if os.environ.get("HASKAP_GUARDDOG_LAYERED") or sys.prefix == sys.base_prefix:
+    # (Not on Windows, where nono, whose processes it is for, does not run: _sandbox_available.)
+    if os.environ.get("HASKAP_GUARDDOG_LAYERED") or sys.prefix == sys.base_prefix \
+            or sys.platform == "win32":
         return
     venv = Path(sys.prefix)
     try:

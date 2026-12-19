@@ -131,6 +131,27 @@ install:
         size: 92911568
         unpack: file
         to: sonar/sonar
+    # Windows: nodejs.org's zip of the same Node (node.exe at its top, as promptfoo pins it),
+    # GitHub's Windows zip (bin/gh.exe) by GitHub's sha256, and SonarSource's Windows build by
+    # its .sha256 file (its .asc signature checked against the same key).
+    windows-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+        sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+        size: 37618919
+        unpack: zip
+        to: node
+        strip: 1
+        only: [node-v24.21.0-win-x64/node.exe, node-v24.21.0-win-x64/LICENSE]
+      - url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_windows_amd64.zip
+        sha256: 8813a72c899900afaa10e3fec8fbc64b908c89dbfe837e95ed2fa500fc140627
+        size: 15212614
+        unpack: zip
+        to: gh
+      - url: https://binaries.sonarsource.com/Distribution/sonarqube-cli/1.13.1.18209/windows/sonarqube-cli-1.13.1.18209-windows-x86-64.exe
+        sha256: 16504e7552fe15e1e064829fe5545f4c53673d189694be7453fc539ec15b29e2
+        size: 119529984
+        unpack: file
+        to: sonar/sonar.exe
 entry_points:
   - id: scan
     summary: >-
@@ -218,6 +239,11 @@ sandbox:
   workspace: ro
   # Its scan history, kept across runs (harness.entries.homes).
   home: true
+  # On Windows its Codex names the pipes of the MCP server it starts (its plugin's own) itself.
+  windows_pipes: true
+  # On Windows its scan-folder check opens every folder on the way to the scan folder and checks
+  # each is where it asked for it (its native module's openScanReadRoot).
+  windows_lists_above: true
 compute:
   local: true
   machine: true

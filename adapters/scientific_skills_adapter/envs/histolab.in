@@ -1,6 +1,11 @@
 # adapters/scientific_skills_adapter/envs/histolab.in
 # Purpose: histolab: histolab 0.7.0 with pooch and matplotlib, as its SKILL.md installs them, on Python 3.10 (its pinned scikit-image has no newer build), with OpenSlide from the openslide-bin wheel (preloaded, as openslide-python 1.3.1 loads it by name); built from source in the install's jail (histolab.builds): openslide-python
 #   Compiled: uv pip compile --python-version 3.10 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override histolab-overrides.txt histolab.in -o histolab.lock
+#   On Windows x64 too: compiled again with --python-platform x86_64-pc-windows-msvc and
+#   these pins as its constraints, then added onto histolab.lock (every other platform's pins
+#   left as they are): python scripts/merge_locks.py --onto histolab.lock -o histolab.lock \
+#     windows-x64=win.lock. There nothing is preloaded:
+#   openslide-python finds OpenSlide in the openslide-bin wheel itself.
 # Used by: maintainers, when a pin moves.
 histolab==0.7.0
 pooch

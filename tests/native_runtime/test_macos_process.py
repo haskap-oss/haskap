@@ -9,6 +9,8 @@ import time
 import unittest
 from pathlib import Path
 
+SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has none: its SIGTERM ends a process at once
+
 
 @unittest.skipUnless(sys.platform == "darwin", "Darwin process APIs")
 class MacProcessTests(unittest.TestCase):
@@ -33,7 +35,7 @@ class MacProcessTests(unittest.TestCase):
             self.assertTrue(mp.signal_pin(fd, signal.SIGTERM, group=True))
             proc.wait(timeout=5)
             self.assertTrue(mp.ended(fd))
-            self.assertFalse(mp.signal_pin(fd, signal.SIGKILL))
+            self.assertFalse(mp.signal_pin(fd, SIGKILL))
         finally:
             if fd is not None:
                 os.close(fd)
@@ -59,7 +61,7 @@ class MarkSweepTests(unittest.TestCase):
                     "setsid=True);open(sys.argv[1],'w').write(str(p));os._exit(0)")
             subprocess.run([macos_seatbelt.SANDBOX_EXEC, "-p", policy, sys.executable, "-I",
                             "-S", "-c", code, str(pidfile)], check=True, timeout=30)
-            child = int(pidfile.read_text())
+            child = int(pidfile.read_text(encoding="utf-8"))
             try:
                 row = mp.stat(child)
                 self.assertTrue(row and row["state"] != "Z", "the escaped child is running")
@@ -76,13 +78,14 @@ class MarkSweepTests(unittest.TestCase):
                 self.assertTrue(r is None or r["state"] == "Z", "the sweep ended it")
             finally:
                 try:
-                    os.kill(child, signal.SIGKILL)
+                    os.kill(child, SIGKILL)
                 except OSError:
                     pass
 
 
 # Inside a jail getpwuid has no Open Directory to ask (KeyError "uid not found: 501"); the
 # modules a jailed program imports still load, both naming the same marks from $HOME.
+@unittest.skipIf(sys.platform == "win32", "macOS's jail marks, found by uid")
 class MarkDirWithoutThePasswordDatabase(unittest.TestCase):
     def test_both_modules_fall_back_to_home_and_never_to_a_relative_path(self):
         import pwd

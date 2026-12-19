@@ -358,6 +358,8 @@ def delete_all(args, given: list[str]) -> int:
     import select
     import time
 
+    if sys.platform == "win32":
+        return _delete_all_piped(args, given)
     master, slave = os.openpty()
     proc = subprocess.Popen([*pf(args), *given], cwd=args.out, stdin=slave, stdout=slave,
                             stderr=slave, start_new_session=True)
@@ -392,6 +394,50 @@ def delete_all(args, given: list[str]) -> int:
     finally:
         os.close(master)
     text = re.sub(_ANSI, "", raw.decode("utf-8", "replace")).replace("\r", "")
+    note = (f"\n[Haskap: promptfoo asked you \"{DELETE_ALL_ASKS}\"; your answer: {said}]\n"
+            if asked is not None else "\n[Haskap: promptfoo asked nothing]\n")
+    (args.out / "output.txt").write_text(text + note, encoding="utf-8")
+    print((text + note).strip()[-4000:])
+    return code
+
+
+# Returns: As delete_all, on Windows, which has no pseudo-terminal a program in its sandbox may
+#   open: upstream's confirmation read from a pipe instead, its output read as it comes.
+def _delete_all_piped(args, given: list[str]) -> int:
+    import re
+    import threading
+    import time
+
+    proc = subprocess.Popen([*pf(args), *given], cwd=args.out, stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    chunks: list[bytes] = []
+
+    def read() -> None:
+        chunks.extend(iter(lambda: proc.stdout.read1(65536), b""))
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    asked, said = None, ""
+    end = time.time() + args.timeout
+    while time.time() < end and proc.poll() is None:
+        time.sleep(0.3)
+        text = re.sub(_ANSI, "", b"".join(chunks).decode("utf-8", "replace"))
+        if asked is None and DELETE_ALL_ASKS in " ".join(text.split()):
+            asked = ask_person(DELETE_ALL_ASKS, list(DELETE_ALL_CHOICES))
+            yes = asked.get("answered") and (asked.get("choice") == 0 or str(
+                asked.get("answer") or "").strip().lower() in ("yes", "y"))
+            said = "yes" if yes else ("no" if asked.get("answered") else
+                                      f"no answer ({asked.get('why') or 'none came'})")
+            try:
+                proc.stdin.write(b"y\n" if yes else b"n\n")
+                proc.stdin.flush()
+            except OSError:
+                pass
+    if proc.poll() is None and time.time() >= end:
+        proc.kill()
+    code = proc.wait(timeout=30)
+    reader.join(timeout=10)
+    text = re.sub(_ANSI, "", b"".join(chunks).decode("utf-8", "replace")).replace("\r", "")
     note = (f"\n[Haskap: promptfoo asked you \"{DELETE_ALL_ASKS}\"; your answer: {said}]\n"
             if asked is not None else "\n[Haskap: promptfoo asked nothing]\n")
     (args.out / "output.txt").write_text(text + note, encoding="utf-8")

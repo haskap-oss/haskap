@@ -541,7 +541,9 @@ class _Runner:
             "library": sorted(p.name for p in uploads.iterdir()) if uploads else []}),
             encoding="utf-8")
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        from harness.entries.install import venv_python
+
+        python = venv_python(ctx.install_dir / "venv")
         argv = (str(python), "-m", "haskap_browser_use_run", "--task", str(told),
                 "--out", str(ctx.outputs_dir), "--workspace", str(workspace),
                 "--model", bare, "--provider", provider_of(ctx), "--max-steps", str(steps),
@@ -586,7 +588,9 @@ class _Runner:
         uploads = _library_into(ctx, workspace / "library")
         piped = ctx.scratch / "browser-cli.py"
         piped.write_text(code, encoding="utf-8")
-        python = ctx.install_dir / "venv" / "bin" / "python"
+        from harness.entries.install import venv_python
+
+        python = venv_python(ctx.install_dir / "venv")
         argv = (str(python), "-m", "haskap_browser_use_cli", "--out", str(ctx.outputs_dir),
                 "--workspace", str(workspace), "--args", json.dumps(args),
                 *(("--code", str(piped)) if code else ()), *shim_args)

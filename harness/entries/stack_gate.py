@@ -32,6 +32,8 @@ import threading
 from pathlib import Path
 from urllib.parse import quote
 
+from adapters._shared.injail import unix_client
+
 MAX_BODY = 8 * 1024 * 1024
 MAX_HEAD = 64 * 1024
 # The request headers carried on to the server (MCP's own); every other one is dropped.
@@ -64,17 +66,17 @@ class Gate:
         # (``socket_path``, its folder the gate's own).
         if socket_path is not None:
             self._dir = Path(socket_path).parent
-            self._dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            from harness.runtime import file_lock
+            file_lock.mkdir_private(self._dir, parents=True, exist_ok=True)
             self.path = Path(socket_path)
         else:
             self._dir = Path(tempfile.mkdtemp(prefix="hsg-", dir=socket_dir))
             self.path = self._dir / "g.sock"
         os.chmod(self._dir, 0o700)
-        from harness.runtime.sock_compat import bind_private
+        # (sock_compat.listen_private: bound privately, or Winsock's AF_UNIX on Windows.)
+        from harness.runtime.sock_compat import listen_private
 
-        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        bind_private(self._srv, str(self.path))
-        self._srv.listen(32)
+        self._srv = listen_private(str(self.path), 32)
         self._closed = threading.Event()
         threading.Thread(target=self._accept, daemon=True, name="stack-gate").start()
 
@@ -165,8 +167,7 @@ class Gate:
                 f"Content-Length: {len(body)}", "Connection: close"]
         head += [f"{k}: {headers[k]}" for k in _PASSED if k in headers]
         try:
-            up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            up.connect(str(self.upstream))
+            up = unix_client.connect(str(self.upstream))
         except OSError:
             _answer(conn, 502, {"error": "the stack's server is not reachable"})
             return

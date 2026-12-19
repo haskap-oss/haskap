@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import json
 import re
-import socket
+
+from harness.runtime import winsock_unix
 
 SUMMARY_MARK = "# Haskap's summary writer"
 
@@ -43,8 +44,7 @@ class _Session:
         self.summarizer = SUMMARY_MARK in str(kw.get("instructions"))
 
     def _mcp(self, name: str, arguments: dict) -> dict:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
-            c.connect(str(self.kw["tools_socket"]))
+        with winsock_unix.unix_connect(str(self.kw["tools_socket"])) as c:
             f = c.makefile("rwb")
             f.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                                 "params": {"name": name, "arguments": arguments}}).encode()

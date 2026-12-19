@@ -29,12 +29,16 @@
 #          licence, notice, modified, modifications), settings (each with type, default, and
 #          who sets it), state (loop variables and their initial values), templates (name to
 #          Jinja text), template_variables, branch_points (every decision in the code, its
-#          arms, which are reachable from the entry point, and how each is observed), and
-#          completeness (the methods used and the fidelity result).
+#          arms, which are reachable from the entry point, and how each is observed),
+#          completeness (the methods used and the fidelity result), and, for an agent that is
+#          not the same on Windows (Codex CLI: PowerShell for bash, the tools described for it),
+#          windows: every difference there, as ``differences`` finds them and ``for_system``
+#          puts them in.
 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import yaml
@@ -108,6 +112,41 @@ def resolve(doc: dict, value):
     if isinstance(value, dict) and "$component_ref" in value:
         return doc["$referenced_components"][value["$component_ref"]]
     return value
+
+
+# Returns: What makes ``other`` of ``doc`` (two values of plain JSON): [{"at": [key or index,
+#   ...], "value": what is there in ``other``}, ...], without "value" for a key ``other`` has
+#   not; a list of another length is one difference.
+def differences(doc, other, at: tuple = ()) -> list[dict]:
+    if isinstance(doc, dict) and isinstance(other, dict):
+        return [d for k in sorted({*doc, *other})
+                for d in ([{"at": [*at, k]}] if k not in other
+                          else [{"at": [*at, k], "value": other[k]}] if k not in doc
+                          else differences(doc[k], other[k], (*at, k)))]
+    if isinstance(doc, list) and isinstance(other, list) and len(doc) == len(other):
+        return [d for i, (a, b) in enumerate(zip(doc, other, strict=True))
+                for d in differences(a, b, (*at, i))]
+    return [] if type(doc) is type(other) and doc == other \
+        else [{"at": list(at), "value": other}]
+
+
+# Returns: ``doc`` as it is on this computer's system (or on ``platform``, a sys.platform): on
+#   Windows with its metadata.haskap.windows put in, else as it is.
+def for_system(doc: dict, platform: str = sys.platform) -> dict:
+    changes = (doc.get("metadata", {}).get("haskap") or {}).get("windows")
+    if platform != "win32" or not changes:
+        return doc
+    out = json.loads(json.dumps(doc))
+    for change in changes:
+        *way, last = change["at"]
+        into = out
+        for step in way:
+            into = into[step]
+        if "value" in change:
+            into[last] = json.loads(json.dumps(change["value"]))
+        else:
+            del into[last]
+    return out
 
 
 # Returns: The branches a node can leave by: a BranchingNode's mapped branches and

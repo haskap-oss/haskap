@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 from adapters._shared import scanner
@@ -60,8 +61,11 @@ def task_options(ctx) -> list[str]:
 SUFFIXES = (".mmd", ".mermaid")
 # The pinned Node and Chrome Headless Shell, in the installation (manifest install.extra
 # and install.release).
-NODE = "node/bin/node"
-BROWSER = "browser/chrome-headless-shell"
+# (On Windows each is laid out as its project lays it out there: node.exe at the top of its
+# zip, chrome-headless-shell.exe.)
+NODE = "node/node.exe" if sys.platform == "win32" else "node/bin/node"
+BROWSER = ("browser/chrome-headless-shell.exe" if sys.platform == "win32"
+           else "browser/chrome-headless-shell")
 # Puppeteer's launch options, written to the run's scratch (mmdc adds headless "shell").
 PUPPETEER = "puppeteer.json"
 # The longest one picture may take (the shim's time limit for each mmdc, browser included).
@@ -137,10 +141,12 @@ def markdown_sources(ctx) -> tuple[str, ...]:
 #   every Chrome process instead (no network but its public-web way out for the pictures a
 #   diagram names, the installation and sources read-only, only
 #   the outputs and scratch writable), as for the playwright-test entry (Playwright's
-#   default) and Haskap's own Mermaid renderer.
+#   default) and Haskap's own Mermaid renderer. On Windows, in Windows' sandbox (an
+#   AppContainer), Chrome never answers on the pipe Puppeteer hands it (its first command
+#   times out), so there it is driven through its debugging port on the jail's own loopback.
 def puppeteer_options(install_dir: Path) -> dict:
-    return {"executablePath": str(Path(install_dir) / BROWSER), "pipe": True,
-            "args": ["--no-sandbox"]}
+    return {"executablePath": str(Path(install_dir) / BROWSER),
+            "pipe": sys.platform != "win32", "args": ["--no-sandbox"]}
 
 
 # Returns: The summary the shim wrote among ``outputs``, or None when there is none usable.

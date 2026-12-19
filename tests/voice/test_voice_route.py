@@ -154,7 +154,7 @@ def test_voice_js_writes_a_wav_the_server_reads(tmp_path):
         "const v = ctx.window.HaskapVoice; const n = 48000, c = new Float32Array(n);\n"
         "for (let i = 0; i < n; i++) c[i] = 0.25 * Math.sin(2 * Math.PI * 220 * i / 48000);\n"
         "const s = v._resample([c.subarray(0, 20000), c.subarray(20000)], 48000);\n"
-        "process.stdout.write(Buffer.from(v._wav(s)).toString('base64'));\n")
+        "process.stdout.write(Buffer.from(v._wav(s)).toString('base64'));\n", encoding="utf-8")
     done = subprocess.run([node, str(script), str(VOICE_JS)], capture_output=True, text=True,
                           timeout=60, check=False)
     assert done.returncode == 0, done.stderr

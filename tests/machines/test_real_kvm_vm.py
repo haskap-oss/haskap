@@ -66,7 +66,7 @@ def test_it_is_set_up_as_a_machine_reached_by_ssh_alone(places):
     assert _out("id -u") != "0"
     assert _out("sudo -n true 2>/dev/null && echo yes || echo no") == "no"
     assert _out("stat -c %U /etc/ssh/haskap/haskap-steps") == "root"
-    host = (kvm_vm.secrets_dir() / "host_ed25519.pub").read_text().split()[:2]
+    host = (kvm_vm.secrets_dir() / "host_ed25519.pub").read_text(encoding="utf-8").split()[:2]
     assert _out("cat /etc/ssh/ssh_host_ed25519_key.pub").split()[:2] == host
     assert not kvm_vm._paths()["seed"].exists()
     # Stopped, then started again: its network now reaches nothing, this PC's loopback either.
@@ -84,4 +84,4 @@ def test_it_is_set_up_as_a_machine_reached_by_ssh_alone(places):
             assert st == "ready", detail
     said = kvm_vm.remove()
     assert "removed" in said and kvm_vm.pid() == 0
-    assert kvm_vm.HOST_ALIAS not in tunnel.known_hosts().read_text()
+    assert kvm_vm.HOST_ALIAS not in tunnel.known_hosts().read_text(encoding="utf-8")

@@ -10,14 +10,18 @@
 # licence file and is not imported. All 18 imported skills are offered.
 # What they run, all pinned in its installation (each download by its project's own
 # published sha256; nothing downloaded is run while installing):
-# * LibreOffice 26.8.2 (The Document Foundation's own Linux build, its .deb set's data only)
-#   for docx, pptx and xlsx: PDF previews, legacy formats, formula recalculation. TDF builds
-#   it for Linux alone, so on a Mac those steps say LibreOffice is not there.
+# * LibreOffice 26.8.2 (The Document Foundation's own Linux build, its .deb set's data only;
+#   on Windows x64 its own Windows build, taken out of its Windows Installer package, never
+#   installed) for docx, pptx and xlsx: PDF previews, legacy formats, formula recalculation.
+#   TDF builds it for Linux and Windows alone (for a Mac only as a disk image), so on a Mac
+#   those steps say LibreOffice is not there.
 # * pandoc 3.13 (its own static builds).
 # * qpdf 12.3.2 (Ubuntu 26.04's qpdf, on the system's libqpdf30), pdftoppm (Ubuntu 26.04's
 #   poppler-utils, on the system's libpoppler) and Tesseract 5.5.0
 #   (Ubuntu 26.04's tesseract-ocr, on the system's libtesseract5, with tessdata_fast's English
-#   and orientation data), on 64-bit Intel and AMD Linux.
+#   and orientation data), on 64-bit Intel and AMD Linux; on Windows x64, qpdf's own MinGW
+#   build, poppler-windows (Poppler's Windows build) and the Tesseract project's own Windows
+#   build (taken out of its installer, never run) with the same language data.
 # * Node 24.21.0 (the release Haskap pins) with the Node packages docx, pptx and pdf say are
 #   preinstalled (package.json, package-lock.json: docx, pptxgenjs, react, react-dom,
 #   react-icons, sharp, pdf-lib, pdfjs-dist, jszip), found by require() from any script; pnpm
@@ -25,7 +29,7 @@
 # * A hash-locked Python (requirements.in): Pillow, reportlab, numpy, openpyxl, pandas,
 #   markitdown, python-pptx, lxml, pypdf, pdfplumber, pypdfium2, pytesseract, Playwright and
 #   the rest; Playwright's own headless Chrome build (156.0.8078.4) for webapp-testing, on
-#   64-bit Intel and AMD Linux.
+#   64-bit Intel and AMD Linux and Windows x64.
 # Network (network.hosts): web-artifacts-builder and mcp-builder install npm and Python
 # packages for the projects they make (the npm registry, PyPI); nothing else. algorithmic-art's
 # page loads p5.js from cdnjs when you open it in your browser.
@@ -137,12 +141,14 @@ install:
         size: 331084
         unpack: deb
         to: tesseract
-      - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata
+      - &tessdata-eng
+        url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata
         sha256: 7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2
         size: 4113088
         unpack: file
         to: tesseract/usr/share/tesseract-ocr/5/tessdata/eng.traineddata
-      - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/osd.traineddata
+      - &tessdata-osd
+        url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/osd.traineddata
         sha256: 9cf5d576fcc47564f11265841e5ca839001e7e6f38ff7f7aacf46d15a96b00ff
         size: 10562727
         unpack: file
@@ -195,6 +201,93 @@ install:
         unpack: zip
         to: pandoc
         strip: 1
+    # Windows x64: each project's own Windows build (each by its release's published sha256).
+    windows-x64:
+      # Node's Windows zip, laid out as Node lays itself out there: node.exe, npm and npx (its
+      # sh scripts and .cmd files) and npm's own package beside them.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+        sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+        size: 37618919
+        unpack: zip
+        to: node
+        strip: 1
+      - url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-windows-x86_64.zip
+        sha256: 23e1f2e978a3df80db8bf65c9c59534f41a23140480cfb4f783a882ab7dc6a4e
+        size: 42983200
+        unpack: zip
+        to: pandoc/bin
+        strip: 1
+      # qpdf's own MinGW build, its DLLs beside it.
+      - url: https://github.com/qpdf/qpdf/releases/download/v12.3.2/qpdf-12.3.2-mingw64.zip
+        sha256: ebeb4692434a8cb8a27f876584c0c2b402b6251dc6c8ed4b39cf2304cada10e0
+        size: 23598648
+        unpack: zip
+        to: qpdf
+        strip: 1
+        only: [qpdf-12.3.2-mingw64/bin, qpdf-12.3.2-mingw64/share/doc]
+      # poppler-windows 26.09.0: Poppler's Windows build (pdftoppm, pdfimages, pdftotext,
+      # pdfinfo), its libraries beside it.
+      - url: https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip
+        sha256: 7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0
+        size: 43709956
+        unpack: zip
+        to: poppler
+        strip: 1
+        only: [poppler-26.09.0/Library/bin, poppler-26.09.0/share/poppler]
+      # Playwright's own headless Chrome build for Windows, where its Python finds it.
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
+        sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
+        size: 123826519
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248
+      # Tesseract 5.5.0, the Tesseract project's own Windows build (its NSIS installer, from
+      # the release on its GitHub repository: the program, its libraries beside it, its
+      # tessdata configs), unpacked by the pinned 7-Zip in Windows' sandbox, never run
+      # (unpack: nsis), where its Linux package puts its tessdata, so TESSDATA_PREFIX names
+      # the same folder; its own language data left out for tessdata_fast's pinned English and
+      # orientation data, as on Linux.
+      - url: https://github.com/tesseract-ocr/tesseract/releases/download/5.5.0/tesseract-ocr-w64-setup-5.5.0.20241111.exe
+        # The sha256 of the release asset (GitHub records no digest for this older release).
+        sha256: f3fc4236425b690c8be756f35793f77394ee004be0a6460a440c754d892f68bc
+        size: 21381872
+        unpack: nsis
+        to: tesseract/usr/share/tesseract-ocr/5
+        # Its installer's own plug-ins, uninstaller, manuals, language data and the Java viewer
+        # its training tools use are left out.
+        skip: ["$PLUGINSDIR", "$PLUGINSDIR/*", "doc", "doc/*", "*.html", "*.jar",
+               "tesseract-uninstall.exe", "winpath.exe", "tessdata/*.traineddata"]
+      - *tessdata-eng
+      - *tessdata-osd
+      # LibreOffice 26.8.2, The Document Foundation's own Windows build, published for Windows
+      # only as a Windows Installer package (its signature checked against TDF's key when
+      # pinned): unpacked by the pinned lessmsi in Windows' sandbox, never installed and none
+      # of its actions run (unpack: msi), laid out as its installer lays it out but in the
+      # installation: its program folder; its fonts, which the installer adds to Windows', in
+      # its own font folder, where it finds them first; and the Visual C++ runtime the
+      # installer adds to Windows, its x64 build (not the ARM64 one beside it, which the
+      # package names *.duplicate1), beside the program. One download, unpacked once.
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/win/x86_64/LibreOffice_26.8.2.2_Win_x86-64.msi
+        sha256: ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a
+        size: 375934976
+        unpack: msi
+        to: libreoffice
+        strip: 1
+        only: [LibreOffice]
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/win/x86_64/LibreOffice_26.8.2.2_Win_x86-64.msi
+        sha256: ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a
+        size: 375934976
+        unpack: msi
+        to: libreoffice/share/fonts/truetype
+        strip: 1
+        only: [Fonts]
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/win/x86_64/LibreOffice_26.8.2.2_Win_x86-64.msi
+        sha256: ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a
+        size: 375934976
+        unpack: msi
+        to: libreoffice/program
+        strip: 1
+        only: [System64]
+        skip: ["*.duplicate1"]
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -217,8 +310,8 @@ pack:
       path: skills/webapp-testing
       risk: R1
       note: >-
-        Its headless Chrome is pinned for 64-bit Intel and AMD Linux; elsewhere its browser
-        does not start.
+        Its headless Chrome is pinned for 64-bit Intel and AMD Linux and Windows; elsewhere
+        its browser does not start.
     - name: mcp-builder
       path: skills/mcp-builder
       risk: R1
@@ -235,17 +328,18 @@ pack:
     - {name: claude-api, path: skills/claude-api, risk: R0}
     - {name: academy-guide, path: skills/academy-guide, risk: R0}
     - {name: discernment-nudge, path: skills/discernment-nudge, risk: R0}
-  # The programs its skills run, first on its host's PATH.
+  # The programs its skills run, first on its host's PATH: pnpm everywhere, and each
+  # platform's own build of the rest (on Windows as Windows names them).
   tools:
-    node: node/bin/node
-    npm: node/lib/node_modules/npm/bin/npm-cli.js
-    npx: node/lib/node_modules/npm/bin/npx-cli.js
     pnpm: pnpm/bin/pnpm.cjs
-    pandoc: pandoc/bin/pandoc
-  # LibreOffice is built for Linux alone; pdftoppm, Tesseract and the browser are pinned for
-  # 64-bit Intel and AMD Linux.
+  # LibreOffice is built for Linux and Windows; pdftoppm, Tesseract and the browser are pinned
+  # for 64-bit Intel and AMD Linux and Windows x64.
   platform_tools:
     linux-x64:
+      node: node/bin/node
+      npm: node/lib/node_modules/npm/bin/npm-cli.js
+      npx: node/lib/node_modules/npm/bin/npx-cli.js
+      pandoc: pandoc/bin/pandoc
       soffice: libreoffice/program/soffice
       qpdf: qpdf/usr/bin/qpdf
       pdftoppm: poppler/usr/bin/pdftoppm
@@ -254,7 +348,33 @@ pack:
       pdfinfo: poppler/usr/bin/pdfinfo
       tesseract: tesseract/usr/bin/tesseract
     linux-arm64:
+      node: node/bin/node
+      npm: node/lib/node_modules/npm/bin/npm-cli.js
+      npx: node/lib/node_modules/npm/bin/npx-cli.js
+      pandoc: pandoc/bin/pandoc
       soffice: libreoffice/program/soffice
+    darwin-arm64:
+      node: node/bin/node
+      npm: node/lib/node_modules/npm/bin/npm-cli.js
+      npx: node/lib/node_modules/npm/bin/npx-cli.js
+      pandoc: pandoc/bin/pandoc
+    darwin-x64:
+      node: node/bin/node
+      npm: node/lib/node_modules/npm/bin/npm-cli.js
+      npx: node/lib/node_modules/npm/bin/npx-cli.js
+      pandoc: pandoc/bin/pandoc
+    windows-x64:
+      node: node/node.exe
+      npm: node/npm
+      npx: node/npx
+      pandoc: pandoc/bin/pandoc.exe
+      qpdf: qpdf/bin/qpdf.exe
+      soffice: libreoffice/program/soffice.exe
+      pdftoppm: poppler/Library/bin/pdftoppm.exe
+      pdfimages: poppler/Library/bin/pdfimages.exe
+      pdftotext: poppler/Library/bin/pdftotext.exe
+      pdfinfo: poppler/Library/bin/pdfinfo.exe
+      tesseract: tesseract/usr/share/tesseract-ocr/5/tesseract.exe
   python: venv
   env:
     # Tesseract's language data (English, and orientation) in the installation.
@@ -290,12 +410,16 @@ network:
   hosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org]
 sandbox:
   workspace: rw
+  # On Windows LibreOffice names its own pipe (\\.\pipe\OSL_PIPE_...) and finds each
+  # folder's name as it is written by searching the folder above it for it.
+  windows_pipes: true
+  windows_lists_above: true
 compute:
   local: true
   machine: true
   # No macOS Intel wheels: cryptography and onnxruntime publish macOS wheels for Apple
   # silicon only, and onnxruntime's needs macOS 14 or newer.
-  platforms: [linux-x64, linux-arm64, darwin-arm64]
+  platforms: [linux-x64, linux-arm64, darwin-arm64, windows-x64]
   gpu: none
   memory_mb: 2048
 # Delivered by its host's adapter, exactly as the host delivers them (checked by

@@ -51,7 +51,17 @@ install:
       member: portable_ffmpeg_full/ffmpeg.tar.xz
       to: ffmpeg/bin
       only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+    windows-x64:
+      url: https://files.pythonhosted.org/packages/fa/30/f905280d9de37b5bf8d89dced7721b41685d5b7a137d7ea862d0483493dd/portable_ffmpeg_full-0.5.0-py3-none-win_amd64.whl
+      sha256: cfeb70fbde4582cef12b930ba5fa6cba10657c3bf23a1b36f0baeee089fc0c64
+      size: 61834962
+      unpack: zip
+      member: portable_ffmpeg_full/ffmpeg.tar.xz
+      to: ffmpeg/bin
+      only: [ffmpeg.exe, ffprobe.exe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
   program: ffmpeg/bin/ffmpeg
+  programs:
+    windows-x64: ffmpeg/bin/ffmpeg.exe
   lockfile: requirements.lock
   python: "3.12"
   # It reads config.yaml, custom_terms.xlsx and its fonts from its working folder and writes
@@ -667,8 +677,11 @@ compute:
   # rest are the same wheels' aarch64 builds and PyTorch's own arm64 CPU builds). On a Mac its own speech
   # recognition is another stack (requirements.txt: mlx-audio with mlx-community's 8-bit
   # Qwen3-ASR weights, Transformers 5), made for Apple's GPU, which Haskap's macOS sandbox
-  # does not open (no GPU device); it is not pinned here.
-  platforms: [linux-x64, linux-arm64]
+  # does not open (no GPU device); it is not pinned here. And Windows x64: the same wheels'
+  # Windows builds, PyTorch's own Windows CPU builds and FFmpeg's wheel's Windows build, every
+  # program it starts checked before it runs by Haskap's launcher
+  # (harness.runtime.windows_exec_guard).
+  platforms: [linux-x64, linux-arm64, windows-x64]
   gpu: none
   # Qwen3-ASR 0.6B and its aligner run on the CPU in 32-bit floats, one after the other.
   memory_mb: 7168

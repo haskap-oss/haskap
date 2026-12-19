@@ -117,7 +117,16 @@ install:
       unpack: tar.gz
       to: jdk
       strip: 3
+    windows-x64:
+      url: https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_windows_hotspot_17.0.21.1_2.zip
+      sha256: eafba0944f777abdc74d5aad16049c9b5a1275b6ce99e2939ba9f7f3e6f08c87
+      size: 191150540
+      unpack: zip
+      to: jdk
+      strip: 1
   program: jdk/bin/java
+  programs:
+    windows-x64: jdk/bin/java.exe
   # Node 26.13.1 (MIT) for pdf-viewer's server, Haskap's pin (config/toolchains.yaml: the same
   # URLs and sha256), at node/.
   extra:
@@ -137,6 +146,12 @@ install:
       - {url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-x64.tar.xz,
          sha256: 2693310b2820f9350d29524f21344e1c623875bab773457d55b2aceb9670716f,
          size: 32743416, unpack: tar.xz, to: node, strip: 1}
+    # Windows: Node's own Windows build, its node.exe at node/bin as elsewhere.
+    windows-x64:
+      - {url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip,
+         sha256: e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7,
+         size: 41166246, unpack: zip, to: node/bin, strip: 1,
+         only: [node-v26.13.1-win-x64/node.exe, node-v26.13.1-win-x64/LICENSE]}
   # Nextflow 26.04.6's self-contained launcher (Scientific Skills' pin; nextflow-development
   # asks for 23.04 or later), by GitHub's sha256, the same on every computer.
   data:
@@ -151,9 +166,11 @@ install:
   source_use: path
   environments:
     # scvi-tools and what its references use, a layer the main `python3` imports (envs/scvi.in),
-    # on Linux, where docrep and loompy are built from source in the install's jail.
+    # on Linux and Windows x64, where docrep and loompy are built from source in the install's
+    # jail (bubblewrap's, or Windows' AppContainer).
     scvi: {lockfile: envs/scvi.lock, layered: true, builds: envs/scvi.builds,
-           build_requirements: envs/scvi-build.lock, platforms: [linux-x64, linux-arm64]}
+           build_requirements: envs/scvi-build.lock,
+           platforms: [linux-x64, linux-arm64, windows-x64]}
   # pdf-viewer's PDF MCP server, @modelcontextprotocol/server-pdf 2.0.4 (MIT) from the npm
   # registry with its dependencies exactly as package-lock.json pins them (made with `npm install
   # --package-lock-only --ignore-scripts`), installed by npm ci (every package checked against
@@ -359,11 +376,16 @@ pack:
       args: ["{install}/node-packages/node_modules/@modelcontextprotocol/server-pdf/dist/index.js",
              "--stdio"]
       tools: [list_pdfs, read_pdf_bytes, display_pdf, interact, poll_pdf_commands, save_pdf]
-  # Nextflow and its Java, and pdf-viewer's Node, on its host's PATH.
-  tools:
-    java: jdk/bin/java
-    nextflow: nextflow/nextflow
-    node: node/bin/node
+  # Nextflow and its Java, and pdf-viewer's Node, on its host's PATH (Java's and Node's
+  # Windows builds as Windows names them, java.exe and node.exe). Nextflow's launcher is a
+  # bash script, which Windows cannot start (nor does Nextflow run on Windows itself), so not
+  # there.
+  platform_tools:
+    linux-x64: {java: jdk/bin/java, nextflow: nextflow/nextflow, node: node/bin/node}
+    linux-arm64: {java: jdk/bin/java, nextflow: nextflow/nextflow, node: node/bin/node}
+    darwin-x64: {java: jdk/bin/java, nextflow: nextflow/nextflow, node: node/bin/node}
+    darwin-arm64: {java: jdk/bin/java, nextflow: nextflow/nextflow, node: node/bin/node}
+    windows-x64: {java: jdk/bin/java.exe, node: node/bin/node.exe}
   python: venv
   env:
     JAVA_HOME: "{install}/jdk"
@@ -384,6 +406,9 @@ pack:
     - name: nextflow-development
       path: bio-research/skills/nextflow-development
       risk: R1
+      # Nextflow does not run on Windows (its launcher is a bash script; Nextflow itself asks
+      # for WSL there).
+      platforms: [linux-x64, linux-arm64, darwin-x64, darwin-arm64]
       note: >-
         Nextflow 26.04.6 and Java 17 are installed with this entry; -profile docker runs on Haskap's container daemon (Linux), and pipelines, images and references come from where they are published.
     - {name: scientific-problem-selection, path: bio-research/skills/scientific-problem-selection, risk: R0}
@@ -391,7 +416,7 @@ pack:
       path: bio-research/skills/scvi-tools
       risk: R1
       note: >-
-        scvi-tools and PyTorch (on the CPU) are installed with this entry on Linux; on a Mac they are not (see the notice).
+        scvi-tools and PyTorch (on the CPU) are installed with this entry on Linux and Windows; on a Mac they are not (see the notice).
     - {name: single-cell-rna-qc, path: bio-research/skills/single-cell-rna-qc, risk: R1}
     - {name: bio-research-start, path: bio-research/skills/start, risk: R2}
     # cowork-plugin-management (cowork-plugin-management): 2

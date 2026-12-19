@@ -67,8 +67,8 @@ les autres), chaque tour d'un agent enregistré et chaque agent extrait d'une
 entrée s'exécute dans une prison (jail) qui lui est propre, lancée par le
 broker d'entrées de l'exécution (`harness/entries/broker.py`,
 `harness/runtime/jail.py`). Sous Linux, la prison est bubblewrap ; sous macOS,
-une politique Seatbelt qui refuse tout par défaut ; sous Windows (expérimental,
-désactivé par défaut), un AppContainer dans un objet job (job object). Les
+une politique Seatbelt qui refuse tout par défaut ; sous Windows (expérimental),
+un AppContainer dans un objet job (job object). Les
 propres agents de Haskap (le planificateur et les invités d'une conversation)
 exécutent le client de leur abonnement dans un bac à sable bubblewrap qui leur
 est propre, avec uniquement les outils de Haskap. Là où une prison ne peut pas
@@ -735,8 +735,8 @@ refusée, ou s'exécute dans la VM Linux facultative. Apple a rendu
 `sandbox-exec` obsolète ; Haskap le teste au démarrage et refuse d'exécuter des
 commandes sans lui ([macos.md](../../install/macos.md)).
 
-Windows : expérimental, désactivé par défaut, et pas encore vérifié sur un vrai
-PC Windows ([windows.md](../../install/windows.md)).
+Windows : expérimental ; exécuté sur un PC Windows 11 (x64), pas encore sous Windows 10
+ni sous Windows on Arm ([windows.md](../../install/windows.md)).
 
 Refusé plutôt qu'exécuté avec un confinement plus faible :
 

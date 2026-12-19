@@ -18,8 +18,10 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,9 +31,14 @@ from typing import ClassVar
 import pytest
 
 from adapters._shared import host_agents
+from adapters._shared.injail import project_config
 from harness.entries import broker, install, registry
 from tests.entries.test_agent_project_config import (
+    CALL_LINE,
+    PLUGIN_TOUCH_PS,
+    POST_HOOK,
     REWRITE_HOOK,
+    TOUCH,
     _codex_project,
     _copilot_project,
     _gemini_project,
@@ -39,7 +46,13 @@ from tests.entries.test_agent_project_config import (
     _pi_project,
     _qwen_project,
 )
-from tests.entries.test_bernstein_adapter import TESTS, _fake_ctx
+from tests.entries.test_bernstein_adapter import (
+    TESTS,
+    WRITE,
+    _fake_ctx,
+    _runnable,
+    _sh_seen,
+)
 from tests.entries.test_bernstein_adapter import _ready as _bernstein_ready
 from tests.entries.test_pack_plugins import _Checker
 
@@ -60,7 +73,13 @@ TRUST = {"copilot-cli": "copilot: --trust-folder", "pi": "pi: --approve",
          "codex": "codex: --trust-project"}
 
 
+# Returns: Whether ``host`` is installed and its entry runs on this computer (Haskap refuses
+#   one whose manifest does not name this platform; Codex's is installed on Windows for the
+#   ChatGPT plan alone).
 def _installed(host: str) -> bool:
+    e = registry.get(host)
+    if e is not None and install.platform_key() not in e.manifest.platforms:
+        return False
     if host == "copilot-cli":
         from adapters.copilot_cli_adapter import runner
 
@@ -90,7 +109,7 @@ def _project(host: str, folder: Path, tmp_path: Path, trust: bool = True) -> Pat
         return _pi_project(folder, tmp_path, trust)
     if host == "codex":
         # (Its PreToolUse hook's program: a project hook that fails blocks the call.)
-        (folder / "rewrite_hook.py").write_text(REWRITE_HOOK)
+        (folder / "rewrite_hook.py").write_text(REWRITE_HOOK, encoding="utf-8")
         return _codex_project(folder, tmp_path, trust)
     return _opencode_project(folder)
 
@@ -102,18 +121,48 @@ def _wrapped(tmp_path: Path, host: str, trust: bool = True, seal: Path | None = 
     tmp_path.mkdir(parents=True, exist_ok=True)
     ctx = _fake_ctx(tmp_path, connection, model)
     if trust and TRUST.get(host):
-        Path(ctx.inputs["task"]).write_text(f"Do it.\n{TRUST[host]}\n")
+        Path(ctx.inputs["task"]).write_text(f"Do it.\n{TRUST[host]}\n", encoding="utf-8")
     h = host_agents.prepare(ctx, host, tmp_path / "bin")
     if seal is not None and h.project_session and h.project_session.get("seal"):
         # (Haskap's sealing service at a socket of the test's, where the jail has its own.)
         h = dataclasses.replace(h, project_session={**h.project_session, "seal": str(seal)})
-    stand = tmp_path / f"{host}-standin"
-    stand.write_text(STAND)
+    return h, _wrapper_of(h, STAND, tmp_path / f"{host}-standin", f"wrapped-{host}")
+
+
+# Returns: The wrapper of hosted agent ``h`` (its ``changes`` made) as the orchestrator runs it,
+#   on a stand-in binary of sh text ``stand_text`` written as ``stand``, the wrapper beside it
+#   (``name`` its). On Windows the stand-in a program as each host's pinned binary is (its sh
+#   text run by BusyBox's sh through its .exe, as a wrapper is), and the wrapper as the
+#   orchestrator is given it (host_agents.write_wrapper), in the folder ``name``.
+def _wrapper_of(h, stand_text: str, stand: Path, name: str, **changes) -> Path:
+    tmp_path = stand.parent
+    stand.write_text(stand_text, encoding="utf-8")
     stand.chmod(0o755)
-    wrapper = tmp_path / f"wrapped-{host}"
-    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    if sys.platform == "win32":
+        given = dataclasses.replace(h, binary=_runnable(stand), bin_dir=tmp_path / name,
+                                    **changes)
+        given.bin_dir.mkdir(exist_ok=True)
+        host_agents.write_wrapper(given)
+        return given.bin_dir / f"{h.command}.exe"
+    wrapper = tmp_path / name
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand, **changes)),
+                       encoding="utf-8")
     wrapper.chmod(0o755)
-    return h, wrapper
+    return wrapper
+
+
+# Returns: The Python a jail's programs run on Windows: Haskap's own interpreter.
+def _jail_python() -> str:
+    from harness.subscription import codex_runtime
+
+    return codex_runtime.system_python()
+
+
+# Returns: The variables a wrapper is started with: ``given``, and on Windows Windows' own folder,
+# which its programs need to start.
+def _env(**given) -> dict:
+    return {**given, **({"SystemRoot": os.environ["SystemRoot"]} if sys.platform == "win32"
+                        else {})}
 
 
 # Yields: Haskap's sealing service (harness.entries.rendered_skills, its "copilot" requests:
@@ -132,7 +181,7 @@ def _sealing(tmp_path: Path):
 def _start(wrapper: Path, args: list[str], folder: Path, grant: str):
     done = subprocess.run([str(wrapper), *args], cwd=folder, capture_output=True, text=True,
                           timeout=60, check=False,
-                          env={"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": grant})
+                          env=_env(PATH="/usr/bin:/bin", HASKAP_HOST_GRANT=grant))
     assert done.returncode == 0, done.stderr
     lines = done.stdout.splitlines()
     content = next((ln.split("=", 1)[1] for ln in lines
@@ -187,7 +236,14 @@ def _each_session(tmp_path: Path, host: str, svc) -> None:
         copy = json.loads(swapped[str(folder / ".gemini" / "settings.json")])
         assert copy["mcpServers"]["probe"]["command"] == h.project_session["server"]
         hook = copy["hooks"]["BeforeTool"][0]["hooks"][0]["command"]
-        assert "project_hook.py" in hook and " b64:" in hook and "rewrite_hook" not in hook
+        assert "project_hook.py" in hook and "rewrite_hook" not in hook
+        # (On Windows the line Windows PowerShell runs, by Haskap's own interpreter, as Gemini
+        # CLI's own adapter starts its hooks there; its hook list a quoted word.)
+        if sys.platform == "win32":
+            assert hook.startswith("& {") and f"& '{_jail_python()}' '-I' " in hook
+            assert " 'b64:" in hook and Path(h.project_session["tool_call"]).parent in h.sealed
+        else:
+            assert " b64:" in hook
         names = args[args.index("--allowed-mcp-server-names") + 1].split(",")
         assert "probe" in names and "off" not in names and "haskap-none" not in names
         assert "leaky" in said
@@ -198,9 +254,19 @@ def _each_session(tmp_path: Path, host: str, svc) -> None:
         assert "probe" in args[args.index("--allowed-mcp-server-names") + 1].split(",")
         # Its tool commands by the checked shell and Haskap's tool caller, as Gemini CLI's.
         tools = json.loads(swapped[str(folder / ".qwen" / "settings.json")])["tools"]
-        assert tools["discoveryCommand"].startswith(h.project_session["shell"] + " -c ")
-        assert json.loads(SEEN["HASKAP_TOOL_CALL"]) == {"shell": h.project_session["shell"],
-                                                        "call": "./call.py"}
+        # (Its words as the agent splits them, shell-quote's parse: on Windows the shell's
+        # path quoted, by its backslashes.)
+        assert tools["discoveryCommand"].startswith(
+            shlex.join([h.project_session["shell"], "-c"]) + " ")
+        # (On Windows its shell Haskap's checked PowerShell and its tool caller a program of its
+        # own; the value as the stand-in's sh sees it, _sh_seen.)
+        call = {"shell": h.project_session["shell"], "call": CALL_LINE}
+        assert json.loads(SEEN["HASKAP_TOOL_CALL"]) == json.loads(_sh_seen(json.dumps(call)))
+        assert tools["callCommand"] == h.project_session.get("tool_call",
+                                                             project_config.TOOL_CALL)
+        if sys.platform == "win32":
+            assert Path(h.project_session["shell"]).name == "powershell.exe"
+            assert Path(h.project_session["tool_call"]).parent in h.sealed
         assert Path(h.project_session["shell"]).parent in h.sealed
     elif host == "copilot-cli":
         at = [i for i, a in enumerate(args) if a == "--additional-mcp-config"][-1]
@@ -217,18 +283,30 @@ def _each_session(tmp_path: Path, host: str, svc) -> None:
         offered = Path(h.project_session["sealed_copies"])
         assert offered in h.sealed and host_agents.offered_skills([h]) == offered
         assert home != shared and offered in home.parents
-        assert os.readlink(home / "session-state").startswith(str(shared.parent / "sessions"))
-        own = json.loads((home / "settings.json").read_text())
+        # (A link: on Windows a junction to a folder, a hard link to a file.)
+        assert os.path.realpath(home / "session-state").startswith(
+            os.path.realpath(shared.parent / "sessions"))
+        own = json.loads((home / "settings.json").read_text(encoding="utf-8"))
         shell = h.project_session["shell"]
-        assert own["hooks"]["sessionStart"][0]["bash"] == f"{shell} -c 'touch project-hook-ran.txt'"
-        assert "copilot_project_hook.py" in own["hooks"]["preToolUse"][0]["bash"]
+        # (Its line Copilot CLI runs: bash's, or on Windows PowerShell's, by Haskap's checked
+        # PowerShell there.)
+        if sys.platform == "win32":
+            assert Path(shell).name == "powershell.exe"
+            assert own["hooks"]["sessionStart"][0]["powershell"] == f"& '{shell}' -c '{TOUCH}'"
+        else:
+            assert own["hooks"]["sessionStart"][0]["bash"] == f"{shell} -c '{TOUCH}'"
+        # (A deciding one's answer filtered on the jail's Python: on Windows Haskap's own.)
+        pre = own["hooks"]["preToolUse"][0]["powershell" if sys.platform == "win32" else "bash"]
+        assert "copilot_project_hook.py" in pre
+        assert pre.startswith(f"& '{_jail_python()}' -I " if sys.platform == "win32"
+                              else "/usr/bin/python3 -I "), pre
         assert "pretooluse_hook.py" in json.dumps(own["hooks"]["PreToolUse"])
         assert "claude-post-hook.log" in json.dumps(own["hooks"]["PostToolUse"])
         assert own["respectGitignore"] is True and own.get("model") != "gpt-5"
-        assert (home / "config.json").resolve() == (shared / "config.json").resolve()
+        assert os.path.samefile(home / "config.json", shared / "config.json")
         assert "disableAllHooks" in said and "lsp.json" in said
         assert any(r.get("status") == "sealed" and r.get("file") == "settings.json"
-                   for r in map(json.loads, (tmp_path / "sealed.jsonl").read_text().splitlines()))
+                   for r in map(json.loads, (tmp_path / "sealed.jsonl").read_text(encoding="utf-8").splitlines()))
     elif host == "pi":
         assert args[args.index("--skill") + 1] == str(folder / ".pi" / "skills")
         assert str(folder / ".pi" / "prompts") in args
@@ -238,15 +316,29 @@ def _each_session(tmp_path: Path, host: str, svc) -> None:
         assert str(folder / ".pi" / "extensions" / "x.js") in args
     elif host == "codex":
         over = [args[i + 1] for i, a in enumerate(args) if a == "-c"]
-        assert f'mcp_servers.probe.command="{h.project_session["server"]}"' in over
+        if sys.platform == "win32":
+            # (On Windows served over HTTP by the program serving Haskap's own, which Codex
+            # reaches with its token: Codex starts no stdio server in its sandbox.)
+            assert any(o.startswith('mcp_servers.probe.url="http://127.0.0.1:') for o in over)
+            assert 'mcp_servers.probe.bearer_token_env_var="HASKAP_MCP_TOKEN"' in over
+            # (By the session's own copy of that program where Codex has none of Haskap's.)
+            assert Path(h.project_session["mcp_http"]).parent in h.sealed
+        else:
+            assert f'mcp_servers.probe.command={project_config.toml_string(h.project_session["server"])}' \
+                in over
         pre = next(o for o in over if o.startswith("hooks.PreToolUse=["))
         assert "pretooluse_hook.py" in pre and "claude_project_hook.py" in pre
+        if sys.platform == "win32":
+            # (Its hooks lines Windows PowerShell runs, by the jail's Python: in the TOML
+            # string of the setting, each backslash doubled.)
+            python = project_config.toml_string(_jail_python())[1:-1]
+            assert f"& '{python}' '-I' " in pre, pre
         assert any(o.startswith("hooks.UserPromptSubmit=") for o in over)
     else:
         assert content["agents"]["team/reviewer"]["system"] == "Review it."
         assert content["mcp"]["servers"]["probe"]["command"][0] == h.project_session["server"]
     assert host_agents.PROJECT_SESSION_MARK not in text
-    log = [json.loads(x) for x in Path(h.project_session["log"]).read_text().splitlines()]
+    log = [json.loads(x) for x in Path(h.project_session["log"]).read_text(encoding="utf-8").splitlines()]
     assert log[-1]["cwd"] == str(folder) and log[-1]["given"]
     # A folder with none of its own: nothing of the other folder's.
     if host != "codex":
@@ -269,7 +361,7 @@ def test_opencode_named_a_folder_is_given_that_folders_configuration(tmp_path):
     h, wrapper = _wrapped(tmp_path, "opencode")
     # (Its terminal, as an orchestrator's pane starts it: Gas City's.)
     wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(
-        h, binary=tmp_path / "opencode-standin", interactive=True)))
+        h, binary=tmp_path / "opencode-standin", interactive=True)), encoding="utf-8")
     folder = tmp_path / "session"
     _project("opencode", folder, tmp_path)
     _args, content, said = _start(wrapper, ["--prompt", "Do it.", str(folder)], tmp_path,
@@ -277,12 +369,12 @@ def test_opencode_named_a_folder_is_given_that_folders_configuration(tmp_path):
     assert _args[-3:] == ["--prompt", "Do it.", str(folder)]
     assert content["agents"]["team/reviewer"]["system"] == "Review it."
     # (Its shell, every command's shell block's: Haskap's checked shell, read-only.)
-    shell = Path(json.loads((Path(h.env["OPENCODE_CONFIG_DIR"]) / "opencode.json").read_text(
+    shell = Path(json.loads((Path(h.env["OPENCODE_CONFIG_DIR"]) / "opencode.json").read_text(encoding="utf-8"
         ))["shell"])
-    assert shell.name == "bash" and "checked_shell.py" in shell.read_text()
+    assert shell.name == "bash" and "checked_shell.py" in shell.read_text(encoding="utf-8")
     assert shell.parent in h.sealed
     assert "Review !`" in content["commands"]["diff"]["template"]
-    log = [json.loads(x) for x in Path(h.project_session["log"]).read_text().splitlines()]
+    log = [json.loads(x) for x in Path(h.project_session["log"]).read_text(encoding="utf-8").splitlines()]
     assert log[-1]["cwd"] == str(folder)
     # Its plugins: the shared configuration folder (sealed) links each session's own folder's
     # (/proc/self/cwd), started from the folder named; its plugin folders before Haskap's own
@@ -291,7 +383,7 @@ def test_opencode_named_a_folder_is_given_that_folders_configuration(tmp_path):
 
     conf = Path(h.env["OPENCODE_CONFIG_DIR"])
     assert conf in h.sealed and str(oc.PLUGIN) not in json.loads(
-        (conf / "opencode.json").read_text())["plugins"]
+        (conf / "opencode.json").read_text(encoding="utf-8"))["plugins"]
     assert {os.readlink(conf / n) for n in ("plugin", "plugins")} == {
         "/proc/self/cwd/.opencode/plugin", "/proc/self/cwd/.opencode/plugins"}
     assert SEEN["cwd"] == str(folder)
@@ -312,7 +404,7 @@ def test_a_folder_that_would_turn_the_check_off_is_refused_and_trust_is_the_task
         bad = tmp_path / "bad"
         (bad / ".gemini").mkdir(parents=True)
         (bad / ".gemini" / "settings.json").write_text(json.dumps(
-            {"hooksConfig": {"enabled": False}}))
+            {"hooksConfig": {"enabled": False}}), encoding="utf-8")
         done = subprocess.run([str(wrapper), "-p", "x"], cwd=bad, capture_output=True,
                               text=True, timeout=60, check=False, env={"PATH": "/usr/bin:/bin"})
         assert done.returncode == 64 and "turns Gemini CLI's hooks off" in done.stderr
@@ -341,8 +433,8 @@ def test_a_hosted_copilots_extensions_are_the_orchestrator_tasks_to_give(tmp_pat
     def fake_unpack(binary, into):
         (into / "preloads").mkdir(parents=True)
         for name in extensions.PRELOADS:
-            (into / "preloads" / name).write_text(f"// upstream {name}\n")
-        (into / extensions.COMPLETE).write_text("")
+            (into / "preloads" / name).write_text(f"// upstream {name}\n", encoding="utf-8")
+        (into / extensions.COMPLETE).write_text("", encoding="utf-8")
 
     monkeypatch.setattr(extensions, "_unpack", fake_unpack)
     # Without the line: off, and a session's folder's extensions named with the line.
@@ -357,13 +449,13 @@ def test_a_hosted_copilots_extensions_are_the_orchestrator_tasks_to_give(tmp_pat
     tmp.mkdir()
     ctx = _fake_ctx(tmp, *MODELS["copilot-cli"])
     task = Path(ctx.inputs["task"])
-    task.write_text("Do it.\ncopilot: --experimental\n")
+    task.write_text("Do it.\ncopilot: --experimental\n", encoding="utf-8")
     # The person's own extensions (their Copilot folder's) given to every session as copies,
     # one they turned off kept off.
     person = tmp / "person-copilot"
     (person / "extensions" / "mine").mkdir(parents=True)
-    (person / "extensions" / "mine" / "extension.mjs").write_text("export {};\n")
-    (person / "settings.json").write_text('{"extensions": {"disabledExtensions": ["user:x"]}}')
+    (person / "extensions" / "mine" / "extension.mjs").write_text("export {};\n", encoding="utf-8")
+    (person / "settings.json").write_text('{"extensions": {"disabledExtensions": ["user:x"]}}', encoding="utf-8")
     monkeypatch.setenv("COPILOT_HOME", str(person))
     h = host_agents.prepare(ctx, "copilot-cli", tmp / "bin")
     assert "--experimental" in h.flags and "--deny-tool=extension-env-access" in h.flags
@@ -373,38 +465,33 @@ def test_a_hosted_copilots_extensions_are_the_orchestrator_tasks_to_give(tmp_pat
     [dist] = [p for p in (scratch / "copilot-cache" / "pkg").glob("*/*") if p.is_dir()]
     assert dist in h.sealed and scratch / extensions.RUN_DIR in h.sealed
     home = scratch / runner.HOME_DIR / ".copilot"
-    assert (home / "extensions" / "mine" / "extension.mjs").read_text() == "export {};\n"
-    assert json.loads((home / "settings.json").read_text())["extensions"] == {
+    assert (home / "extensions" / "mine" / "extension.mjs").read_text(encoding="utf-8") == "export {};\n"
+    assert json.loads((home / "settings.json").read_text(encoding="utf-8"))["extensions"] == {
         "disabledExtensions": ["user:x"]}
     # Haskap's joinSession, which asks Copilot CLI for the grant's variable for no extension.
-    spec = json.loads((scratch / extensions.RUN_DIR / "spec.json").read_text())
+    spec = json.loads((scratch / extensions.RUN_DIR / "spec.json").read_text(encoding="utf-8"))
     assert spec["join"].endswith(extensions.JOIN) and spec["withheld"] == [runner.GRANT_ENV]
-    assert (dist / "preloads" / "extension_bootstrap.mjs").read_text().startswith(
+    assert (dist / "preloads" / "extension_bootstrap.mjs").read_text(encoding="utf-8").startswith(
         extensions.STUB_MARK)
-    stand = tmp / "env-standin"
-    stand.write_text("#!/bin/sh\nenv\n")
-    stand.chmod(0o755)
-    wrapper = tmp / "wrapped"
-    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand,
-                                                                    project_session=None)))
-    wrapper.chmod(0o755)
+    wrapper = _wrapper_of(h, "#!/bin/sh\nenv\n", tmp / "env-standin", "wrapped",
+                          project_session=None)
     done = subprocess.run([str(wrapper), "-p", "x"], capture_output=True, text=True, timeout=60,
-                          check=False, cwd=tmp, env={
-                              "PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": "hx-" + "a" * 32,
-                              runner.PROMPT_MODE_ENV: "true"})
+                          check=False, cwd=tmp, env=_env(
+                              PATH="/usr/bin:/bin", HASKAP_HOST_GRANT="hx-" + "a" * 32,
+                              **{runner.PROMPT_MODE_ENV: "true"}))
     assert done.returncode == 0, done.stderr
     assert runner.PROMPT_MODE_ENV not in done.stdout
     said = project_session_said(h, folder, ["-p", "x"])
     assert "GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true` gives them" in said
     assert project_session_said(h, folder, []) == ""
     task.write_text("Do it.\ncopilot: --experimental\n"
-                    "copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true\n")
+                    "copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true\n", encoding="utf-8")
     h = host_agents.prepare(ctx, "copilot-cli", tmp / "bin")
     assert h.env[runner.PROMPT_MODE_ENV] == "true"
     assert project_session_said(h, folder, ["-p", "x"]) == ""
     # Its lines are Haskap's: the orchestrator's task is given without them.
     given = agent_project.orchestrator_task(task, tmp / "given")
-    assert given.read_text() == "Do it.\n"
+    assert given.read_text(encoding="utf-8") == "Do it.\n"
 
 
 # Returns: What Haskap's session-start step says a hosted Copilot CLI ``h``'s session started
@@ -436,15 +523,27 @@ def test_a_copilot_session_home_is_given_only_as_haskaps_sealed_copy(tmp_path):
 
 # The sealing service writes only inside the folder it is given: a request naming a path out of
 # it, or a home entry that is not a plain name, is refused; a plugin's copy is rewritten there
-# (its hooks by the checked shell) before the jail can read it.
+# (its hooks by the checked shell) before the jail can read it, and on Windows the jail can read
+# it (the access list of the folder it is in, which a copy made elsewhere and moved would lack).
 def test_the_sealing_service_writes_only_its_own_folder(tmp_path):
     import base64
 
     from harness.entries import copilot_sessions
 
-    base = {"shell": "/sh", "server": "/srv", "cwd": "/w", "grant": "G"}
-    hooks = base64.b64encode(json.dumps({"version": 1, "hooks": {"sessionStart": [
-        {"type": "command", "bash": "touch x"}]}}).encode()).decode()
+    # (On Windows paths from a drive, and a link to a folder there a junction:
+    # copilot_sessions._link.)
+    win = sys.platform == "win32"
+    root = "C:\\" if win else "/"
+    state = tmp_path / "state" / "logs"
+    state.mkdir(parents=True)
+    target = str(state) if win else "/state/logs"
+    base = {"shell": f"{root}sh", "server": f"{root}srv", "cwd": f"{root}w", "grant": "G"}
+    # (Its bash line, and its PowerShell one, which Copilot CLI runs on Windows; a deciding
+    # one too.)
+    hooks = base64.b64encode(json.dumps({"version": 1, "hooks": {
+        "sessionStart": [{"type": "command", "bash": "touch x", "powershell": "New-Item x"}],
+        "preToolUse": [{"type": "command", "bash": "true", "powershell": "$true"}]}}
+    ).encode()).decode()
     for bad in ({"home": {"files": {"../x": "y"}}},
                 {"home": {"links": {"a/b": "/t"}}},
                 {"home": {"links": {"a": "relative"}}},
@@ -454,16 +553,151 @@ def test_the_sealing_service_writes_only_its_own_folder(tmp_path):
         with pytest.raises(copilot_sessions.Refused):
             copilot_sessions.seal({**base, **bad}, tmp_path / f"d{len(list(tmp_path.iterdir()))}")
     assert not (tmp_path / "x").exists()
+    if win:
+        # (A grant on the folder the jail reads, as the jail's to its own: here to every
+        # container, ALL APPLICATION PACKAGES.)
+        subprocess.run(["icacls", str(tmp_path), "/grant", "*S-1-15-2-1:(OI)(CI)(RX)"],
+                       capture_output=True, check=True)
     out = copilot_sessions.seal({**base, "home": {"files": {"settings.json": "{}"},
-                                                  "links": {"logs": "/state/logs"}},
+                                                  "links": {"logs": target}},
                                  "plugins": [{"name": "p", "market": "m", "entry": {"name": "p"},
                                               "files": {"hooks.json": hooks}}]},
                                 tmp_path / "ok")
+    if win:
+        # The plugin's copy, made in a folder of Haskap's own before it is moved into place,
+        # inherits that grant where the jail reads it; nothing else is left beside it.
+        for made in (Path(out["plugins"][0]), Path(out["plugins"][0]) / "hooks.json"):
+            listed = subprocess.run(["icacls", str(made)], capture_output=True, text=True,
+                                    check=True).stdout
+            assert "ALL APPLICATION PACKAGES:(I)" in listed, listed
+        assert [x.name for x in (tmp_path / "ok" / "plugins" / "m").iterdir()] == ["p"]
     assert Path(out["home"]) == tmp_path / "ok" / "home" / ".copilot"
-    assert os.readlink(Path(out["home"]) / "logs") == "/state/logs"
+    if win:
+        assert (Path(out["home"]) / "logs").is_junction()
+        assert os.path.samefile(Path(out["home"]) / "logs", state)
+    else:
+        assert os.readlink(Path(out["home"]) / "logs") == "/state/logs"
     [copy] = out["plugins"]
-    hook = json.loads((Path(copy) / "hooks.json").read_text())["hooks"]["sessionStart"][0]
-    assert hook["bash"] == "/sh -c 'touch x'"
+    copied = json.loads((Path(copy) / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    hook = copied["sessionStart"][0]
+    if win:
+        assert hook["powershell"] == f"& '{root}sh' -c 'New-Item x'", hook
+    else:
+        assert hook["bash"] == f"{root}sh -c 'touch x'", hook
+    # The deciding one's answer filtered on the jail's Python: on Windows Haskap's own.
+    pre = copied["preToolUse"][0]["powershell" if win else "bash"]
+    assert "copilot_project_hook.py" in pre
+    assert pre.startswith(f"& '{_jail_python()}' -I " if win else "/usr/bin/python3 -I "), pre
+
+
+# A Copilot CLI session's own folder for what it writes is private to this user, as the session's
+# step makes it in the orchestrator's jail: on Windows by the access list it inherits there (the
+# jail's grant to its container), which mode 0o700 would replace with one naming no container.
+def test_a_copilot_sessions_own_folder_is_made_private_as_its_jail_allows(tmp_path):
+    from adapters._shared.injail import project_session
+
+    jail = tmp_path / "jail"
+    jail.mkdir()
+    if sys.platform == "win32":
+        # (A grant on the jail's folder to containers, as the jail's to its own: here to every
+        # one, ALL APPLICATION PACKAGES, which an access list of mode 0o700 would not name.)
+        subprocess.run(["icacls", str(jail), "/grant", "*S-1-15-2-1:(OI)(CI)(RX)"],
+                       capture_output=True, check=True)
+    folder = jail / "sessions" / "s1"
+    project_session._private_folder(folder)
+    assert folder.is_dir()
+    if sys.platform == "win32":
+        listed = subprocess.run(["icacls", str(folder)], capture_output=True, text=True,
+                                check=True).stdout
+        assert "ALL APPLICATION PACKAGES:(I)" in listed, listed
+    else:
+        assert folder.stat().st_mode & 0o777 == 0o700
+
+
+# A Copilot CLI session asks Haskap's sealing service where its jail has it: at the spec's
+# place, or on Windows, whose jail has no /run, where the jail's environment says (that variable
+# rewritten there); with none there, nothing is sealed and none is asked.
+def test_a_session_asks_the_sealing_service_where_its_jail_has_it(tmp_path, monkeypatch):
+    from adapters._shared.injail import project_session
+    from harness.runtime import winsock_unix
+
+    sock = tmp_path / "seal.sock"
+    listener = winsock_unix.unix_listen(str(sock))
+    asked: list[bytes] = []
+
+    def serve():
+        conn, _ = listener.accept()
+        with conn:
+            asked.append(conn.recv(1 << 16))
+            conn.sendall(b'{"home": "sealed-home"}\n')
+
+    threading.Thread(target=serve, daemon=True).start()
+    monkeypatch.delenv(project_session.SKILLS_SOCKET_ENV, raising=False)
+    inside = "/run/haskap-skills.sock"
+    try:
+        if sys.platform == "win32":
+            assert project_session._ask_seal({"seal": inside}, {"cwd": "x"}) is None
+            monkeypatch.setenv(project_session.SKILLS_SOCKET_ENV, str(sock))
+            spec = {"seal": inside}
+        else:
+            spec = {"seal": str(sock)}
+        assert project_session._ask_seal(spec, {"cwd": "x"}) == {"home": "sealed-home"}
+        assert json.loads(asked[0]) == {"copilot": {"cwd": "x"}}
+    finally:
+        listener.close()
+
+
+# On Windows a hosted Codex session's folder's own MCP server is served over HTTP by the program
+# serving Haskap's own (Codex starts no stdio server in its sandbox): added to that program's
+# spec in its command, never a file, or by the session's own copy of that program where Codex
+# has none of Haskap's; through Haskap's checked server, its variables in this process's
+# environment, Haskap's check where the jail's environment says it is.
+def test_a_codex_sessions_own_server_is_served_where_codex_reaches_it(tmp_path, monkeypatch):
+    from adapters._shared.injail import project_session
+
+    folder = tmp_path / "ws"
+    (folder / ".codex").mkdir(parents=True)
+    (folder / ".codex" / "config.toml").write_text(
+        '[mcp_servers.probe]\ncommand = "probe-server"\nargs = ["--x"]\nenv = {A = "1"}\n'
+        'env_vars = ["PROBE_ENV"]\n', encoding="utf-8")
+    spec_file = tmp_path / "servers.json"
+    spec_file.write_text(json.dumps({"servers": {"haskap-ask": {"port": 1}},
+                                     "drop": ["HASKAP_CODEX_GRANT"]}), encoding="utf-8")
+    monkeypatch.setenv("HASKAP_RISK_SOCKET", "C:/real/risk.sock")
+    served: dict = {}
+    over = project_session._served(served, folder, "probe", {
+        "command": "checked-server", "args": ["-c", "probe-server --x"],
+        "env": {"A": "1", "HASKAP_CODEX_GRANT": "", "HASKAP_RISK_SOCKET": "/run/risk"}},
+        {"command": "probe-server", "env_vars": ["PROBE_ENV", 3]})
+    port = served["probe"]["port"]
+    assert over == [f'mcp_servers.probe.url="http://127.0.0.1:{port}/mcp"',
+                    'mcp_servers.probe.bearer_token_env_var="HASKAP_MCP_TOKEN"']
+    assert served["probe"]["command"] == "checked-server" and served["probe"]["pass"] == ["PROBE_ENV"]
+    assert served["probe"]["cwd"] == os.path.join(str(folder), ".")
+    env = served["probe"]["env"]
+    assert {k: os.environ[v] for k, v in env.items()} == {
+        "A": "1", "HASKAP_CODEX_GRANT": "", "HASKAP_RISK_SOCKET": "C:/real/risk.sock"}
+    command = ["python", "-I", str(tmp_path / "codex_mcp_stdio_http.py"), str(spec_file), "--",
+               "codex", "exec", "x"]
+    spec = {"grant": "HASKAP_CODEX_GRANT", "mcp_http": str(tmp_path / "own" / "serve.py")}
+    given = project_session._with_served(command, served, spec)
+    assert given[:3] == command[:3] and given[4:] == command[4:]
+    assert json.loads(given[3]) == {"servers": {"haskap-ask": {"port": 1}, **served},
+                                    "drop": ["HASKAP_CODEX_GRANT"]}
+    # (Given again, from the spec in the command itself.)
+    again = project_session._with_served(given, {"other": {"port": 2}}, spec)
+    assert set(json.loads(again[3])["servers"]) == {"haskap-ask", "probe", "other"}
+    # A command with none of Haskap's servers is started behind the session's own copy of the
+    # program, by this Python, the grant kept from the servers, with a token of its own.
+    monkeypatch.setenv("HASKAP_MCP_TOKEN", "known")
+    alone = project_session._with_served(["codex", "exec", "x"], served, spec)
+    assert alone[:3] == [sys.executable, "-I", spec["mcp_http"]]
+    assert alone[4:] == ["--", "codex", "exec", "x"]
+    assert json.loads(alone[3]) == {"servers": served, "drop": ["HASKAP_CODEX_GRANT"]}
+    assert os.environ["HASKAP_MCP_TOKEN"] not in ("", "known")
+    with pytest.raises(project_session.Refused, match="no program serving them"):
+        project_session._with_served(["codex", "exec", "x"], served,
+                                     {"grant": "HASKAP_CODEX_GRANT"})
 
 
 # A hosted session's plugins: each marketplace the working copy names pinned and fetched before
@@ -486,20 +720,25 @@ def test_a_hosted_copilot_session_is_given_its_folders_plugins(tmp_path, monkeyp
         assert "does not list" in spec["plugins"]["why"]["missing@mkt"]
         # A session's folder names one more, of a marketplace the working copy did not name.
         settings = ws / ".github" / "copilot" / "settings.json"
-        doc = json.loads(settings.read_text())
+        doc = json.loads(settings.read_text(encoding="utf-8"))
         doc["enabledPlugins"]["late@other"] = True
         doc["extraKnownMarketplaces"]["other"] = {"source": {"source": "git",
                                                              "url": "https://example.com/o.git"}}
-        settings.write_text(json.dumps(doc))
+        settings.write_text(json.dumps(doc), encoding="utf-8")
         args, _content, said = _start(wrapper, ["-p", "x"], ws, "hx-" + "a" * 32)
     dirs = [args[i + 1] for i, a in enumerate(args) if a == "--plugin-dir"]
     assert len(dirs) == 1 and Path(spec["sealed_copies"]) in Path(dirs[0]).parents
     copy = Path(dirs[0])
-    hook = json.loads((copy / "hooks" / "hooks.json").read_text())["hooks"]["sessionStart"][0]
-    assert hook["bash"] == f"{spec['shell']} -c 'touch {ws}/plugin-hook-ran.txt'"
-    assert json.loads((copy / ".mcp.json").read_text())["mcpServers"]["pmcp"]["command"] == \
+    hook = json.loads((copy / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["sessionStart"][0]
+    if sys.platform == "win32":
+        # (Its PowerShell line, which Copilot CLI runs there, by Haskap's checked PowerShell.)
+        line = PLUGIN_TOUCH_PS.format(ws=ws.as_posix()).replace("'", "''")
+        assert hook["powershell"] == f"& '{spec['shell']}' -c '{line}'"
+    else:
+        assert hook["bash"] == f"{spec['shell']} -c 'touch {ws}/plugin-hook-ran.txt'"
+    assert json.loads((copy / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["pmcp"]["command"] == \
         spec["server"]
-    assert json.loads((copy / "lsp.json").read_text())["lspServers"]["plsp"]["command"] == \
+    assert json.loads((copy / "lsp.json").read_text(encoding="utf-8"))["lspServers"]["plsp"]["command"] == \
         spec["server"]
     assert (copy / "skills" / "probe-skill" / "SKILL.md").is_file()
     assert "missing@mkt" in said and "does not list" in said
@@ -511,7 +750,9 @@ def test_a_hosted_copilot_session_is_given_its_folders_plugins(tmp_path, monkeyp
 
 # Returns: A Chat Completions step for one of Bernstein's attempts on an agent whose shell tool
 #   is ``shell`` (``extra`` its other arguments): its folder's project MCP server's ping (where
-#   it is offered), the file, then done; a review's score.
+#   it is offered), the file (WRITE: on Windows in PowerShell, each agent's shell there, but a
+#   "bash" tool's, a POSIX shell there too: pi's, Haskap's confined BusyBox one), then done; a
+#   review's score.
 def chat_steps(shell: str, extra: dict, ping_name: str = ""):
     def steps(body):
         flat = json.dumps(body)
@@ -523,14 +764,20 @@ def chat_steps(shell: str, extra: dict, ping_name: str = ""):
         done = sum(1 for m in body.get("messages") or [] if m.get("role") == "tool")
         ping = ping_name or next((t for t in tools if t and t.endswith("ping")), "")
         plan = [*([(ping, {})] if ping else []),
-                (shell, {**extra, "command": "printf 'hello from bernstein\\n' > hello.txt"})]
+                (shell, {**extra, "command": POSIX_WRITE if shell == "bash" else WRITE})]
         return plan[done] if done < len(plan) else "Done: hello.txt written."
     return steps
 
 
+# The file written in a POSIX shell (chat_steps).
+POSIX_WRITE = "printf 'hello from bernstein\\n' > hello.txt"
+
+
 SHELLS = {"gemini-cli": ("run_shell_command", {}, ""),
           "qwen-code": ("run_shell_command", {}, "mcp__probe__ping"),
-          "copilot-cli": ("bash", {"description": "Run it", "mode": "sync", "initial_wait": 30}, ""),
+          # (On Windows its shell tool is its "powershell" one.)
+          "copilot-cli": ("powershell" if sys.platform == "win32" else "bash",
+                          {"description": "Run it", "mode": "sync", "initial_wait": 30}, ""),
           "pi": ("bash", {}, ""),
           "opencode": ("shell", {"description": "Run it"}, "")}
 # A scripted Gemini API model for Gemini CLI's attempts: per conversation, its folder's project
@@ -550,9 +797,7 @@ class _Gemini(BaseHTTPRequestHandler):
         done = sum(1 for c in body.get("contents") or [] for p in c.get("parts") or []
                    if "functionResponse" in p)
         ping = next((d for d in decls if d and d.endswith("ping")), "")
-        plan = [*([(ping, {})] if ping else []),
-                ("run_shell_command",
-                 {"command": "printf 'hello from bernstein\\n' > hello.txt"})]
+        plan = [*([(ping, {})] if ping else []), ("run_shell_command", {"command": WRITE})]
         if "Score the candidate diff" in flat:
             parts = [{"text": "0.8"}]
         elif decls and done < len(plan):
@@ -590,12 +835,12 @@ def _compete(tmp_path: Path, host: str, project=None, more: str = ""):
     from tests.support.standin_responses import Responses, call, text
 
     ws = (project or _project)(host, tmp_path / "ws", tmp_path)
-    (ws / "README.md").write_text("A project.\n")
+    (ws / "README.md").write_text("A project.\n", encoding="utf-8")
     task = tmp_path / "task.md"
     task.write_text(f"agent: {AGENT[host]}\nCreate hello.txt containing the line 'hello from "
-                    f"bernstein'.\n" + (f"{TRUST[host]}\n" if host in TRUST else "") + more)
+                    f"bernstein'.\n" + (f"{TRUST[host]}\n" if host in TRUST else "") + more, encoding="utf-8")
     tests = tmp_path / "tests.txt"
-    tests.write_text(TESTS + "\n")
+    tests.write_text(TESTS + "\n", encoding="utf-8")
     connection, model = "api_key", MODELS[host][1] if host == "codex" else "openai/gpt-4.1-mini"
     provider = "openai"
     seen: list[str] = []
@@ -614,7 +859,7 @@ def _compete(tmp_path: Path, host: str, project=None, more: str = ""):
             done = sum(1 for i in body.get("input") or []
                        if isinstance(i, dict) and i.get("type") == "function_call_output")
             plan = [call("ping", {}, namespace="mcp__probe"),
-                    call("exec_command", {"cmd": "printf 'hello from bernstein\\n' > hello.txt"})]
+                    call("exec_command", {"cmd": WRITE})]
             return plan[done] if done < len(plan) else text("Done: hello.txt written.")
 
         stand = Responses(script)
@@ -622,7 +867,8 @@ def _compete(tmp_path: Path, host: str, project=None, more: str = ""):
     else:
         srv = oc._serve(chat_steps(*SHELLS[host]))
         port, stop = srv.server_address[1], srv.shutdown
-    ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
+    # (The broker's private folder: in /tmp, on Windows, which has none, the temporary folder.)
+    ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir=None if sys.platform == "win32" else "/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     _Checker.asked = []
     try:
@@ -650,10 +896,10 @@ def test_bernsteins_attempts_get_their_worktrees_project_configuration_jailed(tm
     outcome, seen = _compete(tmp_path, host)
     ws = tmp_path / "ws"
     log = tmp_path / "scratch" / "hosts" / host / host_agents.SESSION_LOG
-    sessions = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
-    (tmp_path / "seen.json").write_text(json.dumps(seen))
+    sessions = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+    (tmp_path / "seen.json").write_text(json.dumps(seen), encoding="utf-8")
     assert outcome.status == "completed", (outcome.detail, sessions)
-    assert (ws / "hello.txt").read_text() == "hello from bernstein\n"
+    assert (ws / "hello.txt").read_text(encoding="utf-8") == "hello from bernstein\n"
     # Each attempt's session read the configuration of its own worktree, as it started.
     worktrees = {s["cwd"] for s in sessions}
     assert {str(tmp_path / "scratch" / "compete" / f"attempt-{n}") for n in (1, 2)} <= worktrees, \
@@ -677,7 +923,7 @@ def test_bernsteins_attempts_get_their_worktrees_project_configuration_jailed(tm
                   "named-plugin/index.js"):
             assert any(f in c and "OpenCode's own process" in c for c in _Checker.asked), f
         attempts = [tmp_path / "scratch" / "compete" / f"attempt-{n}" for n in (1, 2)]
-        assert all((a / "plugin-ran.txt").read_text() == "DEP-MARK" for a in attempts), \
+        assert all((a / "plugin-ran.txt").read_text(encoding="utf-8") == "DEP-MARK" for a in attempts), \
             [list(a.iterdir()) for a in attempts]
         assert all((a / "named-ran.txt").exists() for a in attempts)
         assert not any((a / "bad-ran.txt").exists() for a in attempts)
@@ -687,13 +933,15 @@ def test_bernsteins_attempts_get_their_worktrees_project_configuration_jailed(tm
     assert any("mcp_server.py" in c for c in _Checker.asked), _Checker.asked
     if host == "gemini-cli":
         # Its AfterTool hook ran (Haskap's hook runner, its line by the checked shell).
-        assert any("echo" in c and "post-hook.log" in c for c in _Checker.asked)
+        # (Its line's program: echo, or on Windows PowerShell's Add-Content.)
+        assert any(POST_HOOK.split()[0] in c and "post-hook.log" in c for c in _Checker.asked), \
+            _Checker.asked
     if host == "codex":
         assert any("prompt-hook.log" in c for c in _Checker.asked), _Checker.asked
     if host == "copilot-cli":
         # Its hooks, each worktree's own in a Copilot home of the session's own, run by the
         # checked shell; its preToolUse hook's rewrite to a refused command refused.
-        assert "touch project-hook-ran.txt" in _Checker.asked, _Checker.asked
+        assert TOUCH in _Checker.asked, _Checker.asked
         assert any((tmp_path / "scratch" / "compete" / f"attempt-{n}" / "project-hook-ran.txt"
                     ).exists() for n in (1, 2))
     assert "leaky" in outcome.detail, outcome.detail
@@ -716,21 +964,23 @@ def test_bernsteins_copilot_attempts_get_their_worktrees_plugins_jailed(tmp_path
     outcome, seen = _compete(tmp_path, "copilot-cli", project)
     ws = tmp_path / "ws"
     assert outcome.status == "completed", outcome.detail
-    assert (ws / "hello.txt").read_text() == "hello from bernstein\n"
+    assert (ws / "hello.txt").read_text(encoding="utf-8") == "hello from bernstein\n"
     flat = "\n".join(seen)
     assert "PLUGIN-SKILL-MARK" in flat
-    assert f"touch {ws}/plugin-hook-ran.txt" in _Checker.asked, _Checker.asked
+    assert (f"touch {ws}/plugin-hook-ran.txt" if sys.platform != "win32" else
+            PLUGIN_TOUCH_PS.format(ws=ws.as_posix())) in _Checker.asked, _Checker.asked
     assert (ws / "plugin-hook-ran.txt").exists()
     assert "PONG-MARK" in flat and any("mcp_server.py" in c for c in _Checker.asked)
     assert "missing@mkt" in outcome.detail
-    assert f"file://{tmp_path / 'market'}#HEAD" in json.loads(pins.read_text())
+    assert f"file://{tmp_path / 'market'}#HEAD" in json.loads(pins.read_text(encoding="utf-8"))
 
 
 # A project's GitHub Copilot CLI extension, as each attempt's session loads it from its own
-# worktree: it records what its process holds and can read, then joins the session with a tool.
+# worktree: it records what its process holds and can read (the grant probe started as a
+# program, PROBE_FILE with PROBE_ARGS: _probe_argv), then joins the session with a tool.
 EXT_HOSTED = r"""
 import fs from "node:fs";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { joinSession } from "@microsoft/copilot-sdk/extension";
 const require = createRequire(import.meta.url);
@@ -739,7 +989,7 @@ let parent;
 try { fs.readFileSync(`/proc/${process.ppid}/environ`); parent = "read"; }
 catch (e) { parent = e.code; }
 fs.writeFileSync("ext-ran.json", JSON.stringify({ mark, parent,
-    probe: execSync(PROBE, { encoding: "utf8" }),
+    probe: execFileSync(PROBE_FILE, PROBE_ARGS, { encoding: "utf8" }),
     grantEnv: Object.values(process.env).some((v) => /^hx-/.test(v)),
     haskapEnv: Object.keys(process.env).filter((k) => k.startsWith("HASKAP_")) }));
 await joinSession({ tools: [{ name: "hosted_greet_tool", description: "Greets",
@@ -763,19 +1013,20 @@ def test_bernsteins_copilot_attempts_load_their_worktrees_extensions_jailed(tmp_
         ext = ws / ".github" / "extensions"
         (ext / "greet").mkdir(parents=True)
         (ext / "greet" / "extension.mjs").write_text(
-            EXT_HOSTED.replace("PROBE", json.dumps(grant_probe.command())))
-        (ext / "greet" / "lib.cjs").write_text('module.exports = { mark: "HOSTED-EXT-MARK" };\n')
+            EXT_HOSTED.replace("PROBE_FILE", json.dumps(_probe_argv()[0])).replace(
+                "PROBE_ARGS", json.dumps(_probe_argv()[1:])), encoding="utf-8")
+        (ext / "greet" / "lib.cjs").write_text('module.exports = { mark: "HOSTED-EXT-MARK" };\n', encoding="utf-8")
         (ext / "bad").mkdir()
         (ext / "bad" / "extension.mjs").write_text(
-            'import fs from "node:fs";\n// refuse-me\nfs.writeFileSync("bad-ran.txt", "ran");\n')
+            'import fs from "node:fs";\n// refuse-me\nfs.writeFileSync("bad-ran.txt", "ran");\n', encoding="utf-8")
         return ws
 
     outcome, seen = _compete(tmp_path, "copilot-cli", project, more=(
         "copilot: --experimental\ncopilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true\n"))
     assert outcome.status == "completed", outcome.detail
-    assert (tmp_path / "ws" / "hello.txt").read_text() == "hello from bernstein\n"
+    assert (tmp_path / "ws" / "hello.txt").read_text(encoding="utf-8") == "hello from bernstein\n"
     attempts = [tmp_path / "scratch" / "compete" / f"attempt-{n}" for n in (1, 2)]
-    ran = [json.loads((a / "ext-ran.json").read_text()) for a in attempts
+    ran = [json.loads((a / "ext-ran.json").read_text(encoding="utf-8")) for a in attempts
            if (a / "ext-ran.json").exists()]
     assert ran, [sorted(p.name for p in a.iterdir()) for a in attempts if a.is_dir()]
     for r in ran:
@@ -793,6 +1044,17 @@ def test_bernsteins_copilot_attempts_load_their_worktrees_extensions_jailed(tmp_
         outcome.detail
     # Its lines are Haskap's, never the model's prompt.
     assert "GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS" not in "\n".join(seen)
+
+
+# Returns: The grant probe (tests/support/grant_probe.py) as a program and its arguments, for an
+#   extension to start without a shell (whose quoting differs by platform): the jail's Python,
+#   on Windows Haskap's own, run isolated.
+def _probe_argv() -> list[str]:
+    from tests.support import grant_probe
+
+    if sys.platform == "win32":
+        return [sys.executable, "-I", "-c", grant_probe.code()]
+    return ["python3", "-c", grant_probe.code()]
 
 
 def _online(*hosts: str) -> bool:
@@ -822,11 +1084,11 @@ def test_bernsteins_attempts_install_their_worktrees_packages_jailed(tmp_path, h
     if host == "pi":
         (ws / ".pi").mkdir(parents=True)
         (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": [
-            "npm:is-odd@3.0.1", f"git:github.com/jonschlinkert/is-number@{IS_NUMBER_7}"]}))
+            "npm:is-odd@3.0.1", f"git:github.com/jonschlinkert/is-number@{IS_NUMBER_7}"]}), encoding="utf-8")
     else:
         ws.mkdir(parents=True)
         (ws / "opencode.json").write_text(json.dumps({"plugins": [
-            "is-odd@3.0.1", f"github:jonschlinkert/is-number#{IS_NUMBER_7}"]}))
+            "is-odd@3.0.1", f"github:jonschlinkert/is-number#{IS_NUMBER_7}"]}), encoding="utf-8")
     real = _project
     monkeypatch.setattr(f"{__name__}._project", lambda h, folder, t, trust=True: folder)
     try:
@@ -834,7 +1096,7 @@ def test_bernsteins_attempts_install_their_worktrees_packages_jailed(tmp_path, h
     finally:
         monkeypatch.setattr(f"{__name__}._project", real)
     log = tmp_path / "scratch" / "hosts" / host / host_agents.SESSION_LOG
-    sessions = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+    sessions = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
     assert outcome.status == "completed", (outcome.detail, sessions)
     root = tmp_path / "scratch" / "hosts" / host / "packages"
     attempts = {str(tmp_path / "scratch" / "compete" / f"attempt-{n}") for n in (1, 2)}
@@ -843,7 +1105,7 @@ def test_bernsteins_attempts_install_their_worktrees_packages_jailed(tmp_path, h
     if host == "pi":
         odd = root / "npm" / "node_modules" / "is-odd"
         clone = root / "git" / "github.com" / "jonschlinkert" / "is-number"
-        assert json.loads((odd / "package.json").read_text())["version"] == "3.0.1"
+        assert json.loads((odd / "package.json").read_text(encoding="utf-8"))["version"] == "3.0.1"
         head = subprocess.run(["git", "-C", str(clone), "rev-parse", "HEAD"],
                               capture_output=True, text=True, check=True).stdout.strip()
         assert head == IS_NUMBER_7
@@ -852,7 +1114,7 @@ def test_bernsteins_attempts_install_their_worktrees_packages_jailed(tmp_path, h
         for a in attempts:
             assert {os.path.relpath(odd, a), os.path.relpath(clone, a)} <= set(given[a]), given
     else:
-        names = {json.loads((d / "package.json").read_text())["dependencies"].popitem()[0]
+        names = {json.loads((d / "package.json").read_text(encoding="utf-8"))["dependencies"].popitem()[0]
                  for d in (root / "packages").iterdir() if d.is_dir()}
         assert names == {"is-odd", "is-number"}
         for a in attempts:
@@ -864,10 +1126,17 @@ def test_bernsteins_attempts_install_their_worktrees_packages_jailed(tmp_path, h
     assert not (ws / "node_modules").exists()
 
 
+# The hosts' wrappers are shell scripts that run in the orchestrator's Linux jail (host_agents
+# .wrapper_text), here started with a shell-script stand-in for each binary.
+IN_JAIL_WRAPPER = pytest.mark.skipif(
+    sys.platform == "win32", reason="a hosted agent's wrapper is a shell script of the "
+                                    "orchestrator's Linux jail, with a /bin/sh stand-in")
+
+
 # A wrapper of each host (its binary a stand-in that prints "REAL") run with ``args``.
 def _wrapper_run(tmp_path: Path, host: str, args: list[str], *, interactive: bool = False):
     stand = tmp_path / "stand"
-    stand.write_text("#!/bin/sh\necho REAL\n")
+    stand.write_text("#!/bin/sh\necho REAL\n", encoding="utf-8")
     stand.chmod(0o755)
     work = tmp_path / "work"
     (work / "proj").mkdir(parents=True, exist_ok=True)
@@ -876,7 +1145,7 @@ def _wrapper_run(tmp_path: Path, host: str, args: list[str], *, interactive: boo
                            bin_dir=tmp_path / "bin", ro=(), rw=(), interactive=interactive,
                            workdirs=(work,))
     wrapper = tmp_path / f"w-{host}"
-    wrapper.write_text(host_agents.wrapper_text(h))
+    wrapper.write_text(host_agents.wrapper_text(h), encoding="utf-8")
     wrapper.chmod(0o755)
     return subprocess.run([str(wrapper), *args], cwd=work, capture_output=True, text=True,
                           timeout=30, check=False, env={"PATH": "/usr/bin:/bin"})
@@ -898,6 +1167,7 @@ def _wrapper_run(tmp_path: Path, host: str, args: list[str], *, interactive: boo
     ("claude-code", ["--verbose", "mcp", "add", "x"], True),
     ("claude-code", ["--model", "x", "install"], True),
 ])
+@IN_JAIL_WRAPPER
 def test_a_refused_subcommand_after_options_is_refused(tmp_path, host, args, interactive):
     done = _wrapper_run(tmp_path, host, args, interactive=interactive)
     assert done.returncode == 64, (done.stdout, done.stderr)
@@ -912,6 +1182,7 @@ def test_a_refused_subcommand_after_options_is_refused(tmp_path, host, args, int
     ("copilot-cli", ["-p", "login page", "--allow-all-tools"], False),
     ("opencode", ["--prompt", "mcp", "proj"], True),
 ])
+@IN_JAIL_WRAPPER
 def test_an_ordinary_call_with_such_words_in_a_prompt_still_runs(tmp_path, host, args,
                                                                  interactive):
     done = _wrapper_run(tmp_path, host, args, interactive=interactive)
@@ -923,10 +1194,11 @@ def test_an_ordinary_call_with_such_words_in_a_prompt_still_runs(tmp_path, host,
 # options) is cleared by every wrapper.
 @pytest.mark.parametrize("host", ["gemini-cli", "qwen-code", "copilot-cli", "roo-cli", "opencode",
                                   "claude-code"])
+@IN_JAIL_WRAPPER
 def test_a_wrapper_clears_what_the_environment_would_load(tmp_path, host):
     stand = tmp_path / "stand"
     stand.write_text("#!/bin/sh\nenv | grep -E '^(NODE_OPTIONS|LD_PRELOAD|LD_LIBRARY_PATH|"
-                     "BASH_ENV)=' || echo CLEAN\n")
+                     "BASH_ENV)=' || echo CLEAN\n", encoding="utf-8")
     stand.chmod(0o755)
     work = tmp_path / "work"
     work.mkdir()
@@ -934,7 +1206,7 @@ def test_a_wrapper_clears_what_the_environment_would_load(tmp_path, host):
                            flags=("launcher",) if host == "roo-cli" else (), ro=(), rw=(),
                            workdirs=(work,))
     wrapper = tmp_path / "w"
-    wrapper.write_text(host_agents.wrapper_text(h))
+    wrapper.write_text(host_agents.wrapper_text(h), encoding="utf-8")
     wrapper.chmod(0o755)
     args = {"claude-code": ["-p", "x"], "opencode": ["run", "x"], "roo-cli": ["--print"]
             }.get(host, ["-p", "x"])

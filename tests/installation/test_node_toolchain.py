@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+import os
+import sys
+
 # ------------------------------------------------------------------ the toolchain
 
 # Checks that a Node folder counts as installed only with a marker holding the
@@ -16,12 +19,13 @@ def test_only_the_declared_and_checked_node_counts_as_installed(tmp_path, monkey
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     assert toolchains.node() is None
     home = toolchains.node_home()
-    (home / "bin").mkdir(parents=True)
-    (home / "bin" / "node").write_text("")
+    # bin/node, or node.exe at the top on Windows.
+    (home / toolchains.NODE_PROGRAM).parent.mkdir(parents=True, exist_ok=True)
+    (home / toolchains.NODE_PROGRAM).write_text("", encoding="utf-8")
     assert toolchains.node() is None, "no checked marker"
-    (home / ".haskap-sha256").write_text("0" * 64)
+    (home / ".haskap-sha256").write_text("0" * 64, encoding="utf-8")
     assert toolchains.node() is None, "a marker for other bytes"
-    (home / ".haskap-sha256").write_text(toolchains.declared()["node"]["sha256"])
+    (home / ".haskap-sha256").write_text(toolchains.declared()["node"]["sha256"], encoding="utf-8")
     assert toolchains.node()["version"] == toolchains.declared()["node"]["version"]
 
 
@@ -33,10 +37,12 @@ def test_a_uv_found_on_the_hosts_path_is_used_by_its_own_path(tmp_path, monkeypa
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     host_bin = tmp_path / "host-bin"
     host_bin.mkdir()
-    (host_bin / "uv").write_text("#!/bin/sh\n")
-    (host_bin / "uv").chmod(0o755)
-    (host_bin / "python3").write_text("#!/bin/sh\n")
-    (host_bin / "python3").chmod(0o755)
-    monkeypatch.setenv("PATH", f"/usr/bin:/bin:{host_bin}")
+    # Windows finds a program on PATH by its extension (PATHEXT).
+    exe = ".exe" if sys.platform == "win32" else ""
+    (host_bin / f"uv{exe}").write_text("#!/bin/sh\n", encoding="utf-8")
+    (host_bin / f"uv{exe}").chmod(0o755)
+    (host_bin / f"python3{exe}").write_text("#!/bin/sh\n", encoding="utf-8")
+    (host_bin / f"python3{exe}").chmod(0o755)
+    monkeypatch.setenv("PATH", os.pathsep.join(["/usr/bin", "/bin", str(host_bin)]))
     assert toolchains.pinned_uv() is None
-    assert toolchains.uv() == host_bin / "uv"
+    assert toolchains.uv() == host_bin / f"uv{exe}"

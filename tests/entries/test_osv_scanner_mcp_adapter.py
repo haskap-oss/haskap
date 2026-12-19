@@ -107,7 +107,7 @@ def test_its_tools_are_exactly_those_upstream_registers():
     assert srv.command == "osv-scanner" and srv.args == ("experimental-mcp",)
     assert srv.tools == TOOLS and srv.code_tools == {} and srv.env == {}
     # cmd/osv-scanner/mcp/command.go: each mcp.AddTool's Name.
-    go = (e.source_dir / "cmd" / "osv-scanner" / "mcp" / "command.go").read_text()
+    go = (e.source_dir / "cmd" / "osv-scanner" / "mcp" / "command.go").read_text(encoding="utf-8")
     registered = re.findall(r'mcp\.AddTool\(s, &mcp\.Tool\{\s*Name:\s*"([a-z_]+)"', go)
     assert tuple(registered) == TOOLS
     # It speaks stdio unless --sse is given, and no --sse is given (it opens no port).
@@ -147,7 +147,7 @@ def test_its_server_is_the_installed_binary_over_stdio(tmp_path, monkeypatch):
 def test_its_brief_says_how_to_scan_and_where_the_report_goes(tmp_path):
     text = packs.brief(_entry(), tmp_path / "out")
     assert "<!--" not in text and "{outputs}" not in text
-    for said in (*TOOLS, "recursive", "absolute", f"{tmp_path}/out/vulnerabilities.md",
+    for said in (*TOOLS, "recursive", "absolute", f"{(tmp_path / 'out').as_posix()}/vulnerabilities.md",
                  "osv-scanner.toml", "Go call analysis", "osv.dev"):
         assert said in text, said
     assert text.rstrip().endswith("## The task")
@@ -169,7 +169,7 @@ def test_claude_code_is_given_the_server_and_only_its_tools(tmp_path, monkeypatc
                                settings, "HOOK")
     assert args[:2] == ["--mcp-config", str(tmp_path / "pack-mcp.json")]
     assert args[2:] == [f"mcp__osv__{t}" for t in TOOLS]
-    config = json.loads((tmp_path / "pack-mcp.json").read_text())["mcpServers"]
+    config = json.loads((tmp_path / "pack-mcp.json").read_text(encoding="utf-8"))["mcpServers"]
     assert list(config) == ["osv"]
     assert config["osv"]["type"] == "stdio" and config["osv"]["command"] == str(
         inst / "osv-scanner") and config["osv"]["args"] == ["experimental-mcp"]
@@ -182,7 +182,7 @@ def test_codex_is_given_the_server_with_its_way_out_and_only_its_tools(tmp_path,
     mod = _runner("codex")
     over, hooks, code = mod._mcp(SimpleNamespace(pack="osv-scanner", workspace=tmp_path,
                                                  web_grant="", ask_grant=""), "HOOK")
-    assert f'mcp_servers.osv.command="{inst / "osv-scanner"}"' in over
+    assert f'mcp_servers.osv.command={json.dumps(str(inst / "osv-scanner"))}' in over
     assert 'mcp_servers.osv.args=["experimental-mcp"]' in over
     enabled = next(s for s in over if s.startswith("mcp_servers.osv.enabled_tools="))
     assert enabled == "mcp_servers.osv.enabled_tools=[" + ", ".join(
@@ -232,7 +232,7 @@ def test_a_run_gives_its_hosts_way_out_osv_scanners_hosts(tmp_path, monkeypatch,
     monkeypatch.setattr(entry_run, "_way_out", way_out)
     monkeypatch.setattr(entry_run, "_model_grant", lambda *a, **k: ("hx-t", "grant-t"))
     task = tmp_path / "task.md"
-    task.write_text("Which of my dependencies' vulnerabilities should I fix first?\n")
+    task.write_text("Which of my dependencies' vulnerabilities should I fix first?\n", encoding="utf-8")
     plan = LaunchPlan(argv=("/bin/true",), env={}, chdir=tmp_path)
     with pytest.raises(Stop):
         entry_run.run_entry(
@@ -253,6 +253,50 @@ def _jail_ready() -> bool:
 
     e = registry.get("osv-scanner")
     return e is not None and install.installed(e) is not None and _bwrap_works()
+
+
+# The pinned server itself (this computer's build: osv-scanner.exe on Windows), confined with no
+# network (harness.runtime.confine: an AppContainer on Windows) as its host's jail starts it
+# over stdio: OSV-Scanner's own handshake and exactly its three tools.
+@pytest.mark.skipif(not _jail_ready(), reason="OSV-Scanner is not installed, or no sandbox")
+def test_its_pinned_server_answers_over_stdio_confined_offline(tmp_path):
+    from harness.runtime import confine
+
+    root = install.installed(_entry()).resolve()
+    m = _entry().manifest
+    program = root / m.install.programs.get(install.platform_key(), m.install.program)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "capabilities": {},
+                "clientInfo": {"name": "test", "version": "0"}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}]
+    proc = subprocess.Popen(confine.command([str(program), "experimental-mcp"], [ws],
+                                            readable=[root]),
+                            cwd=ws, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8")
+    answers: dict = {}
+    try:
+        for msg in msgs:
+            proc.stdin.write(json.dumps(msg) + "\n")
+            proc.stdin.flush()
+            want = msg.get("id")
+            while want is not None and want not in answers:
+                line = proc.stdout.readline()
+                assert line, proc.stderr.read()[-2000:]
+                got = json.loads(line)
+                answers[got.get("id")] = got
+    finally:
+        proc.stdin.close()
+        try:
+            proc.wait(60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+    assert answers[1]["result"]["serverInfo"] == {"name": "OSV-Scanner", "version": "2.7.0"}
+    assert {t["name"]: set(t["inputSchema"].get("properties") or {})
+            for t in answers[2]["result"]["tools"]} == TOOL_ARGS
 
 
 # An MCP client, run in the host's jail as its host runs the server: the handshake, its tools,
@@ -306,11 +350,11 @@ def _jailed(tmp_path: Path, monkeypatch, resolve=None, env: dict | None = None,
     run = tmp_path / "run"
     ws = run / "ws"
     ws.mkdir(parents=True)
-    (ws / "Cargo.lock").write_text(CARGO_LOCK)
+    (ws / "Cargo.lock").write_text(CARGO_LOCK, encoding="utf-8")
     for name, data in (files or {}).items():
         (ws / name).parent.mkdir(parents=True, exist_ok=True)
         (ws / name).write_bytes(data)
-    (ws / "client.py").write_text(CLIENT)
+    (ws / "client.py").write_text(CLIENT, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir="/tmp"))
     gates = []
     real_gate = way_out.HostsGate

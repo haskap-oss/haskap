@@ -56,7 +56,7 @@ def test_the_row_has_every_field_roos_model_list_requires():
     from pathlib import Path
 
     src = (Path(__file__).resolve().parents[2] / "catalog_upstream" / "roo-cli" / "packages" /
-           "types" / "src" / "providers" / "roo.ts").read_text()
+           "types" / "src" / "providers" / "roo.ts").read_text(encoding="utf-8")
     schema = src.split("export const RooModelSchema = z.object({", 1)[1].split("})", 1)[0]
     required = {m.group(1) for m in re.finditer(r"^\s*(\w+): z\.(?!.*optional\(\)).*$", schema,
                                                 re.MULTILINE)}

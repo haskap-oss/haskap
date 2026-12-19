@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 from harness.crews import store
-from harness.runtime import private_json
+from harness.runtime import file_lock, private_json
 from harness.ui.words import N_, known_saying, saying, tr_known, translator
 
 # Each rule: its key, its name as Settings shows it, its choices (key, words on the button, and
@@ -233,7 +233,7 @@ def says_shown(key: str, choice: str) -> str:
 #   saved values could not be used, "" when none)}.
 def defaults(root: Path) -> dict:
     try:
-        doc = json.loads((root / NAME).read_text(encoding="utf-8"))
+        doc = json.loads(file_lock.read_text(root / NAME, encoding="utf-8"))
     except FileNotFoundError:
         return {"rules": factory(), "saved": False, "problem": ""}
     except (OSError, ValueError, UnicodeDecodeError):
