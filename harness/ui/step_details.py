@@ -2,8 +2,8 @@
 # Purpose: What a step of a run's live graph shows when it is clicked (page/graph.js's details
 #   panel), for each step of a host run's workflow that runs a catalog entry, an entry's
 #   extracted agent or a host agent's turn: its state and time, with how long it usually takes
-#   (your past runs of the same entry point, else the minutes its manifest's measured usage
-#   records); the machine it runs on; its agent, its model and the connection paying for it;
+#   (Haskap's estimate of it, else your past runs of the same entry point, else its manifest's
+#   measured usage: harness.host.step_time); the machine it runs on; its agent, its model and the connection paying for it;
 #   what it spent (dollars billed, its requests, and how much of the plan's usage limit is used
 #   where the provider reported it); the pinned tool doing the work and its progress; what it
 #   takes and what it makes; and why a setting is what it is when one of your standing requests
@@ -16,7 +16,8 @@
 #
 # Each step card (the step's own card, and each card of its entry's own steps) gains "details":
 #   {"node", "name", "kind" (entry | extracted | agent), "state" (the step's), "start", "end",
-#    "elapsed_s", "usual": {"seconds", "basis" ("your runs" | "Haskap's tests"), "runs"} | null,
+#    "elapsed_s", "usual": {"seconds", "basis" ("Haskap's estimate" | "your runs" |
+#    "Haskap's tests"), "runs"} | null,
 #    "machine": {"id", "name"}, "asked": [{"id", "text", "said" (YYYY-MM-DD)}] (the standing
 #    requests that decided where it runs), "agent", "model": {"ref", "name"} | {},
 #    "connection": {"id", "name"} | {}, "model_why" (Spread's reason, "" when Spread did not
@@ -30,27 +31,19 @@
 from __future__ import annotations
 
 import contextlib
-import statistics
 import threading
 import time
-from datetime import datetime
 from pathlib import Path
 
+from harness.host import step_time
 from harness.ui.words import tr
 
 # The workflow nodes that are steps with details of their own.
 STEP_KINDS = ("entry", "extracted", "agent")
-# How long the past runs' times and a plan's usage reading are kept before they are read again.
-USUAL_TTL_S = 30.0
+# How long a plan's usage reading is kept before it is read again.
 LIMIT_TTL_S = 10.0
-# The most past runs read for a usual time.
-MAX_PAST = 300
 
 _LOCK = threading.Lock()
-# Past run folder -> (its audit's size and time, its completed steps' times).
-_TIMES: dict[str, tuple[tuple, list[dict]]] = {}
-# Host runs folder -> (when read, every completed step's time under it, by run).
-_PAST: dict[str, tuple[float, list[tuple[str, list[dict]]]]] = {}
 # Connection -> (when read, its plan limit).
 _LIMITS: dict[str, tuple[float, dict | None]] = {}
 
@@ -59,119 +52,6 @@ def _jsonl(path: Path) -> list[dict]:
     from harness.host import estimate
 
     return estimate._jsonl(Path(path))
-
-
-# Returns: Epoch seconds of ISO time ``iso``, or None.
-def _epoch(iso) -> float | None:
-    try:
-        return datetime.fromisoformat(str(iso)).timestamp()
-    except ValueError:
-        return None
-
-
-# Returns: Each step's entry runs in run records ``audit``, by its node, oldest first: [{"start",
-#   "end", "status", "entry", "entry_point", "model", "machine", "grants"}].
-def runs_by_node(audit: list[dict]) -> dict[str, list[dict]]:
-    out: dict[str, list[dict]] = {}
-    for r in audit:
-        ev, node = r.get("event"), str(r.get("state") or "")
-        if ev == "adapter_started":
-            grants = [str(r.get("grant_id") or "")] + [
-                str(c.get("grant_id") or "") for c in r.get("connections") or ()
-                if isinstance(c, dict)]
-            out.setdefault(node, []).append({
-                "start": str(r.get("ts") or ""), "end": "", "status": "",
-                "entry": str(r.get("entry_id") or ""),
-                "entry_point": str(r.get("entry_point") or ""),
-                "model": str(r.get("model") or ""), "machine": str(r.get("machine") or ""),
-                "grants": [g for g in grants if g]})
-        elif ev == "adapter_finished":
-            run = next((x for x in reversed(out.get(node, [])) if not x["end"]), None)
-            if run is not None:
-                run["end"], run["status"] = str(r.get("ts") or ""), str(r.get("status") or "")
-    return out
-
-
-# ------------------------------------------------------------------ how long it usually takes
-
-# Returns: The completed entry runs of past run ``folder``: [{"entry", "entry_point", "model",
-#   "seconds"}], cached by its audit's size and time.
-def _times_of(folder: Path) -> list[dict]:
-    path = Path(folder) / "audit.jsonl"
-    try:
-        st = path.stat()
-    except OSError:
-        return []
-    sig = (st.st_size, st.st_mtime_ns)
-    with _LOCK:
-        hit = _TIMES.get(str(folder))
-    if hit is not None and hit[0] == sig:
-        return hit[1]
-    out = []
-    for runs in runs_by_node(_jsonl(path)).values():
-        for r in runs:
-            a, b = _epoch(r["start"]), _epoch(r["end"])
-            if r["status"] == "completed" and a is not None and b is not None and b >= a:
-                out.append({"entry": r["entry"], "entry_point": r["entry_point"],
-                            "model": r["model"], "seconds": b - a})
-    with _LOCK:
-        _TIMES[str(folder)] = (sig, out)
-    return out
-
-
-# Returns: [(run id, its completed entry runs)] of the newest MAX_PAST runs under ``root``
-#   (read again at most every USUAL_TTL_S).
-def _past(root: Path) -> list[tuple[str, list[dict]]]:
-    key = str(root)
-    with _LOCK:
-        hit = _PAST.get(key)
-    if hit is not None and time.monotonic() - hit[0] < USUAL_TTL_S:
-        return hit[1]
-    found = []
-    try:
-        for d in Path(root).iterdir():
-            if d.name.startswith(".") or d.is_symlink() or not d.is_dir():
-                continue
-            with contextlib.suppress(OSError):
-                found.append(((d / "audit.jsonl").stat().st_mtime, d))
-    except OSError:
-        found = []
-    found.sort(key=lambda x: x[0], reverse=True)
-    out = [(d.name, _times_of(d)) for _t, d in found[:MAX_PAST]]
-    with _LOCK:
-        _PAST[key] = (time.monotonic(), out)
-    return out
-
-
-def _family(model: str) -> str:
-    from harness.review.families import model_family
-
-    return model_family(model)
-
-
-# Returns: How long ``entry``'s ``entry_point`` usually takes on ``model``: {"seconds" (the
-#   median), "basis", "runs"} from your past runs under ``root`` (other than run ``skip``; the
-#   same model first, then any), else from the minutes its manifest's measured usage records
-#   (the same model, then family, then any); None when neither knows.
-def usual(root: Path | None, skip: str, entry: str, entry_point: str, model: str,
-          manifest=None) -> dict | None:
-    if root is not None:
-        mine = [t for rid, ts in _past(root) if rid != skip for t in ts
-                if t["entry"] == entry and t["entry_point"] == entry_point]
-        pick = [t for t in mine if t["model"] == model] or mine
-        if pick:
-            return {"seconds": round(statistics.median(t["seconds"] for t in pick), 1),
-                    "basis": "your runs", "runs": len(pick)}
-    if manifest is not None:
-        timed = [u for u in manifest.usage if u.entry_point == entry_point and u.minutes]
-        fam = _family(model) if model else ""
-        pick = [u for u in timed if u.model == model] or [
-            u for u in timed if fam and _family(u.model) == fam] or timed
-        if pick:
-            mid = statistics.median((u.minutes[0] + u.minutes[1]) / 2 for u in pick)
-            return {"seconds": round(mid * 60, 1), "basis": "Haskap's tests",
-                    "runs": sum(u.runs for u in pick)}
-    return None
 
 
 # ------------------------------------------------------------------ what it spent
@@ -386,7 +266,7 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
         got = hg.read_json(folder / hg.HOST_DIR / "run.json")
         settings = got if isinstance(got, dict) else {}
     mods = [m for m in settings.get("modifiers") or [] if isinstance(m, dict)]
-    runs = runs_by_node(audit)
+    runs = step_time.runs_by_node(audit)
     try:
         spent = spend(folder, runs)
     except Exception:  # noqa: BLE001 - spend that cannot be read is not shown
@@ -424,7 +304,7 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
                       or settings.get("machine") or "")
         state = states.get(nid, "planned")
         start, end = (last or {}).get("start", ""), (last or {}).get("end", "")
-        a, b = _epoch(start), _epoch(end)
+        a, b = step_time.epoch(start), step_time.epoch(end)
         working = state == "working" or (bool(start) and not end)
         elapsed = (b - a) if a is not None and b is not None else (
             now - a if a is not None and working else None)
@@ -464,9 +344,10 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
             "node": nid, "name": _name(n, m), "kind": str(n.get("type")), "state": state,
             "start": start, "end": end,
             "elapsed_s": round(elapsed, 1) if elapsed is not None else None,
-            "usual": usual(root, folder.name, entry, str(n.get("entry_point") or
-                                                       (last or {}).get("entry_point") or ""),
-                           ref, m) if m is not None else None,
+            "usual": step_time.expected(
+                root, folder.name, entry or str(n.get("agent") or ""),
+                str(n.get("entry_point") or (last or {}).get("entry_point") or ""), ref,
+                n.get("minutes"), m) if m is not None or n.get("minutes") else None,
             "machine": {"id": "" if mid == "local" else mid, "name": machine_name(mid)},
             "asked": asked, "agent": agent, "calls_model": calls,
             "model": {"ref": ref, "name": model_name(ref)} if ref else {},
@@ -500,4 +381,4 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
 
 
 __all__ = ("add", "billing", "connection_name", "ledger_steps", "machine_name", "model_name",
-           "plan_limit", "runs_by_node", "spend", "usual")
+           "plan_limit", "spend")

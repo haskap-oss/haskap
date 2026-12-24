@@ -3705,7 +3705,6 @@
  "Replays the recorded app against the Rust one, then removes the way back to the original, which stays in its folder.": "Phát lại hoạt động đã ghi của ứng dụng trên bản Rust, rồi bỏ đường quay về bản gốc; bản gốc vẫn ở trong thư mục của nó.",
  "When the task asks for the whole app in Rust.": "Khi tác vụ yêu cầu cả ứng dụng bằng Rust.",
  "If whole app": "Nếu cả ứng dụng",
- "Unit by unit, until every case matches": "Từng đơn vị một, đến khi mọi trường hợp đều khớp",
  "If a case differs": "Nếu có trường hợp khác",
  "Next unit": "Đơn vị tiếp theo"
 }

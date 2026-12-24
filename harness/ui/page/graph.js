@@ -6,7 +6,7 @@
 //   page/new_planner.js and page/myagents.js (a workflow's graph, harness/ui/plan_graph.py),
 //   page/entry_run.js and page/conversation_run.js (a host run's live Workflow graph,
 //   GET /api/entry-runs/<id>/graph, with its step buttons), page/voice_call.js (exportSvg: a
-//   plan's graph as a picture on the call's slides); page/plan.js (askedWords);
+//   plan's graph as a picture on the call's slides); page/plan.js (askedWords, timeBasis);
 //   page/status.js (HaskapGraph.glyphs).
 //
 // The graphs it draws are made by harness/entries/entry_graph.py (an entry's own steps with
@@ -2592,6 +2592,11 @@ body.g-full-open{overflow:hidden}
   const limitWords = w => { const t = String(w || 'usage').replace(/\bwindow\b/i, 'limit'); return /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t; };
   // A dim reason or note after a fact's value ("· you asked on Tuesday").
   const quiet = (text, part) => { const e = h('span', 'g-why', text); if (part) e.dataset.part = part; return e; };
+  // Where a step's expected time (harness.host.step_time.expected) comes from, in words.
+  const timeBasis = u => u.basis === 'your runs' ? plural(u.runs, T('From your {n} earlier run of it', {n: u.runs}), T('From your {n} earlier runs of it', {n: u.runs}))
+    : u.basis !== 'Haskap\'s estimate' ? T('From Haskap’s own tests of it')
+    : !u.runs ? T('Haskap’s own estimate of this step')
+    : plural(u.runs, T('Haskap’s estimate of this step, corrected by how long your last {n} step really took', {n: u.runs}), T('Haskap’s estimate of this step, corrected by how long your last {n} steps really took', {n: u.runs}));
   // The facts of a run's step, from its "details" (harness/ui/step_details.py), in the order the
   // details panel shows them: Now (its state, its time so far or what it took, how long it usually
   // takes when Haskap knows), Runs on (the machine, and "you asked on ..." when a standing request
@@ -2609,9 +2614,10 @@ body.g-full-open{overflow:hidden}
       now.append(' · ', ...[before, t, after].filter(x => x));
     } else if (s.end && s.elapsed_s != null) now.append(' · ' + T('took {time}', {time: durWords(s.elapsed_s)}));
     if (s.usual && s.usual.seconds) {
-      const u = h('span', null, ' · ' + (s.usual.seconds < 60 ? T('usually under a minute') : T('usually about {n} min', {n: Math.max(1, Math.round(s.usual.seconds / 60))})));
-      u.title = s.usual.basis === 'your runs' ? plural(s.usual.runs, T('From your {n} earlier run of it', {n: s.usual.runs}), T('From your {n} earlier runs of it', {n: s.usual.runs}))
-        : T('From Haskap’s own tests of it');
+      const mins = {n: Math.max(1, Math.round(s.usual.seconds / 60))};
+      const u = h('span', null, ' · ' + (s.usual.basis === 'Haskap\'s estimate' ? T('expected to take about {n} min', mins)
+        : s.usual.seconds < 60 ? T('usually under a minute') : T('usually about {n} min', mins)));
+      u.title = timeBasis(s.usual);
       u.dataset.part = 'graph-step-usual'; now.append(u);
     }
     fact(T('Now'), now, 'graph-step-now');
@@ -3016,8 +3022,8 @@ body.g-full-open{overflow:hidden}
       size: Object.fromEntries([...st.pos].map(([k, v]) => [k, [v.w, v.h]]))};
   }
   // The public API (see the file header): mountGraph and unmount; exportSvg and state, by graph
-  // key; askedWords; glyphs and words, the shared tables.
-  window.HaskapGraph = {mountGraph, unmount, askedWords,
+  // key; askedWords; timeBasis; glyphs and words, the shared tables.
+  window.HaskapGraph = {mountGraph, unmount, askedWords, timeBasis,
     exportSvg: (id, o) => { const st = graphs.get(id); return st ? exportSvg(st, o) : Promise.resolve(null); },
     // What is drawn, by graph key (see stateOf).
     state: id => { const st = graphs.get(id); return st ? stateOf(st) : null; },

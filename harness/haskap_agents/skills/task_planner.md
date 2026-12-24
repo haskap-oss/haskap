@@ -139,10 +139,10 @@ run at the same time, and each round of calls less saves reading the whole conve
      Python, pytest tests; for Go or Rust, their own. A plain web page's logic can be tested
      this way when its script exports or exposes it;
    - when the task changes only documentation (a README, `docs/` pages, a CHANGELOG), name
-     those files or folders in `documentation_only` (for example `["README.md"]`): Haskap's
+     those files or folders in `documentation_only`: Haskap's
      checks then do not ask for a test of that change, and do not ask a step to add one.
-     Leave it out when the task changes anything else;
-   - independent parts run at once (the guide `routes`);
+     Leave it out otherwise;
+   - each step's `minutes`; independent parts run at once, a long step is split (the guide `routes`);
    - alternatives when there is a real choice, with the trade-off.
    Haskap builds the workflow that runs the steps in order (then Haskap's checks, then the
    person's decision) and shows it with the plan.

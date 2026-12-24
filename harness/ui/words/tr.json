@@ -5460,5 +5460,17 @@
  "The setup link works for two hours. On it you start Haskap on this computer, with no account, or set up sign-in.": "Kurulum bağlantısı iki saat geçerlidir. Orada Haskap’ı bu bilgisayarda hesapsız başlatır veya oturum açmayı ayarlarsınız.",
  "The setup link works for two hours. On it you start Haskap on this Mac, with no account, or set up sign-in.": "Kurulum bağlantısı iki saat geçerlidir. Orada Haskap’ı bu Mac’te hesapsız başlatır veya oturum açmayı ayarlarsınız.",
  "**Without an account.** Haskap can start on this computer alone, with no email or password: its link opens it (for a new one: `./setup.sh link`), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**Hesapsız.** Haskap, e-posta veya parola olmadan yalnızca bu bilgisayarda başlayabilir: bağlantısı onu açar (yenisi için: `./setup.sh link`) ve başka hiçbir cihaz onu açamaz. Başka bir cihazdan açmak istediğinizde Ayarlar, Erişim ve cihazlar bölümünde **Oturum açma ekle**’yi seçin. O andan itibaren:",
- "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**Hesapsız.** Haskap, e-posta veya parola olmadan yalnızca bu Mac’te başlayabilir: bağlantısı onu açar (yenisi için: Arka uç > Arka ucu durdur, ardından Arka uç > Başlat / yeniden bağlan) ve başka hiçbir cihaz onu açamaz. Başka bir cihazdan açmak istediğinizde Ayarlar, Erişim ve cihazlar bölümünde **Oturum açma ekle**’yi seçin. O andan itibaren:"
+ "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**Hesapsız.** Haskap, e-posta veya parola olmadan yalnızca bu Mac’te başlayabilir: bağlantısı onu açar (yenisi için: Arka uç > Arka ucu durdur, ardından Arka uç > Başlat / yeniden bağlan) ve başka hiçbir cihaz onu açamaz. Başka bir cihazdan açmak istediğinizde Ayarlar, Erişim ve cihazlar bölümünde **Oturum açma ekle**’yi seçin. O andan itibaren:",
+ "About {time}": "Yaklaşık {time}",
+ "Haskap’s estimate of this step, corrected by how long your last {n} step really took": "Haskap’ın bu adım için tahmini, son {n} adımınızın gerçekte ne kadar sürdüğüne göre düzeltildi",
+ "Haskap’s estimate of this step, corrected by how long your last {n} steps really took": "Haskap’ın bu adım için tahmini, son {n} adımınızın gerçekte ne kadar sürdüğüne göre düzeltildi",
+ "Haskap’s own estimate of this step": "Haskap’ın bu adım için kendi tahmini",
+ "It should take about {time}, with routes running at the same time. One step after another, it would be about {row}.": "Kollar aynı anda çalışırken yaklaşık {time} sürmesi beklenir. Adımlar art arda çalışsaydı yaklaşık {row} sürerdi.",
+ "It should take about {time}.": "Yaklaşık {time} sürmesi beklenir.",
+ "It should take at least {time}: how long some steps take is not known yet.": "En az {time} sürmesi beklenir: bazı adımların ne kadar sürdüğü henüz bilinmiyor.",
+ "Split “{step}” into routes that run at the same time: {routes}": "“{step}” adımını aynı anda çalışan kollara böl: {routes}",
+ "about {time} left": "yaklaşık {time} kaldı",
+ "at least {time} left": "en az {time} kaldı",
+ "expected to take about {n} min": "yaklaşık {n} dk sürmesi bekleniyor",
+ "not split into routes: {why}": "kollara bölünmedi: {why}"
 }

@@ -5,7 +5,8 @@
 #   plan or stops it; the approval mode decides whether a change is made at once or asked about, with
 #   the run paused; what cannot be done is said back to it; a step not done again without end; its own
 #   limits raised by itself only in Full auto; a look that fails, a step gone quiet or going round in
-#   circles (held only in Full auto); what it says in a chat that is busy, or after Haskap was restarted,
+#   circles (held only in Full auto), or taking far longer than expected; a step split into routes
+#   that run at the same time; what it says in a chat that is busy, or after Haskap was restarted,
 #   said all the same; what it did told to Haskap in the chat; and a run
 #   started with the Experiments off driven by nobody.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -413,6 +414,61 @@ def test_a_step_gone_quiet_is_looked_in_on_once(home, monkeypatch):
     assert "no sign of life" in d.made[0].texts[0] and len(d.made) == 1
     assert "one of: go_on, note, stop" in _error(d.made[0].results[0])[1]
     assert d.rows() == [("s1", "note")]
+
+
+# A step far past the time it was expected to take is looked in on, once a visit.
+def test_a_step_that_takes_far_longer_than_expected_is_looked_in_on_once(home, monkeypatch):
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    from harness.entries import signals
+
+    d = Drive(home, monkeypatch, [_decide("note", "It adds more than it was asked.", note="Finish the fix only.")])
+    flow = json.loads(json.dumps(FLOW))
+    flow["nodes"][0]["minutes"] = 15
+    (d.w.run_dir / "host" / "workflow.json").write_text(json.dumps(flow), encoding="utf-8")
+
+    # The step has worked since ``at``, its last command just now. Returns: how many looks there were.
+    def tick(at):
+        monkeypatch.setattr(signals, "collect", lambda folder: {
+            "steps": {"s1": {"state": "working"}},
+            "events": [{"node": "s1", "kind": "step", "state": "working", "at": at.isoformat()},
+                       {"node": "s1", "kind": "command", "at": datetime.now(UTC).isoformat()}]})
+        d.driver._quiet_at.clear()
+        d.driver.tick(wait=True)
+        return len(d.made)
+
+    now = datetime.now(UTC)
+    assert tick(now - timedelta(minutes=29)) == 0, "less than twice as long"
+    late = now - timedelta(minutes=31)
+    assert tick(late) == 1
+    assert "after about 31 min, and was expected to take about 15 min" in d.made[0].texts[0]
+    assert tick(late) == 1 and d.rows() == [("s1", "note")]
+
+
+# A long step still to run is said to be long, and is split into routes, whose steps really run.
+def test_a_long_step_is_split_into_routes(home, monkeypatch):
+    import json
+
+    flow = json.loads(json.dumps(FLOW))
+    flow["nodes"][2]["minutes"] = 45
+    ways = [{"title": t, "steps": [{"entry": "researcher", "does": t, "minutes": 20}]} for t in ("Buttons", "Colours")]
+    d = Drive(home, monkeypatch, [_decide("change", "Two parts that share nothing.", changes=[
+        {"kind": "split", "step": "s3", "routes": [{**ways[0], "title": " "}, ways[1]]}]),
+        _decide("change", "Two parts that share nothing.", changes=[{"kind": "split", "step": "s3", "routes": ways}])],
+        *[[_decide("go_on")]] * 6, mode="full_auto")
+    monkeypatch.setattr(driving.catalog_view, "check_plan", lambda steps, kind=None: (
+        [{**s, "n": 1, "entry_point": "report"} for s in steps], []))
+    monkeypatch.setattr(planner, "licence_problems", lambda doc, steps: [])
+    monkeypatch.setattr(driving, "asks_always", lambda eid: False)
+    status = d.run(flow)
+    assert "Polish (claude-code) [about 45 min, long]" in d.made[0].texts[0]
+    assert "give each route a short name" in _error(d.made[0].results[0])[1]
+    assert status["outcome"] == "completed", status
+    did = [c["task"].split("This step: ")[-1].split("\n")[0] for c in d.w.calls]
+    assert did[:2] == ["Fix the bug", "Write it up"] and sorted(did[2:]) == ["Buttons", "Colours"], did
+    [p] = run_changes.proposals(d.w.run_dir)
+    assert p["status"] == "approved"
 
 
 # A chat in the middle of a long turn (an agents' discussion) is written to once that ends: the

@@ -176,6 +176,8 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
                 "workspace": "shared" if shared else "own"}
         if s.get("title"):
             node["title"] = s["title"]
+        if s.get("minutes"):
+            node["minutes"] = s["minutes"]
         if s.get("saved_agent"):
             # One of the person's saved agents, at the version the plan pinned: a turn of the
             # host agent that runs saved agents (harness.host.saved_agents).
@@ -237,6 +239,44 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
     return {"format": hw.FORMAT, "name": task.get("title") or "Planned task",
             "description": task.get("goal") or "", "start": first[0],
             "max_steps": min(steps, hw.HARD_MAX_STEPS), "nodes": nodes, "edges": edges}
+
+
+# Returns: Why plan steps ``steps`` are not taken as they are: each that would take long
+#   (harness.host.step_time.LONG_MINUTES, Haskap's estimate corrected by the person's own past runs)
+#   and says neither how it is split nor why it stays whole ("whole"). A check is never split.
+def long_steps(steps: list[dict], model: str = "") -> list[str]:
+    from harness.host import cli, step_time
+
+    out = []
+    for s in steps:
+        if s.get("whole") or s.get("check") is not None:
+            continue
+        got = step_time.of_node({**s, "type": "agent" if s.get("saved_agent") else "entry",
+                                 **({"agent": s["entry"]} if s.get("saved_agent") else {})},
+                                cli.runs_root(), model=str(s.get("model") or "") or model)
+        if got is None or got["seconds"] < step_time.LONG_MINUTES * 60:
+            continue
+        said = step_time.words(got["seconds"])
+        if s.get("minutes") and got["runs"] and round(got["seconds"] / 60) != round(s["minutes"]):
+            said += (f" (your {s['minutes']:g}, corrected by how long the person's last "
+                     f"{got['runs']} steps really took)")
+        out.append(f"step {s['n']} would take {said}: split it into routes that run at the same "
+                   "time, each changing its own files, with what they share settled in a step "
+                   "before them (the guide `routes`); if it cannot be split, say why in its `whole`")
+    return out
+
+
+# Returns: How long workflow ``wf`` of a plan should take, as Haskap is told it; "" when nobody knows.
+def _time_told(wf: dict, model: str) -> str:
+    from harness.host import cli, step_time
+
+    got = step_time.of_workflow(wf, cli.runs_root(), model)
+    if got is None or got["unknown"]:
+        return ""
+    row = got["in_a_row"]
+    return (f" It should take {step_time.words(got['seconds'])}"
+            + (f" ({step_time.words(row)} one step after another)"
+               if row >= got["seconds"] + 60 else "") + ", which the plan says.")
 
 
 # Returns: The inputs a plan from a saved workflow was given (task ``task``'s "inputs"), as each
@@ -983,6 +1023,10 @@ class Planner(Conversation):
             alternatives.append({"summary": str(alt["summary"]).strip(),
                                  "tradeoff": str(alt.get("tradeoff") or "").strip(),
                                  "plan": alt_steps})
+        # A step that would take long is split into routes, unless it says why it stays whole. (A
+        # saved workflow's steps are the person's own.)
+        if not use and not problems:
+            problems += long_steps(steps, str(self.doc.get("connection") or ""))
         if problems:
             return "Not recorded: " + "; ".join(problems) + ". Fix these and call again.", True
         # The workflow that runs the plan, built and checked now, shown with the plan.
@@ -1054,7 +1098,7 @@ class Planner(Conversation):
         connect = catalog_view.accounts_to_connect(steps)
         placed = [f"step {s['n']} on {s['machine_label']}" for s in steps if s.get("machine")]
         return (f"Recorded task version {version}; the person sees it now, with the workflow "
-                "that runs its steps in order."
+                "that runs its steps in order." + _time_told(wf, str(self.doc.get("connection") or ""))
                 + (f" It is from their workflow {use['rec']['name']}." if use else "")
                 + (" It shows " + ", ".join(placed) + " among the plan's modifiers; nothing runs "
                    "there until the person starts the plan." if placed else "")

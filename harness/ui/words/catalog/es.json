@@ -3705,7 +3705,6 @@
  "Replays the recorded app against the Rust one, then removes the way back to the original, which stays in its folder.": "Repite lo registrado de la aplicación con la versión en Rust y luego quita la vuelta al original, que se queda en su carpeta.",
  "When the task asks for the whole app in Rust.": "Cuando la tarea pide la aplicación entera en Rust.",
  "If whole app": "Si es la app entera",
- "Unit by unit, until every case matches": "Unidad por unidad, hasta que coincidan todos los casos",
  "If a case differs": "Si un caso difiere",
  "Next unit": "Siguiente unidad"
 }

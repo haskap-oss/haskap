@@ -5,7 +5,7 @@
 #   a route inside a route in its band; a live run says where each route stands, what happened to it,
 #   and asks about a conflict in the person's language without taking the answer for the approval of
 #   the finished work; and, in a real Chrome, the plan card and the run's Workflow say which steps run
-#   at the same time, at desktop and phone width, light and dark, and right to left.
+#   at the same time and how long it should take, at desktop and phone width, light and dark, and right to left.
 # Used by: pytest (scripts/run_tests.py collects it); tests/ui/test_graph_overlaps_ui.py (PLAN, wf,
 #   nested). HASKAP_TEST_SHOTS names a directory for screenshots.
 #
@@ -30,14 +30,16 @@ from tests.support.shots import shots_folder
 SHOTS = shots_folder("routes")
 BUILD = {"entry": "superpowers", "entry_point": "plan-and-build"}
 # One step, then three routes at the same time (the first of two steps), then one that joins them up.
-PLAN = [{"n": 1, **BUILD, "does": "settle the interface", "title": "Shape of the sign-in"},
+PLAN = [{"n": 1, **BUILD, "does": "settle the interface", "title": "Shape of the sign-in", "minutes": 10},
         {"n": 2, **BUILD, "does": "write the API", "title": "Accounts and sessions",
-         "route": "Sign-in API", "uses": [1]},
+         "route": "Sign-in API", "uses": [1], "minutes": 20},
         {"n": 3, "entry": "gitleaks", "entry_point": "scan", "does": "scan it", "uses": [2],
-         "route": "Sign-in API", "check": {"fail_at": "error"}},
-        {"n": 4, **BUILD, "does": "write the page", "title": "Sign-in form", "route": "Sign-in page"},
-        {"n": 5, **BUILD, "does": "write the docs", "title": "How to sign in", "route": "Docs"},
-        {"n": 6, **BUILD, "does": "join it up", "title": "Everything joined up"}]
+         "route": "Sign-in API", "check": {"fail_at": "error"}, "minutes": 1},
+        {"n": 4, **BUILD, "does": "write the page", "title": "Sign-in form", "route": "Sign-in page",
+         "minutes": 45, "whole": "it is all one form"},
+        {"n": 5, **BUILD, "does": "write the docs", "title": "How to sign in", "route": "Docs",
+         "minutes": 5},
+        {"n": 6, **BUILD, "does": "join it up", "title": "Everything joined up", "minutes": 10}]
 
 
 # Returns: The workflow of plan ``plan``, as data.
@@ -281,6 +283,8 @@ def test_the_plan_card_says_what_runs_at_the_same_time(journey, tmp_path, monkey
             return {routes: [...c.querySelectorAll('[data-part=plan-step-route]')].map(x => x.innerText),
               steps: [...c.querySelectorAll('ol.plan-steps > li')].map(l => l.dataset.route || ''),
               join: [...c.querySelectorAll('[data-part=plan-routes-join]')].map(x => x.innerText),
+              times: [...c.querySelectorAll('[data-part=plan-step-time]')].map(x => x.innerText),
+              total: c.querySelector('[data-part=plan-time]').innerText,
               bands: [...c.querySelectorAll('.g-route .g-bname')].map(x => x.textContent),
               words: [...c.querySelectorAll('[data-part=plan-workflow-steps] li')].map(x => x.textContent)}""")
         assert got["routes"] == ["Sign-in API · at the same time as Sign-in page and Docs",
@@ -288,6 +292,12 @@ def test_the_plan_card_says_what_runs_at_the_same_time(journey, tmp_path, monkey
                                  "Docs · at the same time as Sign-in API and Sign-in page"], got
         assert got["steps"] == ["", "Sign-in API", "Sign-in API", "Sign-in page", "Docs", ""], got
         assert got["join"] == ["Haskap then brings what these routes made together."], got
+        # How long each step should take and why the long one stays whole; the whole is its longest route's.
+        assert got["times"] == ["About 10 min", "About 20 min", "About 1 min",
+                                "About 45 min · not split into routes: it is all one form",
+                                "About 5 min", "About 10 min"], got
+        assert got["total"] == ("It should take about 1 h 5 min, with routes running at the same time. "
+                                "One step after another, it would be about 1 h 30 min."), got
         assert sorted(got["bands"]) == ["Docs", "Sign-in API", "Sign-in page"], got
         words = got["words"]
         assert words[1].startswith("In the route Sign-in API:") and "Sign-in API, Sign-in page and Docs" in words[5], words
@@ -327,6 +337,9 @@ def test_the_run_page_shows_both_routes_working(journey, tmp_path):
                          ["Sign-in page", "running"], ["Docs", "completed"], ["", "planned"]], steps
         assert "route Sign-in page" in page.js(
             "return document.querySelector('[data-part=run-step][data-route=\"Sign-in page\"]').innerText")
+        # Its scan is due already, so what is left is at least the longer route's.
+        facts = page.js("return document.querySelector('[data-part=run-status-facts]').innerText")
+        assert "at least 50 min left" in facts, facts
         _looks(page, "run-steps")
         assert not page.errors, page.errors
     finally:

@@ -5460,5 +5460,17 @@
  "The setup link works for two hours. On it you start Haskap on this computer, with no account, or set up sign-in.": "セットアップリンクの有効期間は 2 時間です。そこで、アカウントなしでこのコンピューターの Haskap を開始するか、サインインを設定します。",
  "The setup link works for two hours. On it you start Haskap on this Mac, with no account, or set up sign-in.": "セットアップリンクの有効期間は 2 時間です。そこで、アカウントなしでこの Mac の Haskap を開始するか、サインインを設定します。",
  "**Without an account.** Haskap can start on this computer alone, with no email or password: its link opens it (for a new one: `./setup.sh link`), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**アカウントなし。** Haskap は、メールアドレスもパスワードもなしに、このコンピューターだけで開始できます。リンクで開きます（新しいリンク: `./setup.sh link`）。ほかのデバイスからは開けません。別のデバイスから開きたいときは、設定の「アクセスとデバイス」で **サインインを追加** を選びます。それ以降は次のとおりです。",
- "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**アカウントなし。** Haskap は、メールアドレスもパスワードもなしに、この Mac だけで開始できます。リンクで開きます（新しいリンク: バックエンド > バックエンドを停止、次にバックエンド > 起動 / 再接続）。ほかのデバイスからは開けません。別のデバイスから開きたいときは、設定の「アクセスとデバイス」で **サインインを追加** を選びます。それ以降は次のとおりです。"
+ "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**アカウントなし。** Haskap は、メールアドレスもパスワードもなしに、この Mac だけで開始できます。リンクで開きます（新しいリンク: バックエンド > バックエンドを停止、次にバックエンド > 起動 / 再接続）。ほかのデバイスからは開けません。別のデバイスから開きたいときは、設定の「アクセスとデバイス」で **サインインを追加** を選びます。それ以降は次のとおりです。",
+ "About {time}": "約 {time}",
+ "Haskap’s estimate of this step, corrected by how long your last {n} step really took": "このステップの Haskap の見積もり（直近 {n} 件のステップに実際にかかった時間で補正）",
+ "Haskap’s estimate of this step, corrected by how long your last {n} steps really took": "このステップの Haskap の見積もり（直近 {n} 件のステップに実際にかかった時間で補正）",
+ "Haskap’s own estimate of this step": "このステップの Haskap 自身の見積もり",
+ "It should take about {time}, with routes running at the same time. One step after another, it would be about {row}.": "ルートを同時に実行して約 {time} かかる見込みです。ステップを 1 つずつ実行すると約 {row} です。",
+ "It should take about {time}.": "約 {time} かかる見込みです。",
+ "It should take at least {time}: how long some steps take is not known yet.": "少なくとも {time} かかる見込みです。一部のステップにかかる時間はまだわかりません。",
+ "Split “{step}” into routes that run at the same time: {routes}": "「{step}」を同時に実行するルートに分ける: {routes}",
+ "about {time} left": "残り約 {time}",
+ "at least {time} left": "残り {time} 以上",
+ "expected to take about {n} min": "約 {n} 分の見込み",
+ "not split into routes: {why}": "ルートに分けていません: {why}"
 }

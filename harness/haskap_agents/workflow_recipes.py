@@ -47,6 +47,7 @@ RECIPE_STEP = tools._obj({
     "uses": {"type": "array", "items": {"type": "integer"},
              "description": "Earlier step numbers whose results it takes"},
     "route": tools.STEP_ROUTE,
+    "minutes": tools.STEP_MINUTES,
     "check": tools.PLAN_STEP["properties"]["check"]}, ["does"])
 
 RECIPE_SCHEMA = tools._obj({
@@ -172,6 +173,8 @@ def steps_of(wf: dict) -> list[dict]:
             s["title"] = str(n["title"])
         if n["id"] in route:
             s["route"] = route[n["id"]]
+        if n.get("minutes"):
+            s["minutes"] = n["minutes"]
         if n["type"] == "agent" and isinstance(n.get("saved_agent"), dict):
             # A turn of one of the person's saved agents, at the version it pins.
             s["saved_agent"] = {k2: n["saved_agent"].get(k2) for k2 in ("id", "version", "name")}
@@ -186,14 +189,15 @@ def steps_of(wf: dict) -> list[dict]:
 
 
 # Returns: Plan steps ``steps`` (as catalog_view.check_plan gives them) as a saved workflow keeps
-#   them: [{entry, entry_point, agent?, title?, does, uses, check?}].
+#   them: [{entry, entry_point, agent?, title?, does, uses, route?, minutes?, check?}].
 def plan_steps(steps: list[dict]) -> list[dict]:
     out = []
     for s in steps:
         row = {"entry": s["entry"], "entry_point": s.get("entry_point") or "",
                "does": s.get("does") or "", "uses": list(s.get("uses") or []),
                **({"title": s["title"]} if s.get("title") else {}),
-               **({"route": s["route"]} if s.get("route") else {})}
+               **({"route": s["route"]} if s.get("route") else {}),
+               **({"minutes": s["minutes"]} if s.get("minutes") else {})}
         if s.get("saved_agent"):
             # One of the person's saved agents, at the version pinned when it was planned.
             row["saved_agent"] = dict(s["saved_agent"])

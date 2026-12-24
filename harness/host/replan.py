@@ -1,7 +1,8 @@
 # harness/host/replan.py
 # Purpose: Changes a run's plan part way: from its workflow (haskap-host/1, as data), the step that
 #   just ended and what was to come next, a new workflow and the step the run now goes to. A step can
-#   be put in, left out, done again, or told to do something else. What has run is never changed: a
+#   be put in, left out, done again, split into routes that run at the same time, or told to do
+#   something else. What has run is never changed: a
 #   finished step's results stay, and only a step still to run is left out or changed (doing one
 #   again runs it once more, with why added to its task).
 # Used by: harness.ui.run_changes (a change Haskap proposes while it drives a run, applied by the
@@ -9,7 +10,8 @@
 #
 # A change: {"kind": "add", "node" (a host workflow node, as data), "after" (a step still to run;
 # "" or one that has run: right now)} | {"kind": "drop", "step"} | {"kind": "redo", "step" (one that has run),
-# "note"} | {"kind": "change", "step", "does"?, "model"?}. The goal, the checks at the end and the
+# "note"} | {"kind": "change", "step", "does"?, "model"?} | {"kind": "split", "step" (one still to
+# run), "routes": [{"title", "nodes" (its steps, in order)}]}. The goal, the checks at the end and the
 # person's decision are no step's, so no change reaches them.
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import re
 
 from harness.host import workflow as hw
 
-KINDS = ("add", "drop", "redo", "change")
+KINDS = ("add", "drop", "redo", "change", "split")
 # The nodes that do the plan's work (a check, a decision and an end are not the plan's steps).
 WORK = ("entry", "agent", "extracted")
 _WELL = {"completed", "accept", "passed"}
@@ -104,6 +106,8 @@ def replan(wf: dict, *, at: str, nxt: str, trail: list[str], changes: list[dict]
             route = _redo(out, c, at, trail)
         elif kind == "change":
             _change(out, c, trail)
+        elif kind == "split":
+            route = _split(out, c, trail, route)
         else:
             raise ReplanError(f"{kind!r} is not a change; one of: {', '.join(KINDS)}")
     try:
@@ -242,8 +246,76 @@ def _change(wf: dict, c: dict, trail: list[str]) -> None:
             if _DOES.search(task) else f"{task}\n\nThis step: {does}".strip()
         node["label"] = does
         node.pop("title", None)
+        node.pop("minutes", None)
     if model:
         node["model"] = model
+
+
+# Puts routes that run at the same time in the place of step ``c["step"]``, still to run: each its
+#   own steps in order, given what that step was given; what took its result takes all of theirs.
+# Returns: where the run goes now.
+def _split(wf: dict, c: dict, trail: list[str], route: str) -> str:
+    nid = str(c.get("step") or "")
+    old = _work(wf, nid, "split")
+    if nid in trail:
+        raise ReplanError(f"{nid} has run already, so it is not split")
+    ways = [r for r in c.get("routes") or [] if isinstance(r, dict) and r.get("nodes")]
+    if not 2 <= len(ways) <= hw.MAX_ROUTES:
+        raise ReplanError(f"split a step into 2 to {hw.MAX_ROUTES} routes, each with a step")
+    to, bad = onward(wf, nid), _failure(wf, nid)
+    taken = {n["id"] for n in wf["nodes"]}
+
+    # Returns: ``base``, or it with a number, as no node is called yet.
+    def fresh(base: str) -> str:
+        out, k = base[:44], 2
+        while out in taken:
+            out, k = f"{base[:40]}-{k}", k + 1
+        taken.add(out)
+        return out
+
+    fork = {"id": fresh(f"routes-{nid}"), "type": "routes", "routes": []}
+    new: list[str] = []
+    for k, way in enumerate(ways, 1):
+        before = ""
+        for x in way["nodes"]:
+            node = copy.deepcopy(x)
+            if node.get("type") not in WORK:
+                raise ReplanError("a route's step needs an entry or an agent")
+            node["id"] = fresh(f"{nid}-{k}")
+            node["workspace"] = old.get("workspace") or "shared"
+            node["inputs"] = [*(old.get("inputs") or []), *([before] if before else [])]
+            if before:
+                wf["edges"].append({"from": before, "to": node["id"], "when": ["completed"]})
+                wf["edges"].append({"from": before, "to": bad})
+            else:
+                fork["routes"].append({"id": f"r{k}", "title": str(way.get("title") or "")[:80],
+                                       "start": node["id"]})
+            wf["nodes"].append(node)
+            new.append(node["id"])
+            before = node["id"]
+        wf["edges"] += [{"from": before, "to": hw.JOIN, "when": ["completed"]},
+                        {"from": before, "to": bad}]
+    # What led to the step, or took its result, has the routes in its place.
+    wf["edges"] = [e for e in wf["edges"] if e.get("from") != nid]
+    for e in wf["edges"]:
+        if e.get("to") == nid:
+            e["to"] = fork["id"]
+    for r in (r for n in wf["nodes"] for r in n.get("routes") or ()):
+        if r["start"] == nid:
+            r["start"] = fork["id"]
+    if wf.get("start") == nid:
+        wf["start"] = fork["id"]
+    wf["nodes"] = [n for n in wf["nodes"] if n["id"] != nid] + [fork]
+    for n in wf["nodes"]:
+        for held in (n, n.get("check") if isinstance(n.get("check"), dict) else {}):
+            for key in ("inputs", "of"):
+                if nid in (held.get(key) or []):
+                    held[key] = [i for x in held[key] for i in (new if x == nid else [x])]
+    wf["edges"] += [{"from": fork["id"], "to": to, "when": ["completed"]},
+                    {"from": fork["id"], "to": bad}]
+    wf["max_steps"] = min(int(wf.get("max_steps") or hw.DEFAULT_MAX_STEPS) + len(new) + 1,
+                          hw.HARD_MAX_STEPS)
+    return fork["id"] if route == nid else route
 
 
 __all__ = ("KINDS", "WORK", "ReplanError", "onward", "remaining", "replan")

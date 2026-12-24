@@ -5460,5 +5460,17 @@
  "The setup link works for two hours. On it you start Haskap on this computer, with no account, or set up sign-in.": "सेटअप लिंक दो घंटे तक काम करता है। उस पर आप बिना खाते के इस कंप्यूटर पर Haskap शुरू करते हैं, या साइन-इन सेट अप करते हैं।",
  "The setup link works for two hours. On it you start Haskap on this Mac, with no account, or set up sign-in.": "सेटअप लिंक दो घंटे तक काम करता है। उस पर आप बिना खाते के इस Mac पर Haskap शुरू करते हैं, या साइन-इन सेट अप करते हैं।",
  "**Without an account.** Haskap can start on this computer alone, with no email or password: its link opens it (for a new one: `./setup.sh link`), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**बिना खाते के।** Haskap बिना ईमेल या पासवर्ड के सिर्फ़ इस कंप्यूटर पर शुरू हो सकता है: इसका लिंक इसे खोलता है (नए लिंक के लिए: `./setup.sh link`), और कोई दूसरा डिवाइस इसे नहीं खोल सकता। जब आप इसे किसी दूसरे डिवाइस से खोलना चाहें, तब सेटिंग्स, ऐक्सेस और डिवाइस में **साइन-इन जोड़ें** चुनें। उसके बाद से:",
- "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**बिना खाते के।** Haskap बिना ईमेल या पासवर्ड के सिर्फ़ इस Mac पर शुरू हो सकता है: इसका लिंक इसे खोलता है (नए लिंक के लिए: बैकएंड > बैकएंड रोकें, फिर बैकएंड > शुरू करें / फिर से कनेक्ट करें), और कोई दूसरा डिवाइस इसे नहीं खोल सकता। जब आप इसे किसी दूसरे डिवाइस से खोलना चाहें, तब सेटिंग्स, ऐक्सेस और डिवाइस में **साइन-इन जोड़ें** चुनें। उसके बाद से:"
+ "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**बिना खाते के।** Haskap बिना ईमेल या पासवर्ड के सिर्फ़ इस Mac पर शुरू हो सकता है: इसका लिंक इसे खोलता है (नए लिंक के लिए: बैकएंड > बैकएंड रोकें, फिर बैकएंड > शुरू करें / फिर से कनेक्ट करें), और कोई दूसरा डिवाइस इसे नहीं खोल सकता। जब आप इसे किसी दूसरे डिवाइस से खोलना चाहें, तब सेटिंग्स, ऐक्सेस और डिवाइस में **साइन-इन जोड़ें** चुनें। उसके बाद से:",
+ "About {time}": "लगभग {time}",
+ "Haskap’s estimate of this step, corrected by how long your last {n} step really took": "इस चरण के लिए Haskap का अनुमान, जिसे आपके पिछले {n} चरण में सच में लगे समय से सुधारा गया",
+ "Haskap’s estimate of this step, corrected by how long your last {n} steps really took": "इस चरण के लिए Haskap का अनुमान, जिसे आपके पिछले {n} चरणों में सच में लगे समय से सुधारा गया",
+ "Haskap’s own estimate of this step": "इस चरण के लिए Haskap का अपना अनुमान",
+ "It should take about {time}, with routes running at the same time. One step after another, it would be about {row}.": "इसमें लगभग {time} लगने चाहिए, क्योंकि रास्ते एक साथ चलते हैं। एक के बाद एक चरण में लगभग {row} लगते।",
+ "It should take about {time}.": "इसमें लगभग {time} लगने चाहिए।",
+ "It should take at least {time}: how long some steps take is not known yet.": "इसमें कम से कम {time} लगने चाहिए: कुछ चरणों में कितना समय लगता है, यह अभी पता नहीं है।",
+ "Split “{step}” into routes that run at the same time: {routes}": "“{step}” को एक साथ चलने वाले रास्तों में बाँटें: {routes}",
+ "about {time} left": "लगभग {time} बाकी",
+ "at least {time} left": "कम से कम {time} बाकी",
+ "expected to take about {n} min": "लगभग {n} मिनट लगने की उम्मीद",
+ "not split into routes: {why}": "रास्तों में नहीं बाँटा गया: {why}"
 }

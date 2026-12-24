@@ -381,6 +381,9 @@ STEP_ROUTE = {**_STR, "description": (
     "(\"Sign-in page\"), in the person's language. Neighbouring steps in different routes run "
     "at the same time, each route on a copy of its own; steps of one route run in order. What "
     "they made is then put together, and a step with no route goes on from it")}
+# How long a step should take, and why a long one is not split (harness.host.step_time).
+STEP_MINUTES = {"type": "number", "exclusiveMinimum": 0, "description": (
+    "Always: how many minutes you expect it to take")}
 PLAN_STEP = _obj({"entry": {**_STR, "description": (
     "The catalog entry (a skill pack too) that does it; left out with "
     "saved_agent")},
@@ -397,6 +400,9 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": (
                   "uses": {"type": "array", "items": {"type": "integer"},
                            "description": "Earlier step numbers whose results it takes"},
                   "route": STEP_ROUTE,
+                  "minutes": STEP_MINUTES,
+                  "whole": {**_STR, "description": (
+                      "Why a step of 30 minutes or more cannot be split into routes")},
                   "expected": {"type": "boolean", "description": (
                       "True for a later step that hangs on what earlier ones find, so it "
                       "may still change")},

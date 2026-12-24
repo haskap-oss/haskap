@@ -172,7 +172,7 @@ def test_the_tools_are_described_once_and_shortly(home):
     conv = conversation.load(planner.Planner, cid)
     specs = {s.name: s for s in conv.specs()}
     size = sum(len(json.dumps([s.name, s.description, s.schema])) for s in specs.values())
-    assert size < 31_600 and all(20 < len(s.description) < 420 for s in specs.values())
+    assert size < 32_000 and all(20 < len(s.description) < 420 for s in specs.values())
     task = specs["propose_task"].schema["properties"]
     step, other = (task["plan"]["items"]["properties"],
                    task["alternatives"]["items"]["properties"]["plan"]["items"]["properties"])

@@ -3705,7 +3705,6 @@
  "Replays the recorded app against the Rust one, then removes the way back to the original, which stays in its folder.": "用 Rust 版本回放记录的应用行为，然后移除回到原版的通道；原版仍保留在自己的文件夹中。",
  "When the task asks for the whole app in Rust.": "当任务要求把整个应用改为 Rust 时。",
  "If whole app": "若为整个应用",
- "Unit by unit, until every case matches": "逐个单元，直到所有用例一致",
  "If a case differs": "如果有用例不同",
  "Next unit": "下一个单元"
 }

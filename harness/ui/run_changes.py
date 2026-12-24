@@ -400,7 +400,7 @@ def title(rec: dict) -> str:
     if kind == "plan":
         return "Change the plan: " + "; ".join(
             {"add": "add", "drop": "leave out", "redo": "do again",
-             "change": "change"}[c["kind"]] + f" “{c.get('name')}”" for c in rec.get("changes") or [])
+             "change": "change", "split": "split"}[c["kind"]] + f" “{c.get('name')}”" for c in rec.get("changes") or [])
     if kind == "agent":
         return f"Add {rec.get('name')} after {rec.get('after_name')}"
     if kind == "machine":

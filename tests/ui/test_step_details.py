@@ -20,6 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.haskap_agents import ledger, planner
+from harness.host import step_time
 from harness.ui import step_details
 from tests.ui.test_catalog_and_results import call, ui  # noqa: F401 - the fixture
 from tests.ui.test_entry_start import ready  # noqa: F401 - the fixture
@@ -128,7 +129,7 @@ def stage(root: Path, monkeypatch, *, rid: str = "host-d1", start: str = "2026-1
         (time.time(), [{"name": "5-hour window", "used_percent": 62.4},
                        {"name": "Weekly window", "used_percent": 20.0}])] if route == "chatgpt"
         else [])
-    step_details._PAST.clear()
+    step_time._PAST.clear()
     step_details._LIMITS.clear()
     return d
 
@@ -228,11 +229,11 @@ def test_usual_time_from_the_manifest():
     m = SimpleNamespace(usage=[u("claude-code/claude-haiku-5-5", 2, 4), u(LUNA, 6, 8),
                                SimpleNamespace(entry_point="change", model=LUNA, minutes=None,
                                                runs=1)])
-    assert step_details.usual(None, "", "x", "change", LUNA, m) == {
+    assert step_time.usual(None, "", "x", "change", LUNA, m) == {
         "seconds": 420.0, "basis": "Haskap's tests", "runs": 2}
-    assert step_details.usual(None, "", "x", "change", "claude-code/claude-opus-5-5", m)[
+    assert step_time.usual(None, "", "x", "change", "claude-code/claude-opus-5-5", m)[
         "seconds"] == 180.0
-    assert step_details.usual(None, "", "x", "other", LUNA, m) is None
+    assert step_time.usual(None, "", "x", "other", LUNA, m) is None
     from harness.entries.manifest import Usage
 
     assert Usage(entry_point="a", model="r/m", requests=(1, 2), measured="t",

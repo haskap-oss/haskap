@@ -2848,7 +2848,7 @@ class Pack(_Strict):
 # "from Haskap's tests"): on which "route/model", how few and how many requests (Haskap's
 # own safety checks of its commands included), over how many runs, and when and how it was
 # measured; and, when it was timed, how few and how many minutes a run took (``minutes``: the
-# graph's "usually about N min" before a person has runs of their own, harness.ui.step_details).
+# graph's "usually about N min" before a person has runs of their own, harness.host.step_time).
 class Usage(_Strict):
     entry_point: str
     model: str

@@ -5469,5 +5469,17 @@
  "The setup link works for two hours. On it you start Haskap on this computer, with no account, or set up sign-in.": "رابط الإعداد صالح لمدة ساعتين. فيه تبدأ Haskap على هذا الكمبيوتر بلا حساب، أو تُعدّ تسجيل الدخول.",
  "The setup link works for two hours. On it you start Haskap on this Mac, with no account, or set up sign-in.": "رابط الإعداد صالح لمدة ساعتين. فيه تبدأ Haskap على جهاز Mac هذا بلا حساب، أو تُعدّ تسجيل الدخول.",
  "**Without an account.** Haskap can start on this computer alone, with no email or password: its link opens it (for a new one: `./setup.sh link`), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**بلا حساب.** يمكن أن يبدأ Haskap على هذا الكمبيوتر وحده، بلا بريد إلكتروني أو كلمة مرور: يفتحه رابطه (لرابط جديد: `./setup.sh link`)، ولا يستطيع أي جهاز آخر فتحه. استخدم **إضافة تسجيل الدخول** في الإعدادات، الوصول والأجهزة، عندما تريد فتحه من جهاز آخر. ومنذ ذلك الحين:",
- "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**بلا حساب.** يمكن أن يبدأ Haskap على جهاز Mac هذا وحده، بلا بريد إلكتروني أو كلمة مرور: يفتحه رابطه (لرابط جديد: الخادم الخلفي > إيقاف الخادم الخلفي، ثم الخادم الخلفي > بدء / إعادة الاتصال)، ولا يستطيع أي جهاز آخر فتحه. استخدم **إضافة تسجيل الدخول** في الإعدادات، الوصول والأجهزة، عندما تريد فتحه من جهاز آخر. ومنذ ذلك الحين:"
+ "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**بلا حساب.** يمكن أن يبدأ Haskap على جهاز Mac هذا وحده، بلا بريد إلكتروني أو كلمة مرور: يفتحه رابطه (لرابط جديد: الخادم الخلفي > إيقاف الخادم الخلفي، ثم الخادم الخلفي > بدء / إعادة الاتصال)، ولا يستطيع أي جهاز آخر فتحه. استخدم **إضافة تسجيل الدخول** في الإعدادات، الوصول والأجهزة، عندما تريد فتحه من جهاز آخر. ومنذ ذلك الحين:",
+ "About {time}": "حوالي {time}",
+ "Haskap’s estimate of this step, corrected by how long your last {n} step really took": "تقدير Haskap لهذه الخطوة، مصحّحًا بالوقت الذي استغرقته فعلًا آخر {n} خطوة لك",
+ "Haskap’s estimate of this step, corrected by how long your last {n} steps really took": "تقدير Haskap لهذه الخطوة، مصحّحًا بالوقت الذي استغرقته فعلًا آخر {n} من خطواتك",
+ "Haskap’s own estimate of this step": "تقدير Haskap نفسه لهذه الخطوة",
+ "It should take about {time}, with routes running at the same time. One step after another, it would be about {row}.": "يُتوقع أن تستغرق حوالي {time}، مع مسارات تعمل في الوقت نفسه. وخطوة بعد خطوة ستستغرق حوالي {row}.",
+ "It should take about {time}.": "يُتوقع أن تستغرق حوالي {time}.",
+ "It should take at least {time}: how long some steps take is not known yet.": "يُتوقع أن تستغرق {time} على الأقل: مدة بعض الخطوات غير معروفة بعد.",
+ "Split “{step}” into routes that run at the same time: {routes}": "تقسيم “{step}” إلى مسارات تعمل في الوقت نفسه: {routes}",
+ "about {time} left": "بقي حوالي {time}",
+ "at least {time} left": "بقي {time} على الأقل",
+ "expected to take about {n} min": "يُتوقع أن تستغرق حوالي {n} د",
+ "not split into routes: {why}": "لم تُقسَّم إلى مسارات: {why}"
 }

@@ -134,6 +134,7 @@ function crPlanChange(c){
   const step = c.name || c.step;
   return c.kind === 'add' ? T('Add “{step}”', {step}) : c.kind === 'drop' ? T('Leave out “{step}”', {step})
     : c.kind === 'redo' ? T('Do “{step}” again: {note}', {step, note: c.note || ''})
+    : c.kind === 'split' ? T('Split “{step}” into routes that run at the same time: {routes}', {step, routes: rcAnd((c.routes || []).map(r => r.title))})
     : T('Change “{step}”: {what}', {step, what: c.does || crModel(c.model)});
 }
 // What Haskap decided as it drove run v (v.driving: harness.host.live_driving), one quiet line; ''
@@ -328,7 +329,9 @@ function crStatus(box, v, activity, ctl){
   const mins = first ? Math.max(0, Math.round((new Date(last) - new Date(first)) / 60000)) : null;
   const model = v.calls_model === false ? '' : crModel((step && step.model) || v.model);
   const who = ctl.brief && step && step.type !== 'person' ? (model ? T('{name} on {model}', {name: step.entry || step.label, model}) : (step.entry || step.label)) : '';
-  const facts = [who, mins != null ? T('{n} min', {n: mins}) : '',
+  // How long is left (harness.host.step_time.left), no finer than an estimate is.
+  const left = v.time_left ? {time: hostPlanTime(v.time_left.seconds)} : null;
+  const facts = [who, mins != null ? T('{n} min', {n: mins}) : '', !left ? '' : v.time_left.at_least ? T('at least {time} left', left) : T('about {time} left', left),
     crSpent(v)].filter(Boolean);
   if (facts.length) { const f = el('span', 'cr-facts', facts.join(' · ')); f.dataset.part = 'run-status-facts'; what.append(f); }
   const acts = el('div', 'cr-acts'); acts.dataset.part = 'run-status-acts';
@@ -565,7 +568,7 @@ function crRun(rid, hooks){
       (v.browser || []).length, v.browser_approval, (v.asking || []).map(q => q.id).join(','), (v.checks || []).map(c => c.check + c.status), v.needs_you,
       (v.explanations || []).length, (v.estimate || {}).actual, (v.connect || []).map(n => n.id || n.account.id), v.progress, v.rounds,
       me.proposals.map(p => p.id + p.status), v.finish, v.decision, v.budget, v.plan_limit, v.failure, v.left, v.scheduled, (v.retries || []).length]);
-    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && (live.notes || []).map(n => n.id), v.progress, (v.stages || []).map(x => x.state),
+    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && (live.notes || []).map(n => n.id), v.progress, (v.stages || []).map(x => x.state), v.time_left && hostPlanTime(v.time_left.seconds),
       (v.previews || []).map(p => p.step + ':' + p.port), (v.exposed || []).map(x => x.address)]);
     if (key !== lastKey) {
       lastKey = key;

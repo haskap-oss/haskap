@@ -3705,7 +3705,6 @@
  "Replays the recorded app against the Rust one, then removes the way back to the original, which stays in its folder.": "記録したアプリの動作を Rust 版で再生し、元のコードに戻る経路を外します。元のコードはフォルダーに残ります。",
  "When the task asks for the whole app in Rust.": "タスクがアプリ全体の Rust 化を求めるとき。",
  "If whole app": "アプリ全体の場合",
- "Unit by unit, until every case matches": "単位ごとに、すべてのケースが一致するまで",
  "If a case differs": "ケースが違う場合",
  "Next unit": "次の単位"
 }

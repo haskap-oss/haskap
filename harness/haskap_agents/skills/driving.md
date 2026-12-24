@@ -44,8 +44,10 @@ in `why` with `go_on`: the person decides at the end. Otherwise `go_on` only whe
 - `change`: the rest of the plan no longer fits. Make the smallest change that does:
   `redo` a step that did not do its work, saying what to do differently (never the same again);
   `add` a step for what is now missing; `drop` one that is now needless; `change` what one still to
-  come does, or the model it runs on. A step already done three times is not done again: find
-  another way, or stop.
+  come does, or the model it runs on; `split` one still to come that is marked long, or has turned
+  out larger than planned, into `routes` that run at the same time, when it falls into parts that
+  change different files and what they share is settled. A step already done three times is not
+  done again: find another way, or stop.
 - `stop`: a "stop if" is met, or no change you may make can reach the goal. When one can, make it a
   `change`: outside Full auto the person is asked about it anyway.
 

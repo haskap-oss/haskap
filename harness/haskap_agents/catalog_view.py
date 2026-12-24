@@ -297,6 +297,17 @@ def step_route(s: dict) -> dict:
     return {"route": r} if r else {}
 
 
+# Returns: {"minutes": how long plan step ``s`` is expected to take, "whole": why it is not split
+#   into routes though it takes long}, each only when it is given (and a number of minutes a step
+#   can take).
+def step_minutes(s: dict) -> dict:
+    from harness.host import step_time
+
+    m, whole = s.get("minutes"), " ".join(str(s.get("whole") or "").split())[:200]
+    ok = isinstance(m, int | float) and not isinstance(m, bool) and 0 < m <= step_time.MAX_MINUTES
+    return {**({"minutes": m} if ok else {}), **({"whole": whole} if whole else {})}
+
+
 # Returns: Why steps ``rows`` (checked) cannot run in the routes they name: one takes what a step
 #   of a route beside it makes, or there are too many routes side by side.
 def route_problems(rows: list[dict]) -> list[str]:
@@ -407,7 +418,7 @@ def check_plan(steps, connection: str | None = None,
     for row in out:
         if row["n"] > 1 and given[row["n"]].get("expected") is True:
             row["expected"] = True
-        row.update(step_route(given[row["n"]]))
+        row.update(step_route(given[row["n"]]), **step_minutes(given[row["n"]]))
     return out, problems or route_problems(out)
 
 

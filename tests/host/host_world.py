@@ -67,7 +67,7 @@ def _point(pid: str, *outs: tuple[str, str, bool, str], findings: str = ""):
 
 def _entry(eid: str, kind: str, *points):
     m = SimpleNamespace(id=eid, name=eid.title(), kind=kind, summary=f"{eid} does work",
-                        entry_points=list(points),
+                        entry_points=list(points), usage=(),
                         models=SimpleNamespace(connections={"api_key": "proxy",
                                                             "claude_sub": "native"}))
     return SimpleNamespace(id=eid, manifest=m)

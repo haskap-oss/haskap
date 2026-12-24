@@ -3705,7 +3705,6 @@
  "Replays the recorded app against the Rust one, then removes the way back to the original, which stays in its folder.": "기록한 앱을 Rust 버전으로 재생한 뒤 원본으로 돌아가는 경로를 없앱니다. 원본은 폴더에 남습니다.",
  "When the task asks for the whole app in Rust.": "작업이 앱 전체를 Rust로 요청할 때.",
  "If whole app": "앱 전체인 경우",
- "Unit by unit, until every case matches": "모든 사례가 일치할 때까지 단위별로",
  "If a case differs": "사례가 다르면",
  "Next unit": "다음 단위"
 }

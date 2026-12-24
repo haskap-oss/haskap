@@ -5460,5 +5460,17 @@
  "The setup link works for two hours. On it you start Haskap on this computer, with no account, or set up sign-in.": "设置链接两小时内有效。你可以在其中无需账户直接在这台电脑上启动 Haskap，或设置登录。",
  "The setup link works for two hours. On it you start Haskap on this Mac, with no account, or set up sign-in.": "设置链接两小时内有效。你可以在其中无需账户直接在这台 Mac 上启动 Haskap，或设置登录。",
  "**Without an account.** Haskap can start on this computer alone, with no email or password: its link opens it (for a new one: `./setup.sh link`), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**无需账户。** Haskap 可以只在这台电脑上启动，无需邮箱或密码：用它的链接打开（获取新链接：`./setup.sh link`），其他设备都无法打开。想从其他设备打开时，在设置的“访问与设备”中选择 **添加登录**。从那时起：",
- "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**无需账户。** Haskap 可以只在这台 Mac 上启动，无需邮箱或密码：用它的链接打开（获取新链接：后端 > 停止后端，然后后端 > 启动 / 重新连接），其他设备都无法打开。想从其他设备打开时，在设置的“访问与设备”中选择 **添加登录**。从那时起："
+ "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**无需账户。** Haskap 可以只在这台 Mac 上启动，无需邮箱或密码：用它的链接打开（获取新链接：后端 > 停止后端，然后后端 > 启动 / 重新连接），其他设备都无法打开。想从其他设备打开时，在设置的“访问与设备”中选择 **添加登录**。从那时起：",
+ "About {time}": "约 {time}",
+ "Haskap’s estimate of this step, corrected by how long your last {n} step really took": "Haskap 对此步骤的估计，已按你最近 {n} 个步骤的实际用时校正",
+ "Haskap’s estimate of this step, corrected by how long your last {n} steps really took": "Haskap 对此步骤的估计，已按你最近 {n} 个步骤的实际用时校正",
+ "Haskap’s own estimate of this step": "Haskap 自己对此步骤的估计",
+ "It should take about {time}, with routes running at the same time. One step after another, it would be about {row}.": "预计约需 {time}（各路线同时运行）。如果逐步运行，约需 {row}。",
+ "It should take about {time}.": "预计约需 {time}。",
+ "It should take at least {time}: how long some steps take is not known yet.": "预计至少需要 {time}：部分步骤的用时尚不清楚。",
+ "Split “{step}” into routes that run at the same time: {routes}": "将“{step}”拆分为同时运行的路线：{routes}",
+ "about {time} left": "还剩约 {time}",
+ "at least {time} left": "还剩至少 {time}",
+ "expected to take about {n} min": "预计约需 {n} 分钟",
+ "not split into routes: {why}": "未拆分为路线：{why}"
 }

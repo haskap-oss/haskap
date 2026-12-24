@@ -236,7 +236,8 @@ def _spread_of(s: dict, run_model: str = "") -> dict:
 #   harness.entries.install_queue), "needs_model", "code", "documents", "machine",
 #   "machine_label", "needs", "needs_words", "asked" ([{"text", "said"}]: the standing requests
 #   it follows), "route"? ({"name", "with" (the routes that run at the same time)}), "spread",
-#   "model_name", "model_why", "spread_off"?}], "needs_model",
+#   "model_name", "model_why", "spread_off"?, "time" (how long it should take:
+#   harness.host.step_time.expected, or null), "whole" (why a long one is not split)}], "needs_model",
 #   "connections": [{"ref", "route", "route_name", "model", "connection_name", "works",
 #   "why"}] (works: every step that calls a model works on it), "second_connection" (whether a
 #   step's entry takes a second connection), "second_connections" (the refs offered as the
@@ -548,6 +549,20 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             w["graph"] = plan_graph.of_workflow(w["workflow"])
         except Exception:  # noqa: BLE001 - the words below the graph still say the workflow
             w["graph"] = None
+    # How long each step and the whole should take (harness.host.step_time).
+    from harness.host import step_time
+
+    for w in workflows:
+        try:
+            w["time"] = step_time.of_workflow(w["workflow"], host_runs.root_of(state),
+                                              str(v.get("connection") or ""))
+        except Exception:  # noqa: BLE001 - a plan whose times cannot be read is shown without them
+            w["time"] = None
+    each = (workflows[-1]["time"] or {}).get("steps") or {}
+    whole = {s["n"]: str(s.get("whole") or "") for s in plan}
+    for s in steps:
+        s["time"] = each.get(planner._nid(s))
+        s["whole"] = whole.get(s["n"], "")
     try:
         from harness.runtime import approval_settings
 

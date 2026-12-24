@@ -3705,7 +3705,6 @@
  "Replays the recorded app against the Rust one, then removes the way back to the original, which stays in its folder.": "Kaydedilen uygulamayı Rust sürümünde yeniden oynatır, sonra aslına dönüş yolunu kaldırır; aslı kendi klasöründe kalır.",
  "When the task asks for the whole app in Rust.": "Görev bütün uygulamayı Rust ile istediğinde.",
  "If whole app": "Bütün uygulamaysa",
- "Unit by unit, until every case matches": "Bütün durumlar eşleşene dek birim birim",
  "If a case differs": "Bir durum farklıysa",
  "Next unit": "Sonraki birim"
 }

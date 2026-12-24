@@ -3,7 +3,8 @@
 #   at what came of it against the goal (after the last, at all the run made against each part of
 #   "done when") and lets the run go on, leaves the next step a note, changes
 #   what is left of the plan, or stops it; it also looks in on a step that has gone quiet, on
-#   one that goes on and on, and on a run at its spending limit. The approval mode decides how much it does by itself: in Full auto it
+#   one that goes on and on, on one that takes far longer than expected, and on a run at its
+#   spending limit. The approval mode decides how much it does by itself: in Full auto it
 #   changes the plan and raises the run's limits; in the others the run is paused and the person is
 #   asked, with a card in the chat.
 # Used by: harness.ui.server (Driver, started with it), harness.ui.host_runs (answered: the person's
@@ -37,7 +38,8 @@ from pathlib import Path
 
 from harness.haskap_agents import catalog_view, hosting, tools
 from harness.haskap_agents.conversation import skill
-from harness.host import live_driving, replan
+from harness.host import live_driving, replan, step_time
+from harness.host import workflow as hw
 
 _log = logging.getLogger(__name__)
 
@@ -54,7 +56,7 @@ QUIET_EVERY = 30.0
 # are what Haskap sees of it.)
 BUSY_REQUESTS = 60
 # The looks at a step still working: it can be let work on, given a note, or held.
-WORKING = ("quiet", "busy")
+WORKING = ("quiet", "busy", "long")
 # How much of what a step made is shown: a text, the change, a failure's words.
 TEXT_CHARS = 5000
 # (Data, such as an agent's own log of its work, is told by its start alone: the rest of what it
@@ -80,13 +82,20 @@ DECIDE_SCHEMA = tools._obj({
     "note": {**_S, "maxLength": 1200, "description": "verdict note: what the next step must know"},
     "changes": {"type": "array", "maxItems": 4, "items": tools._obj({
         "kind": {"type": "string", "enum": list(replan.KINDS)},
-        "step": {**_S, "description": "redo, drop, change: the step's id, as listed"},
+        "step": {**_S, "description": "redo, drop, change, split: the step's id, as listed"},
         "after": {**_S, "description": "add: the id of the step it goes after; left out for now. "
                   "Several added after the same step run in the order listed"},
         "entry": {**_S, "description": "add: the catalog entry that does it"},
         "entry_point": _S,
         "does": {**_S, "description": "add, change: what the step does, in a sentence"},
         "title": {**_S, "description": "add: its short name, two to four words"},
+        "minutes": {**tools.STEP_MINUTES, "description": "add: how many minutes of work you expect"},
+        "routes": {"type": "array", "minItems": 2, "maxItems": hw.MAX_ROUTES, "items": tools._obj({
+            "title": {**_S, "description": "The part's short name"},
+            "steps": {"type": "array", "minItems": 1, "maxItems": 4, "items": tools._obj({
+                "entry": _S, "entry_point": _S, "does": _S, "title": _S,
+                "minutes": tools.STEP_MINUTES}, ["entry", "does"])}}, ["title", "steps"]),
+            "description": "split: the parts that run at the same time in its place"},
         "model": {**_S, "description": "change: route/model it runs on"},
         "note": {**_S, "description": "redo: what to do differently this time"}}, ["kind"]),
         "description": "verdict change: the smallest change that does it"}}, ["verdict", "why"])
@@ -104,6 +113,16 @@ def _workflow(folder: Path) -> dict:
 
     got = graph.read_json(Path(folder) / graph.HOST_DIR / graph.WORKFLOW)
     return got if isinstance(got, dict) else {}
+
+
+# Returns: How long step ``n`` of run ``folder`` took the last time, against what was expected, as
+#   text; "" when either is not known.
+def _took(folder: Path, n: dict) -> str:
+    runs = step_time.runs_by_node(step_time.estimate._jsonl(folder / "audit.jsonl")).get(str(n.get("id"))) or []
+    a, b = (step_time.epoch(runs[-1][k]) for k in ("start", "end")) if runs else (None, None)
+    got = step_time.of_node(n, folder.parent, folder.name) if a is not None and b is not None else None
+    return (f" It took {step_time.words(b - a)}; {step_time.words(got['seconds'])} was expected."
+            if got else "")
 
 
 # Returns: What came of step ``ask["at"]`` of run ``folder`` and what is left, as text.
@@ -129,6 +148,13 @@ def digest(folder: Path, ask: dict) -> str:
         return f"{i}: {n.get('label') or n.get('title') or i}" + (
             f" ({n.get('entry') or n.get('agent')})" if n.get("entry") or n.get("agent") else "")
 
+    # How long a step still to run should take, and whether that is worth splitting.
+    def to_come(i: str) -> str:
+        got = step_time.of_node(nodes.get(i) or {}, folder.parent, folder.name)
+        return name(i) + (f" [{step_time.words(got['seconds'])}"
+                          + (", long" if got["seconds"] >= step_time.LONG_MINUTES * 60 else "")
+                          + "]" if got else "")
+
     out = ["The steps that ran: " + "; ".join(
         name(i) + (f" x{trail.count(i)}" if trail.count(i) > 1 else "")
         for i in dict.fromkeys(trail) if (nodes.get(i) or {}).get("type") in replan.WORK),
@@ -136,17 +162,21 @@ def digest(folder: Path, ask: dict) -> str:
          + (f" ({end.get('detail')})" if end.get("detail") else "")
          + ": no step, check or decision of the person's follows. Only a change goes on with it. "
          "Steps this leaves out: " + ("; ".join(name(i) for i in left) or "none") + ".") if ends else
-        "The steps still to run, in order: " + ("; ".join(name(i) for i in left) or "none")
+        "The steps still to run, in order: " + ("; ".join(to_come(i) for i in left) or "none")
         + ". Then Haskap's checks and the person's decision."]
     said = {"quiet": f"The step {name(at)} is still working and has given no sign of life for "
                      f"{int(float(ask.get('quiet') or 0) // 60)} minutes.",
             "busy": f"The step {name(at)} is still working after {int(ask.get('requests') or 0)} "
                     "model requests or commands. Does it get anywhere, or does it go round in circles (the same "
                     "commands again, work that is done already, an answer refused again and again)?",
+            "long": f"The step {name(at)} is still working after "
+                    f"{step_time.words(float(ask.get('seconds') or 0))}, and was expected to take "
+                    f"{step_time.words(float(ask.get('expected') or 0))}. Is it nearly there, or does it do "
+                    "more than it was asked? A note can tell it what to finish now and what to leave out.",
             "budget": "The run is paused at its spending limit: " + str(ask.get("detail") or "")
             }.get(ask.get("type")) or (f"What just ended: {name(at)}. It ended "
                                        f"{ask.get('status')}, outcome {ask.get('outcome')}.")
-    out.append(said)
+    out.append(said + ("" if ask.get("type") in (*WORKING, "budget") else _took(folder, nodes.get(at) or {})))
     if last:
         out.append("That was the last step: what the whole run made is below. Hold it to the goal "
                    "and to each part of \"Done when\" (After the last step).")
@@ -235,6 +265,26 @@ def _changes(conv, folder: Path, ask: dict, asked) -> tuple[list[dict], bool]:
     trail = list(ask.get("trail") or [])
     with conv.mu:
         doc = dict(conv.doc)
+    shared = any(n.get("workspace") == "shared" for n in wf.get("nodes") or [])
+
+    # Returns: (the workflow node of a step put in, asked for as ``c`` ({"entry", "entry_point",
+    #   "does", "title", "minutes"}), whether it is asked about in every mode). Errors: _Refused.
+    def made(c: dict) -> tuple[dict, bool]:
+        steps, why = catalog_view.check_plan([{
+            "entry": c.get("entry"), "entry_point": c.get("entry_point") or "",
+            "does": c.get("does") or "", "title": c.get("title") or "",
+            **({"minutes": c["minutes"]} if c.get("minutes") else {}), "uses": []}],
+            conv.connection_kind())
+        why = why + planner.licence_problems(doc, steps) + planner.install_problems(doc, steps)
+        for s in steps:
+            need = plan_runs.accounts_missing([s["entry"]])
+            if need:
+                why.append(f"{s['entry']} needs an account the person has not connected")
+        if why:
+            raise _Refused("; ".join(map(str, why)) + ". Name an entry that is ready, or do without")
+        return (planner.plan_to_workflow(doc.get("task") or {}, steps, shared=shared)["nodes"][0],
+                asks_always(steps[0]["entry"]))
+
     for c in asked if isinstance(asked, list) else []:
         c = c if isinstance(c, dict) else {}
         kind, nid = str(c.get("kind") or ""), str(c.get("step") or "").strip()
@@ -256,23 +306,22 @@ def _changes(conv, folder: Path, ask: dict, asked) -> tuple[list[dict], bool]:
             out.append({"kind": kind, "step": nid, "does": str(c.get("does") or "").strip()[:600],
                         "model": model, "name": name})
         elif kind == "add":
-            steps, why = catalog_view.check_plan([{
-                "entry": c.get("entry"), "entry_point": c.get("entry_point") or "",
-                "does": c.get("does") or "", "title": c.get("title") or "", "uses": []}],
-                conv.connection_kind())
-            why = why + planner.licence_problems(doc, steps) + planner.install_problems(doc, steps)
-            for s in steps:
-                need = plan_runs.accounts_missing([s["entry"]])
-                if need:
-                    why.append(f"{s['entry']} needs an account the person has not connected")
-            if why:
-                raise _Refused("; ".join(map(str, why)) + ". Name an entry that is ready, or do without")
-            careful = careful or asks_always(steps[0]["entry"])
-            shared = any(n.get("workspace") == "shared" for n in wf.get("nodes") or [])
-            node = planner.plan_to_workflow(doc.get("task") or {}, steps, shared=shared)["nodes"][0]
-            node["id"] = f"add-{steps[0]['entry']}"[:44]
+            node, risky = made(c)
+            careful = careful or risky
+            node["id"] = f"add-{node.get('entry') or node.get('agent')}"[:44]
             out.append({"kind": kind, "after": str(c.get("after") or ""), "node": node,
-                        "name": str(c.get("title") or c.get("does") or steps[0]["entry"])[:120]})
+                        "name": str(c.get("title") or c.get("does") or node.get("entry"))[:120]})
+        elif kind == "split":
+            routes = []
+            for r in c.get("routes") if isinstance(c.get("routes"), list) else []:
+                r = r if isinstance(r, dict) else {}
+                got = [made(x if isinstance(x, dict) else {}) for x in r.get("steps") or []]
+                careful = careful or any(risky for _node, risky in got)
+                routes.append({"title": " ".join(str(r.get("title") or "").split())[:80],
+                               "nodes": [node for node, _risky in got]})
+            if any(not r["title"] for r in routes):
+                raise _Refused("give each route a short name")
+            out.append({"kind": kind, "step": nid, "name": name, "routes": routes})
         else:
             raise _Refused(f"{kind!r} is not a kind of change; one of: {', '.join(replan.KINDS)}")
     try:
@@ -485,8 +534,9 @@ class Driver:
                         self._unsaid[p["id"]] = (conv.id, conv.root, folder.name,
                                                  str(p.get("why") or ""), p["id"])
 
-    # Returns: The ask for a step of run ``folder`` that has gone quiet (once a visit) or goes on and
-    #   on (BUSY_REQUESTS, then each time that has doubled), or None.
+    # Returns: The ask for a step of run ``folder`` that has gone quiet (once a visit), has taken far
+    #   longer than expected (once a visit: step_time.OVER) or goes on and on (BUSY_REQUESTS, then
+    #   each time that has doubled), or None.
     def _quiet(self, run_id: str, folder: Path) -> dict | None:
         from harness.entries import signals, steering
 
@@ -508,6 +558,13 @@ class Driver:
             return {**ask, "type": "quiet", "quiet": quiet}
         first = max((k for k, e in enumerate(mine) if e.get("kind") == "step"
                      and e.get("state") == "working"), default=0)
+        node = next((n for n in _workflow(folder).get("nodes") or [] if n.get("id") == at), {})
+        due = step_time.of_node(node, Path(folder).parent, run_id) if node else None
+        took = time.time() - signals._epoch(str(mine[first]["at"]))
+        if due and (run_id, at, began, "long") not in self._quiet_seen and took >= max(
+                due["seconds"] * step_time.OVER, due["seconds"] + step_time.OVER_SECONDS):
+            self._quiet_seen.add((run_id, at, began, "long"))
+            return {**ask, "type": "long", "seconds": took, "expected": due["seconds"]}
         asked = max(sum(1 for e in mine[first:] if e.get("kind") == kind) for kind in ("model", "command"))
         times = (asked // BUSY_REQUESTS).bit_length()
         if quiet >= QUIET_SECONDS or not times or (run_id, at, began, times) in self._quiet_seen:

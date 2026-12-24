@@ -5460,5 +5460,17 @@
  "The setup link works for two hours. On it you start Haskap on this computer, with no account, or set up sign-in.": "Liên kết thiết lập có hiệu lực trong hai giờ. Trên đó bạn khởi động Haskap trên máy tính này mà không cần tài khoản, hoặc thiết lập đăng nhập.",
  "The setup link works for two hours. On it you start Haskap on this Mac, with no account, or set up sign-in.": "Liên kết thiết lập có hiệu lực trong hai giờ. Trên đó bạn khởi động Haskap trên máy Mac này mà không cần tài khoản, hoặc thiết lập đăng nhập.",
  "**Without an account.** Haskap can start on this computer alone, with no email or password: its link opens it (for a new one: `./setup.sh link`), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**Không cần tài khoản.** Haskap có thể chạy riêng trên máy tính này, không cần email hay mật khẩu: liên kết của nó mở nó (để có liên kết mới: `./setup.sh link`), và không thiết bị nào khác mở được. Chọn **Thêm đăng nhập** trong Cài đặt, Truy cập & thiết bị, khi bạn muốn mở từ thiết bị khác. Từ lúc đó:",
- "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**Không cần tài khoản.** Haskap có thể chạy riêng trên máy Mac này, không cần email hay mật khẩu: liên kết của nó mở nó (để có liên kết mới: Backend > Stop backend, rồi Backend > Start / reconnect), và không thiết bị nào khác mở được. Chọn **Thêm đăng nhập** trong Cài đặt, Truy cập & thiết bị, khi bạn muốn mở từ thiết bị khác. Từ lúc đó:"
+ "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**Không cần tài khoản.** Haskap có thể chạy riêng trên máy Mac này, không cần email hay mật khẩu: liên kết của nó mở nó (để có liên kết mới: Backend > Stop backend, rồi Backend > Start / reconnect), và không thiết bị nào khác mở được. Chọn **Thêm đăng nhập** trong Cài đặt, Truy cập & thiết bị, khi bạn muốn mở từ thiết bị khác. Từ lúc đó:",
+ "About {time}": "Khoảng {time}",
+ "Haskap’s estimate of this step, corrected by how long your last {n} step really took": "Ước tính của Haskap cho bước này, được điều chỉnh theo thời gian thực tế của {n} bước gần nhất của bạn",
+ "Haskap’s estimate of this step, corrected by how long your last {n} steps really took": "Ước tính của Haskap cho bước này, được điều chỉnh theo thời gian thực tế của {n} bước gần nhất của bạn",
+ "Haskap’s own estimate of this step": "Ước tính của chính Haskap cho bước này",
+ "It should take about {time}, with routes running at the same time. One step after another, it would be about {row}.": "Dự kiến mất khoảng {time}, với các nhánh chạy cùng lúc. Nếu chạy lần lượt từng bước thì mất khoảng {row}.",
+ "It should take about {time}.": "Dự kiến mất khoảng {time}.",
+ "It should take at least {time}: how long some steps take is not known yet.": "Dự kiến mất ít nhất {time}: chưa biết một số bước mất bao lâu.",
+ "Split “{step}” into routes that run at the same time: {routes}": "Chia “{step}” thành các nhánh chạy cùng lúc: {routes}",
+ "about {time} left": "còn khoảng {time}",
+ "at least {time} left": "còn ít nhất {time}",
+ "expected to take about {n} min": "dự kiến mất khoảng {n} phút",
+ "not split into routes: {why}": "không chia thành nhánh: {why}"
 }

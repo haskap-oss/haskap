@@ -112,6 +112,10 @@ class CrewOwner(_Strict):
     name: Annotated[StrictStr, Field(max_length=80)] = ""
 
 
+# How many minutes a step is expected to take (harness.host.step_time); None when nobody said.
+Minutes = Annotated[StrictInt | StrictFloat, Field(gt=0, le=24 * 60)]
+
+
 # A catalog entry's entry point, run in its own jail (harness.entries.step.run_in); with
 # ``check``, run as a check, its outcome passed or failed by its findings.
 class EntryNode(_Strict):
@@ -121,6 +125,7 @@ class EntryNode(_Strict):
     # The step's short name, as the person reads it in a list ("Design and brand"); None (left
     # out of the file) for none: its label says what it does.
     title: StrictStr | None = None
+    minutes: Minutes | None = None
     entry: StrictStr
     entry_point: StrictStr
     task: StrictStr = ""
@@ -170,6 +175,7 @@ class AgentNode(_Strict):
     label: StrictStr = ""
     # Its short name, as an entry node's.
     title: StrictStr | None = None
+    minutes: Minutes | None = None
     agent: StrictStr = DEFAULT_HOST_AGENT
     entry_point: StrictStr = ""
     task: StrictStr = ""
@@ -207,6 +213,7 @@ class ExtractedNode(_Strict):
     label: StrictStr = ""
     # Its short name, as an entry node's.
     title: StrictStr | None = None
+    minutes: Minutes | None = None
     entry: StrictStr
     agent: StrictStr
     task: StrictStr = ""

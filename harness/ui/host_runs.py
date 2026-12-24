@@ -1545,7 +1545,8 @@ def _entry_node(wf) -> dict:
 #   or null before a change was approved), "asking" (the questions its entry asked you and
 #   waits for the answers to, while it runs: asking_of), "rounds" (each time you asked for
 #   changes: rounds_of), "flow" (the steps you count: flow_of), "progress" ({"n", "of"}:
-#   progress_of), "stages" (every step with its state and times: stages_of) and harness.ui.run_finish.view_parts' "decision", "finish", "budget",
+#   progress_of), "stages" (every step with its state and times: stages_of), "time_left" (while it
+#   runs: _time_left) and harness.ui.run_finish.view_parts' "decision", "finish", "budget",
 #   "plan_limit", "failure", "retries", "left" and "scheduled"}.
 def view(state, run_id: str) -> tuple[int, dict]:
 
@@ -1626,6 +1627,7 @@ def view(state, run_id: str) -> tuple[int, dict]:
     out.update(steps=_steps_of(wf), plan=_plan_of(started), flow=flow_of(wf),
                progress=progress_of(folder, wf),
                stages=stages_of(folder, wf, st, out["outcome"]))
+    out["time_left"] = _time_left(state, run_id, wf, out) if st == "running" else None
     settings = _read(folder / "host" / "run.json")
     machine = str((settings or {}).get("machine") or "") if isinstance(settings, dict) else ""
     out["where"] = {"id": machine, "name": _machine_name(machine)} if machine else None
@@ -1900,6 +1902,17 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
             before = [x["ended"] for x in out[:out.index(nxt)] if x["ended"]]
             nxt["began"] = max(before, default="")
     return out
+
+
+# Returns: How long is left of running run ``run_id`` of workflow ``wf`` (its view ``out``):
+#   harness.host.step_time.left, or None when nothing is known.
+def _time_left(state, run_id: str, wf, out: dict) -> dict | None:
+    from harness.host import step_time
+
+    try:
+        return step_time.left(wf, out["stages"], root_of(state), run_id, str(out.get("model") or ""))
+    except Exception:  # noqa: BLE001 - a run whose times cannot be read is shown without them
+        return None
 
 
 # Returns: The plan a run was started from ({"conversation", "task_version", "workflow", "title"

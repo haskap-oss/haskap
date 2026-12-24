@@ -11,8 +11,11 @@ routes made together, and the next step with no `route` goes on from all of it.
 
 - Use routes whenever parts do not wait on each other: a page beside the API behind it,
   documentation beside code, research beside design, two checks of the same work.
-- Split a step that would take long (roughly half an hour or more) into routes when it falls into
-  parts that change different files. Settle what the parts share, such as an interface or a data
+- Give every step its `minutes`: how long you expect its work to take. Haskap corrects that by how
+  long the person's earlier steps really took, and a plan with a step of half an hour or more is not
+  taken: split that step into routes, by the files its parts change. When it cannot be split (its
+  parts change the same files, or each needs the one before), say so in its `whole`.
+- Settle what the parts share, such as an interface or a data
   format, in a step before the routes, and say in each part's `does` which files are its own.
 - Keep in one route, or in order, what changes the same files or needs what the other makes. A step
   of a few minutes is not worth a route.

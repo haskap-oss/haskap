@@ -855,6 +855,9 @@ graph:
           label: Writes the Rust
           note: Your coding agent
           does: Writes the unit in Rust, following the notes for the language it comes from.
+    - id: check
+      label: Check
+      steps:
         - id: diff
           kind: check
           label: Compares both
@@ -890,4 +893,4 @@ graph:
     - {from: gate, to: record, back: true, label: Next unit}
     - {from: gate, to: lift}
   loops:
-    - {id: units, rows: [unit], label: "Unit by unit, until every case matches"}
+    - {id: units, rows: [unit, check], label: Until its checks pass}

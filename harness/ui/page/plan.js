@@ -643,6 +643,19 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
   held();
 }
 
+// Returns: seconds s of an estimate, no finer than it is known: whole minutes, and from 20 on steps of five.
+function hostPlanTime(s){ const m = Math.max(1, Math.round(s / 60)); return crDur(60 * (m < 20 ? m : 5 * Math.round(m / 5))); }
+
+// Returns: How long plan workflow w should take (its "time": harness.host.step_time.of_workflow), in a sentence; ''
+// when nothing is known.
+function hostPlanTotal(w){
+  const t = w && w.time; if (!t || !t.seconds) return '';
+  const time = hostPlanTime(t.seconds);
+  if (t.unknown) return T('It should take at least {time}: how long some steps take is not known yet.', {time});
+  return t.in_a_row >= t.seconds + 60 ? T('It should take about {time}, with routes running at the same time. One step after another, it would be about {row}.', {time, row: hostPlanTime(t.in_a_row)})
+    : T('It should take about {time}.', {time});
+}
+
 // Draws start form f into card node of conversation v (hostPlanFill).
 function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const cid = v.id, p = node.plan || null, earlier = !!(p && p.earlier);
@@ -769,6 +782,13 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       md.append(r);
       li.append(md);
     }
+    // How long it should take, and why a long one is not split into routes.
+    if (st.time && st.time.seconds || st.whole) {
+      const tm = el('div', 'plan-credit'); tm.dataset.part = 'plan-step-time';
+      if (st.time && st.time.seconds) { const t = el('span', null, T('About {time}', {time: hostPlanTime(st.time.seconds)})); if (window.HaskapGraph && window.HaskapGraph.timeBasis) t.title = window.HaskapGraph.timeBasis(st.time); tm.append(t); }
+      if (st.whole) tm.append((tm.childNodes.length ? ' · ' : '') + T('not split into routes: {why}', {why: st.whole}));
+      li.append(tm);
+    }
     if (!earlier && !st.installed && !st.owner && !installsShown.has(st.entry)) {
       installsShown.add(st.entry);
       li.append(hostPlanInstall(st, job => hostPlanInstallSaid(f, st, job, why), () => hostPlanRefill(v, node, {say, scope, picture})));
@@ -776,7 +796,8 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     if (st.route && !routeOf(f.steps[i + 1])) { const j = el('div', 'plan-route', T('Haskap then brings what these routes made together.')); j.dataset.part = 'plan-routes-join'; li.append(j); }
     ol.append(li);
   }
-  stepsDd.append(ol, el('div', 'plan-checks', T('Then Haskap checks what they made, and your decision.')));
+  const total = el('div', 'plan-checks'); total.dataset.part = 'plan-time';
+  stepsDd.append(ol, el('div', 'plan-checks', T('Then Haskap checks what they made, and your decision.')), total);
   if ((f.library || []).length) facts.append(...hostPlanLibrary(f, cid, () => hostPlanRefill(v, node, {say, scope, picture}), picture || earlier));
   node.append(facts);
   // The workflow that runs the plan, inside the card: its graph (each catalog entry a card that
@@ -787,6 +808,8 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const wfSec = el('section', 'plan-wf-sec'); wfSec.dataset.part = 'plan-workflow';
   const wfHead = el('h3', 'plan-wf-title', T('Workflow'));
   const shownFlow = el('div');
+  const sayTotal = () => { total.textContent = hostPlanTotal(flows.find(w => w.id === ch.workflow)); total.hidden = !total.textContent; };
+  sayTotal();
   const drawFlow = () => {
     shownFlow.textContent = '';
     // (A copy elsewhere shows one version at a time: its graph of another goes too.)
@@ -803,7 +826,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   if (flows.length > 1) {
     const box = el('div', 'plan-choice'); box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', T('Workflow'));
     for (const w of flows) { const lab = el('label'); const r = el('input'); r.type = 'radio'; r.name = 'plan-wf-' + cid; r.value = w.id;
-      r.disabled = !w.current; r.checked = w.id === ch.workflow && w.current; r.onchange = () => { ch.workflow = w.id; drawFlow(); };
+      r.disabled = !w.current; r.checked = w.id === ch.workflow && w.current; r.onchange = () => { ch.workflow = w.id; sayTotal(); drawFlow(); };
       lab.append(r, el('b', null, w.name)); box.append(lab); }
     wfSec.append(wfHead, box, shownFlow);
   } else wfSec.append(wfHead, shownFlow);

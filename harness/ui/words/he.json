@@ -5469,5 +5469,17 @@
  "The setup link works for two hours. On it you start Haskap on this computer, with no account, or set up sign-in.": "קישור ההגדרה תקף לשעתיים. בו מפעילים את Haskap במחשב הזה, בלי חשבון, או מגדירים התחברות.",
  "The setup link works for two hours. On it you start Haskap on this Mac, with no account, or set up sign-in.": "קישור ההגדרה תקף לשעתיים. בו מפעילים את Haskap ב-Mac הזה, בלי חשבון, או מגדירים התחברות.",
  "**Without an account.** Haskap can start on this computer alone, with no email or password: its link opens it (for a new one: `./setup.sh link`), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**בלי חשבון.** Haskap יכול לפעול במחשב הזה בלבד, בלי אימייל או סיסמה: הקישור שלו פותח אותו (לקישור חדש: `./setup.sh link`), ואף מכשיר אחר לא יכול לפתוח אותו. בחרו **הוספת התחברות** בהגדרות, גישה ומכשירים, כשתרצו לפתוח אותו ממכשיר אחר. מאותו רגע:",
- "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**בלי חשבון.** Haskap יכול לפעול ב-Mac הזה בלבד, בלי אימייל או סיסמה: הקישור שלו פותח אותו (לקישור חדש: שרת > עצירת השרת ואז שרת > הפעלה / חיבור מחדש), ואף מכשיר אחר לא יכול לפתוח אותו. בחרו **הוספת התחברות** בהגדרות, גישה ומכשירים, כשתרצו לפתוח אותו ממכשיר אחר. מאותו רגע:"
+ "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**בלי חשבון.** Haskap יכול לפעול ב-Mac הזה בלבד, בלי אימייל או סיסמה: הקישור שלו פותח אותו (לקישור חדש: שרת > עצירת השרת ואז שרת > הפעלה / חיבור מחדש), ואף מכשיר אחר לא יכול לפתוח אותו. בחרו **הוספת התחברות** בהגדרות, גישה ומכשירים, כשתרצו לפתוח אותו ממכשיר אחר. מאותו רגע:",
+ "About {time}": "בערך {time}",
+ "Haskap’s estimate of this step, corrected by how long your last {n} step really took": "ההערכה של Haskap לשלב הזה, מתוקנת לפי הזמן שלקח באמת השלב האחרון שלך ({n})",
+ "Haskap’s estimate of this step, corrected by how long your last {n} steps really took": "ההערכה של Haskap לשלב הזה, מתוקנת לפי הזמן שלקחו באמת {n} השלבים האחרונים שלך",
+ "Haskap’s own estimate of this step": "ההערכה של Haskap עצמו לשלב הזה",
+ "It should take about {time}, with routes running at the same time. One step after another, it would be about {row}.": "זה אמור לקחת בערך {time}, עם מסלולים שרצים בו-זמנית. שלב אחר שלב זה היה לוקח בערך {row}.",
+ "It should take about {time}.": "זה אמור לקחת בערך {time}.",
+ "It should take at least {time}: how long some steps take is not known yet.": "זה אמור לקחת לפחות {time}: עדיין לא ידוע כמה זמן לוקחים חלק מהשלבים.",
+ "Split “{step}” into routes that run at the same time: {routes}": "לחלק את “{step}” למסלולים שרצים בו-זמנית: {routes}",
+ "about {time} left": "נותרו בערך {time}",
+ "at least {time} left": "נותרו לפחות {time}",
+ "expected to take about {n} min": "אמור לקחת בערך {n} דק׳",
+ "not split into routes: {why}": "לא חולק למסלולים: {why}"
 }

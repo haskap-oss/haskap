@@ -5469,5 +5469,17 @@
  "The setup link works for two hours. On it you start Haskap on this computer, with no account, or set up sign-in.": "O link de configuração funciona por duas horas. Nele você inicia o Haskap neste computador, sem conta, ou configura o login.",
  "The setup link works for two hours. On it you start Haskap on this Mac, with no account, or set up sign-in.": "O link de configuração funciona por duas horas. Nele você inicia o Haskap neste Mac, sem conta, ou configura o login.",
  "**Without an account.** Haskap can start on this computer alone, with no email or password: its link opens it (for a new one: `./setup.sh link`), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**Sem conta.** O Haskap pode começar só neste computador, sem e-mail nem senha: o link dele o abre (para um novo: `./setup.sh link`), e nenhum outro dispositivo pode abri-lo. Escolha **Adicionar login** em Configurações, Acesso e dispositivos, quando quiser abri-lo em outro dispositivo. A partir daí:",
- "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**Sem conta.** O Haskap pode começar só neste Mac, sem e-mail nem senha: o link dele o abre (para um novo: Backend > Parar backend e depois Backend > Iniciar / reconectar), e nenhum outro dispositivo pode abri-lo. Escolha **Adicionar login** em Configurações, Acesso e dispositivos, quando quiser abri-lo em outro dispositivo. A partir daí:"
+ "**Without an account.** Haskap can start on this Mac alone, with no email or password: its link opens it (for a new one: Backend > Stop backend, then Backend > Start / reconnect), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:": "**Sem conta.** O Haskap pode começar só neste Mac, sem e-mail nem senha: o link dele o abre (para um novo: Backend > Parar backend e depois Backend > Iniciar / reconectar), e nenhum outro dispositivo pode abri-lo. Escolha **Adicionar login** em Configurações, Acesso e dispositivos, quando quiser abri-lo em outro dispositivo. A partir daí:",
+ "About {time}": "Cerca de {time}",
+ "Haskap’s estimate of this step, corrected by how long your last {n} step really took": "Estimativa do Haskap para esta etapa, corrigida pelo tempo que sua última {n} etapa realmente levou",
+ "Haskap’s estimate of this step, corrected by how long your last {n} steps really took": "Estimativa do Haskap para esta etapa, corrigida pelo tempo que suas últimas {n} etapas realmente levaram",
+ "Haskap’s own estimate of this step": "Estimativa do próprio Haskap para esta etapa",
+ "It should take about {time}, with routes running at the same time. One step after another, it would be about {row}.": "Deve levar cerca de {time}, com rotas rodando ao mesmo tempo. Uma etapa após a outra, seriam cerca de {row}.",
+ "It should take about {time}.": "Deve levar cerca de {time}.",
+ "It should take at least {time}: how long some steps take is not known yet.": "Deve levar pelo menos {time}: ainda não se sabe quanto tempo algumas etapas levam.",
+ "Split “{step}” into routes that run at the same time: {routes}": "Dividir “{step}” em rotas que rodam ao mesmo tempo: {routes}",
+ "about {time} left": "faltam cerca de {time}",
+ "at least {time} left": "faltam pelo menos {time}",
+ "expected to take about {n} min": "deve levar cerca de {n} min",
+ "not split into routes: {why}": "não dividida em rotas: {why}"
 }

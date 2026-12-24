@@ -264,6 +264,25 @@ finish on another connection. An account a step needs offers **Connect**. A
 step that failed says why, with **Fix it and try again**, **Show me what it
 printed** and **Stop here**.
 
+### Routes, and how long it takes
+
+Parts of a plan that do not wait for each other run as **routes**, at the same time, each on a copy
+of the project of its own; Haskap then brings what they made together (`harness/host/routes.py`).
+The plan card names each route, and the graph draws it as a band. Up to eight run side by side, and
+a route can hold routes of its own.
+
+Each step on the plan card says about how long it should take, and below the steps the plan says how
+long the whole should: routes at the same time take as long as the longest of them. A running plan
+says about how long is left. These come from Haskap's own estimate of each step, corrected by how
+long your earlier steps really took against what was expected of them, once there are three of the
+same entry (or six of any); hold the pointer on a time to see which. A step Haskap gave no estimate
+says what that entry usually takes, from your runs or from Haskap's tests of it
+(`harness/host/step_time.py`).
+
+**A long step is split.** When a step should take 30 minutes or more, Haskap splits it into routes
+before it shows you the plan. One that cannot be split says why on its line. A step of a workflow
+you saved is left as you made it.
+
 ### Haskap drives the run
 
 A plan is a good first guess. While it runs, Haskap looks at what came of each step before the next
@@ -272,7 +291,7 @@ one starts, and judges it by the goal, **Done when** and **Stop if**. Then it do
 * lets the run go on, which is the usual answer; the chat shows a quiet line saying what it saw;
 * leaves the next step a note with something that step would not see by itself;
 * changes what is left of the plan: does a step again with what to do differently, adds one, leaves
-  one out, or changes what a later one does or the model it runs on;
+  one out, splits a long one into routes, or changes what a later one does or the model it runs on;
 * stops, when a **Stop if** is met or the goal cannot be reached.
 
 Your approval mode decides how much it does alone. In **Full auto** it makes the change itself, says
@@ -290,7 +309,8 @@ modes both wait for you. One step is done at most three times, and your daily sp
 holds in every mode.
 
 It also looks in on a step that has given no sign of life for ten minutes, and on one that has made 60
-model requests, or run 60 commands, without ending (and again at 120, 240 and on), which may be going round in circles. It
+model requests, or run 60 commands, without ending (and again at 120, 240 and on), which may be going round in circles.
+A step that takes more than twice as long as expected, and at least ten minutes longer, gets one look too. It
 lets it work on, gives it a note, or tells you; in Full auto it then holds the step where it is until
 you let it go on. If Haskap's window is
 closed, or a look fails, the run is never held: it goes on as planned. Each look is one short session

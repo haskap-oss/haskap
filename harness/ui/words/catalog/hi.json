@@ -3705,7 +3705,6 @@
  "Replays the recorded app against the Rust one, then removes the way back to the original, which stays in its folder.": "दर्ज किए गए ऐप को Rust वाले पर दोबारा चलाता है, फिर मूल पर लौटने का रास्ता हटाता है; मूल अपने फ़ोल्डर में रहता है।",
  "When the task asks for the whole app in Rust.": "जब टास्क पूरा ऐप Rust में माँगे।",
  "If whole app": "अगर पूरा ऐप",
- "Unit by unit, until every case matches": "एक-एक इकाई, जब तक हर मामला मेल न खाए",
  "If a case differs": "अगर कोई मामला अलग हो",
  "Next unit": "अगली इकाई"
 }
