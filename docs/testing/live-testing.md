@@ -15,7 +15,7 @@ connected in **Settings > Models** first. Connecting sends no request
 | `scripts/live_entry.py` | Runs one catalog entry once on one connection, with Haskap's controls, and checks the result | Plan usage or key spend; a few small requests per run |
 | `scripts/live_plan_flow.py` | Runs the conversation box's plan flow once on a plan, then rejects the run so it ends | Planner requests on the plan; the run itself uses none |
 | `scripts/live_routes.py` | Runs two routes at the same time on a tiny project and checks that both were at work at once, their work was joined and the project's tests pass | Plan usage or key spend, about 20 small requests; none with `--local qwen3.5-4b` |
-| `scripts/live_before_merge.py` | Finishes a tiny Python module, opens its pull request on a local stand-in for GitHub, and checks that a saved workflow then translates it to Rust, that the merge waits for it, that the package it adds is looked up, and that what it made is merged with the rest; `rust-anything` as a second argument uses that entry | Plan usage or key spend, about 25 small requests |
+| `scripts/live_before_merge.py` | Finishes a tiny Python module, opens its pull request on a local stand-in for GitHub, and checks that a saved workflow then translates it to Rust, that the merge waits for it, that the package it adds is looked up, and that what it made is merged with the rest; `rust-anything` as a second argument uses that entry, and a private repository of yours as a third (with `GITHUB_TOKEN` exported) runs it on GitHub itself | Plan usage or key spend, about 25 small requests |
 
 ## Pass and fail
 
