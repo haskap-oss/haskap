@@ -45,6 +45,17 @@ named here, not around it.
 * **Upstream is not edited.** A behaviour Haskap needs is added in the adapter or the control
   layer, never by patching an entry's pinned source.
 
+## Runs beside each other
+
+On Linux the app starts every run (`harness host run`) as a fork of one process that has loaded Haskap
+already (`harness/host/forker.py`), so runs at the same time share that memory: a run that has not begun
+its work holds about 4 MiB of its own in place of 58, eight of them 119 MiB in place of 475, and the
+second starts in 5 ms. That process holds no key and no run's data, starts with the first run and ends
+five minutes after the last. A run outlives the window that started it as before. On macOS and Windows,
+and from the command line, a run is a program of its own. `tests/host/test_forker.py` holds the most a
+run may take, so a change that makes every run bigger fails there; what a run needs is loaded in that
+process (`MODULES`) or only where it is used.
+
 ## In-jail helpers
 
 A few of Haskap's helpers run inside an entry's jail on every tool call, started by the agent
@@ -58,6 +69,7 @@ itself from the command lines its runner writes into the agent's settings:
 | `checked_shell.py` (with `confine.py`, `risk_client.py`) | each command line of an agent whose shell is Haskap's checked shell (interactive Codex, Copilot CLI's terminal, project hooks and tool commands) | Haskap's checked shell (`bash`) |
 | `hook_check.py` | each command hook of a skill pack's Claude Code plugin | the hook's command |
 | `claude_project_hook.py`, `copilot_project_hook.py`, `project_hook.py` (with `risk_client.py`; Linux) | each of a working copy's own Claude Code, Codex, Copilot CLI or Gemini CLI hooks that may decide a tool call (and every Gemini CLI one) | the hook's command, which runs its line through the checked shell and keeps of its answer what Haskap's controls allow |
+| `haskap_web_mcp.py`, `haskap_ask_mcp.py` (Linux) | for the agent's whole session: Haskap's web tools, its question to you, and a leader's team | an MCP server of the agent's |
 
 Each is a Python script, started by the system Python (`/usr/bin/python3 -I`). Python's start
 takes about 18 ms on a fast idle computer and 60 ms or more on a busy laptop, and a tool call
@@ -79,6 +91,12 @@ their start plus the hook's: on a 32-core computer about 29 ms with the Python a
 binary for a hook that only prints its answer. Gemini CLI's (`project_hook.py`) acts natively only
 for a hook list shaped as Haskap writes it (`project_config.py`); for any other it starts the
 Python before reading anything, so a broken list is reported in the Python's own words.
+
+**Its MCP servers.** An agent starts every MCP server it is given when it starts, and most runs never
+call Haskap's. The binary answers what each client asks first (what the server is, its tools) with the
+script's own answers, and starts the script at the first call of a tool, which does the work. Until
+then a server holds 0.3 MiB in place of 6. With the way out and the hooks above, what Haskap adds to a
+Codex step went from 22 MiB to 1.3 (four at once, `harness/platform/shared/sandbox-helpers/src/mcp_front.rs`).
 
 **The transparent way out's relay.** On Linux, `haskap-helper` also stands in for
 `harness/platform/linux/netjail_forward.py`, the relay a jail whose tools reach the public web

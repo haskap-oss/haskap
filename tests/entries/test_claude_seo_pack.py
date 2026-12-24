@@ -27,6 +27,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from adapters._shared.injail import helper_bin
 from harness.entries import install, packs, registry, search_service
 from harness.runtime import proxy, run_env
 from tests.entries.test_entry_fetch import Pages, site  # noqa: F401 - the fixture
@@ -142,7 +143,7 @@ def test_both_runners_name_it_for_a_run_that_holds_its_grant(tmp_path, monkeypat
     # holds the run's grant is given fetch and search; with no search connection, fetch alone.
     got = web_tool.servers(_ctx(tmp_path, "claude-seo"))
     (srv,) = got.values()
-    assert srv["tools"] == ["fetch", "search"] and srv["args"] == ["-I", str(SERVER)]
+    assert srv["tools"] == ["fetch", "search"] and srv["args"][-1] == str(SERVER)
     assert srv["env"]["HASKAP_SEARCH_TOKEN"] == "hx-t"
     (srv,) = web_tool.servers(_ctx(tmp_path, "claude-seo", refusal="none to use")).values()
     assert srv["tools"] == ["fetch"] and "HASKAP_SEARCH_URL" not in srv["env"]
@@ -179,7 +180,8 @@ def test_both_runners_name_it_for_a_run_that_holds_its_grant(tmp_path, monkeypat
         assert config["mcpServers"]["haskap-web"]["command"] == codex_runtime.system_python()
         assert config["mcpServers"]["banana"]["command"] == str(py)
     else:
-        assert config["mcpServers"]["haskap-web"]["command"] == "/usr/bin/python3"
+        web = config["mcpServers"]["haskap-web"]
+        assert [web["command"], *web["args"]] == helper_bin.argv(SERVER)
     from adapters.codex_adapter import runner as codex
 
     over, hooks, code = codex._mcp(_ctx(tmp_path, "claude-seo", host="codex"), "HOOK")

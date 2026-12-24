@@ -9,6 +9,8 @@
 #   no_new_privs, open descriptors, and whether it can read a process outside its Landlock
 #   domain) must be the same. Where Python dies of an uncaught exception, only the traceback's
 #   last line is compared (the binary prints that line, not the frames before it).
+#   What waits in front of Haskap's MCP servers in a jail answers as they do, and holds no Python until
+#   a tool of theirs is called.
 #   Also: the binary acts only for unchanged scripts (an edited copy runs the Python), the
 #   runners' lookup (helper_bin) finds and binds it, and no file beside the scripts shadows a
 #   module they import.
@@ -25,6 +27,7 @@ import random
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -36,6 +39,7 @@ from adapters._shared.injail import helper_bin
 from harness.runtime import winsock_unix
 from tests.support import helper_backend
 
+ROOT = Path(helper_bin.ROOT)
 SHARED = Path(helper_bin.HERE)
 PYTHON = "/usr/bin/python3"
 BINARY = helper_bin.built()
@@ -915,6 +919,89 @@ def test_hook_check_is_the_same_on_generated_hooks_and_marks():
 
 
 # ------------------------------------------------------------------------- the binary's guards
+
+
+# ------------------------------------------------------------- what waits in front of an MCP server
+
+MCP = {"web": ("haskap_web_mcp.py", [], {}), "web-search": ("haskap_web_mcp.py", [], {"HASKAP_SEARCH_URL": "http://127.0.0.1:9/s"}),
+       "ask": ("haskap_ask_mcp.py", [], {}), "team": ("haskap_ask_mcp.py", ["--team"], {})}
+
+
+# The answers to what a client asks first, a tool that fails and anything odd are the script's, byte
+# for byte, whether they come in one piece or a byte at a time.
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux alone")
+@pytest.mark.parametrize("which", MCP)
+def test_an_mcp_server_answers_the_same(which):
+    name, args, more = MCP[which]
+    env = {"PATH": "/usr/bin:/bin", "HASKAP_FETCH_URL": "http://127.0.0.1:9/f", **more}
+    first = ['{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{}}}',
+             '{"jsonrpc":"2.0","method":"notifications/initialized"}', "", "   ",
+             '{"id":"a\\u00e9\\ud83d\\ude00","method":"tools/list"}', '{"id":1.50,"method":"ping","x":[1,{"y":null}]}',
+             '{"id":[1,"b"],"method":"initialize","params":{"protocolVersion":7}}', '{"id":0,"method":"initialize"}']
+    after = ['{"id":3,"method":"resources/list"}', '{"id":4,"method":"tools/list"}']
+    odd = [[], ["not json"], ["[1]"], ['{"id":5}'], ['{"id":6,"method":["ping"]}'],
+           ['{"id":7,"method":"ping"}\r'], ['{"id":8,"method":"tools/list","params":3}']]
+    if which.startswith("web"):
+        odd += [['{"id":9,"method":"tools/call","params":{"name":"fetch","arguments":{"url":"https://a.example"}}}'],
+                ['{"id":9,"method":"tools/call","params":{"name":"no"}}']]
+
+    def said(argv, data: bytes, slowly: bool) -> tuple:
+        p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        if slowly:
+            for b in data:
+                p.stdin.write(bytes([b]))
+                p.stdin.flush()
+            data = b""
+        out, err = p.communicate(data, timeout=60)
+        return p.returncode, out, err
+
+    for k, more_lines in enumerate(odd):
+        data = "\n".join([*first, *more_lines, *(after if more_lines else [])]).encode() + (b"" if k % 2 else b"\n")
+        py = said([PYTHON, "-I", str(SHARED / name), *args], data, False)
+        assert py[0] == 0 and py[1].count(b"\n") >= 5, py
+        assert said([BINARY, str(SHARED / name), *args], data, k < 2) == py, more_lines
+
+
+# Until a tool is called no Python runs and next to no memory is held; at the first call the script
+# takes over, and ends with the program in front of it.
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux alone")
+def test_an_mcp_server_nobody_calls_holds_no_python():
+    def children(pid: int) -> list[int]:
+        return [int(x) for x in Path(f"/proc/{pid}/task/{pid}/children").read_text().split()]
+
+    p = subprocess.Popen([BINARY, str(SHARED / "haskap_web_mcp.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         env={"PATH": "/usr/bin:/bin", "HASKAP_FETCH_URL": "http://127.0.0.1:9/f"})
+    try:
+        p.stdin.write(b'{"id":1,"method":"tools/list"}\n')
+        p.stdin.flush()
+        assert b"save_as" in p.stdout.readline()
+        held = sum(int(ln.split()[1]) for ln in Path(f"/proc/{p.pid}/smaps_rollup").read_text().splitlines()
+                   if ln.startswith("Private_Dirty"))
+        assert held < 512 and children(p.pid) == [], held
+        p.stdin.write(b'{"id":2,"method":"tools/call","params":{"name":"fetch","arguments":{"url":"https://a.example"}}}\n')
+        p.stdin.flush()
+        assert b"could not be reached" in p.stdout.readline()
+        [script] = children(p.pid)
+        p.kill()
+        p.wait(10)
+        end = time.monotonic() + 10
+        while os.path.exists(f"/proc/{script}") and time.monotonic() < end:
+            time.sleep(0.02)
+        assert not os.path.exists(f"/proc/{script}")
+    finally:
+        p.kill()
+        p.wait()
+
+
+# The tools it lists are the scripts' (gen_tools.py writes them).
+def test_the_tools_it_lists_are_the_scripts():
+    here = ROOT / "harness" / "platform" / "shared" / "sandbox-helpers"
+    was = (here / "src" / "mcp_tools.rs").read_bytes()
+    code = ("import runpy, sys, builtins, io; real = open; out = io.StringIO(); out.close = lambda: None;"
+            "builtins.open = lambda p, m='r', **k: out if 'w' in m else real(p, m, **k);"
+            f"m = runpy.run_path({str(here / 'gen_tools.py')!r}); m['main'](); sys.stdout.write(out.getvalue())")
+    made = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, check=True, timeout=60).stdout
+    assert made == was, "run python3 harness/platform/shared/sandbox-helpers/gen_tools.py"
 
 
 # A script that is not the one the binary was built from (or a module it imports, beside it) is

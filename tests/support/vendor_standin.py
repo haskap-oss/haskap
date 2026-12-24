@@ -42,9 +42,9 @@ def listed(monkeypatch):
     e = entry()
     found = (*registry._checkout_entries(), (ID, e))
     monkeypatch.setattr(registry, "_checkout_entries", lambda: found)
-    # The registry's own caches of that list (get's by id, entries' with local pins applied)
-    # see it too, and are back as they were after the test.
-    monkeypatch.setattr(registry, "_checkout_by_id", lambda: dict(found))
+    # The registry's own caches of that list (get's of one entry, entries' with local pins
+    # applied) see it too, and are back as they were after the test.
+    monkeypatch.setattr(registry, "_checkout_one", lambda i: dict(found).get(i))
     monkeypatch.setattr(registry, "_APPLIED", None)
     return e
 

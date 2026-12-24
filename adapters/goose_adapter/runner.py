@@ -148,6 +148,20 @@ def resumed_session(ctx, which: str) -> tuple[str, list[dict]]:
     return str(sid), [x for x in saved if isinstance(x, dict)]
 
 
+# Returns: The commands Haskap's own tool server ``name`` is started by, one of which a saved
+#   session names: its Python script, or haskap-helper in front of it (the session may have been
+#   made before or after that was built); [] for any other name.
+def own_commands(name: str) -> list[list[str]]:
+    from adapters._shared import ask_tool, web_tool
+    from adapters._shared.injail import helper_bin
+
+    own = {web_tool.NAME: [str(web_tool.SCRIPT)], ask_tool.NAME: [str(ask_tool.SCRIPT)],
+           ask_tool.TEAM: [str(ask_tool.SCRIPT), "--team"]}.get(name)
+    if own is None:
+        return []
+    return [[helper_bin.PYTHON, "-I", *own], *([b, *own] for b in helper_bin.candidates())]
+
+
 # Returns: Its extensions the run gives that the resumed session does not already hold (goose
 #   starts the session's own again, and refuses one given twice).
 # Errors: ValueError for a saved extension Haskap did not give it: a program of its own (it
@@ -161,11 +175,7 @@ def resume_extensions(saved: list[dict], servers: dict, remote: list[str]) -> tu
             continue
         if kind == "stdio":
             ours = servers.get(name)
-            from adapters._shared import ask_tool, web_tool
-
-            own = {web_tool.NAME: web_tool.SCRIPT, ask_tool.NAME: ask_tool.SCRIPT}.get(name)
-            if own is not None and x.get("cmd") == "/usr/bin/python3" and \
-                    list(x.get("args") or []) == ["-I", str(own)]:
+            if [x.get("cmd"), *(x.get("args") or [])] in own_commands(name):
                 if ours is not None:
                     names.add(name)
                 continue

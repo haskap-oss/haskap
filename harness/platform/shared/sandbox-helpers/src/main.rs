@@ -19,7 +19,9 @@
 //   each `haskap-helper <dir>/<name>.py ARGS` (netjail_forward.rs, preview_bridge.rs,
 //   target_forward.rs, sharing relay.rs); and, on Linux, the hooks that run a working copy's own
 //   agent hooks: project_hook.py, claude_project_hook.py and copilot_project_hook.py
-//   (project_hook.rs, claude_project_hook.rs, copilot_project_hook.rs, sharing hook_answer.rs).
+//   (project_hook.rs, claude_project_hook.rs, copilot_project_hook.rs, sharing hook_answer.rs);
+//   and, on Linux, what waits in front of haskap_web_mcp.py and haskap_ask_mcp.py until a tool of
+//   theirs is called (mcp_front.rs).
 //   `haskap-helper --version` says which Python's tables it carries;
 //   `haskap-helper --references` prints the SHA-256 of each embedded script, for Haskap's
 //   runners to check the binary against the checkout before choosing it
@@ -58,6 +60,10 @@ mod env_exec;
 mod env_fd;
 #[cfg(target_os = "linux")]
 mod hook_answer;
+#[cfg(target_os = "linux")]
+mod mcp_front;
+#[cfg(target_os = "linux")]
+mod mcp_tools;
 #[cfg(target_os = "linux")]
 mod preview_bridge;
 #[cfg(target_os = "linux")]

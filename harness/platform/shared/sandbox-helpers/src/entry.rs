@@ -9,7 +9,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
 // The scripts this binary was built from, which it must find unchanged to act for them.
-const REFERENCES: [(&str, &[u8]); 18] = [
+const REFERENCES: [(&str, &[u8]); 20] = [
     ("pretooluse_hook.py", include_bytes!("../../../../../adapters/_shared/injail/pretooluse_hook.py")),
     ("risk_client.py", include_bytes!("../../../../../adapters/_shared/injail/risk_client.py")),
     ("meter_hook.py", include_bytes!("../../../../../adapters/_shared/injail/meter_hook.py")),
@@ -28,6 +28,8 @@ const REFERENCES: [(&str, &[u8]); 18] = [
     ("project_hook.py", include_bytes!("../../../../../adapters/_shared/injail/project_hook.py")),
     ("claude_project_hook.py", include_bytes!("../../../../../adapters/_shared/injail/claude_project_hook.py")),
     ("copilot_project_hook.py", include_bytes!("../../../../../adapters/_shared/injail/copilot_project_hook.py")),
+    ("haskap_web_mcp.py", include_bytes!("../../../../../adapters/_shared/injail/haskap_web_mcp.py")),
+    ("haskap_ask_mcp.py", include_bytes!("../../../../../adapters/_shared/injail/haskap_ask_mcp.py")),
 ];
 // The Python the scripts are run by when this binary does not act for them.
 const PYTHON: &str = "/usr/bin/python3";
@@ -47,7 +49,7 @@ fn unchanged(path: &Path, name: &str) -> bool {
         && name != "checked_shell.py" && name != "hook_check.py" && name != "netjail_forward.py"
         && name != "preview_bridge.py" && name != "target_forward.py" && name != "netjail.py"
         && name != "claude_forward.py" && name != "env_exec.py" && name != "way_out_relay.py"
-        && !PROJECT_HOOKS.contains(&name) {
+        && !name.ends_with("_mcp.py") && !PROJECT_HOOKS.contains(&name) {
         let package = path.with_extension("");
         if package.join("__init__.py").exists() {
             return false;
@@ -120,6 +122,8 @@ fn may_act(name: &str, script: &[u8], args: &[Vec<u8>]) -> bool {
         | "claude_forward.py" | "env_exec.py" | "way_out_relay.py" => {
             relay_takes(name, args)
         }
+        // (What a tool of theirs needs beside them, the Python reads when it is started for it.)
+        "haskap_web_mcp.py" | "haskap_ask_mcp.py" => mcp_takes(name, args),
         // (risk_client.py imports unix_client.py from beside itself.)
         h if PROJECT_HOOKS.contains(&h) => {
             unchanged(&here.join("risk_client.py"), "risk_client.py")
@@ -128,6 +132,18 @@ fn may_act(name: &str, script: &[u8], args: &[Vec<u8>]) -> bool {
         }
         _ => false,
     }
+}
+
+// Returns: Whether this binary waits in front of MCP server ``name`` started with ``args``
+//   (mcp_front.rs): Linux only.
+#[cfg(target_os = "linux")]
+fn mcp_takes(name: &str, args: &[Vec<u8>]) -> bool {
+    crate::mcp_front::takes(name, args)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn mcp_takes(_name: &str, _args: &[Vec<u8>]) -> bool {
+    false
 }
 
 // The project hooks this binary acts for (on Linux).
@@ -243,6 +259,7 @@ pub extern "C" fn main(argc: libc::c_int, argv: *const *const libc::c_char) -> l
         "way_out_relay.py" => crate::way_out_relay::run(&args),
         "preview_bridge.py" => crate::preview_bridge::run(&args),
         "target_forward.py" => crate::target_forward::run(&args),
+        "haskap_web_mcp.py" | "haskap_ask_mcp.py" => crate::mcp_front::run(&script, &name, &args),
         _ => {}
     }
     // A failure of this binary itself fails closed, as each original's own failures do: the

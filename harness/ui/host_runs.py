@@ -603,6 +603,7 @@ def working(run_id: str) -> bool:
 
 # Starts the process for _spawn.
 def _spawn_new(state, run_id: str, argv: list[str], kind: str) -> subprocess.Popen:
+    from harness.host import forker
     from harness.runtime import child_reaper
     from harness.runtime.run_env import subprocess_env
 
@@ -612,13 +613,18 @@ def _spawn_new(state, run_id: str, argv: list[str], kind: str) -> subprocess.Pop
     out = _ui_dir(state, run_id) / "output.log"
     fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_APPEND | file_lock.NOFOLLOW | file_lock.CLOEXEC,
                  0o600)
-    spawn = getattr(state, "host_spawn", None) or state.popen
+    spawn, proc = getattr(state, "host_spawn", None), None
+    how = {"cwd": str(Path.cwd()), "env": subprocess_env()}
     try:
-        proc = spawn(argv, cwd=str(Path.cwd()), env=subprocess_env(), stdin=subprocess.DEVNULL,
-                     stdout=fd, stderr=fd, start_new_session=True)
+        if spawn is None:
+            # Beside the runs going on already, sharing what they have loaded (Linux).
+            proc = forker.spawn(argv, out=fd, **how)
+        if proc is None:
+            proc = (spawn or state.popen)(argv, stdin=subprocess.DEVNULL, stdout=fd, stderr=fd,
+                                          start_new_session=True, **how)
+            child_reaper.watch(proc)
     finally:
         os.close(fd)
-    child_reaper.watch(proc)
     with _LOCK:
         _PROCS[run_id] = (proc, kind)
     return proc

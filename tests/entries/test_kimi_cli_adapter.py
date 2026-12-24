@@ -274,6 +274,7 @@ def test_kimi_cli_reads_its_agent_files_without_its_web_tools(tmp_path):
 # grant's variable emptied for it.
 def test_its_web_tools_are_haskaps(tmp_path):
     from adapters._shared import web_tool
+    from adapters._shared.injail import helper_bin
     from adapters.kimi_cli_adapter import runner
 
     ctx = dataclasses.replace(_ctx(tmp_path), search_token="hx-search-token")
@@ -291,7 +292,7 @@ def test_its_web_tools_are_haskaps(tmp_path):
             if name != runner.GRANT_ENV:
                 assert env[value[2:-1]] == web_tool.servers(ctx)[web_tool.NAME]["env"][name]
     else:
-        assert web["command"] == "/usr/bin/python3"
+        assert [web["command"], *web["args"]] == helper_bin.argv(web_tool.SCRIPT)
     assert runner.mcp_config(_ctx(tmp_path / "b")) == {"mcpServers": {}}
 
 

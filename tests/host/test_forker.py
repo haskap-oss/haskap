@@ -1,0 +1,167 @@
+# tests/host/test_forker.py
+# Purpose: Checks that runs forked from one process that has Haskap loaded (harness.host.forker) are
+#   what they would be as programs of their own (session, folder, environment, output, command line,
+#   exit code), and share its memory: the most each may hold to itself is held here, so that a change
+#   which makes every run bigger is seen. Also: a process that is gone, or whose code has changed, is
+#   replaced; a run outlives the window that started it; and what cannot be forked is left to the
+#   caller.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from harness.host import forker
+from harness.runtime.run_env import subprocess_env
+from harness.ui import host_runs
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="runs are forked on Linux alone")
+
+# The most memory a run that has not begun its work may hold that no other run shares, in MB. (It is
+# 4 or 5; one started as a program holds about 60.)
+MOST_MB = 12
+
+
+@pytest.fixture(autouse=True)
+def _none_left():
+    forker._drop()
+    yield
+    forker._drop()
+
+
+def _argv(*args: str) -> list[str]:
+    return [sys.executable, "-m", "harness.cli", "host", *args]
+
+
+# Starts run ``argv``, its output to ``out``. Returns: it.
+def _spawn(argv, out: Path, cwd=None, **env):
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        return forker.spawn(argv, cwd=str(cwd or Path.cwd()), env={**subprocess_env(), **env}, out=fd)
+    finally:
+        os.close(fd)
+
+
+# A run that goes no further than to open its workflow until something is written to it (a pipe).
+def _held(tmp_path: Path, name: str = "wf"):
+    pipe = tmp_path / name
+    os.mkfifo(pipe)
+    p = _spawn(_argv("run", str(pipe), "--model", "openai/x", "--run-id", name), tmp_path / f"{name}.log")
+    assert p is not None
+    end = time.monotonic() + 20
+    # (Opening it to write without waiting works once the run has it open.)
+    while time.monotonic() < end:
+        try:
+            return p, os.open(pipe, os.O_WRONLY | os.O_NONBLOCK)
+        except OSError:
+            time.sleep(0.02)
+    raise AssertionError("the run never opened its workflow: " + (tmp_path / f"{name}.log").read_text())
+
+
+# Returns: How much memory process ``pid`` holds that no other process shares, in MB.
+def _own_mb(pid: int) -> float:
+    rows = [ln.split() for ln in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()]
+    return sum(int(r[1]) for r in rows if r[0] in ("Private_Dirty:", "Private_Clean:")) / 1024
+
+
+def test_a_forked_run_is_what_it_would_be_as_a_program(tmp_path):
+    p = _spawn(_argv("status", "nope", "--runs-root", str(tmp_path)), tmp_path / "out")
+    assert p.wait(30) == 2 and p.poll() == 2
+    assert (tmp_path / "out").read_text() == "no host run nope\n"
+    first = forker._NOW["proc"].pid
+    p, w = _held(tmp_path)
+    assert forker._NOW["proc"].pid == first and p.poll() is None
+    assert Path(f"/proc/{p.pid}/cmdline").read_bytes().rstrip(b"\0").split(b"\0") == [os.fsencode(a) for a in p.args]
+    assert host_runs._drives(p.pid, "wf") and not host_runs._drives(p.pid, "other")
+    assert os.getsid(p.pid) == p.pid and os.readlink(f"/proc/{p.pid}/cwd") == os.getcwd()
+    assert Path(f"/proc/{first}/cmdline").read_bytes().rstrip(b"\0").split(b"\0")[1:] == [b"-m", b"harness.host.forker"]
+    with pytest.raises(subprocess.TimeoutExpired):
+        p.wait(0.05)
+    os.write(w, b"[]")
+    os.close(w)
+    assert p.wait(30) == 2 and "does not hold a workflow" in (tmp_path / "wf.log").read_text()
+    # One ended from outside says by what.
+    p, w = _held(tmp_path, "two")
+    p.terminate()
+    assert p.wait(30) == -15
+    os.close(w)
+
+
+def test_runs_beside_each_other_share_what_they_have_loaded(tmp_path):
+    runs = [_held(tmp_path, f"r{i}") for i in range(4)]
+    try:
+        own = [round(_own_mb(p.pid), 1) for p, _w in runs]
+        # (More: load what it needs in harness.host.forker.MODULES, or only where it is used.)
+        assert max(own) <= MOST_MB, own
+        os.mkfifo(tmp_path / "r9")
+        alone = subprocess.Popen(_argv("run", str(tmp_path / "r9"), "--model", "openai/x"), env=subprocess_env())
+        time.sleep(3)
+        try:
+            assert _own_mb(alone.pid) > 3 * max(own)
+        finally:
+            alone.kill()
+            alone.wait()
+    finally:
+        for p, w in runs:
+            p.kill()
+            p.wait(10)
+            os.close(w)
+
+
+# Another environment, one that was killed, and one whose code has changed each get a new process.
+def test_a_process_that_does_not_fit_is_replaced(tmp_path):
+    def pid(**env) -> int:
+        assert _spawn(_argv("status", "nope", "--runs-root", str(tmp_path)), tmp_path / "out", **env).wait(30) == 2
+        return forker._NOW["proc"].pid
+
+    first = pid()
+    assert pid() == first
+    second = pid(HASKAP_LANGUAGE_TEST="x")
+    assert second != first
+    os.kill(second, 9)
+    third = pid(HASKAP_LANGUAGE_TEST="x")
+    assert third != second
+    mine = Path(forker.__file__)
+    was = mine.stat()
+    os.utime(mine, ns=(was.st_atime_ns, was.st_mtime_ns + 1))
+    try:
+        assert pid(HASKAP_LANGUAGE_TEST="x") != third
+    finally:
+        os.utime(mine, ns=(was.st_atime_ns, was.st_mtime_ns))
+
+
+# The window that started it ends: the run goes on, and the process they were forked from after it.
+def test_a_run_outlives_its_window(tmp_path):
+    pipe = tmp_path / "wf"
+    os.mkfifo(pipe)
+    code = ("import os, sys; from harness.host import forker; from harness.runtime.run_env import subprocess_env;"
+            f"p = forker.spawn({_argv('run', str(pipe), '--model', 'openai/x')!r}, cwd=os.getcwd(), env=subprocess_env(), "
+            f"out=os.open({str(tmp_path / 'log')!r}, os.O_WRONLY | os.O_CREAT, 0o600));"
+            "print(p.pid, forker._NOW['proc'].pid)")
+    said = subprocess.run([sys.executable, "-c", code], env=subprocess_env(), capture_output=True, text=True,
+                          timeout=60, check=True).stdout.split()
+    run, parent = map(int, said)
+    time.sleep(0.3)
+    assert os.path.exists(f"/proc/{run}") and os.path.exists(f"/proc/{parent}")
+    with pipe.open("w") as fh:
+        fh.write("[]")
+    end = time.monotonic() + 20
+    while time.monotonic() < end and (os.path.exists(f"/proc/{run}") or os.path.exists(f"/proc/{parent}")):
+        time.sleep(0.05)
+    assert not os.path.exists(f"/proc/{run}") and not os.path.exists(f"/proc/{parent}")
+    assert "does not hold a workflow" in (tmp_path / "log").read_text()
+
+
+def test_what_cannot_be_forked_is_left_to_the_caller(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    assert _spawn(["/bin/echo", "hi"], out) is None
+    assert _spawn(_argv("run", "x" * forker.LINE_BYTES), out) is None
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert _spawn(_argv("status", "nope"), out) is None
+    assert not out.read_text() and not forker._NOW

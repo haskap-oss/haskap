@@ -16,6 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from adapters._shared import model_env, search_env
+from adapters._shared.injail import helper_bin
 from harness.entries.contract import RunContext
 
 NAME = "haskap-web"
@@ -44,5 +45,6 @@ def servers(ctx: RunContext) -> dict[str, dict]:
     env = {search_env.FETCH_URL_ENV: model_env.base_url(ctx) + search_service.FETCH_PATH,
            search_env.TOKEN_ENV: ctx.search_token,
            **({search_env.URL_ENV: search_env.url(ctx)} if searches else {})}
-    return {NAME: {"command": "/usr/bin/python3", "args": ["-I", str(SCRIPT)], "env": env,
+    command, *args = helper_bin.argv(SCRIPT)
+    return {NAME: {"command": command, "args": args, "env": env,
                    "tools": ["fetch", *(["search"] if searches else [])], "code_tools": {}}}

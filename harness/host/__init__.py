@@ -18,4 +18,7 @@
 #                  and the entry Runner that runs its spec in its entry's jail;
 #   extracted_injail.py  the program that runs inside that jail (the reference executor
 #                  with the spec's model client and Haskap's command check);
+#   routes.py      routes that run at the same time, each on a copy of its own; lead.py, the team an
+#                  agent leads;
+#   forker.py      the process runs side by side are forked from, sharing its memory;
 #   cli.py         the `harness host` command.

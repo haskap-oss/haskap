@@ -39,10 +39,12 @@ def tool_timeout_s() -> int:
 def servers(ctx: RunContext) -> dict[str, dict]:
     if not getattr(ctx, "asks", False):
         return {}
+    from adapters._shared.injail import helper_bin
     from harness.entries import ask_person
 
     def server(tools: list[str], *args: str) -> dict:
-        return {"command": "/usr/bin/python3", "args": ["-I", str(SCRIPT), *args],
+        command, *rest = helper_bin.argv(SCRIPT, *args)
+        return {"command": command, "args": rest,
                 "env": {ask_person.SOCKET_ENV: ask_person.SOCKET_INSIDE},
                 "tools": tools, "code_tools": {}, "tool_timeout_s": tool_timeout_s()}
 

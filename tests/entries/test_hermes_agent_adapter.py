@@ -373,6 +373,8 @@ def test_it_speaks_each_connections_protocol_to_the_proxy(tmp_path):
 
 
 def test_on_a_search_grant_its_search_and_haskaps_web_tools_go_to_haskap(tmp_path):
+    from adapters._shared import web_tool
+    from adapters._shared.injail import helper_bin
     from adapters.hermes_agent_adapter import runner
 
     ctx = _ctx(tmp_path, search_token="hx-search")
@@ -387,7 +389,7 @@ def test_on_a_search_grant_its_search_and_haskaps_web_tools_go_to_haskap(tmp_pat
         assert srv["command"] == codex_runtime.system_python()
         assert given[srv["env"]["HASKAP_SEARCH_TOKEN"][2:-1]] == "hx-search"
     else:
-        assert srv["command"] == "/usr/bin/python3"
+        assert [srv["command"], *srv["args"]] == helper_bin.argv(web_tool.SCRIPT)
         assert srv["env"]["HASKAP_SEARCH_TOKEN"] == "hx-search"
     assert runner.searxng_url(ctx) == "http://127.0.0.1:18080/haskap/searxng/hx-search"
     assert runner.searxng_url(_ctx(tmp_path)) == ""

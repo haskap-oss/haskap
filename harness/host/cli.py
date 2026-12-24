@@ -233,8 +233,6 @@ def add_parser(sub) -> None:
 # Errors: hw.HostWorkflowError when it cannot be read, converted or checked.
 def load_any(path: Path, host_agent: str = hw.DEFAULT_HOST_AGENT
              ) -> tuple[hw.HostWorkflow, list[str]]:
-    from harness.host import agentspec
-
     try:
         text = Path(path).read_text(encoding="utf-8")
     except OSError as exc:
@@ -246,6 +244,9 @@ def load_any(path: Path, host_agent: str = hw.DEFAULT_HOST_AGENT
     if not isinstance(doc, dict):
         raise hw.HostWorkflowError([f"{path} does not hold a workflow"])
     if doc.get("component_type"):
+        # (Loaded for such a file alone: it brings 100 modules, 12 MB a run would hold.)
+        from harness.host import agentspec
+
         data, notes = agentspec.import_text(text, host_agent=host_agent)
     elif doc.get("format") == hw.FORMAT:
         data, notes = doc, []
@@ -972,7 +973,7 @@ def _publish(args: argparse.Namespace) -> int:
 # `harness host`: dispatches the action.
 # Returns: The exit status.
 def cmd_host(args: argparse.Namespace) -> int:
-    from harness.host import agentspec, graph
+    from harness.host import graph
 
     act = args.host_action
     if act == "run":
@@ -1029,6 +1030,8 @@ def cmd_host(args: argparse.Namespace) -> int:
         listed = runs.describe(run_dir) or {}
         _print({**(listed.get("status") or {}), "state": listed.get("state", "interrupted")})
         return 0
+    from harness.host import agentspec
+
     try:
         if act == "import":
             data, notes = agentspec.import_text(Path(args.spec).read_text(encoding="utf-8"),

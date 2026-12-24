@@ -349,12 +349,21 @@ def _pins_signature(local_pins) -> tuple:
 
 @cache
 def _checkout_entries() -> tuple[tuple[str, Entry], ...]:
-    return tuple((i, load_one(i)) for i in listed())
+    return tuple((i, _checkout_one(i)) for i in listed())
+
+
+# Returns: The listed entry ``entry_id`` of the checkout, or None when it is not listed. Each is
+#   loaded once, when it is first asked for: a run needs one or two of them, and loading all of
+#   them took it two seconds and 20 MB.
+# Errors: ValueError when it does not load.
+@cache
+def _checkout_one(entry_id: str) -> Entry | None:
+    return load_one(entry_id) if entry_id in _checkout_listed() else None
 
 
 @cache
-def _checkout_by_id() -> dict[str, Entry]:
-    return dict(_checkout_entries())
+def _checkout_listed() -> frozenset[str]:
+    return frozenset(listed())
 
 
 # Returns: The entry ``entry_id`` (or the one that replaced it), or None when it is not listed.
@@ -364,8 +373,7 @@ def get(entry_id: str, base: Path | None = None) -> Entry | None:
     if base is None:
         from harness.entries import local_pins
 
-        found = _checkout_by_id()
-        e = found.get(entry_id) or found.get(current(entry_id))
+        e = _checkout_one(entry_id) or _checkout_one(current(entry_id))
         return local_pins.applied(e) if e is not None else None
     ids = listed(base)
     target = entry_id if entry_id in ids else current(entry_id, base)

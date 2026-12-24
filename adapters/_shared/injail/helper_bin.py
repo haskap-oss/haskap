@@ -29,7 +29,9 @@
 #   (harness/runtime/env_exec.py, JailSpec.env_helper); an agent container's way out on
 #   Haskap's container daemon (way_out_relay.py: AI-Scientist-v3's shim); and for the
 #   hooks that run a working copy's own agent hooks (project_hook.py, claude_project_hook.py,
-#   copilot_project_hook.py: the commands project_config.py and claude_settings.py write).
+#   copilot_project_hook.py: the commands project_config.py and claude_settings.py write); and it
+#   waits in front of Haskap's MCP servers (haskap_web_mcp.py, haskap_ask_mcp.py) until a tool of
+#   theirs is called, so an agent that never calls one keeps no Python for each.
 #   The broker binds the chosen binary read-only into every jail that has this folder
 #   (harness.entries.broker), at the same path, so commands built here run inside.
 # Used by: the runners and modules that start these helpers (adapters/*/runner.py,
@@ -74,6 +76,8 @@ HELPERS = {
     "project_hook.py": (HERE, ("linux",)),
     "claude_project_hook.py": (HERE, ("linux",)),
     "copilot_project_hook.py": (HERE, ("linux",)),
+    "haskap_web_mcp.py": (HERE, ("linux",)),
+    "haskap_ask_mcp.py": (HERE, ("linux",)),
 }
 # The modules those scripts import, which the binary was built from too.
 MODULES = {"risk_client.py": HERE, "confine.py": HERE, "unix_client.py": HERE}

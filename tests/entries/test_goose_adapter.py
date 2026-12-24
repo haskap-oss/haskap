@@ -236,6 +236,8 @@ def test_its_tools_recipes_and_review_come_from_the_task(tmp_path):
 def test_its_web_tools_and_the_persons_remote_mcp_servers(tmp_path):
     import dataclasses
 
+    from adapters._shared import web_tool
+    from adapters._shared.injail import helper_bin
     from adapters.goose_adapter import runner
     from harness.entries.contract import RunContext
 
@@ -253,7 +255,7 @@ def test_its_web_tools_and_the_persons_remote_mcp_servers(tmp_path):
     plan = runner.RUNNER.prepare(ctx)
     argv = list(plan.argv)
     ext = argv[argv.index("--with-extension") + 1]
-    assert ext.startswith("haskap-web:/usr/bin/python3 -I ") and "hx-search" not in ext
+    assert ext == "haskap-web:" + helper_bin.command(web_tool.SCRIPT) and "hx-search" not in ext
     assert "hx-search" not in " ".join(argv)
     assert argv[argv.index("--with-streamable-http-extension") + 1] == \
         "https://mcp.example.com/mcp"
@@ -395,7 +397,8 @@ def test_its_sessions_are_kept_in_its_home_and_resumed(tmp_path, monkeypatch):
 # servers are not given twice; a program of its own Haskap did not give it, or a remote server
 # no mcp: line names, is refused.
 def test_a_resumed_sessions_extensions_are_checked():
-    from adapters._shared import web_tool
+    from adapters._shared import ask_tool, web_tool
+    from adapters._shared.injail import helper_bin
     from adapters.goose_adapter import runner
 
     ours = {"type": "stdio", "name": web_tool.NAME, "cmd": "/usr/bin/python3",
@@ -405,6 +408,13 @@ def test_a_resumed_sessions_extensions_are_checked():
     names, urls = runner.resume_extensions(saved, {web_tool.NAME: {}},
                                            ["https://mcp.example.com/mcp"])
     assert names == {web_tool.NAME} and urls == {"https://mcp.example.com/mcp"}
+    # (One made while haskap-helper was built names that instead, and a team leader's its team.)
+    native = [{"type": "stdio", "name": n, "cmd": helper_bin.candidates()[0],
+               "args": [str(s), *more]}
+              for n, s, more in ((web_tool.NAME, web_tool.SCRIPT, []),
+                                 (ask_tool.TEAM, ask_tool.SCRIPT, ["--team"]))]
+    assert runner.resume_extensions(native, {web_tool.NAME: {}, ask_tool.TEAM: {}}, []) == \
+        ({web_tool.NAME, ask_tool.TEAM}, set())
     with pytest.raises(ValueError, match="mcp: line"):
         runner.resume_extensions(saved, {}, [])
     for bad in ({**ours, "args": ["-c", "import os"]},
