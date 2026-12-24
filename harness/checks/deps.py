@@ -4,7 +4,7 @@
 # Whether a dependency is unmaintained, a typosquat or vulnerable is the dependency-check
 # agent's judgement; which dependencies changed is not, so it is decided here in code and a
 # builder cannot hide a new dependency by not mentioning it. Most manifests and lockfiles
-# are read line by line from the diff. pyproject.toml, pnpm-lock.yaml and
+# are read line by line from the diff. pyproject.toml, Cargo.toml, pnpm-lock.yaml and
 # pnpm-workspace.yaml are read by their structure (harness.runtime.dep_files): both versions
 # are parsed and compared, so the project's own version is never a package; what cannot be
 # read or contradicts itself is reported in DependencyView.problems rather than guessed.
@@ -182,7 +182,7 @@ def _lock_line(lock: str, mark: str, body: str, out: list, near: list) -> None:
 
 # ------------------------------------------------------------------ by structure
 #
-# pyproject.toml and pnpm-lock.yaml are read as what they are
+# pyproject.toml, Cargo.toml and pnpm-lock.yaml are read as what they are
 # (harness.runtime.dep_files): both versions of the file are parsed and their
 # dependency sets compared, so the project's own version is never a package
 # and a pnpm lockfile's importers and packages are told apart. The two
@@ -193,7 +193,7 @@ def _lock_line(lock: str, mark: str, body: str, out: list, near: list) -> None:
 # hunk is read on its own, by the table and array its lines are in.
 # pnpm-workspace.yaml is read the same way (its catalogs and overrides).
 
-_STRUCTURED = ("pyproject.toml", "pnpm-lock.yaml", "pnpm-workspace.yaml")
+_STRUCTURED = ("pyproject.toml", "Cargo.toml", "pnpm-lock.yaml", "pnpm-workspace.yaml")
 # Files whose contradictions (dep_files.contradictions) a change can cause.
 _TOGETHER = ("pyproject.toml", "uv.lock", "poetry.lock", "pnpm-lock.yaml", "package.json",
              "pnpm-workspace.yaml")
@@ -328,7 +328,7 @@ def _reader(read, files: list[_File], *, before: bool):
     return get
 
 
-# Reads a pyproject.toml, pnpm-lock.yaml or pnpm-workspace.yaml in the change by structure.
+# Reads a pyproject.toml, Cargo.toml, pnpm-lock.yaml or pnpm-workspace.yaml in the change by structure.
 # Returns: (manifest changes, lockfile changes, problems). Both sides are parsed when they can
 #   be known, else the hunks alone are read (_by_hunk); only the candidate's side being
 #   unreadable is a problem, and then no changes are returned.
@@ -338,7 +338,8 @@ def _structured(f: _File, read) -> tuple[list[DependencyChange], list[Dependency
     sides = _sides(f, read)
     if sides is None:
         return _by_hunk(f)
-    parse = {"pyproject.toml": dep_files.pyproject, "pnpm-lock.yaml": dep_files.pnpm_lock,
+    parse = {"pyproject.toml": dep_files.pyproject, "Cargo.toml": dep_files.cargo,
+             "pnpm-lock.yaml": dep_files.pnpm_lock,
              "pnpm-workspace.yaml": dep_files.pnpm_workspace_pins}[f.leaf]
     got: list = []
     problems: list = []
@@ -352,7 +353,7 @@ def _structured(f: _File, read) -> tuple[list[DependencyChange], list[Dependency
                 problems.append(dep_files.Problem(f.path, exc.status, exc.words))
     if problems:
         return [], [], problems
-    if f.leaf == "pyproject.toml":
+    if f.leaf in ("pyproject.toml", "Cargo.toml"):
         rows = dep_files.requirement_changes(got[0], got[1])
         return [DependencyChange(f.path, n, s, a) for a, n, s in rows], [], []
     if f.leaf == "pnpm-workspace.yaml":
@@ -405,12 +406,15 @@ _YAML_ENTRY = re.compile(r"""^\s+['"]?(@?[^\s'":]+)['"]?:\s*['"]?([^'"\s#{\[|>][
 
 
 # Returns: _structured's result read from the hunks alone (no whole file): pnpm lockfiles by
-#   _pnpm_by_hunk, pnpm-workspace.yaml by its changed "name: version" lines, pyproject.toml by
+#   _pnpm_by_hunk, Cargo.toml by every changed "name = value" line (which table it is in is not
+#   shown, so what the package says of itself is asked about too), pnpm-workspace.yaml by its changed "name: version" lines, pyproject.toml by
 #   the table and array each line is in. A requirement removed and added unchanged in one
 #   hunk is not a change.
 def _by_hunk(f: _File) -> tuple[list[DependencyChange], list[DependencyChange], list]:
     if f.leaf == "pnpm-lock.yaml":
         return _pnpm_by_hunk(f)
+    if f.leaf == "Cargo.toml":
+        return *_line_changes(f.lines), []
     if f.leaf == "pnpm-workspace.yaml":
         # Without the whole file: every indented "name: version" line changed
         # (a catalog's or an override's; a nested setting is asked about too).

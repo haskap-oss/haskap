@@ -1,5 +1,5 @@
 # tests/review_gate/test_dependency_files.py
-# Purpose: Checks that pnpm lockfiles and pyproject.toml are read by their structure
+# Purpose: Checks that pnpm lockfiles, pyproject.toml and Cargo.toml are read by their structure
 #   (harness.runtime.dep_files, harness.checks.deps): pnpm-lock.yaml versions 5.x, 6.x and
 #   9.x (single projects and workspaces) and pyproject.toml tables (PEP 621, 518 and 735,
 #   Poetry, uv, PDM); unsupported or invalid files are said, never guessed; and the
@@ -326,6 +326,80 @@ def test_a_new_and_a_deleted_pyproject_are_read_whole_from_the_diff(tmp_path):
     removed = deps.dependency_view(gone)
     assert sorted(_rows(removed)) == sorted(("-", n, spec) for _m, n, spec in _rows(view))
     assert removed.problems == ()
+
+
+CRATE = """[package]
+name = "slug"
+version = "0.1.0"
+edition = "2021"
+description = "Names for web addresses"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = []
+
+[dependencies]
+"""
+
+
+# Checks that what a crate says of itself is no dependency: a new Cargo.toml that names none, and one
+# whose version alone changes, change none.
+def test_a_crate_s_own_name_and_version_are_no_dependencies(tmp_path):
+    patch, read = _change(tmp_path, {"app.py": "x = 1\n"}, {"rust/Cargo.toml": CRATE})
+    assert deps.dependency_view(patch, read) == deps.DependencyView(())
+    patch, read = _change(tmp_path / "bump", {"Cargo.toml": CRATE},
+                          {"Cargo.toml": CRATE.replace("0.1.0", "0.2.0")})
+    assert deps.dependency_view(patch, read) == deps.DependencyView(())
+
+
+# Checks that each place a Cargo.toml names a crate in is read, and that a change of where a crate
+# comes from is one.
+def test_each_table_of_a_cargo_toml_that_names_crates_is_read(tmp_path):
+    named = CRATE + """serde = "1.0"
+local = { path = "../local" }
+
+[dependencies.tokio]
+version = "1.40"
+features = ["full"]
+
+[dev-dependencies]
+proptest = "1.5"
+
+[build-dependencies]
+cc = "1.1"
+
+[target.'cfg(windows)'.dependencies]
+winapi = "0.3"
+
+[workspace.dependencies]
+rand = "0.8"
+
+[patch.crates-io]
+serde = { git = "https://example.org/serde.git" }
+"""
+    patch, read = _change(tmp_path, {"app.py": "x = 1\n"}, {"Cargo.toml": named})
+    view = deps.dependency_view(patch, read)
+    assert view.problems == () and sorted(n for _m, n, _s in _rows(view)) == [
+        "cc", "local", "proptest", "rand", "serde", "serde", "tokio", "winapi"]
+    assert ("+", "serde", "1.0") in _rows(view)
+    moved = named.replace('path = "../local"', 'git = "https://example.org/local.git"')
+    patch, read = _change(tmp_path / "moved", {"Cargo.toml": named}, {"Cargo.toml": moved})
+    assert _rows(deps.dependency_view(patch, read)) == [
+        ("-", "local", '{"path": "../local"}'),
+        ("+", "local", '{"git": "https://example.org/local.git"}')]
+
+
+# Checks that a Cargo.toml that is not valid TOML is a problem, and that without the whole file a changed
+# line that may name a crate is still asked about.
+def test_a_cargo_toml_that_cannot_be_read_whole_hides_nothing(tmp_path):
+    patch, read = _change(tmp_path, {"app.py": "x = 1\n"}, {"Cargo.toml": CRATE + "serde = \n"})
+    [p] = deps.dependency_view(patch, read).problems
+    assert (p.file, p.status) == ("Cargo.toml", "failed") and "not valid TOML" in p.words
+    patch, _read = _change(tmp_path / "hunk", {"Cargo.toml": CRATE},
+                           {"Cargo.toml": CRATE + 'serde = "1.0"\n'})
+    assert "serde" in {c.name for c in deps.dependency_view(patch).changes}
 
 
 # Checks that a candidate pyproject.toml that is not valid TOML is a failed problem

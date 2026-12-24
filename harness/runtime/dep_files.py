@@ -1,11 +1,12 @@
 # harness/runtime/dep_files.py
-# Purpose: Parses pyproject.toml and pnpm lockfiles by their structure, and finds contradictions among a tree's dependency files.
+# Purpose: Parses pyproject.toml, Cargo.toml and pnpm lockfiles by their structure, and finds contradictions among a tree's dependency files.
 # Used by: harness.checks.deps.
 # Reads dependency files by their structure, not by text lines (a line match would take
 # the project's own version = "0.2.0" for a package named "version", and cannot read a pnpm
 # lockfile at all): pyproject.toml with tomllib (PEP 621 project tables, PEP 518
 # build-system.requires, PEP 735 dependency-groups, and the Poetry, uv and PDM tool tables
-# that declare packages; other tables are ignored), and pnpm-lock.yaml of lockfile versions
+# that declare packages; other tables are ignored), Cargo.toml's dependency tables the same way,
+# and pnpm-lock.yaml of lockfile versions
 # 5.x, 6.x and 9.x (other versions are Unreadable, never guessed). YAML is parsed with the
 # safe loader only.
 # contradictions reads a tree's files together through a reader callable, so a tree on disk
@@ -48,7 +49,7 @@ class Requirement:
     spec: str             # what follows the name: version, URL, marker
 
 
-# A pyproject.toml as read: the project's own version (never a dependency) and its requirements.
+# A pyproject.toml or Cargo.toml as read: the project's own version (never a dependency) and its requirements.
 @dataclass(frozen=True)
 class Pyproject:
 
@@ -143,6 +144,36 @@ def pyproject(text: str) -> Pyproject:
                 reqs.append(Requirement(section, str(name), _poetry_spec(value)))
     version = project.get("version") or poetry.get("version") or ""
     return Pyproject(str(version), tuple(reqs))
+
+
+# The tables of a Cargo.toml that name crates, at its top and under each target.<cfg>.
+_CARGO_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
+
+
+# Parses Cargo.toml text into its version and the crates it names.
+# Returns: Pyproject with a requirement for each entry of the dependency tables (its own, each
+# target's and the workspace's), of each patch source and of replace; its spec is the version, or
+# every key of the entry (git, path, registry, features, ...) so that a change of any is seen. What
+# the package says of itself (name, version, edition, features, profiles) names no crate.
+# Errors: Unreadable (FAILED) when the text is not valid TOML.
+def cargo(text: str) -> Pyproject:
+    import json
+    import tomllib
+
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise Unreadable(f"Cargo.toml is not valid TOML ({exc})") from None
+    tables = [("", data), ("workspace.", _table(data, "workspace"))]
+    tables += [(f"target.{t}.", _table(body)) for t, body in sorted(_table(data, "target").items())]
+    named = [(at + n, _table(d, n)) for at, d in tables
+             for n in (*_CARGO_TABLES, *(k.replace("-", "_") for k in _CARGO_TABLES[1:]))]
+    named += [(f"patch.{s}", _table(body)) for s, body in sorted(_table(data, "patch").items())]
+    named.append(("replace", _table(data, "replace")))
+    reqs = tuple(Requirement(section, str(name), value if isinstance(value, str)
+                             else json.dumps(value, sort_keys=True, default=str))
+                 for section, table in named for name, value in table.items())
+    return Pyproject(str(_table(data, "package").get("version") or ""), reqs)
 
 
 # Selects the requirements of pp that a lockfile named lock must contain.
