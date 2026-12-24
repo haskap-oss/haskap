@@ -183,8 +183,8 @@ Haskap carries from run to run is its memory, in Settings, Memory.
 
 **Delete conversation** moves a conversation to Trash at once, with **Undo**.
 Trash keeps it for 30 days; **Restore** puts it back. **Delete permanently**
-(always confirmed) removes its messages and attached files; the records of its
-runs are kept. A conversation with unfinished work (Haskap answering, or a run
+(always confirmed) removes its messages and attached files, and what Haskap could
+search or had summed up of it; the records of its runs are kept. A conversation with unfinished work (Haskap answering, or a run
 still going) cannot be deleted. **Move inactive ones to Trash** (Never by
 default, Settings, System, Conversations) moves conversations after a chosen
 number of days without activity; pinned conversations and ones with unfinished

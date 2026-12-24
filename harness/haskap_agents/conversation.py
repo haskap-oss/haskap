@@ -53,6 +53,7 @@ import json
 import logging
 import re
 import secrets
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass, field
@@ -235,12 +236,14 @@ def drop_stop(cid: str) -> None:
             _STOPS.pop(cid, None)
 
 
-# Deletes conversation ``cid``'s record file and its workspace (Haskap's own folder of files,
-#   harness.haskap_agents.workspace, with what is kept of it): a permanent deletion, from Trash.
+# Deletes conversation ``cid``'s record file, its workspace (Haskap's own folder of files,
+#   harness.haskap_agents.workspace, with what is kept of it), and its ledger, its summary and
+#   its messages in the searchable archive (harness.haskap_agents.recall.forget): a permanent
+#   deletion, from Trash.
 # Used by: harness.ui.conversation_care (Delete forever), so the UI itself writes nothing.
 # Returns: {"conversation": whether its file was removed, "workspace": whether it had one}.
 def delete(cid: str, root: Path | None = None) -> dict:
-    from harness.haskap_agents import workspace
+    from harness.haskap_agents import recall, workspace
 
     try:
         had = workspace.remove(cid, root)
@@ -248,6 +251,10 @@ def delete(cid: str, root: Path | None = None) -> dict:
         had = False
     with contextlib.suppress(Exception):
         activity.remove(cid, root)
+    try:
+        recall.forget(cid, root=root)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        _log.warning("what Haskap recalls of %s was not all deleted: %s", cid, exc)
     try:
         (store(root) / f"{cid}.json").unlink()
         return {"conversation": True, "workspace": had}

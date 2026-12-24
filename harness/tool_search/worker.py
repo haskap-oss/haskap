@@ -1,6 +1,7 @@
 # harness/tool_search/worker.py
 # Purpose: Runs the search model in one confined worker process that loads it once and answers embedding requests while Haskap runs.
 # Used by: harness.haskap_agents.tool_search (the query and index embeddings),
+#   harness.memory.meaning (whether the model is loaded or may be),
 #   harness.tool_search.install (the self-check and the first index), tests/tool_search/.
 #
 # The worker is harness/tool_search/driver.py on Haskap's interpreter (-I -S -B), started as the

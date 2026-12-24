@@ -2175,8 +2175,44 @@ project; the answer shows on the plan as **Project memory**. A run started witho
 given nothing, and nothing is kept from it.
 
 Memory is kept on this computer, in SQLite in Haskap's data folder (`memory/memory.sqlite3`).
-No model is asked to write or read it, and no memory engine is used. `scripts/live_memory.py <route/model>` checks it live with the Task
+No model provider is asked to write or read it. `scripts/live_memory.py <route/model>` checks it live with the Task
 Planner, once.
+
+### How Haskap's memory finds things
+
+When a project has more facts than a reader is given, and when Haskap searches its conversations
+(`search_memory`), it looks for what the request **means**, in any language: "the price shows
+19.989999" finds "Amounts are stored as integer cents". It uses the search model Haskap already
+installs to search its catalog (Qwen3-Embedding-0.6B), on this computer and with no network, and
+adds a little weight for shared words, so that a name both hold settles what comes first
+(`harness/memory/meaning.py`). Where that model is not installed, as on a Mac, or the computer has
+too little memory free for it, Haskap goes by words alone.
+
+A text is read by the model once, when it is first searched. The first search of a long
+conversation takes at most about 20 seconds; what it did not get to is read behind it, and found by
+its words until then. Later searches take a fraction of a second. **Delete permanently** deletes
+the texts and what the model made of them.
+
+**Tested against Hindsight.** Before keeping this, we compared it on 24 December 2026 with
+[Hindsight](https://github.com/vectorize-io/hindsight) 1.4.1, an open-source memory engine, on the
+same texts. Each figure says how often what was asked for was among the first five found:
+
+| | Words alone (before) | Hindsight | Haskap now |
+| --- | --- | --- | --- |
+| Project facts: 45 questions on 50 facts, 12 of them in other languages | 36% | 62% | 96% |
+| Old conversations: 30 questions of LongMemEval, each on about 500 messages | 77% | 97% | 97% |
+
+On that computer (its processor alone) Hindsight took about 15 seconds for each search of 500
+messages, Haskap about 0.1. Hindsight read the 500 messages faster: under 20 seconds, where Haskap
+needs about four minutes behind the first search. Hindsight needs a further 2.8 GB on disk and 2 GB of
+memory; Haskap uses the model it already has.
+
+What this does not show: the questions on project facts were written by us. Hindsight ran without a
+language model, so without the facts it can draw out of a conversation and sum up, which would use
+your plan or cost money. And these figures say what was found, not how well an agent then answered.
+On old conversations Hindsight did slightly better where several messages were needed (88% of them
+among the first five, Haskap 85%). It is not used, because it finds project facts less often and old
+messages about as often, for the extra download and time.
 
 ## Stepping in, live signals, deliverables and modifiers
 

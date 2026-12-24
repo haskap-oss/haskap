@@ -24,7 +24,7 @@ import pytest
 
 from harness import memory
 from harness.memory import settings as ms
-from harness.memory.store import Fact, SqliteStore, words
+from harness.memory.store import Fact, SqliteStore
 from tests.support.entries_installed import say_installed
 from tests.support.sources import needs_source, needs_sources
 
@@ -515,7 +515,7 @@ def test_recall_ranks_the_facts_a_request_is_about_first(tmp_path, db):
     db.put(_fact(proj, "build", "Build files: Cargo.toml"))
     a = db.put(_fact(proj, "test_command", "The tests pass with: pytest tests/login"))
     db.put(_fact(proj, "protected_paths", "Protected paths: docs/**"))
-    got = db.recall(proj, "the login tests fail", limit=1)
+    got = memory.ranked(db.facts(proj), "the login tests fail", 1, 4000, db=db)
     assert [f.id for f in got] == [a.id]
 
 
@@ -635,7 +635,10 @@ def test_recall_in_other_languages(tmp_path, db):
     zh = db.put(_fact(proj, "remembered", "部署前先运行登录测试"))
     de = db.put(_fact(proj, "remembered", "Die Datenbank-Migration läuft über make migrate"))
     en = db.put(_fact(proj, "test_command", "The tests pass with: pytest tests/login"))
-    assert [f.id for f in db.recall(proj, "登录测试失败了", limit=1)] == [zh.id]
-    assert [f.id for f in db.recall(proj, "Wie läuft die Migration?", limit=1)] == [de.id]
-    assert [f.id for f in db.recall(proj, "the login tests fail", limit=1)] == [en.id]
-    assert {"café", "cafe"} <= words("Café")
+
+    def first(query: str) -> int:
+        return memory.ranked(db.facts(proj), query, 1, 4000, db=db)[0].id
+
+    assert first("登录测试失败了") == zh.id
+    assert first("Wie läuft die Migration?") == de.id
+    assert first("the login tests fail") == en.id

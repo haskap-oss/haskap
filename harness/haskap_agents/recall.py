@@ -7,8 +7,9 @@
 #     RunningSummary, langmem.short_term). A new session is given it after the ledger, then the
 #     recent messages: it replaces cutting the transcript off.
 #   - The archive: every message, every run record and every deliverable summary, in a LangGraph
-#     store kept in SQLite beside the conversations (``ArchiveStore``: keyword search, FTS5 with
-#     BM25 ranking, no embedding model), searched with LangMem's memory search tool
+#     store kept in SQLite beside the conversations (``ArchiveStore``: search by meaning, with
+#     the search model Haskap runs on this computer (harness.memory.meaning), and by words, FTS5
+#     with BM25 ranking, in any language), searched with LangMem's memory search tool
 #     (create_search_memory_tool) through Haskap's search_memory tool ("what did we decide about
 #     streaming last week?").
 # Used by: harness.haskap_agents.conversation (each turn: archive, fold, the summary for a new
@@ -25,6 +26,7 @@
 #   archive_new(conv)                archives the conversation's messages not archived yet
 #   archive(cid, kind, key, text, meta=None, root=None)   archives one record (idempotent)
 #   archive_run(cid, run_event, root=None)                archives a run and its deliverables
+#   forget(cid, root=None)           deletes all of the above of a conversation (Delete forever)
 #   search(cid, query, scope=, limit=, root=None)         [{kind, who, said, text, cid, score}]
 #   search_spec(conv)                the search_memory tool for Haskap's session
 #
@@ -34,7 +36,7 @@
 # held back by the same checks as a turn (the plan's usage limit, the request allowance, the
 # spending limit), its requests added to the conversation's own. LangMem is given no provider
 # of its own (its model is ``_SessionModel``, a LangChain runnable over that session), its
-# search needs no embeddings, and LangSmith tracing is off around every call: nothing here sends
+# search's embeddings are made on this computer, and LangSmith tracing is off around every call: nothing here sends
 # anything anywhere else.
 #
 # Stored: <conversations>/<cid>.memory/summary.json (0600), and
@@ -45,7 +47,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import re
 import sqlite3
 import threading
 import time
@@ -64,6 +65,8 @@ from langgraph.store.base import (
 )
 
 from harness.haskap_agents import ledger, tools
+from harness.memory import meaning
+from harness.runtime import file_lock, text_words
 
 # Fold once this many messages wait beyond the recent window (a new session folds them all).
 FOLD_EVERY = 40
@@ -77,6 +80,9 @@ SUMMARY_CHARS = 6000
 FOLD_SECONDS = 300.0
 # What a found record shows at most.
 HIT_CHARS = 600
+# The most items one search looks at (the newest), and the most words of a query it uses.
+MOST = 2000
+MAX_TERMS = 24
 SUMMARIZER = "summarizer.md"
 _WHO = {"person": "Person", "planner": "Haskap", "haskap": "Haskap (system)",
         "system": "System", "card": "Guest verdict", "sources": "Research report"}
@@ -89,9 +95,10 @@ _FOLDING: dict[str, threading.Lock] = {}
 # ----------------------------------------------------------------- the archive store
 
 # A LangGraph store (BaseStore) in one SQLite file: items by namespace and key, their text
-#   (the value's "content") indexed for keyword search (FTS5, porter stemming), ranked by BM25.
-#   Search takes a namespace prefix, a filter (equal top-level values) and a query; with no
-#   query, the newest first. No embeddings, no server.
+#   (the value's "content") indexed for a search by words (FTS5, porter stemming, ranked by
+#   BM25; Chinese, Japanese and Korean as pairs of characters) and one by meaning
+#   (harness.memory.meaning), the two rankings put together. Search takes a namespace prefix, a
+#   filter (equal top-level values) and a query; with no query, the newest first. No server.
 class ArchiveStore(BaseStore):
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -104,7 +111,7 @@ class ArchiveStore(BaseStore):
                 " value TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL, "
                 " PRIMARY KEY (ns, key));"
                 "CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(content, ns UNINDEXED,"
-                " key UNINDEXED, tokenize='porter unicode61');")
+                " key UNINDEXED, tokenize='porter unicode61');" + meaning.schema("items"))
         with contextlib.suppress(OSError):
             os.chmod(self.path, 0o600)
 
@@ -112,6 +119,7 @@ class ArchiveStore(BaseStore):
     def _db(self):
         db = sqlite3.connect(self.path, timeout=30)
         try:
+            db.execute("PRAGMA secure_delete=ON")     # what is forgotten is overwritten
             with db:
                 yield db
         finally:
@@ -130,13 +138,29 @@ class ArchiveStore(BaseStore):
         return datetime.fromtimestamp(t, tz=UTC)
 
     def batch(self, ops: Iterable) -> list:
+        ops = list(ops)
+        # Read by the model before the store is locked: a new message is kept meanwhile.
+        near = {i: self._near(op) for i, op in enumerate(ops)
+                if isinstance(op, SearchOp) and op.query}
         with self._mu, self._db() as db:
-            return [self._op(db, op) for op in ops]
+            return [self._op(db, op, near.get(i)) for i, op in enumerate(ops)]
 
     async def abatch(self, ops: Iterable) -> list:
         return self.batch(list(ops))
 
-    def _op(self, db, op):
+    # Returns: The items under ``op``'s namespace nearest in meaning to its query, by rowid, best
+    #   first (the newest MOST looked at), or None when only words are searched.
+    def _near(self, op: SearchOp) -> list[int] | None:
+        prefix = self._ns(op.namespace_prefix)
+        with self._db() as db:
+            rows = [(item, str(json.loads(value).get("content") or "")) for item, value in
+                    db.execute("SELECT rowid, value FROM items WHERE substr(ns, 1, ?) = ? "
+                               "ORDER BY updated DESC, rowid DESC LIMIT ?",
+                               (len(prefix), prefix, MOST))]
+        return meaning.order(self._db, "items", str(self.path), [r for r in rows if r[1]],
+                             op.query)
+
+    def _op(self, db, op, near: list[int] | None = None):
         if isinstance(op, GetOp):
             row = db.execute("SELECT value, created, updated FROM items WHERE ns=? AND key=?",
                              (self._ns(op.namespace), op.key)).fetchone()
@@ -145,7 +169,9 @@ class ArchiveStore(BaseStore):
                 created_at=self._dt(row[1]), updated_at=self._dt(row[2]))
         if isinstance(op, PutOp):
             ns = self._ns(op.namespace)
-            db.execute("DELETE FROM items_fts WHERE ns=? AND key=?", (ns, op.key))
+            # Only for an item kept before: the index is read whole to find it.
+            if db.execute("SELECT 1 FROM items WHERE ns=? AND key=?", (ns, op.key)).fetchone():
+                db.execute("DELETE FROM items_fts WHERE ns=? AND key=?", (ns, op.key))
             if op.value is None:
                 db.execute("DELETE FROM items WHERE ns=? AND key=?", (ns, op.key))
                 return None
@@ -154,11 +180,13 @@ class ArchiveStore(BaseStore):
                        "ON CONFLICT(ns, key) DO UPDATE SET value=excluded.value, "
                        "updated=excluded.updated", (ns, op.key, json.dumps(op.value), now, now))
             if op.index is not False:
+                text = str(op.value.get("content") or "")
+                pairs = " ".join(w for w in text_words.words(text) if text_words.is_cjk(w))
                 db.execute("INSERT INTO items_fts (content, ns, key) VALUES (?,?,?)",
-                           (str(op.value.get("content") or ""), ns, op.key))
+                           (f"{text}\n{pairs}" if pairs else text, ns, op.key))
             return None
         if isinstance(op, SearchOp):
-            return self._search(db, op)
+            return self._search(db, op, near)
         if isinstance(op, ListNamespacesOp):
             seen = []
             for (ns,) in db.execute("SELECT DISTINCT ns FROM items ORDER BY ns"):
@@ -170,28 +198,48 @@ class ArchiveStore(BaseStore):
             return seen[op.offset:op.offset + op.limit]
         raise ValueError(f"unknown store operation {type(op).__name__}")
 
-    def _search(self, db, op: SearchOp) -> list[SearchItem]:
+    def _search(self, db, op: SearchOp, near: list[int] | None) -> list[SearchItem]:
         prefix = self._ns(op.namespace_prefix)
         terms = _terms(op.query or "")
+        rows = {}
         if terms:
-            rows = db.execute(
-                "SELECT i.ns, i.key, i.value, i.created, i.updated, bm25(items_fts) AS r "
+            rows = {r[0]: r for r in db.execute(
+                "SELECT i.rowid, i.ns, i.key, i.value, i.created, i.updated "
                 "FROM items_fts JOIN items i ON i.ns = items_fts.ns AND i.key = items_fts.key "
-                "WHERE items_fts MATCH ? AND substr(i.ns, 1, ?) = ? ORDER BY r LIMIT ?",
-                (" OR ".join(terms), len(prefix), prefix, 2000)).fetchall()
+                "WHERE items_fts MATCH ? AND substr(i.ns, 1, ?) = ? ORDER BY bm25(items_fts) "
+                "LIMIT ?", (" OR ".join(terms), len(prefix), prefix, MOST))}
+        if near is not None or not op.query:
+            found = list(rows)
+            rows.update({r[0]: r for r in db.execute(
+                "SELECT rowid, ns, key, value, created, updated FROM items "
+                "WHERE substr(ns, 1, ?) = ? ORDER BY updated DESC LIMIT ?",
+                (len(prefix), prefix, MOST))})
+            order = [i for i in meaning.together(near, found) if i in rows] if op.query else rows
         else:
-            rows = [(*r, 0.0) for r in db.execute(
-                "SELECT ns, key, value, created, updated FROM items WHERE substr(ns, 1, ?) = ? "
-                "ORDER BY updated DESC LIMIT ?", (len(prefix), prefix, 2000))]
+            order = rows
         out = []
-        for ns, key, value, created, updated, rank in rows:
+        for item in order:
+            _, ns, key, value, created, updated = rows[item]
             v = json.loads(value)
             if op.filter and any(v.get(k) != want for k, want in op.filter.items()):
                 continue
+            # The score is the item's place among those found: 1 for the best, then 1/2, 1/3.
             out.append(SearchItem(namespace=self._tuple(ns), key=key, value=v,
                                   created_at=self._dt(created), updated_at=self._dt(updated),
-                                  score=-float(rank) if terms else None))
+                                  score=1 / (len(out) + 1) if op.query else None))
         return out[op.offset:op.offset + op.limit]
+
+    # Deletes every item under ``namespace``, with its words and its vector, and leaves none of
+    #   their text in the file or its journal.
+    def forget(self, namespace: Iterable[str]) -> None:
+        ns = self._ns(namespace)
+        with self._mu:
+            with self._db() as db:
+                db.execute("INSERT INTO items_fts(items_fts, rank) VALUES ('secure-delete', 1)")
+                for table in ("items_fts", "items"):
+                    db.execute(f"DELETE FROM {table} WHERE substr(ns, 1, ?) = ?", (len(ns), ns))
+            with self._db() as db:
+                db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
 # Words of a search that say nothing about what is sought.
@@ -202,11 +250,13 @@ _QUIET = frozenset(("what", "did", "we", "do", "does", "the", "a", "an", "about"
                     "earlier", "there", "any", "have", "has", "had", "say", "said"))
 
 
-# Returns: The search words of ``query`` as FTS5 terms (quoted), most telling first.
+# Returns: The search words of ``query``, of any script, as FTS5 terms (quoted: letters and
+#   digits only), in order (harness.runtime.text_words: Chinese, Japanese and Korean as pairs of
+#   characters).
 def _terms(query: str) -> list[str]:
-    words = [w for w in re.findall(r"[A-Za-z0-9]+", str(query or "").lower())
-             if w not in _QUIET and len(w) > 1]
-    return [f'"{w}"' for w in dict.fromkeys(words)][:12]
+    words = [w for w in text_words.words(query)
+             if w not in _QUIET and (len(w) > 1 or text_words.is_cjk(w))]
+    return [f'"{w}"' for w in dict.fromkeys(words)][:MAX_TERMS]
 
 
 # Returns: The langmem package, imported once (without the deprecation notice its dependency
@@ -295,6 +345,16 @@ def archive_run(cid: str, ev: dict, *, root: Path | None = None) -> None:
                 f"{d.get('where')}", {"who": "Haskap", "run_id": rid}, root=root)
 
 
+# Deletes what is kept of conversation ``cid`` here, for good: its messages, run records and
+#   deliverable summaries in the archive, and the folder of its ledger and rolling summary.
+def forget(cid: str, *, root: Path | None = None) -> None:
+    there = ledger.folder(cid, root)
+    for namespace in (("haskap", cid), ("haskap-meta", cid)):
+        store(root).forget(namespace)
+    if there.is_dir() and not there.is_symlink():
+        file_lock.rmtree(there, ignore_errors=True)
+
+
 # Returns: The records of conversation ``cid`` (``scope`` "conversation"), or of every
 #   conversation ("all"), that best match ``query``, best first: [{kind, who, said, text, cid,
 #   score}], found with LangMem's memory search tool over the archive.
@@ -317,7 +377,7 @@ def search(cid: str, query: str, *, scope: str = "conversation", limit: int = 8,
 
 
 SEARCH_SCHEMA = tools._obj({
-    "query": {**tools._STR, "description": "What to recall, in a few words (\"streaming "
+    "query": {**tools._STR, "description": "What to recall, in a few words, any language (\"streaming "
               "decision\", \"which machine for tests\")"},
     "scope": {"type": "string", "enum": ["conversation", "all"],
               "description": (
@@ -327,7 +387,7 @@ SEARCH_SCHEMA = tools._obj({
 
 
 # Returns: The search_memory tool of conversation ``conv``: it searches the archive (every
-#   message, run record and deliverable summary) by keywords.
+#   message, run record and deliverable summary) by meaning and by words.
 def search_spec(conv) -> tools.Spec:
     def search_memory(a: dict) -> tuple[str, bool]:
         q = " ".join(str(a.get("query") or "").split())
@@ -347,8 +407,9 @@ def search_spec(conv) -> tools.Spec:
                                           else {}) for h in hits]}, indent=1), False
 
     return tools.Spec("search_memory", (
-        "Search everything said and done in this conversation, by keywords, "
-        "with the date of each: for a detail older than what you can see."), SEARCH_SCHEMA, search_memory)
+        "Search everything said and done in this conversation, by meaning and "
+        "by words, with the date of each: for a detail older than what you can see. The nearest "
+        "come first, even when none is about it."), SEARCH_SCHEMA, search_memory)
 
 
 # ----------------------------------------------------------------- the rolling summary

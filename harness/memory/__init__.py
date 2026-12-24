@@ -18,10 +18,11 @@
 #   harness.ui.host_runs, harness.ui.memory_routes, tests/memory.
 #
 # The store is SQLite in Haskap's data folder (memory/memory.sqlite3) behind the MemoryStore
-# interface, so an open-source memory engine can replace it (Graphiti, Mem0 and Cognee were
-# evaluated). Recall is by shared words, weighted by rarity: the facts are
-# structured, few and short, so no embedding model or LLM is used to write or read them, and
-# nothing here sends anything anywhere.
+# interface, so an open-source memory engine can replace it (Graphiti, Mem0, Cognee and
+# Hindsight were evaluated). When a project has more facts than a reader is given, the ones its
+# request is about are found by meaning, with the search model Haskap runs on this computer, and
+# by shared words (harness.memory.meaning; by words alone without that model). No LLM writes or
+# reads them, and nothing here sends anything anywhere.
 
 from __future__ import annotations
 
@@ -230,20 +231,24 @@ def current(project: str, kinds: tuple[str, ...] | None = None, *,
     return out
 
 
-# Returns: ``facts`` ranked for ``query`` (best first), at most ``limit`` and ``chars`` long.
-def _ranked(facts: list[Fact], query: str, limit: int, chars: int) -> list[Fact]:
-    import math
+# Returns: ``facts`` (kept in ``db``) as far as they fit one reader, at most ``limit`` and
+#   ``chars`` long: all of them when they fit, else the ones ``query`` is about, best first
+#   (harness.memory.meaning, by words alone without the search model). With ``wait`` False the
+#   model is not loaded for it (an agent about to speak on a call).
+def ranked(facts: list[Fact], query: str, limit: int, chars: int, *,
+           db: SqliteStore | None = None, wait: bool = True) -> list[Fact]:
+    from harness.haskap_agents.tool_search import BM25, tokens
+    from harness.memory import meaning
 
-    from harness.memory.store import words
-
-    q = words(query)
-    bags = [words(f.text) for f in facts]
-    df: dict[str, int] = {}
-    for b in bags:
-        for w in b:
-            df[w] = df.get(w, 0) + 1
-    order = sorted(range(len(facts)), key=lambda k: (
-        -sum(math.log(1 + len(facts) / df[w]) for w in q & bags[k]), k))
+    scores = BM25([tokens(f.text) for f in facts]).scores(tokens(query))
+    order = sorted(range(len(facts)), key=lambda k: -scores[k])
+    if len(facts) > limit or sum(len(f.text) + 80 for f in facts) > chars:
+        by_meaning = (db or store()).nearest(facts, query, wait=wait)
+        if by_meaning is not None:
+            place = {f.id: k for k, f in enumerate(facts)}
+            order = meaning.together([place[i] for i in by_meaning],
+                                     [k for k in order if scores[k] > 0])
+            order += sorted(set(range(len(facts))) - set(order))
     out, used = [], 0
     for k in order[:limit]:
         used += len(facts[k].text) + 80
@@ -275,7 +280,7 @@ def source_words(f: Fact, you: bool = False, version: bool = True) -> str:
 #   of the facts given). ("", []) when memory is off for it or it has none.
 def for_planner(project: str, request: str, *, db: SqliteStore | None = None
                 ) -> tuple[str, list[str]]:
-    facts = _ranked(current(project, db=db), request, PLANNER_FACTS, PLANNER_CHARS)
+    facts = ranked(current(project, db=db), request, PLANNER_FACTS, PLANNER_CHARS, db=db)
     if not facts:
         return "", []
     lines = [f"[{f.ref}] ({source_words(f)}) {f.text}" for f in facts]
@@ -311,7 +316,8 @@ def for_guests(project: str, query: str, *, db: SqliteStore | None = None) -> st
     kinds = settings.shares_on()
     if not kinds:
         return ""
-    facts = _ranked(current(project, kinds, db=db), query, GUEST_FACTS, GUEST_CHARS)
+    facts = ranked(current(project, kinds, db=db), query, GUEST_FACTS, GUEST_CHARS, db=db,
+                   wait=False)
     if not facts:
         return ""
     groups = {KINDS[k][1] for k in kinds}
@@ -326,7 +332,7 @@ def for_guests(project: str, query: str, *, db: SqliteStore | None = None) -> st
 # Returns: The notes an entry started from its catalog page is given for ``project`` and its
 #   ``task`` (Markdown), or "" when memory is off for it or there is nothing to give.
 def notes_for(project: str, task: str, *, db: SqliteStore | None = None) -> str:
-    facts = _ranked(current(project, db=db), task, NOTES_FACTS, NOTES_CHARS)
+    facts = ranked(current(project, db=db), task, NOTES_FACTS, NOTES_CHARS, db=db)
     if not facts:
         return ""
     return ("# Project notes from Haskap\n\n"
@@ -591,6 +597,5 @@ def forget(project: str | None = None, *, db: SqliteStore | None = None) -> int:
 __all__ = ("EVERYWHERE", "FACT_KINDS", "FILES", "KINDS", "add_note", "asks_to_remember",
            "by_refs", "confirm", "current", "delete", "edit", "file_sha", "files", "for_guests",
            "for_planner", "forget", "head", "known_projects", "notes_for", "project_key",
-           "project_name",
-           "refresh", "remember", "settings", "source_words", "step_text", "store", "sync",
+           "project_name", "ranked", "refresh", "remember", "settings", "source_words", "step_text", "store", "sync",
            "view")

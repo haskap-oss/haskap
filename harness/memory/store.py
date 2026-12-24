@@ -31,6 +31,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from harness.memory import meaning
+
 # The kinds of fact, in the order they are shown: (name, group, the sources it may have).
 #   group "fact": Haskap verified it from a run's records; "decision": the person's decision
 #   on a run; "note": something the person asked Haskap to remember.
@@ -130,9 +132,9 @@ class MemoryStore(Protocol):
     # Deletes fact ``fid``. Returns: whether there was one.
     def delete(self, fid: int) -> bool: ...
 
-    # Returns: The facts of ``project`` that best match ``query``, best first.
-    def recall(self, project: str, query: str, *, kinds: tuple[str, ...] | None = None,
-               limit: int = 20) -> list[Fact]: ...
+    # Returns: The ids of ``facts`` nearest in meaning to ``query``, best first, or None when
+    #   that cannot be told now (harness.memory.meaning.order; ``wait`` as there).
+    def nearest(self, facts: list[Fact], query: str, *, wait: bool = True) -> list[int] | None: ...
 
     # Whether a run's records were read already at ``mark`` (its status's time), and marking
     # them read.
@@ -172,35 +174,6 @@ CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
-# Returns: The words of ``text`` recall matches on (lower case, 2 characters or more; a
-#   path's parts and the path itself), and its words in any other script
-#   (harness.runtime.text_words: "Café" also as "café" and "cafe"; Chinese, Japanese and Korean
-#   as pairs of characters, one alone as itself).
-def words(text: str) -> set[str]:
-    import re
-
-    from harness.runtime import text_words
-
-    out: set[str] = set()
-    for tok in re.findall(r"[A-Za-z0-9_./*-]+", str(text or "").lower()):
-        tok = tok.strip("./-")
-        if len(tok) >= 2:
-            out.add(tok)
-        for part in re.split(r"[./_-]+", tok):
-            if len(part) >= 2:
-                out.add(part)
-    for w in text_words.words(text):
-        if not w.isascii() and (len(w) >= 2 or text_words.is_cjk(w)):
-            out.add(w)
-            out.add(text_words.latin_folded(w))
-    return out - _STOP
-
-
-_STOP = frozenset(("the", "and", "for", "with", "that", "this", "from", "are", "was", "were",
-                   "not", "but", "has", "have", "its", "into", "you", "your", "our", "can",
-                   "will", "all", "any", "how", "what", "when", "which", "who", "why"))
-
-
 def _source_key(source: dict) -> str:
     return json.dumps({k: source.get(k) for k in ("type", "run_id", "conversation", "message")},
                       sort_keys=True)
@@ -223,10 +196,11 @@ class SqliteStore:
         db = sqlite3.connect(self.path, timeout=10)
         try:
             db.row_factory = sqlite3.Row
+            db.execute("PRAGMA secure_delete=ON")     # a deleted fact's text is overwritten
             if not self._ready:
                 with self._mu:
                     db.execute("PRAGMA journal_mode=WAL")
-                    db.executescript(_SCHEMA_SQL)
+                    db.executescript(_SCHEMA_SQL + meaning.schema("facts"))
                     db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', ?)", (str(SCHEMA),))
                     db.commit()
                     with contextlib.suppress(OSError):
@@ -324,28 +298,9 @@ class SqliteStore:
             db.execute("DELETE FROM facts WHERE id=?", (int(fid),))
         return True
 
-    # Ranks by the words a fact shares with the query, each weighted by how rare it is
-    # among the project's facts (a few hundred at most: read whole), then the newest.
-    def recall(self, project: str, query: str, *, kinds: tuple[str, ...] | None = None,
-               limit: int = 20) -> list[Fact]:
-        import math
-
-        every = self.facts(project, kinds=kinds)
-        if not every:
-            return []
-        q = words(query)
-        bags = [words(f.text + " " + " ".join(x["path"] for x in f.files)) for f in every]
-        n = len(every)
-        df: dict[str, int] = {}
-        for b in bags:
-            for w in b:
-                df[w] = df.get(w, 0) + 1
-        scored = []
-        for k, (f, b) in enumerate(zip(every, bags, strict=True)):
-            score = sum(math.log(1 + n / df[w]) for w in q & b)
-            scored.append((-score, k, f))
-        scored.sort(key=lambda t: (t[0], t[1]))
-        return [f for _s, _k, f in scored[:max(0, int(limit))]]
+    def nearest(self, facts: list[Fact], query: str, *, wait: bool = True) -> list[int] | None:
+        return meaning.order(self._db, "facts", str(self.path), [(f.id, f.text) for f in facts],
+                             query, wait=wait)
 
     def seen(self, run_id: str, mark: str) -> bool:
         with self._db() as db:
@@ -398,4 +353,4 @@ class SqliteStore:
         return len(rows)
 
 
-__all__ = ("FACT_KINDS", "KINDS", "Fact", "MemoryStore", "SqliteStore", "check_source", "words")
+__all__ = ("FACT_KINDS", "KINDS", "Fact", "MemoryStore", "SqliteStore", "check_source")
