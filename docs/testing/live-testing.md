@@ -5,7 +5,7 @@ sends real requests on a real connection. A plan run counts against the plan's
 usage. An API run is paid for by the key, within the approved spending limit.
 Nothing here runs by itself: the owner starts each command.
 
-The runs use two scripts. Each one is run from the checkout root with the
+The runs use three scripts. Each one is run from the checkout root with the
 Python in `.venv`, after `./setup.sh` has installed it. Each connection must be
 connected in **Settings > Models** first. Connecting sends no request
 ([Model providers](../models/providers.md)).
@@ -14,6 +14,7 @@ connected in **Settings > Models** first. Connecting sends no request
 |---|---|---|
 | `scripts/live_entry.py` | Runs one catalog entry once on one connection, with Haskap's controls, and checks the result | Plan usage or key spend; a few small requests per run |
 | `scripts/live_plan_flow.py` | Runs the conversation box's plan flow once on a plan, then rejects the run so it ends | Planner requests on the plan; the run itself uses none |
+| `scripts/live_routes.py` | Runs two routes at the same time on a tiny project and checks that both were at work at once, their work was joined and the project's tests pass | Plan usage or key spend, about 20 small requests; none with `--local qwen3.5-4b` |
 
 ## Pass and fail
 
