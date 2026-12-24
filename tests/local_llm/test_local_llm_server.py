@@ -157,6 +157,7 @@ def test_the_family_is_the_pinned_models_never_local(world):  # noqa: F811
 
 
 def test_the_real_commands_name_the_model_its_address_and_context(world, tmp_path):  # noqa: F811
+    from harness.local_llm import hardware
     from harness.local_llm.catalogue import Model, Runtime
 
     m = Model(id="qwen3.5-0.8b", runtime="llama_cpp", label="Q", family="alibaba",
@@ -169,6 +170,10 @@ def test_the_real_commands_name_the_model_its_address_and_context(world, tmp_pat
     assert argv[argv.index("--host") + 1] == "127.0.0.1" and argv[argv.index("--port") + 1] == "4567"
     assert argv[argv.index("--alias") + 1] == "qwen3.5-0.8b"
     assert argv[argv.index("--ctx-size") + 1] == "32768" and (health, base) == ("/health", "/v1")
+    # The conversations it keeps for agents that take turns stay within what the computer can spare.
+    assert argv[argv.index("--cache-ram") + 1] == str(hardware.kept_mb(m))
+    small, big = (hardware.Machine(memory_mb=mb, nvidia=False, gpu_name="", gpu_mb=0) for mb in (4096, 65536))
+    assert (hardware.kept_mb(m, small), hardware.kept_mb(m, big)) == (256, 4096)
     o = Model(id="tiny", runtime="ollama", label="T", family="ibm", licence="MIT", name="tiny:1b",
               context=4096)
     argv, health, _ = server.command(Runtime(id="ollama", label="Ollama", licence="MIT",

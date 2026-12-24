@@ -25,6 +25,8 @@ from harness.runtime.run_env import subprocess_env
 # The share of this computer's memory a model's server may need and still be said to fit (the
 # rest is left for the system, Haskap and the person's own programs).
 FIT_SHARE = 0.75
+# The least and the most memory for conversations a local server keeps (MB).
+KEPT_LEAST_MB, KEPT_MOST_MB = 256, 4096
 PROBE_SECONDS = 60.0
 _PCI = Path("/sys/bus/pci/devices")
 _NVIDIA = "0x10de"
@@ -115,6 +117,14 @@ def suits(r, machine: Machine | None = None) -> tuple[bool, str]:
             return False, "Not suitable here: this computer has no NVIDIA graphics card."
         return True, f"Suits this computer: it has {machine.gpu_name}."
     return True, "Suits this computer: it runs on the processor."
+
+
+# Returns: The memory (MB) llama.cpp may keep conversations it is not answering in, beside what model
+#   ``m`` needs: agents at work at the same time take turns on it, and one whose conversation was
+#   dropped has it read again from the start. What this computer can spare, within bounds.
+def kept_mb(m, machine: Machine | None = None) -> int:
+    have = (machine or probe()).memory_mb
+    return int(min(KEPT_MOST_MB, max(KEPT_LEAST_MB, have * FIT_SHARE - m.memory_mb)))
 
 
 # Returns: (whether model m fits this computer, one plain line saying why), for its runtime.

@@ -437,6 +437,10 @@ on your hardware, so the proxy adjusts these requests for it:
   thinking (llama.cpp's; vLLM's for the Qwen models Haskap runs), thinking is
   capped at half the request's limit, unless the request sets its own reasoning
   controls.
+* **Agents that take turns.** Steps that run at the same time share one local server, which
+  answers one request at a time. llama.cpp keeps the other agents' conversations in memory
+  meanwhile, so none is read again from the start: up to 4 GB beyond what the model needs where
+  this computer has it, and at least 256 MB.
 * **The safety check.** Its verdict is asked for without thinking first
   (`reasoning_effort` `none`, else `low` for a server that refuses it), so a
   model that thinks before it answers still gives one in time.

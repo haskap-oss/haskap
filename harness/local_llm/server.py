@@ -19,7 +19,8 @@
 #     device files); it reads nothing beneath Haskap's folders, the home folder or /tmp except
 #     its runtime's folder and its model's folder; its confine supervisor ends it when the Haskap
 #     process that started it ends;
-#   * in a systemd user scope with MemoryMax at the model's memory_mb and no swap
+#   * in a systemd user scope with MemoryMax at the model's memory_mb (llama.cpp's with the
+#     conversations it keeps on top: hardware.kept_mb) and no swap
 #     (harness.runtime.memory_limit), so the kernel holds the whole tree to it. Where a memory
 #     limit cannot be set, it does not start (fails closed).
 # It is ready once its health check answers (and, for Ollama, the model is loaded). Every caller
@@ -45,7 +46,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from harness.local_llm import catalogue, settings
+from harness.local_llm import catalogue, hardware, settings
 from harness.runtime import file_lock, run_control
 
 STATE = "server.json"
@@ -187,6 +188,8 @@ def command(r, m, port: int, scratch: Path, rt_home: Path | None = None,
     if r.id == "llama_cpp":
         return ([prog, "--model", str(where), "--host", HOST, "--port", str(port),
                  "--alias", m.served, "--ctx-size", str(m.context), "--parallel", "1",
+                 # (Its own default, 8 GB, would push the model out of the server's memory limit.)
+                 "--cache-ram", str(hardware.kept_mb(m)),
                  "--jinja", "--no-webui"], "/health", "/v1")
     if r.id == "ollama":
         # Ollama writes a cache of each model's metadata (models/metadata/sha256-*.json) into
@@ -352,7 +355,8 @@ def _start(r, m, rt_home: Path | None = None, m_home: Path | None = None,
           "last_used": time.time(), "memory_mb": m.memory_mb, "trial": trial}
     _write_state(st)
     try:
-        full = wrap(argv, memory_mb=m.memory_mb, unit=unit, scratch=scratch,
+        kept = hardware.kept_mb(m) if r.id == "llama_cpp" else 0
+        full = wrap(argv, memory_mb=m.memory_mb + kept, unit=unit, scratch=scratch,
                     readable=[rt_home, m_home], devices=devices)
         if f"--unit={unit}" not in full:
             # No scope of its own (a test's stand-in): known by its process alone.
