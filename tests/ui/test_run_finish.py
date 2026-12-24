@@ -327,8 +327,15 @@ def test_a_failing_check_and_fix_it_push_to_the_same_pull_request(tmp_path, monk
     # Its Done card says it is the fix for #1, and what it fixes there.
     assert f["stage"] == "done" and f["fixes"] == {"number": 1, "kind": "check",
                                                     "name": "ci / lint", "who": "", "n": 0}, f
+    # GitHub shows the pull request at its old head for a while after the push: said when it takes too
+    # long, and a retry goes on from there.
+    monkeypatch.setattr(publish, "HEAD_WAITS", (0, 0))
+    g["fake"].head_lag = 4
     assert run_finish.approve(g["state"], r.run_id)[0] == 202
     run_finish.advance(g["state"], r.run_id)
+    assert "yet" in run_finish._intent(g["state"], r.run_id)["error"]
+    code, out = run_finish.act(g["state"], r.run_id, {"action": "retry_open"})
+    assert code == 200 and g["fake"].head_lag == 0, out
     assert len(g["fake"].pulls) == 1, g["fake"].pulls
     new = _git(g["bare"], "rev-parse", "refs/heads/haskap/host-test")
     assert new != final and _git(g["bare"], "rev-parse", f"{new}^") == final

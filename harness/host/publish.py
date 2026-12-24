@@ -966,6 +966,10 @@ def _push_and_open(run_dir, f, req, action, rid, full, records, *, client, token
     return rec
 
 
+# How long GitHub is given to show a pushed commit on its pull request: the seconds between reads.
+HEAD_WAITS = (1, 1, 2, 3, 5, 8, 10)
+
+
 # A follow-up round's push and open_pr: its final commit pushed to the pull request's branch as
 # a fast-forward from the head it fixes (only while GitHub shows the branch there; a branch
 # that moved is never overwritten), then that same pull request adopted, its words unchanged.
@@ -1006,10 +1010,18 @@ def _push_follow_up(run_dir, f, fu, action, rid, full, records, *, client, token
         _audit_event(run_dir, "push", repo=full, branch=branch, commit=final)
     if action == "push":
         return pushed
-    pr = client.open_pull_for(full, branch)
-    if pr is None or int(pr.get("number") or 0) != number:
-        raise refuse(f"pull request #{number} is no longer open on {branch}", "pr_closed",
-                     "the fix is pushed to the branch; open a pull request for it on GitHub")
+    # GitHub shows a pull request at its old head for a moment after a push to its branch.
+    for wait in (*HEAD_WAITS, None):
+        pr = client.open_pull_for(full, branch)
+        if pr is None or int(pr.get("number") or 0) != number:
+            raise refuse(f"pull request #{number} is no longer open on {branch}", "pr_closed",
+                         "the fix is pushed to the branch; open a pull request for it on GitHub")
+        if str((pr.get("head") or {}).get("sha") or "") != str(fu["head_sha"]):
+            break
+        if wait is None:
+            raise refuse(f"GitHub does not show {final[:12]} on pull request #{number} yet",
+                         "api", "retry in a moment; nothing is pushed twice")
+        time.sleep(wait)
     why = pr_not_ours(pr, full=full, head=branch, sha=final,
                       base=str(fu.get("base_branch") or (pr.get("base") or {}).get("ref") or ""),
                       recorded=[])

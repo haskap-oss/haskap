@@ -60,7 +60,8 @@ def compare_in(bare: Path, spec: str) -> tuple[dict, int]:
 #   dicts); upgrade (protection and rulesets answer 403 "Upgrade to GitHub Pro", as for a free
 #   private repository); check_runs and statuses (commit -> list); reviews (number -> list);
 #   review_threads (number -> GraphQL reviewThreads nodes; graphql_forbidden refuses them);
-#   mergeable_unknown (how many pull request reads answer mergeable null first); admin_bypass
+#   mergeable_unknown (how many pull request reads answer mergeable null first); head_lag (how
+#   many reads after a push still answer a pull request's old head, as GitHub does); admin_bypass
 #   (merging a blocked pull request succeeds, as it does for an administrator on GitHub when
 #   administrators are not included); faults (fail_next()); merges (each merge done);
 #   graphql_forbidden and marked_ready (GraphQL markPullRequestReadyForReview). The account:
@@ -91,6 +92,7 @@ class FakeGitHub:
         # [{"databaseId", "url", "body", "createdAt", "author": {"login"}}]}}.
         self.review_threads: dict[int, list] = {}
         self.mergeable_unknown = 0
+        self.head_lag = 0
         self.admin_bypass = False
         self.faults: list[dict] = []
         self.merges: list[dict] = []
@@ -167,7 +169,10 @@ class FakeGitHub:
         # planted keeps the head it was given.
         head = self._sha(f"refs/heads/{pr['head']['ref']}")
         if pr.get("_track") and head and pr["state"] == "open":
-            pr["head"]["sha"] = head
+            if self.head_lag > 0 and head != pr["head"]["sha"]:
+                self.head_lag -= 1
+            else:
+                pr["head"]["sha"] = head
         out = {k: v for k, v in pr.items() if not k.startswith("_")}
         if not compute or pr["state"] != "open":
             return out
