@@ -35,6 +35,7 @@ entries:
   - modern-web-guidance
   - sentry-skills
   - claude-skills
+  - rust-anything
   # software / teams
   - bernstein
   - ralph-orchestrator

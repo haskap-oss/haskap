@@ -500,8 +500,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 176692117708,
-   "needs_bytes": 187297378508,
+   "bytes": 180239536332,
+   "needs_bytes": 190844797132,
    "unknown_entries": 0,
    "parts": [
     {
@@ -531,8 +531,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (112)",
-     "bytes": 172115607552
+     "name": "Catalog entries (113)",
+     "bytes": 175663026176
     }
    ],
    "components": [
@@ -670,6 +670,11 @@
     {
      "id": "claude-skills",
      "name": "Claude Skills",
+     "area": "main"
+    },
+    {
+     "id": "rust-anything",
+     "name": "Rust Anything",
      "area": "main"
     },
     {

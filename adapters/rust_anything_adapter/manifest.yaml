@@ -1,0 +1,893 @@
+# adapters/rust_anything_adapter/manifest.yaml
+# Rust Anything (erkamyaman/rust-anything): ports a project in TypeScript or JavaScript, Python, C,
+# Go, Ruby, Java, Kotlin, PHP, C#, PowerShell or Swift to Rust one unit at a time, each port checked
+# against what the original did, or writes a new command-line app in Rust from an approved spec. Run
+# on a host agent, unmodified at the pinned release (v6.4.0) in catalog_upstream/rust-anything.
+# A skill pack (harness.entries.packs): its skill is offered read-only to a host agent entry, which
+# writes the Rust under the host's adapter and Haskap's controls, with the project's own program
+# as its MCP server (`rust-anything mcp`, all 41 of its tools) and as a command. Its licence is
+# MIT, a free licence (harness.entries.areas: main).
+#
+# It runs the original in its own language to record what it does, so every language it ports is
+# installed with it (install.method release), each project's own published build for each computer,
+# checked against its pinned sha256, all open source: Rust 1.99.1 (MIT or Apache-2.0) with rustfmt
+# and clippy, its WebAssembly target and its three default Android targets; wasm-bindgen 0.2.130
+# (MIT or Apache-2.0); Go 1.27.4 (BSD-3-Clause); Temurin JDK 25 (GPL-2.0 with the Classpath
+# exception); Kotlin 2.5.0 (Apache-2.0); the .NET 9 SDK and PowerShell 7.7.1 (MIT); Ruby 3.4.5
+# (Ruby licence or BSD-2-Clause); Node.js 24.21.0 (MIT); uv 0.12.23 (MIT or Apache-2.0); Python
+# 3.12 with pytest; and on Linux Zig 0.17.1 (MIT) as the C and C++ compiler and Cargo's linker, and
+# PHP 8.6.1 (PHP licence) with its FFI extension, built here from its pinned source with libffi
+# 3.8.3 (MIT), as PHP publishes no Linux build. Swift 6.4.4 (Apache-2.0 with the Runtime Library
+# Exception) is 1.1 GB, so on Linux it is fetched the first time a run may use it, once the person
+# says yes (install.optional_data), and links with Zig against Ubuntu 24.04's C headers.
+# On a Mac the C compiler, the linker and Swift are Apple's own Command Line Tools, as its project
+# asks for there, and PHP is the person's own where they have one: PHP publishes no Mac build and a
+# build from source runs only in Linux's sandbox (harness.entries.source_build).
+# Android libraries (`build --profile android`) are built with the Android SDK that comes with the
+# catalog's Android Skills entry where the person installed it (pack.companions).
+#
+# Not on Windows natively: its project supports only Rust's MSVC target there, which needs
+# Microsoft's Build Tools (not open source, not ours to give). Once this PC's Linux VM is set up,
+# it runs there as on Linux (harness.machines.windows_vm).
+# Not given, each for its reason:
+# * `go --agent claude` and `--agent codex`, which start a second agent to write the port: here the
+#   host is the agent and writes it itself, as its skill says to.
+# * Its MCP server's --allow-loosening switch (the `accept_*` and `force` arguments): going past a
+#   check is the person's decision, which its server says to the agent.
+# * Its rust-anything Pro service: a paid service of its author's, never contacted here.
+schema: 1
+id: rust-anything
+name: Rust Anything
+summary: >-
+  Moves a project to Rust one piece at a time, and checks each piece against what the original
+  did: TypeScript, JavaScript, Python, C, Go, Ruby, Java, Kotlin, PHP, C#, PowerShell and Swift,
+  from one slow function to a whole app.
+outcome: Rewrite my code in Rust, checked against the original
+kind: skill-pack
+shelf: software
+group: skills
+upstream:
+  repo: https://github.com/erkamyaman/rust-anything
+  commit: fd46a0fc8378563295dc6b7ce59103c4155fb5c5
+  tag: v6.4.0
+  licence: MIT
+  licence_files: [LICENSE-MIT]
+  authors: Erkam Yaman
+source:
+  path: catalog_upstream/rust-anything
+install:
+  # Its own program first (the same path on every computer), then the languages it ports.
+  method: release
+  release:
+    linux-x64:
+      url: https://github.com/erkamyaman/rust-anything/releases/download/v6.4.0/rust-anything-v6.4.0-x86_64-unknown-linux-gnu.tar.gz
+      sha256: bbf569b887b68f2d213bddf6865c844d3970a5fe105dd3f52177f82f7c9284ad
+      size: 15352292
+      unpack: tar.gz
+      to: rust-anything
+      strip: 1
+    linux-arm64:
+      url: https://github.com/erkamyaman/rust-anything/releases/download/v6.4.0/rust-anything-v6.4.0-aarch64-unknown-linux-gnu.tar.gz
+      sha256: de5f932cfda2c6d484db17048ef7619d329b3acbfea3952c6f30c86d55338e12
+      size: 14693829
+      unpack: tar.gz
+      to: rust-anything
+      strip: 1
+    darwin-x64:
+      url: https://github.com/erkamyaman/rust-anything/releases/download/v6.4.0/rust-anything-v6.4.0-x86_64-apple-darwin.tar.gz
+      sha256: 27bfe3c11372dfb144e67984cdf16b673419c8a60950ff485f36538e22dc12aa
+      size: 14870688
+      unpack: tar.gz
+      to: rust-anything
+      strip: 1
+    darwin-arm64:
+      url: https://github.com/erkamyaman/rust-anything/releases/download/v6.4.0/rust-anything-v6.4.0-aarch64-apple-darwin.tar.gz
+      sha256: ab6b63e8f0d7618b6c3d4b83c650458084fc678b5ab660d995b6301989df2f93
+      size: 14188360
+      unpack: tar.gz
+      to: rust-anything
+      strip: 1
+  program: rust-anything/rust-anything
+  # Built on Linux in a sandbox of its own with no network (harness.entries.source_build): PHP
+  # with FFI, which its PHP bridge loads a port through, and Haskap's own commands around the
+  # pinned Zig and Swift (shim/), copied beside them so each finds them by its own place.
+  builds:
+    linux-x64: &builds
+      - name: libffi 3.8.3
+        source: libffi-src
+        path: [sysroot/usr/bin]
+        toolchains: [zig]
+        env: {CFLAGS: "-O2 -fno-sanitize=undefined"}
+        steps:
+          - [sh, ./configure, "--prefix={install}/libffi", --disable-shared, --enable-static,
+             --with-pic, --disable-docs, --disable-multi-os-directory]
+          - [make, -j4]
+          - [make, install]
+          - [rm, -rf, "{install}/libffi-src"]
+        makes: [libffi/lib/libffi.a, libffi/include/ffi.h]
+      # The command line alone, with the extensions its generated driver and wrapper use (FFI,
+      # JSON, mbstring) and the ones PHPUnit needs of those that need no other library; without
+      # opcache's JIT, which PHP's command line leaves off anyway.
+      - name: PHP 8.6.1
+        source: php-src
+        path: [sysroot/usr/bin]
+        toolchains: [zig]
+        env:
+          CFLAGS: "-O2 -fno-sanitize=undefined -Wno-error=date-time"
+          FFI_CFLAGS: "-I{install}/libffi/include"
+          FFI_LIBS: "-L{install}/libffi/lib -lffi"
+        steps:
+          - [sh, ./configure, "--prefix={install}/php", --disable-all, --disable-cgi,
+             --disable-phpdbg, --enable-cli, --with-ffi, --enable-ctype, --enable-tokenizer,
+             --enable-filter, --enable-mbstring, --disable-mbregex, --enable-pcntl,
+             --enable-posix, --enable-session, --disable-opcache-jit]
+          - [make, -j4]
+          - [make, install-cli]
+          # Its source and object files are not used once installed.
+          - [rm, -rf, "{install}/php-src"]
+        makes: [php/bin/php]
+      - name: the C compiler and Swift commands
+        source: zig
+        adapter_files: [shim/cc, shim/ra-ld, shim/swift]
+        steps:
+          - [mkdir, "{install}/shims"]
+          - [install, -m, "755", "{adapter}/shim/cc", "{install}/shims/cc"]
+          - [install, -m, "755", "{adapter}/shim/cc", "{install}/shims/c++"]
+          - [install, -m, "755", "{adapter}/shim/ra-ld", "{install}/shims/ra-ld"]
+          - [install, -m, "755", "{adapter}/shim/swift", "{install}/shims/swift"]
+          - [install, -m, "755", "{adapter}/shim/swift", "{install}/shims/swiftc"]
+          # Where the C library's own link script looks for it (/lib and /lib64 of a root).
+          - [ln, -s, usr/lib, "{install}/swift-sysroot/lib"]
+          - [ln, -s, usr/lib64, "{install}/swift-sysroot/lib64"]
+        makes: [shims/cc, shims/c++, shims/ra-ld, shims/swift, shims/swiftc,
+                swift-sysroot/lib]
+    linux-arm64: *builds
+  extra:
+    linux-x64:
+      # Rust 1.99.1 with rustfmt and clippy, which `gate` runs: by the sha256 in
+      # channel-rust-1.99.1.toml.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: e3b36c4c7ec3486c059d8067ff48787676612007123aad7a4e8ec12c48ee9ba2
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 458339712a058e52cc4522ff9ef8b59cd1ea1340312216cd94194c464a3f6dc5
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # Go 1.27.4: go.dev/dl's sha256.
+      - url: https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+        sha256: 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+        size: 70680823
+        unpack: tar.gz
+        to: go
+        strip: 1
+      # Temurin JDK 25 (Java and Kotlin, and `jfr`, which reads a Java profile): Adoptium's sha256.
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz
+        sha256: 760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0
+        size: 141362230
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      # The .NET 9 SDK 9.0.319: Microsoft's sha512 checked.
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-linux-x64.tar.gz
+        sha256: 13da1dc8296dd1fc12067923a3e3e333dd928a87fbfe72846c65546a5416508b
+        unpack: tar.gz
+        to: dotnet
+      # Ruby 3.4.5: Homebrew's portable Ruby, built to run from any folder; GitHub's sha256.
+      - url: https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.5/portable-ruby-3.4.5.x86_64_linux.bottle.tar.gz
+        sha256: 5ea0e3a30feef0743da5a2924c8a71baead1b9f1d571afbd675bc556e59705f5
+        size: 13786653
+        unpack: tar.gz
+        to: ruby
+        strip: 2
+      # Node.js 24.21.0: by its SHASUMS256.txt.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+      # GNU Make 4.4.1, which builds PHP (install.builds): Ubuntu 26.04's package, by the sha256
+      # in its archive's Packages index.
+      - url: https://launchpadlibrarian.net/830475830/make_4.4.1-3_amd64.deb
+        sha256: a86f39d57a32b7c919c0ad721fc2f17ab533a42fda348c8d81a4eea1577a014f
+        size: 196620
+        unpack: deb
+        to: sysroot
+      # Rust's standard library for the other targets rust-anything builds for: WebAssembly
+      # (`bridge --kind wasm`) and Android's three default ABIs (`build --profile android`, with the
+      # Android SDK of the catalog's Android Skills entry): the same channel file's sha256.
+      - &wasm32
+        url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-wasm32-unknown-unknown.tar.xz
+        sha256: 5f628f857dd00a8aa3fcac2e275665d2782066a5795274ed124c5b560f46423c
+        size: 23180912
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - &android-arm64
+        url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-linux-android.tar.xz
+        sha256: 7463b06bb5f734c02d3bac967538b4de4da910fb90668398bc21b10b5620e35d
+        size: 30404588
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - &android-armv7
+        url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-armv7-linux-androideabi.tar.xz
+        sha256: 8c5c8d2bb1faf551ab21de3c9f9f930bfc7e610222e08bfae43b9438413fe300
+        size: 28173592
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - &android-x64
+        url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-linux-android.tar.xz
+        sha256: 48132cd1f40a8112345ead45e8483495ab48285f152100f3ae1b1190bed4d8d4
+        size: 30216248
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # uv 0.12.23, which installs a Python project's own packages: by the sha256 published beside it.
+      - url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-unknown-linux-gnu.tar.gz
+        sha256: 9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6
+        size: 19906150
+        unpack: tar.gz
+        to: uv
+        strip: 1
+      # wasm-bindgen's own program, which `build` runs for a WebAssembly bridge: GitHub's sha256.
+      - url: https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz
+        sha256: 9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
+        size: 11860397
+        unpack: tar.gz
+        to: wasm-bindgen
+        strip: 1
+      # PowerShell 7.7.1: the release's hashes.sha256.
+      - url: https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/powershell-7.7.1-linux-x64.tar.gz
+        sha256: a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb
+        size: 76891659
+        unpack: tar.gz
+        to: powershell
+      # Zig 0.17.1, the C and C++ compiler and linker of its runs on Linux (shim/cc): Haskap's own
+      # pin (config/toolchains.yaml).
+      - url: https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+        sha256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+        unpack: tar.xz
+        to: zig
+        strip: 1
+      # PHP 8.6.1 (its site's sha256) and libffi 3.8.3 (GitHub's), published for Linux only as
+      # source: built here (install.builds).
+      - &php
+        url: https://www.php.net/distributions/php-8.6.1.tar.xz
+        sha256: 0f10e14e6ba8727db99623ec63f71db63f7057bb64553b6da5b6332673cb95dd
+        size: 15244856
+        unpack: tar.xz
+        to: php-src
+        strip: 1
+      - &libffi
+        url: https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz
+        sha256: ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2
+        size: 1773474
+        unpack: tar.gz
+        to: libffi-src
+        strip: 1
+      # What Swift compiles and links against (shim/swift): Ubuntu 24.04's C and C++ headers and
+      # libraries, the release Swift's build is for, and the libxml2 its package manager needs, by
+      # the sha256 in its archive's Packages index.
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/glibc/libc6_2.39-0ubuntu8_amd64.deb
+        sha256: af36c7ac770770fe3d3c10e85d6bc538e76e57570ba7db7d397fb9f654783ef3
+        size: 3264806
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/glibc/libc6-dev_2.39-0ubuntu8_amd64.deb
+        sha256: 1f03b79223d9cf1a6ed3a648f6942619dcb97b2884dba8fd12e262b6771e247a
+        size: 2123840
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/l/linux/linux-libc-dev_6.8.0-31.31_amd64.deb
+        sha256: 21c631ba4da3d38d92a133e28a8a14278e1e00174ed135a20661d1e532e05ca5
+        size: 1597672
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-14/libgcc-s1_14-20240412-0ubuntu1_amd64.deb
+        sha256: a39efdcaa2245f026dc3254ce14fcff255fc430a17064632b6ba7c5da974a912
+        size: 78484
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-13/libgcc-13-dev_13.2.0-23ubuntu4_amd64.deb
+        sha256: d36c9acb969dd37fdc0496120715d8bba67a5cc43a0c2569717314e6ad80020c
+        size: 2687706
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-14/libstdc++6_14-20240412-0ubuntu1_amd64.deb
+        sha256: 4863e880d6ee538e4734c430c5579c1ac933b88a42c25bc9980d0f148c54b21e
+        size: 795158
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-13/libstdc++-13-dev_13.2.0-23ubuntu4_amd64.deb
+        sha256: 0e34b7a6ad0d9db6c718301a0c30a077590decbb31099d0fd6ac957222d77a94
+        size: 2399142
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libx/libxml2/libxml2_2.9.14+dfsg-1.3ubuntu3_amd64.deb
+        sha256: 8c4efd7abe155df3cf0f9b64d659f2d866215785f8e8c44234fbb341d58cc967
+        size: 762198
+        unpack: deb
+        to: swift-libs
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/i/icu/libicu74_74.2-1ubuntu3_amd64.deb
+        sha256: d29c97a21a3e3254731cfac186e4d4e611e5e67d2c9a0430f6acfbd9acaefa2e
+        size: 10860410
+        unpack: deb
+        to: swift-libs
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/x/xz-utils/liblzma5_5.6.1+really5.4.5-1_amd64.deb
+        sha256: 28851b3997e4ba74bb3197bd58796bd3041c204c21df85fe0ddafdcaced647f0
+        size: 126916
+        unpack: deb
+        to: swift-libs
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/z/zlib/zlib1g_1.3.dfsg-3.1ubuntu2_amd64.deb
+        sha256: 0b93d16d7498f092fa3070fbbad28cdbc6b3d640f1a7681b96fc37f20d1219f1
+        size: 62784
+        unpack: deb
+        to: swift-libs
+    linux-arm64:
+      # Rust 1.99.1 with rustfmt and clippy, which `gate` runs: by the sha256 in
+      # channel-rust-1.99.1.toml.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: acdcdfe09ae1f103aa9a2b7f88903a9588bc2e99288af10e6fbf5514e2e49f25
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: e25668477083d6a9ddb87b9beb9c00742225f38233ccb4bfba3afa7a07427f52
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 5156832e0c1254e9b49a79edabdc6d4c35f32f8fc1cf3ca700f268ff96087ab0
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 26b3200b1461921415927abf7fe410202a6eda2db3e419abde59e0abfcd93fc2
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 3bea76c26dcf30c176c0a8a8cc283eb59fabd754e24a68b4ca0701e5f3245f6b
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # Go 1.27.4: go.dev/dl's sha256.
+      - url: https://go.dev/dl/go1.27.4.linux-arm64.tar.gz
+        sha256: 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92
+        size: 67129258
+        unpack: tar.gz
+        to: go
+        strip: 1
+      # Temurin JDK 25 (Java and Kotlin, and `jfr`, which reads a Java profile): Adoptium's sha256.
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5.1_2.tar.gz
+        sha256: c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984
+        size: 140197557
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      # The .NET 9 SDK 9.0.319: Microsoft's sha512 checked.
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-linux-arm64.tar.gz
+        sha256: 5fcd8149d5cdd3364c1727454e641b5f73e353b85ec9379d951c4a71dfef7601
+        size: 213605881
+        unpack: tar.gz
+        to: dotnet
+      # Ruby 3.4.5: Homebrew's portable Ruby, built to run from any folder; GitHub's sha256.
+      - url: https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.5/portable-ruby-3.4.5.arm64_linux.bottle.tar.gz
+        sha256: 58ab194fb0513e8d3f5a3b9a8658cb9909438b405308bf898508eed2b83afc7d
+        size: 14124269
+        unpack: tar.gz
+        to: ruby
+        strip: 2
+      # Node.js 24.21.0: by its SHASUMS256.txt.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        unpack: tar.xz
+        to: node
+        strip: 1
+      # GNU Make 4.4.1, which builds PHP (install.builds): Ubuntu 26.04's package, by the sha256
+      # in its archive's Packages index.
+      - url: https://launchpadlibrarian.net/830476825/make_4.4.1-3_arm64.deb
+        sha256: f6221e4b7865332ef903bbfb5763c8e2c0aa98ecf2ee78cc73ba59ad6504d077
+        size: 194068
+        unpack: deb
+        to: sysroot
+      - *wasm32
+      - *android-arm64
+      - *android-armv7
+      - *android-x64
+      - url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-aarch64-unknown-linux-gnu.tar.gz
+        sha256: 6524bd338177ed50d035d39354e12545e993bbeba2ecbddf0480c5b3a81d313f
+        size: 18965616
+        unpack: tar.gz
+        to: uv
+        strip: 1
+      - url: https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-aarch64-unknown-linux-gnu.tar.gz
+        sha256: cc8dd8e90aa9111758168d30c63a14b7f0276997d9d60d3e160a1fb5e7d3b919
+        size: 11606148
+        unpack: tar.gz
+        to: wasm-bindgen
+        strip: 1
+      - url: https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/powershell-7.7.1-linux-arm64.tar.gz
+        sha256: e406d329edfec0a7c14b97acfce69c58365a4c709c8b682f1b4f71c0988d8ea1
+        size: 72833711
+        unpack: tar.gz
+        to: powershell
+      - url: https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz
+        sha256: a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+        unpack: tar.xz
+        to: zig
+        strip: 1
+      - *php
+      - *libffi
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/glibc/libc6_2.39-0ubuntu8_arm64.deb
+        sha256: 04d7cb73e608b41713b63ef915577f7f5d75e95b1b33174e82e05687fdb6cfaf
+        size: 2774086
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/glibc/libc6-dev_2.39-0ubuntu8_arm64.deb
+        sha256: cf8d2af040044ea5f9205a7a7a3eceabe9bc182fd780a1dac8e849f8eccee1f1
+        size: 1596150
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/l/linux/linux-libc-dev_6.8.0-31.31_arm64.deb
+        sha256: 7fd438efa44a794b438e7dde7ac280166fb8d4b1cf7846393ce019714d8bb3e3
+        size: 1572188
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-14/libgcc-s1_14-20240412-0ubuntu1_arm64.deb
+        sha256: bb1c262f2ac9aeb357d3344a06f22f1057306694f6200896775a03ecced08b13
+        size: 61720
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-13/libgcc-13-dev_13.2.0-23ubuntu4_arm64.deb
+        sha256: f8faa5fee7174ec5fdd3eecbc27f38d530f7b500ad6763e2b57a9ac88622dc37
+        size: 2469614
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-14/libstdc++6_14-20240412-0ubuntu1_arm64.deb
+        sha256: cd9ad360c8eee25e1fd9869303f4782eeaa47723594e85631c3def7ec42c3b08
+        size: 747982
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/gcc-13/libstdc++-13-dev_13.2.0-23ubuntu4_arm64.deb
+        sha256: 30707afa137c328dd99c76e752068f144b124b655f4ddc649d42931e48b1acd4
+        size: 2379204
+        unpack: deb
+        to: swift-sysroot
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libx/libxml2/libxml2_2.9.14+dfsg-1.3ubuntu3_arm64.deb
+        sha256: 6045818c821a498cfa2b9c93deeac87db5d0d6bd07f160176f1073af0c2858e4
+        size: 734754
+        unpack: deb
+        to: swift-libs
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/i/icu/libicu74_74.2-1ubuntu3_arm64.deb
+        sha256: 041df33ab32c57287a62ba141890a82512bf092854be455259c8034ab7ae9fbc
+        size: 10806994
+        unpack: deb
+        to: swift-libs
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/x/xz-utils/liblzma5_5.6.1+really5.4.5-1_arm64.deb
+        sha256: 649856baf5e43a011c46b0fd3a2a1bad574f4663e0b90c39a3ac609f297d60b7
+        size: 125356
+        unpack: deb
+        to: swift-libs
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/z/zlib/zlib1g_1.3.dfsg-3.1ubuntu2_arm64.deb
+        sha256: 66aaebb68401a88b4f70a5f48e1a516b611fdcaae15208d8aee677c556d2cf01
+        size: 61682
+        unpack: deb
+        to: swift-libs
+    darwin-x64:
+      # Rust 1.99.1 with rustfmt and clippy, which `gate` runs: by the sha256 in
+      # channel-rust-1.99.1.toml.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: 203feef2c2165d7dda1f30ccf75590f72a6abc52ce259ed1c418de84a6887698
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: 484d5b88b424ddd29df196e1eb9420c8335bb5fac90a3c37140253345a8c65c4
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: 6636dabcec164909d1c6eb9e2c596148787c84f7d3a02ff68a141569077f80b5
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: 06491b425e02612479c30ad9a49f72f88bc8e033310ec8cc238a15eafecf91b7
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: b5810174b696eaa05dd4ffd5b24c40a33c6d4bccc05fb72264006b7bfefb8c5d
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # Go 1.27.4: go.dev/dl's sha256.
+      - url: https://go.dev/dl/go1.27.4.darwin-amd64.tar.gz
+        sha256: 2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38f43
+        size: 71756705
+        unpack: tar.gz
+        to: go
+        strip: 1
+      # Temurin JDK 25 (Java and Kotlin, and `jfr`, which reads a Java profile): Adoptium's sha256.
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_mac_hotspot_25.0.5.1_2.tar.gz
+        sha256: b4b96fb7b9babd1b4faab1238e1835d0d7dd77b0690d220643c749a9ac00db36
+        size: 120339006
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      # The .NET 9 SDK 9.0.319: Microsoft's sha512 checked.
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-osx-x64.tar.gz
+        sha256: ca3d42c0dad4823d68166cc8a13a0c3fa0170c6097e09c0df030d24e0429f767
+        size: 216038890
+        unpack: tar.gz
+        to: dotnet
+      # Ruby 3.4.5: Homebrew's portable Ruby, built to run from any folder; GitHub's sha256.
+      - url: https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.5/portable-ruby-3.4.5.el_capitan.bottle.tar.gz
+        sha256: 0c78b38f22fb9b42df6918db00e6f5a80d5b35164f910ffe4c89159326ae98cf
+        size: 11730364
+        unpack: tar.gz
+        to: ruby
+        strip: 2
+      # Node.js 24.21.0: by its SHASUMS256.txt.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.gz
+        sha256: 1462cb3b3046b815cf8ea436d3da450ec1a9f11dac7e5a46b0ada5305d7e8097
+        unpack: tar.gz
+        to: node
+        strip: 1
+      - *wasm32
+      - url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-apple-darwin.tar.gz
+        sha256: 960da44cb4b73685206ddd250b19e0a117fa41095710c1038f081f5cb613efb4
+        size: 21263712
+        unpack: tar.gz
+        to: uv
+        strip: 1
+      - url: https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-apple-darwin.tar.gz
+        sha256: eb209c115b7cb95832423c1aa3f4d06d6c53f63ef74fc4b6fb79ef0b2eea5f10
+        size: 8509490
+        unpack: tar.gz
+        to: wasm-bindgen
+        strip: 1
+      - url: https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/powershell-7.7.1-osx-x64.tar.gz
+        sha256: d81d48109194f69b072c2bb518d6adabb5d9b5e7e29df81f1356ab426fb84d90
+        size: 76000828
+        unpack: tar.gz
+        to: powershell
+    darwin-arm64:
+      # Rust 1.99.1 with rustfmt and clippy, which `gate` runs: by the sha256 in
+      # channel-rust-1.99.1.toml.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: 23948a0a9c162fd2952defb3fb0462c44e8fcfd1a4ab8a274a1e1bdb2cf810a3
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: fe79d6ab5a0321de26463999d8c112b8ad3eafbcbcf822d66a2300b45dde1031
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: 685e563d94db1f003ffa5f5831439eec02569b9950b69867953c8213269c1eaf
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: 8b80dda570f140ee9ced8799294e812bba847a025f185bae4cba85a2ba235570
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: c463f31831196702fc544900a0dc4c1837905327507fbec751fe46e59ca098bf
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # Go 1.27.4: go.dev/dl's sha256.
+      - url: https://go.dev/dl/go1.27.4.darwin-arm64.tar.gz
+        sha256: 91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4
+        size: 68231011
+        unpack: tar.gz
+        to: go
+        strip: 1
+      # Temurin JDK 25 (Java and Kotlin, and `jfr`, which reads a Java profile): Adoptium's sha256.
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5.1_2.tar.gz
+        sha256: 248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b
+        size: 136452381
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      # The .NET 9 SDK 9.0.319: Microsoft's sha512 checked.
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-osx-arm64.tar.gz
+        sha256: 30b3126faca7e6e2d0c6b6a7636cf726bcfa0243c2eec86350f85a235f25ffa0
+        size: 210621890
+        unpack: tar.gz
+        to: dotnet
+      # Ruby 3.4.5: Homebrew's portable Ruby, built to run from any folder; GitHub's sha256.
+      - url: https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.5/portable-ruby-3.4.5.arm64_big_sur.bottle.tar.gz
+        sha256: 20fa657858e44a4b39171d6e4111f8a9716eb62a78ebbd1491d94f90bb7b830a
+        size: 12126160
+        unpack: tar.gz
+        to: ruby
+        strip: 2
+      # Node.js 24.21.0: by its SHASUMS256.txt.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.gz
+        sha256: bed7eea5325e1108f32ce5228ddd6a5f0f08a499ee42aa7442aea583702f6057
+        unpack: tar.gz
+        to: node
+        strip: 1
+      - *wasm32
+      - url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-aarch64-apple-darwin.tar.gz
+        sha256: 50487ae565ccd96e499056b4674d438f4c53170202617b4c759defe0c6a1b544
+        size: 17044217
+        unpack: tar.gz
+        to: uv
+        strip: 1
+      - url: https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-aarch64-apple-darwin.tar.gz
+        sha256: b90ddb9357f584b1af897d58ad77e4cce2b48fc17e2a967bc249a87f72809444
+        size: 8034630
+        unpack: tar.gz
+        to: wasm-bindgen
+        strip: 1
+      - url: https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/powershell-7.7.1-osx-arm64.tar.gz
+        sha256: 3f52dfa9246041c054f5014f43662e0823c25ad4a0e61401c878ad15b7863e27
+        size: 71594190
+        unpack: tar.gz
+        to: powershell
+  data:
+    # Kotlin 2.5.0's compiler, a Java program for every computer: GitHub's sha256.
+    - url: https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip
+      sha256: eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27
+      size: 91490731
+      unpack: zip
+      to: kotlin
+      strip: 1
+  optional_data:
+    # Swift 6.4.4 as swift.org publishes it for Ubuntu 24.04 (it publishes only a signature; its
+    # sha256 is of the file fetched on 2026-12-24), without its debugger and editor services.
+    swift-x64: &swift
+      why: "Swift 6.4.4: porting Swift code to Rust, on Linux"
+      first_use: true
+      platforms: [linux-x64]
+      files:
+        - url: https://download.swift.org/swift-6.4.4-release/ubuntu2404/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu24.04.tar.gz
+          sha256: d43c5cd756284117b617ffc7a2bfa262073c2777eb13c26ef5f2fc68b6e28ef6
+          size: 1126350734
+          unpack: tar.gz
+          to: swift
+          strip: 1
+          skip: &swift-skip ["*/usr/bin/lldb*", "*/usr/lib/liblldb*", "*/usr/bin/repl_swift",
+                             "*/usr/bin/sourcekit-lsp", "*/usr/bin/clangd", "*/usr/bin/docc",
+                             "*/usr/lib/libsourcekitdInProc*"]
+    swift-arm64:
+      <<: *swift
+      platforms: [linux-arm64]
+      files:
+        - url: https://download.swift.org/swift-6.4.4-release/ubuntu2404-aarch64/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu24.04-aarch64.tar.gz
+          sha256: 7c3c966b31d94e26f526cf47d930b2915f7c1019e1090a84051b02eae689c211
+          size: 1111077322
+          unpack: tar.gz
+          to: swift
+          strip: 1
+          skip: *swift-skip
+  # Its Python: pytest, which records a Python project's own tests' calls (requirements.in).
+  lockfile: requirements.lock
+  python: "3.12"
+  # Its skill is read from the pinned source; nothing of it is installed as a package.
+  source_use: path
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: rust-anything, path: skills/rust-anything, risk: R1}
+  # Its own MCP server, with every tool it has.
+  mcp:
+    rust-anything:
+      command: rust-anything/rust-anything
+      args: [mcp]
+      tools: [analyze, bridge, refresh, record, explore, build, diff, profile, worth_it, projects,
+              go, enable, disable, report, bench, fuzz, shadow, drift, map, log, coverage,
+              confidence, next, mutate, cases, rules, package, gate, selftest, app_record,
+              app_replay, app_front_door, app_wire, result, obligations, obligations_check,
+              obligations_fallbacks, app_lift, app_drift, new, spec_check]
+  # The Android SDK that comes with Android Skills (Google's licence, accepted in its Setup).
+  companions: [android-skills]
+  companion_uses: {android-skills: Android libraries}
+  # The commands it and its skill run, the same path on every computer (tools) or where it differs
+  # (platform_tools).
+  tools:
+    rust-anything: rust-anything/rust-anything
+    cargo: rust/bin/cargo
+    rustc: rust/bin/rustc
+    rustdoc: rust/bin/rustdoc
+    rustfmt: rust/bin/rustfmt
+    cargo-fmt: rust/bin/cargo-fmt
+    cargo-clippy: rust/bin/cargo-clippy
+    clippy-driver: rust/bin/clippy-driver
+    wasm-bindgen: wasm-bindgen/wasm-bindgen
+    go: go/bin/go
+    gofmt: go/bin/gofmt
+    kotlinc: kotlin/bin/kotlinc
+    dotnet: dotnet/dotnet
+    pwsh: powershell/pwsh
+    ruby: ruby/bin/ruby
+    gem: ruby/bin/gem
+    bundle: ruby/bin/bundle
+    node: node/bin/node
+    npm: node/bin/npm
+    npx: node/bin/npx
+    uv: uv/uv
+    uvx: uv/uvx
+  platform_tools:
+    linux-x64: &linux
+      java: jdk/bin/java
+      javac: jdk/bin/javac
+      jar: jdk/bin/jar
+      jfr: jdk/bin/jfr
+      php: php/bin/php
+      # The pinned Zig as this computer's C and C++ compiler, and the pinned Swift (shim/).
+      cc: shims/cc
+      c++: shims/c++
+      swift: shims/swift
+      swiftc: shims/swiftc
+    linux-arm64: *linux
+    darwin-x64: &darwin
+      java: jdk/Contents/Home/bin/java
+      javac: jdk/Contents/Home/bin/javac
+      jar: jdk/Contents/Home/bin/jar
+      jfr: jdk/Contents/Home/bin/jfr
+    darwin-arm64: *darwin
+  python: venv
+  brief: brief.md
+  # Its tools' own switches: no telemetry, update checks or first-run messages, and Cargo's parallel
+  # jobs capped to fit its memory; where Java and .NET are for the programs that start them.
+  env:
+    DOTNET_ROOT: "{install}/dotnet"
+    DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    DOTNET_NOLOGO: "1"
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+    POWERSHELL_TELEMETRY_OPTOUT: "1"
+    POWERSHELL_UPDATECHECK: "Off"
+    NPM_CONFIG_UPDATE_NOTIFIER: "false"
+    NPM_CONFIG_FUND: "false"
+    CARGO_BUILD_JOBS: "4"
+    CARGO_TERM_COLOR: never
+    DO_NOT_TRACK: "1"
+  platform_env:
+    linux-x64: {JAVA_HOME: "{install}/jdk", RUST_PORT_SWIFT: "{optional:swift-x64}"}
+    linux-arm64: {JAVA_HOME: "{install}/jdk", RUST_PORT_SWIFT: "{optional:swift-arm64}"}
+    darwin-x64: {JAVA_HOME: "{install}/jdk/Contents/Home"}
+    darwin-arm64: {JAVA_HOME: "{install}/jdk/Contents/Home"}
+entry_points:
+  - id: port
+    summary: >-
+      Ports the code the task names in the working copy to Rust, one unit at a time, each checked
+      against what the original did, and leaves the Rust beside the original.
+    # Its host's entry point, run with the pack's skill offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 7200
+network:
+  models: proxy-only
+  search: none
+  # The crates a port uses and the project's own packages (crates.io, npm, PyPI, Go modules, Maven
+  # Central, RubyGems, NuGet): more hosts than a manifest names, so through the public-web way out
+  # (public addresses on ports 80 and 443, each connection checked, recorded and counted against
+  # the run's web limit).
+  web: public
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  # A Rust release build beside the original's own runtime and its host.
+  memory_mb: 8192
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - It runs the project's own code many times to record what it does, and builds and runs the Rust, all in the sandbox; every command is checked first.
+    - "The crates and packages a port needs come from the public web through Haskap's one way out, each connection recorded, and their build scripts run in the sandbox."
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_rust_anything_pack.py]
+  live: []
+# Its own loop, from its skill (catalog_upstream/rust-anything/skills/rust-anything/SKILL.md): plan
+# the units, then for each one bridge, record, port, diff until every case matches, and gate; a
+# whole app ends with `app lift` (whole-app.md).
+graph:
+  rows:
+    - id: plan
+      label: Plan
+      steps:
+        - id: analyze
+          kind: agent
+          label: Picks what to port
+          note: Analyze, profile
+          does: >-
+            Maps the project into units, measures where the time goes when speed is the goal, and
+            picks the order: which units move to Rust and which stay.
+    - id: unit
+      label: Each unit
+      steps:
+        - id: record
+          kind: agent
+          label: Records the original
+          note: Bridge, record
+          does: >-
+            Writes an empty Rust crate the original's callers can use, then runs the original on
+            many inputs and keeps what it returned.
+        - id: port
+          kind: agent
+          label: Writes the Rust
+          note: Your coding agent
+          does: Writes the unit in Rust, following the notes for the language it comes from.
+        - id: diff
+          kind: check
+          label: Compares both
+          note: Build, diff
+          does: >-
+            Builds the Rust and runs it on every recorded input. Any difference goes back to be
+            fixed.
+        - id: gate
+          kind: check
+          label: Final check
+          note: Fresh inputs, lint, tests
+          does: >-
+            Checks the port on inputs it has not seen, with Rust's own checks and tests. A unit is
+            done only when it passes.
+    - id: whole
+      label: Whole app
+      steps:
+        - id: lift
+          kind: check
+          label: Runs on Rust alone
+          note: App replay, lift
+          when: When the task asks for the whole app in Rust.
+          when_tag: If whole app
+          does: >-
+            Replays the recorded app against the Rust one, then removes the way back to the
+            original, which stays in its folder.
+  edges:
+    - {from: analyze, to: record}
+    - {from: record, to: port}
+    - {from: port, to: diff}
+    - {from: diff, to: gate}
+    - {from: diff, to: port, back: true, label: If a case differs}
+    - {from: gate, to: record, back: true, label: Next unit}
+    - {from: gate, to: lift}
+  loops:
+    - {id: units, rows: [unit], label: "Unit by unit, until every case matches"}

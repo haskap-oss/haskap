@@ -1,0 +1,16 @@
+{
+  "repo": "https://github.com/erkamyaman/rust-anything",
+  "commit": "fd46a0fc8378563295dc6b7ce59103c4155fb5c5",
+  "tag": "v6.4.0",
+  "licence": "MIT",
+  "imported": "2026-12-24",
+  "tree_sha256": "27ba2968df03980a262a6c6e2561b833935a72944843a46f008cc4601900d7ac",
+  "paths": [
+    ".mcp.json",
+    "LICENSE-MIT",
+    "README.md",
+    "docs",
+    "plugin",
+    "skills"
+  ]
+}

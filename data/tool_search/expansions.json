@@ -24955,6 +24955,16 @@
     "People ask for this when they ask whether a newer gstack version is out and what changed in it.",
     "People ask for this when gstack says an upgrade is available and they want to install it."
    ]
+  },
+  "rust-anything/rust-anything": {
+   "pinned": "fd46a0fc8378563295dc6b7ce59103c4155fb5c5",
+   "lines": [
+    "People ask for this when they want their Python, TypeScript, Go, Java, C or other code rewritten in Rust without changing what it does.",
+    "People ask for this when one function or loop is too slow and they want just that part moved to Rust and measured.",
+    "People ask for this when they write in one language and want it translated to Rust before it ships, and only the changed parts translated again next time.",
+    "People ask for this when they want proof that a Rust port behaves like the original on real inputs.",
+    "People ask for this when they want a new command-line tool written in Rust from a spec and example cases."
+   ]
   }
  }
 }

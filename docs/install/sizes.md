@@ -45,13 +45,13 @@ here is 1,000,000,000 bytes.
 | Part | Light | Medium | Full |
 |---|---|---|---|
 | Haskap and its Python environment | 522 MB | 522 MB | 522 MB |
-| Model clients (Codex, Claude Code, Kimi Code CLI, Copilot CLI) | 1.4 GB | 1.4 GB | 1.4 GB |
+| Model clients (Codex, Claude Code, Kimi Code CLI, Copilot CLI) | 1.8 GB | 1.8 GB | 1.8 GB |
 | Document readers | when a task first needs them | 3 MB | 3 MB |
 | Tool search model | 2.0 GB | 2.0 GB | 2.0 GB |
 | Voice input | 252 MB | 252 MB | 252 MB |
-| Catalog entries | 7.5 GB | 34.6 GB | 172.1 GB |
-| **In all** | **11.8 GB** | **38.8 GB** | **176.3 GB** |
-| Free space it needs to install | 13.3 GB | 40.7 GB | 186.9 GB |
+| Catalog entries | 7.5 GB | 34.6 GB | 175.7 GB |
+| **In all** | **12.1 GB** | **39.2 GB** | **180.2 GB** |
+| Free space it needs to install | 13.7 GB | 41.1 GB | 190.8 GB |
 
 The free space it needs is its size, plus room for the downloads and caches of its largest
 single part or entry while that one is installed (they are removed afterwards), plus 1 GiB.
@@ -133,9 +133,9 @@ Medium is every Light entry, and these 40:
 An entry's GPU environments are installed only on a computer with an NVIDIA GPU, and are not
 counted in the sizes above.
 
-### Full: 112 entries, 172.1 GB
+### Full: 113 entries, 175.7 GB
 
-Full is every catalog entry: Medium's 56 and 56 more, among them the entries that need an
+Full is every catalog entry: Medium's 56 and 57 more, among them the entries that need an
 account, a GPU or a container to run. [Catalog entries](../guides/entries.md) lists them all,
 and each entry's **Install** button in the Catalog shows its size.
 

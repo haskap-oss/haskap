@@ -57,7 +57,7 @@ starten.
   **Assumption auditor**, den **Novelty analyst** und den Reviewer oder Agenten, die Sie
   selbst erstellt haben. Nichts startet, bevor Sie es sagen ([Agenten](../../guides/agents.md)).
 - **Ein Plan aus dem Katalog.** Beschreiben Sie, was Sie wollen. Haskap fragt nach, was es braucht,
-  und schlägt einen Workflow aus 112 Katalogeinträgen vor: Coding-Agenten (OpenCode, Codex,
+  und schlägt einen Workflow aus 113 Katalogeinträgen vor: Coding-Agenten (OpenCode, Codex,
   OpenHands, Aider und mehr), Sicherheitsscanner (Trivy, Gitleaks, OSV-Scanner, Opengrep),
   Recherche-, Dokumentations- und Medienwerkzeuge sowie Skill-Pakete. Jeder Eintrag ist auf eine
   Version festgelegt und wird genau so ausgeführt, wie seine Autoren ihn gebaut haben

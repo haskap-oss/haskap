@@ -1,0 +1,24 @@
+#!/bin/sh
+# adapters/rust_anything_adapter/shim/cc
+# Purpose: The C and C++ compiler and linker of the pack's runs on Linux (`cc`, `c++`, `gcc`,
+#   `g++`): the pinned Zig (`zig cc`, `zig c++`), so Cargo links its crates, and C units are built,
+#   on a computer with no compiler of its own. Copied into the pack's installation
+#   (install.builds), under each of those names.
+#   * A --target naming this computer as Rust spells it (x86_64-unknown-linux-gnu, which the cc
+#     crate passes) is dropped: Zig spells targets its own way and builds for this computer anyway.
+#   * Zig's undefined-behaviour checks, on by default, are off, as in any other C compiler: code
+#     under test must behave as it does where it came from.
+#   * Its error for __DATE__ and __TIME__ is a warning, as in any other C compiler.
+# Used by: the rust-anything skill pack's hosts (manifest pack.platform_tools), Cargo and
+#   rust-anything's C bridge.
+here=$(dirname "$(readlink -f "$0")")
+case "$(basename "$0")" in *++) sub=c++ ;; *) sub=cc ;; esac
+n=$#
+while [ "$n" -gt 0 ]; do
+  a=$1; shift; n=$((n - 1))
+  case "$a" in
+    --target=*-unknown-linux-gnu) ;;
+    *) set -- "$@" "$a" ;;
+  esac
+done
+exec "$here/../zig/zig" "$sub" -fno-sanitize=undefined -Wno-error=date-time "$@"

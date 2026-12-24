@@ -530,6 +530,12 @@
       "repo": "astral-sh/ruff",
       "stars": 45000
     },
+    "rust-anything": {
+      "forge": "github",
+      "read": "2026-12-24",
+      "repo": "erkamyaman/rust-anything",
+      "stars": 18224
+    },
     "scientific-skills": {
       "forge": "github",
       "read": "2026-11-20",

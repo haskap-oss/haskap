@@ -1,0 +1,9 @@
+#!/bin/sh
+# adapters/rust_anything_adapter/shim/ra-ld
+# Purpose: The linker of the pack's Swift on Linux: the pinned Zig's LLD (`zig ld.lld`), as
+#   Swift's own ld.lld needs a libxml2 that newer Linux distributions no longer have. Copied into
+#   the pack's installation (install.builds) and found there by its own place, since Swift's
+#   package manager starts it with no environment.
+# Used by: shim/swift beside it (clang's --ld-path).
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/../zig/zig" ld.lld "$@"

@@ -1,0 +1,36 @@
+#!/bin/sh
+# adapters/rust_anything_adapter/shim/swift
+# Purpose: `swiftc` and `swift` of the pack's runs on Linux: the pinned Swift toolchain, once it is
+#   here (install.optional_data swift, its folder in RUST_PORT_SWIFT), told to use the pinned
+#   Ubuntu C headers and libraries (swift-sysroot/) and the pinned Zig's linker (ra-ld), so it
+#   works on a computer with no C compiler and no headers of its own. Copied into the pack's
+#   installation (install.builds) under both names.
+# Used by: the rust-anything skill pack's hosts (manifest pack.platform_tools), rust-anything's
+#   Swift bridge.
+here=$(dirname "$(readlink -f "$0")")
+name=$(basename "$0")
+if [ -z "${RUST_PORT_SWIFT:-}" ]; then
+  echo "$name: the Swift toolchain is not on this computer. Haskap offers its download (about 1.1 GB) before a run of Rust Anything." >&2
+  exit 127
+fi
+bin="$RUST_PORT_SWIFT/swift/usr/bin"
+sys=$(readlink -f "$here/../swift-sysroot")
+# Swift's package manager needs a libxml2 of its time: Ubuntu's, beside it.
+for d in "$here"/../swift-libs/usr/lib/*-linux-gnu; do
+  export LD_LIBRARY_PATH="$d"
+done
+case "$name:${1:-}" in
+  swift:build | swift:run | swift:test)
+    sub=$1; shift
+    set -- "$sub" -Xcc "--sysroot=$sys" -Xswiftc -Xcc -Xswiftc "--sysroot=$sys" \
+      -Xswiftc -Xclang-linker -Xswiftc "--sysroot=$sys" \
+      -Xswiftc -Xclang-linker -Xswiftc "--gcc-toolchain=$sys/usr" \
+      -Xswiftc -Xclang-linker -Xswiftc "--ld-path=$here/ra-ld" "$@"
+    export CCC_OVERRIDE_OPTIONS="# +--sysroot=$sys +--gcc-toolchain=$sys/usr +--ld-path=$here/ra-ld" ;;
+  swift: | swift:package | swift:sdk | swift:format | swift:help | *:-version | *:--version | *:-help | *:--help | *:-frontend) ;;
+  *)
+    set -- -Xcc "--sysroot=$sys" -Xcc "--gcc-toolchain=$sys/usr" \
+      -Xclang-linker "--sysroot=$sys" -Xclang-linker "--gcc-toolchain=$sys/usr" \
+      -Xclang-linker "--ld-path=$here/ra-ld" "$@" ;;
+esac
+exec "$bin/$name" "$@"

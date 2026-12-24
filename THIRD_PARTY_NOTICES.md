@@ -1204,6 +1204,22 @@ LangSmith tracing is never turned on.
   in its package) and Playwright's Chrome Headless Shell 156.0.8078.4 (see Chrome Headless Shell
   below); what its scripts fetch with uv (PyYAML, MIT; pytest, MIT) and npm comes from PyPI and
   the npm registry as they run, each under its own licence.
+* **Rust Anything** v6.4.0 (rust-anything; https://github.com/erkamyaman/rust-anything, commit
+  fd46a0fc8378563295dc6b7ce59103c4155fb5c5; part: its skill, docs, plugin files, README and
+  LICENSE-MIT): MIT, Copyright (c) Erkam Yaman. Kept unmodified in catalog_upstream/rust-anything.
+  With it are installed, each the project's own published build by sha256 and not redistributed:
+  its own program (MIT, its GitHub release), Rust 1.99.1 with rustfmt, clippy and its WebAssembly
+  and Android targets (MIT or Apache-2.0), wasm-bindgen 0.2.130 (MIT or Apache-2.0), Go 1.27.4
+  (BSD-3-Clause), Eclipse Temurin JDK 25 (GPL-2.0 with the Classpath exception), Kotlin 2.5.0
+  (Apache-2.0), the .NET 9 SDK (MIT), PowerShell 7.7.1 (MIT), Ruby 3.4.5 as Homebrew builds it (Ruby
+  licence or BSD-2-Clause), Node.js 24.21.0 (MIT), uv 0.12.23 (MIT or Apache-2.0) and pytest
+  (MIT, from PyPI); on Linux also Zig 0.17.1 (MIT), GNU Make 4.4.1 (GPL-3.0-or-later) and, from
+  Ubuntu 24.04's packages, the GNU C and C++ libraries' headers and libraries (LGPL-2.1-or-later;
+  GPL-3.0 with the GCC Runtime Library Exception), the Linux headers (GPL-2.0 with the syscall
+  note), libxml2 (MIT), ICU (Unicode licence), liblzma (public domain) and zlib (zlib), with PHP
+  8.6.1 (PHP licence 3.01) and libffi 3.8.3 (MIT) built on the person's computer from their pinned
+  sources; and, once the person says yes, Swift 6.4.4 (Apache-2.0 with the Runtime Library
+  Exception, swift.org).
 * **Claude Skills** v0.5.4 (claude-skills; https://github.com/jeffallan/claude-skills, commit
   c2ab1d07c2fff462407b0ef85423a5422a176f94; part: plugin/ and the repository's LICENSE, all 72
   skills offered): MIT, Copyright (c) 2025 (the repository's LICENSE and plugin/LICENSE name
