@@ -167,8 +167,15 @@ def _write(data: dict) -> None:
 
 # Turns remote access on for origin, and the extra addresses (from anywhere, with anywhere).
 # Returns: load() after the write.
-# Errors: ValueError through normalise_origin; OSError through _write.
+# Errors: ValueError through normalise_origin, and for an owner without sign-in
+#   (harness.access.owner): a device could not sign in; OSError through _write.
 def enable(origin: str, extra: list[str] | tuple[str, ...] = (), anywhere: bool = False) -> Remote:
+    from harness.access import owner
+
+    current = owner.load()
+    if current is not None and current.local:
+        raise ValueError(tr("Add sign-in first: another device signs in with your email address, "
+                            "your password and an emailed code."))
     o = normalise_origin(origin)
     more = [normalise_origin(x) for x in extra]
     _write({"enabled": True, "origin": o, "enabled_at": time.time(), "extra": more,

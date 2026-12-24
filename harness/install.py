@@ -687,18 +687,20 @@ def config_steps(port: int | None = None) -> list[dict]:
     del port                                   # the same at every address
     cfg, malformed = config.load_checked()
     own = owner.load()
-    mail = config.mail_problems(cfg.mail)
+    # (An owner without sign-in is emailed no code: harness.access.owner, local.)
+    local = own is not None and own.local
+    mail = [] if local else config.mail_problems(cfg.mail)
     owner_problems = []
     if own is None:
         owner_problems = [("No owner is set up yet: ./setup.sh opens the owner's setup in the "
                            "browser.")]
-    elif not own.has_password:
+    elif not (own.has_password or local):
         owner_problems = ["The owner has no password: run ./setup.sh recover-owner."]
     steps = [
         {"id": "mail", "title": "Email for sign-in codes",
          "state": "done" if not mail else ("broken" if cfg.mail.transport else "todo"),
          "problems": mail + ([] if not mail or own is not None else
-                             ["The owner's setup page asks for a Gmail app password."])},
+                             ["The setup page asks for a Gmail app password when you add sign-in."])},
         {"id": "owner", "title": "Owner", "state": "todo" if owner_problems else "done",
          "problems": owner_problems},
     ]

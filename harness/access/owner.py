@@ -9,13 +9,19 @@
 #   * email: the address sign-in codes go to; email_verified_at says when a
 #     code sent to it was last accepted;
 #   * password: its scrypt hash (harness.access.passwords), never the password;
-#   * created_at.
+#   * created_at;
+#   * local: true for an owner without sign-in (enroll_local(): started on this
+#     computer with the setup link alone, no email and no password). Only a
+#     browser connected directly to this computer is let in, by a link made in
+#     the terminal (harness.access.setup, mode "open"); adding sign-in (update()
+#     with both) ends it, and nothing puts it back.
 # A record without an id is no owner: ./setup.sh sets one up.
 #
 # There is no registration. enroll() makes the owner only when there is none;
 # in the product only the setup page's route (harness.ui.setup_routes) calls
 # it, after checking a setup grant made in the terminal and a code sent to the
-# address. Every change after that edits this record, keeping its id.
+# address (enroll_local(): the grant alone). Every change after that edits this
+# record, keeping its id.
 
 from __future__ import annotations
 
@@ -45,6 +51,7 @@ class Owner:
     password_hash: str = field(default="", repr=False)
     created_at: float = 0.0
     email_verified_at: float = 0.0
+    local: bool = False
 
     # Returns: True when a password hash is stored.
     @property
@@ -54,7 +61,7 @@ class Owner:
     # Returns: What a page may show: email, has_password and times; never the
     #   password hash or the id.
     def public(self) -> dict:
-        return {"email": self.email, "has_password": self.has_password,
+        return {"email": self.email, "has_password": self.has_password, "local": self.local,
                 "created_at": self.created_at, "email_verified_at": self.email_verified_at}
 
 
@@ -63,7 +70,9 @@ def owner_path() -> Path:
     return files.config_dir() / "access-owner.json"
 
 
-# Returns: The Owner in a raw record, or None when it has no id.
+# Returns: The Owner in a raw record, or None when it has no id. It is without sign-in (local)
+#   only when the record says so and holds neither an address nor a password: one that lost
+#   them is an owner who cannot sign in.
 def _from(raw: dict) -> Owner | None:
     oid = str(raw.get("id") or "")
     if not oid:
@@ -71,7 +80,8 @@ def _from(raw: dict) -> Owner | None:
     return Owner(id=oid, email=str(raw.get("email") or ""),
                  password_hash=str(raw.get("password") or ""),
                  created_at=float(raw.get("created_at") or 0),
-                 email_verified_at=float(raw.get("email_verified_at") or 0))
+                 email_verified_at=float(raw.get("email_verified_at") or 0),
+                 local=raw.get("local") is True and not (raw.get("email") or raw.get("password")))
 
 
 # Returns: The enrolled owner, or None when there is no record or it has no id
@@ -105,11 +115,24 @@ def _write(raw: dict) -> None:
 # Side effects: Writes access-owner.json with a new random id.
 def enroll(email: str, password_hash: str, *, now: float | None = None) -> Owner:
     now = time.time() if now is None else now
+    return _enroll({"email": email, "password": password_hash, "created_at": now,
+                    "email_verified_at": now})
+
+
+# Makes an owner without sign-in (local), as enroll() makes one. Does not check a setup grant:
+# the caller has.
+# Returns: The new Owner.  Errors: OwnerError as enroll().
+def enroll_local(*, now: float | None = None) -> Owner:
+    return _enroll({"email": "", "password": "", "local": True,
+                    "created_at": time.time() if now is None else now})
+
+
+# Writes the first owner record with a new random id, as enroll() says.
+def _enroll(raw: dict) -> Owner:
     with files.locked(owner_path()):
         if load() is not None:
             raise OwnerError("An owner is already enrolled; nothing was changed.")
-        _write({"id": secrets.token_urlsafe(18), "email": email, "password": password_hash,
-                "created_at": now, "email_verified_at": now})
+        _write({"id": secrets.token_urlsafe(18), **raw})
     found = load()
     assert found is not None
     return found
@@ -135,6 +158,7 @@ def update(current: Owner, *, password_hash: str | None = None, email: str | Non
         if email is not None:
             raw["email"] = email
             raw["email_verified_at"] = now
+            raw.pop("local", None)
         _write(raw)
     found = load()
     assert found is not None

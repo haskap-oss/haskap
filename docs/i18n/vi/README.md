@@ -96,7 +96,7 @@ Hoặc tự build gói từ một bản sao mã nguồn bằng `make deb`; xem [
 
 Mở **Haskap OSS** từ menu ứng dụng. Ở lần khởi động đầu, nó kiểm tra máy tính này và
 hỏi bạn muốn cài kích thước nào (**Light**, **Medium** hoặc **Full**); không có gì được cài cho đến khi bạn
-chọn. Sau đó nó nhờ bạn thiết lập chủ sở hữu. Để gỡ: `sudo apt remove haskap-desktop`.
+chọn. Sau đó nó mở Haskap. Để gỡ: `sudo apt remove haskap-desktop`.
 
 [Kích thước cài đặt](../../install/sizes.md) liệt kê các mục trong mỗi kích thước và dung lượng ổ đĩa mỗi kích thước chiếm.
 
@@ -121,8 +121,8 @@ bản cài. `./setup.sh --required-only` bỏ qua các mục trong danh mục, v
 
 ## Lần khởi động đầu
 
-1. Trở thành chủ sở hữu: địa chỉ Gmail của bạn, mật khẩu Haskap, mật khẩu ứng dụng Gmail, rồi
-   mã Haskap gửi qua email cho bạn ([Đăng nhập](../../install/access.md)).
+1. Nhấn **Bắt đầu trên máy tính này**: không cần tài khoản. Để mở Haskap từ thiết bị khác, sau này hãy thêm
+   đăng nhập trong **Cài đặt, Truy cập & thiết bị** ([Truy cập](../../install/access.md)).
 2. Kết nối một model trong **Cài đặt, Model**.
 3. Mô tả điều bạn muốn trong một cuộc trò chuyện mới.
 

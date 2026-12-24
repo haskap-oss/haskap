@@ -12,6 +12,7 @@ The gateway runs on the execution computer in Docker (Caddy). It accepts HTTPS f
 
 Requirements:
 
+* Sign-in on this Haskap ([Adding sign-in](access.md#adding-sign-in)). A Haskap started without an account does not turn browser access on.
 * Haskap running on the execution computer, not in the Windows or Mac desktop app (their backend is not reachable from the network).
 * Docker on the execution computer, usable without sudo.
 * The other device on the same network (a network that lets its devices reach each other: some guest, campus and office Wi-Fi does not), or, away from home, on a VPN with this computer ([From anywhere](#from-anywhere)).

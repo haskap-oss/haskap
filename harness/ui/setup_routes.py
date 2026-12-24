@@ -1,11 +1,14 @@
 # harness/ui/setup_routes.py
-# Purpose: The setup link's routes: enroll the first owner, or recover the owner's sign-in, from a browser on this computer.
+# Purpose: The setup link's routes: start Haskap on this computer, enroll the first owner, or recover the owner's sign-in, from a browser on this computer.
 # Used by: harness.ui.server.
 #
 # The setup page's routes: what a browser on this computer holding a setup link's grant
 # (harness.access.setup) may do: enroll the first owner or, with a recovery link, set a
 # new password (and optionally a new address) for the existing owner.
 #   GET  /api/setup/status   where setup stands, for the page.
+#   POST /api/setup/start    without sign-in: the first run's owner gets neither an address nor a
+#   password, and this browser a session; an "open" link signs this browser in to such a Haskap.
+#   Never while other devices can reach Haskap. The link is spent.
 #   POST /api/setup/owner    the owner's details are kept as a draft and a code is emailed.
 #   POST /api/setup/resend   a new code.
 #   POST /api/setup/verify   the code: the owner is enrolled (or recovered), the setup
@@ -34,6 +37,14 @@ from harness.ui.words import tr
 
 SETUP_HEADER = "X-Haskap-Setup"
 PURPOSE = {access_setup.FIRST_RUN: "enroll", access_setup.RECOVER: "recover"}
+
+
+# Returns: Whether Haskap may be started without sign-in now: not while another device can reach
+#   it (remote access on), which only the owner's password and code keep out.
+def may_start() -> bool:
+    from harness.runtime import remote_access
+
+    return not remote_access.load().enabled
 
 
 # The refusals, by reason, in English (the Mac wording and tests read them); the page gets them in
@@ -104,7 +115,8 @@ def _logins():
 # ------------------------------------------------------------------ status
 
 # Builds what the setup page shows for the grant token in mode.
-# Returns: {"mode", "address", "malformed", "expires_at", "owner" (email and whether it
+# Returns: {"mode", "start" (whether Start on this computer is offered: may_start, first run
+#   and open only), "address", "malformed", "expires_at", "owner" (email and whether it
 #   has a password, recovery only), "mail" (public settings, readiness, problems,
 #   presets; no secret), "gmail", "kept_mail", "draft" (the password only as
 #   "password_saved"), "pending", "password_min"}.
@@ -120,7 +132,8 @@ def status(mode: str, token: str, *, origin: str) -> dict:
     other = config.mail_ready(mail) and not gmail
     preset = mail_presets.by_id(mail.preset or mail_presets.guess(mail.host))
     return {
-        "mode": mode, "address": origin, "malformed": malformed,
+        "mode": mode, "start": mode != access_setup.RECOVER and may_start(),
+        "address": origin, "malformed": malformed,
         "expires_at": access_setup.expires_at(),
         "owner": ({"email": own.email, "has_password": own.has_password}
                   if own is not None and mode == access_setup.RECOVER else None),
@@ -138,9 +151,49 @@ def status(mode: str, token: str, *, origin: str) -> dict:
                       if other else None),
         "draft": {"email": str(d.get("email") or ""), "new_email": str(d.get("new_email") or ""),
                   "password_saved": bool(d.get("password"))},
-        "pending": _logins().pending_for(token, PURPOSE[mode]),
+        "pending": _logins().pending_for(token, PURPOSE[mode]) if mode in PURPOSE else None,
         "password_min": passwords.MIN_LENGTH,
     }
+
+
+# ------------------------------------------------------------------ without sign-in
+
+# Handles POST /api/setup/start: on the first run makes the owner without sign-in
+# (owner.enroll_local); with an "open" link, signs this browser in to that owner's Haskap.
+# Inputs: session is what the browser holds already: one still valid is kept, so opening the
+#   desktop app every day adds no browser to the list.
+# Returns: (200, {"session", "device", "expires_at", "enrolled", "local": True}); 409 while other
+#   devices can reach Haskap, on a recovery link, or when an owner was made meanwhile; 403 when
+#   the link was spent meanwhile.
+# Side effects: Spends the setup grant and its draft (access_setup.finish) and issues a session;
+#   on the first run writes the owner record and ends every earlier session.
+def start(mode: str, token: str, *, client: str, user_agent: str = "",
+          session: str = "") -> tuple[int, dict]:
+    from harness.access import web
+
+    if mode == access_setup.RECOVER or not may_start():
+        return 409, {"error": tr("Other devices can reach this Haskap, so it needs sign-in: enter "
+                                 "your email address and a password."), "reason": "remote_on"}
+    access = web.default()
+    first = mode == access_setup.FIRST_RUN
+    if first:
+        try:
+            current = owner.enroll_local()
+        except owner.OwnerError as exc:
+            return 409, {"error": str(exc), "reason": "owner"}
+        access.sessions.revoke_all()              # none can exist; none survives
+        access_setup.finish(token)
+    else:
+        current = owner.load()
+        if not access_setup.finish(token) or current is None or not current.local:
+            return refused()
+    held = None if first else access.authorize(session, client=client)
+    if held is not None:
+        return 200, {"session": session, "device": held.device, "expires_at": held.expires_at,
+                     "enrolled": False, "local": True}
+    sid, made = access.issue(current, client=client, user_agent=user_agent)
+    return 200, {"session": sid, "device": made.device, "expires_at": made.expires_at,
+                 "enrolled": first, "local": True}
 
 
 # ------------------------------------------------------------------ the owner

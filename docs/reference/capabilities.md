@@ -71,9 +71,10 @@ proven on every provider and computer.
 * **Sandbox and network**: each entry's and agent's bubblewrap jail, Landlock
   and seccomp for Haskap's own processes, the network permissions and the
   egress proxy ([security.md](security.md)).
-* **Access**: owner password and emailed code, the first-run setup link,
-  recovery (on a computer without a screen, through an SSH tunnel), signed-in
-  browsers, Gmail SMTP for codes
+* **Access**: starting without an account on this computer, owner password
+  and emailed code (another device needs them), the setup link, recovery (on
+  a computer without a screen, through an SSH tunnel), signed-in browsers,
+  Gmail SMTP for codes
   ([access.md](../install/access.md), [remote.md](../install/remote.md#limits)).
 * **GitHub**: token connect and disconnect, the repository picker.
 * **Installation**: `./setup.sh` and the Makefile on Linux x86-64 with apt,

@@ -2724,5 +2724,9 @@
  "“{name}” has to finish on this change before it is merged.": "병합하기 전에 이 변경에 대한 “{name}”이(가) 끝나야 합니다.",
  "Its steps cannot all run on this Mac or on one machine.": "모든 단계를 이 Mac이나 한 머신에서 실행할 수는 없습니다.",
  "{name} is not installed on this Mac.": "{name}이(가) 이 Mac에 설치되어 있지 않습니다.",
- "Keep “{title}” in this chat.": "“{title}”은(는) 이 채팅에 두세요."
+ "Keep “{title}” in this chat.": "“{title}”은(는) 이 채팅에 두세요.",
+ "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "먼저 로그인을 추가하세요. 다른 기기는 이메일 주소, 비밀번호, 이메일로 받은 코드로 로그인합니다.",
+ "Add sign-in first, in Settings, Access & devices.": "먼저 설정의 액세스 및 기기에서 로그인을 추가하세요.",
+ "This Haskap has sign-in already.": "이 Haskap에는 이미 로그인이 있습니다.",
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "다른 기기에서 이 Haskap에 연결할 수 있으므로 로그인이 필요합니다. 이메일 주소와 비밀번호를 입력하세요."
 }

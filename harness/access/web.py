@@ -30,7 +30,8 @@
 # Signed in, the owner manages their account and their browsers:
 #
 #     GET  /api/access                     the Access page (the server's handler)
-#     POST /api/access/account             change_start(session, body): a new password or address
+#     POST /api/access/account             change_start(session, body): a new password or address,
+#                                          or sign-in added to an owner who has none
 #     POST /api/access/account/verify      change_verify(session, body)
 #     POST /api/access/account/resend      change_resend(session, body)
 #     POST /api/access/revoke              revoke(session, body.get("device")); "all" for every one
@@ -38,7 +39,10 @@
 #
 # A change needs a valid session, the current password and a code sent to the
 # stored address; a new address also needs a second code sent to the new
-# address. So a password alone can never move the codes to another inbox.
+# address. So a password alone can never move the codes to another inbox. An
+# owner without sign-in (harness.access.owner, local) has no password to confirm
+# with: from this computer, they add a Gmail address, a password and an app
+# password, and a code sent to that address turns sign-in on.
 
 from __future__ import annotations
 
@@ -93,13 +97,14 @@ def _signed_out() -> Result:
 
 
 SIGN_IN = ("sign_in",)
-# What a signed-in owner confirms with their current password and an emailed code: a new
-# password, a new address, or turning on Crews (harness.ui.crews_routes, which turns it on only
-# once the code is right; nothing of the owner record changes for it).
-CHANGES = ("password", "email", "crews")
+# What a signed-in owner confirms with an emailed code and, but for sign-in being added
+# ("account"), their current password: a new password, a new address, or turning on Crews
+# (harness.ui.crews_routes, which turns it on only once the code is right; nothing of the owner
+# record changes for it).
+CHANGES = ("account", "password", "email", "crews")
 # What each route confirms: the account routes a new password or address, Crews' route turning
 # it on. A change started for one is never verified, resent or applied through the other.
-ACCOUNT = ("password", "email")
+ACCOUNT = ("account", "password", "email")
 CREWS = ("crews",)
 
 
@@ -248,6 +253,13 @@ class Access:
         what = _one(body, "what")
         if what not in CHANGES or what not in purposes:
             return Result(400, {"error": tr("Choose what to change."), "reason": "input"})
+        if current.local != (what == "account"):
+            return Result(409, {"error": tr("Add sign-in first, in Settings, Access & devices.")
+                                if current.local else tr("This Haskap has sign-in already."),
+                                "reason": "no_sign_in" if current.local else "input"})
+        if what == "account":
+            return self._add_sign_in(session_id or "", current, body, client=client,
+                                     origin=origin)
         try:
             right = self.logins.check_current_password(
                 _one(body, "current_password"), current.password_hash, client=client,
@@ -291,9 +303,50 @@ class Access:
             return _error(exc)
         return Result(200, view)
 
+    # Starts adding sign-in to an owner who has none: {email, password, app_password}, the first
+    # run's Gmail form (harness.ui.setup_routes.submit).
+    # Returns: 200 with the challenge view (a code sent to the address with the app password); 400
+    #   with "field" for what to fix; the LoginError's Result (a Gmail failure gets a field and a
+    #   sentence from mail_presets.gmail_failure()).
+    # Side effects: Saves the Gmail settings once Gmail accepted the code message sent with them.
+    def _add_sign_in(self, session_id: str, current: owner.Owner, body: dict, *, client: str,
+                     origin: str) -> Result:
+        # One field's refusal.
+        def wrong(field_: str, text: str, reason: str = "input") -> Result:
+            return Result(400, {"error": text, "reason": reason, "field": field_})
+
+        email = config.normalise_email(_one(body, "email"))
+        if not config.valid_email(email):
+            return wrong("email", tr("Enter your Gmail or Google Workspace address."))
+        if problem := mail_presets.google_problem(email):
+            return wrong("email", problem)
+        new = _one(body, "password")
+        if found := passwords.problems(new, email=email):
+            return wrong("password", " ".join(found))
+        try:
+            secret = config.app_password(_one(body, "app_password"))
+        except config.ConfigError as exc:
+            return wrong("app_password", str(exc).capitalize() + ".")
+        if not secret:
+            return wrong("app_password",
+                         tr("Paste the Gmail app password Google created for Haskap."))
+        try:
+            view = self.logins.begin(
+                "account", binding=session_id, subject=owner.subject(current),
+                to=[("owner", email)], client=client, origin=origin,
+                data={"email": email, "password_hash": passwords.hash_password(new)},
+                mail=(config.gmail_settings(email), secret))
+        except LoginError as exc:
+            out = exc.body()
+            if exc.reason == "mail":
+                out["field"], out["error"] = mail_presets.gmail_failure(exc.kind, email)
+            return Result(exc.status, out)
+        config.configure_gmail(email, secret)
+        return Result(200, view)
+
     # Applies a change once every code it sent is right.
-    # Returns: 200 with what changed: a new password (every other session of this
-    #   owner ends), a new address, or {"changed": "crews", "name"} (nothing changes
+    # Returns: 200 with what changed: sign-in added or a new password (every other session of
+    #   this owner ends), a new address, or {"changed": "crews", "name"} (nothing changes
     #   here: the caller turns Crews on); 401 without a valid session; 409 when the
     #   owner changed meanwhile (nothing changed); the LoginError's Result. ``purposes``:
     #   what this route confirms (ACCOUNT, or CREWS): a change started for another is not
@@ -317,6 +370,15 @@ class Access:
             if c.purpose == "crews":
                 # Confirmed: the caller turns Crews on with this name (harness.ui.crews_routes).
                 return Result(200, {"changed": "crews", "name": c.data["name"]})
+            if c.purpose == "account":
+                if not current.local:
+                    raise owner.OwnerError(tr("This Haskap has sign-in already."))
+                owner.update(current, email=c.data["email"],
+                             password_hash=c.data["password_hash"])
+                kept = self.sessions.revoke_others(session_id or "")
+                login.log.info("sign-in added; %d other sessions ended", kept)
+                return Result(200, {"changed": "account", "email": c.data["email"],
+                                    "other_sessions_ended": kept})
             if c.purpose == "password":
                 owner.update(current, password_hash=c.data["password_hash"])
                 # Every other browser signs in again with the new password.
@@ -418,9 +480,11 @@ def sign_out(session_id: str | None) -> Result:
 
 
 # Returns: What a signed-out page may know to choose its screen: whether an
-#   owner exists and whether it has a password. Not who the owner is.
+#   owner exists, whether it has a password and whether it has no sign-in at all (local: the
+#   browser needs a link made on this computer). Not who the owner is.
 def public_status() -> dict:
     current = owner.load()
     return {"owner": current is not None,
             "ready": current is not None and current.has_password,
-            "password_set": bool(current and current.has_password)}
+            "password_set": bool(current and current.has_password),
+            "local": bool(current and current.local)}

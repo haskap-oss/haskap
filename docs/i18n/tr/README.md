@@ -97,7 +97,7 @@ Ya da paketi kaynak kodun bir kopyasından `make deb` ile kendiniz derleyin; bkz
 
 Uygulama menünüzden **Haskap OSS**'yi açın. İlk başlatmada bu bilgisayarı kontrol eder ve
 hangi boyutun yükleneceğini sorar (**Light**, **Medium** veya **Full**); siz seçene kadar hiçbir şey
-yüklenmez. Ardından sahibi kurmanızı ister. Kaldırmak için: `sudo apt remove haskap-desktop`.
+yüklenmez. Ardından Haskap'ı açar. Kaldırmak için: `sudo apt remove haskap-desktop`.
 
 [Kurulum boyutları](../../install/sizes.md), her boyuttaki girdileri ve her birinin kapladığı disk alanını listeler.
 
@@ -122,8 +122,8 @@ Haskap'ı tarayıcınızda açar. Bir kurulumu sürdürmek veya onarmak için is
 
 ## İlk başlatma
 
-1. Sahip olun: Gmail adresiniz, bir Haskap parolası, bir Gmail uygulama parolası, ardından
-   Haskap'ın size e-postayla gönderdiği kod ([Oturum açma](../../install/access.md)).
+1. **Bu bilgisayarda başlat**'a basın: hesap gerekmez. Haskap'ı başka bir cihazdan açmak için daha sonra
+   **Ayarlar, Erişim ve cihazlar** bölümünden oturum açma ekleyin ([Erişim](../../install/access.md)).
 2. **Ayarlar, Modeller**'den bir model bağlayın.
 3. Yeni bir konuşmada ne istediğinizi anlatın.
 

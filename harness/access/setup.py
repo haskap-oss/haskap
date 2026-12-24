@@ -26,16 +26,19 @@
 #     computer can read a process's command line; and `harness ui` prints the
 #     link only to a terminal.
 #
-# Two modes. first_run: no owner yet; the page takes the owner's Gmail
-# address, a Haskap password and a Gmail app password, emails a code from that
-# address to that address, and enrolls the owner once the code is entered.
+# Three modes. first_run: no owner yet; the page starts Haskap for this
+# computer alone (an owner without sign-in, harness.access.owner), or takes the
+# owner's Gmail address, a Haskap password and a Gmail app password, emails a
+# code from that address to that address, and enrolls the owner once the code
+# is entered. open: the owner has no sign-in; the link signs one browser on
+# this computer in, once, as the terminal it was made in is all there is to ask.
 # recover: an owner exists and the terminal asked for recovery; the page sets
 # a new password for that owner after a code sent to the stored address (or a
 # code sent to a new address, to move the owner there), and may fix the mail
 # settings. Recovery never makes another owner.
 #
 # The grant opens only these routes: every other route needs the owner's
-# session (harness.access.web.authorize()). It never becomes a session.
+# session (harness.access.web.authorize()). It is spent when it makes one.
 #
 # What the page has entered stays in a draft: the address, and the password
 # only as its scrypt hash. Running ./setup.sh again before setup is finished
@@ -55,8 +58,8 @@ from harness.access import files, owner
 
 GRANT_SECONDS = 2 * 3600
 DRAFT_SECONDS = 7 * 86400       # how long an unfinished setup page's entries carry over
-FIRST_RUN, RECOVER = "first_run", "recover"
-MODES = (FIRST_RUN, RECOVER)
+FIRST_RUN, RECOVER, OPEN = "first_run", "recover", "open"
+MODES = (FIRST_RUN, RECOVER, OPEN)
 
 
 # A grant that cannot be made; the message says what to do instead.
@@ -122,14 +125,16 @@ def grant_hash(token: str) -> str:
     return hashlib.sha256(("haskap-setup:" + (token or "")).encode()).hexdigest()
 
 
-# Returns: "first_run" when no owner exists, else "" (recovery is asked for
-#   explicitly).
+# Returns: The link a browser needs to get in: "first_run" when no owner exists, "open" when the
+#   owner has no sign-in, else "" (recovery is asked for explicitly).
 def needed() -> str:
-    return FIRST_RUN if owner.load() is None else ""
+    current = owner.load()
+    return FIRST_RUN if current is None else OPEN if current.local else ""
 
 
-# Makes a setup grant for the terminal: first_run with no owner, recover with
-# one when recover is set.
+# Makes a setup grant for the terminal: first_run with no owner, open with one
+# without sign-in (there is nothing to recover then), recover with any other
+# when recover is set.
 # Returns: The Grant (its token is not stored).
 # Errors: Raises SetupError when an owner exists and recover is not set.
 # Side effects: Under the grant file's lock, replaces any earlier grant; moves
@@ -139,6 +144,8 @@ def begin(*, now: float | None = None, recover: bool = False) -> Grant:
     current = owner.load()
     if current is None:
         mode = FIRST_RUN
+    elif current.local:
+        mode = OPEN
     elif recover:
         mode = RECOVER
     else:
@@ -165,14 +172,14 @@ def begin(*, now: float | None = None, recover: bool = False) -> Grant:
     return Grant(token=token, mode=mode, expires_at=now + GRANT_SECONDS)
 
 
-# Removes a first-run grant and its draft once an owner exists (check() would
-# refuse them anyway).
+# Removes a first-run or open grant and its draft once the owner signs in
+# otherwise (check() would refuse them anyway).
 # Returns: True when a grant file was removed.
 def forget_stale() -> bool:
-    if owner.load() is None:
+    if needed():
         return False
     with files.locked(grant_path()):
-        if files.read_json(grant_path()).get("mode") != FIRST_RUN:
+        if files.read_json(grant_path()).get("mode") not in (FIRST_RUN, OPEN):
             return False
         files.remove(draft_path())
         forget_page()
@@ -205,7 +212,8 @@ def _expiry(rec: dict, now: float) -> float | None:
 # caller does.
 # Returns: The mode the token grants now, or "": the stored hash must match
 #   (constant time), the grant must be unexpired, a first_run grant needs no
-#   owner and a recover grant needs one, and the mode must be in MODES.
+#   owner, a recover grant needs one and an open grant one without sign-in, and the
+#   mode must be in MODES.
 def check(token: str, *, now: float | None = None) -> str:
     rec = files.read_json(grant_path())
     stored = rec.get("token_sha256")
@@ -219,6 +227,8 @@ def check(token: str, *, now: float | None = None) -> str:
     if mode == FIRST_RUN and owner.load() is not None:
         return ""
     if mode == RECOVER and owner.load() is None:
+        return ""
+    if mode == OPEN and needed() != OPEN:
         return ""
     return mode if mode in MODES else ""
 

@@ -49,11 +49,17 @@ OUTBOX_SENDER = "haskap@localhost"
 PURPOSES = {
     "sign_in": "sign-in code",
     "enroll": "setup code",
+    "account": "setup code",
     "recover": "recovery code",
     "password": "code to change your password",
     "email": "code to change your email address",
     "crews": "code to turn on Crews",
 }
+
+
+# Returns: The name of purpose's words in mail_words: adding sign-in ("account") is setup.
+def _key(purpose: str) -> str:
+    return {"account": "enroll"}.get(purpose, purpose if purpose in PURPOSES else "sign_in")
 
 
 # The code could not be sent; kind says why (see the top of this file). The
@@ -167,7 +173,7 @@ def body(code: str, *, minutes: int = 10, origin: str = "", purpose: str = "sign
     w = _words(lang)
     if w is None:
         return english
-    named = w[purpose if purpose in PURPOSES else "sign_in"]
+    named = w[_key(purpose)]
     return (w["code"].format(name=named, code=code) + "\n\n"
             + w[key].format(origin=origin) + " " + w["expires"].format(minutes=minutes) + "\n\n"
             + w["warn"] + "\n")
@@ -210,7 +216,7 @@ def subject(purpose: str = "sign_in", lang: str | None = None) -> str:
     w = _words(lang)
     if w is None:
         return english
-    return w["subject"].format(name=w[purpose if purpose in PURPOSES else "sign_in"])
+    return w["subject"].format(name=w[_key(purpose)])
 
 
 # Returns: The code email from sender to to, with Subject, Date and Message-ID.

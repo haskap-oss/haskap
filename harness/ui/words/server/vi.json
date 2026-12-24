@@ -2724,5 +2724,9 @@
  "“{name}” has to finish on this change before it is merged.": "“{name}” phải hoàn tất trên thay đổi này trước khi merge.",
  "Its steps cannot all run on this Mac or on one machine.": "Không phải mọi bước của nó đều chạy được trên máy Mac này hoặc trên cùng một máy.",
  "{name} is not installed on this Mac.": "{name} chưa được cài trên máy Mac này.",
- "Keep “{title}” in this chat.": "Giữ “{title}” trong chat này."
+ "Keep “{title}” in this chat.": "Giữ “{title}” trong chat này.",
+ "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "Trước tiên hãy thêm đăng nhập: thiết bị khác đăng nhập bằng địa chỉ email, mật khẩu của bạn và một mã gửi qua email.",
+ "Add sign-in first, in Settings, Access & devices.": "Trước tiên hãy thêm đăng nhập, trong Cài đặt, Truy cập & thiết bị.",
+ "This Haskap has sign-in already.": "Haskap này đã có đăng nhập.",
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Các thiết bị khác có thể truy cập Haskap này nên cần có đăng nhập: hãy nhập địa chỉ email của bạn và một mật khẩu."
 }

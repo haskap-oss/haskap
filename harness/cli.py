@@ -142,19 +142,19 @@ def cmd_ui(args: argparse.Namespace) -> int:
         if own is not None and not own.has_password:
             print("  password  the owner has none: run ./setup.sh recover-owner")
     elif sys.stdout.isatty() or args.open:
-        # No owner yet: a setup link, which only this terminal sees, opens
-        # the owner's setup in a browser on this computer. Printed only to a
+        # No owner yet, or one without sign-in: a setup link, which only this
+        # terminal sees, opens Haskap in a browser on this computer. Printed only to a
         # terminal, never into a log (./setup.sh starts this with its output
         # in ui-<port>.log and makes the link itself).
         grant = access_setup.begin()
         url = f"{url}/#setup={grant.token}"
         if sys.stdout.isatty():
-            print("  set up    open this link in a browser on this computer to set up the "
-                  "owner (it works for two hours):")
+            print("  open      this link in a browser on this computer (it works once, for two "
+                  "hours):")
             print(f"            {url}")
     else:
-        print("  set up    no owner yet: run ./setup.sh link in a terminal on this computer for "
-              "the setup link")
+        print("  open      run ./setup.sh link in a terminal on this computer for the link that "
+              "opens it")
     print(f"  reading   {Path(config.runs_root).resolve()}")
     print(f"  and       {config.resolved_archive_root}")
     print("  ctrl-c to stop; runs you start keep going without it")
@@ -163,10 +163,9 @@ def cmd_ui(args: argparse.Namespace) -> int:
 
         opened = setup_cli.open_browser(url)
         if "#setup=" in url and not sys.stdout.isatty():
-            print("  set up    " + ("the owner's setup page was opened in a browser on this "
-                                    "computer" if opened else
+            print("  open      " + ("opened in a browser on this computer" if opened else
                                     "no browser could be opened: run ./setup.sh link in a "
-                                    "terminal on this computer for the setup link"))
+                                    "terminal on this computer for the link that opens it"))
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

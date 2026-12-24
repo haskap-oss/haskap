@@ -2727,5 +2727,9 @@
  "“{name}” has to finish on this change before it is merged.": "मर्ज से पहले “{name}” का इस बदलाव पर पूरा होना ज़रूरी है।",
  "Its steps cannot all run on this Mac or on one machine.": "इसके सभी चरण इस Mac पर या किसी एक मशीन पर नहीं चल सकते।",
  "{name} is not installed on this Mac.": "{name} इस Mac पर इंस्टॉल नहीं है।",
- "Keep “{title}” in this chat.": "“{title}” को इसी चैट में रखें।"
+ "Keep “{title}” in this chat.": "“{title}” को इसी चैट में रखें।",
+ "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "पहले साइन-इन जोड़ें: दूसरा डिवाइस आपके ईमेल पते, आपके पासवर्ड और ईमेल किए गए कोड से साइन इन करता है।",
+ "Add sign-in first, in Settings, Access & devices.": "पहले सेटिंग्स, ऐक्सेस और डिवाइस में साइन-इन जोड़ें।",
+ "This Haskap has sign-in already.": "इस Haskap में साइन-इन पहले से है।",
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "दूसरे डिवाइस इस Haskap तक पहुँच सकते हैं, इसलिए इसे साइन-इन चाहिए: अपना ईमेल पता और एक पासवर्ड दर्ज करें।"
 }

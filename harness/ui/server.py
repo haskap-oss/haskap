@@ -2251,20 +2251,32 @@ class Handler(BaseHTTPRequestHandler):
                 return f"{address}|{ns}"
         return address
 
+    # Tells whether this request holds the owner's session. An owner without sign-in
+    # (harness.access.owner, local) is on this computer alone: a request from anywhere else is
+    # not signed in, whatever session it holds.
+    def _signed_in(self) -> bool:
+        from harness.access import owner as access_owner
+
+        if not self.state.authorised(self._session_header(), client=self._client()):
+            return False
+        current = access_owner.load()
+        return current is not None and (not current.local or self._is_local())
+
     # Refuses a request without a valid owner session (UIState.authorised): every route but
     # the page, its assets, /healthz, the sign-in steps and the setup steps. The same check
     # applies on this computer, through the gateway and through a tunnel. The 401 answer
     # says nothing else (not whether sign-in is set up, not what exists).
     # Returns: True when the request was answered (refused), False when it may go on.
     def _locked(self) -> bool:
-        if self.state.authorised(self._session_header(), client=self._client()):
+        if self._signed_in():
             return False
         self._json(401, {"error": tr("Sign in to use Haskap."), "locked": True})
         return True
 
     # Answers the setup routes (harness.ui.setup_routes) only with a setup grant from a
     # local browser (setup_routes.authorize with _is_local): GET /api/setup/status, POST
-    # /api/setup/owner, /resend and /verify; anything else is 404 and nothing else is opened.
+    # /api/setup/start, /owner, /resend and /verify; anything else is 404 and nothing else is
+    # opened.
     # The caller has already checked the Host and, for POST, the same-site rule.
     def _setup(self, method: str, path: str) -> None:
         from harness.ui import setup_routes as sr
@@ -2279,6 +2291,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": "no such endpoint"})
             return self._json(200, sr.status(mode, token, origin=origin))
         body = self._body()
+        if path == "/api/setup/start":
+            return self._json(*sr.start(mode, token, client=self._client(),
+                                        user_agent=self.headers.get("User-Agent") or "",
+                                        session=self._session_header() or ""))
+        if mode not in sr.PURPOSE:
+            return self._json(404, {"error": "no such endpoint"})
         if path == "/api/setup/owner":
             return self._json(*sr.submit(mode, token, body, client=self._client(),
                                          origin=origin))
@@ -2318,7 +2336,7 @@ class Handler(BaseHTTPRequestHandler):
             from harness import desktop_host
 
             answer = {**access_web.public_status(),
-                      "signed_in": self.state.authorised(self._session_header(), client=self._client())}
+                      "signed_in": self._signed_in()}
             # Behind a desktop app, how its menus replace ./setup.sh on the sign-in and setup
             # screens (harness.desktop_host); absent on a Linux installation.
             if (desktop := desktop_host.describe()) is not None:

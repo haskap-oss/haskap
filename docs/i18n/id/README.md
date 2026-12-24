@@ -99,7 +99,7 @@ Atau bangun sendiri paketnya dari salinan kode sumber dengan `make deb`; lihat [
 
 Buka **Haskap OSS** dari menu aplikasi Anda. Saat pertama kali dimulai, aplikasi ini memeriksa komputer ini dan
 menanyakan ukuran yang akan diinstal (**Light**, **Medium**, atau **Full**); tidak ada yang diinstal sampai Anda
-memilih. Kemudian aplikasi meminta Anda menyiapkan pemilik. Untuk menghapusnya: `sudo apt remove haskap-desktop`.
+memilih. Kemudian aplikasi membuka Haskap. Untuk menghapusnya: `sudo apt remove haskap-desktop`.
 
 [Ukuran instalasi](../../install/sizes.md) mencantumkan entri di setiap ukuran dan ruang disk yang dipakai masing-masing.
 
@@ -124,8 +124,8 @@ instalasi. `./setup.sh --required-only` melewati entri katalog, dan
 
 ## Mulai pertama
 
-1. Jadilah pemilik: alamat Gmail Anda, sandi Haskap, sandi aplikasi Gmail, lalu
-   kode yang dikirim Haskap ke email Anda ([Masuk](../../install/access.md)).
+1. Tekan **Mulai di komputer ini**: tidak perlu akun. Untuk membuka Haskap dari perangkat lain, tambahkan
+   proses masuk nanti di **Setelan, Akses & perangkat** ([Akses](../../install/access.md)).
 2. Hubungkan model di **Settings, Models** (Setelan, Model).
 3. Jelaskan apa yang Anda inginkan di percakapan baru.
 

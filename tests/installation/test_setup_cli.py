@@ -72,7 +72,7 @@ def test_the_scripts_people_run_stay_executable_in_git(name):
     assert staged and staged[0] == "100755", f"{name} is {staged[:1]} in Git, not 100755"
 
 
-# Checks that `setup run` starts Haskap once with a first-run owner link and saves
+# Checks that `setup run` starts Haskap once with a first-run setup link and saves
 # the port, and, with no browser opened, says how to reach the link through an SSH
 # tunnel on that port; that a second run finds it and replaces the link, that the
 # link opens only the setup routes, and that status, link and stop work.
@@ -82,8 +82,8 @@ def test_run_starts_haskap_once_then_finds_it_and_stop_stops_it():
         first = _setup("run", "--port", str(port), "--no-browser", "--required-only")
         assert first.returncode == 0, first.stdout + first.stderr
         assert f"Starting Haskap at http://127.0.0.1:{port}" in first.stdout
-        # No owner yet: the link opens the owner's setup; nothing about Google.
-        assert "set up the owner of this Haskap" in first.stdout
+        # No owner yet: the link starts Haskap, with no account; nothing about Google.
+        assert "choose Start on this computer: no account is needed" in first.stdout
         assert "Continue with Google" not in first.stdout
         # No browser was opened (--no-browser, no display): the tunnel to use instead.
         tunnel = f"ssh -L {port}:127.0.0.1:{port} <this computer>"

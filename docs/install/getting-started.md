@@ -79,11 +79,11 @@ checkout folder while Haskap is stopped.
 
 ## First use
 
-1. Become the owner. On the first run, the page that `./setup.sh` opens asks
-   for your Gmail address, a Haskap password (at least 12 characters) and a
-   Gmail app password. Haskap then emails you a 6-digit code. After that, you
-   sign in with your address, your password and a new emailed code
-   ([Signing in](access.md)).
+1. On the page that `./setup.sh` opens, press **Start on this computer**. No
+   account, email address or password is needed, and Haskap opens only on
+   this computer. To open it from another device, add sign-in later in
+   **Settings > Access & devices**: a Gmail address, a Haskap password and an
+   emailed code ([Access](access.md)).
 2. Connect at least one model provider in **Settings > Models**: a
    subscription sign-in, an API key or a local model
    ([Model providers](../models/providers.md)). Connecting sends no model request. A

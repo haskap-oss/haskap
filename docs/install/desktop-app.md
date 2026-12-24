@@ -54,7 +54,7 @@ choose:
    ([Install sizes](sizes.md)). A size that did not finish continues when the
    app starts again. **Install more…** in the **Backend** menu installs a larger
    size later.
-3. Set up the owner in the window that opens ([access.md](access.md#first-run)).
+3. Press **Start on this computer** in the window that opens ([access.md](access.md#first-run)).
 
 After that, **Start Haskap OSS** opens the workspace. The app has no login item
 and does not start with the computer.

@@ -189,8 +189,11 @@ first and writes nothing until you choose **Import**. See
 **Every request needs the owner's session.** Every route except the sign-in
 steps needs the owner's session, on the execution computer, through an SSH
 tunnel and through the HTTPS gateway alike. A session needs the owner's
-password and a code emailed to the owner's address. See
-[access.md](../install/access.md#signing-in).
+password and a code emailed to the owner's address. A Haskap started without an
+account gives its session to a browser that opens a link made in a terminal on
+the execution computer, once; that session is refused through the gateway, which
+cannot be turned on until sign-in is added. See
+[access.md](../install/access.md).
 
 **The gateway lets in only devices with a certificate.** The HTTPS gateway asks
 every browser for a device certificate during the TLS handshake and accepts only

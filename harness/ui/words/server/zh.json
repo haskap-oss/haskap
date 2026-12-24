@@ -2724,5 +2724,9 @@
  "“{name}” has to finish on this change before it is merged.": "合并前，“{name}”必须先对此更改运行完毕。",
  "Its steps cannot all run on this Mac or on one machine.": "它的步骤无法全部在这台 Mac 或同一台机器上运行。",
  "{name} is not installed on this Mac.": "{name} 未安装在这台 Mac 上。",
- "Keep “{title}” in this chat.": "把“{title}”留在此聊天中。"
+ "Keep “{title}” in this chat.": "把“{title}”留在此聊天中。",
+ "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "请先添加登录：其他设备使用你的邮箱地址、密码和邮件验证码登录。",
+ "Add sign-in first, in Settings, Access & devices.": "请先在设置的“访问与设备”中添加登录。",
+ "This Haskap has sign-in already.": "这个 Haskap 已有登录。",
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "其他设备可以访问这个 Haskap，因此需要登录：请输入你的邮箱地址和密码。"
 }

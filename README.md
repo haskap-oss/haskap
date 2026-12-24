@@ -91,7 +91,7 @@ Or build it yourself from a source checkout with `make deb`; see [Build the pack
 
 Open **Haskap OSS** from your application menu. On first start it checks this computer and
 asks which size to install (**Light**, **Medium** or **Full**); nothing is installed until you
-choose. Then it asks you to set up the owner. To remove it: `sudo apt remove haskap-desktop`.
+choose. Then it opens Haskap. To remove it: `sudo apt remove haskap-desktop`.
 
 [Install sizes](docs/install/sizes.md) lists the entries in each size and the disk space each takes.
 
@@ -118,8 +118,8 @@ and whether Haskap is running. Details: [Getting started](docs/install/getting-s
 
 ## First start
 
-1. Become the owner: your Gmail address, a Haskap password, a Gmail app password, then the
-   code Haskap emails you ([Signing in](docs/install/access.md)).
+1. Press **Start on this computer**: no account is needed. To open Haskap from another device,
+   add sign-in later in **Settings, Access & devices** ([Access](docs/install/access.md)).
 2. Connect a model in **Settings, Models**.
 3. Describe what you want in a new conversation.
 

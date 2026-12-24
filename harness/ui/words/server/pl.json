@@ -3104,5 +3104,9 @@
  "“{name}” has to finish on this change before it is merged.": "„{name}” musi skończyć pracę nad tą zmianą, zanim zostanie scalona.",
  "Its steps cannot all run on this Mac or on one machine.": "Jego kroki nie mogą wszystkie działać na tym Macu ani na jednej maszynie.",
  "{name} is not installed on this Mac.": "{name} nie jest zainstalowany na tym Macu.",
- "Keep “{title}” in this chat.": "Zostaw „{title}” w tym czacie."
+ "Keep “{title}” in this chat.": "Zostaw „{title}” w tym czacie.",
+ "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "Najpierw dodaj logowanie: inne urządzenie loguje się Twoim adresem e-mail, hasłem i kodem wysłanym e-mailem.",
+ "Add sign-in first, in Settings, Access & devices.": "Najpierw dodaj logowanie w Ustawieniach, w sekcji Dostęp i urządzenia.",
+ "This Haskap has sign-in already.": "Ten Haskap ma już logowanie.",
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Inne urządzenia mogą połączyć się z tym Haskap, więc wymaga on logowania: wpisz swój adres e-mail i hasło."
 }

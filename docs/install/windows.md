@@ -865,7 +865,7 @@ in. Each download is checked against its pinned sha256, as setup checks it; the 
 tries again if one did not finish. The model clients, Chrome and catalog entries are never
 downloaded unasked.
 
-The first start opens the owner's setup page with a setup link that works for two hours. If it
+The first start opens the setup page with a setup link that works for two hours. If it
 has expired, quit the app and open it again for a fresh one: **Backend > Start / reconnect**
 reconnects to the running backend and its first link.
 

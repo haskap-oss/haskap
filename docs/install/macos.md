@@ -33,8 +33,8 @@ the app runs the same checks at startup and reports the result.
 
 The install needs no administrator password. Haskap writes only to your home folder.
 
-On first start, the app starts the local Haskap API. Then it asks you to set up the owner
-([Signing in](access.md)). Connect a model in **Settings, Models**
+On first start, the app starts the local Haskap API. Press **Start on this
+Mac** in the page it opens; no account is needed ([Access](access.md)). Connect a model in **Settings, Models**
 ([Model providers](../models/providers.md)).
 
 ## How runs are confined

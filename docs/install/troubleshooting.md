@@ -62,11 +62,11 @@ Haskap keeps everything it owns in the data folder: `haskap-data/` in the checko
 
 ## The setup link
 
-* **"This setup link is not valid any more".** The link expired (it works for two hours), a newer link replaced it, or the owner is already enrolled. On the execution computer, run `./setup.sh` again, or `./setup.sh link` while Haskap runs. When an owner exists, sign in instead.
+* **"This setup link is not valid any more".** The link expired (it works for two hours), a newer link replaced it, or it was used already. On the execution computer, run `./setup.sh` again, or `./setup.sh link` while Haskap runs. When the owner has sign-in, sign in instead.
 * **"Setup works only in a browser on the computer that runs Haskap, or through an SSH tunnel to it".** The link was opened through the HTTPS gateway or another address. Open it on the execution computer, or through an SSH tunnel ([remote.md](remote.md#limits)).
 * **"Open the setup link that ./setup.sh printed".** The page was opened without a link. Use the link from the terminal.
 * **No browser opened.** Setup opens a browser only where there is a display, and not with `--no-browser`. It prints the address instead; with a setup or recovery link, it also prints an SSH tunnel command.
-* **"Setup is complete: the owner signs in ...".** An owner exists, so no setup link is made. Sign in, or run `./setup.sh recover-owner` ([access.md](access.md#recovery)).
+* **"Setup is complete: the owner signs in ...".** The owner has sign-in, so no setup link is made. Sign in, or run `./setup.sh recover-owner` ([access.md](access.md#recovery)).
 
 ## Signing in
 
@@ -140,10 +140,10 @@ Run these on the execution computer, in the checkout.
 
 | `./setup.sh` command | What it does |
 |---|---|
-| `./setup.sh` | Install what is missing, start Haskap, and open its setup (or its sign-in page once an owner exists) |
+| `./setup.sh` | Install what is missing, start Haskap, and open it with a link (or its sign-in page once the owner has sign-in) |
 | `./setup.sh status [--json]` | What is installed and set up, and whether Haskap is running. Never a secret |
 | `./setup.sh stop` | Stop the Haskap that `./setup.sh` started. Runs keep going |
-| `./setup.sh link` | A new setup link for the running Haskap (first run only) |
+| `./setup.sh link` | A new setup link for the running Haskap: on the first run, or while it has no sign-in |
 | `./setup.sh recover-owner` | A recovery link: a new password for the owner after a code emailed to the owner (it can also repair the mail settings) |
 | `./setup.sh check [--json]` | Only check this computer; installs nothing and never asks for sudo |
 | `./setup.sh install NAME...` | Install one part again: `node`, `codex`, `kimi-code`, `claude-code`, `copilot`, `chrome`, `documents`, `tool-search`, `voice`, `ffmpeg`, `git`, `incus`, `ansible`, `entry:<id>`, `entries:popular`, `entries:all` (`./setup.sh install claude-code --wait 600` first waits up to 600 seconds for its running sessions) |
@@ -173,4 +173,4 @@ Options of `./setup.sh` with no command: `--port N`, `--no-browser`, `--no-start
 | `harness entries list` | The catalog's entries and where they work; `harness entries --help` for the others |
 | `harness machines --help` | This PC and the other computers steps can run on ([machines.md](../guides/machines.md)) |
 | `harness sandbox-check` | What a catalog entry's jail can reach, and whether Haskap's own checks can be confined (`make sandbox-check`) |
-| `harness ui --port 8770 --open` | Run Haskap in this terminal (`make ui`); while no owner exists, prints a setup link when its output is a terminal, and with `--open` opens the setup page. Stop a background Haskap on the same port first (`./setup.sh stop`) |
+| `harness ui --port 8770 --open` | Run Haskap in this terminal (`make ui`); while no owner with sign-in exists, prints a setup link when its output is a terminal, and with `--open` opens the setup page. Stop a background Haskap on the same port first (`./setup.sh stop`) |

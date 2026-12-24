@@ -1,22 +1,37 @@
 # Access
 
-Haskap opens only after its owner signs in. An installation has one owner and no other accounts; there is no registration. The same sign-in applies to every way of reaching Haskap: a browser on the execution computer (also at the end of an SSH tunnel to it, for the setup link on a computer without a screen), and a browser on another device through the HTTPS gateway ([remote.md](remote.md)).
+Haskap opens only for its owner. An installation has one owner and no other accounts; there is no registration. There are two ways to own one:
+
+* **Without sign-in**, on the execution computer alone. The setup link opens Haskap in a browser there (also at the end of an SSH tunnel to it, on a computer without a screen), with no email address or password. No other device can open it.
+* **With sign-in**: your email address, a password and an emailed code, in every browser. Another device needs it, through the HTTPS gateway ([remote.md](remote.md)).
+
+Start without sign-in and [add it](#adding-sign-in) when you want Haskap on another device, or set it up first.
 
 Signing in to Haskap decides who may use this installation. Connecting a model provider is a separate step, done after sign-in in **Settings > Models** ([providers.md](../models/providers.md)).
 
 ## First run
 
-`./setup.sh` installs Haskap, starts it and prints a setup link. The link makes you the owner.
+`./setup.sh` installs Haskap, starts it and prints a setup link.
 
 1. On the execution computer, in the checkout, run `./setup.sh`.
 2. Open the setup link it prints (`http://127.0.0.1:<port>/#setup=<token>`) in a browser on the execution computer. Setup opens the browser itself when the computer has a display. From another computer, open the link through an SSH tunnel ([remote.md](remote.md#limits)).
-3. Enter your Gmail address, a Haskap password and a Gmail app password (see below).
-4. Click **Send code**.
-5. Enter the 6-digit code that Gmail delivers to that address, and click **Continue**.
+3. Click **Start on this computer**.
 
-Haskap then makes you the owner, signs this browser in and opens the app. If the code does not arrive, look in the spam folder.
+Haskap opens in that browser, which stays in as any signed-in browser does ([Signed-in browsers](#signed-in-browsers)). To open it in another browser on this computer, or in this one after you signed it out, run `./setup.sh` again (or `./setup.sh link` while Haskap runs): the link opens Haskap there, once. Anyone who can run commands as you on this computer can make that link, as they can read your files.
 
-The setup page asks for three things:
+**Start on this computer** is not offered while other devices can reach Haskap.
+
+### Adding sign-in
+
+Click **Set up sign-in first** on the setup page, or, once Haskap runs, **Add sign-in** in **Settings > Access & devices**:
+
+1. Enter your Gmail address, a Haskap password and a Gmail app password (see below).
+2. Click **Send code**.
+3. Enter the 6-digit code that Gmail delivers to that address, and click **Continue** (**Add sign-in** in Settings).
+
+If the code does not arrive, look in the spam folder. Everything you did before you added sign-in stays. The browser you added it in stays signed in, every other one is signed out, and from then on links from the terminal no longer open Haskap: every browser signs in. Turning on browser access from other devices, and Crews, need sign-in first.
+
+Haskap asks for three things:
 
 * **Gmail address**: your sign-in address. It must be a Gmail or Google Workspace address. The page refuses the addresses of well-known other mail services (Outlook, Yahoo, iCloud, Proton and others). Haskap sends each code from this address to this address through `smtp.gmail.com` (TLS, port 465).
 * **Haskap password**: at least 12 characters, with at least 5 different characters, not built from your email address, not only digits, and not one of the very common passwords that Haskap checks (a short list). Haskap keeps only its scrypt hash.
@@ -32,22 +47,22 @@ An app password lets its holder send mail from the Gmail account. You can revoke
 | 534: application-specific password required | Paste an app password. If Google offers none, turn on 2-Step Verification. For a work or school account, ask the Workspace administrator to allow app passwords. Accounts in Google's Advanced Protection Program cannot make them: use another Google account. |
 | No answer | Check that the execution computer is connected to the internet, then send the code again. |
 
-On the first run, the setup page offers Gmail only. Other mail services are experimental and are available only to an installation that already uses one, and in recovery ([Recovery](#recovery)).
+The setup page and **Add sign-in** offer Gmail only. Other mail services are experimental and are available only to an installation that already uses one, and in recovery ([Recovery](#recovery)).
 
 ### The setup link
 
-* Only the terminal that made the link shows it: `./setup.sh`, `./setup.sh link`, or `harness ui` while no owner exists (only when its output is a terminal). The token is in the address fragment, which the browser does not send to any server.
+* Only the terminal that made the link shows it: `./setup.sh`, `./setup.sh link`, or `harness ui` while no owner with sign-in exists (only when its output is a terminal). The token is in the address fragment, which the browser does not send to any server.
 * When `./setup.sh` or `harness ui --open` opens the browser, it gives the browser a private page (mode 0600) in the settings folder that opens the link, never the link itself, because other users of the computer can read a program's command line. The page is removed when the setup page opens, when a newer link is made, or when setup ends.
 * Any program on the execution computer that has the link can use it. Do not copy the link to a file or a message that other people can read.
 * It works only in a browser on the execution computer that connects directly, or through an SSH tunnel to it. It does not work through the HTTPS gateway.
-* It is valid for two hours. A newer link replaces it. It is spent when the owner is enrolled.
-* It opens only the setup page. It is not a session: only the emailed code signs a browser in.
+* It is valid for two hours. A newer link replaces it. It is spent when Haskap is started or the owner is enrolled.
+* On the first run it opens only the setup page. While Haskap has no sign-in, a new link opens Haskap itself, in one browser. With sign-in, no link opens Haskap: only the emailed code signs a browser in.
 
-What the page took is kept. A failed delivery, a closed tab or a restart of Haskap loses only the code: send it again. If you run `./setup.sh` again before you finish, it prints a new link (the old one stops working) that continues with the saved entries, for up to seven days. After an owner exists, `./setup.sh` opens the sign-in page and makes no setup link, and nobody can create another account.
+What the page took is kept. A failed delivery, a closed tab or a restart of Haskap loses only the code: send it again. If you run `./setup.sh` again before you finish, it prints a new link (the old one stops working) that continues with the saved entries, for up to seven days. After an owner with sign-in exists, `./setup.sh` opens the sign-in page and makes no setup link, and nobody can create another account.
 
 ## Signing in
 
-Every sign-in has two steps:
+With sign-in set up, every sign-in has two steps:
 
 1. Enter the owner's email address and password. A correct password opens nothing by itself: it only makes Haskap email a 6-digit code to the owner's stored address, never to an address in the request.
 2. Enter the code.
@@ -62,7 +77,7 @@ Rules for the code:
 
 A wrong address or password gets the same message, whatever was wrong. After 5 failed tries for one account from one address in 15 minutes (or 20 from one address), sign-in from there waits. Each try is counted before its password is checked. A correct password clears that account's count and is not counted against the address. At most two password checks run at once; others wait their turn.
 
-A signed-in browser stays signed in until you sign it out or revoke it, until it is unused for 14 days, or until 90 days have passed. The session travels in a request header, never in a cookie. There is no other way in: no localhost exemption, no access link and no Google sign-in. A request from `127.0.0.1` gets no trust for its address.
+A signed-in browser stays signed in until you sign it out or revoke it, until it is unused for 14 days, or until 90 days have passed. The session travels in a request header, never in a cookie. With sign-in set up, there is no other way in: no localhost exemption, no access link and no Google sign-in. A request from `127.0.0.1` gets no trust for its address, with sign-in or without: a browser needs its session either way. A session made without sign-in works only in a browser on the execution computer that connects directly or through an SSH tunnel, never through the gateway.
 
 ### When the app password stops working
 
@@ -93,7 +108,7 @@ Use recovery when you forgot the password, lost the mailbox, or the mail setting
 
 The recovery link is valid for two hours. Recovery keeps the existing owner (it never makes another one) and signs every browser out.
 
-`./setup.sh link` prints a new setup link while no owner exists. When an owner exists, it prints the sign-in address instead.
+`./setup.sh link` prints a new setup link while no owner with sign-in exists. When one exists, it prints the sign-in address instead. A Haskap without sign-in has nothing to recover: `./setup.sh recover-owner` makes the same link.
 
 **Other mail services (experimental).** An installation that already sends codes through another service keeps using it: Outlook or Microsoft 365 (work or school), iCloud Mail, Fastmail, Zoho Mail, or another SMTP server. To repair or change these settings, open a recovery link and choose **Repair mail settings (advanced)**: the service, your address there, its credential (usually an app password), and the server, port and encryption. Haskap sends the first code with the new settings and saves them only after that code was sent. If the code cannot be sent, the old settings stay. Personal Outlook.com and Hotmail accounts cannot send this way: Microsoft accepts only its own OAuth sign-in for them.
 
@@ -131,14 +146,14 @@ Without the owner's session, Haskap answers only these:
 
 * the page and its static files, which hold no data;
 * `/healthz`, which answers `{"ok": true}` and nothing else;
-* the sign-in steps under `/api/auth/`; `/api/auth/status` says only whether an owner exists and can sign in;
+* the sign-in steps under `/api/auth/`; `/api/auth/status` says only whether an owner exists, whether it has sign-in and whether it can sign in;
 * the setup page's routes under `/api/setup/`, only with a valid setup link and only from a browser on the execution computer.
 
 Every other read, write, download and live update needs the session: runs, conversations, tasks, attachments, logs, evidence, troubleshooting reports, provider keys and sign-ins, GitHub, machines, the browser list and every setting. A sign-in that is waiting for its code is not a session. A request without a session gets `401 {"error": "Sign in to use Haskap.", "locked": true}`.
 
 A write must also come from Haskap's own page. It must have a JSON body, and an `Origin` header, when it has one, must name this server. A write from another site, or from another port on `127.0.0.1`, is refused. Browsers send `Origin` with every write from another site.
 
-Some actions also need a browser on the execution computer that connects directly (not through the gateway): enrolling the owner, recovery, turning browser access from other devices on or off, checking the gateway, making or revoking device certificates, and connecting a ChatGPT plan.
+Some actions also need a browser on the execution computer that connects directly (not through the gateway): starting Haskap without sign-in, enrolling the owner, recovery, turning browser access from other devices on or off, checking the gateway, making or revoking device certificates, and connecting a ChatGPT plan.
 
 Through the HTTPS gateway, a browser also needs one of Haskap's device certificates before it reaches even the sign-in page ([remote.md](remote.md#device-certificates)).
 
@@ -148,7 +163,7 @@ The files are in `haskap-data/config/` in the checkout (`$HASKAP_HOME/config` wh
 
 | File | Contents |
 |---|---|
-| `access-owner.json` | The owner: a random id, the email address, when it was verified, and the password's scrypt hash |
+| `access-owner.json` | The owner: a random id, the email address, when it was verified, and the password's scrypt hash; without sign-in, only the id and that it has none |
 | `access-sessions.json` | The SHA-256 of each session id, with its browser label, times, last address and a hash of the owner it was made for |
 | `access-sessions.writers.log` | One line per write of the sessions file: time, reason, number of sessions and the writing process. No session id or hash. The newest 64 KiB |
 | `access-setup.json` | The SHA-256 of the current setup or recovery link, with its mode and expiry |

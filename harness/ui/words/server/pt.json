@@ -2727,5 +2727,9 @@
  "“{name}” has to finish on this change before it is merged.": "“{name}” precisa terminar nesta mudança antes de ela ser mesclada.",
  "Its steps cannot all run on this Mac or on one machine.": "Nem todos os passos dele podem rodar neste Mac ou em uma única máquina.",
  "{name} is not installed on this Mac.": "{name} não está instalado neste Mac.",
- "Keep “{title}” in this chat.": "Mantenha “{title}” neste chat."
+ "Keep “{title}” in this chat.": "Mantenha “{title}” neste chat.",
+ "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "Adicione primeiro o login: outro dispositivo entra com seu endereço de e-mail, sua senha e um código enviado por e-mail.",
+ "Add sign-in first, in Settings, Access & devices.": "Adicione primeiro o login, em Configurações, Acesso e dispositivos.",
+ "This Haskap has sign-in already.": "Este Haskap já tem login.",
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Outros dispositivos podem acessar este Haskap, então ele precisa de login: digite seu endereço de e-mail e uma senha."
 }

@@ -74,7 +74,7 @@ def test_signed_out_answers_say_nothing_about_this_haskap(auth):
                            ("/api/auth/sign-in", {"email": "a@b.c", "password": "x"})):
             answers.append(call(base or w.base, path, method="POST", headers=headers, body=body))
     status = call(w.base, "/api/auth/status")[1]
-    assert set(status) == {"owner", "ready", "password_set", "signed_in"}
+    assert set(status) == {"owner", "ready", "password_set", "local", "signed_in"}
     for st, body, headers in answers:
         text = json.dumps(body) + json.dumps(headers)
         for value in (EMAIL, "o***r@example.org", sid, w.smtp.password, "haskap@example.org",

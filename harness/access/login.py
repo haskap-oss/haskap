@@ -125,7 +125,7 @@ class Target:
 @dataclass
 class Challenge:
     id: str
-    purpose: str                               # sign_in, enroll, recover, password, email
+    purpose: str                               # sign_in, enroll, account, recover, password, email
     binding_hash: str = field(repr=False)
     subject: str                               # the owner it is for ("" for enroll)
     targets: list[Target]

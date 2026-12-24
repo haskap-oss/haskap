@@ -2727,5 +2727,9 @@
  "“{name}” has to finish on this change before it is merged.": "“{name}” צריך לסיים על השינוי הזה לפני המיזוג.",
  "Its steps cannot all run on this Mac or on one machine.": "לא כל השלבים שלו יכולים לרוץ על ה-Mac הזה או על מכונה אחת.",
  "{name} is not installed on this Mac.": "{name} לא מותקן ב-Mac הזה.",
- "Keep “{title}” in this chat.": "להשאיר את ”{title}“ בצ׳אט הזה."
+ "Keep “{title}” in this chat.": "להשאיר את ”{title}“ בצ׳אט הזה.",
+ "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "קודם מוסיפים התחברות: מכשיר אחר מתחבר עם כתובת האימייל שלך, הסיסמה שלך וקוד שנשלח באימייל.",
+ "Add sign-in first, in Settings, Access & devices.": "קודם מוסיפים התחברות, בהגדרות, גישה ומכשירים.",
+ "This Haskap has sign-in already.": "ל-Haskap הזה כבר יש התחברות.",
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "מכשירים אחרים יכולים להגיע ל-Haskap הזה, ולכן הוא צריך התחברות: הזינו את כתובת האימייל שלכם וסיסמה."
 }

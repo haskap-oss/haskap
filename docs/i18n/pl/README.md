@@ -97,7 +97,7 @@ Możesz też samodzielnie zbudować pakiet z kopii kodu źródłowego poleceniem
 
 Otwórz **Haskap OSS** z menu aplikacji. Przy pierwszym uruchomieniu sprawdza ten komputer i
 pyta, jaki rozmiar zainstalować (**Light**, **Medium** lub **Full**); nic nie jest instalowane, dopóki
-nie wybierzesz. Potem prosi o skonfigurowanie właściciela. Aby ją usunąć: `sudo apt remove haskap-desktop`.
+nie wybierzesz. Potem otwiera Haskapa. Aby ją usunąć: `sudo apt remove haskap-desktop`.
 
 [Rozmiary instalacji](../../install/sizes.md) wymieniają wpisy każdego rozmiaru i miejsce na dysku, jakie każdy zajmuje.
 
@@ -122,8 +122,8 @@ instalację. `./setup.sh --required-only` pomija wpisy katalogu, a
 
 ## Pierwsze uruchomienie
 
-1. Zostań właścicielem: twój adres Gmail, hasło do Haskapa, hasło aplikacji Gmail, a potem
-   kod, który Haskap wyśle ci e-mailem ([Logowanie](../../install/access.md)).
+1. Naciśnij **Uruchom na tym komputerze**: konto nie jest potrzebne. Aby otworzyć Haskapa z innego urządzenia,
+   dodaj później logowanie w **Ustawienia, Dostęp i urządzenia** ([Dostęp](../../install/access.md)).
 2. Połącz model w **Settings, Models** (Ustawienia, Modele).
 3. Opisz, czego chcesz, w nowej rozmowie.
 

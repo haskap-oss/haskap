@@ -103,7 +103,7 @@ Ou construisez vous-même le paquet depuis une copie du code source avec `make d
 
 Ouvrez **Haskap OSS** depuis le menu des applications. Au premier démarrage, il examine cet ordinateur et
 demande quelle taille installer (**Light**, **Medium** ou **Full**) ; rien n'est installé tant que vous n'avez pas
-choisi. Il vous demande ensuite de configurer le propriétaire. Pour le désinstaller : `sudo apt remove haskap-desktop`.
+choisi. Il ouvre ensuite Haskap. Pour le désinstaller : `sudo apt remove haskap-desktop`.
 
 [Tailles d'installation](../../install/sizes.md) liste les entrées de chaque taille et l'espace disque que chacune occupe.
 
@@ -128,8 +128,8 @@ installation. `./setup.sh --required-only` ignore les entrées du catalogue, et
 
 ## Premier démarrage
 
-1. Devenez le propriétaire : votre adresse Gmail, un mot de passe Haskap, un mot de passe d'application Gmail, puis le
-   code que Haskap vous envoie par e-mail ([Connexion](../../install/access.md)).
+1. Appuyez sur **Démarrer sur cet ordinateur** : aucun compte n'est nécessaire. Pour ouvrir Haskap depuis un autre
+   appareil, ajoutez plus tard la connexion dans **Réglages, Accès et appareils** ([Accès](../../install/access.md)).
 2. Connectez un modèle dans **Settings, Models** (Réglages, Modèles).
 3. Décrivez ce que vous voulez dans une nouvelle conversation.
 

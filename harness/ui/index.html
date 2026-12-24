@@ -1617,6 +1617,7 @@ function deskHelp(text){
   const cap = (s, at, all) => (at === 0 || /[.!?]\s*$/.test(all.slice(0, at))) ? s.charAt(0).toUpperCase() + s.slice(1) : s;
   return text
     .replace(/`\.\/setup\.sh` on the execution computer sets it up/g, (m, at, all) => cap(n.link, at, all) + ' sets it up')
+    .replace(/`\.\/setup\.sh link`/g, (m, at, all) => cap(TS(n.link), at, all))
     .replace(/`\.\/setup\.sh recover-owner`(?: there)?/g, (m, at, all) => cap(TS(n.recover), at, all))
     .replace(/Run the `\.\/setup\.sh install …` command the card shows/g, 'Do what the card says')
     .replace(/`\.\/setup\.sh(?: (?:install|--restart)[^`]*)?`/g, (m, at, all) => cap(TS(n.install), at, all));
@@ -1643,6 +1644,7 @@ async function drawLocked(st){
   if (SETUP) return showSetupWizard(st);
   if (st.ready && keptSignin(SIGNIN_KEYS[0]) && keptSignin(SIGNIN_KEYS[1])) return showSignInCode(st);
   if (st.ready) return showSignIn(st);
+  if (st.local) return showLinkNeeded();
   if (st.owner) return showNoPassword();
   return showSetupRequired();
 }
@@ -1846,6 +1848,18 @@ function showSignInCode(st, r){
     done: x => signedIn(x),
     restart: () => { authPost('/api/auth/cancel', pending); forgetSignin(); wrap.remove(); lockShown = null; showSignIn(st); }});
 }
+// Haskap without sign-in, in a browser that is not signed in: a link made on its computer opens it.
+function showLinkNeeded(){
+  const {body, foot} = signinSheet(T('Open Haskap on its own computer'), 'signin-link');
+  body.append(el('p', null, T('This Haskap has no sign-in, so it opens only from a link made on the computer that runs it.')));
+  if (nativeMac()) body.append(el('p', null, T('Quit Haskap and open it again: the Mac app starts its backend with a new setup link and opens this page with it. The link works for two hours.')));
+  else if (deskHost()) body.append(deskLine('link', 'link-desktop'));
+  else body.append(el('p', null, T('On that computer, in the Haskap folder, run:')), copyLine('./setup.sh', 'setup-cmd'));
+  body.append(el('p', 'dim', T('To open it from another device, add sign-in first: Settings, Access & devices.')));
+  const again = el('button', 'primary', T('Check again')); again.id = 'signin-recheck'; again.type = 'button';
+  again.onclick = () => location.reload();
+  foot.append(again);
+}
 // An owner with no password cannot sign in: recovery sets one.
 function showNoPassword(){
   const {body, foot} = signinSheet(T('Set a password to sign in'), 'signin-no-password');
@@ -1873,10 +1887,11 @@ const SETUP = (() => {
   if (m) { keepSignin(SETUP_KEY, m[1]); history.replaceState(null, '', location.pathname); }
   return keptSignin(SETUP_KEY);
 })();
-// Calls a setup route with the setup token header: a POST when body is given, else a GET.
+// Calls a setup route with the setup token header (and this browser's session, which a link that
+// opens Haskap keeps when it is still valid): a POST when body is given, else a GET.
 // Returns: {status, ...the JSON answer}; {status: 0, error} when Haskap does not answer.
 async function setupCall(path, body){
-  if (body !== undefined) return authPost(path, body, {'X-Haskap-Setup': SETUP});
+  if (body !== undefined) return authPost(path, body, {'X-Haskap-Setup': SETUP, 'X-Haskap-Session': SESSION});
   try { const r = await fetch(path, {headers: {'X-Haskap-Setup': SETUP}}); const x = await r.json(); noteNativeMac(x); return {status: r.status, ...x}; }
   catch (e) { return {status: 0, error: (nativeMac() ? '' : deskSay('status', T('Haskap did not answer. To see whether it is running'))) || platformText(T('Haskap did not answer. On this computer, ./setup.sh status says whether it is running.'))}; }
 }
@@ -1960,13 +1975,11 @@ function appPasswordField(id){
 // computer that runs Haskap, and nothing about this Haskap beyond that.
 function showSetupRequired(){
   const {body, foot} = signinSheet(T('Finish setting up Haskap'), 'signin-setup');
-  body.append(el('p', null, T('Haskap opens only after its owner signs in, on every device. No owner is set up yet, so nothing else is available here.')));
-  if (nativeMac()) body.append(el('p', null, MAC_NEW_LINK),
-    el('p', 'dim', T('There you enter your Gmail address, a Haskap password and a Gmail app password.')));
-  else if (deskHost()) body.append(deskLine('link', 'setup-desktop'),
-    el('p', 'dim', T('The setup link works for two hours. On it you enter your Gmail address, a Haskap password and a Gmail app password.')));
-  else if (isLoopback()) body.append(el('p', null, T('On this computer, in the Haskap folder, run:')), copyLine('./setup.sh', 'setup-cmd'),
-    el('p', 'dim', T('It opens this page with a setup link that works for two hours, where you enter your Gmail address, a Haskap password and a Gmail app password.')));
+  body.append(el('p', null, T('Haskap opens from its setup link the first time. It is not set up yet, so nothing else is available here.')));
+  const start = T('The setup link works for two hours. On it you start Haskap on this computer, with no account, or set up sign-in.');
+  if (nativeMac()) body.append(el('p', null, MAC_NEW_LINK), el('p', 'dim', start));
+  else if (deskHost()) body.append(deskLine('link', 'setup-desktop'), el('p', 'dim', start));
+  else if (isLoopback()) body.append(el('p', null, T('On this computer, in the Haskap folder, run:')), copyLine('./setup.sh', 'setup-cmd'), el('p', 'dim', start));
   else body.append(el('p', null, nativeMac()
     ? T('Quit Haskap and open it again: the Mac app starts its backend with a new setup link and opens this page with it. The link works for two hours.')
     : T('On the computer that runs Haskap, run ./setup.sh in the Haskap folder, then open the link it prints in a browser there, or through an SSH tunnel to it.')));
@@ -1989,18 +2002,23 @@ function showSetupClosed(st, r){
   foot.append(go);
 }
 
-// The setup page: on a first run the owner's Gmail address, a Haskap password and a Gmail app
-//   password (drawGmail); in recovery a new password for the existing owner, optionally a new
+// The setup page: on a first run, Start on this computer, with no account (drawStart), or the
+//   owner's Gmail address, a Haskap password and a Gmail app password (drawGmail); a link that opens
+//   a Haskap without sign-in opens it at once; in recovery a new password for the existing owner, optionally a new
 //   address, and the mail settings when none are usable or the person repairs them (drawForm);
 //   then the emailed code. Reads GET /api/setup/status first; a 403 shows why the link no longer
 //   works.
-// Side effects: POST /api/setup/owner, /verify and /resend with the setup token header; a verified
-//   code signs this browser in (signedIn). Enforcement (the token, the loopback rule, the code) is
+// Side effects: POST /api/setup/start, /owner, /verify and /resend with the setup token header; a
+//   start or a verified code signs this browser in (signedIn). Enforcement (the token, the loopback rule, the code) is
 //   the server's.
 async function showSetupWizard(st){
   let data = await setupCall('/api/setup/status');
   if (data.status === 403) return showSetupClosed(st, data);
   if (data.status !== 200) return showUnreachable();
+  if (data.mode === 'open') {
+    const r = await setupCall('/api/setup/start', {});
+    return r.status === 200 ? signedIn(r) : r.status ? showSetupClosed(st, r) : showUnreachable();
+  }
   const recover = data.mode === 'recover';
   const s = signinSheet(recover ? T('Recover access to Haskap') : T('Set up Haskap'), 'setup-wizard');
   s.wrap.classList.add('wizard');
@@ -2140,6 +2158,23 @@ async function showSetupWizard(st){
       done: r => { if (!recover) keepSignin(WELCOME_KEY, '1'); signedIn(r); },
       restart: async () => { const fresh = await setupCall('/api/setup/status'); if (closed(fresh)) return; if (fresh.status === 200) data = fresh; recover ? drawForm() : drawGmail(); }});
   }
+  // The first run's choice: start now on this computer, with no account, or set up sign-in first.
+  function drawStart(){
+    panel.replaceChildren(); s.foot.replaceChildren();
+    const note = el('div', 'wz-result'); note.setAttribute('role', 'alert');
+    panel.append(el('p', null, T('Start now: no account, email or password is needed. Haskap opens only in this browser, on this computer.')),
+      el('p', 'dim', T('To open it from another device, add sign-in at any time in Settings, Access & devices.')), note);
+    const add = el('button', 'ghost', T('Set up sign-in first')); add.type = 'button'; add.id = 'wz-sign-in'; add.onclick = drawGmail;
+    const go = el('button', 'primary', T('Start on this computer')); go.type = 'button'; go.id = 'wz-start';
+    go.onclick = async () => {
+      go.disabled = add.disabled = true; note.replaceChildren();
+      const r = await setupCall('/api/setup/start', {});
+      if (closed(r)) return;
+      if (r.status === 200) { keepSignin(WELCOME_KEY, 'local'); return signedIn(r); }
+      go.disabled = add.disabled = false; note.replaceChildren(wzNote('err', T('Haskap did not start'), r.error));
+    };
+    s.foot.append(add, go); setTimeout(() => go.focus(), 0);
+  }
   // The first run: three fields. The Gmail address is the owner's, and the
   // account that sends the codes to itself; Google's server settings are
   // fixed on the server. Saved settings of another service that work are
@@ -2214,18 +2249,22 @@ async function showSetupWizard(st){
         note.scrollIntoView({block: 'nearest'});
       }
     };
+    if (data.start) { const back = el('button', 'ghost', T('Back')); back.type = 'button'; back.id = 'wz-back'; back.onclick = drawStart; s.foot.append(back); }
     s.foot.append(go);
     setTimeout(() => (email.value ? (d.password_saved || pw.value ? (app || pw) : pw) : email).focus(), 0);
   }
-  if (data.pending) drawCode(data.pending); else if (recover) drawForm(); else drawGmail();
+  // (Sign-in begun before is gone on with.)
+  if (data.pending) drawCode(data.pending); else if (recover) drawForm();
+  else if (data.start && !(data.draft || {}).email) drawStart(); else drawGmail();
 }
 
-// Once, after the owner enrolls: what is installed here (GET /api/install; left out when it fails),
+// Once, after the owner starts or enrolls (local: started without sign-in): what is installed here (GET /api/install; left out when it fails),
 // what is optional, and the next step. A sheet over the signed-in app; it closes.
-async function showReady(){
+async function showReady(local){
   let inst = null; try { inst = await api('/api/install'); } catch (e) { /* the sheet says less */ }
   const s = sheet(T('Haskap is ready'), 'ready-sheet'); s.wrap.id = 'setup-ready';
-  s.body.append(el('p', null, T('You are signed in as the owner. Only you can sign in to this Haskap, here and from any other device: with your email address, your password and a code emailed to you.')));
+  s.body.append(el('p', null, local ? T('It opens only on this computer. To open it from another device, add sign-in in Settings, Access & devices.')
+    : T('You are signed in as the owner. Only you can sign in to this Haskap, here and from any other device: with your email address, your password and a code emailed to you.')));
   if (inst) {
     const ul = el('ul', 'wz-parts');
     for (const c of inst.components || []) {
@@ -5527,6 +5566,7 @@ const HELP = [
     T('Either way, every request goes through Haskap’s proxy like any connection’s: on the run’s grant, within its limits, recorded with the run. It costs nothing. A model’s family is its maker’s, so review by another family still holds.')],
    links: [[T('Model providers'), 'settings', 'models']]},
   {id: 'access', q: T('Access and devices'), a: [
+    T('**Without an account.** Haskap can start on this computer alone, with no email or password: its link opens it (for a new one: `./setup.sh link`), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:'),
     T('**Owner sign-in.** Every device and every way in asks for the owner’s email address and password, then a 6-digit code emailed to that address. A code works once, for 10 minutes, in the browser that asked for it. There is one owner: `./setup.sh` on the execution computer sets it up, and `./setup.sh recover-owner` there resets a forgotten password.'),
     T('**Another device.** In Settings, Access & devices, press **Turn on**, then **Add a device**: install its one file on the device and open the address shown. You still sign in as usual.'),
     T('**Machines** in Settings are other computers a step can run on, each step in an Incus instance there with the same controls; its results come back here, checked. Haskap reaches them through SSH with your own SSH agent and keeps no private key. Everything else runs on the execution computer, and only while it is on.')],
@@ -5697,7 +5737,7 @@ async function drawAccess(page, mine){
     row.dataset.device = x.device; row.dataset.part = 'device';
     ul.append(row);
   }
-  { const how = el('p', 'set-d'); how.append(accessHow()); const r = setRow(null, how); r.dataset.part = 'access-how-row'; dev.append(r); }
+  if (!(d.owner || {}).local) { const how = el('p', 'set-d'); how.append(accessHow()); const r = setRow(null, how); r.dataset.part = 'access-how-row'; dev.append(r); }
   if (devices.length > 1) { const all = el('button', null, T('Sign out everywhere')); all.id = 'access-revoke-all'; all.type = 'button';
     all.onclick = async () => { all.disabled = true; const r = await post('/api/access/revoke', {device: 'all'}).catch(() => ({}));
       if (r.ok) signedOut(); else all.disabled = false; };
@@ -5720,7 +5760,8 @@ function drawOtherDevice(d, redraw){
   const running = !!d.enabled && g.container === 'running';
   const sec = setCard(null, null, 'access-address');
   const msg = setStatus('access-said'); msg.classList.add('pmsg'); msg.textContent = accessSaid; accessSaid = '';
-  const why = d.unavailable || (d.local ? '' : platformText(T('Only a browser on the execution computer, connected to it directly, can turn this on or off.')));
+  // (Another device signs in: an owner without sign-in adds it first.)
+  const why = d.unavailable || ((d.owner || {}).local ? T('Add sign-in first, above.') : '') || (d.local ? '' : platformText(T('Only a browser on the execution computer, connected to it directly, can turn this on or off.')));
   const desc = el('span');
   if (running) { const c = el('code', 'set-mono', d.origin); c.id = 'access-origin-now'; desc.append(c, ' ', copyIcon(d.origin)); }
   else desc.append(d.enabled ? T('The gateway on this computer is not running.') : T('Off.'));
@@ -5815,9 +5856,11 @@ function anywhereRow(d, go){
 // The owner on one line (the address codes go to, where codes come from), with Change email and
 // Change password (Set a password when none is set). A change needs the current password (where
 // the owner record has one) and a code emailed to the stored address; a new address needs a
-// second code, sent to it. The change form opens under the line.
+// second code, sent to it. The change form opens under the line. An owner without sign-in has
+// Add sign-in instead (addSignIn).
 function drawAccount(d, redraw){
   const o = d.owner || {}, m = d.mail || {};
+  if (o.local) return addSignIn(d, redraw);
   const sec = setCard(null, null, 'access-account');
   const from = m.ready ? (m.service ? T('codes from {address} ({service})', {address: m.sender, service: m.service}) : T('codes from {address}', {address: m.sender}))
     : nativeMac() ? platformText(T('no mail settings: run ./setup.sh recover-owner on {host}', {host: hostName()}))
@@ -5879,6 +5922,51 @@ function drawAccount(d, redraw){
   }
   pwBtn.onclick = () => open_('password');
   mailBtn.onclick = () => open_('email');
+  return sec;
+}
+
+// The owner's line of a Haskap without sign-in: it opens only on this computer. Add sign-in asks
+// for what the setup page asks (the Gmail address, a Haskap password, a Gmail app password: POST
+// /api/access/account {what: 'account'}), then the emailed code.
+function addSignIn(d, redraw){
+  const sec = setCard(null, null, 'access-account');
+  const area = el('div', 'set-fold-body wz-form'); area.id = 'access-account-form'; area.hidden = true;
+  const add = el('button', null, T('Add sign-in')); add.type = 'button'; add.id = 'access-add';
+  const line = setRow(T('Owner'), T('No sign-in: Haskap opens only on this computer. Another device needs your email address, a password and an emailed code.'), add); line.id = 'access-signin';
+  sec.append(line, area);
+  const close = () => { area.replaceChildren(); area.hidden = true; add.hidden = false; add.focus(); };
+  add.onclick = () => {
+    area.replaceChildren(); area.hidden = false; add.hidden = true;
+    const form = el('form', 'wz-form'); form.noValidate = true; form.id = 'access-add-form';
+    const email = el('input'); email.type = 'email'; email.id = 'access-add-email'; email.autocomplete = 'username'; email.spellcheck = false; email.autocapitalize = 'off';
+    const ef = field('access-add-email', T('Gmail address'), email);
+    fieldHint(ef, email, 'access-add-email-hint', T('Your Haskap sign-in address. Haskap uses this Gmail account to send your sign-in codes.'));
+    const {f: pf, input: pw} = secretField('access-add-password', T('Haskap password'), 'new-password');
+    fieldHint(pf, pw, 'access-add-password-hint', T('At least {n} characters.', {n: d.password_min || 12}));
+    const {f: af, input: app} = appPasswordField('access-add-app');
+    const note = el('div', 'wz-result'); note.setAttribute('role', 'alert');
+    const row = el('div', 'row'), cancel = el('button', 'ghost', T('Cancel')); cancel.type = 'button'; cancel.onclick = close;
+    const go = el('button', 'primary', T('Send code')); go.type = 'submit'; go.id = 'access-add-send';
+    row.append(cancel, go); form.append(ef, pf, af, note, row); area.append(form);
+    form.onsubmit = async e => {
+      e.preventDefault();
+      [email, pw, app].forEach(x => fieldError(x, null)); go.disabled = true; note.replaceChildren(wzNote('', T('Sending the code…'), ''));
+      const r = await post('/api/access/account', {what: 'account', email: email.value.trim(), password: pw.value, app_password: app.value}).catch(err => reachError(err));
+      go.disabled = false; note.replaceChildren();
+      if (!r.ok) {
+        const at = {email, password: pw, app_password: app}[r.field];
+        if (at) { fieldError(at, r.error); at.focus(); } else note.replaceChildren(wzNote('err', T('The code was not sent'), r.error));
+        return;
+      }
+      area.replaceChildren();
+      const box = el('div', 'wz-form'), foot = el('div', 'row'); area.append(box, foot);
+      codeStep(box, foot, {id: 'access-code', sentTo: r.sent_to, resendIn: r.resend_in, restartText: T('Cancel'), verifyText: T('Add sign-in'),
+        verify: codes => post('/api/access/account/verify', {pending: r.pending, code: codes.owner}).then(x => ({...x, status: x.ok ? 200 : 400})).catch(err => reachError(err, {status: 0})),
+        resend: () => post('/api/access/account/resend', {pending: r.pending}).then(x => ({...x, status: x.ok ? 200 : 400})).catch(err => reachError(err, {status: 0})),
+        done: () => { announce(T('Sign-in was added.')); redraw(); }, restart: close});
+    };
+    setTimeout(() => email.focus(), 0);
+  };
   return sec;
 }
 
@@ -6918,7 +7006,7 @@ async function startApp(){
   if (typeof helpChatStart === 'function') helpChatStart();
   // The sidebar's Update button (page/updates.js): a source installation asks GET /api/update once.
   if (typeof updatesStart === 'function') updatesStart();
-  if (keptSignin(WELCOME_KEY)) { keepSignin(WELCOME_KEY, null); showReady(); }
+  const welcome = keptSignin(WELCOME_KEY); if (welcome) { keepSignin(WELCOME_KEY, null); showReady(welcome === 'local'); }
   pacePolls();
 }
 // ------------------------------------------------------------- pacing

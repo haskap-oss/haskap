@@ -96,7 +96,7 @@ sudo apt install ./Haskap-0.7.0-alpha.1-linux-amd64.deb
 
 अपने application menu से **Haskap OSS** खोलें। पहली बार शुरू होने पर यह इस कंप्यूटर की जाँच करता है और
 पूछता है कि कौन-सा size install करना है (**Light**, **Medium** या **Full**); जब तक आप चुनते नहीं, कुछ भी
-install नहीं होता। फिर यह आपसे owner सेट अप करने को कहता है। इसे हटाने के लिए: `sudo apt remove haskap-desktop`।
+install नहीं होता। फिर यह Haskap खोलता है। इसे हटाने के लिए: `sudo apt remove haskap-desktop`।
 
 [Install sizes](../../install/sizes.md) हर size की entries और हर एक की disk space बताता है।
 
@@ -121,8 +121,8 @@ Haskap को आपके browser में खोलता है। किस
 
 ## पहली शुरुआत
 
-1. Owner बनें: आपका Gmail पता, एक Haskap password, एक Gmail app password, फिर वह
-   code जो Haskap आपको email करता है ([Sign in करना](../../install/access.md))।
+1. **इस कंप्यूटर पर शुरू करें** दबाएँ: किसी account की ज़रूरत नहीं है। Haskap को किसी दूसरे डिवाइस से खोलने के लिए, बाद में
+   **सेटिंग्स, ऐक्सेस और डिवाइस** में साइन-इन जोड़ें ([ऐक्सेस](../../install/access.md))।
 2. **Settings, Models** में एक model जोड़ें।
 3. नई बातचीत में बताएँ कि आपको क्या चाहिए।
 

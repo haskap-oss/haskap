@@ -83,7 +83,7 @@ sudo apt install ./Haskap-0.7.0-alpha.1-linux-amd64.deb
 
 애플리케이션 메뉴에서 **Haskap OSS**를 여세요. 처음 시작하면 이 컴퓨터를 점검하고
 어떤 크기로 설치할지(**Light**, **Medium** 또는 **Full**) 묻습니다. 선택하기 전에는 아무것도
-설치되지 않습니다. 그다음 소유자를 설정하라고 요청합니다. 제거하려면: `sudo apt remove haskap-desktop`.
+설치되지 않습니다. 그다음 Haskap이 열립니다. 제거하려면: `sudo apt remove haskap-desktop`.
 
 각 크기에 든 항목과 각각의 디스크 용량은 [설치 크기](../../install/sizes.md)에 있습니다.
 
@@ -108,8 +108,8 @@ cd haskap
 
 ## 처음 시작
 
-1. 소유자가 되세요: Gmail 주소, Haskap 비밀번호, Gmail 앱 비밀번호를 입력한 다음,
-   Haskap이 이메일로 보내는 코드를 입력합니다([로그인](../../install/access.md)).
+1. **이 컴퓨터에서 시작**을 누르세요. 계정이 필요 없습니다. 다른 기기에서 Haskap을 열려면 나중에
+   **설정, 액세스 및 기기**에서 로그인을 추가하세요([액세스](../../install/access.md)).
 2. **Settings, Models**에서 모델을 연결하세요.
 3. 새 대화에서 원하는 것을 설명하세요.
 

@@ -2724,5 +2724,9 @@
  "“{name}” has to finish on this change before it is merged.": "マージする前に、この変更に対する「{name}」が完了する必要があります。",
  "Its steps cannot all run on this Mac or on one machine.": "すべてのステップをこの Mac または 1 台のマシンで実行することはできません。",
  "{name} is not installed on this Mac.": "{name} はこの Mac にインストールされていません。",
- "Keep “{title}” in this chat.": "「{title}」はこのチャットに残してください。"
+ "Keep “{title}” in this chat.": "「{title}」はこのチャットに残してください。",
+ "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "先にサインインを追加してください。別のデバイスは、メールアドレス、パスワード、メールで届くコードでサインインします。",
+ "Add sign-in first, in Settings, Access & devices.": "先に設定の「アクセスとデバイス」でサインインを追加してください。",
+ "This Haskap has sign-in already.": "この Haskap にはすでにサインインがあります。",
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "ほかのデバイスからこの Haskap に接続できるため、サインインが必要です。メールアドレスとパスワードを入力してください。"
 }

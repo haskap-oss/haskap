@@ -47,7 +47,7 @@ def test_fresh_enrollment_with_the_terminal_grant(auth):
     w = auth
     st, status = w.get("/api/auth/status")
     assert st == 200 and status == {"owner": False, "ready": False, "password_set": False,
-                                    "signed_in": False}
+                                    "local": False, "signed_in": False}
     grant = w.grant()
     st, page = w.setup(grant, "/api/setup/status")
     assert st == 200 and page["mode"] == "first_run" and page["mail"]["ready"] is False

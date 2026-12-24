@@ -761,15 +761,20 @@ def _run(args: argparse.Namespace) -> int:
         return 1
     opened = open_browser(url, browser=not args.no_browser)
     _say("")
-    if mode:
+    if mode == access_setup.OPEN:
+        _say(f"Haskap is ready: {'opened' if opened else 'open'} this link in a browser on this "
+             "computer. It has no sign-in, so the link is the way in: it works once, for two hours. "
+             "To open Haskap from another device, add sign-in in Settings, Access & devices.")
+        _say(f"  {url}")
+        _tunnel_note(port, opened)
+    elif mode:
         if resuming:
             _say("Owner setup was started before and not finished: this link continues it "
                  "with what that page kept (the earlier link no longer works).")
-        _say(f"{'Opened' if opened else 'Open'} this link in a browser on this computer to set "
-             "up the owner of this Haskap. You enter three things: your Gmail address, a "
-             "Haskap password, and a Gmail app password (Google creates it so Haskap can "
-             "send your sign-in codes from that Gmail account). A code is then emailed to you "
-             "to finish.")
+        _say(f"{'Opened' if opened else 'Open'} this link in a browser on this computer, then "
+             "choose Start on this computer: no account is needed. Or set up sign-in there, which "
+             "another device needs: your Gmail address, a Haskap password, and a Gmail app password "
+             "(Google creates it so Haskap can send your sign-in codes from that Gmail account).")
         _say(desktop_host.say("It works for two hours and only here; ./setup.sh makes a new one:",
                               "link", "It works for two hours and only here")
              .removesuffix(".") + (":" if desktop_host.kind() else ""))
@@ -810,6 +815,11 @@ def cmd_link(args: argparse.Namespace) -> int:
     except access_setup.SetupError as exc:
         _say(str(exc))
         return 1
+    if mode == access_setup.OPEN:
+        _say("Open this link in a browser on this computer (or through an SSH tunnel to it). It "
+             "opens Haskap there, once, for two hours:")
+        _say(f"  {url}")
+        return 0
     if mode == access_setup.RECOVER:
         _say("Open this link in a browser on this computer (or through an SSH tunnel to it). "
              "It sets a new password for the owner after a code emailed to the owner's "

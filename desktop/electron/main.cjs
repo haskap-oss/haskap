@@ -59,7 +59,7 @@ function hideWhileInstalling(){if(!startup||startup.isDestroyed())return;startup
 // The system notification when installing finishes while the startup window is hidden or not
 // focused. Returns whether it was shown.
 function notifyInstalled(){if(!Notification||typeof Notification.isSupported!=='function'||!Notification.isSupported())return false;
-  const note=new Notification({title:t('Haskap is installed'),body:t('Set up the owner to start using Haskap.'),icon:path.join(__dirname,'build','icon.png')});shownNotes.add(note);
+  const note=new Notification({title:t('Haskap is installed'),body:t('Haskap is ready to start.'),icon:path.join(__dirname,'build','icon.png')});shownNotes.add(note);
   note.on('click',()=>{shownNotes.delete(note);showMain();});note.on('close',()=>shownNotes.delete(note));note.show();return true;}
 // Installs ``size`` (the first start's choice, a resumed one, or Install more…): recorded first,
 // so a closed or restarted app resumes it; it only adds to what is installed.

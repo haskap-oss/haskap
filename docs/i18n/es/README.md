@@ -69,7 +69,7 @@ sudo apt install ./Haskap-0.7.0-alpha.1-linux-amd64.deb
 
 O compila tú mismo el paquete desde una copia del código fuente con `make deb`; consulta [Compilar los paquetes](../../install/desktop-app.md#build-the-packages).
 
-Abre **Haskap OSS** desde el menú de aplicaciones. En el primer inicio comprueba este equipo y pregunta qué tamaño instalar (**Light**, **Medium** o **Full**); no se instala nada hasta que elijas. Después te pide que configures el propietario. Para desinstalarla: `sudo apt remove haskap-desktop`.
+Abre **Haskap OSS** desde el menú de aplicaciones. En el primer inicio comprueba este equipo y pregunta qué tamaño instalar (**Light**, **Medium** o **Full**); no se instala nada hasta que elijas. Después abre Haskap. Para desinstalarla: `sudo apt remove haskap-desktop`.
 
 [Tamaños de instalación](../../install/sizes.md) enumera las entradas de cada tamaño y el espacio en disco que ocupa cada uno.
 
@@ -89,7 +89,7 @@ cd haskap
 
 ## Primer inicio
 
-1. Conviértete en el propietario: tu dirección de Gmail, una contraseña de Haskap, una contraseña de aplicación de Gmail y luego el código que Haskap te envía por correo ([Inicio de sesión](../../install/access.md)).
+1. Pulsa **Empezar en este ordenador**: no hace falta cuenta. Para abrir Haskap desde otro dispositivo, añade más tarde el inicio de sesión en **Ajustes, Acceso y dispositivos** ([Acceso](../../install/access.md)).
 2. Conecta un modelo en **Settings, Models**.
 3. Describe lo que quieres en una conversación nueva.
 

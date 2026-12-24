@@ -83,7 +83,7 @@ sudo apt install ./Haskap-0.7.0-alpha.1-linux-amd64.deb
 也可以在源代码检出目录中运行 `make deb` 自行构建；请参见[构建安装包](../../install/desktop-app.md#build-the-packages)。
 
 从应用程序菜单中打开 **Haskap OSS**。首次启动时，它会检查这台电脑，并询问要安装哪种规模
-（**Light**、**Medium** 或 **Full**）；在你做出选择之前不会安装任何东西。随后它会请你设置所有者。
+（**Light**、**Medium** 或 **Full**）；在你做出选择之前不会安装任何东西。随后它会打开 Haskap。
 卸载方法：`sudo apt remove haskap-desktop`。
 
 [安装规模](../../install/sizes.md)列出了每种规模包含的条目和各自占用的磁盘空间。
@@ -107,8 +107,8 @@ cd haskap
 
 ## 首次启动
 
-1. 成为所有者：填写你的 Gmail 地址、一个 Haskap 密码、一个 Gmail 应用专用密码，然后填写
-   Haskap 通过电子邮件发给你的验证码（[登录](../../install/access.md)）。
+1. 点按 **在这台电脑上开始**：无需账户。要从其他设备打开 Haskap，之后可在
+   **设置、访问与设备** 中添加登录（[访问](../../install/access.md)）。
 2. 在 **Settings, Models** 中连接一个模型。
 3. 在新对话中描述你想要什么。
 
