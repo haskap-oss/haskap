@@ -17,8 +17,9 @@
 #   agent: "handle", "name", "agent", "does", "after", "after_name", "node" once applied;
 #   machine: "machine", "machine_name"; model: "model"; plan and stop: "look" (the step that had
 #   just ended and what was to come: {"at", "next", "trail"}) and, for plan, "changes"
-#   (harness.host.replan's, each with "name", the step's as the person reads it)}]. The workflow a
-#   changed plan replaced is kept beside it: host/workflow-v1.json, -v2 ...
+#   (harness.host.replan's, each with "name", the step's as the person reads it)}]. An applied one
+#   has "made": which change of the run's plan it was (1, 2 ...), and the workflow it replaced is
+#   kept as host/workflow-v<made>.json (versions, workflow_of).
 
 from __future__ import annotations
 
@@ -292,8 +293,7 @@ def answer(folder: Path, pid: str, decision: str, by: str = "person") -> dict:
                               else {"why": str(exc)[:400]}))
             else:
                 if wf is not None:
-                    if kind == "plan":
-                        _keep(folder)
+                    rec["made"] = _keep(folder)
                     _write(folder / "host" / "workflow.json", wf)
                 rec.update(status="approved", decided_at=time.time())
     _write(folder / "host" / PROPOSALS, props)
@@ -301,10 +301,32 @@ def answer(folder: Path, pid: str, decision: str, by: str = "person") -> dict:
 
 
 # Keeps run ``folder``'s workflow as it is now, before its plan changes (host/workflow-v<n>.json).
-def _keep(folder: Path) -> None:
+# Returns: Which change of the plan this is, from 1.
+def _keep(folder: Path) -> int:
     host = Path(folder) / "host"
     n = 1 + sum(1 for _ in host.glob("workflow-v*.json"))
     _write(host / f"workflow-v{n}.json", _workflow(folder))
+    return n
+
+
+# Returns: The versions of run ``folder``'s plan, oldest first: [{"n" (0: as it was started), "version"
+#   ("2" for version ``first`` of the conversation's plan, then "2.1", "2.2" ... for each change made
+#   to it while it ran), "change" (the applied proposal, None for the first)}].
+def versions(folder: Path, first: int = 1) -> list[dict]:
+    made = sorted((p for p in proposals_shown(folder) if p.get("made")), key=lambda p: p["made"])
+    return [{"n": 0, "version": str(first), "change": None},
+            *({"n": p["made"], "version": f"{first}.{p['made']}", "change": p} for p in made)]
+
+
+# Returns: Run ``folder``'s workflow as it was in version ``n`` of its plan (versions), or None when
+#   there is none kept.
+def workflow_of(folder: Path, n: int) -> dict | None:
+    if n < 0 or n >= len(versions(folder)):
+        return None
+    if n == len(versions(folder)) - 1:
+        return _workflow(folder)
+    got = _read(Path(folder) / "host" / f"workflow-v{n + 1}.json")
+    return got if isinstance(got, dict) else None
 
 
 # Closes what Haskap asked about run ``folder``'s plan and nobody answered, as the plan kept: the run
@@ -389,4 +411,4 @@ def title(rec: dict) -> str:
 __all__ = ("DRIVING", "KINDS", "PROPOSALS", "ChangeRefused", "Refused", "answer", "close_open",
            "find_machine", "find_step",
            "proposals", "proposals_shown",
-           "propose", "propose_plan", "ran", "step_name", "title")
+           "propose", "propose_plan", "ran", "step_name", "title", "versions", "workflow_of")

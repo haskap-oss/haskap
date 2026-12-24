@@ -5384,5 +5384,13 @@
  "at the same time as {routes}": "في الوقت نفسه مع {routes}",
  "Haskap then brings what these routes made together.": "ثم يجمع Haskap ما أنتجته هذه المسارات معًا.",
  "what {routes} made is brought together": "يُجمع ما أنتجته {routes} معًا",
- "In the route {route}:": "في المسار {route}:"
+ "In the route {route}:": "في المسار {route}:",
+ "As it was started": "كما بدأت",
+ "Plan version {n}": "إصدار الخطة {n}",
+ "Changed by Haskap": "غيّرها Haskap",
+ "Changed by you": "غيّرتها أنت",
+ "Show its graph": "عرض مخططها",
+ "The plan as it was in version {n}.": "الخطة كما كانت في الإصدار {n}.",
+ "Show the plan now": "عرض الخطة الحالية",
+ "Plan version {n}: {what}": "إصدار الخطة {n}: {what}"
 }

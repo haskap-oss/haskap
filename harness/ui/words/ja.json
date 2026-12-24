@@ -5375,5 +5375,13 @@
  "at the same time as {routes}": "{routes} と同時に進行",
  "Haskap then brings what these routes made together.": "その後、Haskap がこれらのルートの成果を 1 つにまとめます。",
  "what {routes} made is brought together": "{routes} の成果を 1 つにまとめる",
- "In the route {route}:": "ルート {route}:"
+ "In the route {route}:": "ルート {route}:",
+ "As it was started": "開始時のまま",
+ "Plan version {n}": "計画バージョン {n}",
+ "Changed by Haskap": "Haskap が変更",
+ "Changed by you": "あなたが変更",
+ "Show its graph": "グラフを表示",
+ "The plan as it was in version {n}.": "バージョン {n} の時点の計画です。",
+ "Show the plan now": "現在の計画を表示",
+ "Plan version {n}: {what}": "計画バージョン {n}: {what}"
 }

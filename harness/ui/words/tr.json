@@ -5375,5 +5375,13 @@
  "at the same time as {routes}": "{routes} ile aynı anda",
  "Haskap then brings what these routes made together.": "Ardından Haskap bu kolların yaptıklarını birleştirir.",
  "what {routes} made is brought together": "{routes} kollarının yaptıkları birleştirilir",
- "In the route {route}:": "{route} kolunda:"
+ "In the route {route}:": "{route} kolunda:",
+ "As it was started": "Başlatıldığı haliyle",
+ "Plan version {n}": "Plan sürümü {n}",
+ "Changed by Haskap": "Haskap değiştirdi",
+ "Changed by you": "Siz değiştirdiniz",
+ "Show its graph": "Grafiğini göster",
+ "The plan as it was in version {n}.": "Planın {n} sürümündeki hali.",
+ "Show the plan now": "Şimdiki planı göster",
+ "Plan version {n}: {what}": "Plan sürümü {n}: {what}"
 }

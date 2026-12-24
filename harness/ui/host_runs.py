@@ -53,7 +53,7 @@
 # GET  /api/entry-runs/<id>/deliverables  its deliverables by entry (harness.host.deliverables)
 # GET  /api/entry-runs/<id>/change        its code change as a diff, from what the run recorded
 #                                           (harness.host.deliverables.change_of)
-# GET  /api/entry-runs/<id>/graph        its workflow as a live graph (harness.ui.plan_graph), each
+# GET  /api/entry-runs/<id>/graph[?version=n]  its workflow as a live graph (harness.ui.plan_graph), each
 #                                           step's state and what it is doing now, and what
 #                                           each step shows when clicked (harness.ui.step_details)
 # POST /api/entry-runs/<id>/propose {kind (agent | machine | model), handle, step, machine, model,
@@ -1659,6 +1659,8 @@ def view(state, run_id: str) -> tuple[int, dict]:
     # card is Haskap's message in the chat: harness.ui.run_changes.propose_plan).
     from harness.ui import run_changes
 
+    # Its plan's versions: each change made to it while it ran is a new one.
+    out["versions"] = run_changes.versions(folder, int((out["plan"] or {}).get("task_version") or 1))
     out["plan_asked"] = out["state"] == "paused" and any(
         p.get("kind") in run_changes.DRIVING and p.get("status") == "open"
         for p in run_changes.proposals(folder))
@@ -2405,8 +2407,9 @@ def _doing_line(x: dict) -> str:
 #   (harness.entries.signals), and on each card what it is doing now (its latest signals, in
 #   ``detail``) and what it has made so far (``result``), shown in the graph's details panel
 #   with each step's details (``details``: its time, machine, model, spend, tool, inputs and
-#   outputs, and why a setting is what it is: harness.ui.step_details).
-def run_graph(state, run_id: str) -> tuple[int, dict]:
+#   outputs, and why a setting is what it is: harness.ui.step_details). With ``version`` (an
+#   earlier version of the run's plan, harness.ui.run_changes.versions' "n"): that plan as it was.
+def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict]:
     from harness.entries import signals
     from harness.host import deliverables as dv
     from harness.record.jsonl import read_jsonl
@@ -2418,6 +2421,12 @@ def run_graph(state, run_id: str) -> tuple[int, dict]:
     wf = _read(folder / "host" / "workflow.json")
     if not isinstance(wf, dict):
         return 404, {"error": tr("This run has no workflow yet.")}
+    if version is not None:
+        from harness.ui import run_changes
+
+        was = run_changes.workflow_of(folder, version)
+        return (200, plan_graph.of_workflow(was)) if was is not None \
+            else (404, {"error": tr("That version of the plan is not kept.")})
     live = signals.collect(folder)
     states: dict[str, str] = {}
     try:
@@ -2794,7 +2803,10 @@ def get(handler, path: str, query: dict) -> bool:
         handler._json(*_cleaned(handler, *change(handler.state, m.group(1))))
         return True
     if m and m.group(2) == "graph":
-        handler._json(*_cleaned(handler, *run_graph(handler.state, m.group(1))))
+        got = query.get("version") if isinstance(query, dict) else ""
+        n = str((got[0] if isinstance(got, list) and got else got) or "")
+        handler._json(*_cleaned(handler, *run_graph(handler.state, m.group(1),
+                                                    int(n) if re.fullmatch(r"\d{1,4}", n) else None)))
         return True
     if m and m.group(2) in ("propose", "proposal"):
         folder = run_dir(handler.state, m.group(1))

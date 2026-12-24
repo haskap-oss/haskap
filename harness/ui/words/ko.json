@@ -5375,5 +5375,13 @@
  "at the same time as {routes}": "동시에 진행: {routes}",
  "Haskap then brings what these routes made together.": "그런 다음 Haskap이 이 경로들의 결과를 하나로 합칩니다.",
  "what {routes} made is brought together": "{routes}의 결과를 하나로 합침",
- "In the route {route}:": "경로 {route}:"
+ "In the route {route}:": "경로 {route}:",
+ "As it was started": "시작했을 때 그대로",
+ "Plan version {n}": "계획 버전 {n}",
+ "Changed by Haskap": "Haskap이 변경함",
+ "Changed by you": "내가 변경함",
+ "Show its graph": "그래프 보기",
+ "The plan as it was in version {n}.": "버전 {n}일 때의 계획입니다.",
+ "Show the plan now": "현재 계획 보기",
+ "Plan version {n}: {what}": "계획 버전 {n}: {what}"
 }

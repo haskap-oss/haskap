@@ -44,6 +44,35 @@ def _shots(page, name):
     page.size(1280, 860)
 
 
+# The side panel says which version of the plan runs: a changed one is a new version, listed with what
+#   changed, by whom and why, in Activity too, and the one before it still shows its graph.
+def _versions(page, changed: bool) -> None:
+    page.js("document.querySelector('[data-part=ws-open]').click();"
+            " await until(() => document.querySelectorAll('[data-part=run-step]').length, 20000); return 1", timeout=40)
+    if not changed:
+        # (A run of a plan never changed says the plan's own version; one of no plan says none.)
+        assert page.js("return document.querySelector('[data-part=run-versions]').hidden")
+        assert page.js("""const b = document.createElement('div'), v = {versions: [{n: 0, version: '2', change: null}]};
+            crVersions(b, {v: {...v, plan: {}}}); return [b.innerText || b.textContent, b.hidden]""") == ["Plan version 2", False]
+        return
+    said = page.js("""const b = document.querySelector('[data-part=run-versions]'); b.querySelector('details').open = true;
+        return [b.querySelector('summary').innerText, [...b.querySelectorAll('li')].map(l => [l.dataset.version, l.innerText])]""")
+    assert said[0] == "Plan version 1.1" and [v for v, _ in said[1]] == ["1.1", "1"], said
+    assert "Leave out “Run the tests”" in said[1][0][1] and "Changed by you" in said[1][0][1], said
+    assert "The first step ran them already." in said[1][0][1] and "As it was started" in said[1][1][1], said
+    page.js("document.querySelector('[data-part=run-version-show]').click();"
+            " await until(() => document.querySelectorAll('[data-part=run-was] .g-node').length > 3, 20000); return 1", timeout=40)
+    was = page.js("""return [document.querySelector('[data-part=run-was]').innerText.split('\\n')[0],
+        document.querySelector('[data-part=run-steps]').hidden]""")
+    assert was[0].startswith("The plan as it was in version 1.") and was[1], was
+    _shots(page, "versions")
+    page.js("document.querySelector('[data-part=run-version-now]').click(); return 1")
+    assert page.js("return !document.querySelector('[data-part=run-steps]').hidden && document.querySelector('[data-part=run-was]').hidden")
+    page.js("[...document.querySelectorAll('[data-part=ws-tab]')].find(t => t.dataset.tab === 'activity').click();"
+            " await until(() => document.querySelector('[data-event=plan_version]'), 20000); return 1", timeout=40)
+    assert "Plan version 1.1: Leave out “Run the tests”" in page.js("return document.querySelector('[data-event=plan_version]').innerText")
+
+
 @pytest.mark.parametrize("answer,status,note", [
     ("approve", "approved", "✓ You changed the plan: Leave out “Run the tests”"),
     ("not_now", "not_now", "· You kept the plan")])
@@ -91,6 +120,7 @@ def test_haskap_asks_about_a_change_and_the_answer_goes_on(journey, tmp_path, mo
                 " await until(() => [...document.querySelectorAll('[data-part=run-note]')].some(n => /the plan/.test(n.innerText)), 20000); return 1", timeout=50)
         assert note in page.js(NOTES), page.js(NOTES)
         assert went == [run.name]
+        _versions(page, answer == "approve")
         assert not page.errors, page.errors
     finally:
         page.close()

@@ -6410,5 +6410,13 @@
  "at the same time as {routes}": "одновременно с {routes}",
  "Haskap then brings what these routes made together.": "Затем Haskap сводит вместе то, что сделали эти ветки.",
  "what {routes} made is brought together": "то, что сделали {routes}, сводится вместе",
- "In the route {route}:": "В ветке «{route}»:"
+ "In the route {route}:": "В ветке «{route}»:",
+ "As it was started": "Каким его запустили",
+ "Plan version {n}": "Версия плана {n}",
+ "Changed by Haskap": "Изменено Haskap",
+ "Changed by you": "Изменено вами",
+ "Show its graph": "Показать граф",
+ "The plan as it was in version {n}.": "План, каким он был в версии {n}.",
+ "Show the plan now": "Показать текущий план",
+ "Plan version {n}: {what}": "Версия плана {n}: {what}"
 }

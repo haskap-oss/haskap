@@ -5384,5 +5384,13 @@
  "at the same time as {routes}": "באותו הזמן עם {routes}",
  "Haskap then brings what these routes made together.": "אחר כך Haskap מאחד את מה שהמסלולים האלה יצרו.",
  "what {routes} made is brought together": "מה ש־{routes} יצרו מאוחד",
- "In the route {route}:": "במסלול {route}:"
+ "In the route {route}:": "במסלול {route}:",
+ "As it was started": "כפי שהופעלה",
+ "Plan version {n}": "גרסת תוכנית {n}",
+ "Changed by Haskap": "שונה על ידי Haskap",
+ "Changed by you": "שונה על ידך",
+ "Show its graph": "הצגת הגרף שלה",
+ "The plan as it was in version {n}.": "התוכנית כפי שהייתה בגרסה {n}.",
+ "Show the plan now": "הצגת התוכנית הנוכחית",
+ "Plan version {n}: {what}": "גרסת תוכנית {n}: {what}"
 }

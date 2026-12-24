@@ -5384,5 +5384,13 @@
  "at the same time as {routes}": "en même temps que {routes}",
  "Haskap then brings what these routes made together.": "Haskap réunit ensuite ce que ces parcours ont produit.",
  "what {routes} made is brought together": "ce que {routes} ont produit est réuni",
- "In the route {route}:": "Dans le parcours {route} :"
+ "In the route {route}:": "Dans le parcours {route} :",
+ "As it was started": "Tel qu’il a été lancé",
+ "Plan version {n}": "Version {n} du plan",
+ "Changed by Haskap": "Modifié par Haskap",
+ "Changed by you": "Modifié par vous",
+ "Show its graph": "Afficher son graphe",
+ "The plan as it was in version {n}.": "Le plan tel qu’il était dans la version {n}.",
+ "Show the plan now": "Afficher le plan actuel",
+ "Plan version {n}: {what}": "Version {n} du plan : {what}"
 }

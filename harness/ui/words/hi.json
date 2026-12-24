@@ -5375,5 +5375,13 @@
  "at the same time as {routes}": "{routes} के साथ एक ही समय पर",
  "Haskap then brings what these routes made together.": "फिर Haskap इन रास्तों का काम एक साथ लाता है।",
  "what {routes} made is brought together": "{routes} का काम एक साथ लाया जाता है",
- "In the route {route}:": "रास्ते {route} में:"
+ "In the route {route}:": "रास्ते {route} में:",
+ "As it was started": "जैसी शुरू की गई थी",
+ "Plan version {n}": "योजना संस्करण {n}",
+ "Changed by Haskap": "Haskap ने बदला",
+ "Changed by you": "आपने बदला",
+ "Show its graph": "इसका ग्राफ़ दिखाएँ",
+ "The plan as it was in version {n}.": "संस्करण {n} में योजना जैसी थी।",
+ "Show the plan now": "अभी की योजना दिखाएँ",
+ "Plan version {n}: {what}": "योजना संस्करण {n}: {what}"
 }

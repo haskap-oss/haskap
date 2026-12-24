@@ -5375,5 +5375,13 @@
  "at the same time as {routes}": "cùng lúc với {routes}",
  "Haskap then brings what these routes made together.": "Sau đó Haskap gộp những gì các nhánh này đã làm.",
  "what {routes} made is brought together": "gộp những gì {routes} đã làm",
- "In the route {route}:": "Trong nhánh {route}:"
+ "In the route {route}:": "Trong nhánh {route}:",
+ "As it was started": "Như khi bắt đầu",
+ "Plan version {n}": "Kế hoạch phiên bản {n}",
+ "Changed by Haskap": "Haskap đã thay đổi",
+ "Changed by you": "Bạn đã thay đổi",
+ "Show its graph": "Hiện biểu đồ của nó",
+ "The plan as it was in version {n}.": "Kế hoạch như ở phiên bản {n}.",
+ "Show the plan now": "Hiện kế hoạch hiện tại",
+ "Plan version {n}: {what}": "Kế hoạch phiên bản {n}: {what}"
 }

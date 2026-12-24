@@ -169,6 +169,8 @@ function paLines(on){
     const {steps, loose} = paRounds(on.run), mine = [...steps], begun = (on.v.runs || []).find(r => r && r.run_id === on.run.rid);
     let started = false;
     loose.forEach((e, i) => { mine.push({key: 'run:' + i + e.at, text: e.event === 'host_started' && !started ? T('Run started') : e.text, event: e.event, at: crSecs(e.at), rows: [], kind: e.kind, web: e.web, bad: paBad(e)}); started = started || e.event === 'host_started'; });
+    // (Each change to its plan, as the version it made.)
+    for (const x of on.run.v.versions || []) if (x.change) mine.push({key: 'version:' + x.version, text: T('Plan version {n}: {what}', {n: x.version, what: crVersionWords(x)}), event: 'plan_version', at: crSecs(x.change.decided_at), rows: []});
     // (Never before the chat started it, whatever clock its records were written by.)
     const from = begun ? crSecs(begun.at) : 0;
     for (const x of mine.sort((a, b) => a.at - b.at)) out.push({...x, by: Math.max(x.at, from)});

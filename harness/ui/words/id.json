@@ -5375,5 +5375,13 @@
  "at the same time as {routes}": "bersamaan dengan {routes}",
  "Haskap then brings what these routes made together.": "Haskap kemudian menyatukan hasil rute-rute ini.",
  "what {routes} made is brought together": "hasil {routes} disatukan",
- "In the route {route}:": "Di rute {route}:"
+ "In the route {route}:": "Di rute {route}:",
+ "As it was started": "Seperti saat dimulai",
+ "Plan version {n}": "Rencana versi {n}",
+ "Changed by Haskap": "Diubah oleh Haskap",
+ "Changed by you": "Diubah oleh Anda",
+ "Show its graph": "Tampilkan grafiknya",
+ "The plan as it was in version {n}.": "Rencana seperti pada versi {n}.",
+ "Show the plan now": "Tampilkan rencana sekarang",
+ "Plan version {n}: {what}": "Rencana versi {n}: {what}"
 }

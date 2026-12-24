@@ -246,9 +246,10 @@ function erNoteCard(step, text, where){
   return c;
 }
 
-// Workflow as a graph: the run's workflow as a live graph (page/graph.js, GET .../graph, read again
+// Workflow as a graph (its requests with erGraphHeaders): the run's workflow as a live graph (page/graph.js, GET .../graph, read again
 // while it runs); a step clicked shows in the graph's details panel what it is doing now, with
 // Watch its output and Ask Haskap about it (hooks.watchStep, hooks.askAbout: the page's).
+const erGraphHeaders = () => Object.assign({'X-Haskap-Session': SESSION}, VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {});
 function erGraph(panel, id, hooks){
   if (panel.dataset.mounted === '1' || !window.HaskapGraph) return;
   panel.dataset.mounted = '1';
@@ -257,8 +258,16 @@ function erGraph(panel, id, hooks){
   const g = window.HaskapGraph.mountGraph(box, '/api/entry-runs/' + encodeURIComponent(id) + '/graph',
     {key: 'entry-run-graph-' + id, preview: false, poll: true, fill: true,
      watchStep: hooks && hooks.watchStep, askAbout: hooks && hooks.askAbout,
-     headers: () => Object.assign({'X-Haskap-Session': SESSION}, VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {})});
+     headers: erGraphHeaders});
   requestAnimationFrame(() => setTimeout(() => { if (document.contains(g.host)) g.fit(); }, 300));
+}
+
+// Version ver (one of its view's versions) of run id's plan as a graph, as it was planned, into panel.
+function erGraphOf(panel, id, ver){
+  if (!window.HaskapGraph) return;
+  const box = el('div', 'er-graph'); box.dataset.part = 'entry-run-graph-was'; panel.append(box);
+  window.HaskapGraph.mountGraph(box, '/api/entry-runs/' + encodeURIComponent(id) + '/graph?version=' + ver.n,
+    {key: 'entry-run-graph-' + id + '-v' + ver.n, preview: true, poll: false, fill: true, headers: erGraphHeaders});
 }
 
 // Reads what run me (its crRun) made and is still to make (GET .../deliverables), with its code change so

@@ -5375,5 +5375,13 @@
  "at the same time as {routes}": "与 {routes} 同时进行",
  "Haskap then brings what these routes made together.": "然后 Haskap 会把这些路线的成果汇合在一起。",
  "what {routes} made is brought together": "汇合 {routes} 的成果",
- "In the route {route}:": "在路线 {route} 中："
+ "In the route {route}:": "在路线 {route} 中：",
+ "As it was started": "启动时的样子",
+ "Plan version {n}": "计划版本 {n}",
+ "Changed by Haskap": "由 Haskap 更改",
+ "Changed by you": "由你更改",
+ "Show its graph": "显示其图",
+ "The plan as it was in version {n}.": "版本 {n} 时的计划。",
+ "Show the plan now": "显示当前计划",
+ "Plan version {n}: {what}": "计划版本 {n}：{what}"
 }

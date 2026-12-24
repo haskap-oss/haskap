@@ -90,6 +90,15 @@ def test_a_step_moves_to_another_machine_and_model_only_when_applied(ui, ready, 
     wf = json.loads((d / "host" / "workflow.json").read_text(encoding="utf-8"))
     node = next(n for n in wf["nodes"] if n["id"] == "s2-gitleaks")
     assert node["machine"] == "pc2" and not node.get("model")
+    # What was applied is a new version of the run's plan; what was not is none. Each shows as it was.
+    from harness.ui import host_runs
+
+    seen = run_changes.versions(d, 2)
+    assert [(v["n"], v["version"]) for v in seen] == [(0, "2"), (1, "2.1")]
+    assert seen[0]["change"] is None and seen[1]["change"]["id"] == move["id"]
+    assert all(n.get("machine") is None for n in run_changes.workflow_of(d, 0)["nodes"])
+    assert run_changes.workflow_of(d, 1) == wf and run_changes.workflow_of(d, 2) is None
+    assert host_runs.run_graph(state, rid, 0)[0] == 200 and host_runs.run_graph(state, rid, 2)[0] == 404
     # Answered once: a second answer is refused.
     assert call(ui, "POST", f"/api/entry-runs/{rid}/proposal",
                 {"id": move["id"], "decision": "approve"})[0] == 400

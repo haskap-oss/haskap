@@ -58,6 +58,9 @@ button.cr-step{cursor:pointer}button.cr-step:hover{background:var(--panel)}
 .cr-step-made{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px 11px 32px}[dir=rtl] .cr-step-made{padding:0 32px 11px 2px}
 .cr-made{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:0;margin-inline-end:8px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;cursor:pointer;max-width:100%;overflow-wrap:anywhere;text-align:start}
 .cr-made:hover{background:none;text-decoration:underline;text-underline-offset:3px}.cr-made .add{color:var(--st-completed)}.cr-made .del{color:var(--st-failed)}
+.cr-versions{font-size:13px;min-width:0}.cr-versions[hidden]{display:none}.cr-versions summary{cursor:pointer;color:var(--dim);font-variant-numeric:tabular-nums}.cr-versions summary:hover{color:var(--ink)}
+.cr-versions ol{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}.cr-versions li{overflow-wrap:anywhere;border-inline-start:2px solid var(--line);padding-inline-start:10px}
+.cr-was{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:13px;margin:0 0 8px}
 .cr-view{display:flex;gap:6px;align-items:center}.cr-view .ws-fold-all{margin-inline-start:auto}.cr-view .ws-fold-all[hidden]{display:none}.cr-view button[data-view]{min-height:30px;padding:0;margin-inline-end:10px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:13px;cursor:pointer}
 .cr-view button[data-view]:hover{color:var(--ink)}.cr-view button[data-view]:hover{background:transparent}.cr-view button[aria-pressed=true]{color:var(--ink);font-weight:600}
 .cr-step-what{grid-column:2 / -1;color:var(--dim);font-size:13px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
@@ -142,6 +145,31 @@ function crDrove(v, d){
   if (d.kind === 'limit') return '· ' + (d.what === 'changes' ? T('Haskap may now change this plan up to {n} times', {n: d.to}) : T('Haskap raised the spending limit to {max}', {max: money(d.to)}));
   if (d.kind === 'late' && d.why) return '· ' + T('Haskap could not check {step}, so the run went on', {step});
   return '';
+}
+
+// Returns: what version x of a run's plan changed (harness.ui.run_changes.versions), in words.
+function crVersionWords(x){
+  const p = x.change; if (!p) return T('As it was started');
+  return p.kind === 'plan' ? (p.changes || []).map(crPlanChange).join(' · ') : crPropTitle(p);
+}
+
+// Draws the versions of run me's plan in box: the one it runs now, which opens the list of them all,
+// newest first, each with what it changed, who changed it, when and why; an earlier one shows its
+// graph (me.shown with me.was). A plan never changed is a line.
+function crVersions(box, me){
+  const all = me.v.versions || [], now = all[all.length - 1], key = JSON.stringify([all.length, me.was && me.was.n]);
+  box.hidden = !now || !me.v.plan && all.length < 2; if (box.hidden || box.dataset.key === key) return;
+  box.dataset.key = key; const open = !!(box.querySelector('details') || {}).open; box.textContent = '';
+  const words = T('Plan version {n}', {n: now.version});
+  if (all.length < 2) { box.append(el('span', 'dim', words)); return; }
+  const d = el('details'), list = el('ol'); d.open = open; d.append(el('summary', null, words), list); box.append(d);
+  for (const x of [...all].reverse()) {
+    const li = el('li'), p = x.change; li.dataset.version = x.version; li.append(el('b', null, x.version), ' ', crVersionWords(x));
+    if (p) li.append(el('div', 'dim', [p.decided_by === 'haskap' ? T('Changed by Haskap') : T('Changed by you'), paTime(p.decided_at), p.why ? sentence(p.why) : ''].filter(Boolean).join(' · ')));
+    if (x !== now) { const b = el('button', 'link small', T('Show its graph')); b.type = 'button'; b.dataset.part = 'run-version-show'; b.setAttribute('aria-pressed', String(me.was === x));
+      b.onclick = () => { me.was = x; me.shown(); }; li.append(' ', b); }
+    list.append(li);
+  }
 }
 
 // Returns: The run's quiet notes, [{at (epoch seconds), el}]: each step's end ("✓ gitleaks
@@ -474,13 +502,24 @@ function crRun(rid, hooks){
   const status = el('div', 'cr-status'), why = el('div', 'cr-why'), steps = el('ol', 'cr-steps'), graph = el('div', 'cr-graph');
   why.dataset.part = 'run-why'; why.hidden = true; steps.dataset.part = 'run-steps'; steps.setAttribute('aria-label', T('Steps'));
   const views = el('div', 'cr-view'); views.setAttribute('role', 'group'); views.setAttribute('aria-label', T('Workflow')); views.dataset.part = 'run-view';
-  for (const [k, words] of [['steps', T('Steps')], ['graph', T('Graph')]]) { const b = el('button', null, words); b.type = 'button'; b.dataset.view = k; b.onclick = () => { crView = k; me.shown(); }; views.append(b); }
+  for (const [k, words] of [['steps', T('Steps')], ['graph', T('Graph')]]) { const b = el('button', null, words); b.type = 'button'; b.dataset.view = k; b.onclick = () => { crView = k; me.was = null; me.shown(); }; views.append(b); }
+  // Its plan's versions, and an earlier one's graph while it is looked at (me.was) in place of the run's own.
+  const vers = el('div', 'cr-versions'), was = el('div', 'cr-graph'); vers.dataset.part = 'run-versions'; was.dataset.part = 'run-was'; vers.hidden = was.hidden = true; me.was = null;
+  const showWas = () => {
+    const at = me.was ? String(me.was.n) : ''; was.hidden = !at; if (was.dataset.n === at) return;
+    if (was.dataset.n && window.HaskapGraph) window.HaskapGraph.unmount('entry-run-graph-' + rid + '-v' + was.dataset.n);
+    was.dataset.n = at; was.textContent = ''; if (!at) return;
+    const p = el('p', 'cr-was', T('The plan as it was in version {n}.', {n: me.was.version})), b = el('button', 'link small', T('Show the plan now')); b.type = 'button'; b.dataset.part = 'run-version-now';
+    b.onclick = () => { me.was = null; me.shown(); }; p.append(b); was.append(p); erGraphOf(was, rid, me.was);
+  };
   me.shown = () => {
+    if (me.v) crVersions(vers, me); showWas();
     for (const b of views.children) { if (b.dataset.view) b.setAttribute('aria-pressed', String(b.dataset.view === crView)); else b.hidden = crView !== 'steps'; }
     steps.hidden = crView !== 'steps'; graph.hidden = crView !== 'graph'; if (me.v && views.dataset.on !== crView) { views.dataset.on = crView; crSteps(steps, me); }
+    if (me.was) { steps.hidden = graph.hidden = true; for (const b of views.children) if (b.dataset.view) b.setAttribute('aria-pressed', 'false'); return; }
     if (crView === 'graph') erGraph(graph, rid, graphHooks);
   };
-  me.why = why; me.whyAt = status; flow.append(status, why, views, steps, graph);
+  me.why = why; me.whyAt = status; flow.append(status, why, vers, views, steps, graph, was);
   // What a press in Workflow did, and what one in its failure did.
   const psaid = el('span', 'cr-said'), wsaid = el('span', 'cr-said');
   for (const x of [psaid, wsaid]) { x.setAttribute('role', 'status'); x.dataset.part = 'run-status-said'; }
@@ -543,7 +582,7 @@ function crRun(rid, hooks){
     if (dk !== dvKey) { dvKey = dk; erFilesRead(me).then(got => { if (got && !me.stopped) { me.dv = got; me.drawFiles(); } }); }
     if (key + lk !== liveKey) {
       liveKey = key + lk;
-      crStatus(status, v, me.act, {said: psaid, again: me.again}); crSteps(steps, me);
+      crStatus(status, v, me.act, {said: psaid, again: me.again}); crVersions(vers, me); crSteps(steps, me);
       wsRunRead(me); if (hooks.changed) hooks.changed(me);
     }
     const soon = going() || v.busy || (v.connect || []).length;
