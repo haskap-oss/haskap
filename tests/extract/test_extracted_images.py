@@ -1,4 +1,4 @@
-# tests/extract/test_images.py
+# tests/extract/test_extracted_images.py
 # Purpose: Images made ready for a model as the pinned Codex does (harness.extract.images): the
 #   sizes its limits give, a small image kept byte for byte and a large one scaled, what is no
 #   whole image refused, the same through the program an agent's jail runs, the image sent whole

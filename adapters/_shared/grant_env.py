@@ -58,6 +58,9 @@ GUARDS: dict[str, tuple[str, str]] = {
     "opencode": ("confined-shell", ("Haskap's plugin starts every shell as Haskap's confined "
                  "shell, without HASKAP_GRANT")),
     "goose": ("confined-shell", "GOOSE_SHELL is Haskap's tool shell"),
+    "jcode": ("confined-shell", ("the bash and git on its PATH, which run every command it starts, are "
+              "Haskap's confined shell, without HASKAP_JCODE_GRANT; its MCP servers start with the "
+              "grant's variable emptied")),
     "pi": ("confined-shell", ("Haskap's extension runs every command (its bash tool's and its "
            "terminal's) in Haskap's confined shell, without HASKAP_GRANT")),
     "gemini-cli": ("confined-shell", ("the bash on its PATH, which runs every command and hook "

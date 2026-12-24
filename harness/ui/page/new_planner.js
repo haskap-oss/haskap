@@ -119,7 +119,7 @@ const NEWPLAN_CSS = `
 .np-ask > .np-ask-words{font-weight:600}
 .np-ask > .dim{font-size:12.5px}
 /* Haskap's suggestion of a chat of its own for another goal, and what came along to one. */
-.np-new-chat{flex-direction:column;text-align:center;padding:12px;border:1px solid var(--line);border-radius:var(--r,10px)}
+.np-new-chat{flex-direction:column;text-align:center;padding:12px;border:1px solid var(--line);border-radius:var(--r-card)}
 .np-new-chat .np-carried{width:100%}
 .np-new-chat-row{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
 .np-carried > summary{cursor:pointer;font-size:12.5px;color:var(--dim)}
