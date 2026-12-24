@@ -121,7 +121,7 @@ commits the change and freezes it into a repository Haskap owns, then checks
 that frozen commit (`harness/host/checks.py`): the test suite on its files, the
 revert-and-rerun check that its tests fail without the change, the tests the
 task names as failing before and passing after, a secret scan, the dependency
-check, denylisted paths, protected paths, size limits, reviewer coverage and
+check ([what it looks up](../guides/workflows.md#packages-a-change-adds)), denylisted paths, protected paths, size limits, reviewer coverage and
 consensus. Apart from the reviews below, the checks ask no model. The gate that decides
 (`harness/checks/gate.py`) is plain code that imports no model SDK or HTTP
 client (`tests/review_gate/test_gate_is_deterministic.py`). Every decision path

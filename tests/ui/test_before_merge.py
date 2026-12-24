@@ -133,7 +133,7 @@ def test_it_runs_once_the_pull_request_is_green_and_the_merge_waits(tmp_path, mo
     assert r.status["status"] == "waiting", r.status
     task = r.wf["nodes"][0]["task"]
     assert "stay so" in task and "\n- app.py" in task and "Crate: rust" in task, task
-    assert "tests/ folder" in task and "Cargo.lock" in task, "it is told what the checks refuse"
+    assert "tests/ folder" in task and "Cargo.lock" in task and "known vulnerability" in task, "it is told what the checks refuse"
     f = _view(g, r.run_id)["finish"]
     assert f["stage"] == "done" and f["open_pr"] is True, f
     assert f["fixes"] == {"number": 1, "kind": "before", "name": "Rust and audit", "who": "",

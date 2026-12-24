@@ -130,8 +130,8 @@ each project.
 * **What it makes is checked** as any change is. Its tests go in test files of their
   own (for Rust, the crate's `tests/` folder), and dependency lockfiles such as
   `Cargo.lock` stay out; Haskap tells each step so. Haskap runs the project's own test
-  command. The tests of what was made are run by the step that made them. A round that
-  adds or changes a dependency does not pass, since a run has no check of new packages.
+  command. The tests of what was made are run by the step that made them. A package it adds
+  or updates is [looked up first](#packages-a-change-adds).
 * **The merge waits.** Haskap's **Merge**, and a standing "merge it when it's green",
   wait until the workflow finished on the newest commit. When it fails or cannot
   start, the card says why, with **Run it again** and **Skip it this time**. The merge
@@ -437,6 +437,23 @@ no code ends with **Look at what it made**.
 | Low, Medium, High | asks | kept if checks pass | kept |
 | Very high (posts, pays or cannot be undone) | asks | asks | asks |
 | Pushing to GitHub | asks | asks | asks |
+
+### Packages a change adds
+
+When a change adds or updates a package in one of its dependency files, Haskap looks that package
+up before you are asked to approve the change. No model is asked.
+
+| What it finds | The change |
+| --- | --- |
+| The public registry has it, and no known problem | passes, with what was looked up |
+| The registry has no such package or release, or withdrew it | fails: the name may be made up |
+| Known malware, or a known vulnerability above low or not rated | fails, naming the release that fixes it where there is one |
+| The package first appeared less than 14 days ago | fails: too new for others to have looked at it |
+| It comes from Git, a web address or a registry of your own, or a registry did not answer | is held: Haskap could not tell |
+
+It covers Python, JavaScript, Rust, Go, Ruby and Gradle projects, with PyPI, npm, crates.io, the
+Go module proxy, RubyGems, Maven Central and [OSV](https://osv.dev). It looks at the packages the
+change names, not at the ones those bring with them. A `pom.xml` is held.
 
 ## Publishing
 

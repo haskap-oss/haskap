@@ -1,7 +1,7 @@
 # harness/checks/candidate.py
 # Purpose: The deterministic checks of a candidate code change, shared by the loop engine and
 #   the catalog's host: the automated checks (tests, secrets, efficacy, the dependency view),
-#   the dependency check where no model is asked, and the verdict and consensus events.
+#   the dependency check, and the verdict and consensus events.
 # Used by: harness.checks.dependency_status, harness.host.checks.
 #
 # The tests check of a suite that ran no test, as the task's criteria decide it, is passed in
@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from harness.checks import dependency_status
@@ -181,7 +181,7 @@ TESTS_ONLY = (
 #   as a task's criteria would decide it; a host run's change (harness.host.checks, the one
 #   caller) has no task criteria, so it gives none.
 # Returns: {check: bool} for tests, secrets_scan, efficacy and dependency_scan
-#   (True here; a wired dependency stage decides when manifests change), plus
+#   (True here; dependency_check decides when manifests change), plus
 #   underscore keys with findings and details for the gate.
 def automated_checks(build: BuildResult, gate: GateConfig,
                      changes: Sequence[RequirementChange] = (), *,
@@ -206,8 +206,8 @@ def automated_checks(build: BuildResult, gate: GateConfig,
             build.test_results.passed and not build.test_results.collected_nothing),
         "secrets_scan": not secrets,
         "efficacy": efficacy_ok,
-        # This default holds only when there is nothing to assess. Manifest
-        # changes require approval from a wired dependency-check stage.
+        # This default holds only when there is nothing to assess: dependency_check
+        # sets it when a manifest changed.
         "dependency_scan": True,
         "_secret_findings": secrets,  # type: ignore[dict-item]
         "_dependency_changes": deps,  # type: ignore[dict-item]
@@ -298,45 +298,29 @@ def _consensus_event(ticket: Ticket, round_no: int, build: BuildResult,
     )
 
 
-# Runs the dependency check of a candidate where no model is asked, as the loop engine's judge
-# does it: the change's dependency files cannot be read or contradict each other (Haskap's own
-# answer, dependency_status.of_problems); no dependency manifest changed (the stage is
-# skipped); or a manifest changed and no dependency-check stage is wired (wired False:
-# incomplete, never a refusal).
+# Runs the dependency check of a candidate: no dependency manifest changed (the stage is skipped); the
+# change's dependency files cannot be read or contradict each other (Haskap's own answer,
+# dependency_status.of_problems); else what ``assess`` answers for the changes
+# (harness.checks.packages.assess, given them and a reader of the candidate's files).
 # Inputs: checks is automated_checks' result, whose dependency_scan entry is set here; audit
 #   has record(event); ticket has id.
-# Returns: (settled, changes): settled True when one of those decided it and it was recorded;
-#   False with the changes for the wired stage to judge.
-# Side effects: a dependency_check or stage_skipped event on audit.
+# Side effects: a dependency_check or stage_skipped event on audit; whatever assess does.
 def dependency_check(build, ticket, checks: dict, audit, round_no: int, *,
-                     wired: bool) -> tuple[bool, list]:
-    from harness.checks.deps import dependency_view, reader_of
-
-    view = dependency_view(build.gate_diff.patch, reader_of(build))
+                     assess: Callable[..., DependencyAssessment]) -> None:
+    read = deps_reader_of(build)
+    view = dependency_view(build.gate_diff.patch, read)
     changes = list(view.changes)
-    if view.problems:
-        # Its dependency files cannot be read or contradict each other:
-        # Haskap's own answer, as the build workflow's gate gives it.
-        answer = dependency_status.of_problems(view.problems)
-        checks["dependency_scan"], checks.setdefault("_details", {})["dependency_scan"] = \
-            dependency_status.gate_entry(answer)
-        audit.record(events.DependencyCheck(
-            ticket_id=ticket.id, round=round_no, branch=build.branch,
-            changes=[d.name for d in changes], approved=False, candidate_id=build.candidate_id,
-            specs=_dependency_specs(changes), risk="", findings=list(answer.findings),
-            unknown_packages=list(answer.unknown_packages), notes=[], outcome=answer.outcome))
-        return True, changes
-    if not changes:
+    if not changes and not view.problems:
         audit.record(events.StageSkipped(ticket_id=ticket.id, round=round_no, stage="dependency_check",
                                          role=Role.DEPENDENCY_CHECK,
                                          condition="no dependency manifest changed in the candidate"))
-        return True, changes
-    if not wired:
-        # Not checked: incomplete, as the build workflow's gate says it.
-        checks["dependency_scan"], checks.setdefault("_details", {})["dependency_scan"] = \
-            dependency_status.gate_entry(None, wired=False)
-        audit.record(events.StageSkipped(ticket_id=ticket.id, round=round_no, stage="dependency_check",
-                                         role=Role.DEPENDENCY_CHECK,
-                                         condition="no dependency-check stage was wired"))
-        return True, changes
-    return False, changes
+        return
+    answer = dependency_status.of_problems(view.problems) if view.problems else assess(changes, read)
+    checks["dependency_scan"], checks.setdefault("_details", {})["dependency_scan"] = \
+        dependency_status.gate_entry(answer)
+    audit.record(events.DependencyCheck(
+        ticket_id=ticket.id, round=round_no, branch=build.branch,
+        changes=[d.name for d in changes], approved=answer.approved, candidate_id=build.candidate_id,
+        specs=_dependency_specs(changes), risk=answer.risk, findings=list(answer.findings),
+        unknown_packages=list(answer.unknown_packages), notes=list(answer.notes),
+        outcome=answer.outcome))

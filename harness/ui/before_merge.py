@@ -192,7 +192,8 @@ def _goal(n: int, title: str, files: list[str], again: bool) -> str:
         "step finds in it, and say so.\n\nHaskap checks what you make before the person sees it, "
         "and turns it down unless its tests are in test files of their own (for Rust, in the "
         "crate's tests/ folder, not inside its source files) and it adds no dependency lockfile "
-        "(Cargo.lock, uv.lock and such): have .gitignore leave those out.")
+        "(Cargo.lock, uv.lock and such): have .gitignore leave those out. A package it adds must be "
+        "a public one from its registry, in a release with no known vulnerability.")
     if files:
         more = len(files) - MAX_FILES
         said += ("\n\nThis workflow already ran on an earlier version of the pull request, and "

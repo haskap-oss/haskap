@@ -660,3 +660,17 @@ def test_a_5x_peer_suffixed_package_is_named_without_its_peers(tmp_path, with_fi
                           {"pnpm-lock.yaml": after})
     view = deps.dependency_view(patch, read if with_file else None)
     assert sorted(set(_rows(view))) == [("+", "react-dom", "18.3.1"), ("-", "react-dom", "18.2.0")]
+
+
+# Checks that a requirement given by an address, an editable install and a gem from Git are changes that
+# say where they come from.
+def test_a_package_given_by_an_address_is_a_change_that_says_so(tmp_path):
+    patch, read = _change(tmp_path, {"requirements.txt": "", "Gemfile": ""}, {
+        "requirements.txt": ("flask @ https://example.org/flask.whl\ngit+https://example.org/x.git\n"
+                             "-e ../y\nhttpx ; python_version > '3.8'\n"),
+        "Gemfile": "gem 'rake', git: 'https://example.org/rake.git'\ngem 'thor', '~> 1.0'\n"})
+    rows = _rows(deps.dependency_view(patch, read))
+    assert ("+", "flask", "@ https://example.org/flask.whl") in rows
+    assert ("+", "x.git", "@ git+https://example.org/x.git") in rows and ("+", "y", "@ ../y") in rows
+    assert "httpx" in {n for _m, n, _s in rows} and ("+", "thor", "~> 1.0") in rows
+    assert ("+", "rake", "git: 'https://example.org/rake.git'") in rows

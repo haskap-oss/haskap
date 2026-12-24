@@ -1,9 +1,8 @@
 # harness/checks/deps.py
 # Purpose: Extracts which dependencies a unified diff adds or removes, and the dependency files it leaves unreadable or contradictory.
 # Used by: harness.checks.candidate.
-# Whether a dependency is unmaintained, a typosquat or vulnerable is the dependency-check
-# agent's judgement; which dependencies changed is not, so it is decided here in code and a
-# builder cannot hide a new dependency by not mentioning it. Most manifests and lockfiles
+# Whether a dependency exists or is vulnerable is looked up by harness.checks.packages; which
+# dependencies changed is decided here, so a builder cannot hide a new one by not mentioning it. Most manifests and lockfiles
 # are read line by line from the diff. pyproject.toml, Cargo.toml, pnpm-lock.yaml and
 # pnpm-workspace.yaml are read by their structure (harness.runtime.dep_files): both versions
 # are parsed and compared, so the project's own version is never a package; what cannot be
@@ -21,7 +20,10 @@ _MANIFESTS = (
 )
 
 _PY_REQ = re.compile(r"^\s*['\"]?([A-Za-z0-9][A-Za-z0-9._-]{0,64})\s*(\[[^\]]*\])?\s*"
-                     r"([<>=!~^].*)?['\"]?,?\s*$")
+                     r"([<>=!~^@;].*)?['\"]?,?\s*$")
+# A line of a requirements file that installs from an address or a folder, not by a name.
+_PY_FROM = re.compile(r"^(?:-e\s+|--editable[\s=]+)?((?:git|hg|svn|bzr)\+\S+|https?://\S+|file:\S+)"
+                      r"|^(?:-e\s+|--editable[\s=]+)(\S+)")
 _JS_DEP = re.compile(r'^\s*"([^"]+)"\s*:\s*"([^"]+)"\s*,?\s*$')
 
 
@@ -47,6 +49,8 @@ _JS_SECTIONS = frozenset({"dependencies", "devDependencies", "peerDependencies",
                           "optionalDependencies", "overrides", "resolutions"})
 _JS_OPEN = re.compile(r'^(\s*)"([^"]+)"\s*:\s*\{\s*$')
 _GO_REQ = re.compile(r"^(?:require\s+)?([A-Za-z0-9][^\s()]*/\S+)\s+(v\d\S*)(?:\s*//.*)?$")
+# What a Gemfile's line says of a gem that is not RubyGems' own.
+_GEM_FROM = re.compile(r"""(?::?(?:git|github|gist|bitbucket|path|source)\s*(?::|=>)|git_source).*$""")
 _GEM = re.compile(r"""^gem\s+['"]([^'"]+)['"](?:\s*,\s*['"]([^'"]+)['"])?""")
 _GRADLE = re.compile(r"""^\w+\s*\(?\s*['"]([^'":\s]+:[^'":\s]+)(?::([^'"\s]+))?['"]""")
 _POM_NAME = re.compile(r"<artifactId>\s*([^<\s]+)\s*</artifactId>")
@@ -67,9 +71,9 @@ _LOCK_LINE = (re.compile(r"^(\S+) (v[^\s/]+)(?:/go\.mod)? h1:\S+$"),            
 
 
 # Returns: A changed manifest line as a DependencyChange, by the file's format (package.json,
-#   go.mod, Gemfile, build.gradle, pom.xml with `near` as its nearest artifactId, quoted
-#   setup.py requirements, requirement lines of .txt/.toml/.cfg/Pipfile); None when the line
-#   declares no dependency.
+#   go.mod, Gemfile (with where a gem comes from when that is not RubyGems), build.gradle, pom.xml
+#   with `near` as its nearest artifactId, quoted setup.py requirements, requirement lines and
+#   addresses of .txt/.toml/.cfg/Pipfile); None when the line declares no dependency.
 def _manifest_change(current: str, body: str, added: bool, near: str) -> DependencyChange | None:
     leaf = current.rsplit("/", 1)[-1]
     if current.endswith("package.json"):
@@ -80,7 +84,9 @@ def _manifest_change(current: str, body: str, added: bool, near: str) -> Depende
         return DependencyChange(current, go.group(1), go.group(2), added) if go else None
     if leaf == "Gemfile":
         gem = _GEM.match(body)
-        return DependencyChange(current, gem.group(1), gem.group(2) or "", added) if gem else None
+        where = _GEM_FROM.search(body)
+        return DependencyChange(current, gem.group(1), where.group(0) if where else gem.group(2) or "",
+                                added) if gem else None
     if leaf == "build.gradle":
         g = _GRADLE.match(body)
         return DependencyChange(current, g.group(1), g.group(2) or "", added) if g else None
@@ -90,6 +96,9 @@ def _manifest_change(current: str, body: str, added: bool, near: str) -> Depende
     if leaf == "setup.py" and not body.startswith(("'", '"')):
         return None                      # only a quoted requirement is one
     if current.endswith((".txt", ".toml", ".cfg", "Pipfile", "setup.py")):
+        if leaf.endswith(".txt") and (at := _PY_FROM.match(body)):
+            where = at.group(1) or at.group(2)
+            return DependencyChange(current, where.rsplit("/", 1)[-1], f"@ {where}", added)
         py = _PY_REQ.match(body)
         if py and py.group(1) and not body.startswith("["):
             return DependencyChange(current, py.group(1),

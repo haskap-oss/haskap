@@ -5,7 +5,7 @@
 #   committed and frozen, its tests run for real in the sandbox, the named fail-to-pass test
 #   fails on the base and passes on the change, the reviewer of another family is a
 #   host-agent turn (with none named, a connected plan of another family), and the gate
-#   decides; a protected path, a secret or a blocking review each fail it with why; with no
+#   decides; a protected path, a secret, a refused package or a blocking review each fail it with why; with no
 #   model of another family at all it is marked not reviewed and only the person can
 #   approve it; an approval puts the checked commit
 #   on a branch of the person's repository (its working tree untouched), and never a change
@@ -23,6 +23,8 @@ import subprocess
 
 import pytest
 
+from harness.checks import packages
+from harness.checks.candidate import DependencyAssessment
 from harness.host import apply, checks, graph, runs
 from harness.host import workflow as hw
 from harness.record import events
@@ -129,6 +131,31 @@ def test_a_failed_check_fails_the_check_with_why(tmp_path, monkeypatch, change, 
     assert status["outcome"] == "external_blocker", status
     res = w.host(_wf(check=check), **settings).results()["check"]
     assert res["outcome"] == "failed" and why in res["detail"], res["detail"]
+
+
+# Checks that a package a change adds is looked up: a good one passes the check, one that is refused or
+# could not be looked up fails it with why, and the record holds what was found.
+@pytest.mark.parametrize(("answer", "passes", "value"), [
+    (DependencyAssessment(True, "none", (), (), ("looked up: flask 3.1.0 (PyPI)",)), True, "passed"),
+    (DependencyAssessment(False, "high", ("flask: PyPI has no such package",), (), ()), False, "failed"),
+    (DependencyAssessment(False, "", (), ("flask: pypi.org did not answer",), (), incomplete=True), False,
+     "incomplete")])
+def test_a_package_a_change_adds_is_looked_up(tmp_path, monkeypatch, answer, passes, value):
+    asked = []
+    monkeypatch.setattr(packages, "assess", lambda changes, read: (
+        asked.append(([c.name for c in changes], read("requirements.txt"))), answer)[1])
+    w = World(tmp_path, monkeypatch, git=True)
+    w.script = {"claude-code": lambda _n: act(workspace={"app.py": FIXED, "requirements.txt": "flask\n"})}
+    status = w.host(_wf(), **SETTINGS).start()
+    res = w.host(_wf(), **SETTINGS).results()["check"]
+    assert asked == [(["flask"], "flask\n")]
+    assert (status["status"] == "waiting") is passes, status
+    assert (res["outcome"] == "passed") is passes and res["checks"][
+        "required_check:dependency_scan"].startswith(value), res
+    (said,) = [e for e in w.events() if isinstance(e, events.DependencyCheck)]
+    assert said.outcome == answer.outcome and said.changes == ["flask"]
+    if not passes:
+        assert "flask: " in res["detail"]
 
 
 # A task the plan limits to documentation (its check's documentation) whose change is only

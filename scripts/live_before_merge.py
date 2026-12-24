@@ -3,7 +3,7 @@
 # Purpose: Checks once, live, the saved workflow a project's changes go through before they are merged
 #   (harness.ui.before_merge): a run finishes a tiny Python module and its pull request is opened; once
 #   its checks pass, a saved workflow that translates what changed to Rust starts by itself, the merge
-#   waits for it, what it makes goes to the same pull request once approved, and that is merged. Prints
+#   waits for it, the package it adds is looked up, what it makes goes to the same pull request once approved, and that is merged. Prints
 #   where it stands as it goes; exits 0 only when every check passed.
 # Used by: maintainers, on their own connections:
 #
@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -44,8 +45,9 @@ def slug(title):
 WORK = ("Finish the function in slug.py as its docstring says, with tests of it in test_slug.py (pytest), "
         "and change no other file. Run the tests, then stop.")
 TRANSLATE = ("Translate each Python module the pull request changes to Rust, as a library crate in "
-             "rust/ with no dependencies: one Rust module for each, with unit tests that give the same "
-             "results as the Python. Leave out build output.")
+             "rust/ whose one dependency is the regex crate (regex = \"1\"), which it uses: one Rust module "
+             "for each, with unit tests that give the same results as the Python. Leave out build output. "
+             "When the crate cannot be downloaded where you work, write it all the same.")
 
 
 # Runs git in ``cwd``. Returns: what it printed.
@@ -199,6 +201,10 @@ def check(state, fake, bare: Path, project: Path, ref: str) -> int:
     print("   Merge says:", out.get("error"), flush=True)
     round_id = before["run_id"]
     wait_for_decision(state, round_id)
+    said = next((e["notes"] for e in map(json.loads, (host_runs.run_dir(state, round_id) / "audit.jsonl")
+                 .read_text(encoding="utf-8").splitlines()) if e.get("event") == "dependency_check"), [])
+    print("the package check:", *said, flush=True)
+    ok["the package it adds was looked up"] = any("regex 1." in n for n in said)
     new = approve(state, bare, round_id)
     changed = git(bare, "diff", "--name-status", head, new).splitlines()
     print("it made:", *changed, sep="\n   ")

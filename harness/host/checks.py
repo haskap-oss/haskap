@@ -7,7 +7,8 @@
 #   (harness.checks.efficacy) and the tests the task names as fail-to-pass (failing on the
 #   run's base, passing on the change) show what the change does; the secrets scan, the tests
 #   check and the dependency view are harness.checks.candidate.automated_checks and
-#   dependency_check (no model is asked); independent reviews come from models of a family
+#   dependency_check, which looks up the packages a change adds (harness.checks.packages; no
+#   model is asked); independent reviews come from models of a family
 #   other than the change's authors (each one turn of a host agent, run by the caller, its
 #   verdict joined by gate.resolve_consensus); and the final decision is
 #   harness.checks.gate.evaluate with the protected paths and the denylist.
@@ -267,7 +268,7 @@ def _reviewer_refusal(model: str) -> str:
 #   the header.
 def run_checks(run, node, visit: int, results: dict,
                review: Callable[[str, str, str, dict], tuple[dict | None, str]]) -> dict:
-    from harness.checks import candidate, gate
+    from harness.checks import candidate, gate, packages
     from harness.checks import efficacy as eff_mod
     from harness.host import graph
     from harness.models import BuildResult, ReviewVerdict, Role, SuiteResults
@@ -317,7 +318,7 @@ def run_checks(run, node, visit: int, results: dict,
     checks = candidate.automated_checks(build, gate_cfg, ())
     ticket = SimpleNamespace(id=run.run_id)
     audit = SimpleNamespace(record=run.record, dir=Path(run.run_dir))
-    candidate.dependency_check(build, ticket, checks, audit, visit, wired=False)
+    candidate.dependency_check(build, ticket, checks, audit, visit, assess=packages.assess)
     required: dict[str, tuple[bool | None, str]] = {}
     ids = list(node.fail_to_pass) + [t for t in run.fail_to_pass if t not in node.fail_to_pass]
     f2p: dict = {}
