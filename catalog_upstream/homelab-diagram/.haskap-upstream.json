@@ -1,0 +1,16 @@
+{
+  "repo": "https://github.com/Goblinmine/homelab-diagram",
+  "commit": "7cff34280dcec48893fc56ae14effa7050994938",
+  "tag": "v0.6.1",
+  "licence": "MIT",
+  "imported": "2026-12-24",
+  "tree_sha256": "12c137d3140265002c4b18fe56d8204c2b405927d43e2540457b06098a1c492c",
+  "paths": [
+    "CLAUDE.md",
+    "LICENSE",
+    "README.md",
+    "docs/usage.md",
+    "examples",
+    "schema"
+  ]
+}

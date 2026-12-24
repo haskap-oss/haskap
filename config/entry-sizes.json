@@ -423,6 +423,15 @@
    "pin": "caafe5389ae5-23281a1c8ece",
    "source": 125779968
   },
+  "homelab-diagram": {
+   "basis": "measured",
+   "bytes": 364855296,
+   "images": 0,
+   "install": 364560384,
+   "measured": "2026-12-24",
+   "pin": "7cff34280dce-b9505bd14000",
+   "source": 294912
+  },
   "hyperframes": {
    "basis": "measured",
    "bytes": 1257877504,
@@ -1045,5 +1054,5 @@
  "format": 1,
  "measured": "2026-11-27",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 175663026176
+ "total_bytes": 176027881472
 }

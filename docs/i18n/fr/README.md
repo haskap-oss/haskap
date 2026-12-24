@@ -59,7 +59,7 @@ conversation.
   créés vous-même. Rien ne démarre tant que vous ne l'avez pas dit
   ([Agents](../../guides/agents.md)).
 - **Un plan construit à partir du catalogue.** Décrivez ce que vous voulez. Haskap demande ce dont
-  il a besoin et propose un workflow à partir de 113 entrées du catalogue : agents de code (Claude
+  il a besoin et propose un workflow à partir de 114 entrées du catalogue : agents de code (Claude
   Code, Codex, OpenHands, Aider et d'autres), scanners de sécurité (Trivy, Gitleaks, OSV-Scanner,
   Opengrep), outils de recherche, de documentation et de médias, et packs de skills. Chacune est
   épinglée à une version et exécutée exactement comme ses auteurs l'ont conçue ([Entrées du

@@ -1204,6 +1204,14 @@ LangSmith tracing is never turned on.
   in its package) and Playwright's Chrome Headless Shell 156.0.8078.4 (see Chrome Headless Shell
   below); what its scripts fetch with uv (PyYAML, MIT; pytest, MIT) and npm comes from PyPI and
   the npm registry as they run, each under its own licence.
+* **Homelab Diagram** v0.6.1 (homelab-diagram; https://github.com/Goblinmine/homelab-diagram,
+  commit 7cff34280dcec48893fc56ae14effa7050994938; part: its instructions for an AI, README, manual,
+  file schemas, examples and LICENSE): MIT, Copyright (c) 2026 Goblinmine. Kept unmodified in
+  catalog_upstream/homelab-diagram. With it are installed, each by sha256 and not redistributed:
+  its own published build (its GitHub release; with .NET 11, MIT, and the Fira fonts, SIL
+  OFL-1.1), Chrome Headless Shell 156.0.8078.4 (Chrome for Testing, run unmodified) and
+  websockets 17.4 (BSD-3-Clause, from PyPI). The logos it draws are fetched by its editor, when a
+  diagram uses them, from the dashboard-icons collection (Apache-2.0).
 * **Rust Anything** v6.4.0 (rust-anything; https://github.com/erkamyaman/rust-anything, commit
   fd46a0fc8378563295dc6b7ce59103c4155fb5c5; part: its skill, docs, plugin files, README and
   LICENSE-MIT): MIT, Copyright (c) Erkam Yaman. Kept unmodified in catalog_upstream/rust-anything.

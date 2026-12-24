@@ -1,0 +1,8 @@
+# adapters/homelab_diagram_adapter/requirements.in
+# Purpose: What shim/serve.py runs on, compiled into requirements.lock:
+#   uv pip compile --python-version 3.12 --universal --only-binary :all: --generate-hashes
+#     --no-header --exclude-newer 2026-12-10 requirements.in -o requirements.lock
+#   The newest release on PyPI two weeks before it was pinned; wheels only (nothing is built).
+# Used by: maintainers, when the pin moves.
+# The headless editor's DevTools Protocol, over a WebSocket.
+websockets

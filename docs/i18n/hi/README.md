@@ -55,7 +55,7 @@ project को सौंपता है जो ठीक उसी step के 
   @mention कीजिए: Critic, **Red team**, **Assumption auditor**, **Novelty analyst** और Reviewer,
   या वे एजेंट जो आपने ख़ुद बनाए हैं। जब तक आप न कहें, कुछ भी शुरू नहीं होता
   ([एजेंट](../../guides/agents.md))।
-- **Catalog से बना plan।** बताइए कि आपको क्या चाहिए। Haskap जो जानना ज़रूरी है वह पूछता है और 113
+- **Catalog से बना plan।** बताइए कि आपको क्या चाहिए। Haskap जो जानना ज़रूरी है वह पूछता है और 114
   catalog entries में से एक workflow प्रस्तावित करता है: coding एजेंट (OpenCode, Codex,
   OpenHands, Aider और भी), security scanners (Trivy, Gitleaks, OSV-Scanner, Opengrep), research,
   documentation और media tools, और skill packs। हर एक किसी version पर pinned है और ठीक वैसे ही चलता

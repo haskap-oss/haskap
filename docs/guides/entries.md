@@ -5,7 +5,7 @@ an adapter written and tested ahead of time. The project does the work; Haskap g
 same controls as every other entry: a sandbox, your connections and limits, a check before
 every command, checks on what it produced, your approval, and credit to the project.
 
-`harness entries list` lists the 113 catalog entries in `adapters/index.yaml`; every
+`harness entries list` lists the 114 catalog entries in `adapters/index.yaml`; every
 adapter folder is one of them, or a vendor program one needs (`tests/entries/
 test_manifest_and_registry.py` checks no other is kept). The catalog puts each one on the shelf
 (and group) its manifest names; within a group the cards are ordered by their GitHub stars, most first
@@ -80,6 +80,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract 5.5.0 (English by default, 16 more languages installed, every other Tesseract language fetched on request) or RapidOCR, and the text on its own; no model service, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0; its helper programs unpaper GPL-2.0, pngquant GPL-3.0, Ghostscript AGPL-3.0, run unmodified) | Yes (Linux x86-64) |
 | [Pandoc](https://github.com/jgm/pandoc) 3.14 | Convert my documents to Word, PDF, web, slides or e-book: any format it reads to any it writes (.docx, .html, .epub, pptx, odt, LaTeX, beamer, reveal.js, Typst...), or a PDF through LaTeX (pdflatex, xelatex, lualatex or latexmk: TinyTeX, pinned for Linux, macOS and Windows) or Typst; its pictures, citations, templates and filters; no model | GPL-2.0-or-later, run unmodified | Yes |
 | [Excalidraw](https://github.com/excalidraw/cli) d1e716f (Excalidraw CLI 0.3.0, skill pack) | Draw an editable diagram: written as Mermaid, turned into an editable .excalidraw scene by Excalidraw's own CLI and rendered as SVG and PNG, offline | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
+| [Homelab Diagram](https://github.com/Goblinmine/homelab-diagram) v0.6.1 (skill pack, part) | Draw a map of my home network: its own MCP server's 18 tools on its editor, open in a headless browser in the sandbox, with five more that open, save and export its files; it asks for what your notes or device list leave out, checks the result for clashing addresses and broken links, and delivers a project file you can go on editing, a picture with your private details replaced, and a device list | MIT (Chrome Headless Shell run unmodified) | Yes |
 | [MLT](https://github.com/mltframework/mlt) v7.42.0 (skill pack) | Edit my footage on a timeline: the edit written as an MLT XML project (tracks, cuts, transitions, filters, titles, audio mixing) and rendered to MP4 by MLT's `melt` on the MLT project's own image (by digest), offline | LGPL-2.1 (its image: FFmpeg, frei0r, Rubber Band and its audio plugins GPL, Qt 6 LGPL-3.0, run unmodified; on Linux arm64 an image Haskap assembles from Debian's own packages of the same release, each under its Debian licence) | Yes (Linux x86-64 and arm64) |
 | [Penpot](https://github.com/penpot/penpot) 2.19.2 (skill pack) | Design a screen, post or flyer: each design built on a board in a real Penpot of its own, through Penpot's own MCP server, then every board exported by Penpot as PNG, SVG and PDF, with a .penpot file to keep editing; Penpot runs from its official images (by digest) on a private network for the run, offline | MPL-2.0, run unmodified (its images: PostgreSQL License, Valkey BSD-3-Clause, Node, nginx, OpenJDK and Chromium under their own free licences) | Yes (Linux x86-64 and arm64) |
 | [Motion Canvas](https://github.com/motion-canvas/motion-canvas) v3.17.2 (skill pack) | Animate a video in code: the animation written as a Motion Canvas project in TypeScript (shapes, text, code, LaTeX, media, tweens) and rendered to MP4 by Motion Canvas's own editor in the pinned Chrome | MIT (its FFmpeg build GPL-3.0; Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
@@ -646,7 +647,7 @@ sizes, and an image's size is known only once it is pulled). Every entry is meas
 ships, so every card says a size, installed or not (`tests/entries/test_install_queue.py`
 checks it). An entry whose appliance runs on a machine's own Docker (ARTEX) has a second figure,
 what its images take there, said beside its own ("about 23 MB · about 9.5 GB on its machine")
-and never counted in this computer's space. On 24 December 2026, all 114 (the 113 entries and
+and never counted in this computer's space. On 24 December 2026, all 115 (the 114 entries and
 the Android SDK) had been measured (about 176 GB in all). Run the script again after a pin
 changes, then `scripts/install_sizes.py`.
 
@@ -1475,7 +1476,7 @@ repository, unmodified at a pinned commit.
   (`pull-request.md` in a step's outputs: its first heading the title, the rest the body), which
   Haskap opens the pull request with (`harness/host/publish.py`).
 
-godogen, Blender MCP, Godot AI, text-to-cad, ppt-master, claude-seo and Excalidraw work
+godogen, Blender MCP, Godot AI, text-to-cad, ppt-master, claude-seo, Excalidraw and Homelab Diagram work
 this way, on Claude Code or Codex.
 
 **godogen's targets.** Besides Godot with GDScript (`make-game`, exported for the web), each
@@ -1758,6 +1759,23 @@ and renders it as SVG and PNG in the pinned Chrome Headless Shell. Its Excalidra
 (sharing, its API) work once you connect your Excalidraw+ key in its Setup; its update notice is
 off. Its renders use Excalidraw's own fonts, Chinese, Japanese and Korean included, from a
 pinned copy in its installation, with nothing fetched.
+
+**Homelab Diagram** gives its host the project's own MCP server on its own editor. The project
+means that server for a tab you have open; here Haskap's wrapper
+(`adapters/homelab_diagram_adapter/shim/serve.py`) starts the pinned server in the sandbox, opens
+the editor in the pinned Chrome Headless Shell, and passes the project's tools on unchanged. What
+the editor keeps at its buttons (opening and saving a project, exporting the picture and the list,
+importing a device list) are five more tools that press them.
+
+* **It asks you:** the project's own interview, a few questions at a time through the run's page,
+  after it has read the task and the files you gave. It cannot scan your network or sign in to a
+  device.
+* **What you get:** `network.homelab.json`, with every detail, opens in the project's editor (its
+  download, or its online version) to go on editing; `network.png` and `network.svg` have your
+  domain, Wi-Fi names and public addresses replaced; `network.csv` lists the devices. A picture
+  with the real names is made only when you ask for it.
+* **It reaches** only cdn.jsdelivr.net and raw.githubusercontent.com, for the logos the editor
+  draws.
 
 **MLT** gives its host programs that run on the project's own image, pinned
 by digest, rather than in the host's sandbox (`pack.container_tools`): `melt` with its

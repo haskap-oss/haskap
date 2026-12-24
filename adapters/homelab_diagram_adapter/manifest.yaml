@@ -1,0 +1,248 @@
+# adapters/homelab_diagram_adapter/manifest.yaml
+# Purpose: Homelab Diagram ("Draw a map of my home network"): Goblinmine/homelab-diagram's
+#   editor and its own MCP server, release v0.6.1, unmodified, given to a host agent (Claude
+#   Code, Codex or OpenCode).
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_homelab_diagram_pack.py.
+#
+# The project is an editor in the browser with a small server beside it, and an MCP server that
+# lets an assistant read and change the diagram in an open tab. shim/serve.py starts that server
+# on the run's own loopback, opens its editor in a pinned Chrome Headless Shell and passes its 18
+# MCP tools on as they are, with five more for what the editor keeps at its buttons: opening and
+# saving the project file, exporting the picture and the list of devices, and importing a list.
+# The project's own instructions for an AI (its CLAUDE.md: the interview and the file format), its
+# file schema, its examples and its manual are in the source. Its questions are asked with
+# Haskap's ask_person. The logos it draws come from the dashboard-icons collection at the
+# addresses its editor uses (cdn.jsdelivr.net, then raw.githubusercontent.com); nothing else is
+# reached. The project keeps no account and sends no telemetry.
+schema: 1
+id: homelab-diagram
+name: Homelab Diagram
+summary: >-
+  Draws your home network or homelab: it asks what you have, or reads your notes, and makes a
+  diagram of the devices, cables, Wi-Fi, networks, virtual machines and containers that you can
+  go on editing.
+outcome: Draw a map of my home network
+kind: skill-pack
+shelf: content
+group: diagrams
+upstream:
+  repo: https://github.com/Goblinmine/homelab-diagram
+  commit: 7cff34280dcec48893fc56ae14effa7050994938
+  tag: v0.6.1
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Goblinmine and the Homelab Diagram contributors
+source:
+  path: catalog_upstream/homelab-diagram
+install:
+  method: release
+  # Its own build for each computer, .NET included.
+  release:
+    linux-x64:
+      url: https://github.com/Goblinmine/homelab-diagram/releases/download/v0.6.1/homelab-diagram-v0.6.1-linux-x64.zip
+      sha256: 3044d361c2df416acacec1d0596eb668593b83f350cf9d8fb3f0e4b9ea44e4fc
+      size: 62654575
+      unpack: zip
+      to: homelab-diagram
+      strip: 1
+    linux-arm64:
+      url: https://github.com/Goblinmine/homelab-diagram/releases/download/v0.6.1/homelab-diagram-v0.6.1-linux-arm64.zip
+      sha256: 5aebeb8fd5e6f7707197b4c6e94f050b6a4155d58276da327b3a228df4186c28
+      size: 60011246
+      unpack: zip
+      to: homelab-diagram
+      strip: 1
+    darwin-x64:
+      url: https://github.com/Goblinmine/homelab-diagram/releases/download/v0.6.1/homelab-diagram-v0.6.1-osx-x64.zip
+      sha256: 9088aef277d7b7ecba03426c352985a84b9aba8077c0123f42b7018aee65f4c1
+      size: 62669800
+      unpack: zip
+      to: homelab-diagram
+      strip: 1
+    darwin-arm64:
+      url: https://github.com/Goblinmine/homelab-diagram/releases/download/v0.6.1/homelab-diagram-v0.6.1-osx-arm64.zip
+      sha256: c7ef984fe44700bd5db90851c9e8da8c646f0d9af626652f909296e7ce5e6c4e
+      size: 59529726
+      unpack: zip
+      to: homelab-diagram
+      strip: 1
+    windows-x64:
+      url: https://github.com/Goblinmine/homelab-diagram/releases/download/v0.6.1/homelab-diagram-v0.6.1-win-x64.zip
+      sha256: 2b82104c4b3a5591f89de721d930a011ef7416a68dab788729b4524430626503
+      size: 63419720
+      unpack: zip
+      to: homelab-diagram
+      strip: 1
+  program: homelab-diagram/HomelabDiagram.Server
+  programs:
+    windows-x64: homelab-diagram/HomelabDiagram.Server.exe
+  # The wrapper's own environment (shim/serve.py): websockets alone.
+  lockfile: requirements.lock
+  python: "3.12"
+  # Its instructions, manual, schema and examples, read where they are.
+  source_use: path
+  extra:
+    linux-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+        sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+        size: 125797539
+        unpack: zip
+        to: browser
+        strip: 1
+    linux-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
+        sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
+        size: 125711061
+        unpack: zip
+        to: browser
+        strip: 1
+    darwin-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
+        sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
+        size: 109130614
+        unpack: zip
+        to: browser
+        strip: 1
+    darwin-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-arm64/chrome-headless-shell-mac-arm64.zip
+        sha256: 94e4337b70cbc5638f0935fbc46b9f242bc7416f657e3fbe924baf348404b53d
+        size: 103778487
+        unpack: zip
+        to: browser
+        strip: 1
+    windows-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
+        sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
+        size: 123826519
+        unpack: zip
+        to: browser
+        strip: 1
+pack:
+  hosts: [claude-code, codex, opencode]
+  skills: []
+  # Its server, the same program on every computer (.exe on Windows).
+  platform_tools:
+    linux-x64: {homelab-diagram: homelab-diagram/HomelabDiagram.Server}
+    linux-arm64: {homelab-diagram: homelab-diagram/HomelabDiagram.Server}
+    darwin-x64: {homelab-diagram: homelab-diagram/HomelabDiagram.Server}
+    darwin-arm64: {homelab-diagram: homelab-diagram/HomelabDiagram.Server}
+    windows-x64: {homelab-diagram: homelab-diagram/HomelabDiagram.Server.exe}
+  mcp:
+    homelab-diagram:
+      command: venv/bin/python
+      args: ["-I", "{adapter}/shim/serve.py", "{install}/homelab-diagram/HomelabDiagram.Server",
+             "{install}/browser/chrome-headless-shell"]
+      tools: [get_overview, find, get_node, list_templates, get_problems, render, add_device,
+              add_devices, add_node, update_node, connect, set_network, move_node, arrange,
+              route_link, remove, apply_commands, undo_last, open_file, save_file, export_image,
+              export_list, import_device_list]
+  brief: brief.md
+entry_points:
+  - id: draw
+    summary: >-
+      Draws the network the task describes, or changes a diagram you have, and gives you the
+      project file, a picture that is safe to share and a list of the devices.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library (their notes, a device list, a diagram they have),
+      # read-only, outside the working copy (harness.record.library_inputs;
+      # harness.entries.run binds them and names each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: project, kind: data, glob: network.homelab.json}
+      - {name: picture, kind: image, glob: network.png}
+      - {name: drawing, kind: image, glob: network.svg}
+      - {name: devices, kind: data, glob: network.csv, required: false}
+      # Nothing hidden in it: only when the task asks for it.
+      - {name: private_picture, kind: image, glob: network-private.png, required: false}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+  # The dashboard-icons collection, at the two addresses the editor fetches a logo from.
+  hosts: [cdn.jsdelivr.net, raw.githubusercontent.com]
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 3072
+# Delivered by its host's adapter, exactly as the host delivers them.
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - "Its host works in Homelab Diagram's editor, in a browser of the run's own in the sandbox;
+      it never looks at your network or signs in to your devices."
+    - "What you tell it about your network (names, addresses, ports) goes to the model you chose.
+      The project file keeps all of it; the shared picture hides your domain, Wi-Fi names and
+      public addresses."
+    - Reaches only cdn.jsdelivr.net and raw.githubusercontent.com, for the logos.
+tests:
+  offline: [tests/entries/test_homelab_diagram_pack.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from the project's instructions for an AI (its CLAUDE.md: interview in rounds of
+# 3 to 6 questions; after each round add what was learned, check get_problems, render at
+# milestones, arrange; then what to check before sharing) and this adapter's brief. One agent, on
+# your host agent.
+graph:
+  rows:
+    - id: learn
+      label: Learn the network
+      steps:
+        - id: ask
+          kind: agent
+          label: Interviewer
+          note: Your coding agent
+          does: >-
+            Reads the notes, device list or diagram you gave, then asks you only for what is
+            missing, a few questions at a time.
+    - id: draw
+      label: Draw it
+      steps:
+        - id: build
+          kind: tool
+          label: Editor
+          note: Its own tools
+          does: >-
+            Adds the networks, devices, what runs on them and the cables between them; the editor
+            places every card and routes every cable.
+    - id: check
+      label: Check it
+      steps:
+        - id: problems
+          kind: check
+          label: Problems
+          note: get_problems
+          does: >-
+            Finds an address used twice, one outside its network, and links to something that is
+            not there.
+        - id: look
+          kind: agent
+          label: Looks at it
+          note: The same agent
+          does: Looks at the picture for gaps, crowded cards and cables that cross a card.
+    - id: deliver
+      label: Deliver
+      steps:
+        - {id: project, kind: tool, label: Project file, note: network.homelab.json, does: Saves the diagram as a file you can open in the editor and change.}
+        - {id: picture, kind: tool, label: Picture to share, note: PNG and SVG, does: "Exports the picture with your domain, Wi-Fi names and public addresses replaced."}
+        - {id: devices, kind: tool, label: Device list, note: network.csv, does: Exports every device with its address and network.}
+  loops:
+    - {id: rounds, rows: [learn, draw, check], label: Until the network is all there}
+  edges:
+    - {from: ask, to: build}
+    - {from: build, to: problems}
+    - {from: problems, to: look}
+    - {from: look, to: ask, back: true, label: "Next questions, or a fix"}
+    - {from: look, to: [project, picture, devices], label: When it is right}

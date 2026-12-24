@@ -57,7 +57,7 @@ konuşmadan çalıştırdığınız tek bir işlem hattında birbirine bağlar.
   ya da kendi yaptığınız ajanlar. Siz söyleyene kadar hiçbir şey başlamaz
   ([Ajanlar](../../guides/agents.md)).
 - **Katalogdan kurulan bir plan.** Ne istediğinizi anlatın. Haskap neye ihtiyacı olduğunu sorar ve
-  113 katalog öğesinden bir iş akışı önerir: kodlama ajanları (OpenCode, Codex, OpenHands, Aider
+  114 katalog öğesinden bir iş akışı önerir: kodlama ajanları (OpenCode, Codex, OpenHands, Aider
   ve daha fazlası), güvenlik tarayıcıları (Trivy, Gitleaks, OSV-Scanner, Opengrep), araştırma,
   belgeleme ve medya araçları ile beceri paketleri. Her biri bir sürüme sabitlenir ve yazarlarının
   yaptığı haliyle çalıştırılır ([Katalog öğeleri](../../guides/entries.md)).

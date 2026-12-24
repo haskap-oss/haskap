@@ -64,6 +64,7 @@ entries:
   # content / diagrams
   - mermaid-cli
   - excalidraw-cli
+  - homelab-diagram
   - d2
   - graphviz
   # content / design-copy

@@ -270,6 +270,12 @@
       "repo": "NousResearch/hermes-agent",
       "stars": 264965
     },
+    "homelab-diagram": {
+      "forge": "github",
+      "read": "2026-12-24",
+      "repo": "Goblinmine/homelab-diagram",
+      "stars": 3757
+    },
     "hyperframes": {
       "forge": "github",
       "read": "2026-11-24",

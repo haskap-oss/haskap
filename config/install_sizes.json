@@ -500,8 +500,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 180239536332,
-   "needs_bytes": 190844797132,
+   "bytes": 180604391628,
+   "needs_bytes": 191209652428,
    "unknown_entries": 0,
    "parts": [
     {
@@ -531,8 +531,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (113)",
-     "bytes": 175663026176
+     "name": "Catalog entries (114)",
+     "bytes": 176027881472
     }
    ],
    "components": [
@@ -785,6 +785,11 @@
     {
      "id": "excalidraw-cli",
      "name": "Excalidraw",
+     "area": "main"
+    },
+    {
+     "id": "homelab-diagram",
+     "name": "Homelab Diagram",
      "area": "main"
     },
     {
