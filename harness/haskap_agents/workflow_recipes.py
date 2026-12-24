@@ -46,6 +46,7 @@ RECIPE_STEP = tools._obj({
     "agent": {**_STR, "description": "An agent extracted from the entry (its id from list_agents)"},
     "uses": {"type": "array", "items": {"type": "integer"},
              "description": "Earlier step numbers whose results it takes"},
+    "route": tools.STEP_ROUTE,
     "check": tools.PLAN_STEP["properties"]["check"]}, ["does"])
 
 RECIPE_SCHEMA = tools._obj({
@@ -148,30 +149,18 @@ def read_one(a: dict) -> tuple[str, bool]:
                       | {"steps": r["steps"] or steps_of(r["workflow"])}, indent=1), False
 
 
-# Returns: The node ids of workflow ``wf`` (as data) in the order they are first reached from
-#   its start; nodes not reached after them.
-def _order(wf: dict) -> list[str]:
-    nodes = {n.get("id"): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
-    edges = [e for e in wf.get("edges") or [] if isinstance(e, dict)]
-    order, seen, queue = [], set(), [wf.get("start")]
-    while queue:
-        nid = queue.pop(0)
-        if nid in seen or nid not in nodes:
-            continue
-        seen.add(nid)
-        order.append(nid)
-        queue += [e.get("to") for e in edges if e.get("from") == nid]
-    return order + [n for n in nodes if n not in seen]
-
-
 # Returns: The steps of workflow ``wf`` as a plan names them (for a workflow saved without its
 #   steps: an imported one): each entry, extracted agent and host agent's turn in the order it is
 #   first reached, with the earlier steps it takes and, for an entry run as a check, its check.
 def steps_of(wf: dict) -> list[dict]:
     nodes = {n.get("id"): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
-    work = [nodes[i] for i in _order(wf)
+    from harness.host import workflow as hw
+    from harness.ui import plan_graph
+
+    work = [nodes[i] for i in hw.in_order(wf)
             if nodes[i].get("type") in ("entry", "extracted", "agent")]
     num = {n["id"]: k for k, n in enumerate(work, 1)}
+    route = {i: r["label"] for r in plan_graph.routes_of(wf) for i in r["nodes"]}
     out = []
     for k, n in enumerate(work, 1):
         took = (n.get("check") or {}).get("of") if n.get("check") else n.get("inputs")
@@ -181,6 +170,8 @@ def steps_of(wf: dict) -> list[dict]:
              "uses": [num[u] for u in took or [] if num.get(u, k) < k]}
         if n.get("title"):
             s["title"] = str(n["title"])
+        if n["id"] in route:
+            s["route"] = route[n["id"]]
         if n["type"] == "agent" and isinstance(n.get("saved_agent"), dict):
             # A turn of one of the person's saved agents, at the version it pins.
             s["saved_agent"] = {k2: n["saved_agent"].get(k2) for k2 in ("id", "version", "name")}
@@ -201,7 +192,8 @@ def plan_steps(steps: list[dict]) -> list[dict]:
     for s in steps:
         row = {"entry": s["entry"], "entry_point": s.get("entry_point") or "",
                "does": s.get("does") or "", "uses": list(s.get("uses") or []),
-               **({"title": s["title"]} if s.get("title") else {})}
+               **({"title": s["title"]} if s.get("title") else {}),
+               **({"route": s["route"]} if s.get("route") else {})}
         if s.get("saved_agent"):
             # One of the person's saved agents, at the version pinned when it was planned.
             row["saved_agent"] = dict(s["saved_agent"])

@@ -2687,5 +2687,21 @@
  "the Antigravity sign-in has ended. Sign in again in Settings, Models": "die Antigravity-Anmeldung ist abgelaufen. Melde dich unter Einstellungen, Modelle erneut an",
  "the installed Antigravity CLI is not the pinned build (its sha256 differs); run ./setup.sh install antigravity": "die installierte Antigravity CLI ist nicht der festgelegte Build (ihr sha256 weicht ab); führe ./setup.sh install antigravity aus",
  "this instance only reaches local stand-ins, and no stand-in Antigravity is set": "diese Instanz erreicht nur lokale Platzhalter, und kein Platzhalter für Antigravity ist gesetzt",
- "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Findet die nächstliegende bereits veröffentlichte Arbeit, sagt genau, was diese Arbeit ihr hinzufügt, und ob das die Messlatte erreicht, auf die sie zielt."
+ "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Findet die nächstliegende bereits veröffentlichte Arbeit, sagt genau, was diese Arbeit ihr hinzufügt, und ob das die Messlatte erreicht, auf die sie zielt.",
+ "{n} route": "{n} Route",
+ "{n} routes": "{n} Routen",
+ "At the same time": "Gleichzeitig",
+ "Routes": "Routen",
+ "Work brought together": "Arbeit zusammengeführt",
+ "One route after another": "Eine Route nach der anderen",
+ "{files} and {n} more": "{files} und {n} weitere",
+ "{name} and another route changed the same places in {files}. Go on with these files as they are now?": "{name} und eine andere Route haben dieselben Stellen in {files} geändert. Mit diesen Dateien so weitermachen, wie sie jetzt sind?",
+ "{route} started on {machine}, beside the other routes.": "{route} hat auf {machine} begonnen, neben den anderen Routen.",
+ "{route} started, beside the other routes.": "{route} hat begonnen, neben den anderen Routen.",
+ "{route} finished.": "{route} ist fertig.",
+ "{route} did not finish: {detail}.": "{route} wurde nicht fertig: {detail}.",
+ "{route} did not finish.": "{route} wurde nicht fertig.",
+ "{route} was brought in: {n} file changed.": "{route} wurde übernommen: {n} Datei geändert.",
+ "{route} was brought in: {n} files changed.": "{route} wurde übernommen: {n} Dateien geändert.",
+ "{route} changed the same places as another route in {files}.": "{route} hat in {files} dieselben Stellen geändert wie eine andere Route."
 }

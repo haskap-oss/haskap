@@ -389,6 +389,14 @@ body.g-full-open{overflow:hidden}
 .g-group .g-gfold:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .g-node.k-group .g-card{fill:var(--accent-soft);stroke:var(--accent);stroke-opacity:.7;stroke-dasharray:none;filter:none}
 .g-node.k-group .g-gopen{fill:var(--accent)}
+/* Routes that run at the same time: a quiet band each; the ones at work in the accent. */
+.g-route .g-band{fill:var(--panel,var(--bg));fill-opacity:.55;stroke:var(--line);stroke-width:1.2}
+.g-route:is(.s-working,.s-running) .g-band{stroke:var(--accent);stroke-width:1.6}
+.g-route:is(.s-failed,.s-waiting) .g-band{stroke:var(--ink);stroke-dasharray:6 4}
+.g-route .g-bname{font-size:12.5px;font-weight:650;fill:var(--ink)}
+.g-route .g-btail{font-size:11.5px;fill:var(--dim)}
+.g-route .g-glyph .g-ring{fill:var(--bg);stroke:var(--dim);stroke-width:1.3}
+.g-route .g-glyph path{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .g-host.g-process:not(.g-full):not(.g-fill) .g-canvas{height:min(calc(100vh - 110px),980px)}
 @media (max-width:640px){.g-host.g-process:not(.g-full):not(.g-fill) .g-canvas{height:calc(100vh - 150px);min-height:420px}}`;
     document.head.appendChild(st);
@@ -402,7 +410,7 @@ body.g-full-open{overflow:hidden}
   const SMALL = {agent: [200, 66], check: [158, 48], human: [158, 48], io: [240, 56], group: [236, 62]};
   let small = false, tight = false;
   // Whether g is a workflow of entries (it has groups).
-  const isProcess = g => !!(g && (g.groups || []).length);
+  const isProcess = g => !!(g && ((g.groups || []).length || (g.routes || []).length));
   // A node's card size [w, h]: by kind (smaller in a workflow of entries), a check or human card
   // with a line a line taller outside one, and an export's widened width (wide) when set.
   const sizeOf = n => { const z0 = (small ? SMALL : SIZE)[n.kind] || (small ? SMALL : SIZE).agent;
@@ -447,7 +455,7 @@ body.g-full-open{overflow:hidden}
   // left to right; steps side by side in one row stand one under the other in
   // their column. A column moves left as far as nothing it holds touches
   // what is already placed.
-  const COLGAP = 60, STACK = 22, SECGAP = 54, SECHEAD = 52, MAXCOL = 4, NEAR = 30, GHEAD = 34, LABELW = 124, BLANE = 12;
+  const COLGAP = 60, STACK = 22, SECGAP = 54, SECHEAD = 52, MAXCOL = 4, NEAR = 30, GHEAD = 34, RHEAD = 30, RFOOT = 12, LABELW = 124, BLANE = 12;
   // The lanes of a section's moves back when one of them carries words: that far apart (a line of
   // words is 16 units tall), so no two moves' words are stacked on each other; LBLROOM more room
   // over the top lane for its words.
@@ -510,6 +518,10 @@ body.g-full-open{overflow:hidden}
     // An open entry of a workflow (grouped): its stages in sections of their own, under its
     // group's header.
     const grpOf = row => (g.rowGroup && g.rowGroup.get(row.id)) || '';
+    // Routes that run at the same time: each one's stages in sections of their own, in a band under
+    // its name (render). A route's band holds the bands of the routes inside it.
+    const rtOf = row => row.route || '';
+    const bandsOf = id => (g.routes || []).filter(r => sections.some(sec => sec.route === id && r.rows.includes(sec.cols[0].row.id))).map(r => r.id);
     // A stage that runs only on a condition right after a single card: under that card, not a
     // column of its own (the graph stays narrow enough to read).
     const into = new Map();
@@ -518,14 +530,15 @@ body.g-full-open{overflow:hidden}
     for (const c of cols) {
       const last = sections[sections.length - 1];
       const prev = last && last.cols[last.cols.length - 1];
-      if (prev && prev.top.length === 1 && last.within === (c.row.within || '') && last.group === grpOf(c.row)
+      if (prev && prev.top.length === 1 && last.within === (c.row.within || '') && last.group === grpOf(c.row) && last.route === rtOf(c.row)
           && c.top.every(n => n.conditional && (into.get(n.id) || []).length && (into.get(n.id) || []).every(f => f === prev.top[0].id))) {
         under.add(c.top[0].id); prev.top.push(...c.top); continue;
       }
-      if (last && last.within === (c.row.within || '') && last.group === grpOf(c.row)
+      if (last && last.within === (c.row.within || '') && last.group === grpOf(c.row) && last.route === rtOf(c.row)
           && (c.row.within || last.cols.length < maxcol)) last.cols.push(c);
-      else sections.push({within: c.row.within || '', group: grpOf(c.row), cols: [c]});
+      else sections.push({within: c.row.within || '', group: grpOf(c.row), route: rtOf(c.row), cols: [c]});
     }
+    for (const sec of sections) sec.bands = sec.route ? bandsOf(sec.route) : [];
     const colOf = new Map(), secs = [];
     // The connectors from one section on to a later one run in the gap
     // below it, 7 units apart (routeEdge), one lane for each card they leave:
@@ -560,6 +573,9 @@ body.g-full-open{overflow:hidden}
     let y = sechead;
     sections.forEach((sec, si) => {
       if (sec.group && (!si || sections[si - 1].group !== sec.group)) y += GHEAD;
+      // Room for the name of each band that starts here.
+      const before = si ? sections[si - 1].bands : [];
+      y += RHEAD * sec.bands.filter(id => !before.includes(id)).length;
       const bl = worded[si] ? WLANE : BLANE;
       if (small) y += bl * backs[si].size + (worded[si] ? LBLROOM : 0);
       else if (backs[si].size) y += bl * Math.max(0, backs[si].size - 1) + (worded[si] ? LBLROOM : 0);
@@ -590,10 +606,12 @@ body.g-full-open{overflow:hidden}
         prevCards = Math.max(...cards.map(r => r.x + r.w + x));
         hgt = Math.max(hgt, cy - STACK - y);
       });
-      secs.push({within: sec.within, group: sec.group, top: y, h: hgt, backs: backs[si].size, cols: sec.cols.map(c => c.row.id),
+      const after = (sections[si + 1] || {}).bands || [];
+      secs.push({within: sec.within, group: sec.group, route: sec.route, bands: sec.bands, top: y, h: hgt, backs: backs[si].size, cols: sec.cols.map(c => c.row.id),
         blane: worded[si] ? WLANE : BLANE, worded: worded[si]});
       y += hgt + secgap + sechead - 20 + (sec.within || (sections[si + 1] || {}).within ? 30 : 0) + 7 * Math.max(0, lanes[si].size - 1)
-        + (sec.group && (sections[si + 1] || {}).group !== sec.group ? 18 : 0);
+        + (sec.group && (sections[si + 1] || {}).group !== sec.group ? 18 : 0)
+        + RFOOT * sec.bands.filter(id => !after.includes(id)).length;
     });
     // A node in no row drawn: under everything.
     for (const n of g.nodes) if (!pos.has(n.id)) {
@@ -698,7 +716,8 @@ body.g-full-open{overflow:hidden}
     // Of two about as large at Fit, the shorter: Fit's estimate here leaves
     // out the lanes and regions, which a taller drawing has more of.
     let best = MAXCOL, bestK = -1, bestH = Infinity;
-    for (let m = 1; m <= 10; m++) {
+    // (Routes that run at the same time on a phone: one card under another, so only down is scrolled.)
+    for (let m = 1; m <= ((g.routes || []).length && tightOf(st) ? 1 : 10); m++) {
       const lay = layout(g, m, {tight: tightOf(st)});
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const p of lay.pos.values()) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + p.w); y1 = Math.max(y1, p.y + p.h); }
@@ -1182,6 +1201,51 @@ body.g-full-open{overflow:hidden}
       fb.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') go(ev); });
       minY = Math.min(minY, top); minX = Math.min(minX, x0); maxX = Math.max(maxX, x0 + wd); maxY = Math.max(maxY, r.y1 + 18);
     }
+    // Routes that run at the same time: a band each, as wide as the widest of those beside it, under
+    // its name, its machine and where it stands. The outermost first, so an inner one lies on it.
+    st.bandBox = new Map();
+    const bandR = new Map();
+    for (const rt of (g.routes || []).slice().reverse()) {
+      let r = null, first = -1;
+      (lay.sections || []).forEach((sec, si) => {
+        const b = secBox.get(si); if (!b || !(sec.bands || []).includes(rt.id)) return;
+        if (first < 0) first = si;
+        const gb = sec.group && st.groupBox.get(sec.group);
+        const q = gb ? {x0: Math.min(b.x0, gb.x0), y0: Math.min(b.y0, gb.y0), x1: Math.max(b.x1, gb.x1), y1: Math.max(b.y1, gb.y1)} : b;
+        r = r ? {x0: Math.min(r.x0, q.x0), y0: Math.min(r.y0, q.y0), x1: Math.max(r.x1, q.x1), y1: Math.max(r.y1, q.y1)} : {...q};
+      });
+      if (!r) continue;
+      for (const [id, q] of bandR) if ((g.routes || []).some(x => x.id === id && x.depth > rt.depth && x.rows.every(y => rt.rows.includes(y))))
+        r = {x0: Math.min(r.x0, q.x0), y0: Math.min(r.y0, q.y0), x1: Math.max(r.x1, q.x1), y1: Math.max(r.y1, q.y1)};
+      const fs = lay.sections[first];
+      // (Over the stages' names and the lanes of moves back, which run above the cards.)
+      const lanes = (backs.get(first) || 0) ? (fs.blane || BLANE) * backs.get(first) + 12 + (fs.worded ? LBLROOM : 0) : 0;
+      const top = Math.min(r.y0, secBox.get(first).y0 - (lay.tight ? 4 : 24) - lanes) - 26;
+      bandR.set(rt.id, {x0: r.x0 - 26, y0: top, x1: r.x1 + 26, y1: r.y1 + 14});
+    }
+    for (const rt of g.routes || []) {
+      const r = bandR.get(rt.id); if (!r) continue;
+      for (const x of g.routes) if (x.node === rt.node && bandR.has(x.id)) { r.x0 = Math.min(r.x0, bandR.get(x.id).x0); r.x1 = Math.max(r.x1, bandR.get(x.id).x1); }
+      const word = STATE_WORD[rt.state] || rt.state, tail = [rt.machine, rt.state === 'planned' ? '' : word].filter(Boolean).join(' · ');
+      if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+      measureCtx.font = '650 12.5px ' + (fontFamily || 'sans-serif');
+      const nw = Math.ceil(measureCtx.measureText(rt.label).width);
+      measureCtx.font = '400 11.5px ' + (fontFamily || 'sans-serif');
+      const tw = tail ? Math.ceil(measureCtx.measureText(tail).width) + 10 : 0;
+      r.x1 = Math.max(r.x1, r.x0 + 50 + nw + tw);
+      const w = r.x1 - r.x0, hgt = r.y1 - r.y0;
+      const rg = s('g', {class: 'g-route s-' + rt.state, 'data-route': rt.id, 'data-state': rt.state}, L.regions);
+      s('rect', {class: 'g-band', x: r.x0, y: r.y0, width: w, height: hgt, rx: 14}, rg);
+      const gl = s('g', {class: 'g-glyph', transform: `translate(${r.x0 + 18},${r.y0 + 15})`}, rg);
+      s('circle', {class: 'g-ring', r: 6}, gl);
+      if (GLYPH[rt.state]) s('path', {d: GLYPH[rt.state], transform: 'scale(.86)'}, gl);
+      const t = s('text', {class: 'g-bname', x: r.x0 + 30, y: r.y0 + 19.5}, rg); t.textContent = rt.label;
+      if (tail) s('text', {class: 'g-btail', x: r.x0 + 40 + nw, y: r.y0 + 19.5}, rg).textContent = tail;
+      st._borders.push({x: r.x0, y: r.y0, w, h: hgt});
+      st._lbl.push([r.x0 + 8, r.y0 + 6, r.x0 + 34 + nw + tw, r.y0 + 24]);
+      st.bandBox.set(rt.id, r);
+      minY = Math.min(minY, r.y0); minX = Math.min(minX, r.x0); maxX = Math.max(maxX, r.x1); maxY = Math.max(maxY, r.y1);
+    }
     // Each stage's name above its column (moved along it, off the lines, once they are routed).
     const rowLabels = [];
     for (const row of g.rows) {
@@ -1369,6 +1433,38 @@ body.g-full-open{overflow:hidden}
     // their lane, moves into one card their last stretch, so parallel lines are drawn as one.
     // slot() numbers id within bag[key] from 1, the same number for the same id.
     const slot = (bag, key, id) => { const m = bag[key] || (bag[key] = new Map()); if (!m.has(id)) m.set(id, m.size + 1); return m.get(id); };
+    // The bands (routes that run at the same time) one end of the move is in and the other is not,
+    // and those between the two: such a move runs outside them, never across another route.
+    const bands = sec => sec.bands || [], bandAt = id => (st.bandBox || new Map()).get(id);
+    const into = bands(secB).find(id => !bands(secA).includes(id) && bandAt(id)), outOf = bands(secA).find(id => !bands(secB).includes(id) && bandAt(id));
+    const passed = sb < sa ? [...new Set((lay.sections || []).slice(sb, sa + 1).flatMap(bands))].filter(id => bandAt(id) && !(bands(secA).includes(id) && bands(secB).includes(id))) : [];
+    if (sb > sa && into && !outOf) {
+      // Into a route: below its own stages, down the left of the bands, and in. The routes that
+      // start together share one line.
+      const k = slot(st._lane, sa, e.from), r = st.secBox.get(sa) || {y1: a.y + a.h}, col = st.colBox.get(sa + ':' + ca) || {x1: a.x + a.w};
+      const x0 = bandAt(into).x0 - 12, out = col.x1 + 16 + k * 6, lane = r.y1 + 20 + (k - 1) * 7;
+      pts = [[a.x + a.w, ay], [out, ay], [out, lane], [x0, lane], [x0, by], [b.x - 2, by]];
+      return {e, d: rounded(pts, 12), pts, lx: (out + x0) / 2, ly: lane - 5, anchor, one, slide: [out, x0]};
+    }
+    if (sb > sa && outOf && !into) {
+      // Out of a route: down the right of the bands, below the last of them, and in from the left.
+      const q = bandAt(outOf), g = st.data, me = (g.routes || []).find(x => x.id === outOf);
+      const beside = (g.routes || []).filter(x => me && x.node === me.node && bandAt(x.id)).map(x => bandAt(x.id));
+      const x1 = q.x1 + 12, low = Math.max(...beside.map(x => x.y1)) + 12, inx = b.x - 16;
+      pts = [[a.x + a.w, ay], [x1, ay], [x1, low], [inx, low], [inx, by], [b.x - 2, by]];
+      return {e, d: rounded(pts, 12), pts, lx: (x1 + inx) / 2, ly: low - 5, anchor, one, slide: [x1, inx]};
+    }
+    if (passed.length) {
+      // Back past routes: over its own section, up the right of the bands, and along below the
+      // stage it goes back to.
+      const k = slot(st._back, sa, e.to), kin = slot(st._backIn, sb, e.to), r = st.secBox.get(sa) || {y0: a.y}, rb = st.secBox.get(sb) || {y1: b.y + b.h};
+      const lane = r.y0 - 20 - k * (secA.blane || BLANE), sx = clearOfNames(st, a, lane, ax + k * 8);
+      const right = Math.max(...passed.map(id => bandAt(id).x1), rb.x1 || 0) + 24 + k * 6;
+      const col = st.colBox.get(sb + ':' + cb) || {x1: b.x + b.w}, colA = st.colBox.get(sa + ':' + ca) || {x1: a.x + a.w};
+      const gx = col.x1 + 10 + kin * 4, low = rb.y1 + 10;
+      pts = [...upFrom(st, a, sx, lane, colA.x1 + 10 + k * 6), [right, lane], [right, low], [gx, low], [gx, by], [b.x + b.w + 2, by]];
+      return {e, d: rounded(pts, 12), pts, lx: (sx + right) / 2, ly: lane - 5, anchor, one, slide: [sx, right]};
+    }
     if (sa === sb && ca === cb && b.y >= a.y + a.h - 1) {
       // Down the column, to the next card below; into the card past its stage's name when that is
       // over it.

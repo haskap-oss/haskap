@@ -9,6 +9,10 @@
 window.graphOverlaps = function graphOverlaps(host) {
   const svg = host.querySelector('svg');
   const vp = svg.querySelector('g');
+  // Measured at its actual size: a large graph fitted to its canvas is drawn so small that the
+  // browser rounds its letters, and their boxes, up.
+  const drawn = vp.getAttribute('transform');
+  vp.setAttribute('transform', 'translate(0,0) scale(1)');
   const inv = vp.getScreenCTM().inverse();
   // An element's box in the drawing's units: [x0, y0, x1, y1].
   const boxOf = el => {
@@ -71,5 +75,6 @@ window.graphOverlaps = function graphOverlaps(host) {
       if (meet(r, b.r) && !holds(shrink(b.r, 2), r)) out.push(`${a.what} touches the border of ${b.what}`);
     }
   }
+  if (drawn === null) vp.removeAttribute('transform'); else vp.setAttribute('transform', drawn);
   return [...new Set(out)];
 };

@@ -5370,5 +5370,10 @@
  "Uses your Google account’s Antigravity quota through Google’s Antigravity CLI. You sign in to it in a terminal; Haskap never sees your password.": "Google의 Antigravity CLI를 통해 Google 계정의 Antigravity 할당량을 사용합니다. 로그인은 터미널에서 하며, Haskap는 비밀번호를 볼 수 없습니다.",
  "**How it runs.** Through Google’s own Antigravity CLI, unmodified, in a sandbox whose only way out is Google’s API hosts, with Haskap’s tools only: its own tools and its telemetry are off. Sign in with Google shows a command to run in a terminal; Haskap never sees a token. Linux only for now.": "**실행 방식.** Google의 Antigravity CLI를 수정하지 않고, Google API 호스트로만 나갈 수 있는 샌드박스에서 Haskap의 도구만으로 실행합니다. CLI 자체 도구와 원격 측정은 꺼져 있습니다. Google로 로그인을 누르면 터미널에서 실행할 명령이 나타나며, Haskap는 토큰을 볼 수 없습니다. 지금은 Linux에서만 됩니다.",
  "**Terms and usage.** Google allows running the unmodified CLI from another tool. Use it for yourself only: if its terms are broken, Google may suspend your Antigravity access, not your Google account. Each turn uses your account’s Antigravity quota; a new conversation also makes one small request for its title, which Haskap counts.": "**약관과 사용량.** Google은 수정하지 않은 CLI를 다른 도구에서 실행하는 것을 허용합니다. 본인만 사용하세요. 약관을 어기면 Google은 Google 계정이 아니라 Antigravity 이용을 정지할 수 있습니다. 각 턴은 계정의 Antigravity 할당량을 사용하며, 새 대화는 제목을 위한 작은 요청도 하나 보내고 Haskap는 이를 함께 셉니다.",
- "Haskap suggests inviting {name}": "Haskap이 {name} 초대를 제안합니다"
+ "Haskap suggests inviting {name}": "Haskap이 {name} 초대를 제안합니다",
+ "route {name}": "경로 {name}",
+ "at the same time as {routes}": "동시에 진행: {routes}",
+ "Haskap then brings what these routes made together.": "그런 다음 Haskap이 이 경로들의 결과를 하나로 합칩니다.",
+ "what {routes} made is brought together": "{routes}의 결과를 하나로 합침",
+ "In the route {route}:": "경로 {route}:"
 }

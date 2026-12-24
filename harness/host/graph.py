@@ -1648,7 +1648,7 @@ class Host:
         if node is None:
             return None
         result = (snap.values.get("results") or {}).get(node.id) or {}
-        if node.type not in replan.WORK and not (
+        if node.type not in (*replan.WORK, "routes") and not (
                 node.type == "check" and result.get("outcome") != "passed"):
             return None
         ask = {"n": int(snap.values.get("steps") or 0), "at": node.id, "type": node.type,

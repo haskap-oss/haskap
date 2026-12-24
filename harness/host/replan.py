@@ -56,6 +56,14 @@ def onward(wf: dict, nid: str) -> str:
     return str(well[0]["to"]) if well else hw.END
 
 
+# Returns: The ids of ``wf``'s steps that are in a route of a routes node.
+def _in_routes(wf: dict) -> set[str]:
+    try:
+        return set(hw.routes_of(hw.HostWorkflow.model_validate(wf)))
+    except ValueError:
+        return set()
+
+
 # Returns: ``wf``'s steps still to run after ``trail`` (the nodes that have run), in the order they
 #   would run from ``nxt``: their ids.
 def remaining(wf: dict, nxt: str) -> list[str]:
@@ -64,6 +72,9 @@ def remaining(wf: dict, nxt: str) -> list[str]:
         n = _node(wf, at)
         if n is None:
             break
+        # (A routes node's own steps, route after route, are still to run as well.)
+        for r in n.get("routes") or ():
+            out += [i for i in remaining(wf, r["start"]) if i not in out]
         out.append(at)
         at = onward(wf, at)
     return [i for i in out if _node(wf, i)["type"] in WORK]
@@ -123,7 +134,8 @@ def _add(wf: dict, c: dict, at: str, route: str, last: dict[str, str]) -> str:
     if here["type"] == "check":
         # After Haskap's checks did not pass: it mends the work, and they run once more.
         target, bad = after, _failure(wf, after)
-    elif here["type"] in WORK:
+    elif here["type"] in (*WORK, "routes"):
+        # (After routes that ran at the same time: once their work is together.)
         target, bad = onward(wf, after), _failure(wf, after)
         for e in _ways(wf, after)[0]:
             e["to"] = nid
@@ -171,6 +183,12 @@ def _drop(wf: dict, nid: str, trail: list[str], route: str) -> str:
     if not left:
         raise ReplanError("it is the plan's only step")
     to = onward(wf, nid)
+    starts = [r for n in wf["nodes"] for r in n.get("routes") or () if r["start"] == nid]
+    if starts and to == hw.JOIN:
+        raise ReplanError(f"{nid} is the only step of its route, which runs beside others: change "
+                          "what it does instead")
+    for r in starts:
+        r["start"] = to
     wf["edges"] = [e for e in wf["edges"] if e.get("from") != nid]
     for e in wf["edges"]:
         if e.get("to") == nid:
@@ -195,6 +213,9 @@ def _redo(wf: dict, c: dict, at: str, trail: list[str]) -> str:
     node = _work(wf, nid, "done again")
     if nid not in trail:
         raise ReplanError(f"{nid} has not run yet: change it instead")
+    if nid in _in_routes(wf):
+        raise ReplanError(f"{nid} ran in a route beside others, whose work is together now: put a "
+                          "step in after them that does what is missing")
     if not note:
         raise ReplanError("say what the step should do differently this time")
     node["task"] = f"{node.get('task') or ''}\n\nThis step is done again: {note}".strip()

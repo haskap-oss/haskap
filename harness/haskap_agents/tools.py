@@ -375,6 +375,12 @@ SAVED_AGENT = {**_STR, "description": (
 STEP_TITLE = {**_STR, "description": (
     "Always give it: 2 to 6 words for what comes out of the step (\"3D "
     "watch prototype\"), in the person's language, with no entry's name")}
+# The route a step runs in, beside other routes (harness.host.routes).
+STEP_ROUTE = {**_STR, "description": (
+    "Only for work that can go on at the same time: the short name of the route it is in "
+    "(\"Sign-in page\"), in the person's language. Neighbouring steps in different routes run "
+    "at the same time, each route on a copy of its own; steps of one route run in order. What "
+    "they made is then put together, and a step with no route goes on from it")}
 PLAN_STEP = _obj({"entry": {**_STR, "description": (
     "The catalog entry (a skill pack too) that does it; left out with "
     "saved_agent")},
@@ -390,6 +396,7 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": (
                       "does it")},
                   "uses": {"type": "array", "items": {"type": "integer"},
                            "description": "Earlier step numbers whose results it takes"},
+                  "route": STEP_ROUTE,
                   "expected": {"type": "boolean", "description": (
                       "True for a later step that hangs on what earlier ones find, so it "
                       "may still change")},

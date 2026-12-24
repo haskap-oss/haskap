@@ -95,11 +95,34 @@ def _nid(s: dict) -> str:
     return (text or f"s{s['n']}")[:48]
 
 
+# Returns: Plan steps ``plan`` in the order they run: lists of steps, a list of one route's steps
+#   for each route that runs at the same time as the others beside it ([[s1], [[s2, s3], [s4]],
+#   [s5]]): neighbouring steps that name a route ("route") run beside each other, those of one
+#   route in order. A route with none beside it is no route.
+def _side_by_side(plan: list[dict]) -> list[list]:
+    out: list[list] = []
+    k = 0
+    while k < len(plan):
+        block: dict[str, list[dict]] = {}
+        while k < len(plan) and plan[k].get("route"):
+            block.setdefault(str(plan[k]["route"]), []).append(plan[k])
+            k += 1
+        if len(block) > 1:
+            out.append(list(block.values()))
+        else:
+            out += [[s] for steps in block.values() for s in steps]
+        if k < len(plan) and not plan[k].get("route"):
+            out.append([plan[k]])
+            k += 1
+    return out
+
+
 # Returns: The host workflow (haskap-host/1, as data) that runs a plan: each step in order (an
 #   entry's entry point, or the agent extracted from it the step names; a step run as a check
 #   checks the steps it uses, or the working copy, and must pass to go on; a step done by one of
 #   the person's saved agents is a turn of the host agent that runs it, naming the agent and the
-#   version the step pinned: harness.host.saved_agents), each given the goal,
+#   version the step pinned: harness.host.saved_agents; steps of different routes at the same
+#   time, in a routes node: _side_by_side), each given the goal,
 #   what it does, what a finished result shows, the earlier steps it uses and the person's note;
 #   then Haskap's checks of what they made (with the task's kill criteria); then the person's
 #   decision (as the approval mode decides). A failed or stopped step, or checks that do not
@@ -117,7 +140,28 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
     ids = {s["n"]: _nid(s) for s in plan}
     done = "; ".join(task.get("done_when") or [])
     nodes, edges = [], []
-    for k, s in enumerate(plan):
+    # Where the run goes after each step when it went well, and the routes nodes on the way.
+    after, forks, parts = {}, [], _side_by_side(plan)
+    first = ["check"]
+    for part in reversed(parts):
+        if isinstance(part[0], dict):
+            after[part[0]["n"]] = first[0]
+            first.insert(0, ids[part[0]["n"]])
+            continue
+        fork = {"id": f"routes-{part[0][0]['n']}", "type": "routes", "routes": []}
+        for i, steps in enumerate(part, 1):
+            for a, b in zip(steps, [*steps[1:], None], strict=True):
+                after[a["n"]] = ids[b["n"]] if b else "join"
+            places = {str(s.get("machine") or "") for s in steps}
+            fork["routes"].append({"id": f"r{i}", "title": str(steps[0]["route"])[:80],
+                                   "start": ids[steps[0]["n"]],
+                                   **({"machine": places.pop()}
+                                      if len(places) == 1 and "" not in places else {})})
+        edges += [{"from": fork["id"], "to": first[0], "when": ["completed"]},
+                  {"from": fork["id"], "to": "blocked"}]
+        forks.append(fork)
+        first.insert(0, fork["id"])
+    for s in plan:
         nid = ids[s["n"]]
         text = (f"{task.get('goal') or ''}\n\nThis step: {s.get('does') or ''}"
                 + (f"\n\nA finished result shows: {done}" if done else "")
@@ -156,8 +200,7 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
             node["crew"] = {"crew": str(s["owner"]["crew"]), "owner": str(s["owner"]["id"]),
                             "name": str(s["owner"]["name"])}
         nodes.append(node)
-        nxt = ids[plan[k + 1]["n"]] if k + 1 < len(plan) else "check"
-        edges += [{"from": nid, "to": nxt,
+        edges += [{"from": nid, "to": after[s["n"]],
                    "when": ["passed"] if node.get("check") else ["completed"]},
                   {"from": nid, "to": "not-passed" if node.get("check") else "blocked",
                    "when": ["failed"]} if node.get("check") else
@@ -167,7 +210,8 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
     every = [ids[s["n"]] for s in plan]
     made = [ids[s["n"]] for s in plan if s.get("check") is None] or every
     kill = "; ".join(task.get("kill_criteria") or [])
-    nodes += [{"id": "check", "type": "check", "label": "Haskap's checks", "of": made,
+    nodes += [*reversed(forks),
+              {"id": "check", "type": "check", "label": "Haskap's checks", "of": made,
                "kinds": ["files"] if code else [],
                "kill_criteria": [str(k) for k in task.get("kill_criteria") or []],
                **({"documentation": [str(f) for f in task["documentation_only"]]}
@@ -185,11 +229,11 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
     edges += [{"from": "check", "to": "approve", "when": ["passed"]},
               {"from": "check", "to": "not-passed"},
               {"from": "approve", "to": "end", "when": ["accept"]},
-              {"from": "approve", "to": every[0], "when": ["revise"], "max": revisions},
+              {"from": "approve", "to": first[0], "when": ["revise"], "max": revisions},
               {"from": "approve", "to": "rejected"}]
-    steps = (len(plan) + 2) * (revisions + 1) + 2
+    steps = (len(plan) + len(forks) + 2) * (revisions + 1) + 2
     return {"format": hw.FORMAT, "name": task.get("title") or "Planned task",
-            "description": task.get("goal") or "", "start": every[0],
+            "description": task.get("goal") or "", "start": first[0],
             "max_steps": min(steps, hw.HARD_MAX_STEPS), "nodes": nodes, "edges": edges}
 
 

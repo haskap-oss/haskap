@@ -2684,5 +2684,21 @@
  "the Antigravity sign-in has ended. Sign in again in Settings, Models": "Antigravity 登录已结束。请在“设置”的“模型”中重新登录",
  "the installed Antigravity CLI is not the pinned build (its sha256 differs); run ./setup.sh install antigravity": "已安装的 Antigravity CLI 不是固定的构建（sha256 不同）；请运行 ./setup.sh install antigravity",
  "this instance only reaches local stand-ins, and no stand-in Antigravity is set": "此实例只连接本地替身，且没有设置 Antigravity 的替身",
- "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "找出最接近的已发表工作，准确说明这项工作在其基础上增加了什么，以及这是否达到它所瞄准的标准。"
+ "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "找出最接近的已发表工作，准确说明这项工作在其基础上增加了什么，以及这是否达到它所瞄准的标准。",
+ "{n} route": "{n} 条路线",
+ "{n} routes": "{n} 条路线",
+ "At the same time": "同时进行",
+ "Routes": "路线",
+ "Work brought together": "工作已汇合",
+ "One route after another": "路线逐条合并",
+ "{files} and {n} more": "{files} 和另外 {n} 个文件",
+ "{name} and another route changed the same places in {files}. Go on with these files as they are now?": "{name} 和另一条路线修改了 {files} 中的相同位置。要按这些文件现在的样子继续吗？",
+ "{route} started on {machine}, beside the other routes.": "{route} 已在 {machine} 上开始，与其他路线同时进行。",
+ "{route} started, beside the other routes.": "{route} 已开始，与其他路线同时进行。",
+ "{route} finished.": "{route} 已完成。",
+ "{route} did not finish: {detail}.": "{route} 未完成：{detail}。",
+ "{route} did not finish.": "{route} 未完成。",
+ "{route} was brought in: {n} file changed.": "{route} 已并入：更改了 {n} 个文件。",
+ "{route} was brought in: {n} files changed.": "{route} 已并入：更改了 {n} 个文件。",
+ "{route} changed the same places as another route in {files}.": "{route} 与另一条路线修改了 {files} 中的相同位置。"
 }

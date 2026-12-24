@@ -2684,5 +2684,21 @@
  "the Antigravity sign-in has ended. Sign in again in Settings, Models": "Antigravity oturumu sona erdi. Ayarlar, Modeller'de yeniden oturum açın",
  "the installed Antigravity CLI is not the pinned build (its sha256 differs); run ./setup.sh install antigravity": "kurulu Antigravity CLI sabitlenen sürüm değil (sha256 değeri farklı); ./setup.sh install antigravity komutunu çalıştırın",
  "this instance only reaches local stand-ins, and no stand-in Antigravity is set": "bu kurulum yalnızca yerel yedeklere ulaşır ve Antigravity için bir yedek ayarlanmadı",
- "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Daha önce yayımlanmış en yakın çalışmayı bulur, bu çalışmanın ona tam olarak ne kattığını ve bunun hedeflenen çıtayı aşıp aşmadığını söyler."
+ "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Daha önce yayımlanmış en yakın çalışmayı bulur, bu çalışmanın ona tam olarak ne kattığını ve bunun hedeflenen çıtayı aşıp aşmadığını söyler.",
+ "{n} route": "{n} kol",
+ "{n} routes": "{n} kol",
+ "At the same time": "Aynı anda",
+ "Routes": "Kollar",
+ "Work brought together": "Çalışmalar birleştirildi",
+ "One route after another": "Kollar sırayla",
+ "{files} and {n} more": "{files} ve {n} dosya daha",
+ "{name} and another route changed the same places in {files}. Go on with these files as they are now?": "{name} ve başka bir kol şu dosyalarda aynı yerleri değiştirdi: {files}. Bu dosyalarla şimdiki halleriyle devam edilsin mi?",
+ "{route} started on {machine}, beside the other routes.": "{route}, diğer kollarla birlikte {machine} üzerinde başladı.",
+ "{route} started, beside the other routes.": "{route}, diğer kollarla birlikte başladı.",
+ "{route} finished.": "{route} bitti.",
+ "{route} did not finish: {detail}.": "{route} tamamlanamadı: {detail}.",
+ "{route} did not finish.": "{route} tamamlanamadı.",
+ "{route} was brought in: {n} file changed.": "{route} eklendi: {n} dosya değişti.",
+ "{route} was brought in: {n} files changed.": "{route} eklendi: {n} dosya değişti.",
+ "{route} changed the same places as another route in {files}.": "{route}, şu dosyalarda başka bir kolla aynı yerleri değiştirdi: {files}."
 }

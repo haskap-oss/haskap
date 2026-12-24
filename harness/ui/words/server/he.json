@@ -2687,5 +2687,21 @@
  "the Antigravity sign-in has ended. Sign in again in Settings, Models": "ההתחברות ל-Antigravity הסתיימה. התחברו שוב בהגדרות, מודלים",
  "the installed Antigravity CLI is not the pinned build (its sha256 differs); run ./setup.sh install antigravity": "Antigravity CLI המותקן אינו הגרסה המוצמדת (ה-sha256 שלו שונה); הריצו ./setup.sh install antigravity",
  "this instance only reaches local stand-ins, and no stand-in Antigravity is set": "המופע הזה מגיע רק לתחליפים מקומיים, ולא הוגדר תחליף ל-Antigravity",
- "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "מוצא את העבודה הקרובה ביותר שכבר פורסמה, אומר בדיוק מה העבודה הזו מוסיפה עליה, והאם זה עומד ברף שאליו היא מכוונת."
+ "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "מוצא את העבודה הקרובה ביותר שכבר פורסמה, אומר בדיוק מה העבודה הזו מוסיפה עליה, והאם זה עומד ברף שאליו היא מכוונת.",
+ "{n} route": "מסלול {n}",
+ "{n} routes": "{n} מסלולים",
+ "At the same time": "באותו הזמן",
+ "Routes": "מסלולים",
+ "Work brought together": "העבודה אוחדה",
+ "One route after another": "מסלול אחר מסלול",
+ "{files} and {n} more": "{files} ועוד {n}",
+ "{name} and another route changed the same places in {files}. Go on with these files as they are now?": "{name} ומסלול אחר שינו את אותם מקומות ב־{files}. להמשיך עם הקבצים האלה כפי שהם עכשיו?",
+ "{route} started on {machine}, beside the other routes.": "{route} התחיל על {machine}, לצד המסלולים האחרים.",
+ "{route} started, beside the other routes.": "{route} התחיל, לצד המסלולים האחרים.",
+ "{route} finished.": "{route} הסתיים.",
+ "{route} did not finish: {detail}.": "{route} לא הושלם: {detail}.",
+ "{route} did not finish.": "{route} לא הושלם.",
+ "{route} was brought in: {n} file changed.": "{route} צורף: קובץ {n} השתנה.",
+ "{route} was brought in: {n} files changed.": "{route} צורף: {n} קבצים השתנו.",
+ "{route} changed the same places as another route in {files}.": "{route} שינה את אותם מקומות כמו מסלול אחר ב־{files}."
 }

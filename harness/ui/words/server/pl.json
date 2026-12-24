@@ -3044,5 +3044,41 @@
  "the Antigravity sign-in has ended. Sign in again in Settings, Models": "logowanie Antigravity wygasło. Zaloguj się ponownie w Ustawieniach, Modele",
  "the installed Antigravity CLI is not the pinned build (its sha256 differs); run ./setup.sh install antigravity": "zainstalowane Antigravity CLI nie jest przypiętą wersją (jego sha256 się różni); uruchom ./setup.sh install antigravity",
  "this instance only reaches local stand-ins, and no stand-in Antigravity is set": "ta instancja łączy się tylko z lokalnymi zastępnikami, a nie ustawiono zastępnika Antigravity",
- "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Znajduje najbliższą już opublikowaną pracę, mówi dokładnie, co ta praca do niej wnosi, i czy to wystarcza na poziom, do którego celuje."
+ "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Znajduje najbliższą już opublikowaną pracę, mówi dokładnie, co ta praca do niej wnosi, i czy to wystarcza na poziom, do którego celuje.",
+ "{n} route": {
+  "one": "{n} ścieżka",
+  "few": "{n} ścieżki",
+  "many": "{n} ścieżek",
+  "other": "{n} ścieżki"
+ },
+ "{n} routes": {
+  "one": "{n} ścieżka",
+  "few": "{n} ścieżki",
+  "many": "{n} ścieżek",
+  "other": "{n} ścieżki"
+ },
+ "At the same time": "W tym samym czasie",
+ "Routes": "Ścieżki",
+ "Work brought together": "Praca połączona",
+ "One route after another": "Ścieżka po ścieżce",
+ "{files} and {n} more": "{files} i jeszcze {n}",
+ "{name} and another route changed the same places in {files}. Go on with these files as they are now?": "{name} i inna ścieżka zmieniły te same miejsca w {files}. Kontynuować z tymi plikami w obecnym stanie?",
+ "{route} started on {machine}, beside the other routes.": "Ścieżka „{route}” zaczęła się na {machine}, obok pozostałych.",
+ "{route} started, beside the other routes.": "Ścieżka „{route}” zaczęła się, obok pozostałych.",
+ "{route} finished.": "Ścieżka „{route}” zakończona.",
+ "{route} did not finish: {detail}.": "Ścieżka „{route}” nie została ukończona: {detail}.",
+ "{route} did not finish.": "Ścieżka „{route}” nie została ukończona.",
+ "{route} was brought in: {n} file changed.": {
+  "one": "Dołączono ścieżkę „{route}”: zmieniono {n} plik.",
+  "few": "Dołączono ścieżkę „{route}”: zmieniono {n} pliki.",
+  "many": "Dołączono ścieżkę „{route}”: zmieniono {n} plików.",
+  "other": "Dołączono ścieżkę „{route}”: zmieniono {n} pliku."
+ },
+ "{route} was brought in: {n} files changed.": {
+  "one": "Dołączono ścieżkę „{route}”: zmieniono {n} plik.",
+  "few": "Dołączono ścieżkę „{route}”: zmieniono {n} pliki.",
+  "many": "Dołączono ścieżkę „{route}”: zmieniono {n} plików.",
+  "other": "Dołączono ścieżkę „{route}”: zmieniono {n} pliku."
+ },
+ "{route} changed the same places as another route in {files}.": "Ścieżka „{route}” zmieniła te same miejsca co inna ścieżka w {files}."
 }

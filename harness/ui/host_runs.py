@@ -1142,6 +1142,8 @@ def event_words(r: dict, calls_model: bool = True) -> str:
                   outcome=_code_words(r.get("outcome")), detail=detail) if detail \
             else tr("Step {step} ended {outcome}.", step=_step_words(node),
                     outcome=_code_words(r.get("outcome")))
+    if ev == "host_route":
+        return _route_words(r)
     if ev == "host_step_moved":
         # A step its model declined (its safety rules): moved, or stopped (harness.host.refusals).
         return str(r.get("words") or "")[:600]
@@ -1189,6 +1191,32 @@ def event_words(r: dict, calls_model: bool = True) -> str:
                       method=r.get("method"))
         return ""
     return ""
+
+
+# Returns: What happened to a route that runs beside others (a host_route record), in one
+#   sentence.
+def _route_words(r: dict) -> str:
+    status, name = str(r.get("status") or ""), str(r.get("title") or r.get("route") or "")
+    detail = str(r.get("detail") or "").rstrip(". ")[:400]
+    if status == "started":
+        machine = str(r.get("machine") or "")
+        return tr("{route} started on {machine}, beside the other routes.", route=name,
+                  machine=_machine_name(machine)) if machine \
+            else tr("{route} started, beside the other routes.", route=name)
+    if status == "completed":
+        return tr("{route} finished.", route=name)
+    if status == "failed":
+        return tr("{route} did not finish: {detail}.", route=name, detail=detail) if detail \
+            else tr("{route} did not finish.", route=name)
+    if status == "merged":
+        n = len(r.get("files") or [])
+        return tr_n(n, "{route} was brought in: {n} file changed.",
+                    "{route} was brought in: {n} files changed.", route=name)
+    files = [str(f) for f in r.get("conflicts") or []]
+    more = tr("{files} and {n} more", files=", ".join(files[:5]), n=len(files) - 5) \
+        if len(files) > 5 else ", ".join(files)
+    return tr("{route} changed the same places as another route in {files}.", route=name,
+              files=more)
 
 
 # Returns: An adapter_control record (Haskap's control of a running entry) in words.
@@ -1414,6 +1442,14 @@ def question_words(q: str) -> str:
     m = re.fullmatch(r"Keep what (.+) made\?", q)
     if m:
         return tr("Keep what {name} made?", name=m.group(1))
+    m = re.fullmatch(r"(.+) and another route changed the same places in (.+?)(?: and (\d+) more)?"
+                     r"\. Go on with these files as they are now\?", q, re.DOTALL)
+    if m:
+        name, files, more = m.groups()
+        if more:
+            files = tr("{files} and {n} more", files=files, n=more)
+        return tr("{name} and another route changed the same places in {files}. Go on with these "
+                  "files as they are now?", name=name, files=files)
     m = re.fullmatch(r"Is this what you asked for\?(?: Stop if: (.+)\.)?", q, re.DOTALL)
     if m:
         return tr("Is this what you asked for? Stop if: {kill}.", kill=m.group(1)) if m.group(1) \
@@ -1424,8 +1460,12 @@ def question_words(q: str) -> str:
 # Returns: Whether asking for changes at person step ``node`` of workflow ``wf`` takes the run
 #   back to its steps: an edge from it taken on "revise", with rounds left by its max (the
 #   revise answers that step has had, folder's audit). A workflow with none (one imported or
-#   edited without it) would end the run instead, so Ask for changes is not offered there.
+#   edited without it) would end the run instead, so Ask for changes is not offered there. Where
+#   routes' work is brought together, an agent settles the files again as the person says.
 def revisable(wf, folder: Path, node: str) -> bool:
+    if any(n.get("id") == node and n.get("type") == "routes"
+           for n in (wf or {}).get("nodes") or [] if isinstance(n, dict)):
+        return True
     edges = [e for e in (wf or {}).get("edges") or [] if isinstance(e, dict)
              and e.get("from") == node and "revise" in (e.get("when") or [])]
     if not node or not edges:
@@ -1730,26 +1770,20 @@ def _steps_of(wf) -> list[dict]:
 # Returns: The nodes of a host workflow's data in the order they are first reached from its
 #   start, then any left.
 def _in_order(wf) -> list[dict]:
+    from harness.host import workflow as hw
+
     if not isinstance(wf, dict):
         return []
     nodes = {str(n.get("id")): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
-    edges = [e for e in wf.get("edges") or [] if isinstance(e, dict)]
-    order, queue = [], [str(wf.get("start") or "")]
-    while queue:
-        nid = queue.pop(0)
-        if nid in order or nid not in nodes:
-            continue
-        order.append(nid)
-        queue += [str(e.get("to")) for e in edges if str(e.get("from")) == nid]
-    return [nodes[k] for k in order] + [n for k, n in nodes.items() if k not in order]
+    return [nodes[k] for k in hw.in_order(wf)]
 
 
 # Returns: The steps of a host workflow's data the person counts ("step 2 of 4"), in the order
 #   they are first reached from its start: [{"id", "type" (entry | agent | extracted |
-#   person), "label", "entry", "model", "machine"}]; Haskap's own checks and the ends are not
-#   counted.
+#   person), "label", "entry", "model", "machine", "route" (the name of the route it runs in,
+#   beside others; "" for none)}]; Haskap's own checks and the ends are not counted.
 def flow_of(wf) -> list[dict]:
-    out = []
+    out, routes = [], _route_names(wf)
     for n in _in_order(wf):
         if n.get("type") not in ("entry", "agent", "extracted", "person"):
             continue
@@ -1758,8 +1792,28 @@ def flow_of(wf) -> list[dict]:
         out.append({"id": nid, "type": str(n.get("type")),
                     "label": str(n.get("label") or name or n.get("agent") or nid),
                     "entry": str(name or n.get("entry") or n.get("agent") or ""),
-                    "model": str(n.get("model") or ""), "machine": str(n.get("machine") or "")})
+                    "model": str(n.get("model") or ""), "machine": str(n.get("machine") or ""),
+                    "route": routes.get(nid, "")})
     return out
+
+
+# Returns: {step id: the name of the route it runs in, beside others} of a host workflow's data,
+#   the innermost route's; a step in none is not in it.
+def _route_names(wf) -> dict[str, str]:
+    from harness.ui import plan_graph
+
+    # (Outermost first, so a nested route's name is the one kept.)
+    return {n: r["label"] for r in plan_graph.routes_of(wf if isinstance(wf, dict) else {})
+            for n in r["nodes"]}
+
+
+# Returns: The records ``raw`` of the round under way: those after the last time the person asked
+#   for changes, which runs the steps again. (Asked inside a route, only that route's do.)
+def _this_round(raw: list[dict], routes: dict[str, str]) -> list[dict]:
+    last = max((k for k, r in enumerate(raw) if r.get("event") == "host_step"
+                and r.get("node_type") == "person" and r.get("outcome") == "revise"
+                and str(r.get("node")) not in routes), default=-1)
+    return raw[last + 1:]
 
 
 # Returns: Whether step ``n`` (a node of a host workflow) works on a model: one of your agents does,
@@ -1779,7 +1833,7 @@ def _step_calls(n: dict) -> bool:
 
 # Returns: Every step of run ``folder`` (its workflow's data ``wf``, the run now in ``state``) as
 #   its Workflow lists them, Haskap's checks included, in order: [{"id", "type", "label",
-#   "entry", "model" (its own, "" for the run's), "calls_model", "state" (planned | running |
+#   "entry", "model" (its own, "" for the run's), "calls_model", "route" (flow_of's), "state" (planned | running |
 #   waiting | paused | stopped | interrupted | completed | warning | failed | skipped |
 #   not_reached: page/status.js), "began", "ended" (ISO times, "" when not known), "detail" (why
 #   it failed, "" else)}]. Only the round under way counts: the records after the last time the
@@ -1791,10 +1845,9 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
         raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         raw = []
-    last = max((k for k, r in enumerate(raw) if r.get("event") == "host_step"
-                and r.get("node_type") == "person" and r.get("outcome") == "revise"), default=-1)
+    routes = _route_names(wf)
     began, ended, states, why = {}, {}, {}, {}
-    for r in raw[last + 1:]:
+    for r in _this_round(raw, routes):
         event, at = r.get("event"), str(r.get("ts") or "")
         nid = str(r.get("state") or r.get("node") or "")
         if event == "adapter_started":
@@ -1826,12 +1879,19 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
                     "title": str(n.get("title") or ""),
                     "entry": str(name or n.get("entry") or n.get("agent") or ""),
                     "model": str(n.get("model") or ""), "calls_model": _step_calls(n),
-                    "state": now, "began": began.get(nid, ""),
+                    "route": routes.get(nid, ""), "state": now, "began": began.get(nid, ""),
                     "ended": ended.get(nid, "") if now != "running" else "",
                     "detail": why.get(nid, "") if now in ("failed", "warning") else ""})
     # (A check says only when it ends, and an entry's sandbox takes a moment to start: while the
     # run goes on and no step says it is working, the next one is.)
-    if state == "running" and not any(x["state"] == "running" for x in out):
+    # (While routes' work is brought together, no step is.)
+    joining = ""
+    for r in _this_round(raw, routes):
+        if r.get("event") == "host_route" and r.get("status") in ("merged", "conflict"):
+            joining = str(r.get("node"))
+        elif r.get("event") == "host_step" and r.get("node") == joining:
+            joining = ""
+    if state == "running" and not joining and not any(x["state"] == "running" for x in out):
         nxt = next((x for x in out if x["state"] == "planned"), None)
         if nxt is not None:
             nxt["state"] = "running"
@@ -1955,15 +2015,13 @@ def listing(state) -> dict:
 def progress_of(folder: Path, wf) -> dict:
     from harness.record.jsonl import read_jsonl
 
-    ids = [s["id"] for s in flow_of(wf)]
+    flow = flow_of(wf)
+    ids = [s["id"] for s in flow]
     try:
         raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         raw = []
-    # (Each time the person asked for changes the steps run again: only this round counts.)
-    last = max((k for k, r in enumerate(raw) if r.get("event") == "host_step"
-                and r.get("node_type") == "person" and r.get("outcome") == "revise"), default=-1)
-    raw = raw[last + 1:]
+    raw = _this_round(raw, {s["id"]: s["route"] for s in flow if s["route"]})
     done = {str(r.get("node") or "") for r in raw if r.get("event") == "host_step"} | {
         str(r.get("state") or "") for r in raw if r.get("event") == "adapter_finished"}
     began = {str(r.get("state") or "") for r in raw if r.get("event") == "adapter_started"}
@@ -2376,7 +2434,12 @@ def run_graph(state, run_id: str) -> tuple[int, dict]:
         states[str(status["node"])] = "waiting"
     if not states:
         states = {str(wf.get("start") or ""): "planned"}
-    g = plan_graph.of_workflow(wf, states)
+    on = (_describe(folder) or {}).get("state") == "running"
+    # (A route's work is merged, or its conflict settled, before its routes node has ended.)
+    for r in rows:
+        if r.get("event") == "host_route" and r.get("status") in ("merged", "conflict") and on:
+            states.setdefault(str(r.get("node")), "working")
+    g = plan_graph.of_workflow(wf, states, _route_states(rows, on))
     dgroups = dv.of_run(folder)["groups"]
     made = {d["node"]: d for grp in dgroups for d in grp["deliverables"]}
     recent: dict[str, list[dict]] = {}
@@ -2391,7 +2454,8 @@ def run_graph(state, run_id: str) -> tuple[int, dict]:
         if own and own in step.get("own", {}):
             n["state"] = step["own"][own]
         if own and step.get("current") == own or nid == "wf:" + node:
-            lines = recent.get(node, [])[-5:]
+            # (Where routes come together: the agent that settles a conflict is that step's.)
+            lines = (recent.get(node) or recent.get(node + "-merge", []))[-5:]
             if lines:
                 n["detail"] = tr("What it is doing now:") + "\n" + "\n".join(
                     map(_doing_line, lines))
@@ -2416,6 +2480,16 @@ def run_graph(state, run_id: str) -> tuple[int, dict]:
     g["run"] = {**g["run"], "running": st == "running", "status": st or "running",
                 "label": entryrun_words(st), "preview": False}
     return 200, g
+
+
+# Returns: {(routes node, route): its state on the graph} from a run's records ``rows``: what was
+#   last said of each. One under way when the run stopped is left to what its steps say.
+def _route_states(rows: list[dict], on: bool) -> dict[tuple[str, str], str]:
+    words = {"started": "working" if on else "", "completed": "completed", "merged": "completed",
+             "conflict": "completed", "failed": "failed"}
+    out = {(str(r.get("node")), str(r.get("route"))): words.get(str(r.get("status")), "")
+           for r in rows if r.get("event") == "host_route"}
+    return {k: v for k, v in out.items() if v}
 
 
 def entryrun_words(st: str) -> str:

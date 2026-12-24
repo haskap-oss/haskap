@@ -2687,5 +2687,21 @@
  "the Antigravity sign-in has ended. Sign in again in Settings, Models": "el inicio de sesión de Antigravity ha terminado. Vuelve a iniciar sesión en Ajustes, Modelos",
  "the installed Antigravity CLI is not the pinned build (its sha256 differs); run ./setup.sh install antigravity": "la CLI de Antigravity instalada no es la versión fijada (su sha256 es distinto); ejecuta ./setup.sh install antigravity",
  "this instance only reaches local stand-ins, and no stand-in Antigravity is set": "esta instancia solo llega a sustitutos locales y no hay ningún sustituto de Antigravity configurado",
- "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Encuentra el trabajo ya publicado más cercano, dice exactamente qué le añade este trabajo y si eso alcanza el nivel al que apunta."
+ "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Encuentra el trabajo ya publicado más cercano, dice exactamente qué le añade este trabajo y si eso alcanza el nivel al que apunta.",
+ "{n} route": "{n} ruta",
+ "{n} routes": "{n} rutas",
+ "At the same time": "Al mismo tiempo",
+ "Routes": "Rutas",
+ "Work brought together": "Trabajo reunido",
+ "One route after another": "Una ruta tras otra",
+ "{files} and {n} more": "{files} y {n} más",
+ "{name} and another route changed the same places in {files}. Go on with these files as they are now?": "{name} y otra ruta cambiaron los mismos lugares en {files}. ¿Seguir con estos archivos como están ahora?",
+ "{route} started on {machine}, beside the other routes.": "{route} empezó en {machine}, junto a las demás rutas.",
+ "{route} started, beside the other routes.": "{route} empezó, junto a las demás rutas.",
+ "{route} finished.": "{route} terminó.",
+ "{route} did not finish: {detail}.": "{route} no terminó: {detail}.",
+ "{route} did not finish.": "{route} no terminó.",
+ "{route} was brought in: {n} file changed.": "{route} se incorporó: {n} archivo cambiado.",
+ "{route} was brought in: {n} files changed.": "{route} se incorporó: {n} archivos cambiados.",
+ "{route} changed the same places as another route in {files}.": "{route} cambió los mismos lugares que otra ruta en {files}."
 }

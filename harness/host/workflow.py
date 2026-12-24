@@ -554,6 +554,32 @@ def route_nodes(wf: HostWorkflow, start: str) -> list[str]:
     return seen
 
 
+# Returns: The ids of the nodes of workflow ``wf`` (as data) in the order they are first reached
+#   from its start, then any left. A routes node comes after its routes' steps, route by route:
+#   it is where their work is brought together.
+# Used by: harness.ui.plan_graph, harness.ui.host_runs, harness.haskap_agents.workflow_recipes.
+def in_order(wf: dict) -> list[str]:
+    nodes = {str(n.get("id")): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
+    edges = [e for e in wf.get("edges") or [] if isinstance(e, dict)]
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def walk(start) -> None:
+        queue = [start]
+        while queue:
+            nid = queue.pop(0)
+            if nid in seen or nid not in nodes:
+                continue
+            seen.add(nid)
+            for r in nodes[nid].get("routes") or ():
+                walk(r.get("start"))
+            out.append(nid)
+            queue += [str(e.get("to")) for e in edges if e.get("from") == nid]
+
+    walk(str(wf.get("start") or ""))
+    return out + [i for i in nodes if i not in seen]
+
+
 # Returns: {node id: the (routes node id, route id) pairs it runs under, outermost first} for
 #   every node in a route; a node of the workflow's own flow is not in it.
 def routes_of(wf: HostWorkflow) -> dict[str, tuple[tuple[str, str], ...]]:

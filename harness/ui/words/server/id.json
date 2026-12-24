@@ -2684,5 +2684,21 @@
  "the Antigravity sign-in has ended. Sign in again in Settings, Models": "status masuk Antigravity telah berakhir. Masuk lagi di Setelan, Model",
  "the installed Antigravity CLI is not the pinned build (its sha256 differs); run ./setup.sh install antigravity": "Antigravity CLI yang terpasang bukan build yang dipatok (sha256-nya berbeda); jalankan ./setup.sh install antigravity",
  "this instance only reaches local stand-ins, and no stand-in Antigravity is set": "instans ini hanya menjangkau pengganti lokal, dan tidak ada pengganti Antigravity yang diatur",
- "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Menemukan karya terbitan yang paling dekat, menyebutkan dengan tepat apa yang ditambahkan karya ini, dan apakah itu memenuhi standar yang dituju."
+ "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Menemukan karya terbitan yang paling dekat, menyebutkan dengan tepat apa yang ditambahkan karya ini, dan apakah itu memenuhi standar yang dituju.",
+ "{n} route": "{n} rute",
+ "{n} routes": "{n} rute",
+ "At the same time": "Pada waktu yang sama",
+ "Routes": "Rute",
+ "Work brought together": "Pekerjaan disatukan",
+ "One route after another": "Satu rute demi satu",
+ "{files} and {n} more": "{files} dan {n} lainnya",
+ "{name} and another route changed the same places in {files}. Go on with these files as they are now?": "{name} dan rute lain mengubah tempat yang sama di {files}. Lanjutkan dengan file ini seperti adanya sekarang?",
+ "{route} started on {machine}, beside the other routes.": "{route} dimulai di {machine}, bersama rute lainnya.",
+ "{route} started, beside the other routes.": "{route} dimulai, bersama rute lainnya.",
+ "{route} finished.": "{route} selesai.",
+ "{route} did not finish: {detail}.": "{route} tidak selesai: {detail}.",
+ "{route} did not finish.": "{route} tidak selesai.",
+ "{route} was brought in: {n} file changed.": "{route} digabungkan: {n} file berubah.",
+ "{route} was brought in: {n} files changed.": "{route} digabungkan: {n} file berubah.",
+ "{route} changed the same places as another route in {files}.": "{route} mengubah tempat yang sama dengan rute lain di {files}."
 }

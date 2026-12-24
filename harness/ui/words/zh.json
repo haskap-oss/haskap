@@ -5370,5 +5370,10 @@
  "Uses your Google account’s Antigravity quota through Google’s Antigravity CLI. You sign in to it in a terminal; Haskap never sees your password.": "通过 Google 的 Antigravity CLI 使用你 Google 账号的 Antigravity 配额。你在终端里登录它；Haskap 从不会看到你的密码。",
  "**How it runs.** Through Google’s own Antigravity CLI, unmodified, in a sandbox whose only way out is Google’s API hosts, with Haskap’s tools only: its own tools and its telemetry are off. Sign in with Google shows a command to run in a terminal; Haskap never sees a token. Linux only for now.": "**运行方式。** 通过 Google 自己的 Antigravity CLI，不做修改，在唯一出口是 Google API 主机的沙盒中运行，且只使用 Haskap 的工具：它自带的工具和遥测都已关闭。“使用 Google 登录”会显示一条在终端中运行的命令；Haskap 从不会看到令牌。目前仅支持 Linux。",
  "**Terms and usage.** Google allows running the unmodified CLI from another tool. Use it for yourself only: if its terms are broken, Google may suspend your Antigravity access, not your Google account. Each turn uses your account’s Antigravity quota; a new conversation also makes one small request for its title, which Haskap counts.": "**条款与用量。** Google 允许从另一个工具运行未经修改的 CLI。只供你自己使用：如果违反条款，Google 可能会暂停你的 Antigravity 访问，而不是你的 Google 账号。每一轮都会使用账号的 Antigravity 配额；新对话还会为标题发出一次小请求，Haskap 也会计入。",
- "Haskap suggests inviting {name}": "Haskap 建议邀请 {name}"
+ "Haskap suggests inviting {name}": "Haskap 建议邀请 {name}",
+ "route {name}": "路线 {name}",
+ "at the same time as {routes}": "与 {routes} 同时进行",
+ "Haskap then brings what these routes made together.": "然后 Haskap 会把这些路线的成果汇合在一起。",
+ "what {routes} made is brought together": "汇合 {routes} 的成果",
+ "In the route {route}:": "在路线 {route} 中："
 }

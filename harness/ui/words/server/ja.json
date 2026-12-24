@@ -2684,5 +2684,21 @@
  "the Antigravity sign-in has ended. Sign in again in Settings, Models": "Antigravity のサインインが終了しました。「設定」の「モデル」でもう一度サインインしてください",
  "the installed Antigravity CLI is not the pinned build (its sha256 differs); run ./setup.sh install antigravity": "インストールされている Antigravity CLI は固定されたビルドではありません（sha256 が異なります）。./setup.sh install antigravity を実行してください",
  "this instance only reaches local stand-ins, and no stand-in Antigravity is set": "このインスタンスはローカルの代替にしか接続せず、Antigravity の代替が設定されていません",
- "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "すでに発表された最も近い研究を見つけ、この研究がそれに何を加えるのかを正確に述べ、それが目指す水準に届くかどうかを判断します。"
+ "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "すでに発表された最も近い研究を見つけ、この研究がそれに何を加えるのかを正確に述べ、それが目指す水準に届くかどうかを判断します。",
+ "{n} route": "{n} 件のルート",
+ "{n} routes": "{n} 件のルート",
+ "At the same time": "同時に進行",
+ "Routes": "ルート",
+ "Work brought together": "作業を統合",
+ "One route after another": "ルートを 1 つずつ",
+ "{files} and {n} more": "{files} ほか {n} 件",
+ "{name} and another route changed the same places in {files}. Go on with these files as they are now?": "{name} と別のルートが {files} の同じ箇所を変更しました。これらのファイルを今のまま使って続けますか？",
+ "{route} started on {machine}, beside the other routes.": "{route} が {machine} で、ほかのルートと並行して始まりました。",
+ "{route} started, beside the other routes.": "{route} が、ほかのルートと並行して始まりました。",
+ "{route} finished.": "{route} が完了しました。",
+ "{route} did not finish: {detail}.": "{route} は完了しませんでした: {detail}。",
+ "{route} did not finish.": "{route} は完了しませんでした。",
+ "{route} was brought in: {n} file changed.": "{route} を取り込みました: {n} 件のファイルを変更。",
+ "{route} was brought in: {n} files changed.": "{route} を取り込みました: {n} 件のファイルを変更。",
+ "{route} changed the same places as another route in {files}.": "{route} は {files} で別のルートと同じ箇所を変更しました。"
 }

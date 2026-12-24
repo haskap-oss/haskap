@@ -2687,5 +2687,21 @@
  "the Antigravity sign-in has ended. Sign in again in Settings, Models": "Antigravity साइन-इन खत्म हो गया है। सेटिंग्स, मॉडल में फिर से साइन इन करें",
  "the installed Antigravity CLI is not the pinned build (its sha256 differs); run ./setup.sh install antigravity": "इंस्टॉल किया गया Antigravity CLI पिन किया गया बिल्ड नहीं है (उसका sha256 अलग है); ./setup.sh install antigravity चलाएँ",
  "this instance only reaches local stand-ins, and no stand-in Antigravity is set": "यह इंस्टेंस सिर्फ़ स्थानीय स्टैंड-इन तक पहुँचता है, और Antigravity का कोई स्टैंड-इन सेट नहीं है",
- "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "पहले से प्रकाशित सबसे क़रीबी काम ढूँढता है, ठीक-ठीक बताता है कि यह काम उसमें क्या जोड़ता है, और क्या यह उस स्तर तक पहुँचता है जिसका लक्ष्य है।"
+ "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "पहले से प्रकाशित सबसे क़रीबी काम ढूँढता है, ठीक-ठीक बताता है कि यह काम उसमें क्या जोड़ता है, और क्या यह उस स्तर तक पहुँचता है जिसका लक्ष्य है।",
+ "{n} route": "{n} रास्ता",
+ "{n} routes": "{n} रास्ते",
+ "At the same time": "एक ही समय पर",
+ "Routes": "रास्ते",
+ "Work brought together": "काम एक साथ लाया गया",
+ "One route after another": "एक के बाद एक रास्ता",
+ "{files} and {n} more": "{files} और {n} अन्य",
+ "{name} and another route changed the same places in {files}. Go on with these files as they are now?": "{name} और एक दूसरे रास्ते ने {files} में एक ही जगहें बदलीं। क्या इन फ़ाइलों के साथ, जैसी वे अभी हैं, आगे बढ़ें?",
+ "{route} started on {machine}, beside the other routes.": "{route} बाकी रास्तों के साथ {machine} पर शुरू हुआ।",
+ "{route} started, beside the other routes.": "{route} बाकी रास्तों के साथ शुरू हुआ।",
+ "{route} finished.": "{route} पूरा हुआ।",
+ "{route} did not finish: {detail}.": "{route} पूरा नहीं हुआ: {detail}।",
+ "{route} did not finish.": "{route} पूरा नहीं हुआ।",
+ "{route} was brought in: {n} file changed.": "{route} शामिल किया गया: {n} फ़ाइल बदली।",
+ "{route} was brought in: {n} files changed.": "{route} शामिल किया गया: {n} फ़ाइलें बदलीं।",
+ "{route} changed the same places as another route in {files}.": "{route} ने {files} में वही जगहें बदलीं जो एक दूसरे रास्ते ने बदलीं।"
 }

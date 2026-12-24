@@ -5370,5 +5370,10 @@
  "Uses your Google account’s Antigravity quota through Google’s Antigravity CLI. You sign in to it in a terminal; Haskap never sees your password.": "Memakai kuota Antigravity akun Google Anda melalui Antigravity CLI milik Google. Anda masuk ke sana di terminal; Haskap tidak pernah melihat kata sandi Anda.",
  "**How it runs.** Through Google’s own Antigravity CLI, unmodified, in a sandbox whose only way out is Google’s API hosts, with Haskap’s tools only: its own tools and its telemetry are off. Sign in with Google shows a command to run in a terminal; Haskap never sees a token. Linux only for now.": "**Cara kerjanya.** Melalui Antigravity CLI milik Google sendiri, tanpa diubah, di sandbox yang satu-satunya jalan keluarnya adalah host API Google, hanya dengan alat Haskap: alat bawaannya dan telemetrinya mati. Masuk dengan Google menampilkan perintah untuk dijalankan di terminal; Haskap tidak pernah melihat token. Untuk sekarang hanya di Linux.",
  "**Terms and usage.** Google allows running the unmodified CLI from another tool. Use it for yourself only: if its terms are broken, Google may suspend your Antigravity access, not your Google account. Each turn uses your account’s Antigravity quota; a new conversation also makes one small request for its title, which Haskap counts.": "**Ketentuan dan penggunaan.** Google mengizinkan menjalankan CLI yang tidak diubah dari alat lain. Gunakan hanya untuk diri sendiri: jika ketentuannya dilanggar, Google dapat menangguhkan akses Antigravity Anda, bukan akun Google Anda. Setiap giliran memakai kuota Antigravity akun Anda; percakapan baru juga membuat satu permintaan kecil untuk judulnya, yang dihitung Haskap.",
- "Haskap suggests inviting {name}": "Haskap menyarankan mengundang {name}"
+ "Haskap suggests inviting {name}": "Haskap menyarankan mengundang {name}",
+ "route {name}": "rute {name}",
+ "at the same time as {routes}": "bersamaan dengan {routes}",
+ "Haskap then brings what these routes made together.": "Haskap kemudian menyatukan hasil rute-rute ini.",
+ "what {routes} made is brought together": "hasil {routes} disatukan",
+ "In the route {route}:": "Di rute {route}:"
 }

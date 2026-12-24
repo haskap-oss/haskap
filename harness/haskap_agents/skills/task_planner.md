@@ -142,13 +142,13 @@ run at the same time, and each round of calls less saves reading the whole conve
      those files or folders in `documentation_only` (for example `["README.md"]`): Haskap's
      checks then do not ask for a test of that change, and do not ask a step to add one.
      Leave it out when the task changes anything else;
+   - independent parts run at once (the guide `routes`);
    - alternatives when there is a real choice, with the trade-off.
    Haskap builds the workflow that runs the steps in order (then Haskap's checks, then the
    person's decision) and shows it with the plan.
    - where a step runs, when the person added a machine (the guide `machines`).
 4. Only when the steps in order are not enough, call `propose_workflow` with your own
-   workflow for the current plan (the guide `own_workflow`). Use only entries the plan names, chosen from
-   what `search_tools` found for each part of the job.
+   workflow for the current plan (the guide `own_workflow`). Use only entries the plan names.
 5. If a second opinion would help (a costly or risky plan), call `invite_guest` (for example
    the Critic; the Novelty analyst when the work is meant to be new, such as research for a
    venue). In Full auto it joins after your turn, gives its verdict and stays until the person
@@ -178,6 +178,7 @@ been given its guide, call `read_guide` with its name first:
 - `reusable_workflows`: they want a workflow to run again, in any conversation;
 - `saved_workflows`: they want to use one they saved;
 - `own_workflow`: a plan's steps in order are not enough (loops, branches, a reviewing turn);
+- `routes`: parts of a plan can run at once, or a step is long;
 - `machines`: a step may belong on a machine the person added;
 - `keys`: what is being built needs a key, or the person saved keys for runs;
 - `workspace`: work on files in your own folder;

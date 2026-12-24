@@ -2687,5 +2687,33 @@
  "the Antigravity sign-in has ended. Sign in again in Settings, Models": "انتهى تسجيل الدخول إلى Antigravity. سجّل الدخول مرة أخرى في الإعدادات، النماذج",
  "the installed Antigravity CLI is not the pinned build (its sha256 differs); run ./setup.sh install antigravity": "Antigravity CLI المثبّت ليس الإصدار المثبّت (يختلف sha256 الخاص به)؛ شغّل ./setup.sh install antigravity",
  "this instance only reaches local stand-ins, and no stand-in Antigravity is set": "هذه النسخة لا تصل إلا إلى البدائل المحلية، ولم يُضبط بديل لـ Antigravity",
- "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "يجد أقرب عمل منشور، ويقول بالضبط ما يضيفه هذا العمل إليه، وهل يبلغ ذلك المستوى الذي يستهدفه."
+ "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "يجد أقرب عمل منشور، ويقول بالضبط ما يضيفه هذا العمل إليه، وهل يبلغ ذلك المستوى الذي يستهدفه.",
+ "{n} route": {
+  "one": "مسار واحد ({n})",
+  "other": "المسارات: {n}"
+ },
+ "{n} routes": {
+  "one": "مسار واحد ({n})",
+  "other": "المسارات: {n}"
+ },
+ "At the same time": "في الوقت نفسه",
+ "Routes": "المسارات",
+ "Work brought together": "جُمع العمل معًا",
+ "One route after another": "مسارًا بعد آخر",
+ "{files} and {n} more": "{files} و{n} أخرى",
+ "{name} and another route changed the same places in {files}. Go on with these files as they are now?": "غيّر {name} ومسار آخر المواضع نفسها في {files}. هل نتابع بهذه الملفات كما هي الآن؟",
+ "{route} started on {machine}, beside the other routes.": "بدأ {route} على {machine}، إلى جانب المسارات الأخرى.",
+ "{route} started, beside the other routes.": "بدأ {route}، إلى جانب المسارات الأخرى.",
+ "{route} finished.": "اكتمل {route}.",
+ "{route} did not finish: {detail}.": "لم يكتمل {route}: {detail}.",
+ "{route} did not finish.": "لم يكتمل {route}.",
+ "{route} was brought in: {n} file changed.": {
+  "one": "ضُمّ {route}: تغيّر ملف واحد ({n}).",
+  "other": "ضُمّ {route}. الملفات المتغيرة: {n}."
+ },
+ "{route} was brought in: {n} files changed.": {
+  "one": "ضُمّ {route}: تغيّر ملف واحد ({n}).",
+  "other": "ضُمّ {route}. الملفات المتغيرة: {n}."
+ },
+ "{route} changed the same places as another route in {files}.": "غيّر {route} المواضع نفسها التي غيّرها مسار آخر في {files}."
 }

@@ -2,7 +2,7 @@
 # Purpose: Checks in headless Chrome that no graph the page draws (page/graph.js) has anything
 #   overlapping: for EVERY listed catalog entry's graph, each entry point, and for nested
 #   workflows of entries (harness.ui.plan_graph: folded, every entry open, and open one at a
-#   time), and for a run page's live graph (harness.ui.host_runs.run_graph), on a wide canvas and
+#   time; routes that run at the same time among them, nested ones too), and for a run page's live graph (harness.ui.host_runs.run_graph), on a wide canvas and
 #   on a phone: no card over a card, no line through a card that is
 #   not its own end, no line through words (a row's or a box's name, another line's words, or its
 #   own words when it runs up or down across them: a revision's "If you ask for changes" on the
@@ -54,8 +54,12 @@ def _entry_graphs() -> list[tuple[str, dict]]:
 def _nested_graphs() -> list[tuple[str, dict, dict]]:
     from harness.haskap_agents import planner
     from harness.ui import plan_graph
+    from tests.ui import test_routes_ui as routes
 
     plans = {
+        "routes": routes.wf(),
+        "routes-first": routes.wf(routes.PLAN[1:5]),
+        "routes-nested": routes.nested(),
         "plan": planner.plan_to_workflow(
             {"title": "Fix the login bug", "goal": "Users can log in", "kill_criteria": ["k"]},
             [{"n": 1, "entry": "superpowers", "entry_point": "plan-and-build", "does": "build"},

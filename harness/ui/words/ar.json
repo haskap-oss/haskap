@@ -5379,5 +5379,10 @@
  "Uses your Google account’s Antigravity quota through Google’s Antigravity CLI. You sign in to it in a terminal; Haskap never sees your password.": "يستخدم حصة Antigravity في حساب Google الخاص بك عبر Antigravity CLI من Google. تسجّل الدخول إليه في طرفية؛ ولا يرى Haskap كلمة مرورك أبدًا.",
  "**How it runs.** Through Google’s own Antigravity CLI, unmodified, in a sandbox whose only way out is Google’s API hosts, with Haskap’s tools only: its own tools and its telemetry are off. Sign in with Google shows a command to run in a terminal; Haskap never sees a token. Linux only for now.": "**طريقة العمل.** عبر Antigravity CLI الخاص بـ Google، دون تعديل، في بيئة معزولة منفذها الوحيد إلى الخارج هو خوادم واجهات Google البرمجية، وبأدوات Haskap فقط: أدواته الخاصة وقياس الاستخدام عن بُعد معطلة. يعرض تسجيل الدخول باستخدام Google أمرًا لتشغيله في طرفية؛ ولا يرى Haskap أي رمز مميز أبدًا. على Linux فقط حاليًا.",
  "**Terms and usage.** Google allows running the unmodified CLI from another tool. Use it for yourself only: if its terms are broken, Google may suspend your Antigravity access, not your Google account. Each turn uses your account’s Antigravity quota; a new conversation also makes one small request for its title, which Haskap counts.": "**الشروط والاستخدام.** تسمح Google بتشغيل CLI دون تعديل من أداة أخرى. استخدمه لنفسك فقط: إذا خُرقت الشروط، قد توقف Google وصولك إلى Antigravity، لا حسابك في Google. يستهلك كل دور حصة Antigravity في حسابك؛ وكل محادثة جديدة ترسل أيضًا طلبًا صغيرًا لعنوانها، يحسبه Haskap.",
- "Haskap suggests inviting {name}": "يقترح Haskap دعوة {name}"
+ "Haskap suggests inviting {name}": "يقترح Haskap دعوة {name}",
+ "route {name}": "المسار {name}",
+ "at the same time as {routes}": "في الوقت نفسه مع {routes}",
+ "Haskap then brings what these routes made together.": "ثم يجمع Haskap ما أنتجته هذه المسارات معًا.",
+ "what {routes} made is brought together": "يُجمع ما أنتجته {routes} معًا",
+ "In the route {route}:": "في المسار {route}:"
 }

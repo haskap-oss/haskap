@@ -2984,5 +2984,41 @@
  "the Antigravity sign-in has ended. Sign in again in Settings, Models": "вход в Antigravity закончился. Войдите снова в «Настройках», раздел «Модели»",
  "the installed Antigravity CLI is not the pinned build (its sha256 differs); run ./setup.sh install antigravity": "установленный Antigravity CLI не совпадает с закреплённой сборкой (другой sha256); выполните ./setup.sh install antigravity",
  "this instance only reaches local stand-ins, and no stand-in Antigravity is set": "этот экземпляр обращается только к локальным заменам, а замена для Antigravity не задана",
- "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Находит самую близкую уже опубликованную работу, точно говорит, что эта работа к ней добавляет, и дотягивает ли это до планки, на которую она нацелена."
+ "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Находит самую близкую уже опубликованную работу, точно говорит, что эта работа к ней добавляет, и дотягивает ли это до планки, на которую она нацелена.",
+ "{n} route": {
+  "one": "{n} ветка",
+  "few": "{n} ветки",
+  "many": "{n} веток",
+  "other": "{n} ветки"
+ },
+ "{n} routes": {
+  "one": "{n} ветка",
+  "few": "{n} ветки",
+  "many": "{n} веток",
+  "other": "{n} ветки"
+ },
+ "At the same time": "Одновременно",
+ "Routes": "Ветки",
+ "Work brought together": "Работа сведена вместе",
+ "One route after another": "Ветка за веткой",
+ "{files} and {n} more": "{files} и ещё {n}",
+ "{name} and another route changed the same places in {files}. Go on with these files as they are now?": "{name} и другая ветка изменили одни и те же места в {files}. Продолжить с этими файлами в их нынешнем виде?",
+ "{route} started on {machine}, beside the other routes.": "Ветка «{route}» началась на {machine} вместе с остальными.",
+ "{route} started, beside the other routes.": "Ветка «{route}» началась вместе с остальными.",
+ "{route} finished.": "Ветка «{route}» завершена.",
+ "{route} did not finish: {detail}.": "Ветка «{route}» не завершилась: {detail}.",
+ "{route} did not finish.": "Ветка «{route}» не завершилась.",
+ "{route} was brought in: {n} file changed.": {
+  "one": "Ветка «{route}» добавлена: изменён {n} файл.",
+  "few": "Ветка «{route}» добавлена: изменено {n} файла.",
+  "many": "Ветка «{route}» добавлена: изменено {n} файлов.",
+  "other": "Ветка «{route}» добавлена: изменено {n} файла."
+ },
+ "{route} was brought in: {n} files changed.": {
+  "one": "Ветка «{route}» добавлена: изменён {n} файл.",
+  "few": "Ветка «{route}» добавлена: изменено {n} файла.",
+  "many": "Ветка «{route}» добавлена: изменено {n} файлов.",
+  "other": "Ветка «{route}» добавлена: изменено {n} файла."
+ },
+ "{route} changed the same places as another route in {files}.": "Ветка «{route}» изменила те же места, что и другая ветка, в {files}."
 }

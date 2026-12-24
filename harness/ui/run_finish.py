@@ -251,8 +251,10 @@ def _step_name(v: dict, nid: str) -> str:
 
 
 # Returns: What a decision the run waits for is: {"kind": "step", "next" (the step it goes on
-#   to)} when steps still follow it (the approval mode asks before a step), else {"kind":
-#   "finish"} (the end of the run: the simple finish's Done).
+#   to)} when steps still follow it (the approval mode asks before a step), {"kind": "route"}
+#   for one of a route that runs beside others, or where their work is brought together (the run
+#   goes on after it, so it keeps nothing yet), else {"kind": "finish"} (the end of the run: the
+#   simple finish's Done).
 def decision_of(v: dict) -> dict | None:
     if v.get("state") != "waiting" or v.get("reason") != "person":
         return None
@@ -264,6 +266,9 @@ def decision_of(v: dict) -> dict | None:
     if after:
         return {"kind": "step", "next": str(after[0].get("label") or after[0].get("entry")
                                             or after[0].get("id"))}
+    # (A routes node is none of the steps the person counts.)
+    if node and flow and (at < 0 or flow[at].get("route")):
+        return {"kind": "route"}
     return {"kind": "finish"}
 
 

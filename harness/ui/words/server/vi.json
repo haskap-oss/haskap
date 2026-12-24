@@ -2684,5 +2684,21 @@
  "the Antigravity sign-in has ended. Sign in again in Settings, Models": "đăng nhập Antigravity đã hết hạn. Đăng nhập lại trong Cài đặt, Mô hình",
  "the installed Antigravity CLI is not the pinned build (its sha256 differs); run ./setup.sh install antigravity": "Antigravity CLI đã cài không phải bản được ghim (sha256 khác); chạy ./setup.sh install antigravity",
  "this instance only reaches local stand-ins, and no stand-in Antigravity is set": "phiên bản này chỉ kết nối tới các bản thay thế cục bộ, và chưa đặt bản thay thế nào cho Antigravity",
- "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Tìm công trình đã công bố gần nhất, nói chính xác công trình này bổ sung gì cho nó, và liệu điều đó có đạt mức mà nó nhắm tới hay không."
+ "Finds the closest work already published, says exactly what this work adds to it, and whether that clears the bar it is aimed at.": "Tìm công trình đã công bố gần nhất, nói chính xác công trình này bổ sung gì cho nó, và liệu điều đó có đạt mức mà nó nhắm tới hay không.",
+ "{n} route": "{n} nhánh",
+ "{n} routes": "{n} nhánh",
+ "At the same time": "Cùng lúc",
+ "Routes": "Nhánh",
+ "Work brought together": "Công việc được gộp lại",
+ "One route after another": "Lần lượt từng nhánh",
+ "{files} and {n} more": "{files} và {n} tệp nữa",
+ "{name} and another route changed the same places in {files}. Go on with these files as they are now?": "{name} và một nhánh khác đã thay đổi cùng những chỗ trong {files}. Tiếp tục với các tệp này như hiện tại?",
+ "{route} started on {machine}, beside the other routes.": "{route} đã bắt đầu trên {machine}, bên cạnh các nhánh khác.",
+ "{route} started, beside the other routes.": "{route} đã bắt đầu, bên cạnh các nhánh khác.",
+ "{route} finished.": "{route} đã xong.",
+ "{route} did not finish: {detail}.": "{route} không hoàn thành: {detail}.",
+ "{route} did not finish.": "{route} không hoàn thành.",
+ "{route} was brought in: {n} file changed.": "{route} đã được gộp vào: {n} tệp thay đổi.",
+ "{route} was brought in: {n} files changed.": "{route} đã được gộp vào: {n} tệp thay đổi.",
+ "{route} changed the same places as another route in {files}.": "{route} đã thay đổi cùng những chỗ với một nhánh khác trong {files}."
 }

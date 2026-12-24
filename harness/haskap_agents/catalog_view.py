@@ -290,6 +290,35 @@ def step_title(s: dict) -> dict:
     return {"title": t if len(t) <= TITLE_MAX else t[:TITLE_MAX - 1].rstrip() + "…"} if t else {}
 
 
+# Returns: {"route": the name of the route plan step ``s`` runs in, beside other routes, on one
+#   line and at most TITLE_MAX characters}, or {} for a step in none.
+def step_route(s: dict) -> dict:
+    r = " ".join(str(s.get("route") or "").split())[:TITLE_MAX]
+    return {"route": r} if r else {}
+
+
+# Returns: Why steps ``rows`` (checked) cannot run in the routes they name: one takes what a step
+#   of a route beside it makes, or there are too many routes side by side.
+def route_problems(rows: list[dict]) -> list[str]:
+    from harness.host import workflow as hw
+
+    out, block = [], []
+    for s in [*rows, {}]:
+        if s.get("route"):
+            block.append(s)
+            continue
+        names = {x["n"]: x["route"] for x in block}
+        if len(set(names.values())) > hw.MAX_ROUTES:
+            out.append(f"at most {hw.MAX_ROUTES} routes run at the same time, not "
+                       f"{len(set(names.values()))}")
+        out += [f"step {x['n']} uses step {u}, which runs at the same time in the route "
+                f"{names[u]!r}: put both in one route, or this step after the routes, in none"
+                for x in block for u in x.get("uses") or ()
+                if u in names and names[u] != x["route"]]
+        block = []
+    return out
+
+
 # Checks a proposed plan's steps: each names a listed entry and one of its entry points (the
 #   only one is taken when none is given); ``uses`` names only earlier steps; a step run as a
 #   check (``check``: {"fail_at"}) names an entry point that can act as one; a step done by one
@@ -378,7 +407,8 @@ def check_plan(steps, connection: str | None = None,
     for row in out:
         if row["n"] > 1 and given[row["n"]].get("expected") is True:
             row["expected"] = True
-    return out, problems
+        row.update(step_route(given[row["n"]]))
+    return out, problems or route_problems(out)
 
 
 # ----------------------------------------------------------------- the person's saved agents

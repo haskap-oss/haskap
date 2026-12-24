@@ -86,6 +86,9 @@ const PLAN_CSS = `
   .plan-card .plan-acts .plan-details-link{margin-inline-start:0}
   .plan-started{margin-inline-start:0}
 }
+/* Steps that run beside each other, in routes: a rule down their side, each route named over its first step. */
+.plan-card ol.plan-steps li[data-route]{border-inline-start:2px solid var(--line);padding-inline-start:10px}
+.plan-card .plan-route{font-size:12.5px;color:var(--dim)} .plan-card .plan-route b{color:var(--ink)}
 .plan-card .plan-credit{color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}
 .plan-card .plan-choice{display:grid;gap:6px;margin-top:6px}.plan-card .plan-choice label{display:flex;gap:8px;align-items:baseline}
 .plan-card .plan-choice small{display:block;color:var(--dim)}
@@ -515,16 +518,23 @@ function hostChoices(cid, version){
 
 // A host workflow (haskap-host/1) in words, as it would run: its steps in the order they are first
 // reached from its start, each with what it is (a catalog entry's step, an extracted agent, a host
-// agent's turn, Haskap's checks, your decision), where it goes other than on to the next step (a
+// agent's turn, Haskap's checks, your decision), the routes that run at the same time (their steps
+// under the step that brings them together), where it goes other than on to the next step (a
 // loop back, a branch, with how many times at most), then how it can end. Returns the element.
 const HOST_OUTCOME_WORDS = {completed: T('it finishes'), failed: T('it fails'), stopped: T('it is stopped'), passed: T('it passes'),
   cannot_verify: T('it cannot be checked'), accept: T('you accept'), revise: T('you ask for changes'), reject: T('you reject')};
 function hostWorkflowWords(wf){
   const box = el('div'); box.dataset.part = 'plan-workflow-steps';
   const nodes = new Map((wf.nodes || []).map(n => [n.id, n])), edges = wf.edges || [];
-  const order = [], seen = new Set(), queue = [wf.start];
-  while (queue.length) { const id = queue.shift(); if (seen.has(id) || !nodes.has(id)) continue; seen.add(id);
-    if (nodes.get(id).type !== 'end') order.push(id); for (const e of edges) if (e.from === id) queue.push(e.to); }
+  // (The order harness.host.workflow.in_order gives: a routes step after its routes' steps.)
+  const order = [], seen = new Set(), inRoute = new Map(), joins = new Map();
+  const walk = (start, route, into) => { const queue = [start];
+    while (queue.length) { const id = queue.shift(); if (seen.has(id) || !nodes.has(id)) continue; seen.add(id);
+      for (const r of nodes.get(id).routes || []) walk(r.start, r.title || r.id, id);
+      if (nodes.get(id).type !== 'end') order.push(id);
+      if (route) { inRoute.set(id, route); joins.set(id, into); }
+      for (const e of edges) if (e.from === id) queue.push(e.to); } };
+  walk(wf.start, '', '');
   for (const [id, n] of nodes) if (!seen.has(id) && n.type !== 'end') order.push(id);
   const num = new Map(order.map((id, i) => [id, i + 1]));
   // (A step done by one of the person's saved agents names it: "your agent Security Reviewer".)
@@ -533,7 +543,8 @@ function hostWorkflowWords(wf){
     : n.type === 'extracted' ? T('{entry}’s agent {agent}', {entry: n.entry, agent: n.agent})
     : n.type === 'agent' && n.saved_agent ? T('your agent {name}', {name: n.saved_agent.name || n.saved_agent.id})
     : n.type === 'agent' ? T('a turn of {agent}', {agent: n.agent})
-    : n.type === 'check' ? T('Haskap’s checks') : n.type === 'person' ? T('you decide') : n.type;
+    : n.type === 'check' ? T('Haskap’s checks') : n.type === 'person' ? T('you decide')
+    : n.type === 'routes' ? T('what {routes} made is brought together', {routes: rcAnd((n.routes || []).map(r => r.title || r.id))}) : n.type;
   // (The same in English, to see whether a step's label already says it: labels are English.)
   const kindWords = n => n.type === 'entry' ? (n.check ? 'checks with ' : '') + n.entry + (n.entry_point ? ' · ' + n.entry_point : '')
     : n.type === 'extracted' ? n.entry + '’s agent ' + n.agent
@@ -543,13 +554,15 @@ function hostWorkflowWords(wf){
   order.forEach((id, i) => {
     const n = nodes.get(id), li = el('li'); li.dataset.node = id;
     if (n.saved_agent) li.dataset.savedAgent = n.saved_agent.id || '';
+    if (inRoute.has(id)) { li.dataset.route = inRoute.get(id); li.append(el('span', 'dim', T('In the route {route}:', {route: inRoute.get(id)})), ' '); }
     li.append(el('b', null, n.label || kind(n)));
     // What it is, unless its label already says so (Haskap's checks, your decision).
     const same = x => String(x || '').toLowerCase().replace(/[’']/g, "'");
     if (n.label && same(n.label) !== same(kindWords(n)) && !['check', 'person'].includes(n.type)) li.append(' ', el('span', 'dim', '(' + kind(n) + ')'));
     for (const e of edges) {
-      if (e.from !== id || !num.has(e.to) || e.to === order[i + 1]) continue;
-      const to = {n: num.get(e.to), max: e.max}, back = num.get(e.to) <= i + 1;
+      const goes = e.to === 'join' ? joins.get(id) : e.to;
+      if (e.from !== id || !num.has(goes) || goes === order[i + 1]) continue;
+      const to = {n: num.get(goes), max: e.max}, back = num.get(goes) <= i + 1;
       const go = e.max ? (back ? plural(e.max, T('back to {n}, at most {max} time', to), T('back to {n}, at most {max} times', to))
           : plural(e.max, T('on to {n}, at most {max} time', to), T('on to {n}, at most {max} times', to)))
         : back ? T('back to {n}', to) : T('on to {n}', to);
@@ -655,8 +668,17 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const ol = el('ol', 'plan-steps');
   // Why it cannot start (filled below); an entry's install is offered once, on its first step.
   const why = el('div', 'warn-note'), installsShown = new Set();
-  for (const st of f.steps || []) {
+  for (const [i, st] of (f.steps || []).entries()) {
     const li = el('li'); li.dataset.entry = st.entry;
+    // In a route that runs beside others: its name, and which, over its first step.
+    const routeOf = s => s && s.route ? s.route.name : '';
+    if (st.route) {
+      li.dataset.route = st.route.name;
+      if (routeOf(f.steps[i - 1]) !== st.route.name) {
+        const rt = el('div', 'plan-route'); rt.dataset.part = 'plan-step-route';
+        rt.append(el('b', null, st.route.name), ' · ' + T('at the same time as {routes}', {routes: rcAnd(st.route.with)})); li.append(rt);
+      }
+    }
     const was = st.was ? ' ' + T('(was {name})', {name: st.was}) + ' ' : ' ';
     if (st.title) li.append(el('b', null, st.title), ' ', el('span', 'dim', st.name), was, el('div', 'plan-does', st.does || st.entry_point));
     else li.append(el('b', null, st.name), was, st.does || st.entry_point);
@@ -751,6 +773,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       installsShown.add(st.entry);
       li.append(hostPlanInstall(st, job => hostPlanInstallSaid(f, st, job, why), () => hostPlanRefill(v, node, {say, scope, picture})));
     }
+    if (st.route && !routeOf(f.steps[i + 1])) { const j = el('div', 'plan-route', T('Haskap then brings what these routes made together.')); j.dataset.part = 'plan-routes-join'; li.append(j); }
     ol.append(li);
   }
   stepsDd.append(ol, el('div', 'plan-checks', T('Then Haskap checks what they made, and your decision.')));

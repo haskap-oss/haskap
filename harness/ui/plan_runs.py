@@ -235,7 +235,8 @@ def _spread_of(s: dict, run_model: str = "") -> dict:
 #   "install" (its install's job when one is queued, under way or failed:
 #   harness.entries.install_queue), "needs_model", "code", "documents", "machine",
 #   "machine_label", "needs", "needs_words", "asked" ([{"text", "said"}]: the standing requests
-#   it follows), "spread", "model_name", "model_why", "spread_off"?}], "needs_model",
+#   it follows), "route"? ({"name", "with" (the routes that run at the same time)}), "spread",
+#   "model_name", "model_why", "spread_off"?}], "needs_model",
 #   "connections": [{"ref", "route", "route_name", "model", "connection_name", "works",
 #   "why"}] (works: every step that calls a model works on it), "second_connection" (whether a
 #   step's entry takes a second connection), "second_connections" (the refs offered as the
@@ -283,6 +284,11 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     signing: dict[str, int] = {}        # entry -> its sign-in's place among the blockers
     signins: list[dict] = []            # the required sign-ins not done, with Sign in
     confirms: list[dict] = []           # what the person confirms for this run
+    # The routes that run at the same time: each step's, and those beside it.
+    beside = {s["n"]: {"name": str(s["route"]), "with": [str(x[0]["route"]) for x in part
+                                                         if x[0]["route"] != s["route"]]}
+              for part in planner._side_by_side(plan) if isinstance(part[0], list)
+              for route in part for s in route}
     crew_me = _crew_me(v)               # in a crew: this Haskap's person's id
     for s in plan:
         e = good.get(s["entry"])
@@ -350,6 +356,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                       "asked": [{"text": str(a.get("text") or ""), "said": str(a.get("said") or "")}
                                 for a in s.get("asked") or [] if isinstance(a, dict)],
                       **_spread_of(s, str(v.get("connection") or "")),
+                      **({"route": beside[s["n"]]} if s["n"] in beside else {}),
                       **({"owner": {"id": str(owned.get("id") or ""),
                                     "name": str(owned.get("name") or "")}} if owned else {})})
         # In a crew, an entry like it used in place of the one their Haskap doesn't have
