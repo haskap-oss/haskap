@@ -10,7 +10,11 @@
 #   .venv/bin/python scripts/live_routes.py claude-code/claude-haiku-5-5
 #   .venv/bin/python scripts/live_routes.py chatgpt/gpt-6-luna codex
 #   .venv/bin/python scripts/live_routes.py --local qwen3.5-4b
+#   .venv/bin/python scripts/live_routes.py claude-code/claude-haiku-5-5 --clash
 #
+# With --clash each route also adds a line at the same place of one file, which Git cannot put
+# together: the agent Haskap gives such a clash to (the connection's own coding agent, which must
+# be installed) must leave both lines there and no mark of Git's.
 # The second argument is the entry that does the steps (default mini-swe-agent; it must be
 # installed). --local installs the pinned llama.cpp and that pinned model where they are missing,
 # picks them for the Local model connection, and runs on them: no account, nothing billed. The
@@ -46,6 +50,7 @@ def price(cents):
     """cents as dollars with two decimals after a dollar sign: 1250 is "$12.50"."""
     raise NotImplementedError
 ''',
+    "NOTES.md": "# What is finished\n\n",
     "test_slug.py": '''import unittest
 
 from slug import slug
@@ -76,15 +81,17 @@ if __name__ == "__main__":
 }
 
 
-# Returns: The task of the route that finishes ``name``.py.
-def task(name: str) -> str:
-    return (f"Finish the function in {name}.py as its docstring says. Change no other file. Run "
+# Returns: The task of the route that finishes ``name``.py; with ``clash`` it adds its line to NOTES.md.
+def task(name: str, clash: bool) -> str:
+    also = (f"Also add this line, exactly, at the end of NOTES.md: - {name} is finished\n"
+            if clash else "")
+    return (f"Finish the function in {name}.py as its docstring says. {also}Change no other file. Run "
             f"`python3 -m unittest test_{name}` to see it pass, then stop.")
 
 
 # Returns: The workflow: two routes at the same time, each one step of ``entry``.
-def workflow(entry: str, point: str) -> dict:
-    step = lambda n: {"id": n, "type": "entry", "entry": entry, "entry_point": point, "task": task(n)}
+def workflow(entry: str, point: str, clash: bool) -> dict:
+    step = lambda n: {"id": n, "type": "entry", "entry": entry, "entry_point": point, "task": task(n, clash)}
     return {"format": "haskap-host/1", "name": "Two routes, live", "start": "both", "nodes": [
         {"id": "both", "type": "routes", "routes": [
             {"id": "a", "title": "Slugs", "start": "slug"},
@@ -138,24 +145,31 @@ def seconds_beside(rows: list[dict]) -> float:
 
 
 # Runs the check. Returns: the exit code.
-def main(ref: str, entry: str) -> int:
+def main(ref: str, entry: str, clash: bool) -> int:
     from harness.entries import registry
+    from harness.runtime import run_control
     from harness.runtime.run_env import subprocess_env
 
     tmp = Path(tempfile.mkdtemp(prefix="haskap-live-routes-", dir="/var/tmp"))
     print("kept in:", tmp, flush=True)
     make_project(tmp / "project")
     point = registry.get(entry).manifest.entry_points[0].id
-    (tmp / "workflow.json").write_text(json.dumps(workflow(entry, point), indent=1), encoding="utf-8")
+    (tmp / "workflow.json").write_text(json.dumps(workflow(entry, point, clash), indent=1), encoding="utf-8")
     t0 = time.monotonic()
-    done = subprocess.run(
-        [sys.executable, "-m", "harness.cli", "host", "run", str(tmp / "workflow.json"),
-         "--repo", str(tmp / "project"), "--model", ref, "--max-usd", "1", "--no-search",
-         "--run-id", "live-routes", "--runs-root", str(tmp / "runs"),
-         "--test-command", "python3 -m unittest"],
-        cwd=ROOT, env=subprocess_env(), text=True, capture_output=True, timeout=RUN_SECONDS, check=False)
-    print(done.stderr[-3000:], flush=True)
-    print(f"exit {done.returncode} after {time.monotonic() - t0:.0f} s", flush=True)
+    with (tmp / "run.log").open("w") as log:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "harness.cli", "host", "run", str(tmp / "workflow.json"),
+             "--repo", str(tmp / "project"), "--model", ref, "--max-usd", "1", "--no-search",
+             "--run-id", "live-routes", "--runs-root", str(tmp / "runs"),
+             "--test-command", "python3 -m unittest"],
+            cwd=ROOT, env=subprocess_env(), stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            code: object = proc.wait(timeout=RUN_SECONDS)
+        except subprocess.TimeoutExpired:
+            code = f"stopped at {RUN_SECONDS} s"
+            run_control.end_tree(run_control.identify(proc.pid), deadline=time.time() + 10, leader=True)
+    print((tmp / "run.log").read_text(encoding="utf-8")[-1500:])
+    print(f"exit {code} after {time.monotonic() - t0:.0f} s", flush=True)
     run = tmp / "runs" / "live-routes"
     rows = [json.loads(ln) for ln in (run / "audit.jsonl").read_text(encoding="utf-8").splitlines()]
     for r in rows:
@@ -170,16 +184,23 @@ def main(ref: str, entry: str) -> int:
     ok = {"both routes were at work at the same time": together > 0,
           "both routes' work was brought together": merged == {"a", "b"},
           "the project's tests pass on it": tested.returncode == 0}
+    if clash:
+        notes = (run / "host" / "workspace" / "NOTES.md").read_text(encoding="utf-8")
+        print("NOTES.md:", notes)
+        ok["Git could not put NOTES.md together by itself"] = any(
+            r["event"] == "host_route" and r.get("conflicts") for r in rows)
+        ok["both lines are there, and no mark of Git's"] = "<<<<" not in notes and ">>>>" not in notes and all(
+            f"- {n} is finished" in notes for n in ("slug", "price"))
     for what, good in ok.items():
         print("PASS" if good else "FAIL", what, flush=True)
     return 0 if all(ok.values()) else 1
 
 
 if __name__ == "__main__":
-    args = sys.argv[1:]
+    args = [a for a in sys.argv[1:] if a != "--clash"]
     if not args or not os.environ.get("HASKAP_HOME"):
         print("Set HASKAP_HOME to a folder of its own, then: live_routes.py <route/model> [entry], "
-              "or live_routes.py --local <model> [entry]")
+              "or live_routes.py --local <model> [entry]; --clash to have them change the same place")
         sys.exit(2)
     model = pick_local(args.pop(1)) if args[0] == "--local" else args[0]
-    sys.exit(main(model, (args[1:] or ["mini-swe-agent"])[0]))
+    sys.exit(main(model, (args[1:] or ["mini-swe-agent"])[0], "--clash" in sys.argv))
