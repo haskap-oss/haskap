@@ -54,6 +54,7 @@ from harness.haskap_agents import (
     activity,
     catalog_view,
     ledger,
+    merge_workflow,
     plan_versions,
     recall,
     run_tools,
@@ -498,6 +499,8 @@ class Planner(Conversation):
         from harness.haskap_agents import workflow_recipes
 
         out += workflow_recipes.specs(self)
+        # The saved workflow its project's changes go through before they are merged.
+        out += merge_workflow.specs(self)
         if self.uses_memory():
             out.append(tools.remember_tool(self.remember))
         # The person's standing requests, and the archive of the conversation
@@ -539,14 +542,15 @@ class Planner(Conversation):
         return super().told() + helpers.guide() + driving.guide()
 
     # Returns: The voice call's note while this conversation has a call (harness.voice.call_tools), the
-    #   keys saved for runs when they changed, and the guides due now (harness.haskap_agents.guides).
+    #   keys saved for runs and the workflow before the project's merges when they changed, and the
+    #   guides due now (harness.haskap_agents.guides).
     def turn_note(self) -> str:
         from harness.haskap_agents import guides
         from harness.voice import call_tools
 
         keys = run_keys_note()
         return (call_tools.note(self.id, "Haskap") + self.given.once("keys", keys)
-                + guides.due(self, keys=bool(keys)))
+                + merge_workflow.note(self) + guides.due(self, keys=bool(keys)))
 
     # Returns: What Haskap's code did and noticed of the person's standing requests in their
     #   last message (harness.haskap_agents.standing.note), for this turn.

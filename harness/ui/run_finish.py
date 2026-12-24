@@ -9,7 +9,8 @@
 #   only while it is open, changing the same card, keeping its state in the conversation's ledger
 #   and honouring a standing "merge it when it's green". Fix it runs a small follow-up round that
 #   pushes to the same pull request with what GitHub said. Nothing is posted to GitHub without the
-#   person's press, except what a standing request asked for.
+#   person's press, except what a standing request asked for. A repository whose changes go through a
+#   saved workflow before they are merged is held at Ready until it finished (harness.ui.before_merge).
 # Used by: harness.ui.host_runs (view parts, listing, routes), harness.voice.call_actions (the
 #   card's presses said on a voice call: act, opens_pr), harness.ui.entries_routes
 #   (GET/POST /api/finish-settings), page/run_cards.js, page/running_settings.js,
@@ -18,7 +19,8 @@
 # Kept per run, in the window's folder for it (harness.ui.host_runs._ui_dir):
 #   finish.json     the person's presses on the card: {"approved_at", "open_pr" (Approve opens
 #                   the pull request), "request_id", "error", "recovery", "left_at" (Stop here),
-#                   "merge_error"}
+#                   "merge_error", "outdated" (a round of the workflow before a merge whose pull
+#                   request moved on: harness.ui.before_merge)}
 #   scheduled.json  a resume or a new round to start at a time (Go on at <reset time>):
 #                   {"at", "do": resume | rerun, "said"}
 # Kept in the run's publishing folder (harness.host.publish WATCH): watch.json, the pull request
@@ -29,12 +31,12 @@
 #   asked for changes: [{"who", "path", "line", "body", "url"}]), "methods" and "message" (the
 #   Ready card's merge), "unknowns", "all_ok", "read_at", "next_at", "interval", "error",
 #   "errors", "merged_by" (you | standing), "standing" (the request's words), "fix_run",
-#   "follow_up"}.
+#   "follow_up", "before" (the workflow before its merge: harness.ui.before_merge)}.
 # Settings: <config dir>/finish.json {"open_pr": bool (When you approve, open a pull request;
 #   on unless turned off), "merge_methods": {repository: the merge method last used there}}.
 #
 # Routes: POST /api/entry-runs/<id>/finish {"action": approve | merge | fix | leave | rerun |
-#   schedule | switch | retry_open, ...}; GET and POST /api/finish-settings.
+#   schedule | switch | retry_open | before_run {confirmed} | before_skip, ...}; GET and POST /api/finish-settings.
 
 from __future__ import annotations
 
@@ -473,19 +475,32 @@ def _merge_part(pr: dict, watch: dict) -> dict:
 
 # Returns: The finish card of run ``rid`` (view ``v``), or None while the run is not at its
 #   end: {"stage": done | approving | opening | not_opened | open | draft | review | ready |
-#   failed | changes | conflict | fixing | merged | closed | kept | rejected | not_applied,
-#   "title", and
+#   failed | changes | conflict | fixing | merged | closed | kept | rejected | not_applied |
+#   before (green, held for the workflow before its merge) | outdated (such a round whose pull
+#   request moved on) | before_passed (such a round of a pull request the person pushed, which found
+#   nothing to change), "title", and
 #   by stage the Done facts (summary), "pr" (_pr_part), "why", "branch", "fix_run",
-#   "open_pr" (Approve opens a pull request)}.
+#   "open_pr" (Approve opens a pull request), "before" (harness.ui.before_merge.card), "run" (the run
+#   the card's presses are for, when it is not this one)}.
 def finish_of(state, rid: str, folder: Path, v: dict) -> dict | None:
     from harness.host import publish
+    from harness.ui import before_merge
 
     intent = _intent(state, rid)
     dec = decision_of(v)
-    base = {"title": _title(v), "open_pr": settings()["open_pr"]}
+    mine = before_merge.round_of(state, rid)
+    # (A round of the workflow before a merge always pushes to the pull request it is for.)
+    base = {"title": _title(v), "open_pr": bool(mine) or settings()["open_pr"]}
+    if mine and intent.get("outdated"):
+        return {"stage": "outdated", **base, "before": {"name": mine.get("name")},
+                "pr": {"number": mine.get("number"), "url": mine.get("url")}}
     if dec and dec["kind"] == "finish" and (v.get("can") or {}).get("decide"):
         return {"stage": "done", **base, **summary(folder, v), **_fixes(state, rid, folder)}
     last = _last_decision(folder)
+    if mine and v.get("state") in ("ended", "stopped", "interrupted") and not v.get("applied"):
+        got = _source_finish(state, rid, v, mine)
+        if got is not None:
+            return got
     if v.get("state") == "ended" and last == "reject":
         why = _approval_not_applied(folder)
         if why:
@@ -504,7 +519,9 @@ def finish_of(state, rid: str, folder: Path, v: dict) -> dict | None:
         if (pub.get("merged") or {}).get("number") and phase != "merged":
             phase = "merged"
         out = {"stage": "open" if phase == "pending" else phase, **base,
-               "pr": _pr_part(pr, watch)}
+               "pr": _pr_part(pr, watch), "before": before_merge.card(pr, watch)}
+        if phase in before_merge.READY and before_merge.holds(pr, watch):
+            out["stage"] = "before"
         if phase == "fixing":
             out["fix_run"] = str(watch.get("fix_run") or "")
         return out
@@ -517,6 +534,28 @@ def finish_of(state, rid: str, folder: Path, v: dict) -> dict | None:
     why = "" if pub.get("github") else str(pub.get("why") or "")
     return {"stage": "kept", **base, "branch": str(applied.get("branch") or ""),
             "repo": str(applied.get("repo") or ""), "why": why}
+
+
+# Returns: The finish card of the run whose pull request round ``rid`` (view ``v``; ``mine``: its
+#   before_merge.round_of) ran the workflow for, once the round ended with nothing pushed: finished
+#   with nothing to change, turned down or skipped; None while its own failure is to be said.
+def _source_finish(state, rid: str, v: dict, mine: dict) -> dict | None:
+    from harness.host import publish
+    from harness.ui import host_runs
+
+    passed = v.get("state") == "ended" and v.get("outcome") == "completed"
+    of = str(mine.get("of") or "")
+    if not of:
+        return {"stage": "before_passed", "title": _title(v), "before": {"name": mine["name"]},
+                "pr": {"number": mine.get("number"), "url": mine.get("url")}} if passed else None
+    folder = _folder(state, of)
+    skipped = folder is not None and (publish.watched(folder).get("before") or {}).get(
+        "state") == "skipped"
+    if not (passed or skipped or _last_decision(_folder(state, rid)) == "reject"):
+        return None
+    code, src = host_runs.view(state, of)
+    got = src.get("finish") if code == 200 else None
+    return {**got, "run": of} if got else None
 
 
 # ------------------------------------------------------------------ the other scenarios
@@ -701,7 +740,7 @@ def retries_of(folder: Path, v: dict) -> list[dict]:
 
 # Returns: The parts this module adds to a run's view (GET /api/entry-runs/<id>): "decision",
 #   "finish", "budget", "plan_limit", "failure", "retries", "left" (the person chose Stop
-#   here), "scheduled". Never fails the view: a part that cannot be read is None.
+#   here), "scheduled", "before" (the pull request it runs the workflow before a merge for). Never fails the view: a part that cannot be read is None.
 def view_parts(state, rid: str, folder: Path, v: dict) -> dict:
     out: dict = {}
     for key, fn in (("decision", lambda: decision_of(v)),
@@ -714,6 +753,9 @@ def view_parts(state, rid: str, folder: Path, v: dict) -> dict:
             out[key] = fn()
         except Exception:  # noqa: BLE001 - a part that cannot be read is left out, never a crash
             out[key] = None
+    from harness.ui import before_merge
+
+    out["before"] = before_merge.round_of(state, rid) or None
     intent = _intent(state, rid)
     out["left"] = bool(intent.get("left_at"))
     sch = _read(_ui(state, rid) / SCHEDULED)
@@ -722,18 +764,24 @@ def view_parts(state, rid: str, folder: Path, v: dict) -> dict:
     return out
 
 
-# Returns: The pull request of run folder for the sidebar (its toasts): {"number", "phase",
-#   "check" (the failing check's name), "who" (who asked for changes)}, or None.
+# Returns: The pull request of run folder for the sidebar (its toasts): {"number", "phase" ("before":
+#   green, held for the workflow before its merge; "blocked": that workflow could not start), "check"
+#   (the failing check's name), "who" (who asked for changes), "workflow" (its name while held)}, or
+#   None.
 def listing_pr(folder: Path) -> dict | None:
     from harness.host import publish
+    from harness.ui import before_merge
 
     w = publish.watched(folder)
     if not w.get("number") or not w.get("phase"):
         return None
     failed = ((w.get("checks") or {}).get("failed") or [{}])[0] or {}
     who = ((w.get("changes") or [{}])[0] or {}).get("who") or ""
-    return {"number": w["number"], "phase": w["phase"], "check": failed.get("name") or "",
-            "who": who}
+    held = w["phase"] in before_merge.READY and before_merge.holds(w, w)
+    b = w.get("before") or {}
+    phase = w["phase"] if not held else "blocked" if b.get("state") == "blocked" else "before"
+    return {"number": w["number"], "phase": phase, "check": failed.get("name") or "", "who": who,
+            "workflow": str(b.get("name") or "") if held else ""}
 
 
 # ------------------------------------------------------------------ GitHub
@@ -900,9 +948,12 @@ def poll(state, rid: str, *, now: float | None = None, client=None) -> dict:
                 watch["methods"] = _allowed(client, str(pr["repo"]))
         with contextlib.suppress(Exception):
             watch["message"] = change_message.merge_text(folder, int(pr["number"]))
+    from harness.ui import before_merge
+
+    before_merge.follow(state, rid, folder, pr, watch)
     _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
     _note_ledger(state, rid, watch)
-    if phase == "ready" and watch["all_ok"]:
+    if watch["phase"] == "ready" and watch["all_ok"] and not before_merge.holds(pr, watch):
         merged = _standing_merge(state, rid, folder, pr, watch, client)
         if merged:
             watch = merged
@@ -926,7 +977,7 @@ def _note_ledger(state, rid: str, watch: dict) -> None:
 
         ledger.update(cid, {"kind": "pull_request", "run_id": rid, "repo": watch.get("repo"),
                             "number": watch.get("number"), "url": watch.get("url"),
-                            "state": PHASE_WORDS.get(str(watch.get("phase")), "open"),
+                            "state": _phase_words(watch),
                             "branch": watch.get("branch"), "checks": ledger_checks(watch)})
 
 
@@ -936,6 +987,19 @@ PHASE_WORDS = {"pending": "open, checks running", "draft": "open as a draft",
                "failed": "open, a check failed", "changes": "open, changes asked for",
                "conflict": "open, in conflict with its base", "merged": "merged",
                "closed": "closed without merging", "fixing": "open, being fixed"}
+
+
+# Returns: What pull request ``watch``'s phase is called in the ledger; one that is green but held for
+#   the workflow before its merge says so.
+def _phase_words(watch: dict) -> str:
+    from harness.ui import before_merge
+
+    held = before_merge.holds(watch, watch) if watch.get("phase") in before_merge.READY else ""
+    state = (watch.get("before") or {}).get("state")
+    return PHASE_WORDS.get(str(watch.get("phase")), "open") if not held else (
+        f"open, green; {held} has to finish on it before it is merged"
+        + {"running": " (running)", "failed": " (it failed)",
+           "blocked": " (it could not start)"}.get(state, ""))
 
 
 # Returns: The watch's checks and reviews in words, for the ledger.
@@ -1045,12 +1109,15 @@ def approve(state, rid: str) -> tuple[int, dict]:
 # the project is on GitHub, its pull request is opened once the approved change is on its branch
 # (advance). An approval before a step that others follow opens nothing.
 def approved(state, rid: str, v: dict) -> None:
+    from harness.ui import before_merge
+
     if (decision_of(v) or {}).get("kind") != "finish":
         return
     folder = _folder(state, rid)
     if folder is None:
         return
-    _set_intent(state, rid, approved_at=_now(), open_pr=opens_pr(state, rid), error="",
+    pushes = opens_pr(state, rid) or bool(before_merge.round_of(state, rid))
+    _set_intent(state, rid, approved_at=_now(), open_pr=pushes, error="",
                 recovery="", request_id=f"card-open-{rid}")
     ensure(state, rid, folder)
 
@@ -1137,6 +1204,12 @@ def merge(state, rid: str, body: dict | None = None) -> tuple[int, dict]:
         return 400, {"error": tr("Give the merge commit a title.")}
     watch = publish.watched(folder)
     full = str(pr["repo"])
+    from harness.ui import before_merge
+
+    held = before_merge.holds(pr, watch)
+    if held:
+        return 409, {"error": tr("“{name}” has to finish on this change before it is merged.",
+                                 name=held), "kind": "before_merge"}
     try:
         client, token = _github(state)
         method = asked or _method(client, full)
@@ -1176,6 +1249,8 @@ def with_note(wf: dict, note: str, node: str = "") -> dict:
 # Starts a new round of run rid as it was started (its record, its workflow as it is now, its
 # project or documents), with ``note`` given to a step, on ``model`` when given; a follow-up
 # round (Fix it) also starts from ``start_ref`` and names the pull request it fixes (follow).
+# A round that fixes a pull request, or runs the workflow before its merge, started again is that
+# round again: from the same commit, for the same pull request.
 # The new run is recorded on the conversation, so it is that conversation's next round.
 # Returns: (202, {"run_id"}) or (404 | 409 | 422 | 500, {"error"}).
 def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = "",
@@ -1195,7 +1270,8 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         return 409, {"error": tr("This run cannot be started again: its records cannot be "
                                  "read.")}
     keep = ("entry", "entry_point", "works_on", "model", "second_model", "compute", "max_usd",
-            "memory", "search", "memory_notes", "test_command", "plan", "modifiers")
+            "memory", "search", "memory_notes", "test_command", "plan", "modifiers",
+            *(() if follow else ("follow_up", "start_ref", "fixes", "before", "confirmed")))
     new = host_runs.new_run_id()
     ui = _ui(state, new)
     record = {**{k: rec[k] for k in keep if k in rec}, "run_id": new, "request_id": "",
@@ -1203,7 +1279,7 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
     if model:
         record["model"] = model
     if follow:
-        record["follow_up"] = follow
+        record.update(follow_up=follow, start_ref=start_ref)
         # (What its Done card says it fixes: the pull request, and what GitHub said there.)
         record["fixes"] = {"number": follow.get("number"), **(fixes or {})}
     works = str(rec.get("works_on") or "")
@@ -1222,8 +1298,9 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
                                  error=type(exc).__name__)}
     compute = str(record.get("compute") or "local")
     extra: tuple[str, ...] = ()
-    if follow:
-        extra = ("--start-ref", start_ref, "--follow-up", json.dumps(follow))
+    if record.get("follow_up") and record.get("start_ref"):
+        extra = ("--start-ref", str(record["start_ref"]),
+                 "--follow-up", json.dumps(record["follow_up"]))
     code, out = host_runs.launch(
         state, new, record, model=str(record.get("model") or "") or host_runs.NO_MODEL,
         usd=float(record.get("max_usd") or 0) or host_runs.DEFAULT_USD,
@@ -1234,6 +1311,10 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         test_command=str(record.get("test_command") or ""), extra=extra)
     if code != 202:
         _failed_start(ui)    # so the next press starts a round, not "already being tried"
+    elif record.get("before"):
+        from harness.ui import before_merge
+
+        before_merge.again(state, rid, new)
     plan = record.get("plan") if isinstance(record.get("plan"), dict) else None
     if code == 202 and plan and plan.get("conversation"):
         with contextlib.suppress(Exception):    # the round runs even when it is not recorded
@@ -1244,14 +1325,16 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
                 "task_version": plan.get("task_version"), "workflow": "",
                 "connection": record.get("model") or "", "max_usd": record.get("max_usd"),
                 "works_on": works, "memory": record.get("memory"), "again_of": rid,
-                **({"fixes": follow.get("number")} if follow else {})})
+                **({"fixes": record["follow_up"].get("number")}
+                   if record.get("follow_up") else {})})
     return code, out
 
 
 # Fix it on a pull request that failed a check, was asked for changes or is in conflict: a small
 # round 2 that starts from the pull request's head, its writing step given what GitHub says (the
 # failed checks' output, the review comments; harness.github.feedback), and pushes to the same
-# pull request once it is approved.
+# pull request once it is approved. On what the workflow before the merge pushed, the round is one of
+# the work it ran on (its own workflow), and that workflow runs again once the fix is green.
 # Returns: (202, {"run_id"}) or (404 | 409, {"error"}).
 @_per_run
 def fix(state, rid: str) -> tuple[int, dict]:
@@ -1321,7 +1404,10 @@ def fix(state, rid: str) -> tuple[int, dict]:
         what = "the review comments"
     else:
         fixes, what = {"kind": "conflict"}, "the conflict"
-    code, out = relaunch(state, rid, note=note, follow=follow,
+    from harness.ui import before_merge
+
+    work = before_merge.round_of(state, rid).get("of") or rid
+    code, out = relaunch(state, work, note=note, follow=follow,
                          start_ref=str(applied.get("commit") or ""),
                          goal=f"Fix #{n}: {what}", fixes=fixes)
     if code == 202:
@@ -1475,6 +1561,12 @@ def act(state, rid: str, body) -> tuple[int, dict]:
         return code, out
     if action == "schedule":
         return schedule(state, rid, body.get("at"))
+    if action in ("before_run", "before_skip"):
+        from harness.ui import before_merge
+
+        ticked = body.get("confirmed") if isinstance(body.get("confirmed"), list) else []
+        return before_merge.press(state, rid, skip=action == "before_skip",
+                                  confirmed=[str(x) for x in ticked])
     if action == "switch":
         return switch(state, rid, str(body.get("model") or ""))
     if action == "retry_open":
@@ -1564,7 +1656,9 @@ def advance(state, rid: str, *, now: float | None = None) -> bool:
         w = publish.watched(folder)
         if w.get("phase") in DONE:
             return more
-        if float(w.get("next_at") or 0) <= now:
+        from harness.ui import before_merge
+
+        if float(w.get("next_at") or 0) <= now or before_merge.moved_on(state, rid, w, now):
             w = poll(state, rid, now=now)
         more = more or w.get("phase") not in DONE
     return more

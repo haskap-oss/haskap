@@ -2336,6 +2336,14 @@ def publish_step(state, run_id: str, body: dict) -> tuple[int, dict]:
         return 409, {"error": tr("GitHub is not connected."), "kind": "auth",
                      "recovery": tr("connect GitHub (Choose a repository → Connect GitHub)")}
     body = body if isinstance(body, dict) else {}
+    if body.get("action") == "merge":
+        # The workflow the person chose to run before this repository's merges.
+        from harness.ui import before_merge, run_finish
+
+        held = before_merge.holds(run_finish._pr_rec(folder) or {}, publish.watched(folder))
+        if held:
+            return 409, {"error": tr("“{name}” has to finish on this change before it is merged.",
+                                     name=held), "kind": "before_merge"}
     if body.get("action") in ("push", "open_pr"):
         # The commit carries a message about the change (drafted once, kept for a retry).
         from harness.host import change_message

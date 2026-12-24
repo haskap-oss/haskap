@@ -88,7 +88,7 @@ button.cr-step{cursor:pointer}button.cr-step:hover{background:var(--panel)}
 // How often a run under way is read again, in milliseconds; and one whose pull request Haskap
 // watches (the finish card's stages that can still change).
 const CR_POLL = 2000, CR_POLL_PR = 4000;
-const CR_WATCHED = ['approving', 'opening', 'open', 'draft', 'review', 'ready', 'failed', 'changes', 'conflict', 'fixing'];
+const CR_WATCHED = ['approving', 'opening', 'open', 'draft', 'review', 'before', 'ready', 'failed', 'changes', 'conflict', 'fixing'];
 // Each conversation's run parts, by conversation id: {cid, live (the latest run's crRun), past
 // (rid -> {v, events, proposals}), page, msgs, state (Haskap's card's holder), want (a panel to open)}.
 const crConvs = new Map();

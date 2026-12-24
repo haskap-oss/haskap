@@ -159,6 +159,9 @@ class HostRun:
     # Whether Haskap drives it live: it looks at what came of each step before the next one
     # starts (harness.host.live_driving).
     live: bool = False
+    # A round that may find nothing to change (the workflow before a merge: harness.ui.before_merge):
+    # with no change made, its last decision is about its results, and nothing is applied.
+    may_change_nothing: bool = False
 
     @property
     def host_dir(self) -> Path:
@@ -920,9 +923,12 @@ def _record_extracted(run: HostRun, node, visit: int, agent, staged: dict) -> No
 
 # Returns: True when the person's step decides on a code change to the person's repository:
 #   the run has one and a copy of it, and the step shows a node that worked in the copy and
-#   declares a change (files or candidate), or shows no node and the copy has changed.
+#   declares a change (files or candidate), or shows no node and the copy has changed; False for a
+#   round that may change nothing (may_change_nothing) and did not.
 def _decides_change(run: HostRun, node, results: dict) -> bool:
     if run.workspace is None or run.repo is None:
+        return False
+    if run.may_change_nothing and not changes(run).get("count"):
         return False
     if not node.of:
         return bool(changes(run).get("count"))

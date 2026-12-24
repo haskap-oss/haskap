@@ -400,22 +400,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
         if card["needs_model"]:
             models.append((m, host_runs.connections_for(m)))
     needs_model = bool(models)
-    # A connection works for the plan when every step that calls a model works on it.
-    connections: list[dict] = []
-    for _m, offered in models:
-        for c in offered:
-            if c["ref"] in {x["ref"] for x in connections}:
-                continue
-            row = {k: c[k] for k in ("ref", "route", "route_name", "model", "connection",
-                                     "connection_name")} | {"works": True, "why": ""}
-            for m2, offered2 in models:
-                mine = next((x for x in offered2 if x["ref"] == c["ref"]), None)
-                if mine is None or not mine["works"]:
-                    row.update(works=False, why=tr(
-                        "{name}: {why}", name=m2.name, why=(mine or {}).get("why")
-                        or tr("it cannot use this connection")))
-                    break
-            connections.append(row)
+    connections = shared_connections(models)
     working = [c["ref"] for c in connections if c["works"]]
     # A second connection, for the steps whose entry takes two: one every such step works on.
     twos = [(m2, o) for m2, o in models if m2.models is not None and m2.models.max_connections > 1]
@@ -622,6 +607,28 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             # "" or why none can be given to this plan's run (run_keys_refusal).
             "run_keys": run_keys_offered(), "run_keys_why": run_keys_refusal(v)}
     return 200, _read_only(form, v) if earlier else form
+
+
+# Returns: The connections offered to the steps that call a model, ``models`` ([(the step's entry's
+#   manifest, host_runs.connections_for it)]): each once, as connections_for gives it, "works" when
+#   every one of those steps works on it, else "why" names the first that does not.
+def shared_connections(models: list[tuple]) -> list[dict]:
+    connections: list[dict] = []
+    for _m, offered in models:
+        for c in offered:
+            if c["ref"] in {x["ref"] for x in connections}:
+                continue
+            row = {k: c[k] for k in ("ref", "route", "route_name", "model", "connection",
+                                     "connection_name")} | {"works": True, "why": ""}
+            for m2, offered2 in models:
+                mine = next((x for x in offered2 if x["ref"] == c["ref"]), None)
+                if mine is None or not mine["works"]:
+                    row.update(works=False, why=tr(
+                        "{name}: {why}", name=m2.name, why=(mine or {}).get("why")
+                        or tr("it cannot use this connection")))
+                    break
+            connections.append(row)
+    return connections
 
 
 # Returns: The person's keys for runs as the Start offers them (harness.runtime.run_keys.listing:

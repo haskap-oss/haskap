@@ -1686,12 +1686,14 @@ function awCard(x, kind, opts){
         run: () => awDeleteAgent(x)}]}); };
     c.append(more);
   }
-  // A workflow's ⋯ on the Workflows tab, as an agent's: Rename workflow and Delete workflow.
+  // A workflow's ⋯ on the Workflows tab, as an agent's: Run before merging… (page/before_merge.js),
+  // Rename workflow and Delete workflow.
   if (kind === 'workflow' && (x.saved || x.imported) && typeof openConvMenu === 'function') {
     const more = el('button', 'aw-card-more', '⋯'); more.type = 'button'; more.dataset.part = 'workflow-card-more';
     more.setAttribute('aria-label', T('More for {name}', {name: x.name})); more.setAttribute('aria-haspopup', 'menu'); more.title = T('More actions');
     more.onclick = e => { e.preventDefault(); e.stopPropagation();
       openConvMenu(more, {id: x.id, label: x.name, items: [
+        {id: 'workflow-menu-before-merge', label: T('Run before merging…'), run: () => bmDialog(x)},
         {id: 'workflow-menu-rename', label: T('Rename workflow'), run: () => awRenameWorkflow(x)},
         {id: 'workflow-menu-delete', label: T('Delete workflow'), danger: true, run: () => awDeleteWorkflow(x)}]}); };
     c.append(more);
@@ -1725,6 +1727,7 @@ function awWorkflowsInto(panel, workflows){
     const facts = [w.asks && w.asks.length ? T('Asks for: {list}', {list: w.asks.join(', ')}) : '',
       w.used ? plural(w.used, T('Used {n} time', {n: w.used}), T('Used {n} times', {n: w.used})) : (w.saved ? T('Not used yet') : '')].filter(Boolean);
     if (facts.length) { const p = el('p', 'aw-model', facts.join(' · ')); p.dataset.part = 'workflow-card-facts'; c.insertBefore(p, c.querySelector('.aw-acts')); }
+    const before = bmCardLine(w); if (before) c.insertBefore(before, c.querySelector('.aw-acts'));
     c.dataset.kind = w.imported ? 'imported' : 'saved'; c.style.cursor = 'pointer';
     c.addEventListener('click', e => { if (!e.target.closest('button, a, input, select, textarea')) awViewGraph(w); });
     panel.append(c);

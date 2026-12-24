@@ -176,6 +176,8 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
                               # Reusable workflows (harness.haskap_agents.workflow_recipes).
                               "propose_reusable_workflow", "save_proposed_workflow",
                               "list_saved_workflows", "read_saved_workflow",
+                              # The workflow before merges (harness.haskap_agents.merge_workflow).
+                              "set_before_merge",
                               "remember_request", "forget_request", "search_memory",
                               "show_deliverable", "propose_change", "tell_step",
                               "find_library",

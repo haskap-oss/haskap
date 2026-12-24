@@ -380,10 +380,12 @@ def _saved_agent_step(ref, does: str) -> dict | None:
 
 # Returns: Workflow ``r``'s card (saved_workflows.every's shape): {"id", "name", "by", "does",
 #   "model" (""), "saved" | "imported", "inputs" ([{name, hint, default}]), "asks" (their names),
-#   "used" (the conversations that used it for a plan), "source" ({"conversation", "from"}),
+#   "used" (the conversations that used it for a plan), "before" (the GitHub projects it runs for
+#   before a merge, harness.record.before_merge), "source" ({"conversation", "from"}),
 #   "steps": [{"name", "does", "agent"}], "checks", "delivers", "graph" (harness.ui.
 #   plan_graph)}.
 def card_of(r: dict, you: str = "@you") -> dict:
+    from harness.record import before_merge
     from harness.ui import plan_graph
 
     doc = r["workflow"]
@@ -411,6 +413,7 @@ def card_of(r: dict, you: str = "@you") -> dict:
         "model": "", kind: True, "inputs": list(r.get("inputs") or []),
         "asks": [str(i.get("name")) for i in r.get("inputs") or []],
         "used": int(r.get("used") or 0),
+        "before": [c["repo"] for c in before_merge.every() if c["workflow"] == str(r.get("id"))],
         "source": {k: (r.get("source") or {}).get(k) for k in ("conversation", "from")},
         "steps": steps,
         "checks": list(r.get("checks") or []) or [

@@ -406,6 +406,8 @@ class FakeGitHub:
             name = unquote(path.split("/git/refs/heads/", 1)[1])
             gone = self._git("update-ref", "-d", f"refs/heads/{name}").returncode == 0
             return (204, {}, b"") if gone else ok({"message": "Reference does not exist"}, 422)
+        if path.startswith(f"/repos/{FULL}/pulls?") and "head=" not in path:
+            return ok([self._pr_now(p) for p in reversed(self.pulls) if p["state"] == "open"])
         if path.startswith(f"/repos/{FULL}/pulls?"):
             head = path.split("head=", 1)[1].replace("%3A", ":").replace("%2F", "/")
             owner, _, ref = head.partition(":")

@@ -508,7 +508,9 @@ def _host(run_dir: Path, settings: dict, wf: hw.HostWorkflow, proxy, audit):
                         second_model=str(settings.get("second_model") or ""),
                         modifiers=tuple(settings.get("modifiers") or ()),
                         run_keys=tuple(settings.get("run_keys") or ()),
-                        live=bool(settings.get("live")))
+                        live=bool(settings.get("live")),
+                        may_change_nothing=bool((settings.get("follow_up") or {}).get(
+                            "may_change_nothing")))
     from harness.host import modifiers
 
     modifiers.apply_to_run(run)
@@ -687,7 +689,7 @@ def _run(args) -> int:
         # The pull request this round fixes (harness.host.publish pushes to it).
         settings["follow_up"] = {k: follow.get(k) for k in (
             "run_id", "repo", "branch", "number", "url", "head_sha", "base_branch",
-            "merge_base")}
+            "merge_base", "may_change_nothing")}
     graph.write_json(host_dir / RUN_FILE, settings)
     audit.record(events.RunStart(objective=args.goal or wf.name, ticket_path="", config="",
                                  resumed_from="", workflow_sha256=hw.sha256(wf),

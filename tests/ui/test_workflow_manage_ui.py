@@ -2,7 +2,8 @@
 # Purpose: Checks Rename and Delete of a saved or imported workflow on the real page, in Chrome at
 #   a desktop's width and a phone's (390 px), as an agent's are (page/myagents.js
 #   awRenameWorkflow, awDeleteWorkflow): View workflow's quiet footer holds Rename and Delete, and
-#   the card's ⋯ holds Rename workflow and Delete workflow. Rename asks in a pop-up; a name that
+#   the card's ⋯ holds Rename workflow and Delete workflow (after Run before merging…:
+#   tests/ui/test_before_merge_ui.py). Rename asks in a pop-up; a name that
 #   is not one a new workflow could have is refused there, in plain words; a good one renames the
 #   card and the open View workflow. Delete asks first ("Delete this workflow?", Cancel focused),
 #   moves it to Trash and offers Undo; an imported workflow is deleted the same way. A plan made
@@ -106,7 +107,7 @@ def test_rename_and_delete_a_saved_and_an_imported_workflow(here, tmp_path, size
             await until(() => document.querySelector('#workflow-card-""" + rec["id"] + """ h3').innerText === 'Build and scan, renamed', 10000);
             return {pop: document.querySelector('.modal.aw-pop .aw-pop-head h3').innerText, toast}""")
         page.js("document.querySelector('.modal.aw-pop [data-part=pop-close]').click(); await until(() => !document.querySelector('.modal'), 5000); return 1")
-        # The card's ⋯: Rename workflow and Delete workflow; Delete asks first.
+        # The card's ⋯: Rename workflow and Delete workflow among them; Delete asks first.
         page.click(f"#workflow-card-{rec['id']} [data-part=workflow-card-more]")
         menu = page.js("""const m = await until(() => document.querySelector('#conv-menu[data-ui-menu=open]'), 5000);
             return [...m.querySelectorAll('[role=menuitem]')].map(b => [b.innerText, b.classList.contains('danger')])""")
@@ -178,7 +179,8 @@ def test_rename_and_delete_a_saved_and_an_imported_workflow(here, tmp_path, size
     assert refused == "The name is one line of 2 to 60 characters.", refused
     assert renamed["pop"] == "Build and scan, renamed", renamed
     assert renamed["toast"].startswith("Workflow renamed: Build and scan, renamed."), renamed
-    assert menu == [["Rename workflow", False], ["Delete workflow", True]], menu
+    assert menu == [["Run before merging…", False], ["Rename workflow", False],
+                    ["Delete workflow", True]], menu
     assert dialog["title"] == "Delete this workflow?" and dialog["focus"] == "workflow-delete-cancel"
     assert dialog["buttons"] == ["Cancel", "Delete"], dialog
     assert ("“Build and scan, renamed” moves to Trash. You can restore it from Trash until you "

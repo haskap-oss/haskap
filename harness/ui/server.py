@@ -3533,6 +3533,9 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
         from harness.ui import run_finish
 
         run_finish.watch_all(state)
+        from harness.ui import before_merge
+
+        before_merge.watch_pushes(state)
     except Exception as exc:  # noqa: BLE001 - the page's reads start the watch then
         print(f"watching pull requests failed: {type(exc).__name__}", file=sys.stderr)
     # The project context index (harness.context.project_indexer): its first pass in the

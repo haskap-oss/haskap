@@ -1,0 +1,690 @@
+# harness/ui/before_merge.py
+# Purpose: Runs the saved workflow a repository's changes go through before they are merged
+#   (harness.record.before_merge: "develop in Python, then translate what changed to Rust and audit
+#   it"). Once a pull request Haskap opened is ready (its checks passed, no changes asked for), the
+#   workflow runs on it once, as a round of its own: from the pull request's head, told that the
+#   project's own files stay the source and which of them changed since it last ran, pushing what it
+#   makes to the same pull request once the person approves it. Merge and a standing "merge it when
+#   it's green" wait until it finished on the head that is merged; a newer head ends a round begun on
+#   the older one, and it runs again. It also runs, when the person chose so, on the pull requests
+#   they push themselves: those of the connected account, on a branch of the same repository.
+# Used by: harness.ui.run_finish (the finish card, the watch, the merge), harness.ui.host_runs
+#   (publish_step's merge), harness.ui.entries_routes (its routes), harness.ui.server (watch_pushes),
+#   page/before_merge.js, tests/ui/test_before_merge.py, tests/ui/test_before_merge_ui.py.
+#
+# Where it stands is kept with the pull request's watch (harness.host.publish WATCH, "before"):
+#   {"workflow" (the saved workflow's id), "name", "head" (the commit it is about), "state": next |
+#   running | passed | failed | blocked | skipped | handed, "run_id" (its round), "waiting" (the round
+#   waits for the person's decision), "why", "confirm" ([{"entry", "name", "text"}]: what the person
+#   confirms before a dual-use entry runs)}.
+# A round is known by its started.json "before": {"of" (the run whose pull request it is; "" for one
+#   the person pushed), "workflow", "name", "head", "number", "url"}.
+# Pull requests the person pushed: <host runs>/<window folder>/before-merge-pushes.json
+#   {"<owner/name>#<n>": {"head", "run_id", "state", "why", "at"}}.
+#
+# Routes: GET /api/before-merge  {"repos": [{"repo", "path"}], "chosen": [{"repo", "workflow", "name",
+#                                 "inputs", "pushes", "missing"}]}
+#         POST /api/before-merge {repo, workflow, inputs, pushes} | {repo, off: true}  {"ok"}
+# Its card's presses go through POST /api/entry-runs/<id>/finish (before_run, before_skip).
+
+from __future__ import annotations
+
+import contextlib
+import json
+import re
+import threading
+import time
+from pathlib import Path
+
+from harness.record import before_merge as store
+from harness.ui.words import tr
+
+# The phases of a pull request the workflow starts in: green, whether or not GitHub still waits for
+# a review (the reviewer then reads what will be merged).
+READY = ("ready", "review")
+# The phases that end a round under way: what it began on will change or is gone.
+OUTDATED = ("failed", "changes", "conflict", "merged", "closed")
+# How often a round under way is looked at, and the person's own pull requests are, in seconds.
+ROUND_POLL = 5.0
+PUSH_POLL = 120.0
+PUSHES = "before-merge-pushes.json"
+# The most changed files a round's task names (the rest are counted).
+MAX_FILES = 40
+_LOOKED: dict[str, float] = {}
+
+
+# ------------------------------------------------------------------ what is chosen
+
+# Returns: The saved workflow choice ``setting`` names (harness.record.saved_workflows), or None
+#   when it was deleted.
+def _workflow(setting: dict) -> dict | None:
+    from harness.record import saved_workflows
+
+    return next((r for r in saved_workflows.every() if r["id"] == setting.get("workflow")), None)
+
+
+# Returns: The name of the workflow choice ``setting`` names; a deleted one's as Trash has it.
+def name_of(setting: dict) -> str:
+    from harness.record import saved_workflows
+
+    rec = _workflow(setting) or saved_workflows.in_trash(str(setting.get("workflow") or ""))
+    return str((rec or {}).get("name") or tr("A deleted workflow"))
+
+
+# Returns: The GitHub repositories the person can choose for: [{"repo", "path"}], the window's
+#   project first, then those of their conversations and those already chosen for.
+def repositories(state) -> list[dict]:
+    from harness.ui import host_runs
+
+    out: dict[str, dict] = {}
+
+    # Lists repository ``full`` at ``path`` once, keeping the first folder known.
+    def add(full, path=""):
+        if full:
+            row = out.setdefault(str(full).lower(), {"repo": str(full), "path": ""})
+            row["path"] = row["path"] or str(path or "")
+
+    project = host_runs._project(state)
+    if project:
+        add(state._origin(project["path"]).get("repo"), project["path"])
+    with contextlib.suppress(Exception):     # conversations that cannot be read offer nothing
+        from harness.ui import conversation_list
+
+        for c in conversation_list._planner_found(state):
+            add(c["repo"], c["workspace"])
+    for r in store.every():
+        add(r.get("repo"), r.get("path"))
+    return list(out.values())
+
+
+# ------------------------------------------------------------------ whether it can start
+
+# Returns: What starting saved workflow ``rec`` on the project at ``path`` needs, on ``model`` and
+#   ``second`` when its steps can use them, on machine ``compute`` when they can run there: {"steps"
+#   (checked), "model", "second_model", "compute", "why" (why it cannot start, ""), "confirm" (what
+#   the person confirms for each run of a dual-use entry)}.
+def _can_start(rec: dict, path: str, model: str, second: str, compute: str) -> dict:
+    from harness.entries import setup, vendor_signins
+    from harness.haskap_agents import catalog_view, planner, workflow_recipes
+    from harness.ui import entries_routes, host_runs, plan_runs
+
+    out = {"steps": [], "model": "", "second_model": "", "compute": "local", "why": "",
+           "confirm": []}
+    gone = workflow_recipes.missing_agents(rec)
+    if gone:
+        return {**out, "why": " ".join(gone)}
+    steps, problems = catalog_view.check_plan(rec["steps"]
+                                              or workflow_recipes.steps_of(rec["workflow"]))
+    if problems:
+        return {**out, "why": "; ".join(problems)}
+    out["steps"] = steps
+    good, _bad = entries_routes._entries()
+    models, manifests, why = [], [], []
+    for s in steps:
+        e = good.get(s["entry"])
+        if e is None:
+            why.append(tr("{name} is not in the catalog any more.", name=s["entry"]))
+            continue
+        m = e.manifest
+        if m.id in {x.id for x in manifests}:
+            continue
+        manifests.append(m)
+        if not setup._installed(e):
+            why.append(tr("{name} is not installed on this computer.", name=m.name))
+        said = vendor_signins.blocker(e)
+        if said:
+            why.append(said)
+        if m.risk.confirm:
+            out["confirm"].append({"entry": m.id, "name": m.name,
+                                   "text": " ".join(m.risk.confirm.split())})
+        if entries_routes.card(e)["needs_model"]:
+            models.append((m, host_runs.connections_for(m)))
+    for n in plan_runs.accounts_missing(m.id for m in manifests):
+        why.append(tr("Connect {accounts} first: {name} needs it.",
+                      accounts=", ".join(a["name"] for a in n["accounts"]), name=n["name"]))
+    why += planner.licence_blockers({"plan": steps, "project": {
+        "path": path, "name": Path(path).name} if path else None})
+    if models:
+        works = [c["ref"] for c in plan_runs.shared_connections(models) if c["works"]]
+        if not works:
+            why.append(tr("None of your connections can run every step of it."))
+        else:
+            out["model"] = model if model in works else works[0]
+            two = [o for m, o in models if m.models is not None and m.models.max_connections > 1]
+            if second and second != out["model"] and two and all(
+                    any(x["ref"] == second and x["works"] for x in o) for o in two):
+                out["second_model"] = second
+    places = [c["id"] for c in plan_runs.compute_of_plan(manifests) if c["startable"]] \
+        if manifests else []
+    if manifests and not places:
+        why.append(tr("Its steps cannot all run on this computer or on one machine."))
+    elif places:
+        out["compute"] = compute if compute in places else places[0]
+    return {**out, "why": " ".join(why)}
+
+
+# ------------------------------------------------------------------ its round
+
+# Returns: The project's files changed between commits ``since`` and ``head`` of the repository at
+#   ``path``, [] when git cannot say.
+def _changed(path: str, since: str, head: str) -> list[str]:
+    from harness.runtime import host_git
+
+    if not path or not re.fullmatch(r"[0-9a-f]{40}", since or ""):
+        return []
+    try:
+        got = host_git.run_confined(Path(path), "diff", "--name-only", "--no-ext-diff", "-z",
+                                    since, head)
+    except Exception:  # noqa: BLE001 - files that cannot be listed are not named
+        return []
+    return [f for f in got.stdout.split("\0") if f] if got.returncode == 0 else []
+
+
+# Returns: What every step of the workflow is told of the pull request it runs on: number ``n``,
+#   ``title``, the files changed (``files``) since it last ran there (``again``) or since its base.
+def _goal(n: int, title: str, files: list[str], again: bool) -> str:
+    said = f'Pull request #{n}' + (f' ("{title}")' if title else "") + (
+        " is about to be merged. You work on a copy that holds its change. Do your step for that "
+        "change only, not for the whole project.\n\nThe project's own files are the source, and "
+        "they stay so: never replace, move or delete them, or port them away. What you make from "
+        "them (a translation to another language, generated code) goes beside them and must behave "
+        "as they do, checked against them. Change a source file only to fix a real problem your "
+        "step finds in it, and say so.")
+    if files:
+        more = len(files) - MAX_FILES
+        said += ("\n\nThis workflow already ran on an earlier version of the pull request, and "
+                 "what it made is in your copy: bring it up to date for the files changed since:"
+                 if again else "\n\nThe files it changes:") + "".join(
+            f"\n- {f}" for f in files[:MAX_FILES]) + (f"\n- and {more} more" if more > 0 else "")
+    return said
+
+
+# Returns: (the workflow (haskap-host/1) saved workflow ``rec`` runs as here, with ``goal``, its
+#   inputs ``values`` and checked ``steps``; why it cannot run, ""). A round may find nothing to
+#   change, so no check asks for a change.
+def _workflow_of(rec: dict, goal: str, values: list[dict],
+                 steps: list[dict]) -> tuple[dict | None, str]:
+    from harness.haskap_agents import planner, workflow_recipes
+    from harness.ui import host_runs
+
+    task = {"title": rec["name"], "goal": goal, "done_when": list(rec.get("delivers") or []),
+            "kill_criteria": list(rec.get("checks") or []), "inputs": values}
+    if rec.get("shape") == "own":
+        wf, _sha, problems = workflow_recipes.for_run({"rec": rec, "values": values}, task, steps)
+        if wf is None:
+            return None, "; ".join(problems)
+        for n in wf["nodes"]:
+            if n.get("type") == "check":
+                n["kinds"] = [k for k in n.get("kinds") or [] if k != "files"]
+    else:
+        wf = planner.plan_to_workflow(task, steps, shared=True, code=False,
+                                      revisions=host_runs.REVISIONS)
+    wf, _sha, problems = planner.checked(wf)
+    return wf, "; ".join(problems)
+
+
+# Starts the workflow choice ``setting`` names as a round on the pull request ``follow`` names
+#   (harness.host.publish's follow-up), from commit ``start_ref`` of the project at ``path``: ``of``
+#   the run whose pull request it is ("" for one the person pushed), ``source`` that run's
+#   started.json (its models, machine, limit and conversation), ``title`` the pull request's,
+#   ``files`` what changed, ``again`` whether it ran there before.
+# Returns: {"state": "running", "run_id"} or {"state": "blocked", "why", "confirm"}.
+def _launch(state, setting: dict, follow: dict, *, path: str, start_ref: str, of: str = "",
+            source: dict | None = None, title: str = "", files: list[str] = (),
+            again: bool = False, confirmed: list[str] = ()) -> dict:
+    from harness.ui import host_runs
+
+    source, rec = source or {}, _workflow(setting)
+    if rec is None:
+        return {"state": "blocked", "why": tr("It was deleted. Restore it from Trash, or choose "
+                                              "another one on the Workflows tab.")}
+    values, missing = store.filled(rec, setting.get("inputs"))
+    if missing:
+        return {"state": "blocked", "why": tr("It asks for {names}. Fill it in on the Workflows "
+                                              "tab.", names=", ".join(missing))}
+    can = _can_start(rec, path, str(source.get("model") or ""),
+                     str(source.get("second_model") or ""),
+                     str(source.get("compute") or "local"))
+    if can["why"]:
+        return {"state": "blocked", "why": can["why"]}
+    if any(c["entry"] not in confirmed for c in can["confirm"]):
+        return {"state": "blocked", "why": "", "confirm": can["confirm"]}
+    n = int(follow["number"])
+    wf, why = _workflow_of(rec, _goal(n, title, list(files), again), values, can["steps"])
+    if wf is None:
+        return {"state": "blocked", "why": tr("The workflow cannot run: {problems}", problems=why)}
+    new = host_runs.new_run_id()
+    ui = host_runs._ui_dir(state, new)
+    plan = source.get("plan") if isinstance(source.get("plan"), dict) else {}
+    usd = float(source.get("max_usd") or 0) or host_runs.DEFAULT_USD
+    follow = {**follow, "may_change_nothing": True}
+    record = {"run_id": new, "request_id": "", "entry": can["steps"][0]["entry"],
+              "works_on": "project", "model": can["model"], "second_model": can["second_model"],
+              "compute": can["compute"], "max_usd": usd, "memory": False,
+              "plan": {**({"conversation": plan.get("conversation"),
+                           "task_version": plan.get("task_version")}
+                          if plan.get("conversation") else {}),
+                       "workflow": "before_merge", "title": rec["name"]},
+              "follow_up": follow, "start_ref": start_ref,
+              "fixes": {"number": n, "kind": "before", "name": rec["name"]},
+              "before": {"of": of, "workflow": rec["id"], "name": rec["name"],
+                         "head": follow["head_sha"], "number": n, "url": follow.get("url")}}
+    if can["confirm"]:
+        # What the person confirmed for this run, in the words they were shown.
+        record["confirmed"] = {c["entry"]: c["text"] for c in can["confirm"]}
+    tests = host_runs.project_test_command(state, path)
+    if tests:
+        record["test_command"] = tests
+    try:
+        host_runs._write(ui / "started.json", {**record, "at": time.time(), "prepared": False})
+        host_runs._write(ui / "workflow.json", wf)
+    except OSError as exc:
+        return {"state": "blocked", "why": tr("The run could not be prepared: {error}.",
+                                              error=type(exc).__name__)}
+    code, out = host_runs.launch(
+        state, new, record, model=can["model"] or host_runs.NO_MODEL, usd=usd,
+        goal=f"{rec['name']} before #{n} is merged"[:200], repo=path, second=can["second_model"],
+        machine="" if can["compute"] in ("local", "this_pc") else can["compute"],
+        test_command=tests,
+        extra=("--start-ref", start_ref, "--follow-up", json.dumps(follow)))
+    if code != 202:
+        return {"state": "blocked", "why": str(out.get("error") or tr("It did not start."))}
+    if plan.get("conversation"):
+        with contextlib.suppress(Exception):    # the round runs even when it is not recorded
+            from harness.haskap_agents import planner
+
+            planner.record_run(str(plan["conversation"]), {
+                "run_id": new, "at": time.time(), "folder": str(host_runs.root_of(state) / new),
+                "task_version": plan.get("task_version"), "workflow": rec["name"],
+                "connection": can["model"], "max_usd": usd, "works_on": "project",
+                "memory": False, "fixes": n, "before_merge": rec["name"]})
+    return {"state": "running", "run_id": new}
+
+
+# Returns: A run's started.json as this window keeps it, {} when it cannot be read.
+def _started(state, rid: str) -> dict:
+    from harness.ui import host_runs
+
+    got = host_runs._read(host_runs._ui_dir(state, rid) / "started.json") if rid else None
+    return got if isinstance(got, dict) else {}
+
+
+# Returns: What run ``rid``'s record says of the pull request it runs the workflow before (its
+#   started.json "before"), or {} for any other run.
+def round_of(state, rid: str) -> dict:
+    got = _started(state, rid).get("before")
+    return got if isinstance(got, dict) else {}
+
+
+# Returns: How round ``rid`` goes: {"state": running (with "waiting": it waits for the person) |
+#   passed (finished, nothing to change) | handed (it pushed to the pull request) | failed, "why"}.
+def _round(state, rid: str) -> dict:
+    from harness.host import needs_you
+    from harness.ui import host_runs, run_finish
+
+    folder = host_runs.run_dir(state, rid)
+    if folder is None:
+        if host_runs._busy(rid) or time.time() - float(_started(state, rid).get("at") or 0) < 60:
+            return {"state": "running", "waiting": False}
+        return {"state": "failed", "why": tr("It did not start.")}
+    if run_finish._pr_rec(folder) is not None:
+        return {"state": "handed"}
+    d = host_runs._describe(folder) or {}
+    st, status = d.get("state"), d.get("status") or {}
+    if host_runs._busy(rid) or st in ("running", "starting", "waiting", "paused") or d.get("applied"):
+        return {"state": "running", "waiting": st == "waiting" or bool(d.get("applied"))}
+    if st != "ended":
+        return {"state": "failed", "why": tr("It stopped before it finished.")}
+    if run_finish._last_decision(folder) == "reject":
+        why = run_finish._approval_not_applied(folder)
+        return {"state": "failed", "why": why or tr("You rejected what it made.")}
+    if status.get("outcome") == "completed":
+        return {"state": "passed", "why": ""}
+    why = needs_you.reasons(folder) or [str(status.get("detail") or "")]
+    return {"state": "failed", "why": str(why[0])[:300]}
+
+
+# Ends round ``rid``, begun on a head that is no longer the one to merge (or no longer wanted): a
+#   running one is stopped, one that waits for the person is turned down, and its card says why.
+def _end(state, rid: str) -> None:
+    from harness.ui import host_runs, run_finish
+
+    if not rid or _round(state, rid)["state"] != "running":
+        return
+    run_finish._set_intent(state, rid, outdated=True)
+    code, v = host_runs.view(state, rid)
+    if code != 200:
+        return
+    if (v.get("can") or {}).get("stop"):
+        host_runs.stop(state, rid)
+    elif (v.get("can") or {}).get("decide"):
+        host_runs.decide(state, rid, {"decision": "reject"})
+
+
+# ------------------------------------------------------------------ a pull request's gate
+
+# Returns: The commit run ``rid``'s pull request had when the workflow last finished on it, before
+#   what changed since, and whether it did: walks back the rounds that pushed to the pull request;
+#   else the commit its first run began from.
+def _since(state, rid: str) -> tuple[str, bool]:
+    from harness.host import publish
+    from harness.ui import host_runs
+
+    base, seen = "", set()
+    while rid and rid not in seen:
+        seen.add(rid)
+        folder = host_runs.run_dir(state, rid)
+        if folder is None:
+            break
+        applied = host_runs._read(folder / "host" / "applied.json") or {}
+        if base and (round_of(state, rid) or (publish.watched(folder).get("before") or {}).get(
+                "state") == "passed"):
+            return str(applied.get("commit") or base), True
+        base = str(applied.get("base") or base)
+        rid = str((_started(state, rid).get("follow_up") or {}).get("run_id") or "")
+    return base, False
+
+
+# Starts the workflow on run ``rid``'s pull request ``pr`` as watched (``watch``).
+# Returns: ``old`` (what the watch says of it) with where it stands now.
+def _begin(state, rid: str, folder: Path, pr: dict, watch: dict, setting: dict, old: dict,
+           confirmed: list[str] = ()) -> dict:
+    from harness.ui import host_runs
+
+    applied = host_runs._read(folder / "host" / "applied.json") or {}
+    commit, path = str(applied.get("commit") or ""), str(applied.get("repo") or "")
+    since, again = _since(state, rid)
+    follow = {"run_id": rid, "repo": pr.get("repo"), "branch": pr.get("branch"),
+              "number": int(pr["number"]), "url": pr.get("url"), "head_sha": pr.get("head_sha"),
+              "base_branch": watch.get("base") or pr.get("base")}
+    got = _launch(state, setting, follow, path=path, start_ref=commit, of=rid,
+                  source=_started(state, rid), title=str(pr.get("title") or ""),
+                  files=_changed(path, since, commit), again=again, confirmed=confirmed)
+    keep = {k: old.get(k) for k in ("workflow", "name", "head")}
+    return {**keep, "waiting": False, "why": "", **got}
+
+
+# Brings the workflow before the merge of run ``rid``'s pull request ``pr`` up to what GitHub said
+#   last (``watch``, changed in place: "before", and "phase" once its round pushed there): starts it
+#   once the pull request is ready, reads its round, ends one whose head moved. Called under the
+#   run's lock (harness.ui.run_finish.poll).
+def follow(state, rid: str, folder: Path, pr: dict, watch: dict) -> None:
+    setting, old = store.of(str(pr.get("repo") or "")), dict(watch.get("before") or {})
+    if setting is None:
+        if old.get("state") == "running":
+            _end(state, old.get("run_id"))
+        watch.pop("before", None)
+        return
+    head, phase = str(pr.get("head_sha") or ""), str(watch.get("phase") or "")
+    if old.get("head") != head or old.get("workflow") != setting["workflow"]:
+        if old.get("state") == "running":
+            _end(state, old.get("run_id"))
+        # (The round that pushed this head was the workflow itself.)
+        mine = round_of(state, rid).get("workflow") == setting["workflow"]
+        old = {"workflow": setting["workflow"], "head": head, "state": "passed" if mine else "next"}
+    old["name"] = name_of(setting)
+    if old["state"] in ("running", "failed") and old.get("run_id"):
+        old.update({"why": "", **_round(state, old["run_id"])})
+    moved = str(watch.get("pr_head") or head) != head
+    if old["state"] == "handed":
+        watch.update(phase="fixing", fix_run=old["run_id"])
+    elif old["state"] == "running" and (phase in OUTDATED or moved):
+        _end(state, old["run_id"])
+        old.update(state="next", run_id="")
+    elif phase in READY and not moved and (
+            old["state"] == "next" or (old["state"] == "blocked" and not old.get("confirm"))):
+        old = _begin(state, rid, folder, pr, watch, setting, old)
+    watch["before"] = old
+
+
+# Returns: Whether run ``rid``'s round (its ``watch``) has moved on since the watch was written, looked
+#   at every ROUND_POLL seconds while it runs: the pull request is then read at once.
+def moved_on(state, rid: str, watch: dict, now: float) -> bool:
+    b = watch.get("before") or {}
+    if b.get("state") != "running" or now - _LOOKED.get(rid, 0) < ROUND_POLL:
+        return False
+    _LOOKED[rid] = now
+    got = _round(state, str(b.get("run_id") or ""))
+    return got["state"] != "running" or bool(got.get("waiting")) != bool(b.get("waiting"))
+
+
+# Returns: The name of the workflow that has yet to finish on pull request ``pr``'s head (``watch``: as
+#   watched) before it is merged, or "" when none does.
+def holds(pr: dict, watch: dict) -> str:
+    setting = store.of(str(pr.get("repo") or ""))
+    if setting is None:
+        return ""
+    b = watch.get("before") or {}
+    done = b.get("head") == pr.get("head_sha") and b.get("workflow") == setting["workflow"] \
+        and b.get("state") in ("passed", "skipped")
+    return "" if done else name_of(setting)
+
+
+# Returns: What the finish card says of it: {"name", "state", "run_id", "waiting", "why", "confirm"},
+#   or None when none is chosen.
+def card(pr: dict, watch: dict) -> dict | None:
+    setting = store.of(str(pr.get("repo") or ""))
+    if setting is None:
+        return None
+    b = watch.get("before") or {}
+    if b.get("head") != pr.get("head_sha") or b.get("workflow") != setting["workflow"]:
+        b = {"state": "next"}
+    return {"name": name_of(setting), "state": b.get("state") or "next",
+            "run_id": str(b.get("run_id") or ""), "waiting": bool(b.get("waiting")),
+            "why": str(b.get("why") or ""), "confirm": list(b.get("confirm") or [])}
+
+
+# The card's Run it again and Confirm and run it (``skip`` False; ``confirmed``: the entries the person
+#   confirmed), or Skip it this time, for the pull request run ``rid`` watches or is a round of.
+# Returns: (status, body).
+def press(state, rid: str, *, skip: bool, confirmed: list[str] = ()) -> tuple[int, dict]:
+    from harness.host import publish
+    from harness.ui import run_finish
+
+    rid = round_of(state, rid).get("of") or rid
+    with run_finish._run_lock(rid):
+        folder = run_finish._folder(state, rid)
+        pr = run_finish._pr_rec(folder) if folder is not None else None
+        setting = store.of(str((pr or {}).get("repo") or ""))
+        if pr is None or setting is None:
+            return 404, {"error": tr("No workflow runs before this is merged.")}
+        watch = publish.watched(folder)
+        old = {**(watch.get("before") or {}), "workflow": setting["workflow"],
+               "head": pr.get("head_sha"), "name": name_of(setting)}
+        if skip:
+            _end(state, old.get("run_id"))
+            old = {**old, "state": "skipped", "why": "", "confirm": []}
+        elif old.get("state") == "running":
+            return 409, {"error": tr("It is already running.")}
+        elif watch.get("phase") not in READY:
+            return 409, {"error": tr("It runs once GitHub's checks have passed.")}
+        else:
+            old = _begin(state, rid, folder, pr, watch, setting, old, confirmed)
+        watch.update(before=old, next_at=0)
+        run_finish._write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
+    run_finish.ensure(state, rid)
+    if old["state"] == "blocked":
+        return 409, {"error": old["why"] or tr("Confirm it first.")}
+    return (202, {"run_id": old["run_id"]}) if not skip else (
+        200, {"ok": True, "words": tr("Skipped this time.")})
+
+
+# Has the watch of round ``old_rid``'s pull request follow ``new_rid``, the round started again in its
+#   place (harness.ui.run_finish.relaunch).
+def again(state, old_rid: str, new_rid: str) -> None:
+    from harness.host import publish
+    from harness.ui import run_finish
+
+    rid = str(round_of(state, old_rid).get("of") or "")
+    folder = run_finish._folder(state, rid) if rid else None
+    if folder is None:
+        return
+    with run_finish._run_lock(rid):
+        watch = publish.watched(folder)
+        b = watch.get("before") or {}
+        if b.get("run_id") == old_rid:
+            watch["before"] = {**b, "state": "running", "run_id": new_rid, "why": "",
+                               "waiting": False}
+            run_finish._write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
+    run_finish.ensure(state, rid)
+
+
+# ------------------------------------------------------------------ pull requests the person pushed
+
+# Returns: Where this window keeps what it did with the person's own pull requests.
+def _pushes_file(state) -> Path:
+    from harness.ui import host_runs
+
+    return host_runs.root_of(state) / host_runs.UI_DIR / PUSHES
+
+
+# Returns: The heads Haskap's own runs watch on repository ``full``: {pull request number: head},
+#   for those not merged, closed or handed on.
+def _watched_heads(state, full: str) -> dict[int, str]:
+    from harness.host import publish, runs
+    from harness.ui import host_runs, run_finish
+
+    out: dict[int, str] = {}
+    for r in runs.list_runs(host_runs.root_of(state))[:200]:
+        pr = run_finish._pr_rec(Path(r["folder"]))
+        if pr and str(pr.get("repo") or "").lower() == full.lower() \
+                and publish.watched(Path(r["folder"])).get("phase") not in run_finish.DONE:
+            out.setdefault(int(pr["number"]), str(pr.get("head_sha") or ""))
+    return out
+
+
+# Runs the workflow on the person's own ready pull requests: for each repository chosen with
+#   ``pushes``, the open ones of the connected account on a branch of that repository, not drafts,
+#   whose head no run of Haskap's made; once for each head, a newer one ending the round on the older.
+def look_at_pushes(state) -> None:
+    from harness.github.publishing import read_pr
+    from harness.host import graph
+    from harness.ui import host_runs, run_finish
+
+    rows = [r for r in store.every() if r.get("pushes") and r.get("path")
+            and Path(r["path"]).is_dir()]
+    if not rows:
+        return
+    client, token = run_finish._github(state)
+    me = client.viewer().login
+    kept = host_runs._read(_pushes_file(state))
+    kept = kept if isinstance(kept, dict) else {}
+    for r in rows:
+        full = str(r["repo"])
+        ours = _watched_heads(state, full)
+        for item in client.open_pulls(full):
+            n, head = int(item.get("number") or 0), str((item.get("head") or {}).get("sha") or "")
+            key, was = f"{full}#{n}", kept.get(f"{full}#{n}") or {}
+            if item.get("draft") or (item.get("user") or {}).get("login") != me \
+                    or ((item.get("head") or {}).get("repo") or {}).get("full_name") != full \
+                    or ours.get(n) == head:
+                continue
+            if was.get("head") == head and was.get("workflow") == r["workflow"] \
+                    and was.get("state") != "blocked":
+                if was.get("state") == "running":
+                    kept[key] = {**was, **_round(state, was["run_id"])}
+                continue
+            if was.get("state") == "running" and was.get("head") != head:
+                _end(state, was.get("run_id"))
+                kept[key] = {**was, "state": "outdated"}
+            phase, _pre = run_finish.phase_of(read_pr(client, full, n), head)
+            if phase in READY:
+                kept[key] = {"head": head, "workflow": r["workflow"], "at": time.time(),
+                             **_begin_push(state, r, item, token)}
+    graph.write_json(_pushes_file(state), kept)
+
+
+# Starts the workflow choice ``setting`` names on the person's own pull request ``item`` (GitHub's),
+#   its head fetched into their project under refs/haskap (no branch of theirs is touched).
+# Returns: As _launch.
+def _begin_push(state, setting: dict, item: dict, token: str) -> dict:
+    from harness.github.auth import git_auth_env
+    from harness.github.remote import git_url
+    from harness.runtime import host_git
+    from harness.ui import run_finish
+
+    full, path, n = str(setting["repo"]), str(setting["path"]), int(item["number"])
+    head, branch = str(item["head"]["sha"]), str(item["head"]["ref"])
+    base = str((item.get("base") or {}).get("ref") or "")
+    got = host_git.run(Path(path), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+                       git_url(full, base=run_finish._git_base(state)),
+                       f"+refs/heads/{branch}:refs/haskap/pulls/{n}",
+                       f"+refs/heads/{base}:refs/haskap/bases/{base}",
+                       extra_env=git_auth_env(token) if token else None)
+    at = host_git.run(Path(path), "rev-parse", "--verify", "--quiet",
+                      f"refs/haskap/pulls/{n}^{{commit}}").stdout.strip()
+    if got.returncode or at != head:
+        return {"state": "blocked", "why": tr("#{number} could not be read from GitHub.", number=n)}
+    since = host_git.run(Path(path), "merge-base", head,
+                         f"refs/haskap/bases/{base}").stdout.strip()
+    follow = {"run_id": "", "repo": full, "branch": branch, "number": n,
+              "url": item.get("html_url"), "head_sha": head, "base_branch": base}
+    return _launch(state, setting, follow, path=path, start_ref=head,
+                   title=str(item.get("title") or ""), files=_changed(path, since, head))
+
+
+# Looks at the person's own pull requests every PUSH_POLL seconds, from now on (called once, when the
+# server starts); nothing is read from GitHub while no repository is chosen with them, and a look that
+# fails is tried again at the next.
+def watch_pushes(state) -> None:
+    def loop() -> None:
+        while True:
+            with contextlib.suppress(Exception):    # GitHub not connected or not reached: next time
+                look_at_pushes(state)
+            time.sleep(PUSH_POLL)
+
+    threading.Thread(target=loop, name="before-merge-pushes", daemon=True).start()
+
+
+# ------------------------------------------------------------------ routes
+
+# Returns: What GET /api/before-merge answers (see the header).
+def listing(state) -> dict:
+    return {"repos": repositories(state), "chosen": [
+        {"repo": r["repo"], "workflow": r["workflow"], "name": name_of(r),
+         "inputs": r.get("inputs") or {}, "pushes": bool(r.get("pushes")),
+         "missing": _workflow(r) is None} for r in store.every()]}
+
+
+# Chooses the workflow of a repository, or none (POST /api/before-merge).
+# Returns: (200, {"ok"}) or (400 | 409, {"error"}).
+def save(state, body) -> tuple[int, dict]:
+    from harness.record import saved_workflows
+
+    body = body if isinstance(body, dict) else {}
+    full = str(body.get("repo") or "").strip()
+    known = next((r for r in repositories(state) if r["repo"].lower() == full.lower()), None)
+    if known is None:
+        return 400, {"error": tr("Choose one of your GitHub projects.")}
+    if body.get("off") is True:
+        store.clear(full)
+        return 200, {"ok": True}
+    rec = saved_workflows.find(str(body.get("workflow") or ""))
+    if rec is None:
+        return 409, {"error": tr("That workflow is not there any more.")}
+    inputs = body.get("inputs") if isinstance(body.get("inputs"), dict) else {}
+    _values, missing = store.filled(rec, inputs)
+    if missing:
+        return 400, {"error": tr("Fill in {names}.", names=", ".join(missing))}
+    store.choose(known["repo"], rec["id"], inputs, path=known["path"],
+                 pushes=body.get("pushes") is not False)
+    return 200, {"ok": True}
+
+
+# Answers this module's routes. Returns: True when it answered.
+def get(handler, path: str, query: dict) -> bool:
+    if path != "/api/before-merge":
+        return False
+    handler._json(200, listing(handler.state))
+    return True
+
+
+def post(handler, path: str, body) -> bool:
+    if path != "/api/before-merge":
+        return False
+    handler._json(*save(handler.state, body))
+    return True
+
+
+__all__ = ("again", "card", "follow", "get", "holds", "listing", "look_at_pushes", "moved_on",
+           "name_of", "post", "press", "repositories", "round_of", "save", "watch_pushes")

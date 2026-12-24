@@ -1759,8 +1759,9 @@ Object.assign(NP_TL_WORDS, {
   propose_reusable_workflow: [T('Proposing a workflow {what}'), T('Proposed a workflow {what}'), T('Could not propose a workflow {what}'), T('Proposing a workflow'), T('Proposed a workflow'), T('Could not propose a workflow'), T('propose a workflow {what}'), T('propose a workflow')],
   save_proposed_workflow: [T('Saving the workflow {what}'), T('Saved the workflow {what}'), T('Could not save the workflow {what}'), T('Saving the workflow'), T('Saved the workflow'), T('Could not save the workflow'), T('save the workflow {what}'), T('save the workflow')],
   list_saved_workflows: [T('Listing your workflows {what}'), T('Listed your workflows {what}'), T('Could not list your workflows {what}'), T('Listing your workflows'), T('Listed your workflows'), T('Could not list your workflows'), T('list your workflows {what}'), T('list your workflows')],
-  read_saved_workflow: [T('Reading your workflow {what}'), T('Read your workflow {what}'), T('Could not read your workflow {what}'), T('Reading your workflow'), T('Read your workflow'), T('Could not read your workflow'), T('read your workflow {what}'), T('read your workflow')]});
-Object.assign(NP_TL_OWN, {propose_reusable_workflow: T('proposed a workflow'), save_proposed_workflow: T('saved the workflow')});
+  read_saved_workflow: [T('Reading your workflow {what}'), T('Read your workflow {what}'), T('Could not read your workflow {what}'), T('Reading your workflow'), T('Read your workflow'), T('Could not read your workflow'), T('read your workflow {what}'), T('read your workflow')],
+  set_before_merge: [T('Setting what runs before merging: {what}'), T('Set what runs before merging: {what}'), T('Could not set what runs before merging: {what}'), T('Setting what runs before merging'), T('Set what runs before merging'), T('Could not set what runs before merging'), T('set what runs before merging: {what}'), T('set what runs before merging')]});
+Object.assign(NP_TL_OWN, {propose_reusable_workflow: T('proposed a workflow'), save_proposed_workflow: T('saved the workflow'), set_before_merge: T('set what runs before merging{#past}')});
 NP_TL_LOOK.add('list_saved_workflows'); NP_TL_LOOK.add('read_saved_workflow');
 
 // The graph drawn in each conversation's workflow piece (its key), unmounted when it is drawn

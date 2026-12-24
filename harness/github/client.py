@@ -389,6 +389,11 @@ class GitHubClient:
             "GET", f"/repos/{full_name}/pulls?state=open&head={quote(owner + ':' + head_branch)}")
         return items[0] if items else None
 
+    # Returns: The open pull requests of full_name, newest first (one page of 100).
+    def open_pulls(self, full_name: str) -> list[dict]:
+        _, _, items = self._call("GET", f"/repos/{full_name}/pulls?state=open&per_page=100")
+        return items or []
+
     # Opens a draft pull request (POST /repos/{full_name}/pulls with draft true).
     # Returns: GitHub's pull request object (status 201).
     # Errors: Raises GitHubError; a 422 whose message names drafts becomes kind

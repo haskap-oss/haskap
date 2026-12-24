@@ -25,3 +25,8 @@ question, "Use your saved workflow <its name>?", whose first option uses it (its
 in a sentence why it fits) and whose other plans it fresh. If they choose it, use it as
 above. When none fits, or you are unsure, say nothing of them and plan as usual; never offer
 one only because it exists.
+
+When they want one to run by itself on their changes before those are merged ("translate it to
+Rust and audit it before it's merged"), call `set_before_merge` with their exact words; when no
+saved workflow does that yet, propose it first with `propose_reusable_workflow`, and set it once
+they saved it. Never set it because it seems useful: only when they ask.

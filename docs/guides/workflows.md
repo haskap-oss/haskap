@@ -113,6 +113,30 @@ decision at the end, and the inputs it asks for each time. It has no goal and no
   that are missing and shows a **Proposed plan** marked **From your workflow**.
   It runs like any plan.
 
+### Before merging
+
+**Run before merging…**, in the **⋯** on a workflow's card, has the workflow run on
+every pull request of a GitHub project before Haskap merges it. The owner can also
+ask Haskap for it in a conversation of that project. One workflow can be chosen for
+each project.
+
+* **When it runs.** Once GitHub's checks have passed, not on every push. It starts
+  from the pull request's newest commit and is told which files changed; when it ran
+  on the pull request before, only what changed since. A newer push ends a round begun
+  on an older commit.
+* **What it makes** goes to the same pull request after the owner approves the round.
+  The project's own files stay the source: a workflow that translates Python to Rust
+  writes the Rust beside it. A round that finds nothing to change lets the merge go on.
+* **The merge waits.** Haskap's **Merge**, and a standing "merge it when it's green",
+  wait until the workflow finished on the newest commit. When it fails or cannot
+  start, the card says why, with **Run it again** and **Skip it this time**. The merge
+  button on GitHub itself does not wait.
+* **Pull requests the owner pushes themselves** are included while **Also on pull
+  requests I push myself** is ticked: open ones that are not drafts, by the connected
+  account, on a branch of the same repository. Haskap looks for them every two minutes
+  while it is running.
+* **Haskap knows about it**, so its plans leave out steps this workflow does anyway.
+
 ### Import and export
 
 **Export all workflows** and **Import a workflow** are in the menu beside **New

@@ -10,7 +10,8 @@
 //   finish, one card that changes in place: Done (what changed, the checks and the review, with
 //   Approve and Ask for changes, See the change, Reject and Explain this in ⋯), the pull request
 //   open with GitHub's checks running, Ready with Merge, a failed check, a review asking for
-//   changes or a conflict with Fix it and Show me, merged. Also the Settings choice "When you
+//   changes or a conflict with Fix it and Show me, merged; held for the workflow the person has run
+//   before its merges (page/before_merge.js). Also the Settings choice "When you
 //   approve, open a pull request". (A pull request that becomes ready, fails a check, is asked
 //   for changes, conflicts or is merged is said in the notifications: harness.ui.
 //   notifications_routes records it, page/notifications.js shows it.)
@@ -81,7 +82,7 @@ function rcAnd(xs){ xs = xs.filter(Boolean); return xs.length < 2 ? (xs[0] || ''
 // and reads the run again. Returns the answer.
 async function rcFinish(v, body, ctx){
   ctx.say.textContent = '…';
-  const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/finish', body).catch(e => reachError(e));
+  const out = await post('/api/entry-runs/' + encodeURIComponent((v.finish || {}).run || v.run_id) + '/finish', body).catch(e => reachError(e));
   ctx.say.textContent = (out && out.error) ? sentence(out.error) + (out.recovery ? ' ' + sentence(out.recovery) : '') : (out && out.words) || '';
   ctx.again();
   return out || {};
@@ -425,6 +426,8 @@ function rcFailure(v, fl, ctx){
       rcFinish(v, {action: 'rerun', node: fl.node || '', note: 'The last round stopped: ' + (fl.reason || fl.title) + ' Fix that and finish the task.'}, ctx).then(rcFollow); }, {part: 'rc-rerun-as-is'}),
     rcButton(T('Show me what it printed'), 'ghost small', () => ctx.select('activity'), {part: 'rc-show-printed'}),
     rcButton(T('Stop here'), 'ghost small', () => rcFinish(v, {action: 'leave'}, ctx), {part: 'rc-stop-here'}));
+  // (A round of the workflow before a merge: the merge can go ahead without it, this once.)
+  if ((v.before || {}).of) row.append(bmSkip(v, ctx));
   const explain = (v.explain || {}).enabled && v.needs_you ? rcExplainRow(v, ctx) : null;
   if (explain) row.append(rcLink(T('Explain this'), '', () => explain.open(), 'rc-explain-open'));
   return [lead, row, explain];
@@ -592,14 +595,17 @@ function crFinishParts(v, f, ctx){
       const ask = rcAskBox(v, ctx);
       // (A round that fixes a pull request says so, and that Approve pushes the fix there.)
       const fx = f.fixes && f.fixes.number ? '#' + f.fixes.number : '';
-      const approve = rcButton(fx && f.open_pr ? T('Approve and push to {pr}', {pr: fx}) : T('Approve'), 'primary small', b => { b.disabled = true; rcFinish(v, {action: 'approve'}, ctx); }, {decision: 'approve', part: 'rc-approve'});
+      const before = fx && f.fixes.kind === 'before';
+      // (The workflow before a merge may find nothing to change: then nothing is pushed.)
+      const approve = rcButton(fx && f.open_pr && (f.changed || !before) ? T('Approve and push to {pr}', {pr: fx}) : T('Approve'), 'primary small', b => { b.disabled = true; rcFinish(v, {action: 'approve'}, ctx); }, {decision: 'approve', part: 'rc-approve'});
       const more = [[T('Reject'), () => rcReject(v, ctx), true, 'rc-reject']];
       const explain = (v.explain || {}).enabled ? rcExplainRow(v, ctx) : null;
       if (explain) more.push([T('Explain this'), () => explain.open(), false, 'rc-explain-open']);
       const passed = f.all_passed ? T('Everything passed.') : T('Not everything passed.');
-      return [head(fx ? T('The fix for {pr} is ready.', {pr: fx}) + ' ' + passed
+      return [head(before ? T('“{name}” is done on {pr}.', {name: f.fixes.name, pr: fx}) + ' ' + passed
+        : fx ? T('The fix for {pr} is ready.', {pr: fx}) + ' ' + passed
         : (f.title ? T('“{title}” is done.', {title: f.title}) : T('It is done.')) + ' ' + passed),
-        text((fx ? rcFixes(f.fixes) : '') + rcDoneText(f)), rcNotReviewed(v),
+        text((fx ? rcFixes(f.fixes) : '') + rcDoneText(f) + (before && !f.changed ? ' ' + T('It changed nothing.') : '')), rcNotReviewed(v),
         row(approve, (v.can || {}).revise ? rcButton(T('Ask for changes'), 'ghost small', () => ask.open(), {part: 'rc-ask-changes'}) : null, see(), rcMore(more)), ask, explain];
     }
     case 'approving': return [uiWorkingLine('p', T('Approved. Putting the change on its branch…'))];
@@ -613,15 +619,19 @@ function crFinishParts(v, f, ctx){
       const st = el('div', 'rc-state'); st.dataset.part = 'rc-pr-checks';
       const dot = el('span', 'er-dot'); dot.dataset.state = 'waiting'; dot.setAttribute('aria-hidden', 'true');
       st.append(dot, el('span', null, rcChecksWords(p)), gh());
-      return [head(p.follow_up ? T('{pr} has the fix. GitHub’s checks are running.', {pr: n}) : T('Pull request {pr} is open. GitHub’s checks are running.', {pr: n})),
-        st, foot(T('I’ll say here when they finish. You don’t need to stay on this page.'))];
+      const b = f.before || {};
+      return [head(v.before ? T('{pr} has what “{name}” made. GitHub’s checks are running.', {pr: n, name: v.before.name}) : p.follow_up ? T('{pr} has the fix. GitHub’s checks are running.', {pr: n}) : T('Pull request {pr} is open. GitHub’s checks are running.', {pr: n})),
+        st, b.state === 'next' ? foot(T('Once they pass, “{name}” runs on it before it is merged.', {name: b.name})) : null,
+        foot(T('I’ll say here when they finish. You don’t need to stay on this page.'))];
     }
     case 'draft': return [head(T('{pr} is open as a draft.', {pr: n})), text(T('Mark it ready for review on GitHub when you want it reviewed.')), row(gh())];
     case 'review': return [head(T('{pr} waits for a review.', {pr: n})), text(T('Its checks passed. GitHub needs an approving review before it can be merged.')), row(gh())];
+    case 'before': case 'outdated': case 'before_passed': return bmFinishParts(v, f, ctx);
     case 'ready': {
       const c = p.checks || {};
       const said = (c.total === 1 ? T('GitHub’s check passed.') : c.total ? T('All {n} of GitHub’s checks passed.', {n: c.total})
-        : T('GitHub reports no checks.')) + ' ' + T('No one has asked for changes.');
+        : T('GitHub reports no checks.')) + ' ' + T('No one has asked for changes.')
+        + ((f.before || {}).state === 'passed' ? ' ' + T('“{name}” finished on it.', {name: f.before.name}) : '');
       const m = rcMergeChoice(v, p, ctx);
       const merge = rcButton(T('Merge'), 'primary small', b => { const body = m.body(); if (!body) return; b.disabled = true; rcFinish(v, body, ctx); }, {part: 'rc-merge'});
       // Open comments on lines don't stop a merge, but they are said, with Fix it beside Merge.
@@ -663,7 +673,9 @@ function crFinishParts(v, f, ctx){
       const show = rcButton(T('Show me'), 'ghost small', () => window.nativeOpen(url || '#', '_blank', 'noopener,noreferrer'), {part: 'rc-show-me', url: url || ''});
       return [lead, row(fix, show), foot(T('“Fix it” runs a small round 2 and pushes to the same pull request.'))];
     }
-    case 'fixing': return [head(T('Fixing {pr} in a new round.', {pr: n})), text(T('It pushes to the same pull request once you approve the fix.')),
+    case 'fixing': if ((f.before || {}).state === 'handed') return [head(T('“{name}” pushed what it made to {pr}.', {name: f.before.name, pr: n})), text(T('Its round goes on from here.')),
+      row(typeof view !== 'undefined' && view.kind === 'planner' ? null : rcButton(T('Open the round'), 'ghost small', () => open('entryrun', f.fix_run), {part: 'rc-open-round'}), gh())];
+      return [head(T('Fixing {pr} in a new round.', {pr: n})), text(T('It pushes to the same pull request once you approve the fix.')),
       f.fix_run && !(typeof view !== 'undefined' && view.kind === 'planner') ? row(rcButton(T('Open the round'), 'ghost small', () => open('entryrun', f.fix_run), {part: 'rc-open-round'})) : null];
     case 'merged': return [head(p.merged_by === 'standing' ? T('Merged {pr}, because you asked me to merge it when it’s green.', {pr: n}) : T('Merged {pr}.', {pr: n})), row(gh())];
     case 'closed': return [head(T('{pr} was closed without merging.', {pr: n})), row(gh())];

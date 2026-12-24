@@ -113,6 +113,8 @@ KINDS = {
     "save_proposed_workflow": ("save_proposed_workflow", ""),
     "list_saved_workflows": ("list_saved_workflows", "look"),
     "read_saved_workflow": ("read_saved_workflow", "look"),
+    # The workflow before a project's merges (harness.haskap_agents.merge_workflow).
+    "set_before_merge": ("set_before_merge", ""),
     # A voice call's: asking the person to approve an action, or to confirm one (Yes or No).
     "ask_person": ("ask_yes", ""), "ask_to_do": ("ask_yes", ""),
     # Haskap's own, not a tool: its turn waiting for an install the person chose (planner).

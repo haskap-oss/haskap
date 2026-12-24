@@ -740,6 +740,15 @@ def _fetch_from_old(run_dir: Path, store: Path, fu: dict, ref: str, sha: str) ->
 # Errors: PublishRefused ("internal", "approval_mismatch") when it cannot be read or differs.
 def _fetch_head(run_dir: Path, store: Path, fu: dict, base: str, frozen: str) -> None:
     head = str(fu["head_sha"])
+    if head == base and not git_identity.commit_facts(store, head):
+        # A pull request the person pushed themselves (harness.ui.before_merge): the round began
+        # from that very commit, which its frozen candidate holds as its parent.
+        got = host_git.run(store, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+                           "--end-of-options", frozen or "/nonexistent",
+                           f"refs/frozen/candidate:refs/haskap/heads/{head}")
+        if got.returncode:
+            raise refuse(f"could not copy {head[:12]} into the commit store: "
+                         f"{got.stderr.strip()[:200]}", "internal", "nothing was published")
     _fetch_from_old(run_dir, store, fu, f"refs/haskap/final/{head}", head)
     had = host_git.run(store, "rev-parse", "--verify", "--quiet", f"{head}^{{tree}}")
     began = host_git.run(frozen or "/nonexistent", "rev-parse", "--verify", "--quiet",

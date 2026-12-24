@@ -40,14 +40,17 @@ _LAST = [0.0]
 
 # What event each pull request phase is.
 PR_WORDS = {"ready": "done", "merged": "done", "failed": "failed", "changes": "failed",
-            "conflict": "failed"}
+            "conflict": "failed", "blocked": "failed"}
 # What event each kind of service notice is (harness.entries.services NOTIFY).
 SERVICE_EVENTS = {"answering": "done", "off": "done", "stopped": "failed", "failing": "failed",
                   "limit": "failed", "skipped": "failed", "asking": "question"}
 
 
-# Returns: The title of pull request number n's phase (a PR_WORDS key); who asked for changes.
-def _pr_title(phase: str, n, who: str) -> str:
+# Returns: The title of pull request number n's phase (a PR_WORDS key); who asked for changes;
+#   workflow: the one before its merge that could not start.
+def _pr_title(phase: str, n, who: str, workflow: str = "") -> str:
+    if phase == "blocked":
+        return tr("#{n} waits: “{name}” could not start", n=n, name=workflow)
     if phase == "ready":
         return tr("#{n} is ready to merge", n=n)
     if phase == "merged":
@@ -288,7 +291,8 @@ def _say_runs(out: _Out, before: dict | None, now: dict, planner: dict) -> None:
         if not event or (b is None and event == "done"):
             continue
         words = p.get("check") if phase == "failed" else ""
-        out.add(event, _pr_title(phase, p.get("number"), p.get("who") or ""),
+        out.add(event, _pr_title(phase, p.get("number"), p.get("who") or "",
+                               p.get("workflow") or ""),
                 words or ctitle or goal, where,
                 action=tr("Open the run") if event == "failed" else "",
                 part="pr-toast", key=f"run:{rid}:pr:{phase}" if event == "failed" else "",
