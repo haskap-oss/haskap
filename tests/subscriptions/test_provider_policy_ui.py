@@ -125,6 +125,13 @@ def test_the_desktop_app_opens_the_sign_in_terminal_and_connects_by_itself(claud
         page.js("""Object.defineProperty(navigator, 'userAgent', {get: () => 'Mozilla/5.0 (X11; Linux x86_64) Haskap Electron/40.0.0'});
             claudeDeskKind = 'native-linux'; window.__asked = [];
             requestDesktopAction = a => window.__asked.push(a); return 1""")
+        # /api/meta's desktop_host for the Mac app is "native" and for the Windows app
+        # "native-windows" (harness.runtime.desktop_host): both open the terminal; the Docker
+        # container does only under Windows' user agent, and a browser's empty host never.
+        kinds = page.js("""const out = {};
+            for (const k of ['native', 'native-windows', 'native-linux', 'container', '']) { claudeDeskKind = k || null; out[k] = await claudeDeskTerminal(); }
+            claudeDeskKind = 'native-linux'; return out""")
+        assert kinds == {"native": True, "native-windows": True, "native-linux": True, "container": False, "": False}, kinds
         page.click("#claude-connect")
         box = page.js("""const b = await until(() => document.getElementById('claude-terminal'), 15000);
             await new Promise(r => setTimeout(r, 1500));

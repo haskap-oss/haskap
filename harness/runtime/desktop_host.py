@@ -4,7 +4,7 @@
 # Used by: harness.ui.server (the address the setup page and sign-in emails name, Access &
 #   devices, /api/meta), harness.access.mailer (the code email's wording).
 #
-# The desktop apps reach the backend in three ways:
+# The desktop apps reach the backend in four ways:
 #   - "container": the backend runs in the desktop's private Linux container in
 #     Windows' local Docker engine. Its Dockerfile sets
 #     HASKAP_DESKTOP_CONTAINER=1 and HASKAP_DESKTOP_PORT; scripts/desktop.py publishes that
@@ -13,6 +13,10 @@
 #   - "native": the Electron Mac host starts desktop/macos/runtime/launcher.py as a
 #     local process, which sets HASKAP_NATIVE_DESKTOP=1; it serves on the Mac's own
 #     127.0.0.1, and the window opens the URL the launcher's handshake names.
+#   - "native-windows": the Electron Windows host starts desktop/windows/runtime/launcher.py
+#     as a local process, which sets the same HASKAP_NATIVE_DESKTOP=1, on win32; it serves on
+#     the PC's own 127.0.0.1, and the window opens the URL the launcher's handshake names.
+#     Told apart from the Mac app here, so nothing it says names a Mac.
 #   - "native-linux": the packaged Linux source runs with HASKAP_LINUX_DESKTOP=1
 #     and names its own server port. Native Linux gateway support stays available.
 # In each case the Electron host accepts only http://127.0.0.1:<port>
@@ -33,12 +37,12 @@ NATIVE_ENV = "HASKAP_NATIVE_DESKTOP"
 LINUX_ENV = "HASKAP_LINUX_DESKTOP"
 
 
-# Returns: "native" for the Electron Mac host, "native-linux" for packaged Linux,
-#   "container" for the private Linux container, "" for an ordinary install (a browser on the
-#   computer that runs Haskap, or through the HTTPS gateway).
+# Returns: "native" for the Electron Mac host, "native-windows" for the Electron Windows host,
+#   "native-linux" for packaged Linux, "container" for the private Linux container, "" for an
+#   ordinary install (a browser on the computer that runs Haskap, or through the HTTPS gateway).
 def kind() -> str:
     if os.environ.get(NATIVE_ENV) == "1":
-        return "native"
+        return "native-windows" if sys.platform == "win32" else "native"
     if os.environ.get(CONTAINER_ENV) == "1":
         return "container"
     if sys.platform == "linux" and os.environ.get(LINUX_ENV) == "1":
@@ -48,12 +52,12 @@ def kind() -> str:
 
 # Returns: The port the desktop window connects to: the container's published port
 #   (HASKAP_DESKTOP_PORT, the same number as the container's own listening port), or the
-#   server's own port for the native process. 0 when not behind a desktop app, or when the
+#   server's own port for a native process. 0 when not behind a desktop app, or when the
 #   container's published port is missing, malformed, or differs from server_port (a
 #   misconfigured container whose address cannot be told from here).
 def client_port(server_port: int) -> int:
     which = kind()
-    if which in ("native", "native-linux"):
+    if which in ("native", "native-windows", "native-linux"):
         return server_port if 1 <= server_port <= 65535 else 0
     if which == "container":
         raw = os.environ.get(PORT_ENV, "")
@@ -73,8 +77,8 @@ def client_origin(server_port: int) -> str:
 
 # Returns: Why browser access from other devices (harness.runtime.remote_access) cannot
 #   work here, or "" when it can. In the container the gateway would have to run inside it
-#   and its port is not published; the Mac app's native process has no Linux host network
-#   for the gateway's `docker run --network host` to share.
+#   and its port is not published; the Mac and Windows apps' native processes have no Linux
+#   host network for the gateway's `docker run --network host` to share.
 def remote_access_unavailable() -> str:
     which = kind()
     if which == "container":
@@ -83,6 +87,9 @@ def remote_access_unavailable() -> str:
                 "available.")
     if which == "native":
         return ("The Haskap desktop app serves only its own window on this Mac. Browser access "
+                "from another device is not available.")
+    if which == "native-windows":
+        return ("The Haskap desktop app serves only its own window on this PC. Browser access "
                 "from another device is not available.")
     return ""
 

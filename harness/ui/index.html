@@ -4615,14 +4615,15 @@ function claudeActions(r, row, msg, redraw){
 }
 // Whether this page is the desktop app's on a host whose app opens Claude Code's sign-in in a
 // terminal itself (desktop/electron/signin.cjs available(): the Linux, Mac and Windows apps' own
-// backends, and Windows' Docker one), asked for with the fixed haskap://app/claude-signin (policy.appAction).
+// backends, and Windows' Docker one; /api/meta's desktop_host names them native-linux, native
+// and native-windows, harness.runtime.desktop_host), asked for with the fixed haskap://app/claude-signin (policy.appAction).
 // False in a browser, which shows the command instead.
 let claudeDeskKind;
 async function claudeDeskTerminal(){
   const ua = navigator.userAgent || '';
   if (!/\bElectron\//.test(ua)) return false;
   if (claudeDeskKind === undefined) { try { claudeDeskKind = (await api('/api/meta')).desktop_host || null; } catch (e) { return false; } }
-  return ['native-linux', 'native-macos', 'native-windows'].includes(claudeDeskKind) || (claudeDeskKind === 'container' && /Windows/.test(ua));
+  return ['native-linux', 'native', 'native-windows'].includes(claudeDeskKind) || (claudeDeskKind === 'container' && /Windows/.test(ua));
 }
 // Sign in to Claude Code itself: shows (or hides again) the command for a terminal on the execution
 // computer, and Check sign-in, which asks POST /api/providers/claude-code/signin/status what Claude

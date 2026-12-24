@@ -57,7 +57,8 @@ def _req(journey, method, path, *, body=None, headers=None):
 # --------------------------------------------------------------- the module
 
 # Proves which desktop host is detected from the variables the desktop runtimes set, and
-# that nothing else (an unset, empty or "true" flag) counts.
+# that nothing else (an unset, empty or "true" flag) counts (on a Mac, where "native" is the
+# Mac app's process).
 @pytest.mark.parametrize(("env", "want"), [
     ({}, ""),
     ({desktop_host.CONTAINER_ENV: "1"}, "container"),
@@ -67,9 +68,21 @@ def _req(journey, method, path, *, body=None, headers=None):
     ({desktop_host.NATIVE_ENV: "1", desktop_host.CONTAINER_ENV: "1"}, "native"),
 ])
 def test_the_desktop_host_is_told_only_by_the_runtimes_variables(monkeypatch, env, want):
+    monkeypatch.setattr(desktop_host.sys, "platform", "darwin")
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     assert desktop_host.kind() == want
+
+
+# Proves the Windows app's process, which sets the same variable as the Mac app's, is told
+# apart from it, so nothing it says names a Mac, and its window still has its own origin.
+def test_the_windows_app_is_not_taken_for_the_mac_app(monkeypatch):
+    monkeypatch.setattr(desktop_host.sys, "platform", "win32")
+    monkeypatch.setenv(desktop_host.NATIVE_ENV, "1")
+    assert desktop_host.kind() == "native-windows"
+    assert desktop_host.client_origin(51234) == "http://127.0.0.1:51234"
+    reason = desktop_host.remote_access_unavailable()
+    assert "this PC" in reason and "Mac" not in reason
 
 
 # Proves the window's origin is 127.0.0.1 on the published port, and that a container whose
@@ -122,7 +135,19 @@ def test_container_code_email_names_the_app(monkeypatch):
         assert "http://" not in text and "Haskap OSS app on the Mac" not in text
     monkeypatch.delenv(desktop_host.CONTAINER_ENV)
     monkeypatch.setenv(mailer.NATIVE_DESKTOP_ENV, "1")
+    monkeypatch.setattr(desktop_host.sys, "platform", "darwin")
     assert "Haskap OSS app on the Mac" in mailer.body("123456", origin="http://127.0.0.1:8765")
+
+
+# Proves a code asked for from the Windows app's window names the app on the computer, never
+# a Mac, and no browser address.
+def test_windows_app_code_email_does_not_name_a_mac(monkeypatch):
+    monkeypatch.setenv(desktop_host.NATIVE_ENV, "1")
+    monkeypatch.setattr(desktop_host.sys, "platform", "win32")
+    for purpose in ("enroll", "sign_in"):
+        text = mailer.body("123456", origin="http://127.0.0.1:8765", purpose=purpose)
+        assert "Enter it only in the Haskap OSS app on the computer where you asked for it." in text
+        assert "Mac" not in text and "http://" not in text
 
 
 # Proves a non-loopback or disguised origin stays visible in the email even in the

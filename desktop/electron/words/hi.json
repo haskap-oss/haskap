@@ -269,9 +269,10 @@
  "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (संस्करण 1809) या उसके बाद का, या Windows 11। एडमिनिस्ट्रेटर अधिकारों की ज़रूरत नहीं है।",
  "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64, या Windows 11 के साथ ARM64। मेल खाता Haskap पैकेज इंस्टॉल करें।",
  "Git": "Git",
- "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win)। हर रन आपके प्रोजेक्ट की git कॉपी में काम करता है।",
+ "A recent Git for Windows when this PC has one; otherwise Haskap downloads its own Git at its first start. Every run works in a git copy of your project.": "अगर इस PC में हाल का Git for Windows है तो वही; नहीं तो Haskap पहली बार शुरू होने पर अपना Git डाउनलोड करता है। हर रन आपके प्रोजेक्ट की git कॉपी में काम करता है।",
  "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "एजेंट Windows के अपने सैंडबॉक्स (जॉब ऑब्जेक्ट में एक AppContainer) में चलते हैं, बिना Docker, WSL या वर्चुअल मशीन के। हर स्टार्ट पर सैंडबॉक्स की जाँच होती है; अगर कोई जाँच विफल होती है, तो एजेंट कमांड बंद कर दी जाती हैं और चैट उपलब्ध रहती है।",
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Haskap के फ़ोल्डरों में ऐसे अक्षर हैं जिन्हें कमांड स्क्रिप्ट सुरक्षित रूप से नहीं ले जा सकती, इसलिए साइन-इन टर्मिनल नहीं खोला गया।",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "इस Haskap बिल्ड में Windows के लिए Python रनटाइम शामिल नहीं है। नेटिव Windows के लिए पैकेज किया हुआ Haskap ऐप चाहिए। कुछ भी शुरू नहीं किया गया।",
- "The temporary folder name has characters a command script cannot carry safely.": "अस्थायी फ़ोल्डर के नाम में ऐसे अक्षर हैं जिन्हें कमांड स्क्रिप्ट सुरक्षित रूप से नहीं ले जा सकती।"
+ "The temporary folder name has characters a command script cannot carry safely.": "अस्थायी फ़ोल्डर के नाम में ऐसे अक्षर हैं जिन्हें कमांड स्क्रिप्ट सुरक्षित रूप से नहीं ले जा सकती।",
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "पहले चल रहा एजेंट काम पूरा होने दें। इससे Haskap रुक जाता है; उसका डेटा सुरक्षित रहता है। केवल वही Haskap प्रोसेस रुकती है जो इस ऐप ने इस PC पर शुरू की थी।"
 }

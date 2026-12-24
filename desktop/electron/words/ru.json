@@ -269,9 +269,10 @@
  "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (версия 1809) или новее либо Windows 11. Права администратора не нужны.",
  "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64 или ARM64 с Windows 11. Установите подходящий пакет Haskap.",
  "Git": "Git",
- "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). Каждый запуск работает в git-копии вашего проекта.",
+ "A recent Git for Windows when this PC has one; otherwise Haskap downloads its own Git at its first start. Every run works in a git copy of your project.": "Свежий Git for Windows, если он есть на этом ПК; иначе Haskap скачивает собственный Git при первом запуске. Каждый запуск работает в git-копии вашего проекта.",
  "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "Агенты работают в собственной песочнице Windows (AppContainer внутри объекта задания), без Docker, WSL и виртуальной машины. Песочница проверяется при каждом запуске; если проверка не пройдена, команды агентов отключаются, а чат остаётся доступен.",
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "В папках Haskap есть символы, которые командный сценарий не может безопасно передать, поэтому терминал для входа не был открыт.",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "В этой сборке Haskap нет встроенной среды выполнения Python для Windows. Для нативного Windows нужно упакованное приложение Haskap. Ничего не запущено.",
- "The temporary folder name has characters a command script cannot carry safely.": "В имени временной папки есть символы, которые командный сценарий не может безопасно передать."
+ "The temporary folder name has characters a command script cannot carry safely.": "В имени временной папки есть символы, которые командный сценарий не может безопасно передать.",
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "Сначала завершите активную работу агентов. Это остановит Haskap; его данные сохранятся. Останавливается только процесс Haskap, запущенный этим приложением на этом ПК."
 }

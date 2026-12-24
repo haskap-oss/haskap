@@ -269,9 +269,10 @@
  "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10(버전 1809) 이상 또는 Windows 11. 관리자 권한은 필요하지 않습니다.",
  "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64, 또는 Windows 11이 설치된 ARM64. 일치하는 Haskap 패키지를 설치하세요.",
  "Git": "Git",
- "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows(git-scm.com/downloads/win). 모든 실행은 프로젝트의 git 사본에서 작업합니다.",
+ "A recent Git for Windows when this PC has one; otherwise Haskap downloads its own Git at its first start. Every run works in a git copy of your project.": "이 PC에 최신 Git for Windows가 있으면 그것을 사용하고, 없으면 Haskap이 처음 시작할 때 자체 Git을 내려받습니다. 모든 실행은 프로젝트의 git 사본에서 작업합니다.",
  "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "에이전트는 Docker, WSL 또는 가상 머신 없이 Windows 자체 샌드박스(작업 개체 안의 AppContainer)에서 실행됩니다. 샌드박스는 시작할 때마다 검사되며, 검사에 실패하면 에이전트 명령이 비활성화되고 채팅은 계속 사용할 수 있습니다.",
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Haskap 폴더에 명령 스크립트가 안전하게 다룰 수 없는 문자가 있어 로그인 터미널을 열지 않았습니다.",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "이 Haskap 빌드에는 Windows용 Python 런타임이 포함되어 있지 않습니다. 네이티브 Windows에는 패키지된 Haskap 앱이 필요합니다. 아무것도 시작하지 않았습니다.",
- "The temporary folder name has characters a command script cannot carry safely.": "임시 폴더 이름에 명령 스크립트가 안전하게 다룰 수 없는 문자가 있습니다."
+ "The temporary folder name has characters a command script cannot carry safely.": "임시 폴더 이름에 명령 스크립트가 안전하게 다룰 수 없는 문자가 있습니다.",
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "먼저 진행 중인 에이전트 작업을 끝내세요. 이 작업은 Haskap을 중지하며, 데이터는 보존됩니다. 이 앱이 이 PC에서 시작한 Haskap 프로세스만 중지됩니다."
 }
