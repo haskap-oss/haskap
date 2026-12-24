@@ -103,8 +103,9 @@ def transport_in_use(mail: config.MailSettings) -> str:
     return "smtp" if mail.transport == "smtp" else ""
 
 
-# Returns: "native" (the Mac app's local process) or "container" (the desktop app's private
-#   Linux container) when the code was asked for from that app's own window, else "".
+# Returns: "native" (the Mac app's local process), "native-windows" (the Windows app's),
+#   "native-linux" or "container" (the desktop app's private Linux container) when the code was
+#   asked for from that app's own window, else "". Only "native" names a Mac.
 # Only the desktop runtimes set this process context (harness.runtime.desktop_host); a
 # renderer header never changes it. Keep remote-browser origins visible even when its
 # server is behind a desktop app. This affects wording alone, never the login's actual

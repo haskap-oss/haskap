@@ -269,9 +269,10 @@
  "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (الإصدار 1809) أو أحدث، أو Windows 11. لا حاجة إلى صلاحيات المسؤول.",
  "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64، أو ARM64 مع Windows 11. ثبّت حزمة Haskap المطابقة.",
  "Git": "Git",
- "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). يعمل كل تشغيل في نسخة git من مشروعك.",
+ "A recent Git for Windows when this PC has one; otherwise Haskap downloads its own Git at its first start. Every run works in a git copy of your project.": "Git for Windows حديث إن كان موجودًا على هذا الكمبيوتر، وإلا ينزّل Haskap نسخة Git خاصة به عند أول تشغيل. يعمل كل تشغيل في نسخة git من مشروعك.",
  "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "يعمل الوكلاء في صندوق الحماية الخاص بـ Windows (حاوية AppContainer داخل كائن مهمة)، دون Docker أو WSL أو آلة افتراضية. يُفحص صندوق الحماية عند كل بدء تشغيل؛ إذا فشل فحص تُعطَّل أوامر الوكلاء، وتبقى الدردشة متاحة.",
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "تحتوي مجلدات Haskap على أحرف لا يستطيع سكربت الأوامر حملها بأمان، لذلك لم تُفتح نافذة الطرفية لتسجيل الدخول.",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "لا يتضمن إصدار Haskap هذا بيئة تشغيل Python لنظام Windows. يحتاج Windows الأصلي إلى تطبيق Haskap مُحزَّم. لم يُشغَّل أي شيء.",
- "The temporary folder name has characters a command script cannot carry safely.": "يحتوي اسم المجلد المؤقت على أحرف لا يستطيع سكربت الأوامر حملها بأمان."
+ "The temporary folder name has characters a command script cannot carry safely.": "يحتوي اسم المجلد المؤقت على أحرف لا يستطيع سكربت الأوامر حملها بأمان.",
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "أنهِ عمل الوكلاء النشط أولًا. يؤدي هذا إلى إيقاف Haskap مع الحفاظ على بياناته. لا تتوقف إلا عملية Haskap التي بدأها هذا التطبيق على هذا الكمبيوتر."
 }

@@ -6,12 +6,14 @@ import unittest
 from unittest.mock import patch
 
 from harness.access import mailer
+from harness.runtime import desktop_host
 
 
 class DesktopEmailCopyTests(unittest.TestCase):
     def test_native_mac_email_names_app_without_loopback_link(self):
         for origin in ("http://127.0.0.1:8765", "http://localhost:8765", "http://[::1]:8765", ""):
-            with self.subTest(origin=origin), patch.dict(os.environ, {mailer.NATIVE_DESKTOP_ENV: "1"}):
+            with self.subTest(origin=origin), patch.dict(os.environ, {mailer.NATIVE_DESKTOP_ENV: "1"}), \
+                    patch.object(desktop_host.sys, "platform", "darwin"):
                 message = mailer.compose("owner@example.invalid", "123456", sender="haskap@example.invalid",
                                          origin=origin, purpose="enroll", minutes=10)
                 text = message.get_content()
@@ -45,6 +47,14 @@ class DesktopEmailCopyTests(unittest.TestCase):
                 with self.subTest(origin=origin):
                     self.assertIn(origin, mailer.body("123456", origin=origin))
 
+
+    def test_native_windows_email_names_the_computer_not_a_mac(self):
+        with patch.dict(os.environ, {mailer.NATIVE_DESKTOP_ENV: "1"}), \
+                patch.object(desktop_host.sys, "platform", "win32"):
+            text = mailer.body("123456", origin="http://127.0.0.1:8765", purpose="enroll")
+        self.assertIn("Enter it only in the Haskap OSS app on the computer where you asked for it.", text)
+        self.assertNotIn("Mac", text)
+        self.assertNotIn("http://", text)
 
     def test_linux_desktop_window_names_the_app(self):
         with patch.dict(os.environ, {"HASKAP_LINUX_DESKTOP": "1", mailer.NATIVE_DESKTOP_ENV: ""}):

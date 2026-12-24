@@ -269,9 +269,10 @@
  "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (phiên bản 1809) trở lên, hoặc Windows 11. Không cần quyền quản trị viên.",
  "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64, hoặc ARM64 với Windows 11. Hãy cài gói Haskap tương ứng.",
  "Git": "Git",
- "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). Mỗi lần chạy làm việc trong một bản sao git của dự án của bạn.",
+ "A recent Git for Windows when this PC has one; otherwise Haskap downloads its own Git at its first start. Every run works in a git copy of your project.": "Git for Windows bản mới nếu máy tính này đã có; nếu không, Haskap tải Git riêng của mình ở lần khởi động đầu tiên. Mỗi lần chạy làm việc trong một bản sao git của dự án của bạn.",
  "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "Agent chạy trong sandbox riêng của Windows (một AppContainer trong một job object), không cần Docker, WSL hay máy ảo. Sandbox được kiểm tra mỗi lần khởi động; nếu một bước kiểm tra thất bại, lệnh của agent bị tắt và chat vẫn dùng được.",
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Thư mục của Haskap có ký tự mà tập lệnh không thể truyền an toàn, nên cửa sổ dòng lệnh đăng nhập chưa được mở.",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "Bản dựng Haskap này không kèm môi trường chạy Python cho Windows. Windows gốc cần ứng dụng Haskap đã đóng gói. Chưa có gì được khởi động.",
- "The temporary folder name has characters a command script cannot carry safely.": "Tên thư mục tạm có ký tự mà tập lệnh không thể truyền an toàn."
+ "The temporary folder name has characters a command script cannot carry safely.": "Tên thư mục tạm có ký tự mà tập lệnh không thể truyền an toàn.",
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "Hãy hoàn tất việc agent đang làm trước. Thao tác này dừng Haskap; dữ liệu vẫn được giữ. Chỉ tiến trình Haskap mà ứng dụng này đã khởi động trên máy tính này bị dừng."
 }

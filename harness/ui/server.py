@@ -2667,8 +2667,9 @@ class Handler(BaseHTTPRequestHandler):
                 # Whether the Experiments (Crews and voice calls) are on: the page shows them
                 # only then (harness.experiments).
                 "experiments": _experiments_on(),
-                # "container", "native" or "": whether a desktop app's window, not a
-                # browser, shows this page (harness.runtime.desktop_host.kind).
+                # "container", "native" (Mac), "native-windows", "native-linux" or "": whether
+                # a desktop app's window, not a browser, shows this page
+                # (harness.runtime.desktop_host.kind).
                 "desktop_host": desktop_host.kind(),
                 "repo_chosen": self.state.target_chosen(),
                 # The repository chosen last that this start could not choose

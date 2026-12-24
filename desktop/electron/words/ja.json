@@ -269,9 +269,10 @@
  "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10（バージョン 1809）以降、または Windows 11。管理者権限は不要です。",
  "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64、または Windows 11 の ARM64。対応する Haskap パッケージをインストールしてください。",
  "Git": "Git",
- "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows（git-scm.com/downloads/win）。各実行はプロジェクトの git コピーの中で行われます。",
+ "A recent Git for Windows when this PC has one; otherwise Haskap downloads its own Git at its first start. Every run works in a git copy of your project.": "この PC に新しい Git for Windows があればそれを使います。なければ Haskap が最初の起動時に専用の Git をダウンロードします。各実行はプロジェクトの git コピーの中で行われます。",
  "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "エージェントは Windows 自身のサンドボックス（ジョブオブジェクト内の AppContainer）で実行され、Docker、WSL、仮想マシンは使いません。サンドボックスは起動のたびにチェックされます。チェックに失敗すると、エージェントのコマンドは無効になり、チャットは引き続き利用できます。",
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Haskap のフォルダーに、コマンドスクリプトで安全に扱えない文字が含まれているため、サインイン用のターミナルは開きませんでした。",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "この Haskap ビルドには Windows 用の Python ランタイムが同梱されていません。ネイティブ Windows にはパッケージ版の Haskap アプリが必要です。何も起動していません。",
- "The temporary folder name has characters a command script cannot carry safely.": "一時フォルダーの名前に、コマンドスクリプトで安全に扱えない文字が含まれています。"
+ "The temporary folder name has characters a command script cannot carry safely.": "一時フォルダーの名前に、コマンドスクリプトで安全に扱えない文字が含まれています。",
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "先に実行中のエージェントの作業を完了してください。これにより Haskap が停止します。データは保持されます。停止するのは、このアプリがこの PC で起動した Haskap のプロセスだけです。"
 }

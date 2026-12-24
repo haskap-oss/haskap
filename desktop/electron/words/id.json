@@ -269,9 +269,10 @@
  "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (versi 1809) atau lebih baru, atau Windows 11. Tidak perlu hak administrator.",
  "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64, atau ARM64 dengan Windows 11. Instal paket Haskap yang sesuai.",
  "Git": "Git",
- "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). Setiap run bekerja di salinan git proyek Anda.",
+ "A recent Git for Windows when this PC has one; otherwise Haskap downloads its own Git at its first start. Every run works in a git copy of your project.": "Git for Windows terbaru jika PC ini memilikinya; jika tidak, Haskap mengunduh Git sendiri saat pertama kali dimulai. Setiap run bekerja di salinan git proyek Anda.",
  "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "Agen berjalan di sandbox milik Windows sendiri (AppContainer di dalam objek job), tanpa Docker, WSL, atau mesin virtual. Sandbox diperiksa setiap kali dimulai; jika ada pemeriksaan yang gagal, perintah agen dinonaktifkan dan chat tetap tersedia.",
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Folder Haskap berisi karakter yang tidak dapat dibawa dengan aman oleh skrip perintah, jadi terminal masuk tidak dibuka.",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "Build Haskap ini tidak menyertakan runtime Python untuk Windows. Windows native memerlukan aplikasi Haskap yang sudah dipaketkan. Tidak ada yang dijalankan.",
- "The temporary folder name has characters a command script cannot carry safely.": "Nama folder sementara berisi karakter yang tidak dapat dibawa dengan aman oleh skrip perintah."
+ "The temporary folder name has characters a command script cannot carry safely.": "Nama folder sementara berisi karakter yang tidak dapat dibawa dengan aman oleh skrip perintah.",
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "Selesaikan dulu pekerjaan agen yang sedang berjalan. Ini akan menghentikan Haskap; datanya tetap disimpan. Hanya proses Haskap yang dimulai aplikasi ini di PC ini yang berhenti."
 }

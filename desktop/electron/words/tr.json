@@ -269,9 +269,10 @@
  "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (sürüm 1809) veya üzeri ya da Windows 11. Yönetici hakları gerekmez.",
  "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64 ya da Windows 11 yüklü ARM64. Eşleşen Haskap paketini yükleyin.",
  "Git": "Git",
- "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). Her çalıştırma projenizin bir git kopyasında çalışır.",
+ "A recent Git for Windows when this PC has one; otherwise Haskap downloads its own Git at its first start. Every run works in a git copy of your project.": "Bu bilgisayarda güncel bir Git for Windows varsa o; yoksa Haskap ilk açılışında kendi Git'ini indirir. Her çalıştırma projenizin bir git kopyasında çalışır.",
  "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "Ajanlar Docker, WSL veya sanal makine olmadan Windows’un kendi korumalı alanında (bir iş nesnesi içindeki AppContainer) çalışır. Korumalı alan her başlangıçta kontrol edilir; bir kontrol başarısız olursa ajan komutları devre dışı kalır ve sohbet kullanılabilir kalır.",
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Haskap'ın klasörlerinde bir komut betiğinin güvenle taşıyamayacağı karakterler var, bu yüzden oturum açma terminali açılmadı.",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "Bu Haskap derlemesinde Windows için paketlenmiş bir Python çalışma ortamı yok. Yerel Windows paketlenmiş bir Haskap uygulaması gerektirir. Hiçbir şey başlatılmadı.",
- "The temporary folder name has characters a command script cannot carry safely.": "Geçici klasörün adında bir komut betiğinin güvenle taşıyamayacağı karakterler var."
+ "The temporary folder name has characters a command script cannot carry safely.": "Geçici klasörün adında bir komut betiğinin güvenle taşıyamayacağı karakterler var.",
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "Önce etkin ajan işlerini bitirin. Bu, Haskap'ı durdurur; verileri korunur. Yalnızca bu uygulamanın bu bilgisayarda başlattığı Haskap işlemi durur."
 }

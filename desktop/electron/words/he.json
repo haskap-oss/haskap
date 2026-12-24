@@ -269,9 +269,10 @@
  "Windows 10 (version 1809) or later, or Windows 11. No administrator rights are needed.": "Windows 10 (גרסה 1809) ואילך, או Windows 11. אין צורך בהרשאות מנהל.",
  "x86-64, or ARM64 with Windows 11. Install the matching Haskap package.": "x86-64, או ARM64 עם Windows 11. יש להתקין את חבילת Haskap המתאימה.",
  "Git": "Git",
- "Git for Windows (git-scm.com/downloads/win). Every run works in a git copy of your project.": "Git for Windows (git-scm.com/downloads/win). כל הרצה עובדת בעותק git של הפרויקט שלך.",
+ "A recent Git for Windows when this PC has one; otherwise Haskap downloads its own Git at its first start. Every run works in a git copy of your project.": "Git for Windows עדכני אם יש במחשב הזה; אחרת Haskap מוריד Git משלו בהפעלה הראשונה. כל הרצה עובדת בעותק git של הפרויקט שלך.",
  "Agents run in Windows’ own sandbox (an AppContainer in a job object), with no Docker, WSL or virtual machine. The sandbox is checked at every start; if a check fails, agent commands are disabled and chat remains available.": "הסוכנים רצים בארגז החול של Windows עצמה (AppContainer בתוך אובייקט עבודה), בלי Docker, WSL או מכונה וירטואלית. ארגז החול נבדק בכל הפעלה; אם בדיקה נכשלת, פקודות הסוכנים מושבתות והצ׳אט נשאר זמין.",
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "בתיקיות של Haskap יש תווים שסקריפט פקודות אינו יכול להעביר בבטחה, ולכן מסוף הכניסה לא נפתח.",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "גרסת Haskap זו אינה כוללת סביבת הרצה של Python ל-Windows. Windows מקורי דורש אפליקציית Haskap ארוזה. לא הופעל דבר.",
- "The temporary folder name has characters a command script cannot carry safely.": "בשם התיקייה הזמנית יש תווים שסקריפט פקודות אינו יכול להעביר בבטחה."
+ "The temporary folder name has characters a command script cannot carry safely.": "בשם התיקייה הזמנית יש תווים שסקריפט פקודות אינו יכול להעביר בבטחה.",
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "יש לסיים קודם את העבודה הפעילה של הסוכנים. הפעולה עוצרת את Haskap; הנתונים שלו נשמרים. נעצר רק תהליך Haskap שהאפליקציה הזו הפעילה במחשב הזה."
 }
