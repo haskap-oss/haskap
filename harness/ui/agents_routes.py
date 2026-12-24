@@ -60,6 +60,10 @@
 # POST /api/agents/c/<id>/survey-reject                          reject them (202)
 # POST /api/agents/c/<id>/invite {guest, connection}             invite a guest (200 view)
 # POST /api/agents/c/<id>/invite {guest, suggested: true}         invite one Haskap suggested (202)
+# POST /api/agents/c/<id>/new-chat {suggestion, start: bool}    the chat of its own Haskap
+#                                           suggested for another goal: true makes it and runs its
+#                                           first turn (202 {id}); false keeps the goal in this
+#                                           chat, where Haskap goes on with it (202)
 # POST /api/agents/c/<id>/dismiss {guest}                        × on an agent's chip: it leaves
 #                                           (one speaking is stopped first; 200 view)
 # POST /api/agents/c/<id>/retry                                  retry the stopped turn (202)
@@ -940,7 +944,8 @@ def post(handler, path: str, body: dict) -> bool:
                             "follows_default": spread.follows_default(m.group(1))})
         return True
     m = re.match(r"^/api/agents/c/([^/]+)/(say|answer|invite|dismiss|retry|approve-more|stop|"
-                 r"retry-guest|save-agent|survey|survey-reject|library-remove|allow|agent-answer)$", path)
+                 r"retry-guest|save-agent|survey|survey-reject|library-remove|allow|agent-answer|"
+                 r"new-chat)$", path)
     if not m:
         return False
     cid, action = m.groups()
@@ -980,6 +985,30 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         handler._json(*view(cid))
         return True
+    if action == "new-chat" and body.get("start") is True:
+        # The chat Haskap suggested, started: allowed while Haskap answers here, since it is
+        # another conversation's turn that begins.
+        from harness.haskap_agents import new_chat
+
+        try:
+            new = new_chat.start(cid, text("suggestion"))
+        except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+            handler._json(*_error(exc))
+            return True
+
+        # Its first turn, given what this chat's finished runs verified of the project.
+        def begin() -> dict:
+            from harness import memory
+            from harness.ui import host_runs
+
+            project = new.doc.get("project") or {}
+            if project.get("path"):
+                memory.sync(project["path"], host_runs.root_of(handler.state))
+            return groupchat.follow_invites(new.id, planner.first_turn(new))
+
+        _background(begin, cid=new.id)
+        handler._json(202, {"accepted": True, "id": new.id})
+        return True
     if action == "say" and _crew_say(handler, cid, text("text"), body):
         return True
     busy = _busy(cid)
@@ -1006,6 +1035,19 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(400, {"error": tr("Choose one of the options.")})
             return True
         _background(lambda: groupchat.answer_agent(cid, qid, choice, words), cid=cid)
+        handler._json(202, {"accepted": True})
+        return True
+    if action == "new-chat":
+        # Kept in this chat: said as the person's own message, which Haskap then acts on.
+        from harness.haskap_agents import new_chat
+
+        try:
+            title = new_chat.keep(cid, text("suggestion"))
+        except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+            handler._json(*_error(exc))
+            return True
+        words = tr("Keep “{title}” in this chat.", title=title)
+        _background(lambda: groupchat.post(cid, words, answers=False), cid=cid)
         handler._json(202, {"accepted": True})
         return True
     if action == "allow":

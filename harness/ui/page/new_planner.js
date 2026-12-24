@@ -118,6 +118,14 @@ const NEWPLAN_CSS = `
 .np-ask{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 10px;margin:4px 0;font-size:13px;color:var(--ink)}
 .np-ask > .np-ask-words{font-weight:600}
 .np-ask > .dim{font-size:12.5px}
+/* Haskap's suggestion of a chat of its own for another goal, and what came along to one. */
+.np-new-chat{flex-direction:column;text-align:center;padding:12px;border:1px solid var(--line);border-radius:var(--r,10px)}
+.np-new-chat .np-carried{width:100%}
+.np-new-chat-row{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.np-carried > summary{cursor:pointer;font-size:12.5px;color:var(--dim)}
+.np-carried-body{margin-top:6px;font-size:13px;text-align:start;overflow-wrap:anywhere}
+.np-new-chat > .np-problem-line:empty{display:none}
+.np-from-chat{font-size:12.5px;margin-bottom:8px}
 /* Who's here: a button at the start of the top bar, across from Workspace, with each agent's mark
    overlapping the one before and how many there are; its list says each one's name and model. */
 .hdr .np-here{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:0 11px 0 7px;white-space:nowrap;flex:none}
@@ -444,6 +452,46 @@ function npSuggest(cid, m, v, refresh){
   };
   d.append(go);
   return d;
+}
+
+// Haskap's suggestion of a chat of its own for another goal (harness.haskap_agents.new_chat), shown
+// in every approval mode: why, what the new chat would start with, and the person's choice: Start
+// the new chat (opened at once) or Keep it in this chat (Haskap goes on with it here). Once
+// answered, what was chosen, with a link to the chat started.
+function npNewChat(cid, m, v, refresh){
+  const s = (v.new_chats || []).find(x => x.id === m.new_chat) || {};
+  const d = el('div', 'np-ask np-new-chat'); d.dataset.part = 'np-new-chat'; d.setAttribute('role', 'group');
+  const words = T('Haskap suggests a new chat: {title}', {title: s.title || ''}); d.setAttribute('aria-label', words);
+  d.append(el('span', 'np-ask-words', words), el('span', 'dim', s.why || ''));
+  if (s.state === 'started') { const a = el('a', null, T('Open the new chat')); a.href = '#planner/' + s.chat; a.dataset.part = 'np-new-chat-open';
+    a.onclick = e => { e.preventDefault(); open('planner', s.chat); }; d.append(a); return d; }
+  if (s.state === 'kept') { d.append(el('span', 'dim', T('You kept it in this chat.'))); return d; }
+  d.append(npCarried(T('What it starts with'), s.request, s, cid + ':' + s.id));
+  const row = el('div', 'np-new-chat-row'), said = el('span', 'np-problem-line'); said.setAttribute('role', 'alert');
+  const send = start => async () => {
+    for (const b of row.querySelectorAll('button')) b.disabled = true; said.textContent = '';
+    const r = await post('/api/agents/c/' + cid + '/new-chat', {suggestion: s.id, start}).catch(e => reachError(e));
+    if (!r.accepted) { for (const b of row.querySelectorAll('button')) b.disabled = false; said.textContent = r.error || T('Not sent.'); return; }
+    if (r.id) open('planner', r.id); else refresh();
+  };
+  const go = el('button', 'small primary', T('Start the new chat')); go.type = 'button'; go.dataset.part = 'np-new-chat-start'; go.onclick = send(true);
+  const no = el('button', 'small ghost', T('Keep it in this chat')); no.type = 'button'; no.dataset.part = 'np-new-chat-keep'; no.onclick = send(false);
+  row.append(go, no); d.append(row, said);
+  return d;
+}
+
+// What goes along to a chat started from another, folded under label: its first message (request,
+// "" where it is in the chat already), Haskap's brief and the names of the files. Opened, it stays
+// open (by key) when the conversation is drawn again.
+const npCarriedOpen = new Set();
+function npCarried(label, request, from, key){
+  const x = el('details', 'np-carried'), body = el('div', 'np-carried-body'); x.dataset.part = 'np-carried';
+  x.open = npCarriedOpen.has(key); x.ontoggle = () => { if (x.isConnected) npCarriedOpen[x.open ? 'add' : 'delete'](key); };
+  if (request) body.append(el('p', null, request));
+  body.append(md(from.brief || ''));
+  if ((from.files || []).length) body.append(el('p', 'dim', T('Files: {names}', {names: from.files.join(', ')})));
+  x.append(el('summary', null, label), body);
+  return x;
 }
 
 function npAsk(cid, m, refresh){
@@ -1612,6 +1660,12 @@ async function renderAgentConversation(cid){
     if (v.spending) body.append(el('p', 'dim', T('Billed to the connection’s key: {used} of its {limit} spending limit used.', {used: money(v.spending.usd), limit: money(v.spending.limit)})));
     // What it started from: a workflow of yours.
     if (v.starting_workflow) { const w = el('p', 'dim', T('Starts from your workflow {name}.', {name: v.starting_workflow.name || v.starting_workflow.id})); w.dataset.part = 'np-starting-workflow'; body.append(w); }
+    // The chat it was started from, and what came along (harness.haskap_agents.new_chat).
+    if (v.from_chat) {
+      const w = el('div', 'np-from-chat dim'), a = el('a', null, T('Started from {title}', {title: v.from_chat.title || v.from_chat.id})); w.dataset.part = 'np-from-chat';
+      a.href = '#planner/' + v.from_chat.id; a.onclick = e => { e.preventDefault(); open('planner', v.from_chat.id); };
+      w.append(a, npCarried(T('What Haskap carried over'), '', v.from_chat, cid)); body.append(w);
+    }
     // A crew's strip (page/crews.js): who is in it, who hosts it, Bring people in, Crew settings.
     // A member's copy says so on the page: its plan is started on the host's Haskap.
     const crew = typeof crewStrip === 'function' ? crewStrip(cid, v, refresh) : null; if (crew) body.append(crew);
@@ -1662,7 +1716,8 @@ async function renderAgentConversation(cid){
         d.dataset.at = String(m.at || 0); msgs.append(d); return;
       }
       const d = m.who === 'sources' ? npSources(m, v) : m.asks ? npAsk(cid, m, refresh)
-        : m.who === 'system' && m.suggest ? npSuggest(cid, m, v, refresh) : npMessage(m);
+        : m.who === 'system' && m.suggest ? npSuggest(cid, m, v, refresh)
+        : m.who === 'system' && m.new_chat ? npNewChat(cid, m, v, refresh) : npMessage(m);
       withTimeline(d, m); if (m.who === 'guest' || m.who === 'sources') npTint(d, m.guest, v);
       // What Haskap showed of its run (a deliverable in its viewer) and proposed (a change to the
       // running plan, as a card), beneath its reply (page/conversation_run.js).
@@ -1760,8 +1815,9 @@ Object.assign(NP_TL_WORDS, {
   save_proposed_workflow: [T('Saving the workflow {what}'), T('Saved the workflow {what}'), T('Could not save the workflow {what}'), T('Saving the workflow'), T('Saved the workflow'), T('Could not save the workflow'), T('save the workflow {what}'), T('save the workflow')],
   list_saved_workflows: [T('Listing your workflows {what}'), T('Listed your workflows {what}'), T('Could not list your workflows {what}'), T('Listing your workflows'), T('Listed your workflows'), T('Could not list your workflows'), T('list your workflows {what}'), T('list your workflows')],
   read_saved_workflow: [T('Reading your workflow {what}'), T('Read your workflow {what}'), T('Could not read your workflow {what}'), T('Reading your workflow'), T('Read your workflow'), T('Could not read your workflow'), T('read your workflow {what}'), T('read your workflow')],
-  set_before_merge: [T('Setting what runs before merging: {what}'), T('Set what runs before merging: {what}'), T('Could not set what runs before merging: {what}'), T('Setting what runs before merging'), T('Set what runs before merging'), T('Could not set what runs before merging'), T('set what runs before merging: {what}'), T('set what runs before merging')]});
-Object.assign(NP_TL_OWN, {propose_reusable_workflow: T('proposed a workflow'), save_proposed_workflow: T('saved the workflow'), set_before_merge: T('set what runs before merging{#past}')});
+  set_before_merge: [T('Setting what runs before merging: {what}'), T('Set what runs before merging: {what}'), T('Could not set what runs before merging: {what}'), T('Setting what runs before merging'), T('Set what runs before merging'), T('Could not set what runs before merging'), T('set what runs before merging: {what}'), T('set what runs before merging')],
+  suggest_new_chat: [T('Suggesting a new chat: {what}'), T('Suggested a new chat: {what}'), T('Could not suggest a new chat: {what}'), T('Suggesting a new chat'), T('Suggested a new chat'), T('Could not suggest a new chat'), T('suggest a new chat: {what}'), T('suggest a new chat')]});
+Object.assign(NP_TL_OWN, {propose_reusable_workflow: T('proposed a workflow'), save_proposed_workflow: T('saved the workflow'), set_before_merge: T('set what runs before merging{#past}'), suggest_new_chat: T('suggested a new chat')});
 NP_TL_LOOK.add('list_saved_workflows'); NP_TL_LOOK.add('read_saved_workflow');
 
 // The graph drawn in each conversation's workflow piece (its key), unmounted when it is drawn

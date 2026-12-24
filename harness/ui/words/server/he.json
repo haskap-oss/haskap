@@ -2726,5 +2726,6 @@
  "{name} is not installed on this computer.": "{name} לא מותקן במחשב הזה.",
  "“{name}” has to finish on this change before it is merged.": "“{name}” צריך לסיים על השינוי הזה לפני המיזוג.",
  "Its steps cannot all run on this Mac or on one machine.": "לא כל השלבים שלו יכולים לרוץ על ה-Mac הזה או על מכונה אחת.",
- "{name} is not installed on this Mac.": "{name} לא מותקן ב-Mac הזה."
+ "{name} is not installed on this Mac.": "{name} לא מותקן ב-Mac הזה.",
+ "Keep “{title}” in this chat.": "להשאיר את ”{title}“ בצ׳אט הזה."
 }

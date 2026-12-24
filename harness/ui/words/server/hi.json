@@ -2726,5 +2726,6 @@
  "{name} is not installed on this computer.": "{name} इस कंप्यूटर पर इंस्टॉल नहीं है।",
  "“{name}” has to finish on this change before it is merged.": "मर्ज से पहले “{name}” का इस बदलाव पर पूरा होना ज़रूरी है।",
  "Its steps cannot all run on this Mac or on one machine.": "इसके सभी चरण इस Mac पर या किसी एक मशीन पर नहीं चल सकते।",
- "{name} is not installed on this Mac.": "{name} इस Mac पर इंस्टॉल नहीं है।"
+ "{name} is not installed on this Mac.": "{name} इस Mac पर इंस्टॉल नहीं है।",
+ "Keep “{title}” in this chat.": "“{title}” को इसी चैट में रखें।"
 }

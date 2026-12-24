@@ -2738,5 +2738,6 @@
  "{name} is not installed on this computer.": "{name} غير مثبّت على هذا الكمبيوتر.",
  "“{name}” has to finish on this change before it is merged.": "يجب أن ينتهي “{name}” على هذا التغيير قبل دمجه.",
  "Its steps cannot all run on this Mac or on one machine.": "لا يمكن تشغيل خطواته كلها على جهاز Mac هذا أو على جهاز واحد.",
- "{name} is not installed on this Mac.": "{name} غير مثبّت على جهاز Mac هذا."
+ "{name} is not installed on this Mac.": "{name} غير مثبّت على جهاز Mac هذا.",
+ "Keep “{title}” in this chat.": "أبقِ «{title}» في هذه المحادثة."
 }

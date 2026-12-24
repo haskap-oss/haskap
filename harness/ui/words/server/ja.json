@@ -2723,5 +2723,6 @@
  "{name} is not installed on this computer.": "{name} はこのコンピューターにインストールされていません。",
  "“{name}” has to finish on this change before it is merged.": "マージする前に、この変更に対する「{name}」が完了する必要があります。",
  "Its steps cannot all run on this Mac or on one machine.": "すべてのステップをこの Mac または 1 台のマシンで実行することはできません。",
- "{name} is not installed on this Mac.": "{name} はこの Mac にインストールされていません。"
+ "{name} is not installed on this Mac.": "{name} はこの Mac にインストールされていません。",
+ "Keep “{title}” in this chat.": "「{title}」はこのチャットに残してください。"
 }

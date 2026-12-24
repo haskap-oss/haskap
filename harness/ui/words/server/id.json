@@ -2723,5 +2723,6 @@
  "{name} is not installed on this computer.": "{name} tidak terpasang di komputer ini.",
  "“{name}” has to finish on this change before it is merged.": "“{name}” harus selesai pada perubahan ini sebelum digabungkan.",
  "Its steps cannot all run on this Mac or on one machine.": "Langkah-langkahnya tidak dapat semuanya berjalan di Mac ini atau di satu mesin.",
- "{name} is not installed on this Mac.": "{name} tidak terpasang di Mac ini."
+ "{name} is not installed on this Mac.": "{name} tidak terpasang di Mac ini.",
+ "Keep “{title}” in this chat.": "Pertahankan “{title}” di chat ini."
 }

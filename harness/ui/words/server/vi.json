@@ -2723,5 +2723,6 @@
  "{name} is not installed on this computer.": "{name} chưa được cài trên máy tính này.",
  "“{name}” has to finish on this change before it is merged.": "“{name}” phải hoàn tất trên thay đổi này trước khi merge.",
  "Its steps cannot all run on this Mac or on one machine.": "Không phải mọi bước của nó đều chạy được trên máy Mac này hoặc trên cùng một máy.",
- "{name} is not installed on this Mac.": "{name} chưa được cài trên máy Mac này."
+ "{name} is not installed on this Mac.": "{name} chưa được cài trên máy Mac này.",
+ "Keep “{title}” in this chat.": "Giữ “{title}” trong chat này."
 }

@@ -2723,5 +2723,6 @@
  "{name} is not installed on this computer.": "{name} bu bilgisayarda kurulu değil.",
  "“{name}” has to finish on this change before it is merged.": "Birleştirilmeden önce “{name}” bu değişiklik üzerinde tamamlanmalı.",
  "Its steps cannot all run on this Mac or on one machine.": "Adımlarının tümü bu Mac'te veya tek bir makinede çalışamaz.",
- "{name} is not installed on this Mac.": "{name} bu Mac'te kurulu değil."
+ "{name} is not installed on this Mac.": "{name} bu Mac'te kurulu değil.",
+ "Keep “{title}” in this chat.": "“{title}” bu sohbette kalsın."
 }

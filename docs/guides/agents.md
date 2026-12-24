@@ -58,6 +58,21 @@ Code and the GLM Coding Plan use their own default. Haskap's own effort is the o
 chat box. A run's steps are not changed by it: each
 step's tool uses its own settings, as it does without Haskap.
 
+### A chat of its own for another goal
+
+A chat holds one goal, however long it gets. When you bring up another one that shares nothing
+with it, Haskap suggests a new chat: a card with its reason and, under **What it starts with**,
+everything the new chat would be given.
+
+* **You decide, in every approval mode.** Even in Full auto the new chat starts only when you
+  choose **Start the new chat**. **Keep it in this chat** has Haskap go on with it where it is, and
+  it does not suggest that chat again.
+* **What goes along**: Haskap's brief of what matters there, the decisions and attached files the
+  new goal needs, and every standing request. It uses the same model, effort and project. The two
+  chats link to each other, and Haskap can search the first one for a detail.
+* **Parts of one goal stay together.** They run as routes of the same plan, or a large one goes to
+  an entry that leads its own work, such as Claude Code.
+
 ### Helpers
 
 Haskap and every agent in the chat can ask **helpers**: up to four at once, each looking at one

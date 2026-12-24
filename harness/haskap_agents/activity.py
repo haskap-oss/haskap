@@ -115,6 +115,8 @@ KINDS = {
     "read_saved_workflow": ("read_saved_workflow", "look"),
     # The workflow before a project's merges (harness.haskap_agents.merge_workflow).
     "set_before_merge": ("set_before_merge", ""),
+    # A chat of its own for another goal (harness.haskap_agents.new_chat).
+    "suggest_new_chat": ("suggest_new_chat", ""),
     # A voice call's: asking the person to approve an action, or to confirm one (Yes or No).
     "ask_person": ("ask_yes", ""), "ask_to_do": ("ask_yes", ""),
     # Haskap's own, not a tool: its turn waiting for an install the person chose (planner).
@@ -566,6 +568,8 @@ def _target(tool: str, a: dict) -> str:
         return str(a.get("guest") or "a guest")
     if tool == "propose_task":
         return str(a.get("title") or "a plan")
+    if tool == "suggest_new_chat":
+        return str(a.get("title") or "another goal")
     if tool == "propose_agent":
         return str(a.get("name") or "an agent")
     if tool == "give_verdict":

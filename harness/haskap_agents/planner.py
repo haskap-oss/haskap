@@ -55,6 +55,7 @@ from harness.haskap_agents import (
     catalog_view,
     ledger,
     merge_workflow,
+    new_chat,
     plan_versions,
     recall,
     run_tools,
@@ -501,6 +502,8 @@ class Planner(Conversation):
         out += workflow_recipes.specs(self)
         # The saved workflow its project's changes go through before they are merged.
         out += merge_workflow.specs(self)
+        # A chat of its own for a goal that is not this one's.
+        out += new_chat.specs(self)
         if self.uses_memory():
             out.append(tools.remember_tool(self.remember))
         # The person's standing requests, and the archive of the conversation
@@ -535,22 +538,24 @@ class Planner(Conversation):
 
         return guides.attach(self, out)
 
-    # Returns: Haskap's skill, with how it searches, asks helpers and drives a run.
+    # Returns: Haskap's skill, with how it searches, asks helpers, drives a run and keeps a chat to
+    #   one goal.
     def told(self) -> str:
         from harness.haskap_agents import driving, helpers
 
-        return super().told() + helpers.guide() + driving.guide()
+        return super().told() + helpers.guide() + driving.guide() + new_chat.guide()
 
     # Returns: The voice call's note while this conversation has a call (harness.voice.call_tools), the
-    #   keys saved for runs and the workflow before the project's merges when they changed, and the
-    #   guides due now (harness.haskap_agents.guides).
+    #   keys saved for runs, the workflow before the project's merges and the chats started from
+    #   this one when they changed, and the guides due now (harness.haskap_agents.guides).
     def turn_note(self) -> str:
         from harness.haskap_agents import guides
         from harness.voice import call_tools
 
         keys = run_keys_note()
         return (call_tools.note(self.id, "Haskap") + self.given.once("keys", keys)
-                + merge_workflow.note(self) + guides.due(self, keys=bool(keys)))
+                + merge_workflow.note(self) + new_chat.note(self)
+                + guides.due(self, keys=bool(keys)))
 
     # Returns: What Haskap's code did and noticed of the person's standing requests in their
     #   last message (harness.haskap_agents.standing.note), for this turn.
@@ -1533,7 +1538,7 @@ def first_turn(conv: Planner, opener=None) -> dict:
     mem = conv.memory_text()
     if mem:
         parts.append(mem)
-    parts += [t for t in (models_text(),) if t]
+    parts += [t for t in (new_chat.carried(conv), models_text()) if t]
     parts.append(f"The person's request ({how}):\n{text}")
     if conv.doc.get("attached_text"):
         parts.append(conv.doc["attached_text"])

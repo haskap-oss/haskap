@@ -2723,5 +2723,6 @@
  "{name} is not installed on this computer.": "{name}이(가) 이 컴퓨터에 설치되어 있지 않습니다.",
  "“{name}” has to finish on this change before it is merged.": "병합하기 전에 이 변경에 대한 “{name}”이(가) 끝나야 합니다.",
  "Its steps cannot all run on this Mac or on one machine.": "모든 단계를 이 Mac이나 한 머신에서 실행할 수는 없습니다.",
- "{name} is not installed on this Mac.": "{name}이(가) 이 Mac에 설치되어 있지 않습니다."
+ "{name} is not installed on this Mac.": "{name}이(가) 이 Mac에 설치되어 있지 않습니다.",
+ "Keep “{title}” in this chat.": "“{title}”은(는) 이 채팅에 두세요."
 }

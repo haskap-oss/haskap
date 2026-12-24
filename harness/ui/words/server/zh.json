@@ -2723,5 +2723,6 @@
  "{name} is not installed on this computer.": "{name} 未安装在这台电脑上。",
  "“{name}” has to finish on this change before it is merged.": "合并前，“{name}”必须先对此更改运行完毕。",
  "Its steps cannot all run on this Mac or on one machine.": "它的步骤无法全部在这台 Mac 或同一台机器上运行。",
- "{name} is not installed on this Mac.": "{name} 未安装在这台 Mac 上。"
+ "{name} is not installed on this Mac.": "{name} 未安装在这台 Mac 上。",
+ "Keep “{title}” in this chat.": "把“{title}”留在此聊天中。"
 }

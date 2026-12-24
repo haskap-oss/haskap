@@ -3043,5 +3043,6 @@
  "{name} is not installed on this computer.": "{name} не установлен на этом компьютере.",
  "“{name}” has to finish on this change before it is merged.": "«{name}» должен закончить работу над этим изменением до слияния.",
  "Its steps cannot all run on this Mac or on one machine.": "Не все его шаги могут выполняться на этом Mac или на одной машине.",
- "{name} is not installed on this Mac.": "{name} не установлен на этом Mac."
+ "{name} is not installed on this Mac.": "{name} не установлен на этом Mac.",
+ "Keep “{title}” in this chat.": "Оставь «{title}» в этом чате."
 }

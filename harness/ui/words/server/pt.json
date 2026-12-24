@@ -2726,5 +2726,6 @@
  "{name} is not installed on this computer.": "{name} não está instalado neste computador.",
  "“{name}” has to finish on this change before it is merged.": "“{name}” precisa terminar nesta mudança antes de ela ser mesclada.",
  "Its steps cannot all run on this Mac or on one machine.": "Nem todos os passos dele podem rodar neste Mac ou em uma única máquina.",
- "{name} is not installed on this Mac.": "{name} não está instalado neste Mac."
+ "{name} is not installed on this Mac.": "{name} não está instalado neste Mac.",
+ "Keep “{title}” in this chat.": "Mantenha “{title}” neste chat."
 }
