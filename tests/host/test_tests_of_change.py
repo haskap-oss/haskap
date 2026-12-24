@@ -20,3 +20,11 @@ def test_test_files_only_under_node_modules_do_not_count(tmp_path):
     (tmp_path / "node_modules" / "dep" / "a.test.js").write_text("", encoding="utf-8")
     (tmp_path / "index.html").write_text("<p>hi</p>", encoding="utf-8")
     assert checks.tests_of_change(tmp_path) == ""
+
+
+# A Python project's first tests run with Haskap's own pytest command; Python with none sets up none.
+def test_a_changes_first_python_tests_are_run_with_pytest(tmp_path):
+    (tmp_path / "slug.py").write_text("def slug(t):\n    return t.lower()\n", encoding="utf-8")
+    assert checks.tests_of_change(tmp_path) == ""
+    (tmp_path / "test_slug.py").write_text("from slug import slug\n", encoding="utf-8")
+    assert checks.tests_of_change(tmp_path) == "pytest -q"

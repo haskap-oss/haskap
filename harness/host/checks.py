@@ -51,16 +51,21 @@ IDENTITY = {"GIT_AUTHOR_NAME": "haskap", "GIT_AUTHOR_EMAIL": "haskap@localhost",
             "GIT_COMMITTER_NAME": "haskap", "GIT_COMMITTER_EMAIL": "haskap@localhost"}
 
 
+# Returns: config/pipeline.yaml as data.
+def _pipeline() -> dict:
+    import yaml
+
+    from harness.paths import harness_root
+
+    return yaml.safe_load((harness_root() / "config" / "pipeline.yaml").read_text("utf-8")) or {}
+
+
 # Returns: The gate's settings from config/pipeline.yaml (its `gate` section): required
 #   checks, denylist, size limits, efficacy exemptions.
 def gate_config():
-    import yaml
-
     from harness.config import GateConfig
-    from harness.paths import harness_root
 
-    raw = yaml.safe_load((harness_root() / "config" / "pipeline.yaml").read_text("utf-8"))
-    return GateConfig.model_validate((raw or {}).get("gate") or {})
+    return GateConfig.model_validate(_pipeline().get("gate") or {})
 
 
 # Sets the candidate commit's identity in the environment for its duration (git's own
@@ -211,14 +216,15 @@ def _strings(v, cap: int = 50) -> tuple[str, ...]:
 
 # Returns: The test command the change itself sets up when the run was given none (a project
 #   that had no tests before, such as a new JavaScript game): its package.json test script, a Go
-#   or Rust suite, pytest's own configuration, or Node's built-in runner when it adds
+#   or Rust suite, Haskap's own command for pytest (config/pipeline.yaml) when it adds Python tests
+#   or pytest's configuration, or Node's built-in runner when it adds
 #   *.test.js / *.test.mjs files; "" when it sets up none (the check then says so).
 def tests_of_change(tree: Path) -> str:
     from harness.checks.environment import detect_test_command
 
     tree = Path(tree)
     try:
-        found = detect_test_command(tree, "")
+        found = detect_test_command(tree, str(_pipeline().get("test_command") or ""))
     except Exception:  # noqa: BLE001 - a tree that cannot be read: its test files below
         found = {}
     if found.get("source") == "detected" and found.get("command"):
