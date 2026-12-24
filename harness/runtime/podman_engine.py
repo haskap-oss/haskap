@@ -15,7 +15,8 @@
 #     those namespaces and none outside them; Podman is told the namespace is already made
 #     (_CONTAINERS_USERNS_CONFIGURED), so it runs its rootless code inside it;
 #   * it sees the computer's system places read-only (as every jail does), its pinned
-#     installation, its image store (one per entry, kept between runs) and its work folder, and
+#     installation, its image store (one per entry, kept between runs; a daemon that starts while
+#     another of the entry is at work has one of its own and reads the entry's) and its work folder, and
 #     of the run's files only the places the run may write: a container's bind mount of anything
 #     else finds nothing there;
 #   * it has a network namespace of its own with nothing in it but the run's one way out
@@ -73,6 +74,8 @@ START_TIMEOUT_S = 60
 RUNTIME_DIR = "/run/haskap"
 TMP_DIR = RUNTIME_DIR + "/libpod/tmp"
 RUN_ROOT = RUNTIME_DIR + "/containers"
+# The file in an entry's image store the daemon writing it holds locked.
+LOCK = "in-use.lock"
 
 
 # The runc step a kind node's containerd runs (podman_one_id.kind_node).
@@ -118,8 +121,11 @@ def podman_home() -> Path:
 #   daemon's sandbox, each given read-only at its own path) are given to every container too
 #   (a machine's run whose jail holds account keys' placeholders: the run's authority,
 #   harness.entries.remote._daemon_request).
+#   ``images``: another image store whose images it has too, read-only (a daemon beside another of
+#   the entry: PodmanEngine).
 def configs(home: Path, work: Path, storage: Path, port: int = PROXY_PORT, *,
-            python: str = "", env: dict | None = None, volumes=()) -> dict[str, str]:
+            python: str = "", env: dict | None = None, volumes=(),
+            images: Path | None = None) -> dict[str, str]:
     lib, bin_ = home / "lib" / "podman", home / "bin"
     cfg = work / "config" / "containers"
     proxy = f"http://{WAY_OUT_ADDRESS}:{port}"
@@ -170,6 +176,7 @@ def configs(home: Path, work: Path, storage: Path, port: int = PROXY_PORT, *,
         f'runroot = "{RUN_ROOT}"',
         "",
         "[storage.options]",
+        *([f"additionalimagestores = {toml_list([images / 'storage'])}"] if images else []),
         "",
         "[storage.options.overlay]",
         'ignore_chown_errors = "true"',
@@ -221,13 +228,22 @@ class PodmanEngine:
         self.home = podman_home()
         self.work = Path(work_root)
         self.work.mkdir(parents=True, exist_ok=True)
-        self.storage = Path(storage)
+        self.storage, kept = Path(storage), None
+        self.storage.mkdir(parents=True, exist_ok=True)
+        # One daemon at a time writes the entry's store, whose database names its containers. One
+        # that starts beside it (two routes, two runs) has a store of its own, gone with it, and
+        # the entry's images read-only.
+        self._lock = open(self.storage / LOCK, "ab")  # noqa: SIM115 - held until close
+        try:
+            file_lock.flock(self._lock, file_lock.LOCK_EX | file_lock.LOCK_NB)
+        except OSError:
+            self.storage, kept = self.work / "store", self.storage
         (self.storage / "storage").mkdir(parents=True, exist_ok=True)
         cfg = self.work / "config"
         (cfg / "containers").mkdir(parents=True, exist_ok=True)
         for d in ("networks", "libpod", "runroot", "home", "vartmp", "root"):
             (self.work / d).mkdir(exist_ok=True)
-        files = configs(self.home, self.work, self.storage)
+        files = configs(self.home, self.work, self.storage, images=kept)
         for name, text in files.items():
             (cfg / "containers" / name).write_text(text, encoding="utf-8")
         (cfg / "containers" / "crun").chmod(0o755)
@@ -240,7 +256,8 @@ class PodmanEngine:
         self.ports = self._dir / PORTS_SOCKET
         self.way_out = way_out
         self.writable = [Path(p) for p in writable]
-        self.readable = [Path(p) for p in readable if Path(p) not in self.writable]
+        self.readable = [Path(p) for p in (*readable, *([kept] if kept else []))
+                         if Path(p) not in self.writable]
         self.sockets = [(Path(a), str(b)) for a, b in sockets]
         self.also_ports = tuple(int(p) for p in also_ports)
         self.memory_mb = int(memory_mb)
@@ -324,6 +341,8 @@ class PodmanEngine:
                            env={"PATH": "/usr/bin:/bin", **memory_limit.bus_env()})
         _rmtree(self.work / "runroot")
         _rmtree(self.work / "libpod")
+        _rmtree(self.work / "store")
+        self._lock.close()
         file_lock.rmtree(self._dir, ignore_errors=True)
         self.emit({"event": "adapter_control", "control": "container_daemon_stopped"})
 
@@ -420,16 +439,16 @@ def _system(args: list[str]) -> list[list[str]]:
     return out
 
 
-# Removes ``path``, whose files the daemon's root wrote as this account (so it can), making
-# read-only folders writable first.
+# Removes ``path``, whose files the daemon's root wrote as this account (so it can), opening its
+# folders first (overlay leaves some with no permission at all; a link is never followed).
 def _rmtree(path: Path) -> None:
-    def fix(func, p, _exc):
+    todo = [path] if path.is_dir() and not path.is_symlink() else []
+    while todo:
+        at = todo.pop()
         with contextlib.suppress(OSError):
-            os.chmod(Path(p).parent, 0o700)
-            os.chmod(p, 0o700)
-            func(p)
-
-    shutil.rmtree(path, onexc=fix)
+            os.chmod(at, 0o700)
+            todo += [Path(e.path) for e in os.scandir(at) if e.is_dir(follow_symlinks=False)]
+    shutil.rmtree(path, ignore_errors=True)
 
 
 # Returns: systemd-run arguments ``scope`` (memory_limit.argv) with the scope's cgroup given to

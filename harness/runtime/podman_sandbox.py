@@ -157,11 +157,20 @@ def _build_root(plan: dict) -> None:
             _bind(root, d, d, ro=False)
     for d in plan.get("cdi") or ():
         _bind(root, d, d, ro=True)
+    named = [*plan["ro"], *plan["rw"]]
+    over = [(src, dst) for src, dst in plan.get("at") or ()
+            if any(p.startswith(dst + "/") for p in named)]
+    for src, dst in over:
+        # The daemon's own /var/tmp, for a run kept in a folder under it: before the run's places,
+        # which it would cover.
+        _bind(root, src, dst, ro=False)
     for p in plan["ro"]:
         _bind(root, p, p, ro=True)
     for p in plan["rw"]:
         _bind(root, p, p, ro=False)
     for src, dst in plan.get("at") or ():
+        if (src, dst) in over:
+            continue
         # A folder of the plan's at another path (the daemon's own /var/tmp, on disk; on a
         # machine, its copy of a place of the run, at the path the run names it by).
         _bind(root, src, dst, ro=False)

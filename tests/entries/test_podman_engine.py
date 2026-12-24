@@ -661,3 +661,49 @@ def test_a_kept_image_store_serves_the_next_runs_daemon(tmp_path):
         assert r.stdout == "kept\n", (r.stdout, r.stderr, second.tail())
     finally:
         second.close()
+
+
+# Two steps of one entry at the same time (a run's routes, or two runs): each has a daemon of its
+# own on the entry's one image store, and neither's start or end disturbs the other's containers.
+@pytest.mark.skipif(not _ready() or not os.path.isfile("/usr/bin/busybox"),
+                    reason="the pinned Podman or Docker CLI, or a static busybox, is not here")
+def test_two_daemons_at_once_do_not_disturb_each_other(tmp_path):
+    store = tmp_path / "store"
+    first = podman_engine.PodmanEngine(tmp_path / "a" / "work", store, way_out=None,
+                                       writable=[tmp_path / "ctx"], socket_dir=Path("/tmp"))
+    second = None
+    try:
+        _busybox_image(first, tmp_path / "ctx")
+        up = _docker(first, "run", "-d", "--name", "same", "haskap/bb:1", "sleep", "300")
+        assert up.returncode == 0, (up.stderr, first.tail())
+        second = podman_engine.PodmanEngine(tmp_path / "b" / "work", store, way_out=None,
+                                            socket_dir=Path("/tmp"))
+        # The second has the entry's image, and may use the same container name.
+        r = _docker(second, "run", "--name", "same", "haskap/bb:1", "echo", "second")
+        assert r.stdout == "second\n", (r.stdout, r.stderr, second.tail())
+        assert _docker(second, "ps", "-aq").stdout.count("\n") == 1
+        still = _docker(first, "exec", "same", "/bin/busybox", "echo", "first")
+        assert still.stdout == "first\n", (still.stdout, still.stderr, first.tail())
+        second.close()
+        assert not (tmp_path / "b" / "work" / "store").exists()
+        still = _docker(first, "exec", "same", "/bin/busybox", "echo", "first")
+        assert still.stdout == "first\n", (still.stdout, still.stderr, first.tail())
+    finally:
+        if second is not None:
+            second.close()
+        first.close()
+
+
+# A run kept under /var/tmp, which the daemon's sandbox has a folder of its own at: the run's
+# places are still seen there.
+@pytest.mark.skipif(not _ready(), reason="the pinned Podman, Docker CLI or a memory limit is not here")
+def test_the_daemon_starts_for_a_run_kept_under_var_tmp(tmp_path):
+    import tempfile
+
+    with tempfile.TemporaryDirectory(dir="/var/tmp", prefix="haskap-pe-") as at:
+        eng = podman_engine.PodmanEngine(Path(at) / "work", tmp_path / "store", way_out=None,
+                                         socket_dir=Path("/tmp"))
+        try:
+            assert _docker(eng, "version").returncode == 0, eng.tail()
+        finally:
+            eng.close()

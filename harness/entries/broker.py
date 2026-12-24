@@ -2426,6 +2426,15 @@ class Broker:
                           "check was given")
         return enforce, record
 
+    # Returns: A new folder for one launch's containers, in the run's own writable place: two
+    #   steps of one run may have the same entry at work at the same time (harness.host.routes).
+    def _launch_folder(self, kind: str, name: str) -> Path:
+        import tempfile
+
+        base = Path(self.writable[0]) / kind
+        base.mkdir(parents=True, exist_ok=True)
+        return Path(tempfile.mkdtemp(prefix=f"{name}-", dir=base))
+
     # Returns: The container engine for ``entry`` (sandbox.needs "container-engine"),
     #   serving a Docker-compatible socket that starts only its pinned engine_images as
     #   Haskap container sandboxes: each on its pinned image, no network but the run's single
@@ -2444,8 +2453,7 @@ class Broker:
             if container.installed(container.Pin(ref=ref, digest=digest)) is None:
                 raise Refused(f"{entry.manifest.name}'s pinned image {ref}@{digest} is not "
                               "pulled (install the entry)")
-        work = Path(self.writable[0]) / "container-engine" / entry.id
-        work.mkdir(parents=True, exist_ok=True)
+        work = self._launch_folder("container-engine", entry.id)
         risk_host = str(self._tmp_path(risk_raw)) if risk_raw else ""
 
         def check(command: str, cwd: str) -> tuple[bool, str]:
@@ -2494,7 +2502,7 @@ class Broker:
         why = podman_engine.problem()
         if why:
             raise Refused(f"{m.name} builds and runs containers, and {why}")
-        work = Path(self.writable[0]) / "container-daemon" / m.id
+        work = self._launch_folder("container-daemon", m.id)
         try:
             return podman_engine.PodmanEngine(
                 work, paths.data_dir() / "container-storage" / m.id, way_out=proxy_sock,
@@ -2535,8 +2543,7 @@ class Broker:
             raise Refused(str(exc)) from exc
         binds = [(real, str(named), False) for named, real in rw_named
                  if _within(real, self.writable)]
-        work = Path(self.writable[0]) / "container-engine" / pack.id
-        work.mkdir(parents=True, exist_ok=True)
+        work = self._launch_folder("container-engine", pack.id)
         risk_host = str(self._tmp_path(risk_raw)) if risk_raw else ""
 
         def check(command: str, cwd: str) -> tuple[bool, str]:
@@ -2564,8 +2571,6 @@ class Broker:
     #   pulled as pinned, a folder is not the adapter's, or the outputs folder is not one the
     #   launch may write.
     def _stack_for(self, pack, risk_raw: str, req: dict, rw_named):
-        import tempfile
-
         from harness.entries import stack_gate
         from harness.entries.manifest import STACK_SECRET
         from harness.runtime import container, memory_limit, service_stack
@@ -2593,9 +2598,7 @@ class Broker:
             if not any(outputs == real for _n, real in rw_named) or \
                     not _within(outputs, self.writable):
                 raise Refused(f"its outputs folder {raw} is not one it may write")
-        base = Path(self.writable[0]) / "service-stack"
-        base.mkdir(parents=True, exist_ok=True)
-        work = Path(tempfile.mkdtemp(prefix=f"{pack.id}-", dir=base))
+        work = self._launch_folder("service-stack", pack.id)
         state = work / "state"
         state.mkdir()
         adapter = pack.adapter_dir.resolve()

@@ -115,7 +115,7 @@ def test_the_broker_gives_only_the_runs_own_writable_places_and_no_way_out(tmp_p
     assert got["binds"] == [(ws, str(ws), False)]
     assert got["covers"] == covers and got["way_out"] is None
     assert got["memory_mb"] == mlt.manifest.compute.memory_mb
-    assert got["work"] == run / "container-engine" / "mlt"
+    assert got["work"].parent == run / "container-engine" and got["work"].name.startswith("mlt-")
     # It mounts nothing of its installation into its containers.
     assert got["image_binds"] == {}
 
