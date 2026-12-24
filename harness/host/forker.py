@@ -188,12 +188,13 @@ def _ask(argv: list[str], cwd: str, env: dict[str, str], out: int) -> Forked | d
 # Errors: OSError.
 def _start(cwd: str, env: dict[str, str]) -> None:
     from harness.runtime import child_reaper
+    from harness.runtime.run_env import subprocess_env
 
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     with theirs:
         proc = subprocess.Popen(
             [*ITSELF, str(theirs.fileno()), "-" * LINE_BYTES],
-            cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            cwd=cwd, env=subprocess_env(env), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, pass_fds=(theirs.fileno(),), start_new_session=True)
     child_reaper.watch(proc)
     _NOW.update(key=(cwd, env), proc=proc, sock=ours)
