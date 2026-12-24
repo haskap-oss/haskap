@@ -5496,5 +5496,9 @@
  "On the team, {member}:": "Trong nhóm, {member}:",
  "on the team of {agent}": "trong nhóm của {agent}",
  "{agent} leads {members}": "{agent} dẫn dắt {members}",
- "{agent} starts them when it needs them, and brings in what they made.": "{agent} khởi động chúng khi cần và đưa vào những gì chúng làm được."
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} khởi động chúng khi cần và đưa vào những gì chúng làm được.",
+ "Steps at once on each plan": "Số bước cùng lúc trên mỗi gói",
+ "When routes run side by side, this many steps may use the same plan (Claude, ChatGPT and so on) at the same time, and the others wait for their turn. More is faster, but reaches the plan’s own usage limit sooner. Your conversations never wait.": "Khi các nhánh chạy song song, chừng này bước được dùng cùng một gói (Claude, ChatGPT, v.v.) cùng lúc, các bước còn lại chờ đến lượt. Nhiều hơn thì nhanh hơn, nhưng sớm chạm giới hạn sử dụng của gói hơn. Các cuộc trò chuyện của bạn không bao giờ phải chờ.",
+ "Set for this computer with HASKAP_PLAN_MAX_CONCURRENT, so it can’t be changed here.": "Đã đặt cho máy tính này bằng HASKAP_PLAN_MAX_CONCURRENT nên không thể thay đổi tại đây.",
+ "steps": "bước"
 }

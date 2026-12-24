@@ -2739,5 +2739,8 @@
  "{agent} started {member}: {task}.": "{agent}에서 {member} 시작: {task}.",
  "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "{member} 작업을 가져왔습니다. {agent}도 {files}에서 같은 곳을 바꿨으며, {agent}에서 정리합니다.",
  "{member} was stopped: {detail}.": "{member} 중지됨: {detail}.",
- "{name} leads a team, so it has to run on this computer itself": "{name}: 팀을 이끌기 때문에 이 컴퓨터에서 직접 실행해야 합니다"
+ "{name} leads a team, so it has to run on this computer itself": "{name}: 팀을 이끌기 때문에 이 컴퓨터에서 직접 실행해야 합니다",
+ "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry}: {plan} 차례를 기다립니다. 동시에 허용한 수만큼의 단계가 이미 사용 중입니다(설정, 모델).",
+ "{entry} has its turn on {plan}.": "{entry}: {plan} 차례가 되었습니다.",
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "요금제마다 동시에 실행할 단계 수: {min}~{max} 사이의 정수를 선택하세요."
 }

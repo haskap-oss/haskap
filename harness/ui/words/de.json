@@ -5505,5 +5505,9 @@
  "On the team, {member}:": "Im Team, {member}:",
  "on the team of {agent}": "im Team von {agent}",
  "{agent} leads {members}": "{agent} leitet {members}",
- "{agent} starts them when it needs them, and brings in what they made.": "{agent} startet sie, wenn sie gebraucht werden, und übernimmt, was sie gemacht haben."
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} startet sie, wenn sie gebraucht werden, und übernimmt, was sie gemacht haben.",
+ "Steps at once on each plan": "Schritte gleichzeitig pro Abo",
+ "When routes run side by side, this many steps may use the same plan (Claude, ChatGPT and so on) at the same time, and the others wait for their turn. More is faster, but reaches the plan’s own usage limit sooner. Your conversations never wait.": "Wenn Routen nebeneinander laufen, dürfen so viele Schritte dasselbe Abo (Claude, ChatGPT und so weiter) gleichzeitig nutzen; die anderen warten, bis sie an der Reihe sind. Mehr ist schneller, erreicht aber das Nutzungslimit des Abos früher. Deine Unterhaltungen warten nie.",
+ "Set for this computer with HASKAP_PLAN_MAX_CONCURRENT, so it can’t be changed here.": "Für diesen Computer mit HASKAP_PLAN_MAX_CONCURRENT festgelegt, daher hier nicht änderbar.",
+ "steps": "Schritte"
 }

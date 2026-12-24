@@ -5496,5 +5496,9 @@
  "On the team, {member}:": "チームの {member}:",
  "on the team of {agent}": "{agent} のチーム",
  "{agent} leads {members}": "{agent} が {members} を率いる",
- "{agent} starts them when it needs them, and brings in what they made.": "{agent} が必要なときに開始し、できたものを取り込みます。"
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} が必要なときに開始し、できたものを取り込みます。",
+ "Steps at once on each plan": "各プランで同時に動かすステップ数",
+ "When routes run side by side, this many steps may use the same plan (Claude, ChatGPT and so on) at the same time, and the others wait for their turn. More is faster, but reaches the plan’s own usage limit sooner. Your conversations never wait.": "ルートを並行して実行するとき、この数までのステップが同じプラン（Claude、ChatGPT など）を同時に使えます。残りは順番を待ちます。多いほど速くなりますが、プラン自体の使用上限に早く達します。会話が待たされることはありません。",
+ "Set for this computer with HASKAP_PLAN_MAX_CONCURRENT, so it can’t be changed here.": "このコンピューターでは HASKAP_PLAN_MAX_CONCURRENT で設定されているため、ここでは変更できません。",
+ "steps": "ステップ"
 }

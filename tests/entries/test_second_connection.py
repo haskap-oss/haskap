@@ -10,6 +10,8 @@
 #     connection on a grant of its own, both on the run's one admitted call (so the run's
 #     request bound counts both), both revoked at the end, and the run's start records
 #     which agent used which connection, model and grant;
+#   * it holds a place on both plans while it works (harness.subscription.account_slots): it
+#     waits, saying so, while another has the one place there is, and gives both back;
 #   * Ralph's adapter gives each connection the agent that serves it, each with its own
 #     adapter's controls on its own grant, the coordinator on the run's own connection.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed run is skipped where
@@ -35,6 +37,7 @@ from harness.entries import broker, install, registry, upstream, way_out
 from harness.entries import manifest as entry_manifest
 from harness.entries import run as entry_run
 from harness.runtime import proxy, risk_checker
+from harness.subscription import account_slots
 from tests.entries.test_manifest_and_registry import COMMIT, _m
 from tests.entries.test_run_entry import HERE, _bwrap_works
 
@@ -276,6 +279,18 @@ def test_two_connections_one_way_out_one_budget_and_both_grants_revoked(tmp_path
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir],
                       base=co).start()
     events: list[dict] = []
+    # One step at once on each plan, and another run on the ChatGPT plan now.
+    monkeypatch.setenv("HASKAP_PLAN_MAX_CONCURRENT", "1")
+    other = account_slots.wait_for(["chatgpt"], {})
+    held: list[bool] = []
+
+    def on_event(e: dict) -> None:
+        events.append(e)
+        if e.get("control") == "plan_place":
+            account_slots.release(other)
+        elif e["event"] == "adapter_started":
+            held.extend(account_slots.try_local(a, 1) is None for a in ("claude-code", "chatgpt"))
+
     try:
         with proxy.Proxy({}, generations={}) as p:
             outcome = entry_run.run_entry(
@@ -285,7 +300,7 @@ def test_two_connections_one_way_out_one_budget_and_both_grants_revoked(tmp_path
                 scratch=run_dir / "scratch", inputs={"task": task}, connection="claude_sub",
                 model="claude-code/claude-x", checker=_Checker(),
                 broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, base=co,
-                call_id="call-run", on_event=events.append,
+                call_id="call-run", on_event=on_event,
                 second=("chatgpt", "chatgpt/gpt-6-luna"))
             calls = list(p.state.calls)
             grants = {g.grant_id: g for g in p.state._grants.values()}
@@ -295,6 +310,12 @@ def test_two_connections_one_way_out_one_budget_and_both_grants_revoked(tmp_path
         servers[0].shutdown()
         servers[1].close()
     assert outcome.status == "completed", outcome
+    # It waited for the ChatGPT plan before it started, held both plans, and gave both back.
+    assert [(e["control"], e["reason"]) for e in events[:2]] == [
+        ("plan_place", "ChatGPT plan"), ("plan_place_taken", "ChatGPT plan")]
+    assert held == [True, True]
+    again = account_slots.wait_for(["claude-code", "chatgpt"], {}, stop=lambda: False)
+    account_slots.release(again)
     seen = json.loads((run_dir / "out" / "report.md").read_text(encoding="utf-8").split("\n\n", 1)[1])
     # One way out: the Claude plan's host tunnelled, a host on no list refused, and the
     # ChatGPT plan's relay on the same socket.

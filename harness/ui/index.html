@@ -3656,11 +3656,13 @@ async function goSection(id){
 async function drawModelsSettings(page, mine, tab){
   await drawProviders(page, mine, tab);
   if (mine !== renderSeq) return;
-  // What may be used and spent: the cap on keys, then the model requests of one run.
+  // What may be used and spent: the cap on keys, then the model requests of one run and the steps
+  // that may work on one plan at once.
   const more = setCard(T('Usage and spending'), null, 'models-limits');
   page.append(more);
   if (typeof keySpendCapRow === 'function') more.append(await keySpendCapRow());
   if (typeof requestLimitRow === 'function') more.append(await requestLimitRow());
+  if (typeof planStepsRow === 'function') more.append(await planStepsRow());
   if (typeof searchPlanRow === 'function') { const row = await searchPlanRow(tab); if (row) more.append(row); }
   if (typeof paidSearchRow === 'function') more.append(await paidSearchRow(tab));
 }

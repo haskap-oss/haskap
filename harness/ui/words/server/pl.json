@@ -3119,5 +3119,8 @@
  "{agent} started {member}: {task}.": "{agent} uruchamia {member}: {task}.",
  "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "Włączono {member}. {agent} ma zmiany w tych samych miejscach w {files}; rozstrzyga {agent}.",
  "{member} was stopped: {detail}.": "Zatrzymano {member}: {detail}.",
- "{name} leads a team, so it has to run on this computer itself": "{name} kieruje zespołem, więc musi działać na tym komputerze"
+ "{name} leads a team, so it has to run on this computer itself": "{name} kieruje zespołem, więc musi działać na tym komputerze",
+ "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} czeka na swoją kolej w {plan}: korzysta z niego już tyle kroków, na ile pozwalasz naraz (Ustawienia, Modele).",
+ "{entry} has its turn on {plan}.": "Kolej na {entry} w {plan}.",
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "Kroki naraz w każdym planie: wybierz liczbę całkowitą od {min} do {max}."
 }

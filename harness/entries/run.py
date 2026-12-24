@@ -55,6 +55,7 @@ from harness.runtime import (
     socket_path,
     winsock_unix,
 )
+from harness.subscription import account_slots
 
 # How often the grant is kept alive while the entry runs.
 HEARTBEAT = 30.0
@@ -268,6 +269,38 @@ class Controls:
     def __init__(self) -> None:
         self.stop = threading.Event()
         self.paused = threading.Event()
+
+
+# Takes a place for a run of ``name`` on the account of each plan among ``connections``, waiting
+#   while as many steps as the person allows work on it (harness.subscription.account_slots);
+#   the wait, and its end, are emitted. An agent that ``leads`` a team offers its places to its
+#   members.
+# Returns: The places ({} when none is a plan); None when the person stopped it meanwhile.
+def _plan_places(name: str, connections: list[str], controls: Controls, emit,
+                 leads: bool = False) -> dict | None:
+    from harness import providers
+    from harness.entries import rehost
+
+    plans = [rehost.PLANS[c][0] for c in connections if c in rehost.PLANS]
+    if not plans:
+        return {}
+    team = account_slots.TEAM.get()
+    waited = []
+
+    def waiting(route: str) -> None:
+        waited.append(route)
+        emit({"event": "adapter_control", "control": "plan_place", "grant_id": "",
+              "reason": providers.adapter(route).name})
+
+    got = account_slots.wait_for(
+        plans, {"entry": name}, loan=team.upper if team is not None and leads else team,
+        stop=controls.stop.is_set, paused=controls.paused.is_set, waiting=waiting)
+    if got is not None and waited:
+        emit({"event": "adapter_control", "control": "plan_place_taken", "grant_id": "",
+              "reason": ", ".join(providers.adapter(x).name for x in waited)})
+    if got is not None and leads and team is not None:
+        team.offer(got)
+    return got
 
 
 # Returns: The folder of files from the person's Library entry point ``point`` is given in
@@ -525,6 +558,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     # Whether it makes embeddings (network.embeddings, its own or its pack's).
     makes_embeddings = bool(getattr(m.network, "embeddings", False) or (
         pack is not None and getattr(pack.manifest.network, "embeddings", False)))
+    # A place on each plan it works on (harness.subscription.account_slots): held until it ends,
+    # waited for while as many steps as the person allows work on that plan.
+    places = _plan_places(m.name, [c for c in (connection, second_connection) if calls_model and c],
+                          controls, emit, leads=team is not None)
+    if places is None:
+        return Outcome(status="stopped", detail="stopped by the person")
     token, grant_id = (_model_grant(m, proxy_state, entry.id, provider, connection, call_id,
                                     images=makes_images, gemini=uses_gemini,
                                     speech=makes_speech, embeddings=makes_embeddings)
@@ -1208,6 +1247,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             with contextlib.suppress(OSError):
                 f.unlink(missing_ok=True)
         if not ran:
+            account_slots.release(places)
             with contextlib.suppress(Exception):
                 _grants_ended(revoked, (pack or entry).id, "failed", emit)
             # Prepared but never launched: its clean-up still happens.
@@ -1261,10 +1301,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
             outcome = _replace_said(outcome, problems=(*outcome.problems, *said))
     except BaseException:
+        account_slots.release(places)
         with contextlib.suppress(Exception):
             _grants_ended(revoked, (pack or entry).id, "failed", emit)
         _runner_ended(runner, ctx)
         raise
+    account_slots.release(places)
     _runner_ended(runner, ctx)
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
     emit({"event": "adapter_finished", "entry_id": (pack or entry).id, "entry_point": point.id,

@@ -5505,5 +5505,9 @@
  "On the team, {member}:": "في الفريق، {member}:",
  "on the team of {agent}": "في فريق {agent}",
  "{agent} leads {members}": "{agent} يقود {members}",
- "{agent} starts them when it needs them, and brings in what they made.": "يشغّلها {agent} عند الحاجة إليها، ويضم ما أنجزته."
+ "{agent} starts them when it needs them, and brings in what they made.": "يشغّلها {agent} عند الحاجة إليها، ويضم ما أنجزته.",
+ "Steps at once on each plan": "الخطوات المتزامنة في كل اشتراك",
+ "When routes run side by side, this many steps may use the same plan (Claude, ChatGPT and so on) at the same time, and the others wait for their turn. More is faster, but reaches the plan’s own usage limit sooner. Your conversations never wait.": "عندما تعمل المسارات جنبًا إلى جنب، يمكن لهذا العدد من الخطوات استخدام الاشتراك نفسه (Claude وChatGPT وغيرهما) في الوقت ذاته، وتنتظر البقية دورها. العدد الأكبر أسرع، لكنه يبلغ حد استخدام الاشتراك في وقت أبكر. أما محادثاتك فلا تنتظر أبدًا.",
+ "Set for this computer with HASKAP_PLAN_MAX_CONCURRENT, so it can’t be changed here.": "ضُبط لهذا الحاسوب عبر HASKAP_PLAN_MAX_CONCURRENT، لذا لا يمكن تغييره هنا.",
+ "steps": "خطوات"
 }

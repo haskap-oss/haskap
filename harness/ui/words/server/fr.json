@@ -2742,5 +2742,8 @@
  "{agent} started {member}: {task}.": "{agent} a lancé {member} : {task}.",
  "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "{member} a été intégré. {agent} avait modifié les mêmes endroits dans {files} ; {agent} tranche.",
  "{member} was stopped: {detail}.": "{member} a été arrêté : {detail}.",
- "{name} leads a team, so it has to run on this computer itself": "{name} dirige une équipe et doit donc s’exécuter sur cet ordinateur même"
+ "{name} leads a team, so it has to run on this computer itself": "{name} dirige une équipe et doit donc s’exécuter sur cet ordinateur même",
+ "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} attend son tour sur {plan} : autant d’étapes que vous en autorisez à la fois y travaillent déjà (Réglages, Modèles).",
+ "{entry} has its turn on {plan}.": "C’est au tour de {entry} sur {plan}.",
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "Étapes simultanées sur chaque abonnement : choisissez un nombre entier de {min} à {max}."
 }

@@ -6531,5 +6531,9 @@
  "On the team, {member}:": "В команде, {member}:",
  "on the team of {agent}": "в команде {agent}",
  "{agent} leads {members}": "{agent} руководит: {members}",
- "{agent} starts them when it needs them, and brings in what they made.": "{agent} запускает их, когда они нужны, и включает то, что они сделали."
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} запускает их, когда они нужны, и включает то, что они сделали.",
+ "Steps at once on each plan": "Шагов одновременно на каждой подписке",
+ "When routes run side by side, this many steps may use the same plan (Claude, ChatGPT and so on) at the same time, and the others wait for their turn. More is faster, but reaches the plan’s own usage limit sooner. Your conversations never wait.": "Когда ветки выполняются рядом, столько шагов могут одновременно использовать одну подписку (Claude, ChatGPT и другие), а остальные ждут своей очереди. Чем больше шагов, тем быстрее, но тем раньше исчерпается лимит подписки. Ваши разговоры никогда не ждут.",
+ "Set for this computer with HASKAP_PLAN_MAX_CONCURRENT, so it can’t be changed here.": "Задано для этого компьютера через HASKAP_PLAN_MAX_CONCURRENT, поэтому здесь изменить нельзя.",
+ "steps": "шагов"
 }

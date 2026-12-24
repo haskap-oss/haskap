@@ -2739,5 +2739,8 @@
  "{agent} started {member}: {task}.": "{agent} đã khởi động {member}: {task}.",
  "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "Đã đưa {member} vào. {agent} cũng thay đổi những chỗ đó trong {files}, và {agent} sẽ giải quyết.",
  "{member} was stopped: {detail}.": "Đã dừng {member}: {detail}.",
- "{name} leads a team, so it has to run on this computer itself": "{name} dẫn dắt một nhóm nên phải chạy trên chính máy tính này"
+ "{name} leads a team, so it has to run on this computer itself": "{name} dẫn dắt một nhóm nên phải chạy trên chính máy tính này",
+ "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} đang chờ đến lượt trên {plan}: số bước bạn cho phép cùng lúc đang dùng gói này (Cài đặt, Model).",
+ "{entry} has its turn on {plan}.": "Đã đến lượt {entry} trên {plan}.",
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "Số bước cùng lúc trên mỗi gói: hãy chọn một số nguyên từ {min} đến {max}."
 }

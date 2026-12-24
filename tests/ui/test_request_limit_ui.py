@@ -4,7 +4,8 @@
 #   the Catalog, which may follow Settings. A number is saved as it is given and one out of range
 #   is refused in words; No limit asks first (saying scheduled and Full auto runs have nobody
 #   watching), is put back when the person cancels or presses Escape, and is saved when they
-#   confirm. What is saved is shown again after a reload. Light and dark, 1280 and 390 wide,
+#   confirm. And how many steps may work on one plan at once (page/plan_steps.js), a number saved
+#   as it is given. What is saved is shown again after a reload. Light and dark, 1280 and 390 wide,
 #   nothing scrolling sideways and no script error.
 # Used by: pytest (scripts/run_tests.py collects it). A browser test: run this file alone.
 
@@ -15,6 +16,7 @@ import json
 import pytest
 
 from harness.runtime import confine, private_json, request_limit
+from harness.subscription import account_slots
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.support.shots import shots_folder
 from tests.ui.test_entry_run_ui import _page
@@ -38,6 +40,7 @@ def _fresh():
     if f.is_file():
         doc = json.loads(f.read_text(encoding="utf-8"))
         doc.pop(request_limit.KEY, None)
+        doc.pop(account_slots.KEY, None)
         f.write_text(json.dumps(doc), encoding="utf-8")
 
 
@@ -212,6 +215,38 @@ def test_the_default_is_whole_on_a_phone(journey, tmp_path, every, words):
             return {{want, has: s.offsetWidth, before, after, line}}""")
         assert got["has"] >= got["want"], got
         assert got["before"] == got["after"] and got["line"] <= 2, got
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+def test_the_steps_at_once_on_each_plan_in_settings(journey, tmp_path):
+    page = _page(journey, tmp_path)
+    try:
+        page.size(1280, 1000)
+        _open_settings(page)
+        field = "document.querySelector('#plan-steps-number')"
+        assert page.js(f"return {field}.value") == "4"
+        assert "Your conversations never wait." in page.js(
+            "return document.querySelector('#plan-steps').innerText")
+        page.js(f"{field}.value = '40'; {field}.dispatchEvent(new Event('change')); return 1")
+        assert page.js("return document.querySelector('#plan-steps-status').textContent") == "1 to 16."
+        assert account_slots.cap() == 4
+        page.js(f"{FRESH} {field}.value = '6'; {field}.dispatchEvent(new Event('change'));"
+                f" await until(() => /Saved/.test({SAVED}), 8000); return 1")
+        assert account_slots.cap() == 6
+        for width in (1280, 390):
+            page.size(width, 900)
+            page.js("document.querySelector('#plan-steps').scrollIntoView({block: 'center'});"
+                    " await new Promise(r => setTimeout(r, 300)); return 1")
+            assert page.js("""const r = document.querySelector('#plan-steps').getBoundingClientRect();
+                return r.left >= -1 && r.right <= innerWidth + 1
+                  && document.documentElement.scrollWidth <= innerWidth + 1""")
+            if SHOTS.name:
+                page.shot(SHOTS / f"plan-steps-{width}.png")
+        page.size(1280, 1000)
+        _open_settings(page)
+        assert page.js(f"return {field}.value") == "6"
         assert not page.errors, page.errors
     finally:
         page.close()

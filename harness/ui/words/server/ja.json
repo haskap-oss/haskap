@@ -2739,5 +2739,8 @@
  "{agent} started {member}: {task}.": "{agent} が {member} を開始しました: {task}。",
  "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "{member} を取り込みました。{agent} と {files} の同じ箇所を変更していたため、{agent} が調整します。",
  "{member} was stopped: {detail}.": "{member} を停止しました: {detail}。",
- "{name} leads a team, so it has to run on this computer itself": "{name} はチームを率いるため、このコンピューター自体で実行する必要があります"
+ "{name} leads a team, so it has to run on this computer itself": "{name} はチームを率いるため、このコンピューター自体で実行する必要があります",
+ "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} は {plan} の順番を待っています。同時に許可されている数のステップがすでに使用中です（設定、モデル）。",
+ "{entry} has its turn on {plan}.": "{entry} に {plan} の順番が回ってきました。",
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "各プランで同時に動かすステップ数: {min} から {max} までの整数を選んでください。"
 }

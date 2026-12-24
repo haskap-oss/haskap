@@ -51,9 +51,11 @@ These facts are the basis of the assessments below.
 * **Unattended once started.** A run's research, builders, checks, blind
   reviews and revisions go on without a person until the result is ready. The
   owner approves the result before anything is published.
-* **Sessions per account.** At most 2 sessions per subscription account send
-  requests at once, across every run, conversation turn and helper on this
-  computer (`HASKAP_PLAN_MAX_CONCURRENT` sets the number).
+* **Sessions per account.** At most 4 steps of runs use one subscription
+  account at once on this computer; the owner chooses another number, 1 to 16,
+  in **Settings, Models**. The conversation the owner is in is not counted, and
+  web searches have as many places of their own
+  ([Steps at once on each plan](billing-and-limits.md#steps-at-once-on-each-plan)).
   Another computer and the provider's own apps on the same account are not
   counted.
 * **Bounded requests.** Each call has a request limit that the runtime
@@ -270,8 +272,9 @@ and decide whether they permit your use. To keep Kimi Code for conversations
 only, put another connection first in the profiles of a run's roles
 ([Agent profiles](../guides/agents.md#agent-profiles)).
 
-Conditions: own use; the CLI unmodified and with its own identity; at most 2
-sessions at the same time per account on this computer.
+Conditions: own use; the CLI unmodified and with its own identity; at most 4
+steps at the same time per account on this computer, unless the owner chooses
+another number.
 
 ### Membership key from Haskap's own client
 
@@ -504,5 +507,5 @@ stays unused here, as above.
 | Does the Usage Policy line effective 12 Nov 2026 ("services that route requests through consumer subscriptions") cover a self-hosted orchestrator running the owner's own Claude Code? | Anthropic | Re-checked 2026-11-22: in force since 12 Nov 2026 with that wording. It covers "individuals using our apps (such as Claude.ai and Claude Code)" and does not address a person's own self-hosted use. The owner decides; Haskap is unchanged meanwhile. |
 | Is a paid or remotely hosted Haskap eligible for ChatGPT plan usage? | OpenAI (interest form) | Local, personal, unpaid use only. |
 | Does a run's re-hosted catalog entry, answered by turns of the owner's own Antigravity CLI with that entry's tools, count as "calling it as a tool or subagent from another harness"? | Google | Usable for the owner's own runs; stated here. |
-| Is there a limit on concurrent Antigravity sessions for one account? | Google | At most 2 requesting sessions per subscription account on this computer. |
-| What is "ordinary, individual usage" (Anthropic), and what concurrency is acceptable (Z.ai, Kimi), for unattended multi-agent runs? | Each provider | At most 2 requesting sessions per subscription account on this computer. Run one task at a time on a consumer plan. |
+| Is there a limit on concurrent Antigravity sessions for one account? | Google | At most 4 steps at once per subscription account on this computer, or the number the owner chooses. |
+| What is "ordinary, individual usage" (Anthropic), and what concurrency is acceptable (Z.ai, Kimi), for unattended multi-agent runs? | Each provider | At most 4 steps at once per subscription account on this computer, or the number the owner chooses. On a consumer plan, 1 is the careful choice. |

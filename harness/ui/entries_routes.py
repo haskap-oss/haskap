@@ -35,6 +35,8 @@
 #                                       harness.entries.leftovers; 404 it left nothing, 409 refused)
 # GET  /api/request-limit              Settings > Models: model requests per run, for every entry
 # POST /api/request-limit {entry, value, confirm}  saves it, or one entry's ("" for every entry)
+# GET  /api/plan-steps                 Settings > Models: how many steps may work on a plan at once
+# POST /api/plan-steps {value}         saves it
 # GET  /api/approval-mode              Settings > Approval
 # POST /api/approval-mode {mode}       saves it
 # GET  /api/run/<id>/results           what the run's entries produced, with each viewer
@@ -864,6 +866,19 @@ def _save_request_limit(handler, body) -> tuple[int, dict]:
     return (200 if out["ok"] else 409 if out.get("confirm") else 422), out
 
 
+# Saves how many steps may work on one plan at once (harness.subscription.account_slots):
+# ``body`` is {"value"}. Returns: (status, answer).
+def _save_plan_steps(handler, body) -> tuple[int, dict]:
+    from harness.subscription import account_slots
+
+    if handler._caller().sandboxed:
+        return 403, {"ok": False, "error": "not for a sandboxed process"}
+    if not isinstance(body, dict) or "value" not in body:
+        return 400, {"ok": False, "error": tr("Send the limit as an object with its value.")}
+    out = account_slots.save(body["value"])
+    return (200 if out["ok"] else 422), out
+
+
 # Returns: m's request limit as its View workflow shows it: the person's choice for it ("own",
 #   None when it follows the one for every entry, "all"), and what Recommended is for it in words;
 #   None for an entry that calls no model.
@@ -996,6 +1011,11 @@ def get(handler, path: str, query: dict) -> bool:
 
         handler._json(200, {"settings": request_limit.current().view()})
         return True
+    if path == "/api/plan-steps":
+        from harness.subscription import account_slots
+
+        handler._json(200, {"settings": account_slots.view()})
+        return True
     if path == "/api/approval-mode":
         from harness.runtime import approval_settings
 
@@ -1108,6 +1128,9 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     if path == "/api/request-limit":
         handler._json(*_save_request_limit(handler, body))
+        return True
+    if path == "/api/plan-steps":
+        handler._json(*_save_plan_steps(handler, body))
         return True
     if path == "/api/approval-mode":
         from harness.runtime import approval_settings

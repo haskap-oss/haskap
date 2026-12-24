@@ -2739,5 +2739,8 @@
  "{agent} started {member}: {task}.": "{agent} memulai {member}: {task}.",
  "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "{member} dimasukkan. {agent} juga mengubah bagian yang sama di {files}, dan {agent} yang menyelesaikannya.",
  "{member} was stopped: {detail}.": "{member} dihentikan: {detail}.",
- "{name} leads a team, so it has to run on this computer itself": "{name} memimpin tim, jadi harus berjalan di komputer ini sendiri"
+ "{name} leads a team, so it has to run on this computer itself": "{name} memimpin tim, jadi harus berjalan di komputer ini sendiri",
+ "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} menunggu giliran di {plan}: langkah sebanyak yang Anda izinkan sekaligus sedang memakainya (Setelan, Model).",
+ "{entry} has its turn on {plan}.": "{entry} mendapat giliran di {plan}.",
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "Langkah sekaligus di setiap paket: pilih bilangan bulat dari {min} sampai {max}."
 }

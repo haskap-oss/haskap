@@ -2754,5 +2754,8 @@
  "{agent} started {member}: {task}.": "شغّل {agent} العضو {member}: {task}.",
  "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "ضُمّ عمل {member}. غيّر هو و{agent} المواضع نفسها في {files}، ويتولى {agent} تسويتها.",
  "{member} was stopped: {detail}.": "أُوقف {member}: {detail}.",
- "{name} leads a team, so it has to run on this computer itself": "{name} يقود فريقًا، لذا يجب أن يعمل على هذا الكمبيوتر نفسه"
+ "{name} leads a team, so it has to run on this computer itself": "{name} يقود فريقًا، لذا يجب أن يعمل على هذا الكمبيوتر نفسه",
+ "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "ينتظر {entry} دوره على {plan}: يعمل عليه بالفعل أكبر عدد من الخطوات تسمح به في الوقت نفسه (الإعدادات، النماذج).",
+ "{entry} has its turn on {plan}.": "حان دور {entry} على {plan}.",
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "الخطوات المتزامنة في كل اشتراك: اختر عددًا صحيحًا من {min} إلى {max}."
 }

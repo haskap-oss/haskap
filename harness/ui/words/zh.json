@@ -5496,5 +5496,9 @@
  "On the team, {member}:": "团队中的 {member}：",
  "on the team of {agent}": "在 {agent} 的团队中",
  "{agent} leads {members}": "{agent} 带领 {members}",
- "{agent} starts them when it needs them, and brings in what they made.": "{agent} 在需要时启动它们，并并入它们完成的内容。"
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} 在需要时启动它们，并并入它们完成的内容。",
+ "Steps at once on each plan": "每个订阅同时运行的步骤数",
+ "When routes run side by side, this many steps may use the same plan (Claude, ChatGPT and so on) at the same time, and the others wait for their turn. More is faster, but reaches the plan’s own usage limit sooner. Your conversations never wait.": "当多条路线并行运行时，最多可有这么多步骤同时使用同一个订阅（Claude、ChatGPT 等），其余步骤排队等候。数量越多越快，但也会更早达到订阅自身的用量上限。你的对话从不需要等待。",
+ "Set for this computer with HASKAP_PLAN_MAX_CONCURRENT, so it can’t be changed here.": "已通过 HASKAP_PLAN_MAX_CONCURRENT 为这台电脑设定，因此无法在此更改。",
+ "steps": "个步骤"
 }

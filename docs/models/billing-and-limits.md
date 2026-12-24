@@ -114,13 +114,25 @@ The choice is kept in `run-requests.json` with the other request settings
 (`harness/runtime/request_limit.py`) and handed to sandboxed runs. A saved value Haskap cannot
 read counts as Recommended, never as no limit.
 
-### Sessions at the same time
+### Steps at once on each plan
 
-Haskap runs at most 2 sessions at the same time on each subscription account,
-across every run and conversation on the execution computer
-(`HASKAP_PLAN_MAX_CONCURRENT` changes it). A session that finds no free place
-waits and says so on the run's record. Another computer, and the provider's
-own apps used with the same account, are not counted.
+At most 4 steps use the same subscription account at the same time on the
+execution computer. Choose another number, 1 to 16, under **Settings, Models,
+Steps at once on each plan**. More steps finish sooner, and reach the plan's own
+usage limit sooner. `HASKAP_PLAN_MAX_CONCURRENT` sets it for the whole computer
+instead, and the setting then says so.
+
+A step that finds no free place waits, says so on the run's record, and starts
+when one is free. A step on two plans waits until both have a place. A paused or
+waiting step can still be stopped.
+
+* Your conversations never wait and are not counted.
+* Web searches made through a plan have as many places of their own, so a search
+  never waits for the step that asked for it.
+* When an agent leads a team, one member at a time may work on its leader's
+  place, so a team cannot wait for itself.
+* Another computer, and the provider's own apps used with the same account, are
+  not counted.
 
 ## Token limits
 

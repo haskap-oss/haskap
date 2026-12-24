@@ -550,6 +550,10 @@ def run_lead(run, journal, node, visit: int, results: dict, state: dict) -> dict
     from harness.host import graph
     from harness.record import budget
 
+    # Its members may work on its own place on a plan, when no other is free.
+    from harness.subscription import account_slots
+
+    places = account_slots.TEAM.set(account_slots.Loan(account_slots.TEAM.get()))
     team = Team(run, node, visit, results, state)
     # The run's allowance is shared out over the agent and the members beside it.
     share = budget.concurrent_calls.set(budget.concurrent_calls.get() * (1 + len(node.team)))
@@ -558,6 +562,7 @@ def run_lead(run, journal, node, visit: int, results: dict, state: dict) -> dict
         result = graph._run_entry(run, journal, node, visit, results, team=team)
     finally:
         budget.concurrent_calls.reset(share)
+        account_slots.TEAM.reset(places)
         team.close()
     got = team.outcome()
     left = [t["title"] for t in got["team"].values() if t["left_out"]]

@@ -2742,5 +2742,8 @@
  "{agent} started {member}: {task}.": "{agent} הפעיל את {member}: {task}.",
  "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "{member} שולב. גם {agent} שינה את אותם מקומות ב-{files}, ו-{agent} מכריע ביניהם.",
  "{member} was stopped: {detail}.": "{member} נעצר: {detail}.",
- "{name} leads a team, so it has to run on this computer itself": "{name} מוביל צוות, ולכן הוא חייב לרוץ במחשב הזה עצמו"
+ "{name} leads a team, so it has to run on this computer itself": "{name} מוביל צוות, ולכן הוא חייב לרוץ במחשב הזה עצמו",
+ "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} ממתין לתורו ב-{plan}: כבר עובדים עליו כמה שלבים שהתרת בו-זמנית (הגדרות, מודלים).",
+ "{entry} has its turn on {plan}.": "הגיע תורו של {entry} ב-{plan}.",
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "שלבים בו-זמנית בכל מנוי: בחרו מספר שלם מ-{min} עד {max}."
 }

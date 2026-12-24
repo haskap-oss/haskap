@@ -1254,6 +1254,13 @@ def _control_words(r: dict) -> str:
     if c == "pause" and r.get("reason"):
         # Held for a reason of its own (a question waiting for your answer).
         return tr("Held inside the entry: {reason}.", reason=str(r.get("reason"))[:300])
+    if c == "plan_place":
+        return tr("{entry} waits for its turn on {plan}: as many steps as you allow at once are "
+                  "working on it (Settings, Models).", entry=r.get("entry_id"),
+                  plan=str(r.get("reason") or "")[:100])
+    if c == "plan_place_taken":
+        return tr("{entry} has its turn on {plan}.", entry=r.get("entry_id"),
+                  plan=str(r.get("reason") or "")[:100])
     if c == "browser_answer":
         what = _action_words(str(r.get("action")), tr("the action"))
         return tr("You approved {action} on {url}.", action=what, url=url) \

@@ -3059,5 +3059,8 @@
  "{agent} started {member}: {task}.": "{agent} запускает {member}: {task}.",
  "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "Работа {member} включена. У {agent} есть изменения в тех же местах в {files}; решает {agent}.",
  "{member} was stopped: {detail}.": "Работа {member} остановлена: {detail}.",
- "{name} leads a team, so it has to run on this computer itself": "{name} руководит командой, поэтому должен работать на самом этом компьютере"
+ "{name} leads a team, so it has to run on this computer itself": "{name} руководит командой, поэтому должен работать на самом этом компьютере",
+ "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} ждёт своей очереди на {plan}: с подпиской уже работает столько шагов, сколько вы разрешаете одновременно (Настройки, «Модели»).",
+ "{entry} has its turn on {plan}.": "Подошла очередь {entry} на {plan}.",
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "Шагов одновременно на каждой подписке: выберите целое число от {min} до {max}."
 }

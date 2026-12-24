@@ -214,8 +214,8 @@ class RuntimeSearch:
             raise SearchLimitReached(f"this run's search limit ({self.counter.limit}) is used "
                                      "up; read pages you already know with fetch_url")
         provider = routes.PROVIDER_OF[self.route.connection]
-        # A place on the account, as every plan session of the run takes one:
-        # waited for within the search's time limit, never past a stop.
+        # A search's place on the account (harness.subscription.account_slots): waited for
+        # within the search's time limit, never past a stop.
         place = self._place(provider)
         try:
             return self._search(query, limit, provider, plan_model)
@@ -231,19 +231,18 @@ class RuntimeSearch:
         import time
 
         from harness.subscription import account_slots
-        from harness.subscription.broker import PLAN_CONCURRENCY
 
         deadline = time.monotonic() + self.timeout
-        n = account_slots.cap(PLAN_CONCURRENCY)
+        n = account_slots.cap()
         while True:
-            slot, held_by = account_slots.try_take(provider, n)
+            slot, held_by = account_slots.try_take(provider, n, kind=account_slots.SEARCH)
             if slot is not None:
                 return slot.release
             if self.cancelled() or time.monotonic() > deadline:
                 self.counter.count(-1)
                 raise (SearchCancelled("the search was stopped while it waited for a place on "
                                        "the account") if self.cancelled() else
-                       SearchTimedOut("every place on the account stayed in use for the "
+                       SearchTimedOut("every search place on the account stayed in use for the "
                                       "search's time limit (held by "
                                       f"{', '.join(held_by) or 'other sessions'}); nothing "
                                       "was sent"))

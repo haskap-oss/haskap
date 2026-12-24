@@ -2739,5 +2739,8 @@
  "{agent} started {member}: {task}.": "{agent}, {member} üyesini başlattı: {task}.",
  "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "{member} dahil edildi. {agent} de {files} içinde aynı yerleri değiştirmişti; buna {agent} karar verir.",
  "{member} was stopped: {detail}.": "{member} durduruldu: {detail}.",
- "{name} leads a team, so it has to run on this computer itself": "{name} bir ekibi yönettiği için bu bilgisayarın kendisinde çalışmalı"
+ "{name} leads a team, so it has to run on this computer itself": "{name} bir ekibi yönettiği için bu bilgisayarın kendisinde çalışmalı",
+ "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry}, {plan} için sırasını bekliyor: aynı anda izin verdiğin kadar adım zaten onu kullanıyor (Ayarlar, Modeller).",
+ "{entry} has its turn on {plan}.": "{plan} için sıra {entry} adımında.",
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "Her abonelikte aynı anda adım: {min} ile {max} arasında bir tam sayı seçin."
 }

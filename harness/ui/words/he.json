@@ -5505,5 +5505,9 @@
  "On the team, {member}:": "בצוות, {member}:",
  "on the team of {agent}": "בצוות של {agent}",
  "{agent} leads {members}": "{agent} מוביל את {members}",
- "{agent} starts them when it needs them, and brings in what they made.": "{agent} מפעיל אותם כשצריך ומשלב את מה שעשו."
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} מפעיל אותם כשצריך ומשלב את מה שעשו.",
+ "Steps at once on each plan": "שלבים בו-זמנית בכל מנוי",
+ "When routes run side by side, this many steps may use the same plan (Claude, ChatGPT and so on) at the same time, and the others wait for their turn. More is faster, but reaches the plan’s own usage limit sooner. Your conversations never wait.": "כשמסלולים רצים זה לצד זה, מספר כזה של שלבים יכול להשתמש באותו מנוי (Claude, ChatGPT ועוד) בו-זמנית, והשאר מחכים לתורם. יותר שלבים פירושם מהר יותר, אבל מגבלת השימוש של המנוי מגיעה מוקדם יותר. השיחות שלך אף פעם לא מחכות.",
+ "Set for this computer with HASKAP_PLAN_MAX_CONCURRENT, so it can’t be changed here.": "נקבע למחשב הזה באמצעות HASKAP_PLAN_MAX_CONCURRENT, ולכן אי אפשר לשנות זאת כאן.",
+ "steps": "שלבים"
 }

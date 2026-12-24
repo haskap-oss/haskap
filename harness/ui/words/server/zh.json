@@ -2739,5 +2739,8 @@
  "{agent} started {member}: {task}.": "{agent} 启动了 {member}：{task}。",
  "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "已并入 {member}。它和 {agent} 改动了 {files} 中的相同位置，由 {agent} 处理。",
  "{member} was stopped: {detail}.": "{member} 已停止：{detail}。",
- "{name} leads a team, so it has to run on this computer itself": "{name} 带领一个团队，因此必须在这台电脑本机上运行"
+ "{name} leads a team, so it has to run on this computer itself": "{name} 带领一个团队，因此必须在这台电脑本机上运行",
+ "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} 正在等待轮到它使用 {plan}：同时使用它的步骤已达到你允许的数量（设置，模型）。",
+ "{entry} has its turn on {plan}.": "轮到 {entry} 使用 {plan} 了。",
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "每个订阅同时运行的步骤数：请选择 {min} 到 {max} 之间的整数。"
 }

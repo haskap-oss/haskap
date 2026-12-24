@@ -2742,5 +2742,8 @@
  "{agent} started {member}: {task}.": "{agent} ने {member} को शुरू किया: {task}.",
  "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "{member} को शामिल किया गया। इसने और {agent} ने {files} में एक ही जगहें बदलीं, जिन्हें {agent} सुलझाता है।",
  "{member} was stopped: {detail}.": "{member} को रोका गया: {detail}.",
- "{name} leads a team, so it has to run on this computer itself": "{name} एक टीम की अगुवाई करता है, इसलिए इसे इसी कंप्यूटर पर चलना होगा"
+ "{name} leads a team, so it has to run on this computer itself": "{name} एक टीम की अगुवाई करता है, इसलिए इसे इसी कंप्यूटर पर चलना होगा",
+ "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} को {plan} पर अपनी बारी का इंतज़ार है: आप एक साथ जितने चरणों की अनुमति देते हैं, उतने पहले से इस पर काम कर रहे हैं (सेटिंग्स, मॉडल)।",
+ "{entry} has its turn on {plan}.": "{plan} पर {entry} की बारी आ गई है।",
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "हर प्लान पर एक साथ चलने वाले चरण: {min} से {max} तक कोई पूर्ण संख्या चुनें।"
 }
