@@ -134,12 +134,14 @@ def pick_local(mid: str) -> str:
     return f"local/{m.served}"
 
 
-# Returns: The seconds from the first moment both steps were at work to the first one's end, from the
-#   run's record ``rows``; below 0 when one started after the other ended.
+# Returns: The seconds from the first moment both routes' steps were at work to the first one's end,
+#   from the run's record ``rows``; below 0 when one started after the other ended. The step that
+#   settles a clash is no route's, so it is not counted.
 def seconds_beside(rows: list[dict]) -> float:
     from datetime import datetime
 
-    at = lambda event: [datetime.fromisoformat(r["ts"]).timestamp() for r in rows if r["event"] == event]
+    at = lambda event: [datetime.fromisoformat(r["ts"]).timestamp() for r in rows
+                        if r["event"] == event and r["state"] in ("slug", "price")]
     started, ended = at("adapter_started"), at("adapter_finished")
     return min(ended) - max(started) if len(started) == len(ended) == 2 else -1.0
 
@@ -171,6 +173,9 @@ def main(ref: str, entry: str, clash: bool) -> int:
     print((tmp / "run.log").read_text(encoding="utf-8")[-1500:])
     print(f"exit {code} after {time.monotonic() - t0:.0f} s", flush=True)
     run = tmp / "runs" / "live-routes"
+    if not (run / "audit.jsonl").is_file():
+        print("FAIL the run did not start")
+        return 1
     rows = [json.loads(ln) for ln in (run / "audit.jsonl").read_text(encoding="utf-8").splitlines()]
     for r in rows:
         if r["event"] in ("adapter_started", "adapter_finished", "host_route", "host_step", "host_ended"):
@@ -179,10 +184,16 @@ def main(ref: str, entry: str, clash: bool) -> int:
     together = seconds_beside(rows)
     tested = subprocess.run([sys.executable, "-m", "unittest"], cwd=run / "host" / "workspace", text=True,
                             capture_output=True, check=False, env=subprocess_env())
-    merged = {r["route"] for r in rows if r["event"] == "host_route" and r["status"] == "merged"}
+    # A route Git could not put together is recorded as a conflict, never as merged; the step that
+    # joins the routes completes only once it is settled.
+    joined = {r["route"]: r["status"] for r in rows
+              if r["event"] == "host_route" and r["status"] in ("merged", "conflict")}
+    settled = any(r["event"] == "host_step" and r["node"] == "both" and r["status"] == "completed"
+                  for r in rows)
     print(f"both at work for {together:.0f} s; the project's tests:", *tested.stderr.strip().splitlines()[-1:])
     ok = {"both routes were at work at the same time": together > 0,
-          "both routes' work was brought together": merged == {"a", "b"},
+          "both routes' work was brought together": settled and sorted(joined) == ["a", "b"]
+          and sorted(joined.values()) == (["conflict", "merged"] if clash else ["merged", "merged"]),
           "the project's tests pass on it": tested.returncode == 0}
     if clash:
         notes = (run / "host" / "workspace" / "NOTES.md").read_text(encoding="utf-8")

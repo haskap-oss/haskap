@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # scripts/live_haskap_agents.py
 # Purpose: Runs Haskap for real, once, on a connected plan: a tiny request,
-#   answered with the recommended option whenever it asks (at most three times), until it
-#   proposes a task; then, with --guest <route/model>, invites the Critic on that connection
+#   answered with the recommended options whenever it asks (at most three times; that can
+#   install a catalog entry in this HASKAP_HOME), until it proposes a task; then, with --guest <route/model>, invites the Critic on that connection
 #   and @mentions it once. Prints each turn, the task, the plan and any verdict card, and
 #   exits 0 only when a task with kill criteria and a plan of catalog entries was proposed
-#   (and, with --guest, a verdict card came back).
+#   by the model named (not one Haskap moved to when it failed) and, with --guest, a verdict
+#   card came back.
 # Used by: maintainers checking harness.haskap_agents live on their own plans.
 #
 #   .venv/bin/python scripts/live_haskap_agents.py claude-code/claude-haiku-5-5
@@ -45,11 +46,12 @@ def main(argv: list[str]) -> int:
             print(f"\n[planner] {view['messages'][-1]['text']}")
             if view["state"] != "asking":
                 break
-            q = view["questions"][-1]
-            print(f"  question {q['n']}: {q['question']}")
-            for k, o in enumerate(q["options"]):
-                print(f"   {k}{' (recommended)' if k == 0 else ''}: {o['label']}")
-            view = planner.answer(view["id"], 0, root=root)
+            survey = view["surveys"][-1]["questions"]
+            for q in survey:
+                print(f"  question {q['n']}: {q['question']}")
+                for k, o in enumerate(q["options"]):
+                    print(f"   {k}{' (recommended)' if k == 0 else ''}: {o['label']}")
+            view = planner.answer_survey(view["id"], [{"choice": 0}] * len(survey), root=root)
         if view["state"] == "asking":
             view = planner.say(view["id"], "Decide the rest yourself and propose the task.",
                                root=root)
@@ -61,7 +63,10 @@ def main(argv: list[str]) -> int:
                                    for s in view.get("plan") or []], indent=1))
         print("host:", view["host"]["runtime"], view["host"]["connection"],
               "usage:", view["usage"])
-        ok = bool(task and task["kill_criteria"] and view["plan"])
+        if view["host"]["connection"] != ref:
+            print(f"{ref} did not answer: Haskap moved to {view['host']['connection']}")
+        ok = bool(task and task["kill_criteria"] and view["plan"]
+                  and view["host"]["connection"] == ref)
         if ok and guest:
             view = groupchat.invite(view["id"], "critic", connection=guest, root=root)
             print("\n[haskap]", view["messages"][-1]["text"])
