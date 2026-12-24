@@ -5491,5 +5491,10 @@
  "this step cannot run there": "langkah ini tidak bisa berjalan di sana",
  "too little disk": "disk terlalu kecil",
  "too little memory": "memori terlalu kecil",
- "{room} for steps": "{room} untuk langkah"
+ "{room} for steps": "{room} untuk langkah",
+ "Leads a team: it gives the steps below their work while it works itself.": "Memimpin tim: memberi tugas ke langkah-langkah di bawah sambil bekerja sendiri.",
+ "On the team, {member}:": "Di tim, {member}:",
+ "on the team of {agent}": "di tim {agent}",
+ "{agent} leads {members}": "{agent} memimpin {members}",
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} memulainya saat dibutuhkan, lalu memasukkan hasilnya."
 }

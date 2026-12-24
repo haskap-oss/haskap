@@ -5500,5 +5500,10 @@
  "this step cannot run there": "este paso no puede ejecutarse allí",
  "too little disk": "muy poco disco",
  "too little memory": "muy poca memoria",
- "{room} for steps": "{room} para pasos"
+ "{room} for steps": "{room} para pasos",
+ "Leads a team: it gives the steps below their work while it works itself.": "Dirige un equipo: reparte el trabajo a los pasos de abajo mientras trabaja también.",
+ "On the team, {member}:": "En el equipo, {member}:",
+ "on the team of {agent}": "en el equipo de {agent}",
+ "{agent} leads {members}": "{agent} dirige {members}",
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} los inicia cuando los necesita e incorpora lo que hicieron."
 }

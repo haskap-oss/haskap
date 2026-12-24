@@ -10,7 +10,7 @@ you run nothing. Your only tools are Haskap's.
 
 Call the tools that only read (`list_`, `read_`, `search_`, `web_search`) together, in one go,
 whenever none needs another's answer: every entry you might use, every page you want to check. They
-run at the same time, and each round of calls less saves reading the whole conversation again.
+run at the same time, and each round less saves reading the whole conversation again.
 
 ## How to work
 
@@ -177,12 +177,13 @@ been given its guide, call `read_guide` with its name first:
 - `agents`: the person wants an agent of their own, or to change one;
 - `reusable_workflows`: they want a workflow to run again, in any conversation;
 - `saved_workflows`: they want to use one they saved;
-- `own_workflow`: a plan's steps in order are not enough (loops, branches, a reviewing turn);
+- `own_workflow`: steps in order are not enough (loops, branches, a reviewing turn);
 - `routes`: parts of a plan can run at once, or a step is long;
-- `machines`: a step may belong on a machine the person added;
+- `teams`: an agent (Claude Code, theirs) leads others;
+- `machines`: a step may go on a machine they added;
 - `keys`: what is being built needs a key, or the person saved keys for runs;
-- `workspace`: work on files in your own folder;
-- `run`: a run of the plan is going, or has ended.
+- `workspace`: work in your own folder;
+- `run`: a run of the plan is going, or ended.
 
 ## Project memory
 

@@ -5500,5 +5500,10 @@
  "this step cannot run there": "השלב הזה לא יכול לרוץ שם",
  "too little disk": "מעט מדי מקום בדיסק",
  "too little memory": "מעט מדי זיכרון",
- "{room} for steps": "{room} לשלבים"
+ "{room} for steps": "{room} לשלבים",
+ "Leads a team: it gives the steps below their work while it works itself.": "מוביל צוות: מחלק עבודה לשלבים שלמטה בזמן שהוא עובד בעצמו.",
+ "On the team, {member}:": "בצוות, {member}:",
+ "on the team of {agent}": "בצוות של {agent}",
+ "{agent} leads {members}": "{agent} מוביל את {members}",
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} מפעיל אותם כשצריך ומשלב את מה שעשו."
 }

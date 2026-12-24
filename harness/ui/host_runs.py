@@ -1198,6 +1198,12 @@ def event_words(r: dict, calls_model: bool = True) -> str:
 def _route_words(r: dict) -> str:
     status, name = str(r.get("status") or ""), str(r.get("title") or r.get("route") or "")
     detail = str(r.get("detail") or "").rstrip(". ")[:400]
+    lead = str(r.get("lead") or "")
+    if lead and status == "started":
+        return tr("{agent} started {member}: {task}.", agent=lead, member=name,
+                  task=" ".join(detail.split()))
+    if status == "stopped":
+        return tr("{member} was stopped: {detail}.", member=name, detail=detail)
     if status == "started":
         machine = str(r.get("machine") or "")
         return tr("{route} started on {machine}, beside the other routes.", route=name,
@@ -1218,6 +1224,9 @@ def _route_words(r: dict) -> str:
     files = [str(f) for f in r.get("conflicts") or []]
     more = tr("{files} and {n} more", files=", ".join(files[:5]), n=len(files) - 5) \
         if len(files) > 5 else ", ".join(files)
+    if lead:
+        return tr("{member} was brought in. It and {agent} changed the same places in {files}, "
+                  "which {agent} settles.", member=name, agent=lead, files=more)
     return tr("{route} changed the same places as another route in {files}.", route=name,
               files=more)
 
@@ -1788,19 +1797,18 @@ def _in_order(wf) -> list[dict]:
 # Returns: The steps of a host workflow's data the person counts ("step 2 of 4"), in the order
 #   they are first reached from its start: [{"id", "type" (entry | agent | extracted |
 #   person), "label", "entry", "model", "machine", "route" (the name of the route it runs in,
-#   beside others; "" for none)}]; Haskap's own checks and the ends are not counted.
+#   beside others, or of its member of a team; "" for none), "lead" (what the agent that leads the
+#   team it is on is called, "" for none)}]; Haskap's own checks and the ends are not counted.
 def flow_of(wf) -> list[dict]:
-    out, routes = [], _route_names(wf)
+    out, routes, leads = [], _route_names(wf), _leads(wf)
     for n in _in_order(wf):
         if n.get("type") not in ("entry", "agent", "extracted", "person"):
             continue
         nid = str(n.get("id"))
-        name = (_entry_view(n.get("entry"))["entry"] or {}).get("name") if n.get("entry") else ""
-        out.append({"id": nid, "type": str(n.get("type")),
-                    "label": str(n.get("label") or name or n.get("agent") or nid),
-                    "entry": str(name or n.get("entry") or n.get("agent") or ""),
+        out.append({"id": nid, "type": str(n.get("type")), "label": str(n.get("label") or _does(n) or nid),
+                    "entry": _does(n),
                     "model": str(n.get("model") or ""), "machine": str(n.get("machine") or ""),
-                    "route": routes.get(nid, "")})
+                    "route": routes.get(nid, ""), "lead": leads.get(nid, "")})
     return out
 
 
@@ -1812,6 +1820,31 @@ def _route_names(wf) -> dict[str, str]:
     # (Outermost first, so a nested route's name is the one kept.)
     return {n: r["label"] for r in plan_graph.routes_of(wf if isinstance(wf, dict) else {})
             for n in r["nodes"]}
+
+
+# Returns: {step id: what the agent whose team it is on is called} of a host workflow's data; a step on
+#   none is not in it.
+def _leads(wf) -> dict[str, str]:
+    from harness.ui import plan_graph
+
+    nodes = {str(n.get("id")): n for n in _in_order(wf)}
+    routes = plan_graph.routes_of(wf if isinstance(wf, dict) else {})
+    # (The innermost it runs in counts: a route a member holds is no team.)
+    inner = {n: r for r in routes for n in r["nodes"]}
+    return {n: leader_name(nodes[r["node"]]) for n, r in inner.items() if r["lead"]}
+
+
+# Returns: What agent step ``n`` (a workflow's node, as data) is called as a team's leader: the person's
+#   agent by its name, else its host agent.
+def leader_name(n: dict) -> str:
+    return str((n.get("saved_agent") or {}).get("name") or _does(n))
+
+
+# Returns: The name of the entry that does step ``n`` (a workflow's node, as data), a host agent's
+#   included; "" for a step none does.
+def _does(n: dict) -> str:
+    eid = n.get("entry") or n.get("agent") or ""
+    return str((_entry_view(eid)["entry"] or {}).get("name") or eid) if eid else ""
 
 
 # Returns: The records ``raw`` of the round under way: those after the last time the person asked
@@ -1840,7 +1873,7 @@ def _step_calls(n: dict) -> bool:
 
 # Returns: Every step of run ``folder`` (its workflow's data ``wf``, the run now in ``state``) as
 #   its Workflow lists them, Haskap's checks included, in order: [{"id", "type", "label",
-#   "entry", "model" (its own, "" for the run's), "calls_model", "route" (flow_of's), "state" (planned | running |
+#   "entry", "model" (its own, "" for the run's), "calls_model", "route" and "lead" (flow_of's), "state" (planned | running |
 #   waiting | paused | stopped | interrupted | completed | warning | failed | skipped |
 #   not_reached: page/status.js), "began", "ended" (ISO times, "" when not known), "detail" (why
 #   it failed, "" else)}]. Only the round under way counts: the records after the last time the
@@ -1852,7 +1885,7 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
         raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         raw = []
-    routes = _route_names(wf)
+    routes, leads = _route_names(wf), _leads(wf)
     began, ended, states, why = {}, {}, {}, {}
     for r in _this_round(raw, routes):
         event, at = r.get("event"), str(r.get("ts") or "")
@@ -1872,7 +1905,6 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
         if n.get("type") not in ("entry", "agent", "extracted", "check", "person"):
             continue
         nid = str(n.get("id"))
-        name = (_entry_view(n.get("entry"))["entry"] or {}).get("name") if n.get("entry") else ""
         now = states.get(nid, "")
         if state == "waiting" and nid == waits:
             now = "waiting"
@@ -1884,9 +1916,9 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
                    else "skipped" if outcome == "completed" else "not_reached")
         out.append({"id": nid, "type": str(n.get("type")), "label": str(n.get("label") or ""),
                     "title": str(n.get("title") or ""),
-                    "entry": str(name or n.get("entry") or n.get("agent") or ""),
+                    "entry": _does(n),
                     "model": str(n.get("model") or ""), "calls_model": _step_calls(n),
-                    "route": routes.get(nid, ""), "state": now, "began": began.get(nid, ""),
+                    "route": routes.get(nid, ""), "lead": leads.get(nid, ""), "state": now, "began": began.get(nid, ""),
                     "ended": ended.get(nid, "") if now != "running" else "",
                     "detail": why.get(nid, "") if now in ("failed", "warning") else ""})
     # (A check says only when it ends, and an entry's sandbox takes a moment to start: while the
@@ -2519,7 +2551,7 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
 #   last said of each. One under way when the run stopped is left to what its steps say.
 def _route_states(rows: list[dict], on: bool) -> dict[tuple[str, str], str]:
     words = {**dict.fromkeys(("started", "waiting"), "working" if on else ""), "completed": "completed", "merged": "completed",
-             "conflict": "completed", "failed": "failed"}
+             "conflict": "completed", "failed": "failed", "stopped": "stopped"}
     out = {(str(r.get("node")), str(r.get("route"))): words.get(str(r.get("status")), "")
            for r in rows if r.get("event") == "host_route"}
     return {k: v for k, v in out.items() if v}

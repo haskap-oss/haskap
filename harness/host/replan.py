@@ -58,7 +58,13 @@ def onward(wf: dict, nid: str) -> str:
     return str(well[0]["to"]) if well else hw.END
 
 
-# Returns: The ids of ``wf``'s steps that are in a route of a routes node.
+# Returns: The separate parts of the flow node ``n`` (as data) holds: its routes, or the members of its
+#   team (harness.host.workflow.parts_of).
+def _parts(n: dict) -> list[dict]:
+    return list(n.get("routes") or n.get("team") or ())
+
+
+# Returns: The ids of ``wf``'s steps that are in a route of a routes node, or on an agent's team.
 def _in_routes(wf: dict) -> set[str]:
     try:
         return set(hw.routes_of(hw.HostWorkflow.model_validate(wf)))
@@ -74,10 +80,10 @@ def remaining(wf: dict, nxt: str) -> list[str]:
         n = _node(wf, at)
         if n is None:
             break
-        # (A routes node's own steps, route after route, are still to run as well.)
-        for r in n.get("routes") or ():
-            out += [i for i in remaining(wf, r["start"]) if i not in out]
-        out.append(at)
+        # (A routes node's own steps, route after route, are still to run as well; so are those of
+        # the team an agent leads, after it.)
+        inner = [i for r in _parts(n) for i in remaining(wf, r["start"])]
+        out += [i for i in ([at, *inner] if n.get("team") else [*inner, at]) if i not in out]
         at = onward(wf, at)
     return [i for i in out if _node(wf, i)["type"] in WORK]
 
@@ -183,13 +189,15 @@ def _drop(wf: dict, nid: str, trail: list[str], route: str) -> str:
     _work(wf, nid, "left out")
     if nid in trail:
         raise ReplanError(f"{nid} has run already, so it is not left out")
+    if _node(wf, nid).get("team"):
+        raise ReplanError(f"{nid} leads a team: change what it does instead")
     left = [n for n in wf["nodes"] if n["type"] in WORK and n["id"] != nid]
     if not left:
         raise ReplanError("it is the plan's only step")
     to = onward(wf, nid)
-    starts = [r for n in wf["nodes"] for r in n.get("routes") or () if r["start"] == nid]
+    starts = [r for n in wf["nodes"] for r in _parts(n) if r["start"] == nid]
     if starts and to == hw.JOIN:
-        raise ReplanError(f"{nid} is the only step of its route, which runs beside others: change "
+        raise ReplanError(f"{nid} is the only step of its route or of its member of a team: change "
                           "what it does instead")
     for r in starts:
         r["start"] = to
@@ -218,8 +226,9 @@ def _redo(wf: dict, c: dict, at: str, trail: list[str]) -> str:
     if nid not in trail:
         raise ReplanError(f"{nid} has not run yet: change it instead")
     if nid in _in_routes(wf):
-        raise ReplanError(f"{nid} ran in a route beside others, whose work is together now: put a "
-                          "step in after them that does what is missing")
+        raise ReplanError(f"{nid} ran in a route beside others or on a team, whose work is together "
+                          "now: put a step in after them that does what is missing, or have the "
+                          "step that led the team done again")
     if not note:
         raise ReplanError("say what the step should do differently this time")
     node["task"] = f"{node.get('task') or ''}\n\nThis step is done again: {note}".strip()
@@ -259,6 +268,8 @@ def _split(wf: dict, c: dict, trail: list[str], route: str) -> str:
     old = _work(wf, nid, "split")
     if nid in trail:
         raise ReplanError(f"{nid} has run already, so it is not split")
+    if old.get("team"):
+        raise ReplanError(f"{nid} leads a team, which splits the work already")
     ways = [r for r in c.get("routes") or [] if isinstance(r, dict) and r.get("nodes")]
     if not 2 <= len(ways) <= hw.MAX_ROUTES:
         raise ReplanError(f"split a step into 2 to {hw.MAX_ROUTES} routes, each with a step")
@@ -300,7 +311,7 @@ def _split(wf: dict, c: dict, trail: list[str], route: str) -> str:
     for e in wf["edges"]:
         if e.get("to") == nid:
             e["to"] = fork["id"]
-    for r in (r for n in wf["nodes"] for r in n.get("routes") or ()):
+    for r in (r for n in wf["nodes"] for r in _parts(n)):
         if r["start"] == nid:
             r["start"] = fork["id"]
     if wf.get("start") == nid:

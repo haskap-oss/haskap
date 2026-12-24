@@ -56,7 +56,10 @@ QUIET_EVERY = 30.0
 # are what Haskap sees of it.)
 BUSY_REQUESTS = 60
 # The looks at a step still working: it can be let work on, given a note, or held.
-WORKING = ("quiet", "busy", "long")
+WORKING = ("quiet", "busy", "long", "member")
+# How long ago a member of a team may have ended to be looked at (an older one was, or its leader has
+# gone on with it).
+MEMBER_SECONDS = 600.0
 # How much of what a step made is shown: a text, the change, a failure's words.
 TEXT_CHARS = 5000
 # (Data, such as an agent's own log of its work, is told by its start alone: the rest of what it
@@ -166,6 +169,13 @@ def digest(folder: Path, ask: dict) -> str:
         + ". Then Haskap's checks and the person's decision."]
     said = {"quiet": f"The step {name(at)} is still working and has given no sign of life for "
                      f"{int(float(ask.get('quiet') or 0) // 60)} minutes.",
+            "member": f"The step {name(at)} leads a team and is still working. {ask.get('member')}, a "
+                      f"member of its team, just {'finished' if ask.get('how') == 'completed' else 'ended without finishing'}"
+                      + (f" ({ask['detail']})" if ask.get("detail") else "")
+                      + ". It was asked to: " + _cut(ask.get("task"), 1500) + "\nIt changed: "
+                      + (", ".join(ask.get("files") or ()) or "no file") + ". Its leader decides whether "
+                      "to bring that in or have it done again; it gets your note at once. Is this what "
+                      "the goal needs, and does the leader hand out the right work?",
             "busy": f"The step {name(at)} is still working after {int(ask.get('requests') or 0)} "
                     "model requests or commands. Does it get anywhere, or does it go round in circles (the same "
                     "commands again, work that is done already, an answer refused again and again)?",
@@ -185,8 +195,9 @@ def digest(folder: Path, ask: dict) -> str:
     with contextlib.suppress(Exception):
         groups = deliverables.of_run(folder)["groups"]
         # (The step that just ended first, then, after the last one, what each earlier step made.)
-        for g in sorted(groups, key=lambda g: g.get("node") != at):
-            mine = g.get("node") == at
+        own = set(ask.get("nodes") or (at,))
+        for g in sorted(groups, key=lambda g: g.get("node") not in own):
+            mine = g.get("node") in own
             if not mine and not (last and g.get("node") in trail):
                 continue
             who = "It" if mine else f"Earlier, {name(str(g.get('node')))}"
@@ -219,7 +230,8 @@ def digest(folder: Path, ask: dict) -> str:
             out.append("<<<\n" + _cut("\n".join(shown[:DIFF_LINES]), DIFF_CHARS)
                        + (f"\n[... {more:,} more lines]" if more > 0 else "") + "\n>>>")
     with contextlib.suppress(Exception):
-        evs = [e for e in signals.collect(folder)["events"] if e.get("node") == at]
+        evs = [e for e in signals.collect(folder)["events"]
+               if e.get("node") in (ask.get("nodes") or (at,))]
         did = [e for e in evs if e.get("kind") in ("command", "tool")]
         # (Each program a command starts is told beside it; the commands alone say what it did.)
         did = ([e for e in did if not str(e.get("text") or "").startswith("Started ")] or did)[-15:]
@@ -534,21 +546,64 @@ class Driver:
                         self._unsaid[p["id"]] = (conv.id, conv.root, folder.name,
                                                  str(p.get("why") or ""), p["id"])
 
-    # Returns: The ask for a step of run ``folder`` that has gone quiet (once a visit), has taken far
-    #   longer than expected (once a visit: step_time.OVER) or goes on and on (BUSY_REQUESTS, then
-    #   each time that has doubled), or None.
+    # Returns: The ask for a step of run ``folder`` whose team has a member that ended, or that has gone
+    #   quiet (once a visit), has taken far longer than expected (once a visit: step_time.OVER) or
+    #   goes on and on (BUSY_REQUESTS, then each time that has doubled), or None. Steps working beside
+    #   each other are looked at one after another.
     def _quiet(self, run_id: str, folder: Path) -> dict | None:
-        from harness.entries import signals, steering
+        from harness.entries import signals
 
         now = time.monotonic()
         if now - self._quiet_at.get(run_id, 0.0) < QUIET_EVERY:
             return None
         self._quiet_at[run_id] = now
         got = signals.collect(folder)
-        at = next((k for k, s in got["steps"].items() if s["state"] == "working"), "")
-        mine = [e for e in got["events"] if e.get("node") == at and e.get("at")]
-        if not at or not mine or steering.held(folder, at):
+        working = [k for k, s in got["steps"].items() if s["state"] == "working"]
+        return self._member(run_id, folder, working) or next(
+            (ask for at in working if (ask := self._going(run_id, folder, got, at, working))), None)
+
+    # Returns: The ask for the member of a team that ended last and was not looked at, while its leader
+    #   (one of the steps ``working``) goes on; or None.
+    def _member(self, run_id: str, folder: Path, working: list[str]) -> dict | None:
+        from harness.record.jsonl import read_jsonl
+
+        wf = _workflow(folder)
+        leads = {n["id"]: n for n in wf.get("nodes") or [] if n.get("team") and n["id"] in working}
+        if not leads:
             return None
+        try:
+            rows = [r for r in read_jsonl(folder / "audit.jsonl") if isinstance(r, dict)
+                    and r.get("event") == "host_route" and r.get("node") in leads]
+        except (OSError, ValueError):
+            return None
+        for k, r in reversed(list(enumerate(rows))):
+            if r.get("status") not in ("completed", "failed"):
+                continue
+            key = (run_id, r["node"], k, "member")
+            if key in self._quiet_seen or time.time() - (step_time.epoch(r.get("ts")) or 0) > MEMBER_SECONDS:
+                return None
+            # (Those that ended before it are this look's as well: what counts is where the team is.)
+            self._quiet_seen.update((run_id, x["node"], i, "member") for i, x in enumerate(rows[:k + 1]))
+            asked = next((x for x in reversed(rows[:k]) if x.get("status") == "started"
+                          and x.get("route") == r["route"]), {})
+            start = next((m["start"] for m in leads[r["node"]]["team"] if m["id"] == r["route"]), "")
+            return {"at": r["node"], "next": "", "type": "member", "how": r["status"], "trail": [],
+                    "member": str(r.get("title") or r["route"]), "detail": str(r.get("detail") or ""),
+                    "task": str(asked.get("detail") or ""), "files": list(r.get("files") or ())[:40],
+                    "nodes": replan.remaining(wf, start)}
+        return None
+
+    # Returns: The ask for step ``at`` (one of those ``working``) by how it goes (_quiet), or None.
+    def _going(self, run_id: str, folder: Path, got: dict, at: str, working: list[str]) -> dict | None:
+        from harness.entries import signals, steering
+
+        mine = [e for e in got["events"] if e.get("node") == at and e.get("at")]
+        if not mine or steering.held(folder, at):
+            return None
+        wf = _workflow(folder)
+        node = next((n for n in wf.get("nodes") or [] if n.get("id") == at), {})
+        if any(i in working for m in node.get("team") or () for i in replan.remaining(wf, m["start"])):
+            return None          # (it waits for its team, whose steps are looked at)
         began = sum(1 for e in mine if e.get("kind") == "step" and e.get("state") == "working")
         ask = {"at": at, "next": "",
                "trail": [k for k, s in got["steps"].items() if s["state"] == "done"]}
@@ -558,7 +613,6 @@ class Driver:
             return {**ask, "type": "quiet", "quiet": quiet}
         first = max((k for k, e in enumerate(mine) if e.get("kind") == "step"
                      and e.get("state") == "working"), default=0)
-        node = next((n for n in _workflow(folder).get("nodes") or [] if n.get("id") == at), {})
         due = step_time.of_node(node, Path(folder).parent, run_id) if node else None
         took = time.time() - signals._epoch(str(mine[first]["at"]))
         if due and (run_id, at, began, "long") not in self._quiet_seen and took >= max(

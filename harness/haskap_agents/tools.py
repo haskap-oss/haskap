@@ -377,10 +377,12 @@ STEP_TITLE = {**_STR, "description": (
     "watch prototype\"), in the person's language, with no entry's name")}
 # The route a step runs in, beside other routes (harness.host.routes).
 STEP_ROUTE = {**_STR, "description": (
-    "Only for work that can go on at the same time: the short name of the route it is in "
-    "(\"Sign-in page\"), in the person's language. Neighbouring steps in different routes run "
-    "at the same time, each route on a copy of its own; steps of one route run in order. What "
-    "they made is then put together, and a step with no route goes on from it")}
+    "For work that can go on at the same time: the short name of its route (\"Sign-in page\"), in "
+    "the person's language. Neighbouring steps in different routes run at once, each route on its "
+    "own copy, one route's steps in order; the next step with no route has what they all made")}
+# The step whose agent leads this one, as a member of its team (harness.host.lead).
+STEP_LED_BY = {"type": "integer", "description": (
+    "Only on a team (the guide `teams`): the number of the step whose agent leads it")}
 # How long a step should take, and why a long one is not split (harness.host.step_time).
 STEP_MINUTES = {"type": "number", "exclusiveMinimum": 0, "description": (
     "Always: how many minutes you expect it to take")}
@@ -400,6 +402,7 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": (
                   "uses": {"type": "array", "items": {"type": "integer"},
                            "description": "Earlier step numbers whose results it takes"},
                   "route": STEP_ROUTE,
+                  "led_by": STEP_LED_BY,
                   "minutes": STEP_MINUTES,
                   "whole": {**_STR, "description": (
                       "Why a step of 30 minutes or more cannot be split into routes")},
@@ -432,10 +435,10 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": (
 
 
 # Returns: JSON schema ``schema`` with no descriptions: the same shape said again where it was told once.
-def _bare(schema):
+def bare(schema):
     if isinstance(schema, dict):
-        return {k: _bare(v) for k, v in schema.items() if not (k == "description" and isinstance(v, str))}
-    return [_bare(v) for v in schema] if isinstance(schema, list) else schema
+        return {k: bare(v) for k, v in schema.items() if not (k == "description" and isinstance(v, str))}
+    return [bare(v) for v in schema] if isinstance(schema, list) else schema
 
 
 TASK_SCHEMA = _obj({
@@ -463,7 +466,7 @@ TASK_SCHEMA = _obj({
              "description": "The steps; left out only with from_workflow"},
     "alternatives": {"type": "array", "items": _obj(
         {"summary": _STR, "tradeoff": _STR,
-         "plan": {"type": "array", "items": _bare(PLAN_STEP), "description": "Its steps, as plan's"}},
+         "plan": {"type": "array", "items": bare(PLAN_STEP), "description": "Its steps, as plan's"}},
         ["summary"])},
     # A saved workflow used on this task (harness.haskap_agents.workflow_recipes.taking).
     "from_workflow": _obj({

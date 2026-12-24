@@ -13,7 +13,8 @@
 #    (a routes node runs several routes at the same time and brings their work together:
 #    "routes": [{"id", "title", "start": <the route's first node>, "machine"}]. A route's nodes
 #    are nodes of this same list, so whatever reads a workflow's steps sees them all; the edges
-#    from its last nodes lead to "join")
+#    from its last nodes lead to "join". An agent node that leads a team names its members the same
+#    way: "team": [{"id", "title", "start", "machine"}]; it starts them itself, harness.host.lead)
 #    (an entry, agent or extracted node may name its "machine": a machine, or "local"; an
 #    agent node done by a person's saved agent names it: "saved_agent": {"id", "version",
 #    "name"}, the version pinned when the workflow was made; a crew's step its owner's Haskap
@@ -65,8 +66,14 @@ END_OUTCOMES = ("completed", "target_unmet", "external_blocker")
 HARD_MAX_STEPS = 200
 HARD_MAX_EDGE = 20
 DEFAULT_MAX_STEPS = 50
+# How often an agent may start the members of the team it leads, all of them together, in one turn.
+MAX_STARTS = 24
 # The host agents a composed workflow's agent steps run as by default.
 DEFAULT_HOST_AGENT = "claude-code"
+# The host agents that can lead a team: those Haskap's team tools are offered to
+# (adapters/_shared/ask_tool.py).
+LEADERS = ("claude-code", "codex", "opencode", "gemini-cli", "copilot-cli", "qwen-code", "kimi-cli",
+           "roo-cli")
 # The host agent a person's saved agent runs on: the one whose adapter narrows its tools to the
 # agent's capabilities (adapters/claude_code_adapter/runner.py); it works on every connection.
 SAVED_AGENT_HOST = "claude-code"
@@ -164,6 +171,16 @@ class SavedAgentRef(_Strict):
     name: StrictStr = ""
 
 
+# One route of a routes node, or one member of the team an agent leads: its id, its name as the person
+# reads it, the node it starts at and the machine its steps run on (as an entry node's; a step's own
+# machine comes first).
+class Route(_Strict):
+    id: StrictStr
+    title: Annotated[StrictStr, Field(max_length=80)] = ""
+    start: StrictStr
+    machine: StrictStr | None = None
+
+
 # One turn of a host agent (a catalog entry of kind host-agent: Claude Code, Codex) given a
 # task. On a plan whose own client is not this agent, the entry is re-hosted by the proxy.
 # With ``saved_agent`` the turn is done by a person's saved agent (SavedAgentRef): the node type
@@ -199,6 +216,11 @@ class AgentNode(_Strict):
     notes: StrictStr | None = None
     # The person's saved agent that does this turn (None: the host agent itself).
     saved_agent: SavedAgentRef | None = None
+    # The team this agent leads (harness.host.lead): each member a small workflow of its own, drawn
+    # as a route is, which the agent starts with a task when it wants, several at once and again as
+    # often as it needs (MAX_STARTS), and whose change it brings into its own copy. None (left out of
+    # the file): it works alone.
+    team: Annotated[list[Route], Field(min_length=1, max_length=MAX_ROUTES)] | None = None
 
 
 # An agent extracted from a catalog entry (its Open Agent Spec, adapters/<entry>_adapter/
@@ -228,15 +250,6 @@ class ExtractedNode(_Strict):
     machine: StrictStr | None = None
     # A crew's step its owner's Haskap runs (CrewOwner); None: this Haskap runs it.
     crew: CrewOwner | None = None
-
-
-# One route of a routes node: its id, its name as the person reads it, the node it starts at and
-# the machine its steps run on (as an entry node's; a step's own machine comes first).
-class Route(_Strict):
-    id: StrictStr
-    title: Annotated[StrictStr, Field(max_length=80)] = ""
-    start: StrictStr
-    machine: StrictStr | None = None
 
 
 # Several routes run at the same time (harness.host.routes), each on a working copy, checkpoint
@@ -511,6 +524,17 @@ def problems(wf: HostWorkflow) -> list[str]:
             if n.skills_from_workspace is not None or n.entry_point:
                 out.append(f"node {n.id}: a saved agent carries its own skills and runs as "
                            "itself: no skills_from_workspace or entry_point")
+        if n.type == "agent" and n.team:
+            if n.agent not in LEADERS:
+                out.append(f"node {n.id}: {n.agent} cannot lead a team; one of: {', '.join(LEADERS)}")
+            if n.machine not in (None, "local"):
+                out.append(f"node {n.id}: an agent that leads a team works on this computer; its "
+                           "members may each have a machine")
+            if n.crew is not None:
+                out.append(f"node {n.id}: an agent that leads a team runs on this Haskap, not a "
+                           "teammate's")
+            if n.verdict_file:
+                out.append(f"node {n.id}: an agent that gives a verdict leads no team")
         if getattr(n, "crew", None) is not None:
             if n.machine is not None:
                 out.append(f"node {n.id}: a crew's step runs on its owner's Haskap, not on a "
@@ -544,6 +568,12 @@ def problems(wf: HostWorkflow) -> list[str]:
     return out
 
 
+# Returns: The separate parts of the flow node ``n`` holds: a routes node's routes, the members of the
+#   team an agent leads; none for any other node.
+def parts_of(n) -> list[Route]:
+    return list(getattr(n, "routes", None) or getattr(n, "team", None) or ())
+
+
 # Returns: The ids of the nodes of the route that starts at node ``start``, in the order they
 #   are reached: up to "join", "end" and the end nodes (left out), and with the nodes of the
 #   routes nested in it.
@@ -555,15 +585,14 @@ def route_nodes(wf: HostWorkflow, start: str) -> list[str]:
         if nid in seen or node is None or node.type == "end":
             continue
         seen.append(nid)
-        if node.type == "routes":
-            todo += [r.start for r in node.routes]
+        todo += [r.start for r in parts_of(node)]
         todo += [e.to for e in wf.edges_from(nid)]
     return seen
 
 
 # Returns: The ids of the nodes of workflow ``wf`` (as data) in the order they are first reached
 #   from its start, then any left. A routes node comes after its routes' steps, route by route:
-#   it is where their work is brought together.
+#   it is where their work is brought together. An agent that leads a team comes before its members'.
 # Used by: harness.ui.plan_graph, harness.ui.host_runs, harness.haskap_agents.workflow_recipes.
 def in_order(wf: dict) -> list[str]:
     nodes = {str(n.get("id")): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
@@ -581,6 +610,8 @@ def in_order(wf: dict) -> list[str]:
             for r in nodes[nid].get("routes") or ():
                 walk(r.get("start"))
             out.append(nid)
+            for r in nodes[nid].get("team") or ():
+                walk(r.get("start"))
             queue += [str(e.get("to")) for e in edges if e.get("from") == nid]
 
     walk(str(wf.get("start") or ""))
@@ -588,11 +619,12 @@ def in_order(wf: dict) -> list[str]:
 
 
 # Returns: {node id: the (routes node id, route id) pairs it runs under, outermost first} for
-#   every node in a route; a node of the workflow's own flow is not in it.
+#   every node in a route (for a team's member: the id of the agent that leads it, and the member's);
+#   a node of the workflow's own flow is not in it.
 def routes_of(wf: HostWorkflow) -> dict[str, tuple[tuple[str, str], ...]]:
     out: dict[str, tuple[tuple[str, str], ...]] = {}
     members = [(n.id, r.id, set(route_nodes(wf, r.start)))
-               for n in wf.nodes if n.type == "routes" for r in n.routes]
+               for n in wf.nodes for r in parts_of(n)]
     # (The larger of two routes that hold a node is the outer one.)
     for nid, rid, held in sorted(members, key=lambda m: -len(m[2])):
         for k in held:
@@ -603,14 +635,15 @@ def routes_of(wf: HostWorkflow) -> dict[str, tuple[tuple[str, str], ...]]:
 # Returns: The problems of the workflow's routes: a route that is not separate from the others
 #   or from the flow around it, that never joins, that holds a step only the whole run can take
 #   (Haskap's checks and the person's decision come after the routes join), or that reads what a
-#   route beside it makes while both run; and "join" outside a route.
+#   route beside it makes while both run; and "join" outside a route. The members of a team are held
+#   to the same, and take nothing from the agent that leads them but the task it gives them.
 def route_problems(wf: HostWorkflow) -> list[str]:
     out: list[str] = []
-    forks = [n for n in wf.nodes if n.type == "routes"]
+    forks = [n for n in wf.nodes if parts_of(n)]
     held: dict[tuple[str, str], list[str]] = {}
     for n in forks:
-        ids = [r.id for r in n.routes]
-        for r in n.routes:
+        ids = [r.id for r in parts_of(n)]
+        for r in parts_of(n):
             where = f"node {n.id}, route {r.id}"
             if not _ID.fullmatch(r.id):
                 out.append(f"node {n.id}: route id {r.id!r} is not allowed (lower-case letters, "
@@ -633,8 +666,8 @@ def route_problems(wf: HostWorkflow) -> list[str]:
         return out
     under: dict[str, tuple[tuple[str, str], ...]] = routes_of(wf)
     for n in forks:
-        for a in n.routes:
-            for b in n.routes:
+        for a in parts_of(n):
+            for b in parts_of(n):
                 both = set(held[(n.id, a.id)]) & set(held[(n.id, b.id)])
                 if a.id < b.id and both:
                     out.append(f"node {n.id}: routes {a.id} and {b.id} share {sorted(both)}")
@@ -645,7 +678,8 @@ def route_problems(wf: HostWorkflow) -> list[str]:
             out.append(f"node {nid}: routes are nested more than {MAX_ROUTE_DEPTH} deep")
     if wf.start in under:
         out.append(f"the start {wf.start} is inside a route")
-    starts = {r.start: (n.id, r.id) for n in forks for r in n.routes}
+    starts = {r.start: (n.id, r.id) for n in forks for r in parts_of(n)}
+    leads = {n.id for n in forks if n.type == "agent"}
     joined: set[tuple[str, str]] = set()
     for e in wf.edges:
         a = under.get(e.from_, ())
@@ -672,6 +706,9 @@ def route_problems(wf: HostWorkflow) -> list[str]:
                 out.append(f"node {n.id}: it takes what {src} makes, but {src} runs at the same "
                            f"time in route {beside[0][1]}; put them in one route, or this step "
                            "after the routes join")
+            if src in leads and src in mine:
+                out.append(f"node {n.id}: it is on the team {src} leads, so it is given its task by "
+                           f"{src} and takes nothing else from it")
     return out
 
 
@@ -680,8 +717,8 @@ def route_problems(wf: HostWorkflow) -> list[str]:
 #   ``max_steps``.
 def route_workflow(wf: HostWorkflow, route: Route, max_steps: int) -> HostWorkflow:
     mine = set(route_nodes(wf, route.start))
-    inner = {k for n in wf.nodes if n.type == "routes" and n.id in mine
-             for r in n.routes for k in route_nodes(wf, r.start)}
+    inner = {k for n in wf.nodes if n.id in mine
+             for r in parts_of(n) for k in route_nodes(wf, r.start)}
     edges = [e.model_copy(update={"to": END}) if e.to == JOIN and e.from_ not in inner else e
              for e in wf.edges if e.from_ in mine]
     ends = {e.to for e in edges}
@@ -742,8 +779,7 @@ def _loop_problems(wf: HostWorkflow) -> list[str]:
         if e.max is None and e.to in succ:
             succ[e.from_].append(e.to)
     for n in wf.nodes:
-        if n.type == "routes":
-            succ[n.id] += [r.start for r in n.routes]
+        succ[n.id] += [r.start for r in parts_of(n)]
     state: dict[str, int] = {}
     found: list[str] = []
 
@@ -771,7 +807,7 @@ def _reach_problems(wf: HostWorkflow) -> list[str]:
         nid = todo.pop()
         node = wf.node(nid)
         on = [e.to for e in wf.edges_from(nid) if e.to not in (END, JOIN)]
-        for to in [*on, *(r.start for r in getattr(node, "routes", ()))]:
+        for to in [*on, *(r.start for r in parts_of(node))]:
             if to not in seen:
                 seen.add(to)
                 todo.append(to)

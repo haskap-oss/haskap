@@ -48,7 +48,7 @@ function machineMapCard(m){
     const ul = el('ul', 'mmap-steps');
     for (const s of m.steps) {
       const a = el('a'); a.href = '#entryrun/' + s.run_id; a.dataset.part = 'machine-map-step'; a.title = s.goal;
-      a.append(el('b', null, s.label), el('small', null, [s.entry, s.route ? T('route {name}', {name: s.route}) : ''].filter(Boolean).join(' · ')));
+      a.append(el('b', null, s.label), el('small', null, [s.entry, s.lead ? T('on the team of {agent}', {agent: s.lead}) : s.route ? T('route {name}', {name: s.route}) : ''].filter(Boolean).join(' · ')));
       const li = el('li'); li.append(a); ul.append(li);
     }
     c.append(ul);

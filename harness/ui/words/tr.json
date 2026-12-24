@@ -5491,5 +5491,10 @@
  "this step cannot run there": "bu adım orada çalışamaz",
  "too little disk": "disk çok az",
  "too little memory": "bellek çok az",
- "{room} for steps": "adımlar için {room}"
+ "{room} for steps": "adımlar için {room}",
+ "Leads a team: it gives the steps below their work while it works itself.": "Bir ekibi yönetir: kendisi de çalışırken aşağıdaki adımlara iş verir.",
+ "On the team, {member}:": "Ekipte, {member}:",
+ "on the team of {agent}": "{agent} ekibinde",
+ "{agent} leads {members}": "{agent} şunları yönetiyor: {members}",
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} gerektiğinde bunları başlatır ve yaptıklarını dahil eder."
 }

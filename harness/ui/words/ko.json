@@ -5491,5 +5491,10 @@
  "this step cannot run there": "이 단계는 그곳에서 실행할 수 없음",
  "too little disk": "디스크 부족",
  "too little memory": "메모리 부족",
- "{room} for steps": "단계용 {room}"
+ "{room} for steps": "단계용 {room}",
+ "Leads a team: it gives the steps below their work while it works itself.": "팀을 이끕니다. 직접 작업하면서 아래 단계에 일을 맡깁니다.",
+ "On the team, {member}:": "팀에서 {member}:",
+ "on the team of {agent}": "{agent}의 팀",
+ "{agent} leads {members}": "{agent}: {members} 이끎",
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent}에서 필요할 때 시작하고 만든 결과를 가져옵니다."
 }

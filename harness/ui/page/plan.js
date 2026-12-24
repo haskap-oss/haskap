@@ -530,11 +530,12 @@ function hostWorkflowWords(wf){
   const box = el('div'); box.dataset.part = 'plan-workflow-steps';
   const nodes = new Map((wf.nodes || []).map(n => [n.id, n])), edges = wf.edges || [];
   // (The order harness.host.workflow.in_order gives: a routes step after its routes' steps.)
-  const order = [], seen = new Set(), inRoute = new Map(), joins = new Map();
+  const order = [], seen = new Set(), inRoute = new Map(), joins = new Map(), teams = new Set();
   const walk = (start, route, into) => { const queue = [start];
     while (queue.length) { const id = queue.shift(); if (seen.has(id) || !nodes.has(id)) continue; seen.add(id);
       for (const r of nodes.get(id).routes || []) walk(r.start, r.title || r.id, id);
       if (nodes.get(id).type !== 'end') order.push(id);
+      for (const r of nodes.get(id).team || []) { teams.add(r.title || r.id); walk(r.start, r.title || r.id, ''); }
       if (route) { inRoute.set(id, route); joins.set(id, into); }
       for (const e of edges) if (e.from === id) queue.push(e.to); } };
   walk(wf.start, '', '');
@@ -544,6 +545,7 @@ function hostWorkflowWords(wf){
   const kind = n => n.type === 'entry' ? (n.check ? T('checks with {entry}', {entry: n.entry + (n.entry_point ? ' · ' + n.entry_point : '')})
       : n.entry + (n.entry_point ? ' · ' + n.entry_point : ''))
     : n.type === 'extracted' ? T('{entry}’s agent {agent}', {entry: n.entry, agent: n.agent})
+    : n.type === 'agent' && n.team ? T('{agent} leads {members}', {agent: (n.saved_agent || {}).name || n.agent, members: rcAnd(n.team.map(r => r.title || r.id))})
     : n.type === 'agent' && n.saved_agent ? T('your agent {name}', {name: n.saved_agent.name || n.saved_agent.id})
     : n.type === 'agent' ? T('a turn of {agent}', {agent: n.agent})
     : n.type === 'check' ? T('Haskap’s checks') : n.type === 'person' ? T('you decide')
@@ -557,7 +559,7 @@ function hostWorkflowWords(wf){
   order.forEach((id, i) => {
     const n = nodes.get(id), li = el('li'); li.dataset.node = id;
     if (n.saved_agent) li.dataset.savedAgent = n.saved_agent.id || '';
-    if (inRoute.has(id)) { li.dataset.route = inRoute.get(id); li.append(el('span', 'dim', T('In the route {route}:', {route: inRoute.get(id)})), ' '); }
+    if (inRoute.has(id)) { li.dataset.route = inRoute.get(id); li.append(el('span', 'dim', teams.has(inRoute.get(id)) ? T('On the team, {member}:', {member: inRoute.get(id)}) : T('In the route {route}:', {route: inRoute.get(id)})), ' '); }
     li.append(el('b', null, n.label || kind(n)));
     // What it is, unless its label already says so (Haskap's checks, your decision).
     const same = x => String(x || '').toLowerCase().replace(/[’']/g, "'");
@@ -718,7 +720,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       li.dataset.route = st.route.name;
       if (routeOf(f.steps[i - 1]) !== st.route.name) {
         const rt = el('div', 'plan-route'); rt.dataset.part = 'plan-step-route';
-        rt.append(el('b', null, st.route.name), ' · ' + T('at the same time as {routes}', {routes: rcAnd(st.route.with)})); li.append(rt);
+        rt.append(el('b', null, st.route.name), ' · ' + (st.route.lead ? T('on the team of {agent}', {agent: st.route.lead}) : T('at the same time as {routes}', {routes: rcAnd(st.route.with)}))); li.append(rt);
       }
     }
     const was = st.was ? ' ' + T('(was {name})', {name: st.was}) + ' ' : ' ';
@@ -824,7 +826,8 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       installsShown.add(st.entry);
       li.append(hostPlanInstall(st, job => hostPlanInstallSaid(f, st, job, why), () => hostPlanRefill(v, node, {say, scope, picture})));
     }
-    if (st.route && !routeOf(f.steps[i + 1])) { const j = el('div', 'plan-route', T('Haskap then brings what these routes made together.')); j.dataset.part = 'plan-routes-join'; li.append(j); }
+    if (st.leads) { const l = el('div', 'plan-credit', T('Leads a team: it gives the steps below their work while it works itself.')); l.dataset.part = 'plan-step-leads'; li.append(l); }
+    if (st.route && (!routeOf(f.steps[i + 1]) || (f.steps[i + 1].route.lead || '') !== (st.route.lead || ''))) { const j = el('div', 'plan-route', st.route.lead ? T('{agent} starts them when it needs them, and brings in what they made.', {agent: st.route.lead}) : T('Haskap then brings what these routes made together.')); j.dataset.part = 'plan-routes-join'; li.append(j); }
     ol.append(li);
   }
   const total = el('div', 'plan-checks'); total.dataset.part = 'plan-time';

@@ -6526,5 +6526,10 @@
  "this step cannot run there": "этот шаг не может выполняться там",
  "too little disk": "слишком мало места на диске",
  "too little memory": "слишком мало памяти",
- "{room} for steps": "{room} для шагов"
+ "{room} for steps": "{room} для шагов",
+ "Leads a team: it gives the steps below their work while it works itself.": "Руководит командой: раздаёт работу шагам ниже и работает сам.",
+ "On the team, {member}:": "В команде, {member}:",
+ "on the team of {agent}": "в команде {agent}",
+ "{agent} leads {members}": "{agent} руководит: {members}",
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} запускает их, когда они нужны, и включает то, что они сделали."
 }

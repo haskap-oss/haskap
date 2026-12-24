@@ -2733,5 +2733,14 @@
  "This Haskap has sign-in already.": "Este Haskap já tem login.",
  "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Outros dispositivos podem acessar este Haskap, então ele precisa de login: digite seu endereço de e-mail e uma senha.",
  "{route} waits for room on {machine}: other steps are using it.": "{route} aguarda espaço em {machine}: outras etapas estão usando.",
- "Choose a step of the plan.": "Escolha uma etapa do plano."
+ "Choose a step of the plan.": "Escolha uma etapa do plano.",
+ "Team": "Equipe",
+ "Team leader": "Líder da equipe",
+ "The team's work brought in": "Trabalho da equipe incorporado",
+ "What its leader takes": "O que o líder aproveita",
+ "{agent} leads a team of {n}": "{agent} lidera uma equipe de {n}",
+ "{agent} started {member}: {task}.": "{agent} iniciou {member}: {task}.",
+ "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "{member} foi incorporado. {agent} também mudou os mesmos lugares em {files}, e {agent} resolve isso.",
+ "{member} was stopped: {detail}.": "{member} foi interrompido: {detail}.",
+ "{name} leads a team, so it has to run on this computer itself": "{name} lidera uma equipe, então precisa ser executado neste próprio computador"
 }

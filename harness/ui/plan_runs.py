@@ -235,7 +235,8 @@ def _spread_of(s: dict, run_model: str = "") -> dict:
 #   "install" (its install's job when one is queued, under way or failed:
 #   harness.entries.install_queue), "needs_model", "code", "documents", "machine",
 #   "machine_label", "needs", "needs_words", "asked" ([{"text", "said"}]: the standing requests
-#   it follows), "route"? ({"name", "with" (the routes that run at the same time)}), "spread",
+#   it follows), "route"? ({"name", "with" (the routes that run at the same time), "lead"? (the agent
+#   whose team it is on)}), "leads"? (its agent leads the steps after it), "spread",
 #   "model_name", "model_why", "spread_off"?, "time" (how long it should take:
 #   harness.host.step_time.expected, or null), "whole" (why a long one is not split), "places"? (on the first
 #   step of a route, and on each other step: where it can run, harness.machines.beside.choices),
@@ -288,10 +289,14 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     signins: list[dict] = []            # the required sign-ins not done, with Sign in
     confirms: list[dict] = []           # what the person confirms for this run
     # The routes that run at the same time: each step's, and those beside it.
+    leaders = {s["n"]: str((s.get("saved_agent") or {}).get("name") or (
+        good[s["entry"]].manifest.name if s["entry"] in good else s["entry"])) for s in plan}
     beside = {s["n"]: {"name": str(s["route"]), "with": [str(x[0]["route"]) for x in part
-                                                         if x[0]["route"] != s["route"]]}
+                                                         if x[0]["route"] != s["route"]],
+                       **({"lead": leaders.get(s["led_by"], "")} if s.get("led_by") else {})}
               for part in planner._side_by_side(plan) if isinstance(part[0], list)
               for route in part for s in route}
+    leads = {s["led_by"] for s in plan if s.get("led_by")}
     crew_me = _crew_me(v)               # in a crew: this Haskap's person's id
     for s in plan:
         e = good.get(s["entry"])
@@ -360,6 +365,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                                 for a in s.get("asked") or [] if isinstance(a, dict)],
                       **_spread_of(s, str(v.get("connection") or "")),
                       **({"route": beside[s["n"]]} if s["n"] in beside else {}),
+                      **({"leads": True} if s["n"] in leads else {}),
                       **({"owner": {"id": str(owned.get("id") or ""),
                                     "name": str(owned.get("name") or "")}} if owned else {})})
         # In a crew, an entry like it used in place of the one their Haskap doesn't have
@@ -576,7 +582,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     for s in steps:
         s["placed_by"] = str((raw.get(s["n"]) or {}).get("placed_by") or "")
         part = planner.placed_with(plan, s["n"])
-        if earlier or s.get("owner") or not part or part[0]["n"] in first:
+        if earlier or s.get("owner") or s.get("leads") or not part or part[0]["n"] in first:
             continue
         first.add(part[0]["n"])
         try:

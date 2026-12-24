@@ -5491,5 +5491,10 @@
  "this step cannot run there": "このステップはそこで実行できません",
  "too little disk": "ディスク容量不足",
  "too little memory": "メモリ不足",
- "{room} for steps": "ステップ用に {room}"
+ "{room} for steps": "ステップ用に {room}",
+ "Leads a team: it gives the steps below their work while it works itself.": "チームを率います。自分も作業しながら、下のステップに仕事を割り振ります。",
+ "On the team, {member}:": "チームの {member}:",
+ "on the team of {agent}": "{agent} のチーム",
+ "{agent} leads {members}": "{agent} が {members} を率いる",
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} が必要なときに開始し、できたものを取り込みます。"
 }

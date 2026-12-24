@@ -24,6 +24,7 @@ two sentences on why the steps in order were not enough.
   "evaluator": path in the repository, "sha256", "command", "claim": a number or
   {"output", "key" | "pattern"}, "tolerance"}`), `end` (`outcome`: completed, target_unmet
   or external_blocker), `routes` (parts that run at the same time: the guide `routes`);
+  an `agent` node can lead a team (the guide `teams`);
 - edges: `{"from", "to", "when": [outcomes], "max": n}`. Outcomes: completed, failed,
   stopped, accept, revise, reject, cannot_verify, passed. Every loop needs an edge with a
   `max`. Ids are lower-case letters, digits, `-` and `_`;

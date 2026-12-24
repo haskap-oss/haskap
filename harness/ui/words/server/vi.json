@@ -2730,5 +2730,14 @@
  "This Haskap has sign-in already.": "Haskap này đã có đăng nhập.",
  "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Các thiết bị khác có thể truy cập Haskap này nên cần có đăng nhập: hãy nhập địa chỉ email của bạn và một mật khẩu.",
  "{route} waits for room on {machine}: other steps are using it.": "{route} đang chờ chỗ trên {machine}: các bước khác đang dùng.",
- "Choose a step of the plan.": "Chọn một bước của kế hoạch."
+ "Choose a step of the plan.": "Chọn một bước của kế hoạch.",
+ "Team": "Nhóm",
+ "Team leader": "Trưởng nhóm",
+ "The team's work brought in": "Đã đưa vào công việc của nhóm",
+ "What its leader takes": "Những gì trưởng nhóm lấy",
+ "{agent} leads a team of {n}": "{agent} dẫn dắt một nhóm gồm {n}",
+ "{agent} started {member}: {task}.": "{agent} đã khởi động {member}: {task}.",
+ "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "Đã đưa {member} vào. {agent} cũng thay đổi những chỗ đó trong {files}, và {agent} sẽ giải quyết.",
+ "{member} was stopped: {detail}.": "Đã dừng {member}: {detail}.",
+ "{name} leads a team, so it has to run on this computer itself": "{name} dẫn dắt một nhóm nên phải chạy trên chính máy tính này"
 }

@@ -62,7 +62,7 @@ def standing(m: dict) -> str:
 
 # Returns: The steps at work now, by the id of the machine each runs on ("local" for this PC):
 #   {machine: [{"run_id", "goal", "conversation" (whose plan it is, "" for none), "step", "label",
-#   "entry", "route", "began", "memory_mb" (the most it may use)}]}.
+#   "entry", "route", "lead" (host_runs.flow_of's), "began", "memory_mb" (the most it may use)}]}.
 def at_work(state) -> dict[str, list[dict]]:
     from harness.entries import registry as entries
     from harness.host import runs as host_runs_list
@@ -95,7 +95,7 @@ def at_work(state) -> dict[str, list[dict]]:
                 "conversation": str(plan.get("conversation") or ""), "step": nid,
                 "label": str(n.get("title") or s.get("label") or nid)[:200],
                 "entry": found.manifest.name if found is not None else entry,
-                "route": str(s.get("route") or ""), "began": str(last["start"]),
+                "route": str(s.get("route") or ""), "lead": str(s.get("lead") or ""), "began": str(last["start"]),
                 "memory_mb": int(found.manifest.compute.memory_mb) if found is not None else None})
     return out
 

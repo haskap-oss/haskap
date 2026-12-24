@@ -29,7 +29,9 @@
 #   ...what it would send}, answered once its sender is done with {"sent": bool, "text": what
 #   to tell the tool}: the sender, on this computer, builds the question itself from what would
 #   be sent and asks it here as the entry's own questions are asked; the tool in the jail only
-#   says what it would send.
+#   says what it would send. An agent that leads a team (harness.host.lead) asks for it as
+#   {"op": "team", "do", ...}, answered with {"ok": bool, "text": what to tell the tool}; the run
+#   goes on meanwhile, unless one of its members needs the person: that is asked as above.
 #
 # What it does in each case:
 #   * Answered: the answer (the choice's label, with the person's note after it, or the words
@@ -253,12 +255,17 @@ def finish(run_dir: Path, qid: str, status: str, *, got: dict | None = None,
 class AskService:
 
     def __init__(self, path: Path, run_dir: Path, *, entry_id: str = "", step: str = "",
-                 max_s: int | None = None, senders: dict | None = None) -> None:
+                 max_s: int | None = None, senders: dict | None = None, team=None) -> None:
         self.path = Path(path)
         self.run_dir = Path(run_dir)
         # The run's senders by name ({name: handler(request, ask) -> {"sent", "text"}}, ask
         # being this service's question to the person: harness.entries.senders).
         self.senders = dict(senders or {})
+        # What answers an agent that leads a team (harness.host.lead.Team.handle: (request, ask,
+        # gone) -> {"ok", "text"}, gone saying whether the tool still waits); None: it leads none.
+        self.team = team
+        # How many of its calls wait for the team now, and since when that was last counted.
+        self._idle, self._idle_from = 0, 0.0
         self.entry_id, self.step = entry_id, step
         self.max_s = int(max_s if max_s is not None else question_max_s())
         self._lock = threading.Lock()
@@ -291,6 +298,16 @@ class AskService:
     def waiting(self) -> bool:
         with self._lock:
             return bool(self._waiting)
+
+    # Returns: How many seconds, since it was last asked, the run's agent only waited for its team:
+    #   they do not count against its time limit.
+    def waited(self) -> float:
+        with self._lock:
+            if not self._idle:
+                return 0.0
+            now, was = time.monotonic(), self._idle_from
+            self._idle_from = now
+            return now - was
 
     # Returns: The events of its questions since the last call, oldest first: {"event":
     #   "adapter_question", "status", "question_id", "question", "choices", "answer", "choice",
@@ -344,6 +361,8 @@ class AskService:
             req = None
         if isinstance(req, dict) and req.get("op") == "send":
             return self._send(req, conn)
+        if isinstance(req, dict) and req.get("op") == "team":
+            return self._team(req, conn)
         if not isinstance(req, dict) or req.get("op") != "ask":
             return {"answered": False, "why": "Haskap could not read that question"}
         return self._ask(str(req.get("question") or ""), req.get("choices"),
@@ -365,6 +384,26 @@ class AskService:
             return {"sent": False, "text": f"Haskap could not send it ({exc}): nothing was "
                                            "sent."}
         return {"sent": bool(got.get("sent")), "text": str(got.get("text") or "")}
+
+    # Returns: {"ok", "text"} from the team this run's agent leads, for its request ``req``.
+    def _team(self, req: dict, conn: socket.socket | None) -> dict:
+        if self.team is None or self._closed.is_set():
+            return {"ok": False, "text": "This run is ending." if self.team is not None
+                    else "This run has no team."}
+        waits = req.get("do") == "wait_for_work"
+        with self._lock:
+            if waits and not self._idle:
+                self._idle_from = time.monotonic()
+            self._idle += waits
+        try:
+            got = self.team(req, lambda question, choices: self._ask(question, choices, False, conn),
+                            lambda: self._closed.is_set() or (conn is not None and _gone(conn)))
+        except Exception as exc:  # noqa: BLE001 - the agent is told, and may go on by itself
+            return {"ok": False, "text": f"Haskap could not do that ({type(exc).__name__}: {exc})."}
+        finally:
+            with self._lock:
+                self._idle -= waits
+        return {"ok": bool(got.get("ok")), "text": str(got.get("text") or "")}
 
     # Returns: The answer to ``question`` (with ``choices``; ``other``: whether the person may
     #   write their own), once it has ended (see the protocol); ``conn`` is watched so a tool
@@ -430,14 +469,15 @@ def _gone(conn: socket.socket) -> bool:
 # Yields: The service (its ``path`` is the socket to bind into the jail).
 @contextlib.contextmanager
 def serve(run_dir: Path, *, entry_id: str = "", step: str = "",
-          parent: Path | None = None, senders: dict | None = None) -> Iterator[AskService]:
+          parent: Path | None = None, senders: dict | None = None,
+          team=None) -> Iterator[AskService]:
     from harness.runtime import socket_path
 
     socket_path.check_mac_in(parent, "ha-", "ask.sock")
     d = tempfile.mkdtemp(prefix="ha-", dir=parent)
     os.chmod(d, 0o700)
     svc = AskService(Path(d) / "ask.sock", run_dir, entry_id=entry_id, step=step,
-                     senders=senders).start()
+                     senders=senders, team=team).start()
     try:
         yield svc
     finally:

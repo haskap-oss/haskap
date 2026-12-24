@@ -2730,5 +2730,14 @@
  "This Haskap has sign-in already.": "Haskap ini sudah memiliki proses masuk.",
  "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Perangkat lain dapat menjangkau Haskap ini, jadi diperlukan proses masuk: masukkan alamat email Anda dan sandi.",
  "{route} waits for room on {machine}: other steps are using it.": "{route} menunggu ruang di {machine}: langkah lain sedang memakainya.",
- "Choose a step of the plan.": "Pilih langkah dari rencana."
+ "Choose a step of the plan.": "Pilih langkah dari rencana.",
+ "Team": "Tim",
+ "Team leader": "Pemimpin tim",
+ "The team's work brought in": "Pekerjaan tim dimasukkan",
+ "What its leader takes": "Yang diambil pemimpinnya",
+ "{agent} leads a team of {n}": "{agent} memimpin tim beranggota {n}",
+ "{agent} started {member}: {task}.": "{agent} memulai {member}: {task}.",
+ "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "{member} dimasukkan. {agent} juga mengubah bagian yang sama di {files}, dan {agent} yang menyelesaikannya.",
+ "{member} was stopped: {detail}.": "{member} dihentikan: {detail}.",
+ "{name} leads a team, so it has to run on this computer itself": "{name} memimpin tim, jadi harus berjalan di komputer ini sendiri"
 }

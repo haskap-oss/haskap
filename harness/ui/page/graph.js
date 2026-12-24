@@ -1455,11 +1455,12 @@ body.g-full-open{overflow:hidden}
       return {e, d: rounded(pts, 12), pts, lx: (x1 + inx) / 2, ly: low - 5, anchor, one, slide: [x1, inx]};
     }
     if (passed.length) {
-      // Back past routes: over its own section, up the right of the bands, and along below the
-      // stage it goes back to.
+      // Back past routes: over its own section, up the right of the bands and of every card
+      // between, and along below the stage it goes back to.
       const k = slot(st._back, sa, e.to), kin = slot(st._backIn, sb, e.to), r = st.secBox.get(sa) || {y0: a.y}, rb = st.secBox.get(sb) || {y1: b.y + b.h};
       const lane = r.y0 - 20 - k * (secA.blane || BLANE), sx = clearOfNames(st, a, lane, ax + k * 8);
-      const right = Math.max(...passed.map(id => bandAt(id).x1), rb.x1 || 0) + 24 + k * 6;
+      const between = (st._cards || []).filter(q => q.y < lane && q.y + q.h > rb.y1).map(q => q.x + q.w);
+      const right = Math.max(...passed.map(id => bandAt(id).x1), rb.x1 || 0, ...between) + 24 + k * 6;
       const col = st.colBox.get(sb + ':' + cb) || {x1: b.x + b.w}, colA = st.colBox.get(sa + ':' + ca) || {x1: a.x + a.w};
       const gx = col.x1 + 10 + kin * 4, low = rb.y1 + 10;
       pts = [...upFrom(st, a, sx, lane, colA.x1 + 10 + k * 6), [right, lane], [right, low], [gx, low], [gx, by], [b.x + b.w + 2, by]];

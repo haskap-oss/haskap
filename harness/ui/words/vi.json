@@ -5491,5 +5491,10 @@
  "this step cannot run there": "bước này không thể chạy ở đó",
  "too little disk": "quá ít ổ đĩa",
  "too little memory": "quá ít bộ nhớ",
- "{room} for steps": "{room} cho các bước"
+ "{room} for steps": "{room} cho các bước",
+ "Leads a team: it gives the steps below their work while it works itself.": "Dẫn dắt một nhóm: vừa tự làm việc vừa giao việc cho các bước bên dưới.",
+ "On the team, {member}:": "Trong nhóm, {member}:",
+ "on the team of {agent}": "trong nhóm của {agent}",
+ "{agent} leads {members}": "{agent} dẫn dắt {members}",
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} khởi động chúng khi cần và đưa vào những gì chúng làm được."
 }

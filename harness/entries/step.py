@@ -39,6 +39,7 @@ def _refused(detail: str, cause: str, say: dict | None = None) -> dict:
 # pairs a host agent is offered as a skill pack's are.
 # ``capabilities``, when given, are a person's saved agent's (harness.host.saved_agents): the
 # host agent's tools narrowed to them (harness.entries.run.run_entry).
+# ``team``, when given, answers a host agent that leads one (harness.host.lead.Team.handle).
 # Returns: The record described at run_state (without its step); refused, naming why,
 #   when an input is not one the entry point declares or is missing.
 # Returns: The on_event a step gives its entry's run: each adapter_* event recorded with
@@ -105,7 +106,7 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
            workspace_skills: tuple = (), notes: str = "", timeout_s: int | None = None,
            cap: dict | None = None, stops: tuple[str, ...] = (),
            capabilities: frozenset[str] | None = None, as_check: bool = False,
-           key_hosts: tuple[str, ...] = ()) -> dict:
+           key_hosts: tuple[str, ...] = (), team=None) -> dict:
     from harness.runtime import proxy as proxy_mod
 
     named = {**{str(k): Path(v) for k, v in (inputs or {}).items()},
@@ -169,6 +170,7 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
             **({"as_check": True} if as_check else {}),
             # The services of the keys for runs given to the run (harness.runtime.run_keys).
             **({"key_hosts": tuple(key_hosts)} if key_hosts else {}),
+            **({"team": team} if team is not None else {}),
             steering=mailbox, timeout_s=timeout_s, cap=cap, stops=tuple(stops))
     except entry_run.EntryRefused as exc:
         # Its English for the run's record and models; its saying for the run page.

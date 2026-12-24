@@ -547,14 +547,17 @@ class HostRoute(AuditEvent):
     the same time as the node's others: it started on ``machine`` ("" for this computer), waits
     there for the room the other steps on it take (waiting), ended
     completed or failed (``detail``: why), or was brought into the run's working copy (merged:
-    the ``files`` it changed; conflict: the ``conflicts`` it and another route both changed)."""
+    the ``files`` it changed; conflict: the ``conflicts`` it and another route both changed).
+    With ``lead`` (its name), ``node`` is an agent that leads a team and ``route`` a member of it
+    (harness.host.lead): started on the task in ``detail``, or stopped."""
 
     EVENT = "host_route"
     node: str
     visit: int
     route: str
     title: str = ""
-    status: Literal["started", "waiting", "completed", "failed", "merged", "conflict"]
+    status: Literal["started", "waiting", "completed", "failed", "stopped", "merged", "conflict"]
+    lead: str = ""
     machine: str = ""
     detail: str = ""
     files: list[str] = Field(default_factory=list)

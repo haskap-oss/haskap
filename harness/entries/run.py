@@ -333,7 +333,8 @@ SAID_MAX = 12_000
 #   as an adapter_signal (as are the log lines its manifest's signal rules name); capabilities,
 #   when given, are a person's saved agent's (harness.host.saved_agents): a host agent whose
 #   runner narrows its tools to them (its narrows_to_capabilities) is given only those, and no
-#   web grant without Web access; any other entry or runner is refused.
+#   web grant without Web access; any other entry or runner is refused; team answers a host agent
+#   that leads one (harness.host.lead.Team.handle), whose tools it is then offered.
 # Returns: The Outcome (a refused start is a "failed" Outcome with the reason).
 # Errors: EntryRefused when the entry is not listed, not supported on the connection, or
 #   its adapter cannot prepare the run, or a second connection is given to an entry that
@@ -350,7 +351,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               steering=None, timeout_s: int | None = None, cap: dict | None = None,
               stops: tuple[str, ...] = (), watch_files: bool = True,
               capabilities: frozenset[str] | None = None, as_check: bool = False,
-              key_hosts: tuple[str, ...] = (), _vm=None) -> Outcome:
+              key_hosts: tuple[str, ...] = (), team=None, _vm=None) -> Outcome:
+    if team is not None and (machine or _vm is not None):
+        # Its members' work is merged into its working copy while it works, which is here.
+        raise EntryRefused("{name} leads a team, so it has to run on this computer itself",
+                           name=entry_id)
     if sys.platform == "win32" and _vm is None and machine:
         # On Windows a saved Linux machine runs it the way this PC's Linux VM does
         # (harness.machines.machine_guest): Haskap on Windows installs entries for Windows,
@@ -642,7 +647,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             search_token=search_token, search_refusal=search_refusal,
             # Every run can ask the person a question and wait for the answer
             # (harness.entries.ask_person, its socket bound in by the broker).
-            asks=True, capabilities=capabilities, request_limit=limit.value,
+            asks=True, team=team is not None, capabilities=capabilities, request_limit=limit.value,
             # (In this Mac's Linux VM it runs as on a machine: away from the plan's sign-in,
             # its places shipped there and back.)
             compute="machine" if machine or _vm is not None else "local", as_check=as_check)
@@ -981,7 +986,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     folder=scratch / "senders",
                     emit=lambda e: emit({**e, "grant_id": grant_id}),
                     record=(Path(checker.run_dir) / way_out_record()
-                            if getattr(checker, "run_dir", None) else None))))
+                            if getattr(checker, "run_dir", None) else None)), team=team))
             # On a machine, its live preview (manifest sandbox.preview, its own or its pack's):
             # the connections its jail's bridge there keeps open home through a tunnel (the
             # broker's preview_socket), joined here to each one the person's browser opens, and
@@ -2539,6 +2544,8 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 # Its questions to the person: asked, answered, unanswered (each recorded).
                 for ev in asking.drain():
                     emit({**ev, "grant_id": grant_id})
+                if not paused:
+                    deadline += asking.waited()
             limited = controls.paused.is_set() or (browser is not None and browser.holding())
             limited_since = (limited_since or now) if limited else None
             # A question waiting for the person holds it as a pause does.

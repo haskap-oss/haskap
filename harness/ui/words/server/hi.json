@@ -2733,5 +2733,14 @@
  "This Haskap has sign-in already.": "इस Haskap में साइन-इन पहले से है।",
  "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "दूसरे डिवाइस इस Haskap तक पहुँच सकते हैं, इसलिए इसे साइन-इन चाहिए: अपना ईमेल पता और एक पासवर्ड दर्ज करें।",
  "{route} waits for room on {machine}: other steps are using it.": "{route} को {machine} पर जगह का इंतज़ार है: दूसरे चरण उसे इस्तेमाल कर रहे हैं।",
- "Choose a step of the plan.": "योजना का कोई चरण चुनें।"
+ "Choose a step of the plan.": "योजना का कोई चरण चुनें।",
+ "Team": "टीम",
+ "Team leader": "टीम लीडर",
+ "The team's work brought in": "टीम का काम शामिल किया गया",
+ "What its leader takes": "जो इसका लीडर लेता है",
+ "{agent} leads a team of {n}": "{agent} {n} की टीम की अगुवाई करता है",
+ "{agent} started {member}: {task}.": "{agent} ने {member} को शुरू किया: {task}.",
+ "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "{member} को शामिल किया गया। इसने और {agent} ने {files} में एक ही जगहें बदलीं, जिन्हें {agent} सुलझाता है।",
+ "{member} was stopped: {detail}.": "{member} को रोका गया: {detail}.",
+ "{name} leads a team, so it has to run on this computer itself": "{name} एक टीम की अगुवाई करता है, इसलिए इसे इसी कंप्यूटर पर चलना होगा"
 }

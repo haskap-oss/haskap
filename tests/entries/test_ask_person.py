@@ -5,8 +5,8 @@
 #   ends or the tool goes away), takes only answers it can (a choice of its own, words where
 #   words are allowed, once); the in-jail MCP server (adapters/_shared/injail/haskap_ask_mcp.py)
 #   asks through it and keeps answering pings while it waits; the host agents are given it
-#   with their tool-call limits past the longest wait; the run page shows the question and
-#   takes the answer; and, for real in a bubblewrap jail through the broker, the whole jail is
+#   with their tool-call limits past the longest wait, and one that leads a team its team's tools
+#   over the same socket; the run page shows the question and takes the answer; and, for real in a bubblewrap jail through the broker, the whole jail is
 #   held while the question waits (its processes stopped, its grant kept alive), the answer
 #   reaches the entry, a pause asked meanwhile is honoured after the answer, and Stop withdraws
 #   the question.
@@ -196,6 +196,63 @@ def test_the_mcp_server_asks_and_answers_pings_while_it_waits(tmp_path):
     assert got["result"]["content"][0]["text"].endswith("given through Haskap):\n\nSocratic")
 
 
+# An agent that leads a team is offered its tools by the same script; each call reaches the team, and
+# only the time it waits for a member is not counted as its own.
+def test_the_team_server_hands_each_call_to_the_team(tmp_path):
+    from adapters._shared import ask_tool
+
+    go, seen = threading.Event(), []
+
+    def team(req, _ask, gone):
+        seen.append((req["do"], req["member"], req["task"]))
+        if req["do"] == "wait_for_work":
+            go.wait(10)
+        assert not gone()
+        return {"ok": req["do"] != "bring_in", "text": f"did {req['do']}"}
+
+    with ask_person.serve(tmp_path, entry_id="claude-code", team=team) as svc:
+        proc = subprocess.Popen([PYTHON, "-I", str(MCP), "--team"], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, text=True,
+                                env={**WINDOWS_ENV, ask_person.SOCKET_ENV: str(svc.path)})
+
+        # Calls tool ``name``. Returns: (its answer's text, whether it is an error), or None (unread).
+        def call(name, read=True, **args):
+            _rpc(proc, {"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                        "params": {"name": name, "arguments": args}})
+            if not read:
+                return None
+            got = json.loads(proc.stdout.readline())["result"]
+            return got["content"][0]["text"], got["isError"]
+
+        try:
+            _rpc(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+            assert json.loads(proc.stdout.readline())["result"]["serverInfo"]["name"] == ask_tool.TEAM
+            _rpc(proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+            tools = json.loads(proc.stdout.readline())["result"]["tools"]
+            assert tuple(t["name"] for t in tools) == ask_tool.TEAM_TOOLS
+            assert call("start_work", member="Page", task="Build it") == ("did start_work", False)
+            assert call("bring_in", member="Page") == ("did bring_in", True)
+            assert svc.waited() == 0.0
+            call("wait_for_work", read=False)
+            deadline = time.monotonic() + 10
+            while not svc._idle and time.monotonic() < deadline:
+                time.sleep(0.01)
+            time.sleep(0.05)
+            assert svc.waited() >= 0.05
+            go.set()
+            assert "did wait_for_work" in proc.stdout.readline()
+            assert svc.waited() == 0.0
+        finally:
+            proc.stdin.close()
+            proc.wait(10)
+    assert seen == [("start_work", "Page", "Build it"), ("bring_in", "Page", ""), ("wait_for_work", "", "")]
+    # A run that leads none says so.
+    with ask_person.serve(tmp_path) as svc:
+        out: dict = {}
+        _ask(svc.path, {"op": "team", "do": "team"}, out).join(10)
+    assert out == {"ok": False, "text": "This run has no team."}
+
+
 def test_the_command_form_says_when_no_answer_came(tmp_path, monkeypatch):
     monkeypatch.setenv("HASKAP_ENTRY_QUESTION_MAX_S", "1")
     with ask_person.serve(tmp_path) as svc:
@@ -238,6 +295,15 @@ def test_the_host_agents_are_given_it_with_their_limits_past_the_longest_wait(tm
     assert 'mcp_servers.haskap-ask.enabled_tools=["ask_person"]' in over
     assert runner("hermes_agent")._web(full)["haskap-ask"]["timeout"] == 5120
     assert "haskap-ask" in runner("opencode")._web(full)["mcp"]["servers"]
+    # Only one that leads a team is given the team's tools.
+    assert "haskap-team" not in ask_tool.servers(full)
+    full.team = True
+    assert ask_tool.servers(full)["haskap-team"]["args"][-1] == "--team"
+    args, _code = cc._mcp(full, {"hooks": {"PreToolUse": []}}, "hook")
+    assert "mcp__haskap-team__start_work" in args
+    over, _e, _c = runner("codex")._mcp(full, "hook")
+    assert any(o.startswith("mcp_servers.haskap-team.enabled_tools=") and "wait_for_work" in o for o in over)
+    assert "haskap-team" in runner("opencode")._web(full)["mcp"]["servers"]
 
 
 def test_the_run_page_shows_the_question_and_takes_the_answer(tmp_path, monkeypatch):

@@ -5491,5 +5491,10 @@
  "this step cannot run there": "此步骤无法在那里运行",
  "too little disk": "磁盘空间太少",
  "too little memory": "内存太少",
- "{room} for steps": "可供步骤使用 {room}"
+ "{room} for steps": "可供步骤使用 {room}",
+ "Leads a team: it gives the steps below their work while it works itself.": "带领一个团队：自己工作的同时，给下面的步骤分配任务。",
+ "On the team, {member}:": "团队中的 {member}：",
+ "on the team of {agent}": "在 {agent} 的团队中",
+ "{agent} leads {members}": "{agent} 带领 {members}",
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} 在需要时启动它们，并并入它们完成的内容。"
 }

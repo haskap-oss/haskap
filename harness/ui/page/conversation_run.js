@@ -413,7 +413,7 @@ function crSteps(list, me){
     else if (s.began && s.ended) when.textContent = crDur(crSecs(s.ended) - crSecs(s.began));
     row.append(window.HaskapStatus.icon(s.state), el('span', 'cr-step-name', name), when); if (asked) row.append(uiChevron());
     if (s.route) li.dataset.route = s.route;
-    const model = [who, crStageModel(v, s, act), s.route ? T('route {name}', {name: s.route}) : ''].filter(Boolean).join(' · ');
+    const model = [who, crStageModel(v, s, act), ...(s.lead ? [s.route === name ? '' : s.route, T('on the team of {agent}', {agent: s.lead})] : [s.route ? T('route {name}', {name: s.route}) : ''])].filter(Boolean).join(' · ');
     if (model) { const m = el('span', 'cr-step-model', model); m.dataset.part = 'run-step-model'; row.append(m); }
     // (Why the run failed is on the step that failed, with what can be done.)
     const why = crView === 'steps' && me.why && !me.why.hidden && v.failure && v.failure.node === s.id ? me.why : null;

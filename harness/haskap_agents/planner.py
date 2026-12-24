@@ -100,16 +100,18 @@ def _nid(s: dict) -> str:
 # Returns: Plan steps ``plan`` in the order they run: lists of steps, a list of one route's steps
 #   for each route that runs at the same time as the others beside it ([[s1], [[s2, s3], [s4]],
 #   [s5]]): neighbouring steps that name a route ("route") run beside each other, those of one
-#   route in order. A route with none beside it is no route.
+#   route in order. A route with none beside it is no route. The steps an agent leads ("led_by") are
+#   such a list after its own, a member of its team in place of each route.
 def _side_by_side(plan: list[dict]) -> list[list]:
     out: list[list] = []
     k = 0
     while k < len(plan):
         block: dict[str, list[dict]] = {}
-        while k < len(plan) and plan[k].get("route"):
+        led = plan[k].get("led_by")
+        while k < len(plan) and plan[k].get("route") and plan[k].get("led_by") == led:
             block.setdefault(str(plan[k]["route"]), []).append(plan[k])
             k += 1
-        if len(block) > 1:
+        if len(block) > 1 or (block and led):
             out.append(list(block.values()))
         else:
             out += [[s] for steps in block.values() for s in steps]
@@ -124,7 +126,8 @@ def _side_by_side(plan: list[dict]) -> list[list]:
 #   checks the steps it uses, or the working copy, and must pass to go on; a step done by one of
 #   the person's saved agents is a turn of the host agent that runs it, naming the agent and the
 #   version the step pinned: harness.host.saved_agents; steps of different routes at the same
-#   time, in a routes node: _side_by_side), each given the goal,
+#   time, in a routes node: _side_by_side; those an agent leads its team, which it starts itself:
+#   harness.host.lead), each given the goal,
 #   what it does, what a finished result shows, the earlier steps it uses and the person's note;
 #   then Haskap's checks of what they made (with the task's kill criteria); then the person's
 #   decision (as the approval mode decides). A failed or stopped step, or checks that do not
@@ -144,12 +147,14 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
     nodes, edges = [], []
     # Where the run goes after each step when it went well, and the routes nodes on the way.
     after, forks, parts = {}, [], _side_by_side(plan)
+    teams: dict[int, list[dict]] = {}
     first = ["check"]
     for part in reversed(parts):
         if isinstance(part[0], dict):
             after[part[0]["n"]] = first[0]
             first.insert(0, ids[part[0]["n"]])
             continue
+        lead = part[0][0].get("led_by")
         fork = {"id": f"routes-{part[0][0]['n']}", "type": "routes", "routes": []}
         for i, steps in enumerate(part, 1):
             for a, b in zip(steps, [*steps[1:], None], strict=True):
@@ -159,6 +164,9 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
                                    "start": ids[steps[0]["n"]],
                                    **({"machine": places.pop()}
                                       if len(places) == 1 and "" not in places else {})})
+        if lead:
+            teams[lead] = fork["routes"]
+            continue
         edges += [{"from": fork["id"], "to": first[0], "when": ["completed"]},
                   {"from": fork["id"], "to": "blocked"}]
         forks.append(fork)
@@ -188,6 +196,9 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
                                      "name": str(ref.get("name") or "")})
             node.pop("entry")
             node.pop("entry_point")
+        elif s["n"] in teams:
+            node.update(type="agent", agent=s["entry"])
+            node.pop("entry")
         elif s.get("agent"):
             node.update(type="extracted", agent=s["agent"])
             node.pop("entry_point")
@@ -203,6 +214,8 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
             # A crew's step its owner's Haskap runs (harness.host.crew_step).
             node["crew"] = {"crew": str(s["owner"]["crew"]), "owner": str(s["owner"]["id"]),
                             "name": str(s["owner"]["name"])}
+        if s["n"] in teams:
+            node["team"] = teams[s["n"]]
         nodes.append(node)
         edges += [{"from": nid, "to": after[s["n"]],
                    "when": ["passed"] if node.get("check") else ["completed"]},
@@ -211,8 +224,9 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
                   {"from": nid, "to": "blocked"}]
         if node.get("check"):
             edges.append({"from": nid, "to": "blocked"})
-    every = [ids[s["n"]] for s in plan]
-    made = [ids[s["n"]] for s in plan if s.get("check") is None] or every
+    # (What a team made is judged as its leader's, who brought in what counts.)
+    every = [ids[s["n"]] for s in plan if not s.get("led_by")]
+    made = [ids[s["n"]] for s in plan if s.get("check") is None and not s.get("led_by")] or every
     kill = "; ".join(task.get("kill_criteria") or [])
     nodes += [*reversed(forks),
               {"id": "check", "type": "check", "label": "Haskap's checks", "of": made,
@@ -243,13 +257,15 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
 
 # Returns: Why plan steps ``steps`` are not taken as they are: each that would take long
 #   (harness.host.step_time.LONG_MINUTES, Haskap's estimate corrected by the person's own past runs)
-#   and says neither how it is split nor why it stays whole ("whole"). A check is never split.
+#   and says neither how it is split nor why it stays whole ("whole"). A check is never split, nor
+#   the work of a team, which its leader hands out.
 def long_steps(steps: list[dict], model: str = "") -> list[str]:
     from harness.host import cli, step_time
 
     out = []
     for s in steps:
-        if s.get("whole") or s.get("check") is not None:
+        if s.get("whole") or s.get("check") is not None or s.get("led_by") \
+                or any(x.get("led_by") == s["n"] for x in steps):
             continue
         got = step_time.of_node({**s, "type": "agent" if s.get("saved_agent") else "entry",
                                  **({"agent": s["entry"]} if s.get("saved_agent") else {})},
@@ -434,6 +450,8 @@ def move_step(cid: str, version: int, n: int, key: str, *, root: Path | None = N
         mine = placed_with(steps, n)
         if not mine or any(s.get("owner") for s in mine):
             raise AgentError(f"The plan has no step {n} of yours.")
+        if any(s.get("led_by") == n for s in steps):
+            raise AgentError(f"Step {n} leads a team, so it works on this PC.")
         where = next((c for c in beside.choices(mine, kind) if c["id"] == key), None)
         if where is None:
             raise AgentError("That machine is no longer one of yours.")

@@ -5491,5 +5491,10 @@
  "this step cannot run there": "यह चरण वहाँ नहीं चल सकता",
  "too little disk": "डिस्क बहुत कम",
  "too little memory": "मेमोरी बहुत कम",
- "{room} for steps": "चरणों के लिए {room}"
+ "{room} for steps": "चरणों के लिए {room}",
+ "Leads a team: it gives the steps below their work while it works itself.": "एक टीम की अगुवाई करता है: खुद काम करते हुए नीचे के चरणों को उनका काम देता है।",
+ "On the team, {member}:": "टीम में, {member}:",
+ "on the team of {agent}": "{agent} की टीम में",
+ "{agent} leads {members}": "{agent} इनकी अगुवाई करता है: {members}",
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} ज़रूरत पड़ने पर इन्हें शुरू करता है और इनका बनाया काम शामिल करता है।"
 }

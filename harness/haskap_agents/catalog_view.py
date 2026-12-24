@@ -309,13 +309,14 @@ def step_minutes(s: dict) -> dict:
 
 
 # Returns: Why steps ``rows`` (checked) cannot run in the routes they name: one takes what a step
-#   of a route beside it makes, or there are too many routes side by side.
+#   of a route beside it makes, or there are too many routes side by side. The members of a team
+#   are held to the same.
 def route_problems(rows: list[dict]) -> list[str]:
     from harness.host import workflow as hw
 
     out, block = [], []
     for s in [*rows, {}]:
-        if s.get("route"):
+        if s.get("route") and (not block or s.get("led_by") == block[0].get("led_by")):
             block.append(s)
             continue
         names = {x["n"]: x["route"] for x in block}
@@ -326,8 +327,60 @@ def route_problems(rows: list[dict]) -> list[str]:
                 f"{names[u]!r}: put both in one route, or this step after the routes, in none"
                 for x in block for u in x.get("uses") or ()
                 if u in names and names[u] != x["route"]]
-        block = []
+        block = [s] if s.get("route") else []
     return out
+
+
+# Puts on each step of ``rows`` (checked) the step that leads it ("led_by"), as ``given`` ({number:
+#   the step as proposed}) names it, with the member it is ("route": its title, else its entry's name,
+#   when it names none).
+# Returns: Why that cannot be: the leader must be an agent that can lead (harness.host.workflow
+#   .LEADERS, one of the person's agents with Edit files), working on this computer, in no route
+#   and on no team itself, with its team's steps right after it.
+def lead_problems(rows: list[dict], given: dict[int, dict]) -> list[str]:
+    from harness.host import workflow as hw
+
+    out, by, team = [], {r["n"]: r for r in rows}, {}
+    for r in rows:
+        n = given[r["n"]].get("led_by")
+        if n is None or isinstance(n, bool) or not isinstance(n, int):
+            continue
+        boss = by.get(n)
+        if boss is None or n >= r["n"]:
+            out.append(f"step {r['n']}: led_by names an earlier step of the plan")
+            continue
+        r["led_by"] = n
+        r.setdefault("route", (r.get("title") or r["entry"])[:TITLE_MAX])
+        team.setdefault(n, []).append(r["n"])
+    for n, mine in team.items():
+        boss = by[n]
+        if boss["entry"] not in hw.LEADERS or boss.get("agent") or boss.get("check") is not None:
+            out.append(f"step {n} cannot lead a team: a leader is one of the person's agents or a "
+                       f"turn of {', '.join(hw.LEADERS)}")
+        elif boss.get("saved_agent") and (why := cannot_lead(boss["saved_agent"])):
+            out.append(f"step {n}: {why}")
+        if boss.get("route") or boss.get("led_by"):
+            out.append(f"step {n} leads a team, so it is in no route and on no team itself (your own "
+                       "workflow can nest them)")
+        if boss.get("owner") or str(given[n].get("machine") or "local") != "local":
+            out.append(f"step {n} leads a team, so it works on this PC; its members may each run on "
+                       "a machine")
+        if mine != list(range(n + 1, n + 1 + len(mine))):
+            out.append(f"the steps step {n} leads come right after it, before any other step")
+        for m in mine:
+            if n in by[m].get("uses", ()):
+                by[m]["uses"] = [u for u in by[m]["uses"] if u != n]
+    return out
+
+
+# Returns: Why the person's saved agent ``ref`` ({"id", "version"}) cannot lead a team, or "": what its
+#   members make is merged into its copy of the project, which it works in only with Edit files.
+def cannot_lead(ref: dict) -> str:
+    from harness.host import saved_agents as sa
+
+    a = sa.at_version(str(ref.get("id")), int(ref.get("version") or 0))
+    return "" if a is None or sa.shares_copy(a, "shared") else (
+        f"{a.name} cannot lead a team without Edit files among what it may do")
 
 
 # Checks a proposed plan's steps: each names a listed entry and one of its entry points (the
@@ -419,7 +472,7 @@ def check_plan(steps, connection: str | None = None,
         if row["n"] > 1 and given[row["n"]].get("expected") is True:
             row["expected"] = True
         row.update(step_route(given[row["n"]]), **step_minutes(given[row["n"]]))
-    return out, problems or route_problems(out)
+    return out, problems or lead_problems(out, given) or route_problems(out)
 
 
 # ----------------------------------------------------------------- the person's saved agents
@@ -548,7 +601,8 @@ def workflow_problems(wf, base: Path | None = None) -> list[str]:
                 from harness.host import saved_agents as sa
 
                 ref = node.saved_agent
-                why = sa.problem(ref.id, ref.version, ref.name)
+                why = sa.problem(ref.id, ref.version, ref.name) or (
+                    cannot_lead({"id": ref.id, "version": ref.version}) if node.team else "")
                 if why:
                     problems.append(f"node {node.id}: {why}")
     return problems

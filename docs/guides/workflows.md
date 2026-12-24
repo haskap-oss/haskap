@@ -290,6 +290,27 @@ turns (`harness/machines/beside.py`).
 before it shows you the plan. One that cannot be split says why on its line. A step of a workflow
 you saved is left as you made it.
 
+### An agent leads a team
+
+A step's agent can **lead a team**: Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Qwen Code,
+Kimi CLI, Roo, or one of your own agents that may edit files. It works in the project itself, and
+while it works it starts the steps on its team, each a catalog project run as it always is. It tells
+them what to do, waits for them, looks at what they made, brings their changes in, or starts them
+again with what to do differently (`harness/host/lead.py`). Ask for it in the chat ("have Claude Code
+run these"), or let Haskap choose it when who has to do what only shows as the work goes. When the
+parts are known from the start, routes cost less, because nobody has to lead them.
+
+The plan card says who leads whom, and the graph draws a band for each member below its leader. A
+member works on a copy of the project as its leader's is when it starts it; what the leader does not
+bring in is left out. Where both changed the same place, the leader settles it. A team has up to eight
+members, and a leader starts them at most 24 times.
+
+Haskap stays above it. It runs every member with the same sandbox, checks and spending limit as any
+other step, all within the run's one limit. It looks at what each member made as it ends, and can leave
+the leader a note while it works. A member's question to you is asked on the run's page, and pausing or
+stopping the run holds the whole team. The leader works on this computer; each member can have a
+machine of its own.
+
 ### Haskap drives the run
 
 A plan is a good first guess. While it runs, Haskap looks at what came of each step before the next

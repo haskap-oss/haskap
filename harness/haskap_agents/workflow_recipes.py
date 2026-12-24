@@ -46,7 +46,8 @@ RECIPE_STEP = tools._obj({
     "agent": {**_STR, "description": "An agent extracted from the entry (its id from list_agents)"},
     "uses": {"type": "array", "items": {"type": "integer"},
              "description": "Earlier step numbers whose results it takes"},
-    "route": tools.STEP_ROUTE,
+    "route": tools.bare(tools.STEP_ROUTE),
+    "led_by": tools.bare(tools.STEP_LED_BY),
     "minutes": tools.STEP_MINUTES,
     "check": tools.PLAN_STEP["properties"]["check"]}, ["does"])
 
@@ -161,7 +162,10 @@ def steps_of(wf: dict) -> list[dict]:
     work = [nodes[i] for i in hw.in_order(wf)
             if nodes[i].get("type") in ("entry", "extracted", "agent")]
     num = {n["id"]: k for k, n in enumerate(work, 1)}
-    route = {i: r["label"] for r in plan_graph.routes_of(wf) for i in r["nodes"]}
+    routes = plan_graph.routes_of(wf)
+    route = {i: r["label"] for r in routes for i in r["nodes"]}
+    # (A team led inside a route or another team is no plan's: its steps keep their routes alone.)
+    led = {i: num[r["node"]] for r in routes if r["lead"] and not r["depth"] for i in r["nodes"]}
     out = []
     for k, n in enumerate(work, 1):
         took = (n.get("check") or {}).get("of") if n.get("check") else n.get("inputs")
@@ -173,6 +177,8 @@ def steps_of(wf: dict) -> list[dict]:
             s["title"] = str(n["title"])
         if n["id"] in route:
             s["route"] = route[n["id"]]
+        if n["id"] in led:
+            s["led_by"] = led[n["id"]]
         if n.get("minutes"):
             s["minutes"] = n["minutes"]
         if n["type"] == "agent" and isinstance(n.get("saved_agent"), dict):
@@ -189,14 +195,14 @@ def steps_of(wf: dict) -> list[dict]:
 
 
 # Returns: Plan steps ``steps`` (as catalog_view.check_plan gives them) as a saved workflow keeps
-#   them: [{entry, entry_point, agent?, title?, does, uses, route?, minutes?, check?}].
+#   them: [{entry, entry_point, agent?, title?, does, uses, route?, led_by?, minutes?, check?}].
 def plan_steps(steps: list[dict]) -> list[dict]:
     out = []
     for s in steps:
         row = {"entry": s["entry"], "entry_point": s.get("entry_point") or "",
                "does": s.get("does") or "", "uses": list(s.get("uses") or []),
                **({"title": s["title"]} if s.get("title") else {}),
-               **({"route": s["route"]} if s.get("route") else {}),
+               **({k: s[k] for k in ("route", "led_by") if s.get(k)}),
                **({"minutes": s["minutes"]} if s.get("minutes") else {})}
         if s.get("saved_agent"):
             # One of the person's saved agents, at the version pinned when it was planned.

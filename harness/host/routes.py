@@ -5,7 +5,8 @@
 #   (harness.host.route_copies) and, when the plan names one, on its own machine. They share the
 #   one process, model proxy, budget ledger, entry broker, audit log and journal of the run, so
 #   another route costs its agents' memory and almost none of Haskap's.
-# Used by: harness.host.graph (the action of a routes node), tests/host/test_routes.py.
+# Used by: harness.host.graph (the action of a routes node), harness.host.lead (each member of a team
+#   an agent leads is a RouteRun), tests/host/test_routes.py.
 #
 # What each route does on its own:
 #   * a route that fails or stops does not stop the others: they finish, what finished is
@@ -84,7 +85,7 @@ class RouteRun:
         self.run = replace(run, workspace=self.workspace if run.workspace is not None else None,
                            workflow=hw.route_workflow(run.workflow, route, max_steps),
                            machine=_machine(run, route), record=record, live=False,
-                           waits=lambda machine: _said(run, node, visit, route, "waiting",
+                           waits=lambda machine: said(run, node, visit, route, "waiting",
                                                        machine=machine),
                            thread_id=f"{node.id}-{visit}-{route.id}")
         self.graph = graph.build(self.run, graph.FileSaver(folder / route.id / graph.CHECKPOINT))
@@ -104,8 +105,8 @@ class RouteRun:
         return Stand("ended", values, halt=values.get("halt") or {
             "kind": "completed", "detail": "the route reached its end"})
 
-    # Drives the route until it ends, asks for the person or the run is paused; ``answer``: the
-    #   person's to the question it waits with.
+    # Drives the route until it ends, asks for the person, is told to stop or the run is paused;
+    #   ``answer``: the person's to the question it waits with.
     # Returns: Where it stands then.
     def drive(self, answer: dict | None = None) -> Stand:
         from harness.runtime import pause_request
@@ -116,7 +117,7 @@ class RouteRun:
             return now
 
         def paused() -> bool:
-            return bool(pause_request.pause_requested(Path(self.run.run_dir)))
+            return bool(pause_request.pause_requested(Path(self.run.run_dir))) or self.run.stopped()
 
         inp = self.start if now is None else Command(resume=answer) if answer is not None else None
         if now is None and paused():
@@ -149,7 +150,7 @@ def run_routes(run, journal, node, visit: int, results: dict, state: dict) -> di
 
     folder = run.host_dir / FOLDER / f"{node.id}-{visit}"
     copies = route_copies.Copies(folder, leave_out=(".env",) if run.run_keys else ())
-    held = _State(folder / STATE)
+    held = State(folder / STATE)
     try:
         _copy_out(run, node, folder, copies, held)
     except (route_copies.CopiesError, OSError) as exc:
@@ -181,7 +182,7 @@ def run_routes(run, journal, node, visit: int, results: dict, state: dict) -> di
 
 
 # What a group of routes keeps between a run's sessions (the module header's state.json).
-class _State:
+class State:
 
     def __init__(self, path: Path) -> None:
         from harness.host import graph
@@ -200,7 +201,7 @@ class _State:
 
 # Gives every route its copy of the run's working copy, once (a copy cut short is made again).
 # Errors: route_copies.CopiesError; OSError.
-def _copy_out(run, node, folder: Path, copies: route_copies.Copies, held: _State) -> None:
+def _copy_out(run, node, folder: Path, copies: route_copies.Copies, held: State) -> None:
     if held.doc.get("base") is not None:
         return
     folder.mkdir(parents=True, exist_ok=True)
@@ -220,7 +221,7 @@ def _copy_out(run, node, folder: Path, copies: route_copies.Copies, held: _State
 #   a crashed step ends it and a resume goes on from every route's own checkpoint.
 # Returns: {route id: where it stands}.
 def _drive_all(run, node, visit: int, routes: dict[str, RouteRun], answers: dict[str, dict],
-               held: _State) -> dict[str, Stand]:
+               held: State) -> dict[str, Stand]:
     from harness.record import budget
 
     stands: dict[str, Stand] = {}
@@ -231,14 +232,14 @@ def _drive_all(run, node, visit: int, routes: dict[str, RouteRun], answers: dict
         try:
             before = r.stand()
             if before is None:
-                _said(run, node, visit, r.route, "started")
+                said(run, node, visit, r.route, "started")
             # The run's allowance is shared out over the steps that run beside each other.
             budget.concurrent_calls.set(budget.concurrent_calls.get() * len(routes))
             got = r.drive(answers.get(rid))
             with lock:
                 stands[rid] = got
             if got.status == "ended" and (before is None or before.status != "ended"):
-                _said(run, node, visit, r.route, "completed" if got.done else "failed",
+                said(run, node, visit, r.route, "completed" if got.done else "failed",
                       detail=str((got.halt or {}).get("detail") or ""))
         except BaseException as exc:  # noqa: BLE001 - raised below, once the others stopped
             with lock:
@@ -249,7 +250,7 @@ def _drive_all(run, node, visit: int, routes: dict[str, RouteRun], answers: dict
         # (The run's own context, without the graph it is a step of: a route is no part of
         # that graph's checkpoint.)
         ctx = contextvars.copy_context()
-        ctx.run(_leave_graph)
+        ctx.run(leave_graph)
         t = threading.Thread(target=ctx.run, args=(one, rid, r), daemon=True,
                              name=f"route-{rid}")
         t.start()
@@ -263,7 +264,7 @@ def _drive_all(run, node, visit: int, routes: dict[str, RouteRun], answers: dict
 
 
 # Takes the current context out of the LangGraph run it is in.
-def _leave_graph() -> None:
+def leave_graph() -> None:
     from langchain_core.runnables.config import var_child_runnable_config
 
     var_child_runnable_config.set(None)
@@ -272,7 +273,7 @@ def _leave_graph() -> None:
 # Has the run wait for what its routes ask (``asking``): the person's decision for one route, or
 #   for the run to be resumed for all that wait on an allowance or a machine.
 # Returns: {route id: its answer}, once the run is resumed with it.
-def _ask(asking: dict[str, Stand], held: _State) -> dict[str, dict]:
+def _ask(asking: dict[str, Stand], held: State) -> dict[str, dict]:
     waits = {k: s for k, s in asking.items() if (s.ask or {}).get("kind") in WAITS}
     person = {k: s for k, s in asking.items() if k not in waits}
     chosen = dict(list(person.items())[:1]) or waits
@@ -291,8 +292,8 @@ def _ask(asking: dict[str, Stand], held: _State) -> dict[str, dict]:
     return {k: {a: v for a, v in answer.items() if a != "ask"} for k in chosen}
 
 
-# Records what happened to route ``route`` (harness.record.events.HostRoute).
-def _said(run, node, visit: int, route: hw.Route, what: str, **more) -> None:
+# Records what happened to route, or member of a team, ``route`` (harness.record.events.HostRoute).
+def said(run, node, visit: int, route: hw.Route, what: str, **more) -> None:
     run.record(events.HostRoute(**{"node": node.id, "visit": visit, "route": route.id,
                                    "title": route.title or route.id, "status": what,
                                    "machine": _machine(run, route), **more}))
@@ -303,7 +304,7 @@ def _said(run, node, visit: int, route: hw.Route, what: str, **more) -> None:
 # Errors: route_copies.CopiesError; OSError.
 def _bring_together(run, journal, node, visit: int, routes: dict[str, RouteRun],
                     stands: dict[str, Stand], folder: Path, copies: route_copies.Copies,
-                    held: _State, results: dict) -> dict:
+                    held: State, results: dict) -> dict:
     told, problems = {}, []
     for r in node.routes:
         name, stand = r.title or r.id, stands[r.id]
@@ -340,7 +341,7 @@ def _bring_together(run, journal, node, visit: int, routes: dict[str, RouteRun],
 #   made twice.
 # Returns: {"files", "conflicts"}.
 def _merge(run, node, visit: int, route: hw.Route, own: RouteRun, copies: route_copies.Copies,
-           held: _State) -> dict:
+           held: State) -> dict:
     pending = held["pending"]
     if pending.get("route") == route.id:
         # Cut short while it was written: the merged state is finished as it was planned.
@@ -358,7 +359,7 @@ def _merge(run, node, visit: int, route: hw.Route, own: RouteRun, copies: route_
         done = copies.merge(route.id, theirs, base, run.workspace, planned)
         got = {"files": files, "conflicts": list(done.conflicts)}
     held.save(merged={**held["merged"], route.id: got}, pending={})
-    _said(run, node, visit, route, "conflict" if got["conflicts"] else "merged",
+    said(run, node, visit, route, "conflict" if got["conflicts"] else "merged",
           files=got["files"][:200], conflicts=got["conflicts"][:200])
     return got
 
@@ -369,7 +370,7 @@ def _merge(run, node, visit: int, route: hw.Route, own: RouteRun, copies: route_
 #   with the files as they are, have the agent try again with a note, or stop.
 # Returns: "" when it is settled, else why not.
 def _settle(run, journal, node, visit: int, route: hw.Route, conflicts: list[str],
-            held: _State, results: dict) -> str:
+            held: State, results: dict) -> str:
     from harness.host import graph
 
     name, key = route.title or route.id, f"merge:{route.id}"
@@ -467,4 +468,4 @@ def _state_of(run, node, stands: dict[str, Stand], *, moved: bool) -> dict:
     return out
 
 
-__all__ = ("conflict_question", "run_routes")
+__all__ = ("RouteRun", "State", "conflict_question", "leave_graph", "run_routes", "said")

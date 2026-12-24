@@ -6796,5 +6796,10 @@
  "this step cannot run there": "ten krok nie może tam działać",
  "too little disk": "za mało miejsca na dysku",
  "too little memory": "za mało pamięci",
- "{room} for steps": "{room} na kroki"
+ "{room} for steps": "{room} na kroki",
+ "Leads a team: it gives the steps below their work while it works itself.": "Kieruje zespołem: sam pracuje, a krokom poniżej rozdziela zadania.",
+ "On the team, {member}:": "W zespole, {member}:",
+ "on the team of {agent}": "w zespole {agent}",
+ "{agent} leads {members}": "{agent} kieruje: {members}",
+ "{agent} starts them when it needs them, and brings in what they made.": "{agent} uruchamia je, gdy są potrzebne, i włącza to, co zrobiły."
 }

@@ -2730,5 +2730,14 @@
  "This Haskap has sign-in already.": "这个 Haskap 已有登录。",
  "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "其他设备可以访问这个 Haskap，因此需要登录：请输入你的邮箱地址和密码。",
  "{route} waits for room on {machine}: other steps are using it.": "{route} 正在等待 {machine} 上的空间：其他步骤正在使用。",
- "Choose a step of the plan.": "请选择计划中的一个步骤。"
+ "Choose a step of the plan.": "请选择计划中的一个步骤。",
+ "Team": "团队",
+ "Team leader": "团队负责人",
+ "The team's work brought in": "已并入团队的工作",
+ "What its leader takes": "负责人采用的内容",
+ "{agent} leads a team of {n}": "{agent} 带领一个有 {n} 个成员的团队",
+ "{agent} started {member}: {task}.": "{agent} 启动了 {member}：{task}。",
+ "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "已并入 {member}。它和 {agent} 改动了 {files} 中的相同位置，由 {agent} 处理。",
+ "{member} was stopped: {detail}.": "{member} 已停止：{detail}。",
+ "{name} leads a team, so it has to run on this computer itself": "{name} 带领一个团队，因此必须在这台电脑本机上运行"
 }

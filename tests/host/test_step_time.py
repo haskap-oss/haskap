@@ -101,6 +101,17 @@ def test_routes_take_as_long_as_the_longest_of_them(root):
     assert step_time.of_workflow(_routed(None, None, None, None, None), root) is None
 
 
+# An agent that leads a team works while its members do: its step takes as long as the longer of the two.
+def test_a_leader_takes_as_long_as_its_team(root):
+    def led(own):
+        steps = [_step(minutes=5), _step(2, minutes=own), _step(3, minutes=10, led_by=2, route="Page"),
+                 _step(4, minutes=25, led_by=2, route="API")]
+        return step_time.of_workflow(planner.plan_to_workflow(TASK, steps), root)
+
+    assert (led(10)["seconds"], led(10)["in_a_row"]) == (30 * 60, 40 * 60)
+    assert led(60)["seconds"] == 65 * 60
+
+
 def test_what_is_left_of_a_run(root):
     wf = _routed(5, 10, 10, 25, 5)
     now = T0.timestamp() + 600
@@ -176,6 +187,25 @@ def test_a_step_in_a_route_is_split():
         {"kind": "split", "step": "s4-codex", "routes": [_way("Read", "codex"), _way("Write", "codex")]}])
     assert route == "routes-2" and hw.parse(out)
     assert _node(out, "routes-2")["routes"][1]["start"] == "routes-s4-codex"
+
+
+# What a team's leader does may be changed while it is still to run; it is not dropped or split, and
+# its members are steps like any other.
+def test_the_plan_of_a_team_is_changed():
+    wf = planner.plan_to_workflow(TASK, [_step(), _step(2), _step(3, led_by=2, route="Page"),
+                                         _step(4, led_by=2, route="Page"), _step(5, led_by=2, route="API")])
+
+    def change(**c):
+        return replan.replan(wf, at="s1-codex", nxt="s2-codex", trail=["s1-codex"], changes=[c])[0]
+
+    assert replan.remaining(wf, "s2-codex")[:4] == ["s2-codex", "s3-codex", "s4-codex", "s5-codex"]
+    for kind, more in (("drop", {}), ("split", {"routes": [_way("A", "codex"), _way("B", "codex")]})):
+        with pytest.raises(replan.ReplanError, match="leads a team"):
+            change(kind=kind, step="s2-codex", **more)
+    with pytest.raises(replan.ReplanError, match="only step of its route or of its member"):
+        change(kind="drop", step="s5-codex")
+    out = change(kind="drop", step="s3-codex")
+    assert _node(out, "s2-codex")["team"][0]["start"] == "s4-codex" and hw.parse(out)
 
 
 # The routes a split makes really run, at the same time, and their work is brought together.

@@ -219,8 +219,9 @@ def of_node(n: dict, root: Path | None, skip: str = "", model: str = "") -> dict
 
 # Returns: How long workflow ``wf`` (as data) takes from its start when each step takes
 #   ``seconds`` ({node id: seconds}; one left out takes none): steps one after another, routes at the
-#   same time, so the longest of them. Each step is counted once (a loop's first round).
-def total(wf: dict, seconds: dict[str, float]) -> float:
+#   same time, so the longest of them (``beside``: or all of them, sum). An agent that leads a team
+#   works for as long as its members do, at least. Each step is counted once (a loop's first round).
+def total(wf: dict, seconds: dict[str, float], beside=max) -> float:
     nodes = {str(n.get("id")): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
     seen: set[str] = set()
 
@@ -228,8 +229,10 @@ def total(wf: dict, seconds: dict[str, float]) -> float:
         out = 0.0
         while at in nodes and at not in seen:
             seen.add(at)
-            out += seconds.get(at, 0.0) + max(
-                (walk(str(r["start"])) for r in nodes[at].get("routes") or ()), default=0.0)
+            own, n = seconds.get(at, 0.0), nodes[at]
+            inner = beside([0.0, *(walk(str(r["start"]))
+                                   for r in n.get("routes") or n.get("team") or ())])
+            out += max(own, inner) if n.get("team") else own + inner
             at = replan.onward(wf, at)
         return out
 
@@ -245,7 +248,7 @@ def of_workflow(wf: dict, root: Path | None, model: str = "") -> dict | None:
     if not steps:
         return None
     each = {k: v["seconds"] for k, v in steps.items()}
-    return {"seconds": round(total(wf, each), 1), "in_a_row": round(sum(each.values()), 1),
+    return {"seconds": round(total(wf, each), 1), "in_a_row": round(total(wf, each, sum), 1),
             "unknown": len(work) - len(steps), "steps": steps}
 
 

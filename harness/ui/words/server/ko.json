@@ -2730,5 +2730,14 @@
  "This Haskap has sign-in already.": "이 Haskap에는 이미 로그인이 있습니다.",
  "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "다른 기기에서 이 Haskap에 연결할 수 있으므로 로그인이 필요합니다. 이메일 주소와 비밀번호를 입력하세요.",
  "{route} waits for room on {machine}: other steps are using it.": "{route}: {machine}에 자리가 나기를 기다립니다. 다른 단계가 사용 중입니다.",
- "Choose a step of the plan.": "계획의 단계를 선택하세요."
+ "Choose a step of the plan.": "계획의 단계를 선택하세요.",
+ "Team": "팀",
+ "Team leader": "팀 리더",
+ "The team's work brought in": "팀 작업 가져오기",
+ "What its leader takes": "리더가 채택한 것",
+ "{agent} leads a team of {n}": "{agent}: {n}개로 된 팀을 이끎",
+ "{agent} started {member}: {task}.": "{agent}에서 {member} 시작: {task}.",
+ "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "{member} 작업을 가져왔습니다. {agent}도 {files}에서 같은 곳을 바꿨으며, {agent}에서 정리합니다.",
+ "{member} was stopped: {detail}.": "{member} 중지됨: {detail}.",
+ "{name} leads a team, so it has to run on this computer itself": "{name}: 팀을 이끌기 때문에 이 컴퓨터에서 직접 실행해야 합니다"
 }

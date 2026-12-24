@@ -165,6 +165,9 @@ class HostRun:
     # Told a machine's id when a step waits there for the room other steps take
     # (harness.machines.beside.turn): the route it is in says so (harness.host.routes).
     waits: Callable[[str], None] = lambda machine: None
+    # Whether the steps of this run are to stop where they are (a member of a team its agent
+    # stopped: harness.host.lead).
+    stopped: Callable[[], bool] = lambda: False
 
     @property
     def host_dir(self) -> Path:
@@ -183,9 +186,10 @@ PAUSE_POLL_SECONDS = 1.0
 # (`harness host resume` on a running run). A pause still standing when the entry ends is
 # then taken between nodes, as before.
 # Step ``step`` held on its own (harness.entries.steering.hold: by the person or Haskap, or at
-# a boundary between its entry's own steps) is held the same way, and goes on when let go.
+# a boundary between its entry's own steps) is held the same way, and goes on when let go. Once
+# ``stopped`` says so, it is stopped.
 # Returns: (the Controls, an Event to set when the entry has ended, which ends the watch).
-def _held_while_paused(run_dir: Path, step: str = ""):
+def _held_while_paused(run_dir: Path, step: str = "", stopped=lambda: False):
     import threading
 
     from harness.entries import run as entry_run
@@ -196,6 +200,8 @@ def _held_while_paused(run_dir: Path, step: str = ""):
 
     def watch() -> None:
         while not done.wait(PAUSE_POLL_SECONDS):
+            if stopped():
+                controls.stop.set()
             if pause_request.pause_requested(run_dir) is not None or (
                     step and steering.held(run_dir, step) is not None):
                 controls.paused.set()
@@ -433,11 +439,13 @@ def host_agent_for(route: str) -> str:
 # checked again first (harness.host.saved_agents: a deleted or turned-off agent fails the step,
 # said plainly): its words and skills as the turn's notes, its capabilities narrowing the turn's
 # tools, the run's working copy only with Edit files (else its own copy of the work), and its
-# limits lowering the step's time limit and requests.
+# limits lowering the step's time limit and requests. An agent that leads a team (``team``:
+# harness.host.lead.Team) works beside its members; when one of them needs what only a resumed run
+# gives (a raised allowance, another machine), the agent is stopped and the run pauses there.
 # Returns: The node's result (for an extracted agent, with its credit and typed outputs; for a
 #   saved agent, "saved_agent": {"id", "version", "name"}).
 def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
-               _moved: dict | None = None) -> dict:
+               _moved: dict | None = None, team=None) -> dict:
     from harness.entries import registry, support
     from harness.entries import step as entry_step
     from harness.host import journal as journal_mod
@@ -572,7 +580,8 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
     done = journal.take_up(oid)
     if isinstance(done, dict):
         return {**done, "taken_up": True}
-    where = machine_of(run, node)
+    # (An agent that leads a team works on this computer, where its members' work is merged.)
+    where = machine_of(run, node) if team is None else ""
     while where:
         # A step placed on a machine starts only when it still fits there (the machine is
         # still added, ready, and has what the step needs: harness.machines.fit); else the run
@@ -618,7 +627,13 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
     page_before = _page_digest(workspace) if shared else ""
     while True:
         refused = len(getattr(ledger, "refusals", None) or ())
-        controls, watching = _held_while_paused(Path(run.run_dir), node.id)
+        controls, watching = _held_while_paused(
+            Path(run.run_dir), node.id, run.stopped if team is None else
+            lambda: run.stopped() or team.needs is not None)
+        words = task or m.summary
+        if team is not None:
+            team.open(workspace)
+            words = f"{words}\n\n{team.brief()}"
         token = proxy_mod._PROXY.set(run.proxy)
         try:
             # (On a machine, once the steps beside it leave it the room it needs.)
@@ -626,7 +641,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                     else contextlib.nullcontext():
                 rec = entry_step.run_in(
                     run_dir=Path(run.run_dir), folder=folder, entry=entry_id,
-                    entry_point=point.id, workspace=workspace, task_text=task or m.summary,
+                    entry_point=point.id, workspace=workspace, task_text=words,
                     route=route, model=model, config=run.config, ticket_id=run.run_id,
                     state=node.id, record=run.record, goal=run.goal or node.task[:500],
                     stage="build", controls=controls, machine=where,
@@ -653,10 +668,16 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                     # The services of the keys for runs in the working copy's .env, reachable by
                     # a step that works in it (harness.runtime.run_keys).
                     **({"key_hosts": tuple(_key_hosts(run))}
-                       if run.run_keys and shared else {}))
+                       if run.run_keys and shared else {}),
+                    **({"team": team.handle} if team is not None else {}))
         finally:
             proxy_mod._PROXY.reset(token)
             watching.set()
+            if team is not None:
+                team.close()
+        if team is not None and team.needs is not None and rec.get("status") != "completed":
+            interrupt(team.needs)
+            continue
         if rec.get("blocker") == "quota" and "no price is known" not in str(rec.get("detail")):
             # (A model without a price is refused whatever the allowance: not a pause.)
             wait_for_allowance(node.id, str(rec.get("detail") or "the allowance is used up"))
@@ -676,7 +697,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                           workspace, _moved)
         if moved is not None and moved.get("model"):
             # The same step, the same task, word for word, on another family's provider.
-            return _run_entry(run, journal, node, visit, results, _moved=moved)
+            return _run_entry(run, journal, node, visit, results, _moved=moved, team=team)
         if moved is not None:
             # No other family connected: the step stops here, and says so.
             rec = {**rec, "status": "failed", "blocker": "refused",
@@ -1329,10 +1350,12 @@ def _end(run: HostRun, journal, node, visit: int, results: dict) -> dict:
 
 # A routes node: harness.host.routes drives its routes and brings their work together; it is
 # given the run's state too, which its routes' steps go on from.
-def _routes(run: HostRun, journal, node, visit: int, results: dict, state: dict) -> dict:
-    from harness.host import routes
+# Runs a node that holds parts of the flow: routes at the same time, or an agent leading a team.
+def _parts(run: HostRun, journal, node, visit: int, results: dict, state: dict) -> dict:
+    from harness.host import lead, routes
 
-    return routes.run_routes(run, journal, node, visit, results, state)
+    do = routes.run_routes if node.type == "routes" else lead.run_lead
+    return do(run, journal, node, visit, results, state)
 
 
 ACTIONS = {"entry": _run_entry, "agent": _run_entry, "extracted": _run_entry,
@@ -1420,9 +1443,9 @@ def _node_fn(run: HostRun, journal, node):
         halted = _checkpoint(run, node, visit)
         if halted is not None:
             return {"route": GRAPH_END, "halt": {**halted, "at": node.id}}
-        if node.type == "routes":
-            result = _routes(run, journal, node, visit, results, state)
-            # What the routes' own steps did is the run's, as if they had run here.
+        if hw.parts_of(node):
+            result = _parts(run, journal, node, visit, results, state)
+            # What the steps of its routes, or of its team, did is the run's, as if they had run here.
             merge = result.pop("merge")
             results.update(merge["results"])
             visits.update(merge["visits"])

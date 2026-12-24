@@ -5,13 +5,16 @@
 #   harness.entries.ask_person) and returns when the person has answered on the run page, the
 #   question's time ran out, or the run is ending. Run with `--ask` it is the same as a
 #   command, for an entry's own program with no MCP client: the answer on standard output.
+#   Run with `--team` it is the MCP server "haskap-team" of an agent that leads a team in its run
+#   (harness.host.lead): its tools ask Haskap, over the same socket, to start the members, say where
+#   they stand and bring their work in.
 #   Nothing here reaches the network. On Windows it first closes itself to its jail's other
 #   programs (private), as the agent starting it may pass it the run's grant.
 # Used by: adapters/_shared/ask_tool.py (named to Claude Code, Codex, OpenCode and Hermes Agent
 #   as their MCP server "haskap-ask"), entries' shims that ask through it as a command.
 #   Standard library only, run with the system python and -I.
 #
-#   python3 -I haskap_ask_mcp.py                                   # the MCP server (stdio)
+#   python3 -I haskap_ask_mcp.py [--team]                          # the MCP server (stdio)
 #   python3 -I haskap_ask_mcp.py --ask "Which one?" [--choice A ...] [--choices-only]
 #       prints the answer; exit status 0 answered, 3 not answered (why on standard error)
 
@@ -57,13 +60,51 @@ ASK = {"name": "ask_person", "title": "Ask the person (Haskap)",
                                "own (default true).")}}}}
 
 
-# Returns: The ask service's answer to ``question`` ({"answered", "answer" | "why", ...}),
-#   waiting as long as it takes.
-def ask(question: str, choices=None, other: bool = True) -> dict:
+_MEMBER = {"type": "string", "description": "The member's name or id, as `team` lists it."}
+
+
+def _tool(name: str, title: str, description: str, properties: dict, required=()) -> dict:
+    return {"name": name, "title": title, "description": description, "inputSchema": {
+        "type": "object", "additionalProperties": False, "properties": properties,
+        **({"required": list(required)} if required else {})}}
+
+
+# The tools of an agent that leads a team.
+TEAM = [
+    _tool("team", "Your team (Haskap)", (
+        "Lists your team: each member, what it does step by step, and where it stands (not started, "
+        "working, finished, brought in). Give `member` for one member's results in full."),
+        {"member": _MEMBER}),
+    _tool("start_work", "Start a member's work (Haskap)", (
+        "Starts a member on a task, in the background, and returns at once. It works on a copy of "
+        "the project as your working copy is now, so finish and save what it builds on first. "
+        "Members on different work run at the same time: start each one that does not wait for "
+        "another. Say in `task` everything it needs: it sees the project and your words, never "
+        "this conversation. A member may be started again once it has ended."),
+        {"member": _MEMBER, "task": {"type": "string", "description": (
+            "What to do this time, which files are its own, and what a finished result shows.")}},
+        ("member", "task")),
+    _tool("wait_for_work", "Wait for the team (Haskap)", (
+        "Waits until a member that is working ends (the one named, or any), and says what it did. "
+        "Waiting costs nothing; do not ask in a loop instead. After a long while it returns with "
+        "the work still going on: wait again, or do work of your own."),
+        {"member": _MEMBER}),
+    _tool("bring_in", "Bring a member's change in (Haskap)", (
+        "Merges the change a finished member made into your working copy. Judge its results first; "
+        "work that is not brought in is left out. Where you both changed the same place, the file "
+        "holds both versions between conflict marks, and you settle them."),
+        {"member": _MEMBER}, ("member",)),
+    _tool("stop_work", "Stop a member (Haskap)", (
+        "Stops a member that is working. What it did so far is not brought in."),
+        {"member": _MEMBER}, ("member",))]
+
+
+# Returns: The run's answer to request ``doc`` over its socket, waiting as long as it takes; {"why"}
+#   when it could not be asked.
+def request(doc: dict) -> dict:
     path = os.environ.get("HASKAP_ASK_SOCKET", "")
     if not path:
-        return {"answered": False, "why": "this run has no way to ask the person"}
-    doc = {"op": "ask", "question": question, "choices": choices or [], "other": other}
+        return {"why": "this run has no way to ask Haskap"}
     try:
         with unix_client.connect(path) as s:
             s.sendall(json.dumps(doc).encode() + b"\n")
@@ -75,12 +116,23 @@ def ask(question: str, choices=None, other: bool = True) -> dict:
                 data += chunk
         got = json.loads(data.split(b"\n", 1)[0] or b"{}")
     except (OSError, ValueError) as exc:
-        return {"answered": False, "why": f"Haskap could not be asked ({exc})"}
-    return got if isinstance(got, dict) else {"answered": False, "why": "no answer"}
+        return {"why": f"Haskap could not be asked ({exc})"}
+    return got if isinstance(got, dict) else {"why": "no answer"}
+
+
+# Returns: The ask service's answer to ``question`` ({"answered", "answer" | "why", ...}),
+#   waiting as long as it takes.
+def ask(question: str, choices=None, other: bool = True) -> dict:
+    return {"answered": False, **request({"op": "ask", "question": question,
+                                          "choices": choices or [], "other": other})}
 
 
 # Returns: (the tool's text answer, whether it is an error).
 def call(name: str, args: dict) -> tuple[str, bool]:
+    if name in {t["name"] for t in TEAM}:
+        got = request({"op": "team", "do": name, "member": str(args.get("member") or ""),
+                       "task": str(args.get("task") or "")})
+        return str(got.get("text") or got.get("why") or "No answer came."), not got.get("ok")
     if name != "ask_person":
         return f"There is no tool {name!r}.", True
     question = str(args.get("question") or "").strip()
@@ -105,9 +157,10 @@ def answer(msg: dict):
         asked = (msg.get("params") or {}).get("protocolVersion")
         result = {"protocolVersion": asked if isinstance(asked, str) else PROTOCOL,
                   "capabilities": {"tools": {}},
-                  "serverInfo": {"name": "haskap-ask", "version": "1"}}
+                  "serverInfo": {"name": "haskap-team" if "--team" in sys.argv[1:]
+                                 else "haskap-ask", "version": "1"}}
     elif method == "tools/list":
-        result = {"tools": [ASK]}
+        result = {"tools": TEAM if "--team" in sys.argv[1:] else [ASK]}
     elif method == "tools/call":
         params = msg.get("params") or {}
         args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}

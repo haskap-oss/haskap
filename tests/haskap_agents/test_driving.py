@@ -5,10 +5,10 @@
 #   plan or stops it; the approval mode decides whether a change is made at once or asked about, with
 #   the run paused; what cannot be done is said back to it; a step not done again without end; its own
 #   limits raised by itself only in Full auto; a look that fails, a step gone quiet or going round in
-#   circles (held only in Full auto), or taking far longer than expected; a step split into routes
-#   that run at the same time; what it says in a chat that is busy, or after Haskap was restarted,
-#   said all the same; what it did told to Haskap in the chat; and a run
-#   started with the Experiments off driven by nobody.
+#   circles (held only in Full auto), or taking far longer than expected; a member of a team that ended;
+#   a step split into routes that run at the same time; what it says in a chat that is busy, or after
+#   Haskap was restarted, said all the same; what it did told to Haskap in the chat; and a run started
+#   with the Experiments off driven by nobody.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -444,6 +444,50 @@ def test_a_step_that_takes_far_longer_than_expected_is_looked_in_on_once(home, m
     assert tick(late) == 1
     assert "after about 31 min, and was expected to take about 15 min" in d.made[0].texts[0]
     assert tick(late) == 1 and d.rows() == [("s1", "note")]
+
+
+# Each member of a team that ends is looked at while its leader goes on, once; a leader that waits for
+# its team is not said to be quiet.
+def test_a_member_of_a_team_that_ended_is_looked_at(home, monkeypatch):
+    import json
+    from datetime import UTC, datetime
+
+    from harness.entries import signals
+
+    d = Drive(home, monkeypatch, [_decide("note", "The page forgot the error.", note="Have Page show the error.")])
+    flow = json.loads(json.dumps(FLOW))
+    flow["nodes"][0] = {"id": "s1", "type": "agent", "agent": "claude-code", "task": "Fix it", "label": "Fix the bug",
+                        "team": [{"id": "m1", "title": "Page", "start": "p"}, {"id": "m2", "title": "API", "start": "a"}]}
+    flow["nodes"] += [{**FLOW["nodes"][1], "id": i, "inputs": [], "workspace": "shared"} for i in ("p", "a")]
+    flow["edges"] += [{"from": i, "to": "join"} for i in ("p", "a")]
+    (d.w.run_dir / "host" / "workflow.json").write_text(json.dumps(flow), encoding="utf-8")
+
+    def rows(*what):
+        (d.w.run_dir / "audit.jsonl").write_text("".join(json.dumps(
+            {"ts": datetime.now(UTC).isoformat(), "event": "host_route", "node": "s1", "visit": 1, "lead": "Claude Code",
+             "route": r, "title": t, "status": s, "detail": x, "files": f}) + "\n" for r, t, s, x, f in what),
+            encoding="utf-8")
+
+    # Returns: how many looks there were once the steps ``working`` were seen, quiet for months.
+    def tick(*working):
+        old = "2026-01-01T00:00:00+00:00"
+        monkeypatch.setattr(signals, "collect", lambda folder: {
+            "steps": {i: {"state": "working"} for i in working},
+            "events": [{"node": i, "kind": "step", "state": "working", "at": old if i == "s1" else
+                        datetime.now(UTC).isoformat()} for i in working]})
+        d.driver._quiet_at.clear()
+        d.driver.tick(wait=True)
+        return len(d.made)
+
+    begun = [("m1", "Page", "started", "Build the sign-in page", []), ("m2", "API", "started", "Build the API", [])]
+    rows(*begun)
+    assert tick("s1", "p", "a") == 0
+    rows(*begun, ("m1", "Page", "completed", "", ["page.html"]))
+    assert tick("s1", "a") == 1
+    look = d.made[0].texts[0]
+    assert "leads a team and is still working. Page, a member of its team, just finished" in look
+    assert "It was asked to: Build the sign-in page" in look and "It changed: page.html" in look
+    assert tick("s1", "a") == 1 and d.rows() == [("s1", "note")]
 
 
 # A long step still to run is said to be long, and is split into routes, whose steps really run.

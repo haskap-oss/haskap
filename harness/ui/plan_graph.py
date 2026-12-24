@@ -71,13 +71,14 @@ def _order(wf: dict) -> list[str]:
     return [i for i in hw.in_order(wf) if i not in ends]
 
 
-# Returns: The routes of workflow ``wf``, outermost first: [{"id" ("rt:<node>/<route>"), "node",
-#   "route", "label", "machine", "depth" (0 for one in no other), "nodes" (the ids of its steps,
+# Returns: The routes of workflow ``wf``, and the members of the teams its agents lead, outermost
+#   first: [{"id" ("rt:<node>/<route>"), "node", "route", "label", "machine", "depth" (0 for one in
+#   no other), "lead" (whether ``node`` is an agent that leads it), "nodes" (the ids of its steps,
 #   those of the routes nested in it too)}]; [] for a workflow that does not parse.
 def routes_of(wf: dict) -> list[dict]:
     from harness.host import workflow as hw
 
-    if not any(n.get("type") == "routes" for n in wf.get("nodes") or []):
+    if not any(n.get("type") == "routes" or n.get("team") for n in wf.get("nodes") or []):
         return []
     try:
         parsed = hw.HostWorkflow.model_validate(wf)
@@ -86,10 +87,10 @@ def routes_of(wf: dict) -> list[dict]:
     under = hw.routes_of(parsed)
     out = []
     for n in parsed.nodes:
-        for r in getattr(n, "routes", ()):
+        for r in hw.parts_of(n):
             out.append({"id": f"rt:{n.id}/{r.id}", "node": n.id, "route": r.id,
                         "label": r.title or r.id, "machine": r.machine or "",
-                        "depth": len(under.get(n.id, ())),
+                        "depth": len(under.get(n.id, ())), "lead": n.type == "agent",
                         "nodes": hw.route_nodes(parsed, r.start)})
     return sorted(out, key=lambda r: r["depth"])
 
@@ -204,14 +205,29 @@ def of_workflow(wf: dict, states: dict | None = None, route_states: dict | None 
     ordered = _order(wf)
     # An entry that does several of the steps: each of its cards is named by what the step makes.
     does = [n["entry"] for n in byid.values() if n.get("type") == "entry" and n.get("entry")]
-    # A routes node's first card is drawn before its routes' steps, its second after them.
+    # A routes node's first card is drawn before its routes' steps, its second after them; the card
+    # of an agent that leads a team, before its members' steps, and one for what it brings in after.
     begins = {}
-    for r in reversed(routes):
+    for r in reversed([r for r in routes if not r["lead"]]):
         at = min((ordered.index(k) for k in r["nodes"] if k in ordered), default=None)
         if at is not None and (r["node"] not in begins or at <= begins[r["node"]]):
             begins[r["node"]] = at
+    # Draws the card where the team of each agent ends with the step just drawn, innermost first.
+    def brought_in(at: int) -> None:
+        for boss in dict.fromkeys(r["node"] for r in reversed(routes) if r["lead"]):
+            mine = {k for r in routes if r["node"] == boss for k in r["nodes"]}
+            if at != max(i for i, k in enumerate(ordered) if k in mine):
+                continue
+            nodes.append(_card(id=f"wf:{boss}:team", kind="agent", label=tr("The team's work brought in"),
+                               line=tr("What its leader takes"),
+                               state="completed" if states.get(boss) == "completed" else "planned",
+                               order=order * 100 + 99,
+                               row=row(f"wf:row:{boss}:team", tr("Team"), home.get(boss, ""))))
+
     for at, nid in enumerate(ordered):
-        for fork in [r["node"] for r in routes if begins.get(r["node"]) == at]:
+        if at:
+            brought_in(at - 1)
+        for fork in [r["node"] for r in routes if not r["lead"] and begins.get(r["node"]) == at]:
             if fork in ends:
                 continue
             n = len(byid[fork]["routes"])
@@ -328,6 +344,12 @@ def of_workflow(wf: dict, states: dict | None = None, route_states: dict | None 
                 # stop are a list in the side panel (graph.js), not one run-on line.
                 line, extra["stops"] = tr("Is this what you asked for?"), stops
         cid = "wf:" + nid
+        if n.get("team"):
+            from harness.ui import host_runs
+
+            line = tr("{agent} leads a team of {n}", n=len(n["team"]), agent=host_runs.leader_name(n))
+            label = n.get("title") or label
+            rlabel = tr("Team leader")
         from harness.record import library_inputs
 
         nodes.append(_card(id=cid, kind=card_kind, label=label, line=line, state=state,
@@ -336,7 +358,10 @@ def of_workflow(wf: dict, states: dict | None = None, route_states: dict | None 
                            # What it takes from the person's Library (its Takes).
                            **({"takes": library_inputs.takes_words(n["library"])}
                               if n.get("library") else {}), **extra))
-        ends.setdefault(nid, {"firsts": [cid], "lasts": [cid]})
+        ends.setdefault(nid, {"firsts": [cid],
+                              "lasts": [f"wf:{nid}:team" if n.get("team") else cid]})
+    if ordered:
+        brought_in(len(ordered) - 1)
     nodes.append(_card(id="wf:out", kind="io", label=tr("Deliverables"),
                        line=tr("Checked, for your decision"),
                        row=row("wf:row:out", tr("Deliverables")), order=(order + 1) * 100))
@@ -347,15 +372,17 @@ def of_workflow(wf: dict, states: dict | None = None, route_states: dict | None 
     # (A move to a routes node goes to where its routes start.)
     rank = {nid: begins.get(nid, i) - 0.5 if nid in begins else i for i, nid in enumerate(ordered)}
     for r in routes:
-        start = next(x["start"] for x in byid[r["node"]]["routes"] if x["id"] == r["route"])
+        start = next(x["start"] for x in byid[r["node"]]["team" if r["lead"] else "routes"]
+                     if x["id"] == r["route"])
         for b in (ends.get(start) or {}).get("firsts", []):
-            edge(f"wf:{r['node']}:split", b)
+            edge(f"wf:{r['node']}" if r["lead"] else f"wf:{r['node']}:split", b)
     for e in wf.get("edges") or []:
         a, b = ends.get(e.get("from")), e.get("to")
         if a is None:
             continue
         if b == "join":
-            into = next((r["node"] for r in reversed(routes) if e["from"] in r["nodes"]), "")
+            into = next((r["node"] + (":team" if r["lead"] else "") for r in reversed(routes)
+                         if e["from"] in r["nodes"]), "")
             for x in a["lasts"] if into else ():
                 edge(x, "wf:" + into)
             continue
@@ -377,6 +404,7 @@ def of_workflow(wf: dict, states: dict | None = None, route_states: dict | None 
     body = {"rows": rows, "loops": loops, "nodes": nodes, "edges": edges, "groups": groups,
             **({"routes": [
                 {"id": r["id"], "label": r["label"], "depth": r["depth"], "node": r["node"],
+                 "lead": r["lead"],
                  "machine": _machine_label(r["machine"]),
                  "state": (route_states or {}).get((r["node"], r["route"]))
                  or _route_state(r, states),

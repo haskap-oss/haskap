@@ -5500,5 +5500,10 @@
  "this step cannot run there": "لا يمكن تشغيل هذه الخطوة هناك",
  "too little disk": "مساحة القرص قليلة جدًا",
  "too little memory": "الذاكرة قليلة جدًا",
- "{room} for steps": "{room} للخطوات"
+ "{room} for steps": "{room} للخطوات",
+ "Leads a team: it gives the steps below their work while it works itself.": "يقود فريقًا: يوزّع العمل على الخطوات أدناه بينما يعمل هو نفسه.",
+ "On the team, {member}:": "في الفريق، {member}:",
+ "on the team of {agent}": "في فريق {agent}",
+ "{agent} leads {members}": "{agent} يقود {members}",
+ "{agent} starts them when it needs them, and brings in what they made.": "يشغّلها {agent} عند الحاجة إليها، ويضم ما أنجزته."
 }

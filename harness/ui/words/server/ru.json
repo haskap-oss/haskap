@@ -3050,5 +3050,14 @@
  "This Haskap has sign-in already.": "В этом Haskap уже есть вход.",
  "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "К этому Haskap могут подключаться другие устройства, поэтому нужен вход: введите адрес почты и пароль.",
  "{route} waits for room on {machine}: other steps are using it.": "Ветка «{route}» ждёт места на {machine}: его занимают другие шаги.",
- "Choose a step of the plan.": "Выберите шаг плана."
+ "Choose a step of the plan.": "Выберите шаг плана.",
+ "Team": "Команда",
+ "Team leader": "Руководитель команды",
+ "The team's work brought in": "Работа команды включена",
+ "What its leader takes": "Что берёт руководитель",
+ "{agent} leads a team of {n}": "{agent} руководит командой ({n})",
+ "{agent} started {member}: {task}.": "{agent} запускает {member}: {task}.",
+ "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "Работа {member} включена. У {agent} есть изменения в тех же местах в {files}; решает {agent}.",
+ "{member} was stopped: {detail}.": "Работа {member} остановлена: {detail}.",
+ "{name} leads a team, so it has to run on this computer itself": "{name} руководит командой, поэтому должен работать на самом этом компьютере"
 }

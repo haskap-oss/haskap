@@ -2745,5 +2745,14 @@
  "This Haskap has sign-in already.": "تسجيل الدخول موجود بالفعل في Haskap هذا.",
  "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "يمكن لأجهزة أخرى الوصول إلى Haskap هذا، لذا يحتاج إلى تسجيل دخول: أدخل عنوان بريدك الإلكتروني وكلمة مرور.",
  "{route} waits for room on {machine}: other steps are using it.": "{route} ينتظر مكانًا على {machine}: خطوات أخرى تستخدمه.",
- "Choose a step of the plan.": "اختر خطوة من الخطة."
+ "Choose a step of the plan.": "اختر خطوة من الخطة.",
+ "Team": "الفريق",
+ "Team leader": "قائد الفريق",
+ "The team's work brought in": "ضُمّ عمل الفريق",
+ "What its leader takes": "ما يأخذه قائده",
+ "{agent} leads a team of {n}": "{agent} يقود فريقًا عدد أعضائه {n}",
+ "{agent} started {member}: {task}.": "شغّل {agent} العضو {member}: {task}.",
+ "{member} was brought in. It and {agent} changed the same places in {files}, which {agent} settles.": "ضُمّ عمل {member}. غيّر هو و{agent} المواضع نفسها في {files}، ويتولى {agent} تسويتها.",
+ "{member} was stopped: {detail}.": "أُوقف {member}: {detail}.",
+ "{name} leads a team, so it has to run on this computer itself": "{name} يقود فريقًا، لذا يجب أن يعمل على هذا الكمبيوتر نفسه"
 }

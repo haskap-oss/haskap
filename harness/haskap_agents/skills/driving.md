@@ -35,6 +35,13 @@ missing, not polish: `add` the step that makes it, or `redo` the one that should
 step you may add can reach (it needs the person, an account, more than the limits allow) is named
 in `why` with `go_on`: the person decides at the end. Otherwise `go_on` only when each part is shown.
 
+## When an agent leads a team
+
+A step's agent may lead members of its own, starting each with a task while it works. You stay above
+it: you see each member as it ends, and its leader's work at the end. Look at the whole: work handed
+out twice, a member sent the wrong way, a part of the goal nobody has. A `note` reaches the leader at
+once; how it uses its team is its own.
+
 ## What to decide
 
 - `go_on`: the plan still holds. This is the usual answer. A plan that works is left alone: do not
