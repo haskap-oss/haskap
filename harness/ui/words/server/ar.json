@@ -2766,5 +2766,10 @@
  "The project's tests pass with the routes' work together.": "تنجح اختبارات المشروع مع عمل المسارات مجتمعًا.",
  "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "تفشل اختبارات المشروع منذ ضم {route}: {detail}. يعمل وكيل على إصلاح ذلك.",
  "The project's tests pass again.": "تنجح اختبارات المشروع من جديد.",
- "The project's tests still fail since {route} was brought in: {detail}.": "ما زالت اختبارات المشروع تفشل منذ ضم {route}: {detail}."
+ "The project's tests still fail since {route} was brought in: {detail}.": "ما زالت اختبارات المشروع تفشل منذ ضم {route}: {detail}.",
+ "The change brings in something Haskap could not clear. Allow it?": "يُدخل هذا التغيير شيئًا لم يتمكن Haskap من التأكد من سلامته. هل تسمح به؟",
+ "Allow it": "السماح به",
+ "For this run only.": "لهذا التشغيل فقط.",
+ "Leave it out": "استبعاده",
+ "Haskap’s checks do not pass while the change needs it.": "لا تنجح فحوص Haskap ما دام التغيير يحتاج إليه."
 }

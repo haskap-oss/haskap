@@ -2754,5 +2754,10 @@
  "The project's tests pass with the routes' work together.": "בדיקות הפרויקט עוברות עם העבודה של כל המסלולים יחד.",
  "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "בדיקות הפרויקט נכשלות מאז ש-{route} שולב: {detail}. סוכן מתקן את זה.",
  "The project's tests pass again.": "בדיקות הפרויקט שוב עוברות.",
- "The project's tests still fail since {route} was brought in: {detail}.": "בדיקות הפרויקט עדיין נכשלות מאז ש-{route} שולב: {detail}."
+ "The project's tests still fail since {route} was brought in: {detail}.": "בדיקות הפרויקט עדיין נכשלות מאז ש-{route} שולב: {detail}.",
+ "The change brings in something Haskap could not clear. Allow it?": "השינוי מכניס משהו ש-Haskap לא הצליח לאשר שהוא תקין. לאפשר אותו?",
+ "Allow it": "לאפשר",
+ "For this run only.": "להרצה הזאת בלבד.",
+ "Leave it out": "להשאיר בחוץ",
+ "Haskap’s checks do not pass while the change needs it.": "הבדיקות של Haskap לא עוברות כל עוד השינוי זקוק לו."
 }

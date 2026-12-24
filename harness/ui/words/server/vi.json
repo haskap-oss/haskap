@@ -2751,5 +2751,10 @@
  "The project's tests pass with the routes' work together.": "Các bài kiểm thử của dự án đạt khi gộp công việc của mọi nhánh.",
  "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "Các bài kiểm thử của dự án không đạt kể từ khi gộp {route}: {detail}. Một agent đang sửa.",
  "The project's tests pass again.": "Các bài kiểm thử của dự án đã đạt trở lại.",
- "The project's tests still fail since {route} was brought in: {detail}.": "Các bài kiểm thử của dự án vẫn không đạt kể từ khi gộp {route}: {detail}."
+ "The project's tests still fail since {route} was brought in: {detail}.": "Các bài kiểm thử của dự án vẫn không đạt kể từ khi gộp {route}: {detail}.",
+ "The change brings in something Haskap could not clear. Allow it?": "Thay đổi này đưa vào thứ mà Haskap không thể xác nhận là ổn. Cho phép không?",
+ "Allow it": "Cho phép",
+ "For this run only.": "Chỉ cho lần chạy này.",
+ "Leave it out": "Bỏ ra",
+ "Haskap’s checks do not pass while the change needs it.": "Các kiểm tra của Haskap không đạt chừng nào thay đổi còn cần đến nó."
 }

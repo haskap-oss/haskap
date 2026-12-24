@@ -91,10 +91,11 @@ See [Security](security.md).
 - Haskap runs on your computer. Conversations, runs, memory and settings stay in its data folder
   there.
 - Requests go only to the model providers you connect, and to the services an approved step uses,
-  such as GitHub. When a change adds or updates a package, Haskap also looks that package up: its
+  such as GitHub. When a change adds or updates a package, Haskap also checks that package: its
   name goes to its public registry (PyPI, npm, crates.io, the Go module proxy, RubyGems or Maven
-  Central), and its name and version to [OSV](https://osv.dev), the open vulnerability database,
-  once the registry has shown the name is public. Nothing else of the project is sent.
+  Central). Once the registry has shown it is public, OSV-Scanner sends its name and version to
+  [OSV](https://osv.dev), the open vulnerability database, and GuardDog downloads it to look for
+  malware. Nothing else of the project is sent.
 - Provider keys and sign-ins are stored privately in Haskap's data folder. Keys are held by Haskap's
   model proxy and are never given to an agent or a catalog entry.
 - Haskap itself sends no analytics or telemetry.

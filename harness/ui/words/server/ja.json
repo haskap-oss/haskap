@@ -2751,5 +2751,10 @@
  "The project's tests pass with the routes' work together.": "すべてのルートの作業を合わせた状態で、プロジェクトのテストに合格しました。",
  "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "{route} を取り込んでから、プロジェクトのテストが失敗しています: {detail}。エージェントが直します。",
  "The project's tests pass again.": "プロジェクトのテストに再び合格しました。",
- "The project's tests still fail since {route} was brought in: {detail}.": "{route} を取り込んでから、プロジェクトのテストがまだ失敗しています: {detail}。"
+ "The project's tests still fail since {route} was brought in: {detail}.": "{route} を取り込んでから、プロジェクトのテストがまだ失敗しています: {detail}。",
+ "The change brings in something Haskap could not clear. Allow it?": "この変更には、Haskap が問題なしと確認できなかったものが含まれています。許可しますか？",
+ "Allow it": "許可する",
+ "For this run only.": "この実行に限ります。",
+ "Leave it out": "含めない",
+ "Haskap’s checks do not pass while the change needs it.": "変更がこれを必要とする限り、Haskap のチェックは通りません。"
 }

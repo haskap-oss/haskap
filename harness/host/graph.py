@@ -1076,6 +1076,26 @@ def _review(run: HostRun, journal, check, visit: int, results: dict, model: str,
     return doc, why
 
 
+# Runs catalog entry ``entry``'s scan for check node ``check``, on this computer, in a folder of its own
+# holding ``files`` ({name: text}).
+# Returns: (its result, the folder of its outputs).
+def _scan(run: HostRun, journal, check, visit: int, results: dict, entry: str, task: str,
+          files: dict[str, str]) -> tuple[dict, Path]:
+    node = hw.EntryNode(type="entry", id=f"{check.id}-{entry}", entry=entry, entry_point="scan", task=task,
+                        workspace="own", machine="local")
+    folder = run.host_dir / "nodes" / f"{node.id}-{visit}"
+    (folder / "workspace").mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        (folder / "workspace" / name).write_text(text, encoding="utf-8")
+    return _run_entry(run, journal, node, visit, results), folder / "outputs"
+
+
+# Returns: Whether a step of the workflow works again when node ``nid``'s visit ``visit`` fails.
+def _goes_back(wf: hw.HostWorkflow, nid: str, visit: int) -> bool:
+    to, _key = choose(wf, nid, "failed", {f"{nid}#{k}": visit - 1 for k in range(len(wf.edges_from(nid)))})
+    return any(n.id == to and n.type not in ("end", "person") for n in wf.nodes)
+
+
 # A check node: Haskap's general checks of what the nodes it names produced, the same for
 # every entry. Each output still exists, is unchanged since it was recorded and is what its
 # kind says (harness.entries.kinds.check_file); a code change gets Haskap's candidate
@@ -1143,7 +1163,9 @@ def _check(run: HostRun, journal, node, visit: int, results: dict) -> dict:
             done = checks.run_checks(
                 run, node, visit, results,
                 lambda model, role, task, cand: _review(run, journal, node, visit, results,
-                                                        model, role, task, cand))
+                                                        model, role, task, cand),
+                lambda entry, task, files: _scan(run, journal, node, visit, results, entry, task, files),
+                fixed_first=_goes_back(run.workflow, node.id, visit))
             problems += done["problems"] or ([] if done["passed"] else
                                              ["Haskap's checks of the change did not pass"])
     review: dict = {}

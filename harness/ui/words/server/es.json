@@ -2754,5 +2754,10 @@
  "The project's tests pass with the routes' work together.": "Las pruebas del proyecto pasan con el trabajo de todas las rutas junto.",
  "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "Las pruebas del proyecto fallan desde que se incorporó {route}: {detail}. Un agente lo está arreglando.",
  "The project's tests pass again.": "Las pruebas del proyecto vuelven a pasar.",
- "The project's tests still fail since {route} was brought in: {detail}.": "Las pruebas del proyecto siguen fallando desde que se incorporó {route}: {detail}."
+ "The project's tests still fail since {route} was brought in: {detail}.": "Las pruebas del proyecto siguen fallando desde que se incorporó {route}: {detail}.",
+ "The change brings in something Haskap could not clear. Allow it?": "El cambio trae algo que Haskap no pudo dar por bueno. ¿Permitirlo?",
+ "Allow it": "Permitirlo",
+ "For this run only.": "Solo en esta ejecución.",
+ "Leave it out": "Dejarlo fuera",
+ "Haskap’s checks do not pass while the change needs it.": "Las comprobaciones de Haskap no pasan mientras el cambio lo necesite."
 }

@@ -142,7 +142,7 @@ def test_a_failed_check_fails_the_check_with_why(tmp_path, monkeypatch, change, 
      "incomplete")])
 def test_a_package_a_change_adds_is_looked_up(tmp_path, monkeypatch, answer, passes, value):
     asked = []
-    monkeypatch.setattr(packages, "assess", lambda changes, read: (
+    monkeypatch.setattr(packages, "assess", lambda changes, read, **_: (
         asked.append(([c.name for c in changes], read("requirements.txt"))), answer)[1])
     w = World(tmp_path, monkeypatch, git=True)
     w.script = {"claude-code": lambda _n: act(workspace={"app.py": FIXED, "requirements.txt": "flask\n"})}

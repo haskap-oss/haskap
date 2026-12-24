@@ -2751,5 +2751,10 @@
  "The project's tests pass with the routes' work together.": "Tes proyek lulus dengan pekerjaan semua rute digabungkan.",
  "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "Tes proyek gagal sejak {route} digabungkan: {detail}. Sebuah agen memperbaikinya.",
  "The project's tests pass again.": "Tes proyek lulus lagi.",
- "The project's tests still fail since {route} was brought in: {detail}.": "Tes proyek masih gagal sejak {route} digabungkan: {detail}."
+ "The project's tests still fail since {route} was brought in: {detail}.": "Tes proyek masih gagal sejak {route} digabungkan: {detail}.",
+ "The change brings in something Haskap could not clear. Allow it?": "Perubahan ini membawa sesuatu yang tidak dapat dipastikan aman oleh Haskap. Izinkan?",
+ "Allow it": "Izinkan",
+ "For this run only.": "Hanya untuk proses ini.",
+ "Leave it out": "Jangan sertakan",
+ "Haskap’s checks do not pass while the change needs it.": "Pemeriksaan Haskap tidak lulus selama perubahan membutuhkannya."
 }

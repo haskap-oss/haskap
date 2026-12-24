@@ -2754,5 +2754,10 @@
  "The project's tests pass with the routes' work together.": "सभी रास्तों का काम साथ होने पर प्रोजेक्ट के टेस्ट पास होते हैं।",
  "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "{route} को शामिल करने के बाद से प्रोजेक्ट के टेस्ट फ़ेल हो रहे हैं: {detail}। एक एजेंट इसे ठीक कर रहा है।",
  "The project's tests pass again.": "प्रोजेक्ट के टेस्ट फिर से पास हो रहे हैं।",
- "The project's tests still fail since {route} was brought in: {detail}.": "{route} को शामिल करने के बाद से प्रोजेक्ट के टेस्ट अब भी फ़ेल हो रहे हैं: {detail}।"
+ "The project's tests still fail since {route} was brought in: {detail}.": "{route} को शामिल करने के बाद से प्रोजेक्ट के टेस्ट अब भी फ़ेल हो रहे हैं: {detail}।",
+ "The change brings in something Haskap could not clear. Allow it?": "यह बदलाव कुछ ऐसा ला रहा है जिसे Haskap सही नहीं ठहरा सका। अनुमति दें?",
+ "Allow it": "अनुमति दें",
+ "For this run only.": "केवल इस रन के लिए।",
+ "Leave it out": "इसे छोड़ दें",
+ "Haskap’s checks do not pass while the change needs it.": "जब तक बदलाव को इसकी ज़रूरत है, Haskap की जाँचें पास नहीं होंगी।"
 }

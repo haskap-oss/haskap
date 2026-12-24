@@ -440,20 +440,28 @@ no code ends with **Look at what it made**.
 
 ### Packages a change adds
 
-When a change adds or updates a package in one of its dependency files, Haskap looks that package
-up before you are asked to approve the change. No model is asked.
+When a change adds or updates a package in one of its dependency files, Haskap checks that package
+before you are asked to approve the change. It asks the package's public registry which release would
+be installed, then runs two catalog entries on that release:
+[OSV-Scanner](entries.md) for known vulnerabilities and [GuardDog](entries.md) for malware. One
+that is not installed yet is installed first. No model is asked.
 
 | What it finds | The change |
 | --- | --- |
 | The public registry has it, and no known problem | passes, with what was looked up |
 | The registry has no such package or release, or withdrew it | fails: the name may be made up |
-| Known malware, or a known vulnerability above low or not rated | fails, naming the release that fixes it where there is one |
+| Known malware, a package GuardDog rates high risk, or a known vulnerability above low or not rated | fails, naming the release that fixes it where there is one |
 | The package first appeared less than 14 days ago | fails: too new for others to have looked at it |
-| It comes from Git, a web address or a registry of your own, or a registry did not answer | is held: Haskap could not tell |
+| It comes from Git, a web address or a registry of your own, or a registry or scanner did not finish | is held: Haskap could not tell |
 
-It covers Python, JavaScript, Rust, Go, Ruby and Gradle projects, with PyPI, npm, crates.io, the
-Go module proxy, RubyGems, Maven Central and [OSV](https://osv.dev). It looks at the packages the
-change names, not at the ones those bring with them. A `pom.xml` is held.
+**You decide about what is held.** The run stops and asks you: **Allow it** lets that package through
+for this run, and **Leave it out** fails the check. When a step of the workflow can fix a package that
+failed, it does that first, and you are asked only if that did not help. Known malware cannot be
+allowed.
+
+It covers Python, JavaScript, Rust, Go, Ruby and Gradle projects. It looks at the packages the change
+names, not at the ones those bring with them. A `pom.xml` is held. GuardDog does not read Maven
+packages and does not run on every computer; the check says so when it was left out.
 
 ## Publishing
 

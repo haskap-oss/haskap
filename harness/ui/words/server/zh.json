@@ -2751,5 +2751,10 @@
  "The project's tests pass with the routes' work together.": "所有路线的工作合在一起后，项目的测试通过了。",
  "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "自从并入 {route} 后，项目的测试未通过：{detail}。智能体正在修正。",
  "The project's tests pass again.": "项目的测试再次通过。",
- "The project's tests still fail since {route} was brought in: {detail}.": "自从并入 {route} 后，项目的测试仍未通过：{detail}。"
+ "The project's tests still fail since {route} was brought in: {detail}.": "自从并入 {route} 后，项目的测试仍未通过：{detail}。",
+ "The change brings in something Haskap could not clear. Allow it?": "此更改引入了 Haskap 无法确认没有问题的内容。要允许吗？",
+ "Allow it": "允许",
+ "For this run only.": "仅限本次运行。",
+ "Leave it out": "不要加入",
+ "Haskap’s checks do not pass while the change needs it.": "只要更改还需要它，Haskap 的检查就不会通过。"
 }

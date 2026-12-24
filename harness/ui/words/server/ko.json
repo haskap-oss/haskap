@@ -2751,5 +2751,10 @@
  "The project's tests pass with the routes' work together.": "모든 경로의 작업을 합친 상태에서 프로젝트 테스트를 통과합니다.",
  "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "{route} 경로를 합친 뒤로 프로젝트 테스트가 실패합니다: {detail}. 에이전트가 바로잡습니다.",
  "The project's tests pass again.": "프로젝트 테스트를 다시 통과합니다.",
- "The project's tests still fail since {route} was brought in: {detail}.": "{route} 경로를 합친 뒤로 프로젝트 테스트가 여전히 실패합니다: {detail}."
+ "The project's tests still fail since {route} was brought in: {detail}.": "{route} 경로를 합친 뒤로 프로젝트 테스트가 여전히 실패합니다: {detail}.",
+ "The change brings in something Haskap could not clear. Allow it?": "이 변경에는 Haskap이 문제없다고 확인하지 못한 것이 들어 있습니다. 허용할까요?",
+ "Allow it": "허용",
+ "For this run only.": "이번 실행에만 적용됩니다.",
+ "Leave it out": "제외",
+ "Haskap’s checks do not pass while the change needs it.": "변경에 이것이 필요한 동안에는 Haskap의 검사가 통과되지 않습니다."
 }

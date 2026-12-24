@@ -1,9 +1,10 @@
 # tests/review_gate/test_packages.py
 # Purpose: Checks the dependency check (harness.checks.packages): what a change's packages are looked up
 #   as, what refuses one, what cannot be told and what passes, for each registry; that a package from
-#   another place is never taken for the public one of its name; and which release a version rule allows
-#   (harness.checks.version_ranges).
-# Used by: pytest (scripts/run_tests.py collects it). Offline: a stand-in answers for the registries and OSV.
+#   another place is never taken for the public one of its name; what the person may allow; and which
+#   release a version rule allows (harness.checks.version_ranges).
+# Used by: pytest (scripts/run_tests.py collects it). Offline: a stand-in answers for the registries and
+#   the scanners (tests/host/test_host_packages.py checks how those are run and read).
 
 from __future__ import annotations
 
@@ -18,20 +19,26 @@ NOW = datetime(2026, 12, 24, tzinfo=UTC).timestamp()
 OLD, NEW = "2020-01-01T00:00:00+00:00", "2026-12-20T00:00:00+00:00"
 
 
-# Stands in for the registries and OSV: ``pages`` {address: answer (data, text, or an Unreachable)} and
-# ``vulns`` {(name, version): [advisory]}; keeps what it was asked in ``asked``.
+# Stands in for the registries and the scanners: ``pages`` {address: answer (data, text, or an
+# Unreachable)}, ``vulns`` {(name, version): [advisory]} and ``scanned``, what else the scanners say; keeps
+# what a registry was asked in ``asked`` and what was scanned in ``seen``.
 class Web:
     def __init__(self, pages=None, vulns=None):
-        self.pages, self.vulns, self.asked = pages or {}, vulns or {}, []
+        self.pages, self.vulns, self.asked, self.seen = pages or {}, vulns or {}, [], []
+        self.more = lambda releases, out: None
 
-    def __call__(self, url, body=None, *, accept="*/*"):
-        self.asked.append(url if body is None else (body["package"]["name"], body["version"]))
-        if url == packages.OSV:
-            return json.dumps({"vulns": self.vulns.get(self.asked[-1], [])}).encode()
+    def __call__(self, url, *, accept="*/*"):
+        self.asked.append(url)
         got = self.pages.get(url)
         if isinstance(got, Exception):
             raise got
         return None if got is None else (got if isinstance(got, str) else json.dumps(got)).encode()
+
+    def scan(self, releases):
+        self.seen += [(r.name, r.version) for r in releases]
+        out = packages.Scanned(advisories={r: self.vulns.get((r.name, r.version), []) for r in releases})
+        self.more(releases, out)
+        return out
 
 
 # Returns: PyPI's page of a package with ``versions``, first uploaded ``at``; those in ``yanked`` withdrawn.
@@ -43,8 +50,9 @@ FLASK = "https://pypi.org/pypi/flask/json"
 
 
 # Returns: The answer for packages [(manifest, name, rule)] added.
-def _assess(web, *rows, read=None):
-    return packages.assess([deps.DependencyChange(m, n, s, True) for m, n, s in rows], read, get=web, now=NOW)
+def _assess(web, *rows, read=None, **more):
+    return packages.assess([deps.DependencyChange(m, n, s, True) for m, n, s in rows], read, get=web,
+                           scan=web.scan, now=NOW, **more)
 
 
 # Returns: An advisory ``i`` on ``system`` with GitHub's rating ``level`` ("" for none), fixed in ``fixed``.
@@ -60,15 +68,15 @@ def test_a_known_package_with_no_vulnerability_passes_and_says_what_was_looked_u
     assert got.outcome == "approved"
     ok, words = dependency_status.gate_entry(got)
     assert ok is True and "flask 3.1.0 (PyPI)" in words
-    assert ("flask", "3.1.0") in web.asked
+    assert web.seen == [("flask", "3.1.0")]
 
 
-def test_a_name_no_registry_has_is_refused_and_never_sent_to_osv():
+def test_a_name_no_registry_has_is_refused_and_never_given_to_a_scanner():
     web = Web()
     got = _assess(web, ("requirements.txt", "flask-super-login", ""), ("package.json", "@acme/inner", "^1.0.0"))
     assert got.outcome == "refused" and dependency_status.gate_entry(got)[0] is False
     assert "PyPI has no such package" in got.findings[0] and "npm has no such package" in got.findings[1]
-    assert all(isinstance(a, str) for a in web.asked), "OSV is not told a name that is not public"
+    assert web.seen == [], "no scanner is told a name that is not public"
 
 
 def test_a_release_that_does_not_exist_or_was_withdrawn_is_refused():
@@ -99,9 +107,35 @@ def test_what_is_low_informational_or_taken_back_does_not_refuse():
 
 def test_malware_is_refused_and_so_is_a_package_that_just_appeared():
     web = Web({FLASK: _pypi("1.0", at=NEW)}, {("flask", "1.0"): [_advisory("MAL-2026-1", "")]})
-    new, bad = _assess(web, ("requirements.txt", "flask", "")).findings
-    assert "first appeared on PyPI 4 days ago" in new and "known malware (MAL-2026-1)" in bad
+    (new,) = _assess(web, ("requirements.txt", "flask", "")).findings
+    assert "first appeared on PyPI 4 days ago" in new
+    web.pages[FLASK] = _pypi("1.0")
+    (bad,) = _assess(web, ("requirements.txt", "flask", "")).findings
+    assert bad == "flask 1.0: known malware (MAL-2026-1)"
 
+
+def test_what_a_scanner_rates_high_risk_or_did_not_scan_is_held():
+    web = Web({FLASK: _pypi("1.0")})
+    web.more = lambda releases, out: out.risky.update({releases[0]: "rated high risk"})
+    assert _assess(web, ("requirements.txt", "flask", "")).findings == ("flask 1.0: rated high risk",)
+    web.more = lambda releases, out: out.unscanned.update({releases[0]: "the scanner did not finish"})
+    got = _assess(web, ("requirements.txt", "flask", ""))
+    assert got.outcome == "incomplete" and got.unknown_packages == ("flask 1.0: the scanner did not finish",)
+
+
+def test_the_person_can_allow_what_is_held_but_not_known_malware():
+    web, asked = Web({FLASK: _pypi("1.0")}, {("flask", "1.0"): [_advisory("GHSA-a", "HIGH", "1.2")]}), []
+    allow = lambda held: asked.append([h.package for h in held]) or held
+    rows = (("requirements.txt", "flask", "==1.0"), ("package.json", "ui", "git+https://me:pw@example.org/ui.git"))
+    got = _assess(web, *rows, allow=allow)
+    assert got.approved and asked == [["ui git+https://example.org/ui.git", "flask 1.0"]], "no password is shown"
+    assert sum(n.startswith("allowed by you: ") for n in got.notes) == 2
+    # Allowed in part: what is left still holds the change.
+    got = _assess(web, *rows, allow=lambda held: [h for h in held if h.refused])
+    assert got.outcome == "incomplete" and len(got.unknown_packages) == 1
+    web.vulns[("flask", "1.0")].append(_advisory("MAL-1", ""))
+    asked.clear()
+    assert _assess(web, *rows, allow=allow).outcome == "refused" and asked == []
 
 def test_a_registry_that_does_not_answer_leaves_it_undecided():
     web = Web({FLASK: packages.Unreachable("pypi.org answered 503")})
@@ -109,13 +143,14 @@ def test_a_registry_that_does_not_answer_leaves_it_undecided():
     assert got.outcome == "incomplete" and dependency_status.gate_entry(got)[0] is None
     assert "pypi.org answered 503" in got.unknown_packages[0]
     assert _assess(Web({FLASK: "<html>"}), ("requirements.txt", "flask", "")).outcome == "incomplete"
-    assert packages.assess([deps.DependencyChange("requirements.txt", "flask", "", True)]).outcome == \
-        "incomplete", "a local-only process reaches no registry"
+    assert packages.assess([deps.DependencyChange("requirements.txt", "flask", "", True)],
+                           scan=web.scan).outcome == "incomplete", "a local-only process reaches no registry"
 
 
 def test_what_is_removed_or_is_the_projects_own_is_not_looked_up():
     web = Web()
-    gone = packages.assess([deps.DependencyChange("requirements.txt", "flask", "", False)], get=web, now=NOW)
+    gone = packages.assess([deps.DependencyChange("requirements.txt", "flask", "", False)], get=web,
+                           scan=web.scan, now=NOW)
     own = _assess(web, ("rust/Cargo.toml", "core", '{"path": "../core"}'),
                   ("rust/Cargo.toml", "serde", '{"workspace": true}'), ("web/package.json", "ui", "file:../ui"))
     assert gone.approved and own.approved and web.asked == []
@@ -146,7 +181,7 @@ def test_a_package_from_another_place_is_never_taken_for_the_public_one(row):
 def test_a_project_that_takes_packages_from_elsewhere_is_said_and_nothing_is_asked(manifest, path, text):
     web = Web()
     got = _assess(web, (manifest, "flask", "1.0"), read={path: text}.get)
-    assert got.outcome == "incomplete" and web.asked == []
+    assert got.outcome == "incomplete" and web.asked == [] and got.unknown_packages[0].startswith("flask: ")
     assert path in got.unknown_packages[0] and "pw" not in got.unknown_packages[0]
 
 

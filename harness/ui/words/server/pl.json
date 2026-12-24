@@ -3131,5 +3131,10 @@
  "The project's tests pass with the routes' work together.": "Testy projektu przechodzą z połączoną pracą wszystkich ścieżek.",
  "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "Testy projektu nie przechodzą, odkąd dołączono ścieżkę „{route}”: {detail}. Agent to naprawia.",
  "The project's tests pass again.": "Testy projektu znów przechodzą.",
- "The project's tests still fail since {route} was brought in: {detail}.": "Testy projektu nadal nie przechodzą, odkąd dołączono ścieżkę „{route}”: {detail}."
+ "The project's tests still fail since {route} was brought in: {detail}.": "Testy projektu nadal nie przechodzą, odkąd dołączono ścieżkę „{route}”: {detail}.",
+ "The change brings in something Haskap could not clear. Allow it?": "Zmiana wprowadza coś, czego Haskap nie mógł uznać za bezpieczne. Zezwolić?",
+ "Allow it": "Zezwól",
+ "For this run only.": "Tylko w tym uruchomieniu.",
+ "Leave it out": "Pomiń",
+ "Haskap’s checks do not pass while the change needs it.": "Kontrole Haskap nie przejdą, dopóki zmiana tego potrzebuje."
 }

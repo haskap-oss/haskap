@@ -2751,5 +2751,10 @@
  "The project's tests pass with the routes' work together.": "Tüm kolların işi bir aradayken projenin testleri geçiyor.",
  "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "{route} eklendiğinden beri projenin testleri başarısız: {detail}. Bir ajan bunu düzeltiyor.",
  "The project's tests pass again.": "Projenin testleri yeniden geçiyor.",
- "The project's tests still fail since {route} was brought in: {detail}.": "{route} eklendiğinden beri projenin testleri hâlâ başarısız: {detail}."
+ "The project's tests still fail since {route} was brought in: {detail}.": "{route} eklendiğinden beri projenin testleri hâlâ başarısız: {detail}.",
+ "The change brings in something Haskap could not clear. Allow it?": "Değişiklik, Haskap’ın onaylayamadığı bir şey getiriyor. İzin verilsin mi?",
+ "Allow it": "İzin ver",
+ "For this run only.": "Yalnızca bu çalıştırma için.",
+ "Leave it out": "Dışarıda bırak",
+ "Haskap’s checks do not pass while the change needs it.": "Değişiklik buna ihtiyaç duyduğu sürece Haskap’ın kontrolleri geçmez."
 }
