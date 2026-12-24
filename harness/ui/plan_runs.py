@@ -237,7 +237,9 @@ def _spread_of(s: dict, run_model: str = "") -> dict:
 #   "machine_label", "needs", "needs_words", "asked" ([{"text", "said"}]: the standing requests
 #   it follows), "route"? ({"name", "with" (the routes that run at the same time)}), "spread",
 #   "model_name", "model_why", "spread_off"?, "time" (how long it should take:
-#   harness.host.step_time.expected, or null), "whole" (why a long one is not split)}], "needs_model",
+#   harness.host.step_time.expected, or null), "whole" (why a long one is not split), "places"? (on the first
+#   step of a route, and on each other step: where it can run, harness.machines.beside.choices),
+#   "placed_by" ("haskap", "you", "")}], "needs_model",
 #   "connections": [{"ref", "route", "route_name", "model", "connection_name", "works",
 #   "why"}] (works: every step that calls a model works on it), "second_connection" (whether a
 #   step's entry takes a second connection), "second_connections" (the refs offered as the
@@ -563,6 +565,25 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     for s in steps:
         s["time"] = each.get(planner._nid(s))
         s["whole"] = whole.get(s["n"], "")
+    # Where each part can run, said on its first step (harness.machines.beside), when the person has
+    # a machine besides this PC.
+    from harness.entries import support
+    from harness.haskap_agents import hosting
+    from harness.machines import beside as on_machines
+
+    raw = {s["n"]: s for s in plan}
+    first: set[int] = set()
+    for s in steps:
+        s["placed_by"] = str((raw.get(s["n"]) or {}).get("placed_by") or "")
+        part = planner.placed_with(plan, s["n"])
+        if earlier or s.get("owner") or not part or part[0]["n"] in first:
+            continue
+        first.add(part[0]["n"])
+        try:
+            s["places"] = on_machines.choices(part, support.connection_of(hosting.split(
+                str(v.get("connection") or ""))[0]))
+        except Exception:  # noqa: BLE001 - machines that cannot be read are not offered
+            s["places"] = []
     try:
         from harness.runtime import approval_settings
 
@@ -669,7 +690,7 @@ def run_keys_refusal(v: dict) -> str:
     steps = [s for s in (v or {}).get("plan") or [] if isinstance(s, dict)]
     if any(s.get("owner") for s in steps):
         return tr("Keys for runs are not given to a plan with steps a teammate's Haskap runs.")
-    if any(s.get("machine") for s in steps):
+    if any(s.get("machine") not in (None, "", "local") for s in steps):
         return tr("Keys for runs are given only to runs on this computer, and a step of this "
                   "plan runs on a machine.")
     return ""

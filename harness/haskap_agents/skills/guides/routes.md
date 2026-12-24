@@ -26,7 +26,8 @@ routes made together, and the next step with no `route` goes on from all of it.
 - Between 2 and 8 routes run beside each other. They may use the same entry, model and
   subscription. Together they stay within the run's one spending limit.
 - Each route may run on a machine of its own: give all its steps that `machine` (the guide
-  `machines`).
+  `machines`). When this PC has too little memory for every route at once, Haskap puts those that
+  do not fit on the person's other machines and tells you; the person can move them on the card.
 
 A route inside a route needs your own workflow (`propose_workflow`): a node of type `routes`,
 `{"id", "type": "routes", "routes": [{"id", "title", "start": the route's first node, "machine"}]}`.

@@ -2728,5 +2728,7 @@
  "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "请先添加登录：其他设备使用你的邮箱地址、密码和邮件验证码登录。",
  "Add sign-in first, in Settings, Access & devices.": "请先在设置的“访问与设备”中添加登录。",
  "This Haskap has sign-in already.": "这个 Haskap 已有登录。",
- "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "其他设备可以访问这个 Haskap，因此需要登录：请输入你的邮箱地址和密码。"
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "其他设备可以访问这个 Haskap，因此需要登录：请输入你的邮箱地址和密码。",
+ "{route} waits for room on {machine}: other steps are using it.": "{route} 正在等待 {machine} 上的空间：其他步骤正在使用。",
+ "Choose a step of the plan.": "请选择计划中的一个步骤。"
 }

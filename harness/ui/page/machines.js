@@ -8,6 +8,7 @@
 //   into its cloud-init, then its address) and how steps are kept apart there (Incus, set up by
 //   Haskap with Ansible and recommended, or Haskap's lighter bubblewrap sandbox without Incus;
 //   container-style rentals said to be unsupported), then what Haskap checks and the join flow.
+//   Above them, once a machine is added, the map of what runs where now (page/machine_map.js).
 //   Then the Safety checks switch and "When you approve, open a pull request" (page/run_cards.js).
 // Used by: index.html renderSettings (drawMachinesSettings); reads GET /api/machines and changes
 //   machines with POST /api/machines/... (harness.ui.machines_routes). Works at 390px wide.
@@ -391,6 +392,8 @@ async function drawMachinesSettings(page, mine){
   if (mine !== renderSeq) return;
   if (data.error) { page.append(el('div', 'problem', T('Could not load the machines: {error}', {error: data.error}))); return; }
   const redraw = () => { if (view.kind === 'settings' && view.id === 'machines') render(); };
+  // (With this PC alone there is nothing to map.)
+  if ((data.machines || []).length > 1) page.append(machineMap());
   const list = setCard(null, null, 'machines'); page.append(list);
   for (const m of data.machines || []) list.append(machineRow(m, data, redraw));
   for (const j of data.joins || []) list.append(pendingRow(j, redraw));

@@ -10,6 +10,12 @@ This PC is always listed. Each row shows the computer's CPUs, memory, GPU and fr
 **Remove** (forgets it, see [Removing a machine](#removing-a-machine)). Haskap's agents see only
 each machine's name and what it has, never its address or anything to log in with.
 
+**Map.** Once you have added a machine, a map above the list shows this PC, a line to each machine,
+whether it answers now, how much of Haskap's room there is taken, and each step at work on it, with
+the route it belongs to; choose a step to open its run. To see whether a machine answers, Haskap only
+opens a connection to its SSH port and closes it again, without logging in
+(`harness/ui/machine_map.py`). A dashed line goes to a machine that is off or does not answer.
+
 ## What Haskap runs on
 
 | Project | Pin | Licence | How Haskap uses it |
@@ -136,7 +142,8 @@ project; never `incus-admin`), asking for your password once. It then starts Has
 through `sg`, so there is no signing out. `./setup.sh --required-only` skips it.
 
 A step is placed on a machine by the run's `--machine`, a workflow node's `machine`, or a step's
-"Machine for a step" modifier. "This PC" with Incus installed here (and you in the `incus`
+"Machine for a step" modifier, or where you put it on the plan card
+([Routes](workflows.md#routes-and-how-long-it-takes)). "This PC" with Incus installed here (and you in the `incus`
 group) is a machine too.
 
 On a machine reached by SSH alone (no Incus; This PC's Linux VM is one) there is no instance. A

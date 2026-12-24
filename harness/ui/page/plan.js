@@ -89,6 +89,9 @@ const PLAN_CSS = `
 /* Steps that run beside each other, in routes: a rule down their side, each route named over its first step. */
 .plan-card ol.plan-steps li[data-route]{border-inline-start:2px solid var(--line);padding-inline-start:10px}
 .plan-card .plan-route{font-size:12.5px;color:var(--dim)} .plan-card .plan-route b{color:var(--ink)}
+.plan-card .plan-place{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:2px 0;max-width:100%}
+.plan-card .plan-place select{width:auto;min-width:0;max-width:min(100%,18rem);min-height:0;height:28px;padding:2px 8px;font-size:12.5px;border-radius:min(8px,var(--r-cap))}
+@media (pointer:coarse){.plan-card .plan-place select{height:40px}}
 .plan-card .plan-credit{color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}
 .plan-card .plan-choice{display:grid;gap:6px;margin-top:6px}.plan-card .plan-choice label{display:flex;gap:8px;align-items:baseline}
 .plan-card .plan-choice small{display:block;color:var(--dim)}
@@ -643,6 +646,32 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
   held();
 }
 
+// Returns: Where step st of plan form f runs, with its route when that runs beside others: a choice of
+// this computer and the machines added (places: harness.machines.beside.choices), one it does not fit on
+// off, with why; chosen, the step moves (POST place) and the card is drawn again (redraw).
+function hostPlanPlaces(v, f, st, places, redraw){
+  const box = el('label', 'plan-place'), sel = el('select'), said = el('span', 'plan-place-said');
+  sel.dataset.part = 'plan-step-place';
+  sel.setAttribute('aria-label', st.route ? T('Where the route {route} runs', {route: st.route.name}) : T('Where {step} runs', {step: st.title || st.name}));
+  const lacks = {offline: T('did not answer'), entry: T('this step cannot run there'), platform: T('another kind of processor'), gpu: T('not the GPU it needs'), memory: T('too little memory'), busy: T('no room now'), disk: T('too little disk')};
+  for (const p of places) {
+    const name = p.id === 'local' ? T('This PC') : p.name;
+    const o = el('option', null, p.fits ? name : name + ' (' + p.lacks.map(k => lacks[k]).join(', ') + ')'); o.title = p.why; o.value = p.id; o.disabled = !p.fits; sel.append(o);
+  }
+  sel.value = st.machine || 'local';
+  said.dataset.part = 'plan-step-place-said'; said.setAttribute('role', 'status');
+  if (st.placed_by === 'haskap') said.textContent = T('Haskap’s choice: this PC has too little memory to run every route at once.');
+  sel.onchange = async () => {
+    sel.disabled = true;
+    const r = await post('/api/agents/c/' + encodeURIComponent(v.id) + '/place', {version: f.task_version, step: st.n, machine: sel.value}).catch(e => reachError(e));
+    if (!r.error) { redraw(); return; }
+    sel.disabled = false; sel.value = st.machine || 'local';
+    said.textContent = r.error;
+  };
+  box.append(T('Runs on'), ' ', sel, said);
+  return box;
+}
+
 // Returns: seconds s of an estimate, no finer than it is known: whole minutes, and from 20 on steps of five.
 function hostPlanTime(s){ const m = Math.max(1, Math.round(s / 60)); return crDur(60 * (m < 20 ? m : 5 * Math.round(m / 5))); }
 
@@ -756,9 +785,11 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     // A standing request it follows, quietly: "· you asked on Tuesday" (page/graph.js askedWords).
     const away = st.machine && st.machine !== 'local';
     const asked = window.HaskapGraph && window.HaskapGraph.askedWords ? window.HaskapGraph.askedWords(st.asked) : '';
-    if (away || st.needs_words || asked) {
+    const places = !picture && st.places && st.places.length > 1 ? st.places : null;
+    if (away || st.needs_words || asked || places) {
       const pl = el('div', 'plan-credit'); pl.dataset.part = 'plan-step-machine';
-      if (away || asked) pl.append(away ? T('Runs on {machine}', {machine: st.machine_label || st.machine}) : T('Runs on this computer'));
+      if (places) pl.append(hostPlanPlaces(v, f, st, places, () => hostPlanRefill(v, node, {say, scope, picture})));
+      else if (away || asked) pl.append(away ? T('Runs on {machine}', {machine: st.machine_label || st.machine}) : T('Runs on this computer'));
       if (asked) { const r = el('span', 'dim', ' · ' + asked); r.dataset.part = 'plan-step-asked'; r.title = (st.asked || []).map(a => '“' + a.text + '”').join('; '); pl.append(r); }
       if (st.needs_words) pl.append((pl.childNodes.length ? ' · ' : '') + ((st.needs || {}).why
         ? T("Haskap's inference: it needs {needs} ({why}). Tell Haskap if that is wrong.", {needs: st.needs_words, why: st.needs.why})

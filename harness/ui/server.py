@@ -2802,6 +2802,12 @@ class Handler(BaseHTTPRequestHandler):
             needs = [n for n in (query.get("needs") or [""])[0].split(",") if n]
             return self._json(200, self.state.machines(needs))
 
+        if path == "/api/machines/map":
+            # Which machines answer now, and what runs on each (harness.ui.machine_map).
+            from harness.ui import machine_map
+
+            return self._json(200, machine_map.answer(self.state))
+
         if path == "/api/planner":
             # "catalog": the connection a new conversation's Haskap runs on
             # (harness.ui.plan_runs.catalog_connection), "" when today's planner answers.

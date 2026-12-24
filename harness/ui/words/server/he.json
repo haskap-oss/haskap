@@ -2731,5 +2731,7 @@
  "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "קודם מוסיפים התחברות: מכשיר אחר מתחבר עם כתובת האימייל שלך, הסיסמה שלך וקוד שנשלח באימייל.",
  "Add sign-in first, in Settings, Access & devices.": "קודם מוסיפים התחברות, בהגדרות, גישה ומכשירים.",
  "This Haskap has sign-in already.": "ל-Haskap הזה כבר יש התחברות.",
- "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "מכשירים אחרים יכולים להגיע ל-Haskap הזה, ולכן הוא צריך התחברות: הזינו את כתובת האימייל שלכם וסיסמה."
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "מכשירים אחרים יכולים להגיע ל-Haskap הזה, ולכן הוא צריך התחברות: הזינו את כתובת האימייל שלכם וסיסמה.",
+ "{route} waits for room on {machine}: other steps are using it.": "{route} ממתין למקום על {machine}: שלבים אחרים משתמשים בו.",
+ "Choose a step of the plan.": "בחר שלב מהתוכנית."
 }

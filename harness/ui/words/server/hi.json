@@ -2731,5 +2731,7 @@
  "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "पहले साइन-इन जोड़ें: दूसरा डिवाइस आपके ईमेल पते, आपके पासवर्ड और ईमेल किए गए कोड से साइन इन करता है।",
  "Add sign-in first, in Settings, Access & devices.": "पहले सेटिंग्स, ऐक्सेस और डिवाइस में साइन-इन जोड़ें।",
  "This Haskap has sign-in already.": "इस Haskap में साइन-इन पहले से है।",
- "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "दूसरे डिवाइस इस Haskap तक पहुँच सकते हैं, इसलिए इसे साइन-इन चाहिए: अपना ईमेल पता और एक पासवर्ड दर्ज करें।"
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "दूसरे डिवाइस इस Haskap तक पहुँच सकते हैं, इसलिए इसे साइन-इन चाहिए: अपना ईमेल पता और एक पासवर्ड दर्ज करें।",
+ "{route} waits for room on {machine}: other steps are using it.": "{route} को {machine} पर जगह का इंतज़ार है: दूसरे चरण उसे इस्तेमाल कर रहे हैं।",
+ "Choose a step of the plan.": "योजना का कोई चरण चुनें।"
 }

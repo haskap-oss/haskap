@@ -104,7 +104,7 @@ def _machine_label(machine: str) -> str:
     from harness.machines import registry
 
     try:
-        return registry.get(machine).label or machine
+        return str(registry.get(machine).get("label") or machine)
     except registry.MachineError:
         return machine
 

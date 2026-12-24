@@ -70,6 +70,9 @@
 # POST /api/agents/c/<id>/approve-more                           the larger request budget,
 #                                           then the stopped turn retried (202)
 # POST /api/agents/c/<id>/stop              stop the running turn (202; 409 when none runs)
+# POST /api/agents/c/<id>/place {version, step, machine}         run a step of the plan, with its
+#                                                                 route, on a machine ("local":
+#                                                                 this PC)
 # POST /api/agents/c/<id>/save-agent {version}                   save the agent Haskap proposed
 #                                           as one of the person's (200 view)
 # POST /api/agents/c/<id>/retry-guest {card}                     ask a guest again whose card
@@ -944,7 +947,7 @@ def post(handler, path: str, body: dict) -> bool:
                             "follows_default": spread.follows_default(m.group(1))})
         return True
     m = re.match(r"^/api/agents/c/([^/]+)/(say|answer|invite|dismiss|retry|approve-more|stop|"
-                 r"retry-guest|save-agent|survey|survey-reject|library-remove|allow|agent-answer|"
+                 r"retry-guest|save-agent|place|survey|survey-reject|library-remove|allow|agent-answer|"
                  r"new-chat)$", path)
     if not m:
         return False
@@ -1153,6 +1156,18 @@ def post(handler, path: str, body: dict) -> bool:
         else:
             _background(lambda: groupchat.reject_survey(cid), cid=cid)
         handler._json(202, {"accepted": True})
+        return True
+    if action == "place":
+        # A step of the plan, with its route, moved to another machine: {"version", "step",
+        # "machine" (its id, or "local")}.
+        n, version = body.get("step"), body.get("version")
+        if not all(isinstance(x, int) and not isinstance(x, bool) for x in (n, version)):
+            handler._json(400, {"error": tr("Choose a step of the plan.")})
+            return True
+        try:
+            handler._json(200, planner.move_step(cid, version, n, text("machine") or "local"))
+        except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+            handler._json(*_error(exc))
         return True
     if action == "save-agent":
         version = body.get("version")

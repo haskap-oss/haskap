@@ -544,7 +544,8 @@ class HostStep(AuditEvent):
 
 class HostRoute(AuditEvent):
     """What happened to route ``route`` of routes node ``node`` (its ``visit``), which runs at
-    the same time as the node's others: it started on ``machine`` ("" for this computer), ended
+    the same time as the node's others: it started on ``machine`` ("" for this computer), waits
+    there for the room the other steps on it take (waiting), ended
     completed or failed (``detail``: why), or was brought into the run's working copy (merged:
     the ``files`` it changed; conflict: the ``conflicts`` it and another route both changed)."""
 
@@ -553,7 +554,7 @@ class HostRoute(AuditEvent):
     visit: int
     route: str
     title: str = ""
-    status: Literal["started", "completed", "failed", "merged", "conflict"]
+    status: Literal["started", "waiting", "completed", "failed", "merged", "conflict"]
     machine: str = ""
     detail: str = ""
     files: list[str] = Field(default_factory=list)

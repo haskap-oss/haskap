@@ -279,6 +279,13 @@ same entry (or six of any); hold the pointer on a time to see which. A step Hask
 says what that entry usually takes, from your runs or from Haskap's tests of it
 (`harness/host/step_time.py`).
 
+**Each route can have a machine of its own.** Once you have [added a machine](machines.md), the first
+step of each route, and every other step, says where it runs, and you can choose another machine
+there; one it does not fit on says why. When this PC has too little memory for every route at once,
+Haskap puts the routes that do not fit on the machine with the most room and says so. A place you
+chose is kept when the plan changes. Steps that share a machine without room for all of them take
+turns (`harness/machines/beside.py`).
+
 **A long step is split.** When a step should take 30 minutes or more, Haskap splits it into routes
 before it shows you the plan. One that cannot be split says why on its line. A step of a workflow
 you saved is left as you made it.

@@ -54,6 +54,46 @@ def world(tmp_path, monkeypatch):
     return World(tmp_path, monkeypatch)
 
 
+# Two routes on one machine that has room for one step: the second waits its turn, which is said, and
+# both are done.
+def test_routes_on_a_full_machine_take_turns(world, monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.machines import beside, fit
+    from harness.ui import host_runs
+
+    monkeypatch.setattr(fit, "at_start", lambda *a, **kw: "")
+    for eid in ("left", "right"):       # (a stand-in entry says no memory of its own)
+        monkeypatch.setattr(CATALOG[eid].manifest, "compute", SimpleNamespace(memory_mb=1024), raising=False)
+    monkeypatch.setattr(beside, "fit", SimpleNamespace(machine_of=lambda key: {
+        "id": key, "kind": "incus", "facts": {"share": {"instances": 1}, "used": {"instances": 0}}}))
+    now, most, lock = [0], [0], threading.Lock()
+
+    def one(name):
+        def run(n):
+            with lock:
+                now[0] += 1
+                most[0] = max(most[0], now[0])
+            threading.Event().wait(0.1)
+            with lock:
+                now[0] -= 1
+            return act(workspace={name: "made\n"})
+        return run
+
+    world.script = {"left": one("api.py"), "right": one("page.py")}
+    wf = _wf(machine="lab")
+    wf["nodes"][1]["routes"][0]["machine"] = "lab"
+    status = world.host(wf).start()
+    assert status["outcome"] == "completed", status
+    assert most[0] == 1
+    said = _routes_events(world)
+    assert sum(how == "waiting" for _r, how in said) == 1, said
+    assert host_runs.event_words({"event": "host_route", "route": "a", "title": "API", "status": "waiting",
+                                  "machine": "lab"}) == "API waits for room on lab: other steps are using it."
+    assert host_runs._route_states([{"event": "host_route", "node": "n", "route": "a", "status": "waiting"}],
+                                   True) == {("n", "a"): "working"}
+
+
 def _routes_events(w) -> list[tuple[str, str]]:
     return [(e.route, e.status) for e in w.events() if isinstance(e, events.HostRoute)]
 

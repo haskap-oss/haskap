@@ -3048,5 +3048,7 @@
  "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "Сначала добавьте вход: другое устройство входит с вашим адресом почты, паролем и кодом из письма.",
  "Add sign-in first, in Settings, Access & devices.": "Сначала добавьте вход: «Настройки», «Доступ и устройства».",
  "This Haskap has sign-in already.": "В этом Haskap уже есть вход.",
- "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "К этому Haskap могут подключаться другие устройства, поэтому нужен вход: введите адрес почты и пароль."
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "К этому Haskap могут подключаться другие устройства, поэтому нужен вход: введите адрес почты и пароль.",
+ "{route} waits for room on {machine}: other steps are using it.": "Ветка «{route}» ждёт места на {machine}: его занимают другие шаги.",
+ "Choose a step of the plan.": "Выберите шаг плана."
 }

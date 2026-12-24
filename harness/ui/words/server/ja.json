@@ -2728,5 +2728,7 @@
  "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "先にサインインを追加してください。別のデバイスは、メールアドレス、パスワード、メールで届くコードでサインインします。",
  "Add sign-in first, in Settings, Access & devices.": "先に設定の「アクセスとデバイス」でサインインを追加してください。",
  "This Haskap has sign-in already.": "この Haskap にはすでにサインインがあります。",
- "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "ほかのデバイスからこの Haskap に接続できるため、サインインが必要です。メールアドレスとパスワードを入力してください。"
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "ほかのデバイスからこの Haskap に接続できるため、サインインが必要です。メールアドレスとパスワードを入力してください。",
+ "{route} waits for room on {machine}: other steps are using it.": "{route} は {machine} の空きを待っています。ほかのステップが使用中です。",
+ "Choose a step of the plan.": "計画のステップを選んでください。"
 }

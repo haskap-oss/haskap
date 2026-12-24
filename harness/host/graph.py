@@ -162,6 +162,9 @@ class HostRun:
     # A round that may find nothing to change (the workflow before a merge: harness.ui.before_merge):
     # with no change made, its last decision is about its results, and nothing is applied.
     may_change_nothing: bool = False
+    # Told a machine's id when a step waits there for the room other steps take
+    # (harness.machines.beside.turn): the route it is in says so (harness.host.routes).
+    waits: Callable[[str], None] = lambda machine: None
 
     @property
     def host_dir(self) -> Path:
@@ -584,6 +587,8 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
             break
         wait_for_machine(node.id, why)
         where = machine_of(run, node)
+    from harness.machines import beside
+
     ledger = getattr(getattr(run.proxy, "state", None), "ledger", None)
     while ledger is not None:
         try:
@@ -616,36 +621,39 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         controls, watching = _held_while_paused(Path(run.run_dir), node.id)
         token = proxy_mod._PROXY.set(run.proxy)
         try:
-            rec = entry_step.run_in(
-                run_dir=Path(run.run_dir), folder=folder, entry=entry_id,
-                entry_point=point.id, workspace=workspace, task_text=task or m.summary,
-                route=route, model=model, config=run.config, ticket_id=run.run_id,
-                state=node.id, record=run.record, goal=run.goal or node.task[:500],
-                stage="build", controls=controls, machine=where,
-                **({"second_model": run.second_model}
-                   if run.second_model
-                   and getattr(m.models, "max_connections", 1) > 1 else {}),
-                **({"runner": runner} if runner is not None else {}),
-                **({"workspace_skills": offered} if offered else {}),
-                # Items from the person's Library, each a read-only copy under the input that
-                # takes its kind.
-                **({"inputs": given} if given else {}),
-                # Project notes from Haskap's memory (and a saved agent's own words and
-                # skills): never in the working copy.
-                **({"notes": notes} if notes else {}),
-                # A saved agent's capabilities: the turn's tools narrowed to them.
-                **({"capabilities": saved_agents.capabilities(mine)}
-                   if mine is not None else {}),
-                # Its step's modifiers: a time limit, a spending cap, a hold after its own step.
-                **({"timeout_s": int(limit)} if limit else {}),
-                **({"cap": dict(cap)} if cap else {}),
-                **({"stops": stops} if stops else {}),
-                # As a check: the scanned project's own configuration is not read.
-                **({"as_check": True} if as_check is not None else {}),
-                # The services of the keys for runs in the working copy's .env, reachable by
-                # a step that works in it (harness.runtime.run_keys).
-                **({"key_hosts": tuple(_key_hosts(run))}
-                   if run.run_keys and shared else {}))
+            # (On a machine, once the steps beside it leave it the room it needs.)
+            with beside.turn(where, m, lambda: run.waits(where)) if where \
+                    else contextlib.nullcontext():
+                rec = entry_step.run_in(
+                    run_dir=Path(run.run_dir), folder=folder, entry=entry_id,
+                    entry_point=point.id, workspace=workspace, task_text=task or m.summary,
+                    route=route, model=model, config=run.config, ticket_id=run.run_id,
+                    state=node.id, record=run.record, goal=run.goal or node.task[:500],
+                    stage="build", controls=controls, machine=where,
+                    **({"second_model": run.second_model}
+                       if run.second_model
+                       and getattr(m.models, "max_connections", 1) > 1 else {}),
+                    **({"runner": runner} if runner is not None else {}),
+                    **({"workspace_skills": offered} if offered else {}),
+                    # Items from the person's Library, each a read-only copy under the input that
+                    # takes its kind.
+                    **({"inputs": given} if given else {}),
+                    # Project notes from Haskap's memory (and a saved agent's own words and
+                    # skills): never in the working copy.
+                    **({"notes": notes} if notes else {}),
+                    # A saved agent's capabilities: the turn's tools narrowed to them.
+                    **({"capabilities": saved_agents.capabilities(mine)}
+                       if mine is not None else {}),
+                    # Its step's modifiers: a time limit, a spending cap, a hold after its own step.
+                    **({"timeout_s": int(limit)} if limit else {}),
+                    **({"cap": dict(cap)} if cap else {}),
+                    **({"stops": stops} if stops else {}),
+                    # As a check: the scanned project's own configuration is not read.
+                    **({"as_check": True} if as_check is not None else {}),
+                    # The services of the keys for runs in the working copy's .env, reachable by
+                    # a step that works in it (harness.runtime.run_keys).
+                    **({"key_hosts": tuple(_key_hosts(run))}
+                       if run.run_keys and shared else {}))
         finally:
             proxy_mod._PROXY.reset(token)
             watching.set()

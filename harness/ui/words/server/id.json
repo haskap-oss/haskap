@@ -2728,5 +2728,7 @@
  "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "Tambahkan proses masuk dahulu: perangkat lain masuk dengan alamat email Anda, sandi Anda, dan kode yang dikirim lewat email.",
  "Add sign-in first, in Settings, Access & devices.": "Tambahkan proses masuk dahulu, di Setelan, Akses & perangkat.",
  "This Haskap has sign-in already.": "Haskap ini sudah memiliki proses masuk.",
- "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Perangkat lain dapat menjangkau Haskap ini, jadi diperlukan proses masuk: masukkan alamat email Anda dan sandi."
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Perangkat lain dapat menjangkau Haskap ini, jadi diperlukan proses masuk: masukkan alamat email Anda dan sandi.",
+ "{route} waits for room on {machine}: other steps are using it.": "{route} menunggu ruang di {machine}: langkah lain sedang memakainya.",
+ "Choose a step of the plan.": "Pilih langkah dari rencana."
 }

@@ -1203,6 +1203,9 @@ def _route_words(r: dict) -> str:
         return tr("{route} started on {machine}, beside the other routes.", route=name,
                   machine=_machine_name(machine)) if machine \
             else tr("{route} started, beside the other routes.", route=name)
+    if status == "waiting":
+        return tr("{route} waits for room on {machine}: other steps are using it.", route=name,
+                  machine=_machine_name(str(r.get("machine") or "")))
     if status == "completed":
         return tr("{route} finished.", route=name)
     if status == "failed":
@@ -2515,7 +2518,7 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
 # Returns: {(routes node, route): its state on the graph} from a run's records ``rows``: what was
 #   last said of each. One under way when the run stopped is left to what its steps say.
 def _route_states(rows: list[dict], on: bool) -> dict[tuple[str, str], str]:
-    words = {"started": "working" if on else "", "completed": "completed", "merged": "completed",
+    words = {**dict.fromkeys(("started", "waiting"), "working" if on else ""), "completed": "completed", "merged": "completed",
              "conflict": "completed", "failed": "failed"}
     out = {(str(r.get("node")), str(r.get("route"))): words.get(str(r.get("status")), "")
            for r in rows if r.get("event") == "host_route"}

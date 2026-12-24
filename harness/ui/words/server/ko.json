@@ -2728,5 +2728,7 @@
  "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "먼저 로그인을 추가하세요. 다른 기기는 이메일 주소, 비밀번호, 이메일로 받은 코드로 로그인합니다.",
  "Add sign-in first, in Settings, Access & devices.": "먼저 설정의 액세스 및 기기에서 로그인을 추가하세요.",
  "This Haskap has sign-in already.": "이 Haskap에는 이미 로그인이 있습니다.",
- "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "다른 기기에서 이 Haskap에 연결할 수 있으므로 로그인이 필요합니다. 이메일 주소와 비밀번호를 입력하세요."
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "다른 기기에서 이 Haskap에 연결할 수 있으므로 로그인이 필요합니다. 이메일 주소와 비밀번호를 입력하세요.",
+ "{route} waits for room on {machine}: other steps are using it.": "{route}: {machine}에 자리가 나기를 기다립니다. 다른 단계가 사용 중입니다.",
+ "Choose a step of the plan.": "계획의 단계를 선택하세요."
 }

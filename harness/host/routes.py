@@ -10,6 +10,8 @@
 # What each route does on its own:
 #   * a route that fails or stops does not stop the others: they finish, what finished is
 #     brought together, and the node then ends failed, saying which route did not finish;
+#   * a step whose machine is full of the steps beside it waits its turn there
+#     (harness.machines.beside), and its route says so;
 #   * a pause the person asks for stops every route between its steps;
 #   * a route that needs the person (a checkpoint, a used-up allowance, a machine that is gone)
 #     waits, and the others go on as far as they can. Then the run waits, and the answer goes to
@@ -82,6 +84,8 @@ class RouteRun:
         self.run = replace(run, workspace=self.workspace if run.workspace is not None else None,
                            workflow=hw.route_workflow(run.workflow, route, max_steps),
                            machine=_machine(run, route), record=record, live=False,
+                           waits=lambda machine: _said(run, node, visit, route, "waiting",
+                                                       machine=machine),
                            thread_id=f"{node.id}-{visit}-{route.id}")
         self.graph = graph.build(self.run, graph.FileSaver(folder / route.id / graph.CHECKPOINT))
         self.config = {"configurable": {"thread_id": self.run.thread_id},
@@ -289,9 +293,9 @@ def _ask(asking: dict[str, Stand], held: _State) -> dict[str, dict]:
 
 # Records what happened to route ``route`` (harness.record.events.HostRoute).
 def _said(run, node, visit: int, route: hw.Route, what: str, **more) -> None:
-    run.record(events.HostRoute(node=node.id, visit=visit, route=route.id,
-                                title=route.title or route.id, status=what,
-                                machine=_machine(run, route), **more))
+    run.record(events.HostRoute(**{"node": node.id, "visit": visit, "route": route.id,
+                                   "title": route.title or route.id, "status": what,
+                                   "machine": _machine(run, route), **more}))
 
 
 # Merges the finished routes' changes into the run's working copy, in the plan's order.

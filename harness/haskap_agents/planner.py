@@ -390,6 +390,67 @@ def step_machines(raw, steps: list[dict]) -> list[str]:
     return problems
 
 
+# The steps of plan ``steps`` that step ``n`` is placed with: its route's, when that runs beside others,
+#   else the step alone.
+def placed_with(steps: list[dict], n: int) -> list[dict]:
+    for part in _side_by_side(steps):
+        for route in part if isinstance(part[0], list) else [part]:
+            if any(s.get("n") == n for s in route):
+                return route
+    return []
+
+
+# Puts the routes and steps of ``steps``, a plan replacing ``before``, where the person put the same
+#   ones of that (a route by its name, a step by its number and entry), when they still fit there.
+def keep_places(before: list[dict], steps: list[dict]) -> None:
+    from harness.machines import beside
+
+    mine = [s for s in before or [] if s.get("placed_by") == "you" and s.get("machine")]
+    for old in mine:
+        for s in steps:
+            same = (s.get("route") == old["route"] if old.get("route") else
+                    (s["n"], s["entry"], s.get("route")) == (old["n"], old["entry"], None))
+            if same and not s.get("machine") and not s.get("owner") and any(
+                    c["id"] == old["machine"] and c["fits"] for c in beside.choices([s])):
+                s.update(machine=old["machine"], machine_label=old.get("machine_label") or "",
+                         placed_by="you")
+
+
+# Moves step ``n`` of version ``version`` of conversation ``cid``'s plan, with its route when that runs
+#   beside others, to machine ``key`` ("local": this PC), as the person chose on the plan card. The
+#   plan keeps its version: where it runs is no part of what it does.
+# Returns: The view.  Errors: AgentError when that version is not the current one, or the step
+#   cannot run there.
+def move_step(cid: str, version: int, n: int, key: str, *, root: Path | None = None) -> dict:
+    from harness.machines import beside
+
+    conv = _load(Planner, cid, root)
+    kind = conv.connection_kind()
+    with conv.mu:
+        doc = conv.doc
+        if not doc.get("plan") or int((doc.get("task") or {}).get("version") or 0) != int(version):
+            raise AgentError("That version of the plan is no longer the current one.")
+        steps = [dict(s) for s in doc["plan"]]
+        mine = placed_with(steps, n)
+        if not mine or any(s.get("owner") for s in mine):
+            raise AgentError(f"The plan has no step {n} of yours.")
+        where = next((c for c in beside.choices(mine, kind) if c["id"] == key), None)
+        if where is None:
+            raise AgentError("That machine is no longer one of yours.")
+        if not where["fits"]:
+            raise AgentError(f"It cannot run on {where['name']}: {where['why']}.")
+        for s in mine:
+            s.update(machine=key, machine_label=where["name"], placed_by="you")
+        if doc.get("workflow_from") == "plan":
+            wf, sha, why = checked(plan_to_workflow(doc["task"], steps))
+            if wf is None:
+                raise AgentError("The plan does not make a workflow that way: " + "; ".join(why))
+            doc.update(workflow=wf, workflow_sha256=sha)
+        doc["plan"] = steps
+    conv.save()
+    return conv.view()
+
+
 # Returns: Whether ``paths`` (a plan's documentation_only) name only documentation and tests,
 #   at least one of them documentation: the rule Haskap's checks read it by
 #   (harness.checks.efficacy.documentation_task).
@@ -1029,6 +1090,14 @@ class Planner(Conversation):
             problems += long_steps(steps, str(self.doc.get("connection") or ""))
         if problems:
             return "Not recorded: " + "; ".join(problems) + ". Fix these and call again.", True
+        # Where each part runs: as the person chose for it before, else, for routes this PC has no
+        # memory for beside the others, on a machine they added (unless the whole run has one).
+        from harness.machines import beside
+
+        with self.mu:
+            keep_places(self.doc.get("plan") or [], steps)
+        moved = beside.assign(_side_by_side(steps), kind) \
+            if not use and setup.get("machine") in (None, "", "local") else []
         # The workflow that runs the plan, built and checked now, shown with the plan.
         inputs = use["values"] if use else []
         brief = {"title": title, "goal": goal, "done_when": _strings(a.get("done_when")),
@@ -1096,12 +1165,16 @@ class Planner(Conversation):
         notes = [f"step {s['n']} ({s['entry']}): {s['works_here']}" for s in steps
                  if s.get("works_here", "yes") != "yes"]
         connect = catalog_view.accounts_to_connect(steps)
-        placed = [f"step {s['n']} on {s['machine_label']}" for s in steps if s.get("machine")]
+        placed = [f"step {s['n']} on {s['machine_label']}" for s in steps
+                  if s.get("machine") not in (None, "", "local")]
         return (f"Recorded task version {version}; the person sees it now, with the workflow "
                 "that runs its steps in order." + _time_told(wf, str(self.doc.get("connection") or ""))
                 + (f" It is from their workflow {use['rec']['name']}." if use else "")
                 + (" It shows " + ", ".join(placed) + " among the plan's modifiers; nothing runs "
                    "there until the person starts the plan." if placed else "")
+                + (" Haskap put " + " and ".join(f"{m['route']} on {m['label']}" for m in moved)
+                   + ", because this PC has too little memory to run every route at once; the "
+                   "person can move them on the plan card." if moved else "")
                 + (" Your own workflow was for the earlier plan, so it is replaced: call "
                    "propose_workflow again if this plan still needs one." if had_own else "")
                 + ("".join(f" Tell the person: step {s['n']}: {s['refused_before']}"

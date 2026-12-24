@@ -30,6 +30,9 @@ class Fit:
     machine: str
     label: str
     reasons: list[str] = field(default_factory=list)
+    # What each reason is about, for the page to word briefly: "offline", "entry" (its adapter does
+    # not run it there), "platform", "gpu", "memory", "busy" (no room now) or "disk".
+    lacks: list[str] = field(default_factory=list)
     unknown: list[str] = field(default_factory=list)
     # The reasons that a higher limit for Haskap on that machine would answer: (key, MiB).
     raise_limit: dict = field(default_factory=dict)
@@ -40,6 +43,11 @@ class Fit:
 
     def __bool__(self) -> bool:
         return self.ok
+
+    # Adds the reason ``why`` it does not fit, which is about ``lacks``.
+    def no(self, lacks: str, why: str) -> None:
+        self.reasons.append(why)
+        self.lacks.append(lacks)
 
     # Returns: The fit as the planner's tools and the run's records give it.
     def as_dict(self) -> dict:
@@ -189,15 +197,15 @@ def fit(needs: dict, machine: dict) -> Fit:
     local = machine.get("kind") == "local"
     facts = machine.get("facts") if isinstance(machine.get("facts"), dict) else {}
     if not local and machine.get("state") != "ready":
-        out.reasons.append(f"{label} did not answer its last check (Settings, Machines: "
-                           "Check now)")
+        out.no("offline", f"{label} did not answer its last check (Settings, Machines: "
+                          "Check now)")
     if needs.get("exception") and not local:
-        out.reasons.append(str(needs["exception"]))
+        out.no("entry", str(needs["exception"]))
     # The platform.
     want = tuple(needs.get("platforms") or ())
     plat = str(facts.get("platform") or "")
     if want and plat and plat not in want:
-        out.reasons.append(f"needs {' or '.join(want)}; {label} is "
+        out.no("platform", f"needs {' or '.join(want)}; {label} is "
                            f"{facts.get('arch') or plat}")
     elif want and not plat:
         out.unknown.append(f"{label}'s architecture")
@@ -205,15 +213,15 @@ def fit(needs: dict, machine: dict) -> Fit:
     g = facts.get("gpu") if isinstance(facts.get("gpu"), dict) else {}
     if needs.get("gpu") == "required":
         if g and not g.get("present"):
-            out.reasons.append(f"needs a GPU; {label} has none")
+            out.no("gpu", f"needs a GPU; {label} has none")
         elif not g:
             out.unknown.append(f"whether {label} has a GPU")
         elif needs.get("gpu_memory_mb"):
             have = g.get("memory_mb")
             if have and int(have) < int(needs["gpu_memory_mb"]):
-                out.reasons.append(f"needs a GPU with at least {gb(needs['gpu_memory_mb'])} of "
-                                   f"memory; {label}'s GPU ({g.get('name') or 'GPU'}) has "
-                                   f"{gb(have)}")
+                out.no("gpu", f"needs a GPU with at least {gb(needs['gpu_memory_mb'])} of "
+                              f"memory; {label}'s GPU ({g.get('name') or 'GPU'}) has "
+                              f"{gb(have)}")
             elif not have:
                 out.unknown.append(f"how much memory {label}'s GPU has")
     # The memory of its instance (its own and the instance's overhead), against Haskap's share
@@ -228,30 +236,30 @@ def fit(needs: dict, machine: dict) -> Fit:
                                              if not bare else "")
     limit, total = share.get("memory_mb"), facts.get("memory_mb")
     if limit and inst > int(limit):
-        out.reasons.append(f"{said}; {label}'s limit for Haskap is {gb(limit)}")
+        out.no("memory", f"{said}; {label}'s limit for Haskap is {gb(limit)}")
         out.raise_limit["memory"] = inst
     elif total and inst > int(total):
-        out.reasons.append(f"{said}; {label} has {gb(total)}")
+        out.no("memory", f"{said}; {label} has {gb(total)}")
     elif limit and used.get("memory_mb") is not None \
             and inst > int(limit) - int(used["memory_mb"]):
-        out.reasons.append(f"{said}; only {gb(max(int(limit) - int(used['memory_mb']), 0))} "
-                           f"of {label}'s share for Haskap is free now (its other steps use the "
-                           "rest)")
+        out.no("busy", f"{said}; only {gb(max(int(limit) - int(used['memory_mb']), 0))} "
+                       f"of {label}'s share for Haskap is free now (its other steps use the "
+                       "rest)")
     elif not total and not limit:
         out.unknown.append(f"{label}'s memory")
     # One more instance, within the project's limit.
     most = share.get("instances")
     if most and used.get("instances") is not None and int(used["instances"]) >= int(most):
-        out.reasons.append(f"{label} already runs {most} instances, its limit for Haskap")
+        out.no("busy", f"{label} already runs {most} instances, its limit for Haskap")
     # Disk.
     if needs.get("disk_mb"):
         dlimit = share.get("disk_mb")
         free = (int(dlimit) - int(used.get("disk_mb") or 0)) if dlimit else \
             facts.get("disk_free_mb")
         if free is not None and int(needs["disk_mb"]) > int(free):
-            out.reasons.append(f"needs {gb(needs['disk_mb'])} of disk; {label} has "
-                               f"{gb(max(int(free), 0))} free"
-                               + (" in its share for Haskap" if dlimit else ""))
+            out.no("disk", f"needs {gb(needs['disk_mb'])} of disk; {label} has "
+                           f"{gb(max(int(free), 0))} free"
+                           + (" in its share for Haskap" if dlimit else ""))
             if dlimit:
                 out.raise_limit["disk"] = int(needs["disk_mb"]) + int(used.get("disk_mb") or 0)
         elif free is None:

@@ -2728,5 +2728,7 @@
  "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "Trước tiên hãy thêm đăng nhập: thiết bị khác đăng nhập bằng địa chỉ email, mật khẩu của bạn và một mã gửi qua email.",
  "Add sign-in first, in Settings, Access & devices.": "Trước tiên hãy thêm đăng nhập, trong Cài đặt, Truy cập & thiết bị.",
  "This Haskap has sign-in already.": "Haskap này đã có đăng nhập.",
- "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Các thiết bị khác có thể truy cập Haskap này nên cần có đăng nhập: hãy nhập địa chỉ email của bạn và một mật khẩu."
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Các thiết bị khác có thể truy cập Haskap này nên cần có đăng nhập: hãy nhập địa chỉ email của bạn và một mật khẩu.",
+ "{route} waits for room on {machine}: other steps are using it.": "{route} đang chờ chỗ trên {machine}: các bước khác đang dùng.",
+ "Choose a step of the plan.": "Chọn một bước của kế hoạch."
 }

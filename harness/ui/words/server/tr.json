@@ -2728,5 +2728,7 @@
  "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "Önce oturum açma ekleyin: başka bir cihaz e-posta adresiniz, parolanız ve e-postayla gönderilen bir kodla oturum açar.",
  "Add sign-in first, in Settings, Access & devices.": "Önce Ayarlar, Erişim ve cihazlar bölümünden oturum açma ekleyin.",
  "This Haskap has sign-in already.": "Bu Haskap’ta oturum açma zaten var.",
- "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Diğer cihazlar bu Haskap’a erişebiliyor, bu yüzden oturum açma gerekiyor: e-posta adresinizi ve bir parola girin."
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Diğer cihazlar bu Haskap’a erişebiliyor, bu yüzden oturum açma gerekiyor: e-posta adresinizi ve bir parola girin.",
+ "{route} waits for room on {machine}: other steps are using it.": "{route}, {machine} üzerinde yer bekliyor: başka adımlar kullanıyor.",
+ "Choose a step of the plan.": "Planın bir adımını seçin."
 }

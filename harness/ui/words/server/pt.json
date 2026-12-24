@@ -2731,5 +2731,7 @@
  "Add sign-in first: another device signs in with your email address, your password and an emailed code.": "Adicione primeiro o login: outro dispositivo entra com seu endereço de e-mail, sua senha e um código enviado por e-mail.",
  "Add sign-in first, in Settings, Access & devices.": "Adicione primeiro o login, em Configurações, Acesso e dispositivos.",
  "This Haskap has sign-in already.": "Este Haskap já tem login.",
- "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Outros dispositivos podem acessar este Haskap, então ele precisa de login: digite seu endereço de e-mail e uma senha."
+ "Other devices can reach this Haskap, so it needs sign-in: enter your email address and a password.": "Outros dispositivos podem acessar este Haskap, então ele precisa de login: digite seu endereço de e-mail e uma senha.",
+ "{route} waits for room on {machine}: other steps are using it.": "{route} aguarda espaço em {machine}: outras etapas estão usando.",
+ "Choose a step of the plan.": "Escolha uma etapa do plano."
 }
