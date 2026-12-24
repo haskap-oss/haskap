@@ -170,15 +170,19 @@ def test_on_a_mac_it_starts_the_native_codex_without_a_login_shell(tmp_path):
     assert plan.env[runner.KEY_ENV] == TOKEN
 
 
-# Returns: How the native helper starts the pre-tool hook ("<binary> "), when it is built and
-#   chosen (adapters/_shared/injail/helper_bin.py); "" when the hook runs on Python.
+# Returns: The native helper that starts Haskap's own ``script`` in a jail, when it is built and
+#   chosen (adapters/_shared/injail/helper_bin.py); "" when the script runs on Python.
+def _helper(script: str) -> str:
+    from adapters._shared.injail import helper_bin
+
+    return helper_bin.binary(Path(helper_bin.__file__).with_name(script)) or ""
+
+
+# Returns: How it starts the pre-tool hook ("<binary> "), or "".
 def _native_start() -> str:
     import shlex
 
-    from adapters._shared.injail import helper_bin
-
-    hook = Path(helper_bin.__file__).with_name("pretooluse_hook.py")
-    native = helper_bin.binary(hook)
+    native = _helper("pretooluse_hook.py")
     return shlex.quote(native) + " " if native else ""
 
 
@@ -191,7 +195,8 @@ def test_on_a_mac_its_helpers_run_on_haskaps_interpreter(tmp_path):
     # (Started by Haskap's interpreter, or by the native helper when it is built: helper_bin.)
     assert (_native_start() or f"{py} -I ") in hooks and "/usr/bin/python3" not in hooks
     # Haskap's ask tool (every run that can ask the person).
-    assert any(s.startswith("mcp_servers.") and s.endswith(f'.command="{py}"') for s in got)
+    ask = _helper("haskap_ask_mcp.py") or py
+    assert any(s.startswith("mcp_servers.") and s.endswith(f'.command="{ask}"') for s in got)
     assert not any(s.endswith('.command="/usr/bin/python3"') for s in got)
 
 
@@ -215,7 +220,8 @@ def test_on_linux_its_plan_is_unchanged(tmp_path):
         assert s not in got
     assert (_native_start() or "/usr/bin/python3 -I ") in next(
         s for s in got if s.startswith("hooks.PreToolUse="))
-    assert any(s.endswith('.command="/usr/bin/python3"') for s in got)
+    ask = _helper("haskap_ask_mcp.py") or "/usr/bin/python3"
+    assert any(s.endswith(f'.command="{ask}"') for s in got)
     for k in native_codex.TLS_ENVIRONMENT:
         assert k not in plan.env
 
