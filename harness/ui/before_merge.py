@@ -189,7 +189,10 @@ def _goal(n: int, title: str, files: list[str], again: bool) -> str:
         "they stay so: never replace, move or delete them, or port them away. What you make from "
         "them (a translation to another language, generated code) goes beside them and must behave "
         "as they do, checked against them. Change a source file only to fix a real problem your "
-        "step finds in it, and say so.")
+        "step finds in it, and say so.\n\nHaskap checks what you make before the person sees it, "
+        "and turns it down unless its tests are in test files of their own (for Rust, in the "
+        "crate's tests/ folder, not inside its source files) and it adds no dependency lockfile "
+        "(Cargo.lock, uv.lock and such): have .gitignore leave those out.")
     if files:
         more = len(files) - MAX_FILES
         said += ("\n\nThis workflow already ran on an earlier version of the pull request, and "

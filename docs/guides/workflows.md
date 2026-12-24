@@ -127,6 +127,11 @@ each project.
 * **What it makes** goes to the same pull request after the owner approves the round.
   The project's own files stay the source: a workflow that translates Python to Rust
   writes the Rust beside it. A round that finds nothing to change lets the merge go on.
+* **What it makes is checked** as any change is. Its tests go in test files of their
+  own (for Rust, the crate's `tests/` folder), and dependency lockfiles such as
+  `Cargo.lock` stay out; Haskap tells each step so. Haskap runs the project's own test
+  command. The tests of what was made are run by the step that made them. A round that
+  adds or changes a dependency does not pass, since a run has no check of new packages.
 * **The merge waits.** Haskap's **Merge**, and a standing "merge it when it's green",
   wait until the workflow finished on the newest commit. When it fails or cannot
   start, the card says why, with **Run it again** and **Skip it this time**. The merge
