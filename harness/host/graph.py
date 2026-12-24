@@ -6,7 +6,8 @@
 #   harness.entries.step.run_in, so admitted on the run's budget ledger, metered by the
 #   run's proxy on a grant, its commands checked by the run's risk checker, recorded as
 #   strict adapter_* events); a person's decision (a LangGraph interrupt, answered by a
-#   resume); Haskap's checks of what earlier nodes produced, by output kind; or an end.
+#   resume); several routes run at the same time (harness.host.routes); Haskap's checks of what
+#   earlier nodes produced, by output kind; or an end.
 #   Each node then picks its edge from its outcome and the edges' bounds.
 # Used by: harness.host.cli, tests/host.
 #
@@ -649,7 +650,8 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
             # (A model without a price is refused whatever the allowance: not a pause.)
             wait_for_allowance(node.id, str(rec.get("detail") or "the allowance is used up"))
             continue
-        later = list(getattr(ledger, "refusals", None) or ())[refused:]
+        later = ledger.refused_for(str(rec.get("call_id") or ""), refused) \
+            if ledger is not None else []
         if later and rec.get("status") != "completed":
             # Stopped by the allowance running out while it ran: run again once raised.
             wait_for_allowance(node.id, f"{entry_id} stopped when the run's allowance ran "
@@ -738,7 +740,10 @@ def _declined(run: HostRun, node, visit: int, m, entry_id: str, model: str, rec:
               calls_before: int, copy_before, workspace: Path, moved: dict | None):
     from harness.host import refusals
 
-    calls = list(getattr(getattr(run.proxy, "state", None), "calls", None) or ())[calls_before:]
+    # (Only this step's own requests: a step of another route may run beside it.)
+    calls = [c for c in list(getattr(getattr(run.proxy, "state", None), "calls", None)
+                             or ())[calls_before:]
+             if str(getattr(c, "call_id", "") or "") in ("", str(rec.get("call_id") or ""))]
     changed = copy_before is not None and snapshot(workspace) != copy_before
     found = refusals.detect(rec, calls, Path(run.run_dir), changed=changed)
     if found is None:
@@ -1308,6 +1313,14 @@ def _end(run: HostRun, journal, node, visit: int, results: dict) -> dict:
                                     "detail": node.detail or f"the workflow ended at {node.id}"}}
 
 
+# A routes node: harness.host.routes drives its routes and brings their work together; it is
+# given the run's state too, which its routes' steps go on from.
+def _routes(run: HostRun, journal, node, visit: int, results: dict, state: dict) -> dict:
+    from harness.host import routes
+
+    return routes.run_routes(run, journal, node, visit, results, state)
+
+
 ACTIONS = {"entry": _run_entry, "agent": _run_entry, "extracted": _run_entry,
            "person": _ask_person,
            "check": _check, "end": _end}
@@ -1393,7 +1406,17 @@ def _node_fn(run: HostRun, journal, node):
         halted = _checkpoint(run, node, visit)
         if halted is not None:
             return {"route": GRAPH_END, "halt": {**halted, "at": node.id}}
-        result = ACTIONS[node.type](run, journal, node, visit, results)
+        if node.type == "routes":
+            result = _routes(run, journal, node, visit, results, state)
+            # What the routes' own steps did is the run's, as if they had run here.
+            merge = result.pop("merge")
+            results.update(merge["results"])
+            visits.update(merge["visits"])
+            taken.update(merge["taken"])
+            trail += merge["trail"]
+            steps += merge["steps"]
+        else:
+            result = ACTIONS[node.type](run, journal, node, visit, results)
         halt = result.pop("halt", None)
         nxt = ""
         if halt is None:
@@ -1511,20 +1534,24 @@ class Host:
             # Its plan was changed after a step: it goes on where the change says.
             self.graph.update_state(self.config, {"route": to["to"]}, as_node=to["after"])
             snap = self.snapshot()
+        # (A question of one of several routes says which: its answer carries that back.)
+        asked = {k: v for k, v in ((snap.interrupts[0].value or {}) if snap.interrupts
+                                   else {}).items() if k == "ask"}
         if snap.interrupts and (snap.interrupts[0].value or {}).get("kind") in ("budget",
-                                                                               "machine"):
+                                                                               "machine",
+                                                                               "pause"):
             # Paused at its allowance (or before a step its machine could not take): the step
             # runs again, checked against the allowance this resume was given (raised, or not)
             # and the machine it now goes to.
             self._started(resumed=True)
-            return self._drive(Command(resume={"allowance": True}))
+            return self._drive(Command(resume={"allowance": True, **asked}))
         if snap.interrupts:
             if not isinstance(decision, dict) or decision.get("decision") not in DECISIONS:
                 node = (snap.interrupts[0].value or {}).get("node", "")
                 raise HostError(f"the run waits for a person's decision at {node}: give "
                                 f"{', '.join(DECISIONS)}")
             self._started(resumed=True)
-            return self._drive(Command(resume=decision))
+            return self._drive(Command(resume={**decision, **asked}))
         if not snap.next:
             raise HostError("this run has ended")
         self._started(resumed=True)
@@ -1578,6 +1605,15 @@ class Host:
             return self._end({"kind": "resources_exhausted",
                               "detail": "LangGraph's step limit for this workflow was reached"})
         snap = self.snapshot()
+        if snap.interrupts and (snap.interrupts[0].value or {}).get("kind") == "pause":
+            # Routes that run at the same time all stopped where the owner's pause found them.
+            node = str((snap.interrupts[0].value or {}).get("node"))
+            with contextlib.suppress(OSError):
+                (run_dir / pause_request.PAUSE_FILE).rename(
+                    run_dir / f"{pause_request.PAUSE_FILE}.taken")
+            self.run.record(events.HostPaused(node=node, reason="owner"))
+            return self._status("paused", node=node, reason="owner",
+                                detail=f"paused by the owner in {node}")
         if snap.interrupts and (snap.interrupts[0].value or {}).get("kind") in ("budget",
                                                                                "machine"):
             ask = snap.interrupts[0].value or {}

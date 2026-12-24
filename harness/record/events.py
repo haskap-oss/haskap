@@ -529,7 +529,7 @@ class HostStep(AuditEvent):
 
     EVENT = "host_step"
     node: str
-    node_type: Literal["entry", "agent", "extracted", "person", "check", "end"]
+    node_type: Literal["entry", "agent", "extracted", "routes", "person", "check", "end"]
     visit: int
     status: str
     outcome: str
@@ -540,6 +540,24 @@ class HostStep(AuditEvent):
     next: str = ""
     taken_up: bool = False
     outputs: list[dict[str, str]] = Field(default_factory=list)
+
+
+class HostRoute(AuditEvent):
+    """What happened to route ``route`` of routes node ``node`` (its ``visit``), which runs at
+    the same time as the node's others: it started on ``machine`` ("" for this computer), ended
+    completed or failed (``detail``: why), or was brought into the run's working copy (merged:
+    the ``files`` it changed; conflict: the ``conflicts`` it and another route both changed)."""
+
+    EVENT = "host_route"
+    node: str
+    visit: int
+    route: str
+    title: str = ""
+    status: Literal["started", "completed", "failed", "merged", "conflict"]
+    machine: str = ""
+    detail: str = ""
+    files: list[str] = Field(default_factory=list)
+    conflicts: list[str] = Field(default_factory=list)
 
 
 class HostExtracted(AuditEvent):
@@ -692,7 +710,7 @@ class HostStepMoved(AuditEvent):
     words: str = ""
 
 
-EVENTS.update({cls.EVENT: cls for cls in (HostStarted, HostStep, HostPaused, HostEnded, HostApplied, HostExtracted, HostSkillsOffered, HostResultCheck, HostExplained, HostModifiers, HostStepMoved)})
+EVENTS.update({cls.EVENT: cls for cls in (HostStarted, HostStep, HostPaused, HostEnded, HostApplied, HostExtracted, HostSkillsOffered, HostResultCheck, HostExplained, HostModifiers, HostStepMoved, HostRoute)})
 
 
 class HostPublished(AuditEvent):

@@ -9,7 +9,11 @@
 # The format (JSON, FORMAT):
 #   {"format": "haskap-host/1", "name": ..., "description": ..., "start": <node id>,
 #    "max_steps": <bound on node runs>,
-#    "nodes": [{"id", "type": entry|agent|extracted|person|check|end, ...}],
+#    "nodes": [{"id", "type": entry|agent|extracted|routes|person|check|end, ...}],
+#    (a routes node runs several routes at the same time and brings their work together:
+#    "routes": [{"id", "title", "start": <the route's first node>, "machine"}]. A route's nodes
+#    are nodes of this same list, so whatever reads a workflow's steps sees them all; the edges
+#    from its last nodes lead to "join")
 #    (an entry, agent or extracted node may name its "machine": a machine, or "local"; an
 #    agent node done by a person's saved agent names it: "saved_agent": {"id", "version",
 #    "name"}, the version pinned when the workflow was made; a crew's step its owner's Haskap
@@ -46,6 +50,12 @@ from pydantic import (
 FORMAT = "haskap-host/1"
 # The reserved edge target that ends the run as completed.
 END = "end"
+# The reserved edge target that ends a route of a routes node: its work is done and waits to be
+# brought together with the other routes'.
+JOIN = "join"
+# How many routes one routes node may run at the same time, and how deep routes may be nested.
+MAX_ROUTES = 8
+MAX_ROUTE_DEPTH = 3
 # The words a node's outcome can be, and so what an edge's `when` may name.
 OUTCOMES = ("completed", "failed", "stopped", "accept", "revise", "reject", "cannot_verify",
             "passed")
@@ -65,7 +75,7 @@ VERDICT_FILE = "haskap-verdict.json"
 _ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,47}")
 # END, LangGraph's own names, and the host state's keys (harness.host.graph.HostState),
 # which a LangGraph node may not be named.
-_RESERVED = frozenset({END, "__start__", "__end__", "results", "visits", "taken", "steps",
+_RESERVED = frozenset({END, JOIN, "__start__", "__end__", "results", "visits", "taken", "steps",
                        "route", "halt", "trail"})
 
 
@@ -213,6 +223,27 @@ class ExtractedNode(_Strict):
     crew: CrewOwner | None = None
 
 
+# One route of a routes node: its id, its name as the person reads it, the node it starts at and
+# the machine its steps run on (as an entry node's; a step's own machine comes first).
+class Route(_Strict):
+    id: StrictStr
+    title: Annotated[StrictStr, Field(max_length=80)] = ""
+    start: StrictStr
+    machine: StrictStr | None = None
+
+
+# Several routes run at the same time (harness.host.routes), each on a working copy, checkpoint
+# and, when named, machine of its own; then their changes are brought together, one route after
+# another. Its outcome: completed when every route finished and their work fits together, else
+# failed.
+class RoutesNode(_Strict):
+    type: Literal["routes"]
+    id: StrictStr
+    label: StrictStr = ""
+    title: StrictStr | None = None
+    routes: Annotated[list[Route], Field(min_length=2, max_length=MAX_ROUTES)]
+
+
 # A person's decision (approve, revise or reject) on the outputs of the nodes it names.
 class PersonNode(_Strict):
     type: Literal["person"]
@@ -293,6 +324,7 @@ def _node_type(v: Any) -> str:
 
 Node = Annotated[Annotated[EntryNode, Tag("entry")] | Annotated[AgentNode, Tag("agent")]
                  | Annotated[ExtractedNode, Tag("extracted")]
+                 | Annotated[RoutesNode, Tag("routes")]
                  | Annotated[PersonNode, Tag("person")] | Annotated[CheckNode, Tag("check")]
                  | Annotated[EndNode, Tag("end")], Discriminator(_node_type)]
 
@@ -437,7 +469,7 @@ def problems(wf: HostWorkflow) -> list[str]:
             out.append(f"{where}: {e.from_!r} is not a node")
         elif e.from_ in ends:
             out.append(f"{where}: nothing leads out of an end")
-        if e.to not in known and e.to != END:
+        if e.to not in known and e.to not in (END, JOIN):
             out.append(f"{where}: {e.to!r} is not a node")
         bad = [w for w in e.when if w not in OUTCOMES]
         if bad:
@@ -501,8 +533,128 @@ def problems(wf: HostWorkflow) -> list[str]:
                 out.append(f"node {n.id}: its edge to {e.to} is taken always, so the edges "
                            "after it never are")
     if not out:
-        out += _loop_problems(wf) + _reach_problems(wf)
+        out += route_problems(wf) or _loop_problems(wf) + _reach_problems(wf)
     return out
+
+
+# Returns: The ids of the nodes of the route that starts at node ``start``, in the order they
+#   are reached: up to "join", "end" and the end nodes (left out), and with the nodes of the
+#   routes nested in it.
+def route_nodes(wf: HostWorkflow, start: str) -> list[str]:
+    seen, todo = [], [start]
+    while todo:
+        nid = todo.pop(0)
+        node = wf.node(nid)
+        if nid in seen or node is None or node.type == "end":
+            continue
+        seen.append(nid)
+        if node.type == "routes":
+            todo += [r.start for r in node.routes]
+        todo += [e.to for e in wf.edges_from(nid)]
+    return seen
+
+
+# Returns: {node id: the (routes node id, route id) pairs it runs under, outermost first} for
+#   every node in a route; a node of the workflow's own flow is not in it.
+def routes_of(wf: HostWorkflow) -> dict[str, tuple[tuple[str, str], ...]]:
+    out: dict[str, tuple[tuple[str, str], ...]] = {}
+    members = [(n.id, r.id, set(route_nodes(wf, r.start)))
+               for n in wf.nodes if n.type == "routes" for r in n.routes]
+    # (The larger of two routes that hold a node is the outer one.)
+    for nid, rid, held in sorted(members, key=lambda m: -len(m[2])):
+        for k in held:
+            out[k] = (*out.get(k, ()), (nid, rid))
+    return out
+
+
+# Returns: The problems of the workflow's routes: a route that is not separate from the others
+#   or from the flow around it, that never joins, that holds a step only the whole run can take
+#   (Haskap's checks and the person's decision come after the routes join), or that reads what a
+#   route beside it makes while both run; and "join" outside a route.
+def route_problems(wf: HostWorkflow) -> list[str]:
+    out: list[str] = []
+    forks = [n for n in wf.nodes if n.type == "routes"]
+    held: dict[tuple[str, str], list[str]] = {}
+    for n in forks:
+        ids = [r.id for r in n.routes]
+        for r in n.routes:
+            where = f"node {n.id}, route {r.id}"
+            if not _ID.fullmatch(r.id):
+                out.append(f"node {n.id}: route id {r.id!r} is not allowed (lower-case letters, "
+                           "digits, - and _)")
+            node = wf.node(r.start)
+            if node is None or node.type == "end":
+                out.append(f"{where}: its start {r.start!r} is not a step")
+                continue
+            mine = held[(n.id, r.id)] = route_nodes(wf, r.start)
+            if n.id in mine:
+                out.append(f"{where}: it leads back into its own routes")
+                continue
+            for k in mine:
+                if wf.node(k).type in ("check", "person"):
+                    out.append(f"{where}: {k} is a {wf.node(k).type} step; Haskap's checks and "
+                               "your decision come after the routes join")
+        if len(set(ids)) != len(ids):
+            out.append(f"node {n.id}: route ids used twice")
+    if out:
+        return out
+    under: dict[str, tuple[tuple[str, str], ...]] = routes_of(wf)
+    for n in forks:
+        for a in n.routes:
+            for b in n.routes:
+                both = set(held[(n.id, a.id)]) & set(held[(n.id, b.id)])
+                if a.id < b.id and both:
+                    out.append(f"node {n.id}: routes {a.id} and {b.id} share {sorted(both)}")
+    if out:
+        return out
+    for nid, path in under.items():
+        if len(path) > MAX_ROUTE_DEPTH:
+            out.append(f"node {nid}: routes are nested more than {MAX_ROUTE_DEPTH} deep")
+    if wf.start in under:
+        out.append(f"the start {wf.start} is inside a route")
+    starts = {r.start: (n.id, r.id) for n in forks for r in n.routes}
+    joined: set[tuple[str, str]] = set()
+    for e in wf.edges:
+        a = under.get(e.from_, ())
+        if e.to == JOIN:
+            if not a:
+                out.append(f"edge {e.from_} -> {JOIN}: {e.from_} is in no route")
+            else:
+                joined.add(a[-1])
+        elif e.to == END:
+            if a:
+                out.append(f"edge {e.from_} -> {END}: a route ends at {JOIN}, not at the run's end")
+        elif wf.node(e.to).type != "end" and under.get(e.to, ()) != a:
+            out.append(f"edge {e.from_} -> {e.to}: a move cannot lead into or out of a route")
+        elif e.to in starts and under.get(e.from_) is None:
+            out.append(f"edge {e.from_} -> {e.to}: a route is started by its routes node alone")
+    out += [f"node {n}, route {r}: no step of it leads to {JOIN}"
+            for n, r in held if (n, r) not in joined]
+    for n in wf.nodes:
+        mine = dict(under.get(n.id, ()))
+        for src in [*getattr(n, "inputs", ()),
+                    *(n.check.of if getattr(n, "check", None) is not None else ())]:
+            beside = [(k, r) for k, r in under.get(src, ()) if k in mine and mine[k] != r]
+            if beside:
+                out.append(f"node {n.id}: it takes what {src} makes, but {src} runs at the same "
+                           f"time in route {beside[0][1]}; put them in one route, or this step "
+                           "after the routes join")
+    return out
+
+
+# Returns: The workflow of route ``route`` alone, as its own run drives it (harness.host.routes):
+#   its nodes and the end nodes they lead to, its "join" the end of it, bounded by
+#   ``max_steps``.
+def route_workflow(wf: HostWorkflow, route: Route, max_steps: int) -> HostWorkflow:
+    mine = set(route_nodes(wf, route.start))
+    inner = {k for n in wf.nodes if n.type == "routes" and n.id in mine
+             for r in n.routes for k in route_nodes(wf, r.start)}
+    edges = [e.model_copy(update={"to": END}) if e.to == JOIN and e.from_ not in inner else e
+             for e in wf.edges if e.from_ in mine]
+    ends = {e.to for e in edges}
+    nodes = [n for n in wf.nodes if n.id in mine or (n.type == "end" and n.id in ends)]
+    return HostWorkflow(name=f"{wf.name}: {route.title or route.id}", start=route.start,
+                        max_steps=max_steps, nodes=nodes, edges=edges)
 
 
 # Returns: The problems of a check's (or a run's) candidate-check settings: a test id that
@@ -556,6 +708,9 @@ def _loop_problems(wf: HostWorkflow) -> list[str]:
     for e in wf.edges:
         if e.max is None and e.to in succ:
             succ[e.from_].append(e.to)
+    for n in wf.nodes:
+        if n.type == "routes":
+            succ[n.id] += [r.start for r in n.routes]
     state: dict[str, int] = {}
     found: list[str] = []
 
@@ -580,10 +735,13 @@ def _loop_problems(wf: HostWorkflow) -> list[str]:
 def _reach_problems(wf: HostWorkflow) -> list[str]:
     seen, todo = {wf.start}, [wf.start]
     while todo:
-        for e in wf.edges_from(todo.pop()):
-            if e.to not in seen and e.to != END:
-                seen.add(e.to)
-                todo.append(e.to)
+        nid = todo.pop()
+        node = wf.node(nid)
+        on = [e.to for e in wf.edges_from(nid) if e.to not in (END, JOIN)]
+        for to in [*on, *(r.start for r in getattr(node, "routes", ()))]:
+            if to not in seen:
+                seen.add(to)
+                todo.append(to)
     lost = [n.id for n in wf.nodes if n.id not in seen]
     return [f"no path from the start reaches {lost}"] if lost else []
 

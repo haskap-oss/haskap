@@ -177,6 +177,8 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
         if ledger is not None:
             ledger.settle(call_id, cost=0.0, tokens=0, outcome="entry")
     return {"status": outcome.status, "detail": outcome.detail,
+            # The call its requests were made under (the run's proxy and ledger name it).
+            "call_id": call_id,
             "outputs": [{"name": o.name, "kind": o.kind, "sha256": o.sha256,
                          "path": _relative(str(o.path), run_dir)} for o in outcome.outputs],
             "outputs_dir": _relative(str(outputs_dir), run_dir),

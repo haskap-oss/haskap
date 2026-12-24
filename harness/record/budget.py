@@ -206,6 +206,9 @@ class Ledger:
     censored: dict[str, float] = field(default_factory=dict)          # role: largest ceiling hit
     round_usd: dict[str, float] = field(default_factory=dict)         # "ticket/round"
     refusals: list[str] = field(default_factory=list)
+    # Which call each refusal was for, by its place in `refusals`: steps of routes that run at
+    # the same time share this ledger, and each must read only its own (refused_for).
+    refusal_calls: dict[int, str] = field(default_factory=dict)
     # call id -> why the proxy refused one of its requests (the envelope).
     refused_calls: dict[str, str] = field(default_factory=dict)
     # call id -> how many of its requests went through the proxy: such a
@@ -395,6 +398,18 @@ class Ledger:
             return Admission(batch=None, own=own, own_basis=own_basis, minimum=minimum, why=why,
                              slots=max(share, concurrent_calls.get(), 1), free=free, scope=scope)
 
+    # Notes a refusal of call ``call_id`` (the lock is held).
+    def _refused(self, call_id: str, why: str) -> None:
+        self.refusal_calls[len(self.refusals)] = call_id
+        self.refusals.append(why)
+
+    # Returns: The refusals from place ``since`` on that were call ``call_id``'s, with those that
+    #   name no call; never one of a step running beside it.
+    def refused_for(self, call_id: str, since: int = 0) -> list[str]:
+        with self._lock:
+            return [w for i, w in enumerate(self.refusals) if i >= since
+                    and self.refusal_calls.get(i, "") in ("", call_id)]
+
     # Admits one call, from the open batch for its stage and role or on its own, and records its hold.
     # Returns: The Hold (its ceiling is the share or free / slots, minus one request).
     # Errors: BudgetExceeded when what is free is below the admission's need (the refusal
@@ -417,7 +432,7 @@ class Ledger:
                           f"the {a.scope} allowance, and it needs a ceiling of at least "
                           f"${a.minimum:.2f} ({a.why}) plus ${a.own:.2f} for one request beyond "
                           f"it ({a.own_basis})")
-                self.refusals.append(detail)
+                self._refused(call_id, detail)
                 raise BudgetExceeded(a.scope, self.committed(), self.run_usd_ceiling, "USD",
                                      stage=stage, detail=detail,
                                      unknown_usd=self.held_unknown())
@@ -581,7 +596,7 @@ class Ledger:
                        f"of the ${envelope:.2f} allowance including the reserve is left "
                        f"(${self.spent():.2f} spent, ${self.reserved():.2f} reserved for requests in "
                        "flight)")
-                self.refusals.append(why)
+                self._refused(call_id, why)
                 return 0, 0.0, why, clock() - t0
 
     # Ends a request: releases its reservation and adds its calculated cost to the call's
