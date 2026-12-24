@@ -60,9 +60,10 @@ import contextlib
 import hashlib
 import json
 import os
+import secrets
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -393,18 +394,27 @@ def _verdict(workspace: Path, name: str) -> tuple[str, str]:
     return v, str(doc.get("note") or "")[:4000]
 
 
-# Pauses the run before node nid until its allowance admits it: a LangGraph interrupt of
-# kind "budget", kept in the checkpoint. A resume (once the allowance is raised) runs the
-# node again from its start, where the allowance is checked again.
+# Stops the run at the node running now for what ``ask`` says (a LangGraph interrupt, kept in the
+# checkpoint). A resume runs the node again from its start and gives it its earlier answers
+# again, in order: each is passed over (a number of this stop's own tells them apart), so a
+# node that has to stop once more does.
+def stop_here(ask: dict) -> None:
+    ask = {**ask, "ask": secrets.token_hex(6)}
+    while (interrupt(ask) or {}).get("ask") != ask["ask"]:
+        pass
+
+
+# Pauses the run before node nid until its allowance admits it: a stop of kind "budget". A resume
+# (once the allowance is raised) runs the node again, where the allowance is checked again.
 def wait_for_allowance(nid: str, detail: str) -> None:
-    interrupt({"kind": "budget", "node": nid, "detail": str(detail)[:2000]})
+    stop_here({"kind": "budget", "node": nid, "detail": str(detail)[:2000]})
 
 
-# Pauses the run before node nid, whose machine is gone or no longer fits it: a LangGraph
-# interrupt of kind "machine", kept in the checkpoint. A resume (on another machine, or this
-# computer) runs the node again from its start, where its machine is checked again.
+# Pauses the run before node nid, whose machine is gone or no longer fits it: a stop of kind
+# "machine". A resume (on another machine, or this computer) runs the node again, where its
+# machine is checked again.
 def wait_for_machine(nid: str, detail: str) -> None:
-    interrupt({"kind": "machine", "node": nid, "detail": str(detail)[:2000]})
+    stop_here({"kind": "machine", "node": nid, "detail": str(detail)[:2000]})
 
 
 # The host agents a reviewing turn may run as, in order of preference.
@@ -676,7 +686,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
             if team is not None:
                 team.close()
         if team is not None and team.needs is not None and rec.get("status") != "completed":
-            interrupt(team.needs)
+            stop_here(team.needs)
             continue
         if rec.get("blocker") == "quota" and "no price is known" not in str(rec.get("detail")):
             # (A model without a price is refused whatever the allowance: not a pause.)
@@ -1619,8 +1629,7 @@ class Host:
 
         run_dir = Path(self.run.run_dir)
         try:
-            for chunk in self.graph.stream(inp, self.config, stream_mode="updates",
-                                           durability="sync"):
+            for chunk in self._stream(inp):
                 if "__interrupt__" in chunk:
                     continue
                 if self.run.live and not pause_request.pause_requested(run_dir):
@@ -1643,8 +1652,13 @@ class Host:
                               "detail": "LangGraph's step limit for this workflow was reached"})
         snap = self.snapshot()
         if snap.interrupts and (snap.interrupts[0].value or {}).get("kind") == "pause":
-            # Routes that run at the same time all stopped where the owner's pause found them.
+            # Routes that run at the same time all stopped where the owner's pause found them, or
+            # Haskap's stop at a step of one.
             node = str((snap.interrupts[0].value or {}).get("node"))
+            if (snap.interrupts[0].value or {}).get("reason") == "plan":
+                self.run.record(events.HostPaused(node=node, reason="plan"))
+                return self._status("paused", node=node, reason="plan",
+                                    detail="stopped for the plan to be changed")
             with contextlib.suppress(OSError):
                 (run_dir / pause_request.PAUSE_FILE).rename(
                     run_dir / f"{pause_request.PAUSE_FILE}.taken")
@@ -1671,6 +1685,27 @@ class Host:
             return self._status("paused", node=snap.next[0], detail="stopped between nodes")
         return self._end(snap.values.get("halt") or {
             "kind": "completed", "detail": "the workflow reached its end"})
+
+    # Runs the graph from ``inp``. A plan changed while its routes ran (harness.host.routes) is taken
+    #   up before the next step.
+    # Yields: Its updates, one a step.
+    def _stream(self, inp):
+        from harness.host import routes
+
+        while True:
+            now = None
+            for chunk in self.graph.stream(inp, self.config, stream_mode="updates",
+                                           durability="sync"):
+                yield chunk
+                if self.run.live and "__interrupt__" not in chunk:
+                    now = routes.newer(self.run.workflow, routes.plan_now(self.run))
+                    if now is not None:
+                        break
+            if now is None or not self.snapshot().next:
+                return
+            self.run = replace(self.run, workflow=now)
+            self.graph, inp = build(self.run, self.saver), None
+            self.config["recursion_limit"] = now.max_steps + 10
 
     # After a step of the plan, or checks that did not pass, waits for Haskap to look at it
     #   (harness.host.live_driving).

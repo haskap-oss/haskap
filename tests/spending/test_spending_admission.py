@@ -32,6 +32,74 @@ def _ledger(run=1.0, stages=None, **kw) -> Ledger:
     return led
 
 
+# ------------------------------------------------------------------ routes side by side
+
+
+# Runs ``work`` with calls counting against ``share``.
+def _in(share, work):
+    from harness.record import budget
+
+    tok = budget.current_share.set(share)
+    try:
+        return work()
+    finally:
+        budget.current_share.reset(tok)
+
+
+# Three routes share what is left: the first cannot use up what the others count on, a request it
+# makes past its share waits and is refused naming why, and what one leaves is the others'.
+def test_a_route_cannot_use_up_anothers_share(monkeypatch):
+    from harness.record import budget
+
+    monkeypatch.setattr(budget, "SHARE_WAIT", 0.05)
+    led = _ledger(run=9.0)
+    a, b, c = led.open_shares(3)
+    assert [round(s.amount, 6) for s in (a, b, c)] == [3.0] * 3
+    first = _in(a, lambda: led.admit(call_id="a1", stage="build", role="builder", model=SONNET))
+    assert first.amount == pytest.approx(3.0)
+    # The others' admission is not made smaller by it.
+    assert _in(b, lambda: led.admit(call_id="b1", stage="build", role="builder",
+                                    model=SONNET)).amount == pytest.approx(3.0)
+    ask = {"input_usd": 2.0, "output_rate": 0.001, "requested": 500, "minimum": 100, "wait": 0.0}
+    limit, amount, why, _ = led.reserve_request(call_id="a1", request_id="r1", **ask)
+    assert limit == 500 and not why
+    led.request_done("a1", "r1", amount)
+    limit, _amount, why, _ = led.reserve_request(call_id="a1", request_id="r2", **ask)
+    assert limit == 0 and "kept for the routes beside it" in why
+    # A call that bills nobody is held to no share.
+    assert led.reserve_request(call_id="a1", request_id="r3", input_usd=0, output_rate=0,
+                               requested=500, minimum=100, wait=0.0)[0] == 500
+    led.request_done("a1", "r3", 0.0)
+    had = led.open_to(a)
+    led.close_share(c)
+    assert led.open_to(a) == pytest.approx(had + 3.0)
+    assert led.reserve_request(call_id="a1", request_id="r4", **ask)[0] == 500
+
+
+# A request in the way of a share goes on as soon as another route ends, without being refused.
+def test_a_request_waits_for_a_route_to_end():
+    led = _ledger(run=4.0)
+    a, b = led.open_shares(2)
+    _in(a, lambda: led.admit(call_id="a1", stage="build", role="builder", model=SONNET))
+    threading.Timer(0.3, led.close_share, (b,)).start()
+    limit, _, why, waited = led.reserve_request(call_id="a1", request_id="r", input_usd=3.0,
+                                                output_rate=0.0, requested=100, minimum=10,
+                                                wait=0.0)
+    assert limit == 100 and not why and 0.2 < waited < 20
+
+
+# Routes inside a route divide its share, and what they spend counts against it.
+def test_routes_inside_a_route_divide_its_share():
+    led = _ledger(run=8.0)
+    a, b = led.open_shares(2)
+    x, y = _in(a, lambda: led.open_shares(2))
+    assert [x.amount, y.amount] == [2.0, 2.0]
+    _in(x, lambda: led.admit(call_id="x1", stage="build", role="builder", model=SONNET))
+    led.settle("x1", cost=2.0, tokens=10, outcome="ok")
+    assert a.spent == x.spent == 2.0 and b.spent == 0.0
+    assert led.open_to(y) == pytest.approx(2.0) and led.open_to(b) == pytest.approx(4.0)
+
+
 # ------------------------------------------------------------------ holds
 
 

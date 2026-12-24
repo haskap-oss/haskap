@@ -424,7 +424,7 @@ end your turn are stopped. """ + f"You may start members {hw.MAX_STARTS} times i
 
         run = replace(self.run, workflow=self.run.workflow.model_copy(update={"nodes": nodes}),
                       record=record, stopped=lambda: self._halted(s["name"]),
-                      workspace=self.workspace)
+                      workspace=self.workspace, live=False)
         earlier = self._state(before=s)
         # (Each start's visits are its own, also after one that was stopped inside a step.)
         n = [x["name"] for x in self.starts if x["member"] == member.id].index(s["name"])

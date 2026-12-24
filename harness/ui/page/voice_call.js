@@ -1808,10 +1808,10 @@
       const v = this.runId && this.runViews[this.runId], e = this.runEl;
       if (!v) { e.hidden = true; return; }
       const pr = v.progress || {}, live = ['running', 'starting', 'waiting', 'paused'].includes(v.state);
-      const words = (v.asking || []).length ? T('Waiting for your answer') : (typeof entryRunStateWords === 'function' ? entryRunStateWords(v.state, v.outcome) : v.state);
+      const words = (v.asking || []).length || (v.state === 'running' && v.plan_asked) ? T('Waiting for your answer') : (typeof entryRunStateWords === 'function' ? entryRunStateWords(v.state, v.outcome) : v.state);
       const text = words + (live && pr.n && pr.of ? ' · ' + T('step {n} of {count}', {n: pr.n, count: pr.of}) : '');
       e.hidden = false; e.dataset.state = v.state || '';
-      if (v.state === 'waiting' || v.state === 'paused' || (v.asking || []).length || v.browser_approval) e.dataset.wait = '1'; else delete e.dataset.wait;
+      if (v.state === 'waiting' || v.state === 'paused' || (v.asking || []).length || v.plan_asked || v.browser_approval) e.dataset.wait = '1'; else delete e.dataset.wait;
       if (e.textContent !== text) { const dot = mk('i'); dot.setAttribute('aria-hidden', 'true'); e.replaceChildren(dot, document.createTextNode(text)); e.title = T('The run: {state}', {state: text}); }
     }
     // Opens panel name of run rid beside the conversation's chat (the call goes on, small).

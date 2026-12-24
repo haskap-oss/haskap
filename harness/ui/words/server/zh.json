@@ -2742,5 +2742,14 @@
  "{name} leads a team, so it has to run on this computer itself": "{name} 带领一个团队，因此必须在这台电脑本机上运行",
  "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} 正在等待轮到它使用 {plan}：同时使用它的步骤已达到你允许的数量（设置，模型）。",
  "{entry} has its turn on {plan}.": "轮到 {entry} 使用 {plan} 了。",
- "Steps at once on each plan: choose a whole number from {min} to {max}.": "每个订阅同时运行的步骤数：请选择 {min} 到 {max} 之间的整数。"
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "每个订阅同时运行的步骤数：请选择 {min} 到 {max} 之间的整数。",
+ "Go on": "继续",
+ "Try again": "重试",
+ "Say what to do differently.": "说明哪里要换个做法。",
+ "Stop it": "停止",
+ "{route} has used its share of the spending limit. It goes on with what another route leaves.": "{route} 已用完它在支出上限中的份额。它会用其他路线剩下的额度继续。",
+ "The project's tests pass with the routes' work together.": "所有路线的工作合在一起后，项目的测试通过了。",
+ "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "自从并入 {route} 后，项目的测试未通过：{detail}。智能体正在修正。",
+ "The project's tests pass again.": "项目的测试再次通过。",
+ "The project's tests still fail since {route} was brought in: {detail}.": "自从并入 {route} 后，项目的测试仍未通过：{detail}。"
 }

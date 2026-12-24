@@ -3062,5 +3062,14 @@
  "{name} leads a team, so it has to run on this computer itself": "{name} руководит командой, поэтому должен работать на самом этом компьютере",
  "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} ждёт своей очереди на {plan}: с подпиской уже работает столько шагов, сколько вы разрешаете одновременно (Настройки, «Модели»).",
  "{entry} has its turn on {plan}.": "Подошла очередь {entry} на {plan}.",
- "Steps at once on each plan: choose a whole number from {min} to {max}.": "Шагов одновременно на каждой подписке: выберите целое число от {min} до {max}."
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "Шагов одновременно на каждой подписке: выберите целое число от {min} до {max}.",
+ "Go on": "Продолжить",
+ "Try again": "Повторить",
+ "Say what to do differently.": "Напишите, что сделать иначе.",
+ "Stop it": "Остановить",
+ "{route} has used its share of the spending limit. It goes on with what another route leaves.": "Ветка «{route}» израсходовала свою долю лимита расходов. Она продолжит с тем, что оставит другая ветка.",
+ "The project's tests pass with the routes' work together.": "Тесты проекта проходят с объединённой работой всех веток.",
+ "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "Тесты проекта не проходят с тех пор, как добавлена ветка «{route}»: {detail}. Агент это исправляет.",
+ "The project's tests pass again.": "Тесты проекта снова проходят.",
+ "The project's tests still fail since {route} was brought in: {detail}.": "Тесты проекта всё ещё не проходят с тех пор, как добавлена ветка «{route}»: {detail}."
 }

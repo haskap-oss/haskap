@@ -19,8 +19,9 @@ routes made together, and the next step with no `route` goes on from all of it.
   format, in a step before the routes, and say in each part's `does` which files are its own.
 - Keep in one route, or in order, what changes the same files or needs what the other makes. A step
   of a few minutes is not worth a route.
-- Work that joins the parts up (wiring them together, a test of the whole) is a step after the
-  routes, with no `route`.
+- Work that joins the parts up (wiring them together, a new test of the whole) is a step after the
+  routes, with no `route`. The project's own tests need none: Haskap runs them on the routes' work
+  together, and has what one route broke put right.
 - A step's `uses` may name steps before the routes and earlier steps of its own route, never one of
   a route beside it.
 - Between 2 and 8 routes run beside each other. They may use the same entry, model and

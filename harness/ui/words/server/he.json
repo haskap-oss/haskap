@@ -2745,5 +2745,14 @@
  "{name} leads a team, so it has to run on this computer itself": "{name} מוביל צוות, ולכן הוא חייב לרוץ במחשב הזה עצמו",
  "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} ממתין לתורו ב-{plan}: כבר עובדים עליו כמה שלבים שהתרת בו-זמנית (הגדרות, מודלים).",
  "{entry} has its turn on {plan}.": "הגיע תורו של {entry} ב-{plan}.",
- "Steps at once on each plan: choose a whole number from {min} to {max}.": "שלבים בו-זמנית בכל מנוי: בחרו מספר שלם מ-{min} עד {max}."
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "שלבים בו-זמנית בכל מנוי: בחרו מספר שלם מ-{min} עד {max}.",
+ "Go on": "המשך",
+ "Try again": "ניסיון חוזר",
+ "Say what to do differently.": "כתבו מה לעשות אחרת.",
+ "Stop it": "לעצור אותו",
+ "{route} has used its share of the spending limit. It goes on with what another route leaves.": "{route} ניצל את חלקו במגבלת ההוצאה. הוא ימשיך עם מה שמסלול אחר ישאיר.",
+ "The project's tests pass with the routes' work together.": "בדיקות הפרויקט עוברות עם העבודה של כל המסלולים יחד.",
+ "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "בדיקות הפרויקט נכשלות מאז ש-{route} שולב: {detail}. סוכן מתקן את זה.",
+ "The project's tests pass again.": "בדיקות הפרויקט שוב עוברות.",
+ "The project's tests still fail since {route} was brought in: {detail}.": "בדיקות הפרויקט עדיין נכשלות מאז ש-{route} שולב: {detail}."
 }

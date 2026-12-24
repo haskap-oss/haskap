@@ -286,6 +286,22 @@ Haskap puts the routes that do not fit on the machine with the most room and say
 chose is kept when the plan changes. Steps that share a machine without room for all of them take
 turns (`harness/machines/beside.py`).
 
+**One route can wait while the others work.** When a step of a route needs your decision, its question
+is asked at once on the run's page, and only that route waits for the answer. The same goes for a
+change Haskap would make to a route: it looks at every step of a route as the step ends, and changes
+that route's plan, or asks you to, without stopping the others.
+
+**Each route has its share of the spending limit.** What is left when the routes start is divided
+equally between them, so one cannot use up what the others need. What a route leaves when it ends goes
+to those still at work. A route that has used its share waits for that, and the run pauses for you only
+when nothing is left to wait for. Calls that cost nothing, on a subscription or a model on this computer,
+are not held to a share (`harness/record/budget.py`).
+
+**The project's tests run on what the routes made together.** Two routes can each be right and still
+break each other. When two or more changed files, Haskap runs the project's own tests on their work
+together. If they fail, it finds the route since which they do and has an agent put it right once. If
+they still fail, the run goes on, and says so; the checks at the end judge the result as always.
+
 **A long step is split.** When a step should take 30 minutes or more, Haskap splits it into routes
 before it shows you the plan. One that cannot be split says why on its line. A step of a workflow
 you saved is left as you made it.

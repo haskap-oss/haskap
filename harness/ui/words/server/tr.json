@@ -2742,5 +2742,14 @@
  "{name} leads a team, so it has to run on this computer itself": "{name} bir ekibi yönettiği için bu bilgisayarın kendisinde çalışmalı",
  "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry}, {plan} için sırasını bekliyor: aynı anda izin verdiğin kadar adım zaten onu kullanıyor (Ayarlar, Modeller).",
  "{entry} has its turn on {plan}.": "{plan} için sıra {entry} adımında.",
- "Steps at once on each plan: choose a whole number from {min} to {max}.": "Her abonelikte aynı anda adım: {min} ile {max} arasında bir tam sayı seçin."
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "Her abonelikte aynı anda adım: {min} ile {max} arasında bir tam sayı seçin.",
+ "Go on": "Devam et",
+ "Try again": "Yeniden dene",
+ "Say what to do differently.": "Neyin farklı yapılacağını yazın.",
+ "Stop it": "Durdur",
+ "{route} has used its share of the spending limit. It goes on with what another route leaves.": "{route}, harcama sınırındaki payını kullandı. Başka bir kolun bıraktığıyla devam edecek.",
+ "The project's tests pass with the routes' work together.": "Tüm kolların işi bir aradayken projenin testleri geçiyor.",
+ "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "{route} eklendiğinden beri projenin testleri başarısız: {detail}. Bir ajan bunu düzeltiyor.",
+ "The project's tests pass again.": "Projenin testleri yeniden geçiyor.",
+ "The project's tests still fail since {route} was brought in: {detail}.": "{route} eklendiğinden beri projenin testleri hâlâ başarısız: {detail}."
 }

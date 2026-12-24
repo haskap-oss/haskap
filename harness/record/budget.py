@@ -26,6 +26,9 @@
 # its reservation and an excess is recorded in `exceeded`, not absorbed. The calculated
 # cost can still differ from a provider's invoice by such excesses, by the accuracy of
 # the price table, and by anything a provider bills that the table does not model.
+# Between the routes of a run that work at the same time, what is free is shared out (`Share`):
+# each may count on an equal part, so none can use up another's; what one leaves when it ends is
+# the others'. Calls that bill nobody (a subscription plan) are never held to a share.
 # Quantities kept apart: recorded (`usd`: calculated cost of calls that ended),
 # outstanding (calculated cost of answered requests of calls still running, plus the
 # reservations of requests that got no answer), reserved (`inflight`: requests in
@@ -76,6 +79,30 @@ concurrent_calls: ContextVar[int] = ContextVar("concurrent_calls", default=1)
 # The call a model client is minted for: the proxy's grant carries it, so each
 # request the proxy forwards is counted against the call that sent it.
 current_call: ContextVar[str] = ContextVar("haskap_current_call", default="")
+
+
+# One route's equal part of what was free when it and the others of `group` started. The calls
+# made in it (`calls`: those running; `spent`: those that ended) are its own and those of every
+# share within it (`upper`: the share this one's group divides). `open` until its route ends.
+@dataclass(eq=False)
+class Share:
+    amount: float
+    upper: Share | None = None
+    group: list[Share] = field(default_factory=list)
+    calls: set[str] = field(default_factory=set)
+    spent: float = 0.0
+    open: bool = True
+
+    # Returns: This share, the one it is within, and so on.
+    def chain(self) -> list[Share]:
+        return [self, *(self.upper.chain() if self.upper is not None else ())]
+
+
+# How long a request waits (seconds) for a route beside its own to end and leave some of its share:
+# less than the agents' clients wait for an answer to begin.
+SHARE_WAIT = 240.0
+# The share the calls made in this context count against.
+current_share: ContextVar[Share | None] = ContextVar("haskap_share", default=None)
 
 
 # What one admitted call holds: its SDK ceiling plus one request beyond it (`overshoot`).
@@ -215,6 +242,7 @@ class Ledger:
     # call is charged from the proxy's count, every upstream attempt in it.
     proxied: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     carried_rounds: set[str] = field(default_factory=set)
+    _shares: dict[str, Share] = field(default_factory=dict, repr=False)   # running call -> its
     _settled: set[str] = field(default_factory=set, repr=False)
     _round_open: tuple[str, float] | None = field(default=None, repr=False)
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
@@ -267,9 +295,44 @@ class Ledger:
     #   (outstanding plus its in-flight reservations) when that is more. Caller holds the lock.
     def _running(self, call_id: str) -> float:
         held = self.holds[call_id].amount if call_id in self.holds else 0.0
-        seen = self.outstanding.get(call_id, 0.0) + sum(
+        return max(held, self._seen(call_id))
+
+    # Opens a share for each of ``n`` routes that start now, dividing what is free (to the share
+    #   this context counts against, when there is one).
+    def open_shares(self, n: int) -> list[Share]:
+        with self._lock:
+            upper = current_share.get()
+            each = max(self._open_to(upper, self.left()), 0.0) / max(n, 1)
+            group: list[Share] = []
+            group += [Share(each, upper, group) for _ in range(n)]
+            return group
+
+    # Ends ``share``: what it left is the others'.
+    def close_share(self, share: Share) -> None:
+        with self._cond:
+            share.open = False
+            self._cond.notify_all()
+
+    # Returns: What a call made in ``share`` could still use.
+    def open_to(self, share: Share) -> float:
+        with self._lock:
+            return self._open_to(share, self.left())
+
+    # Returns: ``free``, less what the shares beside ``share`` (and beside each it is within) may
+    #   still count on; with ``held`` their running calls' holds are their use, else only what the
+    #   proxy has seen. Caller holds the lock.
+    def _open_to(self, share: Share | None, free: float, *, held: bool = True) -> float:
+        def used(s: Share) -> float:
+            return s.spent + sum(self._running(c) if held else self._seen(c) for c in s.calls)
+
+        kept = sum(max(0.0, b.amount - used(b)) for s in (share.chain() if share else ())
+                   for b in s.group if b is not s and b.open)
+        return min(free, max(0.0, free - kept))
+
+    # Returns: What the proxy has seen call ``call_id`` cost: outstanding and in flight.
+    def _seen(self, call_id: str) -> float:
+        return self.outstanding.get(call_id, 0.0) + sum(
             e for c, e in self.inflight.values() if c == call_id)
-        return max(held, seen)
 
     # Returns: For the run: recorded + unresolved + each running call's claim + pending batch
     #   shares. For one stage: that stage's recorded spend + the claims of calls held in it +
@@ -304,10 +367,9 @@ class Ledger:
     def room(self, *, stage: str, call_id: str = "") -> tuple[float, str]:
         with self._lock:
             own_claim = self._running(call_id) if call_id else 0.0
-            own_seen = (self.outstanding.get(call_id, 0.0) + sum(
-                e for c, e in self.inflight.values() if c == call_id)) if call_id else 0.0
-            out = [(self.run_usd_ceiling - (self.committed() - own_claim + own_seen),
-                    "run's working allowance")]
+            own_seen = self._seen(call_id) if call_id else 0.0
+            free = self.run_usd_ceiling - (self.committed() - own_claim + own_seen)
+            out = [(self._open_to(self._shares.get(call_id), free), "run's working allowance")]
             ceiling = self.stage_usd_ceilings.get(stage)
             if ceiling is not None:
                 mine = call_id in self.holds and self.holds[call_id].stage == stage
@@ -381,7 +443,8 @@ class Ledger:
     #   rule `admit` applies and `admission_need` reports. A member of the open batch
     #   (current_batch, same stage, role in it, members pending, a place of its role left when
     #   the batch has places by role) is admitted from the batch;
-    #   otherwise from `_free`, divided by the larger of `share` and `concurrent_calls`.
+    #   otherwise from `_free`, at most what its route's share leaves it (a call that bills
+    #   nobody is held to no share), divided by the larger of `share` and `concurrent_calls`.
     # Returns: An Admission.
     # Errors: BudgetExceeded through overshoot_for when no price is known for the model.
     def _admission(self, *, stage: str, role: str, model: str, share: int = 1) -> Admission:
@@ -395,6 +458,9 @@ class Ledger:
                                  minimum=0.0, why="", slots=1, free=batch.share, scope="batch")
             minimum, why = self.useful_minimum(role, own)
             free, scope = self._free(stage)
+            mine = self._open_to(current_share.get(), self.left()) if own or minimum else free
+            if mine < free:
+                free, scope = mine, "route's"
             return Admission(batch=None, own=own, own_basis=own_basis, minimum=minimum, why=why,
                              slots=max(share, concurrent_calls.get(), 1), free=free, scope=scope)
 
@@ -424,7 +490,7 @@ class Ledger:
                     a.batch.members[role] -= 1
                 hold = Hold(call_id, stage, role, model, ceiling=a.batch.share - a.own,
                             overshoot=a.own, basis=a.own_basis, builder_id=builder_id)
-                self.holds[call_id] = hold
+                self._hold(hold)
                 return hold
             each = a.free / a.slots
             if a.free < a.need:
@@ -438,8 +504,18 @@ class Ledger:
                                      unknown_usd=self.held_unknown())
             hold = Hold(call_id, stage, role, model, ceiling=each - a.own, overshoot=a.own,
                         basis=a.own_basis, builder_id=builder_id)
-            self.holds[call_id] = hold
+            self._hold(hold)
             return hold
+
+    # Records admitted call ``hold``, against the share this context counts against. Caller holds
+    #   the lock.
+    def _hold(self, hold: Hold) -> None:
+        self.holds[hold.call_id] = hold
+        share = current_share.get()
+        if share is not None:
+            self._shares[hold.call_id] = share
+            for s in share.chain():
+                s.calls.add(hold.call_id)
 
     # Reports the ceiling one call could be handed now, without holding it: what the stage
     #   and run have left divided between `share` calls. `admit` is how a call is started.
@@ -486,6 +562,10 @@ class Ledger:
             # with no usage report, less what the SDK's own count reported.
             worst = min(self.unknown.get(call_id, 0.0) + in_flight, max(cost - reported, 0.0))
             self._settled.add(call_id)
+            share = self._shares.pop(call_id, None)
+            for s in share.chain() if share is not None else ():
+                s.calls.discard(call_id)
+                s.spent += cost
             self._cond.notify_all()
             if hold is None:
                 return 0.0
@@ -574,8 +654,13 @@ class Ledger:
             # unbounded.
             envelope = self.envelope_usd if self.envelope_usd > 0 else self.run_usd_ceiling
             free_of_charge = input_usd <= 0 and output_rate <= 0
+            share = None if free_of_charge else self._shares.get(call_id)
+
             while True:
-                free = envelope - self.spent() - self.reserved()
+                # (What is left, less what the routes beside this call's may still count on.)
+                whole = envelope - self.spent() - self.reserved()
+                free = self._open_to(share, whole, held=False)
+                kept = whole - free
                 # Output that costs nothing still needs its input to fit.
                 fits = (int((free - input_usd) / output_rate + 1e-6)  # float noise
                         if output_rate > 0 else requested if free >= input_usd else 0)
@@ -585,17 +670,19 @@ class Ledger:
                     self.inflight[request_id] = (call_id, amount)
                     self.proxied[call_id] += 1
                     return limit, amount, "", clock() - t0
-                left = wait - (clock() - t0)
-                if self.inflight and left > 0:
+                # (Where only the other routes' shares are in the way, it waits longer: stopping
+                # its agent would have the whole step done again once one of them ends.)
+                left = (max(wait, SHARE_WAIT) if kept > 0 else wait) - (clock() - t0)
+                if (self.inflight or kept > 0) and left > 0:
                     self._cond.wait(timeout=min(left, 5.0))
                     continue
                 need = input_usd + min(minimum, requested) * output_rate
-                free = envelope - self.spent() - self.reserved()
                 why = (f"this request needs ${need:.2f} reserved for its worst case (its input, and "
                        f"at least {min(minimum, requested):,} output tokens), and ${max(free, 0):.2f} "
                        f"of the ${envelope:.2f} allowance including the reserve is left "
                        f"(${self.spent():.2f} spent, ${self.reserved():.2f} reserved for requests in "
-                       "flight)")
+                       "flight" + (f", ${kept:.2f} kept for the routes beside it" if kept > 0 else "")
+                       + ")")
                 self._refused(call_id, why)
                 return 0, 0.0, why, clock() - t0
 

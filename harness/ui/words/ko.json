@@ -5500,5 +5500,6 @@
  "Steps at once on each plan": "요금제마다 동시에 실행할 단계 수",
  "When routes run side by side, this many steps may use the same plan (Claude, ChatGPT and so on) at the same time, and the others wait for their turn. More is faster, but reaches the plan’s own usage limit sooner. Your conversations never wait.": "경로를 나란히 실행할 때 이 수만큼의 단계가 같은 요금제(Claude, ChatGPT 등)를 동시에 쓸 수 있고, 나머지는 차례를 기다립니다. 많을수록 빠르지만 요금제 자체의 사용 한도에 더 빨리 도달합니다. 대화는 절대 기다리지 않습니다.",
  "Set for this computer with HASKAP_PLAN_MAX_CONCURRENT, so it can’t be changed here.": "이 컴퓨터에서는 HASKAP_PLAN_MAX_CONCURRENT로 설정되어 있어 여기에서 바꿀 수 없습니다.",
- "steps": "단계"
+ "steps": "단계",
+ "The route {route} waits for your answer.": "경로 {route}: 답변을 기다리고 있습니다."
 }

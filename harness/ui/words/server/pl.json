@@ -3122,5 +3122,14 @@
  "{name} leads a team, so it has to run on this computer itself": "{name} kieruje zespołem, więc musi działać na tym komputerze",
  "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} czeka na swoją kolej w {plan}: korzysta z niego już tyle kroków, na ile pozwalasz naraz (Ustawienia, Modele).",
  "{entry} has its turn on {plan}.": "Kolej na {entry} w {plan}.",
- "Steps at once on each plan: choose a whole number from {min} to {max}.": "Kroki naraz w każdym planie: wybierz liczbę całkowitą od {min} do {max}."
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "Kroki naraz w każdym planie: wybierz liczbę całkowitą od {min} do {max}.",
+ "Go on": "Kontynuuj",
+ "Try again": "Spróbuj ponownie",
+ "Say what to do differently.": "Napisz, co zrobić inaczej.",
+ "Stop it": "Zatrzymaj",
+ "{route} has used its share of the spending limit. It goes on with what another route leaves.": "Ścieżka „{route}” zużyła swoją część limitu wydatków. Pójdzie dalej z tym, co zostawi inna ścieżka.",
+ "The project's tests pass with the routes' work together.": "Testy projektu przechodzą z połączoną pracą wszystkich ścieżek.",
+ "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "Testy projektu nie przechodzą, odkąd dołączono ścieżkę „{route}”: {detail}. Agent to naprawia.",
+ "The project's tests pass again.": "Testy projektu znów przechodzą.",
+ "The project's tests still fail since {route} was brought in: {detail}.": "Testy projektu nadal nie przechodzą, odkąd dołączono ścieżkę „{route}”: {detail}."
 }

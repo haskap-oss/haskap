@@ -170,6 +170,55 @@ def test_an_agent_settles_a_conflict(world):
     assert ("b", "conflict") in _routes_events(world)
 
 
+# The project's own test of the pieces together: what the API gives is what the page asks for.
+CHECK = ("import api, page\n\nassert page.asks == api.gives, f'{page.asks} is not {api.gives}'\n")
+
+
+# Both routes' work is right by itself and breaks the project's tests together: the route they
+# fail since is named, an agent is given the failure, and the tests run on what it made of it.
+@pytest.mark.parametrize("mends", [True, False])
+def test_work_that_breaks_the_tests_together_is_put_right(world, mends):
+    from harness.ui import host_runs
+
+    for name, text in {"api.py": "gives = 'a'\n", "page.py": "asks = 'a'\n", "check.py": CHECK}.items():
+        (world.workspace / name).write_text(text)
+    world.script["left"] = lambda _n: act(workspace={"notes.md": "a route the tests do not mind\n"})
+    world.script["right"] = lambda _n: act(workspace={"page.py": "asks = 'b'\n"})
+    world.script["claude-code"] = lambda _n: act(
+        workspace={"api.py": "gives = 'b'\n"} if mends else {})
+    out = world.host(_wf(), tests="python3 check.py").start()
+    assert out["outcome"] == "completed", out
+    said = [e for e in _routes_events(world) if e[1].startswith("tests")]
+    assert said == [("b", "tests_failed"), ("b", "tests_mended" if mends else "tests_left")]
+    task = next(c["task"] for c in world.calls if c["entry"] == "claude-code")
+    assert "python3 check.py" in task and "b is not a" in task and "- page.py" in task
+    detail = world.host(_wf()).results()["both"]["detail"]
+    assert ("an agent put it right" if mends else "could not put it right") in detail
+    rows = [e.model_dump(mode="json") | {"event": "host_route"} for e in world.events()
+            if isinstance(e, events.HostRoute)]
+    assert host_runs._route_states(rows, True)[("both", "b")] == "completed"
+    assert "b is not a" in " ".join(host_runs.event_words(r) for r in rows)
+
+
+# Tests that pass are run once; ones that failed before the routes are no route's doing.
+@pytest.mark.parametrize("before", ["a", "x"])
+def test_the_tests_run_once_on_work_that_goes_together(world, monkeypatch, before):
+    from harness.runtime import testing
+
+    for name, text in {"api.py": "gives = 'a'\n", "page.py": f"asks = '{before}'\n",
+                       "check.py": CHECK}.items():
+        (world.workspace / name).write_text(text)
+    world.script["left"] = lambda _n: act(workspace={"l.txt": "l\n"})
+    world.script["right"] = lambda _n: act(workspace={"r.txt": "r\n"})
+    ran, real = [], testing.run_tests
+    monkeypatch.setattr(testing, "run_tests", lambda **kw: (ran.append(kw), real(**kw))[1])
+    out = world.host(_wf(), tests="python3 check.py").start()
+    assert out["outcome"] == "completed" and world.ran("claude-code") == 0, out
+    detail = world.host(_wf()).results()["both"]["detail"]
+    assert len(ran) == (1 if before == "a" else 2)
+    assert ("tests pass with it" if before == "a" else "as they did before the routes") in detail
+
+
 # One the agent leaves is the person's: their note gives it another try, and stopping ends it.
 @pytest.mark.parametrize("decision", ["approve", "revise", "reject"])
 def test_the_person_decides_a_conflict_the_agent_left(world, decision):
@@ -212,6 +261,109 @@ def test_an_answer_reaches_only_the_step_that_asked(world):
     assert world.ran("left") == 1 and world.ran("right") == 0
 
 
+# Returns: The one question the run's routes wait with, once it is asked.
+def _asked(world) -> dict:
+    from harness.entries import ask_person
+
+    for _ in range(400):
+        got = ask_person.pending(world.run_dir)
+        if got:
+            return got[0]
+        threading.Event().wait(0.05)
+    raise AssertionError("no question was asked")
+
+
+# A route that asks while the other works is answered at once: the run never stops for it, and the
+# other route, here still at work until the first is done, is not held.
+def test_a_route_is_answered_while_the_other_works(world):
+    from harness.entries import ask_person
+    from harness.ui import host_runs
+
+    done, seen = threading.Event(), {}
+
+    def right(_n):
+        assert done.wait(20)
+        return act(workspace={"page.html": "p\n"})
+
+    def left(_n):
+        done.set()
+        return act(workspace={"api.py": "a\n"})
+
+    def person():
+        q = _asked(world)
+        seen.update(q, shown=host_runs.asking_of(world.run_dir)[0])
+        ask_person.answer(world.run_dir, q["id"], choice=0)
+
+    world.script.update(left=left, right=right)
+    t = threading.Thread(target=person)
+    t.start()
+    out = world.host(_wf(), modifiers=(_ask_before("a1"),)).start()
+    t.join()
+    assert (out["status"], out["outcome"]) == ("ended", "completed"), out
+    assert seen["question"] == "API: Start a1?" and seen["step"] == "a1"
+    assert [c["label"] for c in seen["shown"]["choices"]] == ["Go on", "Stop it"]
+    assert not seen["shown"]["other"] and not ask_person.pending(world.run_dir)
+    told = [(e.status, e.answer) for e in world.events() if isinstance(e, events.AdapterQuestion)]
+    assert told == [("asked", ""), ("answered", "Go on")]
+
+
+# Nobody answers before the other route is done: the question becomes the run's own, which waits.
+def test_a_question_nobody_answered_waits_with_the_run(world):
+    from harness.entries import ask_person
+
+    def right(_n):
+        _asked(world)
+        return act()
+
+    world.script["right"] = right
+    mods = (_ask_before("a1"),)
+    out = world.host(_wf(), modifiers=mods).start()
+    assert (out["status"], out["node"]) == ("waiting", "a1"), out
+    assert not ask_person.pending(world.run_dir)
+    out = world.host(_wf(), modifiers=mods).resume({"decision": "approve"})
+    assert out["outcome"] == "completed", out
+    assert world.ran("left") == world.ran("right") == 1
+
+
+# A question of a route inside a route: the answer reaches it, whichever way it is given.
+@pytest.mark.parametrize("live", [True, False])
+def test_a_question_deep_inside_is_answered(world, live):
+    from harness.entries import ask_person
+
+    wf = _wf()
+    wf["nodes"] += [_step("b0", "coder"),
+                    {"id": "deep", "type": "routes", "routes": [
+                        {"id": "x", "start": "b1"}, {"id": "y", "start": "b2"}]},
+                    _step("b2", "researcher")]
+    wf["nodes"][1]["routes"][1]["start"] = "b0"
+    wf["edges"] += [{"from": "b0", "to": "deep"}, {"from": "b2", "to": "join"},
+                    {"from": "deep", "to": "join", "when": ["completed"]},
+                    {"from": "deep", "to": "blocked"}]
+    mods = (_ask_before("b1"), _ask_before("b2"))
+    if live:
+        # (Both inner routes ask, so none of them works: the outer route asks for them, one by one.)
+        ran = threading.Event()
+        world.script["left"] = lambda _n: act() if ran.wait(20) else act("failed")
+        world.script["right"] = lambda _n: (ran.set(), act())[1]
+
+        def person():
+            for _ in range(2):
+                q = _asked(world)
+                ask_person.answer(world.run_dir, q["id"], choice=0)
+                while any(x["id"] == q["id"] for x in ask_person.pending(world.run_dir)):
+                    threading.Event().wait(0.02)
+                if ran.is_set():
+                    return
+
+        threading.Thread(target=person, daemon=True).start()
+    out = world.host(wf, modifiers=mods).start()
+    for _ in range(3):
+        if out["status"] == "waiting":
+            out = world.host(wf, modifiers=mods).resume({"decision": "approve"})
+    assert out["outcome"] == "completed", out
+    assert world.ran("right") == 1
+
+
 def test_a_pause_stops_every_route_and_resume_goes_on(world):
     wf = _wf()
     wf["nodes"].append(_step("a2", "left"))
@@ -233,15 +385,48 @@ def test_a_pause_stops_every_route_and_resume_goes_on(world):
     assert (world.workspace / "l1.txt").exists()
 
 
-# The allowance is used up while both run: the run pauses once, and goes on for both.
+# The allowance is used up, also with what the other route left: the run pauses once, and goes on.
 def test_a_used_up_allowance_pauses_and_a_raised_one_goes_on(world):
-    world.script["left"] = lambda n: act("failed", refused="no money left") if n == 0 else act()
+    world.script["left"] = lambda n: act("failed", refused="no money left") if n < 2 else act()
     out = world.host(_wf()).start()
     assert (out["status"], out["reason"]) == ("paused", "budget"), out
     world.raise_allowance(20.0)
     out = world.host(_wf()).resume()
     assert out["outcome"] == "completed", out
+    assert world.ran("left") == 3 and world.ran("right") == 1
+
+
+# A step stopped by the allowance again after it was raised pauses again: it is not run once more
+# without asking.
+def test_a_step_that_runs_out_again_pauses_again(world):
+    wf = {"format": "haskap-host/1", "name": "One", "start": "a1", "nodes": [_step("a1", "left")],
+          "edges": [{"from": "a1", "to": "end"}]}
+    world.script["left"] = lambda n: act("failed", refused="no money left") if n < 3 else act()
+    out = world.host(wf).start()
+    for k in range(1, 4):
+        assert (out["status"], out.get("reason")) == ("paused", "budget"), out
+        assert world.ran("left") == k
+        out = world.host(wf).resume()
+    assert out["outcome"] == "completed" and world.ran("left") == 4
+
+
+# One route used up its share while the other works: it goes on with what the other leaves, and the
+# run is not paused for it.
+def test_a_route_that_used_its_share_goes_on_with_what_another_leaves(world, monkeypatch):
+    waits = threading.Event()
+    real = world.ledger.open_to
+
+    def seen(share):
+        waits.set()
+        return real(share)
+
+    monkeypatch.setattr(world.ledger, "open_to", seen)
+    world.script["left"] = lambda n: act("failed", refused="no money left") if n == 0 else act()
+    world.script["right"] = lambda _n: act() if waits.wait(20) else act("failed")
+    out = world.host(_wf()).start()
+    assert (out["status"], out["outcome"]) == ("ended", "completed"), out
     assert world.ran("left") == 2 and world.ran("right") == 1
+    assert ("a", "share") in _routes_events(world)
 
 
 # A crash in one route: the other finishes, and a resume runs only what had not.

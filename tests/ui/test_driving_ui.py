@@ -3,7 +3,8 @@
 #   conversation_run.js): what it decided after each step as quiet lines in the chat; a change it asks
 #   about as its message with a card (each change in a line, that the run is paused, Change it and
 #   Keep the plan), the run said to need you; the answer changing the plan and the run going on, or
-#   the plan kept; and a plan's step that may change. At 1280 and 390 wide, light and dark
+#   the plan kept; a change to one route's plan asked about while the run goes on; and a plan's step
+#   that may change. At 1280 and 390 wide, light and dark
 #   (HASKAP_TEST_SHOTS, driving).
 # Used by: pytest (scripts/run_tests.py collects it). The run is a folder written as the host leaves
 #   it (tests/ui/test_run_changes.py _two_steps); nothing reaches a provider and nothing runs.
@@ -11,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -126,6 +128,57 @@ def test_haskap_asks_about_a_change_and_the_answer_goes_on(journey, tmp_path, mo
         page.close()
     now = json.loads((run / "host" / "workflow.json").read_text(encoding="utf-8"))
     assert (last in [n["id"] for n in now["nodes"]]) is (answer == "not_now")
+
+
+# A change to a route's own plan is asked about while the run runs: the card names the route that
+# waits, the run says it needs you, and the answer reaches the route without a resume.
+def test_a_change_to_a_route_is_asked_about_while_the_run_runs(journey, tmp_path, monkeypatch):
+    from harness.haskap_agents import planner
+    from harness.host import workflow as hw
+    from harness.host.runs import describe
+    from tests.haskap_agents.test_haskap_agents import TASK
+    from tests.support import planner_standin
+
+    state = journey["state"]
+    state.host_runs_root = tmp_path / "host-runs"
+    run = _two_steps(state.host_runs_root, "host-20261221-110000-ffffff", "running")
+    wf = planner.plan_to_workflow(TASK, [
+        {"n": 1, "entry": "gitleaks", "entry_point": "scan", "does": "Scan the page", "route": "Page"},
+        {"n": 2, "entry": "gitleaks", "entry_point": "scan", "does": "Scan the API", "route": "API"}])
+    (run / "host" / "workflow.json").write_text(json.dumps(wf), encoding="utf-8")
+    (run / "host" / "status.json").unlink()
+    (run / "host" / "live.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+    monkeypatch.setattr(host_runs, "_drives", lambda pid, rid: True)
+    assert describe(run)["state"] == "running"
+    fork = next(n for n in wf["nodes"] if n["type"] == "routes")
+    at = fork["routes"][0]["start"]
+    (run / "host" / "driving").mkdir()
+    live_driving.held(run, 7)
+    rec = run_changes.propose_plan(run, {"at": at, "next": hw.JOIN, "trail": [at], "n": 7, "route": "Page",
+                                         "path": [fork["id"], fork["routes"][0]["id"]]},
+                                   [{"kind": "redo", "step": at, "name": "Scan the page",
+                                     "note": "Scan the styles too."}], "The styles were left out.")
+    monkeypatch.setattr(host_runs, "resume", lambda *a: pytest.fail("the run was running"))
+    planner_standin.install(monkeypatch).queue += [[("text", "Hello.")]]
+    page = _page(journey, tmp_path)
+    try:
+        cid = _conversation(page, run)
+        assert driving._say(cid, None, run.name, "The styles were left out.", rec["id"])
+        page.js("if (typeof npRefresh === 'function') npRefresh();"
+                " await until(() => document.querySelector('[data-part=run-proposal] [data-decision=approve]'), 30000); return 1", timeout=40)
+        card = page.js(CARD)
+        assert "The route Page waits for your answer." in card["text"] and not card["side"], card
+        assert "Needs you" in page.js("return document.querySelector('[data-part=ws-open]').innerText")
+        [row] = [r for r in host_runs.listing(state)["runs"] if r["run_id"] == run.name]
+        assert (row["state"], row["asking"]) == ("running", 1)
+        _shots(page, "asks-route")
+        page.js("document.querySelector('[data-part=run-proposal] [data-decision=approve]').click();"
+                " await until(() => document.querySelector('[data-part=run-proposal]').dataset.status === 'approved', 20000); return 1", timeout=30)
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert json.loads((run / "host" / "driving" / "7.answer.json").read_text(encoding="utf-8")) == {"go": "change"}
+    assert live_driving.take_route(run, at) == {"after": at, "to": at}
 
 
 # On the plan card, a later step that hangs on what the earlier ones find says it may change.

@@ -6,7 +6,8 @@
 #   the run paused; what cannot be done is said back to it; a step not done again without end; its own
 #   limits raised by itself only in Full auto; a look that fails, a step gone quiet or going round in
 #   circles (held only in Full auto), or taking far longer than expected; a member of a team that ended;
-#   a step split into routes that run at the same time; what it says in a chat that is busy, or after
+#   a step split into routes that run at the same time; a step of a route looked at, and its route's plan
+#   changed or the run stopped there, while the routes beside it go on; what it says in a chat that is busy, or after
 #   Haskap was restarted, said all the same; what it did told to Haskap in the chat; and a run started
 #   with the Experiments off driven by nobody.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -72,6 +73,8 @@ class Drive:
         monkeypatch.setattr(host_runs, "_ui_dir", lambda state, rid: tmp_path)
         monkeypatch.setattr(host_runs, "plan_of", lambda state, rid: {"conversation": self.cid})
         monkeypatch.setattr(host_runs, "resume", self._resume)
+        # (Its thread stands in for the run's process.)
+        monkeypatch.setattr(host_runs, "_drives", lambda pid, rid: self.thread is not None and self.thread.is_alive())
 
     # Takes any entry for a step put in (the stand-in catalog holds no more than a graph needs).
     def any_entry(self, monkeypatch, asks=False):
@@ -513,6 +516,140 @@ def test_a_long_step_is_split_into_routes(home, monkeypatch):
     assert did[:2] == ["Fix the bug", "Write it up"] and sorted(did[2:]) == ["Buttons", "Colours"], did
     [p] = run_changes.proposals(d.w.run_dir)
     assert p["status"] == "approved"
+
+
+# Two routes, then a last step.
+FORK = {"format": "haskap-host/1", "name": "Log in", "start": "both", "max_steps": 30, "nodes": [
+    {"id": "both", "type": "routes", "routes": [{"id": "a", "title": "Sign-in", "start": "a1"},
+                                                {"id": "b", "title": "Docs", "start": "b1"}]},
+    {"id": "a1", "type": "entry", "entry": "claude-code", "entry_point": "change", "title": "Fix",
+     "task": "Users can log in again\n\nThis step: Fix the bug", "label": "Fix the bug",
+     "workspace": "shared"},
+    {"id": "b1", "type": "entry", "entry": "researcher", "entry_point": "report", "title": "Report",
+     "task": "Users can log in again\n\nThis step: Write it up", "label": "Write it up",
+     "workspace": "own"},
+    {"id": "s3", "type": "entry", "entry": "researcher", "entry_point": "report", "title": "Sum up",
+     "task": "Users can log in again\n\nThis step: Sum up", "label": "Sum up", "workspace": "own"},
+    {"id": "blocked", "type": "end", "outcome": "external_blocker"}],
+    "edges": [{"from": "a1", "to": "join", "when": ["completed"]}, {"from": "a1", "to": "blocked"},
+              {"from": "b1", "to": "join", "when": ["completed"]}, {"from": "b1", "to": "blocked"},
+              {"from": "both", "to": "s3", "when": ["completed"]}, {"from": "both", "to": "blocked"},
+              {"from": "s3", "to": "end", "when": ["completed"]}, {"from": "s3", "to": "blocked"}]}
+AGAIN = _decide("change", "The bug is still there.", changes=[
+    {"kind": "redo", "step": "a1", "note": "Look at the session code."}])
+
+
+# Has route b's step end only once route a's has run ``times`` and Haskap's change to a was decided on
+# (``status``, any for a stop, which only waits).
+def _b_waits(d, times, *status):
+    report = d.w.script["researcher"]
+
+    def waits(n):
+        end = time.monotonic() + 20
+        while d.w.ran("claude-code") < times or not any(
+                not status or p["status"] in status for p in run_changes.proposals(d.w.run_dir)):
+            assert time.monotonic() < end, "route a never went on while b was at work"
+            time.sleep(0.01)
+        return report(n)
+
+    d.w.script["researcher"] = waits
+
+
+def _pauses(d):
+    return [e.reason for e in d.w.events() if type(e).__name__ == "HostPaused"]
+
+
+# In Full auto a route's own plan is changed at once: here b is at work until a's step has run twice,
+# which it could not if the run had to stop for the change.
+def test_a_routes_plan_is_changed_while_the_other_goes_on(home, monkeypatch):
+    d = Drive(home, monkeypatch, [AGAIN], *[[_decide("go_on")]] * 5, mode="full_auto")
+    _b_waits(d, 2, "approved")
+    status = d.run(FORK)
+    assert status["outcome"] == "completed" and _pauses(d) == [], status
+    assert status["trail"] == ["a1", "a1", "b1", "both", "s3"]
+    first = d.made[0].texts[0]
+    assert 'This is the route "Sign-in", which runs at the same time as: Docs.' in first
+    assert "What this route changed so far:" in first and "+v0" in first
+    assert "Then the routes are brought together." in first and "That was the last step" not in first
+    assert "Look at the session code." in [c for c in d.w.calls if c["entry"] == "claude-code"][1]["task"]
+    assert [p["status"] for p in run_changes.proposals(d.w.run_dir)] == ["approved"]
+    assert (d.w.workspace / "app.py").read_text() == "v1\n"
+
+
+# Otherwise the person is asked, with the route alone waiting; either answer lets it go on.
+@pytest.mark.parametrize("decision", ["approve", "not_now"])
+def test_the_person_is_asked_about_a_route_while_the_other_goes_on(home, monkeypatch, decision):
+    d = Drive(home, monkeypatch, [_decide("change", "Nothing guards it.", changes=[
+        {"kind": "add", "entry": "claude-code", "entry_point": "change", "does": "Add a test",
+         "title": "Add a test"}])], *[[_decide("go_on")]] * 5)
+    d.any_entry(monkeypatch)
+    _b_waits(d, *((2, "approved") if decision == "approve" else (1, "not_now")))
+    d._go(FORK, "start")
+    end = time.monotonic() + 20
+    while not d.notes:
+        assert time.monotonic() < end
+        d.driver.tick(wait=True)
+        time.sleep(0.01)
+    [rec] = run_changes.proposals(d.w.run_dir)
+    assert rec["status"] == "open" and rec["look"]["route"] == "Sign-in"
+    assert not live_driving.looking(d.w.run_dir)
+    code, _out = host_runs.answer_proposal(None, d.w.run_id, {"id": rec["id"], "decision": decision})
+    assert code == 200 and not hasattr(d, "resumed")
+    status = d.until_still()
+    assert status["outcome"] == "completed" and _pauses(d) == [], status
+    added = ["add-claude-code"] if decision == "approve" else []
+    assert [k for k in status["trail"] if k != "b1"] == ["a1", *added, "both", "s3"]
+
+
+# Answered only once the run was paused: the run goes on, on the changed plan.
+def test_a_route_asked_about_in_a_paused_run_goes_on_changed(home, monkeypatch):
+    from harness.runtime import pause_request
+
+    d = Drive(home, monkeypatch, [AGAIN], *[[_decide("go_on")]] * 5)
+    _b_waits(d, 1)
+    d._go(FORK, "start")
+    end = time.monotonic() + 20
+    while not (d.notes and d.w.ran("researcher")):
+        assert time.monotonic() < end
+        d.driver.tick(wait=True)
+        time.sleep(0.01)
+    pause_request.request_pause(d.w.run_dir)
+    status = d.until_still()
+    assert (status["status"], status["reason"]) == ("paused", "owner")
+    [rec] = run_changes.proposals(d.w.run_dir)
+    host_runs.answer_proposal(None, d.w.run_id, {"id": rec["id"], "decision": "approve"})
+    status = d.until_still()
+    assert status["outcome"] == "completed" and d.w.ran("claude-code") == 2, status
+    assert "session code" in [c for c in d.w.calls if c["entry"] == "claude-code"][1]["task"]
+
+
+# Stopping the run at a step of a route stops the ones beside it between their steps; not now goes on.
+@pytest.mark.parametrize("mode", ["ask", "full_auto"])
+def test_a_stop_in_a_route_stops_the_run(home, monkeypatch, mode):
+    left = []
+    monkeypatch.setattr("harness.ui.run_finish.act", lambda state, rid, body: left.append(body))
+    d = Drive(home, monkeypatch, [_decide("stop", "It cannot be done.")], *[[_decide("go_on")]] * 5, mode=mode)
+    _b_waits(d, 1)
+    status = d.run(FORK)
+    assert (status["status"], status["reason"], status["node"]) == ("paused", "plan", "both"), status
+    [rec] = run_changes.proposals(d.w.run_dir)
+    if mode == "full_auto":
+        assert rec["status"] == "approved" and left == [{"action": "leave"}]
+        return
+    assert rec["status"] == "open" and d.w.ran("claude-code") == 1
+    host_runs.answer_proposal(None, d.w.run_id, {"id": rec["id"], "decision": "not_now"})
+    status = d.until_still()
+    assert status["outcome"] == "completed" and d.w.ran("claude-code") == 1, status
+
+
+# A step of another route, or after them, is no route's to change while they run.
+@pytest.mark.parametrize("change", [{"kind": "drop", "step": "s3"}, {"kind": "change", "step": "b1", "does": "x"},
+                                    {"kind": "add", "after": "s3", "node": {}}])
+def test_a_route_changes_only_its_own_steps(change):
+    from harness.host import replan
+
+    with pytest.raises(replan.ReplanError, match="is not in this route"):
+        replan.replan(FORK, at="a1", nxt="join", trail=["a1"], changes=[change], path=["both", "a"])
 
 
 # A chat in the middle of a long turn (an agents' discussion) is written to once that ends: the

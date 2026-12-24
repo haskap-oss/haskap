@@ -5500,5 +5500,6 @@
  "Steps at once on each plan": "Her abonelikte aynı anda adım",
  "When routes run side by side, this many steps may use the same plan (Claude, ChatGPT and so on) at the same time, and the others wait for their turn. More is faster, but reaches the plan’s own usage limit sooner. Your conversations never wait.": "Kollar yan yana çalışırken bu kadar adım aynı aboneliği (Claude, ChatGPT ve diğerleri) aynı anda kullanabilir, diğerleri sırasını bekler. Daha fazlası daha hızlıdır ama aboneliğin kullanım sınırına daha erken ulaşır. Konuşmaların hiç beklemez.",
  "Set for this computer with HASKAP_PLAN_MAX_CONCURRENT, so it can’t be changed here.": "Bu bilgisayar için HASKAP_PLAN_MAX_CONCURRENT ile ayarlandı, bu yüzden buradan değiştirilemez.",
- "steps": "adım"
+ "steps": "adım",
+ "The route {route} waits for your answer.": "{route} kolu yanıtınızı bekliyor."
 }

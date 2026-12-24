@@ -1,20 +1,25 @@
 # harness/host/live_driving.py
 # Purpose: Where a run and Haskap meet while Haskap drives it live:
 #   after each step of the plan the run waits a moment for Haskap to look at what came of it, then
-#   goes on, or stops for its plan to be changed. The run's half (wait) and Haskap's (waiting, claim,
+#   goes on, or stops for its plan to be changed. A step of a route that runs beside others is
+#   looked at the same way, while the others go on, and its route's plan is changed without
+#   stopping them. The run's half (wait) and Haskap's (waiting, claim,
 #   answer), in files of the run's folder, and the record of what Haskap decided (log, rows).
-# Used by: harness.host.graph (wait, take_route), harness.haskap_agents.driving (Haskap's half),
+# Used by: harness.host.graph and harness.host.routes (wait, take_route), harness.haskap_agents.driving (Haskap's half),
 #   harness.ui.run_changes (reroute), harness.ui.host_runs (rows, on the run's page),
 #   tests/host/test_live_driving.py.
 #
 # Files, in <run>/host/driving/:
 #   <n>.json          a step ended and the run waits: {"n", "at", "type", "status", "outcome",
-#                     "next", "trail", "asked"}
+#                     "next", "trail", "asked"}, and for a step of a route "route" (its title),
+#                     "path" ([its routes node, its id]) and "patch" (what the route changed)
 #   <n>.claimed       Haskap is looking at it
-#   <n>.answer.json   its answer: {"go": "on" | "pause"}
+#   <n>.asked         the person is asked about a change to its route: it waits as long as they take
+#   <n>.answer.json   its answer: {"go": "on" | "pause" | "change" (its route's plan was changed)}
 #   log.jsonl         what it decided, a line each: {"ts", "at", "kind" (on | note | plan | stop |
 #                     limit | late), "words", ...}
 #   route.json        {"after", "to"}: a changed plan goes on at ``to``; taken when the run resumes
+#   route-<after>.json   the same in a route, taken as it goes on
 #
 # Nobody there to look (Haskap's window closed) never holds a run: unclaimed for CLAIM_SECONDS, or
 # unanswered for ANSWER_SECONDS, it goes on as planned, and the record says so. A pause or a stop the
@@ -24,6 +29,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -33,6 +39,17 @@ CLAIM_SECONDS = 20.0
 ALONE_SECONDS = 3.0
 ANSWER_SECONDS = 900.0
 POLL_SECONDS = 0.25
+_MU = threading.Lock()
+_last = 0
+
+
+# Returns: A number no other step of a run waits with: steps of routes are waited for side by side,
+#   where how many have run tells none apart.
+def number() -> int:
+    global _last
+    with _MU:
+        _last = max(_last + 1, time.time_ns() // 1000)
+        return _last
 
 
 def _dir(run_dir: Path) -> Path:
@@ -58,7 +75,9 @@ def _write(path: Path, doc: dict) -> None:
 
 # Waits for Haskap to look at the step ``ask`` describes ({"n", "at", "type", "status", "outcome",
 #   "next", "trail"}); ``cut()`` says the person asked for a pause meanwhile.
-# Returns: "on" to go on as planned, or "pause" to stop for the plan to be changed.
+# Returns: "on" to go on as planned, "pause" to stop for the plan to be changed, "change" when
+#   the plan of the step's route was changed (take_route says where it goes on), or "cut" when the
+#   person's pause ended the wait.
 def wait(run_dir: Path, ask: dict, cut=lambda: False) -> str:
     d, n = _dir(run_dir), int(ask["n"])
     began = time.monotonic()
@@ -69,9 +88,12 @@ def wait(run_dir: Path, ask: dict, cut=lambda: False) -> str:
         while True:
             got = _read(d / f"{n}.answer.json")
             if got is not None:
-                return "pause" if got.get("go") == "pause" else "on"
+                return got["go"] if got.get("go") in ("pause", "change") else "on"
             if cut():
-                return "on"
+                return "cut"
+            if (d / f"{n}.asked").exists():
+                time.sleep(POLL_SECONDS)
+                continue
             took = time.monotonic() - began
             claimed = (d / f"{n}.claimed").exists()
             if took > (ANSWER_SECONDS if claimed else ALONE_SECONDS if alone else CLAIM_SECONDS):
@@ -83,9 +105,14 @@ def wait(run_dir: Path, ask: dict, cut=lambda: False) -> str:
             (d / f"{n}.json").unlink()
 
 
-# Returns: Where a changed plan goes on ({"after", "to"}), once; None when it was not changed.
-def take_route(run_dir: Path) -> dict | None:
-    p = _dir(run_dir) / "route.json"
+def _route_file(run_dir: Path, after: str) -> Path:
+    return _dir(run_dir) / (f"route-{after}.json" if after else "route.json")
+
+
+# Returns: Where a changed plan goes on ({"after", "to"}), once; None when it was not changed. In a
+#   route, ``after`` is the step it ran last.
+def take_route(run_dir: Path, after: str = "") -> dict | None:
+    p = _route_file(run_dir, after)
     got = _read(p)
     with contextlib.suppress(OSError):
         p.unlink()
@@ -127,7 +154,8 @@ def waiting(run_dir: Path) -> dict | None:
 # Returns: Whether run ``run_dir`` waits at a step Haskap is looking at now.
 def looking(run_dir: Path) -> bool:
     d = _dir(run_dir)
-    return d.is_dir() and any((d / f"{p.stem}.claimed").exists() for p in d.glob("[0-9]*.json")
+    return d.is_dir() and any((d / f"{p.stem}.claimed").exists()
+                              and not (d / f"{p.stem}.asked").exists() for p in d.glob("[0-9]*.json")
                               if not p.name.endswith(".answer.json"))
 
 
@@ -140,14 +168,21 @@ def claim(run_dir: Path, n: int) -> bool:
         return False
 
 
-# Lets the run go on from step ``n`` ("on"), or stop there for its plan to be changed ("pause").
+# Has step ``n`` wait until the person has answered what is asked about its route.
+def held(run_dir: Path, n: int) -> None:
+    (_dir(run_dir) / f"{int(n)}.asked").touch()
+
+
+# Lets the run go on from step ``n`` ("on"; "change": on its route's new plan), or stop there for
+#   its plan to be changed ("pause").
 def answer(run_dir: Path, n: int, go: str) -> None:
-    _write(_dir(run_dir) / f"{int(n)}.answer.json", {"go": "pause" if go == "pause" else "on"})
+    _write(_dir(run_dir) / f"{int(n)}.answer.json", {"go": go if go in ("pause", "change") else "on"})
 
 
-# Has the run go on at ``to`` (after ``after``) when it resumes.
-def reroute(run_dir: Path, after: str, to: str) -> None:
-    _write(_dir(run_dir) / "route.json", {"after": after, "to": to})
+# Has the run go on at ``to`` (after ``after``) when it resumes; with ``route``, the route whose
+#   step ``after`` is, as soon as it goes on.
+def reroute(run_dir: Path, after: str, to: str, *, route: bool = False) -> None:
+    _write(_route_file(run_dir, after if route else ""), {"after": after, "to": to})
 
 
 # Records what Haskap decided (the module header's log.jsonl).
@@ -174,4 +209,4 @@ def rows(run_dir: Path) -> list[dict]:
     return out
 
 
-__all__ = ("answer", "claim", "log", "looking", "reroute", "rows", "take_route", "wait", "waiting")
+__all__ = ("answer", "claim", "held", "log", "looking", "number", "reroute", "rows", "take_route", "wait", "waiting")

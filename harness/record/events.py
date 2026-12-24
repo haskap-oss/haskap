@@ -548,9 +548,13 @@ class HostStep(AuditEvent):
 class HostRoute(AuditEvent):
     """What happened to route ``route`` of routes node ``node`` (its ``visit``), which runs at
     the same time as the node's others: it started on ``machine`` ("" for this computer), waits
-    there for the room the other steps on it take (waiting), ended
+    there for the room the other steps on it take (waiting), has used its share of the run's
+    spending limit and waits for what another route leaves (share), ended
     completed or failed (``detail``: why), or was brought into the run's working copy (merged:
     the ``files`` it changed; conflict: the ``conflicts`` it and another route both changed).
+    Once all are in, the project's tests pass (tests_passed), or fail since this one was brought in
+    (tests_failed, ``detail``: what fails), and pass again (tests_mended) or not (tests_left) after
+    an agent's turn.
     With ``lead`` (its name), ``node`` is an agent that leads a team and ``route`` a member of it
     (harness.host.lead): started on the task in ``detail``, or stopped."""
 
@@ -559,7 +563,8 @@ class HostRoute(AuditEvent):
     visit: int
     route: str
     title: str = ""
-    status: Literal["started", "waiting", "completed", "failed", "stopped", "merged", "conflict"]
+    status: Literal["started", "waiting", "share", "completed", "failed", "stopped", "merged",
+                    "conflict", "tests_passed", "tests_failed", "tests_mended", "tests_left"]
     lead: str = ""
     machine: str = ""
     detail: str = ""

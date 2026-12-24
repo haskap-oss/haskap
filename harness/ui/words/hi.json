@@ -5500,5 +5500,6 @@
  "Steps at once on each plan": "हर प्लान पर एक साथ चलने वाले चरण",
  "When routes run side by side, this many steps may use the same plan (Claude, ChatGPT and so on) at the same time, and the others wait for their turn. More is faster, but reaches the plan’s own usage limit sooner. Your conversations never wait.": "जब रास्ते साथ-साथ चलते हैं, तो इतने चरण एक ही प्लान (Claude, ChatGPT वगैरह) एक साथ इस्तेमाल कर सकते हैं, और बाकी अपनी बारी का इंतज़ार करते हैं। ज़्यादा चरण मतलब तेज़ काम, पर प्लान की अपनी उपयोग सीमा भी जल्दी आती है। आपकी बातचीत कभी इंतज़ार नहीं करती।",
  "Set for this computer with HASKAP_PLAN_MAX_CONCURRENT, so it can’t be changed here.": "इस कंप्यूटर के लिए HASKAP_PLAN_MAX_CONCURRENT से सेट है, इसलिए इसे यहाँ नहीं बदला जा सकता।",
- "steps": "चरण"
+ "steps": "चरण",
+ "The route {route} waits for your answer.": "रास्ता {route} आपके जवाब का इंतज़ार कर रहा है।"
 }

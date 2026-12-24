@@ -149,6 +149,15 @@ class Copies:
                            a, b)
         return tuple(p for p in got.split("\0") if p)
 
+    # Returns: What working copy ``ws`` of route ``name`` changed since commit ``base``, as a patch.
+    # Errors: CopiesError.
+    def patch(self, name: str, ws: Path, base: str) -> str:
+        now = self.snapshot(name, ws, base)
+        try:
+            return host_git.out(self._repo(name), "diff", *host_git.DIFF_FLAGS, base, now)
+        except host_git.GitError as exc:
+            raise CopiesError(str(exc)[:400]) from exc
+
     # Brings route ``name``'s snapshot ``theirs`` into the run's working copy ``ws``: a three-way
     #   merge with ``base``, the snapshot both started from. Only the files that change are
     #   written. A file both changed in the same place is left with Git's conflict marks.

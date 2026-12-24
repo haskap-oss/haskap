@@ -1218,6 +1218,19 @@ def _route_words(r: dict) -> str:
     if status == "waiting":
         return tr("{route} waits for room on {machine}: other steps are using it.", route=name,
                   machine=_machine_name(str(r.get("machine") or "")))
+    if status == "share":
+        return tr("{route} has used its share of the spending limit. It goes on with what another "
+                  "route leaves.", route=name)
+    if status == "tests_passed":
+        return tr("The project's tests pass with the routes' work together.")
+    if status == "tests_failed":
+        return tr("The project's tests fail since {route} was brought in: {detail}. An agent puts it "
+                  "right.", route=name, detail=detail)
+    if status == "tests_mended":
+        return tr("The project's tests pass again.")
+    if status == "tests_left":
+        return tr("The project's tests still fail since {route} was brought in: {detail}.",
+                  route=name, detail=detail)
     if status == "completed":
         return tr("{route} finished.", route=name)
     if status == "failed":
@@ -1429,9 +1442,11 @@ def asking_of(folder: Path) -> list[dict]:
         s = steps[n - 1] if n else {}
         name = ((_entry_view(entry)["entry"] or {}).get("name") if entry else "") or \
             str(s.get("label") or s.get("agent") or "") or tr("The run")
+        # (What Haskap itself asks for a route, harness.host.routes.ANSWERS, is its own words.)
+        say = str if entry else tr_known
         out.append({"id": str(q.get("id") or ""), "question": str(q.get("question") or ""),
-                    "choices": [{"label": str(c.get("label") or ""),
-                                 "detail": str(c.get("detail") or "")}
+                    "choices": [{"label": say(str(c.get("label") or "")),
+                                 "detail": say(c["detail"]) if c.get("detail") else ""}
                                 for c in q.get("choices") or () if isinstance(c, dict)],
                     "other": bool(q.get("other", True)), "entry_id": entry,
                     "asked_at": str(q.get("asked_at") or ""), "max_s": int(q.get("max_s") or 0),
@@ -1572,7 +1587,7 @@ def _entry_node(wf) -> dict:
 #   changes: rounds_of), "flow" (the steps you count: flow_of), "progress" ({"n", "of"}:
 #   progress_of), "stages" (every step with its state and times: stages_of), "time_left" (while it
 #   runs: _time_left) and harness.ui.run_finish.view_parts' "decision", "finish", "budget",
-#   "plan_limit", "failure", "retries", "left" and "scheduled"}.
+#   "plan_limit", "failure", "retries", "left" and "scheduled", and "plan_asked".
 def view(state, run_id: str) -> tuple[int, dict]:
 
     if not RUN_ID.match(run_id or ""):
@@ -1688,8 +1703,10 @@ def view(state, run_id: str) -> tuple[int, dict]:
 
     # Its plan's versions: each change made to it while it ran is a new one.
     out["versions"] = run_changes.versions(folder, int((out["plan"] or {}).get("task_version") or 1))
-    out["plan_asked"] = out["state"] == "paused" and any(
-        p.get("kind") in run_changes.DRIVING and p.get("status") == "open"
+    # Whether Haskap asks about a change to it: the run waits, or while it runs one of its routes.
+    out["plan_asked"] = any(
+        p.get("status") == "open" and (run_changes.of_a_route(p) if out["state"] == "running" else
+                                       out["state"] == "paused" and p.get("kind") in run_changes.DRIVING)
         for p in run_changes.proposals(folder))
     _note_ledger(out.get("plan"), folder)
     _money_said(out, started)
@@ -2062,6 +2079,11 @@ def listing(state) -> dict:
             row["asking"] = len(asking_of(Path(r["folder"])))
             if browser_approval_of(Path(r["folder"])):
                 row["asking"] += 1
+            # And a change Haskap would make to one of its routes, which waits while the others run.
+            from harness.ui import run_changes
+
+            row["asking"] += sum(p.get("status") == "open" and run_changes.of_a_route(p)
+                                 for p in run_changes.proposals(Path(r["folder"])))
         # Its pull request as last read (the sidebar's toasts), watched while it is open.
         from harness.ui import run_finish
 
@@ -2563,8 +2585,10 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
 # Returns: {(routes node, route): its state on the graph} from a run's records ``rows``: what was
 #   last said of each. One under way when the run stopped is left to what its steps say.
 def _route_states(rows: list[dict], on: bool) -> dict[tuple[str, str], str]:
-    words = {**dict.fromkeys(("started", "waiting"), "working" if on else ""), "completed": "completed", "merged": "completed",
-             "conflict": "completed", "failed": "failed", "stopped": "stopped"}
+    words = {**dict.fromkeys(("started", "waiting", "share"), "working" if on else ""),
+             **dict.fromkeys(("completed", "merged", "conflict", "tests_passed", "tests_failed",
+                              "tests_mended", "tests_left"), "completed"),
+             "failed": "failed", "stopped": "stopped"}
     out = {(str(r.get("node")), str(r.get("route"))): words.get(str(r.get("status")), "")
            for r in rows if r.get("event") == "host_route"}
     return {k: v for k, v in out.items() if v}
@@ -2639,9 +2663,12 @@ def answer_proposal(state, run_id: str, body: dict, *, by: str = "person") -> tu
     if folder is None:
         return 404, {"error": tr("There is no such run.")}
     body = body if isinstance(body, dict) else {}
-    # (Its answer resumes the run, or stops it.)
-    if any(p.get("id") == body.get("id") and p.get("kind") in run_changes.DRIVING
-           for p in run_changes.proposals(folder)) and not settled(run_id):
+    # (Its answer resumes the run, or stops it. One about a route's own steps does neither while the
+    # routes beside it run.)
+    on = (_describe(folder) or {}).get("state") == "running"
+    asked = next((p for p in run_changes.proposals(folder) if p.get("id") == body.get("id")), {})
+    beside = on and run_changes.of_a_route(asked)
+    if asked.get("kind") in run_changes.DRIVING and not beside and not settled(run_id):
         return 409, {"error": tr("This run cannot be resumed now.")}
     try:
         rec = run_changes.answer(folder, str(body.get("id") or ""),
@@ -2660,7 +2687,7 @@ def answer_proposal(state, run_id: str, body: dict, *, by: str = "person") -> tu
                 "kind": "decision", "key": f"change:{run_id}:{rec['id']}", "by": by,
                 "source": "change",
                 "text": f"Applied to run {run_id}: {run_changes.title(rec)}"})
-    if rec.get("kind") in run_changes.DRIVING and rec.get("status") != "open":
+    if rec.get("kind") in run_changes.DRIVING and rec.get("status") != "open" and not beside:
         if rec["kind"] == "stop" and rec["status"] == "approved":
             from harness.ui import run_finish
 

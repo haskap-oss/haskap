@@ -17,6 +17,9 @@
 # a change that cannot be made is answered with why, in the same session. A look that fails never holds
 # the run: it goes on as planned, and the record says so.
 #
+# A step of a route that runs beside others is looked at as it ends, while the others go on: its
+# route alone waits, also for the person's answer, and only its own steps can change there.
+#
 # What holds it:
 #   * The goal, the checks and the person's decision at the end are no change's to make; what has run
 #     stays as it is.
@@ -60,6 +63,8 @@ WORKING = ("quiet", "busy", "long", "member")
 # How long ago a member of a team may have ended to be looked at (an older one was, or its leader has
 # gone on with it).
 MEMBER_SECONDS = 600.0
+# How long a run stopped at a step of a route may take to stop: the routes beside it end their steps.
+ROUTES_SECONDS = 6 * 3600.0
 # How much of what a step made is shown: a text, the change, a failure's words.
 TEXT_CHARS = 5000
 # (Data, such as an agent's own log of its work, is told by its start alone: the rest of what it
@@ -136,15 +141,16 @@ def digest(folder: Path, ask: dict) -> str:
     folder, wf = Path(folder), _workflow(folder)
     nodes = {n["id"]: n for n in wf.get("nodes") or []}
     at, trail = str(ask["at"]), list(ask.get("trail") or [])
+    route = str(ask.get("route") or "")
     left = replan.remaining(wf, ask.get("next") or "") if ask.get("next") in nodes else []
-    if not left and at in nodes:
+    if not left and at in nodes and not route:
         left = [i for i in replan.remaining(wf, replan.onward(wf, at)) if i != at]
     # Where it stops when nothing changes: an end the run is on its way to (a step that failed,
     # checks that did not pass), which the person's decision never follows.
     end = nodes.get(str(ask.get("next") or "")) or {}
     ends = end.get("type") == "end" and end.get("outcome") != "completed"
     # The last step has ended, and went on to Haskap's checks: the whole result is judged now.
-    last = not left and not ends and ask.get("type") not in (*WORKING, "budget")
+    last = not left and not ends and not route and ask.get("type") not in (*WORKING, "budget")
 
     def name(i: str) -> str:
         n = nodes.get(i) or {}
@@ -166,7 +172,14 @@ def digest(folder: Path, ask: dict) -> str:
          + ": no step, check or decision of the person's follows. Only a change goes on with it. "
          "Steps this leaves out: " + ("; ".join(name(i) for i in left) or "none") + ".") if ends else
         "The steps still to run, in order: " + ("; ".join(to_come(i) for i in left) or "none")
-        + ". Then Haskap's checks and the person's decision."]
+        + (". Then the routes are brought together." if route else
+           ". Then Haskap's checks and the person's decision.")]
+    if route:
+        others = [r.get("title") or r["id"] for r in (nodes.get((ask.get("path") or [""])[0]) or {}).get("routes") or ()
+                  if r["id"] != ask["path"][1]]
+        out.append(f"This is the route \"{route}\", which runs at the same time as: {', '.join(others)}. "
+                   "Judge its own part alone: the others work on copies of their own, and what they "
+                   "make is not here. You may change this route's own steps; the others go on meanwhile.")
     said = {"quiet": f"The step {name(at)} is still working and has given no sign of life for "
                      f"{int(float(ask.get('quiet') or 0) // 60)} minutes.",
             "member": f"The step {name(at)} leads a team and is still working. {ask.get('member')}, a "
@@ -216,10 +229,12 @@ def digest(folder: Path, ask: dict) -> str:
                     out.append(made + ("" if "\x00" in text[:2000] else
                                        ":\n<<<\n" + _cut(text, most) + "\n>>>"))
     with contextlib.suppress(Exception):
-        c = deliverables.change_of(folder, now=True)
+        c = {"files": deliverables.parse_patch(ask["patch"])} if ask.get("patch") is not None \
+            else deliverables.change_of(folder, now=True)
         files = [f for f in c["files"] if not f.get("binary")]
         if files:
-            out.append("The change to the project so far:\n" + "\n".join(
+            out.append(("What this route changed so far:\n" if route else
+                        "The change to the project so far:\n") + "\n".join(
                 f"  {f['path']} +{f['added']} -{f['removed']}" for f in files[:40]))
             # (A line: [kind, its number before, its number now, its text].)
             lines = [f"{f['path']}\n" + "\n".join(
@@ -337,7 +352,8 @@ def _changes(conv, folder: Path, ask: dict, asked) -> tuple[list[dict], bool]:
         else:
             raise _Refused(f"{kind!r} is not a kind of change; one of: {', '.join(replan.KINDS)}")
     try:
-        replan.replan(wf, at=str(ask["at"]), nxt=str(ask.get("next") or ""), trail=trail, changes=out)
+        replan.replan(wf, at=str(ask["at"]), nxt=str(ask.get("next") or ""), trail=trail, changes=out,
+                      path=ask.get("path") or ())
     except replan.ReplanError as exc:
         raise _Refused(str(exc)) from None
     return out, careful
@@ -471,7 +487,9 @@ class Driver:
         self.state, self.opener = state, opener
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._busy: set[str] = set()
+        # The runs being looked at, and each step of a route being looked at (run, its number).
+        self._busy: set[str | tuple[str, int]] = set()
+        self._changing: dict[str, threading.Lock] = {}
         self._mu = threading.Lock()
         self._quiet_at: dict[str, float] = {}
         self._quiet_seen: set[tuple] = set()
@@ -509,24 +527,38 @@ class Driver:
         out = []
         for run_id in host_runs.driven(self.state):
             folder = host_runs.run_dir(self.state, run_id)
+            if folder is None:
+                continue
+            # (Steps of routes end side by side, and none waits for the look at another.)
+            while (ask := live_driving.waiting(folder)) is not None:
+                if live_driving.claim(folder, ask["n"]):
+                    out.append(run_id)
+                    self._start((run_id, ask["n"]) if ask.get("route") else run_id, run_id, folder,
+                                ask, wait)
             with self._mu:
-                if folder is None or run_id in self._busy:
+                if run_id in self._busy:
                     continue
-            ask = live_driving.waiting(folder) or self._quiet(run_id, folder) \
-                or self._at_limit(run_id, folder)
-            if ask is None:
-                continue
-            if ask.get("n") is not None and not live_driving.claim(folder, ask["n"]):
-                continue
-            with self._mu:
-                self._busy.add(run_id)
-            out.append(run_id)
-            if wait:
-                self._one(run_id, folder, ask)
-            else:
-                threading.Thread(target=self._one, args=(run_id, folder, ask), daemon=True,
-                                 name=f"driving-{run_id}").start()
+            ask = self._quiet(run_id, folder) or self._at_limit(run_id, folder)
+            if ask is not None:
+                out.append(run_id)
+                self._start(run_id, run_id, folder, ask, wait)
         return out
+
+    # Looks at ``ask`` in run ``run_id`` on a thread of its own (``wait``: here), ``key`` busy meanwhile.
+    def _start(self, key, run_id: str, folder: Path, ask: dict, wait: bool) -> None:
+        def work() -> None:
+            try:
+                self._one(run_id, folder, ask)
+            finally:
+                with self._mu:
+                    self._busy.discard(key)
+
+        with self._mu:
+            self._busy.add(key)
+        if wait:
+            work()
+        else:
+            threading.Thread(target=work, daemon=True, name=f"driving-{run_id}").start()
 
     # Finds what was asked in a run's plan change and never said in its chat (Haskap ended first), so
     #   it is said now: without it, the run waits with nothing to answer.
@@ -656,8 +688,6 @@ class Driver:
         finally:
             if go == "on" and ask.get("n") is not None:
                 live_driving.answer(folder, ask["n"], "on")
-            with self._mu:
-                self._busy.discard(run_id)
 
     def _conv(self, run_id: str):
         from harness.haskap_agents import groupchat
@@ -667,10 +697,9 @@ class Driver:
         return groupchat._load_conv(groupchat.Planner, plan["conversation"], None) if plan else None
 
     # Returns: "on" when the run goes on as it is, "pause" when it stops for its plan to change (its
-    #   answer given here).
+    #   answer given here), "change" when a route's own plan is or may be changed, the others at work.
     def _do(self, conv, run_id: str, folder: Path, ask: dict, got: dict) -> str:
         from harness.entries import steering
-        from harness.ui import host_runs, run_changes
 
         at, verdict, why = str(ask["at"]), got["verdict"], got["why"]
         row = {"at": at, "words": why}
@@ -698,6 +727,19 @@ class Driver:
             _notify(conv, why, f"{run_id}:{at}:{ask['type']}")
             live_driving.log(folder, {**row, "kind": "stop"})
             return "on"
+        with self._mu:
+            one = self._changing.setdefault(run_id, threading.Lock())
+        # (One change to a run's plan at a time: routes side by side may each have one.)
+        with one:
+            return self._change(conv, run_id, folder, ask, got, row)
+
+    # Makes the change to run ``run_id``'s plan that was decided, or stops it: at once in Full auto,
+    #   else once the person has said so. A route's own plan is changed while the others go on.
+    # Returns: As _do.
+    def _change(self, conv, run_id: str, folder: Path, ask: dict, got: dict, row: dict) -> str:
+        from harness.ui import host_runs, run_changes
+
+        at, verdict, why = str(ask["at"]), got["verdict"], got["why"]
         made, most = _count(folder)
         auto = alone() and not got.get("careful")
         if verdict == "change" and made >= most and auto:
@@ -706,20 +748,28 @@ class Driver:
         rec = run_changes.propose_plan(folder, ask, got["changes"], why, stop=verdict == "stop")
         live_driving.log(folder, {**row, "kind": "plan" if verdict == "change" else "stop",
                                   "id": rec["id"]})
+        beside = bool(ask.get("route")) and verdict == "change"
         pid = host_runs.pid_of(folder)
-        live_driving.answer(folder, ask["n"], "pause")
+        if beside:
+            live_driving.held(folder, ask["n"])
+        else:
+            live_driving.answer(folder, ask["n"], "pause")
         self._tell(rec["id"], conv, run_id, why, rec["id"])
         if not auto:
             _notify(conv, why, rec["id"])
-            return "pause"
-        # Full auto: it is applied once the run has stopped, and the run goes on.
-        self._stopped(folder)
-        host_runs.settled(run_id, pid=pid)
+            return "change" if beside else "pause"
+        # Full auto: it is applied once the run has stopped, and the run goes on; to a route's own
+        # plan at once. (Routes beside one that stops the run end their steps first.)
+        if not beside:
+            self._stopped(folder, ROUTES_SECONDS if ask.get("route") else 60.0)
+            host_runs.settled(run_id, pid=pid)
         code, out = host_runs.answer_proposal(self.state, run_id,
                                               {"id": rec["id"], "decision": "approve"}, by="haskap")
         if code != 200 or (out.get("proposal") or {}).get("status") != "approved":
             _log.warning("driving: %s was not changed: %s", run_id, out)
-        return "pause"
+            if beside:
+                return "on"
+        return "change" if beside else "pause"
 
     # Says ``why`` in the run's chat now, or as soon as the chat is free (_unsaid).
     def _tell(self, key: str, conv, run_id: str, why: str, pid: str = "") -> None:

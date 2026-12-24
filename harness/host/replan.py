@@ -12,7 +12,8 @@
 # "" or one that has run: right now)} | {"kind": "drop", "step"} | {"kind": "redo", "step" (one that has run),
 # "note"} | {"kind": "change", "step", "does"?, "model"?} | {"kind": "split", "step" (one still to
 # run), "routes": [{"title", "nodes" (its steps, in order)}]}. The goal, the checks at the end and the
-# person's decision are no step's, so no change reaches them.
+# person's decision are no step's, so no change reaches them. After a step of a route whose others
+# still run (``path``), only that route's own steps can change.
 
 from __future__ import annotations
 
@@ -72,6 +73,12 @@ def _in_routes(wf: dict) -> set[str]:
         return set()
 
 
+# Returns: Whether steps ``a`` and ``b`` are in the same routes and teams.
+def _together(wf: dict, a: str, b: str) -> bool:
+    where = hw.routes_of(hw.HostWorkflow.model_validate(wf))
+    return where.get(a) == where.get(b)
+
+
 # Returns: ``wf``'s steps still to run after ``trail`` (the nodes that have run), in the order they
 #   would run from ``nxt``: their ids.
 def remaining(wf: dict, nxt: str) -> list[str]:
@@ -88,13 +95,25 @@ def remaining(wf: dict, nxt: str) -> list[str]:
     return [i for i in out if _node(wf, i)["type"] in WORK]
 
 
+# Returns: The ids of the steps of the route ``path`` names ([its routes node, its id]) in ``wf``.
+def route_steps(wf: dict, path) -> list[str]:
+    parsed = hw.HostWorkflow.model_validate(wf)
+    node = parsed.node(path[0])
+    route = next((r for r in hw.parts_of(node) if r.id == path[1]), None) if node else None
+    return hw.route_nodes(parsed, route.start) if route is not None else []
+
+
 # Makes ``changes`` (in order) to workflow ``wf`` after step ``at`` ended, ``trail`` the nodes that
-#   have run and ``nxt`` the one the run was going to.
+#   have run and ``nxt`` the one the run was going to; ``path`` names the route it is a step of,
+#   when the others of that route's node still run (``trail``: this route's own).
 # Returns: (the new workflow, as data, checked; the node the run goes to now).
 # Errors: ReplanError for a change that cannot be made, naming why.
-def replan(wf: dict, *, at: str, nxt: str, trail: list[str], changes: list[dict]
+def replan(wf: dict, *, at: str, nxt: str, trail: list[str], changes: list[dict], path=()
            ) -> tuple[dict, str]:
     out, route = copy.deepcopy(wf), nxt
+    own = route_steps(wf, path) if path else None
+    if own is not None and at not in own:
+        raise ReplanError(f"{at} is no longer in that route")
     # The step last put in after each one: the next put in after the same one follows it, so they
     # run in the order given.
     last: dict[str, str] = {}
@@ -104,12 +123,16 @@ def replan(wf: dict, *, at: str, nxt: str, trail: list[str], changes: list[dict]
         raise ReplanError("do one step again at a time")
     for c in changes:
         kind = c.get("kind")
+        on = str(c.get("after" if kind == "add" else "step") or at)
+        if own is not None and on not in own:
+            raise ReplanError(f"{on} is not in this route, and the routes beside it are still at work: "
+                              "change this route's own steps, or leave a note")
         if kind == "add":
             route = _add(out, c, at, route, last)
         elif kind == "drop":
             route = _drop(out, str(c.get("step") or ""), trail, route)
         elif kind == "redo":
-            route = _redo(out, c, at, trail)
+            route = _redo(out, c, at, trail, own or ())
         elif kind == "change":
             _change(out, c, trail)
         elif kind == "split":
@@ -219,13 +242,14 @@ def _drop(wf: dict, nid: str, trail: list[str], route: str) -> str:
     return to if route == nid else route
 
 
-# Has step ``c["step"]`` done again, told why. Returns: it, where the run goes now.
-def _redo(wf: dict, c: dict, at: str, trail: list[str]) -> str:
+# Has step ``c["step"]`` done again, told why (one in a route only while that runs: ``own``, its
+#   steps). Returns: it, where the run goes now.
+def _redo(wf: dict, c: dict, at: str, trail: list[str], own) -> str:
     nid, note = str(c.get("step") or at), str(c.get("note") or "").strip()
     node = _work(wf, nid, "done again")
     if nid not in trail:
         raise ReplanError(f"{nid} has not run yet: change it instead")
-    if nid in _in_routes(wf):
+    if nid in _in_routes(wf) and not (nid in own and _together(wf, nid, at)):
         raise ReplanError(f"{nid} ran in a route beside others or on a team, whose work is together "
                           "now: put a step in after them that does what is missing, or have the "
                           "step that led the team done again")
@@ -329,4 +353,4 @@ def _split(wf: dict, c: dict, trail: list[str], route: str) -> str:
     return fork["id"] if route == nid else route
 
 
-__all__ = ("KINDS", "WORK", "ReplanError", "onward", "remaining", "replan")
+__all__ = ("KINDS", "WORK", "ReplanError", "onward", "remaining", "replan", "route_steps")

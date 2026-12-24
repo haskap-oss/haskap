@@ -2745,5 +2745,14 @@
  "{name} leads a team, so it has to run on this computer itself": "{name} एक टीम की अगुवाई करता है, इसलिए इसे इसी कंप्यूटर पर चलना होगा",
  "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} को {plan} पर अपनी बारी का इंतज़ार है: आप एक साथ जितने चरणों की अनुमति देते हैं, उतने पहले से इस पर काम कर रहे हैं (सेटिंग्स, मॉडल)।",
  "{entry} has its turn on {plan}.": "{plan} पर {entry} की बारी आ गई है।",
- "Steps at once on each plan: choose a whole number from {min} to {max}.": "हर प्लान पर एक साथ चलने वाले चरण: {min} से {max} तक कोई पूर्ण संख्या चुनें।"
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "हर प्लान पर एक साथ चलने वाले चरण: {min} से {max} तक कोई पूर्ण संख्या चुनें।",
+ "Go on": "जारी रखें",
+ "Try again": "फिर से कोशिश करें",
+ "Say what to do differently.": "बताएँ कि क्या अलग तरह से करना है।",
+ "Stop it": "इसे रोकें",
+ "{route} has used its share of the spending limit. It goes on with what another route leaves.": "{route} खर्च की सीमा का अपना हिस्सा इस्तेमाल कर चुका है। दूसरे रास्ते से जो बचेगा, यह उसी से आगे बढ़ेगा।",
+ "The project's tests pass with the routes' work together.": "सभी रास्तों का काम साथ होने पर प्रोजेक्ट के टेस्ट पास होते हैं।",
+ "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "{route} को शामिल करने के बाद से प्रोजेक्ट के टेस्ट फ़ेल हो रहे हैं: {detail}। एक एजेंट इसे ठीक कर रहा है।",
+ "The project's tests pass again.": "प्रोजेक्ट के टेस्ट फिर से पास हो रहे हैं।",
+ "The project's tests still fail since {route} was brought in: {detail}.": "{route} को शामिल करने के बाद से प्रोजेक्ट के टेस्ट अब भी फ़ेल हो रहे हैं: {detail}।"
 }

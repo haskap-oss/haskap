@@ -258,7 +258,7 @@ function crPlace(msgs, rows){
 // before it can go on (its limit raised, its plan's limit, its machine, an account). A run the person
 // paused is only paused.
 function crWaits(v){
-  return v.state === 'waiting' || (v.asking || []).length > 0 || !!v.browser_approval
+  return v.state === 'waiting' || (v.asking || []).length > 0 || !!v.browser_approval || (v.state === 'running' && !!v.plan_asked)
     || (v.state === 'paused' && !v.left && !v.scheduled && !!(v.budget || v.plan_limit || v.reason === 'machine' || v.plan_asked || (v.connect || []).length));
 }
 
@@ -315,7 +315,7 @@ function crStatus(box, v, activity, ctl){
   const state = crState(v), waits = state === 'waiting';
   if (waits) box.dataset.wait = '1'; else delete box.dataset.wait;
   const what = el('div', 'cr-what'), pr = v.progress || {}, flow = v.flow || [];
-  const words = (v.asking || []).length ? T('Waiting for your answer') : state === 'failed' && v.state === 'ended' ? T('Failed')
+  const words = (v.asking || []).length || (v.state === 'running' && v.plan_asked) ? T('Waiting for your answer') : state === 'failed' && v.state === 'ended' ? T('Failed')
     : waits && v.state === 'paused' ? T('Paused, it needs you') : entryRunStateWords(v.state, v.outcome);
   const live = ['running', 'starting', 'waiting', 'paused'].includes(v.state);
   const mark = window.HaskapStatus.icon(state, words); mark.setAttribute('aria-hidden', 'true');
@@ -786,7 +786,8 @@ function crPropFill(card, rec){
   const why = (rec.kind || 'agent') === 'agent' ? T('It looks at what that step made and passes it on, or sends it back with what to change, at most twice.')
     : rec.kind === 'machine' ? T('Same controls there; what it makes comes back checked.') : T('The rest of the plan stays as it is.');
   if (!drives) card.append(el('span', 'dim', (rec.why ? sentence(rec.why) + ' ' : '') + why));
-  else if (rec.status === 'open') card.append(el('span', 'dim', T('The run is paused until you answer.')));
+  else if (rec.status === 'open') card.append(el('span', 'dim', rec.kind === 'plan' && (rec.look || {}).route
+    ? T('The route {route} waits for your answer.', {route: rec.look.route}) : T('The run is paused until you answer.')));
   if (rec.status === 'open') {
     const row = el('div', 'cr-prop-acts'), out = el('span', 'dim'); out.setAttribute('role', 'status');
     for (const [dec, words, cls] of rec.kind === 'plan' ? [['approve', T('Change it'), 'primary small'], ['not_now', T('Keep the plan'), 'ghost small']]

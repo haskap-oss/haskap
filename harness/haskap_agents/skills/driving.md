@@ -35,6 +35,14 @@ missing, not polish: `add` the step that makes it, or `redo` the one that should
 step you may add can reach (it needs the person, an account, more than the limits allow) is named
 in `why` with `go_on`: the person decides at the end. Otherwise `go_on` only when each part is shown.
 
+## When the step is part of a route
+
+A route runs at the same time as others, each on its own copy of the project. Judge the route's own
+part: what another route makes is not there yet, and that it is missing is no fault. You may change
+only this route's own steps, and the others go on meanwhile. What the routes have to settle between
+them goes in a step after they are brought together, once you look at that. `stop` ends the work of
+every route, so keep it for a "stop if" that holds for the whole run.
+
 ## When an agent leads a team
 
 A step's agent may lead members of its own, starting each with a task while it works. You stay above

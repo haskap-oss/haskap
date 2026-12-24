@@ -5500,5 +5500,6 @@
  "Steps at once on each plan": "Langkah sekaligus di setiap paket",
  "When routes run side by side, this many steps may use the same plan (Claude, ChatGPT and so on) at the same time, and the others wait for their turn. More is faster, but reaches the plan’s own usage limit sooner. Your conversations never wait.": "Saat rute berjalan berdampingan, sebanyak inilah langkah yang boleh memakai paket yang sama (Claude, ChatGPT, dan lainnya) pada waktu bersamaan, dan yang lain menunggu giliran. Lebih banyak berarti lebih cepat, tetapi batas pemakaian paket lebih cepat tercapai. Percakapan Anda tidak pernah menunggu.",
  "Set for this computer with HASKAP_PLAN_MAX_CONCURRENT, so it can’t be changed here.": "Diatur untuk komputer ini dengan HASKAP_PLAN_MAX_CONCURRENT, jadi tidak bisa diubah di sini.",
- "steps": "langkah"
+ "steps": "langkah",
+ "The route {route} waits for your answer.": "Rute {route} menunggu jawaban Anda."
 }

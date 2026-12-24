@@ -2745,5 +2745,14 @@
  "{name} leads a team, so it has to run on this computer itself": "{name} leitet ein Team und muss deshalb auf diesem Computer selbst laufen",
  "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} wartet, bis es bei {plan} an der Reihe ist: So viele Schritte, wie du gleichzeitig erlaubst, arbeiten gerade damit (Einstellungen, Modelle).",
  "{entry} has its turn on {plan}.": "{entry} ist bei {plan} an der Reihe.",
- "Steps at once on each plan: choose a whole number from {min} to {max}.": "Schritte gleichzeitig pro Abo: Wähle eine ganze Zahl von {min} bis {max}."
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "Schritte gleichzeitig pro Abo: Wähle eine ganze Zahl von {min} bis {max}.",
+ "Go on": "Weiter",
+ "Try again": "Erneut versuchen",
+ "Say what to do differently.": "Sag, was anders gemacht werden soll.",
+ "Stop it": "Anhalten",
+ "{route} has used its share of the spending limit. It goes on with what another route leaves.": "{route} hat den eigenen Anteil am Ausgabenlimit aufgebraucht. Es geht mit dem weiter, was eine andere Route übrig lässt.",
+ "The project's tests pass with the routes' work together.": "Die Tests des Projekts bestehen mit der Arbeit aller Routen zusammen.",
+ "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "Die Tests des Projekts schlagen fehl, seit {route} übernommen wurde: {detail}. Ein Agent bringt das in Ordnung.",
+ "The project's tests pass again.": "Die Tests des Projekts bestehen wieder.",
+ "The project's tests still fail since {route} was brought in: {detail}.": "Die Tests des Projekts schlagen noch immer fehl, seit {route} übernommen wurde: {detail}."
 }

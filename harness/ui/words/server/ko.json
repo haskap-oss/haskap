@@ -2742,5 +2742,14 @@
  "{name} leads a team, so it has to run on this computer itself": "{name}: 팀을 이끌기 때문에 이 컴퓨터에서 직접 실행해야 합니다",
  "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry}: {plan} 차례를 기다립니다. 동시에 허용한 수만큼의 단계가 이미 사용 중입니다(설정, 모델).",
  "{entry} has its turn on {plan}.": "{entry}: {plan} 차례가 되었습니다.",
- "Steps at once on each plan: choose a whole number from {min} to {max}.": "요금제마다 동시에 실행할 단계 수: {min}~{max} 사이의 정수를 선택하세요."
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "요금제마다 동시에 실행할 단계 수: {min}~{max} 사이의 정수를 선택하세요.",
+ "Go on": "계속",
+ "Try again": "다시 시도",
+ "Say what to do differently.": "무엇을 다르게 해야 하는지 알려 주세요.",
+ "Stop it": "중지",
+ "{route} has used its share of the spending limit. It goes on with what another route leaves.": "{route}: 지출 한도에서 자기 몫을 다 썼습니다. 다른 경로가 남기는 금액으로 계속합니다.",
+ "The project's tests pass with the routes' work together.": "모든 경로의 작업을 합친 상태에서 프로젝트 테스트를 통과합니다.",
+ "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "{route} 경로를 합친 뒤로 프로젝트 테스트가 실패합니다: {detail}. 에이전트가 바로잡습니다.",
+ "The project's tests pass again.": "프로젝트 테스트를 다시 통과합니다.",
+ "The project's tests still fail since {route} was brought in: {detail}.": "{route} 경로를 합친 뒤로 프로젝트 테스트가 여전히 실패합니다: {detail}."
 }

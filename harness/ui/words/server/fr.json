@@ -2745,5 +2745,14 @@
  "{name} leads a team, so it has to run on this computer itself": "{name} dirige une équipe et doit donc s’exécuter sur cet ordinateur même",
  "{entry} waits for its turn on {plan}: as many steps as you allow at once are working on it (Settings, Models).": "{entry} attend son tour sur {plan} : autant d’étapes que vous en autorisez à la fois y travaillent déjà (Réglages, Modèles).",
  "{entry} has its turn on {plan}.": "C’est au tour de {entry} sur {plan}.",
- "Steps at once on each plan: choose a whole number from {min} to {max}.": "Étapes simultanées sur chaque abonnement : choisissez un nombre entier de {min} à {max}."
+ "Steps at once on each plan: choose a whole number from {min} to {max}.": "Étapes simultanées sur chaque abonnement : choisissez un nombre entier de {min} à {max}.",
+ "Go on": "Continuer",
+ "Try again": "Réessayer",
+ "Say what to do differently.": "Dites ce qu’il faut faire autrement.",
+ "Stop it": "L’arrêter",
+ "{route} has used its share of the spending limit. It goes on with what another route leaves.": "{route} a utilisé sa part de la limite de dépenses. Il continue avec ce que laisse un autre parcours.",
+ "The project's tests pass with the routes' work together.": "Les tests du projet réussissent avec le travail de tous les parcours réuni.",
+ "The project's tests fail since {route} was brought in: {detail}. An agent puts it right.": "Les tests du projet échouent depuis l’intégration de {route} : {detail}. Un agent corrige cela.",
+ "The project's tests pass again.": "Les tests du projet réussissent à nouveau.",
+ "The project's tests still fail since {route} was brought in: {detail}.": "Les tests du projet échouent toujours depuis l’intégration de {route} : {detail}."
 }

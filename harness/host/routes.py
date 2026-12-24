@@ -11,21 +11,34 @@
 # What each route does on its own:
 #   * a route that fails or stops does not stop the others: they finish, what finished is
 #     brought together, and the node then ends failed, saying which route did not finish;
+#   * each may count on an equal part of what is left of the run's spending limit
+#     (harness.record.budget.Share): none can use up another's, and what one leaves when it ends
+#     is the others', so one that has used its own up goes on with that;
 #   * a step whose machine is full of the steps beside it waits its turn there
 #     (harness.machines.beside), and its route says so;
 #   * a pause the person asks for stops every route between its steps;
-#   * a route that needs the person (a checkpoint, a used-up allowance, a machine that is gone)
-#     waits, and the others go on as far as they can. Then the run waits, and the answer goes to
-#     the step that asked and to no other: every question has a number of its own ("ask"),
-#     because LangGraph gives answers back by their order alone.
+#   * in a run Haskap drives live (harness.host.live_driving), each step of a route is looked at as
+#     it ends, its last one too, and the route alone waits: a note, or a change to what is left of
+#     its own plan, never holds the others. Stopping the run there stops them between their steps;
+#   * a route that needs the person's answer (a checkpoint, a conflict in routes of its own) asks
+#     at once, as a running step's question is asked (harness.entries.ask_person), and goes on with
+#     the answer while the others work;
+#   * once no other works, or for what only a resumed run can mend (a used-up allowance, a machine
+#     that is gone), it waits with the run: the others go on as far as they can, then the run
+#     waits, and the answer goes to the step that asked and to no other: every question has a
+#     number of its own ("ask"), because LangGraph gives answers back by their order alone.
 #
 # Bringing the work together: the routes in the plan's order, each merged into the run's working
 # copy. Where two changed the same place, an agent is given the conflict once; when it is not
-# settled, the person decides. Haskap's checks after the routes then judge the whole.
+# settled, the person decides. When two or more changed files, the project's tests then run on all
+# of it together: work that passes by itself can fail beside another's. Where they fail and did
+# not before the routes, the route they fail since is named and an agent is given the failure
+# once. Haskap's checks after the routes then judge the whole.
 #
 # Files, in <run>/host/routes/<node>-<visit>/:
 #   state.json        {"base", "asked", "asks": {route: n}, "merged": {route: {...}}, "pending",
-#                     "tries": {route: {"n", "note", "unmarked"}}}
+#                     "tries": {route: {"n", "note", "unmarked"}},
+#                     "tests": {"broke": route, "why", "output"}, "tested": words}
 #   <route>/          its working copy (workspace) and checkpoint (checkpoint.json)
 #   run.git, <route>.git   Haskap's snapshots (harness.host.route_copies)
 # A resumed run reads them, so a finished route is not run again and a merge is not made twice.
@@ -35,21 +48,33 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import threading
+import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from langgraph.errors import GraphRecursionError
+from langgraph.graph import END as GRAPH_END
 from langgraph.types import Command, interrupt
 
-from harness.host import route_copies
+from harness.host import live_driving, route_copies
 from harness.host import workflow as hw
 from harness.record import events
 from harness.runtime import file_lock
+from harness.ui.words import N_
 
 FOLDER = "routes"
 STATE = "state.json"
 # The kinds of a question that only need the run to be resumed, not decided.
 WAITS = ("budget", "machine")
+# What the person can answer a route that asks while the others work, and the decision each is
+# (harness.host.graph.DECISIONS); trying again is for a conflict alone. Kept in English, and shown
+# in the person's language (harness.ui.host_runs.asking_of).
+ANSWERS = ((N_("Go on"), "", "approve"),
+           (N_("Try again"), N_("Say what to do differently."), "revise"),
+           (N_("Stop it"), "", "reject"))
+_POLL = 0.25
+# The longest the project's tests may take on the routes' work together, in seconds.
+TEST_SECONDS = 900
 
 
 # Where a route's own run stands: "ended" (halt: how), "asking" (ask: what of the person) or
@@ -66,15 +91,22 @@ class Stand:
         return self.status == "ended" and (self.halt or {}).get("kind") == "completed"
 
 
+# The most of a route's change that a look at it is given, in characters.
+PATCH_CHARS = 60_000
+
+
 # One route of routes node ``node`` on its ``visit``, driven on its own copy and checkpoint.
+#   ``change()`` gives what it changed so far, as a patch; ``stopping``, shared with the routes
+#   beside it, is set when the run is to stop for its plan to be changed.
 class RouteRun:
 
     def __init__(self, run, node, visit: int, route: hw.Route, folder: Path, start: dict,
-                 max_steps: int) -> None:
-        from harness.host import graph
-
+                 max_steps: int, *, change=lambda: "", stopping: threading.Event | None = None
+                 ) -> None:
         self.route, self.workspace = route, folder / route.id / "workspace"
-        self.start = start
+        self.start, self.change = start, change
+        self.stopping = stopping or threading.Event()
+        self.node_id, self.folder, self.max_steps = node.id, folder, max_steps
 
         # Every event of the route's steps is the run's; an end node ends the route alone, so
         # it is not a step of the run.
@@ -84,13 +116,75 @@ class RouteRun:
 
         self.run = replace(run, workspace=self.workspace if run.workspace is not None else None,
                            workflow=hw.route_workflow(run.workflow, route, max_steps),
-                           machine=_machine(run, route), record=record, live=False,
+                           machine=_machine(run, route), record=record,
                            waits=lambda machine: said(run, node, visit, route, "waiting",
                                                        machine=machine),
                            thread_id=f"{node.id}-{visit}-{route.id}")
-        self.graph = graph.build(self.run, graph.FileSaver(folder / route.id / graph.CHECKPOINT))
+        self._build()
+
+    # Compiles the route's steps as its workflow has them, over its checkpoint.
+    def _build(self) -> None:
+        from harness.host import graph
+
+        self.graph = graph.build(self.run, graph.FileSaver(
+            self.folder / self.route.id / graph.CHECKPOINT))
         self.config = {"configurable": {"thread_id": self.run.thread_id},
-                       "recursion_limit": max_steps + 10}
+                       "recursion_limit": self.run.workflow.max_steps + 10}
+
+    # Takes up the run's plan as it was changed since, and goes on where that says (after the step
+    #   that ran last).
+    # Returns: Whether it was changed after that step.
+    def _changed(self) -> bool:
+        trail = (self.graph.get_state(self.config).values or {}).get("trail") or []
+        to = live_driving.take_route(Path(self.run.run_dir), trail[-1]) if trail else None
+        if to is None:
+            return False
+        # (A step more, and one after a check, may run in it.)
+        self.max_steps += 2
+        self._renewed()
+        end = {hw.JOIN, hw.END}
+        self.graph.update_state(self.config, {"route": GRAPH_END if to["to"] in end else to["to"]},
+                                as_node=trail[-1])
+        return True
+
+    # Takes up the run's plan as it is now, when this route's part of it was changed.
+    # Returns: Whether it was.
+    def _renewed(self) -> bool:
+        wf = plan_now(self.run)
+        node = wf.node(self.node_id)
+        self.route = next((r for r in hw.parts_of(node) if r.id == self.route.id), self.route) \
+            if node is not None else self.route
+        now = newer(self.run.workflow, hw.route_workflow(wf, self.route, self.max_steps))
+        if now is not None:
+            self.run = replace(self.run, workflow=now)
+            self._build()
+        return now is not None
+
+    # Has the route wait for Haskap to look at the step that just ended, in a run it drives live;
+    #   ``cut()`` says the run is paused or stopped meanwhile.
+    # Returns: "on", "change" (its plan was changed), "cut" (the pause came first) or "stop" (the
+    #   run stops here).
+    def _looked_at(self, cut) -> str:
+        from harness.host import replan
+
+        snap = self.graph.get_state(self.config)
+        values = snap.values or {}
+        trail = list(values.get("trail") or [])
+        node = self.run.workflow.node(trail[-1]) if trail else None
+        if node is None or values.get("halt") or node.type not in (*replan.WORK, "routes"):
+            return "on"
+        result = (values.get("results") or {}).get(node.id) or {}
+        go = live_driving.wait(Path(self.run.run_dir), {
+            "n": live_driving.number(), "at": node.id, "type": node.type,
+            "status": str(result.get("status") or ""), "outcome": str(result.get("outcome") or ""),
+            "detail": str(result.get("detail") or "")[:4000],
+            "next": snap.next[0] if snap.next else hw.JOIN, "trail": trail,
+            "route": self.route.title or self.route.id, "path": [self.node_id, self.route.id],
+            "patch": self.change()[:PATCH_CHARS]}, cut)
+        if go == "change":
+            self._changed()
+            return "change"
+        return "stop" if go == "pause" else go
 
     # Returns: Where the route stands, from its checkpoint; None when it has not started.
     def stand(self) -> Stand | None:
@@ -112,26 +206,65 @@ class RouteRun:
         from harness.runtime import pause_request
 
         now = self.stand()
+        # (Its plan may have been changed while the run was paused, after its last step too.)
+        if now is not None and now.status != "asking" and self._changed():
+            now = self.stand()
         if now is not None and (now.status == "ended"
                                 or now.status == "asking" and answer is None):
             return now
 
         def paused() -> bool:
-            return bool(pause_request.pause_requested(Path(self.run.run_dir))) or self.run.stopped()
+            return self.stopping.is_set() or self.run.stopped() \
+                or bool(pause_request.pause_requested(Path(self.run.run_dir)))
 
+        if answer is not None and now is not None and "ask" in (now.ask or {}):
+            # (It passes on the question of a route of its own: the answer is to that one.)
+            answer = {**answer, "ask": now.ask["ask"]}
         inp = self.start if now is None else Command(resume=answer) if answer is not None else None
         if now is None and paused():
             return Stand("paused", {})
+        go = "change"
         try:
-            for _ in self.graph.stream(inp, self.config, stream_mode="updates",
-                                       durability="sync"):
-                if paused():
+            while go == "change":
+                go = ""
+                for got in self.graph.stream(inp, self.config, stream_mode="updates",
+                                             durability="sync"):
+                    if paused():
+                        break
+                    if "__interrupt__" in got or not self.run.live:
+                        continue
+                    go, inp = self._looked_at(paused), None
+                    # (A change in routes of its own changes this one's plan as well.)
+                    if go == "on" and self._renewed():
+                        go = "change"
+                    if go != "on" or paused():
+                        break
+                if go == "change" and (paused() or not self.graph.get_state(self.config).next):
                     break
+            if go in ("stop", "cut"):
+                # (Also after its last step: its plan may be changed before the run goes on.)
+                if go == "stop":
+                    self.stopping.set()
+                return Stand("paused", self.stand().values)
         except GraphRecursionError:
             return Stand("ended", dict(self.graph.get_state(self.config).values or {}),
                          halt={"kind": "resources_exhausted",
                                "detail": "the workflow's bound of steps was reached"})
         return self.stand()
+
+
+# Returns: The plan of ``run`` as it is now, whole (host/workflow.json): it may have been changed
+#   while its routes ran.
+def plan_now(run) -> hw.HostWorkflow:
+    from harness.host import graph
+
+    got = graph.read_json(run.host_dir / graph.WORKFLOW)
+    return hw.parse(got) if isinstance(got, dict) else run.workflow
+
+
+# Returns: ``now`` when its steps are not those of ``was``, else None.
+def newer(was: hw.HostWorkflow, now: hw.HostWorkflow) -> hw.HostWorkflow | None:
+    return now if (now.nodes, now.edges) != (was.nodes, was.edges) else None
 
 
 # Returns: The machine route ``route``'s steps run on when they name none: its own, else the
@@ -159,18 +292,32 @@ def run_routes(run, journal, node, visit: int, results: dict, state: dict) -> di
     start = {"results": results, "visits": dict(state.get("visits") or {}),
              "taken": dict(state.get("taken") or {}), "steps": 0, "trail": []}
     left = max(1, run.workflow.max_steps - int(state.get("steps") or 0) - 1)
-    routes = {r.id: RouteRun(run, node, visit, r, folder, start, left) for r in node.routes}
+    stopping = threading.Event()
+
+    # Returns: What route ``rid`` changed so far, as a patch.
+    def change(rid: str) -> str:
+        if run.workspace is None:
+            return ""
+        with contextlib.suppress(route_copies.CopiesError, OSError):
+            return copies.patch(rid, folder / rid / "workspace", held.doc["base"])
+        return ""
+
+    routes = {r.id: RouteRun(run, node, visit, r, folder, start, left, stopping=stopping,
+                             change=lambda rid=r.id: change(rid)) for r in node.routes}
     answers: dict[str, dict] = {}
     while True:
         stands = _drive_all(run, node, visit, routes, answers, held)
         asking = {k: s for k, s in stands.items() if s.status == "asking"}
-        if not asking and any(s.status == "paused" for s in stands.values()):
-            interrupt({"kind": "pause", "node": node.id})
-            answers = {}
-            continue
+        if stopping.is_set() or not asking and any(s.status == "paused" for s in stands.values()):
+            graph.stop_here({"kind": "pause", "node": node.id,
+                             **({"reason": "plan"} if stopping.is_set() else {})})
         if not asking:
             break
         answers = _ask(asking, held)
+    # (What came of steps put in meanwhile is the run's as well.)
+    if run.live:
+        run = replace(run, workflow=plan_now(run))
+        node = run.workflow.node(node.id) or node
     try:
         out = _bring_together(run, journal, node, visit, routes, stands, folder, copies, held,
                               results)
@@ -216,8 +363,8 @@ def _copy_out(run, node, folder: Path, copies: route_copies.Copies, held: State)
     held.save(base=base)
 
 
-# Drives every route at the same time, each on a thread of its own, until each ended, asks or
-#   is paused. A route that crashed is raised once the others have stopped, so the run ends as
+# Drives every route at the same time, each on a thread of its own, until each ended, asks with no
+#   other at work, or is paused. A route that crashed is raised once the others have stopped, so the run ends as
 #   a crashed step ends it and a resume goes on from every route's own checkpoint.
 # Returns: {route id: where it stands}.
 def _drive_all(run, node, visit: int, routes: dict[str, RouteRun], answers: dict[str, dict],
@@ -227,15 +374,45 @@ def _drive_all(run, node, visit: int, routes: dict[str, RouteRun], answers: dict
     stands: dict[str, Stand] = {}
     crashed: list[BaseException] = []
     lock = threading.Lock()
+    ledger = getattr(getattr(run.proxy, "state", None), "ledger", None)
+    left = [rid for rid, r in routes.items() if (at := r.stand()) is None or at.status != "ended"]
+    shares = dict(zip(left, ledger.open_shares(len(left)), strict=True)) if ledger is not None else {}
+    # The routes at work: one that waits (for the person, for money) is not.
+    working = set(routes)
+    _withdraw(run, {k for r in node.routes for k in hw.route_nodes(run.workflow, r.start)})
+
+    # What route ``r`` waits with, once it can go on with it while another is at work: the person's
+    #   answer, or more of the allowance; else None.
+    def answered(rid: str, r: RouteRun, stand: Stand) -> dict | None:
+        with lock:
+            working.discard(rid)
+        others = lambda: bool(working) and not crashed
+        kind = (stand.ask or {}).get("kind")
+        if kind == "budget" and rid in shares:
+            got = {"allowance": True} if _more(
+                run, ledger, shares[rid], others,
+                lambda: said(run, node, visit, r.route, "share")) else None
+        else:
+            if (stand.ask or {}).get("reason") == "plan":
+                # (Routes of its own stopped for the run's plan: so do the ones beside it.)
+                r.stopping.set()
+            got = _ask_now(run, r.route, stand.ask or {}, others) if kind == "person" else None
+        if got is not None:
+            with lock:
+                working.add(rid)
+        return got
 
     def one(rid: str, r: RouteRun) -> None:
         try:
             before = r.stand()
             if before is None:
                 said(run, node, visit, r.route, "started")
-            # The run's allowance is shared out over the steps that run beside each other.
-            budget.concurrent_calls.set(budget.concurrent_calls.get() * len(routes))
+            # (One that ended has no share: what is left is for those still to run.)
+            if rid in shares:
+                budget.current_share.set(shares[rid])
             got = r.drive(answers.get(rid))
+            while got.status == "asking" and (answer := answered(rid, r, got)) is not None:
+                got = r.drive(answer)
             with lock:
                 stands[rid] = got
             if got.status == "ended" and (before is None or before.status != "ended"):
@@ -244,6 +421,11 @@ def _drive_all(run, node, visit: int, routes: dict[str, RouteRun], answers: dict
         except BaseException as exc:  # noqa: BLE001 - raised below, once the others stopped
             with lock:
                 crashed.append(exc)
+        finally:
+            if rid in shares:
+                ledger.close_share(shares[rid])
+            with lock:
+                working.discard(rid)
 
     threads = []
     for rid, r in routes.items():
@@ -268,6 +450,73 @@ def leave_graph() -> None:
     from langchain_core.runnables.config import var_child_runnable_config
 
     var_child_runnable_config.set(None)
+
+
+# Waits, while ``others()`` are at work and the run is neither paused nor stopped, for ``share`` to
+#   have more of the allowance left than now (another route ended and left some); ``told()`` is
+#   called when it has to wait.
+# Returns: Whether it has.
+def _more(run, ledger, share, others, told) -> bool:
+    had = ledger.open_to(share)
+    if _at_work(run, others):
+        told()
+    while _at_work(run, others) and ledger.open_to(share) <= had + 0.0001:
+        time.sleep(_POLL)
+    return ledger.open_to(share) > had + 0.0001 and not _held(run)
+
+
+# Returns: Whether the person paused or stopped the run.
+def _held(run) -> bool:
+    from harness.runtime import pause_request
+
+    return bool(run.stopped()) or bool(pause_request.pause_requested(Path(run.run_dir)))
+
+
+# Returns: Whether ``others()`` are at work in a run that goes on.
+def _at_work(run, others) -> bool:
+    return others() and not _held(run)
+
+
+# Asks the person what route ``route`` waits with (``ask``), as a running step's question, while
+#   ``others()`` are at work and the run is neither paused nor stopped.
+# Returns: The decision; None when it is left for the run itself to wait with (_ask).
+def _ask_now(run, route: hw.Route, ask: dict, others) -> dict | None:
+    from harness.entries import ask_person
+
+    if not _at_work(run, others):
+        return None
+    can = [a for a in ANSWERS if a[2] != "revise" or not ask.get("checkpoint")]
+    name = route.title or route.id
+    q = ask_person.ask(run.run_dir, f"{name}: {ask.get('question') or ''}"[:ask_person.MAX_QUESTION],
+                       [{"label": label, "detail": detail} for label, detail, _ in can], False,
+                       step=str(ask.get("node") or ""), max_s=0)
+
+    def told(status: str, **more) -> None:
+        run.record(events.AdapterQuestion(
+            ticket_id=run.run_id, state=str(ask.get("node") or ""), entry_id=name,
+            question_id=q["id"], status=status, question=str(ask.get("question") or ""),
+            choices=[label for label, _, _ in can], **more))
+
+    told("asked")
+    while (got := ask_person.take(run.run_dir, q["id"])) is None and _at_work(run, others):
+        time.sleep(_POLL)
+    # (An answer given just as the last other route ended counts.)
+    got = got or ask_person.take(run.run_dir, q["id"])
+    ask_person.finish(run.run_dir, q["id"], "answered" if got else "withdrawn", got=got)
+    if got is None:
+        told("withdrawn")
+        return None
+    told("answered", answer=got["answer"], choice=got["choice"], by=got["by"])
+    return {"decision": can[got["choice"]][2], "note": got["note"], "by": got["by"]}
+
+
+# Takes back the questions steps ``steps`` were waiting with when the run ended under them.
+def _withdraw(run, steps: set[str]) -> None:
+    from harness.entries import ask_person
+
+    for q in ask_person.pending(run.run_dir):
+        if not q.get("entry_id") and q.get("step") in steps:
+            ask_person.finish(run.run_dir, q["id"], "withdrawn")
 
 
 # Has the run wait for what its routes ask (``asking``): the person's decision for one route, or
@@ -326,14 +575,20 @@ def _bring_together(run, journal, node, visit: int, routes: dict[str, RouteRun],
                 problems.append(why)
                 # What it left is not a state to merge the next route into.
                 break
-            held.save(merged={**held["merged"], r.id: {**got, "settled": True}})
+            got = {**got, "settled": True}
+        if "state" not in got:
+            held.save(merged={**held["merged"], r.id: {
+                **got, "state": copies.snapshot(route_copies.RUN, run.workspace, held.doc["base"])}})
+    tested = ""
     if not problems:
+        tested = _test_together(run, journal, node, visit, folder, copies, held, results)
         _tidy(node, routes, folder)
     n = len(node.routes)
     return {"status": "failed" if problems else "completed",
             "outcome": "failed" if problems else "completed",
             "detail": ("; ".join(problems) if problems else
-                       f"{n} routes ran at the same time and their work was brought together")[:4000],
+                       f"{n} routes ran at the same time and their work was brought together"
+                       + (f"; {tested}" if tested else ""))[:4000],
             "outputs": [], "problems": problems, "routes": told}
 
 
@@ -362,6 +617,94 @@ def _merge(run, node, visit: int, route: hw.Route, own: RouteRun, copies: route_
     said(run, node, visit, route, "conflict" if got["conflicts"] else "merged",
           files=got["files"][:200], conflicts=got["conflicts"][:200])
     return got
+
+
+# Runs the project's tests on the routes' work together, when two or more of them changed files and
+#   it has tests. Where they fail and passed before the routes, the first route they fail since is
+#   named and an agent is given the failure, once.
+# Returns: How that went, in words; "" when the tests say nothing of it (none, or they cannot run).
+def _test_together(run, journal, node, visit: int, folder: Path, copies: route_copies.Copies,
+                   held: State, results: dict) -> str:
+    from harness.host import checks, graph
+    from harness.runtime import git_ops, host_git, testing
+
+    changed = [r for r in node.routes if (held["merged"].get(r.id) or {}).get("files")]
+    if run.workspace is None or len(changed) < 2 or "tested" in held.doc:
+        return str(held.doc.get("tested") or "")
+    command = run.tests or checks.tests_of_change(run.workspace)
+    if not command:
+        return ""
+
+    # Returns: What the tests say of commit ``commit``.
+    def tests(commit: str):
+        try:
+            tree = git_ops.export_tree(copies.folder / f"{route_copies.RUN}.git", commit,
+                                       folder / "tests")
+            return testing.run_tests(command=command, cwd=tree, timeout=TEST_SECONDS)
+        finally:
+            file_lock.rmtree(folder / "tests", ignore_errors=True)
+
+    # Tests the working copy as it is now; what ends the look at it is kept, so it is not made twice.
+    def now():
+        return tests(copies.snapshot(route_copies.RUN, run.workspace, held.doc["base"]))
+
+    def ends(words: str) -> str:
+        held.save(tested=words)
+        return words
+
+    try:
+        broke = held["tests"]
+        if not broke:
+            got = now()
+            if got.passed:
+                said(run, node, visit, changed[-1], "tests_passed")
+                return ends("the project's tests pass with it all together")
+            if got.runner_error or got.collected_nothing:
+                return ends("")
+            if not tests(held.doc["base"]).passed:
+                return ends("the project's tests fail, as they did before the routes")
+            # (They pass before the routes and fail after the last: halved until one is left.)
+            low, high = 0, len(changed) - 1
+            while low < high:
+                mid = (low + high) // 2
+                if tests(held["merged"][changed[mid].id]["state"]).passed:
+                    low = mid + 1
+                else:
+                    high = mid
+            failing = ", ".join(got.failing_tests[:5]) or (
+                got.summary.strip().splitlines() or [f"{command} ended {got.exit_code}"])[-1]
+            broke = {"broke": changed[low].id, "why": failing[:400], "output": got.output[-12_000:]}
+            held.save(tests=broke)
+            said(run, node, visit, changed[low], "tests_failed", detail=broke["why"])
+        since = next(r for r in changed if r.id == broke["broke"])
+        name = since.title or since.id
+        order = [r.id for r in node.routes].index(since.id)
+        graph._run_entry(run, journal, hw.AgentNode(
+            type="agent", id=f"{node.id}-mend", agent=graph.host_agent_for(run.route),
+            workspace="shared", task=_mend_task(name, command, broke["output"],
+                                                held["merged"][since.id]["files"])),
+            visit * 1000 + order * 100 + 99, results)
+        got = now()
+    except (git_ops.GitError, host_git.GitError, ValueError) as exc:
+        return ends(f"the project's tests could not be run on it: {str(exc)[:300]}")
+    if got.passed:
+        said(run, node, visit, since, "tests_mended")
+        return ends(f"the project's tests failed since {name} was brought in, and an agent put it right")
+    said(run, node, visit, since, "tests_left", detail=broke["why"])
+    return ends(f"the project's tests fail since {name} was brought in ({broke['why']}), and an "
+                "agent could not put it right")
+
+
+# Returns: What the agent that puts right what the tests found is told.
+def _mend_task(name: str, command: str, output: str, files: list[str]) -> str:
+    return ("Several people worked on copies of this project at the same time, and their changes have "
+            f"been brought together here. The project's tests (`{command}`) passed before, and fail "
+            f"since the work called \"{name}\" was brought in. It changed:\n\n"
+            + "\n".join(f"- {f}" for f in files[:200])
+            + "\n\nFind why the pieces do not work together and put it right, so that the tests pass "
+            "and both pieces of work still do what they were made for. Do not change or remove a test "
+            "to make it pass, unless the test itself says what one of the changes was asked to "
+            f"change. Do not commit.\n\nWhat the tests said last:\n\n{output}")
 
 
 # Settles the files ``conflicts`` that route ``route`` and what was merged before it both

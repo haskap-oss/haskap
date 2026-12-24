@@ -16,7 +16,8 @@
 #   not_now | refused), "why", "text", "by" (haskap | person), "at", "decided_at", and by kind:
 #   agent: "handle", "name", "agent", "does", "after", "after_name", "node" once applied;
 #   machine: "machine", "machine_name"; model: "model"; plan and stop: "look" (the step that had
-#   just ended and what was to come: {"at", "next", "trail"}) and, for plan, "changes"
+#   just ended and what was to come: {"at", "next", "trail"}, and for a step of a route that runs
+#   beside others "route", its title, "path" and "n": harness.host.live_driving) and, for plan, "changes"
 #   (harness.host.replan's, each with "name", the step's as the person reads it)}]. An applied one
 #   has "made": which change of the run's plan it was (1, 2 ...), and the workflow it replaced is
 #   kept as host/workflow-v<made>.json (versions, workflow_of).
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import threading
 import time
 from pathlib import Path
 
@@ -37,6 +39,7 @@ DRIVING = ("plan", "stop")
 # The steps a change may touch: a catalog entry's, an extracted agent's or a host agent's turn.
 STEP_TYPES = ("entry", "agent", "extracted")
 MAX_TEXT = 4000
+_ANSWERING = threading.Lock()
 
 
 # A change that cannot be proposed or applied: its English for Haskap's model (str), and in the
@@ -243,9 +246,11 @@ def propose_plan(folder: Path, ask: dict, changes: list[dict], why: str, *, stop
            "status": "open", "why": str(why or "")[:400], "text": "", "by": "haskap",
            "at": time.time(), "decided_at": None,
            "look": {"at": str(ask["at"]), "next": str(ask.get("next") or ""),
-                    "trail": list(ask.get("trail") or [])},
+                    "trail": list(ask.get("trail") or []),
+                    **{k: ask[k] for k in ("route", "path", "n") if ask.get("route")}},
            **({} if stop else {"changes": list(changes)})}
-    _write(Path(folder) / "host" / PROPOSALS, [*proposals(folder), rec])
+    with _ANSWERING:
+        _write(Path(folder) / "host" / PROPOSALS, [*proposals(folder), rec])
     return rec
 
 
@@ -257,9 +262,21 @@ def propose_plan(folder: Path, ask: dict, changes: list[dict], why: str, *, stop
 # Returns: The proposal as it is now.  Errors: Refused when there is no such open proposal, the
 #   decision is not one, or the run is running (409: pause it first; nothing changes).
 def answer(folder: Path, pid: str, decision: str, by: str = "person") -> dict:
-    from harness.host import runs
+    # (One at a time: routes side by side may each have a change of their own.)
+    with _ANSWERING:
+        return _answer(Path(folder), pid, decision, by)
 
-    folder = Path(folder)
+
+# Returns: Whether proposal ``rec`` changes the plan of one route, which goes on while the routes
+#   beside it run.
+def of_a_route(rec: dict) -> bool:
+    return rec.get("kind") == "plan" and bool((rec.get("look") or {}).get("route"))
+
+
+# answer's work.
+def _answer(folder: Path, pid: str, decision: str, by: str) -> dict:
+    from harness.host import live_driving, runs
+
     props = proposals(folder)
     rec = next((p for p in props if p.get("id") == str(pid or "")), None)
     if rec is None or rec.get("status") != "open":
@@ -271,7 +288,7 @@ def answer(folder: Path, pid: str, decision: str, by: str = "person") -> dict:
     if decision == "not_now":
         rec.update(status="not_now", decided_at=time.time())
     else:
-        if (runs.describe(folder) or {}).get("state") == "running":
+        if (runs.describe(folder) or {}).get("state") == "running" and not of_a_route(rec):
             raise ChangeRefused("It changes the run while it is paused or waiting for you: "
                                 "pause it first, then apply.", 409)
         step = rec.get("after") if kind == "agent" else rec.get("step")
@@ -297,6 +314,9 @@ def answer(folder: Path, pid: str, decision: str, by: str = "person") -> dict:
                     _write(folder / "host" / "workflow.json", wf)
                 rec.update(status="approved", decided_at=time.time())
     _write(folder / "host" / PROPOSALS, props)
+    if of_a_route(rec):
+        live_driving.answer(folder, rec["look"]["n"],
+                            "change" if rec["status"] == "approved" else "on")
     return rec
 
 
@@ -353,8 +373,8 @@ def _apply(folder: Path, rec: dict) -> dict:
 
         seen = rec["look"]
         out, route = replan.replan(wf, at=seen["at"], nxt=seen["next"], trail=seen["trail"],
-                                   changes=rec["changes"])
-        live_driving.reroute(folder, seen["at"], route)
+                                   changes=rec["changes"], path=seen.get("path") or ())
+        live_driving.reroute(folder, seen["at"], route, route=of_a_route(rec))
         return out
     if kind == "agent":
         from harness.entries import injection
