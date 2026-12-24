@@ -76,6 +76,23 @@ def test_a_route_cannot_use_up_anothers_share(monkeypatch):
     assert led.reserve_request(call_id="a1", request_id="r4", **ask)[0] == 500
 
 
+# Routes on a plan or a local model, which bill nobody, all start at once, and leave a paid route
+# beside them its whole share; once the allowance is really spent, none starts.
+@pytest.mark.parametrize("model", ["claude-code/claude-opus-5-6", "chatgpt/gpt-6-luna", "local/qwen3.5-4b"])
+def test_routes_that_bill_nobody_do_not_wait_for_each_other(model):
+    led = Ledger(run_usd_ceiling=3.0)
+    a, b, c = led.open_shares(3)
+    for name, share in (("a", a), ("b", b)):
+        _in(share, lambda name=name: led.admit(call_id=name, stage="s", role="builder", model=model))
+    assert led.open_to(c) == pytest.approx(1.0)
+    paid = _in(c, lambda: led.admit(call_id="c", stage="s", role="builder",
+                                    model="anthropic/claude-haiku-5-5"))
+    assert paid.amount == pytest.approx(1.0)
+    led.usd = 3.0
+    with pytest.raises(BudgetExceeded):
+        led.admit(call_id="d", stage="s", role="builder", model=model)
+
+
 # A request in the way of a share goes on as soon as another route ends, without being refused.
 def test_a_request_waits_for_a_route_to_end():
     led = _ledger(run=4.0)

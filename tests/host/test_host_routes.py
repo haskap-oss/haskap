@@ -1,4 +1,4 @@
-# tests/host/test_routes.py
+# tests/host/test_host_routes.py
 # Purpose: Checks that a routes node runs its routes at the same time (harness.host.routes): each
 #   on a copy of its own, their changes brought together in the run's working copy; what one
 #   route's failure, pause, question or crash does to the others; that an answer reaches only the
@@ -98,8 +98,10 @@ def _routes_events(w) -> list[tuple[str, str]]:
     return [(e.route, e.status) for e in w.events() if isinstance(e, events.HostRoute)]
 
 
-# Both routes are running at once: each waits inside its step for the other to have started.
-def test_routes_run_at_the_same_time_and_their_work_is_brought_together(world):
+# Both routes are running at once: each waits inside its step for the other to have started (on a key,
+# whose requests cost money, and on a plan, whose requests cost none).
+@pytest.mark.parametrize("model", ["anthropic/claude-haiku-5-5", "claude-code/claude-opus-5-6"])
+def test_routes_run_at_the_same_time_and_their_work_is_brought_together(world, model):
     meet = threading.Barrier(2, timeout=20)
 
     def writes(files):
@@ -110,7 +112,7 @@ def test_routes_run_at_the_same_time_and_their_work_is_brought_together(world):
 
     world.script["left"] = writes({"api.py": "api = 1\n"})
     world.script["right"] = writes({"page.html": "<p>page</p>\n"})
-    out = world.host(_wf()).start()
+    out = world.host(_wf(), model=model).start()
     assert (out["status"], out["outcome"]) == ("ended", "completed"), out
     assert (world.workspace / "api.py").read_text() == "api = 1\n"
     assert (world.workspace / "page.html").read_text() == "<p>page</p>\n"

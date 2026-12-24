@@ -6,7 +6,7 @@
 #   one process, model proxy, budget ledger, entry broker, audit log and journal of the run, so
 #   another route costs its agents' memory and almost none of Haskap's.
 # Used by: harness.host.graph (the action of a routes node), harness.host.lead (each member of a team
-#   an agent leads is a RouteRun), tests/host/test_routes.py.
+#   an agent leads is a RouteRun), tests/host/test_host_routes.py.
 #
 # What each route does on its own:
 #   * a route that fails or stops does not stop the others: they finish, what finished is

@@ -119,6 +119,9 @@ class Hold:
     builder_id: str | None = None
     # The call a delegated helper's hold was carved from.
     parent: str = ""
+    # Whether its requests are billed. One that bills nobody (a plan, a local model) keeps nothing
+    # from the calls beside it, whatever its ceiling: only what it is seen to cost counts.
+    billed: bool = True
 
     # The held total: ceiling plus overshoot.
     @property
@@ -294,8 +297,8 @@ class Ledger:
     # Returns: A running call's claim: its hold, or what the proxy has seen it cost
     #   (outstanding plus its in-flight reservations) when that is more. Caller holds the lock.
     def _running(self, call_id: str) -> float:
-        held = self.holds[call_id].amount if call_id in self.holds else 0.0
-        return max(held, self._seen(call_id))
+        hold = self.holds.get(call_id)
+        return max(hold.amount if hold is not None and hold.billed else 0.0, self._seen(call_id))
 
     # Opens a share for each of ``n`` routes that start now, dividing what is free (to the share
     #   this context counts against, when there is one).
@@ -336,27 +339,30 @@ class Ledger:
 
     # Returns: For the run: recorded + unresolved + each running call's claim + pending batch
     #   shares. For one stage: that stage's recorded spend + the claims of calls held in it +
-    #   its pending batch shares.
-    def committed(self, stage: str | None = None) -> float:
+    #   its pending batch shares. Without ``held`` a running call counts at what the proxy has
+    #   seen it cost, and a batch not at all.
+    def committed(self, stage: str | None = None, *, held: bool = True) -> float:
         with self._lock:
+            running = self._running if held else self._seen
+            batches = self.batches if held else ()
             if stage is None:
                 calls = (set(self.holds) | {c for c, v in self.outstanding.items() if v}
                          | {c for c, _ in self.inflight.values()})
                 return (self.usd + sum(self.unresolved.values())
-                        + sum(self._running(c) for c in calls)
-                        + sum(b.pending * b.share for b in self.batches))
+                        + sum(running(c) for c in calls)
+                        + sum(b.pending * b.share for b in batches))
             return (self.usd_by_stage.get(stage, 0.0)
-                    + sum(self._running(c) for c, h in self.holds.items() if h.stage == stage)
-                    + sum(b.pending * b.share for b in self.batches if b.stage == stage))
+                    + sum(running(c) for c, h in self.holds.items() if h.stage == stage)
+                    + sum(b.pending * b.share for b in batches if b.stage == stage))
 
     # Returns: (free, scope): the run ceiling minus what is committed, or the stage's ceiling
     #   minus the stage's commitments when that is less, and which limit it was. Caller holds the lock.
-    def _free(self, stage: str) -> tuple[float, str]:
-        run_left = self.run_usd_ceiling - self.committed()
+    def _free(self, stage: str, *, held: bool = True) -> tuple[float, str]:
+        run_left = self.run_usd_ceiling - self.committed(held=held)
         ceiling = self.stage_usd_ceilings.get(stage)
         if ceiling is None:
             return run_left, "run"
-        stage_left = ceiling - self.committed(stage)
+        stage_left = ceiling - self.committed(stage, held=held)
         return (run_left, "run") if run_left <= stage_left else (stage_left, f"stage {stage!r}")
 
     # What a running call may still spend outside its model requests (a billed web search).
@@ -456,9 +462,14 @@ class Ledger:
                     and (not batch.members or batch.members.get(role, 0) > 0):
                 return Admission(batch=batch, own=min(own, batch.overshoot), own_basis=own_basis,
                                  minimum=0.0, why="", slots=1, free=batch.share, scope="batch")
+            if not own:
+                # (It bills nobody: held to what was spent, not to what others may yet spend.)
+                free, scope = self._free(stage, held=False)
+                return Admission(batch=None, own=0.0, own_basis=own_basis, minimum=0.0, why=own_basis,
+                                 slots=1, free=free, scope=scope)
             minimum, why = self.useful_minimum(role, own)
             free, scope = self._free(stage)
-            mine = self._open_to(current_share.get(), self.left()) if own or minimum else free
+            mine = self._open_to(current_share.get(), self.left())
             if mine < free:
                 free, scope = mine, "route's"
             return Admission(batch=None, own=own, own_basis=own_basis, minimum=minimum, why=why,
@@ -503,7 +514,7 @@ class Ledger:
                                      stage=stage, detail=detail,
                                      unknown_usd=self.held_unknown())
             hold = Hold(call_id, stage, role, model, ceiling=each - a.own, overshoot=a.own,
-                        basis=a.own_basis, builder_id=builder_id)
+                        basis=a.own_basis, builder_id=builder_id, billed=a.own > 0)
             self._hold(hold)
             return hold
 

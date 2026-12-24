@@ -17,6 +17,7 @@ from harness.haskap_agents import planner
 from harness.host import cli, replan, step_time
 from harness.host import workflow as hw
 from tests.host.host_world import act
+from tests.host.test_host_routes import world  # noqa: F401 - the fixture
 from tests.host.test_replan import (
     NODE,
     ONE,
@@ -28,7 +29,6 @@ from tests.host.test_replan import (
     _order,
     _replan,
 )
-from tests.host.test_routes import world  # noqa: F401 - the fixture
 
 T0 = datetime(2026, 12, 1, tzinfo=UTC)
 
