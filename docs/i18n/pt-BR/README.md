@@ -56,7 +56,7 @@ os encadeia em um único pipeline que você executa a partir de uma conversa.
   Reviewer, ou agentes que você mesmo criou. Nada começa até você mandar
   ([Agentes](../../guides/agents.md)).
 - **Um plano montado a partir do catálogo.** Descreva o que você quer. O Haskap pergunta o que
-  precisa e propõe um fluxo de trabalho com base em 114 entradas do catálogo: agentes de programação
+  precisa e propõe um fluxo de trabalho com base em 115 entradas do catálogo: agentes de programação
   (OpenCode, Codex, OpenHands, Aider e outros), scanners de segurança (Trivy, Gitleaks,
   OSV-Scanner, Opengrep), ferramentas de pesquisa, documentação e mídia, e pacotes de skills. Cada
   uma é fixada em uma versão e executada exatamente como seus autores a fizeram ([Entradas do

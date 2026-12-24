@@ -3733,5 +3733,18 @@
  "When it is right": "Когда всё верно",
  "get_problems": "get_problems",
  "network.homelab.json": "network.homelab.json",
- "network.csv": "network.csv"
+ "network.csv": "network.csv",
+ "An open-source coding agent built to run many at once: it reads the repository, runs commands and edits files until the task is done, and can start a team of its own agents for parts of it, each taking a few megabytes more.": "Агент для программирования с открытым исходным кодом, созданный для одновременной работы многих агентов: он читает репозиторий, выполняет команды и правит файлы, пока задача не будет готова, и может запустить для её частей команду собственных агентов, каждый из которых занимает лишь на несколько мегабайт больше.",
+ "Make this change with a team of light agents": "Внести это изменение командой лёгких агентов",
+ "It runs shell commands and edits files in the working copy; each program it starts is checked before it runs, and it reaches only Haskap's proxy and the servers you name.": "Выполняет команды оболочки и правит файлы в рабочей копии; каждая запускаемая им программа проверяется перед запуском, а доступ у него есть только к прокси Haskap и указанным вами серверам.",
+ "The agents it starts itself run in the same sandbox, on the same model and within the same limits; its usage statistics, update checks and sharing are off.": "Агенты, которых он запускает сам, работают в той же песочнице, на той же модели и в тех же пределах; его статистика использования, проверка обновлений и публикация сессий отключены.",
+ "Reads the task and the session so far, with the last tools' results, and decides its next tool calls, or answers when the task and its to-do list are done.": "Читает задачу и сессию на данный момент вместе с результатами последних инструментов и решает, какие инструменты вызвать дальше, либо отвечает, когда задача и его список дел выполнены.",
+ "Runs a command in the working copy (tests, builds, git); a long one goes on while it works.": "Выполняет команду в рабочей копии (тесты, сборки, git); долгая команда продолжает работать, пока он занят другим.",
+ "Reads and searches files, edits part of one, applies a patch or writes a whole one.": "Читает файлы и ищет в них, правит часть файла, применяет патч или записывает файл целиком.",
+ "Its own agents": "Его собственные агенты",
+ "Started when the work splits": "Запускаются, когда работа делится",
+ "Starts agents of its own for parts of the task, each with its own list of work, told when another changes a file it has read; each reports back when it is done.": "Запускает собственных агентов для частей задачи, каждого со своим списком работы; им сообщается, когда другой меняет прочитанный ими файл, и каждый отчитывается, когда закончит.",
+ "Turns until nothing is left to do": "Ходы, пока не останется дел",
+ "Their reports: its next turn": "Их отчёты: его следующий ход",
+ "jcode": "jcode"
 }

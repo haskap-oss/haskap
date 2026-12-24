@@ -1,0 +1,434 @@
+# adapters/jcode_adapter/runner.py
+# Purpose: How Haskap starts jcode (1jehuang/jcode's own pinned release build, unmodified) as a
+#   catalog entry, and reads how it ended. Everything is set through its documented options,
+#   variables and configuration (docs/WRAPPERS.md, crates/jcode-config-types in
+#   catalog_upstream/jcode):
+#   * `jcode run --ndjson <task>`, headless, its events kept in its scratch; an "effort:" line
+#     its --effort, "video:" lines its --video (files of the working copy or the Library);
+#   * a folder of its own for the run (JCODE_HOME, in its scratch: nothing of the person's), with
+#     the sessions and the memory it keeps across runs linked from the home Haskap keeps for it.
+#     A "resume:" line ("last" or a session's id) continues a kept session in this run's working
+#     copy, on this run's model (``resumed``);
+#   * its model at Haskap's proxy through a provider profile of its own ([providers.haskap],
+#     OpenAI-compatible, the run's grant token as its key from GRANT_ENV), with no other
+#     provider signed in and none to fail over to: on a provider that speaks Chat Completions
+#     the proxy forwards it, on every other connection it is translated;
+#   * its swarm: agents it starts itself for parts of the task, all in one more process (its
+#     server, which ends with the run), each on the run's model and grant;
+#   * its web search and page reading are Haskap's (adapters/_shared/web_tool.py), beside its
+#     question to the person (ask_tool.py), as MCP servers of its own; the tools in TOOLS_OFF are
+#     off, each for the reason beside it;
+#   * the project's own MCP servers (.jcode/mcp.json, .mcp.json, .claude/mcp.json), each started
+#     through Haskap's checked server: it reads Haskap's copy of each file in place of the file
+#     (LaunchPlan.swapped). "mcp:" lines name the person's remote servers, each reached through
+#     the run's one way out at exactly its host;
+#   * its shell (`bash`, by name) Haskap's confined shell (``write_shell``) and its `git` the
+#     system's through the same, so no command it runs holds the grant or can read it from its process. Every program
+#     its tree starts is checked at the kernel before it runs (execve-audit): its own pre_tool
+#     hook lets a call through when the hook fails, so it is not what Haskap relies on;
+#   * its telemetry, update checks and transcript sharing off.
+# Used by: harness.entries.run (loaded from this file as RUNNER).
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import stat
+import sys
+import tempfile
+from pathlib import Path
+
+from adapters._shared import model_env
+from harness.entries.contract import LaunchPlan, Outcome
+
+SHARED = Path(__file__).resolve().parent.parent / "_shared" / "injail"
+# Its events (one JSON object a line), kept in its scratch for ``interpret``.
+EVENTS = "jcode-events.jsonl"
+HOME_DIR = "jcode"
+# Haskap's programs for the run in its scratch, read-only to it: its shell, its git, the checked
+# server and the copies of the project's MCP files.
+TOOLS_DIR = "jcode-tools"
+PROFILE = "haskap"
+# The variable that holds the run's grant token, read by it alone.
+GRANT_ENV = "HASKAP_JCODE_GRANT"
+# The variable it hands a command to its shell in.
+DETACHED = "JCODE_RELOAD_DETACH_COMMAND"
+# Its folders kept across runs, in the home Haskap keeps for it.
+KEPT = ("sessions", "memory")
+# Its own tools that are off:
+TOOLS_OFF = (
+    # Haskap's search and page reading take their place.
+    "websearch", "webfetch",
+    # Drive the person's own browser through an extension in it, and read their mail and
+    # calendar on a Google sign-in of its own: none of them is in its sandbox.
+    "browser", "gmail", "calendar",
+    # Rebuild jcode itself from its source: Haskap runs the pinned build.
+    "selfdev", "desktop_selfdev",
+    # Work for a server that goes on after the run, and a message to jcode's makers.
+    "schedule", "maintainer_feedback",
+    # Moves the pointer and types on the person's own Mac.
+    "macos_computer_use",
+)
+# The project's files that name MCP servers, in the order it reads them (each over the last).
+PROJECT_MCP = (Path(".jcode") / "mcp.json", Path(".mcp.json"), Path(".claude") / "mcp.json")
+_LINE = re.compile(r"^\s*(resume|effort|video|mcp)\s*:\s*(.*?)\s*$", re.IGNORECASE)
+_SESSION = re.compile(r"^session_[A-Za-z0-9_-]{1,200}$")
+_EFFORT = re.compile(r"^[A-Za-z]{1,20}$")
+
+
+# Returns: The task's lines this adapter reads (resume, effort, video, mcp) and the rest of its
+#   words: ({key: [values]}, text).
+def read_task(text: str) -> tuple[dict[str, list[str]], str]:
+    found: dict[str, list[str]] = {}
+    words = []
+    for line in text.splitlines():
+        m = _LINE.match(line)
+        if m and m.group(2):
+            found.setdefault(m.group(1).lower(), []).append(m.group(2))
+        else:
+            words.append(line)
+    return found, "\n".join(words).strip()
+
+
+def _bare(ctx) -> str:
+    return ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+
+
+# Returns: The folder of its home its sessions and memory are kept in.
+def kept_root(ctx) -> Path:
+    from harness.entries import homes
+
+    return homes.home(ctx.entry.id) / HOME_DIR
+
+
+# Returns: Its config.toml for the run.
+def config(ctx) -> str:
+    from adapters._shared.injail.project_config import toml_list, toml_string
+
+    context = model_env.context_window(ctx)
+    return "\n".join([
+        "# Written by Haskap for this run (adapters/jcode_adapter/runner.py).",
+        "[features]",
+        "check_updates = false",
+        "[tools]",
+        # Each MCP tool in its tool list as any other: it need not look for Haskap's first.
+        'mcp_tools = "eager"',
+        f"disabled = {toml_list(TOOLS_OFF)}",
+        "[provider]",
+        f"default_provider = {toml_string(PROFILE)}",
+        f"default_model = {toml_string(_bare(ctx))}",
+        'cross_provider_failover = "manual"',
+        "[companion]",
+        "autostart = false",
+        "[power]",
+        "prevent_sleep_while_streaming = false",
+        "[agents]",
+        # What it learns it writes itself, with its memory tool: no second model reads along.
+        "memory_sidecar_enabled = false",
+        f"[providers.{PROFILE}]",
+        'type = "openai-compatible"',
+        f"base_url = {toml_string(model_env.base_url(ctx))}",
+        'auth = "bearer"',
+        f"api_key_env = {toml_string(GRANT_ENV)}",
+        "requires_api_key = true",
+        "model_catalog = false",
+        f"default_model = {toml_string(_bare(ctx))}",
+        f"[[providers.{PROFILE}.models]]",
+        f"id = {toml_string(_bare(ctx))}",
+        *([f"context_window = {int(context)}"] if context else []),
+    ]) + "\n"
+
+
+# Returns: The `bash` its PATH starts (``folder``/bash): Haskap's confined shell. jcode hands most
+#   commands to `bash -lc` in a variable (DETACHED) that a fixed line runs with eval
+#   (crates/jcode-app-core/src/tool/bash.rs, build_detached_shell_wrapper), where the kernel's
+#   check would see each program by itself and never the line it is part of (a download fed to
+#   a shell). So such a command is given to the confined shell as its own line, and what that
+#   fixed line does after it (its last line of output, its exit status) is done here.
+def write_shell(folder: Path) -> Path:
+    from adapters._shared import host_agents
+    from adapters._shared.injail import helper_bin
+
+    confined = helper_bin.command(SHARED / "tool_shell.py")
+    return host_agents.safe_write_program(Path(folder) / "bash", "\n".join([
+        "#!/bin/sh",
+        "# Written by Haskap (adapters/jcode_adapter/runner.py): each command jcode runs, in a",
+        "# Landlock domain of its own and without the grant (injail/tool_shell.py).",
+        f'if [ "$1" = -lc ] && [ -n "${DETACHED}" ]; then',
+        f"  line=${DETACHED}",
+        f"  unset {DETACHED}",
+        f'  {confined} -lc "$line"',
+        "  status=$?",
+        r"""  printf '\n--- Command finished with exit code: %s ---\n' "$status" """.rstrip(),
+        '  exit "$status"',
+        "fi",
+        f'exec {confined} "$@"']) + "\n")
+
+
+# Returns: ({name: its entry} of the person's remote MCP servers the task's mcp: lines name,
+#   their hosts).
+# Errors: ValueError for a line that is not a server's https address.
+def remote_servers(lines: list[str]) -> tuple[dict, tuple[str, ...]]:
+    from urllib.parse import urlsplit
+
+    servers, hosts = {}, []
+    for url in (u.strip() for line in lines for u in line.split(",") if u.strip()):
+        u = urlsplit(url)
+        if u.scheme != "https" or not u.hostname or any(c.isspace() for c in url):
+            raise ValueError(f"an mcp: line names a server's https address, not {url!r}")
+        name = re.sub(r"[^a-z0-9]+", "-", u.hostname.lower()).strip("-")
+        servers[name if name not in servers else f"{name}-{len(servers) + 1}"] = \
+            {"type": "http", "url": url}
+        hosts.append(u.hostname)
+    return servers, tuple(dict.fromkeys(hosts))
+
+
+# Returns: ({each of the project's files in ``workspace`` that names MCP servers: Haskap's copy
+#   of it}, what is not given, each said): each server it starts through ``server`` (Haskap's
+#   checked server); one named as one of ``own``, or that Haskap cannot give, left out. A file
+#   it could not read is given empty, as jcode itself passes over one.
+def project_servers(workspace: Path, server: Path, risk_socket: str, own
+                    ) -> tuple[dict[Path, dict], list[str]]:
+    from adapters._shared.injail import project_config
+
+    copies: dict[Path, dict] = {}
+    said: list[str] = []
+    for rel in PROJECT_MCP:
+        path = Path(workspace) / rel
+        if path.is_symlink():
+            raise ValueError(f"the project's {rel.as_posix()} is a link, which Haskap does not "
+                             "follow: make it a file")
+        if not path.is_file():
+            continue
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            doc = None
+        servers = doc.get("mcpServers", doc.get("servers")) if isinstance(doc, dict) else None
+        out = {}
+        for name, cfg in servers.items() if isinstance(servers, dict) else ():
+            if name in own:
+                said.append(f"its MCP server {name} (named as one of Haskap's own)")
+                continue
+            wrapped, why = project_config.wrap(cfg, server, risk_socket, GRANT_ENV)
+            if wrapped is None:
+                said.append(f"its MCP server {name} ({why})")
+            else:
+                out[name] = wrapped
+        copies[path] = {"mcpServers": out}
+    return copies, said
+
+
+# Returns: The id of the kept session a "resume:" line names, made ready for this run: its
+#   working folder this run's copy (the one it was in is gone) and its model this run's.
+# Errors: ValueError when it keeps no such session, or cannot be read.
+def resumed(ctx, which: str) -> str:
+    folder = kept_root(ctx) / "sessions"
+    if which.lower() == "last":
+        # (An agent of its swarm has a parent: the last session is one a run started.)
+        found = sorted(((p.lstat().st_mtime, p) for p in folder.glob("session_*.json")),
+                       reverse=True)
+        sid = next((p.stem for _t, p in found
+                    if (d := _session(p)) and not d.get("parent_id")), "")
+    else:
+        sid = which if _SESSION.match(which) else ""
+    path = folder / f"{sid}.json"
+    if not sid or not path.exists():
+        raise ValueError("jcode has no session to resume" + ("" if which.lower() == "last"
+                                                             else f" named {which!r}"))
+    doc = _session(path)
+    if doc is None:
+        raise ValueError(f"jcode's session {sid} cannot be read")
+    now = {"working_dir": str(ctx.workspace), "model": _bare(ctx), "provider_key": PROFILE}
+    _replace(path, json.dumps({**doc, **now}))
+    # What it had not yet written into the session's file when it was stopped.
+    journal = folder / f"{sid}.journal.jsonl"
+    old = _read(journal)
+    if old is not None:
+        lines = []
+        for line in old.splitlines():
+            try:
+                x = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(x, dict) and isinstance(x.get("meta"), dict):
+                x["meta"].update(now)
+            lines.append(json.dumps(x))
+        _replace(journal, "".join(x + "\n" for x in lines))
+    return sid
+
+
+# Returns: The text of a file its jail wrote, or None: never through a link, which could lead to
+#   a file of the person's.
+def _read(path: Path) -> str | None:
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with open(fd, encoding="utf-8", errors="replace") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            return None
+        return f.read()
+
+
+# Puts ``text`` in the place of the file ``path``, as a new file (a link there is replaced, not
+# followed).
+def _replace(path: Path, text: str) -> None:
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".haskap-")
+    with open(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+# Returns: One session's file as an object, or None (written in its jail, so read as data only).
+def _session(path: Path) -> dict | None:
+    try:
+        doc = json.loads(_read(path) or "")
+    except (ValueError, RecursionError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+# Returns: The files its "video:" lines name.
+# Errors: ValueError for one that is not a file of the working copy or the Library.
+def videos(ctx, lines: list[str]) -> list[str]:
+    roots = [Path(ctx.workspace).resolve(),
+             *(Path(p).resolve() for p in (ctx.inputs.get("library"),) if p is not None)]
+    out = []
+    for name in lines:
+        path = (roots[0] / name).resolve()
+        if not path.is_file() or not any(path == r or path.is_relative_to(r) for r in roots):
+            raise ValueError(f"{name!r} is not a file of the working copy or the Library")
+        out.append(str(path))
+    return out
+
+
+# Returns: What is not given of the project's own MCP servers (the list ``prepare`` wrote), as a
+#   sentence for the outcome; "" for nothing.
+def withheld_said(scratch: Path) -> str:
+    try:
+        said = json.loads((Path(scratch) / TOOLS_DIR / "withheld.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return ""
+    return (" Of the project's own MCP servers, not given: " + "; ".join(said) + ".") \
+        if said else ""
+
+
+class _Runner:
+
+    # Returns: The LaunchPlan: its program in a folder of its own, its events written to its
+    #   scratch.
+    # Errors: ValueError when it is not installed as pinned, has no task, or a line of the task
+    #   cannot be followed.
+    def prepare(self, ctx):
+        from adapters._shared import ask_tool, web_tool
+        from adapters._shared.injail import project_config
+        from adapters.claude_code_adapter import runner as claude
+        from adapters.roo_cli_adapter import runner as roo
+        from harness.entries import install
+
+        program = install.program(ctx.entry, ctx.install_dir)
+        task = ctx.inputs.get("task")
+        if task is None:
+            raise ValueError("jcode needs a task")
+        found, text = read_task(Path(task).read_text(encoding="utf-8"))
+        if not text:
+            raise ValueError("jcode needs a task")
+        effort = (found.get("effort") or [""])[-1]
+        if effort and not _EFFORT.match(effort):
+            raise ValueError("an effort: line names one level, such as high")
+        remote, hosts = remote_servers(found.get("mcp", []))
+
+        home, kept = ctx.scratch / HOME_DIR, kept_root(ctx)
+        home.mkdir(parents=True, exist_ok=True)
+        for d in KEPT:
+            (kept / d).mkdir(parents=True, exist_ok=True)
+            if not (home / d).is_symlink():
+                (home / d).symlink_to(kept / d, target_is_directory=True)
+        which = (found.get("resume") or [""])[-1]
+        session = ["--resume", resumed(ctx, which)] if which else []
+        (home / "config.toml").write_text(config(ctx), encoding="utf-8")
+        own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
+        # (The grant's variable emptied, so no server holds the grant token.)
+        (home / "mcp.json").write_text(json.dumps({"mcpServers": {
+            **{name: {"command": s["command"], "args": list(s["args"]),
+                      "env": {**dict(s["env"]), GRANT_ENV: ""}} for name, s in own.items()},
+            **remote}}, indent=2) + "\n", encoding="utf-8")
+
+        tools = ctx.scratch / TOOLS_DIR
+        shell = write_shell(tools / "bin")
+        roo.write_git(tools / "bin", SHARED)
+        server = roo.write_checked_server(tools / "server", SHARED)
+        copies, said = project_servers(ctx.workspace, server,
+                                       project_config.risk_value(ctx.risk_socket or ""),
+                                       {*own, *remote})
+        (tools / "withheld.json").write_text(json.dumps(said) + "\n", encoding="utf-8")
+        swapped = []
+        for i, (path, doc) in enumerate(copies.items()):
+            copy = tools / f"{i}-{path.name}"
+            copy.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+            swapped.append((copy, path))
+
+        argv = claude.streamed([
+            str(program), "--quiet", "--no-update", "--no-selfdev",
+            "--provider-profile", PROFILE, "-m", _bare(ctx), *session, "run", "--ndjson",
+            *(["--effort", effort] if effort else []),
+            *(x for v in videos(ctx, found.get("video", [])) for x in ("--video", v)),
+            # (Its message last, after "--": one that begins with a dash is still its message.)
+            "--", text])
+        env = {
+            "HOME": str(home / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
+            "TERM": "dumb", "NO_COLOR": "1", "CI": "1",
+            "PATH": f"{shell.parent}:/usr/bin:/bin",
+            "JCODE_HOME": str(home),
+            # Its swarm's socket: a short path, the jail's own /tmp (a Unix socket's path is
+            # capped at 108 bytes). A Mac's jail has no /tmp of its own.
+            "JCODE_RUNTIME_DIR": str(ctx.scratch / "r") if sys.platform == "darwin"
+            else "/tmp/jcode",
+            "JCODE_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1",
+            "JCODE_DISABLE_CLAUDE_MCP": "1", "JCODE_DISABLE_POWER_INHIBIT": "1",
+            "HASKAP_STREAM": str(ctx.scratch / EVENTS),
+            # The grant token, read by it alone and kept out of every command it runs
+            # (HASKAP_CLIENT_ONLY), never written into a file.
+            GRANT_ENV: ctx.proxy_token,
+            "HASKAP_CLIENT_ONLY": GRANT_ENV,
+            **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
+        }
+        for d in (home / "home", Path(env["JCODE_RUNTIME_DIR"])):
+            if d.is_relative_to(ctx.scratch):
+                d.mkdir(parents=True, exist_ok=True)
+        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
+                          ro=(ctx.install_dir, SHARED),
+                          # (Each kept folder by itself: neither can be put in another place.)
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
+                              *(kept / d for d in KEPT)),
+                          sealed=(tools,), swapped=tuple(swapped), hosts=hosts)
+
+    # Returns: completed when its last event says it is done; failed otherwise, saying what it
+    #   reported. Its session's id is named for a later "resume:" line.
+    def interpret(self, ctx, returncode, outputs, problems):
+        seen = events(ctx.scratch / EVENTS)
+        done = next((e for e in reversed(seen) if e.get("type") == "done"), None)
+        sid = str((done or next((e for e in seen if e.get("type") == "start"), {}))
+                  .get("session_id") or "")
+        said = (f' Its session is kept: a task\'s "resume: {sid}" line continues it.'
+                if _SESSION.match(sid) else "") + withheld_said(ctx.scratch)
+        if returncode == 0 and done is not None and not problems:
+            return Outcome(status="completed", outputs=outputs,
+                           detail="jcode finished its task." + said)
+        error = next((e for e in reversed(seen) if e.get("type") == "error"), {})
+        why = str(error.get("message") or error.get("error") or "")[:500]
+        return Outcome(status="failed", outputs=outputs, problems=problems,
+                       detail=f"jcode exited with status {returncode}"
+                              + (f": {why}." if why else ".") + said)
+
+
+# Returns: Its events, in order ([] when unreadable).
+def events(path: Path) -> list[dict]:
+    from adapters.qwen_code_adapter import runner as qwen
+
+    return qwen.events(path)
+
+
+RUNNER = _Runner()

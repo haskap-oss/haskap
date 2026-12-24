@@ -5,7 +5,7 @@ an adapter written and tested ahead of time. The project does the work; Haskap g
 same controls as every other entry: a sandbox, your connections and limits, a check before
 every command, checks on what it produced, your approval, and credit to the project.
 
-`harness entries list` lists the 114 catalog entries in `adapters/index.yaml`; every
+`harness entries list` lists the 115 catalog entries in `adapters/index.yaml`; every
 adapter folder is one of them, or a vendor program one needs (`tests/entries/
 test_manifest_and_registry.py` checks no other is kept). The catalog puts each one on the shelf
 (and group) its manifest names; within a group the cards are ordered by their GitHub stars, most first
@@ -17,6 +17,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) v2.4.6 | A small coding agent: makes the change a task asks for, runs SWE-bench on Haskap's container daemon, and shows its trajectories in its inspector | MIT (ttyd MIT, jless MIT, run unmodified) | Yes |
 | [OpenHands](https://github.com/OpenHands/software-agent-sdk) SDK v1.62.0 | OpenHands' coding agent (its SDK's default agent: terminal, file editor, task tracker): makes the change a task asks for; each command checked by its own PreToolUse hook | MIT | Yes |
 | [goose](https://github.com/aaif-goose/goose) v1.59.1 | Block's open-source coding agent, headless with its developer tools: makes the change a task asks for; every program it starts checked at the kernel | Apache-2.0 | Yes (Linux x86-64 and arm64) |
+| [jcode](https://github.com/1jehuang/jcode) v1.11.7 | A coding agent built to run many at once: makes the change a task asks for, headless, and can start a team of its own agents for parts of it, all in one light process; every program it starts checked at the kernel | MIT | Yes (Linux x86-64 and arm64) |
 | [pr-agent](https://github.com/The-PR-Agent/pr-agent) v0.50.0 | Review this change, describe it, suggest improvements to it, or answer a question about it: PR-Agent's review or description of the working copy's change (or a diff you give), written as files; or on your GitHub pull request or issue, posting only what you say yes to; a GitHub Enterprise Server on your organisation's own certificate authority (its certificate pasted in the account, trusted beside the usual ones) | MIT | Yes |
 | [Codex CLI](https://github.com/openai/codex) 0.171.0 | OpenAI's coding agent, run as itself; reads your project's AGENTS.md, and with a task's `codex: --trust-project` line (your project marked trusted) its .codex/config.toml's MCP servers, hooks (command and MCP tool hooks) and how-it-works settings through Haskap's controls | Apache-2.0 | Yes |
 | [Claude Code](https://github.com/anthropics/claude-code) 2.1.332 | Anthropic's coding agent, run as itself; your project's own Claude Code settings, hooks, MCP servers (one by https off this computer through the run's way out at its host alone), CLAUDE.md and CLAUDE.local.md, agents, commands and skills (their own hooks too) given through Haskap's controls (commands and skills by their own names) | Proprietary: pinned by its binary's hash, never copied | Yes |
@@ -398,6 +399,27 @@ run on every connection, the plans re-hosted:
   continues one headless, as `goose run --resume` does. Before a resume, the session's saved
   extensions are checked: one Haskap did not give it this run is refused. `goose session` (its
   interactive terminal chat) is not offered.
+* **jcode:** its own release build, headless (`jcode run`), its model through a provider profile
+  of its own at Haskap's proxy. Its own tool hook lets a call through when the hook fails, so
+  Haskap does not rely on it: every program jcode starts is checked at the kernel (execve-audit),
+  and its shell is Haskap's, which also puts the command line jcode hands over in a variable back
+  where that check sees all of it.
+  * **Its own agents** (its swarm) are offered: it starts them for parts of the task when it sees
+    fit, or with an `effort: swarm` line sets out to. They share one more process in the same
+    sandbox, on the run's model and within its limits. Each more of them takes about 1.5 MB: a
+    run with twelve waiting on the model took 87 MB in all on Linux (24 December 2026).
+  * **Its sessions and its memory** are kept in the home Haskap keeps for it. A `resume: last`
+    line (or `resume: <session id>`, named at the end of each run) continues one in the new
+    working copy, on the run's model.
+  * An `effort:` line sets how hard it thinks (`low`, `high`...), a `video:` line gives it a clip
+    from the working copy or your Library, and an `mcp:` line a remote MCP server of yours. The
+    project's own servers (`.jcode/mcp.json`, `.mcp.json`, `.claude/mcp.json`) start through
+    Haskap's checked server.
+  * **Not offered:** its web tools (Haskap's take their place); its browser, mail and calendar
+    tools, which act in your own browser and Google account; rebuilding jcode from its own source;
+    its scheduler, voice mode and terminal screen, which need a server or a person there. Its
+    telemetry, update checks and transcript sharing are off. On Windows it is not offered: it
+    starts commands through cmd.exe itself, where Haskap has no shell of its own to put.
 * **mini-swe-agent:** its own agent on the task, every command checked first by its
   environment class. Its `swebench` entry point runs mini-extra's SWE-bench (`swebench:` lines
   give its options: `--subset verified --split test --slice 0:5 -w 2`, or `-i <instance>` for
@@ -647,7 +669,7 @@ sizes, and an image's size is known only once it is pulled). Every entry is meas
 ships, so every card says a size, installed or not (`tests/entries/test_install_queue.py`
 checks it). An entry whose appliance runs on a machine's own Docker (ARTEX) has a second figure,
 what its images take there, said beside its own ("about 23 MB · about 9.5 GB on its machine")
-and never counted in this computer's space. On 24 December 2026, all 115 (the 114 entries and
+and never counted in this computer's space. On 24 December 2026, all 116 (the 115 entries and
 the Android SDK) had been measured (about 176 GB in all). Run the script again after a pin
 changes, then `scripts/install_sizes.py`.
 

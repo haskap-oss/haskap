@@ -29,7 +29,7 @@ from tests.entries.test_steering import _Provider
 
 RECOMMENDED = {"claude-code": (60, "run"), "goose": (60, "run"), "openhands": (60, "run"),
                "ralph-orchestrator": (40, "agent"), "browser-use": (25, "run"),
-               "gascity": (250, "run"), "crewai": (100, "run")}
+               "gascity": (250, "run"), "crewai": (100, "run"), "jcode": (120, "run")}
 
 
 @pytest.fixture(autouse=True)

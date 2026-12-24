@@ -3733,5 +3733,18 @@
  "When it is right": "正しくできたら",
  "get_problems": "get_problems",
  "network.homelab.json": "network.homelab.json",
- "network.csv": "network.csv"
+ "network.csv": "network.csv",
+ "An open-source coding agent built to run many at once: it reads the repository, runs commands and edits files until the task is done, and can start a team of its own agents for parts of it, each taking a few megabytes more.": "多数のエージェントを同時に動かすために作られた、オープンソースのコーディングエージェントです。リポジトリを読み、コマンドを実行し、タスクが終わるまでファイルを編集します。タスクの一部を任せる自分のエージェントのチームも起動でき、1 つ増えるごとに使うメモリは数メガバイトだけです。",
+ "Make this change with a team of light agents": "軽量なエージェントのチームでこの変更を行う",
+ "It runs shell commands and edits files in the working copy; each program it starts is checked before it runs, and it reaches only Haskap's proxy and the servers you name.": "作業コピーでシェルコマンドを実行し、ファイルを編集します。起動するプログラムはそれぞれ実行前にチェックされ、アクセスできるのは Haskap のプロキシと、あなたが指定したサーバーだけです。",
+ "The agents it starts itself run in the same sandbox, on the same model and within the same limits; its usage statistics, update checks and sharing are off.": "自分で起動するエージェントも、同じサンドボックス、同じモデル、同じ上限の中で動きます。利用統計、更新の確認、共有はオフになっています。",
+ "Reads the task and the session so far, with the last tools' results, and decides its next tool calls, or answers when the task and its to-do list are done.": "タスクとこれまでのセッションを直近のツールの結果とともに読み、次のツール呼び出しを決めます。タスクと ToDo リストが終わっていれば回答します。",
+ "Runs a command in the working copy (tests, builds, git); a long one goes on while it works.": "作業コピーでコマンドを実行します（テスト、ビルド、git）。長いコマンドは、作業を続けている間も動き続けます。",
+ "Reads and searches files, edits part of one, applies a patch or writes a whole one.": "ファイルを読んで検索し、一部を編集し、パッチを適用し、またはファイル全体を書き込みます。",
+ "Its own agents": "自分のエージェント",
+ "Started when the work splits": "作業を分けられるときに起動",
+ "Starts agents of its own for parts of the task, each with its own list of work, told when another changes a file it has read; each reports back when it is done.": "タスクの各部分のために自分のエージェントを起動します。それぞれが自分の作業リストを持ち、読んだファイルを別のエージェントが変更すると知らされ、終わると報告します。",
+ "Turns until nothing is left to do": "やることがなくなるまで続くターン",
+ "Their reports: its next turn": "エージェントからの報告: 次のターンへ",
+ "jcode": "jcode"
 }

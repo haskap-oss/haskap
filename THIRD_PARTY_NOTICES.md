@@ -70,6 +70,12 @@ licence.
   [`catalog_upstream/goose/LICENSE`](catalog_upstream/goose/LICENSE). Every crate its Cargo.lock names was
   checked at crates.io to be under an open-source licence
   (`adapters/goose_adapter/crate-licences.jsonl`).
+- **jcode** v1.11.7, the project's own release builds (downloaded at install, each checked by the
+  sha256 in the release's SHA256SUMS), with the parts of its source that say how it works at
+  632b29e76cfe615b0e34253b025a10447ad241c3 in `catalog_upstream/jcode/`. Copyright (c) 2025 Jeremy
+  Huang. MIT License; the full text is in
+  [`catalog_upstream/jcode/LICENSE`](catalog_upstream/jcode/LICENSE). Every crate its Cargo.lock names
+  declares an open-source licence in its own manifest (`adapters/jcode_adapter/crate-licences.jsonl`).
 - **Hermes Agent** v0.23.3, in `catalog_upstream/hermes-agent/` (everything but its tests, its
   desktop app, its website and its contributors' list). Copyright (c) 2025 Nous Research. MIT
   License; the full text is in

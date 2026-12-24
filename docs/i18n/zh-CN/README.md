@@ -49,7 +49,7 @@
 - **在运行任何东西之前先聊清楚。** 开启一场对话，@提及 智能体，先检验这个想法：Critic、**Red team**、
   **Assumption auditor**、**Novelty analyst** 和 Reviewer，或者你自己创建的智能体。
   在你开口之前，什么都不会开始（[智能体](../../guides/agents.md)）。
-- **用目录搭出的计划。** 描述你想要什么。Haskap 会询问它需要的信息，并从 114 个目录条目中提出一个工作流：
+- **用目录搭出的计划。** 描述你想要什么。Haskap 会询问它需要的信息，并从 115 个目录条目中提出一个工作流：
   编程智能体（OpenCode、Codex、OpenHands、Aider 等）、安全扫描器（Trivy、Gitleaks、OSV-Scanner、Opengrep）、
   研究、文档和媒体工具，以及技能包。每一个都固定到某个版本，并完全按其作者的设计运行
   （[目录条目](../../guides/entries.md)）。

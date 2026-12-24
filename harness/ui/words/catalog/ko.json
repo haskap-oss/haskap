@@ -3733,5 +3733,18 @@
  "When it is right": "올바르게 되면",
  "get_problems": "get_problems",
  "network.homelab.json": "network.homelab.json",
- "network.csv": "network.csv"
+ "network.csv": "network.csv",
+ "An open-source coding agent built to run many at once: it reads the repository, runs commands and edits files until the task is done, and can start a team of its own agents for parts of it, each taking a few megabytes more.": "여러 에이전트를 한꺼번에 실행하도록 만들어진 오픈 소스 코딩 에이전트입니다. 저장소를 읽고, 명령을 실행하고, 작업이 끝날 때까지 파일을 편집하며, 작업의 일부를 맡을 자체 에이전트 팀을 시작할 수 있습니다. 하나가 늘 때마다 메모리는 몇 메가바이트만 더 씁니다.",
+ "Make this change with a team of light agents": "가벼운 에이전트 팀으로 이 변경 작업하기",
+ "It runs shell commands and edits files in the working copy; each program it starts is checked before it runs, and it reaches only Haskap's proxy and the servers you name.": "작업 사본에서 셸 명령을 실행하고 파일을 편집합니다. 시작하는 각 프로그램은 실행 전에 검사되며, Haskap 프록시와 지정한 서버에만 접근합니다.",
+ "The agents it starts itself run in the same sandbox, on the same model and within the same limits; its usage statistics, update checks and sharing are off.": "직접 시작하는 에이전트도 같은 샌드박스에서, 같은 모델로, 같은 한도 안에서 실행됩니다. 사용 통계, 업데이트 확인, 공유는 꺼져 있습니다.",
+ "Reads the task and the session so far, with the last tools' results, and decides its next tool calls, or answers when the task and its to-do list are done.": "작업과 지금까지의 세션을 최근 도구 결과와 함께 읽고 다음 도구 호출을 결정하거나, 작업과 할 일 목록이 끝났으면 답합니다.",
+ "Runs a command in the working copy (tests, builds, git); a long one goes on while it works.": "작업 사본에서 명령을 실행합니다(테스트, 빌드, git). 오래 걸리는 명령은 작업하는 동안 계속 실행됩니다.",
+ "Reads and searches files, edits part of one, applies a patch or writes a whole one.": "파일을 읽고 검색하고, 일부를 편집하거나, 패치를 적용하거나, 파일 전체를 씁니다.",
+ "Its own agents": "자체 에이전트",
+ "Started when the work splits": "작업이 나뉠 때 시작",
+ "Starts agents of its own for parts of the task, each with its own list of work, told when another changes a file it has read; each reports back when it is done.": "작업의 각 부분을 맡을 자체 에이전트를 시작합니다. 각자 작업 목록이 있고, 읽은 파일을 다른 에이전트가 바꾸면 알림을 받으며, 끝나면 보고합니다.",
+ "Turns until nothing is left to do": "할 일이 남지 않을 때까지 이어지는 턴",
+ "Their reports: its next turn": "에이전트들의 보고: 다음 턴으로",
+ "jcode": "jcode"
 }

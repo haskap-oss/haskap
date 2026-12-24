@@ -3733,5 +3733,18 @@
  "When it is right": "जब सही हो जाए",
  "get_problems": "get_problems",
  "network.homelab.json": "network.homelab.json",
- "network.csv": "network.csv"
+ "network.csv": "network.csv",
+ "An open-source coding agent built to run many at once: it reads the repository, runs commands and edits files until the task is done, and can start a team of its own agents for parts of it, each taking a few megabytes more.": "एक साथ बहुत-से एजेंट चलाने के लिए बना ओपन-सोर्स कोडिंग एजेंट: यह रिपॉज़िटरी पढ़ता है, कमांड चलाता है और काम पूरा होने तक फ़ाइलें एडिट करता है, और काम के हिस्सों के लिए अपने एजेंटों की टीम शुरू कर सकता है, जिनमें से हर एक सिर्फ़ कुछ मेगाबाइट और लेता है।",
+ "Make this change with a team of light agents": "यह बदलाव हल्के एजेंटों की टीम से करें",
+ "It runs shell commands and edits files in the working copy; each program it starts is checked before it runs, and it reaches only Haskap's proxy and the servers you name.": "यह वर्किंग कॉपी में शेल कमांड चलाता है और फ़ाइलें एडिट करता है; यह जो भी प्रोग्राम शुरू करता है वह चलने से पहले जाँचा जाता है, और यह सिर्फ़ Haskap की प्रॉक्सी और आपके बताए सर्वरों तक पहुँचता है।",
+ "The agents it starts itself run in the same sandbox, on the same model and within the same limits; its usage statistics, update checks and sharing are off.": "जो एजेंट यह ख़ुद शुरू करता है, वे उसी सैंडबॉक्स में, उसी मॉडल पर और उन्हीं सीमाओं के भीतर चलते हैं; इसके उपयोग के आँकड़े, अपडेट की जाँच और शेयरिंग बंद हैं।",
+ "Reads the task and the session so far, with the last tools' results, and decides its next tool calls, or answers when the task and its to-do list are done.": "काम और अब तक का सेशन, पिछले टूल के नतीजों के साथ पढ़ता है और अगले टूल कॉल तय करता है, या काम और अपनी टू-डू सूची पूरी होने पर जवाब देता है।",
+ "Runs a command in the working copy (tests, builds, git); a long one goes on while it works.": "वर्किंग कॉपी में कमांड चलाता है (टेस्ट, बिल्ड, git); लंबी कमांड इसके काम करते रहने के दौरान चलती रहती है।",
+ "Reads and searches files, edits part of one, applies a patch or writes a whole one.": "फ़ाइलें पढ़ता और उनमें खोजता है, किसी का एक हिस्सा एडिट करता है, पैच लगाता है या पूरी फ़ाइल लिखता है।",
+ "Its own agents": "इसके अपने एजेंट",
+ "Started when the work splits": "काम बँटने पर शुरू होते हैं",
+ "Starts agents of its own for parts of the task, each with its own list of work, told when another changes a file it has read; each reports back when it is done.": "काम के हिस्सों के लिए अपने एजेंट शुरू करता है, हर एक की अपनी कार्य-सूची होती है; जब कोई दूसरा उनकी पढ़ी हुई फ़ाइल बदलता है तो उन्हें बताया जाता है, और हर एक पूरा होने पर रिपोर्ट करता है।",
+ "Turns until nothing is left to do": "तब तक बारियाँ, जब तक कुछ करने को न बचे",
+ "Their reports: its next turn": "उनकी रिपोर्टें: इसकी अगली बारी",
+ "jcode": "jcode"
 }

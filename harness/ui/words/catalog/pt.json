@@ -3733,5 +3733,18 @@
  "When it is right": "Quando estiver certo",
  "get_problems": "get_problems",
  "network.homelab.json": "network.homelab.json",
- "network.csv": "network.csv"
+ "network.csv": "network.csv",
+ "An open-source coding agent built to run many at once: it reads the repository, runs commands and edits files until the task is done, and can start a team of its own agents for parts of it, each taking a few megabytes more.": "Um agente de programação de código aberto feito para rodar muitos ao mesmo tempo: ele lê o repositório, executa comandos e edita arquivos até a tarefa terminar, e pode iniciar uma equipe de agentes próprios para partes dela, cada um ocupando só alguns megabytes a mais.",
+ "Make this change with a team of light agents": "Fazer esta mudança com uma equipe de agentes leves",
+ "It runs shell commands and edits files in the working copy; each program it starts is checked before it runs, and it reaches only Haskap's proxy and the servers you name.": "Executa comandos de shell e edita arquivos na cópia de trabalho; cada programa que ele inicia é verificado antes de rodar, e ele só alcança o proxy do Haskap e os servidores que você indicar.",
+ "The agents it starts itself run in the same sandbox, on the same model and within the same limits; its usage statistics, update checks and sharing are off.": "Os agentes que ele mesmo inicia rodam no mesmo sandbox, no mesmo modelo e dentro dos mesmos limites; suas estatísticas de uso, a busca por atualizações e o compartilhamento ficam desligados.",
+ "Reads the task and the session so far, with the last tools' results, and decides its next tool calls, or answers when the task and its to-do list are done.": "Lê a tarefa e a sessão até aqui, com os resultados das últimas ferramentas, e decide suas próximas chamadas de ferramentas, ou responde quando a tarefa e sua lista de pendências estão concluídas.",
+ "Runs a command in the working copy (tests, builds, git); a long one goes on while it works.": "Executa um comando na cópia de trabalho (testes, builds, git); um comando longo continua enquanto ele trabalha.",
+ "Reads and searches files, edits part of one, applies a patch or writes a whole one.": "Lê e pesquisa arquivos, edita parte de um, aplica um patch ou escreve um arquivo inteiro.",
+ "Its own agents": "Os agentes dele",
+ "Started when the work splits": "Iniciados quando o trabalho se divide",
+ "Starts agents of its own for parts of the task, each with its own list of work, told when another changes a file it has read; each reports back when it is done.": "Inicia agentes próprios para partes da tarefa, cada um com sua lista de trabalho; eles são avisados quando outro altera um arquivo que leram, e cada um dá retorno ao terminar.",
+ "Turns until nothing is left to do": "Rodadas até não restar nada a fazer",
+ "Their reports: its next turn": "Os relatos deles: a próxima rodada dele",
+ "jcode": "jcode"
 }

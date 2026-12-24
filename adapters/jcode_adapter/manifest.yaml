@@ -1,0 +1,175 @@
+# adapters/jcode_adapter/manifest.yaml
+# Purpose: jcode ("Run many coding agents on this change in little memory"): 1jehuang/jcode, run
+#   as itself from its project's own release build of v1.11.7, headless, on the run's model.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   adapters/jcode_adapter/runner.py, tests/entries/test_jcode_adapter.py.
+#
+# The build is one program (Rust), checked against the sha256 in the release's own SHA256SUMS;
+# the parts of its source at the same commit that say how it works are in catalog_upstream/jcode,
+# and every crate its Cargo.lock names is under an open-source licence (crate-licences.jsonl, read
+# from each crate's own manifest, 2026-12-24; THIRD_PARTY_NOTICES). v1.11.8 is tagged but had no
+# release build when this was pinned.
+# Not on Windows: jcode starts every command there through cmd.exe itself, where Haskap has no
+# shell of its own to keep the run's grant from it.
+schema: 1
+id: jcode
+name: jcode
+summary: >-
+  An open-source coding agent built to run many at once: it reads the repository, runs commands
+  and edits files until the task is done, and can start a team of its own agents for parts of it,
+  each taking a few megabytes more.
+outcome: Make this change with a team of light agents
+kind: own-client
+shelf: software
+group: coding-agents
+upstream:
+  repo: https://github.com/1jehuang/jcode
+  commit: 632b29e76cfe615b0e34253b025a10447ad241c3
+  tag: v1.11.7
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Jeremy Huang and the jcode contributors
+source:
+  path: catalog_upstream/jcode
+install:
+  method: release
+  release:
+    linux-x64:
+      url: https://github.com/1jehuang/jcode/releases/download/v1.11.7/jcode-linux-x86_64.tar.gz
+      sha256: b8188deb7f65b1297570bfff213e8e891538895ecf7719018e89810132c7372f
+      unpack: tar.gz
+      size: 66975289
+    linux-arm64:
+      url: https://github.com/1jehuang/jcode/releases/download/v1.11.7/jcode-linux-aarch64.tar.gz
+      sha256: 9345b28ede59b6154555aef2675e0eeb6ec3a06499d490b71db3fe79c5c7b03e
+      unpack: tar.gz
+      size: 77099263
+    darwin-arm64:
+      url: https://github.com/1jehuang/jcode/releases/download/v1.11.7/jcode-macos-aarch64.tar.gz
+      sha256: 1e22ff92826da8984265ff16d21d7a068be12f999f6e30d1ff968f2c2ec5d6b8
+      unpack: tar.gz
+      size: 64989187
+    darwin-x64:
+      url: https://github.com/1jehuang/jcode/releases/download/v1.11.7/jcode-macos-x86_64.tar.gz
+      sha256: 8de9809338f791dedfc73f5ee86f9a558bba59bfe8dc2f722917e63cc190a790
+      unpack: tar.gz
+      size: 70456714
+  # (Linux x64's archive also holds a starter script that only sets a library folder: the program
+  # itself is started.)
+  program: jcode-linux-x86_64.bin
+  programs:
+    linux-arm64: jcode-linux-aarch64
+    darwin-arm64: jcode-macos-aarch64
+    darwin-x64: jcode-macos-x86_64
+entry_points:
+  - id: change
+    summary: Makes the change the task asks for in the working copy.
+    argv: [jcode, run]
+    inputs:
+      # Optional lines: "effort: high" (or "effort: swarm": it splits the work among agents of its
+      # own), "resume: last" (or a session's id) continues a kept session, "video: clip.mp4" gives
+      # it a clip, "mcp: https://..." a remote MCP server of the person's.
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+models:
+  protocol: openai-chat
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+    copilot_sub: rehost
+    antigravity_sub: rehost
+network:
+  models: proxy-only
+  # Haskap's search and fetch, offered as MCP servers of its own when the run's settings allow
+  # them (adapters/_shared/web_tool.py).
+  search: haskap
+  # The person's own remote MCP servers (mcp: lines): exactly their hosts, port 443, through
+  # its one way out, recorded with the run.
+  input_hosts: true
+sandbox:
+  workspace: rw
+  # Its sessions and its memory, kept across runs (a task's "resume:" line continues one).
+  home: true
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  # Its own hook before a tool lets the call through when the hook fails, so every program its
+  # tree starts is checked at the kernel before it runs.
+  risky_commands: execve-audit
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - It runs shell commands and edits files in the working copy; each program it starts is checked before it runs, and it reaches only Haskap's proxy and the servers you name.
+    - "The agents it starts itself run in the same sandbox, on the same model and within the same limits; its usage statistics, update checks and sharing are off."
+    - "Its model grant (valid only for this run, revoked when it ends) never reaches a command it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
+# The model requests recommended for one run (harness.runtime.request_limit): the person may
+# choose another number, or no limit. Its own agents' requests count too.
+limits:
+  requests: 120
+tests:
+  offline: [tests/entries/test_jcode_adapter.py]
+  live: []
+# Its own steps, from its agent loop (crates/jcode-app-core/src/agent/turn_loops.rs), its tools
+# (crates/jcode-app-core/src/tool/mod.rs) and its swarm (docs/SWARM_ARCHITECTURE.md), as this
+# adapter runs it (jcode run --ndjson): each turn is one model request, its tool calls run before
+# the next; it ends when it answers with no tool call and its own to-do list has nothing left.
+graph:
+  rows:
+    - id: think
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: jcode
+          note: One model request a turn
+          does: >-
+            Reads the task and the session so far, with the last tools' results, and decides its
+            next tool calls, or answers when the task and its to-do list are done.
+    - id: act
+      label: Act
+      steps:
+        - id: shell
+          kind: tool
+          label: Shell
+          note: Runs commands
+          does: Runs a command in the working copy (tests, builds, git); a long one goes on while it works.
+        - id: files
+          kind: tool
+          label: Files
+          note: Read, search, edit
+          does: Reads and searches files, edits part of one, applies a patch or writes a whole one.
+        - id: swarm
+          kind: agent
+          label: Its own agents
+          note: Started when the work splits
+          does: >-
+            Starts agents of its own for parts of the task, each with its own list of work, told
+            when another changes a file it has read; each reports back when it is done.
+  loops:
+    - {id: turns, rows: [think, act], label: Turns until nothing is left to do}
+  edges:
+    - {from: agent, to: [shell, files, swarm]}
+    - {from: shell, to: agent, back: true, label: "The results: its next turn"}
+    - {from: files, to: agent, back: true, label: "The results: its next turn"}
+    - {from: swarm, to: agent, back: true, label: "Their reports: its next turn"}
+    - {from: agent, to: end, label: When it answers with no tool call}

@@ -450,6 +450,15 @@
    "pin": "b49177d32788-f82746b2a0a6",
    "source": 2514944
   },
+  "jcode": {
+   "basis": "measured",
+   "bytes": 181067776,
+   "images": 0,
+   "install": 170512384,
+   "measured": "2026-12-24",
+   "pin": "632b29e76cfe-b8fbd7469e20",
+   "source": 10555392
+  },
   "kimi-cli": {
    "basis": "measured",
    "bytes": 261193728,
@@ -1054,5 +1063,5 @@
  "format": 1,
  "measured": "2026-11-27",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 176027881472
+ "total_bytes": 176208949248
 }

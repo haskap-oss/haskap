@@ -3733,5 +3733,18 @@
  "When it is right": "Khi đã đúng",
  "get_problems": "get_problems",
  "network.homelab.json": "network.homelab.json",
- "network.csv": "network.csv"
+ "network.csv": "network.csv",
+ "An open-source coding agent built to run many at once: it reads the repository, runs commands and edits files until the task is done, and can start a team of its own agents for parts of it, each taking a few megabytes more.": "Tác nhân lập trình mã nguồn mở được làm ra để chạy nhiều tác nhân cùng lúc: nó đọc kho mã, chạy lệnh và sửa tệp cho đến khi xong nhiệm vụ, và có thể khởi động một nhóm tác nhân của riêng nó cho từng phần, mỗi tác nhân chỉ tốn thêm vài megabyte.",
+ "Make this change with a team of light agents": "Thực hiện thay đổi này với một nhóm tác nhân nhẹ",
+ "It runs shell commands and edits files in the working copy; each program it starts is checked before it runs, and it reaches only Haskap's proxy and the servers you name.": "Nó chạy lệnh shell và sửa tệp trong bản sao làm việc; mỗi chương trình nó khởi động đều được kiểm tra trước khi chạy, và nó chỉ kết nối được tới proxy của Haskap và các máy chủ bạn chỉ định.",
+ "The agents it starts itself run in the same sandbox, on the same model and within the same limits; its usage statistics, update checks and sharing are off.": "Các tác nhân do chính nó khởi động chạy trong cùng sandbox, trên cùng mô hình và trong cùng giới hạn; thống kê sử dụng, kiểm tra cập nhật và chia sẻ của nó đều đã tắt.",
+ "Reads the task and the session so far, with the last tools' results, and decides its next tool calls, or answers when the task and its to-do list are done.": "Đọc nhiệm vụ và phiên cho đến lúc này, cùng kết quả của các công cụ gần nhất, rồi quyết định các lệnh gọi công cụ tiếp theo, hoặc trả lời khi nhiệm vụ và danh sách việc cần làm đã xong.",
+ "Runs a command in the working copy (tests, builds, git); a long one goes on while it works.": "Chạy một lệnh trong bản sao làm việc (kiểm thử, build, git); lệnh dài vẫn tiếp tục trong lúc nó làm việc.",
+ "Reads and searches files, edits part of one, applies a patch or writes a whole one.": "Đọc và tìm trong tệp, sửa một phần tệp, áp dụng bản vá hoặc ghi cả tệp.",
+ "Its own agents": "Các tác nhân của riêng nó",
+ "Started when the work splits": "Khởi động khi công việc được chia ra",
+ "Starts agents of its own for parts of the task, each with its own list of work, told when another changes a file it has read; each reports back when it is done.": "Khởi động các tác nhân của riêng nó cho từng phần của nhiệm vụ, mỗi tác nhân có danh sách việc riêng; chúng được báo khi tác nhân khác thay đổi tệp mà chúng đã đọc, và mỗi tác nhân báo cáo lại khi xong.",
+ "Turns until nothing is left to do": "Các lượt cho đến khi không còn gì để làm",
+ "Their reports: its next turn": "Báo cáo của chúng: lượt tiếp theo của nó",
+ "jcode": "jcode"
 }

@@ -1,0 +1,21 @@
+{
+  "repo": "https://github.com/1jehuang/jcode",
+  "commit": "632b29e76cfe615b0e34253b025a10447ad241c3",
+  "tag": "v1.11.7",
+  "licence": "MIT",
+  "imported": "2026-12-24",
+  "tree_sha256": "b7df0d5fac6823b5f874b6beb184cf9d0c6cad4f2cb715eee3d25a2e6d01ef15",
+  "paths": [
+    "Cargo.lock",
+    "Cargo.toml",
+    "LICENSE",
+    "OAUTH.md",
+    "README.md",
+    "TELEMETRY.md",
+    "crates/jcode-app-core/src/agent",
+    "crates/jcode-app-core/src/tool",
+    "crates/jcode-config-types",
+    "docs",
+    "src"
+  ]
+}

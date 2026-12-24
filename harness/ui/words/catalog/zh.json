@@ -3733,5 +3733,18 @@
  "When it is right": "正确无误时",
  "get_problems": "get_problems",
  "network.homelab.json": "network.homelab.json",
- "network.csv": "network.csv"
+ "network.csv": "network.csv",
+ "An open-source coding agent built to run many at once: it reads the repository, runs commands and edits files until the task is done, and can start a team of its own agents for parts of it, each taking a few megabytes more.": "为同时运行许多智能体而打造的开源编码智能体：它读取仓库、运行命令并编辑文件，直到任务完成；还可以为任务的各个部分启动由自己的智能体组成的团队，每个只多占几兆字节内存。",
+ "Make this change with a team of light agents": "用一组轻量智能体完成这项修改",
+ "It runs shell commands and edits files in the working copy; each program it starts is checked before it runs, and it reaches only Haskap's proxy and the servers you name.": "它在工作副本中运行 shell 命令并编辑文件；它启动的每个程序都会在运行前检查，并且它只能访问 Haskap 的代理和你指定的服务器。",
+ "The agents it starts itself run in the same sandbox, on the same model and within the same limits; its usage statistics, update checks and sharing are off.": "它自己启动的智能体在同一个沙箱中运行，使用同一个模型，并受同样的限制；它的使用统计、更新检查和分享功能均已关闭。",
+ "Reads the task and the session so far, with the last tools' results, and decides its next tool calls, or answers when the task and its to-do list are done.": "读取任务和到目前为止的会话，包括最近的工具结果，然后决定接下来调用哪些工具；当任务和待办清单都完成时，给出回答。",
+ "Runs a command in the working copy (tests, builds, git); a long one goes on while it works.": "在工作副本中运行命令（测试、构建、git）；耗时较长的命令会在它工作时继续运行。",
+ "Reads and searches files, edits part of one, applies a patch or writes a whole one.": "读取和搜索文件，编辑文件的一部分，应用补丁，或写入整个文件。",
+ "Its own agents": "它自己的智能体",
+ "Started when the work splits": "在工作可以拆分时启动",
+ "Starts agents of its own for parts of the task, each with its own list of work, told when another changes a file it has read; each reports back when it is done.": "为任务的各个部分启动自己的智能体，每个都有自己的工作清单；当别的智能体修改了它读过的文件时会收到通知，完成后各自汇报。",
+ "Turns until nothing is left to do": "一轮接一轮，直到没有剩余工作",
+ "Their reports: its next turn": "它们的汇报：它的下一轮",
+ "jcode": "jcode"
 }
