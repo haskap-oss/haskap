@@ -16,6 +16,17 @@ outcome: Review this change with several reviewers
 kind: own-client
 shelf: software
 group: teams
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [review-change, agent-team]
+  best_at: >-
+    A change that several reviewers should judge independently, their verdicts weighed into
+    accept, revise or reject; or a build in milestones, each reviewed by a critic.
+  instead:
+    - {entry: pr-agent, when: "one quick review is enough"}
+    - {entry: bernstein, when: "several attempts at the same change should compete"}
+    - {entry: gascity, when: "parts of a change should be built at the same time"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/mikeyobrien/ralph-orchestrator
   commit: 7d36cc76495e2145699d0191d35414f0e9d7a801

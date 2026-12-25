@@ -83,6 +83,19 @@ outcome: Design a game and build it in the engine you choose
 kind: skill-pack
 shelf: games
 group: games
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [make-game]
+  best_at: >-
+    Game design (feel, levels, AI, genres, design documents), and prototypes in many engines,
+    among them pygame, Phaser, LÖVE, Defold, Ebitengine and PixiJS.
+  instead:
+    - entry: godogen
+      when: >-
+        a finished playable game in Godot, Bevy, three.js or Babylon.js is wanted
+    - {entry: unity-cli, when: "the project is a Unity one"}
+    - {entry: unreal-engine, when: "the project is an Unreal one"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/gamedev-skills/awesome-gamedev-agent-skills
   commit: c6ca6c41c839b68319ffc08430b99ab768debc32

@@ -19,6 +19,16 @@ outcome: Make slides for my talk
 kind: skill-pack
 shelf: content
 group: slides
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [slides]
+  best_at: >-
+    An animated deck shown in a browser: one HTML file with no dependencies, in one of its style
+    presets; it also turns a PowerPoint file into one.
+  instead:
+    - {entry: ppt-master, when: "the person needs an editable PowerPoint file"}
+    - {entry: slidev, when: "it is a developer's talk with code, diagrams and math"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/zarazhangrui/frontend-slides
   commit: 9906a34d640d2111f724544cbc50f7f130569ae1

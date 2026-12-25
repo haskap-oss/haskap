@@ -43,6 +43,17 @@ outcome: Make 3D models and scenes
 kind: skill-pack
 shelf: games
 group: 3d
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [model-3d]
+  best_at: >-
+    Things to look at: 3D models and scenes with materials and light, built in a real Blender,
+    rendered, and saved as .glb and .blend.
+  instead:
+    - entry: text-to-cad
+      when: >-
+        it is a part to be made: exact sizes, printing, machining or molding
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/ahujasid/mcp-for-blender
   # No tags upstream; pyproject.toml says 2.2.9 at this commit.

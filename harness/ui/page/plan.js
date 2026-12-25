@@ -989,9 +989,16 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   hostPlanEnd(v, f, node, say, false);
 }
 
-// The end of card node: the plan's alternatives (Use this instead tells Haskap; not on an earlier
-// version's card) and the runs started from it (form f's).
+// The end of card node: the needs of the job no catalog entry fits, each with the step that does it
+// instead (task.no_entry_fits: harness.haskap_agents.entry_choice.unmet), the plan's alternatives
+// (Use this instead tells Haskap; not on an earlier version's card) and the runs started from it
+// (form f's).
 function hostPlanEnd(v, f, node, say, earlier){
+  for (const x of (v.task || {}).no_entry_fits || []) {
+    const p = el('p', 'dim', T('Nothing in the catalog fits “{need}”: {why}', {need: x.need, why: x.why})); p.dataset.part = 'plan-no-entry-fits';
+    if (x.step) p.append(el('br'), T('Step {n} does it instead.', {n: x.step}));
+    node.append(p);
+  }
   for (const [i, a] of (v.alternatives || []).entries()) {
     const p = el('p', 'dim'); p.dataset.part = 'plan-alternative';
     p.append((a.tradeoff ? T('Alternative: {summary} ({tradeoff})', {summary: a.summary, tradeoff: a.tradeoff}) : T('Alternative: {summary}', {summary: a.summary})) + ' ');

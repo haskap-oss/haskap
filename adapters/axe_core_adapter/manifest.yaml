@@ -14,6 +14,15 @@ outcome: Check how my pages work for everyone (accessibility)
 kind: own-client
 shelf: quality
 group: pages
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [check-pages]
+  best_at: >-
+    Accessibility alone: each page against the WCAG rules, every violation with the elements it
+    was found on.
+  instead:
+    - {entry: lighthouse-ci, when: "performance and SEO matter too"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/dequelabs/axe-core
   commit: e797173108eadfa4355fe06af331791734e1757f

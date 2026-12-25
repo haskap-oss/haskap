@@ -5521,5 +5521,7 @@
  "The route {route} waits for your answer.": "المسار {route} ينتظر إجابتك.",
  "On for this plan: its steps, and Haskap’s reviews, may use models of other families.": "قيد التشغيل لهذه الخطة: قد تستخدم خطواتها ومراجعات Haskap نماذج من عائلات أخرى.",
  "The steps run on {model}, the model you picked.": "تعمل الخطوات على {model}، النموذج الذي اخترته.",
- "The steps run on the model you picked.": "تعمل الخطوات على النموذج الذي اخترته."
+ "The steps run on the model you picked.": "تعمل الخطوات على النموذج الذي اخترته.",
+ "Nothing in the catalog fits “{need}”: {why}": "لا شيء في الفهرس يناسب “{need}”: {why}",
+ "Step {n} does it instead.": "تتولّاه الخطوة {n} بدلًا من ذلك."
 }

@@ -13,6 +13,15 @@ outcome: Runs any coding task
 kind: host-agent
 shelf: software
 group: coding-agents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [change-code]
+  best_at: >-
+    Focused edits where each change becomes a git commit of its own: it maps the whole repository,
+    and runs the linter and tests after its edits. It has no web search here.
+  instead:
+    - {entry: claude-code, when: "the task needs web search"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/Aider-AI/aider
   commit: 253f0368b873ba30d8ee26e463718f0c03614ddf

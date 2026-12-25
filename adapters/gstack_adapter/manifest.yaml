@@ -172,6 +172,17 @@ outcome: Plan, review, test and ship a change
 kind: skill-pack
 shelf: software
 group: skills
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [build-by-method, review-change]
+  best_at: >-
+    The work around a change: plan reviews from several roles, testing a site in a real browser
+    and fixing what it finds, design, docs, and a pull request made ready.
+  instead:
+    - {entry: superpowers, when: "the need is to plan and build one change"}
+    - {entry: sentry-skills, when: "the need is only a review of code for bugs and security"}
+    - {entry: playwright-test, when: "the project should keep browser tests of its own"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/garrytan/gstack
   # The commit the annotated tag v1.104.1.0 points to.

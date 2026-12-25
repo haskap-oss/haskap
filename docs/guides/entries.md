@@ -2087,6 +2087,32 @@ answers (its message is kept to retry). A message can bring what it starts from:
 Planner conversations are listed in the sidebar with the runs of
 their plans, and are kept across a restart; a turn a restart cut off is kept to retry.
 
+**Choosing between entries that are close.** Some entries serve the same need: Strix, ARTEX,
+OWASP ZAP and Claude-BugHunter all test a running app. Before it plans, Haskap sets such entries
+side by side (`compare_entries`) and weighs them in this order:
+
+1. which one fits what you have and want;
+2. how fast or how thorough you want it, from your request or your answer about how far to take it;
+3. whether it is installed, and the accounts it needs are connected;
+4. how long it really took: the median of your own finished runs of that entry point and how many
+   there were, or "not measured". Haskap never makes up a time;
+5. what is going on now: the runs under way and the steps that work or wait in each, how many steps
+   work on each of your plans against how many may (Settings, Models), the entries being
+   installed, and the memory free on this PC and on each machine you added.
+
+With room for both, two entries that find different things can run at the same time as routes. The plan
+says in a sentence, among its assumptions, why it uses this entry and not the near one, and offers the
+near one as an alternative when it would do too: Use this instead switches to it.
+
+When nothing in the catalog fits a part of the job, the plan says so on its card, with the step that
+does it instead (usually a coding agent). It is kept as data too, in the plan's task:
+
+```json
+"no_entry_fits": [{"need": "Tune the violin sample", "why": "No entry edits audio samples", "step": 2}]
+```
+
+`step` is left out when no step does it, and the whole list when every need has its entry.
+
 Its Proposed plan shows:
 
 * the goal, and the full task (what done shows, when to stop, its assumptions);
@@ -2563,8 +2589,8 @@ voice does not use it) is kept only where it is used.
    check it.
 2. Write a hash-locked lockfile (wheels only; no install scripts run) and the manifest. Every
    control must name how it is delivered; every connection kind must be routed. Name its
-   catalog shelf (`shelf:`, and `group:` on a shelf with groups; below), and draw its graph
-   (`graph:`; below).
+   catalog shelf (`shelf:`, and `group:` on a shelf with groups; below), say what it is chosen by
+   when others serve the same need (`choose:`; below), and draw its graph (`graph:`; below).
 3. Write `runner.py`: `prepare` returns the command, environment, working directory and what
    it reads and writes; `interpret` says how it ended. Set everything through the project's
    documented options and environment; never patch it.
@@ -2588,6 +2614,33 @@ shelf.
 | `docs` | Documents and data | none |
 | `secure` | Secure it | none |
 | `quality` | Review docs, pages and changes | `docs` Docs and writing, `pages` Web pages and changes, `lint` Code and scripts |
+
+### What it is chosen by
+
+The needs more than one entry serves are listed in `harness/entries/overlaps.py`. An entry that
+serves one says, right after its shelf, what tells it apart from the others that do:
+
+```yaml
+choose:
+  for: [app-security]            # the needs it serves, by their names in overlaps.py
+  best_at: >-                    # what it does better than the others, in one or two sentences
+    ...
+  instead:                       # when another entry is the better choice, by its id
+    - {entry: zaproxy, when: "a first passive check is enough: it needs no model"}
+  takes:                         # what costs time that the manifest's other fields do not say
+    - "Its docs give minutes for quick, 1 to 4 hours for deep"
+  sources: [manifest.yaml, README.md, docs/usage/scan-modes.mdx]
+```
+
+Each fact is taken from its `sources`: files of its pinned source, or `manifest.yaml` for what this
+adapter does. Leave out what has no source, and write no time you measured nowhere. Do not repeat
+what the comparison reads from the manifest itself: where it runs, the containers it starts, its
+memory, its GPU, its size, its accounts and which entry points call no model. Only a model reads these
+facts, so they stay in English. When a pin moves, read them against the new release too.
+
+`tests/entries/test_choose_facts.py` fails for a listed entry without them unless it is one of the
+test's explicit exceptions (`ALONE`: nothing in the catalog is like it), for a need that only one entry
+serves, and for an alternative that is not in the catalog.
 
 ### Its graph
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from harness.entries import areas, registry, support, tiers
+from harness.entries import areas, overlaps, registry, support, tiers
 from harness.ui.words import in_english
 
 
@@ -188,8 +188,9 @@ def listing(connection: str | None = None, base: Path | None = None) -> list[dic
 
 # Returns: One entry's page: everything in its listing row, plus credit, its entry points'
 #   inputs and outputs, a skill pack's hosts and skills, its risk tier, whether it is installed
-#   here (install_state), the accounts it uses (accounts_of) and where it works on every
-#   connection; None when it is not listed.
+#   here (install_state), the accounts it uses (accounts_of), where it works on every
+#   connection and the entries close to it in purpose (harness.entries.overlaps.near), which
+#   compare_entries sets beside it; None when it is not listed.
 def page(entry_id: str, base: Path | None = None) -> dict | None:
     e = registry.get(entry_id, base)
     if e is None:
@@ -203,6 +204,9 @@ def page(entry_id: str, base: Path | None = None) -> dict | None:
            "risk_reasons": list(m.risk.reasons),
            "works_on": {c: works_on(m, c) for c in support.AVAILABLE_CONNECTIONS},
            **install_state(e)}
+    close = overlaps.near(m, {i: x.manifest for i, x in registry.entries(base).items()})
+    if close:
+        out["close_to"] = close
     used = accounts_of(m)
     if used:
         out["accounts"] = used

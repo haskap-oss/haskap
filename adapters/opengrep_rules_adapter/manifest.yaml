@@ -38,6 +38,18 @@ outcome: Check my code with opengrep's community rules
 kind: own-client
 shelf: secure
 group: code
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [code-security]
+  best_at: >-
+    A rule match over code in 30 languages and formats with the community's rules, about 2,000. It
+    calls no model.
+  instead:
+    - entry: opengrep
+      when: >-
+        the code is Python, JavaScript or TypeScript and a small set of rules is enough
+    - {entry: codeql, when: "findings have to be traced from source to dangerous call"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/opengrep/opengrep-rules
   commit: f1d2b562b414783763fd02a6ed2736eaed622efa

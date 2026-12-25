@@ -28,6 +28,18 @@ outcome: Hunt my app for security vulnerabilities
 kind: skill-pack
 shelf: secure
 group: apps
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [app-security]
+  best_at: >-
+    A hunt by the person's coding agent with skills for each class of web and API vulnerability,
+    enterprise platforms and recon, then triage and a written report.
+  instead:
+    - entry: strix
+      when: >-
+        findings should be proved by exploits, given as SARIF, or act as a check
+    - {entry: zaproxy, when: "a first passive check is enough: it needs no model"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/elementalsouls/Claude-BugHunter
   commit: 6a2153d9932adf41fa4d7f5dee626047c5005a83

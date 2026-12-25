@@ -87,6 +87,18 @@ outcome: Build a Unity game
 kind: skill-pack
 shelf: games
 group: games
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [make-game]
+  best_at: >-
+    A Unity project: C# scripts and assets written, compiled, tested and built with the person's
+    own Unity editor.
+  instead:
+    - {entry: godogen, when: "the person has no Unity editor, or no engine is named"}
+    - {entry: unreal-engine, when: "the project is an Unreal one"}
+  takes:
+    - "It needs the person's own Unity editor on the computer it runs on"
+  sources: [manifest.yaml]
 upstream:
   kind: vendor-terms
   # Unity's Terms of Service, which the Unity CLI and the person's editors are used under: the

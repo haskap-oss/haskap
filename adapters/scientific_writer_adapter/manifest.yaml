@@ -64,6 +64,19 @@ outcome: Write a paper, a grant or a survey
 kind: skill-pack
 shelf: research
 group: write
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [write-paper]
+  best_at: >-
+    Writing or revising one paper, grant proposal or literature review in full prose, with
+    reporting guidelines and a venue's formatting.
+  instead:
+    - entry: academic-research-skills
+      when: >-
+        sources have to be researched and the draft reviewed by a panel
+    - {entry: scientific-skills, when: "the work is written and has to be critiqued"}
+    - {entry: ai-scientist-v3, when: "the experiments have to be run first"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/K-Dense-AI/claude-scientific-writer
   commit: a2cbb1cc004014493dfe3dcd043f8f3a18134f86

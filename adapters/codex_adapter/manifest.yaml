@@ -10,6 +10,18 @@ outcome: Make this change to my code
 kind: host-agent
 shelf: software
 group: coding-agents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [change-code, review-change]
+  best_at: >-
+    Any change to a project's code on an OpenAI model, with a ChatGPT plan used natively. Its
+    review entry point reviews uncommitted changes, a branch or a commit.
+  instead:
+    - {entry: claude-code, when: "the run's model is a Claude one"}
+    - entry: pr-agent
+      when: >-
+        a review should also give a pull request's description, labels or changelog
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/openai/codex
   commit: ccf9be8cc458bd6b8336fe84d68d8893f2691a5e

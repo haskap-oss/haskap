@@ -5521,5 +5521,7 @@
  "The route {route} waits for your answer.": "המסלול {route} ממתין לתשובה שלכם.",
  "On for this plan: its steps, and Haskap’s reviews, may use models of other families.": "מופעל לתוכנית הזו: השלבים שלה והסקירות של Haskap עשויים להשתמש במודלים ממשפחות אחרות.",
  "The steps run on {model}, the model you picked.": "השלבים רצים על {model}, המודל שבחרת.",
- "The steps run on the model you picked.": "השלבים רצים על המודל שבחרת."
+ "The steps run on the model you picked.": "השלבים רצים על המודל שבחרת.",
+ "Nothing in the catalog fits “{need}”: {why}": "שום דבר בקטלוג לא מתאים ל“{need}”: {why}",
+ "Step {n} does it instead.": "שלב {n} עושה את זה במקום."
 }

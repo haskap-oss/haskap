@@ -45,6 +45,23 @@ outcome: Test my app for security vulnerabilities (autonomous)
 kind: own-client
 shelf: secure
 group: apps
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [app-security]
+  best_at: >-
+    Working toward a stated goal on a running target: a planner splits it into intents, workers
+    carry out attack chains of several steps, and a finding can carry its captured request and
+    response. test-binaries also analyses native binaries.
+  instead:
+    - entry: strix
+      when: >-
+        the app's source code is at hand, a result is wanted soon (its quick mode), the findings
+        should act as a check, or no machine is ready
+    - {entry: zaproxy, when: "a first passive check is enough: it needs no model"}
+  takes:
+    - "Every run first starts its own database, panel and runner on the machine"
+    - "It goes on until the goal is proven or its budget is spent, for up to 8 hours"
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/BaaRai/ARTEX
   commit: 6479ed70f339057118e32b93df238850eed658b7

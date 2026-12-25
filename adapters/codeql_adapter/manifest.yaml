@@ -30,6 +30,18 @@ outcome: Find security bugs with CodeQL
 kind: skill-pack
 shelf: secure
 group: code
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [code-security]
+  best_at: >-
+    Finding bugs by data flow, each traced from its source to the dangerous call, with GitHub's
+    own security queries. Its terms allow open-source code and academic research.
+  instead:
+    - {entry: opengrep-rules, when: "the code is not open source, or a quick rule match is enough"}
+    - {entry: codex-security, when: "the code is not open source and findings have to be validated"}
+  takes:
+    - "It builds a database of the code before its queries run"
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/github/codeql-cli-binaries
   # The commit the tag v2.27.5 points to (2026-11-19), the release of the bundle below.

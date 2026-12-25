@@ -63,6 +63,16 @@ outcome: Build web UIs with modern web best practices
 kind: skill-pack
 shelf: software
 group: skills
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [design-interface]
+  best_at: >-
+    Web interface code that uses current browser features correctly (dialogs, forms,
+    accessibility, Core Web Vitals, view transitions); also Chrome extensions.
+  instead:
+    - {entry: impeccable, when: "the need is how the interface looks and reads"}
+    - {entry: ui-ux-pro-max, when: "a whole visual style has to be chosen"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/GoogleChrome/modern-web-guidance
   commit: 2b4aa13a72dd47cd135b06ce5abfccd92e19b24f

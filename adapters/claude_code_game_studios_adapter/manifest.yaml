@@ -48,6 +48,18 @@ outcome: Make me a game I can play, then grow it
 kind: skill-pack
 shelf: games
 group: games
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [make-game]
+  best_at: >-
+    A small browser game: a few questions, a one-page brief, then the game, played and looked at
+    before it is handed over. It can then be grown a feature at a time.
+  instead:
+    - {entry: godogen, when: "the game needs an engine such as Godot"}
+    - {entry: gamedev-skills, when: "the engine is one the person names"}
+  takes:
+    - "It asks a round of questions and waits for the person to approve its brief"
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/Donchitos/Claude-Code-Game-Studios
   commit: abc0de79d6ceb0b5d7aa693945849b3937afbe6a

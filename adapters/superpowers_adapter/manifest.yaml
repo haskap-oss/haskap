@@ -23,6 +23,21 @@ outcome: Plan this change, then build it test-first
 kind: skill-pack
 shelf: software
 group: skills
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [build-by-method]
+  best_at: >-
+    A change built to a written plan of small steps, test-first, with systematic debugging and a
+    check before anything is called done.
+  instead:
+    - entry: claude-code
+      when: >-
+        the change is small: a plan and test-first steps would only add time
+    - {entry: spec-kit, when: "the project itself should be set up to work from specifications"}
+    - entry: gstack
+      when: >-
+        the change also needs testing in a real browser or a pull request prepared
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/obra/superpowers
   commit: 22f0b463e7a5e579904dd6211a520321035526f7

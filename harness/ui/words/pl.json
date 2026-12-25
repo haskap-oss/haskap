@@ -6817,5 +6817,7 @@
  "The route {route} waits for your answer.": "Ścieżka „{route}” czeka na twoją odpowiedź.",
  "On for this plan: its steps, and Haskap’s reviews, may use models of other families.": "Włączone dla tego planu: jego kroki i przeglądy Haskapa mogą używać modeli innych rodzin.",
  "The steps run on {model}, the model you picked.": "Kroki działają na {model}, modelu wybranym przez ciebie.",
- "The steps run on the model you picked.": "Kroki działają na wybranym przez ciebie modelu."
+ "The steps run on the model you picked.": "Kroki działają na wybranym przez ciebie modelu.",
+ "Nothing in the catalog fits “{need}”: {why}": "Nic w katalogu nie pasuje do „{need}”: {why}",
+ "Step {n} does it instead.": "Zamiast tego zrobi to krok {n}."
 }

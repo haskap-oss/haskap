@@ -51,6 +51,15 @@ outcome: Make a scanned PDF searchable
 kind: own-client
 shelf: docs
 group: documents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [read-documents]
+  best_at: >-
+    A scanned PDF that should stay a PDF: it adds a text layer so it can be searched and copied
+    from, and writes the text. It calls no model.
+  instead:
+    - {entry: docling, when: "tables, headings and structure are needed, or the file is not a PDF"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/ocrmypdf/OCRmyPDF
   # The commit the annotated tag v17.14.1 points to.

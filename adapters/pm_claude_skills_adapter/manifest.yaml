@@ -36,6 +36,16 @@ outcome: Use the right PM skill for the task
 kind: skill-pack
 shelf: research
 group: plans
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [product-work, critique-plan]
+  best_at: >-
+    Finding the right skill among 1,386 for an unusual product task, red-teaming a plan, or
+    explaining something in plain words.
+  instead:
+    - {entry: pm-skills, when: "the task is a known one: a PRD, user stories, OKRs, a roadmap"}
+    - {entry: premortem, when: "the plan should be worked back from having failed"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/mohitagw15856/pm-claude-skills
   commit: e0009a385c480fb0b5687e7412df67c7c64f7cee

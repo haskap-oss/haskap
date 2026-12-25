@@ -5512,5 +5512,7 @@
  "The route {route} waits for your answer.": "路线 {route} 正在等你回答。",
  "On for this plan: its steps, and Haskap’s reviews, may use models of other families.": "已为此计划开启：其步骤和 Haskap 的审查可能会使用其他系列的模型。",
  "The steps run on {model}, the model you picked.": "步骤在你选择的模型 {model} 上运行。",
- "The steps run on the model you picked.": "步骤在你选择的模型上运行。"
+ "The steps run on the model you picked.": "步骤在你选择的模型上运行。",
+ "Nothing in the catalog fits “{need}”: {why}": "目录中没有适合“{need}”的条目：{why}",
+ "Step {n} does it instead.": "改由第 {n} 步完成。"
 }

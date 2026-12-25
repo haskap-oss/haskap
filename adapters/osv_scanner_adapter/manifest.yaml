@@ -37,6 +37,18 @@ outcome: Prioritise my dependencies' known vulnerabilities
 kind: skill-pack
 shelf: secure
 group: dependencies
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [dependency-security]
+  best_at: >-
+    Known vulnerabilities in a project's dependencies, from osv.dev as it is at the time of the
+    run; it can also change them to fixed versions.
+  instead:
+    - {entry: guarddog, when: "the worry is a malicious package, not a known vulnerability"}
+    - entry: trivy
+      when: >-
+        the target is a container image, an SBOM, a disk image or infrastructure files
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/google/osv-scanner
   commit: bfe2f84abd2f09fe0b83ba7f6dad40d296762f40

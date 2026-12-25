@@ -27,6 +27,16 @@ outcome: Put a crew of agents on my task
 kind: own-client
 shelf: software
 group: teams
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [agent-team]
+  best_at: >-
+    Research and writing by a team with roles (a researcher, an analyst, an editor), or running
+    the project's own crewAI crew or flow.
+  instead:
+    - {entry: gascity, when: "the team should change code"}
+    - {entry: gpt-researcher, when: "the result is a cited report from the web"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/crewAIInc/crewAI
   commit: 29311aeb08c5ec0079d95d1fad05f3b227518f52

@@ -5512,5 +5512,7 @@
  "The route {route} waits for your answer.": "ルート {route} があなたの回答を待っています。",
  "On for this plan: its steps, and Haskap’s reviews, may use models of other families.": "このプランではオン: ステップと Haskap のレビューで、ほかのファミリーのモデルが使われることがあります。",
  "The steps run on {model}, the model you picked.": "ステップは、あなたが選んだモデル {model} で実行されます。",
- "The steps run on the model you picked.": "ステップは、あなたが選んだモデルで実行されます。"
+ "The steps run on the model you picked.": "ステップは、あなたが選んだモデルで実行されます。",
+ "Nothing in the catalog fits “{need}”: {why}": "カタログに「{need}」に合うものはありません: {why}",
+ "Step {n} does it instead.": "代わりにステップ {n} が行います。"
 }

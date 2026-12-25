@@ -13,6 +13,18 @@ outcome: Answer from my papers
 kind: own-client
 shelf: research
 group: answer
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [answer-question]
+  best_at: >-
+    A question answered from the person's own papers: it indexes them, scores the passages that
+    bear on it, and cites those it used.
+  instead:
+    - {entry: gpt-researcher, when: "the answer is on the web, not in papers the person has"}
+    - {entry: docling, when: "the documents only have to be turned into text"}
+  takes:
+    - "The first question over a folder builds its index; later ones reuse it"
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/Future-House/paper-qa
   commit: 57e89f7223b0960d5ee5ea048c69e3c47e088572

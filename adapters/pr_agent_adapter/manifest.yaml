@@ -31,6 +31,20 @@ outcome: Review this change
 kind: own-client
 shelf: quality
 group: pages
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [review-change]
+  best_at: >-
+    What a pull request needs, each as its own entry point: a review, a description, suggested
+    edits, a changelog entry, docs, labels, or an answer about the change.
+  instead:
+    - entry: sentry-skills
+      when: >-
+        the code around the change has to be read for bugs and security too
+    - entry: ralph-orchestrator
+      when: >-
+        several independent reviewers should each judge the change
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/The-PR-Agent/pr-agent
   commit: e673a02076ce09a4726c3d0c3cc85780e59ca52b

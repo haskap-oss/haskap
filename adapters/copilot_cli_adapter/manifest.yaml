@@ -19,6 +19,20 @@ outcome: Runs any coding task or skill pack
 kind: host-agent
 shelf: software
 group: coding-agents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [change-code]
+  best_at: >-
+    A change by GitHub's terminal agent, the harness of GitHub's Copilot coding agent, with its
+    skills and custom instructions.
+  instead:
+    - entry: claude-code
+      when: >-
+        the run's model is a Claude one and nothing about the project is made for Copilot
+    - entry: codex
+      when: >-
+        the run's model is an OpenAI one and nothing about the project is made for Copilot
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/github/copilot-cli
   # The commit the tag v1.0.119 points to, the release of the pinned binary.

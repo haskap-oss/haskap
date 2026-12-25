@@ -13,6 +13,21 @@ outcome: Make this change to my code
 kind: host-agent
 shelf: software
 group: coding-agents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [change-code]
+  best_at: >-
+    Any change to a project's code: it reads the repository, runs commands and edits files until
+    the task is done. It uses a Claude plan natively.
+  instead:
+    - entry: codex
+      when: >-
+        the run's model is an OpenAI one or a ChatGPT plan, which Codex uses natively
+    - {entry: jcode, when: "the task splits into many parts and this PC is short of memory"}
+    - entry: superpowers
+      when: >-
+        the change is large enough to want a written plan and test-first building
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/anthropics/claude-code
   commit: ""

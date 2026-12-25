@@ -46,6 +46,15 @@ outcome: Build Godot scenes in a live editor
 kind: skill-pack
 shelf: games
 group: games
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [make-game]
+  best_at: >-
+    Working inside an existing Godot project: scenes, nodes, scripts and materials made in a live
+    editor and checked there.
+  instead:
+    - {entry: godogen, when: "there is no project yet: a whole game is wanted"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/hi-godot/godot-ai
   # A lightweight tag: the commit itself.

@@ -536,3 +536,34 @@ def test_the_panel_lists_the_plans_versions(pw, tmp_path, width):
     assert not two["wide"], two
     assert shown == {"open": "true", "inView": True, "panel": width > 860}, shown
     assert left < 120, left
+
+
+# A need of the job no catalog entry fits is said on the card, with the step that does it instead; an
+# earlier version's card keeps saying what it said.
+def test_a_need_nothing_fits_is_said_on_the_card(pw, tmp_path):
+    from harness.haskap_agents import planner
+
+    unmet = [{"need": "Tune the violin sample", "why": "no entry edits audio samples", "step": 1},
+             {"need": "Print the box", "why": "no entry reaches a printer"}]
+    pw["standin"].queue.append([("call", "propose_task", {**task(1), "no_entry_fits": unmet}),
+                                ("text", "Here is a plan.")])
+    cid = planner.start("Build me a playable Snake game in pygame.", planner_standin.CONNECTION)["id"]
+    lines = ("return [...document.querySelectorAll('.plan-card[data-version=\"1\"] [data-part=plan-no-entry-fits]')]"
+             ".map(p => p.textContent)")
+    page = Page(tmp_path / "chrome", width=1280, height=860)
+    try:
+        open_at(page, pw, cid, 1)
+        said = [("Nothing in the catalog fits “Tune the violin sample”: no entry edits audio samples"
+                 "Step 1 does it instead."),
+                "Nothing in the catalog fits “Print the box”: no entry reaches a printer"]
+        assert page.js(lines) == said
+        shot(page, "no-entry-fits.png")
+        change(page, pw, cid, 2)
+        page.js("await until(() => document.querySelector('#plan-card[data-version=\"2\"]'), 30000); return 1")
+        ready(page, 2)
+        assert page.js("return document.querySelectorAll('#plan-card [data-part=plan-no-entry-fits]').length") == 0
+        page.click("#plan-card-v1 [data-part=plan-fold]")
+        page.js("await until(() => document.querySelector('#plan-card-v1 [data-part=plan-no-entry-fits]'), 30000); return 1")
+        assert page.js(lines) == said
+    finally:
+        page.close()

@@ -25,6 +25,18 @@ outcome: Read my documents
 kind: own-client
 shelf: docs
 group: documents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [read-documents]
+  best_at: >-
+    Reading documents into text a model can use: Word, PowerPoint, Excel, HTML and PDFs with their
+    layout, tables and OCR, as Markdown and JSON.
+  instead:
+    - {entry: ocrmypdf, when: "a scan should stay a PDF and become searchable"}
+    - {entry: pandoc, when: "a text document has to become another format"}
+  takes:
+    - "Its vlm entry point sends each page to the run's model; convert calls none"
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/docling-project/docling
   commit: 5e600e8d37a11f70b62f795ea1e3ce3a4052e551

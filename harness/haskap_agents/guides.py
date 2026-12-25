@@ -22,10 +22,10 @@ import json
 from harness.haskap_agents import tools
 from harness.haskap_agents.conversation import Given, skill
 
-TOPICS = ("agents", "reusable_workflows", "saved_workflows", "own_workflow", "routes",
+TOPICS = ("choosing", "agents", "reusable_workflows", "saved_workflows", "own_workflow", "routes",
           "teams", "machines", "keys", "workspace", "run")
 # The guide that comes with a tool's first answer.
-WITH = {"list_machines": "machines", "check_fit": "machines",
+WITH = {"compare_entries": "choosing", "list_machines": "machines", "check_fit": "machines",
         "list_saved_workflows": "saved_workflows", "read_saved_workflow": "saved_workflows",
         **dict.fromkeys(("workspace_list", "workspace_read", "workspace_search", "workspace_write",
                          "workspace_edit", "workspace_run", "workspace_extract", "workspace_copy_in",

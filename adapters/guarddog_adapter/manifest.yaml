@@ -29,6 +29,17 @@ outcome: Check my project's dependencies for malware
 kind: own-client
 shelf: secure
 group: dependencies
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [dependency-security]
+  best_at: >-
+    Malicious packages: each dependency's code checked for malware, such as code that steals data
+    or opens a reverse shell.
+  instead:
+    - {entry: osv-scanner, when: "the worry is known vulnerabilities in ordinary packages"}
+  takes:
+    - "It downloads every dependency from its registry to read it"
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/DataDog/guarddog
   commit: 3da172679cb58b1c9a780f9f5d640f855be016dc

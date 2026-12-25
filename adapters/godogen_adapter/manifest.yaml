@@ -71,6 +71,21 @@ outcome: Turn my idea into a playable game
 kind: skill-pack
 shelf: games
 group: games
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [make-game]
+  best_at: >-
+    A whole playable game from an idea in Godot, Bevy, three.js or Babylon.js: it builds, runs and
+    checks it, and exports a web build or a screenshot of it running.
+  instead:
+    - {entry: godot-ai, when: "a Godot project exists and a scene has to be built in it"}
+    - entry: claude-code-game-studios
+      when: >-
+        a small browser game is wanted, shaped by a few questions
+    - entry: gamedev-skills
+      when: >-
+        the engine is another one (pygame, Phaser, LÖVE, Defold), or it is design work
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/htdt/godogen
   # The repository has no tags; this is its 2026-10-16 release in CHANGELOG.md.

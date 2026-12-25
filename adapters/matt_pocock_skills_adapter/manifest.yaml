@@ -47,6 +47,18 @@ outcome: Sharpen my plan, then build it test-first
 kind: skill-pack
 shelf: software
 group: skills
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [build-by-method, review-change]
+  best_at: >-
+    A vague plan: it questions the person until it is clear, writes the spec and small tickets,
+    then builds test-first. It also diagnoses hard bugs.
+  instead:
+    - {entry: superpowers, when: "the plan is already clear and only has to be built"}
+    - {entry: agent-skills, when: "the change should also be checked for launch"}
+  takes:
+    - "Its plan entry point asks the person questions and waits for the answers"
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/mattpocock/skills
   commit: d1478fcb140db0b93c0c8df17bcfd311844749d0

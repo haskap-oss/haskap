@@ -53,6 +53,21 @@ outcome: Review my change the way Sentry's engineers do
 kind: skill-pack
 shelf: software
 group: skills
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [review-change]
+  best_at: >-
+    Reviewing a change for bugs, security and clarity the way Sentry's engineers do, its GitHub
+    Actions too, and iterating a pull request until its checks pass.
+  instead:
+    - entry: pr-agent
+      when: >-
+        one quick review, a description or a changelog of the change is enough
+    - entry: ralph-orchestrator
+      when: >-
+        several independent reviewers should each judge the change
+    - {entry: trail-of-bits-skills, when: "the review is about security alone"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/getsentry/skills
   commit: c6bfe453920f579a497019f3b03e8adbf182c32d

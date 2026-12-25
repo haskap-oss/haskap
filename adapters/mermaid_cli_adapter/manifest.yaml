@@ -17,6 +17,17 @@ outcome: Draw me a diagram in Mermaid
 kind: own-client
 shelf: content
 group: diagrams
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [diagram]
+  best_at: >-
+    Drawing a diagram that is, or can be, written in Mermaid: flowcharts, sequence, class, state,
+    ER, Gantt, pie, mind maps and timelines. It draws sources and calls no model.
+  instead:
+    - {entry: excalidraw-cli, when: "the person wants to go on editing the drawing by hand"}
+    - {entry: d2, when: "it is an architecture with nested containers"}
+    - {entry: graphviz, when: "it is a large graph of nodes and edges"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/mermaid-js/mermaid-cli
   # The commit npm's @mermaid-js/mermaid-cli 12.2.0 was built from (its gitHead; the

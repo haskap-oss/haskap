@@ -51,6 +51,18 @@ outcome: Build an Unreal Engine game
 kind: skill-pack
 shelf: games
 group: games
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [make-game]
+  best_at: >-
+    An Unreal Engine 5 project: C++ and Blueprints written, built, tested, cooked and packaged
+    with the person's own Unreal Engine.
+  instead:
+    - {entry: godogen, when: "the person has no Unreal Engine, or no engine is named"}
+    - {entry: unity-cli, when: "the project is a Unity one"}
+  takes:
+    - "It needs the person's own Unreal Engine on the computer it runs on"
+  sources: [manifest.yaml]
 upstream:
   kind: vendor-terms
   # Epic's Unreal Engine EULA (unrealengine.com/eula/unreal), as the Internet Archive recorded

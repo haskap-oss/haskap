@@ -15,6 +15,20 @@ outcome: Builders compete
 kind: own-client
 shelf: software
 group: teams
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [agent-team]
+  best_at: >-
+    One hard change where the best of several tries is wanted: agents attempt the same task at
+    once in worktrees, scored mostly on the tests, and the best change is kept.
+  instead:
+    - {entry: gascity, when: "the parts of one task should be shared out, not attempted twice"}
+    - entry: claude-code
+      when: >-
+        the task is routine: competing attempts use several times the model requests
+  takes:
+    - "Several agents work at once (two attempts and a review unless the task says otherwise)"
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/sipyourdrink-ltd/bernstein
   commit: 9c27d9977227594dd40dd2820153256c9500421e

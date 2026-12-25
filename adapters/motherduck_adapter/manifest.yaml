@@ -41,6 +41,16 @@ outcome: Ask my MotherDuck databases with SQL
 kind: own-client
 shelf: docs
 group: data
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [ask-data]
+  best_at: >-
+    SQL over the person's MotherDuck databases, together with data files, on their MotherDuck
+    account. It calls no model.
+  instead:
+    - {entry: duckdb, when: "the data is only in files"}
+    - {entry: bambooai, when: "the question is in words, or needs charts"}
+  sources: [manifest.yaml]
 upstream:
   kind: vendor-terms
   # MotherDuck's terms of service page, whose main text is the agreement.

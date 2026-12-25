@@ -39,6 +39,18 @@ outcome: Design or polish my app's interface
 kind: skill-pack
 shelf: software
 group: skills
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [design-interface]
+  best_at: >-
+    Critiquing and refining an interface that exists, one job at a time: audit, polish, bolder,
+    quieter, typography, layout, colour, motion, UX copy, responsive.
+  instead:
+    - entry: ui-ux-pro-max
+      when: >-
+        there is no look yet: a style, palette and type have to be chosen
+    - {entry: modern-web-guidance, when: "the need is correct, current web code"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/pbakaus/impeccable
   commit: b49177d32788f2dc585c42831d845dacf1ebed2c

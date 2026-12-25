@@ -5512,5 +5512,7 @@
  "The route {route} waits for your answer.": "{route} kolu yanıtınızı bekliyor.",
  "On for this plan: its steps, and Haskap’s reviews, may use models of other families.": "Bu plan için açık: adımları ve Haskap'ın incelemeleri diğer ailelerden modeller kullanabilir.",
  "The steps run on {model}, the model you picked.": "Adımlar seçtiğiniz model olan {model} üzerinde çalışır.",
- "The steps run on the model you picked.": "Adımlar seçtiğiniz modelde çalışır."
+ "The steps run on the model you picked.": "Adımlar seçtiğiniz modelde çalışır.",
+ "Nothing in the catalog fits “{need}”: {why}": "Katalogda “{need}” için uygun bir şey yok: {why}",
+ "Step {n} does it instead.": "Bunun yerine bunu adım {n} yapar."
 }

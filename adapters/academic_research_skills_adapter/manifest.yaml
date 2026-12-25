@@ -73,6 +73,20 @@ outcome: Research, write and review an academic paper
 kind: skill-pack
 shelf: research
 group: write
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [write-paper, answer-question]
+  best_at: >-
+    The thorough way to a paper: verified sources, a written draft, five reviewers, revision and
+    integrity checks, or screening studies for a systematic review.
+  instead:
+    - {entry: scientific-writer, when: "one draft is wanted without stops for approval"}
+    - {entry: gpt-researcher, when: "a cited answer from the web is enough"}
+  takes:
+    - >-
+      It stops at checkpoints and waits for the person's decision; an entry point may run for up
+      to 2 hours
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/Imbad0202/academic-research-skills
   # The commit the annotated tag v3.24.3 points to (its latest release, 2026-11-14).

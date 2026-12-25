@@ -24,6 +24,19 @@ outcome: Scan my code for vulnerabilities
 kind: own-client
 shelf: secure
 group: code
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [code-security]
+  best_at: >-
+    A model's scan of a codebase with each finding validated, reported as SARIF; its deep mode
+    runs several discovery workers at once.
+  instead:
+    - entry: cloudflare-security-audit
+      when: >-
+        every part of the codebase should be audited, with second checks
+    - {entry: opengrep, when: "a quick rule match is enough: it needs no model"}
+    - {entry: strix, when: "the app should be attacked while it runs"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/openai/codex-security
   commit: e5d5f2c7d4986c5aeb3bb773dfbd334dfee47d2d

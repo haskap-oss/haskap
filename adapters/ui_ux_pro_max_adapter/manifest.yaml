@@ -39,6 +39,19 @@ outcome: Make my app look professional
 kind: skill-pack
 shelf: software
 group: skills
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [design-interface]
+  best_at: >-
+    Choosing a whole look: it picks a style, palette, type and layout from its own design data,
+    then applies them; also logos, brand guides, design tokens and banners.
+  instead:
+    - {entry: impeccable, when: "an interface that exists should be critiqued or refined"}
+    - entry: modern-web-guidance
+      when: >-
+        the need is correct, current web code more than a new look
+    - {entry: penpot, when: "the result is a design file or an image, not code"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
   commit: a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5

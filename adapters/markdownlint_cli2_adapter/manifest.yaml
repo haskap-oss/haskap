@@ -14,6 +14,16 @@ outcome: Check my Markdown
 kind: own-client
 shelf: quality
 group: docs
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [check-writing]
+  best_at: >-
+    The form of Markdown files: headings, lists, links, code blocks and spacing; it can fix some
+    of them itself.
+  instead:
+    - {entry: vale, when: "the wording is the question"}
+    - {entry: typos, when: "only misspellings matter"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/DavidAnson/markdownlint-cli2
   commit: c01a1853c19b175aee6a09f24e2ad9b748c485ad

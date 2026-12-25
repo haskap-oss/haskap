@@ -5,7 +5,7 @@
 # Used by: harness.entries.run (each run of an entry on a plan holds a place while it works, and
 #   waits for one), harness.host.lead (a leader and its team), harness.providers.search.
 #   helper_search, harness.providers.eligibility (account_of), harness.ui.entries_routes
-#   (Settings), tests/subscriptions/test_account_slots.py.
+#   (Settings), harness.haskap_agents.entry_choice (how many are in use), tests/subscriptions/test_account_slots.py.
 #
 # An account is ``account_of``: the ChatGPT plan, the Claude subscription, the GLM Coding Plan,
 # Kimi Code, GitHub Copilot, Antigravity; each has its own places. A place is one of ``cap()``
@@ -184,6 +184,22 @@ def holders(account: str, n: int) -> list[str]:
         if who:
             out.append(str(who.get("run_id") or f"process {who.get('pid')}"))
     return out
+
+
+# Returns: How many of ``account``'s places a run holds now. A place is emptied as it is given
+#   back; one whose holder crashed keeps its name, so a holder no longer alive is not counted.
+#   Only read: no place is tried, so nobody who wants one is kept from it.
+def in_use(account: str) -> int:
+    from harness.runtime import run_control
+
+    held = 0
+    for p in _files(account, MAX):
+        try:
+            who = json.loads(p.read_text(encoding="utf-8") or "{}")
+        except (OSError, ValueError):
+            continue
+        held += isinstance(who, dict) and run_control.pid_alive(who.get("pid"))
+    return held
 
 
 # A place of ``kind`` (RUN or SEARCH) on ``provider``'s account now, from the lock files.

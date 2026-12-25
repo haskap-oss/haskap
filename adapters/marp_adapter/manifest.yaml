@@ -29,6 +29,16 @@ outcome: Make slides from Markdown
 kind: skill-pack
 shelf: content
 group: slides
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [slides]
+  best_at: >-
+    A plain deck from Markdown, as HTML, PDF and PowerPoint in one conversion. Its PowerPoint
+    slides are usually pictures of the slides, not editable text.
+  instead:
+    - {entry: ppt-master, when: "the PowerPoint file has to be edited"}
+    - {entry: slidev, when: "it needs live code, animation or interactive parts"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/marp-team/marp-cli
   # An annotated tag (a8240e59); this is its commit.

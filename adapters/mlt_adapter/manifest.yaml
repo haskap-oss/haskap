@@ -39,6 +39,16 @@ outcome: Edit my footage on a timeline
 kind: skill-pack
 shelf: content
 group: video
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [edit-footage]
+  best_at: >-
+    A real edit of footage: tracks, cuts, transitions, filters, titles, speed changes and audio
+    mixing.
+  instead:
+    - {entry: auto-editor, when: "only the silence has to go: it needs no model"}
+    - {entry: hyperframes, when: "the video is made from text and pictures, not footage"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/mltframework/mlt
   # The commit the tag v7.42.0 points to.

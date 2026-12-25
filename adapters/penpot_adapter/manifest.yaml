@@ -52,6 +52,16 @@ outcome: Design a screen, post or flyer
 kind: skill-pack
 shelf: content
 group: design-copy
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [design-print, design-interface]
+  best_at: >-
+    Screens, social posts, flyers and brand assets as designs: boards exported as PNG, SVG and
+    PDF, with a .penpot file to go on editing.
+  instead:
+    - {entry: typst, when: "it is mostly text: a report, a letter, a CV"}
+    - {entry: ui-ux-pro-max, when: "the app's own code should change"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/penpot/penpot
   # The commit the tag 2.19.2 points to (a lightweight tag).

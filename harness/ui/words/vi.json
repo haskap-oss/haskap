@@ -5512,5 +5512,7 @@
  "The route {route} waits for your answer.": "Nhánh {route} đang chờ câu trả lời của bạn.",
  "On for this plan: its steps, and Haskap’s reviews, may use models of other families.": "Đang bật cho kế hoạch này: các bước và phần review của Haskap có thể dùng model thuộc các họ khác.",
  "The steps run on {model}, the model you picked.": "Các bước chạy trên {model}, model bạn đã chọn.",
- "The steps run on the model you picked.": "Các bước chạy trên model bạn đã chọn."
+ "The steps run on the model you picked.": "Các bước chạy trên model bạn đã chọn.",
+ "Nothing in the catalog fits “{need}”: {why}": "Không có gì trong danh mục phù hợp với “{need}”: {why}",
+ "Step {n} does it instead.": "Thay vào đó, bước {n} sẽ làm việc này."
 }

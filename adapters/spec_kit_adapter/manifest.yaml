@@ -27,6 +27,20 @@ outcome: Set up my project for spec-driven development
 kind: own-client
 shelf: software
 group: skills
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [build-by-method]
+  best_at: >-
+    Setting a project up to work from specifications: templates, a constitution and its /speckit
+    commands; its workflow then specifies, plans, splits and implements.
+  instead:
+    - entry: superpowers
+      when: >-
+        one change should be planned and built, without adding a process to the project
+    - {entry: matt-pocock-skills, when: "the plan is still vague and should be questioned first"}
+  takes:
+    - "Its workflow entry point stops at review gates and waits for the person"
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/github/spec-kit
   commit: 0019fa14d12f45edabc2cc3176c9168a68bd0f97

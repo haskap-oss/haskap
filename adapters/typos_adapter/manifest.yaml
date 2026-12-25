@@ -12,6 +12,14 @@ outcome: Find typos in my code and docs
 kind: own-client
 shelf: quality
 group: lint
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [check-writing]
+  best_at: >-
+    Misspellings in code, docs and file names, with few false alarms; it can correct them.
+  instead:
+    - {entry: vale, when: "style and wording matter too"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/crate-ci/typos
   commit: 276087d9a4f06398b3e04825487805e2d7375888

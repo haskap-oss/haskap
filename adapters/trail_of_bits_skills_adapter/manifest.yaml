@@ -83,6 +83,17 @@ outcome: Review my code's security
 kind: skill-pack
 shelf: secure
 group: code
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [code-security, review-change]
+  best_at: >-
+    Security work a specialist would do by hand: reviewing a change, ruling out false positives,
+    variants of a known bug, fuzzing, smart contracts.
+  instead:
+    - {entry: cloudflare-security-audit, when: "the whole codebase should be audited, part by part"}
+    - {entry: codex-security, when: "findings are wanted as SARIF, or as a check"}
+    - {entry: opengrep, when: "a quick rule match is enough"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/trailofbits/skills
   commit: 149d7b21f4067765b82e67029730b42d228ef4b4

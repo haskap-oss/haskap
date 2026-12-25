@@ -50,6 +50,19 @@ outcome: Builders collaborate
 kind: own-client
 shelf: software
 group: teams
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [agent-team]
+  best_at: >-
+    One task whose parts can be built at the same time: its Mayor splits it into issues (two at
+    most here), agents work on each in its own worktree, and its Refinery merges them.
+  instead:
+    - {entry: bernstein, when: "the same task should be attempted several times and the best kept"}
+    - {entry: jcode, when: "many small parts are shared out and memory is short"}
+    - {entry: crewai, when: "the task is research or writing, not code"}
+  takes:
+    - "Several agents work at once"
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/gastownhall/gascity
   commit: 4f698fe2a7eefae49e545c5e38189f1b63fb9b39

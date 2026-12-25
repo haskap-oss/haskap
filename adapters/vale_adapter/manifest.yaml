@@ -23,6 +23,16 @@ outcome: Check the writing in my docs
 kind: own-client
 shelf: quality
 group: docs
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [check-writing]
+  best_at: >-
+    How docs are written: wordiness, passive voice, jargon and headings, against Microsoft's style
+    or the project's own.
+  instead:
+    - {entry: markdownlint-cli2, when: "the Markdown's form is the question, not its words"}
+    - {entry: typos, when: "only misspellings matter"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/vale-cli/vale
   commit: 4ce91ef208b37f9ac2894766e8cd7b33ffe3baed

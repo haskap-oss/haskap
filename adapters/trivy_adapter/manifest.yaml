@@ -38,6 +38,18 @@ outcome: Check my Dockerfiles and cloud config for insecure settings
 kind: own-client
 shelf: secure
 group: code
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [dependency-security, find-secrets]
+  best_at: >-
+    Insecure settings in Dockerfiles, Kubernetes, Helm and Terraform files, and vulnerabilities in
+    container images, SBOMs, disk images and repositories.
+  instead:
+    - entry: osv-scanner
+      when: >-
+        only the project's own dependencies matter, or they should be fixed
+    - {entry: gitleaks, when: "secrets are the question, or may be in the git history"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/aquasecurity/trivy
   # A lightweight tag: the commit itself.

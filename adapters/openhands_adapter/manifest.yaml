@@ -27,6 +27,15 @@ outcome: Make this change to my code
 kind: own-client
 shelf: software
 group: coding-agents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [change-code]
+  best_at: >-
+    A change that needs web pages looked at as it is made: its agent has a headless browser beside
+    its terminal and file editor.
+  instead:
+    - {entry: claude-code, when: "no web page has to be opened"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/OpenHands/software-agent-sdk
   commit: 504a88cab0fb48ee5226238ad7b8f1d865fa84a8

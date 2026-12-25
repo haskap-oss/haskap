@@ -60,6 +60,17 @@ outcome: Make a Word, PowerPoint, Excel or PDF file; design a page
 kind: skill-pack
 shelf: content
 group: design-copy
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [office-file, slides, design-print]
+  best_at: >-
+    Making or editing Word, PowerPoint, Excel and PDF files in one place; also distinctive web
+    pages, posters and generative art.
+  instead:
+    - {entry: ppt-master, when: "a whole deck should be designed with native charts and tables"}
+    - {entry: pandoc, when: "a document only has to change format: that needs no model"}
+    - {entry: typst, when: "a long or precise document has to be typeset"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/anthropics/skills
   commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba

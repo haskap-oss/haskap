@@ -37,6 +37,15 @@ outcome: Write a PRD; plan my product
 kind: skill-pack
 shelf: research
 group: plans
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [product-work]
+  best_at: >-
+    Well-known product work by established frameworks: discovery, PRDs, user stories, OKRs,
+    roadmaps, market sizing, personas and launch plans.
+  instead:
+    - {entry: pm-claude-skills, when: "the task is an unusual one, or a plan should be red-teamed"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/phuryn/pm-skills
   commit: 9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef

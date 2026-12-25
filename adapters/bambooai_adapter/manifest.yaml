@@ -13,6 +13,18 @@ outcome: Make figures from my data
 kind: own-client
 shelf: docs
 group: data
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [ask-data]
+  best_at: >-
+    A question about data asked in words: it explores the data in Python and answers in a report
+    with figures, whose numbers its own replay reproduces.
+  instead:
+    - {entry: duckdb, when: "the SQL is known: it needs no model"}
+    - entry: knowledge-work
+      when: >-
+        the answer is part of a team's work in tools the person connects
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/pgalko/BambooAI
   commit: 2153bf8bf86d73afc264468aa2e7a329b60f0a70

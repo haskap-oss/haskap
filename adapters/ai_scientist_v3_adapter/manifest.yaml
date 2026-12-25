@@ -20,6 +20,18 @@ outcome: Run an exploratory study
 kind: own-client
 shelf: research
 group: experiment
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [run-experiments]
+  best_at: >-
+    A whole study from a task with an evaluator: ideas, experiments, baselines, ablations,
+    analyses and the paper written from them.
+  instead:
+    - {entry: aide, when: "the need is a good model for data, not a paper"}
+    - {entry: shinka-evolve, when: "one program has to score higher"}
+  takes:
+    - "A study may run for up to 6 hours; its GPU task presets need GPUs"
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/SakanaAI/AI-Scientist-v3
   # Its main branch at the pin (it has no tags or releases).

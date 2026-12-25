@@ -14,6 +14,20 @@ outcome: Build a model for my data
 kind: own-client
 shelf: research
 group: experiment
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [run-experiments]
+  best_at: >-
+    A machine-learning model for given data and a metric: it drafts, runs, debugs and improves
+    solution scripts, and keeps the best.
+  instead:
+    - entry: shinka-evolve
+      when: >-
+        a program and its evaluator exist and only the score has to go up
+    - {entry: ai-scientist-v3, when: "ablations and a paper are wanted too"}
+  takes:
+    - "It trains models in every step, for up to 4 hours"
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/WecoAI/aideml
   commit: 6568c8bc27af51fe90ac83cdc87eb59512e4f527

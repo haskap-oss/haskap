@@ -43,6 +43,17 @@ outcome: Make this change to my code
 kind: own-client
 shelf: software
 group: coding-agents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [change-code]
+  best_at: >-
+    Work beyond code with a memory: it uses a terminal, files, a browser and the web, delegates to
+    sub-agents, and keeps memories and skills from run to run.
+  instead:
+    - entry: claude-code
+      when: >-
+        the task is a change to code that needs no memory of earlier runs
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/NousResearch/hermes-agent
   commit: caafe5389ae585ef77387a962aee05b1bcf17029

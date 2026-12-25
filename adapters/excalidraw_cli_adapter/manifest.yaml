@@ -26,6 +26,16 @@ outcome: Draw an editable diagram
 kind: skill-pack
 shelf: content
 group: diagrams
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [diagram]
+  best_at: >-
+    A diagram the person goes on editing by hand: an .excalidraw scene, with SVG and PNG pictures
+    of it. Its agent writes the diagram from a description.
+  instead:
+    - {entry: mermaid-cli, when: "the diagram's source is written already and only has to be drawn"}
+    - {entry: homelab-diagram, when: "it shows a home network"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/excalidraw/cli
   commit: d1e716f1aef2c2417772366b3869bbaee7b385c6

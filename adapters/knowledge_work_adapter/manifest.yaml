@@ -67,6 +67,16 @@ outcome: Do my team's knowledge work with my own tools
 kind: skill-pack
 shelf: docs
 group: documents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [ask-data]
+  best_at: >-
+    A team's everyday work (legal, finance, sales, support, product, data) with the work tools the
+    person connects; its analyse entry point answers data questions from files.
+  instead:
+    - {entry: bambooai, when: "it is one data question with figures and reproducible numbers"}
+    - {entry: duckdb, when: "the SQL is known: it needs no model"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/anthropics/knowledge-work-plugins
   commit: ac1fedc80c3113d3e2dee55b7c5a17ff887d0c25

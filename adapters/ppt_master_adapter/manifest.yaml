@@ -39,6 +39,21 @@ outcome: Make a slide deck
 kind: skill-pack
 shelf: content
 group: slides
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [slides]
+  best_at: >-
+    A deck that will be edited in PowerPoint: native shapes, text, charts and tables, made from a
+    brief or from documents.
+  instead:
+    - entry: frontend-slides
+      when: >-
+        it is presented from a browser and should be rich in animation
+    - {entry: marp, when: "a plain deck is wanted soon"}
+    - {entry: slidev, when: "it is a developer's talk with code"}
+  takes:
+    - "It stops at its confirmation points and waits for the person"
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/hugohe3/ppt-master
   # A lightweight tag: the commit itself.

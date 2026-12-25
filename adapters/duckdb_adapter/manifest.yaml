@@ -39,6 +39,16 @@ outcome: Ask my data with SQL
 kind: own-client
 shelf: docs
 group: data
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [ask-data]
+  best_at: >-
+    Data questions that can be put in SQL, over CSV, Parquet and JSON files. It calls no model:
+    the task holds the SQL.
+  instead:
+    - {entry: bambooai, when: "the question is in words, or needs charts and a report"}
+    - {entry: motherduck, when: "the data is in the person's MotherDuck databases"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/duckdb/duckdb
   # A lightweight tag: the commit itself.

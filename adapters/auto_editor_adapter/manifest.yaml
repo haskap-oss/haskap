@@ -19,6 +19,17 @@ outcome: Cut the silence out of a video
 kind: own-client
 shelf: content
 group: video
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [edit-footage]
+  best_at: >-
+    Cutting the silent or still parts out of one video by its loudness or motion, with no model;
+    it can also transcribe.
+  instead:
+    - {entry: mlt, when: "clips have to be arranged, or need titles, transitions or mixing"}
+  takes:
+    - "Transcribing downloads its speech model the first time"
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/WyattBlue/auto-editor
   # A lightweight tag: the commit itself.

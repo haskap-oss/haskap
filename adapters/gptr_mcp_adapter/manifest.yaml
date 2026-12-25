@@ -46,6 +46,18 @@ outcome: Research the web with my coding agent
 kind: skill-pack
 shelf: research
 group: answer
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [answer-question]
+  best_at: >-
+    Web research inside a coding agent's step, with Tavily's search on the person's account and
+    OpenAI's models.
+  instead:
+    - entry: gpt-researcher
+      when: >-
+        the person has no Tavily account, or the run's model is not an OpenAI one
+    - {entry: paper-qa, when: "the answer is in papers the person has"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/assafelovic/gptr-mcp
   commit: e8ba77d530c468b62af072e9a631ec83aa83ccd3

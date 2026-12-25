@@ -13,6 +13,17 @@ outcome: Find what could kill this plan
 kind: skill-pack
 shelf: research
 group: plans
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [critique-plan]
+  best_at: >-
+    Stress-testing one plan: it assumes the plan failed six months from now, finds every reason
+    why and writes a revised plan.
+  instead:
+    - entry: pm-claude-skills
+      when: >-
+        the plan's assumptions should be audited, or it is wider product work
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/PabloNAX/premortem-skill
   commit: c43a3945eff7b3c5c511607b5cbb97fd56aa93e2

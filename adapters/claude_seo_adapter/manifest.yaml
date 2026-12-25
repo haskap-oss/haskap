@@ -28,6 +28,20 @@ outcome: Review my site's SEO
 kind: skill-pack
 shelf: content
 group: design-copy
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [site-reach]
+  best_at: >-
+    Measuring how a page or site does in search: technical checks, content, structured data,
+    sitemaps and AI search, each finding with its evidence. It writes a report.
+  instead:
+    - {entry: marketing-skills, when: "the page's words have to be written or changed"}
+    - entry: lighthouse-ci
+      when: >-
+        the need is speed, accessibility and best practices, without a model
+  takes:
+    - "Its README gives 10 to 15 minutes for the audit of a whole site"
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/AgriciDaniel/claude-seo
   # The commit the annotated tag v2.6.1 points to.

@@ -5512,5 +5512,7 @@
  "The route {route} waits for your answer.": "Rute {route} menunggu jawaban Anda.",
  "On for this plan: its steps, and Haskap’s reviews, may use models of other families.": "Aktif untuk rencana ini: langkah-langkahnya dan tinjauan Haskap dapat memakai model dari keluarga lain.",
  "The steps run on {model}, the model you picked.": "Langkah-langkah berjalan pada {model}, model yang Anda pilih.",
- "The steps run on the model you picked.": "Langkah-langkah berjalan pada model yang Anda pilih."
+ "The steps run on the model you picked.": "Langkah-langkah berjalan pada model yang Anda pilih.",
+ "Nothing in the catalog fits “{need}”: {why}": "Tidak ada yang cocok di katalog untuk “{need}”: {why}",
+ "Step {n} does it instead.": "Sebagai gantinya, langkah {n} yang mengerjakannya."
 }

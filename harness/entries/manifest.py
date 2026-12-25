@@ -2872,6 +2872,51 @@ class Usage(_Strict):
         return self
 
 
+# When another entry is the better choice (Choose.instead): ``entry``, its id, and ``when``, the
+# rest of "choose it when ...".
+class Instead(_Strict):
+    entry: str
+    when: str = Field(min_length=10, max_length=200)
+
+    @field_validator("entry")
+    @classmethod
+    def _entry(cls, v: str) -> str:
+        if not _ID.match(v):
+            raise ValueError("choose.instead names a catalog entry by its id")
+        return v
+
+
+# What Haskap chooses the entry by, against the others that serve the same need
+# (harness.entries.overlaps.NEEDS, named under ``for``): what it is best at, when to choose another
+# one, and what about it takes time that its other fields do not say (where it runs, its memory,
+# its containers and its size are read from those: harness.haskap_agents.entry_choice). Read by a
+# model only, so it is in English. Each fact is taken from ``sources``: files of its pinned
+# source, or manifest.yaml for what this adapter does. One with no source is left out.
+class Choose(_Strict):
+    needs: tuple[str, ...] = Field(alias="for", min_length=1)
+    best_at: str = Field(min_length=30, max_length=280)
+    instead: tuple[Instead, ...] = Field(min_length=1, max_length=4)
+    takes: tuple[str, ...] = Field(default=(), max_length=3)
+    sources: tuple[str, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _sound(self) -> Choose:
+        from harness.entries.overlaps import NEEDS
+
+        unknown = [n for n in self.needs if n not in NEEDS]
+        if unknown or len(set(self.needs)) != len(self.needs):
+            raise ValueError(f"choose.for names known needs once each (unknown: {unknown}; "
+                             f"known: {', '.join(NEEDS)})")
+        ids = [x.entry for x in self.instead]
+        if len(set(ids)) != len(ids):
+            raise ValueError("choose.instead names an entry once")
+        if any(not 10 <= len(t) <= 200 for t in self.takes):
+            raise ValueError("choose.takes says each thing in 10 to 200 characters")
+        for s in self.sources:
+            _inside(s, "choose.sources")
+        return self
+
+
 # What a model cache may hold (Cache.holds): the Hugging Face Hub's cache (its
 # models--<org>--<name>/ folders of blobs and snapshots), pointed at by HF_HUB_CACHE (and the
 # older HUGGINGFACE_HUB_CACHE) in the run (harness.entries.entry_cache).
@@ -2978,6 +3023,9 @@ class EntryManifest(_Strict):
     # (harness.entries.registry); None only for an adapter that is not listed.
     shelf: str | None = None
     group: str | None = None
+    # What tells it apart from the entries that serve the same need (Choose); None for one with
+    # nothing like it in the catalog (tests/entries/test_choose_facts.py names those).
+    choose: Choose | None = None
     upstream: Upstream
     # The unmodified upstream copy, catalog_upstream/<id> (nonfree_upstream/<id> for a licence
     # that is not free: harness.entries.areas); None only for a proprietary program that may
@@ -3101,6 +3149,13 @@ class EntryManifest(_Strict):
         why = shelves.problem(self.shelf, self.group)
         if why:
             raise ValueError(why)
+        return self
+
+    # Returns: self when what it is chosen by names other entries, never itself.
+    @model_validator(mode="after")
+    def _choose_others(self) -> EntryManifest:
+        if self.choose is not None and self.id in {x.entry for x in self.choose.instead}:
+            raise ValueError("choose.instead names other entries, not this one")
         return self
 
     # Returns: self when each usage names one of its entry points.

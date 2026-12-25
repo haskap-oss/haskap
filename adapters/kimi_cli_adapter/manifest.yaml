@@ -16,6 +16,21 @@ outcome: Runs any coding task or skill pack
 kind: host-agent
 shelf: software
 group: coding-agents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [change-code]
+  best_at: >-
+    A change by Moonshot AI's terminal agent, for a project already set up for it (its skills and
+    AGENTS.md).
+  instead:
+    - entry: claude-code
+      when: >-
+        nothing about the project is made for Kimi CLI: its README says it is archived and gets no
+        more fixes
+    - entry: opencode
+      when: >-
+        the run's model is not a Claude one and an agent that is still maintained is wanted
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/MoonshotAI/kimi-cli
   # The commit the tag 1.51.0 points to: the last release that runs (1.52.0, the archived

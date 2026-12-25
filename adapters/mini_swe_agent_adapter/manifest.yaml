@@ -10,6 +10,17 @@ outcome: Make this change to my code
 kind: own-client
 shelf: software
 group: coding-agents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [change-code]
+  best_at: >-
+    A small, plain agent loop: a simple fix, or running SWE-bench and reading each trajectory step
+    by step.
+  instead:
+    - {entry: claude-code, when: "the task needs web search, or is more than a contained fix"}
+  takes:
+    - "A SWE-bench run starts a container for each instance, for up to 24 hours"
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/SWE-agent/mini-swe-agent
   commit: a83fcae82d2a08f0ee0c688f9d137b3566c097f8

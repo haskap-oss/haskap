@@ -28,6 +28,18 @@ outcome: Draw a map of my home network
 kind: skill-pack
 shelf: content
 group: diagrams
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [diagram]
+  best_at: >-
+    A map of a home network that knows switch ports, VLANs, Wi-Fi, virtual machines and
+    containers, and can be edited afterwards.
+  instead:
+    - {entry: d2, when: "it is a software architecture"}
+    - {entry: excalidraw-cli, when: "it is any other drawing to edit by hand"}
+  takes:
+    - "It asks the person what they have when their notes do not say"
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/Goblinmine/homelab-diagram
   commit: 7cff34280dcec48893fc56ae14effa7050994938

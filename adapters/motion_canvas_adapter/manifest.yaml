@@ -31,6 +31,17 @@ outcome: Animate a video in code
 kind: skill-pack
 shelf: content
 group: video
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [video-from-code]
+  best_at: >-
+    Explainer and motion-graphics animation written in TypeScript: shapes, code blocks, LaTeX and
+    diagrams that move, drawn as vectors.
+  instead:
+    - entry: hyperframes
+      when: >-
+        the video is made of text, pictures, clips and scenes laid out like a web page
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/motion-canvas/motion-canvas
   # The commit the annotated tag v3.17.2 points to.

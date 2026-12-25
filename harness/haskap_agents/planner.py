@@ -53,6 +53,7 @@ from pathlib import Path
 from harness.haskap_agents import (
     activity,
     catalog_view,
+    entry_choice,
     ledger,
     merge_workflow,
     new_chat,
@@ -1093,6 +1094,8 @@ class Planner(Conversation):
         kind = self.connection_kind()
         steps, why = catalog_view.check_plan(a.get("plan"), kind)
         problems += why
+        unmet, why = entry_choice.unmet(a.get("no_entry_fits"), len(a.get("plan") or []))
+        problems += why
         problems += self._step_memory(a.get("plan"), steps)
         problems += standing.on_steps(self, a.get("plan"), steps)
         problems += step_machines(a.get("plan"), steps)
@@ -1162,6 +1165,7 @@ class Planner(Conversation):
                 "done_when": _strings(a.get("done_when")),
                 "kill_criteria": kill, **({"inputs": inputs} if inputs else {}),
                 **({"documentation_only": docs_only} if docs_only else {}),
+                **({"no_entry_fits": unmet} if unmet else {}),
                 "assumptions": [{"n": n, "text": t}
                                 for n, t in enumerate(_strings(a.get("assumptions")), 1)],
                 "questions": [{"question": q["question"], "answer": q.get("answer")}

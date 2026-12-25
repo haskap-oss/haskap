@@ -50,6 +50,16 @@ outcome: Make a video from HTML
 kind: skill-pack
 shelf: content
 group: video
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [video-from-code]
+  best_at: >-
+    A video composed as a web page: text, images, clips and sound on a timeline, in scenes,
+    animated with CSS and GSAP and rendered frame by frame.
+  instead:
+    - {entry: motion-canvas, when: "it explains something with animated diagrams, formulas or code"}
+    - {entry: mlt, when: "it is an edit of recorded footage"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/heygen-com/hyperframes
   commit: a4d96cdb312ee2c5647ad3ecc2bd7b6cdb49aeb5

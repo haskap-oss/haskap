@@ -18,6 +18,16 @@ outcome: Check how my site performs and looks
 kind: own-client
 shelf: quality
 group: pages
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [check-pages]
+  best_at: >-
+    A page's performance, SEO, best practices and accessibility scores together, each failed
+    assertion with what it measured.
+  instead:
+    - {entry: axe-core, when: "accessibility is the question"}
+    - {entry: claude-seo, when: "SEO is the question"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/GoogleChrome/lighthouse-ci
   commit: b0c42f47e6abef0801e90e7ef54e2b22c4c1443f

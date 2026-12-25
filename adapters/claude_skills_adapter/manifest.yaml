@@ -43,6 +43,16 @@ outcome: Review my code and design my API like a senior engineer
 kind: skill-pack
 shelf: software
 group: skills
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [review-change, build-by-method]
+  best_at: >-
+    A review or design by an expert in one language, framework, cloud or API style: 72 developer
+    skills, among them architecture, API design and test plans.
+  instead:
+    - {entry: sentry-skills, when: "the review is for bugs and security in a change"}
+    - {entry: superpowers, when: "a change should be planned, then built test-first"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/jeffallan/claude-skills
   commit: c2ab1d07c2fff462407b0ef85423a5422a176f94

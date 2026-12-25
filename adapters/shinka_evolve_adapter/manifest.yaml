@@ -14,6 +14,18 @@ outcome: Improve a measured result
 kind: own-client
 shelf: research
 group: experiment
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [run-experiments]
+  best_at: >-
+    Raising a score: from the person's program and evaluator, it proposes edits generation by
+    generation (10 unless told otherwise) and keeps the best.
+  instead:
+    - {entry: aide, when: "there is data and a metric, but no program yet"}
+    - {entry: ai-scientist-v3, when: "ablations and a paper are wanted too"}
+  takes:
+    - "The evaluator runs for every candidate, for up to 2 hours in all"
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/SakanaAI/ShinkaEvolve
   commit: 7ab55d7254d2732b26d9c30dde23ab777de631cb

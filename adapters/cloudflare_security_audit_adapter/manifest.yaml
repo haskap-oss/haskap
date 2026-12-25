@@ -38,6 +38,18 @@ outcome: Audit my codebase for security vulnerabilities
 kind: skill-pack
 shelf: secure
 group: code
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [code-security]
+  best_at: >-
+    The most thorough reading of a codebase: audited part by part, with second checks and passes
+    across parts; also one change against a threat model. It runs no code by default.
+  instead:
+    - {entry: codex-security, when: "a scan is wanted sooner"}
+    - {entry: strix, when: "findings have to be proved against the running app"}
+  takes:
+    - "Its README gives 1 to 2.5 hours for a medium repository, 20 to 40 minutes for a small one"
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/cloudflare/security-audit-skill
   commit: b76cf16b6b6b9d386f37ca15dbc8b4d292c9a7f6

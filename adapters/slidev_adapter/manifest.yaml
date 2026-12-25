@@ -39,6 +39,16 @@ outcome: Make developer slides
 kind: skill-pack
 shelf: content
 group: slides
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [slides]
+  best_at: >-
+    A developer's talk: code with highlighting, diagrams, LaTeX and animation written in Markdown,
+    built as a web app and exported to PDF and PowerPoint.
+  instead:
+    - {entry: marp, when: "the deck is plain text and pictures"}
+    - {entry: ppt-master, when: "the PowerPoint file itself will be edited"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/slidevjs/slidev
   # An annotated tag (d8c319de); this is its commit.

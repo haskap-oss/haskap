@@ -29,6 +29,24 @@ outcome: Test my app for security vulnerabilities
 kind: own-client
 shelf: secure
 group: apps
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [app-security]
+  best_at: >-
+    Testing an app whose code is at hand: it reads the source as well as attacking the running app
+    or API, and proves what it finds with a working exploit. The task sets its depth: mode: quick,
+    standard or deep.
+  instead:
+    - entry: artex
+      when: >-
+        the target is a deployed system to be taken step by step toward a goal, or native binaries
+        (firmware, APKs), and a machine is ready to run it
+    - {entry: zaproxy, when: "a first passive check is enough: it needs no model"}
+  takes:
+    - >-
+      Its docs give minutes for quick, 30 minutes to 1 hour for standard and 1 to 4 hours for
+      deep, its default
+  sources: [manifest.yaml, README.md, docs/usage/scan-modes.mdx]
 upstream:
   repo: https://github.com/usestrix/strix
   commit: 685bbc8138d35fc9fe378ac37ec0d9198b9c46a3

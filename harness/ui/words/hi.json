@@ -5512,5 +5512,7 @@
  "The route {route} waits for your answer.": "रास्ता {route} आपके जवाब का इंतज़ार कर रहा है।",
  "On for this plan: its steps, and Haskap’s reviews, may use models of other families.": "इस प्लान के लिए चालू: इसके चरण और Haskap के रिव्यू दूसरे परिवारों के मॉडल इस्तेमाल कर सकते हैं।",
  "The steps run on {model}, the model you picked.": "चरण {model} पर चलते हैं, जो मॉडल आपने चुना।",
- "The steps run on the model you picked.": "चरण आपके चुने मॉडल पर चलते हैं।"
+ "The steps run on the model you picked.": "चरण आपके चुने मॉडल पर चलते हैं।",
+ "Nothing in the catalog fits “{need}”: {why}": "कैटलॉग में “{need}” के लिए कुछ भी उपयुक्त नहीं है: {why}",
+ "Step {n} does it instead.": "इसके बजाय चरण {n} यह काम करता है।"
 }

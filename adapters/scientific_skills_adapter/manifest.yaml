@@ -149,6 +149,18 @@ outcome: Write, critique and check scientific work
 kind: skill-pack
 shelf: research
 group: write
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [write-paper]
+  best_at: >-
+    Checking scientific work: critical thinking, peer review, hypotheses and data exploration,
+    with its own checkers; also chemistry on Rowan and spatial gene expression.
+  instead:
+    - {entry: scientific-writer, when: "a paper, grant or literature review has to be written"}
+    - entry: academic-research-skills
+      when: >-
+        a paper goes from question to finished draft in stages
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/K-Dense-AI/scientific-agent-skills
   commit: 2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5

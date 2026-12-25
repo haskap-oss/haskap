@@ -18,6 +18,17 @@ outcome: Runs any coding task or skill pack
 kind: host-agent
 shelf: software
 group: coding-agents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [change-code]
+  best_at: >-
+    A change in Roo Code's own modes (code, architect, ask, debug, orchestrator), for a project
+    that has Roo rules.
+  instead:
+    - entry: claude-code
+      when: >-
+        the project has no Roo rules: Roo Code's repository is archived, this is its last release
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/RooCodeInc/Roo-Code
   # The commit the tag cli-v0.1.17 points to ("chore(cli): prepare release v0.1.17"), the

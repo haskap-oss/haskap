@@ -325,7 +325,7 @@ def test_the_planner_is_told_to_search_first():
     assert re.search(r"Search before you build a custom agent or a\s+workflow", text)
     assert "First list the separate things the job needs" in text
     assert re.search(r"the person's request in their words as\s+`request`", text)
-    assert re.search(r"which need nothing in the catalog\s+covers", text)
+    assert re.search(r"one entry covers it .* or it goes in `no_entry_fits`", text, re.DOTALL)
     assert "choose from the results yourself" in text
     agents = (harness_root() / "harness/haskap_agents/skills/guides/agents.md").read_text(encoding="utf-8")
     assert "`search_tools` for the skills that already do that job" in agents

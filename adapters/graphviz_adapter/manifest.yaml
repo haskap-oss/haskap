@@ -14,6 +14,16 @@ outcome: Draw me a graph
 kind: own-client
 shelf: content
 group: diagrams
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [diagram]
+  best_at: >-
+    Graphs of nodes and edges from DOT text, with a choice of eight layout programs (layers,
+    springs, circles, trees). It draws sources and calls no model.
+  instead:
+    - {entry: d2, when: "it is a software architecture for people to read"}
+    - {entry: mermaid-cli, when: "it is a flowchart, sequence, Gantt or ER diagram"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://gitlab.com/graphviz/graphviz
   commit: b2a4eced3016a11a35020ebf8454c762745a4f8c

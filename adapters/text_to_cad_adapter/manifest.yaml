@@ -57,6 +57,15 @@ outcome: Design a part
 kind: skill-pack
 shelf: games
 group: 3d
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [model-3d]
+  best_at: >-
+    Parts to be made: a parametric model in code with exact sizes, checked for machining, bending,
+    molding or printing, exported as STEP, GLB and STL.
+  instead:
+    - {entry: blender-mcp, when: "it is for looks: a character, a scene, a render"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/earthtojake/text-to-cad
   # A lightweight tag: the commit itself.

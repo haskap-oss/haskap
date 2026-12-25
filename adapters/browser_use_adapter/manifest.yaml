@@ -75,6 +75,16 @@ outcome: Do this on a website for me
 kind: own-client
 shelf: software
 group: testing
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [use-browser]
+  best_at: >-
+    Doing a task on a website: it reads pages, clicks, types and fills in forms in a headless
+    browser, and answers with what it found or did.
+  instead:
+    - {entry: playwright-test, when: "the person's own app needs tests that can be run again"}
+    - {entry: gpt-researcher, when: "the question needs many sources read and cited"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/browser-use/browser-use
   commit: e717df1839a2d7368b108de6694f01e9c659b0de

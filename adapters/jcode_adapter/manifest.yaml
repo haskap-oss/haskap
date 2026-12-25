@@ -22,6 +22,18 @@ outcome: Make this change with a team of light agents
 kind: own-client
 shelf: software
 group: coding-agents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [change-code, agent-team]
+  best_at: >-
+    One change that splits into many parts worked on at once: it starts its own team of agents,
+    each taking a few megabytes more memory, all in one process.
+  instead:
+    - {entry: claude-code, when: "the change is one piece of work with nothing to split"}
+    - entry: gascity
+      when: >-
+        each part should be worked on in a git worktree of its own and merged by a separate agent
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/1jehuang/jcode
   commit: 632b29e76cfe615b0e34253b025a10447ad241c3

@@ -21,6 +21,15 @@ outcome: Runs any coding task or skill pack
 kind: host-agent
 shelf: software
 group: coding-agents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [change-code]
+  best_at: >-
+    A small change on any provider's model with a minimal agent. It has no web search here.
+  instead:
+    - {entry: opencode, when: "the task needs web search"}
+    - {entry: mini-swe-agent, when: "the point is a benchmark or a trajectory to inspect"}
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/earendil-works/pi
   commit: d981de1229ef899957bbe968bc8dcda02a21f477

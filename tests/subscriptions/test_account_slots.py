@@ -104,6 +104,22 @@ def test_four_steps_unless_the_person_or_the_environment_says_otherwise(config, 
     assert account_slots.cap() == 4
 
 
+# How many places are in use, read without taking one; a holder that crashed left its name in a file
+# whose place is free again, so it is not counted.
+def test_the_places_in_use_are_counted(config, tmp_path, monkeypatch):
+    monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "home"))
+    assert account_slots.in_use("claude-code") == 0
+    one = account_slots.try_take("claude-code", 4)[0]
+    two = account_slots.try_take("claude-code", 4)[0]
+    assert account_slots.in_use("claude-code") == 2 and account_slots.in_use("chatgpt") == 0
+    account_slots._files("claude-code", 4)[3].write_text(json.dumps({"pid": 2 ** 22 + 1}))
+    account_slots._files("claude-code", 4)[2].write_text("not json")
+    assert account_slots.in_use("claude-code") == 2
+    one.release()
+    assert account_slots.in_use("claude-code") == 1
+    two.release()
+
+
 # ------------------------------------------------------------------ a run's turn
 
 # Starts wait_for in a thread. Returns: (what it got, in a list once it has it; what it waits for).

@@ -1,7 +1,7 @@
 # harness/haskap_agents/tools.py
 # Purpose: Haskap's MCP tools for its own agents, served to the host agent's session (the
 #   plan's own client) as its only tools: reading the catalog (list_entries, read_entry,
-#   list_agents, search_tools over the entries' skills; list_machines and check_fit over the
+#   compare_entries, list_agents, search_tools over the entries' skills; list_machines and check_fit over the
 #   machines a step can run on) and the few actions each role may take: Haskap's planner asks one
 #   clarifying question, proposes a task with its plan, proposes a host workflow of its own
 #   for that plan, proposes an agent of the person's own (agent_tool), suggests a guest, or keeps what the person asked it to remember
@@ -56,8 +56,8 @@ class Spec:
 # Never set Codex's supports_parallel_tool_calls for them: it then sends all of them at once, in any
 # order (tests/haskap_agents/test_batched_clients.py).
 READS = frozenset((
-    "list_entries", "read_entry", "list_agents", "list_saved_agents", "search_tools", "list_machines",
-    "check_fit", "list_saved_workflows", "read_saved_workflow", "search_memory", "read_guide",
+    "list_entries", "read_entry", "compare_entries", "list_agents", "list_saved_agents",
+    "search_tools", "list_machines", "check_fit", "list_saved_workflows", "read_saved_workflow", "search_memory", "read_guide",
     "read_document", "query_data", "inspect_archive", "workspace_list", "workspace_read",
     "workspace_search", "web_search", "read_page"))
 
@@ -227,20 +227,34 @@ def catalog_tools(connection: str | None) -> list[Spec]:
 
     return [
         Spec("list_entries", (
-            "List the catalog's entries: id, name, what it is for, entry points,"
-            " whether it is installed here (its size when not), the accounts its"
-            " main work needs and whether each is connected, and whether it "
-            "works on this connection. A page at a time: the answer gives the "
-            "next offset. The person's own agents: list_saved_agents."),
+            "List the catalog's entries: what each is for, entry points, "
+            "whether it is installed here (its size when not), the accounts it "
+            "needs and whether each is connected, and whether it works on this "
+            "connection. A page at a time."),
              _obj({"query": {**_STR, "description": (
                  "Only entries whose id, name or description has every word")},
                    "offset": {"type": "integer", "minimum": 0, "description": (
                        "Where the page starts (the last answer's \"to\")")}}), list_entries),
         Spec("read_entry", ("Read one entry's page: credit and licence, entry points with their "
-                            "inputs and outputs, skills, risk, whether it is installed here, its "
-                            "accounts and where it works."),
+                            "inputs and outputs, skills, risk, accounts and where it works."),
              _obj({"id": _STR}, ["id"]), read_entry),
     ]
+
+
+# Returns: The tool that sets entries near each other side by side, with what is going on now
+#   (harness.haskap_agents.entry_choice), for ``conv``'s planner on ``connection``.
+def compare_tool(conv, connection: str | None) -> Spec:
+    def compare_entries(a: dict) -> tuple[str, bool]:
+        from harness.haskap_agents import entry_choice
+
+        return entry_choice.tool(a, connection, str(conv.doc.get("connection") or ""))
+
+    return Spec("compare_entries", (
+        "Compare entries close in purpose: what each is best at, when to choose another, what it "
+        "needs that takes time, how long it really took; and what runs now: steps on each plan, "
+        "memory, machines."),
+        _obj({"entries": {**_STRS, "description": "Their ids, for every need of the job"}},
+             ["entries"]), compare_entries)
 
 
 # Returns: The tool that lists the person's own saved agents, for a step one of them does.
@@ -258,7 +272,7 @@ def saved_agents_tool() -> Spec:
 
     return Spec("list_saved_agents", (
         "List the person's own saved agents: purpose, capabilities, skills "
-        "and whether each can do a step now (a step's saved_agent)."), _obj({}), run)
+        "and whether each can do a step now."), _obj({}), run)
 
 
 # Returns: The tool that lists agents extracted from catalog entries.
@@ -268,7 +282,7 @@ def agents_tool() -> Spec:
 
     return Spec("list_agents", (
         "List the agents extracted from catalog entries (their exact loops),"
-        " by entry, and whether each entry is installed here."), _obj({}), list_agents)
+        " by entry, and whether each is installed here."), _obj({}), list_agents)
 
 
 SEARCH_SCHEMA = _obj({
@@ -332,10 +346,8 @@ def search_tool() -> Spec:
     return Spec("search_tools", (
         "Search the skills of every catalog entry by what they do. Give the "
         "separate things the job needs as needs, each searched on its own, "
-        "or one as query; and the whole request, which ranks them. Each "
-        "result has its entry, skill, description, licence area, whether its"
-        " entry is installed here and score: candidates to choose from "
-        "yourself."), SEARCH_SCHEMA, search_tools)
+        "or one as query; and the whole request, which ranks them. The "
+        "results are candidates to choose from yourself."), SEARCH_SCHEMA, search_tools)
 
 
 # Returns: Search results ``rows`` with whether each one's entry is installed here, and its size
@@ -369,8 +381,7 @@ QUESTION_SCHEMA = _obj({
 # A step done by one of the person's saved agents (list_saved_agents): its id or name; Haskap
 # pins its version now (harness.haskap_agents.catalog_view.check_plan).
 SAVED_AGENT = {**_STR, "description": (
-    "Instead of entry: one of the person's saved agents (its id or name "
-    "from list_saved_agents), when they ask for it or it fits the step")}
+    "Instead of entry: one of the person's agents (from list_saved_agents)")}
 # A step's short name in the lists the person reads (the plan's card, the run's Workspace).
 STEP_TITLE = {**_STR, "description": (
     "Always give it: 2 to 6 words for what comes out of the step (\"3D "
@@ -378,8 +389,7 @@ STEP_TITLE = {**_STR, "description": (
 # The route a step runs in, beside other routes (harness.host.routes).
 STEP_ROUTE = {**_STR, "description": (
     "For work that can go on at the same time: the short name of its route (\"Sign-in page\"), in "
-    "the person's language. Neighbouring steps in different routes run at once, each route on its "
-    "own copy, one route's steps in order; the next step with no route has what they all made")}
+    "the person's language (the guide `routes`)")}
 # The step whose agent leads this one, as a member of its team (harness.host.lead).
 STEP_LED_BY = {"type": "integer", "description": (
     "Only on a team (the guide `teams`): the number of the step whose agent leads it")}
@@ -392,11 +402,10 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": (
                   "entry_point": _STR, "title": STEP_TITLE, "does": _STR,
                   "saved_agent": SAVED_AGENT,
                   "model": {**_STR, "description": (
-                      "A model of its own (route/model, a connected one): when the person "
-                      "asks for it, on every step that calls a model when they chose Mix, "
-                      "or when its agent needs another provider's than the run's (Codex an"
-                      " OpenAI one, Claude Code a Claude one). Otherwise leave it out: the "
-                      "step runs on the model the person picked")},
+                      "A model of its own (route/model, a connected one): only when the "
+                      "person asks for it or chose Mix, or its agent needs another "
+                      "provider's (Codex an OpenAI one, Claude Code a Claude one). Else "
+                      "the step runs on the model the person picked")},
                   "agent": {**_STR, "description": (
                       "An agent extracted from the entry (its id from list_agents) that "
                       "does it")},
@@ -406,10 +415,9 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": (
                   "led_by": STEP_LED_BY,
                   "minutes": STEP_MINUTES,
                   "whole": {**_STR, "description": (
-                      "Why a step of 30 minutes or more cannot be split into routes")},
+                      "Why a step of 30 minutes or more cannot be split")},
                   "expected": {"type": "boolean", "description": (
-                      "True for a later step that hangs on what earlier ones find, so it "
-                      "may still change")},
+                      "True for a later step that may change with what earlier ones find")},
                   "memory": {"type": "array", "items": {"type": "string"},
                              "description": "Ids of the remembered facts it needs (\"m12\")"},
                   "standing": {"type": "array", "items": {"type": "string"},
@@ -420,18 +428,16 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": (
                                  "gpu_memory_gb": {"type": "number"},
                                  "disk_gb": {"type": "number"}, "why": _STR}) | {
                       "description": (
-                          "What you infer it needs beyond its entry's manifest, with why in a "
-                          "few words")},
+                          "What you infer it needs beyond its entry's manifest, and why")},
                   "owner": {**_STR, "description": (
-                      "In a crew only: the person whose Haskap runs it (named as in the "
-                      "crew note), best one with its entry installed; left out for this "
-                      "Haskap")},
+                      "In a crew only: the person whose Haskap runs it (as the crew note "
+                      "names them), best one with its entry installed; not for this Haskap")},
                   "check": _obj({"fail_at": {"type": "string",
                                              "enum": ["error", "warning", "note"]}}) | {
                                 "description": (
-                                    "Run it as a check (only an entry point whose acts_as_check is true)"
-                                    " of the steps it uses, or of the working copy; it fails on anything"
-                                    " at fail_at (default warning) or above")}},
+                                    "Run it as a check (only where acts_as_check is true) of the steps it"
+                                    " uses, or of the working copy; it fails at fail_at (default warning)"
+                                    " or above")}},
                  ["does"])
 
 
@@ -441,6 +447,9 @@ def bare(schema):
         return {k: bare(v) for k, v in schema.items() if not (k == "description" and isinstance(v, str))}
     return [bare(v) for v in schema] if isinstance(schema, list) else schema
 
+
+# The most needs a plan may name as ones no entry fits.
+NEEDS_MAX = 8
 
 TASK_SCHEMA = _obj({
     "title": _STR, "goal": _STR,
@@ -467,6 +476,11 @@ TASK_SCHEMA = _obj({
         "Only if the person asks: steps on different families")},
     "plan": {"type": "array", "minItems": 1, "items": PLAN_STEP,
              "description": "The steps; left out only with from_workflow"},
+    "no_entry_fits": {"type": "array", "maxItems": NEEDS_MAX, "items": _obj(
+        {"need": _STR, "why": {**_STR, "description": "What the nearest entries lack"},
+         "step": {"type": "integer", "description": "The step doing it instead"}},
+        ["need", "why"]),
+        "description": "Each need of the job that no catalog entry fits"},
     "alternatives": {"type": "array", "items": _obj(
         {"summary": _STR, "tradeoff": _STR,
          "plan": {"type": "array", "items": bare(PLAN_STEP), "description": "Its steps, as plan's"}},
@@ -539,9 +553,8 @@ def machine_tools() -> list[Spec]:
 
     return [
         Spec("list_machines", (
-            "List this PC and the machines the person added: CPUs, memory, GPU, "
-            "disk, architecture, whether each is ready, and Haskap's share of it"
-            " with what is free now."), _obj({}), machines_view.list_machines),
+            "List this PC and the machines the person added: what each has, "
+            "whether it is ready, and Haskap's share of it with what is free now."), _obj({}), machines_view.list_machines),
         Spec("check_fit", ("Check whether a step fits on a machine: its entry's needs and those "
                            "you inferred, against what the machine and Haskap's share of it have."
                            " Says each reason it does not and what would work."), FIT_SCHEMA,
@@ -554,6 +567,7 @@ def machine_tools() -> list[Spec]:
 #   is_error)).
 def planner_tools(conv, connection: str | None) -> list[Spec]:
     return catalog_tools(connection) + machine_tools() + [
+        compare_tool(conv, connection),
         agents_tool(),
         saved_agents_tool(),
         search_tool(),
@@ -569,12 +583,10 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
         Spec("propose_workflow", (
             "Only when the plan's steps in order are not enough (a loop, a "
             "reviewing turn, a person's look part way): your own workflow for "
-            "the current plan, using only the entries it names. Fix what a "
-            "refusal says and call again."), WORKFLOW_SCHEMA, conv.propose_workflow),
+            "the current plan, using only the entries it names."), WORKFLOW_SCHEMA, conv.propose_workflow),
         Spec("invite_guest", (
             "Invite a guest (such as the Critic) to check the plan: in Full auto it joins "
-            "after this turn, gives its verdict and stays, then you reply to it; otherwise the "
-            "person is shown your suggestion and decides."), GUEST_SCHEMA, conv.invite_guest),
+            "after this turn, otherwise the person decides."), GUEST_SCHEMA, conv.invite_guest),
     ]
 
 

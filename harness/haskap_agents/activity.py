@@ -95,6 +95,7 @@ KINDS = {
     "read_document": ("read", "read"), "query_data": ("query", ""),
     "inspect_archive": ("archive", "read"),
     "list_entries": ("list_entries", "look"), "read_entry": ("read_entry", "look"),
+    "compare_entries": ("read_entry", "look"),
     "search_tools": ("search_tools", "look"), "list_agents": ("list_agents", "look"),
     "list_saved_agents": ("list_agents", "look"),
     "list_machines": ("list_machines", "look"), "check_fit": ("check_fit", "look"),
@@ -138,7 +139,7 @@ _SAFE = {
     "workspace_extract": ("path", "into"), "workspace_run": ("command", "seconds"),
     "workspace_give": ("paths",), "read_document": ("path", "pages", "sheet", "range"),
     "query_data": ("sources", "sql", "max_rows"), "inspect_archive": ("command", "path", "entry"),
-    "read_entry": ("id",), "check_fit": ("entry", "machine"), "search_tools": ("query", "needs", "k"),
+    "read_entry": ("id",), "compare_entries": ("entries",), "check_fit": ("entry", "machine"), "search_tools": ("query", "needs", "k"),
     "find_library": ("words", "kind", "days", "attach"), "search_memory": ("query", "scope"),
     "web_search": ("query",), "read_page": ("url",), "research_report": ("question",),
     "invite_guest": ("guest",),
@@ -542,6 +543,8 @@ def _target(tool: str, a: dict) -> str:
         return q(a.get("query"))
     if tool == "read_entry":
         return str(a.get("id") or "")
+    if tool == "compare_entries":
+        return ", ".join(str(i) for i in a.get("entries") or [])
     if tool == "wait_install":
         return str(a.get("name") or a.get("entry") or "")
     if tool == "model_switch":

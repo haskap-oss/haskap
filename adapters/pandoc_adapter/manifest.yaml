@@ -28,6 +28,18 @@ outcome: Convert my documents to Word, PDF, web, slides or e-book
 kind: own-client
 shelf: docs
 group: documents
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [office-file, read-documents]
+  best_at: >-
+    Turning a document from one format into another (Word, HTML, EPUB, PDF, slides, LaTeX and
+    more), with its citations and templates. It calls no model.
+  instead:
+    - {entry: docling, when: "it is a PDF or a scan that has to be read"}
+    - entry: anthropic-skills
+      when: >-
+        the document has to be written or designed, not only converted
+  sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/jgm/pandoc
   # A lightweight tag: the commit itself.

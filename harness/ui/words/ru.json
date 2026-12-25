@@ -6547,5 +6547,7 @@
  "The route {route} waits for your answer.": "Ветка «{route}» ждёт вашего ответа.",
  "On for this plan: its steps, and Haskap’s reviews, may use models of other families.": "Включено для этого плана: его шаги и проверки Haskap могут использовать модели других семейств.",
  "The steps run on {model}, the model you picked.": "Шаги выполняются на {model}, выбранной вами модели.",
- "The steps run on the model you picked.": "Шаги выполняются на выбранной вами модели."
+ "The steps run on the model you picked.": "Шаги выполняются на выбранной вами модели.",
+ "Nothing in the catalog fits “{need}”: {why}": "В каталоге нет ничего подходящего для «{need}»: {why}",
+ "Step {n} does it instead.": "Вместо этого это сделает шаг {n}."
 }

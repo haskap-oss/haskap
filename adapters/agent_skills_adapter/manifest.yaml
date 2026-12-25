@@ -40,6 +40,16 @@ outcome: Build a change with a senior engineer's discipline
 kind: skill-pack
 shelf: software
 group: skills
+# What it is chosen by, against the entries near it (harness.entries.overlaps).
+choose:
+  for: [build-by-method, review-change]
+  best_at: >-
+    A whole change in separate stages (plan, build in small tested steps, review on five axes,
+    ship), with a go or no-go before launch.
+  instead:
+    - {entry: superpowers, when: "one step should plan and build the change together"}
+    - {entry: gstack, when: "the change has to be tested in a real browser"}
+  sources: [manifest.yaml]
 upstream:
   repo: https://github.com/addyosmani/agent-skills
   commit: e997ac5b9a74eab332d5e9793bb38a38c8cfdd74
