@@ -161,7 +161,8 @@ class HostRun:
     # Whether Haskap drives it live: it looks at what came of each step before the next one
     # starts (harness.host.live_driving).
     live: bool = False
-    # A round that may find nothing to change (the workflow before a merge: harness.ui.before_merge):
+    # A round that may find nothing to change (the workflow before a merge: harness.ui.before_merge; one
+    # that runs at set times: harness.ui.workflow_schedules):
     # with no change made, its last decision is about its results, and nothing is applied.
     may_change_nothing: bool = False
     # Told a machine's id when a step waits there for the room other steps take

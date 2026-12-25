@@ -125,6 +125,9 @@ def add_parser(sub) -> None:
                         "starts, and may change the plan")
     r.add_argument("--modifiers-by", choices=("haskap", "person"), default="haskap",
                    help="who attached the modifiers (Haskap, from your answers, or you)")
+    r.add_argument("--may-change-nothing", action="store_true",
+                   help="the run may find nothing to change (a scheduled check): with no change "
+                        "made, its last decision is about its results")
     r.add_argument("--start-ref", default="", metavar="SHA",
                    help="the commit of --repo the working copy starts from (default its "
                         "checked-out commit): a follow-up round starts from the change it fixes")
@@ -523,8 +526,9 @@ def _host(run_dir: Path, settings: dict, wf: hw.HostWorkflow, proxy, audit):
                         modifiers=tuple(settings.get("modifiers") or ()),
                         run_keys=tuple(settings.get("run_keys") or ()),
                         live=bool(settings.get("live")),
-                        may_change_nothing=bool((settings.get("follow_up") or {}).get(
-                            "may_change_nothing")))
+                        may_change_nothing=bool(
+                            settings.get("may_change_nothing")
+                            or (settings.get("follow_up") or {}).get("may_change_nothing")))
     from harness.host import modifiers
 
     modifiers.apply_to_run(run)
@@ -698,7 +702,8 @@ def _run(args) -> int:
                 # The keys for runs given to it, by name only (never a value).
                 "run_keys": run_key_names,
                 # Haskap looks at what came of each step (harness.host.live_driving).
-                "live": bool(getattr(args, "live", False))}
+                "live": bool(getattr(args, "live", False)),
+                "may_change_nothing": bool(getattr(args, "may_change_nothing", False))}
     if follow is not None:
         # The pull request this round fixes (harness.host.publish pushes to it).
         settings["follow_up"] = {k: follow.get(k) for k in (

@@ -107,6 +107,28 @@ def test_a_host_run_waits_for_the_person_and_resumes_to_the_end(tmp_path, monkey
     assert w.ran("claude-code") == 1
 
 
+# A scheduled run (harness.ui.workflow_schedules) may find nothing to change: --may-change-nothing is
+# kept with the run, whose results the person can then approve; another run needs a checked change.
+def test_a_run_that_may_change_nothing_ends_without_a_change(tmp_path, monkeypatch, capsys):
+    w = World(tmp_path / "world", monkeypatch)
+    w.script = {"claude-code": lambda n: act(workspace={})}
+    repo = git_repo(tmp_path / "repo", {"app.py": APP, "tests/test_app.py": TEST})
+    wf = tmp_path / "wf.json"
+    # (A schedule's workflow, as made: its checks do not ask for a changed file.)
+    wf.write_text(json.dumps({**WORKFLOW, "nodes": [
+        {**n, "kinds": []} if n["type"] == "check" else n for n in WORKFLOW["nodes"]]}), encoding="utf-8")
+    root, got = tmp_path / "host-runs", {}
+    for rid, flag in (("may", ["--may-change-nothing"]), ("must", [])):
+        main(["host", "run", str(wf), "--repo", str(repo), "--model", MODEL,
+              "--runs-root", str(root), "--run-id", rid, "--max-usd", "2", *CHECKS, *flag])
+        got[rid] = json.loads(capsys.readouterr().out)
+        kept = json.loads((root / rid / "host" / "run.json").read_text(encoding="utf-8"))
+        assert kept["may_change_nothing"] is bool(flag) and got[rid]["status"] == "waiting", got[rid]
+        main(["host", "resume", rid, "--runs-root", str(root), "--decision", "approve"])
+        got[rid] = json.loads(capsys.readouterr().out)
+    assert {k: v["outcome"] for k, v in got.items()} == {"may": "completed", "must": "external_blocker"}
+
+
 # The test command as a plan's Start gives it (bound to its flag, harness.ui.host_runs.launch)
 # is the run's: Haskap's checks run it on the change, and its efficacy check runs as designed.
 def test_the_test_command_a_start_gives_is_the_one_the_checks_run(tmp_path, monkeypatch, capsys):
