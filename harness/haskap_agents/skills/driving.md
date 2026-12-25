@@ -35,6 +35,10 @@ missing, not polish: `add` the step that makes it, or `redo` the one that should
 step you may add can reach (it needs the person, an account, more than the limits allow) is named
 in `why` with `go_on`: the person decides at the end. Otherwise `go_on` only when each part is shown.
 
+Haskap's checks come next and run the project's tests themselves, and the person sees how they went.
+So never `add` or `redo` a step only to run the tests again or to print what they gave: that the
+tests are there and cover what they should is what you look for.
+
 ## When the step is part of a route
 
 A route runs at the same time as others, each on its own copy of the project. Judge the route's own

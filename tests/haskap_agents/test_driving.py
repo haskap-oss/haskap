@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from types import SimpleNamespace
@@ -741,6 +742,27 @@ def test_a_look_that_only_talks_is_asked_once_more(home, monkeypatch):
     assert d.run()["outcome"] == "completed"
     assert [len(s.texts) for s in made] == [2, 2] and "call `decide` now" in made[0].texts[1]
     assert d.rows() == [("s1", "on"), ("s2", "late")]
+
+
+# What an agent's last commands gave is in its own log, far past the start that is shown: it is told
+# (a test run says how it went at its end), so no step is added only to see it. Other data is not.
+def test_it_is_shown_what_the_last_commands_gave(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, git=True)
+    log = json.dumps({"info": {"config": "c" * 3000}, "messages": [
+        {"role": "user", "content": "Do it"},
+        *[{"role": "tool", "content": f"answer {k}"} for k in range(6)],
+        {"role": "tool", "content": "." * 5000 + "Ran 9 tests in 0.067s OK"},
+        {"role": "exit", "content": ""}]})
+    w.script = {"coder": lambda n: act(outputs={"log": ("data", "log.json", log)})}
+    w.host({"format": "haskap-host/1", "name": "t", "start": "code", "nodes": [
+        {"id": "code", "type": "entry", "entry": "coder", "entry_point": "solve"}],
+        "edges": [{"from": "code", "to": "end"}]}).start()
+    told = driving.digest(w.run_dir, {"at": "code", "next": "end", "trail": ["code"],
+                                      "status": "completed", "outcome": "completed"})
+    assert "Ran 9 tests in 0.067s OK" in told and "answer 5" in told and "answer 2" not in told
+    assert "." * (driving.ANSWER_CHARS + 1) not in told
+    for other in ("no json", "[1, 2]", '{"messages": 3}', '{"messages": ["x"]}', "{}"):
+        assert driving._answers(other) == ""
 
 
 # However much a step changed, a look is given a bounded part of it, what ran and how it ended first.

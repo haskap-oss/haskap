@@ -34,6 +34,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import threading
 import time
@@ -68,8 +69,11 @@ ROUTES_SECONDS = 6 * 3600.0
 # How much of what a step made is shown: a text, the change, a failure's words.
 TEXT_CHARS = 5000
 # (Data, such as an agent's own log of its work, is told by its start alone: the rest of what it
-# did is in its commands and the change.)
+# did is in its commands and the change, and what its last commands gave is told beside it.)
 DATA_CHARS = 600
+# How many of the last answers in an agent's own log are told, and the end of each shown.
+ANSWERS = 4
+ANSWER_CHARS = 700
 # After the last step, what each earlier step made is shown too, this much of each.
 EARLIER_CHARS = 2000
 DIFF_LINES = 220
@@ -114,6 +118,20 @@ DECIDE_SCHEMA = tools._obj({
 def _cut(text, n: int) -> str:
     s = str(text or "").strip()
     return s if len(s) <= n else s[:n] + f"\n[... {len(s) - n:,} more characters]"
+
+
+# Returns: What the last commands of an agent gave (the end of each, where a test run says how it
+#   went), read from its own log ``text``: a JSON document whose "messages" hold a "tool" message for
+#   each answer, as the chat protocol of most agents has them. "" for any other data.
+def _answers(text: str) -> str:
+    try:
+        rows = json.loads(text).get("messages")
+        said = [str(m["content"]).strip() for m in rows
+                if m.get("role") == "tool" and isinstance(m.get("content"), str)]
+    except (ValueError, AttributeError, TypeError, KeyError):
+        return ""
+    return "\n---\n".join(s if len(s) <= ANSWER_CHARS else "[...] " + s[-ANSWER_CHARS:]
+                          for s in said[-ANSWERS:] if s)
 
 
 def _workflow(folder: Path) -> dict:
@@ -228,6 +246,9 @@ def digest(folder: Path, ask: dict) -> str:
                         TEXT_CHARS if mine else EARLIER_CHARS)
                     out.append(made + ("" if "\x00" in text[:2000] else
                                        ":\n<<<\n" + _cut(text, most) + "\n>>>"))
+                    gave = _answers(text) if mine and d.get("kind") == "data" else ""
+                    if gave:
+                        out.append("What its last commands gave, the latest last:\n<<<\n" + gave + "\n>>>")
     with contextlib.suppress(Exception):
         c = {"files": deliverables.parse_patch(ask["patch"])} if ask.get("patch") is not None \
             else deliverables.change_of(folder, now=True)
