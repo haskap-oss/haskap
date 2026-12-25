@@ -88,16 +88,19 @@ def decide(entry, name: str, ans: str, *, where: str = "setup", who: str = "",
     return doc
 
 
-# Returns: What ``entry``'s Setup shows of its optional downloads for this computer's platform
-#   that wait for a yes, in order:
+# Returns: What ``entry``'s Setup shows of its optional downloads that wait for a yes, for the
+#   platform it runs as here (its Linux VM's where it runs there: vm_session.run_platform), in
+#   order:
 #   [{"set", "why", "terms", "sha256", "bytes", "gpu", "answer" ("on", "off", "asked" or ""),
 #   "changed" (an earlier text was answered), "by", "at", "where", "here" (fetched)}].
 def status(entry, ask_bytes: int) -> list[dict]:
     from harness.entries import install
+    from harness.machines import vm_session
 
     out = []
+    where = vm_session.run_platform(entry.manifest)
     for name, d in sorted(entry.manifest.install.optional_data.items()):
-        if not needs_yes(d, ask_bytes) or not install.for_here(d):
+        if not needs_yes(d, ask_bytes) or not install.for_here(d, where):
             continue
         got = record(entry, name) or {}
         ans = answer(entry, name)

@@ -5250,6 +5250,7 @@
  "Some of these agents are used by workflows. Once they are deleted permanently, those workflows cannot get them back.": "Một số agent này đang được workflow dùng. Khi bị xóa vĩnh viễn, các workflow đó không thể lấy lại chúng.",
  "Some could not be deleted and are still in Trash: {names}.": "Một số mục không xóa được và vẫn còn trong Thùng rác: {names}.",
  "Installed on its machine at its first run · {size}": "Được cài trên máy của nó ở lần chạy đầu tiên · {size}",
+ "Installed in the Linux VM at its first run · {size}": "Được cài trong Linux VM ở lần chạy đầu tiên · {size}",
  "Asking {what}": "Đang hỏi {what}",
  "Asked {what}": "Đã hỏi {what}",
  "Could not ask {what}": "Không hỏi được {what}",

@@ -52,6 +52,9 @@ def _ready(entry_id: str) -> str:
     e = registry.get(entry_id)
     if e is None:
         return f"{entry_id} is not in the catalog"
+    if install.ready_in_linux_vm(e):
+        # Installed in this computer's Linux VM at its first run there.
+        return ""
     if install.platform_key() not in e.manifest.platforms:
         return f"{e.manifest.name} does not run on this computer"
     try:
@@ -105,7 +108,8 @@ def _malware(releases: list[Release], run_entry: RunEntry, out: Scanned) -> None
         out.notes.append(f"GuardDog does not read Maven packages: {', '.join(left)[:200]}")
     if not asked:
         return
-    if e is not None and install.platform_key() not in e.manifest.platforms:
+    if e is not None and install.platform_key() not in e.manifest.platforms \
+            and not install.ready_in_linux_vm(e):
         out.notes.append("GuardDog does not run on this computer, so only malware known to OSV was looked for")
         return
     why, rated = _ready(GUARDDOG), {}

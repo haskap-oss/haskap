@@ -5259,6 +5259,7 @@
  "Some of these agents are used by workflows. Once they are deleted permanently, those workflows cannot get them back.": "بعض هؤلاء الوكلاء تستخدمهم مسارات عمل. بمجرد حذفهم نهائيًا، لن تستطيع مسارات العمل هذه استعادتهم.",
  "Some could not be deleted and are still in Trash: {names}.": "تعذّر حذف بعض العناصر وما زالت في سلة المهملات: {names}.",
  "Installed on its machine at its first run · {size}": "مثبّت على جهازه عند أول تشغيل · {size}",
+ "Installed in the Linux VM at its first run · {size}": "يُثبَّت في جهاز Linux الافتراضي عند أول تشغيل · {size}",
  "Asking {what}": "جارٍ سؤال {what}",
  "Asked {what}": "سأل {what}",
  "Could not ask {what}": "تعذّر سؤال {what}",

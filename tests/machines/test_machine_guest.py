@@ -714,11 +714,11 @@ def test_from_windows_a_machine_is_checked_for_the_entrys_linux_build(monkeypatc
     from harness.machines import placement
 
     monkeypatch.setattr(support.sys, "platform", "win32")
-    monkeypatch.setattr(install, "platform_key", lambda: "win32-x64")
+    monkeypatch.setattr(install, "platform_key", lambda: "windows-x64")
     monkeypatch.setattr(placement, "any_ready", lambda: "")
-    linux_only = next(e for e in registry.entries().values()
-                      if "linux-x64" in e.manifest.platforms
-                      and "win32-x64" not in e.manifest.platforms)
-    m = linux_only.manifest
+    monkeypatch.setattr(windows_vm, "state", dict)
+    monkeypatch.setattr(windows_vm, "unavailable", lambda: "")
+    m = registry.get("jcode").manifest
+    assert "linux-x64" in m.platforms and "windows-x64" not in m.platforms
     assert "runs only on" in support.here_refusal(m, "api_key", "local")
     assert "runs only on" not in support.here_refusal(m, "api_key", "machine")

@@ -5250,6 +5250,7 @@
  "Some of these agents are used by workflows. Once they are deleted permanently, those workflows cannot get them back.": "इनमें से कुछ एजेंट वर्कफ़्लो में इस्तेमाल होते हैं। हमेशा के लिए हटने के बाद, वे वर्कफ़्लो उन्हें वापस नहीं पा सकते।",
  "Some could not be deleted and are still in Trash: {names}.": "कुछ चीज़ें हटाई नहीं जा सकीं और अब भी ट्रैश में हैं: {names}।",
  "Installed on its machine at its first run · {size}": "पहली बार चलने पर अपनी मशीन पर इंस्टॉल होता है · {size}",
+ "Installed in the Linux VM at its first run · {size}": "पहली बार चलने पर Linux VM में इंस्टॉल होता है · {size}",
  "Asking {what}": "{what} से पूछ रहा है",
  "Asked {what}": "{what} से पूछा",
  "Could not ask {what}": "{what} से नहीं पूछ सका",

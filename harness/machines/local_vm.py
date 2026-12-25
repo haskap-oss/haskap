@@ -1230,23 +1230,38 @@ def status() -> dict:
 # ---------------------------------------------------------------- which entries need it
 
 
-# Returns: Why ``m`` cannot run natively on a Mac for a reason the VM takes away ("" when it
-#   runs natively, or is refused for a reason the VM does not help): it runs only on Linux, a
-#   sandbox need macOS has no form for, the public web or interception, or the exec check.
-#   An entry that requires a GPU is not one: the VM has none. A clause after the entry's name,
-#   its English keeping its saying (language.kept), so refusal's sentence is said in the
-#   person's language on the page.
-def reason(m) -> str:
-    from harness.entries import install, needs
+# Returns: The platform of this computer's Linux VM: Linux on this computer's own processor
+#   (linux-arm64 on an Apple silicon Mac, linux-x64 on an x86-64 Windows PC).
+def guest_platform() -> str:
+    from harness.entries import install
 
-    if needs.gpu_mode(m) == "required":
+    return "linux-" + install.platform_key().split("-", 1)[-1]
+
+
+# Returns: Whether this computer's Linux VM (a Mac's, or Windows': harness.machines.windows_vm) can
+#   hold entry ``m`` at all: it has a Linux build for the VM's processor, does not require a GPU
+#   (the VM has none), and is not one that runs only on a machine the person adds (compute.local
+#   false: ARTEX, whose appliance needs a Docker of the machine's own).
+def holds(m) -> bool:
+    from harness.entries import needs
+
+    return (m is not None and guest_platform() in m.platforms
+            and needs.gpu_mode(m) != "required"
+            and bool(getattr(getattr(m, "compute", None), "local", True)))
+
+
+# Returns: Why ``m`` cannot run natively on a Mac for a reason the VM takes away ("" when it
+#   runs natively, or is refused for a reason the VM does not help: ``holds``): it runs only on
+#   Linux, a sandbox need macOS has no form for, the public web or interception, or the exec
+#   check. A clause after the entry's name, its English keeping its saying (language.kept), so
+#   refusal's sentence is said in the person's language on the page.
+def reason(m) -> str:
+    from harness.entries import install
+
+    if not holds(m):
         return ""
-    here = install.platform_key()
-    there = here.replace("darwin-", "linux-")
-    if here not in m.platforms:
-        return kept(saying("runs only on Linux")) if there in m.platforms else ""
-    if there not in m.platforms:
-        return ""
+    if install.platform_key() not in m.platforms:
+        return kept(saying("runs only on Linux"))
     words = {"display": N_("needs a virtual display"),
              "container": N_("needs its Linux container image as its sandbox"),
              "container-engine": N_("starts Linux containers"),

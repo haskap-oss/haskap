@@ -9,8 +9,9 @@
 # and every crate its Cargo.lock names is under an open-source licence (crate-licences.jsonl, read
 # from each crate's own manifest, 2026-12-24; THIRD_PARTY_NOTICES). v1.11.8 is tagged but had no
 # release build when this was pinned.
-# Not on Windows: jcode starts every command there through cmd.exe itself, where Haskap has no
-# shell of its own to keep the run's grant from it.
+# No Windows build of it here: jcode starts every command there through cmd.exe itself, where
+# Haskap has no shell of its own to keep the run's grant from it. On Windows it runs in this PC's
+# Linux VM (harness.machines.windows_vm).
 schema: 1
 id: jcode
 name: jcode

@@ -5250,6 +5250,7 @@
  "Some of these agents are used by workflows. Once they are deleted permanently, those workflows cannot get them back.": "Bu ajanlardan bazılarını iş akışları kullanıyor. Kalıcı olarak silindiklerinde o iş akışları onları geri alamaz.",
  "Some could not be deleted and are still in Trash: {names}.": "Bazıları silinemedi ve hâlâ Çöp Kutusu'nda: {names}.",
  "Installed on its machine at its first run · {size}": "İlk çalıştırmada kendi makinesine kurulur · {size}",
+ "Installed in the Linux VM at its first run · {size}": "İlk çalıştırmada Linux VM'e kurulur · {size}",
  "Asking {what}": "{what} soruluyor",
  "Asked {what}": "{what} soruldu",
  "Could not ask {what}": "{what} sorulamadı",

@@ -9,6 +9,7 @@
 #   Using the entry from another one (Game Dev Skills using the Android SDK) asks the same.
 # Used by: harness.entries.install (refuses an install), harness.entries.setup (the entry's
 #   Setup shows it, before and after it is installed), harness.ui.entry_setup_routes (Accept),
+#   harness.machines.vm_session (what the person accepted holds in this computer's Linux VM too),
 #   harness.entries.broker (a companion entry is used only once accepted),
 #   tests/entries/test_licence_accept.py.
 
@@ -154,14 +155,30 @@ def accept(entry, sha256: str, who: str = "") -> dict:
     doc = {"entry": entry.id, "title": acc.title, "sha256": acc.sha256,
            "accepted_by": who or _account_name(),
            "accepted_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds")}
-    path = record_path(entry.id)
+    _keep(entry.id, doc)
+    return doc
+
+
+# Keeps acceptance record ``doc`` of entry ``entry_id``, private to the person.
+def _keep(entry_id: str, doc: dict) -> None:
+    path = record_path(entry_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(path.parent, 0o700)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     os.chmod(tmp, 0o600)
     tmp.replace(path)
-    return doc
+
+
+# Keeps in a guest (harness.machines.vm_guest) the acceptance ``doc`` the person gave on their own
+# computer for ``entry``'s licence, when it is of exactly the text its entry pins here.
+# Returns: Whether it was kept.
+def carry(entry, doc: dict) -> bool:
+    acc = entry.manifest.install.accept
+    if acc is None or not isinstance(doc, dict) or doc.get("sha256") != acc.sha256:
+        return False
+    _keep(entry.id, doc)
+    return True
 
 
 # Returns: This computer's account name, which is whom Haskap's owner session acts as.

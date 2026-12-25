@@ -5250,6 +5250,7 @@
  "Some of these agents are used by workflows. Once they are deleted permanently, those workflows cannot get them back.": "其中一些智能体被工作流使用。永久删除后，这些工作流将无法找回它们。",
  "Some could not be deleted and are still in Trash: {names}.": "有些内容无法删除，仍在回收站中：{names}。",
  "Installed on its machine at its first run · {size}": "首次运行时安装在其机器上 · {size}",
+ "Installed in the Linux VM at its first run · {size}": "首次运行时安装在 Linux 虚拟机中 · {size}",
  "Asking {what}": "正在询问 {what}",
  "Asked {what}": "询问了 {what}",
  "Could not ask {what}": "无法询问 {what}",

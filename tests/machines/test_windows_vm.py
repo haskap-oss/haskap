@@ -645,9 +645,16 @@ def test_what_runs_in_the_vm_on_windows(monkeypatch):
     monkeypatch.setattr(install, "platform_key", lambda: "windows-x64")
     for need in ("container", "container-engine", "container-daemon", "service-stack"):
         assert windows_vm.reason(_entry(sandbox=SimpleNamespace(needs=(need,))))
-    # Not what the VM takes away: no container need, no Linux build, a required GPU.
-    assert windows_vm.reason(_entry()) == ""
-    assert windows_vm.reason(_entry(sandbox=SimpleNamespace(needs=("display",)))) == ""
+    # One with no Windows build runs there as Linux's, as on a Mac.
+    assert windows_vm.reason(_entry()) == "runs only on Linux"
+    assert windows_vm.reason(_entry(platforms=("linux-arm64",))) == ""
+    # Not what the VM takes away: a display (given natively), no Linux build, a required GPU, an
+    # entry that runs only on a machine the person adds.
+    both = ("linux-x64", "windows-x64")
+    assert windows_vm.reason(_entry(platforms=both)) == ""
+    assert windows_vm.reason(_entry(platforms=both,
+                                    sandbox=SimpleNamespace(needs=("display",)))) == ""
+    assert windows_vm.reason(_entry(compute=SimpleNamespace(gpu="none", local=False))) == ""
     assert windows_vm.reason(_entry(sandbox=SimpleNamespace(needs=("container-engine",)),
                                     platforms=("darwin-arm64",))) == ""
     assert windows_vm.reason(_entry(sandbox=SimpleNamespace(needs=("container-engine", "gpu")))) \
@@ -687,16 +694,16 @@ def test_trail_of_bits_runs_in_the_vm_once_it_is_set_up(monkeypatch):
 
 
 @WINDOWS
-def test_windows_offers_the_vm_for_container_entries_and_runs_them_there_once_set_up(monkeypatch):
+def test_windows_offers_the_vm_for_entries_it_cannot_hold_and_runs_them_there_once_set_up(monkeypatch):
     from harness.entries import registry, support
 
     monkeypatch.setattr(windows_vm, "unavailable", lambda: "")
-    for eid in ("strix", "ai-scientist-v3", "penpot"):
+    for eid in ("strix", "ai-scientist-v3", "penpot", "jcode", "gascity", "rust-anything"):
         m = registry.get(eid).manifest
         why = support.here_refusal(m, "api_key", "local")
         assert "this PC's Linux VM" in why and "Set up the Linux VM" in why, (eid, why)
     windows_vm._save(created=1.0, ready=True)
-    for eid in ("strix", "ai-scientist-v3", "penpot"):
+    for eid in ("strix", "ai-scientist-v3", "penpot", "jcode", "gascity", "rust-anything"):
         assert support.here_refusal(registry.get(eid).manifest, "api_key", "local") == "", eid
     # An entry that runs natively says nothing of the VM.
     assert "VM" not in support.here_refusal(registry.get("goose").manifest, "api_key", "local")

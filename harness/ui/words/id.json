@@ -5250,6 +5250,7 @@
  "Some of these agents are used by workflows. Once they are deleted permanently, those workflows cannot get them back.": "Beberapa agen ini dipakai oleh alur kerja. Setelah dihapus permanen, alur kerja itu tidak dapat mendapatkannya kembali.",
  "Some could not be deleted and are still in Trash: {names}.": "Beberapa tidak dapat dihapus dan masih ada di Sampah: {names}.",
  "Installed on its machine at its first run · {size}": "Dipasang di mesinnya saat pertama kali dijalankan · {size}",
+ "Installed in the Linux VM at its first run · {size}": "Dipasang di VM Linux saat pertama kali dijalankan · {size}",
  "Asking {what}": "Bertanya kepada {what}",
  "Asked {what}": "Bertanya kepada {what}",
  "Could not ask {what}": "Tidak bisa bertanya kepada {what}",

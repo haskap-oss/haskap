@@ -567,7 +567,7 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
     entry = registry.get(host)
     if entry is None:
         raise ValueError(f"its agent {host} is not a catalog entry here")
-    installed = install.installed(entry)
+    installed = install.for_agent(entry)
     if installed is None:
         raise ValueError(f"its agent {entry.manifest.name} is not installed as pinned")
     # Its coding entry point ("change"; goose's is "solve", its only one).

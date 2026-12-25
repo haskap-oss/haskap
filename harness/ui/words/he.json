@@ -5259,6 +5259,7 @@
  "Some of these agents are used by workflows. Once they are deleted permanently, those workflows cannot get them back.": "חלק מהסוכנים האלה משמשים תהליכי עבודה. אחרי שיימחקו לצמיתות, תהליכי העבודה האלה לא יוכלו לקבל אותם בחזרה.",
  "Some could not be deleted and are still in Trash: {names}.": "חלק מהפריטים לא נמחקו ועדיין נמצאים באשפה: {names}.",
  "Installed on its machine at its first run · {size}": "מותקן במכונה שלו בהרצה הראשונה · {size}",
+ "Installed in the Linux VM at its first run · {size}": "מותקן במכונה הווירטואלית של Linux בהרצה הראשונה · {size}",
  "Asking {what}": "שואל {what}",
  "Asked {what}": "שאל {what}",
  "Could not ask {what}": "לא הצליח לשאול {what}",

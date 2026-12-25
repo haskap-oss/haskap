@@ -373,7 +373,9 @@ def cmd_entries(args: argparse.Namespace) -> int:
                   f"({areas.licence_line(m)})")
             # Its area, by Debian's model (harness.entries.areas): main, contrib or non-free.
             print(f"  area: {areas.area(m)}")
-            print(f"  installed: {'yes' if install.installed(e) else 'no'}")
+            print("  installed: " + ("yes" if install.installed(e) else
+                                     "in the Linux VM at its first run"
+                                     if install.only_in_linux_vm(e) else "no"))
             for c in CONNECTIONS:
                 why = support.refusal(m, c, "local")
                 print(f"  {c}: {'supported' if not why else why}")

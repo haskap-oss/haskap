@@ -6535,6 +6535,7 @@
  "Some of these agents are used by workflows. Once they are deleted permanently, those workflows cannot get them back.": "Niektórych z tych agentów używają workflowy. Po usunięciu na stałe te workflowy nie mogą ich odzyskać.",
  "Some could not be deleted and are still in Trash: {names}.": "Części nie udało się usunąć i nadal jest w Koszu: {names}.",
  "Installed on its machine at its first run · {size}": "Instalowany na swojej maszynie przy pierwszym uruchomieniu · {size}",
+ "Installed in the Linux VM at its first run · {size}": "Instalowany w VM z Linuksem przy pierwszym uruchomieniu · {size}",
  "Asking {what}": "Pytanie do {what}",
  "Asked {what}": "Zapytano {what}",
  "Could not ask {what}": "Nie udało się zapytać {what}",

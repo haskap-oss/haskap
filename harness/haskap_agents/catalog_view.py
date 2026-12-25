@@ -669,12 +669,12 @@ class SkillUnavailable(ValueError):
 
 # Returns: Whether entry ``e`` is installed on this computer (harness.entries.install.installed;
 #   for a skill pack, its pinned source fetched here), or needs no installation here, being
-#   installed on the machine it runs on at its first run (install.on_its_machine). An
-#   installation that cannot be read is not one.
+#   installed on the machine it runs on at its first run (install.on_its_machine), or in this
+#   computer's Linux VM (install.ready_in_linux_vm). An installation that cannot be read is not one.
 def pack_installed(e) -> bool:
     from harness.entries import install
 
-    if install.on_its_machine(e):
+    if install.on_its_machine(e) or install.ready_in_linux_vm(e):
         return True
     try:
         return install.installed(e) is not None

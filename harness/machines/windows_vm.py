@@ -1,9 +1,9 @@
 # harness/machines/windows_vm.py
 # Purpose: This PC's Linux VM on Windows: a small Debian 13 guest in which Haskap runs the
-#   catalog entries that run Linux container images (sandbox.needs "container",
-#   "container-engine", "container-daemon", "service-stack": Strix, AI Scientist v3, Penpot,
-#   and once it is set up the skill packs whose skills run containers there), each with every
-#   Linux control, by Haskap's own Linux code there, the run itself staying on Windows
+#   catalog entries that have no Windows build (jcode, Gas City, Rust Anything) or run Linux
+#   container images (sandbox.needs "container", "container-engine", "container-daemon",
+#   "service-stack": Strix, AI Scientist v3, Penpot), and once it is set up the skill packs
+#   whose skills run containers there (``reason``), each with every Linux control, by Haskap's own Linux code there, the run itself staying on Windows
 #   (harness.machines.vm_session, as for the Mac's VM: harness.machines.local_vm). Never with
 #   administrator rights, on one of two backends:
 #   * "wsl": where Windows has WSL 2, a WSL distribution of Haskap's own, imported by
@@ -1388,7 +1388,7 @@ PHASES = {"starting": N_("Starting the setup"), "runner": N_("Downloading QEMU")
           "setup": N_("Installing Haskap's Linux tools in it"), "ready": N_("Ready")}
 
 
-ABOUT = N_("A small Debian VM on this PC for the entries that run Linux containers: in WSL 2 "
+ABOUT = N_("A small Debian VM on this PC for the entries that need Linux: in WSL 2 "
            "where Windows has it, else emulated by QEMU (much slower). It starts when a step "
            "needs it and stops on its own.")
 SETUP_ABOUT = N_("Haskap downloads Debian 13 (about {size}, checked against its pinned "
@@ -1444,8 +1444,7 @@ def status() -> dict:
                              else str(s["error"]))}
     if not s.get("ready"):
         return {**out, "state": "absent",
-                "detail": tr("Not set up. Entries that run Linux containers run in it once it "
-                             "is.")}
+                "detail": tr("Not set up. Entries that need Linux run in it once it is.")}
     if is_running:
         return {**out, "state": "running",
                 "detail": tr("Running. It stops by itself {n} minutes after its last step.",
@@ -1466,25 +1465,23 @@ CONTAINER_WORDS = {"container": N_("needs its Linux container image as its sandb
 
 
 # Returns: Why ``m`` runs in this PC's Linux VM on Windows ("" when it runs natively, or is
-#   refused for a reason the VM does not take away): it runs Linux containers (sandbox.needs),
-#   and has a Linux build; or, once the VM is set up, it is a skill pack whose skills that run
+#   refused for a reason the VM does not take away: local_vm.holds): it runs Linux containers
+#   (sandbox.needs); it has no Windows build, as on a Mac one without a Mac build (jcode, Gas
+#   City, Rust Anything); or, once the VM is set up, it is a skill pack whose skills that run
 #   Linux containers (sandbox.optional_needs container-daemon, or the container daemon among
 #   its Linux needs where Windows' leave it out: sandbox.platform_needs) are offered only on
-#   Linux. An
-#   entry that requires a GPU is not one: the VM has none. A clause after the entry's name, its
-#   English keeping its saying.
+#   Linux. A clause after the entry's name, its English keeping its saying.
 def reason(m) -> str:
-    from harness.entries import install, needs
+    from harness.entries import install
 
-    if m is None or needs.gpu_mode(m) == "required":
+    if not local_vm.holds(m):
         return ""
-    here = install.platform_key()
-    there = "linux-" + here.split("-", 1)[-1]
-    if there not in m.platforms:
-        return ""
+    here, there = install.platform_key(), local_vm.guest_platform()
     for need in getattr(m.sandbox, "needs", ()) or ():
         if need in CONTAINER_WORDS:
             return kept(known_saying(CONTAINER_WORDS[need]))
+    if here not in m.platforms:
+        return kept(saying("runs only on Linux"))
     linux_needs = (getattr(m.sandbox, "platform_needs", None) or {}).get(there) or ()
     if (getattr(m, "kind", "") == "skill-pack" and state().get("ready")
             and ("container-daemon" in (getattr(m.sandbox, "optional_needs", ()) or ())

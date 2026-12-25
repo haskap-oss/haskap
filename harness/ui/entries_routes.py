@@ -372,6 +372,8 @@ def card(e) -> dict:
             # Installed only on the machine it runs on, at its first run there (ARTEX on
             # Windows: install.on_its_machine): no Install here, and its card says so.
             "on_machine": bool(st.get("on_machine")),
+            # Likewise in this computer's Linux VM (jcode on Windows: install.ready_in_linux_vm).
+            "in_vm": bool(st.get("in_vm")),
             "removable": install.removable(e),
             "size": sizes.shown(st["size"]), "install": st["job"] if not installed else None,
             "support": sup, "needs_model": _protocol(m) != "none",
@@ -465,7 +467,8 @@ def cannot_give(m) -> list[str]:
 #   silicon) yet", or "" when it can be installed), "install_block_why" (the same in full)}
 #   for ``m``: this computer's platform, which its pinned version can't run on yet, or a
 #   display, container or browser need this computer cannot give; or that it is installed
-#   only on its machine (install.on_its_machine). The platforms it does run
+#   only on its machine (install.on_its_machine) or in this computer's Linux VM
+#   (install.only_in_linux_vm: once that is set up). The platforms it does run
 #   on are not listed: adapters are to make entries work on every major system.
 def install_block(m) -> dict:
     from harness.entries import install, needs
@@ -475,6 +478,17 @@ def install_block(m) -> dict:
         return {"install_block": tr("Installed on its machine at its first run"),
                 "install_block_why": tr("{name} is installed on the machine it runs on, at its "
                                         "first run there, never on this PC.", name=m.name)}
+    if install.only_in_linux_vm(m):
+        from harness.machines import vm_session
+
+        why = vm_session.refusal(m)
+        if why:
+            return {"install_block": tr("Set up the Linux VM first (Settings, Machines)"),
+                    "install_block_why": tr("{why}.", why=shown(why))}
+        return {"install_block": tr("Installed in the Linux VM at its first run"),
+                "install_block_why": tr("{name} has no build for this computer: it runs in the "
+                                        "Linux VM, which installs it at its first run.",
+                                        name=m.name)}
     here = install.platform_key()
     if here not in m.platforms:
         words = PLATFORM_WORDS.get(here, here)

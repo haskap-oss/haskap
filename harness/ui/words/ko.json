@@ -5250,6 +5250,7 @@
  "Some of these agents are used by workflows. Once they are deleted permanently, those workflows cannot get them back.": "이 에이전트 중 일부는 워크플로에서 사용됩니다. 영구 삭제하면 그 워크플로는 에이전트를 되찾을 수 없습니다.",
  "Some could not be deleted and are still in Trash: {names}.": "일부 항목은 삭제할 수 없어 휴지통에 남아 있습니다: {names}.",
  "Installed on its machine at its first run · {size}": "첫 실행 때 해당 머신에 설치됨 · {size}",
+ "Installed in the Linux VM at its first run · {size}": "첫 실행 때 Linux VM에 설치됨 · {size}",
  "Asking {what}": "{what}에게 묻는 중",
  "Asked {what}": "{what}에게 물음",
  "Could not ask {what}": "{what}에게 묻지 못함",

@@ -125,6 +125,29 @@ def on_its_machine(entry) -> bool:
     return sys.platform == "win32" and not c.local and c.machine
 
 
+# Returns: Whether ``entry`` (or its manifest) has no build for this Mac or Windows PC and is one
+#   this computer's Linux VM runs (harness.machines.vm_session.wanted: jcode on Windows): its Linux
+#   build is installed in the VM at its first run there (vm_guest installed --install), and
+#   nothing of it here. False on Linux.
+def only_in_linux_vm(entry) -> bool:
+    if sys.platform not in ("darwin", "win32"):
+        return False
+    from harness.machines import vm_session
+
+    m = getattr(entry, "manifest", entry)
+    return platform_key() not in m.platforms and bool(vm_session.wanted(m))
+
+
+# Returns: Whether ``entry`` is ready for a run with nothing to install on this computer, as its
+#   Linux VM is set up and installs it there at its first run (only_in_linux_vm).
+def ready_in_linux_vm(entry) -> bool:
+    if not only_in_linux_vm(entry):
+        return False
+    from harness.machines import vm_session
+
+    return bool(vm_session.vm().state().get("ready"))
+
+
 # Returns: Why ``entry`` is not installed as pinned, in the words a run's refusal gives.
 def not_installed(entry: Entry) -> str:
     m = entry.manifest.install
@@ -362,10 +385,10 @@ def _environments_pin(entry: Entry) -> dict:
 
 
 # Returns: Whether ``env`` (another Python environment, install.environments, or an optional
-#   data set, install.optional_data) is for this computer's platform (its ``platforms``, or
-#   every platform when it names none).
-def for_here(env) -> bool:
-    return not env.platforms or platform_key() in env.platforms
+#   data set, install.optional_data) is for this computer's platform, or ``platform`` (its
+#   ``platforms``, or every platform when it names none).
+def for_here(env, platform: str = "") -> bool:
+    return not env.platforms or (platform or platform_key()) in env.platforms
 
 
 def platform_key() -> str:
@@ -554,6 +577,29 @@ def installed(entry: Entry) -> Path | None:
     return found if found is None or not missing_requirements(entry) else None
 
 
+# Whether this process installs an entry another one starts when it is first asked for
+# (install_at_need).
+_AT_NEED = [False]
+
+
+# Makes this process install an entry that another one starts (an orchestrator's agent) when it is
+# first asked for (for_agent): in a guest (harness.machines.vm_guest), where a run is all that ever
+# installs anything.
+def install_at_need() -> None:
+    _AT_NEED[0] = True
+
+
+# Returns: Where the agent ``entry`` an orchestrator starts is installed as pinned, installed now
+#   in a guest (install_at_need), or None.
+# Errors: InstallError when it cannot be installed there.
+def for_agent(entry: Entry) -> Path | None:
+    found = installed(entry)
+    if found is None and _AT_NEED[0]:
+        install(entry)
+        found = installed(entry)
+    return found
+
+
 # Returns: The vendor programs ``entry`` needs (manifest pack.requires), as entries.
 # Errors: ValueError when one is not named in adapters/index.yaml.
 def requirements(entry: Entry) -> tuple[Entry, ...]:
@@ -717,6 +763,12 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
         # Installed on its machine at its first run there, never here: nothing is fetched.
         _refuse(f"refused: {entry.manifest.name} is installed on the machine it runs on, at its "
                 "first run there, never on this PC")
+    if only_in_linux_vm(entry):
+        # Its Linux build is installed in this computer's Linux VM at its first run there.
+        from harness.machines import vm_session
+
+        _refuse(f"refused: {entry.manifest.name} has no build for this computer and is installed "
+                f"in {vm_session.name()} at its first run there")
     source_from = ""
     if entry.source_dir is not None and upstream.missing_source(entry.source_dir):
         # The repository keeps only the entry's pin record: its source is fetched at the
@@ -3515,9 +3567,11 @@ REMOVABLE = ("pip-venv", "npm-ci", "release")
 
 # Returns: Whether ``entry``'s installation is one Uninstall can remove (its method keeps it in
 #   a folder of its own, on this computer: not one installed only on its machine,
-#   on_its_machine); whether it is installed now is installed()'s question.
+#   on_its_machine, or in its Linux VM, only_in_linux_vm); whether it is installed now is
+#   installed()'s question.
 def removable(entry: Entry) -> bool:
-    return entry.manifest.install.method in REMOVABLE and not on_its_machine(entry)
+    return (entry.manifest.install.method in REMOVABLE and not on_its_machine(entry)
+            and not only_in_linux_vm(entry))
 
 
 # Removes ``path`` and everything in it; a folder unpacked without write permission (a tar's

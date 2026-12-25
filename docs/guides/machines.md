@@ -194,11 +194,16 @@ so.
   bubblewrap sandbox as on a Linux PC. The run's working copy, outputs and scratch folders
   are shipped to the same paths in the guest and brought back, each checked by digest; each
   of the run's service sockets is forwarded home over the one SSH session, so the guest holds
-  only the run's grant.
+  only the run's grant. A skill pack is installed there with its host agent and an orchestrator
+  with the agent it starts, a licence you accepted holds there, and optional data you turned on is
+  fetched there. The accounts you connected go as they do to any machine: a placeholder for each
+  key, put in by the run on the Mac.
+* **Nothing to install on the Mac** for an entry with no Mac build: once the VM is set up, its
+  card says it is installed in the Linux VM at its first run.
 * **Not there:** an entry built only for x86-64 Linux on an Apple Silicon Mac (nothing is
   emulated), an entry that requires a GPU, a plan's own sign-in in the sandbox (it never
-  leaves the Mac: use another connection), an orchestrator whose agents each run in a jail of
-  their own, and a live preview.
+  leaves the Mac: use another connection), optional data downloaded with an account of yours, an
+  orchestrator whose agents each run in a jail of their own, and a live preview.
 
 The VM is not a machine in the list above and uses no Incus: the VM itself is this Mac's
 Linux, and Haskap's sandbox inside it is the same as on a Linux PC. `harness machines vm
@@ -212,10 +217,11 @@ process's CPU and memory; `HASKAP_REAL_MAC_VM=1 HASKAP_LIVE_PROVIDER_TESTS=1` wi
 
 On Windows, **Settings → Machines** shows a different VM under the same name
 (`harness/machines/windows_vm.py`): it is not a machine to place steps on but, like the Mac's,
-where an entry that runs Linux containers runs (the run itself stays on Windows). It is a WSL 2
+where an entry that has no Windows build (jcode, Gas City, Rust Anything) or runs Linux containers
+runs (the run itself stays on Windows). It is a WSL 2
 distribution of Haskap's own where Windows has WSL 2, else Debian in QEMU emulated in software;
 no administrator is asked, and your own WSL distributions, Docker and `.wslconfig` are never
-touched. [Installing on Windows](../install/windows.md#linux-containers-this-pcs-linux-vm) says
+touched. [Installing on Windows](../install/windows.md#what-runs-in-linux-this-pcs-linux-vm) says
 what it pins and how it is held to its limits.
 
 On a Linux PC with KVM, **Settings → Machines** offers a small Debian VM on this PC as a

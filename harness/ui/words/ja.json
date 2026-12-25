@@ -5250,6 +5250,7 @@
  "Some of these agents are used by workflows. Once they are deleted permanently, those workflows cannot get them back.": "これらのエージェントの一部はワークフローで使われています。完全に削除すると、それらのワークフローはエージェントを取り戻せません。",
  "Some could not be deleted and are still in Trash: {names}.": "削除できなかったものがあり、ゴミ箱に残っています: {names}。",
  "Installed on its machine at its first run · {size}": "最初の実行時にそのマシンにインストール · {size}",
+ "Installed in the Linux VM at its first run · {size}": "最初の実行時に Linux VM にインストール · {size}",
  "Asking {what}": "{what}に質問中",
  "Asked {what}": "{what}に質問しました",
  "Could not ask {what}": "{what}に質問できませんでした",

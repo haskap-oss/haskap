@@ -5259,6 +5259,7 @@
  "Some of these agents are used by workflows. Once they are deleted permanently, those workflows cannot get them back.": "Alguns destes agentes são usados por fluxos de trabalho. Depois que forem excluídos permanentemente, esses fluxos de trabalho não poderão recuperá-los.",
  "Some could not be deleted and are still in Trash: {names}.": "Alguns não puderam ser excluídos e continuam na Lixeira: {names}.",
  "Installed on its machine at its first run · {size}": "Instalado na sua máquina na primeira execução · {size}",
+ "Installed in the Linux VM at its first run · {size}": "Instalado na VM Linux na primeira execução · {size}",
  "Asking {what}": "Perguntando a {what}",
  "Asked {what}": "Perguntou a {what}",
  "Could not ask {what}": "Não foi possível perguntar a {what}",

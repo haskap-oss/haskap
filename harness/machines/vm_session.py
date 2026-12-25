@@ -1,15 +1,18 @@
 # harness/machines/vm_session.py
 # Purpose: One run of a catalog entry in this Mac's Linux VM (harness.machines.local_vm), for
 #   an entry macOS cannot hold natively (local_vm.reason), or in this PC's Linux VM on Windows
-#   (harness.machines.windows_vm, for an entry that runs Linux containers: windows_vm.reason),
-#   the same way: on Windows each path of the run is the guest's form of it
+#   (harness.machines.windows_vm, for an entry with no Windows build or that runs Linux
+#   containers: windows_vm.reason), the same way: on Windows each path of the run is the guest's form of it
 #   (windows_vm.guest_path: C:\Users\x at /hx/c/Users/x), the context, plan and launch
 #   crossing with their paths given in it, and the SSH session is Haskap's own link
 #   (harness.machines.vm_link) over wsl.exe or the QEMU guest's SSH. The run itself stays on the Mac
 #   (harness.entries.run: its grants on the model proxy, the command check, the person's
 #   answers, its records, its outputs' checks); only what must be Linux happens in the guest,
 #   by Haskap's own Linux code there (harness.machines.vm_guest):
-#   * the entry is installed there as pinned (its Linux build), the first time it runs;
+#   * the entry is installed there as pinned (its Linux build), the first time it runs, and so
+#     are a skill pack with its host (its tools, its working copy, its checkout and its brief made
+#     there, the optional data the person turned on fetched there) and an orchestrator's agent; a
+#     licence the person accepted here holds there;
 #   * its adapter says what to start there (``prepare``);
 #   * Haskap's entry broker there checks the launch and starts it in its bubblewrap jail, with
 #     every Linux control (the exec check, a network namespace, a display, containers).
@@ -31,8 +34,8 @@
 #   session (``backend``: harness.machines.machine_guest, in place of this PC's VM): Haskap's
 #   Linux side in a folder of the machine's own user there, the entry installed there as
 #   pinned, its places under that folder at their guest paths, the session Haskap's link over
-#   the machine's SSH with its pinned host keys. Its connected accounts go as to any machine
-#   (use_keys): a placeholder for each key whose service Haskap stands in for, the key put in
+#   the machine's SSH with its pinned host keys. In every guest the run's connected accounts go
+#   as to any machine (use_keys): a placeholder for each key whose service Haskap stands in for, the key put in
 #   each request to it by the run's KeyGate here, every key taken out of what is sent and put
 #   back (only where it was) in what comes back.
 # Used by: harness.entries.run (run_entry on a Mac or Windows), tests/machines/test_local_vm.py,
@@ -143,6 +146,23 @@ class SshTransport:
 #   this computer ("" when it runs natively).
 def wanted(m, pack=None) -> str:
     return vm().reason(m) or (vm().reason(pack) if pack is not None else "")
+
+
+# Returns: Why this computer cannot run ``m`` now though its Linux VM would (``wanted``): that VM
+#   is not set up, said with how to set it up; "" when it is ready, or ``m`` runs natively.
+def refusal(m) -> str:
+    why = wanted(m)
+    return vm().refusal(m.name, why) if why else ""
+
+
+# Returns: The platform entry ``m`` runs as on this computer: its Linux VM's where it runs there
+#   (``wanted``), else this computer's own.
+def run_platform(m) -> str:
+    from harness.entries import install
+
+    if sys.platform in ("darwin", "win32") and wanted(m):
+        return local_vm.guest_platform()
+    return install.platform_key()
 
 
 # One run in the VM, or with ``backend`` on that guest (a saved machine's:
@@ -278,8 +298,10 @@ class Session:
     # Returns: Where ``entry`` is installed in the guest as pinned, installing it there first
     #   when it is not (``said`` is told before a first install, which can take minutes).
     # Errors: VmRefused when it cannot be installed there.
+    #   A licence the person accepted for it (harness.entries.licence_accept) is taken there.
     def installed(self, entry, said=None) -> Path:
         got = self._guest("installed", entry.id).get("installed")
+        self._accept(entry)
         if not got:
             if said:
                 said({"event": "adapter_control", "control": "vm_install",
@@ -291,6 +313,58 @@ class Session:
             raise VmRefused(f"{entry.manifest.name} could not be installed as pinned in "
                             f"{name(self.backend)}")
         return Path(got)
+
+    # Takes to the guest what the person accepted here for ``entry`` (its licence, or that of a
+    # vendor program it needs): nothing for one that asks for none, or not accepted here.
+    def _accept(self, entry) -> None:
+        from harness.entries import licence_accept
+
+        holder = licence_accept.holder(entry)
+        if holder.manifest.install.accept is not None and licence_accept.accepted(entry):
+            self._guest("accept", input=json.dumps(
+                {holder.id: licence_accept.record(entry)}).encode() + b"\n")
+
+    # Fetches skill pack ``pack``'s optional data set ``name`` in the guest (nothing without one).
+    # Returns: (the names of its sets that are there, why ``name`` could not be fetched or "").
+    def optional(self, pack, name: str = "") -> tuple[frozenset[str], str]:
+        got = self._guest("optional", pack.id, *((name,) if name else ()),
+                          timeout=INSTALL_TIMEOUT if name else remote.COMMAND_TIMEOUT)
+        return frozenset(got.get("ready") or ()), str(got.get("error") or "")
+
+    # Installs skill pack ``pack`` in the guest, as ``installed``, with each entry its skills
+    # also use (pack.companions) that the person installed here, its licence accepted.
+    def pack_installed(self, pack, said=None) -> None:
+        from harness.entries import install, licence_accept, registry
+
+        block = pack.manifest.pack
+        for other in (pack, *(registry.get(c) for c in (block.companions if block else ()))):
+            if other is None or (other is not pack and (
+                    install.installed(other) is None or not licence_accept.accepted(other))):
+                continue
+            if other.source_dir is not None or other.manifest.install.method != "none":
+                self.installed(other, said)
+
+    # Has the guest make what installed skill pack ``pack`` gives its host for this run's entry
+    # point ``point`` (vm_guest's ``pack``): its working copy, in ``scratch`` (brought back here),
+    # and with ``checkout`` the checkout kept across its runs.
+    # Returns: (the brief before the task, "" for none, naming the guest's folders; its working
+    #   copy here, or None).
+    # Errors: ValueError with why the pack cannot run there; VmRefused.
+    def pack(self, pack, point, *, outputs_dir: Path, scratch: Path, checkout: bool,
+             said=None) -> tuple[str, Path | None]:
+        self.push([scratch])
+        got = self._guest("pack", input=json.dumps({
+            "pack": pack.id, "entry_point": point.id, "outputs_dir": self.there(outputs_dir),
+            "scratch": self.there(scratch), "checkout": checkout}).encode() + b"\n",
+            timeout=INSTALL_TIMEOUT)
+        if got.get("refused"):
+            raise ValueError(str(got["refused"]))
+        for event in got.get("events") or () if said else ():
+            said(event)
+        workdir = PurePosixPath(str(got.get("workdir") or "")).name
+        if workdir:
+            self.pull([scratch])
+        return str(got.get("brief") or ""), Path(scratch) / workdir if workdir else None
 
     # Ships ``paths`` (folders or files here) to the same paths in the guest, each replaced
     # there by a copy whose digest is checked; one already the same there is not sent again.
@@ -340,7 +414,10 @@ class Session:
         data = self._scrubbed(guest_data(vm_guest.context_data(ctx), self.backend))
         if self._keys_dir is not None:
             data["accounts_store"] = self.there(self._keys_dir / "entry-accounts.json")
-        got = self._guest("prepare", input=json.dumps(data).encode() + b"\n")
+        # (An orchestrator's agent is installed there the first time it is asked for.)
+        got = self._guest("prepare", input=json.dumps(data).encode() + b"\n",
+                          timeout=INSTALL_TIMEOUT if getattr(ctx.entry.manifest, "agents", ())
+                          else remote.COMMAND_TIMEOUT)
         if got.get("refused"):
             raise ValueError(str(got["refused"]))
         plan = host_plan(vm_guest.plan_from(got["plan"]), self.backend)

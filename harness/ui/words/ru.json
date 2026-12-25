@@ -6270,6 +6270,7 @@
  "Some of these agents are used by workflows. Once they are deleted permanently, those workflows cannot get them back.": "Некоторые из этих агентов используются в воркфлоу. После окончательного удаления эти воркфлоу не смогут их вернуть.",
  "Some could not be deleted and are still in Trash: {names}.": "Часть не удалось удалить, и она осталась в Корзине: {names}.",
  "Installed on its machine at its first run · {size}": "Устанавливается на свою машину при первом запуске · {size}",
+ "Installed in the Linux VM at its first run · {size}": "Устанавливается в Linux-ВМ при первом запуске · {size}",
  "Asking {what}": "Опрашивает {what}",
  "Asked {what}": "Опрошено: {what}",
  "Could not ask {what}": "Не удалось опросить {what}",

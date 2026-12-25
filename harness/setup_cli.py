@@ -264,13 +264,19 @@ def install_entries(names: list[str], *, size: str | None = None, progress=None)
 
 
 # Returns: Why manifest ``m``'s entry has no build for this computer ("VHS runs only on Linux on
-#   x86-64, and this computer is Linux on ARM64"), or "". Linux only, the system the sizes are
-#   for: a Mac's entries may run in its Linux VM (harness.machines.local_vm).
+#   x86-64, and this computer is Linux on ARM64"), or that its Linux VM installs it at its first
+#   run there (install.only_in_linux_vm), or "". Any other on a Mac or Windows is left to the
+#   installer: the sizes are Linux's.
 def _not_for_here(m) -> str:
     from harness.entries import install as entry_install
     from harness.entries import support
 
     here = entry_install.platform_key()
+    if entry_install.only_in_linux_vm(m):
+        from harness.machines import vm_session
+
+        return (f"{m.name} has no build for this computer: it is installed in "
+                f"{vm_session.name()} at its first run there")
     if not here.startswith("linux-") or here in m.platforms:
         return ""
     return (f"{m.name} runs only on {support.platforms_name(m.platforms)}, and this computer is "

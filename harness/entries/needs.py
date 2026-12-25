@@ -35,7 +35,7 @@
 # in an AppContainer of its own (harness.runtime.browser_relay); every other need Windows
 # cannot give is refused, each with its reason (WINDOWS_REFUSALS). Haskap never uses an
 # administrator, a helper service or Docker for an entry on Windows; an entry that runs Linux
-# containers runs in this PC's Linux VM instead (harness.machines.windows_vm: a WSL 2
+# containers, or has no Windows build, runs in this PC's Linux VM instead (harness.machines.windows_vm: a WSL 2
 # distribution of Haskap's own, else QEMU, started as the person), which
 # harness.entries.support asks before these reasons are reached.
 #

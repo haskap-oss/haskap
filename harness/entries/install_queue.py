@@ -109,8 +109,10 @@ class Installs:
     # Queues ``entry_id`` for installation, unless it is installed, queued or installing.
     # Returns: (status, body): 202 and its job when queued; 200 and its job (or {"entry", "state":
     #   "installed"}, with "on_machine" for one installed only on its machine at its first run
-    #   there: install.on_its_machine) when there is nothing to queue; 404 for an entry not in the catalog; 409
-    #   {"error"} when this computer has no room for it (said with the numbers).
+    #   there: install.on_its_machine, or "in_vm" in this computer's Linux VM:
+    #   install.ready_in_linux_vm) when there is nothing to queue; 404 for an entry not in the
+    #   catalog; 409 {"error"} when this computer has no room for it (said with the numbers), or
+    #   it runs only in this computer's Linux VM and that is not set up.
     def request(self, entry_id: str) -> tuple[int, dict]:
         from harness.entries import install, registry, sizes
 
@@ -126,6 +128,16 @@ class Installs:
             # queued or fetched here, and it is ready for a run as it is.
             return 200, {"entry": entry_id, "name": e.manifest.name, "state": INSTALLED,
                          "on_machine": True}
+        if install.ready_in_linux_vm(e):
+            # Installed in this computer's Linux VM at its first run there: nothing to queue.
+            return 200, {"entry": entry_id, "name": e.manifest.name, "state": INSTALLED,
+                         "in_vm": True}
+        if install.only_in_linux_vm(e):
+            from harness.machines import vm_session
+
+            why = vm_session.refusal(e.manifest)
+            return 409, {"error": shown(why) + ".", "error_en": str(why) + ".",
+                         "entry": entry_id}
         with self.mu:
             active = (self.jobs.get(entry_id) or {}).get("state") in ACTIVE
             removing = entry_id in self.removing
@@ -393,12 +405,17 @@ def views() -> dict[str, dict]:
 #   "state" ("installed", "not_installed", or its job's: queued, installing, failed), "size"
 #   (sizes.estimate), "job" (its job, or None)}. One installed only on the machine it runs on
 #   (install.on_its_machine: ARTEX on Windows) is ready for a run with nothing to install here:
-#   installed, state "on_machine", with "on_machine" True, and never a job.
+#   installed, state "on_machine", with "on_machine" True, and never a job. Likewise one this
+#   computer's Linux VM installs at its first run there (install.ready_in_linux_vm): state
+#   "in_vm", with "in_vm" True.
 def state_of(e) -> dict:
     from harness.entries import install, sizes
 
     if install.on_its_machine(e):
         return {"installed": True, "state": "on_machine", "on_machine": True,
+                "size": sizes.estimate(e.id), "job": None}
+    if install.ready_in_linux_vm(e):
+        return {"installed": True, "state": "in_vm", "in_vm": True,
                 "size": sizes.estimate(e.id), "job": None}
     try:
         done = install.installed(e) is not None

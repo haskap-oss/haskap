@@ -399,8 +399,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         return _on_saved_machine(dict(locals()))
     if sys.platform in ("darwin", "win32") and _vm is None and not machine:
         # On a Mac, an entry macOS cannot hold natively runs in this Mac's Linux VM, and on
-        # Windows one that runs Linux containers in this PC's Linux VM
-        # (harness.machines.vm_session), held for this run and released when it ends.
+        # Windows one without a Windows build or that runs Linux containers in this PC's Linux
+        # VM (harness.machines.vm_session), held for this run and released when it ends.
         asked = dict(locals())
         got = _in_linux_vm(asked)
         if got is not None:
@@ -451,14 +451,26 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         try:
             pack, entry = entry, packs.choose_host(entry, connection, model, base,
                                                    "machine" if machine else "local")
-            skills = packs.skills(pack)
-            # A pack that gives its host an engine's programs: installed as pinned (the
-            # broker binds them), and its brief before the task.
-            packs.tools(pack)
-            # A pack whose host works in a writable copy of its source: made anew in the
-            # scratch (never written back to catalog_upstream/).
-            workdir = packs.prepare_workdir(pack, scratch)
-            brief = packs.brief(pack, outputs_dir, workdir, point)
+            if _vm is not None:
+                # In the VM all of this is the guest's own: the pack installed there, the sets
+                # of its optional data this run may use fetched there, then its working copy,
+                # its checkout and its brief made there.
+                skills = ()
+                scratch.mkdir(parents=True, exist_ok=True)
+                _keys_to(_vm, entry.manifest, pack, emit)
+                _vm.pack_installed(pack, emit)
+                _pack_first_use(pack, checker, emit, machine, _vm)
+                brief, workdir = _vm.pack(pack, point, outputs_dir=outputs_dir, scratch=scratch,
+                                          checkout=not machine, said=emit)
+            else:
+                skills = packs.skills(pack)
+                # A pack that gives its host an engine's programs: installed as pinned (the
+                # broker binds them), and its brief before the task.
+                packs.tools(pack)
+                # A pack whose host works in a writable copy of its source: made anew in the
+                # scratch (never written back to catalog_upstream/).
+                workdir = packs.prepare_workdir(pack, scratch)
+                brief = packs.brief(pack, outputs_dir, workdir, point)
         except ValueError as exc:
             raise refused_as(exc) from exc
         if brief and inputs.get("task") is not None:
@@ -468,12 +480,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                encoding="utf-8")
             inputs = {**inputs, "task": briefed}
         m = entry.manifest
-        # Its optional data its host's runs use (install.optional_data first_use), fetched now
-        # the first time a run may use it, a large one once the person says yes.
-        _pack_first_use(pack, checker, emit, machine)
-        # And its environments for a set fetched now (install.environments with_data).
-        _pack_later_environments(pack, emit, machine)
-        if not machine:
+        if _vm is None:
+            # Its optional data its host's runs use (install.optional_data first_use), fetched
+            # now the first time a run may use it, a large one once the person says yes.
+            _pack_first_use(pack, checker, emit, machine)
+            # And its environments for a set fetched now (install.environments with_data).
+            _pack_later_environments(pack, emit, machine)
+        if not machine and _vm is None:
             # Its checkout kept across its runs (pack.checkout), its Hub cache of the sets
             # fetched above made anew; on this computer only.
             try:
@@ -501,32 +514,18 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
     if _vm is not None:
         # In this computer's Linux VM: its Linux build, installed there (the first run installs
-        # it). On a saved machine alike (from Windows: harness.machines.machine_guest), where
-        # its connected accounts' keys never go: as on any machine (harness.entries.remote), its
-        # jail there holds a placeholder for each key whose service Haskap stands in for, the
-        # run's KeyGate here puts the key in each request to it, and every key is taken out of
-        # what is sent there (vm_session.Session.use_keys).
-        if getattr(_vm, "backend", None) is not None:
-            if runner is not None:
-                raise refused_as(f"{m.name} runs on {_vm.where}, where only its own adapter's "
-                                 "runner prepares it")
-            if _connected_accounts(m, pack):
-                from harness.entries import intercept
-
-                owners = (pack.manifest if pack is not None else None, m)
-                keys = intercept.plan(*owners)
-                try:
-                    _vm.use_keys(keys, owners)
-                except ValueError as exc:
-                    raise refused_as(exc) from exc
-                for said in keys.said:
-                    emit(said)
+        # it). On a saved machine alike (from Windows: harness.machines.machine_guest).
+        if runner is not None and getattr(_vm, "backend", None) is not None:
+            raise refused_as(f"{m.name} runs on {_vm.where}, where only its own adapter's "
+                             "runner prepares it")
         if runner is not None and sys.platform == "win32":
             raise EntryRefused("{name} runs in this PC's Linux VM, where only its own "
                                "adapter's runner prepares it", name=m.name)
         if runner is not None:
             raise EntryRefused("{name} runs in this Mac's Linux VM, where only its own "
                                "adapter's runner prepares it", name=m.name)
+        if pack is None:
+            _keys_to(_vm, m, None, emit)
         try:
             installed = _vm.installed(entry, emit)
         except ValueError as exc:
@@ -1346,7 +1345,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 # Runs the run_entry call ``asked`` (its arguments by name) in this computer's Linux VM when
 # its entry, or the skill pack's host it would run on, cannot run natively here for a reason
 # the VM takes away (on a Mac harness.machines.local_vm.reason, on Windows
-# harness.machines.windows_vm.reason: Linux containers).
+# harness.machines.windows_vm.reason: no Windows build, or Linux containers).
 # Returns: The Outcome, or None when it runs natively (or is not listed: run_entry says so).
 # Errors: EntryRefused when the VM is not set up or cannot be started.
 def _in_linux_vm(asked: dict) -> Outcome | None:
@@ -1430,6 +1429,27 @@ def _on_saved_machine(asked: dict) -> Outcome:
         raise refused_as(exc) from exc
 
 
+# Has session ``vm`` give the run of manifest ``m`` (with skill pack ``pack``, or None) its
+# connected accounts, before anything of the run is sent there. Their keys never go: as on any
+# machine (harness.entries.remote), its jail there holds a placeholder for each key whose service
+# Haskap stands in for, the run's KeyGate here puts the key in each request to it, and every key
+# is taken out of what is sent there (vm_session.Session.use_keys).
+# Errors: EntryRefused when a key would still be sent.
+def _keys_to(vm, m, pack, emit) -> None:
+    if not _connected_accounts(m, pack):
+        return
+    from harness.entries import intercept
+
+    owners = (pack.manifest if pack is not None else None, m)
+    keys = intercept.plan(*owners)
+    try:
+        vm.use_keys(keys, owners)
+    except ValueError as exc:
+        raise refused_as(exc) from exc
+    for said in keys.said:
+        emit(said)
+
+
 # Returns: The accounts the person connected (harness.entries.accounts.connected) of manifest
 #   ``m`` and of skill pack ``pack`` (or None).
 def _connected_accounts(m, pack) -> list[str]:
@@ -1459,31 +1479,60 @@ FIRST_USE_ASK_BYTES = 1 << 30
 # asked about on a run again, only offered in the Setup. A pack whose checkout is an optional set of
 # its own (pack.checkout optional: godogen_assets, accepted before it is fetched) is asked for
 # that set first, and the sets laid out in the checkout (its hub's and data's) are fetched only
-# once it is here. Each fetched or left is an ``adapter_control`` event.
-def _pack_first_use(pack, checker, emit, machine: str = "") -> None:
+# once it is here. Each fetched or left is an ``adapter_control`` event. With ``vm`` (a run in this
+# computer's Linux VM: harness.machines.vm_session.Session), the sets are the VM's platform's and
+# are fetched in it, but for one for a GPU (the VM has none) or downloaded with the person's own
+# account (its key stays on this computer).
+def _pack_first_use(pack, checker, emit, machine: str = "", vm=None) -> None:
     sets = getattr(getattr(pack.manifest, "install", None), "optional_data", None) or {}
     from harness.entries import install, needs, optional_terms
 
-    wanted = [n for n, d in sorted(sets.items()) if d.first_use and install.for_here(d)]
+    if vm is not None:
+        from harness.machines import local_vm
+
+    wanted = [n for n, d in sorted(sets.items()) if d.first_use and install.for_here(
+        d, local_vm.guest_platform() if vm is not None else "")]
     if not wanted or machine:
         return
+
+    # Returns: Whether set ``name`` is where the run is.
+    def ready(name: str) -> bool:
+        if vm is not None:
+            return name in vm.optional(pack)[0]
+        return install.optional_ready(pack, name) is not None
+
+    # Fetches set ``name`` where the run is.
+    def fetch(name: str) -> None:
+        if vm is None:
+            install.fetch_optional(pack, name)
+            return
+        why = vm.optional(pack, name)[1]
+        if why:
+            raise install.InstallError(why)
 
     c = getattr(getattr(pack.manifest, "pack", None), "checkout", None)
     first = c.optional if c is not None else ""
     in_checkout = ({n for n, d in sets.items() if d.hub} | set(c.data.values())) if first \
         else set()
-    gpu_given = needs.gpu_mode(pack.manifest) != "none" and install.nvidia_here()
+    gpu_given = (vm is None and needs.gpu_mode(pack.manifest) != "none"
+                 and install.nvidia_here())
     run_dir = getattr(checker, "run_dir", None)
     for name in sorted(wanted, key=lambda n: n != first):
         d = sets[name]
-        if (d.gpu and not gpu_given) or install.optional_ready(pack, name) is not None:
+        if (d.gpu and not gpu_given) or ready(name):
             continue
-        if name in in_checkout and install.optional_ready(pack, first) is None:
+        if name in in_checkout and not ready(first):
             emit({"event": "adapter_control", "control": "optional_data", "set": name,
                   "fetched": False, "bytes": sum(f.size or 0 for f in d.files),
                   "reason": f"not fetched: it is for {first}, which is not here"})
             continue
         size = sum(f.size or 0 for f in d.files)
+        if d.account and vm is not None:
+            emit({"event": "adapter_control", "control": "optional_data", "set": name,
+                  "fetched": False, "bytes": size,
+                  "reason": f"not fetched: it is downloaded with your {d.account} account, whose "
+                            "key stays on this computer and never goes to its Linux VM"})
+            continue
         if d.account and not install._account_token(d.account):
             # A gated set fetched with the person's own account (its token), which is not
             # connected: left, said so, never asked about until it is.
@@ -1508,7 +1557,7 @@ def _pack_first_use(pack, checker, emit, machine: str = "") -> None:
                       "fetched": False, "bytes": size, "reason": f"not fetched: {why}"})
                 continue
         try:
-            install.fetch_optional(pack, name)
+            fetch(name)
         except install.InstallError as exc:
             emit({"event": "adapter_control", "control": "optional_data", "set": name,
                   "fetched": False, "bytes": size, "reason": f"it could not be fetched: {exc}"})

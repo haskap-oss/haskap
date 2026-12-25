@@ -1,8 +1,8 @@
 # Windows (experimental)
 
 Native Windows support is **experimental**. Haskap runs on Windows itself, with no Docker,
-WSL or virtual machine (only the entries that run Linux containers use this PC's Linux VM,
-below), and has been run on a Windows 11 PC (x64): the sandbox passes every
+WSL or virtual machine (only the entries that have no Windows build or run Linux containers use
+[this PC's Linux VM](#what-runs-in-linux-this-pcs-linux-vm)), and has been run on a Windows 11 PC (x64): the sandbox passes every
 check, the app starts and serves its interface, catalog entries with a Windows build install
 and run confined, and Haskap's own checks and git run confined. Windows 10 and Windows on Arm
 have not been run yet. The desktop app runs Haskap this way too, by default ([below](#the-desktop-app)).
@@ -53,9 +53,9 @@ The first time a jail runs, Haskap's Python folder and its Python environment ar
 by every AppContainer, as Program Files is (they hold only public code), so later launches start
 in about a second.
 
-Every catalog entry names Windows and installs there, apart from the few under
-[What does not work on Windows yet](#what-does-not-work-on-windows-yet): each one's own Windows
-build, or the same source on Windows' builds of the programs it runs. Every download is checked
+Almost every catalog entry names Windows and installs there; the few without a Windows build run
+in [this PC's Linux VM](#what-runs-in-linux-this-pcs-linux-vm). Those that name it run each one's own
+Windows build, or the same source on Windows' builds of the programs it runs. Every download is checked
 against its pinned digest. Tar
 archives are unpacked by Haskap itself, because the last Python 3.12 installer for Windows
 (3.12.10) has the known `tarfile` filter bypasses; nothing in one becomes a link.
@@ -758,14 +758,28 @@ Landlock, but there the CLI's process, which holds the grant, is closed to every
 in the sandbox. A trusted pi project's packages are installed in the sandbox before pi starts,
 as on Linux, with git from your PC.
 
-## Linux containers: this PC's Linux VM
+## What runs in Linux: this PC's Linux VM
 
-The entries that run Linux container images (Strix, AI Scientist v3, Penpot, and once it is set
-up the skill packs whose skills run containers, such as Scientific Skills' pacsomatic,
-qiime2-amplicon, cellprofiler and tiledbvcf, and Trail of Bits' ossfuzz and the container steps
-of devcontainer-setup, trailmark and codeql) run in a small Debian 13 VM of Haskap's own. Set it
-up in Settings, Machines (or `harness machines vm set-up`); nothing is downloaded before that.
-No administrator rights are needed either way.
+Some entries run in a small Debian 13 VM of Haskap's own instead of on Windows itself:
+
+- **Those with no Windows build.** jcode (it starts its commands through `cmd.exe` itself, where
+  Haskap could not keep the run's grant from them), Gas City (its project publishes no Windows
+  build, its `gc` locks files with `flock`, and its sessions run in tmux; Windows has neither) and
+  Rust Anything (its project supports only Microsoft's own linker there, which Haskap may not give).
+  Any later entry with a Linux build and no Windows one does the same, by itself.
+- **Those that run Linux container images**: Strix, AI Scientist v3 and Penpot, and once the VM is
+  set up the skill packs whose skills run containers, such as Scientific Skills' pacsomatic,
+  qiime2-amplicon, cellprofiler and tiledbvcf, and Trail of Bits' ossfuzz and the container steps
+  of devcontainer-setup, trailmark and codeql.
+
+Set the VM up in Settings, Machines (or `harness machines vm set-up`); nothing is downloaded before
+that, and until then such an entry's card says so in place of Install. No administrator rights are
+needed either way. Once it is set up there is nothing to install on Windows for an entry without a
+Windows build: its Linux build is installed in the VM the first time it runs. A skill pack is
+installed there with its host agent, and an orchestrator with the agent it starts. A licence you
+accepted and the optional data you turned on on this PC hold there too, but not data downloaded
+with an account of yours, whose key stays on this PC. An entry that needs a GPU never goes there,
+because the VM has none.
 
 - **WSL 2**, where Windows has it on: Haskap imports a WSL distribution of its own
   (`haskap-vm-…`) from a pinned Debian root file system (`wsl --import`), with its packages from
@@ -788,7 +802,10 @@ PC: the bubblewrap jail, the container engine or Podman in their own sandboxes, 
 memory limit, the risky-command check and the approval. The run itself stays on Windows: its
 model grant, its spending and request limits, the checks and your answers are all here, and the
 VM reaches them only through the run's own sockets, carried over `wsl.exe`'s (or SSH's) standard
-input and output, never a network port. No folder of your PC is shared with the VM: the run's
+input and output, never a network port. The accounts you connected go as they go to any machine: its
+jail there holds a placeholder for each key, and the run's key gate on this PC puts the key in each
+request to that service; a key Haskap cannot put in for it is left out, and the run says so. An entry
+that would carry a plan's own sign-in is refused there: use another connection. No folder of your PC is shared with the VM: the run's
 places are copied there and back, each checked by its digest. If the VM or any of these controls
 cannot be set up, the run does not start.
 
@@ -845,8 +862,10 @@ own Linux VM has no Docker for it, just as a Linux PC's own VM has none.
 
 ## What does not work on Windows yet
 
-- Gas City: its project publishes no Windows build, its `gc` locks files with `flock`, which Go
-  has not on Windows, and every session of a city runs in tmux, which has no Windows build.
+- ARTEX on this PC itself: its appliance needs a real Docker, so it runs on a Linux machine you add
+  ([above](#running-an-entry-on-a-saved-linux-machine)).
+- An entry that runs only in this PC's Linux VM on a PC where that VM cannot be set up (Windows on
+  Arm: its Debian is pinned for x64). Its card says so.
 - Voice input and voice calls on Windows on ARM (ONNX Runtime 1.23.2, which the voice call's
   end-of-turn model runs on, has no wheel for it), and tool search's model there (PyTorch's
   CPU build is pinned for x64). On x64 all three work.

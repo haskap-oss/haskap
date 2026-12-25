@@ -1,9 +1,17 @@
 # harness/machines/vm_guest.py
-# Purpose: Haskap's Linux side in this Mac's Linux VM (harness.machines.local_vm): the three
-#   things a Mac's run of a catalog entry has done there, each one command over SSH run with
-#   the guest's own Haskap environment, speaking JSON:
+# Purpose: Haskap's Linux side in this Mac's or PC's Linux VM (harness.machines.local_vm,
+#   windows_vm): the things a run of a catalog entry has done there, each one command over SSH
+#   run with the guest's own Haskap environment, speaking JSON:
 #   * ``installed ENTRY [--install]``: where the entry is installed there as pinned (installed
 #     first with --install), or null;
+#   * ``accept``: keeps the licences the person accepted (read on standard input: harness.entries
+#     .licence_accept's records), so what asks for one is installed and used there too; only one
+#     that is for the text the entry pins;
+#   * ``optional PACK [SET]``: which optional data sets of a skill pack are there, SET fetched
+#     first (the run asks the person, on their own computer);
+#   * ``pack``: what a skill pack gives its host for a run, made there: its working copy of its
+#     source, its checkout, its later environments, and the brief before the task, each naming
+#     the guest's own folders;
 #   * ``prepare``: the entry's adapter says what to start (its Runner.prepare, the same code as
 #     on a Linux PC), from the run's context read on standard input; answers its LaunchPlan;
 #   * ``broker``: Haskap's own entry broker (harness.entries.broker, unchanged) for one run,
@@ -11,8 +19,7 @@
 #     every launch and builds its bubblewrap jail exactly as on a Linux PC.
 #   Nothing here holds a provider key or a sign-in: the run's services (its model proxy relay,
 #   the command check, the person's answers) stay on the Mac and are reached through the Unix
-#   sockets the SSH session forwards. On a saved machine run from Windows, its connected
-#   accounts are read from the run's own store the session sent (``accounts_store``: each key a
+#   sockets the SSH session forwards. The run's connected accounts are read from the run's own store the session sent (``accounts_store``: each key a
 #   placeholder, accounts.use_store), and its jails trust the run's KeyGate's authority
 #   (``keys_ca``), the gate itself staying on the computer the run belongs to; and an entry's
 #   appliance runs on the machine's own Docker (``own_docker``: the machine is the sandbox
@@ -117,7 +124,10 @@ def context_from(data: dict):
         inputs={k: Path(v) for k, v in (data.get("inputs") or {}).items()},
         connection=data["connection"], model=data["model"], proxy_port=int(data["proxy_port"]),
         proxy_token=data.get("proxy_token") or "", risk_socket=data.get("risk_socket") or "",
-        skills=tuple((n, Path(p)) for n, p in data.get("skills") or ()),
+        # (A skill pack's skills are the guest's own copy of it, never the other computer's
+        # folders; skills from the working copy were sent with it.)
+        skills=(_pack_skills(str(data["pack"])) if data.get("pack") else
+                tuple((n, Path(p)) for n, p in data.get("skills") or ())),
         pack=data.get("pack") or "",
         more=tuple(Connection(connection=c, model=m, proxy_token=t)
                    for c, m, t in data.get("more") or ()),
@@ -126,6 +136,68 @@ def context_from(data: dict):
         capabilities=frozenset(caps) if caps is not None else None,
         request_limit=data.get("request_limit") or "recommended",
         compute=data.get("compute") or "local", as_check=bool(data.get("as_check")))
+
+
+# Returns: The skills of skill pack ``pack_id`` as this guest holds them (packs.skills: its
+#   pinned source fetched when it is not here).
+def _pack_skills(pack_id: str) -> tuple:
+    from harness.entries import packs
+
+    return packs.skills(_entry(pack_id))
+
+
+# Keeps each licence acceptance ``{entry id: record}`` read on standard input that is for exactly
+# the text its entry pins (its sha256), as if accepted here.
+def _accept() -> int:
+    from harness.entries import licence_accept
+
+    asked = json.loads(sys.stdin.readline())
+    print(json.dumps({"accepted": [i for i, record in asked.items()
+                                   if licence_accept.carry(_entry(str(i)), record)]}))
+    return 0
+
+
+# Says which optional data sets of skill pack ``pack_id`` are here, ``name`` fetched first when
+# it is given ("error": why it could not be).
+def _optional(pack_id: str, name: str = "") -> int:
+    from harness.entries import install
+
+    entry, error = _entry(pack_id), ""
+    if name:
+        try:
+            install.fetch_optional(entry, name)
+        except install.InstallError as exc:
+            error = str(exc)
+    print(json.dumps({"error": error, "ready": [
+        n for n in sorted(entry.manifest.install.optional_data)
+        if install.optional_ready(entry, n) is not None]}))
+    return 0
+
+
+# Makes what a skill pack gives its host for one run (the request on standard input: {"pack",
+# "entry_point", "outputs_dir", "scratch", "checkout"}), as harness.entries.run does on a Linux
+# PC; its later environments and its checkout only with "checkout" (none on a saved machine).
+def _pack() -> int:
+    from harness.entries import packs
+    from harness.entries.run import _pack_later_environments
+
+    ask, said = json.loads(sys.stdin.readline()), []
+    pack = _entry(str(ask["pack"]))
+    point = next((p for p in pack.manifest.entry_points if p.id == ask["entry_point"]), None)
+    try:
+        packs.skills(pack)
+        packs.tools(pack)
+        workdir = packs.prepare_workdir(pack, Path(ask["scratch"]))
+        brief = packs.brief(pack, Path(ask["outputs_dir"]), workdir, point)
+        if ask.get("checkout"):
+            _pack_later_environments(pack, said.append)
+            packs.prepare_checkout(pack)
+    except (ValueError, OSError) as exc:
+        print(json.dumps({"refused": str(exc)}))
+        return 0
+    print(json.dumps({"brief": brief, "workdir": str(workdir) if workdir else "",
+                      "events": said}))
+    return 0
 
 
 def _installed(entry_id: str, do_install: bool) -> int:
@@ -153,14 +225,17 @@ def _use_accounts(store: str) -> None:
 
 
 def _prepare() -> int:
+    from harness.entries import install
     from harness.entries.run import load_runner
 
+    # (An orchestrator's agent it starts is installed here when its adapter first asks for it.)
+    install.install_at_need()
     data = json.loads(sys.stdin.readline())
     _use_accounts(data.pop("accounts_store", ""))
     ctx = context_from(data)
     try:
         plan = load_runner(ctx.entry).prepare(ctx)
-    except ValueError as exc:
+    except (ValueError, install.InstallError) as exc:
         print(json.dumps({"refused": str(exc)}))
         return 0
     print(json.dumps({"plan": plan_data(plan), "install_dir": str(ctx.install_dir)}))
@@ -191,11 +266,18 @@ def _broker() -> int:
 def main(argv: list[str]) -> int:
     if argv[:1] == ["installed"] and len(argv) >= 2:
         return _installed(argv[1], "--install" in argv[2:])
+    if argv == ["accept"]:
+        return _accept()
+    if argv[:1] == ["optional"] and len(argv) in (2, 3):
+        return _optional(*argv[1:])
+    if argv == ["pack"]:
+        return _pack()
     if argv == ["prepare"]:
         return _prepare()
     if argv == ["broker"]:
         return _broker()
-    print("usage: vm_guest installed ENTRY [--install] | prepare | broker", file=sys.stderr)
+    print("usage: vm_guest installed ENTRY [--install] | accept | optional PACK [SET] | pack | "
+          "prepare | broker", file=sys.stderr)
     return 2
 
 
