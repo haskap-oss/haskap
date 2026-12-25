@@ -1030,12 +1030,12 @@ class Call:
         from harness.haskap_agents import activity
 
         try:
-            aid = activity.wait_for_yes(what)
+            aid = activity.wait_for_yes(what, self.cid)
             if aid:
                 return aid
             rec = activity.Recorder(self.cid, self.agents.root, "haskap", "Haskap")
             a = rec.start("ask_to_do", {})
-            aid = activity.wait_for_yes(what)
+            aid = activity.wait_for_yes(what, self.cid)
             rec.finish(a, "", False)
             return aid
         except Exception:  # noqa: BLE001 - recording never stops the call

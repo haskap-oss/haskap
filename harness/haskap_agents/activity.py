@@ -460,11 +460,13 @@ def refuse(why: str) -> None:
 
 # Marks the call under way in this thread as waiting for the person's yes to ``what`` (a few
 #   words: what would be done), until answered says how it ended. Only records: the question
-#   itself is asked and answered where it always was (a voice call's Yes and No).
-# Returns: The action's id, or "" when no call is under way here.
-def wait_for_yes(what: str) -> str:
+#   itself is asked and answered where it always was (a voice call's Yes and No). Only a call of
+#   conversation ``of`` that has not ended counts: one left behind in this thread (its answer never
+#   came) would take the question to where nobody sees it.
+# Returns: The action's id, or "" when no such call is under way here.
+def wait_for_yes(what: str, of: str) -> str:
     cur = getattr(_LOCAL, "call", None)
-    if not cur:
+    if not cur or cur[0] != of or cur[1].get("state") != "running":
         return ""
     cid, a = cur[0], cur[1]
     with _MU:

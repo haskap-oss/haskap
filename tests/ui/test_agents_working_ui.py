@@ -249,7 +249,7 @@ def test_many_agents_work_as_one_line(chat, tmp_path):  # noqa: F811
         works[2].rec.finish(works[2].rec.start("read_page", {"url": "https://example.com/slow"}), "The page did not answer in time.", True)
         works[4].finish()
         works[4].now, works[4].came = works[4].rec.start("workspace_delete", {"path": "notes/old.md"}), "Deleted"
-        activity.wait_for_yes("delete notes/old.md")
+        activity.wait_for_yes("delete notes/old.md", cid)
         works[4].finish()
         _see(page, "document.querySelectorAll('[data-part=np-agent-working]').length === 2")
         needs = page.js(BLOCK)

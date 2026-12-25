@@ -241,9 +241,9 @@ def test_a_step_waits_for_the_persons_yes_until_answered(home):
     t = activity.begin_turn(cid, root, "haskap", "Haskap")
     rec = activity.Recorder(cid, root)
     a = rec.start("ask_to_do", {"action": "merge"})
-    aid = activity.wait_for_yes("Merge pull request #12")
+    aid = activity.wait_for_yes("Merge pull request #12", cid)
     rec.finish(a, "The call asks the person.", False)
-    assert aid == a["id"] and activity.wait_for_yes("x") == ""        # no call under way now
+    assert aid == a["id"] and activity.wait_for_yes("x", cid) == ""        # no call under way now
     live = activity.running(cid, brief=True)
     step = live["actions"][0]
     assert (step["kind"], step["state"], step["target"]) == ("ask_yes", "waiting",
@@ -259,7 +259,7 @@ def test_a_step_waits_for_the_persons_yes_until_answered(home):
     # Answered while its turn still runs: in the turn held here, then in the record.
     t2 = activity.begin_turn(cid, root, "haskap", "Haskap")
     b = rec.start("ask_person", {"action": "start_run"})
-    bid = activity.wait_for_yes("Start the plan's run")
+    bid = activity.wait_for_yes("Start the plan's run", cid)
     rec.finish(b, "Asked.", False)
     activity.answered(bid, "failed", "you approved it", why="The run did not start.")
     now = activity.running(cid)["actions"][0]
@@ -268,7 +268,7 @@ def test_a_step_waits_for_the_persons_yes_until_answered(home):
     # A question nobody can answer any more (Haskap restarted): not answered.
     t3 = activity.begin_turn(cid, root, "haskap", "Haskap")
     c = rec.start("ask_to_do", {})
-    activity.wait_for_yes("Pause the run")
+    activity.wait_for_yes("Pause the run", cid)
     rec.finish(c, "Asked.", False)
     activity.end_turn(cid, root, t3)
     with activity._MU:

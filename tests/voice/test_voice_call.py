@@ -387,6 +387,24 @@ def test_not_now_leaves_the_action_undone(tmp_path, monkeypatch):
         m["text"] for m in _messages(tmp_path, cid)]
 
 
+# Checks that a question on a call is its own step, waiting where the person sees it, also when this
+# thread holds a call left behind: another conversation's whose answer never came, or an ended one of
+# this conversation.
+@pytest.mark.parametrize("left", ["another", "ended"])
+def test_a_question_on_a_call_never_goes_to_a_step_left_behind(tmp_path, left):
+    from harness.haskap_agents import activity
+
+    cid, op, _made = _conversation(tmp_path)
+    c = _start(tmp_path, cid, op)
+    of = cid if left == "ended" else "another"
+    old = activity.Recorder(of, tmp_path, "haskap", "Haskap").start("ask_person", {})
+    if left == "ended":
+        activity.end_turn(cid, tmp_path, activity._LOCAL.call[2])
+    aid = c._waits("Merge pull request #12")
+    steps = {a["id"]: a for t in planner.get(cid, root=tmp_path)["activity"]["turns"] for a in t["actions"]}
+    assert aid != old["id"] and (steps[aid]["tool"], steps[aid]["state"]) == ("ask_to_do", "waiting")
+
+
 # Each question on a call that waits for the person's yes is a step of the conversation's
 # activity that waits (the call's tiles and the Chat panel's Timeline show it): Haskap's
 # ask_person until Not now, an action said back until No, one left open when the call ends.
