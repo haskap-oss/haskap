@@ -796,13 +796,15 @@ body.g-full-open{overflow:hidden}
     let st = graphs.get(key);
     if (st) {
       st.opts = Object.assign(st.opts, opts);
+      // (In its place first: what is drawn is measured there.)
+      if (container && st.host.parentNode !== container) container.append(st.host);
       if (source && typeof source === 'object') update(st, source);
       else if (source && source !== st.source) { st.source = source; st.version = ''; fetchGraph(st); }
-      if (container && st.host.parentNode !== container) container.append(st.host);
       startTimers(st);
       // Mounted again with fit (a pop-up opened again): fitted again once it has its size, though
-      // that is the size it had (its canvas's ResizeObserver then says nothing).
-      if (opts.fit && st.placed) { st.auto = 'fit'; requestAnimationFrame(() => { if (st.data && box(st).real) fitView(st, true); }); }
+      // that is the size it had (its canvas's ResizeObserver then says nothing). With keep, the view
+      // stays as it is.
+      if (opts.fit && !opts.keep && st.placed) { st.auto = 'fit'; requestAnimationFrame(() => { if (st.data && box(st).real) fitView(st, true); }); }
       return handle(st);
     }
     st = {key, source, opts, data: null, version: '', pos: new Map(),

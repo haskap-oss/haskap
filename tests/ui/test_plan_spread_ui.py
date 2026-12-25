@@ -55,6 +55,26 @@ def press(page, on: bool) -> dict:
     return page.js(CARD)
 
 
+# Presses the switch while every change of the card is watched: it is changed in place, never emptied
+# or said to be read again, its graph is the same one, what was opened stays open and the switch
+# stays under the pointer, with the focus.
+def pressed_in_place(page) -> dict:
+    page.js("""const c = document.querySelector('#plan-card'); c.querySelector('.plan-more').open = true;
+        c.querySelector('[data-part=plan-spread-switch]').scrollIntoView({block: 'center'});
+        await new Promise(r => setTimeout(r, 300));
+        const w = window.watched = {graph: c.querySelector('.g-host'), low: 1e9, words: false, high: c.offsetHeight,
+          at: c.querySelector('[data-part=plan-spread-switch]').getBoundingClientRect().top, on: true};
+        const look = () => { if (!w.on) return; w.low = Math.min(w.low, c.offsetHeight);
+          w.words = w.words || !!c.querySelector('.plan-loading'); requestAnimationFrame(look); };
+        look(); return 1""")
+    press(page, True)
+    return page.js("""await new Promise(r => setTimeout(r, 300)); const w = window.watched; w.on = false;
+        const c = document.querySelector('#plan-card'), b = c.querySelector('[data-part=plan-spread-switch]');
+        return {shrank: w.high - w.low, words: w.words, graph: !!w.graph && c.querySelector('.g-host') === w.graph,
+          full: c.querySelector('.plan-more').open, moved: Math.round(Math.abs(b.getBoundingClientRect().top - w.at)),
+          focus: document.activeElement === b}""")
+
+
 # Saves the screenshot ``name``, when a directory for them is named.
 def shot(page, name: str) -> None:
     if SHOTS.name:
@@ -104,7 +124,9 @@ def test_a_plan_runs_on_the_model_picked_until_spread_is_turned_on(pw, tmp_path,
         assert got["models"] == [] and "Spread" not in got["mods"], got
         # On again, and a change to the plan before it is started keeps it; the earlier card is read
         # only, with no switch.
-        press(page, True)
+        seen = pressed_in_place(page)
+        assert seen["shrank"] <= 1 and not seen["words"] and seen["graph"] and seen["full"], seen
+        assert seen["moved"] <= 1 and seen["focus"], seen
         change(page, pw, cid, 2)
         ready(page, 2)
         assert page.js(CARD)["on"] == "true"

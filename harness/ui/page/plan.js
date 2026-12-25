@@ -360,6 +360,30 @@ function hostPlanHeld(node){
   };
 }
 
+// Before card node, filled already, is drawn again in place: what was opened in it (the full task, the
+// workflow in words) stays open, the page does not jump while it is drawn, and pressed, the control
+// whose press changed the card, stays where it is on the screen with the focus. Returns what to call
+// once it is drawn.
+function hostPlanKept(node, pressed){
+  const nameOf = d => d.className + '|' + ((d.querySelector('summary') || {}).textContent || '');
+  const opened = new Set([...node.querySelectorAll('details')].filter(d => d.open).map(nameOf));
+  const chat = document.getElementById('chat'), scrolls = chat && chat.contains(node);
+  const alike = c => [...node.querySelectorAll('[data-part="' + c.dataset.part + '"]')];
+  const at = pressed && node.contains(pressed) ? alike(pressed).indexOf(pressed) : -1;
+  const top = scrolls ? chat.scrollTop : 0, was = at >= 0 ? pressed.getBoundingClientRect().top : 0;
+  node.style.minHeight = node.offsetHeight + 'px';
+  return () => {
+    for (const d of node.querySelectorAll('details')) if (opened.has(nameOf(d))) d.open = true;
+    node.style.minHeight = '';
+    if (scrolls && chat.scrollTop !== top) chat.scrollTop = top;
+    const now = at >= 0 ? alike(pressed)[at] : null;
+    if (!now) return;
+    if (scrolls && !hostPlanFollowing) chat.scrollTop += now.getBoundingClientRect().top - was;
+    const ae = document.activeElement;
+    if (!ae || ae === document.body) now.focus({preventScroll: true});
+  };
+}
+
 // Card node leaves the page: its graph goes, and an answer still being read is not drawn.
 function hostPlanGone(node){
   const p = node.plan;
@@ -595,8 +619,9 @@ function hostWorkflowWords(wf){
 // workflow piece in the chat does (page/new_planner.js npWorkflowPiece): the graph (page/graph.js:
 // Preview, − and +, Fit, the side panel, Export PNG, Full screen, Key), then "The workflow in words"
 // with Download workflow. key: the graph's key; steps: the plan's steps' entries in order; file: the
-// downloaded file's name, before "-workflow.json". Returns the graph's key ('' when none is drawn).
-function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow'}){
+// downloaded file's name, before "-workflow.json"; keep: the graph is drawn already, and stays as the
+// person left it. Returns the graph's key ('' when none is drawn).
+function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow', keep = false}){
   let drawn = '';
   if (w.graph && window.HaskapGraph) {
     const gbox = el('div', 'plan-graph'); gbox.dataset.part = 'plan-workflow-graph';
@@ -610,7 +635,7 @@ function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow'}){
     gbox.dataset.graph = key;
     // It fills its box inside the card (fill), never wider than the card, fitted (fit): Fit's
     // view once the card has its size, and again whenever that changes.
-    window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, poll: false, fill: true, fit: true});
+    window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, poll: false, fill: true, fit: true, keep});
     drawn = key;
   }
   const words = el('details', 'plan-wf-words'); words.append(el('summary', null, T('The workflow in words')), hostWorkflowWords(w.workflow));
@@ -631,8 +656,8 @@ function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow'}){
 // Nothing here asks for those again: changes are asked for in the conversation. An earlier version's
 // card is the same document, read only: nothing in it installs, connects, removes, chooses or starts.
 // loading: the line that says it is being read; null for a card that is filled already, which is
-// drawn again only when what it says changed.
-async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}){
+// drawn again only when what it says changed. pressed: the control whose press changed it, if any.
+async function hostPlanFill(v, node, loading, {say, scope = '', picture = false, pressed = null}){
   const cid = v.id, p = node.plan || null, seq = p ? ++p.seq : 0;
   const f = await api('/api/agents/c/' + encodeURIComponent(cid) + '/plan' + (p && p.earlier ? '?version=' + p.version : ''));
   // (Asked again meanwhile, or the card left the page: this answer is not drawn.)
@@ -647,7 +672,11 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
     p.says = says;
   }
   if (!loading && (!f || f.error)) return;
-  const draw = () => hostPlanDraw(v, f, node, loading, {say, scope, picture});
+  const draw = () => {
+    const back = loading ? null : hostPlanKept(node, pressed);
+    hostPlanDraw(v, f, node, loading, {say, scope, picture});
+    if (back) back();
+  };
   if (!p || !p.chat) { draw(); return; }
   // (Filled just after it came or was opened, its height follows.)
   const quiet = !(loading && loading.isConnected && (p.fresh || p.moving || p.opened)); p.fresh = false; p.opened = false;
@@ -674,7 +703,7 @@ function hostPlanPlaces(v, f, st, places, redraw){
   sel.onchange = async () => {
     sel.disabled = true;
     const r = await post('/api/agents/c/' + encodeURIComponent(v.id) + '/place', {version: f.task_version, step: st.n, machine: sel.value}).catch(e => reachError(e));
-    if (!r.error) { redraw(); return; }
+    if (!r.error) { redraw(sel); return; }
     sel.disabled = false; sel.value = st.machine || 'local';
     said.textContent = r.error;
   };
@@ -700,7 +729,8 @@ function hostPlanSpread(v, f, redraw){
   const sw = setSwitch(f.spread.on, T('Spread models'), async on => {
     const r = await post('/api/agents/c/' + encodeURIComponent(v.id) + '/spread', {version: f.task_version, on}).catch(e => reachError(e));
     if (r.error) { said.textContent = r.error; return false; }
-    redraw(); return true;
+    // (It waits, off, until the card says what it changed.)
+    await redraw(sw); return true;
   });
   sw.dataset.part = 'plan-spread-switch'; sw.setAttribute('aria-describedby', said.id);
   sw.disabled = hostPlanRunning(f);
@@ -829,7 +859,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     const places = !picture && st.places && st.places.length > 1 ? st.places : null;
     if (away || st.needs_words || asked || places) {
       const pl = el('div', 'plan-credit'); pl.dataset.part = 'plan-step-machine';
-      if (places) pl.append(hostPlanPlaces(v, f, st, places, () => hostPlanRefill(v, node, {say, scope, picture})));
+      if (places) pl.append(hostPlanPlaces(v, f, st, places, pressed => hostPlanRefill(v, node, {say, scope, picture, pressed})));
       else if (away || asked) pl.append(away ? T('Runs on {machine}', {machine: st.machine_label || st.machine}) : T('Runs on this computer'));
       if (asked) { const r = el('span', 'dim', ' · ' + asked); r.dataset.part = 'plan-step-asked'; r.title = (st.asked || []).map(a => '“' + a.text + '”').join('; '); pl.append(r); }
       if (st.needs_words) pl.append((pl.childNodes.length ? ' · ' : '') + ((st.needs || {}).why
@@ -880,13 +910,16 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const drawFlow = () => {
     shownFlow.textContent = '';
     // (A copy elsewhere shows one version at a time: its graph of another goes too.)
-    if (scope) for (const k of [...hostPlanGraphs.keys()]) if (k.startsWith(cid + '|' + scope + '|')) hostPlanGraphOff(k);
-    hostPlanGraphOff(place);
+    if (scope) for (const k of [...hostPlanGraphs.keys()]) if (k !== place && k.startsWith(cid + '|' + scope + '|')) hostPlanGraphOff(k);
     const w = flows.find(x => x.id === ch.workflow);
+    const mine = w ? 'plan-graph-' + (scope ? scope + '-' : '') + cid + '-v' + f.task_version + '-' + w.id : '';
+    // The same workflow's graph, on the card already, is brought up to date as it stands.
+    const keep = !!(w && w.graph && !picture) && hostPlanGraphs.get(place) === mine;
+    if (!keep) hostPlanGraphOff(place);
     if (!w || !w.workflow || picture) return;
     if (earlier && w.id === 'haskap') shownFlow.append(el('p', null, w.name));
     if (w.text && (flows.length > 1 || earlier && w.id === 'haskap')) shownFlow.append(el('p', 'dim', w.text));
-    const key = hostWorkflowGraphInto(shownFlow, w, {key: 'plan-graph-' + (scope ? scope + '-' : '') + cid + '-v' + f.task_version + '-' + w.id,
+    const key = hostWorkflowGraphInto(shownFlow, w, {key: mine, keep,
       steps: (f.steps || []).map(s => s.entry), file: earlier ? cid + '-version-' + f.task_version : cid});
     if (key) hostPlanGraphs.set(place, key);
   };
@@ -904,7 +937,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   // How it runs, in one line, from Haskap's questions; then the modifiers for this run.
   const setup = el('p', 'dim plan-setup', f.setup_line || ''); setup.dataset.part = 'plan-setup';
   node.append(setup);
-  if (f.spread && !earlier && !picture) node.append(hostPlanSpread(v, f, () => hostPlanRefill(v, node, {say, scope, picture})));
+  if (f.spread && !earlier && !picture) node.append(hostPlanSpread(v, f, pressed => hostPlanRefill(v, node, {say, scope, picture, pressed})));
   if ((f.chips || []).length) {
     const tags = el('div', 'plan-tags'); tags.dataset.part = 'plan-modifiers';
     tags.append(el('span', 'plan-tags-label', T('Modifiers for this run')));
@@ -1154,15 +1187,16 @@ function hostPlanLicenceLine(cid, r, refill, picture){
   return p;
 }
 
-// Draws card node of conversation v again from its start form (an entry it uses is installed now,
-// so what stops it from starting is read again).
-function hostPlanRefill(v, node, {say, scope = '', picture = false}){
-  if (!node.isConnected) return;
-  const head = node.querySelector('.plan-hd'), from = node.querySelector(':scope > .plan-from');
-  node.textContent = ''; if (head) node.append(head); if (from) node.append(from);
-  const loading = uiWorkingLine('div', T('Reading the plan…'), 'plan-loading'); loading.setAttribute('role', 'status');
-  node.append(loading);
-  node.filled = hostPlanFill(v, node, loading, {say, scope, picture}).catch(e => { loading.remove(); node.append(el('div', 'problem', T('Could not show the plan: {error}', {error: String(e.message || e)}))); });
+// Draws card node of conversation v again from its start form (an entry it uses is installed now, a
+// step moved, Spread models turned): what it shows stays until the new form is read, then changes in
+// place. pressed: the control whose press changed it, if any. Returns a promise: the card is drawn.
+function hostPlanRefill(v, node, {say, scope = '', picture = false, pressed = null}){
+  if (!node.isConnected) return Promise.resolve();
+  const p = node.plan;
+  // (Drawn even when the form says the same: the control pressed is waiting.)
+  if (p) p.says = '';
+  node.filled = hostPlanFill(p && p.chat ? p.v : v, node, null, {say, scope, picture, pressed}).catch(() => { /* what it shows stays */ });
+  return node.filled;
 }
 
 // One run started from the plan, compact: "Started <run>: <workflow> (version N) · on <model> ·
