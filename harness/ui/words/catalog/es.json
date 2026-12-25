@@ -3725,7 +3725,7 @@
  "Saves the diagram as a file you can open in the editor and change.": "Guarda el diagrama como un archivo que puedes abrir en el editor y cambiar.",
  "Picture to share": "Imagen para compartir",
  "PNG and SVG": "PNG y SVG",
- "Exports the picture with your domain, Wi-Fi names and public addresses replaced.": "Exporta la imagen con tu dominio, los nombres de tus wifi y las direcciones públicas sustituidos.",
+ "Exports the picture in the colours of your Haskap theme, with your domain, Wi-Fi names and public addresses replaced.": "Exporta la imagen con los colores de tu tema de Haskap y con tu dominio, los nombres de tus wifi y las direcciones públicas sustituidos.",
  "Device list": "Lista de dispositivos",
  "Exports every device with its address and network.": "Exporta cada dispositivo con su dirección y su red.",
  "Until the network is all there": "Hasta que esté toda la red",

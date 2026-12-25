@@ -3725,7 +3725,7 @@
  "Saves the diagram as a file you can open in the editor and change.": "Şemayı, düzenleyicide açıp değiştirebileceğiniz bir dosya olarak kaydeder.",
  "Picture to share": "Paylaşılacak resim",
  "PNG and SVG": "PNG ve SVG",
- "Exports the picture with your domain, Wi-Fi names and public addresses replaced.": "Resmi, alan adınız, Wi-Fi adlarınız ve genel adresler değiştirilmiş olarak dışa aktarır.",
+ "Exports the picture in the colours of your Haskap theme, with your domain, Wi-Fi names and public addresses replaced.": "Resmi Haskap temanızın renkleriyle; alan adınız, Wi-Fi adlarınız ve genel adresler değiştirilmiş olarak dışa aktarır.",
  "Device list": "Cihaz listesi",
  "Exports every device with its address and network.": "Her cihazı adresi ve ağıyla dışa aktarır.",
  "Until the network is all there": "Ağın tamamı çizilene kadar",

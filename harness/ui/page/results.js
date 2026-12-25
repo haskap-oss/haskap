@@ -48,6 +48,30 @@ async function resultGet(runId, x){
   return r;
 }
 
+// Returns: svg, a drawing made for Haskap's theme (its data-haskap-theme: the light or dark of the theme
+// it was made in, its colors rules on six --haskap-<color>), in the theme in use now; null for any other.
+function themedSvg(svg){
+  if (!/<svg [^>]*data-haskap-theme="/.test(svg.slice(0, 2000)) || !window.HaskapAppearance) return null;
+  const {mode, ...colors} = window.HaskapAppearance.inUse();
+  const css = ':root{' + Object.entries(colors).map(([k, v]) => '--haskap-' + k + ':' + v).join(';') + '}';
+  return svg.replace(/data-haskap-theme="[a-z]*"/, 'data-haskap-theme="' + mode + '"').replace(/<\/svg>\s*$/, '<style>' + css + '</style></svg>');
+}
+
+// Shows picture blob in img. One made for Haskap's theme is in the theme in use, and drawn again when that changes.
+async function resultPicture(img, blob){
+  const svg = blob.type.startsWith('image/svg') ? await blob.text() : '', themed = svg && themedSvg(svg);
+  let url = '';
+  const show = b => { URL.revokeObjectURL(url); url = URL.createObjectURL(b); img.onload = img.onerror = () => URL.revokeObjectURL(url); img.src = url; };
+  if (!themed) { show(blob); return; }
+  show(new Blob([themed], {type: 'image/svg+xml'}));
+  let seen = false;
+  const again = () => {
+    if (img.isConnected) seen = true; else if (seen) { document.removeEventListener('haskap-theme', again); return; }
+    show(new Blob([themedSvg(svg)], {type: 'image/svg+xml'}));
+  };
+  document.addEventListener('haskap-theme', again);
+}
+
 // A Download button for result x of run runId (saved under its own file name).
 function resultDownload(runId, x, label){
   const b = el('button', 'ghost small', label || T('Download')); b.type = 'button'; b.dataset.part = 'result-download';
@@ -121,8 +145,8 @@ async function resultViewer(runId, x, body){
   try { r = await resultGet(runId, x); }
   catch (e) { if (e.message !== 'locked') body.append(el('p', 'res-problem', e.message)); return; }
   if (v === 'image' || v === 'audio' || v === 'video') {
-    const m = el(v === 'image' ? 'img' : v); m.src = URL.createObjectURL(await r.blob());
-    if (v === 'image') m.alt = x.name || T('Result'); else m.controls = true;
+    const m = el(v === 'image' ? 'img' : v), blob = await r.blob();
+    if (v === 'image') { m.alt = x.name || T('Result'); await resultPicture(m, blob); } else { m.src = URL.createObjectURL(blob); m.controls = true; }
     body.append(m, resultDownload(runId, x)); return;
   }
   const text = await r.text();

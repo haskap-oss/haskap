@@ -7,7 +7,9 @@
 //   theme tiles in Settings, Voice & look, and keeps the person's own themes.
 // Used by: Production page assembly, Settings (index.html drawLookSettings) and the theme
 //   pop-up (page/theme_wizard.js, through window.HaskapAppearance).
-// Local only: preferences affect presentation; no backend requests.
+// Local only: preferences affect presentation, and this module makes no request. When the colours
+//   in use change it says so ('haskap-theme' on document); index.html tellTheme tells the server
+//   those colours, for the pictures a run draws in the person's theme.
 (() => {
   'use strict';
   const KEY = 'haskap.appearance.v1';
@@ -149,7 +151,7 @@
     return out;
   }
   let prefs; try { const saved=JSON.parse(localStorage.getItem(KEY)||'null');prefs=validate(saved);if(saved?.version===1)try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){} } catch (_) { prefs=defaults(); }
-  let host=null, status=null, drag=null, editing=false, hold=null, visibilityMenu=null, menuOpener=null, lastScheme='';
+  let host=null, status=null, drag=null, editing=false, hold=null, visibilityMenu=null, menuOpener=null, lastScheme='', lastColors='';
   // Told when the list of themes changes or light and dark swap (the tiles are drawn again).
   const themeWatchers=new Set();
   function changedThemes(){for(const fn of [...themeWatchers])fn();try{document.dispatchEvent(new CustomEvent('haskap-appearance-themes'));}catch(_){}}
@@ -378,7 +380,10 @@
     reorder('welcome');reorder('run');
     // The tiles show each theme in the scheme in use: drawn again when light and dark swap.
     const scheme=mode();const swapped=lastScheme&&scheme!==lastScheme;lastScheme=scheme;if(swapped)changedThemes();
+    const colors=JSON.stringify(inUse());if(colors!==lastColors){lastColors=colors;try{document.dispatchEvent(new CustomEvent('haskap-theme'));}catch(_){}}
   }
+  // Returns: the colors in use now: {mode: light or dark, and each of COLORS}.
+  function inUse(){return {mode:mode(),...paletteOf(prefs.colors,mode())};}
   function grip(label){
     const button=make('button','as-region-drag');button.type='button';button.draggable=false;
     button.setAttribute('aria-label',T('Drag {name}',{name:label}));button.dataset.appearanceHandle='true';
@@ -699,7 +704,7 @@
   }
   window.HaskapAppearance={mount,apply,decorate,enter,exit,validate,defaults,getPreferences:()=>clone(prefs),setPreferences:raw=>{prefs=validate(raw);persist();},move,storageKey:KEY,
     themes,choose,current:()=>prefs.theme,label:labelOf_,resolve,currentLook,saveTheme,deleteTheme,duplicateTheme,newThemeId,cleanTheme,preview,tile,
-    lookCSS,paletteOf,contrast,onAccent,colorCSS,mode,builtinIds:()=>BUILTIN.map(t=>t.id),retired:()=>({...RETIRED}),
+    inUse,lookCSS,paletteOf,contrast,onAccent,colorCSS,mode,builtinIds:()=>BUILTIN.map(t=>t.id),retired:()=>({...RETIRED}),
     choices:()=>clone(CHOICES),fonts:()=>Object.keys(FONTS).map(id=>({id,label:FONT_LABELS[id],family:FONTS[id],style:FONT_STYLES[id]||'normal'})),backgroundNames:()=>({...BACKGROUND_NAMES}),backgroundName,
     corners:()=>clone(CORNERS),schemeCSS,cornerCSS,variantColors:(id,v)=>BUILTINS[id]?variantColors(BUILTINS[id],v):null,variant:()=>prefs.variant,readable,readableAccent};
   // The tiles follow the system's light or dark when the page follows it.

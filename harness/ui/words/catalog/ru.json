@@ -3725,7 +3725,7 @@
  "Saves the diagram as a file you can open in the editor and change.": "Сохраняет схему в файл, который можно открыть в редакторе и изменить.",
  "Picture to share": "Картинка для других",
  "PNG and SVG": "PNG и SVG",
- "Exports the picture with your domain, Wi-Fi names and public addresses replaced.": "Экспортирует картинку, заменив ваш домен, имена Wi-Fi и публичные адреса.",
+ "Exports the picture in the colours of your Haskap theme, with your domain, Wi-Fi names and public addresses replaced.": "Экспортирует картинку в цветах вашей темы Haskap, заменив ваш домен, имена Wi-Fi и публичные адреса.",
  "Device list": "Список устройств",
  "Exports every device with its address and network.": "Экспортирует каждое устройство с его адресом и сетью.",
  "Until the network is all there": "Пока не будет вся сеть",

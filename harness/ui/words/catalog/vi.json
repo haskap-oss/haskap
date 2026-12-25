@@ -3725,7 +3725,7 @@
  "Saves the diagram as a file you can open in the editor and change.": "Lưu sơ đồ thành tệp mà bạn có thể mở trong trình chỉnh sửa và thay đổi.",
  "Picture to share": "Hình để chia sẻ",
  "PNG and SVG": "PNG và SVG",
- "Exports the picture with your domain, Wi-Fi names and public addresses replaced.": "Xuất hình với tên miền, tên Wi-Fi và địa chỉ công khai của bạn đã được thay thế.",
+ "Exports the picture in the colours of your Haskap theme, with your domain, Wi-Fi names and public addresses replaced.": "Xuất hình theo màu giao diện Haskap của bạn, với tên miền, tên Wi-Fi và địa chỉ công khai của bạn đã được thay thế.",
  "Device list": "Danh sách thiết bị",
  "Exports every device with its address and network.": "Xuất từng thiết bị kèm địa chỉ và mạng của nó.",
  "Until the network is all there": "Cho đến khi đủ cả mạng",

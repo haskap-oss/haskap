@@ -3725,7 +3725,7 @@
  "Saves the diagram as a file you can open in the editor and change.": "डायग्राम को ऐसी फ़ाइल में सहेजता है जिसे आप एडिटर में खोलकर बदल सकते हैं।",
  "Picture to share": "साझा करने की तस्वीर",
  "PNG and SVG": "PNG और SVG",
- "Exports the picture with your domain, Wi-Fi names and public addresses replaced.": "आपका डोमेन, Wi-Fi के नाम और सार्वजनिक पते बदलकर तस्वीर एक्सपोर्ट करता है।",
+ "Exports the picture in the colours of your Haskap theme, with your domain, Wi-Fi names and public addresses replaced.": "तस्वीर को आपकी Haskap थीम के रंगों में, आपका डोमेन, Wi-Fi के नाम और सार्वजनिक पते बदलकर एक्सपोर्ट करता है।",
  "Device list": "डिवाइस की सूची",
  "Exports every device with its address and network.": "हर डिवाइस को उसके पते और नेटवर्क के साथ एक्सपोर्ट करता है।",
  "Until the network is all there": "जब तक पूरा नेटवर्क न आ जाए",

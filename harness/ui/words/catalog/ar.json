@@ -3725,7 +3725,7 @@
  "Saves the diagram as a file you can open in the editor and change.": "يحفظ المخطط في ملف يمكنك فتحه في المحرر وتعديله.",
  "Picture to share": "صورة للمشاركة",
  "PNG and SVG": "PNG و SVG",
- "Exports the picture with your domain, Wi-Fi names and public addresses replaced.": "يصدّر الصورة بعد استبدال نطاقك وأسماء شبكات Wi-Fi والعناوين العامة.",
+ "Exports the picture in the colours of your Haskap theme, with your domain, Wi-Fi names and public addresses replaced.": "يصدّر الصورة بألوان سمة Haskap لديك، بعد استبدال نطاقك وأسماء شبكات Wi-Fi والعناوين العامة.",
  "Device list": "قائمة الأجهزة",
  "Exports every device with its address and network.": "يصدّر كل جهاز مع عنوانه وشبكته.",
  "Until the network is all there": "حتى تكتمل الشبكة",

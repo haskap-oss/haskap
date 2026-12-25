@@ -2669,6 +2669,7 @@ class Handler(BaseHTTPRequestHandler):
             from harness import VERSION_LABEL
             from harness import desktop_host as desktop_wording
             from harness.catalog.enforcement import known_models, model_info
+            from harness.record import theme as theme_record
             from harness.runtime import desktop_host
 
             return self._json(200, {
@@ -2677,6 +2678,8 @@ class Handler(BaseHTTPRequestHandler):
                 "demo": self.state.demo,
                 # The catalogue's names, so a page never guesses one from an id.
                 "model_names": {m: model_info(m).get("name") or m for m in known_models()},
+                # The theme's colours a page told last (harness.record.theme), or None.
+                "theme": theme_record.current(),
                 # The execution computer, by name: a browser on another
                 # device must not read "this computer" as itself.
                 # Behind the desktop app's container the host name is the container's

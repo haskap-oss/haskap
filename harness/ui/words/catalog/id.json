@@ -3725,7 +3725,7 @@
  "Saves the diagram as a file you can open in the editor and change.": "Menyimpan diagram sebagai berkas yang bisa Anda buka di editor dan ubah.",
  "Picture to share": "Gambar untuk dibagikan",
  "PNG and SVG": "PNG dan SVG",
- "Exports the picture with your domain, Wi-Fi names and public addresses replaced.": "Mengekspor gambar dengan domain, nama Wi-Fi, dan alamat publik Anda diganti.",
+ "Exports the picture in the colours of your Haskap theme, with your domain, Wi-Fi names and public addresses replaced.": "Mengekspor gambar dalam warna tema Haskap Anda, dengan domain, nama Wi-Fi, dan alamat publik Anda diganti.",
  "Device list": "Daftar perangkat",
  "Exports every device with its address and network.": "Mengekspor setiap perangkat dengan alamat dan jaringannya.",
  "Until the network is all there": "Sampai seluruh jaringan tergambar",

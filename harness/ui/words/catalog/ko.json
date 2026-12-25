@@ -3725,7 +3725,7 @@
  "Saves the diagram as a file you can open in the editor and change.": "편집기에서 열어 바꿀 수 있는 파일로 다이어그램을 저장합니다.",
  "Picture to share": "공유용 이미지",
  "PNG and SVG": "PNG 및 SVG",
- "Exports the picture with your domain, Wi-Fi names and public addresses replaced.": "도메인, Wi-Fi 이름, 공인 주소를 바꿔서 이미지를 내보냅니다.",
+ "Exports the picture in the colours of your Haskap theme, with your domain, Wi-Fi names and public addresses replaced.": "Haskap 테마의 색으로, 도메인, Wi-Fi 이름, 공인 주소를 바꿔서 이미지를 내보냅니다.",
  "Device list": "기기 목록",
  "Exports every device with its address and network.": "모든 기기를 주소와 네트워크와 함께 내보냅니다.",
  "Until the network is all there": "네트워크가 모두 담길 때까지",

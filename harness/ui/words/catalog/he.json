@@ -3725,7 +3725,7 @@
  "Saves the diagram as a file you can open in the editor and change.": "שומר את התרשים כקובץ שאפשר לפתוח בעורך ולשנות.",
  "Picture to share": "תמונה לשיתוף",
  "PNG and SVG": "PNG ו-SVG",
- "Exports the picture with your domain, Wi-Fi names and public addresses replaced.": "מייצא את התמונה כשהדומיין, שמות ה-Wi-Fi והכתובות הציבוריות מוחלפים.",
+ "Exports the picture in the colours of your Haskap theme, with your domain, Wi-Fi names and public addresses replaced.": "מייצא את התמונה בצבעי ערכת הנושא שלך ב-Haskap, כשהדומיין, שמות ה-Wi-Fi והכתובות הציבוריות מוחלפים.",
  "Device list": "רשימת מכשירים",
  "Exports every device with its address and network.": "מייצא כל מכשיר עם הכתובת והרשת שלו.",
  "Until the network is all there": "עד שכל הרשת נמצאת",

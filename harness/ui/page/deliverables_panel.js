@@ -9,7 +9,7 @@
 //   run is over those that made nothing. A run that made nothing at all says so once, with where to see why.
 //   Each heading folds its deliverable; with many, the latest are open and they can be searched.
 // Used by: page/conversation_run.js (dlDraw, each time what the run made was read: page/entry_run.js
-//   erFilesRead). Things are drawn by page/results.js (resultViewer, resultFetch), opened by page/entry_run.js
+//   erFilesRead). Things are drawn by page/results.js (resultViewer, resultFetch, resultPicture), opened by page/entry_run.js
 //   (erOpen, erOpenSet, erOpenDiff); what is open is kept by page/workspace_panel.js (wsFolds).
 
 const DL_CSS = `
@@ -244,7 +244,7 @@ function dlPictures(id, d){
   shown.forEach((i, k) => {
     const b = el('button', 'dl-pic'), left = k === shown.length - 1 ? n - shown.length : 0; b.type = 'button'; b.dataset.part = 'run-file-open'; b.setAttribute('aria-label', left ? T('Show all {n}', {n}) : T('Open {name}', {name: i.name})); b.title = i.name;
     b.onclick = () => left ? erOpenSet(id, d) : erOpen(id, {name: i.name}, i.n); if (left) b.append(el('span', 'dl-left', '+' + left)); b.disabled = i.n == null;
-    if (i.n != null) dlWhenSeen(b, async () => { try { const m = el('img'); m.alt = ''; m.src = URL.createObjectURL(await (await resultFetch(id, i.n)).blob()); m.onload = () => URL.revokeObjectURL(m.src); b.prepend(m); } catch (e) { if (e.message !== 'locked') b.append(el('span', 'dim', i.name)); } });
+    if (i.n != null) dlWhenSeen(b, async () => { try { const m = el('img'); m.alt = ''; await resultPicture(m, await (await resultFetch(id, i.n)).blob()); b.prepend(m); } catch (e) { if (e.message !== 'locked') b.append(el('span', 'dim', i.name)); } });
     grid.append(b);
   });
   return grid;

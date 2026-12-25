@@ -2159,7 +2159,9 @@ class PackMcpAccount(_Strict):
 # the pack's installation inside the host's jail. In ``args`` and ``env``, "{install}",
 # "{source}" and "{adapter}" are the pack's installation, pinned source and adapter folder;
 # "{adapter_url}" that folder as a file: URL (what Node's --import takes on every platform: on
-# Windows it reads "C:\..." as a URL of scheme "c:").
+# Windows it reads "C:\..." as a URL of scheme "c:"). In ``env``, "{theme}" is the colours of the
+# theme the person uses in Haskap as JSON (harness.record.theme), "{}" when none was told: for a
+# server whose pictures are drawn in it.
 class PackMcp(_Strict):
     # The program, a path in the pack's installation ("venv/bin/python").
     command: str

@@ -3725,7 +3725,7 @@
  "Saves the diagram as a file you can open in the editor and change.": "将示意图保存为文件，你可以在编辑器中打开并修改。",
  "Picture to share": "用于分享的图片",
  "PNG and SVG": "PNG 和 SVG",
- "Exports the picture with your domain, Wi-Fi names and public addresses replaced.": "导出图片，并替换其中的域名、Wi-Fi 名称和公网地址。",
+ "Exports the picture in the colours of your Haskap theme, with your domain, Wi-Fi names and public addresses replaced.": "按您的 Haskap 主题颜色导出图片，并替换其中的域名、Wi-Fi 名称和公网地址。",
  "Device list": "设备列表",
  "Exports every device with its address and network.": "导出每台设备及其地址和网络。",
  "Until the network is all there": "直到网络完整",

@@ -25,6 +25,8 @@
 # Used by: harness.ui.entries_routes.post (after the owner's session and the same-site rule
 #   were checked); harness/ui/page/theme_wizard.js; tests/ui/test_theme_maker.py.
 #
+# POST /api/appearance/theme {mode, background, panel, ink, dim, border, accent}: the colours of the
+#   theme in use, told by the page when they change (harness.record.theme) -> 200 {"theme"}
 # POST /api/appearance/describe {description, shader?}
 #   200 {"theme": {name, colors: {light, dark}, style, text, background}, "model", "fixed": [...]}
 #       or, when only a background was asked for, {"background": {name, source}, "model"}
@@ -528,6 +530,13 @@ def fix(state, description, shader, error, *, reason: str = "", ms=0, post=None)
 def post(handler, path: str, body) -> bool:
     from harness.ui.words import tr
 
+    if path == "/api/appearance/theme":
+        from harness.record import theme
+
+        kept = theme.keep(body)
+        handler._json(*((200, {"theme": kept}) if kept else
+                        (400, {"error": tr("The request could not be read.")})))
+        return True
     if path not in ("/api/appearance/describe", "/api/appearance/describe/fix"):
         return False
     if not isinstance(body, dict):

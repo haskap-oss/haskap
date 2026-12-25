@@ -6969,12 +6969,24 @@ async function poll(){
       document.body.prepend(b); }
   } finally { polling = false; }
 }
+// Tells the server the colors of the theme in use, when it was told others: a picture a run draws is
+// then in the person's theme (harness.record.theme). A slider being dragged is told once it rests.
+let tellThemeSoon = 0;
+function tellTheme(){
+  clearTimeout(tellThemeSoon);
+  tellThemeSoon = setTimeout(async () => {
+    const t = metaLoaded && window.HaskapAppearance && window.HaskapAppearance.inUse(), had = meta.theme || {};
+    if (!t || Object.keys(t).every(k => t[k].toLowerCase() === had[k])) return;
+    try { const r = await post('/api/appearance/theme', t); if (r && r.theme) meta.theme = r.theme; } catch (e) { /* told at the next change or load */ }
+  }, 400);
+}
+document.addEventListener('haskap-theme', tellTheme);
 // Reads GET /api/meta (version, vocabularies, the chosen repository, demo mode) and repaints what
 // depends on it; a failure leaves the defaults.
 async function loadMeta(){
   try {
     meta = await api('/api/meta'); noteNativeMac(meta);
-    metaLoaded = true;
+    metaLoaded = true; tellTheme();
     if (meta.demo && !$('.demo-banner')) {
       document.body.classList.add('demo');
       document.body.prepend(el('div', 'demo-banner', meta.demo));

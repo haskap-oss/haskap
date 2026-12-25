@@ -11,7 +11,9 @@
 # MCP tools on as they are, with five more for what the editor keeps at its buttons: opening and
 # saving the project file, exporting the picture and the list of devices, and importing a list.
 # The project's own instructions for an AI (its CLAUDE.md: the interview and the file format), its
-# file schema, its examples and its manual are in the source. Its questions are asked with
+# file schema, its examples and its manual are in the source. The project draws in one dark theme;
+# its pictures are recoloured to the person's Haskap theme as they are exported (shim/theme.py).
+# Its questions are asked with
 # Haskap's ask_person. The logos it draws come from the dashboard-icons collection at the
 # addresses its editor uses (cdn.jsdelivr.net, then raw.githubusercontent.com); nothing else is
 # reached. The project keeps no account and sends no telemetry.
@@ -133,6 +135,8 @@ pack:
       command: venv/bin/python
       args: ["-I", "{adapter}/shim/serve.py", "{install}/homelab-diagram/HomelabDiagram.Server",
              "{install}/browser/chrome-headless-shell"]
+      # Its pictures are in the theme the person uses in Haskap (shim/theme.py).
+      env: {HASKAP_THEME: "{theme}"}
       tools: [get_overview, find, get_node, list_templates, get_problems, render, add_device,
               add_devices, add_node, update_node, connect, set_network, move_node, arrange,
               route_link, remove, apply_commands, undo_last, open_file, save_file, export_image,
@@ -236,7 +240,7 @@ graph:
       label: Deliver
       steps:
         - {id: project, kind: tool, label: Project file, note: network.homelab.json, does: Saves the diagram as a file you can open in the editor and change.}
-        - {id: picture, kind: tool, label: Picture to share, note: PNG and SVG, does: "Exports the picture with your domain, Wi-Fi names and public addresses replaced."}
+        - {id: picture, kind: tool, label: Picture to share, note: PNG and SVG, does: "Exports the picture in the colours of your Haskap theme, with your domain, Wi-Fi names and public addresses replaced."}
         - {id: devices, kind: tool, label: Device list, note: network.csv, does: Exports every device with its address and network.}
   loops:
     - {id: rounds, rows: [learn, draw, check], label: Until the network is all there}

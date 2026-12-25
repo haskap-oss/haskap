@@ -31,6 +31,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import sys
@@ -1613,12 +1614,12 @@ def _windows_arg(arg: str, root: str) -> str:
 
 # Returns: The MCP servers ``pack`` gives its host, by name, each as {"command", "args",
 #   "env", "tools", "code_tools"} with its folders filled in ("{install}", "{source}",
-#   "{adapter}", "{adapter_url}"); {} for a pack without any. "code_tools" holds what the host's pre-tool check
-#   sees: each code tool maps to the argument holding its code (Python), or to {"arg",
-#   "language"} for code in another language (GDScript), and a tool offered for some of its
-#   ops alone (its ops) to {"ops"} (with "arg" and "language" when it runs code too), as the
-#   shared pre-tool hook (adapters/_shared/injail/pretooluse_hook.py) and OpenCode's plugin
-#   read it. What of a
+#   "{adapter}", "{adapter_url}") and the person's theme ("{theme}"); {} for a pack without
+#   any. "code_tools" holds what the host's pre-tool check sees: each code tool maps to the
+#   argument holding its code (Python), or to {"arg", "language"} for code in another language
+#   (GDScript), and a tool offered for some of its ops alone (its ops) to {"ops"} (with "arg"
+#   and "language" when it runs code too), as the shared pre-tool hook
+#   (adapters/_shared/injail/pretooluse_hook.py) and OpenCode's plugin read it. What of a
 #   server needs one of the pack's accounts (its by_account) is in it only when the person
 #   connected that account: those tools added, those variables of its env left out. A server
 #   whose tool waits for the person (its asks) has the run's ask socket in its env and
@@ -1641,6 +1642,10 @@ def mcp_servers(pack: registry.Entry) -> dict[str, dict]:
     places = {"{install}": str(found), "{source}": str(pack.source_dir),
               "{adapter_url}": pack.adapter_dir.resolve().as_uri(),
               "{adapter}": str(pack.adapter_dir)}
+    if any("{theme}" in v for s in m.pack.mcp.values() for v in s.env.values()):
+        from harness.record import theme
+
+        places["{theme}"] = json.dumps(theme.current() or {})
 
     def fill(text: str) -> str:
         for token, value in places.items():

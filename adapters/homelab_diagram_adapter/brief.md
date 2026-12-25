@@ -26,6 +26,10 @@ What is different here:
 - **The network itself is out of reach**: you cannot scan it or sign in to a device from here.
   When a command's output would help, ask the person to run it (`docker ps`, `qm list`) and paste
   what it says.
+- **Colours:** `render` shows the editor's own dark theme. `export_image` gives the picture the
+  colours of the person's Haskap theme, light or dark, and keeps each network's hue. Leave the
+  project's Theme colours alone unless the person asks for colours of their own: then those are
+  what the picture has. Do not describe the picture by the colours `render` shows.
 - A logo is fetched by its name (`icons`); if it does not come, use a built-in `glyph-*` one.
 - Never put a password, a key or a token in the diagram.
 

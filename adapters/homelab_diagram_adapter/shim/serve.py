@@ -7,7 +7,9 @@
 #   for a person at its buttons, so this adds five tools that press them: open_file, save_file,
 #   export_image, export_list and import_device_list. The editor asks once whether an assistant
 #   may use the diagram in its tab; that tab is the run's own, opened empty for the agent the
-#   person started, so it is answered with its Allow button.
+#   person started, so it is answered with its Allow button. The editor draws in one dark theme:
+#   a picture is exported by it as SVG and given the colours of the person's Haskap theme
+#   (HASKAP_THEME, shim/theme.py), and its own code makes the PNG from that.
 # Used by: adapters/homelab_diagram_adapter/manifest.yaml (pack.mcp.homelab-diagram), started by
 #   the host agent from its MCP settings; tests/entries/test_homelab_diagram_pack.py. Run with
 #   the pack's own environment's Python and -I (websockets, for Chrome's DevTools Protocol).
@@ -35,6 +37,11 @@ from pathlib import Path
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
+# (-I leaves this file's folder off the path.)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import theme
+
 START_TIMEOUT = 90.0
 WAIT = 30.0
 # Run in the page before the editor's own code: Chrome's save dialog is taken away, so the
@@ -54,6 +61,34 @@ new MutationObserver(() => {
   if (d && d.querySelector('#confirm-title')?.textContent === 'Allow an AI assistant?')
     d.querySelector('.btn.primary').click();
 }).observe(document, {childList: true, subtree: true});
+"""
+
+
+# Which of these logos (data: addresses) are drawn all in white or all in black, on nothing: they
+# cannot be seen on a page of the same shade. One that fills its square, or has both, can.
+SHADES = """
+async (logos) => Promise.all(logos.map(async src => {
+  const img = new Image(); img.src = src;
+  try { await img.decode(); } catch { return ''; }
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0, 64, 64);
+  const d = g.getImageData(0, 0, 64, 64).data;
+  let drawn = 0, light = 0, dark = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 128) continue;
+    const y = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+    drawn++; if (y > 0.72) light++; else if (y < 0.16) dark++;
+  }
+  if (!drawn || drawn > 0.9 * 64 * 64) return '';
+  return light > 0.6 * drawn && !dark ? 'light' : dark > 0.6 * drawn && !light ? 'dark' : '';
+}))
+"""
+# Makes the PNG of a drawing with the editor's own code, which then downloads it.
+PNG = """
+async (svg, scale) => {
+  const [, w, h] = svg.match(/<svg [^>]*?viewBox="0 0 ([0-9.]+) ([0-9.]+)"/);
+  await (await import('/js/editor.js')).savePng(svg, +w, +h, scale, 'network.png');
+}
 """
 
 
@@ -78,8 +113,14 @@ TOOLS = [
                     "(nothing redacted). The person can open it in the editor.",
      "inputSchema": _schema(["path"], path=_PATH)},
     {"name": "export_image", "title": "Export an image",
-     "description": "Exports the whole diagram as a PNG or SVG file, by the path's ending.",
+     "description": "Exports the whole diagram as a PNG or SVG file, by the path's ending, in "
+                    "the colours of the person's Haskap theme (light or dark). Colours the "
+                    "person chose in the editor stay.",
      "inputSchema": _schema(["path"], path=_PATH, redacted=_REDACTED,
+                            colours={"type": "string", "enum": ["haskap", "editor"],
+                                     "default": "haskap",
+                                     "description": "editor: the editor's own dark colours, as "
+                                                    "render shows them."},
                             scale={"type": "number", "enum": [1, 1.6, 2], "default": 1.6,
                                    "description": "A PNG's resolution."})},
     {"name": "export_list", "title": "Export the device list",
@@ -212,10 +253,11 @@ class Tab:
             raise ToolError(m["error"].get("message") or method)
         return m["result"]
 
-    # Returns: The value of ``script`` run in the page, as a click by the person would run it.
+    # Returns: The value of ``script`` run in the page, as a click by the person would run it;
+    #   what it promises, when it is a promise.
     def js(self, script: str):
         r = self.call("Runtime.evaluate", expression=script, userGesture=True,
-                      returnByValue=True)
+                      returnByValue=True, awaitPromise=True)
         if "exceptionDetails" in r:
             raise ToolError(f"the editor's page refused: {r['exceptionDetails'].get('text')}")
         return r["result"].get("value")
@@ -344,16 +386,31 @@ class Files:
         self.tab.keep(path)
         self.tab.press("[role=dialog] [data-close]")
 
-    def export_image(self, path: str, redacted: bool = True, scale: float = 1.6) -> str:
+    def export_image(self, path: str, redacted: bool = True, scale: float = 1.6,
+                     colours: str = "haskap") -> str:
         t, p = self.tab, self._to(path, ".png", ".svg")
-        kind = p.suffix[1:].upper()
+        if scale not in (1, 1.6, 2) or colours not in ("haskap", "editor"):
+            raise ToolError("scale is 1, 1.6 or 2, and colours is haskap or editor")
         t.press(".view-switch button", "Diagram")
         t.press(".toolbar > .btn.primary", "Export image")
-        t.press("[role=dialog] .segmented button", kind)
-        if kind == "PNG":
-            t.press("[role=dialog] .segmented button", f"{scale:g}×")
+        t.press("[role=dialog] .segmented button", "SVG")
         self._redact(redacted)
-        self._export(f"Export {kind}", p)
+        drawing = t.downloads / "drawing.svg"
+        self._export("Export SVG", drawing)
+        svg = drawing.read_text(encoding="utf-8")
+        drawing.unlink()
+        if colours == "haskap":
+            found = theme.logos(svg)
+            shades = t.js(f"({SHADES})({json.dumps(found)})")
+            svg = theme.apply(svg, theme.read(os.environ.get("HASKAP_THEME", "")),
+                              {src: s for src, s in zip(found, shades) if s})
+        if p.suffix.lower() == ".svg":
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(svg, encoding="utf-8")
+        else:
+            t.forget()
+            t.js(f"({PNG})({json.dumps(svg)}, {scale})")
+            t.keep(p)
         return f"Exported {p}{'' if redacted else ', nothing redacted'}."
 
     def export_list(self, path: str, redacted: bool = True) -> str:

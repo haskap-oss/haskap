@@ -4,7 +4,8 @@
 #   questions and what is delivered; its wrapper (shim/serve.py) adding its file tools to the
 #   project's own list and saying why when the editor cannot start, on a stand-in; and, where it
 #   is installed, the real jail drawing a network through the project's own tools: opened, saved,
-#   exported redacted and not, a list imported, and only the logos' addresses reached.
+#   exported redacted and not, in the person's theme and in the editor's own, a list imported,
+#   and only the logos' addresses reached.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed check runs where the pack is
 #   installed (`harness entries install homelab-diagram`) and a sandbox can start.
 
@@ -14,6 +15,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -134,6 +136,23 @@ print(p.wait(30))
 '''
 
 
+# The colours the page told Haskap (harness.record.theme).
+THEME = {"mode": "light", "background": "#fdf6e3", "panel": "#fffaf0", "ink": "#33302a",
+         "dim": "#6b6455", "border": "#ded5bd", "accent": "#7a4a1d"}
+
+
+# Returns: The first pixel (its red, green and blue) of the PNG at ``path``, 8 bits a channel.
+#   A first row's first pixel is itself under every PNG filter.
+def _corner(path: Path) -> bytes:
+    data, at, packed = path.read_bytes(), 8, b""
+    while at < len(data):
+        size = int.from_bytes(data[at:at + 4], "big")
+        if data[at + 4:at + 8] == b"IDAT":
+            packed += data[at + 8:at + 8 + size]
+        at += size + 12
+    return zlib.decompress(packed)[1:4]
+
+
 # The real broker, jail and allow-list: the project's server and editor started by the wrapper,
 # a diagram made and changed with the project's tools, and its files written by the editor.
 @pytest.mark.skipif(not _host(), reason="homelab-diagram, a host for it or bubblewrap is not "
@@ -141,6 +160,7 @@ print(p.wait(30))
 def test_the_jail_draws_saves_and_exports_a_network(tmp_path, monkeypatch):
     from harness.entries import run as entry_run
     from harness.entries import way_out
+    from harness.record import theme
     from harness.runtime.run_env import subprocess_env
 
     run, ptmp = tmp_path / "run", Path(tempfile.mkdtemp(prefix="hxh-", dir="/tmp"))
@@ -164,6 +184,7 @@ def test_the_jail_draws_saves_and_exports_a_network(tmp_path, monkeypatch):
         ("export_image", {"path": "out/network.png"}),
         ("export_image", {"path": "out/network.svg"}),
         ("export_image", {"path": "out/private.svg", "redacted": False}),
+        ("export_image", {"path": "out/editor.svg", "colours": "editor"}),
         ("export_list", {"path": "out/network.csv"}),
         ("save_file", {"path": "out/network.txt"}),
     ]
@@ -172,6 +193,7 @@ def test_the_jail_draws_saves_and_exports_a_network(tmp_path, monkeypatch):
     # (Nothing of the test leaves this computer: every address is one nobody listens on.)
     monkeypatch.setattr(way_out, "HostsGate", lambda *a, **kw: real_gate(
         *a, **kw, resolve=lambda host, port: ("127.0.0.1", 9)))
+    theme.keep(THEME)
     [server] = packs.mcp_servers(_pack()).values()
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
     try:
@@ -194,7 +216,7 @@ def test_the_jail_draws_saves_and_exports_a_network(tmp_path, monkeypatch):
     tools, *answers, ended = [json.loads(x) for x in proc.stdout.splitlines()]
     assert sorted(tools) == sorted(server["tools"]) and ended == 0
     # Only opening over unsaved work, and a name the project file cannot have, are refused.
-    assert [bad for _n, bad, _t in answers] == [i in (1, 11) for i in range(len(calls))], answers
+    assert [bad for _n, bad, _t in answers] == [i in (1, 12) for i in range(len(calls))], answers
     assert "discard: true" in answers[1][2] and "hall-printer" in answers[4][2]
     out = ws / "out"
     names = {n.get("name") for n in json.loads((out / "network.homelab.json").read_text(
@@ -205,6 +227,14 @@ def test_the_jail_draws_saves_and_exports_a_network(tmp_path, monkeypatch):
     shown, private = ((out / f).read_text(encoding="utf-8") for f in ("network.svg",
                                                                       "private.svg"))
     assert "example.org" in private and "example.org" not in shown and "redacted" in shown
+    # Both are in the person's theme, and the editor's own colours are there when asked for.
+    editor = (out / "editor.svg").read_text(encoding="utf-8")
+    for svg in (shown, private):
+        assert 'data-haskap-theme="light"' in svg and f'fill="{THEME["background"]}"' in svg
+    assert 'fill="#0b0f15"' in editor and "haskap" not in editor
+    # (Within a little: the grid's first dot touches the corner.)
+    assert all(abs(got - want) < 4 for got, want in zip(
+        _corner(out / "network.png"), bytes.fromhex(THEME["background"][1:])))
     assert "nas02" in (out / "network.csv").read_text(encoding="utf-8")
     # It asked for the logo where the editor looks for it, and for nothing else.
     asked = {r["target"] for r in way_out.rows(run)}
