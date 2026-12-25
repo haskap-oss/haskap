@@ -22,6 +22,8 @@ function fixture(rows=accounts){
   set innerHTML(_){throw Error('Native conversation must render text, never untrusted HTML.');}
  }
  const context=vm.createContext({window:{},console,document,renderSeq:1,
+  // (index.html's loading animation, as its words here.)
+  uiSay:(node,words)=>{node.textContent=String(words||'');},uiAreaLoader:()=>new Element('div','ui-logo-loader','Loading'),
   el:(tag,cls,text)=>new Element(tag,cls,text),open:(...parts)=>opens.push(parts),requestId:()=>`request-${++sequence}`,
   bubble:message=>{bubbles.push({...message});return new Element('div','bubble',message.text);},
   setTimeout:callback=>{timers.push(callback);return timers.length;},
