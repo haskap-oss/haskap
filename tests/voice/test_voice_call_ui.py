@@ -41,13 +41,14 @@ class Engine:
         self.talking = threading.Event()
         self.segments: queue.Queue = queue.Queue()
         self.said: list[str] = []
+        self.seconds = 1.6                        # how long each sentence sounds
 
     def say(self, text, v, cancel):
         for shown, _ in speakable.prepare(text):
             if cancel.is_set():
                 return
             self.said.append(v.id)
-            yield shown, 16000, _tone(1.6)
+            yield shown, 16000, _tone(self.seconds)
 
     def hear(self, pcm):
         try:
@@ -153,6 +154,16 @@ def _shot(page, name: str) -> None:
         page.shot(SHOTS / f"call-{name}.png")
 
 
+# The id of the Start button of the stage's plan card, and what in that card (its graph apart) has an
+# id that is on the page twice, or is described by an element that is not there.
+OWN_IDS = """
+  const card = document.querySelector('.vc-shown [data-part=plan-card]'), wrong = [];
+  for (const e of card.querySelectorAll('[id]')) if (document.querySelectorAll('[id="' + CSS.escape(e.id) + '"]').length > 1) wrong.push(e.id);
+  for (const k of ['aria-labelledby', 'aria-describedby']) for (const e of [card, ...card.querySelectorAll('[' + k + ']')])
+    for (const id of (e.getAttribute(k) || '').split(' ').filter(Boolean)) if (!document.getElementById(id)) wrong.push(k + ' ' + id);
+  return [card.querySelector('[data-part=plan-start]').id, wrong];"""
+
+
 # Every token the call reads, as the page's theme sets it, against what the call draws.
 THEMED = """
   const probe = document.createElement('div'); document.body.append(probe);
@@ -216,6 +227,8 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path, acting_on):
         _shot(page, "gallery")
 
         # The person speaks: Haskap answers aloud, shares the plan (Sharing) as it does.
+        # (Long sentences: it is still speaking when the person talks over it, also on a busy computer.)
+        eng.seconds = 12.0
         eng.segments.put(b"Tell me the plan.")
         _until(page, "!!document.querySelector('.vc-share[data-kind=plan]')", 30000)
         _until(page, "!!document.querySelector('.vc-tile.speaking[data-member=haskap] .vc-bars')", 30000)
@@ -226,9 +239,13 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path, acting_on):
         # (its copy's ids its own: the chat's card keeps #plan-start).
         _until(page, "!!document.querySelector('.vc-shown [data-part=plan-card] [data-part=plan-start]')", 20000)
         assert page.js("return document.querySelector('.vc-shown').inert") is False
-        _until(page, "document.querySelector('.vc-shown [data-part=plan-start]').id !== 'plan-start'"
-                     " || !document.querySelector('[data-part=np-messages] #plan-start')", 10000)
-        assert page.js("return document.querySelectorAll('[id=plan-start]').length") <= 1
+        assert page.js(OWN_IDS) == ["plan-start-stage", []]
+        # Also after it is drawn again (as a press on it does).
+        page.js("document.querySelector('.vc-shown [data-part=plan-start]').dataset.was = '1';"
+                " await hostPlanRefill(view, document.querySelector('.vc-shown [data-part=plan-card]'),"
+                " {say: () => {}, scope: 'stage'}); return 1")
+        assert page.js("return !document.querySelector('.vc-shown [data-part=plan-start]').dataset.was")
+        assert page.js(OWN_IDS) == ["plan-start-stage", []]
         assert page.js("return !!document.querySelector('.vc-strip .vc-tile')")
         _shot(page, "sharing")
         # Talking over Haskap: it stops at once, and the pill says why.
@@ -237,6 +254,7 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path, acting_on):
                      ".textContent)", 10000)
         _until(page, "!document.querySelector('.vc-tile.speaking[data-member=haskap]')", 3000)
         eng.talking.clear()
+        eng.seconds = 1.6
         assert page.js("return document.querySelector('[data-part=vc-pill] span').textContent") == \
             "You started talking, so Haskap stopped"
         assert len(eng.said) < 4                  # the rest of its reply was not made

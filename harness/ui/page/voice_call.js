@@ -1623,14 +1623,19 @@
       const r = await send({op: 'typed', c: this.cid, text});
       if (r && r.error) this.say(r.error, 6000); else this.say(T('Asked Haskap: {text}', {text}), 4000);
     }
-    // After its card was drawn in node: an id another element of the page has, and a radio
-    // group's name, are made the stage copy's own (the chat's card keeps its own).
-    ownIds(node) {
-      for (const e of node.querySelectorAll('[id]')) {
-        const others = [...document.querySelectorAll('[id="' + window.CSS.escape(e.id) + '"]')].filter(x => !node.contains(x));
-        if (others.length) e.id = e.id + '-stage';
-      }
-      for (const r of node.querySelectorAll('input[type=radio][name]')) if (!r.name.endsWith('-stage')) r.name += '-stage';
+    // Gives the stage's copy of a card ids and radio groups of its own (the chat's card keeps its
+    // own), now and each time something is drawn in it: whichever of the two is drawn first or
+    // again, no id is on the page twice. (Its graph's ids are the graph's own already.)
+    ownIds(card) {
+      const own = v => (v.endsWith('-stage') ? v : v + '-stage');
+      const name = () => {
+        for (const e of card.querySelectorAll('[id]')) if (!e.closest('[data-part=plan-workflow-graph]')) e.id = own(e.id);
+        for (const r of card.querySelectorAll('input[type=radio][name]')) r.name = own(r.name);
+        for (const k of ['aria-labelledby', 'aria-describedby'])
+          for (const e of [card, ...card.querySelectorAll('[' + k + ']')])
+            if (e.hasAttribute(k) && !e.closest('[data-part=plan-workflow-graph]')) e.setAttribute(k, e.getAttribute(k).split(/\s+/).filter(Boolean).map(own).join(' '));
+      };
+      name(); new MutationObserver(name).observe(card, {childList: true, subtree: true});
     }
     // Draws item st into node with the chat's own renderers (the Proposed plan card with its graph
     // and alternatives, page/plan.js, its graph its own: scope "stage"; a run as its chat line and
@@ -1646,7 +1651,7 @@
       const out = [];
       if ((st.kind === 'plan' || st.kind === 'options') && conv && conv.task && typeof hostPlanCard === 'function') {
         const card = hostPlanCard(conv, {say: t => this.sayToHaskap(t), scope: 'stage'}); card.removeAttribute('id'); out.push(card);
-        card.filled = Promise.resolve(card.filled).then(() => this.ownIds(card));
+        this.ownIds(card);
         if (st.kind === 'options') setTimeout(() => { const alt = node.querySelector('[data-part=plan-alternative]'); if (alt) alt.scrollIntoView({block: 'center'}); }, 1200);
       } else if (st.kind === 'run') {
         const r = ((conv && conv.runs) || []).find(x => x.run_id === st.run_id);
