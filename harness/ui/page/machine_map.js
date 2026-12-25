@@ -11,11 +11,12 @@
 //   is harness/ui/machine_map_frame/frame.js.
 
 const MACHINE_MAP_CSS = `
-.modal.set-pop.mmap-pop .sheet{width:fit-content;max-width:100%;max-height:100%}
+/* (One size, whatever it shows: the view moves in it, the window never does.) */
+.modal.set-pop.mmap-pop .sheet{width:min(1400px,100%);height:min(920px,100%);max-height:100%}
 .modal.set-pop.mmap-pop .set-pop-head{padding-block-end:14px;border-bottom:1px solid var(--line)}
-.modal.set-pop.mmap-pop .sheet>.body{padding:0} .modal.set-pop.mmap-pop .sheet>.body:has(>.mmap[data-drawn="1"]){overflow:hidden}
-.mmap{position:relative;background:var(--bg);overflow:hidden}
-.mmap[data-drawn="0"]{width:560px;max-width:100%;flex:none;background:none}
+.modal.set-pop.mmap-pop .sheet>.body{padding:0;flex:1;min-height:0;overflow:hidden}
+.mmap{position:relative;flex:1;min-height:0;background:var(--bg);overflow:hidden}
+.mmap[data-drawn="0"]{overflow:auto;background:none}
 .mmap iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0}
 .mmap iframe[data-ready="1"]{opacity:1}
 .mmap-zoom{display:flex;flex:none;border:1px solid var(--line);border-radius:min(9px,var(--r-cap));overflow:hidden} .mmap-zoom[hidden]{display:none}
@@ -24,7 +25,7 @@ const MACHINE_MAP_CSS = `
 .mmap-zoom button:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
 .mmap-say{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0;padding:14px 22px;font-size:13px;color:var(--dim)}
 .mmap-say:empty{display:none}
-.mmap[data-drawn="1"] .mmap-say{position:absolute;inset:0;justify-content:center}
+.mmap[data-drawn="1"] .mmap-say{position:absolute;inset:0;justify-content:center;pointer-events:none}
 .mmap-list{list-style:none;margin:0;padding:2px 22px 10px}
 .mmap-list>li{padding:12px 0;border-top:1px solid var(--line-soft)} .mmap-list>li:first-child{border-top:0}
 .mmap-list .mmap-list{padding-inline-end:0} .mmap-list .mmap-list>li{padding:8px 0;border-top:0}
@@ -38,9 +39,8 @@ const MACHINE_MAP_CSS = `
 `;
 (() => { const s = document.createElement('style'); s.id = 'machine-map-css'; s.textContent = MACHINE_MAP_CSS; document.head.append(s); })();
 
-// How often the map is read again while it is open; how long the editor may take to start; and how large the pop-up is until the
-// drawing says what it takes.
-const MACHINE_MAP_EVERY = 5000, MACHINE_MAP_STARTS = 25000, MACHINE_MAP_FIRST = [720, 400];
+// How often the map is read again while it is open; how long the editor may take to start.
+const MACHINE_MAP_EVERY = 5000, MACHINE_MAP_STARTS = 25000;
 const MACHINE_STANDING = {on: ['ok', T('Answers')], off: ['warn', T('Not answering')], asleep: ['', T('Starts when needed')], unchecked: ['', T('Not checked yet')]};
 
 // Returns: machine m of the list: its name, how it stands, its room and the steps at work; this PC's Linux VM (vms) inside it.
@@ -98,21 +98,17 @@ function openMachineMap(at = ''){
     const b = el('button', null, sign); b.type = 'button'; b.setAttribute('aria-label', name); b.onclick = () => frame && frame.send({zoom: n}); zoom.append(b); }
   s.x.before(zoom); box.append(say, list); s.body.append(box); s.x.focus();
   const small = matchMedia('(max-width:700px)');
-  let frame = null, sent = null, data = null, drawing = null, listed = '', broken = '', old = false, timer = 0, starts = 0, takes = [0, 0];
-  // Returns: the most the drawing may have in this window: [width, height].
-  const room = () => {
-    const c = getComputedStyle(s.wrap), sh = s.wrap.querySelector('.sheet'), pad = (...sides) => sides.reduce((n, x) => n + parseFloat(c['padding' + x]), 0);
-    return [s.wrap.clientWidth - pad('Left', 'Right') - (sh.offsetWidth - sh.clientWidth), s.wrap.clientHeight - pad('Top', 'Bottom') - (sh.offsetHeight - box.offsetHeight)];
-  };
-  // Gives the drawing what it takes of the room; once drawn it does not become smaller while the map is open.
-  const fit = size => {
-    const most = room(); takes = takes.map((n, i) => Math.min(most[i], Math.max(n, size[i])));
-    [box.style.width, box.style.height] = takes.map(n => n + 'px');
-  };
+  let frame = null, sent = null, data = null, drawing = null, listed = '', broken = '', old = false, timer = 0, starts = 0;
+  // Returns: the room the drawing has, which is the window's: [width, height].
+  const room = () => [box.clientWidth, box.clientHeight];
   // Lays the machines out again for a window of another size.
-  const resized = () => { if (frame) { frame.send({room: room()}); fit([0, 0]); } };
+  const resized = () => { if (frame) frame.send({room: room()}); };
+  // Shows Haskap's loading animation in the middle of the window (words: what it waits for, when that says more than "Loading").
+  const wait = words => { if (say.dataset.wait !== (words || '1')) { say.dataset.wait = words || '1'; say.replaceChildren(uiLogoLoader(words)); } };
+  // Says ``what`` in its place (nothing: it is all there).
+  const tell = (...what) => { delete say.dataset.wait; say.replaceChildren(...what); };
   // Takes the drawing away: the list is the map then.
-  const undraw = () => { if (frame) frame.end(); frame = null; sent = null; takes = [0, 0]; box.style.width = box.style.height = ''; clearTimeout(starts); };
+  const undraw = () => { if (frame) frame.end(); frame = null; sent = null; clearTimeout(starts); };
   // Puts the machines on the list; the focus stays on the step it was on.
   const fillList = () => {
     const now = JSON.stringify(data.machines); if (now === listed) return;
@@ -134,8 +130,7 @@ function openMachineMap(at = ''){
   // Opens the drawing's frame.
   const open = () => {
     frame = machineMapFrame(drawing.project, m => {
-      if (m.size) { if (!frame.dataset.ready) takes = [0, 0]; fit(m.size); }
-      if (m.shown != null) { clearTimeout(starts); frame.dataset.ready = '1'; frame.dataset.steps = m.shown; say.textContent = ''; }
+      if (m.shown != null) { clearTimeout(starts); frame.dataset.ready = '1'; frame.dataset.steps = m.shown; tell(); }
       if (m.run && drawing.links.some(l => l.run_id === m.run)) go(m.run);
       if (m.machine) details(m.machine);
       if (m.key === 'Escape') s.close();
@@ -144,25 +139,27 @@ function openMachineMap(at = ''){
       if (m.old) { old = true; broken = T('This browser is too old to draw the map.'); redraw(); }
     });
     frame.setAttribute('aria-hidden', 'true'); frame.tabIndex = -1; frame.dataset.part = 'machine-map-frame';
-    say.textContent = T('Opening the map…'); box.append(frame); fit(MACHINE_MAP_FIRST); frame.send({room: room()});
+    wait(); box.append(frame); frame.send({room: room()});
     starts = setTimeout(() => { broken = T('The map could not be drawn here.'); redraw(); }, MACHINE_MAP_STARTS);
   };
   // Shows what was read: the drawing where it can be, else the list with why.
   const redraw = () => {
     if (!data || !box.isConnected) return;
     const drawn = data.app.state === 'ready' && !small.matches && !broken;
-    box.dataset.drawn = drawn ? '1' : '0'; zoom.hidden = !drawn; fillList();
+    const coming = !drawn && !small.matches && !broken && data.app.state !== 'failed';
+    box.dataset.drawn = drawn || coming ? '1' : '0'; zoom.hidden = !drawn; fillList();
     if (drawn) {
       if (!frame) open();
       if (sent !== drawing) { sent = drawing; frame.send({show: {...drawing, at}}); }
       return;
     }
-    undraw(); say.replaceChildren();
+    undraw();
+    if (coming) { wait(T('Getting the map ({pct}%)…', {pct: Math.round(100 * data.app.done / (data.app.total || 1))})); return; }
+    tell();
     if (small.matches) return;
     const again = setLink(T('Retry')); again.dataset.part = 'machine-map-retry';
-    if (broken) { again.onclick = () => { broken = ''; redraw(); }; say.append(broken, ...(old ? [] : [again])); }
-    else if (data.app.state === 'failed') { again.onclick = install; say.append(T('The map could not be downloaded. {why}', {why: data.app.error}), again); }
-    else say.append(T('Getting the map ({pct}%)…', {pct: Math.round(100 * data.app.done / (data.app.total || 1))}));
+    if (broken) { again.onclick = () => { broken = ''; redraw(); }; tell(broken, ...(old ? [] : [again])); }
+    else { again.onclick = install; tell(T('The map could not be downloaded. {why}', {why: data.app.error}), again); }
   };
   // Starts getting the program that draws the map.
   const install = async () => { const r = await post('/api/machines/map/install', {}).catch(() => null); if (r && r.app) { data.app = r.app; redraw(); } next(1000); };
@@ -181,6 +178,6 @@ function openMachineMap(at = ''){
   // Reads it again in ms, once the page is looked at.
   const next = ms => { clearTimeout(timer); timer = setTimeout(() => { if (box.isConnected && document.hidden) document.addEventListener('visibilitychange', read, {once: true}); else read(); }, ms); };
   small.addEventListener('change', redraw); addEventListener('resize', resized);
-  say.textContent = T('Opening the map…'); if (!small.matches) { box.dataset.drawn = '1'; fit(MACHINE_MAP_FIRST); }
+  wait(); box.dataset.drawn = '1';
   read();
 }

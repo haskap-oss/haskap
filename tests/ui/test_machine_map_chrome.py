@@ -188,7 +188,7 @@ WORDS = "return document.querySelector('svg.canvas').textContent"
 OPEN = f"return [!!document.querySelector('{MAP}'), document.activeElement.id || document.activeElement.dataset.part || '']"
 
 
-def test_this_pc_alone_in_a_pop_up_of_its_size(world, look):
+def test_this_pc_alone_in_the_large_pop_up(world, look):
     look.page.js("location.hash = '#settings/machines'; await until(() => document.getElementById('machine-map-open'), 20000); return 1", timeout=40)
     look.page.js("await new Promise(r => setTimeout(r, 500)); return 1")
     assert look.page.js("return document.querySelectorAll('[data-part^=machine-map], .mmap').length") == 0, "the page has the button alone"
@@ -201,11 +201,11 @@ def test_this_pc_alone_in_a_pop_up_of_its_size(world, look):
     assert "This PC" in said and "AMD Ryzen 9 9950X" in said and "Ubuntu 24.04 LTS" in said, said
     assert "Nothing runs here now." in said and look.print() >= 10.7
     look.shot("this-pc-alone")
-    # It takes the room of what is on it, all seen, and not the window's.
+    # A large window, and the one machine large in its middle, all seen.
     left, top, right, bottom = look.cards()["machine-this-pc"]
     x, y, w, h = look.box()
-    assert w < 900 and h < 700 and left >= 0 and top >= 0 and right <= w and bottom <= h, (look.box(), look.cards())
-    assert (right - left) * (bottom - top) > 0.7 * w * h, "it is not a mostly empty box"
+    assert w >= 1100 and h >= 800 and left >= 0 and top >= 0 and right <= w and bottom <= h, (look.box(), look.cards())
+    assert abs((left + right) / 2 - w / 2) < 3 and right - left > 0.6 * w, (look.box(), look.cards())
     # As the page's dialogs: Tab stays in it, also from the drawing, and Escape, its cross and a press outside close it.
     assert look.page.js(OPEN) == [True, "pop-close"]
     for _ in range(4):
@@ -228,6 +228,46 @@ def test_this_pc_alone_in_a_pop_up_of_its_size(world, look):
     look.page.press("Escape")
     before = look.page.js("await new Promise(r => setTimeout(r, 1000)); " + count)
     assert look.page.js("await new Promise(r => setTimeout(r, 7000)); " + count) == before
+    assert not look.page.errors, look.page.errors
+
+
+# The pop-up has one size from its first moment on: while Haskap's animation shows that it opens, once the map is there, as steps
+# come and go, and as the view is moved, enlarged and fitted, which moves only the map in it.
+def test_the_pop_up_never_changes_its_size(world, look):
+    look.page.js("location.hash = '#settings/machines'; await until(() => document.getElementById('machine-map-open'), 20000); return 1", timeout=40)
+    look.page.js(f"""window.sizes = new Set(); window.waits = [];
+        const see = () => {{ const s = document.querySelector('{MAP}'); if (s) {{ const r = s.getBoundingClientRect(); sizes.add([r.left, r.top, r.width, r.height].map(Math.round).join()); }}
+          const w = s && s.querySelector('.mmap-say'); if (w && w.textContent) {{ const a = w.querySelector('[data-part=loading] .ui-arc'), b = a && a.getBoundingClientRect(), m = s.querySelector('.mmap').getBoundingClientRect();
+            waits.push(!!a && Math.abs(b.left + b.width / 2 - m.left - m.width / 2) < 2); }}
+          requestAnimationFrame(see); }}; see(); return 1""")
+    look.page.click("#machine-map-open")
+    look.page.js(f"await until(() => document.querySelector('{MAP} [data-part=loading]'), 5000); return 1")
+    look.shot("opening")
+    look.drawn(0)
+    assert look.page.js("return [waits.length > 0, waits.every(Boolean)]") == [True, True], "it waits with the animation, in the middle"
+    assert look.page.js(f"return document.querySelector('{MAP} .mmap-say').textContent") == ""
+    _busy(world)
+    look.drawn(3)
+    fitted = look.cards()
+    _x, _y, w, h = look.box()
+    assert all(b[0] >= 0 and b[1] >= 0 and b[2] <= w and b[3] <= h for b in fitted.values()), (fitted, w, h)
+    look.shot("busy")
+    for _ in range(3):
+        look.page.click(f"{MAP} [data-part=machine-map-zoom] button:last-child")
+    left, top = look.page.js(f"const r = document.querySelector('{MAP} iframe').getBoundingClientRect(); return [r.left, r.top]")
+    look.drag([left + 30, top + 300], [left + 330, top + 420])
+    look.page.js("await new Promise(r => setTimeout(r, 900)); return 1")
+    assert any(abs(a - b) > 40 for k in fitted for a, b in zip(look.cards()[k], fitted[k], strict=True)), "the person moved it"
+    # Fit brings all of it back into view.
+    look.page.click(f"{MAP} [data-part=machine-map-zoom] button:nth-child(2)")
+    look.page.js("await new Promise(r => setTimeout(r, 900)); return 1")
+    assert all(abs(a - b) < 2 for k in fitted for a, b in zip(look.cards()[k], fitted[k], strict=True)), (fitted, look.cards())
+    # Fewer steps, and the list in the drawing's place: still the same window.
+    world.work = {}
+    look.drawn(0)
+    look.frame("const d = document.createElement('div'); d.className = 'boot-problem'; document.body.append(d); return 1")
+    look.page.js(f"await until(() => document.querySelector('{MAP}').innerText.includes('too old'), 5000); return 1")
+    assert len(look.page.js("return [...sizes]")) == 1, look.page.js("return [...sizes]")
     assert not look.page.errors, look.page.errors
 
 
@@ -312,9 +352,9 @@ def _apart(at):
     return not any(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3] for i, a in enumerate(boxes) for b in boxes[i + 1:])
 
 
-# More machines than a small window holds: the map starts at a size that is read, and the rest is reached by hand; at the machine it
-# is opened at; and all at once in a larger window.
-def test_many_machines_start_at_a_size_that_is_read(world, look):
+# Many machines, also in a small window: all of them are in view at once, and Fit gives that view back; opened at a machine, that one is
+# at a size that is read; and in a larger window all of them are.
+def test_many_machines_are_all_in_view(world, look):
     world.machines = [_machine("m" * (i + 1), name) for i, name in enumerate(("lab-box", "attic-server", "hall-nas", "render-1"))]
     world.off.add(world.machines[2]["ssh"]["host"])
     world.work = {"local": [_step("run-1", "1", "Shape of the sign-in", "Superpowers")],
@@ -323,15 +363,20 @@ def test_many_machines_start_at_a_size_that_is_read(world, look):
     look.page.size(1000, 700)
     look.open()
     look.drawn(6)
-    assert look.print() >= 10.7
     look.shot("five-machines-small-window")
     at, (_x, _y, w, h) = look.cards(), look.box()
-    assert len(at) == 5 and 0 <= at["machine-this-pc"][1] < 40 and max(b[3] for b in at.values()) > h and _apart(at), (at, h)
+    assert len(at) == 5 and _apart(at) and all(b[0] >= 0 and b[1] >= 0 and b[2] <= w and b[3] <= h for b in at.values()), (at, w, h)
+    look.page.click(f"{MAP} [data-part=machine-map-zoom] button:last-child")
+    look.page.js("await new Promise(r => setTimeout(r, 900)); return 1")
+    assert look.cards() != at
+    look.page.click(f"{MAP} [data-part=machine-map-zoom] button:nth-child(2)")
+    look.page.js("await new Promise(r => setTimeout(r, 900)); return 1")
+    assert all(abs(a - b) < 2 for k in at for a, b in zip(look.cards()[k], at[k], strict=True)), (at, look.cards())
     look.page.press("Escape")
     look.page.js("openMachineMap('mmmm'); return 1")
     look.drawn(6)
     left, top, right, bottom = look.cards()["machine-mmmm"]
-    assert left >= 0 and top >= 0 and right <= w and bottom <= h - 60, look.cards()
+    assert left >= 0 and top >= 0 and right <= w and bottom <= h - 60 and look.print() >= 10.7, look.cards()
     assert look.frame("""return [...document.querySelectorAll('svg.canvas [data-node^=machine-]')].filter(g => getComputedStyle(g.querySelector('path')).strokeWidth === '4px')
         .map(g => g.dataset.node)""") == ["machine-mmmm"]
     look.shot("opened-at-a-machine")
@@ -341,7 +386,7 @@ def test_many_machines_start_at_a_size_that_is_read(world, look):
     at, (x, y, w, h) = look.cards(), look.box()
     assert x >= 0 and y >= 0 and x + w <= 1920 and y + h <= 1080, look.box()
     assert _apart(at) and all(b[0] >= 0 and b[1] >= 0 and b[2] <= w and b[3] <= h for b in at.values()), (at, w, h)
-    assert look.print() >= 10.7
+    assert look.print() >= 9
     look.page.press("Escape")
     look.page.js("openMachineMap(); return 1")
     look.drawn(6)

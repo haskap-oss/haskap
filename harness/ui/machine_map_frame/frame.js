@@ -8,11 +8,10 @@
 // Used by: harness.ui.machine_map_frame, which serves it with COLOURS before it. The page's side is
 //   harness/ui/page/machine_map.js.
 //
-// Posted in (haskapMap: ...): {open: {project, theme, language}}, {theme}, {room: [width, height]} (the most the
-//   frame may have), {show: {project, links, at: the machine to start at, or ""}}, {zoom: -1, 0 or 1}.
-// Posted out: {waiting} (for "open"), {size: [width, height]} (what the drawing takes of the room), {shown: how many
-//   steps are on the map}, {run: id} and {machine: id} (pressed), {key: "Escape" or "Tab"}, {old} (this browser is
-//   too old for the editor), {problem}.
+// Posted in (haskapMap: ...): {open: {project, theme, language}}, {theme}, {room: [width, height]} (what the
+//   frame has), {show: {project, links, at: the machine to start at, or ""}}, {zoom: -1, 0 or 1}.
+// Posted out: {waiting} (for "open"), {shown: how many steps are on the map}, {run: id} and {machine: id} (pressed),
+//   {key: "Escape" or "Tab"}, {old} (this browser is too old for the editor), {problem}.
 
 (() => {
   const root = document.documentElement;
@@ -122,8 +121,9 @@
   // ------------------------------------------------------------ the map
 
   // The least size (1: as drawn) at which the drawing's small print (12.5 px, frame.css) is easily read; and what is left free around
-  // the drawing, between its rows and between machines side by side (px).
-  const READ = 0.86, EDGE = 20, ROW = 52, BESIDE = 40;
+  // the drawing, between its rows and between machines side by side (px); and the most a small map is enlarged to fill the window.
+  // SMALL: under this size a map opened at one of its machines starts near that machine.
+  const MOST = 1.5, READ = 0.86, SMALL = 0.7, EDGE = 28, ROW = 52, BESIDE = 40;
   // How the ids of a machine's card and of the box for its steps start (harness.ui.machine_map.CARD, ZONE).
   const CARD = 'machine-', ZONE = 'steps-';
   const here = document.createElement('style'), links = document.createElement('div'); links.id = links.className = 'haskap-links';
@@ -216,21 +216,21 @@
     return {where, w, h: y - ROW};
   };
   // Returns: ``p`` laid out for the room there is: the machines whole where that can be read, else with less of each, and as many in a row
-  // as can be read; the largest that fits, or, when none does, one that is as wide as the room and goes on below it.
+  // as fit; the way that is drawn largest with all of it seen.
   const laidOut = async p => {
     const [w, h] = room.map(x => x - 2 * EDGE);
-    let below = null;
+    let best = null;
     for (const q of [p, brief(p)]) {
       const size = await sizes(q), ids = cards(q).map(n => n.id);
       const ways = ids.slice(0, Math.max(1, ids.length - 1)).map((_, i) => rows(ids, size, i + 1));
-      const fits = ways.map(way => [Math.min(1, w / way.w, h / way.h), way]).filter(([scale]) => scale >= READ);
-      if (fits.length) return putAt(q, fits.sort((a, b) => b[0] - a[0] || a[1].h - b[1].h)[0][1].where);
-      below = putAt(q, (ways.filter(way => w / way.w >= READ).pop() || ways[0]).where);
+      const [scale, way] = ways.map(way => [Math.min(MOST, w / way.w, h / way.h), way]).sort((a, b) => b[0] - a[0] || a[1].h - b[1].h)[0];
+      best = putAt(q, way.where);
+      if (scale >= READ) break;
     }
-    return below;
+    return best;
   };
-  // Returns: where the drawing is to be in a frame of this ``width`` and ``height``: all of it when it can be read then, else at a size
-  // that can, from the machine it was opened at or from its top and this PC's card; whether all of it is seen; and what it takes.
+  // Returns: where the drawing is to be in a frame of this ``width`` and ``height``: all of it seen, in the middle; or, when it was opened
+  // at a machine and is too small to be read then, that machine in the middle, at a size that can; and whether all of it is seen.
   const home = (width, height) => {
     const parts = drawn('.viewport > g[data-node], .viewport > .cables, .viewport > .cable-labels').map(g => {
       const b = g.getBBox(), t = /translate\(([-\d.e]+),([-\d.e]+)\)/.exec(g.getAttribute('transform') || '') || [0, 0, 0];
@@ -238,14 +238,13 @@
     }).filter(Boolean);
     const from = [0, 1].map(i => Math.min(...parts.map(b => b.from[i]))), to = [0, 1].map(i => Math.max(...parts.map(b => b.to[i])));
     const frame = [width, height], free = frame.map(x => x - 2 * EDGE), long = [0, 1].map(i => to[i] - from[i]);
-    const all = Math.min(1, free[0] / long[0], free[1] / long[1]), scale = all >= READ ? all : Math.max(READ, Math.min(1, free[0] / long[0]));
-    const card = id => parts.find(b => b.id === CARD + id), start = map && map.at && card(map.at), first = card('this-pc');
+    const all = Math.min(MOST, free[0] / long[0], free[1] / long[1]), start = map && map.at && parts.find(b => b.id === CARD + map.at), scale = start && all < SMALL ? READ : all;
     const place = [0, 1].map(i => {
       if (long[i] * scale <= free[i] + 1) return (frame[i] - long[i] * scale) / 2 - from[i] * scale;
-      const wish = start ? frame[i] / 2 - (start.from[i] + start.to[i]) / 2 * scale : EDGE - (i || !first ? from : first.from)[i] * scale;
+      const wish = frame[i] / 2 - (start.from[i] + start.to[i]) / 2 * scale;
       return Math.min(EDGE - from[i] * scale, Math.max(frame[i] - EDGE - to[i] * scale, wish));
     });
-    return {to: [...place, scale], whole: scale === all, size: long.map((x, i) => Math.min(frame[i], Math.ceil(x * scale) + 2 * EDGE))};
+    return {to: [...place, scale], whole: scale === all};
   };
   // Holds a picture of the drawing over it while work changes it in steps, so only the end is seen.
   const covered = async work => {
@@ -277,7 +276,6 @@
         if (b) { b.type = 'button'; b.tabIndex = -1; b.title = l.label; b.onclick = () => say({run: l.run_id}); boxes.push(b); }
       }
       links.replaceChildren(...boxes);
-      say({size: home(...room).size});
       settle();
     });
     settle(); follow();
