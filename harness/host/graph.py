@@ -575,7 +575,8 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
     cycle = subcycle.Cycle(run, node, visit, entry=e, point=point, agent=mine.id if mine is not None
                            else "", team=team is not None, aside=aside, shared=shared,
                            avoid=_reviewed_families(node, results))
-    # (A run paused or cut off after the step had moved goes on with the model it had got to.)
+    # (A run paused or cut off after the step had moved goes on with the model it had got to, or with the
+    # one the person picked since.)
     _moved = _moved or cycle.left_at()
     at = int((_moved or {}).get("folder") or 0)
     folder = run.host_dir / "nodes" / f"{node.id}-{visit}{'-moved' if at else ''}{at if at > 1 else ''}"
@@ -608,8 +609,8 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
 
     chosen = (mods.of(run, "model", node.id) or {}).get("model") or node.model
     if _moved and _moved["model"]:
-        # This step alone, on the model it was moved to; the run's other steps, and a later
-        # visit of this one, keep the model the person chose.
+        # This step alone, on the model it was moved to (or the person's newer pick); the run's other
+        # steps, and a later visit of this one, keep the model the person chose.
         chosen = _moved["model"]
     route, model = (chosen.split("/", 1)[0], chosen) if chosen else (run.route, run.model)
     limit = (mods.of(run, "time_limit", node.id) or {}).get("seconds")
@@ -672,11 +673,12 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         return given
     if not _moved:
         journal.start(oid, "entry", node=node.id, entry=entry_id)
+    # (What it is put back to is known before the person is asked: "Try another model" starts clean.)
+    cycle.begin()
     # (The person was being asked what to do with it when the run stopped: they are asked again.)
     after = cycle.ask_again()
     if after is not None and after.again is not None:
         return _run_entry(run, journal, node, visit, results, _moved=after.again, team=team, aside=aside)
-    cycle.begin()
     runner = None
     if agent is not None:
         runner = hx.Runner(agent, node.settings)

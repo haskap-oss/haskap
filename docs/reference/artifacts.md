@@ -28,7 +28,7 @@ disagree, the code is right.
 | `host/live.json` | one object (`pid`, `since`), only while a process drives the run | whether the run's process is alive |
 | `host/loop/journal.jsonl` | one finished step | lets a resume take up a finished step instead of running it again |
 | `host/nodes/<step>/` | one folder per step: `inputs/`, `outputs/`, `workspace/`, `scratch/` | what each step was given and what it made |
-| `host/refusals.json` | one step a model did not do: why, how Haskap knows, and what came of it (moved, asked, skipped) | why a step ran on another model |
+| `host/refusals.json` | one step a model did not do: why, how Haskap knows, and what came of it (moved, asked, skipped, or you picked another model) | why a step ran on another model |
 | `host/set-aside/<step>-<visit>-<n>/` | what a model changed before the next one started clean: `files/`, and `changes.json` with every path changed and removed | where the first model's work is |
 
 `run_start` carries `schema_version` and the run's in-run behaviours

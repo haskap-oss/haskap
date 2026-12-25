@@ -203,6 +203,12 @@ what to do differently), **Skip this step** (where no later step needs it) and *
 run waits for you however long it takes, also in Full auto or on a schedule, and notifies you. The
 next steps go back to the model you chose, and so does the same step when it is visited again.
 
+**A model you pick wins.** When the run is paused or cut off and you go on with another model
+("Go on with …"), every step still to run takes it: also one Haskap had moved to another model or was
+asking you about, one its plan had set a model for, and one that is sent back later. It may be a model
+that declined the step before; that is your choice, and after it Haskap sends the step nowhere else for
+safety by itself. Without a pick, resuming goes on with the model the step had been moved to.
+
 It works the same in routes that run at once, for a team's members and its leader, on another
 machine, in a **Fix it** round and for a check: a reviewer that declines gives its place to a
 family that made none of the work, and a change is never passed without its review.

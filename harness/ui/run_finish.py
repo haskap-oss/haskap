@@ -1275,8 +1275,20 @@ def with_note(wf: dict, note: str, node: str = "") -> dict:
     return wf
 
 
+# Returns: (workflow data ``wf``, its run's ``modifiers``) with ``model`` for each step that either of them
+#   sets to a model of connection ``route``.
+def _on_model(wf: dict, modifiers: list, route: str, model: str) -> tuple[dict, list]:
+    def meant(ref) -> bool:
+        return str(ref or "").split("/", 1)[0] == route
+    return ({**wf, "nodes": [{**n, "model": model} if meant(n.get("model")) else n for n in wf.get("nodes") or []]},
+            [{**x, "settings": {**x["settings"], "model": model}}
+             if x.get("kind") == "model" and meant((x.get("settings") or {}).get("model")) else x
+             for x in modifiers])
+
+
 # Starts a new round of run rid as it was started (its record, its workflow as it is now, its
-# project or documents), with ``note`` given to a step, on ``model`` when given; a follow-up
+# project or documents), with ``note`` given to a step, on ``model`` when given, which the steps set to a
+# model of connection ``instead`` take too; a follow-up
 # round (Fix it) also starts from ``start_ref`` and names the pull request it fixes (follow).
 # A round that fixes a pull request, or runs the workflow before its merge, started again is that
 # round again: from the same commit, for the same pull request.
@@ -1284,7 +1296,7 @@ def with_note(wf: dict, note: str, node: str = "") -> dict:
 # Returns: (202, {"run_id"}) or (404 | 409 | 422 | 500, {"error"}).
 def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = "",
              follow: dict | None = None, start_ref: str = "", goal: str = "",
-             fixes: dict | None = None) -> tuple[int, dict]:
+             fixes: dict | None = None, instead: str = "") -> tuple[int, dict]:
     from harness.host import graph
     from harness.ui import host_runs
 
@@ -1307,6 +1319,8 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
               "again_of": rid}
     if model:
         record["model"] = model
+        if instead:
+            wf, record["modifiers"] = _on_model(wf, record.get("modifiers") or [], instead, model)
     if follow:
         record.update(follow_up=follow, start_ref=start_ref)
         # (What its Done card says it fixes: the pull request, and what GitHub said there.)
@@ -1475,10 +1489,28 @@ def _fetch_base(state, folder: Path, full: str, base: str, token: str) -> str:
     return sha
 
 
+# Returns: The steps of run ``folder`` (its workflow's data ``wf``) that may still run: not ended yet, under
+#   way again after they had (``now``: the steps under way), or led back to by one of these.
+def _to_run(folder: Path, wf: dict, now) -> set[str]:
+    from harness.host import workflow as hw
+
+    done = {str(r.get("node") or "") for r in _audit(folder) if r.get("event") == "host_step"}
+    waits = str((_read(folder / "host" / "status.json") or {}).get("node") or "")
+    first = {str(n.get("id")) for n in wf.get("nodes") or [] if isinstance(n, dict)
+             and (str(n.get("id")) not in done or n.get("id") in (*now, waits))}
+    try:
+        parsed = hw.parse(wf)
+    except hw.HostWorkflowError:
+        return first
+    return first | {k for nid in first for k in hw.route_nodes(parsed, nid)}
+
+
 # Finish it on another connection now (a plan at its usage limit): a run that can resume has
-# its steps still to run moved to ``model`` and resumes; another starts again on it.
+# its steps still to run moved to ``model`` and resumes; another starts again on it. The pick comes before
+# the model Haskap had moved a step to (harness.host.subcycle.picked) and before one the plan had set for it.
 # Returns: (202, {...}) or (400 | 404 | 409, {"error"}).
 def switch(state, rid: str, model: str) -> tuple[int, dict]:
+    from harness.host import refusals, subcycle
     from harness.ui import host_runs, run_changes
 
     folder = _folder(state, rid)
@@ -1491,14 +1523,20 @@ def switch(state, rid: str, model: str) -> tuple[int, dict]:
     if code != 200:
         return code, v
     if not (v.get("can") or {}).get("resume"):
-        return relaunch(state, rid, model=model)
-    done = {str(r.get("node") or "") for r in _audit(folder) if r.get("event") == "host_step"}
-    wf = _read(folder / "host" / "workflow.json") or {}
-    for n in wf.get("nodes") or []:
-        if isinstance(n, dict) and n.get("type") in run_changes.STEP_TYPES \
-                and str(n.get("id")) not in done:
-            n["model"] = model
+        limit = plan_limit_of(folder, v)
+        return relaunch(state, rid, model=model, instead=str((limit or {}).get("route") or ""))
+    rows = _audit(folder)
+    wf, now, on = _read(folder / "host" / "workflow.json") or {}, subcycle.under_way(rows), refusals.models_now(rows)
+    again = _to_run(folder, wf, now)
+    given = [n for n in wf.get("nodes") or [] if isinstance(n, dict)
+             and n.get("type") in run_changes.STEP_TYPES and str(n.get("id")) in again]
+    for n in given:
+        n["model"] = model
     _write(folder / "host" / "workflow.json", wf)
+    run_changes.drop_set_models(folder, {n["id"] for n in given})
+    for n in given:
+        if n["id"] in now:
+            subcycle.picked(folder, n["id"], now[n["id"]], model, on.get(n["id"], ""))
     return host_runs.resume(state, rid, {})
 
 

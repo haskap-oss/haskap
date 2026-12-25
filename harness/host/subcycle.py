@@ -4,6 +4,7 @@
 #   person is asked, by the reason (Cycle.after). The working copy is put back as it was when the step
 #   began, and what the first model made is kept (set_aside).
 # Used by: harness.host.graph (_run_entry, after each run of an entry, agent or extracted step),
+#   harness.ui.run_finish (picked, once the person gave the run's steps another model),
 #   tests/host/test_step_refusals.py, tests/host/test_subcycle.py.
 #
 # What is believed, in this order; the first that is clear decides, and only what is left unclear is
@@ -35,7 +36,10 @@
 # card, are ever added to it. The next model is not told that another refused.
 #
 # Where it stands is in the run's host/refusals.json (harness.host.refusals.record), so a paused or
-# crashed run goes on with the model it had got to, or asks again.
+# crashed run goes on with the model it had got to, or asks again. A model the person picked since
+# (picked) comes before both: the step starts on it, also when it, or its family, did not do the step
+# before. That is the person's choice; Haskap itself never sends the step to such a family, and after a
+# refusal for safety a pick is the one move there is.
 
 from __future__ import annotations
 
@@ -178,34 +182,36 @@ class Cycle:
         self.avoid = frozenset(avoid) | (aside.avoid if aside is not None else frozenset())
         self.start = ""
 
-    # Returns: The rows of this step's visit since the person last decided, oldest first.
-    def rows(self) -> list[dict]:
+    # Returns: The rows of this step's visit since the person last decided, oldest first; those that say
+    #   what a model did, and with ``picks`` those of the models the person picked too.
+    def rows(self, picks: bool = False) -> list[dict]:
         out: list[dict] = []
         for r in refusals.of_run(self.run.host_dir):
             if r.get("step") == self.node.id and r.get("visit") == self.visit:
                 out = [] if r.get("act") in _CLOSED else [*out, r]
-        return out
+        return [r for r in out if picks or r.get("act") != "picked"]
 
     # Returns: The latest row of this step's visit, or {}.
     def _latest(self) -> dict:
         return latest(self.run, self.node.id, self.visit)
 
     # Returns: The ``_moved`` a step goes on with when its run was paused or cut off after it had moved,
-    #   or None when it starts with its own model.
+    #   or the person picked a model for it since; None when it starts with its own model.
     def left_at(self) -> dict | None:
         last = self._latest()
-        return self._again(last) if last.get("act") in ("moved", "fixed", "another_way") else None
+        return self._again(last) if last.get("act") in ("moved", "fixed", "another_way", "picked") else None
 
     # Returns: What ``row`` runs the step with.
     def _again(self, row: dict) -> dict:
         return {"model": str(row.get("to_model") or ""), "from_model": str(row.get("from_model") or ""),
                 "reason": str(row.get("reason") or ""), "n": int(row.get("n") or 1),
-                "note": str(row.get("note") or ""), "same": row.get("act") == "fixed",
+                "note": str(row.get("note") or ""), "same": row.get("act") in ("fixed", "picked"),
                 # Which of the step's folders it works in: the last model's, to go on from its work.
                 "folder": int(row.get("folder") or 0)}
 
     # Keeps the working copy as it is before the step's first run, when nothing else did (the host keeps
-    #   each step's start: harness.host.step_starts).
+    #   each step's start: harness.host.step_starts). A model picked while Haskap asked about the step
+    #   starts clean, as one chosen on the question's card does.
     def begin(self) -> None:
         from harness.host import step_starts
 
@@ -216,6 +222,10 @@ class Cycle:
             (str(r["start"]) for r in reversed(self.rows()) if r.get("start")), "")
         if not self.start:
             self.start = step_starts._files(self.run, step_starts.contents(self.run.run_dir))[0]
+        last = self._latest()
+        if last.get("act") == "picked" and last.get("to_clean"):
+            row = {k: v for k, v in last.items() if k not in ("at", "to_clean", "words", "say")}
+            self._tell(row, self._clean(row, True))
 
     # ---------------------------------------------------------------- who is next
 
@@ -333,10 +343,13 @@ class Cycle:
         row.update({k: str(report[k])[:300] for k in ("done", "left") if report.get(k)})
         refusals.remember(row, str(self.run.repo or ""))
         safety = found.kind in ("safety", "other")
-        # (One move after a refusal for safety, whatever the second model then says.)
-        moved_once = any(r.get("kind") in ("safety", "other") and r.get("to_model") for r in rows)
+        # (One move after a refusal for safety, whatever the second model then says, and also when it was
+        # the person who made it: a model they picked, cut off by a limit, is theirs to replace.)
+        every = self.rows(picks=True)
+        moved_once = any(r.get("kind") in ("safety", "other") and r.get("to_model") for r in every)
+        theirs = moved_once and any(r.get("act") == "picked" for r in every)
         nxt = ""
-        if found.kind != "missing" and (found.kind == "limit" or not moved_once) \
+        if found.kind != "missing" and not theirs and (found.kind == "limit" or not moved_once) \
                 and len(dict.fromkeys(tried)) < MOST_MODELS:
             # (The one other family, cut off before it answered: this is still that one move.)
             nxt = self.pick("safety" if moved_once else found.kind, tried)
@@ -556,8 +569,63 @@ class Cycle:
 
 # Returns: The latest row of step ``step``'s visit in the run's record, or {}.
 def latest(run, step: str, visit: int) -> dict:
-    return next((r for r in reversed(refusals.of_run(run.host_dir))
+    return _last(run.host_dir, step, visit)
+
+
+# The same, in the run whose host/ folder is ``host_dir``.
+def _last(host_dir: Path, step: str, visit: int) -> dict:
+    return next((r for r in reversed(refusals.of_run(host_dir))
                  if r.get("step") == step and r.get("visit") == visit), {})
+
+
+# Returns: {step: its visit} of the steps that had begun and not ended, in a run's audit records ``rows``.
+def under_way(rows) -> dict[str, int]:
+    ended: dict[str, int] = {}
+    out: dict[str, int] = {}
+    for r in rows:
+        if r.get("event") == "host_step":
+            ended[str(r.get("node"))] = int(r.get("visit") or 0)
+            out.pop(str(r.get("node")), None)
+        elif r.get("event") == "adapter_started":
+            out.setdefault(str(r.get("state")), ended.get(str(r.get("state")), 0) + 1)
+        elif r.get("event") == "host_step_moved":
+            out[str(r.get("node"))] = int(r.get("visit") or 0)
+    return out
+
+
+# The person picked ``model`` for step ``step`` of run ``run_dir``, which no process drives now, while its
+#   visit ``visit`` was under way on ``was``: recorded and said, so that the step goes on with it, whatever
+#   it had been moved to, and is shown on it from now on. A question about the step is answered by it.
+def picked(run_dir: Path, step: str, visit: int, model: str, was: str = "") -> None:
+    from harness.entries import ask_person
+    from harness.host import graph
+    from harness.record import jsonl
+
+    run_dir = Path(run_dir)
+    last = _last(run_dir / graph.HOST_DIR, step, visit)
+    act, kind = last.get("act"), str(last.get("kind") or "")
+    # (What a model that did not do the step left in the project is put back before the next one starts,
+    # unless it is worth going on from: Cycle.begin. "to_clean" says that it is still to be done.)
+    dirty = bool(last.get("changed")) and kind not in ("limit", "missing") if act == "asked" \
+        else bool(last.get("to_clean")) if act == "picked" else False
+    say = saying("You gave this step to {now}.", now=refusals.model_name(model))
+    row = {**{k: last[k] for k in ("entry", "reason", "code", "project", "start", "n", "note", "folder")
+              if k in last},
+           "step": step, "visit": visit, "act": "picked", "how": "person",
+           # (Done another way, the step had begun anew: what came before no longer counts.)
+           "kind": "" if act == "another_way" else kind,
+           "from_model": str(last.get("from_model") or "") if dirty else was, "to_model": model,
+           **({"to_clean": True} if dirty else {})}
+    words = refusals.english(say)
+    if last:
+        refusals.record(run_dir / graph.HOST_DIR, {**row, "words": words, "say": say})
+    for q in ask_person.pending(run_dir):
+        if not q.get("entry_id") and q.get("step") == step:
+            ask_person.finish(run_dir, q["id"], "withdrawn", why="another model was picked")
+    jsonl.append(run_dir / "audit.jsonl", events.HostStepMoved(
+        node=step, visit=visit, entry=str(row.get("entry") or ""), from_model=row["from_model"],
+        to_model=model, reason=str(row.get("reason") or ""), how="person", words=words, say=say,
+        kind=row["kind"], act="picked").to_record(run_dir.name))
 
 
 # Returns: Whether the run's plan can go on without step ``node``: no other step takes or checks what it

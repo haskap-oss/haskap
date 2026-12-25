@@ -598,7 +598,8 @@ def extract_run(run_dir: Path, owner_cid: str, earlier: tuple[str, ...] | list[s
 
     items += _check_items(rid, task, rows, steps, checks, mk, label, nodes)
     items += _step_items(rid, task, steps, of("adapter_finished"), makers, mk, label, nodes)
-    for n, e in enumerate(of("host_step_moved"), 1):
+    # (A model the person picked says nothing of the one before it.)
+    for n, e in enumerate((e for e in of("host_step_moved") if e.get("act") != "picked"), 1):
         to = str(e.get("to_model") or "")
         items.append(mk(f"moved:{n}", "known_issue", "haskap_verified",
                         f"Step {label(str(e.get('node') or ''))} moved to another model",

@@ -747,7 +747,8 @@ class HostStepMoved(AuditEvent):
     for this one step ("" when the person was asked or the step ended); ``kind`` why (project, work,
     missing, safety, other or limit), ``how`` it was seen (stop_reason, policy, words, agent, read,
     records, provider, start or person), ``reason`` in plain words; ``act`` what was done (moved,
-    asked, fixed, another_way, skipped or stopped); ``words`` what Haskap said in the run's Chat, and
+    asked, fixed, another_way, skipped, stopped, or picked: the person gave the step to ``to_model`` while
+    the run was not going); ``words`` what Haskap said in the run's Chat, and
     ``say`` the same as its saying; ``kept`` the run's folder with what the first model had changed.
     The run's later steps keep their own model."""
 

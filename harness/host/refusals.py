@@ -409,8 +409,8 @@ def english(say: dict) -> str:
 # ------------------------------------------------------------------ the run's record
 
 # Adds ``row`` to the run's host/refusals.json (a list, newest last): {"step", "visit", "entry", "act"
-#   (moved | asked | fixed | another_way | skipped | stopped), "kind", "from_model", "to_model" ("" when
-#   it did not move), "reason", "how", "code", "words", "say", ...}.
+#   (moved | asked | fixed | another_way | skipped | stopped | picked: the person gave it another model),
+#   "kind", "from_model", "to_model" ("" when it did not move), "reason", "how", "code", "words", "say", ...}.
 # Returns: The row as kept.
 def record(host_dir: Path, row: dict) -> dict:
     row = {"at": datetime.now(UTC).isoformat(timespec="seconds"), **row}

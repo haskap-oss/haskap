@@ -122,6 +122,23 @@ def ran(folder: Path) -> set[str]:
     return done
 
 
+# The person gave ``steps`` of run ``folder`` a model of their own: a model its plan had set for one of them
+#   ("A model per step", harness.host.modifiers) no longer counts, in the run and in one started again from it.
+def drop_set_models(folder: Path, steps) -> None:
+    from harness.ui import host_runs
+
+    folder = Path(folder)
+    for path in (folder / "host" / "run.json",
+                 folder.parent / host_runs.UI_DIR / folder.name / "started.json"):
+        doc = _read(path)
+        if not isinstance(doc, dict) or not isinstance(doc.get("modifiers"), list):
+            continue
+        left = [x for x in doc["modifiers"] if not (
+            isinstance(x, dict) and x.get("kind") == "model" and x.get("step") in steps)]
+        if left != doc["modifiers"]:
+            _write(path, {**doc, "modifiers": left})
+
+
 # Returns: The step of the run's workflow ``step`` names (its node id, its label or its entry,
 #   any case), or None.
 def find_step(wf: dict, step: str) -> dict | None:
@@ -312,6 +329,9 @@ def _answer(folder: Path, pid: str, decision: str, by: str) -> dict:
                 if wf is not None:
                     rec["made"] = _keep(folder)
                     _write(folder / "host" / "workflow.json", wf)
+                if by == "person":
+                    drop_set_models(folder, {rec.get("step")} if kind == "model" else {
+                        c.get("step") for c in rec.get("changes") or () if c.get("model")})
                 rec.update(status="approved", decided_at=time.time())
     _write(folder / "host" / PROPOSALS, props)
     if of_a_route(rec):

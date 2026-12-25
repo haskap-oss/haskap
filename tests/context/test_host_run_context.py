@@ -163,6 +163,8 @@ def test_waiting_failed_moved_and_rejected_runs(tmp_path):
         events.HostStepMoved(node="report", visit=1, entry="researcher",
                              from_model="anthropic/claude-haiku-5-5", to_model="openai/gpt-6",
                              reason="it declined to write about lock picking"),
+        events.HostStepMoved(node="report", visit=1, entry="researcher", from_model="openai/gpt-6",
+                             to_model="glm-coding/glm-5.3", kind="", act="picked", how="person"),
         events.HostStep(node="report", node_type="entry", visit=1, status="failed",
                         outcome="failed", detail="the entry ran out of time"),
         events.HostEnded(kind="external_blocker", detail="A step could not finish.", steps=1)),
@@ -172,6 +174,8 @@ def test_waiting_failed_moved_and_rejected_runs(tmp_path):
     assert (got["step:report"].kind, got["step:report"].status) == ("failed_attempt", "failed")
     assert "ran out of time" in got["step:report"].text
     assert got["moved:1"].kind == "known_issue" and "openai/gpt-6" in got["moved:1"].text
+    # (A model the person picked is no refusal of the one before it.)
+    assert "moved:2" not in got
 
     rejected = hr.write_run(root, "host-20261201-130000-dddddd", conversation=CID, evs=(
         events.HostStep(node="approve", node_type="person", visit=1, status="completed",

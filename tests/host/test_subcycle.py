@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.haskap_agents import hosting, spread
-from harness.host import evidence, graph, refusals
+from harness.host import evidence, graph, refusals, subcycle
 from harness.host import workflow as hw
 from harness.record import events
 from harness.subscription import classify
@@ -569,6 +569,24 @@ def test_a_run_cut_off_after_the_move_goes_on_with_the_model_it_had_got_to(world
     out = world.host(_wf()).resume()
     assert out["outcome"] == "completed" and _models(world) == [MODEL, GPT, GPT]
     assert _on(world, "ended") == {"s": GPT}
+
+
+# A model the person picked after a refusal for safety is theirs to replace: cut off by a limit, Haskap gives
+#   the step to no further family. (tests/ui/test_model_picked.py has the pick itself.)
+def test_after_a_refusal_for_safety_a_picked_model_at_its_limit_moves_the_step_no_further(world):
+    def script(n):
+        if n == 1:
+            raise KeyboardInterrupt
+        return act(cannot=cannot("safety")) if n == 0 else act("failed", failure=SimpleNamespace(
+            kind=classify.EXHAUSTED)) if n == 2 else act(outputs=DONE)
+    world.script["strix"] = script
+    with pytest.raises(KeyboardInterrupt):
+        world.host(_wf()).start()
+    subcycle.picked(world.run_dir, "s", 1, KIMI, GPT)
+    assert _on(world, "paused") == {"s": KIMI}
+    out = world.host(_wf()).resume()
+    assert out["outcome"] != "completed" and _models(world) == [MODEL, GPT, KIMI]
+    assert [r["act"] for r in _rows(world)] == ["moved", "picked"]
 
 
 def test_the_model_a_step_is_on_is_the_last_it_was_given_to():
