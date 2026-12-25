@@ -383,6 +383,21 @@ is pinned unmodified in `system_upstream/sherpa-onnx` at commit
 LICENSE is the Apache License 2.0 text with the template copyright line only; the project names
 k2-fsa as its publisher.
 
+## The map of your machines (installed with every size)
+
+The map in Settings, Machines draws the person's machines with Homelab Diagram's own published web build,
+unmodified, pinned by its size and sha256 (`config/toolchains.yaml`, machine_map) and installed
+into the toolchains; it is not in this repository or the release archive.
+
+* **Homelab Diagram** v0.6.1 (MIT, Copyright (c) 2026 Goblinmine),
+  https://github.com/Goblinmine/homelab-diagram; its source (`src`, `schema`, `scripts`,
+  `examples`, README, LICENSE and its build files) is pinned, unmodified, in
+  `system_upstream/homelab-diagram` at commit 7cff34280dcec48893fc56ae14effa7050994938 (the
+  v0.6.1 tag); the repository keeps its record. Its build carries .NET 11 (MIT, .NET Foundation
+  and Contributors), YamlDotNet (MIT) and the Fira Sans and Fira Code fonts (SIL OFL-1.1), with
+  its LICENSE and the fonts' texts kept beside them. The same project is also a catalog entry,
+  below.
+
 ## Machines (installed on request)
 
 `./setup.sh install incus` and `./setup.sh install ansible` install the two programs that place

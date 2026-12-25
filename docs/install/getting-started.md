@@ -44,7 +44,7 @@ download is checked against a pinned digest or signature:
    its checked source. A git that is new enough is used as it is.
 5. It installs the model clients (Node, Codex, the Kimi Code CLI, Claude Code,
    the GitHub Copilot CLI, the Antigravity CLI), Google Chrome, voice input (the speech engine with
-   its lightest model, about 150 MB) and the other tools. Installing them
+   its lightest model, about 150 MB), the map of your machines and the other tools. Installing them
    signs in to nothing and sends no model request.
 6. It starts Haskap in the background on port 8765 (or the port used before)
    and opens it in the browser. Without a browser, it prints the address.

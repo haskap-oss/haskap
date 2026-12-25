@@ -62,6 +62,7 @@ button.cr-step{cursor:pointer}button.cr-step:hover{background:var(--panel)}
 .cr-made:hover{background:none;text-decoration:underline;text-underline-offset:3px}.cr-made .add{color:var(--st-completed)}.cr-made .del{color:var(--st-failed)}
 .cr-versions{font-size:13px;min-width:0}.cr-versions[hidden]{display:none}.cr-versions summary{cursor:pointer;color:var(--dim);font-variant-numeric:tabular-nums}.cr-versions summary:hover{color:var(--ink)}
 .cr-versions ol{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}.cr-versions li{overflow-wrap:anywhere;border-inline-start:2px solid var(--line);padding-inline-start:10px}
+.cr-on-map{margin:10px 0 0;font-size:13px}.cr-on-map[hidden]{display:none}
 .cr-was{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:13px;margin:0 0 8px}
 .cr-view{display:flex;gap:6px;align-items:center;margin-bottom:4px}.cr-view .ws-fold-all{margin-inline-start:auto}.cr-view .ws-fold-all[hidden]{display:none}
 .cr-step-what{grid-column:2 / -1;color:var(--dim);font-size:13px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
@@ -534,7 +535,11 @@ function crRun(rid, hooks){
     const p = el('p', 'cr-was', T('The plan as it was in version {n}.', {n: me.was.version})), b = el('button', 'link small', T('Show the plan now')); b.type = 'button'; b.dataset.part = 'run-version-now';
     b.onclick = () => { me.was = null; me.shown(); }; p.append(b); was.append(p); erGraphOf(was, rid, me.was);
   };
+  // While steps of it run on other machines too, the way to the map of them all (page/machine_map.js).
+  const onMap = el('p', 'cr-on-map'), mapLink = el('button', 'link small', T('See it on the map of your machines')); mapLink.type = 'button';
+  mapLink.setAttribute('aria-haspopup', 'dialog'); mapLink.onclick = () => openMachineMap(me.v.away); onMap.dataset.part = 'run-on-map'; onMap.hidden = true; onMap.append(mapLink);
   me.shown = () => {
+    onMap.hidden = !(me.v && me.v.away);
     if (me.v) crVersions(vers, me); showWas();
     const now = wfView(); for (const b of look.children) b.setAttribute('aria-pressed', String(!me.was && b.dataset.view === now));
     steps.hidden = now !== 'text'; graph.hidden = now !== 'graph'; if (me.v && views.dataset.on !== now) { views.dataset.on = now; crSteps(steps, me); }
@@ -543,7 +548,7 @@ function crRun(rid, hooks){
   };
   // Which attempt it goes on from, and which went on from it (page/go_back.js).
   const lines = el('div', 'gb-lines'); lines.dataset.part = 'go-back-lines'; lines.hidden = true;
-  me.why = why; me.whyAt = lines; flow.append(status, lines, why, vers, views, steps, graph, was);
+  me.why = why; me.whyAt = lines; flow.append(status, lines, why, vers, views, steps, graph, was, onMap);
   // What a press in Workflow did, and what one in its failure did.
   const psaid = el('span', 'cr-said'), wsaid = el('span', 'cr-said');
   for (const x of [psaid, wsaid]) { x.setAttribute('role', 'status'); x.dataset.part = 'run-status-said'; }

@@ -274,5 +274,7 @@
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "تحتوي مجلدات Haskap على أحرف لا يستطيع سكربت الأوامر حملها بأمان، لذلك لم تُفتح نافذة الطرفية لتسجيل الدخول.",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "لا يتضمن إصدار Haskap هذا بيئة تشغيل Python لنظام Windows. يحتاج Windows الأصلي إلى تطبيق Haskap مُحزَّم. لم يُشغَّل أي شيء.",
  "The temporary folder name has characters a command script cannot carry safely.": "يحتوي اسم المجلد المؤقت على أحرف لا يستطيع سكربت الأوامر حملها بأمان.",
- "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "أنهِ عمل الوكلاء النشط أولًا. يؤدي هذا إلى إيقاف Haskap مع الحفاظ على بياناته. لا تتوقف إلا عملية Haskap التي بدأها هذا التطبيق على هذا الكمبيوتر."
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "أنهِ عمل الوكلاء النشط أولًا. يؤدي هذا إلى إيقاف Haskap مع الحفاظ على بياناته. لا تتوقف إلا عملية Haskap التي بدأها هذا التطبيق على هذا الكمبيوتر.",
+ "Map of your machines": "خريطة أجهزتك",
+ "The map of your machines (about {size})": "خريطة أجهزتك (نحو {size})"
 }

@@ -283,7 +283,8 @@ def _derived_versions() -> dict[str, str]:
 # The frames it embeds are the 3D viewer of a glTF result (harness.ui.model_frame,
 # /model3d-frame/, sandboxed by its own policy), the PDF viewer of a PDF result (harness.ui.pdf_view, /pdf-frame/, sandboxed by its own policy)
 # and a run's web or game build (harness.ui.result_view, /result-frame/, sandboxed by its own
-# policy), and the sealed frame a background of the person's own code runs in
+# policy), the map of the person's machines (harness.ui.machine_map_frame, /map-frame/, sandboxed by its
+# own policy), and the sealed frame a background of the person's own code runs in
 # (harness.ui.background_frame, /background-frame/, sandboxed by its own policy); and the page a run's
 # step built, on an origin of its own (harness.ui.site_view, http://<token>.localhost). Audio and
 # video results, and a background video, play from blobs the page holds itself (media-src blob:).
@@ -2534,6 +2535,15 @@ class Handler(BaseHTTPRequestHandler):
             found = stage_view.frame_file(path[len("/stage-frame/"):])
             return self._send_frame(found, stage_view.POLICY, cors=True)
 
+        if path.startswith("/map-frame/"):
+            # The map of the person's machines (harness.ui.machine_map_frame): Homelab Diagram's own
+            # editor, fixed files, no data (the page posts it the map), sandboxed by its own policy
+            # (an opaque origin, no network), embeddable by this server's page only.
+            from harness.ui import machine_map_frame
+
+            found = machine_map_frame.frame_file(path[len(machine_map_frame.AT):])
+            return self._send_frame(found, machine_map_frame.POLICY, cors=True)
+
         if path.startswith("/pdf-frame/"):
             # The Results tab's PDF viewer: fixed files and pdf.js pinned by sha256, no data
             # (the page sends it the PDF), sandboxed by its own policy (an opaque origin, no
@@ -2816,10 +2826,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.state.machines(needs))
 
         if path == "/api/machines/map":
-            # Which machines answer now, and what runs on each (harness.ui.machine_map).
+            # Which machines answer now, what runs on each and the drawing of them
+            # (harness.ui.machine_map): the person's alone, never read by a sandboxed process.
             from harness.ui import machine_map
 
-            return self._json(200, machine_map.answer(self.state))
+            if self._caller().sandboxed:
+                return self._json(403, {"error": "not for a sandboxed process"})
+            return self._json(200, machine_map.answer(self.state, (query.get("mark") or [""])[0]))
 
         if path == "/api/planner":
             # "catalog": the connection a new conversation's Haskap runs on
@@ -3224,6 +3237,14 @@ class Handler(BaseHTTPRequestHandler):
             from harness.ui import agents_page
 
             return self._json(200, agents_page.export_workflows(self.state))
+
+        if path == "/api/machines/map/install":
+            # Getting the program that draws the map of the machines (harness.ui.machine_map).
+            from harness.ui import machine_map
+
+            if self._caller().sandboxed:
+                return self._json(403, {"error": "not for a sandboxed process"})
+            return self._json(200, machine_map.install())
 
         if path.startswith("/api/machines/"):
             # /api/machines/<action> (adding one) or /api/machines/<id>/<action>.

@@ -10,8 +10,8 @@
   "light": {
    "name": "Light",
    "default": false,
-   "bytes": 12120977612,
-   "needs_bytes": 13706766540,
+   "bytes": 12134686924,
+   "needs_bytes": 13720475852,
    "unknown_entries": 0,
    "parts": [
     {
@@ -28,6 +28,11 @@
      "id": "tool-search",
      "name": "Tool search model",
      "bytes": 2048188416
+    },
+    {
+     "id": "machine-map",
+     "name": "Map of your machines",
+     "bytes": 13709312
     },
     {
      "id": "voice",
@@ -48,6 +53,7 @@
     "copilot",
     "antigravity",
     "tool-search",
+    "machine-map",
     "voice"
    ],
    "entries": [
@@ -152,8 +158,8 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 39162917068,
-   "needs_bytes": 41097697484,
+   "bytes": 39176626380,
+   "needs_bytes": 41111406796,
    "unknown_entries": 0,
    "parts": [
     {
@@ -177,6 +183,11 @@
      "bytes": 2048188416
     },
     {
+     "id": "machine-map",
+     "name": "Map of your machines",
+     "bytes": 13709312
+    },
+    {
      "id": "voice",
      "name": "Voice input",
      "bytes": 252112099
@@ -196,6 +207,7 @@
     "antigravity",
     "documents",
     "tool-search",
+    "machine-map",
     "voice"
    ],
    "entries": [
@@ -500,8 +512,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 180785459404,
-   "needs_bytes": 191390720204,
+   "bytes": 180799168716,
+   "needs_bytes": 191404429516,
    "unknown_entries": 0,
    "parts": [
     {
@@ -525,6 +537,11 @@
      "bytes": 2048188416
     },
     {
+     "id": "machine-map",
+     "name": "Map of your machines",
+     "bytes": 13709312
+    },
+    {
      "id": "voice",
      "name": "Voice input",
      "bytes": 252112099
@@ -544,6 +561,7 @@
     "antigravity",
     "documents",
     "tool-search",
+    "machine-map",
     "voice"
    ],
    "entries": [
@@ -1127,7 +1145,7 @@
    "sources": []
   }
  },
- "min_needs_bytes": 13706766540,
+ "min_needs_bytes": 13720475852,
  "experiments": {
   "id": "experiments",
   "name": "Experiments: Crews and voice calls",

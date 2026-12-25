@@ -1,0 +1,32 @@
+/* harness/ui/machine_map_frame/frame.css
+   Purpose: Homelab Diagram's editor inside Haskap's map of the machines (harness.ui.machine_map_frame):
+     the drawing alone, in the person's theme (frame.js sets the six --haskap-<part> on the page), with a
+     press over each step at work on it.
+   Used by: harness.ui.machine_map_frame, which serves it after the editor's own style sheet. */
+
+:root[data-haskap-theme] { --bg: var(--haskap-background); color-scheme: dark; }
+:root[data-haskap-theme=light] { color-scheme: light; }
+:root[data-haskap-theme] .canvas { background-color: var(--haskap-background) !important; }
+/* The project's icons are drawn pale, for its own dark paper. */
+:root[data-haskap-theme=light] .canvas image { filter: invert(1) hue-rotate(180deg); }
+
+/* The drawing alone, held in place. */
+:is(.toolbar, .sidebar, .statusbar, .hint-layer, .canvas-empty) { display: none !important; }
+:is(.confirm-layer, [role=alertdialog]) { visibility: hidden !important; }
+.canvas-wrap { position: fixed; inset: 0; }
+.canvas { cursor: grab; }
+.canvas [data-node] { cursor: pointer; }
+.canvas.panning, .canvas.panning * { cursor: grabbing; }
+.canvas .hint { display: none; }
+/* Its small print is a little larger, to be read when the map is shown somewhat smaller than drawn. */
+.canvas text:is([font-size="10"], [font-size="10.5"], [font-size="11"], [font-size="11.5"], [font-size="12"]) { font-size: 12.5px; }
+.haskap-links { position: fixed; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.haskap-links > * { position: absolute; box-sizing: border-box; border-radius: 6px; }
+.haskap-links div { pointer-events: none; border-radius: 10px; }
+/* The VM the map was opened at. */
+.haskap-links div[data-here] { box-shadow: 0 0 0 4px var(--haskap-accent); }
+.haskap-links button { margin: 0; padding: 0; border: 0; cursor: pointer;
+  background: color-mix(in srgb, var(--haskap-accent) 14%, transparent); box-shadow: inset 4px 0 0 var(--haskap-accent); }
+.haskap-links button:hover { box-shadow: inset 4px 0 0 var(--haskap-accent), inset 0 0 0 2px var(--haskap-accent); }
+#haskap-cover > svg { position: fixed; inset: 0; width: 100%; height: 100%; }
+#haskap-cover { position: fixed; inset: 0; pointer-events: none; }

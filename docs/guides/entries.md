@@ -2916,7 +2916,8 @@ would break for good. Haskap's mirror covers that. It is built locally and is no
   pinned.
 * **Large upstream sources: decided.** The repository keeps only each entry's pin record
   (`catalog_upstream/<id>/.haskap-upstream.json`, and `system_upstream/<id>/` for Haskap's
-  own), never the source. `scripts/upstream_restore.py` (`--system` for Haskap's own), or
+  own), never the source. A project that is both a catalog entry and a part of Haskap itself
+  (Homelab Diagram, which draws the map of your machines) has a record in each, at one commit. `scripts/upstream_restore.py` (`--system` for Haskap's own), or
   `harness entries install` for a single entry, fetches the source at the pinned commit
   (only the recorded paths, for a partial import). The source is accepted only when its
   tree hash equals the record's, so every copy anywhere is the one that was imported. If

@@ -11,8 +11,8 @@
 #           GitHub Copilot CLI, Antigravity CLI and what they run on: Node), the catalog entries hand-picked
 #           for Light in config/install-tiers.yaml (a first taste across the catalog's shelves,
 #           each running on a model connection alone), and voice input: the speech engine with
-#           the lightest pinned model. The document readers and tool search are installed
-#           the first time a task needs them.
+#           the lightest pinned model, and the map of the person's machines. The document
+#           readers are installed the first time a task needs them.
 #   medium  Light, the entries hand-picked for Medium (the everyday workhorses across every
 #           shelf), the document readers and tool search's model. The default.
 #   full    Medium and every catalog entry.
@@ -49,15 +49,17 @@ PARTS = (
      ("node", "codex", "kimi-code", "claude-code", "copilot", "antigravity")),
     ("documents", "Document readers", ("documents",)),
     ("tool-search", "Tool search model", ("tool-search",)),
+    ("machine-map", "Map of your machines", ("machine-map",)),
     ("voice", "Voice input", ("voice",)),
     ("entries", "Catalog entries", ()),
 )
 # (Light installs the tool search model too: its GPT Researcher makes embeddings with it, so it
 # is installed, counted and shown as a part of its own rather than in the middle of an entry.)
 SIZE_PARTS = {
-    "light": ("haskap", "clients", "tool-search", "voice", "entries"),
-    "medium": ("haskap", "clients", "documents", "tool-search", "voice", "entries"),
-    "full": ("haskap", "clients", "documents", "tool-search", "voice", "entries"),
+    "light": ("haskap", "clients", "tool-search", "machine-map", "voice", "entries"),
+    "medium": ("haskap", "clients", "documents", "tool-search", "machine-map", "voice",
+               "entries"),
+    "full": ("haskap", "clients", "documents", "tool-search", "machine-map", "voice", "entries"),
 }
 # Google Chrome is a system package (apt, with sudo): installed with the model clients from a
 # terminal (./setup.sh --size), never by the desktop app, which has no sudo; outside the data
@@ -86,6 +88,8 @@ PART_BYTES = {
     "clients": 240_373_760 + 444_108_800 + 402_358_272 + 236_023_808 + 57_745_408 + 369_967_104,
     "documents": 3_428_352,
     "tool-search": 2_048_188_416,
+    # (Measured 2026-12-24: du of the installed folder, harness.machines.map_app.)
+    "machine-map": 13_709_312,
 }
 
 # Returns: The disk space part ``pid`` takes: PART_BYTES, and for voice input its engine and check

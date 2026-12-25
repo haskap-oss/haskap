@@ -1718,6 +1718,20 @@ ansible:
   requirements: config/machines/ansible-requirements.txt
   licence: GPL-3.0-or-later
   checked: "2026-11-18"          # wheels against PyPI's sha256
+# The map of the person's machines (harness/machines/map_app.py; Settings, Machines): Homelab
+# Diagram's own web build, an editor that runs in the browser alone, unmodified. Its source is
+# pinned in system_upstream/homelab-diagram at the same release, which is also the catalog entry's
+# (adapters/homelab_diagram_adapter): the three move together. Its GitHub release's file, checked
+# 2026-12-24 against a download. Installed by `./setup.sh` with every size and by
+# `./setup.sh install machine-map`; without it the map is a list, and opening it downloads this.
+machine_map:
+  name: Homelab Diagram
+  version: v0.6.1
+  licence: MIT                # github.com/Goblinmine/homelab-diagram LICENSE at v0.6.1
+  url: https://github.com/Goblinmine/homelab-diagram/releases/download/v0.6.1/homelab-diagram-v0.6.1-web.zip
+  size: 14365126
+  sha256: 64afcabb55ea82501814c0c79bc515ee60feea856c57b03f2991be8ddaf1b46a
+  folder: homelab-diagram     # what the zip holds
 # Tool search (harness/tool_search, harness/haskap_agents/tool_search.py): Haskap's search over
 # the skills of its catalog's entries, its tool library, so the planner finds the right skill
 # before it builds an agent or a workflow. The model is Qwen3-Embedding-0.6B (Apache-2.0,

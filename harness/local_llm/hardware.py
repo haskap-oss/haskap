@@ -1,7 +1,8 @@
 # harness/local_llm/hardware.py
 # Purpose: What this computer has for local models (its memory, and an NVIDIA graphics card with its memory) and, in plain words, whether a runtime suits it and whether a model fits it, before anything is downloaded.
 # Used by: harness.local_llm.route (Settings, Models, Local model), harness.local_llm.install (a
-#   model that does not fit is not downloaded), tests/local_llm/.
+#   model that does not fit is not downloaded), Settings, Machines (this PC's graphics, by name:
+#   harness.ui.machine_map and machines_routes), tests/local_llm/, tests/ui/test_machine_map.py.
 #
 # The computer's memory is the compute probe's (harness.compute.resources, as This PC shows it).
 # An NVIDIA card is seen from the PCI devices the kernel lists (vendor 0x10de, a display class),
@@ -13,6 +14,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import functools
+import re
 import shutil
 import subprocess
 import threading
@@ -30,6 +34,8 @@ KEPT_LEAST_MB, KEPT_MOST_MB = 256, 4096
 PROBE_SECONDS = 60.0
 _PCI = Path("/sys/bus/pci/devices")
 _NVIDIA = "0x10de"
+# What an NVIDIA card is called when nvidia-smi does not name it.
+UNNAMED = "an NVIDIA graphics card"
 
 
 # What this computer has: its memory (MB), whether it has an NVIDIA card, its name and its
@@ -93,10 +99,47 @@ def probe() -> Machine:
     nvidia = _nvidia_listed()
     name, mb = _nvidia_smi() if nvidia else ("", 0)
     machine = Machine(memory_mb=resources._memory_mb(), nvidia=nvidia,
-                      gpu_name=name or ("an NVIDIA graphics card" if nvidia else ""), gpu_mb=mb)
+                      gpu_name=name or (UNNAMED if nvidia else ""), gpu_mb=mb)
     with _LOCK:
         _CACHE["machine"] = (time.monotonic(), machine)
     return machine
+
+
+# The makers of graphics other than NVIDIA's (whose own program names its cards), by PCI id.
+GRAPHICS = {"1002": "AMD", "8086": "Intel"}
+
+
+# Returns: This PC's AMD or Intel graphics on Linux as (name, memory in MB or 0), as the system
+#   (``cards``) and its list of PCI names (``names``) say it; ("", 0) when there are none.
+@functools.cache
+def _other_graphics(cards: Path = Path("/sys/class/drm"), names: Path = Path("/usr/share/misc/pci.ids")) -> tuple[str, int]:
+    for card in sorted(cards.glob("card[0-9]/device")):
+        try:
+            vendor, device = ((card / f).read_text(encoding="ascii").strip()[2:] for f in ("vendor", "device"))
+        except (OSError, UnicodeError):
+            continue
+        if vendor not in GRAPHICS:
+            continue
+        mb, name = 0, ""
+        with contextlib.suppress(OSError, ValueError):
+            mb = int((card / "mem_info_vram_total").read_text(encoding="ascii")) >> 20
+        with contextlib.suppress(OSError):
+            found = re.search(rf"^{vendor}  .*\n(?:[\t#].*\n)*?\t{device}  (.+)$",
+                              names.read_text(encoding="utf-8", errors="replace"), re.MULTILINE)
+            # ("Navi 31 [Radeon RX 7900 XTX]": the name it is sold by, unless there are several.)
+            sold = re.search(r"\[([^\]/]+)\]", found[1]) if found else None
+            name = sold[1] if sold else found[1].split("[")[0].strip() if found else ""
+        return f"{GRAPHICS[vendor]} {name}".strip(), mb
+    return "", 0
+
+
+# Returns: This PC's graphics as (name, memory in MB, 0 when unknown), the one place its map and its line in
+#   Settings, Machines have them from; ("", 0) when none are known.
+def graphics() -> tuple[str, int]:
+    here = probe()
+    if here.nvidia:
+        return "NVIDIA" if here.gpu_name == UNNAMED else here.gpu_name, here.gpu_mb
+    return _other_graphics()
 
 
 # Returns: A size in megabytes as the person reads it ("2 GB", "800 MB").

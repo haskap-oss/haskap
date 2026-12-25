@@ -1671,6 +1671,15 @@ def install_voice() -> str:
     return put()
 
 
+# Installs the map of the person's machines (harness.machines.map_app.install: Homelab Diagram's own
+# web build, checked by its size and sha256). Returns: A line for the person.
+# Errors: InstallError and OSError (see harness.machines.map_app.install).
+def install_machine_map() -> str:
+    from harness.machines import map_app
+
+    return map_app.install()
+
+
 # Installs tool search's runtime and model and builds its index (harness.tool_search.install).
 # Returns: A line for the person.
 # Errors: InstallError and the rest through harness.tool_search.install.install_tool_search.
@@ -1784,6 +1793,6 @@ INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "k
               "git": install_git, "voice": install_voice, "ffmpeg": install_ffmpeg,
               "incus": install_incus, "ansible": install_ansible,
               "tool-search": install_tool_search, "copilot": install_copilot,
-              "antigravity": install_antigravity,
+              "antigravity": install_antigravity, "machine-map": install_machine_map,
               "experiments": install_experiments, "busybox": install_busybox,
               "pwsh": install_pwsh}

@@ -57,7 +57,7 @@ TOOLCHAINS = ("node", "codex", "kimi-code", "claude-code", "copilot", "antigravi
 # ("experiments" is installed only when asked for, by name: never by a plain setup run, so it is
 # not one of components().)
 INSTALLABLE = (*TOOLCHAINS, "chrome", "documents", "git", "voice", "ffmpeg", "incus", "ansible",
-               "tool-search", "experiments", "busybox")
+               "tool-search", "machine-map", "experiments", "busybox")
 
 
 # One setup component's status as setup, the CLI and the page show it.
@@ -475,6 +475,18 @@ def _tool_search() -> Component:
                      .strip())
 
 
+# Returns: The map of the person's machines (harness.machines.map_app: files only), installed with
+#   every size: ready or missing (Settings, Machines then shows a list, and downloads it).
+def _machine_map() -> Component:
+    from harness.machines import map_app
+
+    ready = map_app.find() is not None
+    return Component("machine-map", "Map of your machines", False,
+                     "Seeing your machines and what runs on each",
+                     "ready" if ready else "missing", "" if ready else "Not installed yet: setup installs it.",
+                     installable=True, version=str(map_app.declared().get("version") or ""))
+
+
 # Returns: The voice input component (harness.voice.runtime.preflight: files only, nothing runs):
 #   ready, missing, or unavailable where the speech engine cannot run (no build for this computer,
 #   too little memory).
@@ -512,7 +524,7 @@ def _busybox() -> Component:
 def components() -> list[Component]:
     return [_platform(), _git(), _sandbox(), _landlock(),
             *(_toolchain(c) for c in TOOLCHAINS), _chrome(), _documents(), _tool_search(),
-            _voice(), *([_busybox()] if sys.platform == "win32" else [])]
+            _machine_map(), _voice(), *([_busybox()] if sys.platform == "win32" else [])]
 
 
 # Returns: The required components that are not ready (from found, or from a

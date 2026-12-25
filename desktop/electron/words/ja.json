@@ -274,5 +274,7 @@
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Haskap のフォルダーに、コマンドスクリプトで安全に扱えない文字が含まれているため、サインイン用のターミナルは開きませんでした。",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "この Haskap ビルドには Windows 用の Python ランタイムが同梱されていません。ネイティブ Windows にはパッケージ版の Haskap アプリが必要です。何も起動していません。",
  "The temporary folder name has characters a command script cannot carry safely.": "一時フォルダーの名前に、コマンドスクリプトで安全に扱えない文字が含まれています。",
- "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "先に実行中のエージェントの作業を完了してください。これにより Haskap が停止します。データは保持されます。停止するのは、このアプリがこの PC で起動した Haskap のプロセスだけです。"
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "先に実行中のエージェントの作業を完了してください。これにより Haskap が停止します。データは保持されます。停止するのは、このアプリがこの PC で起動した Haskap のプロセスだけです。",
+ "Map of your machines": "マシンのマップ",
+ "The map of your machines (about {size})": "マシンのマップ（約 {size}）"
 }

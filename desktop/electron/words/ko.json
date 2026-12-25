@@ -274,5 +274,7 @@
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Haskap 폴더에 명령 스크립트가 안전하게 다룰 수 없는 문자가 있어 로그인 터미널을 열지 않았습니다.",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "이 Haskap 빌드에는 Windows용 Python 런타임이 포함되어 있지 않습니다. 네이티브 Windows에는 패키지된 Haskap 앱이 필요합니다. 아무것도 시작하지 않았습니다.",
  "The temporary folder name has characters a command script cannot carry safely.": "임시 폴더 이름에 명령 스크립트가 안전하게 다룰 수 없는 문자가 있습니다.",
- "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "먼저 진행 중인 에이전트 작업을 끝내세요. 이 작업은 Haskap을 중지하며, 데이터는 보존됩니다. 이 앱이 이 PC에서 시작한 Haskap 프로세스만 중지됩니다."
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "먼저 진행 중인 에이전트 작업을 끝내세요. 이 작업은 Haskap을 중지하며, 데이터는 보존됩니다. 이 앱이 이 PC에서 시작한 Haskap 프로세스만 중지됩니다.",
+ "Map of your machines": "머신 지도",
+ "The map of your machines (about {size})": "머신 지도(약 {size})"
 }

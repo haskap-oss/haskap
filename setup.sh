@@ -98,7 +98,8 @@ Commands:
   install NAME...    install one part again: node, codex, kimi-code, claude-code,
                      copilot, antigravity (the model clients), chrome, documents (the document
                      readers), tool-search (the search model for the catalog's
-                     skills), voice (the speech engine for voice input), ffmpeg,
+                     skills), voice (the speech engine for voice input), machine-map
+                     (the map in Settings, Machines), ffmpeg,
                      git (Haskap's own git, built where this computer's is too old),
                      incus and ansible (for machines)
                      (claude-code --wait SECONDS: first wait for its running sessions)
@@ -115,8 +116,8 @@ Options (with no command):
                        light   the model clients (Codex, Claude Code, the Kimi Code CLI, the
                                GitHub Copilot CLI, Node), a few catalog entries hand-picked by
                                the Haskap team that need only a model connection, the entries
-                               Haskap's own agents need, and voice input with its lightest
-                               speech model
+                               Haskap's own agents need, voice input with its lightest
+                               speech model, and the map of your machines
                        medium  also the everyday catalog entries of every shelf, the document
                                readers and tool search
                        full    every catalog entry

@@ -6,15 +6,26 @@ there, with the same controls as on this PC, and its results come back here, che
 workflow carries on here.
 
 This PC is always listed. Each row shows the computer's CPUs, memory, GPU and free disk;
+this PC's GPU has the name the map gives it, and it is said when steps cannot use it.
 **Details** opens its full facts and, for an added machine, **Check now** (checks it again) and
 **Remove** (forgets it, see [Removing a machine](#removing-a-machine)). Haskap's agents see only
 each machine's name and what it has, never its address or anything to log in with.
 
-**Map.** Once you have added a machine, a map above the list shows this PC, a line to each machine,
-whether it answers now, how much of Haskap's room there is taken, and each step at work on it, with
-the route it belongs to; choose a step to open its run. To see whether a machine answers, Haskap only
-opens a connection to its SSH port and closes it again, without logging in
-(`harness/ui/machine_map.py`). A dashed line goes to a machine that is off or does not answer.
+**Map.** **Open map**, under the list, shows them all in a pop-up: this PC with its hardware, its
+Linux VM and the containers Haskap runs in it, each machine you added with how it is reached, and in
+each one the steps at work on it now and how much of Haskap's room there they may take. It is kept
+up to date while it is open, and nothing is asked of the machines for it when it is closed. Press a
+step to open its run, or a machine for its details; drag to move, and zoom with the wheel or the
+buttons (**Fit** shows all of it). The machines are arranged for the window, so that they can be read.
+A run with a step on another machine has a link that opens the map at that machine. To see whether a
+machine answers, Haskap only opens a connection to its SSH port and closes it again, without logging
+in (`harness/ui/machine_map.py`).
+
+The map is drawn by [Homelab Diagram](https://github.com/Goblinmine/homelab-diagram)'s own editor,
+unmodified, in the colours of your theme. It only shows: to draw your network yourself, use the
+catalog entry Homelab Diagram. The map, with your machines' names and addresses, stays on this
+computer; no model is given it, and it reaches nothing outside. On a phone, for a screen reader, and
+in a browser too old for the editor, a list of the machines and what runs on each takes its place.
 
 ## What Haskap runs on
 
@@ -25,8 +36,10 @@ opens a connection to its SSH port and closes it again, without logging in
 | NVIDIA Container Toolkit on a machine | NVIDIA's apt repository, its signing key pinned by fingerprint and the packages by version (`config/toolchains.yaml` `incus: nvidia_toolkit:`) | Apache-2.0 | Installed by the same setup, only on a machine with an NVIDIA GPU and driver, so a step's container gets the driver's libraries (`nvidia.runtime=true`) |
 | ansible-core | 2.22.0, every package pinned by sha256 (`config/machines/ansible-requirements.txt`), on uv's pinned CPython 3.13.16 | GPL-3.0-or-later | Run as a separate program from its own folder; never imported |
 | cloud-init | the cloud image's own | Apache-2.0 / GPL-3.0 | Runs on the new machine; Haskap only writes the user-data |
+| Homelab Diagram | v0.6.1, the release's web build by size and sha256 (`config/toolchains.yaml` `machine_map:`), with every install size | MIT | Its editor draws the map, its files served as they are in a sealed frame (`harness/ui/machine_map_frame.py`) |
 
-The sources are kept, unmodified, in `system_upstream/incus` and `system_upstream/ansible-core`.
+The sources are kept, unmodified, in `system_upstream/incus`, `system_upstream/ansible-core` and
+`system_upstream/homelab-diagram`.
 Install the two programs with `./setup.sh install incus` and `./setup.sh install ansible`.
 
 ## Adding a machine

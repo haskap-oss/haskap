@@ -274,5 +274,7 @@
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Las carpetas de Haskap tienen caracteres que un script de comandos no puede transmitir de forma segura, así que no se abrió el terminal de inicio de sesión.",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "Esta compilación de Haskap no incluye un entorno de ejecución de Python para Windows. Windows nativo necesita una aplicación Haskap empaquetada. No se inició nada.",
  "The temporary folder name has characters a command script cannot carry safely.": "El nombre de la carpeta temporal tiene caracteres que un script de comandos no puede transmitir de forma segura.",
- "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "Termina primero el trabajo activo de los agentes. Esto detiene Haskap; sus datos se conservan. Solo se detiene el proceso de Haskap que esta app inició en este PC."
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "Termina primero el trabajo activo de los agentes. Esto detiene Haskap; sus datos se conservan. Solo se detiene el proceso de Haskap que esta app inició en este PC.",
+ "Map of your machines": "Mapa de tus máquinas",
+ "The map of your machines (about {size})": "Mapa de tus máquinas (unos {size})"
 }

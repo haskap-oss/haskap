@@ -123,12 +123,16 @@ def test_a_system_source_is_checked_but_need_not_be_fetched(tmp_path, origin):
     assert not ok and "changed since it was imported" in line
 
 
-def test_the_checkout_s_system_sources_are_well_formed_and_not_entries():
+def test_the_checkout_s_system_sources_are_well_formed_and_share_an_entry_s_pin():
     root = Path(__file__).resolve().parents[2]
     system = {p.name for p in (root / upstream.SYSTEM).iterdir() if (p / upstream.RECORD).exists()}
     catalog = {p.name for p in (root / upstream.CATALOG).iterdir() if p.is_dir()}
     assert {"sherpa-onnx", "langgraph", "langmem", "ffmpeg", "incus", "ansible-core"} <= system
-    assert not system & catalog
+    # One id names one pinned source: a project that is a part of Haskap and a catalog entry too is
+    # at one commit of one repository in both.
+    for name in system & catalog:
+        ours, entry = (upstream.read_record(root / f / name) for f in (upstream.SYSTEM, upstream.CATALOG))
+        assert (ours["repo"], ours["commit"]) == (entry["repo"], entry["commit"]), name
     for name in system:
         rec = upstream.read_record(root / upstream.SYSTEM / name)
         assert rec["repo"].startswith("https://") and len(rec["commit"]) == 40

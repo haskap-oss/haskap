@@ -41,6 +41,10 @@
 # (Scientific Skills' rowan skill) into nonfree_upstream/ID/PART, at the entry's own repository
 # and commit, with its own record (harness.entries.manifest.NonFreePart).
 #
+# A project that is both a catalog entry and a part of Haskap itself (Homelab Diagram) is imported
+# into catalog_upstream/ and system_upstream/, at one commit: an id held by another folder at
+# another commit is refused.
+#
 # An existing <folder>/<id>/ is replaced only with --replace, and only after the new copy is
 # complete and hashed. ID must be an id (lower-case letters, digits, dashes). Needs git
 # and network access; refuses a commit that is not a full 40-character id.
@@ -67,6 +71,25 @@ def _licensed(d: Path) -> bool:
                for p in d.iterdir())
 
 
+# Returns: Why source ``eid`` cannot also be kept in ``folder``: another folder holds that id, and
+#   not as the same commit ``commit`` of the same repository ``repo`` (one id names one pinned
+#   source: a project that is a catalog entry and a part of Haskap itself is kept in both, at one
+#   pin); "" when it can.
+def _taken(eid: str, folder: str, repo: str = "", commit: str = "") -> str:
+    for other in (f for f in upstream.FOLDERS if f != folder):
+        at = ROOT / other / eid
+        if not at.exists():
+            continue
+        try:
+            pin = upstream.read_record(at)
+        except ValueError:
+            pin = {}
+        if not commit or upstream.NONFREE in (folder, other) \
+                or (pin.get("repo"), pin.get("commit")) != (repo, commit):
+            return f"{eid} is already in {other}/; one id names one pinned source"
+    return ""
+
+
 # Imports a vendor terms record (--vendor-terms, see the header) for ``args``.
 # Returns: The exit code.
 def _vendor_terms(ap: argparse.ArgumentParser, args) -> int:
@@ -88,9 +111,8 @@ def _vendor_terms(ap: argparse.ArgumentParser, args) -> int:
     if not isinstance(extract, dict):
         ap.error("--extract is a JSON object")
     dest = ROOT / upstream.NONFREE / args.id
-    for other in (f for f in upstream.FOLDERS if f != upstream.NONFREE):
-        if (ROOT / other / args.id).exists():
-            ap.error(f"{args.id} is already in {other}/; one id names one pinned source")
+    if why := _taken(args.id, upstream.NONFREE):
+        ap.error(why)
     if dest.exists() and not args.replace:
         print(f"{upstream.NONFREE}/{args.id} is already imported; pass --replace to move its "
               "pin", file=sys.stderr)
@@ -212,9 +234,8 @@ def main(argv: list[str] | None = None) -> int:
     if dest.parent.resolve() != (ROOT / folder / Path(args.id).parent).resolve() \
             or dest.is_symlink():
         ap.error(f"{folder}/{args.id} is not a plain folder inside {folder}/")
-    for other in (f for f in upstream.FOLDERS if f != folder and not args.part):
-        if (ROOT / other / args.id).exists():
-            ap.error(f"{args.id} is already in {other}/; one id names one pinned source")
+    if not args.part and (why := _taken(args.id, folder, args.repo, args.commit)):
+        ap.error(why)
     if dest.exists() and not args.replace:
         print(f"{folder}/{args.id} is already imported; pass --replace to move its pin",
               file=sys.stderr)

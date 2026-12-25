@@ -1,8 +1,9 @@
 # tests/ui/test_machine_map.py
-# Purpose: Machines on the page: the map on Settings, Machines (harness.ui.machine_map: which machines
-#   answer, asked without logging in, this PC's VM asleep until it is needed, and the steps at work on
-#   each), drawn in a real Chrome with a line to each machine, at desktop and phone width, light and
-#   dark, and right to left; and the plan card's choice of the machine a route runs on.
+# Purpose: Machines on the page: the map of the machines (harness.ui.machine_map: which machines
+#   answer, asked without logging in, this PC's VM asleep until it is needed, the steps at work on
+#   each, and what is put on the drawing for them), and the list that takes the drawing's place, in a
+#   real Chrome at desktop and phone width, light and dark, and right to left; and the plan card's
+#   choice of the machine a route runs on. The drawing itself: tests/ui/test_machine_map_chrome.py.
 # Used by: pytest (scripts/run_tests.py collects it). HASKAP_TEST_SHOTS names a directory for
 #   screenshots.
 #
@@ -17,6 +18,7 @@ import types
 import pytest
 
 from harness.haskap_agents import planner
+from harness.local_llm import hardware
 from harness.machines import registry
 from harness.ui import host_runs, machine_map
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
@@ -100,6 +102,93 @@ def test_the_map_has_each_step_at_work_where_it_runs(tmp_path, machines):
     assert all(not m["steps"] for m in machine_map.answer(state)["machines"])
 
 
+# Graphics that are not NVIDIA's are named from the system's own files.
+def test_this_pcs_graphics_are_named(tmp_path):
+    names, card = tmp_path / "pci.ids", tmp_path / "drm" / "card1" / "device"
+    names.write_text("# names\n1002  AMD\n\t1586  Strix Halo [Radeon 8050S / Radeon 8060S]\n\t744c  Navi 31 [Radeon RX 7900 XTX]\n"
+                     "\t\t1002 0e3b  A card\n\t7450  Other\n8086  Intel\n\t744c  Not this\n", encoding="utf-8")
+    assert hardware._other_graphics(tmp_path / "drm", names) == ("", 0)
+    hardware._other_graphics.cache_clear()
+    card.mkdir(parents=True)
+    (card / "vendor").write_text("0x1002\n")
+    (card / "device").write_text("0x744c\n")
+    (card / "mem_info_vram_total").write_text(str(24 * GB << 20))
+    assert hardware._other_graphics(tmp_path / "drm", names) == ("AMD Radeon RX 7900 XTX", 24 * GB)
+    (card / "device").write_text("0x1586\n")
+    hardware._other_graphics.cache_clear()
+    assert hardware._other_graphics(tmp_path / "drm", names)[0] == "AMD Strix Halo"
+    (card / "device").write_text("0xffff\n")
+    assert hardware._other_graphics(tmp_path / "drm", tmp_path / "none")[0] == "AMD"
+
+
+# The map and this PC's line in the list name the same graphics, and the line says when steps cannot use them.
+def test_the_map_and_the_list_name_the_same_graphics(monkeypatch, tmp_path):
+    from harness.runtime import gpu
+    from harness.ui import machines_routes
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+
+    # Returns: (the map's tile of the GPU, the list's facts of it).
+    def both(found, problem=""):
+        monkeypatch.setattr(hardware, "graphics", lambda: found)
+        monkeypatch.setattr(gpu, "problem", lambda: problem)
+        here = machines_routes.answer(None)["machines"][0]
+        return ([(t["value"], t.get("sub")) for t in machine_map._hardware_here() if t["label"] == "GPU"],
+                [here.get(k) for k in ("gpu", "gpu_present", "gpu_memory_mb", "gpu_for_steps")])
+
+    assert both(("AMD Strix Halo", GB)) == ([("AMD Strix Halo", "1 GB")], ["AMD Strix Halo", True, GB, True])
+    assert both(("NVIDIA", 0), "no device") == ([("NVIDIA", None)], ["NVIDIA", True, None, False])
+    assert both(("", 0), "no device") == ([], ["unknown", False, None, False])
+
+
+def test_what_runs_is_drawn_inside_the_machine_it_runs_on():
+    step = {"run_id": "r1", "step": "2", "label": "Sign-in form", "entry": "OpenCode", "route": "Sign-in page", "lead": ""}
+    scan = {**step, "step": "3", "label": "Scan", "entry": "Gitleaks", "lead": "Critic"}
+    # A machine as machine_map.machines gives it.
+    def at(mid, stands="on", steps=(), vm=False):
+        return {"id": mid, "label": mid, "standing": stands, "vm": vm, "address": "10.0.0.2", "how": "SSH", "os": "",
+                "facts": {}, "room_mb": 32 * GB, "taken_mb": 4 * GB if steps else 0, "steps": list(steps)}
+    found = [at("this-pc"), at("lab", steps=[step]), at("nas", "off"), at("pc-linux-vm", "asleep", [scan], True)]
+    vm = {"id": "pc-linux-vm", "label": "Linux VM", "standing": "asleep", "settings": {"memory_mb": 4 * GB, "cpus": 2}}
+    project, links = machine_map.drawing(found, vm, [{"name": "hx-1", "vm": False}])
+    ids = {n["name"]: n["id"] for n in project["nodes"]}
+    assert [(n["id"], n.get("parent")) for n in project["nodes"]] == [
+        ("machine-this-pc", None), ("steps-this-pc", "machine-this-pc"), ("machine-pc-linux-vm", "steps-this-pc"),
+        (ids["Scan"], "machine-pc-linux-vm"), ("box-hx-1", "steps-this-pc"),
+        ("machine-lab", None), ("steps-lab", "machine-lab"), (ids["Sign-in form"], "steps-lab"),
+        ("machine-nas", None), ("steps-nas", "machine-nas")]
+    assert [(c["b"]["node"], c["label"]) for c in project["links"]] == [("machine-lab", "SSH"), ("machine-nas", "SSH")]
+    said = {n["name"]: n.get("note") for n in project["nodes"] if n["kind"] == "item"}
+    assert said["Sign-in form"] == "OpenCode · Sign-in page" and said["Scan"] == "Gitleaks · on the team of Critic"
+    assert said["Linux VM"] == "4 GB · 2 cores · starts when needed"
+    said = {n["id"]: n["note"] for n in project["nodes"] if n["kind"] == "zone"}
+    assert said == {"steps-this-pc": "Running now", "steps-lab": "Running now · Steps may use 4 GB of 32 GB",
+                    "steps-nas": "Not answering"}
+    assert links == [{"id": ids["Scan"], "run_id": "r1", "label": "Scan"},
+                     {"id": ids["Sign-in form"], "run_id": "r1", "label": "Sign-in form"}]
+
+
+# A run names the machine the map is opened at only while it works with steps on another machine.
+def test_a_run_points_to_the_map_while_it_is_on_other_machines(tmp_path, machines):
+    from tests.ui.test_run_questions_ui import _running
+
+    d, _route = _run(tmp_path, "host-20261121-100000-eeeeee")
+    state = types.SimpleNamespace(host_runs_root=tmp_path)
+    path = d / "host" / "workflow.json"
+    driver = _running(d)
+    try:
+        assert host_runs.view(state, d.name)[1]["away"] == ""
+        flow = json.loads(path.read_text(encoding="utf-8"))
+        next(n for n in flow["nodes"] if n["id"] == "s4-superpowers")["machine"] = "lab"
+        path.write_text(json.dumps(flow), encoding="utf-8")
+        assert host_runs.view(state, d.name)[1]["away"] == "lab"
+    finally:
+        driver.kill()
+        driver.wait()
+    (d / "host" / "live.json").unlink()
+    assert host_runs.view(state, d.name)[1]["away"] == ""
+
+
 # Looks at the page for what is wider than it and takes its pictures, light and dark, at both widths.
 def _looks(page, name: str, part: str) -> None:
     for theme in ("light", "dark"):
@@ -115,43 +204,72 @@ def _looks(page, name: str, part: str) -> None:
     page.js("document.documentElement.setAttribute('data-theme', 'light'); return 1")
 
 
-# No line of the map goes through a card, and each ends at one.
-LINES = """const box = document.querySelector('[data-part=machine-map]'), o = box.getBoundingClientRect();
-    const cards = [...box.querySelectorAll('.mmap-card')].map(c => { const r = c.getBoundingClientRect(); return [r.left - o.left, r.top - o.top, r.right - o.left, r.bottom - o.top]; });
-    return [...box.querySelectorAll('.mmap-lines path')].map(p => { const n = p.getTotalLength(); let hit = 0;
-      for (let i = 0; i <= n; i += 3) { const q = p.getPointAtLength(i); if (cards.some(([l, t, r, b]) => q.x > l + 2 && q.x < r - 2 && q.y > t + 2 && q.y < b - 2)) hit++; }
-      const e = p.getPointAtLength(n); return [hit, cards.slice(1).some(([l, t, r, b]) => e.x > l - 2 && e.x < r + 2 && e.y > t - 2 && e.y < b + 2)]; })"""
+# What the page shows of each machine on the list.
+LIST = """return [...document.querySelectorAll('[data-part=machine-map-card]')].map(c => [c.dataset.machine, c.dataset.standing,
+    [...c.querySelectorAll('[data-part=machine-map-step]')].map(a => a.innerText.replace(/\\n+/g, ' | '))])"""
 
 
+# Where the map cannot be drawn (its program did not come; a phone), the machines are a list.
 @pytest.mark.browser
 @pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
 @pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}")
-def test_the_map_on_the_page(journey, tmp_path, machines):
+def test_the_list_takes_the_maps_place(journey, tmp_path, machines, monkeypatch):
+    from harness.machines import map_app
     from tests.ui.test_entry_run_ui import _page
     from tests.ui.test_run_questions_ui import _running
 
+    app = {"state": "not_installed", "error": "", "done": 0, "total": 1}
+    asked = []
+
+    # Stands in for the download, which fails.
+    def fails():
+        asked.append(1)
+        app.update(state="failed", error="No connection.")
+        return dict(app)
+
+    monkeypatch.setattr(map_app, "state", lambda: dict(app))
+    monkeypatch.setattr(map_app, "start_install", fails)
     journey["state"].host_runs_root = tmp_path / "host-runs"
     d, _route = _run(tmp_path / "host-runs", "host-20261121-100000-dddddd")
     _on_lab(d)
+    path = d / "host" / "workflow.json"
+    flow = json.loads(path.read_text(encoding="utf-8"))
+    next(n for n in flow["nodes"] if n["id"] == "s4-superpowers")["machine"] = "lab"
+    path.write_text(json.dumps(flow), encoding="utf-8")
     driver = _running(d)
     page = _page(journey, tmp_path)
     try:
-        page.js("location.hash = '#settings/machines'; await until(() => document.querySelectorAll('[data-part=machine-map-card]').length === 4, 30000);"
-                " await new Promise(r => setTimeout(r, 300)); return 1", timeout=60)
-        got = page.js("""return [...document.querySelectorAll('[data-part=machine-map-card]')].map(c => [c.dataset.machine, c.dataset.standing, c.dataset.busy,
-            [...c.querySelectorAll('[data-part=machine-map-step]')].map(a => a.innerText.replace(/\\n+/g, ' | '))])""")
-        assert got == [["this-pc", "on", "1", ["scan it | gitleaks · route Sign-in API"]],
-                       ["lab", "on", "1", ["Sign-in form | Superpowers · route Sign-in page"]],
-                       ["nas", "off", "0", []], ["small", "on", "0", []]], got
-        for w in (1280, 760, 390):
-            page.size(w, 900)
-            page.js("await new Promise(r => setTimeout(r, 300)); return 1")
-            assert page.js(LINES) == [[0, True]] * 3, w
-        _looks(page, "map", "[data-part=machine-map]")
+        page.js("location.hash = '#settings/machines'; await until(() => document.getElementById('machine-map-open'), 30000); return 1", timeout=60)
+        page.click("#machine-map-open")
+        page.js("await until(() => document.querySelector('[data-part=machine-map-retry]'), 30000); return 1", timeout=60)
+        assert page.js(LIST) == [["this-pc", "on", ["scan it | gitleaks · route Sign-in API"]],
+                                 ["lab", "on", ["Sign-in form | Superpowers · route Sign-in page"]],
+                                 ["nas", "off", []], ["small", "on", []]]
+        said = page.js("return document.querySelector('[data-part=machine-map]').innerText")
+        assert "The map could not be downloaded. No connection." in said and "ada@" not in said, said
+        assert len(asked) == 1, "it is got without being asked for, once"
+        page.click("[data-part=machine-map-retry]")
+        page.js("await new Promise(r => setTimeout(r, 1500)); return 1")
+        assert len(asked) == 2
+        _looks(page, "map-list", "[data-part=machine-map]")
         page.js("document.documentElement.dir = 'rtl'; dispatchEvent(new Event('resize')); return 1")
-        _looks(page, "map-rtl", "[data-part=machine-map]")
+        _looks(page, "map-list-rtl", "[data-part=machine-map]")
+        # On a phone the list is the map: nothing is missing.
+        page.size(390, 844)
+        page.js("await until(() => !document.querySelector('[data-part=machine-map-retry]'), 5000); return 1")
+        assert len(page.js(LIST)) == 4
         page.click("[data-machine=lab] [data-part=machine-map-step]")
         page.js(f"await until(() => location.hash.includes('{d.name}'), 10000); return 1")
+        # The run, at work on a machine too, has the way back to the map.
+        page.size(1280, 900)
+        page.js("await until(() => document.querySelector('[data-part=ws-open][data-state=running]'), 30000); return 1", timeout=60)
+        page.click("[data-part=ws-open]")
+        page.js("await until(() => { const a = document.querySelector('[data-part=run-on-map]'); return a && a.offsetHeight; }, 20000); return 1", timeout=40)
+        if SHOTS.name:
+            page.screenshot(SHOTS / "run-link.png", 1280)
+        page.click("[data-part=run-on-map] button")
+        page.js("await until(() => document.querySelectorAll('[data-part=machine-map] [data-part=machine-map-card]').length === 4, 10000); return 1", timeout=20)
+        assert d.name in page.js("return location.hash"), "the map is opened over the run"
         assert not page.errors, page.errors
     finally:
         page.close()

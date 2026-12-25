@@ -77,14 +77,17 @@ def answer(state, needs: list[str] = ()) -> dict:
 
 
 # Returns: What the Machines page says of this PC besides its CPUs and memory: its architecture
-#   (harness.machines.inventory's short name) and the disk free where Haskap keeps its data, in
-#   MiB; each left out when it cannot be read.
+#   (harness.machines.inventory's short name), the disk free where Haskap keeps its data, in MiB,
+#   each left out when it cannot be read, and its graphics by the name the map gives them, with
+#   whether a step can use them here ("gpu_for_steps", left out where that is not looked at).
 def _this_pc_more() -> dict:
     import platform
     import shutil
 
     from harness import paths
+    from harness.local_llm import hardware
     from harness.machines import inventory
+    from harness.runtime import gpu
 
     out: dict = {}
     arch = inventory.short_arch(platform.machine())
@@ -94,6 +97,12 @@ def _this_pc_more() -> dict:
         out["disk_free_mb"] = int(shutil.disk_usage(paths.data_dir()).free // (1024 * 1024))
     except (OSError, ValueError):
         pass
+    name, memory = hardware.graphics()
+    out.update(gpu=name or "unknown", gpu_present=True if name else None, gpu_memory_mb=memory or None)
+    if sys.platform.startswith("linux"):
+        out["gpu_for_steps"] = not gpu.problem()
+        if not name:
+            out["gpu_present"] = out["gpu_for_steps"]
     return out
 
 

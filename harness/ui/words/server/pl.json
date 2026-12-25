@@ -3420,6 +3420,24 @@
  "It cannot be a workflow: there are no steps here to repeat.": "To nie może być workflow: nie ma tu kroków do powtórzenia.",
  "It cannot be an agent: there are no instructions here for one to follow.": "To nie może być agent: nie ma tu instrukcji do wykonania.",
  "There is nothing to save here any more.": "Nie ma tu już nic do zapisania.",
+ "Disk": "Dysk",
+ "Haskap's container": "Kontener Haskap",
+ "Not answering": "Nie odpowiada",
+ "Not checked yet": "Jeszcze niesprawdzony",
+ "Nothing runs here now.": "Nic tu teraz nie działa.",
+ "Running now": "Teraz działa",
+ "Steps may use {taken} of {room}": "Kroki mogą użyć {taken} z {room}",
+ "Your machines": "Twoje maszyny",
+ "computer": "komputer",
+ "on the team of {agent}": "w zespole {agent}",
+ "starts when needed": "uruchamia się w razie potrzeby",
+ "{n} cores": {
+  "one": "{n} rdzeń",
+  "few": "{n} rdzenie",
+  "many": "{n} rdzeni",
+  "other": "{n} rdzenia"
+ },
+ "{size} free": "{size} wolne",
  "What it asks you to confirm has changed. Read it, then try again.": "To, co masz potwierdzić, zmieniło się. Przeczytaj to i spróbuj ponownie.",
  "The file that starts Haskap at login could not be changed: {error}.": "Nie udało się zmienić pliku, który uruchamia Haskap przy logowaniu: {error}."
 }

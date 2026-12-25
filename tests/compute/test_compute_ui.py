@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from harness.local_llm import hardware
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.support import signin
@@ -32,7 +33,7 @@ def test_the_machines_screen(journey, tmp_path, width, height):
               heading: document.getElementById('settings-heading').innerText,
               overflow: document.documentElement.scrollWidth - innerWidth}""")
         assert not got["limits"]
-        assert got["add"] and "This PC" in got["text"] and "GPU" in got["text"]
+        assert got["add"] and "This PC" in got["text"] and (hardware.graphics()[0] or "GPU") in got["text"]
         assert "Machines" in got["heading"]
         assert got["overflow"] <= 1
         # Add machine: a centred dialog over the dimmed page, never full-screen.

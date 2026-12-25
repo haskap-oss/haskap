@@ -8,7 +8,7 @@
 //   into its cloud-init, then its address) and how steps are kept apart there (Incus, set up by
 //   Haskap with Ansible and recommended, or Haskap's lighter bubblewrap sandbox without Incus;
 //   container-style rentals said to be unsupported), then what Haskap checks and the join flow.
-//   Above them, once a machine is added, the map of what runs where now (page/machine_map.js).
+//   "Open map" shows them all and what runs where now in a pop-up (page/machine_map.js).
 //   Then the Safety checks switch and "When you approve, open a pull request" (page/run_cards.js).
 // Used by: index.html renderSettings (drawMachinesSettings); reads GET /api/machines and changes
 //   machines with POST /api/machines/... (harness.ui.machines_routes). Works at 390px wide.
@@ -52,9 +52,13 @@ function machinePost(id, action, body){
 // MiB in plain words: "8 GB", "7.5 GB".
 function machineGb(mb){ const v = Number(mb) / 1024; return (Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : v.toFixed(1)) + ' GB'; }
 
-// Machine m's GPU in words ("RTX 4090 · 24 GB", "no GPU", "GPU not known").
+// Machine m's GPU in words ("RTX 4090 · 24 GB", "AMD Strix Halo, which steps cannot use", "no GPU", "GPU not known").
 function machineGpu(m){
-  if (m.gpu_present) return (m.gpu && m.gpu !== 'available' ? m.gpu : 'GPU') + (m.gpu_memory_mb ? ' · ' + machineGb(m.gpu_memory_mb) : '');
+  if (m.gpu_present) {
+    const name = m.gpu && !['available', 'unknown'].includes(m.gpu) ? m.gpu : 'GPU';
+    if (m.gpu_for_steps === false) return T('{gpu}, which steps cannot use', {gpu: name});
+    return name + (m.gpu_memory_mb ? ' · ' + machineGb(m.gpu_memory_mb) : '');
+  }
   return m.gpu_present === false ? T('no GPU') : T('GPU not known');
 }
 
@@ -392,15 +396,15 @@ async function drawMachinesSettings(page, mine){
   if (mine !== renderSeq) return;
   if (data.error) { page.append(el('div', 'problem', T('Could not load the machines: {error}', {error: data.error}))); return; }
   const redraw = () => { if (view.kind === 'settings' && view.id === 'machines') render(); };
-  // (With this PC alone there is nothing to map.)
-  if ((data.machines || []).length > 1) page.append(machineMap());
   const list = setCard(null, null, 'machines'); page.append(list);
   for (const m of data.machines || []) list.append(machineRow(m, data, redraw));
   for (const j of data.joins || []) list.append(pendingRow(j, redraw));
   const add = el('button', null, T('＋ Add machine')); add.type = 'button'; add.id = 'machine-add';
   add.setAttribute('aria-haspopup', 'dialog');
   add.onclick = () => addMachineDialog(redraw);
-  list.append(setRow(null, null, add));
+  const map = el('button', null, T('Open map')); map.type = 'button'; map.id = 'machine-map-open';
+  map.setAttribute('aria-haspopup', 'dialog'); map.onclick = () => openMachineMap();
+  list.append(setRow(null, null, add, map));
   if (data.linux_vm) page.append(linuxVmCard(data.linux_vm, redraw));
   // The keys a run's own code may be given at its Start (page/run_keys.js).
   if (typeof runKeysCard === 'function') {

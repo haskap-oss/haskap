@@ -18,6 +18,7 @@ installs exactly one size.
 | Haskap, its sandbox and the model clients (Codex, Claude Code, the Kimi Code CLI, the GitHub Copilot CLI, the Antigravity CLI) | ✓ | ✓ | ✓ |
 | Voice input, with the lightest speech model | ✓ | ✓ | ✓ |
 | Tool search's model | ✓ | ✓ | ✓ |
+| The map of your machines ([Machines](../guides/machines.md)) | ✓ | ✓ | ✓ |
 | The catalog entries Haskap's own agents run on | ✓ | ✓ | ✓ |
 | The hand-picked Light entries | ✓ | ✓ | ✓ |
 | The hand-picked Medium entries | | ✓ | ✓ |
@@ -48,6 +49,7 @@ here is 1,000,000,000 bytes.
 | Model clients (Codex, Claude Code, Kimi Code CLI, Copilot CLI) | 1.8 GB | 1.8 GB | 1.8 GB |
 | Document readers | when a task first needs them | 3 MB | 3 MB |
 | Tool search model | 2.0 GB | 2.0 GB | 2.0 GB |
+| Map of your machines | 14 MB | 14 MB | 14 MB |
 | Voice input | 252 MB | 252 MB | 252 MB |
 | Catalog entries | 7.5 GB | 34.6 GB | 176.2 GB |
 | **In all** | **12.1 GB** | **39.2 GB** | **180.8 GB** |

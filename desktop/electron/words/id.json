@@ -274,5 +274,7 @@
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Folder Haskap berisi karakter yang tidak dapat dibawa dengan aman oleh skrip perintah, jadi terminal masuk tidak dibuka.",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "Build Haskap ini tidak menyertakan runtime Python untuk Windows. Windows native memerlukan aplikasi Haskap yang sudah dipaketkan. Tidak ada yang dijalankan.",
  "The temporary folder name has characters a command script cannot carry safely.": "Nama folder sementara berisi karakter yang tidak dapat dibawa dengan aman oleh skrip perintah.",
- "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "Selesaikan dulu pekerjaan agen yang sedang berjalan. Ini akan menghentikan Haskap; datanya tetap disimpan. Hanya proses Haskap yang dimulai aplikasi ini di PC ini yang berhenti."
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "Selesaikan dulu pekerjaan agen yang sedang berjalan. Ini akan menghentikan Haskap; datanya tetap disimpan. Hanya proses Haskap yang dimulai aplikasi ini di PC ini yang berhenti.",
+ "Map of your machines": "Peta mesin Anda",
+ "The map of your machines (about {size})": "Peta mesin Anda (sekitar {size})"
 }

@@ -126,12 +126,12 @@ function sizeWords(id){
   // Those it has only for Haskap's own agents are said apart from the hand-picked ones.
   const forAgents=(s.for_agents||[]).map(i=>(s.entries.find(e=>e.id===i)||{name:i}).name),picked=entries-forAgents.length;
   const agents=[...forAgents,...(s.sources||[]).map(n=>T('the {name} skills',{name:n}))];
-  const voice=T('Voice input, with its lightest speech model (about {size}, runs on this computer)',{size:size(part('voice'))});
+  const voice=T('Voice input, with its lightest speech model (about {size}, runs on this computer)',{size:size(part('voice'))}),map=T('The map of your machines (about {size})',{size:size(part('machine-map'))});
   const needed=agents.length?[T('What Haskap’s own agents need: {list}',{list:agents.join(T(', {#between the items of a list}'))})]:[];
   const all=size(part('entries'));
   return{
     light:{line:T('Try Haskap. The model clients, {count} catalog entries hand-picked across the shelves that run on a model connection alone, what Haskap’s own agents need, and voice input.',{count:picked}),
-      has:[T('Haskap and its sandbox'),T('The model clients: Codex, Claude Code, the Kimi Code CLI, the GitHub Copilot CLI'),T('The {count} catalog entries hand-picked across the shelves that run on a model connection alone',{count:picked}),...needed,T('{count} catalog entries in all (about {size})',{count:entries,size:all}),voice],
+      has:[T('Haskap and its sandbox'),T('The model clients: Codex, Claude Code, the Kimi Code CLI, the GitHub Copilot CLI'),T('The {count} catalog entries hand-picked across the shelves that run on a model connection alone',{count:picked}),...needed,T('{count} catalog entries in all (about {size})',{count:entries,size:all}),voice,map],
       not:[T('Document readers: installed the first time a task needs them'),T('Tool search model: keyword search until it is installed')]},
     medium:{line:T('Everyday use. {count} everyday catalog entries across the shelves, the document readers and tool search.',{count:picked}),
       has:[T('Everything in Light'),T('The {count} everyday catalog entries (with those Haskap’s own agents need, {total} entries, about {size})',{count:picked,total:entries,size:all}),T('Document readers (PDF and Excel)'),T('Tool search model (about {size}, runs on this computer)',{size:size(part('tool-search'))})],

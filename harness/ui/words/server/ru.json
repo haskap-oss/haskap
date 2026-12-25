@@ -3360,6 +3360,24 @@
  "It cannot be a workflow: there are no steps here to repeat.": "Это не может быть воркфлоу: здесь нет шагов, которые можно повторить.",
  "It cannot be an agent: there are no instructions here for one to follow.": "Это не может быть агентом: здесь нет инструкций, которым он мог бы следовать.",
  "There is nothing to save here any more.": "Здесь больше нечего сохранять.",
+ "Disk": "Диск",
+ "Haskap's container": "Контейнер Haskap",
+ "Not answering": "Не отвечает",
+ "Not checked yet": "Ещё не проверен",
+ "Nothing runs here now.": "Сейчас здесь ничего не выполняется.",
+ "Running now": "Сейчас выполняется",
+ "Steps may use {taken} of {room}": "Шаги могут занять {taken} из {room}",
+ "Your machines": "Ваши машины",
+ "computer": "компьютер",
+ "on the team of {agent}": "в команде {agent}",
+ "starts when needed": "запускается при необходимости",
+ "{n} cores": {
+  "one": "{n} ядро",
+  "few": "{n} ядра",
+  "many": "{n} ядер",
+  "other": "{n} ядра"
+ },
+ "{size} free": "{size} свободно",
  "What it asks you to confirm has changed. Read it, then try again.": "То, что нужно подтвердить, изменилось. Прочитайте и попробуйте ещё раз.",
  "The file that starts Haskap at login could not be changed: {error}.": "Не удалось изменить файл, который запускает Haskap при входе в систему: {error}."
 }

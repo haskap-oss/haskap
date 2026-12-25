@@ -274,5 +274,7 @@
  "Haskap's folders have characters a command script cannot carry safely, so the sign-in terminal was not opened.": "Haskap'ın klasörlerinde bir komut betiğinin güvenle taşıyamayacağı karakterler var, bu yüzden oturum açma terminali açılmadı.",
  "This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.": "Bu Haskap derlemesinde Windows için paketlenmiş bir Python çalışma ortamı yok. Yerel Windows paketlenmiş bir Haskap uygulaması gerektirir. Hiçbir şey başlatılmadı.",
  "The temporary folder name has characters a command script cannot carry safely.": "Geçici klasörün adında bir komut betiğinin güvenle taşıyamayacağı karakterler var.",
- "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "Önce etkin ajan işlerini bitirin. Bu, Haskap'ı durdurur; verileri korunur. Yalnızca bu uygulamanın bu bilgisayarda başlattığı Haskap işlemi durur."
+ "Finish active agent work first. This stops Haskap; its data is preserved. Only the Haskap process this app started on this PC stops.": "Önce etkin ajan işlerini bitirin. Bu, Haskap'ı durdurur; verileri korunur. Yalnızca bu uygulamanın bu bilgisayarda başlattığı Haskap işlemi durur.",
+ "Map of your machines": "Makinelerinin haritası",
+ "The map of your machines (about {size})": "Makinelerinin haritası (yaklaşık {size})"
 }

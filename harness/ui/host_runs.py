@@ -1632,8 +1632,10 @@ def _entry_node(wf) -> dict:
 #   started for it still runs), "refused" (why the last action started here was refused, or
 #   ""), "steps" (its catalog steps: _steps_of),
 #   "plan" (the plan it was started from: _plan_of, or null), "where" (the machine its
-#   entry steps run on, {"id", "name"}, or null for this computer), "compute" (where a resume
-#   may run its steps still to run: harness.ui.plan_runs.compute_of_plan, when it can resume),
+#   entry steps run on, {"id", "name"}, or null for this computer), "away" (while it runs,
+#   the id of the first machine other than this computer that a step of it is given, or ""),
+#   "compute" (where a resume may run its steps still to run:
+#   harness.ui.plan_runs.compute_of_plan, when it can resume),
 #   "publish" (where publishing its approved change to GitHub stands: harness.host.publish.view,
 #   or null before a change was approved), "asking" (the questions its entry asked you and
 #   waits for the answers to, while it runs: asking_of), "rounds" (each time you asked for
@@ -1729,6 +1731,10 @@ def view(state, run_id: str) -> tuple[int, dict]:
     settings = _read(folder / "host" / "run.json")
     machine = str((settings or {}).get("machine") or "") if isinstance(settings, dict) else ""
     out["where"] = {"id": machine, "name": _machine_name(machine)} if machine else None
+    # (A step with no machine of its own runs on the run's; "this-pc" is this computer's own Incus.)
+    on = [str(n.get("machine") or machine or "local") for n in (wf or {}).get("nodes") or []
+          if n.get("type") in ("entry", "agent", "extracted")]
+    out["away"] = next((m for m in on if st == "running" and m not in ("local", "this-pc")), "")
     # How this run goes (its modifiers, harness.host.modifiers), each in words.
     out["modifiers"] = [{k: str(x.get(k) or "") for k in ("kind", "step", "words")}
                         for x in ((settings or {}).get("modifiers") or [])

@@ -101,16 +101,17 @@ def test_the_curated_tiers_are_valid():
 
 
 # Checks which parts each size installs: Light the model clients, what they run on and tool
-# search (its GPT Researcher makes embeddings with it), Medium also the document readers, Full
+# search (its GPT Researcher makes embeddings with it), every size the map of the machines, Medium also the document readers, Full
 # every catalog entry; Google
 # Chrome (installed with sudo) only where sudo may be asked; and that the sizes grow.
 def test_each_size_installs_its_parts():
     clients = ["node", "codex", "kimi-code", "claude-code", "copilot", "antigravity"]
-    assert setup_sizes.components("light", sudo=False) == [*clients, "tool-search", "voice"]
+    assert setup_sizes.components("light", sudo=False) == [*clients, "tool-search", "machine-map",
+                                                           "voice"]
     assert setup_sizes.components("medium", sudo=False) == [*clients, "documents", "tool-search",
-                                                            "voice"]
+                                                            "machine-map", "voice"]
     assert setup_sizes.components("full", sudo=False) == [*clients, "documents", "tool-search",
-                                                          "voice"]
+                                                          "machine-map", "voice"]
     # Voice input: the engine and the lightest pinned model, counted as such whatever is installed.
     from harness.voice import runtime as voice
 
@@ -125,7 +126,8 @@ def test_each_size_installs_its_parts():
     assert light["bytes"] < medium["bytes"] < full["bytes"]
     assert all(s["needs_bytes"] > s["bytes"] for s in (light, medium, full))
     assert data["min_needs_bytes"] == light["needs_bytes"]
-    assert [p["id"] for p in light["parts"]] == ["haskap", "clients", "tool-search", "voice", "entries"]
+    assert [p["id"] for p in light["parts"]] == ["haskap", "clients", "tool-search", "machine-map", "voice",
+                                               "entries"]
     assert [p["id"] for p in full["parts"]][-1] == "entries"
     assert sum(p["bytes"] for p in medium["parts"]) == medium["bytes"]
     assert medium["default"] and not light["default"]
@@ -158,7 +160,8 @@ def _component(cid: str, state: str = "missing") -> install.Component:
 # Returns: (the components asked to install, the entry names asked to install, the progress
 #   file's last content).
 def _run_size(tmp_path, monkeypatch, size, *, ready=(), desktop=False):
-    every = ["platform", *install.TOOLCHAINS, "chrome", "documents", "tool-search", "voice"]
+    every = ["platform", *install.TOOLCHAINS, "chrome", "documents", "tool-search",
+             "machine-map", "voice"]
     found = [_component(c, "ready" if c in ready or c == "platform" else "missing")
              for c in every]
     asked: list[str] = []
@@ -200,10 +203,11 @@ def _run_size(tmp_path, monkeypatch, size, *, ready=(), desktop=False):
 # Light's entries, and nothing of Medium's or Full's further parts.
 def test_run_size_light_installs_exactly_light(tmp_path, monkeypatch):
     asked, entries, prog = _run_size(tmp_path, monkeypatch, "light")
-    assert asked == [*install.TOOLCHAINS, "chrome", "tool-search", "voice"]
+    assert asked == [*install.TOOLCHAINS, "chrome", "tool-search", "machine-map", "voice"]
     assert entries == [["entry:" + i for i in setup_sizes.entry_ids("light")]]
     assert prog["size"] == "light" and prog["state"] == "done" and prog["percent"] == 100
-    assert [p["id"] for p in prog["parts"]] == ["haskap", "clients", "tool-search", "voice", "entries"]
+    assert [p["id"] for p in prog["parts"]] == ["haskap", "clients", "tool-search", "machine-map", "voice",
+                                               "entries"]
     assert all(p["state"] == "done" for p in prog["parts"])
 
 
@@ -241,7 +245,7 @@ def test_run_size_full_adds_every_part_and_keeps_what_is_installed(tmp_path, mon
 def test_run_size_behind_the_desktop_app_never_installs_with_sudo(tmp_path, monkeypatch, capsys):
     asked, _entries, _prog = _run_size(tmp_path, monkeypatch, "medium", desktop=True)
     assert "chrome" not in asked
-    assert [*install.TOOLCHAINS, "documents", "tool-search", "voice"] == asked
+    assert [*install.TOOLCHAINS, "documents", "tool-search", "machine-map", "voice"] == asked
     assert "google.com/chrome" in capsys.readouterr().out
 
 
