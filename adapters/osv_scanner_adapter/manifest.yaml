@@ -26,15 +26,16 @@
 #   one; it changes nothing itself.
 # None runs code the agent gives (no code_tools). Its scan_deps prompt is upstream's too.
 schema: 1
-id: osv-scanner-mcp
-name: OSV-Scanner MCP
+id: osv-scanner
+name: OSV-Scanner
 summary: >-
-  Your coding agent audits the working copy's dependencies with OSV-Scanner's own MCP tools:
-  it scans the lockfiles and manifests against osv.dev's live vulnerability database, reads
-  each advisory's details, and writes which vulnerabilities to fix first and how. It reaches
-  only osv.dev's API and the resolvers it names, through Haskap's allow-list.
-outcome: Prioritise my dependencies' known vulnerabilities
-kind: skill-pack
+  A dependency vulnerability scanner: it reads the working copy's lockfiles and manifests
+  and reports each dependency version with a known vulnerability, as osv.dev's database
+  has it at the time of the run (the scanner itself is pinned; its findings are as current
+  as osv.dev). It reaches only osv.dev's API and the resolvers it names, through Haskap's
+  allow-list.
+outcome: Check my dependencies for known vulnerabilities
+kind: own-client
 shelf: secure
 group: dependencies
 # What it is chosen by, against the entries near it (harness.entries.overlaps).
@@ -49,26 +50,6 @@ choose:
       when: >-
         the target is a container image, an SBOM, a disk image or infrastructure files
   sources: [manifest.yaml]
-upstream:
-  repo: https://github.com/google/osv-scanner
-  commit: bfe2f84abd2f09fe0b83ba7f6dad40d296762f40
-  tag: v2.7.0
-  licence: Apache-2.0
-  licence_files: [LICENSE]
-  authors: Google LLC and the OSV-Scanner contributors
-schema: 1
-id: osv-scanner
-name: OSV-Scanner
-summary: >-
-  A dependency vulnerability scanner: it reads the working copy's lockfiles and manifests
-  and reports each dependency version with a known vulnerability, as osv.dev's database
-  has it at the time of the run (the scanner itself is pinned; its findings are as current
-  as osv.dev). It reaches only osv.dev's API and the resolvers it names, through Haskap's
-  allow-list.
-outcome: Check my dependencies for known vulnerabilities
-kind: own-client
-shelf: secure
-group: dependencies
 upstream:
   repo: https://github.com/google/osv-scanner
   commit: bfe2f84abd2f09fe0b83ba7f6dad40d296762f40
