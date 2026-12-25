@@ -26,8 +26,8 @@ and assumption-audit, the Reviewer runs Scientific Skills' scientific-critical-t
 to find the closest published work, with a short role of Haskap's own
 (`harness/haskap_agents/skills/guests/novelty.md`): what the work adds to that, whether it clears
 the bar it is aimed at, and the strongest case against it. A guest comes in when you @mention it
-(or type `/invite Critic`) or when Haskap invites it, and stays until it leaves: × on its chip,
-"@critic you can go" or "everyone can go". Haskap invites a guest by itself only in Full auto;
+(or type `/invite Critic`) or when Haskap invites it, and stays until it leaves: **Remove** beside it
+under **In this chat**, "@critic you can go" or "everyone can go". Haskap invites a guest by itself only in Full auto;
 in the other approval modes it suggests one in the chat, with its reason and **Invite**, and the
 guest comes only if you choose it.
 
@@ -53,7 +53,21 @@ them too. It comes first in the **@** list once another agent is in the chat.
 * The word is the same in every language and is no agent's handle: an agent you named All answers
   to `@all-agent`.
 
-Agents set to **Works with others** talk things over: after the first answers, each one that has
+### Who joins and who speaks
+
+Your [approval mode](workflows.md) decides what the agents in chats do without being asked; the
+same mode covers every chat and run, and its menu by the send button says so
+(`harness/haskap_agents/acting.py`). The mode in force when something happens counts.
+
+| Mode | An agent in the chat with something to add | An agent not in the chat whose area comes up | Haskap, after the agents' points |
+|---|---|---|---|
+| **Ask** | "Critic has something to add": **Let it speak** or **Not now** | "Critic would like to join": **Let it in** or **Not now** | Asks: **Let Haskap reply** or **Not now** |
+| **Checks pass** | Speaks | Joins, with a line that says so | Asks |
+| **Full auto** | Speaks, and the agents talk to each other | Joins, with a line that says so | Replies, and revises the plan |
+
+An agent you @mention always answers.
+
+In **Full auto** the agents talk things over: after the first answers, each one that has
 not read the others' newest replies gets a turn with the round so far (the latest messages in
 full, earlier ones in short) and replies only when it has something to add from its area, until
 no one does. When more than three have something new to read, the turn goes to the ones the
@@ -61,16 +75,53 @@ latest replies most concern; the rest have heard it and speak when it is their a
 someone @mentions them, so a large group costs about what a small one does. After twelve of
 their replies the chat asks whether they go on.
 
-Each agent's **Effort in conversations**, in its **View agent**, says how hard it thinks before it
-answers in a chat, on the same scale and in the same words as Haskap's own effort in the chat
-box: **Default** (what its kind of work calls for: high on Claude models and medium on ChatGPT
-models for critique and review, medium for your own agents' answers), **Low**, **Medium**,
-**High**, **Extra high** or **Max**. **How agents work together** sets every agent's at once. It
+### Open to join
+
+**In this chat**, the button at the top of every conversation, lists Haskap and each agent there
+with its model, and says who else may come in (`harness/haskap_agents/places.py`):
+
+* A chat has 4 **places** for agents besides Haskap and starts **Open to join**. Change the places
+  with − and +, or turn **Open to join** off, in that chat. Settings, System, Conversations sets
+  how many a new chat starts with; chats already started keep theirs.
+* While it is open and a place is free, a guest or an agent of yours that is not there joins, or
+  is offered in Ask mode, when the talk clearly reaches its area. At most one comes for a message,
+  and none for a message in which you @mention agents yourself. **Not now** on its card means it is
+  not offered again for that matter, and after a second **Not now** never again in that chat.
+* Choosing it calls no model: its area is matched by the search model on your computer, or by its
+  words when that is not installed.
+* An agent you @mention or `/invite` always comes in, even when the chat is full or closed; the
+  count then reads, for example, 5 of 4 places.
+* In **Full auto** Haskap may open or close the chat and change its places, up to the most you
+  allow in Settings (8), and a line says each change. Once you have set them in a chat, it leaves
+  them alone.
+
+In a chat shared with a [crew](crews.md) only the host's Haskap decides who joins.
+
+### How hard they think
+
+The agents in a chat follow the effort you choose for Haskap in its chat box. On **Default**, each
+keeps what its kind of work calls for: high on Claude models and medium on ChatGPT models for
+critique and review, medium for your own agents' answers (`harness/haskap_agents/effort.py`). It
 is sent where the agent's connection takes an effort setting (Claude Code, Codex, the Copilot
 CLI); a level the agent's model does not take is sent as the nearest lower one it does, and Kimi
-Code and the GLM Coding Plan use their own default. Haskap's own effort is the one chosen in the
-chat box. A run's steps are not changed by it: each
+Code and the GLM Coding Plan use their own default. A run's steps are not changed by it: each
 step's tool uses its own settings, as it does without Haskap.
+
+### @ names
+
+An agent's **@ name** is what you type to call it: `@critic`, or an agent's name in lower case
+with dashes, such as `@security-reviewer` (`harness/haskap_agents/handles.py`). The **@** list
+shows it beside each name, and finds an agent by either.
+
+* To change it, select **Change** beside it in **View agent**; an empty name goes back to the
+  agent's own. Haskap has none to change.
+* It is one word of letters of any language, digits, dashes and underscores, up to 60
+  characters; capitals make no difference. No two agents share one, and `all`, `haskap` and
+  `you` are taken.
+* The full name, `@Security Reviewer`, works whatever the @ name is.
+* Two agents of yours whose names give the same @ name do not share it: the later one gets a
+  number, such as `@tester-2`. An exported agent keeps its @ name; if it is taken where you import
+  or duplicate it, the copy gets its own.
 
 ### A chat of its own for another goal
 
@@ -131,9 +182,9 @@ An agent's **profile** is its ordered list of models (its roster). To change it:
 
 1. Open **Agents & workflows**.
 2. Select **View agent** on the agent's card.
-3. Beside **Model**, select **Change**, or reorder, add and remove models in its list. The model
-   menu is the same as the model picker under the message box. A model Haskap cannot use is
-   dimmed, with the reason in its tooltip.
+3. Reorder, add and remove models in its list. **Add a model** opens the same menu as the model
+   picker under the message box. A model Haskap cannot use is dimmed, with the reason in its
+   tooltip.
 
 Haskap's model is the same choice as the model picker under the message box: changing one
 changes the other. A built-in guest starts with a default list built from your connected plans
@@ -153,12 +204,11 @@ The steps of a plan run on the model you picked. To run them on models of other 
 on **Spread models** on the plan's card: it is off until you do, and is for that plan only.
 Haskap's reviews then use models of other families too. You can also ask for it in the chat.
 
-In a conversation, each agent but Haskap has a **Spread models** pill on its View agent, beside
-its list, on unless you turn it off. With it on, the agent takes the first model of its list
-(then of the other connected plans and local models) whose model family no other agent in the
-conversation uses now. The toolbar of Agents and workflows has one **Spread models** button that
-sets every agent's pill at once, and says the state in words ("On for all", "Off for all", "On
-for 3 of 7") (`harness/haskap_agents/spread.py`).
+For the agents in a conversation, turn on **Spread models** under **In this chat**, the button at
+the top. It is off until you do, and is for that chat only. With it on, each agent but Haskap
+takes the first model of its list (then of the other connected plans and local models) whose model
+family no other agent in the conversation uses now, and the list there shows the models they
+moved to (`harness/haskap_agents/spread.py`).
 
 ### Recommended setup
 

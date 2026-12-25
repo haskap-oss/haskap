@@ -76,6 +76,9 @@ cannot be reached now), who hosts it, **Bring people in** and **Crew settings**.
   message with it is never only for people. Yours, on the host's Haskap, asks every agent there. A
   teammate's goes to Haskap, as a teammate's @mention of an agent does, and their **@** list does
   not offer it.
+- Which agents may join by themselves, and their places, are the host's: **In this chat** on a
+  member's Haskap lists the agents there without those switches
+  ([Open to join](agents.md#open-to-join)).
 - On a member's Haskap, a message waits as **Sending…** until the host's Haskap has it.
   Files are sent from the host's Haskap only. Planning, answering Haskap's questions and
   starting the plan happen on the host's Haskap; a member's copy says so. The steps a member

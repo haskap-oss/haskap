@@ -482,7 +482,8 @@ no code ends with **Look at what it made**.
 * **Explain this** explains the result with a small model on the run's
   connection, within its spending limit.
 
-**Approval mode.** The chip by the send button chooses the mode for every run:
+**Approval mode.** The chip by the send button chooses the mode for every run. The same mode decides
+what the agents in your chats do on their own ([Who joins and who speaks](agents.md#who-joins-and-who-speaks)):
 
 | Work rated | **Ask** (default) | **Checks pass** | **Full auto** |
 |---|---|---|---|
