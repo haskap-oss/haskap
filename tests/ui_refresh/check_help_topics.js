@@ -10,10 +10,12 @@ const hosts=JSON.parse(process.argv[3]||'{}');
 const html=fs.readFileSync(path.join(root,'harness/ui/index.html'),'utf8');
 const help=html.slice(html.indexOf('const HELP = ['),html.indexOf('\n];',html.indexOf('const HELP = ['))+3);
 const fn=html.slice(html.indexOf('function helpParas('),html.indexOf('\n}',html.indexOf('function helpParas('))+2);
+// (Whether another device may open Haskap, as the page says: Help tells of it either way.)
+const other=html.match(/^const OTHER_DEVICES = (?:true|false);$/m)[0];
 let checks=0;
 for(const [name,desktop] of [['source',null],...Object.entries(hosts)]){
  const context=vm.createContext({meta:{},DESKTOP:desktop});
- vm.runInContext('const deskHost = () => (typeof meta === "object" && meta && meta.desktop) || DESKTOP;'+help+fn+';this.HELP=HELP;',context);
+ vm.runInContext('const deskHost = () => (typeof meta === "object" && meta && meta.desktop) || DESKTOP;'+other+help+fn+';this.HELP=HELP;',context);
  const t=context.HELP.find(x=>x.id==='terminal');
  assert(t,'a Using a terminal topic');
  const text=context.helpParas(t).join('\n');
