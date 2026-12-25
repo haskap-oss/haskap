@@ -162,8 +162,15 @@ def test_only_what_changed_is_told():
 # What its tools are described with is given with every session too: kept short, each thing said once
 # (a step's fields with the plan, not again with each alternative; what an agent of the person's may do
 # in the guide to making one), and every tool still named with what it is for.
-def test_the_tools_are_described_once_and_shortly(home):
+def test_the_tools_are_described_once_and_shortly(home, monkeypatch):
     import json
+
+    from tests.support import custom_entries_world
+
+    # (With a custom entry of the person's, for which it has one tool more.)
+    monkeypatch.setenv("HASKAP_ROOTS_HOME", str(home / "roots"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(home / "data"))
+    custom_entries_world.usable()
 
     from harness.catalog.enforcement import CAPABILITIES_SELECTABLE
 
@@ -173,6 +180,7 @@ def test_the_tools_are_described_once_and_shortly(home):
     specs = {s.name: s for s in conv.specs()}
     size = sum(len(json.dumps([s.name, s.description, s.schema])) for s in specs.values())
     assert size < 32_000 and all(20 < len(s.description) < 420 for s in specs.values())
+    assert "use_custom_entry" in specs
     task = specs["propose_task"].schema["properties"]
     step, other = (task["plan"]["items"]["properties"],
                    task["alternatives"]["items"]["properties"]["plan"]["items"]["properties"])

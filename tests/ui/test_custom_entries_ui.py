@@ -18,7 +18,7 @@ import pytest
 
 from tests.support import planner_standin, signin
 from tests.support.browser import Page
-from tests.support.custom_entries_world import change, put, usable
+from tests.support.custom_entries_world import change, put, usable, write
 from tests.support.shots import shots_folder
 from tests.ui.test_model_picker import _media
 from tests.ui.test_plan_versions_ui import CHROME, pw, world  # noqa: F401 - the fixtures
@@ -52,6 +52,12 @@ def section(page, w, lang: str = "") -> None:
     page.js("""await until(() => document.querySelector('#cat-tab-custom'), 30000);
         catalogSelect('custom', true);
         await until(() => document.querySelector('#cat-shelf-custom [data-part=ce-top]'), 20000); return 1""", timeout=60)
+
+
+# Draws the Catalog's own section again.
+def section_again(page) -> None:
+    page.js("""await ceFill(document.querySelector('#cat-shelf-custom'), document.querySelector('#cat-tab-custom span'));
+        return 1""")
 
 
 # Starts a conversation in which Haskap says ``said`` after ``calls``. Returns: its id.
@@ -178,6 +184,8 @@ def test_a_chat_offers_once_to_make_a_custom_entry(cw, tmp_path, monkeypatch, wi
               !x.contains(c) && !!(x.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING))""")
         shots(page, f"offer-{width}", "[data-part=ce-card]")
         press(page, "[data-part=ce-card] [data-part=ce-make]", "document.querySelector('[data-part=ce-model]') && document.querySelector('[data-part=ce-model]').value")
+        # (On the person's plan nothing is spent, so no limit is asked for; on a paid connection it is.)
+        assert page.js("return document.querySelector('[data-part=ce-usd]').parentNode.hidden") is True
         shots(page, f"make-{width}", "[data-part=ce-make-dialog] .ce-form")
         press(page, "[data-part=ce-make-start]", "!document.querySelector('[data-part=ce-make-dialog]')")
         assert asked[0]["from"]["kind"] == "folder" and asked[0]["conversation"] == cid, asked
@@ -215,7 +223,7 @@ def test_what_it_can_access_is_shown_before_it_is_added(cw, tmp_path, monkeypatc
         card(page, cw, cid, "ready")
         got = said(page, "[data-part=ce-card]")
         assert "“Word count” is ready to add" in got["text"] and "It passed Haskap’s checks." in got["text"], got
-        for words in ("Your project", "Internet", "None: a custom entry is never given any", "Risk", "always in the sandbox"):
+        for words in ("Your project", "Internet and network", "Accounts and keys", "Risk", "Low", "in the sandbox"):
             assert words in got["text"], (words, got)
         assert got["acts"][:2] == ["Add", "Open folder"] and not page.js(SIDE), got
         assert registry.get("custom-word-count") is None
@@ -295,6 +303,74 @@ def test_share_names_what_is_sent_and_a_plan_names_a_custom_step(cw, tmp_path):
         page.js("await until(() => document.querySelector('[data-part=plan-step-custom]'), 30000); return 1", timeout=60)
         line = page.js("return document.querySelector('[data-part=plan-step-custom]').innerText")
         assert line.startswith("Custom entry, made by you · version ") and "unmodified" not in line, line
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+CRM = {"name": "My contacts", "summary": "Finds a contact in the team's CRM.", "outcome": "Find a contact",
+       "sandbox": {"workspace": "rw"}, "network": {"hosts": ["api.crm.example"], "local_ports": [5432]},
+       "accounts": ["github", {"id": "my-crm", "name": "My CRM", "what": "Reads its contacts.",
+                               "fields": [{"env": "CRM_TOKEN", "label": "API token"}], "hosts": ["api.crm.example"]}],
+       "account_use": {"my-crm": {"required": True, "why": "to read contacts"},
+                       "github": {"required": False, "why": "to look up issues"}}}
+
+
+# One that needs an account of its own: what it can access says so, its Setup connects it, and one the
+#   person made goes on working while they change it.
+@pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
+def test_an_entry_with_an_account_is_set_up_and_edited(cw, tmp_path, monkeypatch, width, height):
+    from harness.custom_entries import making, store
+    from harness.entries import accounts
+
+    monkeypatch.setattr(making, "keep_current", lambda state: [])
+    where = write("my-contacts", CRM, '["/bin/true"]')
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
+    try:
+        section(page, cw)
+        press(page, "[data-part=ce-look]", "document.querySelector('[data-part=ce-look-dialog] [data-part=ce-access]')")
+        text = page.js("return document.querySelector('[data-part=ce-look-dialog]').innerText")
+        for words in ("Only api.crm.example", "Programs on this computer, on ports 5432", "My CRM (needed): to read contacts",
+                      "It is given CRM_TOKEN, sent only to api.crm.example.", "GitHub (optional): to look up issues", "High"):
+            assert words in text, (words, text)
+        shots(page, f"access-{width}", "[data-part=ce-access]")
+        page.click("[data-part=ce-look-cancel]")
+        usable("my-contacts", "made")
+        page.js("await until(() => !document.querySelector('.modal')); return 1")
+        section_again(page)
+        got = said(page, "[data-part=ce-entry][data-state=ready]")
+        assert "Connect My CRM in its Setup first." in got["text"] and "Setup" in got["acts"], got
+        press(page, "[data-part=ce-setup]", "/My CRM/.test((document.querySelector('.modal') || {}).innerText || '')")
+        assert not page.js(SIDE)
+        shots(page, f"setup-{width}", ".modal")
+        page.js("document.querySelector('.modal').remove(); return 1")
+        accounts.save("custom-my-contacts.my-crm", {"CRM_TOKEN": "stand-in"})
+        change(where, "adapter/manifest.yaml", "Finds a contact in the team", "Finds any contact in the team")
+        assert store.view("my-contacts").state == "edited"
+        section_again(page)
+        got = said(page, "[data-part=ce-entry][data-state=edited]")
+        assert got["state"] == "You changed it: Haskap checks it next", got
+        assert "The version from before works meanwhile." in got["text"] and "in its Setup first" not in got["text"], got
+        shots(page, f"edited-{width}", "[data-part=ce-entry][data-state=edited]")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# In Arabic the section and what an entry can access read from right to left, with nothing cut off.
+def test_the_section_in_arabic(cw, tmp_path, monkeypatch):
+    from harness.runtime import language
+
+    monkeypatch.setattr(language, "current", lambda: "ar")
+    write("my-contacts", CRM, '["/bin/true"]')
+    page = Page(tmp_path / "chrome", width=390, height=844)
+    try:
+        section(page, cw)
+        press(page, "[data-part=ce-look]", "document.querySelector('[data-part=ce-look-dialog] [data-part=ce-access]')")
+        text = page.js("return document.querySelector('[data-part=ce-access]').innerText")
+        assert "api.crm.example" in text and "Accounts and keys" not in text and "Only " not in text, text
+        assert page.js("return document.documentElement.dir") == "rtl" and not page.js(SIDE)
+        shots(page, "access-ar-390", "[data-part=ce-access]")
         assert not page.errors, page.errors
     finally:
         page.close()

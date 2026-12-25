@@ -1,23 +1,28 @@
 # Custom entries
 
-A custom entry is a tool of your own that Haskap can use in plans like a
-[catalog entry](entries.md). It has a folder of its own, apart from the built-in catalog, and is
-always shown as custom, with who made it.
+A custom entry is a tool of your own that Haskap can use like a [catalog entry](entries.md): in plans,
+in chats and by your saved agents. It is a program, a service or an MCP server, in any language. It can
+do everything a built-in entry can, under the same controls. It has a folder of its own, apart from the
+built-in catalog, and is always shown as custom, with who made it.
+
+One question tells it from an agent: **does something run without a model?** A program that runs by
+itself is a custom entry. Instructions for a model ("review the way I do", "lead these agents") are a
+saved agent, and Haskap refuses a custom entry that holds only instructions. Instructions with a script
+are a saved agent that has the script, a custom entry, as its tool.
 
 ## Making one
 
 When a plan has a step nothing in the catalog fits, a coding agent does that step, as before. Once the
-run ended well and you kept its result, and the result is a program that can be used again (Python or
-shell, started by a command, that takes something in), one card in the chat offers **Make it a custom
-entry** or **Not now**. Not now is remembered for that result. You can also:
+run ended well and you kept its result, and the result is a program that can be used again, one card in
+the chat offers **Make it a custom entry** or **Not now**. Not now is remembered for that result. You can also:
 
 - ask in the chat: "add my script in ~/tools/rename to the catalog", "let me use this repo in plans";
 - choose **Make a custom entry** in the Catalog, under **Custom**, for a folder of yours or a public
   GitHub repository.
 
-You pick the agent (Claude Code, Codex, or an agent you saved), its model and a spending limit. The
-making is a normal run: you can watch it, stop it, and it holds to its limit. The agent gets a kit with
-the exact contract, written from the code Haskap itself uses to check it, a small worked example
+You pick the agent (Claude Code, Codex, or an agent you saved) and its model. The making is a normal
+run: you can watch it and stop it, and your usual spending limit for a run applies. The agent gets a kit
+with the exact contract, written from the code Haskap itself uses to check it, a small worked example
 (`harness/custom_entries/example/word-count`), and what will be checked.
 
 ## What Haskap checks
@@ -25,12 +30,14 @@ the exact contract, written from the code Haskap itself uses to check it, a smal
 Haskap runs these itself; what the agent says about them counts for nothing.
 
 1. Only the allowed files are there, and none holds what looks like a secret.
-2. The manifest is valid, asks for nothing a custom entry cannot have, and its name is not a built-in
-   entry's or close to one.
-3. Its packages install, each pinned by hash.
-4. Each entry point runs in the sandbox on its own small sample, and really makes the outputs it
-   declares. It reaches no host the manifest does not name; if it names none, it has no network.
-5. The entry's own tests pass, in the same sandbox.
+2. The manifest is valid, and its name is not a built-in entry's or close to one.
+3. What it needs installs, every package and download by its hash. What must be built from its own
+   source is built in a sandbox.
+4. Its own tests pass in the sandbox, with no network.
+5. Its MCP servers start and have the tools the manifest names.
+6. Each entry point runs in the sandbox on its own small sample, and really makes the outputs it
+   declares. One that needs an account you have not connected yet is not tried: the entry says so, and
+   Haskap tries it by itself once you connect it.
 
 What fails goes back to the agent with the exact reason, three times at most. After that the card says plainly
 what is wrong, and nothing is put in your folder.
@@ -49,7 +56,7 @@ haskap-custom-entries/
     adapter/
       manifest.yaml       what it takes, makes and may access
       runner.py           how Haskap starts it (the same contract as a built-in adapter)
-      requirements.lock   its Python packages, pinned by hash (only when it has some)
+      requirements.lock   its Python packages, pinned by hash (package-lock.json for Node)
     tests/                its own tests, and a sample for each entry point
 ```
 
@@ -58,33 +65,53 @@ records (what you approved, its hash, where it came from, a copy of the last ver
 private data, not in this folder. Nothing of a custom entry is written into Haskap's own folders, and the
 built-in catalog never reads this one.
 
-**What you approved is what runs.** Your approval is for the hash of the whole folder. When any file
-changes, the entry waits as "Changed since you approved it"; **See what changed** shows the difference and
-**Approve this version** accepts it. A folder you put there yourself is listed as "Not approved yet", and
-nothing else is done with it until you approve it.
+**What you approved is what runs.** Your approval is for the hash of the whole folder, and Haskap runs
+its own copy of that version. What happens when a file changes depends on whose entry it is:
 
-**Update** has an agent change it; the new version goes through the same checks and waits for you.
+- One **you made here** goes on working as it was while you edit it. A few moments after your last
+  change Haskap checks the new version by itself and uses it once it passes. It asks you only when the
+  new version can access more than the one before, and then shows what.
+- One **you were sent**, or that you put in the folder by hand, waits as "Changed since you approved it"
+  after any change. **See what changed** shows the difference and **Approve this version** accepts it.
+
+A folder you put there yourself is listed as "Not approved yet", and nothing else is done with it until
+you approve it.
+
+**Update** has an agent change it; the new version goes through the same checks, and waits for you when it
+can access more.
 **Remove** asks first, then moves the folder to Trash, or leaves it where it is.
 
-## What it can and cannot do
+## What it can do
+
+The same as a built-in entry, each said in its manifest and shown to you before you add it:
 
 | | |
 |---|---|
-| Where its code runs | Always in the sandbox, `runner.py` too. The runner runs in a helper with no network that sees only its own folder and the run's paths. What it answers is checked like any untrusted input: it cannot add folders, hosts, sockets or environment beyond the manifest you approved. If the sandbox cannot be set up, the run does not start. |
-| Accounts and keys | None. A run that is given keys saved for runs cannot use one. |
-| Internet | Only the hosts it names, at most eight, all public. |
-| Model | The run's, through Haskap, with the run's spending and request limits, when its manifest says so. |
-| Packages | Python packages pinned by hash, as wheels. Nothing is built or run while installing. |
-| Not available | Containers, browsers, a display, a GPU, sign-ins, web search, serving anything, keeping something between runs, machines, code of its own in Haskap (senders, setup, upgrades). A manifest that asks for one is refused, with the reason. |
-| In a plan | A step like any other, on this computer. It cannot act as a check and is never a teammate's step. |
+| Accounts and keys | Any account Haskap knows, and ones of its own (a name, what it is for, which variables it reads). You connect them in the entry's **Setup**. A run gets only the ones it declared and you connected. They are never in its folder and never sent when you share it. |
+| Internet and network | The hosts it names, web search and the open web through Haskap, ports of this computer, servers its accounts or its task name, and your own app's address. |
+| Risk | Worked out by the rules built-in entries follow, Low included. |
+| Where it runs | This computer, a machine, a VM, a container, with a GPU, a display or a browser. A teammate's Haskap in a [crew](crews.md) runs a step of it when they have added the same version. |
+| Language | Python of any version Haskap installs, Node, a program its project publishes, Go, Rust, C and others built from source, containers, and MCP servers. |
+| How it is used | A step of a plan or a saved workflow, a check, a tool the agents in a chat call, and a tool of a saved agent. The tools of its MCP servers can be called with or without an agent. |
+| A run with keys saved for runs | As for a built-in entry. |
 
-The same checks as for every entry hold on top: the risky-command check, the checks on its result, and your
-approval of what it made. Its name, summary, readme and tool descriptions are its maker's words: Haskap's
+What stays the same for every entry, custom or not: it runs in the sandbox, with your spending limits, the
+risky-command check, the checks on its result and your approval of what it made.
+
+Some things Haskap does itself, so a manifest cannot say them: its id, its pin (the folder's hash), its
+place in the Catalog, and the controls above. A Claude plan's own sign-in is given to Claude Code alone;
+an entry that calls a model on that plan does so through Haskap.
+
+Its adapter code (`runner.py` and the rest) is somebody's code too, so Haskap never loads it into itself:
+it calls it in a helper in the sandbox with no network, and checks the answer like any untrusted input. If
+the sandbox cannot be set up, the run does not start.
+
+Its name, summary, readme and tool descriptions are its maker's words: Haskap's
 planner is told so, and gets them apart from Haskap's own fields. It is told only about entries you
 approved and that passed.
 
 Custom entries need the sandbox Haskap uses for catalog entries. On a computer where it does not start, a
-custom entry does not run, and Haskap says why.
+custom entry does not run, and Haskap says why. Building one from its own source needs Linux.
 
 ## Sharing
 
@@ -106,9 +133,14 @@ The code is in `harness/custom_entries/`:
 - `folder.py`, `store.py`: the folder, its hash, approvals, versions, Trash
 - `confined.py` and `adapters/_shared/injail/custom_runner.py`: the runner's helper, and the check of its answer
 - `kit.py`, `making.py`, `checking.py`: the kit, the runs that make and check one, the checks
+- `accounts.py`: the accounts an entry declares of its own
+- `locks.py`, `steps.py`: its locks, written by Haskap, and its build steps, each in a sandbox
+- `tools.py`, with `harness/host/given_tools.py` and `harness/haskap_agents/entry_tools.py`: an entry as a
+  tool of a saved agent and of the agents in a chat
 - `archive.py`, `sharing.py` and `harness/crews/entries.py`: the file, and sending it
 - `registry.py`: the only way the rest of Haskap gets a custom entry (`harness.entries.registry.get`)
 
 `harness.entries.registry.entries()` stays the built-in catalog alone. Code that should also know custom
-entries asks `custom_entries.registry` for them. The tests are in `tests/custom_entries/`, the safety
-rules in `test_safety.py`.
+entries asks `custom_entries.registry` for them. The tests are in `tests/custom_entries/`: the safety
+rules in `test_safety.py`, what an entry can do in `test_abilities.py`, and that every entry of the catalog
+could be a custom one in `test_custom_manifest.py`.

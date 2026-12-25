@@ -271,6 +271,10 @@ Tools are chosen in groups (`harness/catalog/enforcement.py`, `CAPABILITIES_SELE
 
 A tool that needs another has it too (Edit files and Run commands need Read files).
 
+An agent can also have [custom entries](custom_entries.md) of yours as tools ("give it my CSV script").
+It calls them itself, in a conversation and in a workflow step; each call runs in the entry's own
+sandbox, with the accounts you connected for that entry.
+
 What is enforced:
 
 * **Tools decide.** The agent gets only the tools it has. Tools, permissions, paths and network

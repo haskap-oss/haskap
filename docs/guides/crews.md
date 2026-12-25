@@ -104,6 +104,11 @@ A step's owner needs its entry installed on their Haskap, not on the host's, so 
 **Start** does not wait for that step's install, sign-in, connection or accounts. Nobody else
 in the crew needs it either.
 
+A [custom entry](custom_entries.md) counts as installed on someone's Haskap when they have added the
+very version the host has: Haskaps name it to each other by the hash of its folder, never by its name.
+**Share** in the Catalog sends it to the crew. When a step of one is offered to a Haskap without it, the
+offer says to ask for it, and the step goes on by itself once it is added there.
+
 ## When someone doesn't have the agent a step needs
 
 Nobody waits for an install, unless the crew asks for it. By the crew's **When someone doesn't
