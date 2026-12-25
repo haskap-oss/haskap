@@ -74,7 +74,11 @@ earlier versions.
 Haskap, opens one panel beside the chat: **Activity**, what the owner, Haskap and
 its guests did; **Changes** and **Terminal**, what Haskap changed in its own notes
 and the commands it ran; and **Haskap's notes**, the files it keeps for itself
-(never part of the project). It is there from the start, says
+(never part of the project). Once Haskap has proposed a plan, **Plan** comes first:
+the plan's versions, newest first, each with when it was proposed, the steps it added,
+changed or left out, and **Open in chat**, which opens its card
+(`harness/haskap_agents/plan_versions.py`). When a run starts, that is **Workflow**, the
+earlier proposals at its end. The panel is there from the start, says
 "working" while a turn runs and then how many files there are. Once a run is
 started it says how the run is doing as well ([Execution](#execution)). Where there is
 more of the conversation above or below, its edge fades out softly under that bar

@@ -608,6 +608,7 @@ class Planner(Conversation):
             out["licence_remembered"] = licence_remembered(out)
         # The earlier versions of its plan, in brief (each read whole by plan_version).
         out["plan_versions"] = plan_versions.briefs(out)
+        out["plan_changes"] = plan_versions.last_changes(out)
         out.pop("plan_history", None)
         return out
 

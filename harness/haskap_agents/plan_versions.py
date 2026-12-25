@@ -44,13 +44,52 @@ def keep(doc: dict, now: float) -> None:
     doc["plan_history"] = [*kept, rec][-MOST:]
 
 
-# Returns: The earlier versions kept on record ``doc``, for the page's collapsed cards: [{"version",
-#   "at", "title", "steps" (how many)}], oldest first.
+# Returns: What plan step ``s`` is called: its title, else its entry's id.
+def _name(s: dict) -> str:
+    return str(s.get("title") or s.get("entry") or "")
+
+
+# Returns: What plan steps ``new`` do otherwise than ``old``: [{"kind": "add" | "drop" | "change",
+#   "step" (what it is called)}], in the plan's order, what was left out last. A step is the one of
+#   the same name, else of the same route and entry; its own words, entry, route, model or
+#   machine make it a changed one.
+def changes(old: list[dict], new: list[dict]) -> list[dict]:
+    left, out = [s for s in old if isinstance(s, dict)], []
+    same = ("title", "does", "entry", "entry_point", "route", "machine")
+    news = [s for s in new if isinstance(s, dict)]
+    pair: dict[int, dict] = {}
+    for alike in (lambda a, b: _name(a) == _name(b) and a.get("entry") == b.get("entry"),
+                  lambda a, b: a.get("route") and (a.get("route"), a.get("entry")) == (b.get("route"),
+                                                                                       b.get("entry"))):
+        for k, s in enumerate(news):
+            was = None if k in pair else next((o for o in left if alike(o, s)), None)
+            if was is not None:
+                pair[k] = was
+                left.remove(was)
+    for k, s in enumerate(news):
+        if k not in pair:
+            out.append({"kind": "add", "step": _name(s)})
+        elif any(pair[k].get(f) != s.get(f) for f in same):
+            out.append({"kind": "change", "step": _name(s)})
+    return [*out, *({"kind": "drop", "step": _name(s)} for s in left)]
+
+
+# Returns: The earlier versions kept on record ``doc``, for the page's collapsed cards and the
+#   Workspace panel's Plan: [{"version", "at", "title", "steps" (how many), "changes" (from the kept
+#   version before it; None for the first)}], oldest first.
 def briefs(doc: dict) -> list[dict]:
+    kept = [r for r in doc.get("plan_history") or [] if isinstance(r, dict) and r.get("task")]
     return [{"version": int(r.get("version") or 0), "at": r.get("at"),
              "title": str((r.get("task") or {}).get("title") or ""),
-             "steps": len(r.get("plan") or [])}
-            for r in doc.get("plan_history") or [] if isinstance(r, dict) and r.get("task")]
+             "steps": len(r.get("plan") or []),
+             "changes": changes(kept[k - 1].get("plan") or [], r.get("plan") or []) if k else None}
+            for k, r in enumerate(kept)]
+
+
+# Returns: What the plan on record ``doc`` changed from the version before it; None when none is kept.
+def last_changes(doc: dict) -> list[dict] | None:
+    kept = [r for r in doc.get("plan_history") or [] if isinstance(r, dict) and r.get("task")]
+    return changes(kept[-1].get("plan") or [], doc.get("plan") or []) if kept else None
 
 
 # Returns: Conversation view ``v`` as it stood with version ``version`` of its plan, its runs only

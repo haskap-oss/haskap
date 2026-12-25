@@ -72,6 +72,23 @@ def test_each_replaced_version_is_kept_with_what_its_card_shows():
     assert planner.get(cid)["task"]["title"] == "Plan 3"
 
 
+# What a version changed from the one before it, by step: a step of another name on the same route is
+# that step changed; one left out comes last.
+def test_what_each_version_changed_is_told_by_step():
+    step = lambda title, does="x", **k: {"title": title, "entry": "claude-code", "does": does, **k}
+    old = [step("Base"), step("Four importers", route="Import"), step("Page", route="Page"), step("Scan", entry="gitleaks")]
+    new = [step("Base"), step("Three importers", route="Import"), step("Page", "y", route="Page"), step("Docs")]
+    assert plan_versions.changes(old, new) == [
+        {"kind": "change", "step": "Three importers"}, {"kind": "change", "step": "Page"},
+        {"kind": "add", "step": "Docs"}, {"kind": "drop", "step": "Scan"}]
+    assert plan_versions.changes(old, old) == []
+    # On the conversation's view: none for the first, and for the plan as it is now.
+    v = planner.get(_proposed(3))
+    assert [b["changes"] for b in v["plan_versions"]] == [None, [{"kind": "add", "step": "superpowers"}]]
+    assert v["plan_changes"] == [{"kind": "add", "step": "superpowers"}]
+    assert planner.get(_proposed(1))["plan_changes"] is None
+
+
 def test_they_are_on_the_record_after_a_restart_and_nothing_takes_one_as_the_plan():
     cid = _proposed(2)
     doc = json.loads((conversation.store() / f"{cid}.json").read_text(encoding="utf-8"))

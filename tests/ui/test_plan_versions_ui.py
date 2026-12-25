@@ -487,3 +487,52 @@ def test_a_redraw_with_the_focus_in_a_card_scrolls_nothing(pw, tmp_path):
         # (The card's own words may change by a line as Haskap answers: what is read is held against it.)
         assert abs(lowest - before) <= 45 and abs(highest - before) <= 45 and abs(last - before) <= 3, tops
     assert held == ["", 0], held
+
+
+# The Workspace panel's Plan, from the first proposal on: the plan's versions newest first, with what
+# each changed and the steps of the plan as it is now; Open in chat opens a version's card and brings it
+# into view (at phone width the panel closes for it). A message sent from further up is brought into view.
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_panel_lists_the_plans_versions(pw, tmp_path, width):
+    cid = start(pw)
+    page = Page(tmp_path / "chrome", width=width, height=860)
+    try:
+        media(page, still=True)
+        open_at(page, pw, cid, 1)
+        page.click("[data-part=ws-open]")
+        look = """const s = document.querySelector('[data-part=ws-plan]');
+            return {tabs: [...document.querySelectorAll('[data-part=ws-tab]')].map(t => t.dataset.tab + (t.getAttribute('aria-selected') === 'true' ? '*' : '')),
+                    rows: [...s.querySelectorAll('li[data-version]')].map(l => [l.dataset.version, [...l.querySelectorAll('[data-part=ws-plan-changes] li')].map(x => x.textContent),
+                                                                               l.querySelectorAll('.ws-plan-steps li').length]),
+                    wide: document.documentElement.scrollWidth > innerWidth + 1}"""
+        one = page.js("await until(() => document.querySelector('[data-part=ws-plan]'), 10000);" + look)
+        change(page, pw, cid, 2)
+        page.js("await until(() => document.querySelector('[data-part=ws-plan] li[data-version=\"2\"]'), 30000);"
+                " await until(async () => !(await api('/api/agents/c/' + view.id)).speaking, 30000);"
+                " await new Promise(r => setTimeout(r, 600)); return 1", timeout=60)
+        two = page.js(look)
+        shot(page, f"panel-{width}.png")
+        page.click("[data-part=ws-plan] li[data-version='1'] [data-part=ws-plan-open]")
+        shown = page.js("""await new Promise(r => setTimeout(r, 500));
+            const c = document.getElementById('plan-card-v1'), b = c.getBoundingClientRect(), k = document.getElementById('chat').getBoundingClientRect();
+            return {open: c.querySelector('[data-part=plan-fold]').getAttribute('aria-expanded'), inView: b.top >= k.top - 2 && b.top < k.bottom,
+                    panel: !!document.querySelector('[data-part=ws-side]')}""")
+        # A message sent while reading at the top.
+        pw["standin"].queue.append([("text", "Noted.")])
+        page.js("if (wsPanel) wsClose(); document.getElementById('chat').scrollTop = 0; return 1")
+        page.click("#input")
+        page.type("One more thing")
+        page.click("#send")
+        left = page.js("await until(() => document.querySelector('[data-part=np-messages]').innerText.includes('Noted.'), 30000);"
+                       " await new Promise(r => setTimeout(r, 500)); const c = document.getElementById('chat');"
+                       " return c.scrollHeight - c.scrollTop - c.clientHeight")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert one["tabs"] == ["workflow*", "activity", "changes", "terminal", "deliverables"], one
+    assert one["rows"] == [["1", [], 1]] and not one["wide"], one
+    assert [r[0] for r in two["rows"]] == ["2", "1"] and two["rows"][0][2] == 2, two
+    assert two["rows"][0][1] == ["Add “gitleaks”"] and two["rows"][1][1] == ["As it was first proposed"], two
+    assert not two["wide"], two
+    assert shown == {"open": "true", "inView": True, "panel": width > 860}, shown
+    assert left < 120, left

@@ -13,6 +13,8 @@
 //   what is still to come (page/deliverables_panel.js), then, folded, Haskap's notes: the files it keeps
 //   for itself, by folder, newest first, each marked New, Changed or Deleted by what Haskap did, with its
 //   kind, size and age, Open in the page's own viewers (page/results.js resultViewer), Download and Delete.
+//   With a plan and no run yet, Plan: the plan's versions, newest first, each with what it changed and
+//   Open in chat, which opens its card there; once a run is there they are at the end of Workflow.
 //   With no run that tab is Haskap's notes alone. Activity: what happened, from the first message through
 //   the run (page/activity_panel.js). Changes: what changed in the code. Terminal: what was run (both:
 //   page/changes_panel.js). Haskap's work in its workspace is also a quiet one-line note among the
@@ -100,6 +102,11 @@ body.ws-sizing,body.ws-sizing *{cursor:ew-resize;user-select:none}
   .ws-open .ws-word,.ws-open .ws-sep,.ws-open[data-state] .ws-icon,.ws-open:not([data-tone]) .ws-state,.ws-open .ws-count-word,.ws-open .ws-live-word,.ws-open .ws-cost{display:none}.hdr .ws-stop{min-height:44px}
   /* (The five tabs on one line, the rest a swipe away in a longer language.) */
   .cr-side{--cr-pad:10px}.cr-side-head{gap:6px}.cr-side-head .er-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:0;margin-inline-start:-5px}.cr-side-head .er-tab{padding:0 5px;font-size:12.5px;min-height:40px}.cr-side-head .ws-x{width:40px;min-height:44px}.ws-open .ws-count{padding:0 6px}.ws-acts button{min-height:40px;min-width:40px}}
+.ws-plan{display:grid;gap:12px;min-width:0}.ws-plan h3{margin:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.ws-plan > ol{list-style:none;margin:0;padding:0;display:grid;gap:14px}.ws-plan > ol > li{display:grid;gap:4px;min-width:0;padding-inline-start:12px;border-inline-start:2px solid var(--line);overflow-wrap:anywhere}
+.ws-plan > ol > li[data-now]{border-color:var(--accent)}.ws-plan-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}.ws-plan-top button{margin-inline-start:auto}
+.ws-plan-what{margin:0;padding:0;list-style:none;font-size:13px;color:var(--dim)}.ws-plan-steps{margin:4px 0 0;padding-inline-start:20px;font-size:13px;display:grid;gap:4px}.ws-plan-steps span{color:var(--dim)}
+.cr-progress ~ .ws-plan{border-top:1px solid var(--line-soft);padding-top:14px}
 `;
 (() => { const s = document.createElement('style'); s.id = 'workspace-panel-css'; s.textContent = WS_CSS; document.head.append(s); })();
 
@@ -110,7 +117,7 @@ const wsNow = {cid: '', v: {}, run: null, earlier: null, fresh: true};
 // The open panel: {side, tabs, body, parts (each tab's section), tab, opened (the workspace file open in
 // a viewer), list, facts, sig, count}; null while closed.
 let wsPanel = null;
-// The tab the panel opens on, as the person left it ('': Workflow with a run, else Activity).
+// The tab the panel opens on, as the person left it ('': Workflow with a run, Plan with a plan, else Activity).
 let wsTab = '';
 // Whether Haskap's notes are open under a run's deliverables, as the person left them.
 let wsNotes = false;
@@ -120,6 +127,10 @@ const WS_TABS = [['workflow', T('Workflow')], ['deliverables', T('Deliverables')
 const WS_LONG = 12;
 // The tabs with no run.
 const WS_TABS_CHAT = [['activity', T('Activity')], ['changes', T('Changes')], ['terminal', T('Terminal')], ['deliverables', T('Haskap’s notes')]];
+
+// Whether the conversation has a proposed plan; and the tabs with one and no run.
+const wsHasPlan = () => !!(((wsNow.v || {}).task || {}).version && ((wsNow.v || {}).plan || []).length);
+const WS_TABS_PLAN = [['workflow', T('Plan')], ...WS_TABS_CHAT];
 
 const wsBytes = n => (typeof libraryBytes === 'function' ? libraryBytes(n) : (n || 0) + ' B');
 // How long ago epoch seconds s was, in words.
@@ -272,7 +283,7 @@ const wsHasRun = () => !!wsRunShown() || ((wsNow.v || {}).runs || []).some(r => 
 // the last one chosen). o: {dv (a deliverable to show), pick (an action of the chat's whose change or
 // command is shown first), node and name (one step of the run, its activity shown alone)}.
 function wsOpen(tab, o = {}){
-  const has = wsHasRun();
+  const has = wsHasRun() || wsHasPlan();
   tab = tab || wsTab || (has ? 'workflow' : 'activity');
   if (tab === 'workflow' && !has) tab = 'activity';
   wsTab = tab;
@@ -359,9 +370,9 @@ function wsLeave(){ wsClose(true); wsNow.run = null; wsNow.fresh = true; if (wsB
 
 // The panel's tabs: with a run, or with none.
 function wsTabs(){
-  const p = wsPanel, has = wsHasRun(), want = has ? WS_TABS : WS_TABS_CHAT;
-  if (p.tabs.childElementCount !== want.length) {
-    p.tabs.textContent = '';
+  const p = wsPanel, want = wsHasRun() ? WS_TABS : wsHasPlan() ? WS_TABS_PLAN : WS_TABS_CHAT;
+  if (p.want !== want) {
+    p.want = want; p.tabs.textContent = '';
     for (const [k, words] of want) {
       const t = el('button', 'er-tab', words); t.type = 'button'; t.setAttribute('role', 'tab'); t.dataset.tab = k; t.dataset.part = 'ws-tab'; t.id = 'ws-tab-' + k;
       t.onclick = () => { if (p.tab === 'activity') paAsk({}); wsOpen(k); };
@@ -369,6 +380,53 @@ function wsTabs(){
     }
   }
   for (const t of p.tabs.children) t.setAttribute('aria-selected', String(t.dataset.tab === p.tab));
+}
+
+// Draws the versions of conversation view v's plan in box, newest first (again only when they changed):
+// the one that is the plan now with its steps, each with when it was proposed, what it changed and Open in
+// chat. With a run (its own versions, changed while it ran, are Workflow's), only when there are several.
+function wsPlan(box, v, run){
+  const now = (v.task || {}).version || 0, rows = [...(v.plan_versions || []).filter(x => x.version !== now),
+    {version: now, at: v.plan_at, title: (v.task || {}).title || '', steps: (v.plan || []).length, changes: v.plan_changes}].reverse();
+  let me = box.querySelector(':scope > [data-part=ws-plan]');
+  if (!now || !(v.plan || []).length || (run && rows.length < 2)) { if (me) me.remove(); return; }
+  const key = JSON.stringify([v.id, run, rows, (v.plan || []).map(s => [s.title, s.route, s.entry])]);
+  if (me && me.dataset.key === key) { if (run && box.lastChild !== me) box.append(me); return; }
+  const next = el('section', 'ws-plan'); next.dataset.part = 'ws-plan'; next.dataset.key = key;
+  next.append(el('h3', null, rows[0].title || T('Plan')));
+  const list = el('ol');
+  for (const x of rows) {
+    const li = el('li'), top = el('div', 'ws-plan-top'); li.dataset.version = String(x.version);
+    top.append(el('b', null, T('Version {n}', {n: x.version})),
+      el('span', 'dim', [typeof x.at === 'number' ? paTime(x.at) : '', plural(x.steps, T('{n} step', {n: x.steps}), T('{n} steps', {n: x.steps})),
+        x.version === now && !run ? T('Not started yet') : ''].filter(Boolean).join(' · ')));
+    const b = el('button', 'link small', T('Open in chat')); b.type = 'button'; b.dataset.part = 'ws-plan-open';
+    b.setAttribute('aria-label', T('Version {n}', {n: x.version}) + ', ' + T('Open in chat')); b.onclick = () => wsPlanOpen(v.id, x.version);
+    top.append(b); li.append(top);
+    const what = el('ul', 'ws-plan-what'); what.dataset.part = 'ws-plan-changes';
+    for (const words of !x.changes ? [T('As it was first proposed')] : x.changes.length ? x.changes.map(wsPlanChange) : [T('The same steps')]) what.append(el('li', null, words));
+    if (rows.length > 1) li.append(what);
+    if (x.version === now && !run) {
+      const steps = el('ol', 'ws-plan-steps');
+      for (const s of v.plan) { const i = el('li', null, s.title || (s.credit || {}).name || s.entry); if (s.route) i.append(' ', el('span', null, '· ' + s.route)); steps.append(i); }
+      li.dataset.now = ''; li.append(steps);
+    }
+    list.append(li);
+  }
+  next.append(list);
+  if (me) me.replaceWith(next); else box.append(next);
+}
+
+// One thing a version of the plan changed ({kind, step}: harness.haskap_agents.plan_versions), in words.
+const wsPlanChange = c => c.kind === 'add' ? T('Add “{step}”', {step: c.step}) : c.kind === 'drop' ? T('Leave out “{step}”', {step: c.step}) : T('Change “{step}”', {step: c.step});
+
+// Opens version's card of conversation cid's plan where it stands in the chat (at phone width the panel,
+// which covers the chat, closes).
+function wsPlanOpen(cid, version){
+  const node = (hostPlanNodes.get(cid) || new Map()).get(version); if (!node) return;
+  if (innerWidth <= 860) wsClose(true);
+  if (!node.plan.open) { hostPlanFold(node, true, {quiet: true}); hostPlanChose(node); }
+  node.scrollIntoView({block: 'start'}); const b = node.querySelector('.plan-hd button'); if (b) b.focus({preventScroll: true});
 }
 
 // The tabs that read from the first thing to the last, as the chat does: they open at their end, and stay
@@ -393,6 +451,7 @@ function wsShow(){
     if (mine && p.tab === 'workflow') run.shown();
     if (!mine && wsHasRun()) { const r = uiWorkingLine('p', T('Reading the run…'), 'dim'); r.dataset.part = 'ws-reading'; box.prepend(r); }
   }
+  if (p.tab === 'workflow') wsPlan(box, on.v, !!run);
   // (A change or command asked for is brought into view once.)
   const picked = p.pick && !p.sought && box.querySelector('[data-picked=true]');
   if (picked) { p.sought = true; requestAnimationFrame(() => picked.scrollIntoView({block: 'start'})); }
