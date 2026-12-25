@@ -554,12 +554,13 @@ def check_by_hand(state, hub, ref: str, tmp: Path) -> int:
     task = json.loads((host_runs._ui_dir(state, e) / "workflow.json").read_text(encoding="utf-8"))["nodes"][0]["task"]
     ok["it is told only what changed since it last ran"] = (
         "already ran" in task and "\n- README.md" in task and "slug" not in task.split("changed since:")[-1])
-    changed = (wait_for_decision(state, e)["finish"].get("changed") or {}).get("files") or 0
-    print("it changed", changed, "files", flush=True)
-    code, out = run_finish.approve(state, e)
-    p = wait_for_push(state, lambda p: p.get("state") in ("passed", "handed", "failed"), "the last round ends")
+    # (With no change, a full-auto approval mode ends the round by itself; another asks for the yes.)
+    p = wait_for_push(state, lambda p: p.get("state") != "running" or p.get("waiting"), "the last round ends")
+    if p["state"] == "running":
+        run_finish.approve(state, e)
+        p = wait_for_push(state, lambda p: p.get("state") != "running", "the last round ends")
     ok["it finds nothing to change, pushes nothing and says so"] = (
-        code == 202 and not changed and p["state"] == "passed" and hub.client().branch_sha(hub.full, branch) == fourth
+        p["state"] == "passed" and hub.client().branch_sha(hub.full, branch) == fourth
         and host_runs.view(state, e)[1]["finish"]["stage"] == "before_passed")
     run_finish.poll(state, d)
     ok["the earlier round's card hands over to it"] = host_runs.view(state, d)[1]["finish"].get("fix_run") == e
