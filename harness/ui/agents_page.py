@@ -302,6 +302,10 @@ def _entry_name(eid: str) -> str:
         e = registry.get(eid)
     except ValueError:
         return eid
+    if e is not None and getattr(e, "custom", False):
+        from harness.custom_entries.registry import named
+
+        return named(e)
     return e.manifest.name if e is not None else eid
 
 

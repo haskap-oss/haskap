@@ -1,0 +1,300 @@
+# tests/ui/test_custom_entries_ui.py
+# Purpose: Checks custom entries on the page in a real Chrome (page/custom_entries.js): the Catalog's
+#   own section (who made each, its folder, share, change, remove and Trash; one that waits says why),
+#   the one card of a chat (make one / Not now; what it can access before Add; one a teammate sent;
+#   one that failed), a changed one with what changed, a plan's step that says it is custom, and that
+#   a maker's text is only ever text. Phone width, light and dark, Arabic.
+# Used by: pytest (scripts/run_tests.py collects it).
+#
+# Haskap's turns are the stand-in planner's; nothing reaches a provider and `harness host` is never
+# started. The person's folder is a test's own. HASKAP_TEST_SHOTS names a directory for screenshots
+# (its "custom-entries" folder).
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from tests.support import planner_standin, signin
+from tests.support.browser import Page
+from tests.support.custom_entries_world import change, put, usable
+from tests.support.shots import shots_folder
+from tests.ui.test_model_picker import _media
+from tests.ui.test_plan_versions_ui import CHROME, pw, world  # noqa: F401 - the fixtures
+
+pytestmark = [pytest.mark.browser,
+              pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
+SHOTS = shots_folder("custom-entries")
+SIDE = "return document.documentElement.scrollWidth > innerWidth + 1"
+
+
+# The page's world with a home folder, custom entries' records and file manager of the test's own.
+# Returns: pw's world, with "opened" (the folders the file manager was asked to open).
+@pytest.fixture
+def cw(pw, monkeypatch, tmp_path):  # noqa: F811
+    from harness.custom_entries import folder, making
+
+    (tmp_path / "home").mkdir()
+    monkeypatch.setenv("HASKAP_ROOTS_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    opened: list[str] = []
+    monkeypatch.setattr(folder, "open_in_file_manager",
+                        lambda slug="": (opened.append(slug), folder.root())[1])
+    monkeypatch.setattr(making, "models_for", lambda agent: [
+        {"ref": planner_standin.CONNECTION, "model": "claude-haiku-5-5", "route_name": "Claude"}])
+    return {**pw, "opened": opened}
+
+
+# Opens the Catalog's own section and waits until it is drawn.
+def section(page, w, lang: str = "") -> None:
+    signin.open_signed_in(page, w, "/#catalog")
+    page.js("""await until(() => document.querySelector('#cat-tab-custom'), 30000);
+        catalogSelect('custom', true);
+        await until(() => document.querySelector('#cat-shelf-custom [data-part=ce-top]'), 20000); return 1""", timeout=60)
+
+
+# Starts a conversation in which Haskap says ``said`` after ``calls``. Returns: its id.
+def chat(w, *calls, said: str = "Done.") -> str:
+    from harness.haskap_agents import planner
+
+    w["standin"].queue.append([*calls, ("text", said)])
+    return planner.start("Can I keep this as a tool?", planner_standin.CONNECTION)["id"]
+
+
+# Opens conversation ``cid`` and waits for its card of ``kind``.
+def card(page, w, cid: str, kind: str) -> None:
+    signin.open_signed_in(page, w, f"/#planner/{cid}")
+    page.js(f"await until(() => document.querySelector('[data-part=ce-card][data-kind={kind}]'), 30000);"
+            " await new Promise(r => setTimeout(r, 900)); return 1", timeout=60)
+
+
+# Saves the page in light and dark as ``name``, ``part`` brought into view.
+def shots(page, name: str, part: str) -> None:
+    if not SHOTS.name:
+        return
+    page.js(f"document.querySelector('{part}').scrollIntoView({{block: 'center'}}); return 1")
+    for scheme in ("light", "dark"):
+        _media(page, scheme)
+        page.js("await new Promise(r => setTimeout(r, 350)); return 1")
+        page.shot(SHOTS / f"{name}-{scheme}.png")
+    _media(page, "light")
+
+
+# Presses ``part`` and waits until ``then`` (JavaScript) holds.
+def press(page, part: str, then: str) -> None:
+    page.click(part)
+    page.js(f"await until(() => {then}, 20000); return 1")
+
+
+# What a card (or an entry's card in the section) says and offers.
+def said(page, part: str) -> dict:
+    return page.js(f"""const c = document.querySelector('{part}');
+      return {{text: c.innerText, state: (c.querySelector('[data-part=ce-state]') || {{}}).innerText || '',
+        acts: [...c.querySelectorAll('button,a')].filter(b => b.offsetParent).map(b => b.innerText)}}""")
+
+
+# Says that entry ``slug`` was made by a run of conversation ``cid``, which ended as ``state``.
+def made(monkeypatch, slug: str, cid: str, offer: str, state: str = "passed", problems=()) -> None:
+    from harness.custom_entries import making, store
+
+    store.making(slug, "host-20260101-000000-abcdef", "Word count", cid, offer)
+    monkeypatch.setattr(making, "standing", lambda st, s: {
+        "run_id": "host-20260101-000000-abcdef", "state": state, "problems": list(problems)}
+        if s == slug else None)
+
+
+@pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
+def test_the_catalog_has_a_section_of_the_persons_own_entries(cw, tmp_path, width, height):
+    from harness.custom_entries import folder, sharing, store
+
+    usable()
+    store.came_from("word-count", "made", run="host-20260101-000000-abcdef")
+    put("letter-count")
+    change(folder.root() / "letter-count", "adapter/manifest.yaml", "name: Word count", "name: Letter count")
+    put("line-count")
+    change(folder.root() / "line-count", "adapter/manifest.yaml", "name: Word count", "name: Line counter")
+    usable("line-count", "file", "Bob")
+    change(folder.root() / "line-count", "adapter/manifest.yaml", "name: Line counter", "name: Line count")
+    sharing.Received().take(sharing.packed("word-count")[0], "crew", "Mira", "u-1", "crew-1")
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
+    try:
+        section(page, cw)
+        rows = page.js("""return [...document.querySelectorAll('[data-part=ce-entry]')].map(c => [c.querySelector('h4').innerText, c.dataset.state,
+            (c.querySelector('[data-part=ce-state]') || {}).innerText || '', c.querySelector('.ce-by').innerText])""")
+        by = {(r[0], r[1]): r for r in rows}
+        assert by["Word count", "received"][2:] == ["Not approved yet", "Custom entry, made by Mira"], rows
+        assert by["Letter count", "new"][2] == "Not approved yet", rows
+        assert by["Line count", "changed"][2] == "Changed since you approved it", rows
+        assert by["Word count", "ready"][3].startswith("Custom entry, made by you"), rows
+        assert not page.js(SIDE)
+        ready = said(page, "[data-part=ce-entry][data-state=ready]")
+        assert {"Open folder", "Share", "Update", "Remove"} <= set(ready["acts"]), ready
+        shots(page, f"catalog-{width}", "[data-part=ce-top]")
+        page.click("[data-part=ce-entry][data-state=ready] [data-part=ce-open]")
+        page.js("await new Promise(r => setTimeout(r, 400)); return 1")
+        assert cw["opened"] == ["word-count"]
+
+        # What changed is shown before it is approved again.
+        press(page, "[data-part=ce-entry][data-state=changed] [data-part=ce-look]", "document.querySelector('[data-part=ce-diff]')")
+        text = page.js("return document.querySelector('[data-part=ce-look-dialog]').innerText")
+        assert "+name: Line count" in text and "-name: Line counter" in text and "Approve this version" in text, text
+        shots(page, f"changed-{width}", "[data-part=ce-diff]")
+        page.click("[data-part=ce-look-cancel]")
+
+        # Remove asks first; the folder goes to Trash, and comes back from there.
+        page.js("await until(() => !document.querySelector('.modal')); return 1")
+        press(page, "[data-part=ce-entry][data-state=ready] [data-part=ce-remove]", "document.querySelector('[data-part=ce-remove-dialog]')")
+        assert store.view("word-count").state == "ready"
+        press(page, "[data-part=ce-remove-yes]", "!document.querySelector('[data-part=ce-entry][data-state=ready]')")
+        assert not (folder.root() / "word-count").exists()
+        page.js("await until(() => /\\(1\\)/.test(document.querySelector('#nav-trash').textContent)); openTrash();"
+                " await until(() => document.querySelector('[data-part=trash-custom-entry]')); return 1")
+        press(page, "[data-part=trash-ce-restore]", "!document.querySelector('[data-part=trash-custom-entry]')")
+        assert store.view("word-count").state == "new"
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
+def test_a_chat_offers_once_to_make_a_custom_entry(cw, tmp_path, monkeypatch, width, height):
+    from harness.custom_entries import making, store
+
+    asked = []
+    monkeypatch.setattr(making, "start", lambda state, body: (asked.append(body), (202, {"run_id": "host-x", "slug": "x"}))[1])
+    cid = chat(cw, ("call", "propose_entry", {"from": "folder", "at": str(tmp_path / "home" / "tools" / "count"),
+                                              "name": "Word count", "about": "Counts the words of a text."}))
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
+    try:
+        card(page, cw, cid, "offer")
+        got = said(page, "[data-part=ce-card]")
+        assert got["text"].startswith("Make “Word count” a custom entry?"), got
+        assert got["acts"] == ["Make it a custom entry", "Not now"], got
+        assert page.js("return document.querySelectorAll('[data-part=ce-card]').length") == 1 and not page.js(SIDE)
+        # Last in the chat: after its messages, its plan and the run's notes and dividers.
+        assert page.js("""const c = document.querySelector('[data-part=ce-card]');
+            return [...document.querySelectorAll('[data-part=np-messages], #plan-card, .cr-note, .cr-divider')].every(x =>
+              !x.contains(c) && !!(x.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING))""")
+        shots(page, f"offer-{width}", "[data-part=ce-card]")
+        press(page, "[data-part=ce-card] [data-part=ce-make]", "document.querySelector('[data-part=ce-model]') && document.querySelector('[data-part=ce-model]').value")
+        shots(page, f"make-{width}", "[data-part=ce-make-dialog] .ce-form")
+        press(page, "[data-part=ce-make-start]", "!document.querySelector('[data-part=ce-make-dialog]')")
+        assert asked[0]["from"]["kind"] == "folder" and asked[0]["conversation"] == cid, asked
+        assert asked[0]["model"] == planner_standin.CONNECTION and asked[0]["name"] == "Word count", asked
+        press(page, "[data-part=ce-not-now]", "!document.querySelector('[data-part=ce-card]')")
+        assert store.declined(asked[0]["offer"])
+        page.js("npRefresh(); await new Promise(r => setTimeout(r, 1200)); return 1")
+        assert not page.js("return document.querySelectorAll('[data-part=ce-card]').length")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
+def test_what_it_can_access_is_shown_before_it_is_added(cw, tmp_path, monkeypatch, width, height):
+    from harness.custom_entries import registry, store
+
+    cid = chat(cw, ("call", "propose_entry", {"from": "repo", "at": "github.com/octo/words", "name": "Word count",
+                                              "about": "Counts words."}))
+    from harness.haskap_agents import planner
+
+    offer = planner.get(cid)["custom_entry"]["id"]
+    put()
+    store.came_from("word-count", "made", run="host-20260101-000000-abcdef")
+    store.checked("word-count", store.view("word-count").digest, [])
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
+    try:
+        made(monkeypatch, "word-count", cid, offer, "failed", ["Its test_word_count.py failed: 1 failed."])
+        card(page, cw, cid, "failed")
+        got = said(page, "[data-part=ce-card]")
+        assert "did not become a custom entry" in got["text"] and "1 failed" in got["text"], got
+        assert got["acts"] == ["Try again", "Not now", "Open the run"], got
+        made(monkeypatch, "word-count", cid, offer)
+        page.js("location.reload(); return 1")
+        card(page, cw, cid, "ready")
+        got = said(page, "[data-part=ce-card]")
+        assert "“Word count” is ready to add" in got["text"] and "It passed Haskap’s checks." in got["text"], got
+        for words in ("Your project", "Internet", "None: a custom entry is never given any", "Risk", "always in the sandbox"):
+            assert words in got["text"], (words, got)
+        assert got["acts"][:2] == ["Add", "Open folder"] and not page.js(SIDE), got
+        assert registry.get("custom-word-count") is None
+        shots(page, f"approval-{width}", "[data-part=ce-card]")
+        press(page, "[data-part=ce-approve]", "document.querySelector('[data-part=ce-card][data-kind=added]')")
+        assert registry.why_not(registry.get("custom-word-count")) is None
+        assert said(page, "[data-part=ce-card]")["acts"] == ["See it in the Catalog"]
+        press(page, "[data-part=ce-in-catalog]", "document.querySelector('[data-part=ce-entry][data-state=ready]')")
+        assert page.js("return document.querySelector('#cat-tab-custom').getAttribute('aria-selected')") == "true"
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
+def test_one_a_teammate_sent_waits_for_the_person(cw, tmp_path, monkeypatch, width, height):
+    from harness.custom_entries import folder, making, registry, sharing, store
+    from harness.haskap_agents import planner
+
+    usable()
+    change(folder.root() / "word-count", "adapter/manifest.yaml", "name: Word count",
+           "name: \"<img src=x onerror=window.hit=1>\"")
+    v = store.approve("word-count", store.view("word-count").digest)
+    store.checked("word-count", v.digest, [])
+    data, _name = sharing.packed("word-count")
+    store.remove("word-count")
+    store.purge("word-count")
+    cid = chat(cw)
+    real = planner.get
+    monkeypatch.setattr(planner, "get", lambda c, *a, **k: {**real(c, *a, **k), **(
+        {"crew": {"id": "crew-1", "name": "Site", "members": [], "messages": []}} if c == cid else {})})
+    rid = sharing.Received().take(data, "crew", "Mira", "u-1", "crew-1")
+    ran = []
+    monkeypatch.setattr(making, "check", lambda *a, **k: (ran.append(a[1]), (202, {"run_id": "host-x"}))[1])
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
+    try:
+        card(page, cw, cid, "received")
+        got = said(page, "[data-part=ce-card]")
+        assert got["text"].startswith("Mira sent a custom entry: “<img src=x"), got
+        assert "Custom entry, made by Mira" in got["text"] and "Nothing of it has run" in got["text"], got
+        assert "Accounts and keys" in got["text"] and got["acts"] == ["Add and check it", "Not now"], got
+        assert not page.js("return !!window.hit || !!document.querySelector('[data-part=ce-card] img')")
+        assert not page.js(SIDE) and not folder.slugs() and not ran and not registry.entries()
+        shots(page, f"received-{width}", "[data-part=ce-card]")
+        press(page, "[data-part=ce-approve]", "!document.querySelector('[data-part=ce-card][data-kind=received]')")
+        assert ran and sharing.Received().rows() == [] and rid
+        assert registry.entries(usable=True) == {}                  # (Not before its checks passed.)
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+def test_share_names_what_is_sent_and_a_plan_names_a_custom_step(cw, tmp_path):
+    from harness.custom_entries import store
+
+    usable()
+    store.came_from("word-count", "made", run="host-20260101-000000-abcdef")
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        section(page, cw)
+        press(page, "[data-part=ce-share]", "document.querySelector('[data-part=ce-files]')")
+        files = page.js("return document.querySelector('[data-part=ce-files]').textContent")
+        assert "adapter/manifest.yaml" in files and "tool/word_count.py" in files, files
+        saved = page.js("""let got = null; const real = URL.createObjectURL; URL.createObjectURL = b => { got = b; return real(b); };
+            document.querySelector('[data-part=ce-file]').click(); await until(() => got, 10000);
+            return [got.size, new TextDecoder().decode((await got.arrayBuffer()).slice(0, 2))]""")
+        assert saved[0] > 500 and saved[1] == "PK", saved
+        cw["standin"].queue.append([("call", "propose_task", {
+            "title": "Count the words", "goal": "Say how long the text is.", "done_when": ["a number"],
+            "kill_criteria": ["no text"], "assumptions": ["plain text"],
+            "plan": [{"entry": "custom-word-count", "entry_point": "count", "does": "Count its words"}],
+            "alternatives": [{"summary": "By hand", "tradeoff": "slower"}]}), ("text", "Here is a plan.")])
+        from harness.haskap_agents import planner
+        v = planner.start("How many words has my text?", planner_standin.CONNECTION)
+        assert (v.get("task") or {}).get("version") == 1, json.dumps(v)[:2000]
+        signin.open_signed_in(page, cw, f"/#planner/{v['id']}")
+        page.js("await until(() => document.querySelector('[data-part=plan-step-custom]'), 30000); return 1", timeout=60)
+        line = page.js("return document.querySelector('[data-part=plan-step-custom]').innerText")
+        assert line.startswith("Custom entry, made by you · version ") and "unmodified" not in line, line
+        assert not page.errors, page.errors
+    finally:
+        page.close()

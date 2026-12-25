@@ -199,6 +199,8 @@ def test_the_catalog_filter_keeps_groups_and_star_order(world, tmp_path):
         packs = page.js(read)
         assert packs["pressed"] == "packs"
         assert not packs["note"], packs
+        # The person's own custom entries (the last tab) are neither kind: their tab always stays.
+        assert packs["tabs"].pop() == ["custom", False, "(0)"] and packs["shown"].pop() == ["custom", []]
         got = {s: groups for s, groups in packs["shown"]}
         want = {s: [[g, ids] for g, ids in groups if ids] for s, groups in packs["order"] if s in got}
         assert got == want, (got, want)

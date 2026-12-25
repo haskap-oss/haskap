@@ -274,6 +274,11 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     from harness.entries import vendor_signins
 
     good, bad = entries_routes._entries()
+    if any(str(s.get("entry") or "").startswith("custom-") for s in plan):
+        from harness.custom_entries import registry as custom_registry
+
+        good, bad = dict(good), dict(bad)
+        custom_registry.add_to(good, bad, (s.get("entry") for s in plan))
     steps, blockers, models, manifests = [], [], [], []
     installing: dict[str, int] = {}     # entry -> its install's place among the blockers
     signing: dict[str, int] = {}        # entry -> its sign-in's place among the blockers
@@ -690,14 +695,16 @@ def run_keys_offered() -> list[dict]:
 
 # Returns: Why no key for runs can be given to a run of conversation ``v``'s plan, or "": a step
 #   placed on a machine or run by a teammate's Haskap would carry the working folder, and its
-#   .env, off this computer; on macOS a step may run in this Mac's Linux VM, which keys are not
-#   given to yet.
+#   .env, off this computer; a custom entry's step could read them there; on macOS a step may run
+#   in this Mac's Linux VM, which keys are not given to yet.
 def run_keys_refusal(v: dict) -> str:
     import sys
 
     if sys.platform == "darwin":
         return tr("Keys for runs are not given to runs on macOS yet.")
     steps = [s for s in (v or {}).get("plan") or [] if isinstance(s, dict)]
+    if any(str(s.get("entry") or "").startswith("custom-") for s in steps):
+        return tr("Keys for runs are not given to a plan that uses a custom entry.")
     if any(s.get("owner") for s in steps):
         return tr("Keys for runs are not given to a plan with steps a teammate's Haskap runs.")
     if any(s.get("machine") not in (None, "", "local") for s in steps):

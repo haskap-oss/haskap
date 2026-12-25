@@ -716,6 +716,7 @@ function catalogFilterApply(page, id){
   for (const b of page.querySelectorAll('[data-part=catalog-filter] [data-filter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === id));
   let first = '';
   for (const sec of page.querySelectorAll('[data-part=catalog-shelf]')) {
+    if (sec.dataset.shelf === 'custom') continue;   // (The person's own: always there.)
     let n = 0;
     for (const grid of sec.querySelectorAll('.cat-grid')) {
       let k = 0;
@@ -788,6 +789,8 @@ async function renderCatalog(entryId, tab){
     }
     page.append(sec);
   }
+  // The person's custom entries, in a section of their own after the shelves (page/custom_entries.js).
+  if (full.length && typeof ceShelf === 'function') { ceShelf(page, tabs); full.push({id: 'custom'}); }
   tabs.addEventListener('keydown', ev => {
     const all = [...tabs.querySelectorAll('[role=tab]:not([hidden])')], at = all.indexOf(document.activeElement);
     if (at < 0) return;

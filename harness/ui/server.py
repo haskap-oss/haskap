@@ -2605,6 +2605,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if crews_routes.get(self, path, query):
             return None
+        # The person's custom entries (harness.ui.custom_entries_routes).
+        from harness.ui import custom_entries_routes
+
+        if custom_entries_routes.get(self, path):
+            return None
         # Settings, System, Language (harness.ui.language_routes).
         from harness.ui import language_routes
 
@@ -3016,6 +3021,13 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(*custom_routes.answer(
                 self.state, "POST", path, custom_routes.read_body(self.headers, self.rfile)))
+        from harness.ui import custom_entries_routes
+
+        if custom_entries_routes.ours(path):
+            # The person's custom entries (an import carries the entry's file).
+            custom_entries_routes.post(self, path, self._body(
+                custom_entries_routes.limit_of(path, MAX_BODY)))
+            return None
         if path.startswith("/api/appearance/describe"):
             # Describe a theme carries a background's whole shader, never refused for its
             # length: read up to the module's own bound (harness.ui.theme_maker.MAX_REQUEST).

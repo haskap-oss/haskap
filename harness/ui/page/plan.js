@@ -773,6 +773,10 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       sa.append(T('Your agent, version {n} · runs on {name}', {n: st.saved_agent.version || 1, name: c.name || st.entry}));
       li.append(sa);
       if (st.saved_agent.missing) { const m = el('div', 'warn-note', st.saved_agent.missing); m.dataset.part = 'plan-step-agent-missing'; li.append(m); }
+    } else if (c.custom) {
+      // One of the person's custom entries: always said to be, with who made it.
+      cr.dataset.part = 'plan-step-custom';
+      cr.append([ceMadeBy(c.made_by), T('version {version}', {version: c.version}), c.licence_line || c.licence].filter(Boolean).join(' · ')); li.append(cr);
     } else {
       cr.append([typeof catalogVersion === 'function' ? catalogVersion(c) : c.version, c.licence_line || c.licence, st.agent ? T('its extracted agent {agent}', {agent: st.agent}) : T('run unmodified')].filter(Boolean).map(x => ' · ' + x).join(''));
       li.append(cr);

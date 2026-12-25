@@ -124,13 +124,15 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
         tabs = _tabs(page)
         assert tabs["role"] == "tablist" and "wf-tabs" in tabs["cls"].split()
         assert [t[0] for t in tabs["tabs"]] == ["software", "content", "games", "research", "docs",
-                                                 "secure", "quality"]
-        shorts = ["Software", "Content", "Games and 3D", "Research", "Documents", "Security", "Review"]
+                                                 "secure", "quality", "custom"]
+        shorts = ["Software", "Content", "Games and 3D", "Research", "Documents", "Security", "Review",
+                  "Custom"]
         for (_id, words, _title, _on), short in zip(tabs["tabs"], shorts):
             assert re.fullmatch(re.escape(short) + r" \(\d+\)", words), words
         assert [t[2] for t in tabs["tabs"]] == ["Build software", "Create content", "Games and 3D",
                                                  "Research and science", "Documents and data",
-                                                 "Secure it", "Review docs, pages and changes"]
+                                                 "Secure it", "Review docs, pages and changes",
+                                                 "Custom entries"]
         assert [t[3] for t in tabs["tabs"]].count("true") == 1 and tabs["tabs"][2][3] == "true"
         assert tabs["shown"] == ["games"] and tabs["rows"] == 1 and tabs["filled"] and tabs["wide"], tabs
         # The cards take the page's width, as the mockup has them: four a row at 1440, or the
@@ -172,8 +174,8 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
             [] if cat["graphvizInstalled"] else [["Install", False]])
         assert cat["why"] == "Its graph is not drawn yet"
         # The arrow keys, Home and End move between the tabs, each showing its shelf.
-        for key, want in (("ArrowRight", "research"), ("ArrowLeft", "games"), ("End", "quality"),
-                          ("ArrowRight", "software"), ("ArrowLeft", "quality"), ("Home", "software")):
+        for key, want in (("ArrowRight", "research"), ("ArrowLeft", "games"), ("End", "custom"),
+                          ("ArrowRight", "software"), ("ArrowLeft", "custom"), ("Home", "software")):
             page.press(key)
             now = page.js("return [document.activeElement.dataset.tab, document.activeElement.getAttribute('aria-selected')]")
             assert now == [want, "true"], (key, now)
@@ -599,7 +601,7 @@ def test_a_non_free_entry_says_so_on_its_card_and_its_view_workflow(journey, tmp
             assert cards["nc"][0][1] == cards["nc"][1][1] == cards["premortem"][0][1]
             assert cards["shelf"] == "research" and not cards["extra"]
             assert cards["tabs"] == ["software", "content", "games", "research", "docs", "secure",
-                                     "quality"]
+                                     "quality", "custom"]
             assert not _overflows(page), width
             page.js("await new Promise(r => setTimeout(r, 200)); return 1")
             if SHOTS.name:

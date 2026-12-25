@@ -1819,6 +1819,11 @@ def resume_compute(steps: list[dict]) -> list[dict]:
     from harness.ui import entries_routes, plan_runs
 
     good, _bad = entries_routes._entries()
+    if any(str(s.get("entry") or "").startswith("custom-") for s in steps):
+        from harness.custom_entries import registry as custom_registry
+
+        good = dict(good)
+        custom_registry.add_to(good, {}, (s.get("entry") for s in steps))
     ms = [good[s["entry"]].manifest for s in steps if s.get("entry") in good]
     if not ms:
         return []
@@ -2046,6 +2051,12 @@ def _entry_view(entry_id) -> dict:
     from harness.entries import areas
 
     m = e.manifest
+    if getattr(e, "custom", False):
+        # (Always said to be custom, with who made it: it has no repository.)
+        from harness.custom_entries.registry import named
+        from harness.haskap_agents.catalog_view import credit
+
+        return {"entry": {"id": m.id, "name": named(e), "credit": credit(e)}}
     return {"entry": {"id": m.id, "name": m.name,
                       "credit": {"repo": m.upstream.repo, "licence": m.upstream.licence,
                                  "licence_line": areas.licence_line(m),

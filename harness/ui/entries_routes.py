@@ -336,12 +336,13 @@ def card(e) -> dict:
             "area": lic["area"],
             # How many model requests a run of it may make, for its View workflow.
             "request_limit": request_limit_of(m),
-            "credit": {"repo": m.upstream.repo, "version": m.upstream.tag or m.upstream.commit[:12],
+            "credit": {"repo": "" if e.custom else m.upstream.repo,
+                       "version": m.upstream.tag or m.upstream.commit[:12],
                        "commit": m.upstream.commit, "licence": m.upstream.licence,
                        "licence_line": lic["licence_line"], "allows": lic["allows"],
                        "area": lic["area"], "authors": m.upstream.authors,
                        "tag": m.upstream.tag, "licence_short": areas.licence_short(m),
-                       "pinned_url": pinned_url(m.upstream)},
+                       "pinned_url": "" if e.custom else pinned_url(m.upstream)},
             "risk": {"tier": tier, "name": tiers.risk_name_shown(tier),
                      "words": tr_known(RISK_WORDS[tier]) if tier in RISK_WORDS else "",
                      "reasons": [catalog_text(r) for r in m.risk.reasons]

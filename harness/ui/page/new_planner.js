@@ -1232,7 +1232,7 @@ function npTask(v){
   if ((v.plan || []).length) {
     const ol = el('ol'); ol.dataset.part = 'np-plan';
     for (const p of v.plan) { const li = el('li'); li.append(el('b', null, p.entry + (p.entry_point ? ' · ' + p.entry_point : '')), ': ' + (p.does || ''));
-      const c = p.credit || {}; if (c.repo || c.version) li.append(el('span', 'dim', ' (' + [c.repo, c.version, c.licence_line || c.licence].filter(Boolean).join(', ') + ')'));
+      const c = p.credit || {}; if (c.custom) li.append(el('span', 'dim', ' (' + ceMadeBy(c.made_by) + ')')); else if (c.repo || c.version) li.append(el('span', 'dim', ' (' + [c.repo, c.version, c.licence_line || c.licence].filter(Boolean).join(', ') + ')'));
       if (p.works_here === false) li.append(el('span', 'np-problem', ' ' + T('Does not work on this connection here.')));
       // Its planned model declined this entry before (its safety rules): said before it runs.
       if (p.refused_before) li.append(el('span', 'np-problem', ' ' + p.refused_before));
@@ -1885,6 +1885,8 @@ async function renderAgentConversation(cid){
     if (typeof wsDraw === 'function') wsDraw(cid, v);
     // The run of its plan lives here: its notes and Haskap's card for it.
     if (typeof crDraw === 'function') crDraw(cid, v, page, msgs);
+    // The one card about a custom entry, when there is something to say (page/custom_entries.js).
+    if (typeof ceChat === 'function') ceChat(cid, v, msgs, refresh);
     if (plans && !holdPlan) {
       const first = planDrawn === null;
       planDrawn = (v.task || {}).version || 0;

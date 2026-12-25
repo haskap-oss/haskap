@@ -261,9 +261,11 @@ function paintTrashLink(){
   // And the agents and workflows deleted in Agents & workflows (loadAgentTrash).
   const g = typeof agentTrashCount === 'number' ? agentTrashCount : 0;
   const w = typeof workflowTrashCount === 'number' ? workflowTrashCount : 0;
-  a.hidden = !(n + g + w); a.textContent = T('Trash ({n})', {n: n + g + w});
-  const said = [n || !(g + w) ? plural(n, T('{n} conversation', {n}), T('{n} conversations', {n})) : '',
-    g ? plural(g, T('{n} agent', {n: g}), T('{n} agents', {n: g})) : '', w ? plural(w, T('{n} workflow', {n: w}), T('{n} workflows', {n: w})) : ''].filter(Boolean);
+  const c = customTrashCount;
+  a.hidden = !(n + g + w + c); a.textContent = T('Trash ({n})', {n: n + g + w + c});
+  const said = [n || !(g + w + c) ? plural(n, T('{n} conversation', {n}), T('{n} conversations', {n})) : '',
+    g ? plural(g, T('{n} agent', {n: g}), T('{n} agents', {n: g})) : '', w ? plural(w, T('{n} workflow', {n: w}), T('{n} workflows', {n: w})) : '',
+    c ? plural(c, T('{n} custom entry', {n: c}), T('{n} custom entries', {n: c})) : ''].filter(Boolean);
   a.setAttribute('aria-label', T('Trash: {list}', {list: said.length > 1
     ? T('{items} and {last}', {items: said.slice(0, -1).join(', '), last: said[said.length - 1]}) : said[0]}));
   if (view.kind === 'settings' && view.tab === 'trash') a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -281,22 +283,24 @@ async function drawTrash(page){
   const head = el('div', 'trash-head'); head.append(h);
   box.append(head);
   page.append(box);
-  let r, ag, wf; try { [r, ag, wf] = await Promise.all([api('/api/trash'), api('/api/agents/trash').catch(() => ({items: []})),
-    api('/api/agents/workflows/trash').catch(() => ({items: []}))]); }
+  let r, ag, wf, ce; try { [r, ag, wf, ce] = await Promise.all([api('/api/trash'), api('/api/agents/trash').catch(() => ({items: []})),
+    api('/api/agents/workflows/trash').catch(() => ({items: []})), api('/api/custom-entries/trash').catch(() => ({items: []}))]); }
   catch (e) { box.append(el('p', 'problem', T('Trash could not be read.'))); return; }
   const agents = (ag && ag.items) || []; agentTrashCount = agents.length;
   const flows = (wf && wf.items) || []; workflowTrashCount = flows.length;
+  const tools = (ce && ce.items) || []; customTrashCount = tools.length;
   box.append(el('p', 'dim', T('Conversations stay here for {n} days, then Haskap deletes them permanently.', {n: r.retention_days}) + ' '
     + T('Their runs, evidence and Git records are kept.')));
-  if (!r.items.length && !agents.length && !flows.length) { box.append(el('p', null, T('Trash is empty.'))); return; }
+  if (!r.items.length && !agents.length && !flows.length && !tools.length) { box.append(el('p', null, T('Trash is empty.'))); return; }
   // (A built-in agent can only be restored: it is not counted, and stays.)
   const mine = agents.filter(a => a.kind === 'custom');
-  if (r.items.length + mine.length + flows.length > 1) {
+  if (r.items.length + mine.length + flows.length + tools.length > 1) {
     const all = el('button', 'small danger', T('Delete all')); all.type = 'button'; all.dataset.part = 'trash-purge-all';
-    all.onclick = () => purgeAllDialog(r.items, mine, flows, agents.length > mine.length);
+    all.onclick = () => purgeAllDialog(r.items, mine, flows, agents.length > mine.length, tools);
     head.append(all);
   }
   if (!r.items.length) { if (agents.length) box.append(drawAgentTrash(agents)); if (flows.length) box.append(drawWorkflowTrash(flows));
+    if (tools.length) box.append(ceTrash(tools));
     setTimeout(() => { if (!document.querySelector('.modal')) h.focus(); }, 0); return; }
   const ul = el('ul', 'trash-list');
   for (const it of r.items) {
@@ -322,6 +326,7 @@ async function drawTrash(page){
   box.append(ul);
   if (agents.length) box.append(drawAgentTrash(agents));
   if (flows.length) box.append(drawWorkflowTrash(flows));
+  if (tools.length) box.append(ceTrash(tools));
   // Not when a dialog opened meanwhile: it keeps the focus.
   setTimeout(() => { if (!document.querySelector('.modal')) h.focus(); }, 0);
 }
@@ -425,14 +430,16 @@ function workflowPurgeDialog(it){
 }
 // How many agents and workflows are in Trash (GET /api/agents/trash, /api/agents/workflows/trash),
 // for the sidebar's Trash link; read on load and after one is deleted or restored.
-let agentTrashCount = 0, workflowTrashCount = 0;
+let agentTrashCount = 0, workflowTrashCount = 0, customTrashCount = 0;
 async function loadAgentTrash(){
   // (The composer's @ list is read again too: page/composer.js.)
   dispatchEvent(new Event('haskap-agents-changed'));
   try {
-    const [r, w] = await Promise.all([api('/api/agents/trash'), api('/api/agents/workflows/trash').catch(() => null)]);
+    const [r, w, c] = await Promise.all([api('/api/agents/trash'), api('/api/agents/workflows/trash').catch(() => null),
+      api('/api/custom-entries/trash').catch(() => null)]);
     agentTrashCount = ((r && r.items) || []).length;
     if (w) workflowTrashCount = (w.items || []).length;
+    if (c) customTrashCount = (c.items || []).length;
   } catch (e) { return; }
   paintTrashLink();
 }
@@ -460,10 +467,11 @@ function purgeDialog(it){
 // so a workflow in Trash no longer holds an agent back. A built-in agent stays (builtIn: there is
 // one, said first); one the server refuses (unfinished work, an agent a workflow of the earlier
 // Designer's uses) stays too, and is named after.
-function purgeAllDialog(convs, agents, flows, builtIn){
+function purgeAllDialog(convs, agents, flows, builtIn, tools){
   const {wrap, body, foot, close} = sheet(T('Delete everything in Trash?'), 'purge-sheet'); wrap.dataset.part = 'purge-all-dialog';
   body.append(el('p', 'del-why', T('Everything in Trash is deleted permanently: conversations with their messages and attached files, your agents with their saved models, and workflows. You cannot undo this.')),
     el('p', 'del-why dim', T('Their runs, evidence and Git records are kept.')));
+  if ((tools || []).length) body.append(el('p', 'del-why', T('The custom entries in it are deleted too, with their folders.')));
   if (builtIn) body.append(el('p', 'del-why dim', T('Built-in agents stay in Trash: they can only be restored.')));
   if (agents.some(a => (a.used_in || []).length)) {
     const u = el('p', 'del-why warn-note', T('Some of these agents are used by workflows. Once they are deleted permanently, those workflows cannot get them back.'));
@@ -479,6 +487,7 @@ function purgeAllDialog(convs, agents, flows, builtIn){
     for (const it of convs) await purge('/api/conversation/' + it.id + '/purge', it.title, x => x.deleted);
     for (const it of flows) await purge('/api/agents/workflows/' + encodeURIComponent(it.id) + '/purge', it.name, x => x.ok);
     for (const it of agents) await purge('/api/agents/' + encodeURIComponent(it.id) + '/purge', it.name, x => x.ok);
+    for (const it of tools || []) await purge('/api/custom-entries/trash/' + encodeURIComponent(it.slug) + '/purge', it.name, x => x.ok);
     close(); await projLoad(); paintSidebar(false); loadAgentTrash();
     projToast(kept.length ? T('Some could not be deleted and are still in Trash: {names}.', {names: kept.join(', ')})
       : T('Deleted permanently.')); render(); };
