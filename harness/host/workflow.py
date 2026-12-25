@@ -298,6 +298,16 @@ class Measure(_Strict):
     timeout_s: StrictInt = 1800
 
 
+# A custom entry whose checks a check node runs (harness.custom_entries.checking): the entry in the
+# folder entry/ of the run's working copy, as ``slug``; ``made``: written in this run, so one that
+# passes is put into the person's folder, waiting for them to add it; ``was``: the hash of the
+# folder it is a new version of ("" for a new entry), so what the person changed meanwhile is kept.
+class CustomCheck(_Strict):
+    slug: Annotated[StrictStr, Field(pattern=r"^[a-z0-9][a-z0-9-]{1,47}$")]
+    made: StrictBool = False
+    was: Annotated[StrictStr, Field(pattern=r"^([0-9a-f]{64})?$")] = ""
+
+
 # Haskap's checks of what earlier nodes produced: each output is what its kind says
 # (harness.entries.kinds.check_file); a code change gets the code checks
 # (harness.host.checks); every other result a review by a model of another family
@@ -327,6 +337,9 @@ class CheckNode(_Strict):
     # (harness.checks.efficacy.documentation_task); one that touches source still does.
     documentation: list[StrictStr] = Field(default_factory=list)
     measure: Measure | None = None
+    # A custom entry's checks (CustomCheck) in place of all of the above; None (left out of the
+    # file) for every other check.
+    custom_entry: CustomCheck | None = None
 
 
 # Ends the run with an outcome.
@@ -543,7 +556,7 @@ def problems(wf: HostWorkflow) -> list[str]:
                 out.append(f"node {n.id}: a saved agent runs on this Haskap, not a teammate's")
             if n.type == "entry" and n.check is not None:
                 out.append(f"node {n.id}: a check runs on this Haskap, not a teammate's")
-        if n.type == "check" and not n.of:
+        if n.type == "check" and not n.of and n.custom_entry is None:
             out.append(f"node {n.id}: a check names the nodes whose outputs it checks")
         if n.type == "check":
             out += [f"node {n.id}: {p}" for p in check_setting_problems(

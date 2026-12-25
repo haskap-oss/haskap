@@ -1,0 +1,486 @@
+# harness/custom_entries/making.py
+# Purpose: Makes a custom entry: when Haskap offers it, the run whose agent writes the entry and
+#   whose checks Haskap runs, and the run that only checks one that is there already.
+# Used by: harness.ui.custom_entries_routes, harness.haskap_agents.planner (propose_entry).
+#
+# An offer is one quiet card in the chat, never a run: once the person kept the result of a step
+# that no catalog entry fitted (the plan's no_entry_fits), when that result is a program that can
+# be used again, told from the files themselves (program_in); or when the person asked for it in
+# their own words. "Not now" is kept, and that offer is not made again.
+#
+# The run is a normal host run: its page, its limits, its Stop. Its agent works in a folder of its
+# own (harness.custom_entries.kit) and Haskap's checks (checking.of_run) follow it; what fails
+# goes back to the agent with the reason, at most REPAIRS times. An entry that passes is in the
+# person's folder, and nothing uses it before the person adds it (store.approve).
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+from harness.custom_entries import checking, folder, kit, manifest, registry, store
+from harness.custom_entries.refusals import CustomRefused
+from harness.ui.words import said_error_text, tr
+
+REPAIRS = 3
+CHECK_USD = 1.0
+MAX_ABOUT = 4000
+FETCH_S = 180
+GITHUB = "https://github.com/"
+_REPO = re.compile(r"^(?:(?:https://)?(?:www\.)?github\.com/)?([A-Za-z0-9][A-Za-z0-9-]{0,38})/"
+                   r"([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$")
+# The endings of a program an entry's sandbox can start, and what shows that it takes something
+# in: options, arguments or its standard input.
+_TAKES = {
+    ".py": re.compile(r"argparse|sys\.argv|sys\.stdin|\bclick\b|\btyper\b|fileinput|\binput\("),
+    ".sh": re.compile(r"\$[1-9@*#]|\$\{[1-9@*#]|getopts|\bread\b"),
+}
+_STARTS = {".py": re.compile(r"^if __name__ == ['\"]__main__['\"]:|^#!.*python", re.MULTILINE),
+           ".sh": re.compile(r"\A#!.*\b(ba|da|z)?sh\b")}
+# A name that says nothing of what the program does.
+_PLAIN_NAMES = frozenset({"main", "app", "cli", "index", "run", "script", "tool", "init",
+                          "program", "convert", "start"})
+# What a program may change beside its own files without being an edit of the project.
+_BESIDE = re.compile(r"(^|/)(readme[^/]*|changelog[^/]*|license[^/]*|\.gitignore|pyproject\.toml|"
+                     r"requirements[^/]*\.txt|setup\.(py|cfg)|uv\.lock|[^/]+\.md)$", re.IGNORECASE)
+
+
+# ------------------------------------------------------------------ whether to offer it
+
+# Returns: The program a run made, told from its change ``change`` ({"added", "changed",
+#   "removed"}) and its working copy ``copy``: {"main": the file that starts it, "files": every
+#   file it added}; None when the change is an edit of the project (a file that was there is
+#   changed or removed, but for its readme and packaging) or nothing in it can be started with an
+#   input.
+def program_in(copy: Path, change: dict) -> dict | None:
+    added = [str(x) for x in change.get("added") or []]
+    old = [str(x) for x in (*(change.get("changed") or []), *(change.get("removed") or []))]
+    if not added or len(added) > kit.MAX_FILES or any(not _BESIDE.search(x) for x in old):
+        return None
+    found = []
+    for rel in added:
+        kind = Path(rel).suffix.lower()
+        parts = rel.split("/")
+        if kind not in _TAKES or re.match(r"test_|conftest|setup\.py", parts[-1]) \
+                or "tests" in parts or any(p in folder.IGNORED for p in parts):
+            continue
+        p = Path(copy) / rel
+        try:
+            if p.is_symlink() or not p.is_file() or p.stat().st_size > 1 << 20:
+                continue
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if _STARTS[kind].search(text) and _TAKES[kind].search(text):
+            found.append(rel)
+    if not found:
+        return None
+    # (The one nearest the top: a program's helpers are beneath it.)
+    main = min(found, key=lambda r: (r.count("/"), Path(r).stem not in _PLAIN_NAMES, r))
+    return {"main": main, "files": [r for r in added if not kit.secret_name(Path(r).name)]}
+
+
+# Returns: A name for the program whose main file is ``main``, made for ``title``.
+def name_for(main: str, title: str) -> str:
+    stem = Path(main).stem
+    words = re.sub(r"[_\-.]+", " ", stem).strip()
+    if stem.lower() in _PLAIN_NAMES or len(words) < 4:
+        words = " ".join(str(title or "").split())
+    words = confined_line(words)[:48].strip()
+    return (words[:1].upper() + words[1:]) or "My tool"
+
+
+# Returns: Text ``s`` as one line with nothing invisible in it.
+def confined_line(s: str) -> str:
+    from harness.custom_entries import confined
+
+    return " ".join(confined.plain(s, 2000).split())
+
+
+# Returns: Whether run ``rid`` ended well with its result kept, and its folder.
+def _kept(state, rid: str) -> Path | None:
+    from harness.host import runs
+    from harness.ui import host_runs
+
+    where = host_runs.run_dir(state, rid)
+    got = runs.describe(where) if where is not None else None
+    ok = got is not None and got["state"] == "ended" \
+        and (got["status"] or {}).get("outcome") == "completed"
+    return where if ok else None
+
+
+# Returns: What conversation view ``v`` offers to make an entry of, by itself: {"key", "from",
+#   "name", "need"} for the latest run whose result was kept, of a step of its plan no entry
+#   fitted; None when there is none, or the person said Not now to it.
+def offer(state, v: dict) -> dict | None:
+    from harness.haskap_agents import planner
+    from harness.host import graph
+
+    for run in reversed((v.get("runs") or [])[-5:]):
+        rid = str(run.get("run_id") or "")
+        version = run.get("task_version")
+        task = v.get("task") or {}
+        if version != task.get("version"):
+            got = planner.plan_version(str(v.get("id") or ""), int(version or 0))
+            task = (got or {}).get("task") or {}
+        needs = [x for x in task.get("no_entry_fits") or [] if isinstance(x, dict)]
+        where = _kept(state, rid) if needs else None
+        if where is None:
+            continue
+        key = f"run:{rid}"
+        if store.declined(key):
+            return None
+        host = where / graph.HOST_DIR
+        got = program_in(host / "workspace", graph.read_json(host / graph.CHANGES) or {})
+        if got is not None:
+            return {"key": key, "from": {"kind": "run", "run_id": rid},
+                    "name": name_for(got["main"], str(task.get("title") or "")),
+                    "need": confined_line(str(needs[0].get("need") or ""))[:160]}
+    return None
+
+
+# ------------------------------------------------------------------ what it is made from
+
+# Copies what ``src`` ({"kind", ...}) names to ``dest``. Kinds: "run" (run_id: the files the run
+#   added, or the whole of its working copy when it added none), "folder" (path), "repo" (a public
+#   GitHub repository: url).
+# Returns: One line that says what it is, for the agent.
+# Errors: CustomRefused.
+def gather(state, src: dict, dest: Path) -> str:
+    kind = str(src.get("kind") or "")
+    if kind == "run":
+        return _from_run(state, str(src.get("run_id") or ""), dest)
+    if kind == "folder":
+        at = _own_folder(str(src.get("path") or ""))
+        kit.copy_program(at, dest)
+        return f"source/ is a copy of the person's folder “{confined_line(at.name)}”."
+    if kind == "repo":
+        full = repo_name(str(src.get("url") or ""))
+        _fetch(full, dest)
+        return (f"source/ is the public GitHub repository {full}. Keep its licence: name it in "
+                "the manifest, copy its licence file to entry/LICENSE and credit it in the "
+                "readme. When it has none, say so instead of making the entry.")
+    raise CustomRefused("There is no program there to make an entry of.")
+
+
+def _from_run(state, rid: str, dest: Path) -> str:
+    from harness.host import graph
+
+    where = _kept(state, rid)
+    if where is None:
+        raise CustomRefused("That run did not end with a result you kept.")
+    host = where / graph.HOST_DIR
+    if (host / "workspace").is_dir():
+        change = graph.read_json(host / graph.CHANGES) or {}
+        got = program_in(host / "workspace", change)
+        only = got["files"] if got else [*(change.get("added") or []),
+                                         *(change.get("changed") or [])]
+        kit.copy_program(host / "workspace", dest, [str(x) for x in only])
+        return "source/ holds the files a finished run of Haskap made." + (
+            f" Its program starts with {got['main']}." if got else "")
+    made = where / "host" / "nodes"
+    kit.copy_program(made, dest)
+    return "source/ holds what the steps of a finished run of Haskap made."
+
+
+# Returns: The person's folder ``path``. Errors: CustomRefused for one that is not there, that
+#   holds their home, or that Haskap keeps out of every sandbox (its own data, saved keys).
+def _own_folder(path: str) -> Path:
+    from harness import paths
+    from harness.runtime import sandbox
+
+    at = Path(os.path.realpath(os.path.expanduser(path))) if path.strip() else None
+    if at is None or not Path(os.path.expanduser(path)).is_absolute() or not at.is_dir():
+        raise CustomRefused("Its folder is not there.")
+    kept = [paths.data_dir(), paths.config_dir(), paths.state_dir(), paths.cache_dir(),
+            *sandbox.secret_paths()]
+    homes = {Path.home().resolve(), Path(os.path.realpath(paths.findable_home()))}
+    if any(at == h or at in h.parents for h in homes) or any(
+            at == k or k in at.parents or at in k.parents
+            for k in (Path(os.path.realpath(p)) for p in kept)):
+        raise CustomRefused("Choose the program's own folder: that one holds more of your "
+                            "files, or Haskap's.")
+    return at
+
+
+# Returns: "owner/name" of the public GitHub repository ``url``.
+# Errors: CustomRefused for any other address.
+def repo_name(url: str) -> str:
+    got = _REPO.match(str(url or "").strip())
+    if got is None or got[2] in (".", ".."):
+        raise CustomRefused("Give a public GitHub repository, as github.com/owner/name.")
+    return f"{got[1]}/{got[2]}"
+
+
+# Fetches the newest commit of repository ``full`` to ``dest`` with git alone: no account, no
+#   submodules, no large-file downloads, and nothing of it run.
+# Errors: CustomRefused.
+def _fetch(full: str, dest: Path) -> None:
+    from harness.runtime.run_env import subprocess_env
+
+    work = dest.parent / ".fetched"
+    env = {**subprocess_env(harness_tools=False), "GIT_TERMINAL_PROMPT": "0",
+           "GIT_LFS_SKIP_SMUDGE": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_ASKPASS": ""}
+    try:
+        got = subprocess.run(
+            ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "credential.helper=",
+             "-c", "core.symlinks=false", "clone", "--quiet", "--depth", "1", "--no-tags",
+             "--template=", "--", GITHUB + full, str(work)],
+            env=env, check=False, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=FETCH_S)
+        if got.returncode != 0:
+            raise CustomRefused("{repo} could not be fetched. Check that it is a public "
+                                "repository on GitHub.", repo=full)
+        kit.copy_program(work, dest)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CustomRefused("{repo} could not be fetched. Check that it is a public "
+                            "repository on GitHub.", repo=full) from exc
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# ------------------------------------------------------------------ who makes it
+
+# Returns: Who can make it: [{"id", "name", "saved", "installed"}], the coding agents of the
+#   catalog, then the person's own agents.
+def agents() -> list[dict]:
+    from harness.catalog import custom
+    from harness.entries import registry as built_in
+    from harness.host import graph, saved_agents
+    from harness.ui import entries_routes
+
+    out = []
+    for eid in graph.HOST_AGENTS:
+        e = built_in.get(eid)
+        if e is not None:
+            out.append({"id": eid, "name": e.manifest.name, "saved": False,
+                        "installed": bool(entries_routes.card(e)["installed"])})
+    try:
+        rows = custom.listing()["agents"]
+    except Exception:  # noqa: BLE001 - agents that cannot be read are not offered
+        rows = []
+    for a in rows:
+        if saved_agents.EDITS in a.capabilities and not saved_agents.problem(a.id, a.version,
+                                                                            a.name):
+            out.append({"id": a.id, "name": a.name, "saved": True, "version": a.version,
+                        "installed": out[0]["installed"] if out else False})
+    return out
+
+
+# Returns: The connections agent ``agent`` (agents' "id") can work on, as
+#   host_runs.connections_for.
+def models_for(agent: str) -> list[dict]:
+    from harness.entries import registry as built_in
+    from harness.host import workflow as hw
+    from harness.ui import host_runs
+
+    e = built_in.get(hw.SAVED_AGENT_HOST if agent.startswith("ca-") else agent)
+    return [c for c in host_runs.connections_for(e.manifest) if c["works"]] if e else []
+
+
+# Returns: Who makes it and on which model when nothing else is asked: the model ``wanted`` (the
+#   conversation's), with the coding agent that is its own client.
+def usual(wanted: str) -> dict:
+    from harness.host import graph
+
+    agent = graph.host_agent_for(wanted.partition("/")[0]) if wanted else graph.HOST_AGENTS[0]
+    refs = [c["ref"] for c in models_for(agent)]
+    return {"agent": agent, "model": wanted if wanted in refs else refs[0] if refs else ""}
+
+
+# ------------------------------------------------------------------ the runs
+
+# Returns: The host workflow that makes entry ``slug``, called ``name``: agent ``who`` (a row of
+#   agents()) writes it, Haskap's checks follow, and what fails goes back at most REPAIRS times.
+#   ``was``: the hash of the person's folder it is a new version of ("" for a new entry).
+def workflow(slug: str, name: str, who: dict, was: str = "") -> dict:
+    from harness.host import workflow as hw
+
+    agent = {"id": "make", "type": "agent", "label": f"Make {name} a custom entry",
+             "agent": hw.SAVED_AGENT_HOST if who.get("saved") else who["id"],
+             "task": ("Read HOW.md in the working folder and do what it says: make the custom "
+                      "entry in the folder entry/. Change nothing outside entry/. If Haskap's "
+                      "checks handed something on below, correct exactly that."),
+             "inputs": ["check"], "workspace": "shared"}
+    if who.get("saved"):
+        agent["saved_agent"] = {"id": who["id"], "version": who["version"], "name": who["name"]}
+    return {"format": hw.FORMAT, "name": f"Make {name} a custom entry", "start": "make",
+            "description": "", "max_steps": 2 * (REPAIRS + 1) + 2,
+            "nodes": [agent, _check_node(slug, True, was),
+                      {"id": "blocked", "type": "end", "outcome": "external_blocker",
+                       "detail": "A step of the plan could not finish: it failed or was stopped."},
+                      _not_passed()],
+            "edges": [{"from": "make", "to": "check", "when": ["completed"]},
+                      {"from": "make", "to": "blocked"},
+                      {"from": "check", "to": "end", "when": ["passed"]},
+                      {"from": "check", "to": "make", "when": ["failed"], "max": REPAIRS},
+                      {"from": "check", "to": "not-passed"}]}
+
+
+# Returns: The host workflow that checks entry ``slug`` as it was approved, and does nothing else.
+def check_workflow(slug: str, name: str) -> dict:
+    from harness.host import workflow as hw
+
+    return {"format": hw.FORMAT, "name": f"Check {name}", "start": "check", "description": "",
+            "max_steps": 3, "nodes": [_check_node(slug, False), _not_passed()],
+            "edges": [{"from": "check", "to": "end", "when": ["passed"]},
+                      {"from": "check", "to": "not-passed"}]}
+
+
+def _check_node(slug: str, made: bool, was: str = "") -> dict:
+    return {"id": "check", "type": "check", "label": "Haskap's checks", "of": [],
+            "custom_entry": {"slug": slug, "made": made, "was": was}}
+
+
+def _not_passed() -> dict:
+    return {"id": "not-passed", "type": "end", "outcome": "target_unmet",
+            "detail": "Haskap's checks of what the plan made did not pass."}
+
+
+# Starts the run that makes an entry.
+# Inputs: body {"from": gather's, or {"kind": "entry", "slug"} for a new version of one that is
+#   there, "name", "about" (what the person asked for), "agent", "model" ("route/model"),
+#   "max_usd", "conversation", "offer" (the offer's key), "request_id"}.
+# Returns: (202, {"run_id", "slug"}), or (status, {"error"}) with nothing started.
+def start(state, body: dict) -> tuple[int, dict]:
+    from harness.ui import host_runs
+
+    request_id = str(body.get("request_id") or "")[:128]
+    if host_runs.repeated(request_id):
+        return 202, {"run_id": host_runs.repeated(request_id), "repeated": True}
+    src = body.get("from") if isinstance(body.get("from"), dict) else {}
+    updating = src.get("kind") == "entry"
+    chosen = usual(str(body.get("model") or ""))
+    agent = str(body.get("agent") or chosen["agent"])
+    who = next((a for a in agents() if a["id"] == agent), None)
+    if who is None:
+        return 400, {"error": tr("Choose who makes it.")}
+    if not who["installed"]:
+        return 409, {"error": tr("{name} is not installed.", name=who["name"])}
+    refs = [c["ref"] for c in models_for(agent)]
+    model = str(body.get("model") or "") or chosen["model"]
+    if model not in refs:
+        return 400, {"error": tr("Choose one of your connections.")}
+    usd, why = host_runs._usd(body.get("max_usd"))
+    if usd is None:
+        return host_runs._both(400, why)
+    run_id = host_runs.new_run_id()
+    ui = host_runs._ui_dir(state, run_id)
+    docs = ui / "documents"
+    about = str(body.get("about") or "").strip()[:MAX_ABOUT]
+    was = ""
+    try:
+        if updating:
+            slug = str(src.get("slug") or "")
+            v = store.view(slug)
+            name, was = v.authored.name if v.authored else slug, v.digest
+            if not about:
+                return 400, {"error": tr("Say what should change.")}
+            kit.write(docs, name, about, entry=folder.of(slug))
+        else:
+            name = confined_line(str(body.get("name") or ""))[:48].strip()
+            if len(name) < 2:
+                return 400, {"error": tr("Give it a name.")}
+            slug = store.free_slug(name)
+            refused = store.name_refusal(name, slug)
+            if refused is not None:
+                raise refused
+            docs.parent.mkdir(parents=True, exist_ok=True)
+            told = gather(state, src, ui / "program")
+            kit.write(docs, name, "\n\n".join(x for x in (told, about) if x),
+                      program=ui / "program")
+        return _launch(state, run_id, workflow(slug, name, who, was), agent, slug, name,
+                       model=model, usd=usd, repo=str(docs), body=body)
+    except CustomRefused as exc:
+        shutil.rmtree(ui, ignore_errors=True)
+        return 409, {"error": said_error_text(exc)}
+    except OSError as exc:
+        shutil.rmtree(ui, ignore_errors=True)
+        return 500, {"error": tr("The run could not be prepared: {error}.",
+                                 error=type(exc).__name__)}
+
+
+# Starts the run that checks approved entry ``slug`` (one received, put there by hand or changed
+#   there): the last thing before it can be used.
+# Returns: (202, {"run_id"}), or (status, {"error"}) with nothing started.
+def check(state, slug: str, body: dict | None = None) -> tuple[int, dict]:
+    from harness.ui import host_runs
+
+    e = registry.get(manifest.PREFIX + slug)
+    if e is None:
+        return 409, {"error": tr("Approve it first.")}
+    if live_run(state, slug):
+        return 202, {"run_id": live_run(state, slug), "repeated": True}
+    calls = e.manifest.models.protocol != "none"
+    model = ""
+    if calls:
+        works = [c["ref"] for c in host_runs.connections_for(e.manifest) if c["works"]]
+        wanted = str((body or {}).get("model") or "")
+        model = wanted if wanted in works else works[0] if works else ""
+        if not model:
+            return 409, {"error": tr("It calls a model, and none of your connections can run it. "
+                                     "Connect one in Settings, Models.")}
+    run_id = host_runs.new_run_id()
+    return _launch(state, run_id, check_workflow(slug, e.manifest.name), e.id, slug,
+                   e.manifest.name, model=model, usd=CHECK_USD, repo="", body=body or {})
+
+
+# Writes run ``run_id``'s record and workflow ``wf`` and starts it.
+def _launch(state, run_id: str, wf: dict, entry: str, slug: str, name: str, *, model: str,
+            usd: float, repo: str, body: dict) -> tuple[int, dict]:
+    from harness.host import workflow as hw
+    from harness.ui import host_runs
+
+    ui = host_runs._ui_dir(state, run_id)
+    record = {"run_id": run_id, "entry": entry, "works_on": "documents" if repo else "nothing",
+              "model": model, "second_model": "", "compute": "local", "max_usd": usd,
+              "memory": False, "request_id": str(body.get("request_id") or "")[:128],
+              "custom_entry": {"slug": slug, "name": name, "makes": bool(repo)}}
+    host_runs._write(ui / "started.json", {**record, "at": time.time(), "prepared": False})
+    hw.parse(wf)
+    host_runs._write(ui / "workflow.json", wf)
+    code, out = host_runs.launch(state, run_id, record, model=model or host_runs.NO_MODEL,
+                                 usd=usd, goal=wf["name"], repo=repo, search=bool(repo))
+    if code == 202:
+        store.making(slug, run_id, name, str(body.get("conversation") or "")[:80],
+                     str(body.get("offer") or "")[:200], checks=not repo)
+        out = {**out, "slug": slug}
+    return code, out
+
+
+# Returns: The id of the run that makes or checks entry ``slug`` now, or "".
+def live_run(state, slug: str) -> str:
+    from harness.ui import host_runs
+
+    rid = str((store.run_of(slug) or {}).get("run_id") or "")
+    return rid if rid and host_runs.unfinished(state, rid) else ""
+
+
+# Returns: How the last making or checking run of entry ``slug`` stands: {"run_id", "state":
+#   "running" | "passed" | "failed" | "stopped", "problems": [what its checks said, in the
+#   person's language]}, or None when it had none.
+def standing(state, slug: str) -> dict | None:
+    from harness.host import graph, runs
+    from harness.ui import host_runs
+    from harness.ui.words import saying_text
+
+    row = store.run_of(slug)
+    if not row:
+        return None
+    rid = str(row.get("run_id") or "")
+    if host_runs.unfinished(state, rid):
+        return {"run_id": rid, "state": "running", "problems": []}
+    where = host_runs.run_dir(state, rid)
+    got = runs.describe(where) if where is not None else None
+    if got is None or got["state"] != "ended":
+        return {"run_id": rid, "state": "stopped", "problems": []}
+    if (got["status"] or {}).get("outcome") == "completed":
+        return {"run_id": rid, "state": "passed", "problems": []}
+    said = graph.read_json(where / graph.HOST_DIR / "custom-entry" / checking.LAST) or {}
+    return {"run_id": rid, "state": "failed" if said.get("problems") else "stopped",
+            "problems": [saying_text(p) for p in said.get("problems") or [] if p]}

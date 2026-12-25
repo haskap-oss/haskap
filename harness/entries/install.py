@@ -739,6 +739,12 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     why = entry.source_refusal()
     if why:
         _refuse(f"refused: {why}")
+    if getattr(entry, "custom", False):
+        # A custom entry's packages: only pinned wheels by their hashes, whatever its lock says
+        # (an option in it could name another index, a path or a build).
+        from harness.custom_entries import manifest as custom_manifest
+
+        custom_manifest.locked(entry.adapter_dir.parent)
     # A licence the person must accept first (install.accept): refused until they accept
     # exactly its pinned text in its Setup (harness.entries.licence_accept).
     from harness.entries import licence_accept
@@ -1035,7 +1041,10 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
     py = str(venv_python(work / "venv"))
     index = ["--index-url", index_url] if index_url else []
     uv_run("pip", "install", "--quiet", "--python", py, "--require-hashes", "--no-deps",
-           "--only-binary", ":all:", *compile_bytecode(), *index, "-r", str(lock))
+           "--only-binary", ":all:",
+           # (Compiling runs the environment's Python here: never for a custom entry's packages.)
+           *([] if getattr(entry, "custom", False) else compile_bytecode()),
+           *index, "-r", str(lock))
     if m.source_use == "package":
         # Built from a copy: a build writes into the tree it builds (build/,
         # *.egg-info), and the upstream copy must stay byte for byte as imported.

@@ -249,6 +249,9 @@ def account_services(m) -> dict[str, tuple[int, ...]]:
 #   ``RUNNER``), loaded from its file.
 # Errors: EntryRefused when the adapter has no runner.
 def load_runner(entry: registry.Entry) -> Runner:
+    if entry.custom:
+        raise EntryRefused("{name} is a custom entry: none of its code runs outside its sandbox",
+                           name=entry.manifest.name)
     path = entry.adapter_dir / "runner.py"
     spec = importlib.util.spec_from_file_location(
         f"haskap_entry_{entry.id.replace('-', '_')}", path)
@@ -408,6 +411,16 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     if entry is None:
         raise EntryRefused("no catalog entry “{id}”", id=entry_id)
     m = entry.manifest
+    if entry.custom:
+        # One of the person's custom entries: only as they approved it, checked again now; its
+        # runner is called in a sandbox of its own (harness.custom_entries.confined).
+        from harness.custom_entries import confined
+        from harness.custom_entries import registry as custom_registry
+
+        why = custom_registry.why_not(entry)
+        if why is not None:
+            raise refused_as(why)
+        runner = confined.ConfinedRunner(entry, broker_path, tmp)
     if capabilities is not None and m.kind != "host-agent":
         # A saved agent's capabilities narrow a host agent's own tools, and nothing else's.
         raise EntryRefused("{name} is not a host agent, so a saved agent cannot run on it",
@@ -2150,6 +2163,11 @@ def _way_out(m, connection: str, gated: bool, tmp: Path, emit, grant_id: str,
     from harness.entries import way_out
     from harness.subscription import zai_gate
 
+    if getattr(m, "custom", False):
+        # A custom entry's hosts, at public addresses only.
+        from harness.custom_entries import confined
+
+        web = {**web, "resolve": confined.public_address}
     if not gated:
         hg = way_out.HostsGate(hosts, relay_port=proxy_port, parent=tmp, record=record,
                                entry_id=m.id, target=target, **web)

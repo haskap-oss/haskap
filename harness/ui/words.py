@@ -595,7 +595,8 @@ def saying_text(s, english: bool = False, _depth: int = 0) -> str:
 #   .MachineError), and going back to a step's (harness.host.go_back.GoBackError).
 _SAYS_ERRORS = frozenset({"CrewsError", "CrewRefused", "CrewWrong", "NeedsInstall", "Blocked",
                           "ChangeRefused", "NoteRefused", "SetupRefused", "MachineError",
-                          "NotAccepted", "EntryRefused", "Busy", "GoBackError"})
+                          "NotAccepted", "EntryRefused", "Busy", "GoBackError",
+                          "CustomRefused"})
 
 
 # Returns: (keys, problems): every English text the server gives tr(...), tr_n(...), N_(...)

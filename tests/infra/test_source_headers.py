@@ -18,7 +18,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 # Seed content pushed into a disposable repository: its header would name a
 # Haskap path inside another project.
-NOT_HASKAP = ("scripts/trial/template/", "dev/tools/trial/template/")
+NOT_HASKAP = ("scripts/trial/template/", "dev/tools/trial/template/",
+              # (A custom entry of its own: its files name their place in the entry's folder.)
+              "harness/custom_entries/example/")
 
 COMMENT = {".py": "#", ".sh": "#", ".js": "//", "": "#"}
 

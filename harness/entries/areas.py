@@ -58,6 +58,9 @@ NON_FREE_TERMS: dict[str, tuple[str, str]] = {
                          "licence"), "non-commercial"),
     "PolyForm-Noncommercial-1.0.0": ("Free for non-commercial use only", "non-commercial"),
     "proprietary": ("Used under its maker's own terms; it may not be copied or changed", ""),
+    # One of the person's custom entries whose maker states none (harness.custom_entries): they saw
+    # that when they approved it, so a plan asks nothing.
+    "LicenseRef-not-stated": ("Its maker states no licence", ""),
     "LicenseRef-proprietary": (("Used under its maker's own terms; it may not be copied or "
                                 "changed"), ""),
     # GitHub's CodeQL Terms and Conditions (the CodeQL CLI's LICENSE.md): use on open-source
@@ -132,6 +135,7 @@ NON_FREE_TERMS: dict[str, tuple[str, str]] = {
                               "no-licence"),
 }
 # A non-free licence this table does not know: Haskap cannot say what it allows, so it asks.
+NOT_STATED = "LicenseRef-not-stated"
 UNKNOWN = ("Not an open-source licence Haskap knows; its licence text says what it allows",
            "unknown")
 
@@ -426,6 +430,8 @@ def _shown_words(expr: str) -> str:
     from harness.ui.words import tr
 
     lic = shown(expr)
+    if expr == NOT_STATED:
+        return tr("no licence stated")
     return tr("proprietary{#a program's licence: not open}") if lic.strip().lower() == "proprietary" \
         else lic
 
@@ -435,6 +441,8 @@ def licence_line(m, lookup=None) -> str:
 
     lic = _shown_words(m.upstream.licence)
     a = area(m, lookup)
+    if m.upstream.licence == NOT_STATED:
+        return lic
     if a == NON_FREE:
         return tr("{licence} · non-free", licence=lic)
     if a == CONTRIB:
@@ -453,7 +461,8 @@ def licence_short(m, lookup=None) -> str:
 
     lic = _shown_words(m.upstream.licence)
     lic = lic[:1].upper() + lic[1:]
-    return tr("{licence} · non-free", licence=lic) if area(m, lookup) == NON_FREE else lic
+    return tr("{licence} · non-free", licence=lic) if area(m, lookup) == NON_FREE \
+        and m.upstream.licence != NOT_STATED else lic
 
 
 # Returns: What Haskap asks before a plan uses ``m``, or "" when it asks nothing (a free

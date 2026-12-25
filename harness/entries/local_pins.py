@@ -66,7 +66,9 @@ def source_dir(entry_id: str, commit: str) -> Path:
 
 # Returns: The adapter module ``name`` of ``entry`` (its upgrade.py), or None when it has none.
 def adapter_module(entry, name: str = "upgrade"):
-    if not (Path(entry.adapter_dir) / f"{name}.py").is_file():
+    # (A custom entry's code never runs in Haskap's process: harness.custom_entries.)
+    if getattr(entry, "custom", False) \
+            or not (Path(entry.adapter_dir) / f"{name}.py").is_file():
         return None
     return importlib.import_module(f"adapters.{Path(entry.adapter_dir).name}.{name}")
 
@@ -75,7 +77,7 @@ def adapter_module(entry, name: str = "upgrade"):
 #   every entry on every catalog look-up, so the answer is kept by adapter folder: an
 #   adapter gains an upgrade.py only with a new Haskap, which is a new process.
 def upgradable(entry) -> bool:
-    return entry is not None and _has_upgrade(str(entry.adapter_dir))
+    return entry is not None and not getattr(entry, "custom", False) and _has_upgrade(str(entry.adapter_dir))
 
 
 @functools.cache

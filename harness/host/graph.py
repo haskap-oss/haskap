@@ -515,6 +515,10 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         return _failed(f"there is no catalog entry {entry_id!r}" if entry_id not in leftovers.RETIRED
                        else leftovers.gone(entry_id))
     m = e.manifest
+    if run.run_keys and getattr(e, "custom", False):
+        # (The run's keys are in its working folder, which this step could read.)
+        return _failed(f"{m.name} is a custom entry, and no custom entry runs in a run that was "
+                       "given keys")
     if node.type == "agent" and m.kind != "host-agent":
         return _failed(f"{m.name} is not a host agent (its kind is {m.kind})")
     mine = None
@@ -1149,6 +1153,10 @@ def _goes_back(wf: hw.HostWorkflow, nid: str, visit: int) -> bool:
 # approval shows (harness.host.apply.checks_of).
 # Returns: The node's result: outcome passed or failed, with every problem found.
 def _check(run: HostRun, journal, node, visit: int, results: dict) -> dict:
+    if node.custom_entry is not None:
+        from harness.custom_entries import checking
+
+        return checking.of_run(run, node, visit)
     from harness.entries import kinds as artifacts
 
     problems: list[str] = []

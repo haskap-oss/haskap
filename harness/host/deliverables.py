@@ -126,6 +126,7 @@ def _item(o: dict, run_dir: Path) -> dict:
 #   "view", "view_words", "renderable", "check", "check_words", "check_detail", "earlier"
 #   ([{"version", "items", "check"}]), "in_progress"}]}], "total", "ready"}.
 def of_run(run_dir: Path, expected: dict | None = None) -> dict:
+    from harness.custom_entries import registry as custom_registry
     from harness.entries import leftovers, registry
     from harness.host import graph, sites
 
@@ -146,6 +147,8 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
         except ValueError:
             e = None
         m = e.manifest if e is not None else None
+        # (A custom entry's name always says that it is one, and who made it.)
+        called = "" if m is None else custom_registry.named(e) if getattr(e, "custom", False) else m.name
         started = [r for r in recs if r.get("event") == "adapter_started" and r.get("state") == nid]
         finished = [r for r in recs if r.get("event") == "adapter_finished"
                     and r.get("state") == nid]
@@ -220,7 +223,7 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
             dels.append({
                 "id": f"{nid}:{name}", "name": "Code change" if code else name,
                 "kind": kind, "kind_name": _kind_name(kind), "entry": eid,
-                "entry_name": m.name if m is not None else leftovers.name_of(eid), "node": nid,
+                "entry_name": called or leftovers.name_of(eid), "node": nid,
                 "version": latest_v, "versions": len(have) + (1 if in_progress else 0),
                 "set": len(latest) > 1 or bool(port is not None and "*" in (port.glob or "")
                                                and (exp or in_progress)),
@@ -237,7 +240,7 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
                 "in_progress": in_progress, "pending": pending})
         state = ("working" if running else str(finished[-1].get("status")) if finished
                  else "waiting")
-        groups.append({"node": nid, "entry": eid, "entry_name": m.name if m else leftovers.name_of(eid),
+        groups.append({"node": nid, "entry": eid, "entry_name": called or leftovers.name_of(eid),
                        "state": state, "said": _said(finished[-1]) if finished and not running else "",
                        "site": sites.of(run_dir, nid), "check": verdict, "check_words": CHECK_WORDS.get(
                            verdict, verdict), "deliverables": dels})

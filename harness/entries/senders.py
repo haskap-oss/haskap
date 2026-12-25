@@ -111,7 +111,7 @@ def for_run(entries, *, broker_path: str, tmp: Path, folder: Path, emit=None,
             record: Path | None = None) -> dict[str, Callable]:
     out: dict[str, Callable] = {}
     for entry in entries:
-        if entry is None:
+        if entry is None or entry.custom:       # (A custom entry has no code outside its jail.)
             continue
         path = Path(entry.adapter_dir) / FILE
         if not path.is_file():

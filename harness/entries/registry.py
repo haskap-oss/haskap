@@ -44,6 +44,10 @@ class Entry:
     # catalog_upstream/<id>; None for a binary-pinned proprietary program (manifest.source None).
     source_dir: Path | None
 
+    # Whether it is one of the person's custom entries (harness.custom_entries.registry
+    # .CustomEntry): its code never runs in Haskap's own process.
+    custom = False
+
     @property
     def id(self) -> str:
         return self.manifest.id
@@ -368,8 +372,14 @@ def _checkout_listed() -> frozenset[str]:
 
 # Returns: The entry ``entry_id`` (or the one that replaced it), or None when it is not listed.
 #   Only that entry is loaded and has its local pin applied: asking for one entry used to
-#   rebuild the whole catalog (entries()), thousands of times a catalog answer.
+#   rebuild the whole catalog (entries()), thousands of times a catalog answer. An id that starts
+#   with "custom-" is one of the person's custom entries (harness.custom_entries), as they
+#   approved it; none is ever in entries() or listed().
 def get(entry_id: str, base: Path | None = None) -> Entry | None:
+    if str(entry_id).startswith("custom-"):
+        from harness.custom_entries import registry as custom
+
+        return custom.get(entry_id)
     if base is None:
         from harness.entries import local_pins
 

@@ -1,0 +1,34 @@
+# The manifest of a custom entry: what it is, what it takes and makes, and what it may access.
+schema: 1
+name: Word count
+summary: >-
+  Counts the words of every text and Markdown file in the project and lists the most used ones,
+  as a report and as data for another step.
+outcome: Count the words in my project
+licence: MIT
+entry_points:
+  - id: count
+    summary: Counts the words of the project's .txt and .md files.
+    argv: [python, word_count.py]
+    inputs:
+      # Optional: a "shortest: <n>" line leaves out words shorter than n letters.
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: report, kind: document, glob: report.md}
+      - {name: words, kind: data, glob: words.json}
+    timeout_s: 300
+models:
+  protocol: none
+network:
+  hosts: []
+sandbox:
+  # The project, read-only (ro), writable (rw: its changes are the result) or not at all (none).
+  workspace: ro
+compute:
+  memory_mb: 512
+install:
+  python: "3.12"
+risk:
+  tier: R1
+  reasons:
+    - Reads the project read-only and writes only its report.

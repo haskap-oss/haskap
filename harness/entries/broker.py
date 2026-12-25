@@ -1077,6 +1077,11 @@ class Broker:
         entry = registry.get(str(req.get("entry") or ""), self.base)
         if entry is None:
             raise Refused(f"no catalog entry {req.get('entry')!r}")
+        if getattr(entry, "custom", False) and (remote or req.get("pack") or entry.source_refusal()):
+            # One of the person's custom entries: only as they approved it, checked here too
+            # whatever the run says, and on this computer only.
+            raise Refused(entry.source_refusal() or f"{entry.manifest.name} is a custom entry, "
+                          "which runs on this computer only")
         installed = install.installed(entry)
         if installed is None:
             raise Refused(install.not_installed(entry))

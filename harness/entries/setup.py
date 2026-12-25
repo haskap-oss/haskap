@@ -96,6 +96,9 @@ _MODULES: dict[str, object] = {}
 def _adapter_module(entry):
     import importlib.util
 
+    if entry.custom:
+        raise SetupRefused("{name} is a custom entry: none of its code runs outside its sandbox",
+                           name=entry.manifest.name)
     if entry.id not in _MODULES:
         path = entry.adapter_dir / "runner.py"
         spec = importlib.util.spec_from_file_location(
@@ -146,6 +149,9 @@ def _version(entry) -> dict:
 def signins_module(entry):
     import importlib
 
+    if entry.custom:
+        raise SetupRefused("{name} is a custom entry: none of its code runs outside its sandbox",
+                           name=entry.manifest.name)
     return importlib.import_module(f"adapters.{entry.adapter_dir.name}.browser_signins")
 
 
