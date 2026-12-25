@@ -342,6 +342,21 @@ def came_from(slug: str, origin: str, sender: str = "", run: str = "", by: str =
     _update(slug, change)
 
 
+# Says that only the saved agent ``agent`` uses entry ``slug`` ("": plans and every agent may).
+def only(slug: str, agent: str) -> None:
+    _update(slug, lambda rec: rec.update(only=agent) if agent else rec.pop("only", None))
+
+
+# Returns: The name of the one saved agent that entry ``slug`` is a tool of alone, or "": plans and
+#   every agent may use it (also once that agent is deleted).
+def only_for(slug: str) -> str:
+    from harness.catalog import custom
+
+    agent = str(record(slug).get("only") or "")
+    a = custom.get(agent) if agent else None
+    return a.name if a is not None else ""
+
+
 # Approves entry ``slug`` as the version ``seen``, the hash of what the person was shown: that
 #   version is copied into Haskap's data, and is what runs from now on.
 # Returns: The entry as it is then.

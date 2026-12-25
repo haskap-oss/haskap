@@ -23,17 +23,17 @@ from harness.haskap_agents import tools
 from harness.haskap_agents.conversation import Given, skill
 
 TOPICS = ("choosing", "agents", "reusable_workflows", "saved_workflows", "own_workflow", "routes",
-          "teams", "machines", "keys", "workspace", "run", "custom_entries")
+          "teams", "machines", "keys", "workspace", "run", "custom_entries", "saving")
 # The guide that comes with a tool's first answer.
 WITH = {"compare_entries": "choosing", "list_machines": "machines", "check_fit": "machines",
         "list_saved_workflows": "saved_workflows", "read_saved_workflow": "saved_workflows",
-        "propose_entry": "custom_entries",
+        "propose_save": "saving", "use_custom_entry": "custom_entries",
         **dict.fromkeys(("workspace_list", "workspace_read", "workspace_search", "workspace_write",
                          "workspace_edit", "workspace_run", "workspace_extract", "workspace_copy_in",
                          "workspace_give"), "workspace")}
 # The guide that comes with a tool's first refusal.
 REFUSED = {"propose_agent": "agents", "propose_reusable_workflow": "reusable_workflows",
-           "propose_workflow": "own_workflow", "propose_entry": "custom_entries",
+           "propose_workflow": "own_workflow", "propose_save": "saving",
            "schedule_workflow": "saved_workflows"}
 # The guide a conversation is started for (its record's "intent").
 INTENDED = {"agent": "agents", "edit_agent": "agents", "workflow": "reusable_workflows"}

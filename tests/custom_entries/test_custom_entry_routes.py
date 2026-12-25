@@ -193,7 +193,8 @@ def test_the_one_card_of_a_chat_stage_by_stage(home, monkeypatch):
     monkeypatch.setattr(making, "offer", lambda state, v: None if store.declined("run:r1") else offer)
     v = {"id": CID, "runs": [{"run_id": "r1"}]}
     card = shown.card(None, v)
-    assert (card["kind"], card["need"], card["offer"]) == ("offer", "counting words", "run:r1")
+    assert (card["kind"], card["as"], card["need"], card["offer"]) == (
+        "save", "entry", "counting words", "run:r1")
     store.making("word-count", "r2", "Word count", CID, "run:r1")
     stands.update(run_id="r2", state="running", problems=[])
     assert shown.card(None, v)["kind"] == "making"

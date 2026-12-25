@@ -238,6 +238,9 @@ To make one:
    again.
 3. Select **Save agent**. The agent gets a card on Agents & workflows.
 
+In any conversation you can also just ask Haskap to save something: one card says whether it becomes an
+agent, a workflow or a custom entry, and why (see [Custom entries](custom_entries.md)).
+
 **View agent** for an agent of yours has **Edit with Haskap**, **Duplicate**, **Export** and
 **Delete**. **Edit with Haskap** opens a conversation with the agent loaded as saved; Haskap
 proposes the changes (**Proposed changes**), and **Save agent** saves them as a new version.

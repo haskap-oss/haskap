@@ -62,7 +62,8 @@ def piece(cid: str) -> tuple[int, dict]:
 
 # Save as workflow on the Proposed plan card: saves the workflow the card shows (``workflow``:
 #   "plan", its steps in order; "haskap", Haskap's own for it, or the saved workflow it came
-#   from) of plan version ``task_version``, with the inputs its answers give.
+#   from) of plan version ``task_version``, with the inputs its answers give, named by the plan's title
+#   or ``name``.
 # Returns: (status, {"ok", "saved": {"id", "name"}} | {"error"}).
 def save_plan(state, cid: str, body: dict) -> tuple[int, dict]:
     from harness.haskap_agents import conversation, planner, workflow_recipes
@@ -75,7 +76,9 @@ def save_plan(state, cid: str, body: dict) -> tuple[int, dict]:
     if version != form["task_version"]:
         return 409, {"error": tr("The plan changed since you read it. Read the new plan, then "
                                  "save it."), "kind": "stale"}
-    which = str(body.get("workflow") or "plan")
+    # (The save card, harness.haskap_agents.saving, names none: the one the plan's card starts with.)
+    which = str(body.get("workflow") or next(
+        (w["id"] for w in form["workflows"] if w["current"]), "plan"))
     chosen = next((w for w in form["workflows"] if w["id"] == which), None)
     if chosen is None or not chosen["current"]:
         return 409, {"error": (chosen or {}).get("text")
@@ -84,7 +87,8 @@ def save_plan(state, cid: str, body: dict) -> tuple[int, dict]:
     try:
         rec = workflow_recipes.save_plan(
             cid, version, which, chosen["workflow"],
-            workflow_recipes.inputs_of_plan(planner.get(cid), works_on_project=works))
+            workflow_recipes.inputs_of_plan(planner.get(cid), works_on_project=works),
+            called=str(body.get("name") or ""))
     except conversation.AgentError as exc:
         return _refused(exc)
     return 200, {"ok": True, "saved": {"id": rec["id"], "name": rec["name"]}}

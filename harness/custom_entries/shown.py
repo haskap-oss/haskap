@@ -148,6 +148,7 @@ def row(state, v: store.View) -> dict:
     if v.state == "changed":
         out["changes"] = store.difference(v)
         out["updating"] = v.passed
+    out["only"] = store.only_for(v.slug)
     return out
 
 
@@ -203,36 +204,39 @@ def all_received(crew: str = "") -> list[dict]:
 
 
 # Returns: The one card of conversation ``v`` (its view), or None: {"kind", ...} with kind
-#   "received" (a teammate sent one: ``received``), "offer" (make one: "offer", "name", "need",
-#   "from", "about"), "making" ("name", "run_id"), "failed" (also "problems"; with the offer to try
-#   again), "ready" (made and checked, to look at and add: row's fields) or "added".
+#   "received" (a teammate sent one: ``received``), "save" (save something:
+#   harness.haskap_agents.saving.card), "saved" (its just_saved), "offer" (a custom entry that is
+#   there: change it, "about", or let plans and other agents use the tool of the one agent "share"),
+#   "making" ("name", "run_id"), "failed" (also "problems"; with the offer to try again), "ready"
+#   (made and checked, to look at and add: row's fields) or "added". "agent": the saved agent that
+#   has the entry as its tool once it is added.
 def card(state, v: dict) -> dict | None:
     cid = str(v.get("id") or "")
     crew = v.get("crew") if isinstance(v.get("crew"), dict) else {}
     came = all_received(str(crew.get("id") or "")) if crew.get("id") else []
     if came:
         return {"kind": "received", "more": len(came) - 1, **came[0]}
-    asked = v.get("custom_entry") if isinstance(v.get("custom_entry"), dict) else None
-    wants = {**asked, "offer": str(asked.get("id") or "")} if asked else None
-    if wants is not None and store.declined(wants["offer"]):
-        wants = None
-    if wants is None:
-        found = making.offer(state, v)
-        wants = {"offer": found["key"], **found} if found else None
+    from harness.haskap_agents import saving
+
+    wants = saving.wants(state, v)
+    saved = (v.get("save") or {}).get("saved") or {}
     ran = store.runs_of(cid)
     # (What the person made here last is said until something else is offered.)
     slug = next((s for s, r in reversed(ran.items())
-                 if wants is None or r.get("offer") == wants["offer"]), "")
+                 if wants is None or r.get("offer") == wants["id"]), "")
     if slug:
         got = _of_run(state, slug, ran[slug], wants is not None)
         if got is not None:
-            return {**({"offer": wants["offer"], "from": wants["from"], "need": "",
-                        "about": wants.get("about") or ""} if wants else {}), **got}
+            mine = saved.get("as") == "agent" and ran[slug].get("offer") == v["save"].get("id")
+            return {**({"offer": wants["id"], "from": wants["from"], "about": wants["about"]}
+                       if wants else {}),
+                    **({"agent": saved["name"]} if mine else {}), **got}
     if wants is None:
-        return None
-    return {"kind": "offer", "offer": wants["offer"], "name": wants["name"],
-            "from": wants["from"], "need": wants.get("need") or "",
-            "about": wants.get("about") or ""}
+        return saving.just_saved(v)
+    if (wants["from"] or {}).get("kind") == "entry":
+        return {"kind": "offer", "offer": wants["id"], "name": wants["name"],
+                "from": wants["from"], "about": wants["about"], "share": wants.get("share") or ""}
+    return saving.card(state, v, wants)
 
 
 # Returns: The card of entry ``slug`` that run row ``ran`` (store.making) made or checks, or None

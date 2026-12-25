@@ -23,7 +23,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from harness.custom_entries import registry, tools
+from harness.custom_entries import planning, registry, tools
 from harness.haskap_agents import activity, research
 from harness.haskap_agents.tools import Spec, _obj
 from harness.host import given_tools
@@ -54,7 +54,7 @@ def _state():
 # Returns: The tools the agent may use now, by name; only those of the entries ``only`` when given.
 def offered(only=None) -> dict[str, tools.Tool]:
     out: dict[str, tools.Tool] = {}
-    for e in registry.entries(usable=True).values():
+    for e in (planning.usable() if only is None else registry.entries(usable=True)).values():
         if only is not None and e.id not in only:
             continue
         for t in tools.of(e):

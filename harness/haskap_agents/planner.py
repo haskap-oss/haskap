@@ -649,10 +649,10 @@ class Planner(Conversation):
         out += new_chat.specs(self)
         # Opening the chat to agents that join by themselves, and its places (Full auto).
         out += places.specs(self)
-        # Making a tool of the person's a custom entry, when they ask (harness.custom_entries).
-        from harness.custom_entries import planning as custom_planning
+        # Saving something as an agent, a workflow or a custom entry, when they ask.
+        from harness.haskap_agents import saving
 
-        out += custom_planning.specs(self)
+        out += saving.specs(self)
         # Having one of them do something now (harness.haskap_agents.entry_tools).
         from harness.haskap_agents import entry_tools
 
@@ -713,7 +713,9 @@ class Planner(Conversation):
     # Returns: What Haskap's code did and noticed of the person's standing requests in their
     #   last message (harness.haskap_agents.standing.note), for this turn.
     def memory_note(self) -> str:
-        said = self.saved_agent_note()
+        from harness.haskap_agents import saving
+
+        said = self.saved_agent_note() + saving.note(self)
         try:
             return said + standing.note(self, getattr(self, "_standing_done", ""))
         except Exception:  # noqa: BLE001 - a note, never a reason the turn fails
@@ -1341,6 +1343,22 @@ class Planner(Conversation):
     #   version each time), for the person to save (save_agent).
     # Returns: (what the agent is told, is_error).
     def propose_agent(self, a: dict) -> tuple[str, bool]:
+        # Edit with Haskap: the changes of an agent of the person's (its own name allowed).
+        edits = self.doc.get("edits_agent") if isinstance(self.doc.get("edits_agent"), dict) else None
+        made, why = self.agent_of(a, edits)
+        if why:
+            return f"Not recorded: {why}. Fix these and call again.", True
+        with self.mu:
+            version = int((self.doc.get("agent") or {}).get("version") or 0) + 1
+            self.doc["agent"] = {
+                "version": version, "saved": None, "at": _now(), **made,
+                **({"edit_of": edits["id"], "base_version": edits["version"]} if edits else {})}
+        return (f"Recorded agent version {version}; the person sees it now and saves it "
+                "(nothing is saved until they do)."), False
+
+    # Checks agent ``a`` as a save would (nothing is written); ``edits``: the agent it changes.
+    # Returns: ({"fields", "tools" and "skills" as the person is shown them}, "") or (None, why not).
+    def agent_of(self, a: dict, edits: dict | None = None) -> tuple[dict | None, str]:
         from harness.catalog import custom
         from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
 
@@ -1358,30 +1376,20 @@ class Planner(Conversation):
                   # The person's custom entries it calls as its tools.
                   "tools": [str(t) for t in a.get("tools") or []]
                   if isinstance(a.get("tools"), list) else []}
-        # Edit with Haskap: the changes of an agent of the person's (its own name allowed). An
-        # edit that does not name skills, or tools, keeps the ones the agent has.
-        edits = self.doc.get("edits_agent") if isinstance(self.doc.get("edits_agent"), dict) else None
+        # An edit that does not name skills, or tools, keeps the ones the agent has.
         if edits and "skills" not in a:
             fields["skills"] = [dict(s) for s in (edits.get("fields") or {}).get("skills") or []]
         if edits and "tools" not in a:
             fields["tools"] = [str(t) for t in (edits.get("fields") or {}).get("tools") or []]
         problems = custom.check_edit(edits["id"], fields) if edits else custom.check_new(fields)
         if problems:
-            return ("Not recorded: " + "; ".join(f"{p['field']}: {p['message']}"
-                                                  for p in problems)
-                    + ". Fix these and call again."), True
-        with self.mu:
-            version = int((self.doc.get("agent") or {}).get("version") or 0) + 1
-            self.doc["agent"] = {
-                "version": version, "fields": fields, "saved": None, "at": _now(),
+            return None, "; ".join(f"{p['field']}: {p['message']}" for p in problems)
+        return {"fields": fields,
                 "tools": [{"id": c, "label": caps[c].label} for c in fields["capabilities"]
                           if c in caps] + custom.entry_tools(fields["tools"]),
                 # Each skill as the person is shown it: its pack, licence and risk.
                 "skills": [catalog_view.skill_facts(s["entry"], s["skill"])
-                           for s in fields["skills"]],
-                **({"edit_of": edits["id"], "base_version": edits["version"]} if edits else {})}
-        return (f"Recorded agent version {version}; the person sees it now and saves it "
-                "(nothing is saved until they do)."), False
+                           for s in fields["skills"]]}, ""
 
     # invite_guest: in Full auto Haskap invites a guest; it joins after this turn, speaks (its
     #   verdict) and stays in the group chat, and Haskap then replies to its critique

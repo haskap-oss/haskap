@@ -1,7 +1,7 @@
 # harness/custom_entries/making.py
 # Purpose: Makes a custom entry: when Haskap offers it, the run whose agent writes the entry and
 #   whose checks Haskap runs, and the run that only checks one that is there already.
-# Used by: harness.ui.custom_entries_routes, harness.haskap_agents.planner (propose_entry).
+# Used by: harness.ui.custom_entries_routes, harness.haskap_agents.saving (the card's Save).
 #
 # An offer is one quiet card in the chat, never a run: once the person kept the result of a step
 # that no catalog entry fitted (the plan's no_entry_fits), when that result is a program that can

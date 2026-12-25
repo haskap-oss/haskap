@@ -5,22 +5,38 @@ in chats and by your saved agents. It is a program, a service or an MCP server, 
 do everything a built-in entry can, under the same controls. It has a folder of its own, apart from the
 built-in catalog, and is always shown as custom, with who made it.
 
-One question tells it from an agent: **does something run without a model?** A program that runs by
-itself is a custom entry. Instructions for a model ("review the way I do", "lead these agents") are a
-saved agent, and Haskap refuses a custom entry that holds only instructions. Instructions with a script
-are a saved agent that has the script, a custom entry, as its tool.
+## Entry, agent or workflow?
+
+One question tells them apart: **without a model, is there still something that runs?**
+
+| What you have | It is saved as |
+| --- | --- |
+| Instructions for a model: "review the way I do", "lead these agents" | a [saved agent](agents.md) |
+| Steps in a fixed order to repeat | a [saved workflow](workflows.md) |
+| A program that runs by itself: a script, a service, an MCP server | a custom entry |
+| Instructions and a program | a saved agent that has the program, a custom entry, as its tool |
+
+You do not have to choose. Ask in the chat to save something, in your own words, and one card says what it
+will be saved as and why, with its name. You can change both on the card; when it cannot be one of the
+three, the card says why. **Save** keeps it where that kind is always kept, and after **Not now** the card
+does not come back. Haskap suggests saving only when you ask, or when a run you kept made a program that
+nothing in the catalog covers.
+
+The program of an agent is used by that agent alone, unless you choose **Plans and other agents can use the
+program too** on the card, or later ask Haskap in the chat to let others use it.
 
 ## Making one
 
 When a plan has a step nothing in the catalog fits, a coding agent does that step, as before. Once the
 run ended well and you kept its result, and the result is a program that can be used again, one card in
-the chat offers **Make it a custom entry** or **Not now**. Not now is remembered for that result. You can also:
+the chat offers to save it as a custom entry, or **Not now**. You can also:
 
 - ask in the chat: "add my script in ~/tools/rename to the catalog", "let me use this repo in plans";
 - choose **Make a custom entry** in the Catalog, under **Custom**, for a folder of yours or a public
   GitHub repository.
 
-You pick the agent (Claude Code, Codex, or an agent you saved) and its model. The making is a normal
+The card names the agent and the model that connect the program; **Other agent or model** changes them
+(Claude Code, Codex, or an agent you saved). The making is a normal
 run: you can watch it and stop it, and your usual spending limit for a run applies. The agent gets a kit
 with the exact contract, written from the code Haskap itself uses to check it, a small worked example
 (`harness/custom_entries/example/word-count`), and what will be checked.

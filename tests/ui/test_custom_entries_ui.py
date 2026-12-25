@@ -1,7 +1,8 @@
 # tests/ui/test_custom_entries_ui.py
 # Purpose: Checks custom entries on the page in a real Chrome (page/custom_entries.js): the Catalog's
 #   own section (who made each, its folder, share, change, remove and Trash; one that waits says why),
-#   the one card of a chat (make one / Not now; what it can access before Add; one a teammate sent;
+#   the one card of a chat (save something as an
+#   agent, a workflow or an entry, or Not now; what it can access before Add; one a teammate sent;
 #   one that failed), a changed one with what changed, a plan's step that says it is custom, and that
 #   a maker's text is only ever text. Phone width, light and dark, Arabic.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -61,11 +62,11 @@ def section_again(page) -> None:
 
 
 # Starts a conversation in which Haskap says ``said`` after ``calls``. Returns: its id.
-def chat(w, *calls, said: str = "Done.") -> str:
+def chat(w, *calls, said: str = "Done.", asks: str = "Can I keep this as a tool?") -> str:
     from harness.haskap_agents import planner
 
     w["standin"].queue.append([*calls, ("text", said)])
-    return planner.start("Can I keep this as a tool?", planner_standin.CONNECTION)["id"]
+    return planner.start(asks, planner_standin.CONNECTION)["id"]
 
 
 # Opens conversation ``cid`` and waits for its card of ``kind``.
@@ -164,19 +165,21 @@ def test_the_catalog_has_a_section_of_the_persons_own_entries(cw, tmp_path, widt
 
 
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
-def test_a_chat_offers_once_to_make_a_custom_entry(cw, tmp_path, monkeypatch, width, height):
+def test_a_chat_offers_once_to_save_a_program(cw, tmp_path, monkeypatch, width, height):
     from harness.custom_entries import making, store
 
     asked = []
     monkeypatch.setattr(making, "start", lambda state, body: (asked.append(body), (202, {"run_id": "host-x", "slug": "x"}))[1])
-    cid = chat(cw, ("call", "propose_entry", {"from": "folder", "at": str(tmp_path / "home" / "tools" / "count"),
-                                              "name": "Word count", "about": "Counts the words of a text."}))
+    cid = chat(cw, ("call", "propose_save", {
+        "as": "entry", "asked": "keep this as a tool", "from": "folder", "name": "Word count",
+        "at": str(tmp_path / "home" / "tools" / "count"), "about": "Counts the words of a text."}))
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
-        card(page, cw, cid, "offer")
+        card(page, cw, cid, "save")
         got = said(page, "[data-part=ce-card]")
-        assert got["text"].startswith("Make “Word count” a custom entry?"), got
-        assert got["acts"] == ["Make it a custom entry", "Not now"], got
+        assert got["text"].startswith("Save “Word count” as a custom entry?"), got
+        assert "It is a program that runs without a model" in got["text"] and "/tools/count" in got["text"], got
+        assert got["acts"] == ["Save", "Other agent or model", "Not now"], got
         assert page.js("return document.querySelectorAll('[data-part=ce-card]').length") == 1 and not page.js(SIDE)
         # Last in the chat: after its messages, its plan and the run's notes and dividers.
         assert page.js("""const c = document.querySelector('[data-part=ce-card]');
@@ -203,11 +206,11 @@ def test_a_chat_offers_once_to_make_a_custom_entry(cw, tmp_path, monkeypatch, wi
 def test_what_it_can_access_is_shown_before_it_is_added(cw, tmp_path, monkeypatch, width, height):
     from harness.custom_entries import registry, store
 
-    cid = chat(cw, ("call", "propose_entry", {"from": "repo", "at": "github.com/octo/words", "name": "Word count",
-                                              "about": "Counts words."}))
+    cid = chat(cw, ("call", "propose_save", {"as": "entry", "asked": "keep this", "from": "repo",
+                                             "at": "github.com/octo/words", "name": "Word count", "about": "Counts words."}))
     from harness.haskap_agents import planner
 
-    offer = planner.get(cid)["custom_entry"]["id"]
+    offer = planner.get(cid)["save"]["id"]
     put()
     store.came_from("word-count", "made", run="host-20260101-000000-abcdef")
     store.checked("word-count", store.view("word-count").digest, [])

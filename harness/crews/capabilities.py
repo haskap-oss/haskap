@@ -55,9 +55,9 @@ def installed_entries() -> list[str]:
     except Exception:  # noqa: BLE001 - a catalog that cannot be read offers nothing
         return []
     try:
-        from harness.custom_entries import registry as custom_registry
+        from harness.custom_entries import planning as custom_planning
 
-        found |= {VERSION + e.digest for e in custom_registry.entries(usable=True).values()
+        found |= {VERSION + e.digest for e in custom_planning.usable().values()
                   if install_queue.state_of(e)["installed"]}
     except Exception:  # noqa: BLE001,S110 - custom entries that cannot be read are not offered
         pass

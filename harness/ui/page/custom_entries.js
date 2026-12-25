@@ -1,9 +1,10 @@
 // harness/ui/page/custom_entries.js
 // Purpose: The person's custom entries (harness.custom_entries), tools connected to Haskap as entries of
 //   their own: their section of the Catalog (each with who made it, Open folder, Share, Update, Remove;
-//   those that wait for the person say why), one quiet card in a chat (make one, how that goes, what it
-//   can access before Add, one a teammate sent), its pop-ups (making, changing, looking at one, sharing,
-//   removing) and its rows in Trash.
+//   those that wait for the person say why), its pop-ups (making, changing, looking at one, sharing,
+//   removing) and its rows in Trash; and the one quiet card in a chat: save something as an agent, a
+//   workflow or a custom entry (harness.haskap_agents.saving), how making an entry goes, what it can
+//   access before Add, one a teammate sent.
 // Used by: page/catalog.js (renderCatalog: ceShelf), page/new_planner.js (draw: ceChat), page/plan.js
 //   (ceMadeBy, a step's credit line), page/trash.js (ceTrash). Reads and posts /api/custom-entries
 //   (harness.ui.custom_entries_routes).
@@ -24,6 +25,9 @@ const CE_CSS = `
 .ce-form{display:grid;gap:12px;min-width:0}.ce-form label{display:grid;gap:4px;font-size:13.5px;min-width:0}.ce-form label[hidden]{display:none}
 .ce-form input,.ce-form select,.ce-form textarea{width:100%;max-width:100%;box-sizing:border-box;font:inherit}
 .ce-form textarea{min-height:84px;resize:vertical}
+.ce-save{display:flex;flex-wrap:wrap;gap:10px 12px}.ce-save label{display:grid;gap:4px;flex:1 1 190px;min-width:0;font-size:13px}
+.ce-save input,.ce-save select{width:100%;max-width:100%;box-sizing:border-box;font:inherit;min-height:38px}
+.ce-said{white-space:pre-wrap;max-height:220px;overflow:auto;margin:6px 0 0!important}
 .ce-check{display:flex;gap:8px;align-items:baseline;font-size:14px}
 .ce-diff{margin:0;max-height:min(46vh,420px);overflow:auto;padding:10px 12px;border:1px solid var(--line-soft);border-radius:var(--r-box);
   background:var(--bg);font-family:var(--mono);font-size:12px;line-height:1.5;white-space:pre;direction:ltr;text-align:left}
@@ -139,6 +143,7 @@ function ceEntry(x, again){
   if (state) { const n = el('div', 'cat-needs'), s = el('span', x.state === 'running' ? 'dim' : 'cat-need', state); s.dataset.part = 'ce-state'; n.append(s); c.append(n); }
   c.append(el('div', 'ce-by', ceMadeBy(x.made_by) + (x.state === 'ready' ? ' · ' + T('version {version}', {version: x.version}) : '')));
   if (x.summary) c.append(ceTold('p', x.summary));
+  if (x.only) c.append(el('p', 'dim', T('Only your agent {name} uses it.', {name: x.only})));
   if (x.problem) c.append(el('p', 'problem', x.problem));
   if ((x.problems || []).length) { const ul = el('ul', 'ce-list'); for (const p of x.problems) ul.append(el('li', null, p)); c.append(ul); }
   if (x.works && ['changed', 'edited', 'running', 'failed', 'broken'].includes(x.state)) c.append(el('p', 'dim', T('The version from before works meanwhile.')));
@@ -345,9 +350,11 @@ const ceCards = new Map();
 // notes (hidden while it has nothing to say): read again when the conversation changed, and every few
 // seconds while an entry is made.
 function ceChat(cid, v, msgs, refresh){
-  if (!(v.runs || []).length && !v.custom_entry && !v.crew) return;
-  let c = ceCards.get(cid); if (!c) ceCards.set(cid, c = {node: el('div'), key: '', timer: 0});
+  if (!(v.runs || []).length && !v.save && !v.crew) return;
+  let c = ceCards.get(cid); if (!c) { ceCards.set(cid, c = {node: el('div'), key: '', timer: 0, at: null}); c.node.addEventListener('focusin', e => { c.at = e.target; }); c.node.addEventListener('focusout', () => { if (c.node.isConnected) c.at = null; }); }
   c.node.dataset.part = 'ce-chat'; c.node.hidden = !c.node.firstChild; msgs.parentNode.append(c.node);
+  // (What the person types in it stays under their hands while the chat is drawn again.)
+  if (c.at && c.node.contains(c.at) && document.activeElement === document.body) c.at.focus({preventScroll: true});
   if (!v.speaking) ceChatRead(cid, c, refresh);
 }
 // Reads the card of conversation cid and draws it in c when it changed.
@@ -369,17 +376,21 @@ function ceCard(cid, x, again){
   const h = el('h4', null, ''), acts = el('div', 'ce-acts'), out = ceProblem(); h.id = 'ce-card-h'; d.setAttribute('aria-labelledby', h.id); d.append(h);
   const src = k.from || {}, kind = src.kind, say = words => d.append(el('p', null, words));
   const no = path => ceButton(T('Not now'), 'ce-not-now', async b => { b.disabled = true; const r = await cePost(...path); if (r.error) { b.disabled = false; ceSay(out, r.error); } else again(); });
+  if (k.kind === 'save') { ceSaveCard(cid, k, d, h, acts, out, no, again); d.append(acts, out); return d; }
   const make = words => ceButton(words, 'ce-make', () => ceMake({from: src, name: k.name, about: k.about, model: k.model, offer: k.offer, conversation: cid}, again), 'small primary');
   const approve = () => ceButton(ceApproveWords(k), 'ce-approve', async b => { b.disabled = true; const r = await ceApprove(k, cid); if (r.error) { b.disabled = false; ceSay(out, r.error); } else again(); }, 'small primary');
   if (k.kind === 'offer') {
-    h.textContent = kind === 'entry' ? T('Change “{name}”?', {name: k.name}) : T('Make “{name}” a custom entry?', {name: k.name});
-    say(k.need ? T('Nothing in the Catalog fitted “{need}”, so an agent made this. As a custom entry, later plans can use it.', {need: k.need})
-      : kind === 'folder' || kind === 'repo' ? T('From {place}. Later plans can then use it.', {place: src.path || src.url})
-      : kind === 'entry' ? k.about : T('Later plans can then use it.'));
-    acts.append(make(kind === 'entry' ? T('Change it') : T('Make it a custom entry')), no(['/not-now', {offer: k.offer}]));
+    h.textContent = k.share ? T('Let plans and other agents use “{name}”?', {name: k.name}) : T('Change “{name}”?', {name: k.name});
+    say(k.share ? T('Only your agent {name} uses it.', {name: k.share}) : k.about);
+    acts.append(k.share ? ceButton(T('Allow'), 'ce-share-all', async b => { b.disabled = true; const r = await cePost('/chat/' + cid + '/save', {offer: k.offer}); if (r.error) { b.disabled = false; ceSay(out, r.error); } else again(); }, 'small primary') : make(T('Change it')), no(['/not-now', {offer: k.offer}]));
+  } else if (k.kind === 'saved') {
+    d.classList.add('ce-quiet'); const p = el('p', null, '✓ ' + (k.as === 'agent' ? T('“{name}” is saved as your agent.', {name: k.name}) : T('“{name}” is saved as your workflow.', {name: k.name})) + ' ');
+    const a = el('a', null, T('Open in Agents & workflows')); a.href = '#agent-profiles'; a.dataset.part = 'ce-saved-open'; a.onclick = e => { e.preventDefault(); if (k.as === 'agent') awOpenAgent(k.id); else awOpenWorkflow(k.id); };
+    p.append(a); p.setAttribute('role', 'status'); h.replaceWith(p); d.removeAttribute('aria-labelledby'); d.setAttribute('aria-label', T('Saved'));
   } else if (k.kind === 'making') {
     d.classList.add('ce-quiet'); h.replaceWith(uiWorkingLine('p', k.checks ? T('Haskap is checking “{name}” before it can be used.', {name: k.name}) : T('An agent is making “{name}” a custom entry. Haskap tests it next.', {name: k.name})));
     d.removeAttribute('aria-labelledby'); d.setAttribute('aria-label', T('Custom entries')); acts.append(ceRunLink(k.run_id));
+    if (k.agent) say(T('“{agent}” is saved as your agent. It has “{name}” as its tool once you add it.', {agent: k.agent, name: k.name}));
   } else if (k.kind === 'failed') {
     h.textContent = T('“{name}” did not become a custom entry', {name: k.name});
     if ((k.problems || []).length) { say(T('Haskap’s checks found:')); const ul = el('ul', 'ce-list'); for (const p of k.problems) ul.append(el('li', null, p)); d.append(ul); }
@@ -410,10 +421,56 @@ function ceCard(cid, x, again){
   return d;
 }
 
-// The Timeline's words for Haskap's tool that offers one (page/new_planner.js, which comes after this
+// The card that saves something (k: harness.haskap_agents.saving.card) in d: what it will be saved as and
+// why, in a sentence; Save as, which changes that and says why something cannot be one of them; its name;
+// what is in it; and Save.
+function ceSaveCard(cid, k, d, h, acts, out, no, again){
+  const src = k.from || {}, more = el('div'), why = el('p'), row = el('div', 'ce-save'), rid = requestId();
+  why.dataset.part = 'ce-why'; why.setAttribute('role', 'status');
+  const field = (words, control, part) => { const l = el('label'); control.dataset.part = part; l.append(el('span', null, words), control); row.append(l); return control; };
+  const as = field(T('Save as'), el('select'), 'ce-as');
+  for (const [v, words] of [['agent', T('An agent')], ['workflow', T('A workflow')], ['entry', T('A custom entry')]]) { const o = el('option', null, words); o.value = v; as.append(o); }
+  as.value = k.as;
+  const name = field(T('Name'), el('input'), 'ce-name'); name.type = 'text'; name.maxLength = 48; name.value = k.name;
+  const all = el('input'); all.type = 'checkbox'; all.dataset.part = 'ce-everyone';
+  const save = ceButton(T('Save'), 'ce-save', async b => {
+    b.disabled = true; ceSay(out, '');
+    const r = await cePost('/chat/' + cid + '/save', {offer: k.offer, as: as.value, name: name.value.trim(), everyone: all.checked, request_id: rid});
+    if (r.error) { b.disabled = false; ceSay(out, r.error); return; }
+    if (as.value !== 'entry') { customAgentsData = null; dispatchEvent(new Event('haskap-agents-changed')); }
+    again(); if (typeof npRefresh === 'function' && npRefresh) npRefresh(); }, 'small primary');
+  const other = ceButton(T('Other agent or model'), 'ce-make', () => ceMake({from: src, name: name.value.trim() || k.name, about: k.about, model: k.model, offer: k.offer, conversation: cid}, again), 'small ghost');
+  const open = (words, node) => { const x = el('details', 'ce-more'); x.append(el('summary', null, words), node); more.append(x); };
+  const draw = () => {
+    const kind = as.value, not = k.kinds[kind], tool = kind === 'agent' && k.from, runs = kind === 'entry' || tool;
+    h.textContent = {agent: T('Save “{name}” as an agent?', {name: k.name}), workflow: T('Save “{name}” as a workflow?', {name: k.name}), entry: T('Save “{name}” as a custom entry?', {name: k.name})}[kind];
+    why.textContent = not || (tool ? T('It has instructions and a program: an agent follows the instructions and has the program as its tool.')
+      : kind === 'agent' ? T('It is instructions: nothing in it runs without a model.')
+      : kind === 'workflow' ? T('It is steps in a fixed order that you can run again on other work.')
+      : k.need ? T('Nothing in the Catalog fitted “{need}”, so an agent made this. It is a program that runs without a model: plans and agents can use it.', {need: k.need})
+      : T('It is a program that runs without a model: plans and agents can use it.'));
+    more.textContent = ''; more.className = 'ce-form'; more.hidden = !!not; save.disabled = !!not || !!(runs && !k.maker); other.hidden = !!not || kind !== 'entry' || !k.maker;
+    if (kind === 'agent' && k.agent) {
+      const box = el('div'); box.append(ceTold('p', k.agent.instructions || k.about)); box.firstChild.classList.add('ce-said'); open(T('Its instructions'), box);
+      const can = [...k.agent.tools, ...k.agent.skills]; more.append(el('p', 'dim', can.length ? T('It may use: {tools}', {tools: can.join(', ')}) : T('No tools.')));
+    }
+    if (kind === 'workflow' && k.steps.length) { const ol = el('ol', 'ce-list'); for (const x of k.steps) ol.append(ceTold('li', x)); open(T('Its steps'), ol); }
+    if (runs) {
+      if (src.path || src.url) more.append(el('p', 'dim', T('Its program: {place}', {place: src.path || src.url})));
+      const m = k.maker; more.append(el('p', 'dim', !m ? T('No agent here can make it: install Claude Code or Codex and connect a model first.')
+        : m.usd ? T('{agent} ({model}) connects the program in a run you can stop, for at most {usd}. You see what it can access before you add it.', {agent: m.agent, model: m.model, usd: money(m.usd)})
+        : T('{agent} ({model}) connects the program in a run you can stop. You see what it can access before you add it.', {agent: m.agent, model: m.model})));
+      if (tool) { const l = el('label', 'ce-check'); l.style.display = 'flex'; all.style.width = 'auto'; l.append(all, el('span', null, T('Plans and other agents can use the program too'))); more.append(l); }
+    }
+  };
+  as.onchange = draw; draw();
+  d.append(why, row, more); acts.append(save, other, no(['/not-now', {offer: k.offer}]));
+}
+
+// The Timeline's words for Haskap's tool that offers to save something (page/new_planner.js, which comes after this
 // file).
 setTimeout(() => {
   if (typeof NP_TL_WORDS === 'undefined') return;
-  NP_TL_WORDS.propose_entry = [T('Offering a custom entry'), T('Offered a custom entry'), T('Could not offer a custom entry'), T('Offering a custom entry'), T('Offered a custom entry'), T('Could not offer a custom entry'), T('offer a custom entry'), T('offer a custom entry')];
-  NP_TL_OWN.propose_entry = T('offered a custom entry');
+  NP_TL_WORDS.propose_save = [T('Offering to save {what}'), T('Offered to save {what}'), T('Could not offer to save {what}'), T('Offering to save something'), T('Offered to save something'), T('Could not offer to save something'), T('offer to save {what}'), T('offer to save something')];
+  NP_TL_OWN.propose_save = T('offered to save something');
 }, 0);

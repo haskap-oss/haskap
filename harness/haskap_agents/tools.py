@@ -624,18 +624,16 @@ def agent_tool(handler) -> Spec:
         "name": {**_STR, "description": "2 to 60 characters, not the name of another agent"},
         "description": {**_STR, "description": "One line shown in agent lists (at most 160)"},
         "purpose": {**_STR, "description": (
-            "Its job in two to four sentences, by which Haskap decides when to "
-            "use it (at most 600)")},
+            "Its job in two to four sentences: when to use it (at most 600)")},
         "instructions": {**_STR, "description": (
             "How it works (at most 8000); they never change what it may do")},
         "capabilities": {"type": "array", "items": {"type": "string", "enum": list(caps)},
-                         "description": "The fewest tools that let it do its job; only these decide what it "
-                         "may do (your guide agents says what each is)"},
+                         "description": "The fewest tools that let it do its job (your guide agents says "
+                         "what each is)"},
         "skills": {"type": "array", "maxItems": 12, "items": _obj(
-            {"entry": {**_STR, "description": "Its pack's entry"},
-             "skill": {**_STR, "description": "The skill, as search_tools returned it"}}, ["entry", "skill"]),
-            "description": ("Skills it carries, each as search_tools returned it and from an "
-                            "installed pack")},
+            {"entry": _STR, "skill": _STR}, ["entry", "skill"]),
+            "description": ("Skills it carries, each as search_tools returned it, from an "
+                            "installed pack (entry)")},
         "tools": {**_STRS, "description": "Custom entries it uses, by id"}},
         ["name", "purpose", "capabilities"])
     return Spec("propose_agent", (

@@ -176,7 +176,7 @@ been given its guide, call `read_guide` with its name first:
 
 - `choosing`: entries are close to each other;
 - `agents`: the person wants an agent of their own, or to change one;
-- `reusable_workflows`: they want a workflow to run again, in any conversation;
+- `reusable_workflows`: they want a workflow to run again;
 - `saved_workflows`: they want to use one they saved;
 - `own_workflow`: steps in order are not enough (loops, branches, a reviewing turn);
 - `routes`: parts of a plan can run at once, or a step is long;
@@ -185,7 +185,8 @@ been given its guide, call `read_guide` with its name first:
 - `keys`: what is being built needs a key, or the person saved keys for runs;
 - `workspace`: work in your own folder;
 - `run`: a run of the plan is going, or ended;
-- `custom_entries`: they want a tool of theirs in the catalog.
+- `custom_entries`: a custom entry of theirs fits;
+- `saving`: they ask to save or keep something.
 
 ## Project memory
 

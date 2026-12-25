@@ -82,19 +82,18 @@ def specs(conv) -> list[tools.Spec]:
     return [
         tools.Spec("propose_reusable_workflow", (
             "Propose a workflow the person can use again (a recipe, not one "
-            "task: no goal, no Start run); they save it. Call again to revise "
-            "it."),
+            "task); they save it. Call again to revise it."),
             RECIPE_SCHEMA, lambda a: propose(conv, a)),
         tools.Spec("save_proposed_workflow", (
             "Save the workflow you proposed, only when the person's last message asks."),
             SAVE_SCHEMA, lambda a: save_by_request(conv, a)),
         tools.Spec("list_saved_workflows", (
-            "List the person's saved workflows: what each does, the inputs it "
-            "asks for and its steps. propose_task's from_workflow uses one."),
+            "List the person's saved workflows: what each does, its inputs "
+            "and steps. propose_task's from_workflow uses one."),
             tools._obj({}), lambda _a: (json.dumps(listing(), indent=1), False)),
         tools.Spec("read_saved_workflow", (
-            "Read one saved workflow whole, with its checks, what it delivers "
-            "and its haskap-host/1 workflow."), READ_SCHEMA, read_one),
+            "Read one saved workflow whole: its steps, checks and workflow."),
+            READ_SCHEMA, read_one),
     ]
 
 
@@ -241,6 +240,19 @@ def _entry_called(s: dict) -> str:
 #   conversation's proposed workflow (a new version each time), for the person to save.
 # Returns: (what Haskap is told, is_error).
 def propose(conv, a: dict) -> tuple[str, bool]:
+    got, why = made(conv, a)
+    if got is None:
+        return f"Not recorded: {why}. Fix these and call again.", True
+    with conv.mu:
+        version = int((conv.doc.get("recipe") or {}).get("version") or 0) + 1
+        conv.doc["recipe"] = {"version": version, **got, "saved": None, "at": _now()}
+    return (f"Recorded workflow version {version}; the person sees it with Save workflow. "
+            "Nothing is saved until they save it, and nothing runs from it: propose a task "
+            "from it only when they ask to use it on one."), False
+
+
+# Returns: (the reusable workflow ``a`` describes, checked and built, "") or (None, why it cannot be).
+def made(conv, a: dict) -> tuple[dict | None, str]:
     from harness.haskap_agents import planner
 
     name = " ".join(str(a.get("name") or "").split())
@@ -255,7 +267,7 @@ def propose(conv, a: dict) -> tuple[str, bool]:
     steps, why = catalog_view.check_plan(a.get("steps"), conv.connection_kind())
     problems += why
     if problems:
-        return "Not recorded: " + "; ".join(problems) + ". Fix these and call again.", True
+        return None, "; ".join(problems)
     own = a.get("workflow") not in (None, "", {})
     try:
         if own:
@@ -276,13 +288,8 @@ def propose(conv, a: dict) -> tuple[str, bool]:
         _w, sha, _p = planner.checked(wf)
     except (store.SavedWorkflowError, AgentError) as exc:
         why = exc.problems if isinstance(exc, store.SavedWorkflowError) else [str(exc)]
-        return ("Not recorded: the steps do not make a workflow: " + "; ".join(why)
-                + ". Fix these and call again."), True
-    with conv.mu:
-        version = int((conv.doc.get("recipe") or {}).get("version") or 0) + 1
-        conv.doc["recipe"] = {
-            "version": version, "name": name, "description": description,
-            "shape": "own" if own else "steps",
+        return None, "the steps do not make a workflow: " + "; ".join(why)
+    return {"name": name, "description": description, "shape": "own" if own else "steps",
             "steps": [{"n": s["n"], "entry": s["entry"], "agent": s.get("agent") or "",
                        "name": str((s.get("saved_agent") or {}).get("name")
                                    or _entry_called(s)),
@@ -291,11 +298,7 @@ def propose(conv, a: dict) -> tuple[str, bool]:
                           if s.get("saved_agent") else {})}
                       for s in steps],
             "plan": plan_steps(steps), "inputs": inputs, "checks": checks,
-            "delivers": delivers, "workflow": wf, "workflow_sha256": sha, "saved": None,
-            "at": _now()}
-    return (f"Recorded workflow version {version}; the person sees it with Save workflow. "
-            "Nothing is saved until they save it, and nothing runs from it: propose a task "
-            "from it only when they ask to use it on one."), False
+            "delivers": delivers, "workflow": wf, "workflow_sha256": sha}, ""
 
 
 # Saves conversation ``conv``'s proposed workflow, version ``version``, into the person's saved
@@ -311,18 +314,24 @@ def _save(conv, version: int) -> dict:
         raise AgentError("the proposed workflow changed since you read it: read it again")
     if prop.get("saved"):
         raise AgentError("this workflow is already saved")
-    try:
-        rec = store.save(prop["workflow"], name=free_name(prop["name"]),
-                         description=prop.get("description") or "", steps=prop.get("plan"),
-                         shape=prop.get("shape") or "steps", inputs=prop.get("inputs"),
-                         checks=prop.get("checks"), delivers=prop.get("delivers"),
-                         source={"conversation": conv.id, "from": "proposal",
-                                 "version": version})
-    except store.SavedWorkflowError as exc:
-        raise AgentError("it cannot be saved: " + "; ".join(exc.problems)) from None
+    rec = keep(conv.id, prop)
     with conv.mu:
         conv.doc["recipe"]["saved"] = {"id": rec["id"], "name": rec["name"], "at": _now()}
     return rec
+
+
+# Puts the reusable workflow ``prop`` (made's), proposed in conversation ``cid``, with the person's
+#   saved workflows. Returns: the saved record.  Errors: AgentError when the store refuses it.
+def keep(cid: str, prop: dict) -> dict:
+    try:
+        return store.save(prop["workflow"], name=free_name(prop["name"]),
+                          description=prop.get("description") or "", steps=prop.get("plan"),
+                          shape=prop.get("shape") or "steps", inputs=prop.get("inputs"),
+                          checks=prop.get("checks"), delivers=prop.get("delivers"),
+                          source={"conversation": cid, "from": "proposal",
+                                  "version": prop.get("version") or 1})
+    except store.SavedWorkflowError as exc:
+        raise AgentError("it cannot be saved: " + "; ".join(exc.problems)) from None
 
 
 # Returns: ``name``, or "name 2", "name 3"... when a saved or imported workflow has it already.
@@ -567,10 +576,10 @@ def inputs_of_plan(v: dict, works_on_project: bool = False) -> list[dict]:
 #   person's: its steps in order (``which`` "plan": the workflow every plan gets, shape "steps")
 #   or Haskap's own workflow for it (``which`` "haskap", shape "own"), named by the plan's
 #   title, described by its goal, asking each time for ``inputs`` (inputs_of_plan); ``doc`` the
-#   workflow as the plan's card shows it. The chat says nothing of it: the card shows Saved.
+#   workflow as the plan's card shows it; ``called``: another name the person gave it. The chat says nothing of it: the card shows Saved.
 # Returns: The saved record.  Errors: AgentError (the plan changed, or the store refuses it).
 def save_plan(cid: str, version: int, which: str, doc: dict, inputs: list[dict], *,
-              root=None) -> dict:
+              root=None, called: str = "") -> dict:
     from harness.haskap_agents import planner
     from harness.haskap_agents.conversation import load
 
@@ -581,7 +590,7 @@ def save_plan(cid: str, version: int, which: str, doc: dict, inputs: list[dict],
     if not task or int(task.get("version") or 0) != version:
         raise AgentError("the plan changed since you read it: read it again")
     goal = " ".join(str(task.get("goal") or "").split())
-    name = free_name(" ".join(str(task.get("title") or "A plan").split())[:store.NAME_MAX])
+    name = free_name(" ".join(str(called or task.get("title") or "A plan").split())[:store.NAME_MAX])
     description = goal[:store.DESCRIPTION_MAX]
     if which == "plan":
         wf = workflow_of_steps(name, description, plan)

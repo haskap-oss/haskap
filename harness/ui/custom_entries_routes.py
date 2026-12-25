@@ -16,6 +16,8 @@
 # GET  /api/custom-entries/e/<slug>/outgoing    what sending it would send, and the crews to send to
 # GET  /api/custom-entries/e/<slug>/file        the entry as one file
 # POST /api/custom-entries/make                 starts the run that makes one (making.start)
+# POST /api/custom-entries/chat/<conversation>/save  saves what the card offers, as the person chose
+#                                               (harness.haskap_agents.saving.save)
 # POST /api/custom-entries/not-now {offer}      the offer is not made again
 # POST /api/custom-entries/import {data}        a file somebody sent (base64): kept, nothing of it run
 # POST /api/custom-entries/open                 opens the folder that holds them, here only
@@ -104,7 +106,7 @@ def _read(handler, parts: list[str]) -> tuple[int, dict]:
             return 404, {"error": tr("There is no such conversation with Haskap.")}
         _keep_current(state)
         got = shown.card(state, v)
-        if got is not None and got["kind"] == "offer":
+        if got is not None and got["kind"] in ("offer", "save", "failed"):
             # (On the conversation's own model, unless they choose another.)
             got["model"] = str(v.get("connection") or "")
         return 200, {"card": got, "local": handler._is_local()}
@@ -172,6 +174,15 @@ def _write(handler, parts: list[str], body: dict) -> tuple[int, dict]:
     state = handler.state
     if parts == ["make"]:
         return making.start(state, body)
+    if len(parts) == 3 and parts[0] == "chat" and parts[2] == "save":
+        from harness.haskap_agents import conversation, saving
+
+        if not _CONV.match(parts[1]):
+            return 404, {"error": tr("There is no such conversation with Haskap.")}
+        try:
+            return saving.save(state, parts[1], body)
+        except conversation.AgentError:
+            return 404, {"error": tr("There is no such conversation with Haskap.")}
     if parts == ["not-now"]:
         store.decline(str(body.get("offer") or ""))
         return 200, {"ok": True}
@@ -203,9 +214,13 @@ def _write(handler, parts: list[str], body: dict) -> tuple[int, dict]:
     if action == "approve":
         ran = store.run_of(slug)
         v = store.approve(slug, str(body.get("seen") or ""))
+        why = ""
         if ran.get("offer"):
+            from harness.haskap_agents import saving
+
+            why = saving.added(str(ran.get("conversation") or ""), ran["offer"], slug)
             store.decline(ran["offer"])            # (Made: not offered again.)
-        return (200, {"ok": True, "slug": slug}) if v.state == "ready" \
+        return (200, {"ok": True, "slug": slug, "why": why}) if v.state == "ready" \
             else _checked_next(state, slug, body)
     if action == "check":
         return making.check(state, slug, body)

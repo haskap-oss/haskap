@@ -1,7 +1,7 @@
 # tests/custom_entries/test_planning.py
 # Purpose: What Haskap's planner is told of custom entries: only approved, usable ones, marked as
 #   custom with who made them, their makers' text apart from Haskap's own and never an instruction;
-#   a plan's step on one; and the tool with which it offers to make one, which starts nothing.
+#   a plan's step on one; and the program it names to make one of.
 # Used by: scripts/run_tests.py
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from harness.custom_entries import folder, planning, sharing, store
+from harness.custom_entries.refusals import CustomRefused
 from harness.haskap_agents import catalog_view, entry_choice, tools
 from tests.support.custom_entries_world import put, usable
 
@@ -114,49 +115,36 @@ def test_a_plan_uses_one(home):
     assert why and "cannot act as a check" in why[0]
 
 
-# ------------------------------------------------------------------ the offer in words
+# ------------------------------------------------------------------ the program it names
 
-# Returns: (a stand-in conversation with one run, its propose_entry tool).
+# Returns: a stand-in conversation with one run.
 def _conv(runs=("run-1",)):
-    import threading
-
-    conv = SimpleNamespace(doc={"runs": [{"run_id": r} for r in runs]}, mu=threading.RLock())
-    return conv, planning.specs(conv)[0].handler
+    return SimpleNamespace(doc={"runs": [{"run_id": r} for r in runs]})
 
 
-# It keeps what was asked for the card, and starts nothing.
-def test_the_offer_is_only_kept(home, monkeypatch):
-    from harness.custom_entries import making
-
-    monkeypatch.setattr(making, "start", lambda *a, **k: pytest.fail("started"))
-    conv, offer = _conv()
+def test_where_a_program_is(home):
     for a, src in (({"from": "run"}, {"kind": "run", "run_id": "run-1"}),
                    ({"from": "folder", "at": "/home/me/tools/x"},
                     {"kind": "folder", "path": "/home/me/tools/x"}),
                    ({"from": "repo", "at": "github.com/acme/tool"},
                     {"kind": "repo", "url": "https://github.com/acme/tool"})):
-        text, error = offer({**a, "name": "My tool", "about": "It does things."})
-        assert not error and "card" in text, text
-        assert conv.doc["custom_entry"]["from"] == src
-        assert conv.doc["custom_entry"]["name"] == "My tool"
+        assert planning.source(_conv(), a) == src
+    usable("word-count", origin="made")
+    for at in ("custom-word-count", "word COUNT"):
+        assert planning.source(_conv(), {"from": "entry", "at": at}) == {"kind": "entry", "slug": "word-count"}
 
 
-# What cannot be offered is refused with the reason: no such run, a taken name, a private address, a
-# change to an entry that is not there.
+# What cannot be one is refused with the reason: no such run, a private address, an entry that is not there.
 @pytest.mark.parametrize("a, said", [
-    ({"from": "run", "at": "run-9", "name": "X tool"}, "no such run"),
-    ({"from": "folder", "at": "tools/x", "name": "X tool"}, "full path"),
-    ({"from": "repo", "at": "https://gitlab.com/a/b", "name": "X tool"}, "GitHub"),
-    ({"from": "repo", "at": "acme/tool", "name": "Claude Code"}, "taken"),
-    ({"from": "entry", "at": "claude-code", "name": "X"}, "no custom entry"),
-    ({"from": "elsewhere", "name": "X tool"}, "from is"),
-    ({"from": "run", "name": ""}, "a name"),
+    ({"from": "run", "at": "run-9"}, "no such run"),
+    ({"from": "folder", "at": "tools/x"}, "full path"),
+    ({"from": "repo", "at": "https://gitlab.com/a/b"}, "GitHub"),
+    ({"from": "entry", "at": "claude-code"}, "no custom entry"),
+    ({"from": "elsewhere"}, "from is"),
 ])
-def test_what_cannot_be_offered(home, a, said):
-    conv, offer = _conv()
-    text, error = offer(a)
-    assert error and said in text, text
-    assert "custom_entry" not in conv.doc
+def test_where_no_program_is(home, a, said):
+    with pytest.raises((ValueError, CustomRefused), match=said):
+        planning.source(_conv(), a)
 
 
 # A saved workflow uses one like any entry, its card names it as custom, and once it may not run
