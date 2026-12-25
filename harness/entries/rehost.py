@@ -31,7 +31,9 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import html
 import json
+import os
 import queue
 import re
 import secrets
@@ -497,6 +499,47 @@ class Turn:
 
 # How long calls the runtime makes together are gathered into one answer.
 GATHER_SECONDS = 0.3
+
+
+# How an entry's own client tells its model where it works, in its system prompt or a message of
+# the person's side: Claude Code ("Primary working directory: X"), OpenCode, pi and the GitHub
+# Copilot CLI ("Working directory: X", "Current working directory: X"), Kimi CLI ("The current
+# working directory is `X`"), Codex ("<cwd>X</cwd>"), goose ("<working-directory>X</...>"), Qwen
+# Code ("working in the directory: X"), Gemini CLI ("**Workspace Directories:**", a list) and Roo
+# Code ("Current Workspace Directory (X) Files").
+_WORKS_IN = re.compile(
+    r"<(?:cwd|working-directory)>(?P<tag>[^<\n]+)</"
+    r"|(?:working directory(?: is|:)|working in the directory:"
+    r"|\*\*workspace directories:\*\*[ \t]*\n[ \t]*-)[ \t]*"
+    r"(?:`(?P<quoted>[^`\n]+)`|(?P<line>[^`\s][^\n]*))"
+    r"|current workspace directory \((?P<paren>[^\n]+)\) files", re.IGNORECASE)
+
+
+# Returns: The directory ``req``'s client says it works in (_WORKS_IN: the first it names that is
+#   one of ``places`` or inside one, the folders its entry works in), or "". An orchestrator's
+#   agents each work in a folder of their own on one grant, which only their requests tell apart;
+#   a path that is not in the entry's places (one a task quotes) is never taken.
+def works_in(req: Request, places) -> str:
+    # normcase: on Windows either separator and any case name one place; elsewhere a no-op.
+    def norm(path: str, real: bool) -> str:
+        return os.path.normcase(os.path.realpath(path) if real else os.path.normpath(path))
+
+    roots = [str(p) for p in places if p]
+    if not roots:
+        return ""
+    for text in (req.system, *(m.text for m in req.messages if m.role == "user")):
+        for m in _WORKS_IN.finditer(text):
+            said = html.unescape(m["tag"]) if m["tag"] else m["quoted"] or m["line"] or m["paren"]
+            said = said.strip()
+            if not (said.startswith("/") or os.path.isabs(said)):
+                continue
+            # (As written, or with its links followed: a client names its folder either way.)
+            for real in (False, True):
+                at = norm(said, real)
+                if any(at == r or at.startswith(r.rstrip(os.sep) + os.sep)
+                       for r in (norm(p, real) for p in roots)):
+                    return said
+    return ""
 
 
 # One conversation of an entry grant on a plan session: one set of instructions and tools.

@@ -350,7 +350,10 @@ What Haskap does:
 
 * Runs the pinned GitHub Copilot CLI (`config/toolchains.yaml`, `copilot`), unmodified, as
   one `copilot -p` process per turn with `--output-format json`, in a bubblewrap sandbox of its
-  own: an empty home and only Haskap's folder for it writable. Updates (`--no-auto-update`,
+  own: an empty home and only Haskap's folder for it writable. When it answers a catalog
+  entry's requests on Linux, it runs in an empty folder at the path the entry works in, so the
+  working directory it tells the model is the entry's; it is given nothing of the project.
+  (Elsewhere its instructions name that path.) Updates (`--no-auto-update`,
   `COPILOT_AUTO_UPDATE=false`), plugins, its telemetry (`--disable-client-telemetry`), its
   history sync (`--sync-session=off`, `remoteExport: false`), its built-in MCP servers
   (`--disable-builtin-mcps`, including GitHub's web search) and the working folder's

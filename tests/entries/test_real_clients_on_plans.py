@@ -22,7 +22,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.entries import install, proxy_grant_ttl, registry, support
+from harness.entries import install, proxy_grant_ttl, registry, rehost, support
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.runtime import dispatch_gate, proxy
@@ -134,6 +134,10 @@ def test_the_real_client_runs_rehosted_on_a_plan(request, tmp_path, monkeypatch,
     entry = registry.entries()[entry_id]
     assert entry.manifest.models.connections[connection] == "rehost"
     assert not support.adapter_refusal(entry.manifest, connection, "local")
+    told: list[str] = []
+    conversation = rehost.Conversation
+    monkeypatch.setattr(rehost, "Conversation", lambda *a, **kw: told.append(
+        kw["workspace"]) or conversation(*a, **kw))
     with proxy.Proxy({}, generations={}) as p:
         token, gid = entry_run._model_grant(entry.manifest, p.state, entry.id, route,
                                             connection, "call-plan")
@@ -146,6 +150,8 @@ def test_the_real_client_runs_rehosted_on_a_plan(request, tmp_path, monkeypatch,
         threading.Thread(target=renew, daemon=True).start()
         for d in ("ws", "outputs", "scratch"):
             (tmp_path / d).mkdir()
+        # As an orchestrator's grant is noted, whose own folder is not its agent's.
+        assert p.state.set_workdir(gid, str(tmp_path / "scratch"), (str(tmp_path / "ws"),))
         task = tmp_path / "task.md"
         task.write_text("Write the proof file.\n" + script, encoding="utf-8")
         ctx = RunContext(entry=entry, entry_point=entry.manifest.entry_points[0],
@@ -173,3 +179,6 @@ def test_the_real_client_runs_rehosted_on_a_plan(request, tmp_path, monkeypatch,
     assert _real.written(tmp_path / "ws" / "proof.txt").strip() == sp.PROOF, said
     assert calls and all(c.status == 200 and c.billing == "subscription" for c in calls), calls
     assert all(c.provider == route for c in calls), calls
+    # The plan's client is told the folder this client itself says it works in.
+    assert told and set(told) <= {str(tmp_path / "ws"), str(tmp_path / "scratch")}
+    assert str(tmp_path / "ws") in told, told

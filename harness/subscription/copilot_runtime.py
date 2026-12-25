@@ -74,6 +74,10 @@ SEARCH_TOOL = "web_search"
 # The CLI's own tools, denied by kind (`copilot help permissions`): every shell command, every
 # file write and read by its built-in tools, every URL and memory.
 DENIED = ("shell", "write", "read", "url", "memory")
+# The CLI also tells the model of its "Session folder", for plans and other files of the session,
+# which is in Haskap's folder for the CLI: the tools of a session with a workspace do not have it.
+SESSION_FOLDER_NOTE = ("\n\nThe session folder named above is private to the program that carries "
+                       "this conversation: your tools do not have it, so make no file there.")
 # The custom agent prompt GitHub documents a limit for ("up to 30,000 characters"): longer
 # instructions are given at the start of the session's first message instead.
 AGENT_PROMPT_MAX = 30_000
@@ -285,11 +289,18 @@ class CopilotRuntime:
     # Inputs: ``instructions`` the role's system prompt; ``tools_socket`` Haskap's tool server
     #   for the session; ``on_item`` gets each completed ``mcpToolCall`` and the
     #   ``agentMessage``; ``context`` the call's context strategy; ``search`` refused (the
-    #   session has no web search of its own here).
+    #   session has no web search of its own here); ``workspace`` the folder the tools work in,
+    #   which the CLI is run at the path of (an empty one, ``cli.placeholder_dir``; where it
+    #   cannot be, the instructions name it).
     def __init__(self, *, instructions: str, tools_socket: Path | None = None, on_item=None,
                  search: bool = False, search_cap: int | None = None, search_budget=None,
-                 context=None, **_ignored):
-        self.instructions = instructions
+                 context=None, workspace: Path | None = None, **_ignored):
+        from harness.subscription import shown_folder
+
+        self.workspace = workspace
+        shown = cli.placeholder_dir(workspace) if workspace else None
+        self.instructions = instructions + (SESSION_FOLDER_NOTE if workspace else "") \
+            + ("" if shown else shown_folder.note(workspace))
         self.tools_socket = Path(tools_socket) if tools_socket else None
         self.on_item = on_item
         self.on_started = None
@@ -356,7 +367,10 @@ class CopilotRuntime:
                          "request_gate": self.gate is not None,
                          "standin": bool(found.get("standin")), "native_tools": False,
                          "denied_tools": list(DENIED), "agent": self._name,
-                         "working_dir": str(cli.work_dir()), "working_dir_empty": True,
+                         # The directory the model is told it works in (an empty one there).
+                         "working_dir": str((cli.placeholder_dir(self.workspace)
+                                             if self.workspace else None) or cli.work_dir()),
+                         "working_dir_empty": True,
                          "mcp_command": (["python3", "-I", "mcp_bridge.py"]
                                          if self.tools_socket else []),
                          "credential_owner": "github-copilot-cli"}
@@ -438,7 +452,8 @@ class CopilotRuntime:
         try:
             argv = cli.command(*self.flags(thread_id, text, images=images, effort=effort,
                                            usage_file=usage_file),
-                               sockets=[self.gate.path] if self.gate else [])
+                               sockets=[self.gate.path] if self.gate else [],
+                               workspace=self.workspace)
         except cli.Unavailable as exc:
             out.status, out.error = "failed", {"code": "haskapRuntimeUnavailable",
                                                "message": str(exc)}

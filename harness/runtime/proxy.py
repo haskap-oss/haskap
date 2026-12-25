@@ -365,6 +365,10 @@ class Grant:
     # what a plan's runtime tells the model it works in, instead of its own private folder.
     # "" when it is not known.
     workdir: str = ""
+    # The folders the entry, or an agent it starts, may work in: a request whose client says it
+    # works in one of them (harness.entries.rehost.works_in) is answered as from there, not from
+    # ``workdir`` (an orchestrator's agents each work in a folder of their own).
+    workplaces: tuple[str, ...] = ()
     # Whether its entry is paused (ProxyState.hold): a new request on it waits, unsent,
     # until the entry goes on (or the grant ends). Only entry grants are held.
     held: bool = False
@@ -917,12 +921,14 @@ class ProxyState:
         return False
 
     # Notes ``path`` as the directory the entry of the live grant named ``grant_id`` works in
-    #   (Grant.workdir), known once its launch is planned. Returns: whether a live grant took it.
-    def set_workdir(self, grant_id: str, path: str) -> bool:
+    #   (Grant.workdir; "" when it has no one folder), and ``places`` as those it or its agents may
+    #   work in (Grant.workplaces), known once its launch is planned. Returns: whether a live
+    #   grant took them.
+    def set_workdir(self, grant_id: str, path: str, places: tuple[str, ...] = ()) -> bool:
         with self._lock:
             for g in self._grants.values():
                 if g.grant_id == grant_id and not g.revoked and g.entry_id:
-                    g.workdir = str(path)
+                    g.workdir, g.workplaces = str(path), tuple(str(p) for p in places)
                     return True
         return False
 
@@ -1026,18 +1032,21 @@ class ProxyState:
                 "requests": n, "expired": expired}
 
     # Returns: The re-hosted conversation of ``grant`` for request ``req``'s instructions
-    #   (harness.entries.rehost.Request), made on its first request on the model its client
+    #   (harness.entries.rehost.Request) and the folder its client works in (the one it says,
+    #   rehost.works_in, else the grant's), made on its first request on the model its client
     #   asks for; past rehost.MAX_CONVERSATIONS for the grant, its oldest ends.
     def conversation(self, grant: Grant, req):
         from harness.entries import rehost
 
         ended = None
+        at = rehost.works_in(req, grant.workplaces) or grant.workdir
+        # (Two agents of one orchestrator may differ in nothing but their folder.)
+        key = req.key if at == grant.workdir else f"{req.key} {at}"
         with self._lock:
             convs = self.rehosted.setdefault(grant.grant_id, {})
-            conv = convs.get(req.key)
+            conv = convs.get(key)
             if conv is None:
-                conv = convs[req.key] = rehost.Conversation(grant.rehost, req.model,
-                                                               workspace=grant.workdir)
+                conv = convs[key] = rehost.Conversation(grant.rehost, req.model, workspace=at)
                 if len(convs) > rehost.MAX_CONVERSATIONS:
                     ended = convs.pop(next(iter(convs)))
         if ended is not None:

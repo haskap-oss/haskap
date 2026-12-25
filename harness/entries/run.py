@@ -1060,11 +1060,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                       if plan.agent_jails else None)
             # Where it works, as its jail names it: a plan's own client that answers its requests
             # (harness.entries.rehost) tells the model this directory, not its own private one.
-            # (Agents in jails of their own each work somewhere else, on one grant.)
-            if grant_id and not plan.agent_jails:
-                at = _vm.there(plan.chdir) if _vm is not None else str(plan.chdir)
-                for g in (grant_id, *second_grants):
-                    getattr(proxy_state, "set_workdir", lambda _g, _p: False)(g, at)
+            # An orchestrator's agents each work in a folder of their own: theirs is the one their
+            # requests say, when it is one of the run's places.
+            there = _vm.there if _vm is not None else str
+            for g, (at, folders) in _workdirs(plan, grant_of, (*second_grants, *tool_grants)):
+                getattr(proxy_state, "set_workdir", lambda *_a: False)(
+                    g, there(at) if at else "", tuple(there(p) for p in folders))
             request = {
                 "op": "launch", "entry": entry.id,
                 "plan": {"argv": list(plan.argv), "env": dict(plan.env),
@@ -1605,6 +1606,24 @@ def _runner_ended(runner, ctx) -> None:
     if callable(ended):
         with contextlib.suppress(Exception):
             ended(ctx)
+
+
+# Returns: For each model grant of a run (``grant_of``: each connection's; ``others``: more of
+#   them), (the grant, (the folder its client works in, "" when it has no one folder; the folders
+#   it or an agent ``plan`` starts may work in)). An agent in a jail of its own (plan.agent_jails)
+#   works on its own connection's grant, in the one folder it may be started in, if there is one.
+def _workdirs(plan, grant_of: dict, others=()) -> list[tuple[str, tuple]]:
+    places = tuple(dict.fromkeys((plan.chdir, *plan.rw)))
+    out = []
+    for conn, g in (*grant_of.items(), *((None, g) for g in others)):
+        if not g or any(g == seen for seen, _ in out):
+            continue
+        jails = [j for j in plan.agent_jails if j.connection == conn]
+        starts = {str(d) for j in jails for d in j.workdirs}
+        at = plan.chdir if not jails else (next(iter(starts)) if len(starts) == 1 else "")
+        out.append((g, (at, tuple(dict.fromkeys(
+            (*places, *(p for j in jails for p in (*j.workdirs, *j.rw))))))))
+    return out
 
 
 def _grants_ended(revoked: list[tuple[dict, str]], entry_id: str, why: str, emit) -> None:

@@ -340,6 +340,73 @@ def test_the_plan_is_told_where_the_entry_works(monkeypatch):
     assert not s.set_workdir(gid, "/x")
 
 
+# How each client says where it works, as its pinned source writes it, in its system prompt or a
+# message; only a folder in the entry's own places is taken.
+@pytest.mark.parametrize("said", [
+    "# Environment\n - Primary working directory: {}\n - Platform: linux",     # Claude Code
+    "<env>\n  Working directory: {}\n  Platform: linux\n</env>",              # OpenCode
+    "\nCurrent working directory: {}",                                        # pi
+    "* Current working directory: {}\n* Git repository root: Not a git repository",  # Copilot CLI
+    "The current working directory is `{}`. This should be considered",       # Kimi CLI
+    "<environment_context>\n  <cwd>{}</cwd>\n  <shell>bash</shell>",          # Codex
+    "<turn-context><working-directory>{}</working-directory></turn-context>", # goose
+    "I'm currently working in the directory: {}\nHere is the folder",         # Qwen Code
+    "- **Workspace Directories:**\n  - {}\n- **Directory Structure:**",       # Gemini CLI
+    "\n\n# Current Workspace Directory ({}) Files\n",                         # Roo Code
+])
+def test_the_folder_an_entrys_client_says_it_works_in_is_read(said, tmp_path):
+    tree = tmp_path / "a & b" / "tree-1"
+    text = said.format(str(tree).replace("&", "&amp;") if "<cwd>" in said else tree)
+    other = {"role": "user", "content": "The README says: Working directory: /elsewhere\n"}
+    for messages in ([{"role": "system", "content": text}, other, TASK],
+                     [SYSTEM, other, {"role": "user", "content": text}, TASK]):
+        req = _req(*messages)
+        assert rehost.works_in(req, [tmp_path]) == str(tree)
+        assert rehost.works_in(req, [tree]) == str(tree)
+        assert rehost.works_in(req, []) == rehost.works_in(req, [tmp_path / "other"]) == ""
+
+
+# What a tool printed is not the client's word; nor is a path that leaves the entry's places.
+def test_a_folder_named_elsewhere_is_not_taken(tmp_path):
+    call = {"role": "assistant", "content": "", "tool_calls": [{
+        "id": "c1", "type": "function", "function": {"name": "bash", "arguments": "{}"}}]}
+    out = {"role": "tool", "tool_call_id": "c1", "content": f"Working directory: {tmp_path}/x"}
+    assert rehost.works_in(_req(SYSTEM, TASK, call, out), [tmp_path]) == ""
+    up = {"role": "user", "content": f"Working directory: {tmp_path}/x/../../y"}
+    assert rehost.works_in(_req(SYSTEM, up), [tmp_path]) == ""
+
+
+# Two agents an orchestrator runs at once on one grant, alike but for their folder: each has a
+# session of its own, told its own folder; an agent that says none is told the grant's.
+def test_each_agent_of_an_orchestrator_is_told_its_own_folder(monkeypatch, tmp_path):
+    from harness.subscription import broker
+
+    given: list[dict] = []
+
+    def opener(**kw):
+        given.append(kw)
+        return FakeSession([("text", "hi")] * 2, kw["tools_socket"]), {}
+
+    monkeypatch.setattr(broker, "session", opener)
+    s = proxy.ProxyState({}, generations={})
+    token, gid = s.mint(role="entry:orch", entry_id="orch", ttl=60, rehost="copilot_sub")
+    assert s.set_workdir(gid, "", (str(tmp_path),))
+    where = [{"role": "user", "content": f"<cwd>{tmp_path}/{n}</cwd>"} for n in (1, 2)]
+    convs = []
+    for at in (*where, *where):
+        req = _req(SYSTEM, at, TASK)
+        convs.append(s.conversation(s.grant_for(token), req))
+        if len(convs) <= 2:
+            convs[-1].answer(req)
+    assert convs[0] is convs[2] and convs[1] is convs[3] and convs[0] is not convs[1]
+    assert [kw["workspace"] for kw in given] == [f"{tmp_path}/1", f"{tmp_path}/2"]
+    req = _req(SYSTEM, TASK)
+    s.conversation(s.grant_for(token), req).answer(req)
+    assert given[-1]["workspace"] is None
+    s.revoke(grant_id=gid)
+    assert all(c._session is None for c in convs)
+
+
 def test_a_rehost_flag_outside_an_entry_is_ignored():
     s = proxy.ProxyState({}, generations={})
     token, _ = s.mint(role="builder", adapter="claude-code", rehost="claude_sub")

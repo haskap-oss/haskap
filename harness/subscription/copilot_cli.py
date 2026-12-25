@@ -296,20 +296,41 @@ def windows_way():
                         port=PROXY_PORT, python=system_python())
 
 
+# Returns: ``workspace`` (the folder the session's tools work in) as the folder the CLI runs in, or
+#   None where it cannot be one (``shown_folder.place``). The CLI tells the model its working
+#   directory in every request, beside any custom agent's instructions; run in its own ``work``
+#   folder it named that one, and a model made its work there. So it runs in an empty folder at the
+#   workspace's path inside its sandbox: nothing of the workspace is there.
+def placeholder_dir(workspace) -> Path | None:
+    from harness.subscription import shown_folder
+
+    try:
+        found = installed() or {}
+    except Unavailable:
+        found = {}
+    return shown_folder.place(workspace, [copilot_home(),
+                                          *([found["home"]] if found.get("home") else [])])
+
+
 # Returns: ``argv`` in a bubblewrap sandbox of its own: an empty home, the host's system places
 #   read-only, ``ro`` read-only, Haskap's folder for the CLI and ``sockets`` read-write, run in
-#   ``workdir``. It shares the network (it signs in and calls GitHub) and dies with its parent;
-#   on Windows its one way out is the gate to GitHub's HOSTS (``windows_way``), and the folders
-#   above its places are listed (JailSpec.ways_down): its module loader looks at each of them.
+#   ``workdir``, or in an empty folder at ``workspace``'s path (``placeholder_dir``). It shares
+#   the network (it signs in and calls GitHub) and dies with its parent; on Windows its one way
+#   out is the gate to GitHub's HOSTS (``windows_way``), and the folders above its places are
+#   listed (JailSpec.ways_down): its module loader looks at each of them.
 # Errors: Unavailable without bwrap; through ``confine_check.jailed``.
 def jail_argv(argv: list[str], *, ro: list[Path], workdir: Path | None = None,
-              sockets: list[Path] = ()) -> list[str]:
+              sockets: list[Path] = (), workspace=None) -> list[str]:
     from harness.runtime import jail
 
     root = copilot_home()
-    mounts = [*(jail.ro(p) for p in ro), jail.rw(root), jail.setenv("HOME", root / "home"),
+    shown = placeholder_dir(workspace) if workspace else None
+    # (First, so what the CLI needs is still there when it lies in that folder.)
+    mounts = [*([jail.tmpfs(shown)] if shown is not None else []),
+              *(jail.ro(p) for p in ro), jail.rw(root), jail.setenv("HOME", root / "home"),
               *(jail.rw(s) for s in sockets)]
-    return jail.argv(jail.JailSpec(chdir=Path(workdir or work_dir()), mounts=tuple(mounts),
+    return jail.argv(jail.JailSpec(chdir=Path(shown or workdir or work_dir()),
+                                   mounts=tuple(mounts),
                                    forward=windows_way(), ways_down=True),
                      argv, missing=Unavailable("bubblewrap (bwrap) is not installed, so the "
                                                "GitHub Copilot CLI cannot be kept in a sandbox "
@@ -319,9 +340,9 @@ def jail_argv(argv: list[str], *, ro: list[Path], workdir: Path | None = None,
 # Returns: The sandboxed command for the CLI with ``args`` (``cli_argv`` in ``jail_argv``).
 # Errors: Unavailable.
 def command(*args: str, workdir: Path | None = None, sockets: list[Path] = (),
-            ro: list[Path] = ()) -> list[str]:
+            ro: list[Path] = (), workspace=None) -> list[str]:
     argv, need = cli_argv(*args)
-    return jail_argv(argv, ro=[*need, *ro], workdir=workdir, sockets=sockets)
+    return jail_argv(argv, ro=[*need, *ro], workdir=workdir, sockets=sockets, workspace=workspace)
 
 
 # ------------------------------------------------------------------ the SDK server

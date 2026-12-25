@@ -536,8 +536,7 @@ class ClaudeRuntime:
         # The one search tool it may use beside Haskap's ("" for none).
         self.boundary["search_tool"] = self.search_tool
         # The directory the model is told it works in (an empty one at that path).
-        shown = (cc.placeholder_dir(self.workspace, self.profile)
-                 if self.workspace and not native_claude.enabled() else None)
+        shown = self._shown()
         self.boundary["working_dir"] = str(shown or cc.work_dir(self.profile))
         self.boundary["working_dir_empty"] = True
         # The configured output bound as given to Claude Code (None: not set).
@@ -659,6 +658,15 @@ class ClaudeRuntime:
                 run_control.signal_popen_group(p, run_control.KILL)
             p.wait(timeout=5)
 
+    # Returns: The workspace's path when the session runs in an empty directory there (the
+    #   working directory Claude Code tells the model), or None.
+    def _shown(self) -> Path | None:
+        from harness.subscription import native_claude
+
+        if not self.workspace or self.mac_glm or native_claude.enabled():
+            return None
+        return cc.placeholder_dir(self.workspace, self.profile)
+
     # ---- sessions
 
     # A new session (a fresh id, sent as ``--session-id`` on its first turn). Nothing is
@@ -750,7 +758,12 @@ class ClaudeRuntime:
         # ``cost-state``): Claude Code's ``modelUsage`` and cost are the whole
         # session's on a resumed one, so this turn's are the difference.
         prior = last_cost_state(thread_id, self.profile)
-        argv = flags(model=model, instructions=self.instructions, mcp=self._mcp(),
+        # Where the empty directory cannot be shown at the workspace's path, Claude Code
+        # names its own private one: the instructions say which is the work's.
+        from harness.subscription import shown_folder
+
+        said = "" if self._shown() else shown_folder.note(self.workspace)
+        argv = flags(model=model, instructions=self.instructions + said, mcp=self._mcp(),
                      session=thread_id,
                      resume=self.resumable or session_file(thread_id, self.profile) is not None,
                      output_schema=output_schema, max_requests=max_requests, debug_file=debug,

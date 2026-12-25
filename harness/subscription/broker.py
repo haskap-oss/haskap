@@ -122,10 +122,10 @@ class Session:
         self.search_strict = bool(search_strict) and self.search
         self.tools_socket, self.roots = tools_socket, [Path(r) for r in roots or []]
         # Where the role's tools work (the repository or its worktree): Claude
-        # Code runs its session in an empty directory at that path, so the
-        # working directory it tells the model is the repository's
-        # (``claude_code.placeholder_dir``). A name only: nothing of it is
-        # given to the runtime.
+        # Code and the GitHub Copilot CLI run their session in an empty
+        # directory at that path, so the working directory they tell the model
+        # is the repository's (``shown_folder``; the other runtimes tell it
+        # none). A name only: nothing of it is given to the runtime.
         self.workspace = Path(workspace) if workspace else None
         if provider == KIMI:
             from harness.paths import kimi_code_home
@@ -388,7 +388,7 @@ class Session:
         self._adopt(copilot_runtime.CopilotRuntime(
             instructions=self.instructions, tools_socket=self.tools_socket, on_item=self._item,
             search=self.search, search_cap=self.search_cap, search_budget=self.search_budget,
-            context=self.context))
+            context=self.context, workspace=self.workspace))
         try:
             self.server.start()
         except codex_runtime.RuntimeUnavailable as exc:

@@ -473,4 +473,28 @@ def test_each_agent_has_its_own_jail_grant_and_way_out(tmp_path, monkeypatch):
                if e.get("control") == "agent_jail_started"]
     assert sorted(started) == [("claude-code", "claude_sub"), ("codex", "chatgpt_sub")]
     assert all(g.revoked for g in grants.values())
+    # A plan's own client that answers an agent's requests is told the folder that agent works in.
+    assert [g.workdir for g in grants.values()] == [str(work)] * 2
+    assert all(str(work) in g.workplaces for g in grants.values())
     assert not (run_dir / "scratch" / "bin" / "claude").read_text(encoding="utf-8").count("hx-")
+
+
+# Which folder each grant of a run is noted as working in: the launch's own for an entry and its
+# tools; for an agent in a jail of its own the one folder it starts in, or none when it has several
+# (or none is fixed), where its requests say which of its places it is in.
+def test_each_grant_is_noted_with_the_folder_its_client_works_in(tmp_path):
+    chdir, one, two, tree = (tmp_path / n for n in ("scratch", "one", "two", "tree"))
+
+    def plan(*jails):
+        return SimpleNamespace(chdir=chdir, rw=(chdir, tree), agent_jails=jails)
+
+    def jail(connection, *starts):
+        return dataclasses.replace(_spec("codex", starts), connection=connection, rw=(one,))
+
+    got = dict(entry_run._workdirs(plan(), {"copilot_sub": "g1", "": ""}, ("tools", "g1", "")))
+    assert got == {"g1": (chdir, (chdir, tree)), "tools": (chdir, (chdir, tree))}
+    got = dict(entry_run._workdirs(plan(jail("copilot_sub", one), jail("glm_sub", one, two),
+                                        jail("kimi_sub")),
+                                   {"copilot_sub": "g1", "glm_sub": "g2", "kimi_sub": "g3"}))
+    assert got == {"g1": (str(one), (chdir, tree, one)), "g2": ("", (chdir, tree, one, two)),
+                   "g3": ("", (chdir, tree, one))}

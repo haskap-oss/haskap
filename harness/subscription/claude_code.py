@@ -179,12 +179,6 @@ def work_dir(profile: Profile = CLAUDE) -> Path:
     return home(profile) / "work"
 
 
-# Where the sandbox has the host's own files (read-only) or the kernel's: a
-# directory there cannot be replaced by an empty one (``placeholder_dir``).
-_SYSTEM_DIRS = ("/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64", "/lib32", "/proc", "/dev",
-                "/sys", "/run")
-
-
 # ``workspace`` (the repository or worktree the role's tools work in) as the
 # directory a session runs in, or None where it cannot be one. Claude Code tells the
 # model its working directory in every request; run in its own ``work`` directory it
@@ -194,23 +188,14 @@ _SYSTEM_DIRS = ("/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64", "/lib32", "/p
 # sandbox, so no ``CLAUDE.md``, rules or settings there are read (Claude Code reads
 # those from its working directory and above, code.claude.com/docs/en/memory).
 # Returns: None for a path that is not absolute, has a control character, is the
-#   root, or lies in a host system directory, the profile's home or the installation.
+#   root, or lies in a host system directory, the profile's home or the installation, and
+#   on a Mac or Windows (``shown_folder.place``): the instructions name it there.
 def placeholder_dir(workspace, profile: Profile = CLAUDE) -> Path | None:
-    raw = str(workspace or "")
-    if not raw or not os.path.isabs(raw) or any(ord(c) < 32 or ord(c) == 127 for c in raw):
-        return None
-    p = Path(os.path.normpath(raw))
-    if p == Path("/"):
-        return None
+    from harness.subscription import shown_folder
+
     found = installed() or {}
-    inside = [Path(d) for d in _SYSTEM_DIRS] + [home(profile)]
-    if found.get("home"):
-        inside.append(Path(found["home"]))
-    for d in inside:
-        d = Path(os.path.normpath(str(d)))
-        if p == d or d in p.parents:
-            return None
-    return p
+    return shown_folder.place(workspace, [home(profile),
+                                          *([found["home"]] if found.get("home") else [])])
 
 
 # The profile's directory for a turn's input files.

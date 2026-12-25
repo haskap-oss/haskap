@@ -4,7 +4,7 @@
 #   model takes the next scripted reply (a call of a tool, a text, or an HTTP error); the CLI's own
 #   short requests on Flash-Lite (a conversation's title) get a short text. Every request is kept,
 #   with the tools it offered the model and its system prompt.
-# Used by: tests/subscriptions/test_antigravity_runtime.py.
+# Used by: tests/subscriptions/test_antigravity_runtime.py, tests/subscriptions/test_told_folder.py.
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ _STATUS = {400: "INVALID_ARGUMENT", 401: "UNAUTHENTICATED", 403: "PERMISSION_DEN
 
 
 # The stand-in: ``url`` to give the CLI, ``replies`` the scripted replies still to give, ``requests``
-#   every request kept ({model, tools, system, main}).
+#   every request kept ({model, tools, system, main, body}).
 class GeminiStandin:
     def __init__(self, replies: list[dict] | None = None):
         self.replies = list(replies or [])
@@ -73,7 +73,7 @@ class GeminiStandin:
                          (body.get("systemInstruction") or {}).get("parts") or [])
         with self.mu:
             self.requests.append({"model": model, "tools": tools, "system": system,
-                                  "main": main})
+                                  "main": main, "body": body})
             reply = (self.replies.pop(0) if self.replies else text("Done.")) if main \
                 else text("A title")
         if "error" in reply:
