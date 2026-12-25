@@ -72,7 +72,7 @@ from langgraph.graph import END as GRAPH_END
 from langgraph.graph import START, StateGraph
 from langgraph.types import Command, interrupt
 
-from harness.host import sites
+from harness.host import sites, step_starts
 from harness.host import workflow as hw
 from harness.host.checkpoint import FileSaver
 from harness.record import events
@@ -169,6 +169,9 @@ class HostRun:
     # Whether the steps of this run are to stop where they are (a member of a team its agent
     # stopped: harness.host.lead).
     stopped: Callable[[], bool] = lambda: False
+    # The routes and teams its steps are in, outermost first: {"node", "visit", "id" (the route's, or
+    # the start's of a member of a team), "member"} (harness.host.step_starts).
+    within: tuple = ()
 
     @property
     def host_dir(self) -> Path:
@@ -1472,6 +1475,8 @@ def _node_fn(run: HostRun, journal, node):
                               f"before {node.id}"}
             return {"route": GRAPH_END, "halt": halt}
         visit = int(visits.get(node.id, 0)) + 1
+        # (Where it all stands, so the person can go back to here: harness.host.go_back.)
+        step_starts.keep(run, node, visit, state)
         halted = _checkpoint(run, node, visit)
         if halted is not None:
             return {"route": GRAPH_END, "halt": {**halted, "at": node.id}}

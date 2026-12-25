@@ -30,7 +30,8 @@
 # Files, in <run>/host/teams/<node>-<visit>/:
 #   state.json                  {"starts": [a start: {"name" (<member>-<n>), "member", "task", "base",
 #                               "status" (working, completed, failed, stopped), "detail", "said",
-#                               "files", "theirs", "merged", "conflicts"}], "pending"}
+#                               "files", "theirs", "merged", "conflicts", "after" (what was brought in
+#                               when it started: harness.host.go_back)}], "pending"}
 #   <name>/<member>/            a start's working copy (workspace) and checkpoint (checkpoint.json)
 #   run.git, <name>.git         Haskap's snapshots (harness.host.route_copies)
 
@@ -44,7 +45,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from harness.host import route_copies, routes
+from harness.host import route_copies, routes, step_starts
 from harness.host import workflow as hw
 from harness.record import events
 from harness.runtime import file_lock
@@ -194,7 +195,7 @@ end your turn are stopped. """ + f"You may start members {hw.MAX_STARTS} times i
             n = 1 + sum(s["member"] == member.id for s in self.starts)
             s = {"name": f"{member.id}-{n}", "member": member.id, "task": task[:MAX_TASK],
                  "status": "working", "detail": "", "said": {}, "files": [], "merged": False,
-                 "conflicts": []}
+                 "conflicts": [], "after": [x["name"] for x in self.starts if x["merged"]]}
             # (Taken now, so a second call finds it working while its copy is made.)
             self.starts.append(s)
         try:
@@ -434,13 +435,14 @@ end your turn are stopped. """ + f"You may start members {hw.MAX_STARTS} times i
                  "taken": {k: n for k, n in self.before["taken"].items()
                            if k.split("#", 1)[0] not in mine}, "steps": 0, "trail": []}
         return routes.RouteRun(run, self.node, self.visit, member, self.folder / s["name"], start,
-                               self.run.workflow.max_steps)
+                               self.run.workflow.max_steps, start_id=s["name"])
 
     def _ended(self, s: dict, status: str, detail: str) -> None:
         with self._cv:
             s.update(status=status, detail=detail[:2000])
             self.held.save()
             self._cv.notify_all()
+        step_starts.keep_end(replace(self.run, workspace=None), self.node.id, self.visit, s["name"])
         self._said(self._member(s["member"]), status, detail=detail[:2000], files=s["files"][:200])
 
     # ------------------------------------------------------------ what is told of them

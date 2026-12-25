@@ -10,6 +10,8 @@
 #       [--test-command CMD] [--fail-to-pass ID]... [--protected PATH]... [--reviewer R/M]...
 #   harness host resume <run id> [--decision approve|revise|reject --note TEXT] [--max-usd N]
 #       [--machine NAME|local]
+#   harness host back <run id> --step ID [--visit N] [--note TEXT] [--model ROUTE/MODEL]
+#       [--run-id ID]
 #   harness host estimate <workflow> --model ROUTE/MODEL [--basis runs|tests]
 #   harness host explain <run id> [--level short|detailed|beginner]
 #   harness host pause <run id>          harness host status <run id>
@@ -150,6 +152,17 @@ def add_parser(sub) -> None:
     s.add_argument("--max-usd", type=float, default=None,
                    help="the run's new allowance in USD (to resume a run paused at it)")
     s.add_argument("--runs-root", default="")
+    bk = a.add_parser("back", help="go back to a step of a run that is not working, and try "
+                                   "another way from there, in a new run")
+    bk.add_argument("run_id")
+    bk.add_argument("--step", required=True, help="the step, by its id")
+    bk.add_argument("--visit", type=int, default=0,
+                    help="which time, for a step that ran more than once; default the last")
+    bk.add_argument("--note", default="", help="what it is to do another way")
+    bk.add_argument("--model", default="", metavar="ROUTE/MODEL",
+                    help="another model for that step")
+    bk.add_argument("--run-id", dest="new_id", default="", help="the new run's id")
+    bk.add_argument("--runs-root", default="")
     li = a.add_parser("list", help="list the host runs and their states")
     li.add_argument("--runs-root", default="")
     a.add_parser("machines", help="list the machines and whether entries can run there")
@@ -916,6 +929,30 @@ def _resume(args) -> int:
     return 0 if status.get("outcome", "completed") == "completed" else 1
 
 
+# `harness host back`: goes back to a step of a run and does the run again from there, as a run of
+#   its own (harness.host.go_back).
+# Returns: 2 when it cannot be gone back to (why, on stderr), else as _resume does.
+def _back(args) -> int:
+    from harness.host import go_back
+
+    root = runs_root(args.runs_root)
+    if not (root / args.run_id / "host" / RUN_FILE).is_file():
+        print(f"no host run {args.run_id} in {root}", file=sys.stderr)
+        return 2
+    new = args.new_id or time.strftime("host-%Y%m%d-%H%M%S-") + secrets.token_hex(3)
+    try:
+        _dir, _settings, left = go_back.prepare(root / args.run_id, new, args.step, args.visit,
+                                                note=args.note.strip(), model=args.model)
+    except go_back.GoBackError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    print(f"{new}: {args.run_id} from step {args.step} again", file=sys.stderr)
+    for folder in left:
+        print(f"note: {folder} starts empty: what it held then is not kept", file=sys.stderr)
+    return _resume(argparse.Namespace(run_id=new, runs_root=args.runs_root, decision=None, note="",
+                                      machine=None, max_usd=None))
+
+
 # `harness host publish`: one publishing step of a host run's approved change, asked for by
 # the person (harness.host.publish), on the connected GitHub account; "status" prints what can
 # be done, with the pull request as GitHub reports it.
@@ -980,6 +1017,8 @@ def cmd_host(args: argparse.Namespace) -> int:
         return _run(args)
     if act == "resume":
         return _resume(args)
+    if act == "back":
+        return _back(args)
     if act == "list":
         from harness.host import runs
 

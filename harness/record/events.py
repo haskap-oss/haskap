@@ -642,6 +642,26 @@ class HostEnded(AuditEvent):
     steps: int
 
 
+class HostWentBack(AuditEvent):
+    """This run was made by going back to a step of another one (harness.host.go_back): run
+    ``from_run`` as it was when step ``node``'s ``visit`` began, told ``note`` and on ``model``
+    when the person gave them. Every record before this one was carried over from that run, and
+    its spending with it (``spent_usd``): counted there already. ``kept`` names each step taken
+    as it was ("<step>-<visit>"), ``again`` the steps done again, ``left_out`` the folders of
+    its working copy that could not be put back and start empty."""
+
+    EVENT = "host_went_back"
+    from_run: str
+    node: str
+    visit: int
+    note: str = ""
+    model: str = ""
+    kept: list[str] = Field(default_factory=list)
+    again: list[str] = Field(default_factory=list)
+    left_out: list[str] = Field(default_factory=list)
+    spent_usd: float = 0.0
+
+
 class HostApplied(AuditEvent):
     """An approved code change of a host workflow put into the person's repository as a
     branch (``branch`` at ``commit``, whose tree is ``tree``; the working tree and the
@@ -722,7 +742,7 @@ class HostStepMoved(AuditEvent):
     words: str = ""
 
 
-EVENTS.update({cls.EVENT: cls for cls in (HostStarted, HostStep, HostPaused, HostEnded, HostApplied, HostExtracted, HostSkillsOffered, HostResultCheck, HostExplained, HostModifiers, HostStepMoved, HostRoute)})
+EVENTS.update({cls.EVENT: cls for cls in (HostStarted, HostStep, HostPaused, HostEnded, HostWentBack, HostApplied, HostExtracted, HostSkillsOffered, HostResultCheck, HostExplained, HostModifiers, HostStepMoved, HostRoute)})
 
 
 class HostPublished(AuditEvent):

@@ -56,7 +56,7 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph import END as GRAPH_END
 from langgraph.types import Command, interrupt
 
-from harness.host import live_driving, route_copies
+from harness.host import live_driving, route_copies, step_starts
 from harness.host import workflow as hw
 from harness.record import events
 from harness.runtime import file_lock
@@ -97,12 +97,13 @@ PATCH_CHARS = 60_000
 
 # One route of routes node ``node`` on its ``visit``, driven on its own copy and checkpoint.
 #   ``change()`` gives what it changed so far, as a patch; ``stopping``, shared with the routes
-#   beside it, is set when the run is to stop for its plan to be changed.
+#   beside it, is set when the run is to stop for its plan to be changed; ``start_id``: which start of
+#   a member of a team it is (harness.host.lead).
 class RouteRun:
 
     def __init__(self, run, node, visit: int, route: hw.Route, folder: Path, start: dict,
-                 max_steps: int, *, change=lambda: "", stopping: threading.Event | None = None
-                 ) -> None:
+                 max_steps: int, *, change=lambda: "", stopping: threading.Event | None = None,
+                 start_id: str = "") -> None:
         self.route, self.workspace = route, folder / route.id / "workspace"
         self.start, self.change = start, change
         self.stopping = stopping or threading.Event()
@@ -119,7 +120,10 @@ class RouteRun:
                            machine=_machine(run, route), record=record,
                            waits=lambda machine: said(run, node, visit, route, "waiting",
                                                        machine=machine),
-                           thread_id=f"{node.id}-{visit}-{route.id}")
+                           thread_id=f"{node.id}-{visit}-{route.id}",
+                           within=(*run.within, {"node": node.id, "visit": visit,
+                                                 "id": start_id or route.id,
+                                                 "member": route.id if start_id else ""}))
         self._build()
 
     # Compiles the route's steps as its workflow has them, over its checkpoint.
@@ -416,6 +420,7 @@ def _drive_all(run, node, visit: int, routes: dict[str, RouteRun], answers: dict
             with lock:
                 stands[rid] = got
             if got.status == "ended" and (before is None or before.status != "ended"):
+                step_starts.keep_end(r.run, node.id, visit, rid)
                 said(run, node, visit, r.route, "completed" if got.done else "failed",
                       detail=str((got.halt or {}).get("detail") or ""))
         except BaseException as exc:  # noqa: BLE001 - raised below, once the others stopped

@@ -81,7 +81,7 @@ def runs_by_node(audit: list[dict]) -> dict[str, list[dict]]:
 
 # ------------------------------------------------------------------ what past runs took
 
-# Returns: The completed entry runs of past run ``folder``: [{"entry", "entry_point", "model",
+# Returns: The entry runs past run ``folder`` completed itself (estimate.carried): [{"entry", "entry_point", "model",
 #   "seconds", "guess" (what its step was expected to take, in seconds; None without an estimate, and
 #   for a step's second time)}], cached by its audit's size and time.
 def _times_of(folder: Path) -> list[dict]:
@@ -101,7 +101,8 @@ def _times_of(folder: Path) -> list[dict]:
     guesses = {str(n.get("id")): n.get("minutes") for n in
                (wf.get("nodes") if isinstance(wf, dict) else None) or [] if isinstance(n, dict)}
     out = []
-    for node, runs in runs_by_node(estimate._jsonl(path)).items():
+    for node, runs in runs_by_node(estimate._jsonl(
+            path, estimate.carried(folder).get("audit.jsonl", 0))).items():
         for k, r in enumerate(runs):
             a, b = epoch(r["start"]), epoch(r["end"])
             if r["status"] == "completed" and a is not None and b is not None and b >= a:

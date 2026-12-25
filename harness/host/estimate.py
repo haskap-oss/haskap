@@ -31,10 +31,12 @@ _CACHE: dict[str, tuple[tuple, dict]] = {}
 REVIEW_FROM_TESTS = (1, 2)
 
 
-def _jsonl(path: Path) -> list[dict]:
+# Returns: The lines of record ``path`` as data, from byte ``start`` on.
+def _jsonl(path: Path, start: int = 0) -> list[dict]:
     out = []
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, "rb") as fh:
+            fh.seek(start)
             for line in fh:
                 try:
                     r = json.loads(line)
@@ -47,6 +49,16 @@ def _jsonl(path: Path) -> list[dict]:
     return out
 
 
+# Returns: {record: how much of it, in bytes, run folder ``folder`` took over from the run it went back in
+#   (harness.host.go_back)}: work of that run, which counts it itself; {} for any other run.
+def carried(folder: Path) -> dict[str, int]:
+    try:
+        doc = json.loads((Path(folder) / "host" / "run.json").read_text(encoding="utf-8"))
+        return {str(k): int(v) for k, v in doc["went_back"]["records"].items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 # Returns: Whether a proxy row is a request Haskap sent: answered, or failed upstream (one
 #   the proxy refused before sending is not).
 def _sent(status) -> bool:
@@ -57,22 +69,24 @@ def _sent(status) -> bool:
 # Returns: What run folder ``folder`` used: {"steps": [{"node", "entry", "entry_point",
 #   "model", "requests", "usd" (None when no request had a price), "review": bool (a code
 #   change's reviewing turn)}], "reviews": [{"node", "requests"}], "explanations" (requests of
-#   Explain this), "requests", "usd"}. Cached
-#   by its records' sizes and times.
-def usage_of(folder: Path) -> dict:
+#   Explain this), "requests", "usd"}. ``own``: only what it did itself, not what it took over from the
+#   run it went back in (carried). Cached by its records' sizes and times.
+def usage_of(folder: Path, own: bool = False) -> dict:
     folder = Path(folder)
-    key = []
+    before = carried(folder) if own else {}
+    key = [own and bool(before)]
     for name in ("audit.jsonl", "proxy.jsonl"):
         try:
             st = (folder / name).stat()
             key.append((st.st_size, st.st_mtime_ns))
         except OSError:
             key.append(None)
-    hit = _CACHE.get(str(folder))
+    name = f"{folder}{' (own)' if key[0] else ''}"
+    hit = _CACHE.get(name)
     if hit is not None and hit[0] == tuple(key):
         return hit[1]
-    audit = _jsonl(folder / "audit.jsonl")
-    rows = [r for r in _jsonl(folder / "proxy.jsonl") if _sent(r.get("status"))]
+    audit = _jsonl(folder / "audit.jsonl", before.get("audit.jsonl", 0))
+    rows = [r for r in _jsonl(folder / "proxy.jsonl", before.get("proxy.jsonl", 0)) if _sent(r.get("status"))]
     by_grant = {str(r.get("grant_id") or ""): str(r.get("call_id") or "") for r in rows}
     by_call: dict[str, list[dict]] = {}
     for r in rows:
@@ -105,7 +119,7 @@ def usage_of(folder: Path) -> dict:
     explained = sum(len(m) for c, m in by_call.items() if c.startswith("explain-"))
     out = {"steps": steps, "reviews": [{"node": n, "requests": k} for n, k in reviews.items()],
            "explanations": explained, "requests": len(rows), "usd": _usd(rows)}
-    _CACHE[str(folder)] = (tuple(key), out)
+    _CACHE[name] = (tuple(key), out)
     return out
 
 
@@ -249,7 +263,7 @@ def code_review(runs: list[dict], basis: str = "runs") -> dict:
 #   "basis"}.
 def workflow(data: dict, model: str, *, roots=(), basis: str = "runs", skip: str = "",
              second_model: str = "") -> dict:
-    runs = [usage_of(d) for d in past_runs(roots, skip)] if basis == "runs" else []
+    runs = [usage_of(d, own=True) for d in past_runs(roots, skip)] if basis == "runs" else []
     nodes = [n for n in (data or {}).get("nodes") or () if isinstance(n, dict)]
     steps, checks = [], []
     code_nodes, check_nodes = set(), set()
