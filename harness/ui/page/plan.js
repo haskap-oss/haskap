@@ -832,7 +832,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       if (wait) li.append(hostPlanCrewWait(v, wait, () => hostPlanRefill(v, node, {say, scope, picture})));
       // Your step, on your copy of a crew's plan, whose entry is not installed here: its
       // install offered now (never a reason anything waits: the step waits for it when it comes).
-      if (!earlier && ((f.crew_mine || []).includes(st.n) || (st.owner.you && !st.installed)) && !installsShown.has(st.entry)) {
+      if (!earlier && !st.elsewhere && ((f.crew_mine || []).includes(st.n) || (st.owner.you && !st.installed)) && !installsShown.has(st.entry)) {
         installsShown.add(st.entry);
         li.append(hostPlanInstall(st, () => {}, () => hostPlanRefill(v, node, {say, scope, picture})));
       }

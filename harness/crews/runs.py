@@ -47,7 +47,7 @@ import threading
 import time
 from pathlib import Path
 
-from harness.crews import copies, store, transport, wire
+from harness.crews import capabilities, copies, store, transport, wire
 from harness.crews import crew as crew_mod
 from harness.crews import rules as crew_rules
 from harness.runtime import file_lock
@@ -297,7 +297,7 @@ class Runs:
             return
         msg = {"t": "step.offer", "crew": doc["id"], "step": req["step"],
                "node": str(req.get("node") or ""), "label": str(req.get("label") or "")[:300],
-               "entry": str(req.get("entry") or ""),
+               "entry": capabilities.said_as(req.get("entry")),
                "entry_point": str(req.get("entry_point") or ""),
                "agent": str(req.get("agent") or ""), "type": str(req.get("type") or "entry"),
                "task": str(req.get("task") or "")[:60_000],
@@ -577,7 +577,7 @@ class Runs:
     def can_here(self, req: dict) -> bool:
         from harness.crews import planning
 
-        return str(req.get("entry") or "") in planning._here(self.node)
+        return capabilities.said_as(req.get("entry")) in planning._here(self.node)
 
     def _run_here(self, doc: dict, folder: Path, req: dict, sent: dict | None, why: str) -> None:
         from harness.host import crew_step
@@ -602,7 +602,7 @@ class Runs:
             if not self.can_here(req):
                 raise store.CrewsError("{entry} isn't installed on this Haskap: install it from "
                                        "the Catalog first, or give the step to someone whose "
-                                       "Haskap has it.", entry=str(req.get("entry") or ""))
+                                       "Haskap has it.", entry=_entry_name(str(req.get("entry") or "")))
             self._run_here(doc, folder, req, sent, "the host chose to run it here")
         self._line(doc, saying("The step “{step}” runs on {name}'s Haskap instead.",
                                step=_step(req), name=self.node.me["name"]))
@@ -647,14 +647,14 @@ class Runs:
                 since = float(wait.get("since") or 0)
                 out.append({
                     "step": req["step"], "label": str(req.get("label") or ""),
-                    "entry": str(req.get("entry") or ""),
+                    "entry": _entry_name(str(req.get("entry") or "")),
                     "owner": {"id": owner, "name": self.node._name_in(doc, owner)},
                     "state": str(status.get("state") or ("offered" if sent else "not_sent")),
                     "words": str(status.get("words") or "")[:300],
                     "since": since, "until": since + wait_s if since else 0,
                     "here": self.can_here(req),
                     "others": [{"id": m["id"], "name": m["name"],
-                                "can": req.get("entry") in set(
+                                "can": capabilities.said_as(req.get("entry")) in set(
                                     (self.node.peers.get(m["id"]) or {}).get("can") or [])}
                                for m in doc.get("members") or []
                                if m["id"] not in (owner, doc["host"])]})
@@ -665,12 +665,13 @@ class Runs:
     #   or "".
     def mover(self, doc: dict, req: dict, exclude: set) -> str:
         pause = doc.get("pause") or {}
+        said = capabilities.said_as(req.get("entry"))
         for m in doc.get("members") or []:
             pid = m["id"]
             if pid in exclude or pid == doc.get("host") or pid in (pause.get("people") or []):
                 continue
             info = self.node.peers.get(pid) or {}
-            if req.get("entry") in set(info.get("can") or []) and pid not in self.node.unreachable:
+            if said in set(info.get("can") or []) and pid not in self.node.unreachable:
                 return pid
         return ""
 
@@ -935,8 +936,8 @@ class Runs:
                "shared": msg.get("shared") is True, "at": self.node.clock(),
                "state": "asked", "run_id": "", "why": "", "said": []}
         if off["entry"].startswith("custom-"):
-            # (An entry of the same id here is another one: what theirs is, this Haskap cannot say.)
-            raise store.CrewRefused("A custom entry runs only on the Haskap that has it.")
+            # (An entry of the same id here may be another one: it is named by its version.)
+            raise wire.BadMessage("a custom entry is offered by its version")
         with self.mu:
             have = self._read_offer(step)
             if have is not None and have.get("state") not in ("cancelled",):
@@ -994,9 +995,12 @@ class Runs:
             off.update(state="needs_install", why="")
             self._save_offer(off)
         name = _entry_name(off["entry"])
+        lacks = _lacks(off["entry"])
         self._tell(off, "status", state="needs_install",
-                   words=saying("{entry} isn't installed on their Haskap yet", entry=name))
-        if doc.get("auto_install"):
+                   words=saying("their Haskap does not have this custom entry yet: share it with "
+                                "the crew") if lacks
+                   else saying("{entry} isn't installed on their Haskap yet", entry=name))
+        if doc.get("auto_install") and not lacks:
             with contextlib.suppress(store.CrewsError):
                 self.install(off["step"], start=False)
 
@@ -1032,6 +1036,10 @@ class Runs:
         from harness.ui.entries_routes import install_block
         from harness.ui.words import in_english
 
+        if _lacks(eid):
+            return 404, {"error": "It is a custom entry this Haskap does not have. Ask for it to "
+                                  "be shared with the crew, then add it."}
+        eid = capabilities.here(eid)
         try:
             e = registry.get(eid)
         except ValueError:
@@ -1052,7 +1060,7 @@ class Runs:
 
         if self._installed_now(eid):
             return "installed", ""
-        job = install_queue.view(eid) or {}
+        job = install_queue.view(capabilities.here(eid) or eid) or {}
         if job.get("state") == "failed":
             # (Its English: the host's Haskap reads it, and a crew line says it.)
             return "failed", str(job.get("error_en") or job.get("error")
@@ -1062,8 +1070,6 @@ class Runs:
         return "installing", ""
 
     def _installed_now(self, eid: str) -> bool:
-        from harness.crews import capabilities
-
         capabilities.forget()
         return self._installed(eid) and (self.node.capabilities() or {}).get("can") is not None
 
@@ -1175,16 +1181,20 @@ class Runs:
         state = self.node.state
         if state is None:
             raise store.CrewsError("Haskap's runs are not ready on this computer.")
-        status, form = host_runs.start_form(state, off["entry"])
+        eid = capabilities.here(off["entry"])
+        if not eid:
+            raise NeedsInstall("{entry} isn't installed on this Haskap yet",
+                               entry=_entry_name(off["entry"]))
+        status, form = host_runs.start_form(state, eid)
         if status != 200:
             raise store.CrewsError(form.get("error") or saying("Its entry cannot run here."))
         if not form.get("installed", True):
             raise NeedsInstall("{entry} isn't installed on this Haskap yet",
-                               entry=form.get("name") or off["entry"])
+                               entry=form.get("name") or eid)
         if form["blockers"]:
             # (Its saying: shown in this person's words here, in the host's words there.)
             raise Blocked((form.get("blocker_sayings") or form["blockers"])[0])
-        e, _err = host_runs._entry(off["entry"])
+        e, _err = host_runs._entry(eid)
         m = e.manifest
         p = next((x for x in m.entry_points if x.id == (off["entry_point"] or (
             m.entry_points[0].id if m.entry_points else ""))), None)
@@ -1193,7 +1203,7 @@ class Runs:
 
             try:
                 p = next((x for x in m.entry_points
-                          if x.id == hx.find(off["entry"], off["agent"]).entry_point), None)
+                          if x.id == hx.find(eid, off["agent"]).entry_point), None)
             except ValueError as exc:
                 raise store.CrewsError(store.saying_of(exc)) from None
         if p is None:
@@ -1555,6 +1565,8 @@ class Runs:
                 else o.get("why"),
                 "entry_name": _entry_name(str(o.get("entry") or "")),
                 "open": o.get("state") in OPEN,
+                # (A custom entry's version this Haskap does not have: it is shared, not installed.)
+                "lacks": _lacks(str(o.get("entry") or "")),
                 "confirm": _confirm_of(str(o.get("entry") or ""))})
         return out
 
@@ -1602,12 +1614,23 @@ class Blocked(store.CrewsError):
     pass
 
 
-# Returns: Catalog entry ``eid``'s name (its id when the catalog does not have it).
+# Returns: Whether ``eid`` is a custom entry's version this Haskap does not have (or cannot use
+#   now): it comes from someone who has it, not from the Catalog's install.
+def _lacks(eid: str) -> bool:
+    return capabilities.is_version(eid) and not capabilities.here(eid)
+
+
+# Returns: Catalog entry ``eid``'s name (its id when the catalog does not have it); "a custom
+#   entry" for a version this Haskap does not have.
 def _entry_name(eid: str) -> str:
+    if _lacks(eid):
+        from harness.ui.words import tr
+
+        return tr("a custom entry")
     try:
         from harness.entries import registry
 
-        e = registry.get(eid)
+        e = registry.get(capabilities.here(eid))
         return e.manifest.name if e is not None else eid
     except Exception:  # noqa: BLE001 - its id says it then
         return eid
@@ -1667,7 +1690,7 @@ def _confirm_of(eid: str) -> str:
     with contextlib.suppress(Exception):
         from harness.entries import registry
 
-        e = registry.get(eid)
+        e = registry.get(capabilities.here(eid))
         if e is not None:
             return " ".join(str(e.manifest.risk.confirm or "").split())
     return ""

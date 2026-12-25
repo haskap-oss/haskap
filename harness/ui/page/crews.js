@@ -669,7 +669,14 @@ function crewOfferRow(c, o, refresh){
   }
   if (o.state === 'needs_install') {
     // Its entry is not installed here: installing it is always your choice (or this crew's
-    // plans install what they need, when you let them in Crew settings).
+    // plans install what they need, when you let them in Crew settings). A custom entry your
+    // Haskap does not have is shared with it first, and looked at by you as any received one.
+    if (o.lacks) {
+      w.append(el('p', null, T('“{label}” runs a custom entry your Haskap does not have.', {label})),
+        el('p', 's', host.name ? T('Ask {host} to share it with the crew, then add it: the step goes on by itself.', {host: host.name})
+          : T('Ask for it to be shared with the crew, then add it: the step goes on by itself.')));
+      row.append(w, decline); return row;
+    }
     w.append(el('p', null, T('“{label}” needs {name} installed on your Haskap.', {label, name})),
       el('p', 's', T('Install it to run the step here, or decline and the crew’s rule decides who runs it.')));
     row.append(w, decline, button(T('Install and run'), 'crew-offer-install', 'primary small', () => act('install', {}, T('Installing {name}.', {name}))));

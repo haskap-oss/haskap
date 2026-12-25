@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 
+from harness.crews import capabilities
 from harness.crews import crew as crew_mod
 from harness.crews import rules as crew_rules
 
@@ -125,18 +126,19 @@ def install_waits(rec: dict, node, plan: list[dict]) -> list[dict]:
         if not owner or owner.get("id") == me or crew_mod.member(rec, owner.get("id")) is None:
             continue
         info = node.peers.get(owner["id"])
-        if info is None or s.get("entry") in set(info.get("can") or []):
+        said = capabilities.said_as(s.get("entry"))
+        if info is None or said in set(info.get("can") or []):
             continue
         others = [{"id": m["id"], "name": m["name"]} for m in rec["members"]
                   if m["id"] not in (owner["id"], me)
-                  and s.get("entry") in set((node.peers.get(m["id"]) or {}).get("can") or [])]
+                  and said in set((node.peers.get(m["id"]) or {}).get("can") or [])]
         from harness.crews import runs
 
         out.append({"n": s.get("n"), "entry": s.get("entry"),
                     "entry_name": runs._entry_name(str(s.get("entry") or "")),
                     "owner": {"id": owner["id"], "name": str(owner.get("name") or "")},
-                    "others": others, "here": s.get("entry") in here,
-                    "stuck": not others and s.get("entry") not in here,
+                    "others": others, "here": said in here,
+                    "stuck": not others and said not in here,
                     "wait": crew_rules.words_shown("wait_start", rules.get("wait_start", "1h")),
                     "after": crew_rules.says_shown("after_wait",
                                                    rules.get("after_wait", "here"))})
@@ -152,7 +154,7 @@ def mine_to_install(rec: dict, node, plan: list[dict]) -> list[int]:
         return []
     return [s.get("n") for s in plan or []
             if isinstance(s.get("owner"), dict) and s["owner"].get("id") == me
-            and s.get("entry") not in here]
+            and (s["owner"].get("entry") or s.get("entry")) not in here]
 
 
 # The host gives step ``n`` of version ``version`` of crew ``cid``'s plan to the person ``to``
@@ -172,11 +174,10 @@ def reown(node, cid: str, version: int, n: int, to: str) -> dict:
         m = crew_mod.member(rec, to)
         if m is None:
             raise store.CrewsError("Choose someone in the crew.")
-        if _entry_of(node, rec, n).startswith("custom-"):
-            raise store.CrewsError("A custom entry runs only on the Haskap that has it.")
-        owner = {"id": m["id"], "name": m["name"], "crew": rec["id"]}
+        owner = _owned(rec, m, _entry_of(node, rec, n))
         info = node.peers.get(m["id"])
-        if info is not None and _entry_of(node, rec, n) not in set(info.get("can") or []):
+        if info is not None and capabilities.said_as(_entry_of(node, rec, n)) not in set(
+                info.get("can") or []):
             owner["needs_install"] = True
     try:
         planner.reown_step(rec["conversation"], version, n, owner, root=node.conversations)
@@ -221,7 +222,8 @@ def note(doc: dict) -> str:
             lines.append(f"- {who}: their Haskap has not said what it can run yet; give them "
                          "a step only when the person asks, and say it is not confirmed.")
             continue
-        can = list(info.get("can") or [])
+        # (A custom entry by its id here; one this Haskap does not have is no one's to plan.)
+        can = [x for x in map(capabilities.here, info.get("can") or []) if x]
         shown = ", ".join(can[:NOTE_ENTRIES]) + (f" and {len(can) - NOTE_ENTRIES} more"
                                                  if len(can) > NOTE_ENTRIES else "")
         conns = ", ".join(info.get("connections") or []) or "none"
@@ -307,10 +309,6 @@ def owners(doc: dict, raw_plan, steps: list[dict]) -> list[str]:
             problems.append(f"step {n}: a step on a machine runs from this Haskap; leave its "
                             "owner or its machine out")
             continue
-        if str(step.get("entry") or "").startswith("custom-"):
-            problems.append(f"step {n}: a custom entry is on this Haskap only, so it cannot be "
-                            f"{m['name']}'s step")
-            continue
         if step.get("check") is not None:
             problems.append(f"step {n}: a check runs on this Haskap, where the run's copy is; "
                             "leave its owner out")
@@ -319,9 +317,9 @@ def owners(doc: dict, raw_plan, steps: list[dict]) -> list[str]:
             problems.append(f"step {n}: {m['name']}'s Haskap runs it on their own connection: "
                             "leave its model out")
             continue
-        step["owner"] = {"id": m["id"], "name": m["name"], "crew": rec["id"]}
+        step["owner"] = _owned(rec, m, step.get("entry"))
         info = node.peers.get(m["id"])
-        if info is None or step.get("entry") in set(info.get("can") or []):
+        if info is None or capabilities.said_as(step.get("entry")) in set(info.get("can") or []):
             continue
         if (rec.get("rules") or {}).get("missing_entry", "use") == "install":
             # Their Haskap without its entry: still theirs. Their Haskap asks them to install
@@ -331,6 +329,15 @@ def owners(doc: dict, raw_plan, steps: list[dict]) -> list[str]:
             continue
         _without_install(rec, node, step, m, set(info.get("can") or []))
     return problems
+
+
+# Returns: What a plan's step says of its owner, member ``m`` of crew ``rec``, whose Haskap runs
+#   entry ``entry``; a custom entry with its version ("entry"), which their copy of the plan finds
+#   it by.
+def _owned(rec: dict, m: dict, entry: str) -> dict:
+    said = capabilities.said_as(entry)
+    return {"id": m["id"], "name": m["name"], "crew": rec["id"],
+            **({"entry": said} if capabilities.is_version(said) else {})}
 
 
 # Step ``step``, given to member ``m`` whose Haskap (its entries ``can``) doesn't have its entry,
@@ -347,6 +354,7 @@ def _without_install(rec: dict, node, step: dict, m: dict, can: set) -> None:
     entry = str(step.get("entry") or "")
     sub = "" if step.get("agent") else stand_in(entry, str(step.get("entry_point") or ""), can)
     if sub:
+        step["owner"].pop("entry", None)
         step["owner"]["instead_of"] = {"entry": entry, "name": runs._entry_name(entry)}
         step["entry"] = sub
         step["credit"] = catalog_view.credit(registry.get(sub))
@@ -357,12 +365,13 @@ def _without_install(rec: dict, node, step: dict, m: dict, can: set) -> None:
     step.pop("owner", None)
     step["asked_for"] = {"id": m["id"], "name": m["name"], "entry_name": runs._entry_name(entry),
                          "on": {"id": me, "name": node.me["name"]}}
-    if entry in _here(node):
+    said = capabilities.said_as(entry)
+    if said in _here(node):
         return
     other = next((x for x in rec["members"] if x["id"] not in (me, m["id"])
-                  and entry in set((node.peers.get(x["id"]) or {}).get("can") or [])), None)
+                  and said in set((node.peers.get(x["id"]) or {}).get("can") or [])), None)
     if other is not None:
-        step["owner"] = {"id": other["id"], "name": other["name"], "crew": rec["id"]}
+        step["owner"] = _owned(rec, other, entry)
         step["asked_for"]["on"] = {"id": other["id"], "name": other["name"]}
 
 

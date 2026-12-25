@@ -120,14 +120,14 @@ def test_the_same_one_again_is_one_and_only_so_many_wait(home, theirs, monkeypat
     assert got.rows() == []
 
 
-def test_one_with_a_built_in_name_or_a_forbidden_hook_can_only_be_left(home, tmp_path):
+def test_one_with_a_built_in_name_or_a_fact_haskap_writes_can_only_be_left(home, tmp_path):
     import shutil
 
     from harness.entries import registry as built_in
 
     taken = next(iter(built_in.entries().values())).manifest.name
     for n, (old, new) in enumerate((("name: Word count", f"name: {taken}"),
-                                    ("schema: 1", "schema: 1\naccounts: [github]"))):
+                                    ("schema: 1", "schema: 1\npin: sha256:0000"))):
         where = tmp_path / f"bad{n}"
         shutil.copytree(world.EXAMPLE, where)
         world.change(where, "adapter/manifest.yaml", old, new)
@@ -239,22 +239,96 @@ def test_a_crew_that_ended_takes_none(crew):
         ray.node.entries.share(cid, "word-count")
 
 
-# A custom entry is never a teammate's step: not by the plan, not moved there, not offered to them.
-def test_a_step_of_one_stays_on_the_haskap_that_has_it(crew, monkeypatch, tmp_path):
+# A step of a custom entry is a teammate's when their Haskap has that very version: by its hash, not
+#   by its name.
+def test_a_step_of_one_is_a_teammate_s_who_has_the_same_version(crew, monkeypatch, tmp_path):
+    from harness.crews import capabilities, planning
     from harness.crews import node as node_mod
-    from harness.crews import planning
 
     ray, sam, _eve, cid = crew
     monkeypatch.setattr(node_mod, "_CURRENT", ray.node)   # (planning reads the UI server's Node.)
+    digest = world.usable().digest
+    said = "custom." + digest
+    assert capabilities.said_as("custom-word-count") == said
+    assert capabilities.here(said) == "custom-word-count" and capabilities.here("coder") == "coder"
+    assert capabilities.here("custom." + "0" * 64) == ""
     conv = ray.conv(ray.crew(cid)["conversation"])
     raw = [{"entry": "custom-word-count", "does": "a", "owner": "Sam"}]
-    problems = planning.owners(conv, raw, [{"n": 1, "entry": "custom-word-count", "does": "a"}])
-    assert len(problems) == 1 and "a custom entry is on this Haskap only" in problems[0]
-    monkeypatch.setattr(planning, "_entry_of", lambda node, rec, n: "custom-word-count")
-    with pytest.raises(crew_store.CrewsError, match="runs only on the Haskap that has it"):
-        planning.reown(ray.node, cid, 1, 1, sam.id)
+
+    def planned(can: list[str]) -> dict:
+        ray.node.peers[sam.id] = {"name": "Sam", "can": can, "connections": [], "at": 0}
+        step = {"n": 1, "entry": "custom-word-count", "does": "a", "entry_point": "count"}
+        assert planning.owners(conv, raw, [step]) == []
+        return step
+
+    has = planned([said])
+    assert has["owner"] == {"id": sam.id, "name": "Sam", "crew": cid, "entry": said}
+    # Another version, or an entry of the same id: not theirs, so it runs on the host's Haskap.
+    for can in ([], ["custom-word-count"], ["custom." + "0" * 64]):
+        moved = planned(can)
+        assert "owner" not in moved and moved["asked_for"]["name"] == "Sam"
+    # What Haskap is told of Sam's names it as it is called here; one nobody here has is left out.
+    ray.node.peers[sam.id]["can"] = [said, "custom." + "0" * 64, "coder"]
+    note = planning.note(conv)
+    assert "custom-word-count, coder" in note and "custom.0" not in note
+    # On their Haskap an offer names it by its version alone.
     work = tmp_path / "work.tar"
     work.write_bytes(b"x" * 1024)
     out = ray.node.send(sam.id, {"t": "step.offer", "crew": cid, "step": "1" * 16, "node": "x",
                                  "entry": "custom-word-count"}, work)
-    assert out["ok"] is False and "runs only on the Haskap that has it" in out["error"]
+    assert out["ok"] is False
+    # One their Haskap does not have is asked for, not installed.
+    sam.node.capabilities = lambda: {"can": ["coder"], "connections": []}
+    ray.node.send(sam.id, {"t": "step.offer", "crew": cid, "step": "2" * 16, "node": "x",
+                           "entry": "custom." + "0" * 64}, work)
+    row = until(lambda: next((o for o in sam.node.runs.offers_view(cid)
+                              if o["state"] == "needs_install"), None))
+    assert row["lacks"] is True and row["entry_name"] == "a custom entry"
+    with pytest.raises(crew_store.CrewsError, match="Ask for it to be shared"):
+        sam.node.runs.install("2" * 16)
+
+
+# The whole way: the host's run offers the step, the teammate's Haskap really runs the entry in its
+#   sandbox, and what it wrote comes back into the host's run.
+@world.needs_sandbox
+def test_a_teammate_s_haskap_runs_a_step_of_one(home, haskaps, monkeypatch, tmp_path):  # noqa: F811
+    import subprocess
+    from types import SimpleNamespace
+
+    from harness.crews import capabilities
+    from harness.ui import host_runs
+    from tests.crews.step_world import Step, crew_with_steps
+    from tests.host import host_world
+
+    said = "custom." + world.usable().digest
+    world.installed("custom-word-count", monkeypatch)
+    monkeypatch.setenv("HASKAP_TOOLCHAINS", str(home / "toolchains"))
+    ray, sam, _ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    capabilities.forget()
+    assert said in capabilities.installed_entries()
+    sam.node.capabilities = lambda: {"can": [said], "connections": []}
+    ray.node.peers[sam.id]["can"] = [said]
+    root = tmp_path / "sam-runs"
+    root.mkdir()
+    sam.node.state = SimpleNamespace(host_runs_root=root, popen=subprocess.Popen, host_spawn=None,
+                                     target_path=lambda: None, config=None,
+                                     tickets_root=tmp_path / "t")
+    # (Haskap's check of a result, and the person's decision on it, need a model and a person.)
+    real = host_runs.workflow_of
+
+    def straight(*a, **kw):
+        wf = real(*a, **kw)
+        return {**wf, "nodes": [{**wf["nodes"][0], "inputs": []}], "edges": [{"from": "run", "to": "end"}]}
+    monkeypatch.setattr(host_runs, "workflow_of", straight)
+    # (The host's run has a catalog of its own in this test: host_world.)
+    monkeypatch.setitem(host_world.CATALOG, "custom-word-count", registry.get("custom-word-count"))
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False,
+               does=("custom-word-count", "count"))
+    off = until(lambda: (ray.node.deliver(), next(
+        (o for o in sam.node.runs.offers(crew_id)), None))[-1])
+    assert off["entry"] == said
+    sam.node.runs.accept(off["step"])
+    status = run.done(ray.node, sam.node, seconds=120)
+    assert status["outcome"] == "completed", status
+    names = {p.name for p in (run.folder / "result").rglob("*")}
+    assert any("report" in n for n in names) and any("words" in n for n in names), names

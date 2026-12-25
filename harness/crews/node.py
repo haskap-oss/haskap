@@ -41,7 +41,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from harness.crews import chat, invite, store, transport, wire
+from harness.crews import capabilities, chat, invite, store, transport, wire
 from harness.crews import crew as crew_mod
 from harness.crews import rules as crew_rules
 from harness.ui.words import saying, saying_text, tr, tr_known
@@ -646,7 +646,9 @@ class Node:
         out, seen = [], set()
         for n in planning.mine_to_install(doc, self, plan):
             s = next((x for x in plan if x.get("n") == n), {})
-            eid = str(s.get("entry") or "")
+            # (A custom entry's version this Haskap does not have is shared with it, not
+            # installed: its step's offer says so.)
+            eid = capabilities.here((s.get("owner") or {}).get("entry") or s.get("entry"))
             if eid and eid not in seen:
                 seen.add(eid)
                 out.append({"n": n, "entry": eid, "name": runs._entry_name(eid)})
@@ -1765,8 +1767,6 @@ def start_current(place: store.Place | None = None, **kw) -> Node:
     with _CURRENT_MU:
         if _CURRENT is None:
             if "capabilities" not in kw:
-                from harness.crews import capabilities
-
                 kw["capabilities"] = capabilities.mine
             _CURRENT = Node(place or store.Place(), **kw)
         elif kw.get("state") is not None and _CURRENT.state is None:

@@ -155,6 +155,38 @@ def _crew_has(v: dict, eid: str, card: dict) -> bool:
     return bool(card.get("installed")) if can is None else eid in can
 
 
+# Returns: Steps ``plan`` of conversation ``v`` with their custom entries as this Haskap has them. A
+#   member's copy of a crew's plan names the host's (another entry may have that id here): one
+#   whose version is here goes by its id here, any other is marked "elsewhere", its credit
+#   saying that a teammate made it.
+def _custom_here(v: dict, plan: list[dict]) -> list[dict]:
+    from harness.crews import capabilities, planning
+
+    if not any(str(s.get("entry") or "").startswith("custom-") for s in plan):
+        return plan
+    try:
+        rec, node = planning.crew_of(v)
+    except Exception:  # noqa: BLE001 - Crews that cannot be read: no crew
+        return plan
+    if rec is None or rec.get("role") != "member":
+        return plan
+    out = []
+    for s in plan:
+        if str(s.get("entry") or "").startswith("custom-"):
+            owner = s.get("owner") if isinstance(s.get("owner"), dict) else {}
+            mine = capabilities.here(owner.get("entry") or "")
+            if mine:
+                s = {**s, "entry": mine, "credit": None}
+            else:
+                c = dict(s.get("credit") or {})
+                by = c.get("made_by") if isinstance(c.get("made_by"), dict) else {}
+                if by.get("who") == "you":
+                    c["made_by"] = {"who": "name", "name": node._name_in(rec, rec["host"])}
+                s = {**s, "elsewhere": True, "credit": c}
+        out.append(s)
+    return out
+
+
 # Returns: In a crew, what the plan card says of the steps waiting for an install
 #   (harness.crews.planning): {"crew_waits": [...]} on the host, {"crew_mine": [step numbers]}
 #   on a member's copy; {} otherwise.
@@ -274,6 +306,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     from harness.entries import vendor_signins
 
     good, bad = entries_routes._entries()
+    plan = _custom_here(v, plan)
     if any(str(s.get("entry") or "").startswith("custom-") for s in plan):
         from harness.custom_entries import registry as custom_registry
 
@@ -296,6 +329,18 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     crew_me = _crew_me(v)               # in a crew: this Haskap's person's id
     for s in plan:
         e = good.get(s["entry"])
+        if e is None and s.get("elsewhere"):
+            # A teammate's custom entry this Haskap does not have: shown as the plan has it, with
+            # nothing to do here (its step's offer says to ask for it, when it is this person's).
+            c = s.get("credit") or {}
+            steps.append({"n": s["n"], "entry": s["entry"], "name": str(c.get("name") or ""),
+                          "entry_point": s.get("entry_point") or "", "agent": "",
+                          "title": str(s.get("title") or ""), "does": s.get("does") or "",
+                          "credit": c, "installed": True, "code": False, "documents": "",
+                          "workspace": "none", "asked": [], "spread": False, "elsewhere": True,
+                          **({"owner": {k: str(s["owner"].get(k) or "") for k in ("id", "name")}}
+                             if isinstance(s.get("owner"), dict) else {})})
+            continue
         if e is None:
             from harness.entries import leftovers
 
@@ -695,7 +740,7 @@ def run_keys_offered() -> list[dict]:
 
 # Returns: Why no key for runs can be given to a run of conversation ``v``'s plan, or "": a step
 #   placed on a machine or run by a teammate's Haskap would carry the working folder, and its
-#   .env, off this computer; a custom entry's step could read them there; on macOS a step may run
+#   .env, off this computer; on macOS a step may run
 #   in this Mac's Linux VM, which keys are not given to yet.
 def run_keys_refusal(v: dict) -> str:
     import sys
@@ -703,8 +748,6 @@ def run_keys_refusal(v: dict) -> str:
     if sys.platform == "darwin":
         return tr("Keys for runs are not given to runs on macOS yet.")
     steps = [s for s in (v or {}).get("plan") or [] if isinstance(s, dict)]
-    if any(str(s.get("entry") or "").startswith("custom-") for s in steps):
-        return tr("Keys for runs are not given to a plan that uses a custom entry.")
     if any(s.get("owner") for s in steps):
         return tr("Keys for runs are not given to a plan with steps a teammate's Haskap runs.")
     if any(s.get("machine") not in (None, "", "local") for s in steps):

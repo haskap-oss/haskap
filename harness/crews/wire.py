@@ -20,7 +20,7 @@ MAX_FRAME = 2 * 1024 * 1024
 # The largest body (a working copy, a change).
 MAX_BODY = 512 * 1024 * 1024
 # The largest custom entry (harness.custom_entries.archive.MAX_ARCHIVE).
-MAX_ENTRY = 33 * 1024 * 1024
+MAX_ENTRY = 257 * 1024 * 1024
 # The only messages that come with a file (a step's copy, what it made, and a custom entry), and
 # the most each may be.
 BODY_KINDS = {"step.offer": MAX_BODY, "step.result": MAX_BODY, "crew.entry": MAX_ENTRY}
