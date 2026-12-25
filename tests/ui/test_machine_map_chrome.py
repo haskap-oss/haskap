@@ -110,6 +110,14 @@ class Look:
         self.page.js(f"await until(() => {{ const f = document.querySelector('{MAP} iframe'); return f && {want}; }}, 30000); return 1", timeout=60)
         if steps is not None:
             self.frame(f"await until(() => document.querySelectorAll('#haskap-links button').length === {steps} && !document.getElementById('haskap-cover')); return 1")
+        # (Until the browser has put the frame's picture on the screen, a moment after the page asked for it, it gives a press there to
+        #  the page and not to the frame. Nobody presses what they do not see yet: the pointer rests on the map's edge until the map feels it.)
+        for _ in range(300):
+            left, top = self.page.js(f"const r = document.querySelector('{MAP} iframe').getBoundingClientRect(); return [r.left, r.top]")
+            self.page.call("Input.dispatchMouseEvent", type="mouseMoved", x=left + 3, y=top + 3, buttons=0, button="none")
+            if self.frame("return document.documentElement.matches(':hover')"):
+                return
+        raise AssertionError("the map never felt the pointer")
 
     # Presses the point ``at`` of the window.
     def press(self, at):
