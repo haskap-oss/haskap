@@ -47,6 +47,7 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import subprocess
 import time
 from pathlib import Path
 
@@ -853,10 +854,11 @@ class Planner(Conversation):
     def files_place(self) -> Path:
         return self.root / f"{self.id}.files"
 
-    # Returns: What the conversation starts from beyond the request (the models a run can be
-    #   set to, attached files, a workflow of the person's), for a transcript.
+    # Returns: What the conversation starts from beyond the request (the project that is open,
+    #   the models a run can be set to, attached files, a workflow of the person's), for a
+    #   transcript.
     def starting_point(self) -> str:
-        out = [t for t in (models_text(),) if t]
+        out = [t for t in (self.project_text(), models_text()) if t]
         files = [f for f in self.doc.get("files") or [] if not f.get("library")]
         if files:
             out.append("Files the person attached to the first message (read them with "
@@ -878,6 +880,25 @@ class Planner(Conversation):
     def project(self) -> str:
         p = self.doc.get("project")
         return str(p.get("path") or "") if isinstance(p, dict) else ""
+
+    # Returns: What the planner is told of the project that is open (its name, and its GitHub
+    #   repository when it has one), or "" when none is: a run works on it, so nobody is asked.
+    def project_text(self) -> str:
+        path = self.project()
+        if not path:
+            return ""
+        from harness.github import remote
+
+        try:
+            repo = remote.repo_of(Path(path))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            repo = None
+        name = str(self.doc["project"].get("name") or Path(path).name)
+        return (f"The person has a project open: {name}"
+                + (f" (GitHub repository {repo})" if repo else "")
+                + ". The run works on a copy of it, and the change goes to that project once "
+                "they approve it. Do not ask what to work on. Only if they ask for a separate "
+                "new project, set propose_task's works_on to empty.")
 
     # Returns: Whether this conversation uses the project's memory: it has a project, memory
     #   is on for it (Settings, Memory), and the person did not turn it off here.
@@ -996,6 +1017,13 @@ class Planner(Conversation):
                         "your recommended one first."), True
             if sets not in tools.SETS:
                 return f"Question {k}: sets is one of {', '.join(tools.SETS)}.", True
+            if sets == "works_on" and self.project():
+                # The open project is what a run works on; a person who wants another says so
+                # (propose_task's works_on).
+                return (f"Question {k} asks what to work on, but the person has a project "
+                        "open: the run works on it, or on what they said in words (propose_task's "
+                        "works_on). Leave it out and ask the others, or propose the plan if "
+                        "there are none."), True
             if sets == "max_usd" and not _key_billed():
                 # A run's spending limit holds only what a pay-per-use key bills; a plan's
                 # usage is the plan's own, so with plans alone the question decides nothing.
@@ -1196,6 +1224,11 @@ class Planner(Conversation):
             if isinstance(stated, int | float) and not isinstance(stated, bool) \
                     and "max_usd" not in setup:
                 _set(setup, "max_usd", str(stated), "Spending limit", f"${float(stated):g}")
+            # What they said it works on (a new project of its own, say), which nobody asks
+            # while a project is open: what they said last wins.
+            on = str(a.get("works_on") or "")
+            if on:
+                _set(setup, "works_on", on, "What it works on", on)
             # Every step runs on the person's model unless Spread models is on for this plan
             # (harness.haskap_agents.spread): when they asked for it in words, or turned it on
             # for the plan this one revises. A plan after one that was started begins with it off.

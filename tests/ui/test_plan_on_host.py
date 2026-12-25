@@ -386,16 +386,11 @@ def test_new_empty_project_runs_in_a_fresh_project_not_the_conversations(ui, wor
     state = world["state"]
     projects = tmp_path / "haskap-projects"
     monkeypatch.setattr(type(state.config), "resolved_project_root", property(lambda self: projects))
-    survey = {"questions": [{"question": "Where should it work?", "sets": "works_on", "options": [
-        {"label": "Your project", "value": "project"},
-        {"label": "New empty project", "value": "empty"}]}]}
-    world["script"]([[("call", "ask_questions", survey), ("text", "Questions.")],
-                     [("call", "propose_task", TASK), ("text", "Proposed.")]])
+    world["script"]([[("call", "propose_task", {**TASK, "works_on": "empty"}), ("text", "Proposed.")]])
     status, r = call(ui, "POST", "/api/agents/planner",
-                     {"request": "Fix my login bug", "connection": CLAUDE, "request_id": "rq-empty"})
+                     {"request": "Make a login page, in a new project of its own", "connection": CLAUDE,
+                      "request_id": "rq-empty"})
     cid = r["id"]
-    _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("surveys") and not v["speaking"])
-    assert call(ui, "POST", f"/api/agents/c/{cid}/survey", {"answers": [{"choice": 1}]})[0] == 202
     _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("task") and not v["speaking"])
     form = call(ui, "GET", f"/api/agents/c/{cid}/plan")[1]
     assert form["setup"]["works_on"] == "empty" and "works_on" in form["setup"]["from_answers"]

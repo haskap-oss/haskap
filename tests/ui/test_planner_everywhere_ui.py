@@ -80,10 +80,7 @@ def test_a_plan_runs_on_a_saved_machine_with_a_second_connection_and_is_listed(w
             {"label": "Lab box", "value": "m1"}, {"label": "This PC", "value": "local"}]},
         {"question": "A second reviewer's connection?", "sets": "second_model", "options": [
             {"label": "GPT-6 Luna on your ChatGPT plan", "value": CHATGPT},
-            {"label": "None", "value": "none"}]},
-        {"question": "What should it work on?", "sets": "works_on", "options": [
-            {"label": "A copy of your project", "value": "project"},
-            {"label": "Nothing", "value": "empty"}]}]}), ("text", "Questions first.")])
+            {"label": "None", "value": "none"}]}]}), ("text", "Questions first.")])
     from tests.support.standin import FULL, TOKEN
 
     world["state"].github_connect(TOKEN)
@@ -97,7 +94,7 @@ def test_a_plan_runs_on_a_saved_machine_with_a_second_connection_and_is_listed(w
             await until(() => !document.getElementById('send').disabled, 30000);
             document.getElementById('send').click();
             await until(() => document.getElementById('np-survey'), 60000);
-            for (let k = 0; k < 3; k++) {
+            for (let k = 0; k < 2; k++) {
               (await until(() => document.querySelector('#np-survey .np-survey-opt[data-n="1"]'), 15000)).click();
               await new Promise(r => setTimeout(r, 150)); }
             await until(() => location.hash.startsWith('#planner/planner-')

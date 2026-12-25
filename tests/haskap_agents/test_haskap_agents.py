@@ -22,6 +22,7 @@ import pytest
 
 from adapters._shared.injail import unix_client
 from harness.haskap_agents import conversation, groupchat, hosting, planner
+from harness.runtime import host_git
 from tests.support.entries_installed import say_installed
 
 CLAUDE = "claude-code/claude-haiku-5-5"
@@ -234,6 +235,51 @@ def test_questions_before_a_plan_come_together_once_a_turn(tmp_path):
     # A survey is answered through its panel, never by a message.
     with pytest.raises(conversation.AgentError, match="answer each"):
         planner.answer_survey(view["id"], [{"choice": 0}], root=tmp_path, opener=op)
+
+
+WORKS_ON = {"questions": [{"question": "What does it work on?", "sets": "works_on", "options": [
+    {"label": "An empty project", "value": "empty"},
+    {"label": "One of my projects", "value": "project"}]}]}
+
+
+# With a project open, Haskap is told which one it is (and its GitHub repository) and a question
+# about what to work on is refused: the run works on that project.
+@pytest.mark.parametrize("origin,repo", [
+    ("https://github.com/lee/shop.git", " (GitHub repository lee/shop)"), ("", "")])
+def test_an_open_project_is_what_a_run_works_on(tmp_path, origin, repo):
+    folder = tmp_path / "shop"
+    folder.mkdir()
+    host_git.run(folder, "init", "-q")
+    if origin:
+        host_git.run(folder, "remote", "add", "origin", origin)
+    op, made = opener([[("call", "ask_questions", WORKS_ON), ("text", "On it.")]])
+    conv = planner.create("Add a cart page", CLAUDE, root=tmp_path / "talks",
+                          project={"path": str(folder), "name": "shop"})
+    assert f"The person has a project open: shop{repo}. " in conv.starting_point()
+    view = planner.first_turn(conv, op)
+    bad, why = _error(made[0].results[0])
+    assert bad and "the run works on it" in why
+    assert not view.get("surveys")
+
+
+# A person who asks in words for a separate project gets one, with no question; what they say later
+# wins.
+def test_what_the_person_says_a_run_works_on_is_what_it_works_on(tmp_path, monkeypatch):
+    monkeypatch.setattr(planner, "install_problems", lambda doc, steps: [])
+    op, made = opener([[("call", "propose_task", {**TASK, "works_on": "empty"}), ("text", "Plan.")]])
+    view = planner.start("Make this a new project of its own", CLAUDE, root=tmp_path, opener=op)
+    assert not made[0].results[0]["isError"] and view["setup"]["works_on"] == "empty"
+    made[0].turns.append([("call", "propose_task", {**TASK, "works_on": "project"}), ("text", "Plan.")])
+    view = planner.say(view["id"], "No, use my project", root=tmp_path, opener=op)
+    assert view["setup"]["works_on"] == "project"
+
+
+# Without a project open, Haskap may ask what to work on.
+def test_without_a_project_open_haskap_may_ask_what_to_work_on(tmp_path):
+    op, made = opener([[("call", "ask_questions", WORKS_ON), ("text", "One question.")]])
+    view = planner.start("Add a cart page", CLAUDE, root=tmp_path, opener=op)
+    assert not made[0].results[0]["isError"]
+    assert view["surveys"][0]["questions"][0]["sets"] == "works_on"
 
 
 # A question with one choice (where it runs, with this PC as the only machine) is refused with

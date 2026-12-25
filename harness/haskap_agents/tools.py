@@ -464,9 +464,7 @@ TASK_SCHEMA = _obj({
     #  itself, so the model keeps to it rather than being sent back.)
     "done_when": {"type": "array", "maxItems": saved_workflows.MAX_LINES,
                   "items": {"type": "string", "maxLength": saved_workflows.LINE_MAX},
-                  "description": (f"What a finished result must show: at most "
-                                  f"{saved_workflows.MAX_LINES} short lines, each at most "
-                                  f"{saved_workflows.LINE_MAX} characters")},
+                  "description": "What a finished result must show, in short lines"},
     "kill_criteria": {**_STRS, "minItems": 1,
                       "description": (
                           "Results that mean stop, not ship: short phrases of a dozen words or"
@@ -475,10 +473,11 @@ TASK_SCHEMA = _obj({
     "documentation_only": {**_STRS, "description": (
         "Only when nothing but documentation changes: those files or folders"
         " ([\"README.md\"])")},
+    "works_on": {"type": "string", "enum": ["project", "documents", "empty"], "description": (
+        "Only if they say it: empty is a separate new project")},
     "max_usd": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000,
                 "description": (
-                    "US dollars, when the person stated a limit in their own words (\"$1 "
-                    "limit\": 1) and no answer set one")},
+                    "US dollars: a limit the person stated in words, if no answer set one")},
     "spread": {"type": "boolean", "description": (
         "Only if the person asks: steps on different families")},
     "plan": {"type": "array", "minItems": 1, "items": PLAN_STEP,
@@ -583,8 +582,8 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
             "all together, as numbered choices; each question says what it sets."
             " Then end your turn: the answers are their next message."), SURVEY_SCHEMA, conv.ask),
         Spec("propose_task", (
-            "Propose the task and its plan; call again to revise it. Haskap "
-            "builds the workflow that runs the steps in order."),
+            "Propose the task and its plan, or revise it. Haskap builds the "
+            "workflow that runs the steps in order."),
              TASK_SCHEMA, conv.propose_task),
         Spec("propose_workflow", (
             "Only when the plan's steps in order are not enough (a loop, a "
@@ -610,8 +609,7 @@ LIBRARY_SCHEMA = _obj({
 def library_tool(handler) -> Spec:
     return Spec("find_library", (
         "Find a file in the person's Library when they ask to use one; call "
-        "again with attach to give it to the next run (each step whose entry "
-        "takes its kind gets a read-only copy). Say which you picked."),
+        "again with attach to give it to the next run. Say which you picked."),
                 LIBRARY_SCHEMA, handler)
 
 

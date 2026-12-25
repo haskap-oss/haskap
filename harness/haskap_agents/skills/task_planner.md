@@ -44,7 +44,7 @@ run at the same time, and each round less saves reading the whole conversation a
      is routine), and say each choice in a sentence among your assumptions;
    - where it runs (`sets: machine`: `local`, or a machine's id), only when the person has
      added a machine: with this PC alone there is nothing to choose, so do not ask it;
-   - what it works on (`sets: works_on`: project, documents or empty);
+   - what it works on (`sets: works_on`), only when no project is open and it is unclear;
    - what it is for and how far to take it, unless the request already says (`sets: other`):
      for example a quick demo or prototype, something to show or share, or a finished
      product to keep, with a rough time frame when that matters. Recommend the one the
