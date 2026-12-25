@@ -826,7 +826,7 @@
         const card = hostPlanCard(conv, {say: () => {}, scope: 'picture', picture: true}); card.removeAttribute('id');
         await card.filled;
         // What the slide shows of it: the plan, not what is done with it.
-        card.querySelectorAll('[data-part=plan-workflow],.plan-acts,[data-part=plan-start-said],[data-part=plan-blocked],[data-part=plan-step-install],details.plan-more,[data-part=plan-alternative],[data-part=plan-runs]').forEach(n => n.remove());
+        card.querySelectorAll('[data-part=plan-workflow],.plan-acts,[data-part=plan-start-said],[data-part=plan-blocked],[data-part=plan-step-install],[data-part=plan-alternative],[data-part=plan-runs]').forEach(n => n.remove());
         const pic = await cardPicture(card, planRegions);
         return pic && {...pic, alt: T('The proposed plan')};
       });

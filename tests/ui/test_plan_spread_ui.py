@@ -56,10 +56,10 @@ def press(page, on: bool) -> dict:
 
 
 # Presses the switch while every change of the card is watched: it is changed in place, never emptied
-# or said to be read again, its graph is the same one, what was opened stays open and the switch
+# or said to be read again, its graph is the same one, and the switch
 # stays under the pointer, with the focus.
 def pressed_in_place(page) -> dict:
-    page.js("""const c = document.querySelector('#plan-card'); c.querySelector('.plan-more').open = true;
+    page.js("""const c = document.querySelector('#plan-card');
         c.querySelector('[data-part=plan-spread-switch]').scrollIntoView({block: 'center'});
         await new Promise(r => setTimeout(r, 300));
         const w = window.watched = {graph: c.querySelector('.g-host'), low: 1e9, words: false, high: c.offsetHeight,
@@ -71,7 +71,7 @@ def pressed_in_place(page) -> dict:
     return page.js("""await new Promise(r => setTimeout(r, 300)); const w = window.watched; w.on = false;
         const c = document.querySelector('#plan-card'), b = c.querySelector('[data-part=plan-spread-switch]');
         return {shrank: w.high - w.low, words: w.words, graph: !!w.graph && c.querySelector('.g-host') === w.graph,
-          full: c.querySelector('.plan-more').open, moved: Math.round(Math.abs(b.getBoundingClientRect().top - w.at)),
+          moved: Math.round(Math.abs(b.getBoundingClientRect().top - w.at)),
           focus: document.activeElement === b}""")
 
 
@@ -125,7 +125,7 @@ def test_a_plan_runs_on_the_model_picked_until_spread_is_turned_on(pw, tmp_path,
         # On again, and a change to the plan before it is started keeps it; the earlier card is read
         # only, with no switch.
         seen = pressed_in_place(page)
-        assert seen["shrank"] <= 1 and not seen["words"] and seen["graph"] and seen["full"], seen
+        assert seen["shrank"] <= 1 and not seen["words"] and seen["graph"], seen
         assert seen["moved"] <= 1 and seen["focus"], seen
         change(page, pw, cid, 2)
         ready(page, 2)

@@ -3,7 +3,7 @@
 //   harness.haskap_agents, harness.ui.plan_runs), the plan Haskap proposed, made of catalog
 //   entries, as one document: Goal, Steps (each entry with its credit), the items it is given from
 //   the person's Library (which steps take each; Remove), the Workflow and its
-//   graph (page/graph.js, harness.ui.plan_graph; the same in words, to download), one line of
+//   graph (page/graph.js, harness.ui.plan_graph; Download workflow in its toolbar), one line of
 //   how it runs (model and connection, where, what it works on, the limit: from Haskap's
 //   questions), the modifiers for this run, and Start run (on the LangGraph host; the run lives
 //   in the same conversation: page/conversation_run.js); then the runs started from it. A step whose entry is not installed offers its
@@ -14,7 +14,7 @@
 //   more (the removal of the old system: S3, and the run page with S4). Beside Start run, Save as
 //   workflow keeps the card's workflow on the Workflows tab (hostPlanSaveWorkflow); a plan made from a
 //   saved workflow says "From your workflow <name>" under its title (hostPlanFromWorkflow). The
-//   workflow's graph and words (hostWorkflowGraphInto) are also Haskap's proposed workflow piece's.
+//   workflow's graph (hostWorkflowGraphInto) is also Haskap's proposed workflow piece's.
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/new_planner.js
 //   (renderAgentConversation's draw: hostPlanChat); index.html (render: hostPlanLeave); page/voice_call.js (the call's stage, and the
 //   pictures of the card on its slides: hostPlanCard with a scope of its own).
@@ -71,8 +71,6 @@ const PLAN_CSS = `
 .plan-card .plan-shown .sec{margin:0;padding:0;border:0}
 .plan-card .plan-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
 .plan-card .plan-acts .plan-details-link{margin-inline-start:auto;font-size:13.5px}
-.plan-card details.plan-more > summary{cursor:pointer;color:var(--dim);font-size:13.5px}
-.plan-card details.plan-more[open] > summary{margin-bottom:8px}
 .plan-card .plan-loading{color:var(--dim);font-size:13.5px}
 .plan-started{margin-block:4px 14px;margin-inline:42px 0;padding:10px 14px;border:1px solid var(--line);border-radius:var(--r-card);
   font-size:14px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;min-width:0}
@@ -97,11 +95,7 @@ const PLAN_CSS = `
 .plan-card .plan-choice small{display:block;color:var(--dim)}
 .plan-card .plan-field{display:grid;gap:3px;margin-top:6px}.plan-card .plan-field input[type=number]{max-width:10em}
 .plan-card .plan-runs{display:grid;gap:6px}
-.plan-card ol.plan-wf{margin:6px 0 0;padding-inline-start:20px;display:flex;flex-direction:column;gap:3px;font-size:13.5px}
-.plan-card ol.plan-wf .dim{font-size:12.5px}
-.plan-card .plan-wf-ends{color:var(--dim);font-size:12.5px;margin-top:4px}
 .plan-card .plan-graph{height:min(520px,70vh);min-height:320px;min-width:0;display:flex;flex-direction:column;margin:6px 0}
-.plan-card details.plan-wf-words > summary{cursor:pointer;color:var(--dim);font-size:13.5px}
 .plan-card .plan-wf-title{margin:4px 0 0;font-size:14px;font-weight:600}
 .plan-card .plan-setup{margin:0;font-size:13.5px}
 .plan-card .plan-spread{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:13.5px}
@@ -360,8 +354,8 @@ function hostPlanHeld(node){
   };
 }
 
-// Before card node, filled already, is drawn again in place: what was opened in it (the full task, the
-// workflow in words) stays open, the page does not jump while it is drawn, and pressed, the control
+// Before card node, filled already, is drawn again in place: what was opened in it (an account's
+// setup) stays open, the page does not jump while it is drawn, and pressed, the control
 // whose press changed the card, stays where it is on the screen with the focus. Returns what to call
 // once it is drawn.
 function hostPlanKept(node, pressed){
@@ -551,106 +545,51 @@ function hostChoices(cid, version){
   return c;
 }
 
-// A host workflow (haskap-host/1) in words, as it would run: its steps in the order they are first
-// reached from its start, each with what it is (a catalog entry's step, an extracted agent, a host
-// agent's turn, Haskap's checks, your decision), the routes that run at the same time (their steps
-// under the step that brings them together), where it goes other than on to the next step (a
-// loop back, a branch, with how many times at most), then how it can end. Returns the element.
-const HOST_OUTCOME_WORDS = {completed: T('it finishes'), failed: T('it fails'), stopped: T('it is stopped'), passed: T('it passes'),
-  cannot_verify: T('it cannot be checked'), accept: T('you accept'), revise: T('you ask for changes'), reject: T('you reject')};
-function hostWorkflowWords(wf){
-  const box = el('div'); box.dataset.part = 'plan-workflow-steps';
-  const nodes = new Map((wf.nodes || []).map(n => [n.id, n])), edges = wf.edges || [];
-  // (The order harness.host.workflow.in_order gives: a routes step after its routes' steps.)
-  const order = [], seen = new Set(), inRoute = new Map(), joins = new Map(), teams = new Set();
-  const walk = (start, route, into) => { const queue = [start];
-    while (queue.length) { const id = queue.shift(); if (seen.has(id) || !nodes.has(id)) continue; seen.add(id);
-      for (const r of nodes.get(id).routes || []) walk(r.start, r.title || r.id, id);
-      if (nodes.get(id).type !== 'end') order.push(id);
-      for (const r of nodes.get(id).team || []) { teams.add(r.title || r.id); walk(r.start, r.title || r.id, ''); }
-      if (route) { inRoute.set(id, route); joins.set(id, into); }
-      for (const e of edges) if (e.from === id) queue.push(e.to); } };
-  walk(wf.start, '', '');
-  for (const [id, n] of nodes) if (!seen.has(id) && n.type !== 'end') order.push(id);
-  const num = new Map(order.map((id, i) => [id, i + 1]));
-  // (A step done by one of the person's saved agents names it: "your agent Security Reviewer".)
-  const kind = n => n.type === 'entry' ? (n.check ? T('checks with {entry}', {entry: n.entry + (n.entry_point ? ' · ' + n.entry_point : '')})
-      : n.entry + (n.entry_point ? ' · ' + n.entry_point : ''))
-    : n.type === 'extracted' ? T('{entry}’s agent {agent}', {entry: n.entry, agent: n.agent})
-    : n.type === 'agent' && n.team ? T('{agent} leads {members}', {agent: (n.saved_agent || {}).name || n.agent, members: rcAnd(n.team.map(r => r.title || r.id))})
-    : n.type === 'agent' && n.saved_agent ? T('your agent {name}', {name: n.saved_agent.name || n.saved_agent.id})
-    : n.type === 'agent' ? T('a turn of {agent}', {agent: n.agent})
-    : n.type === 'check' ? T('Haskap’s checks') : n.type === 'person' ? T('you decide')
-    : n.type === 'routes' ? T('what {routes} made is brought together', {routes: rcAnd((n.routes || []).map(r => r.title || r.id))}) : n.type;
-  // (The same in English, to see whether a step's label already says it: labels are English.)
-  const kindWords = n => n.type === 'entry' ? (n.check ? 'checks with ' : '') + n.entry + (n.entry_point ? ' · ' + n.entry_point : '')
-    : n.type === 'extracted' ? n.entry + '’s agent ' + n.agent
-    : n.type === 'agent' && n.saved_agent ? 'your agent ' + (n.saved_agent.name || n.saved_agent.id)
-    : n.type === 'agent' ? 'a turn of ' + n.agent : n.type;
-  const ol = el('ol', 'plan-wf');
-  order.forEach((id, i) => {
-    const n = nodes.get(id), li = el('li'); li.dataset.node = id;
-    if (n.saved_agent) li.dataset.savedAgent = n.saved_agent.id || '';
-    if (inRoute.has(id)) { li.dataset.route = inRoute.get(id); li.append(el('span', 'dim', teams.has(inRoute.get(id)) ? T('On the team, {member}:', {member: inRoute.get(id)}) : T('In the route {route}:', {route: inRoute.get(id)})), ' '); }
-    li.append(el('b', null, n.label || kind(n)));
-    // What it is, unless its label already says so (Haskap's checks, your decision).
-    const same = x => String(x || '').toLowerCase().replace(/[’']/g, "'");
-    if (n.label && same(n.label) !== same(kindWords(n)) && !['check', 'person'].includes(n.type)) li.append(' ', el('span', 'dim', '(' + kind(n) + ')'));
-    for (const e of edges) {
-      const goes = e.to === 'join' ? joins.get(id) : e.to;
-      if (e.from !== id || !num.has(goes) || goes === order[i + 1]) continue;
-      const to = {n: num.get(goes), max: e.max}, back = num.get(goes) <= i + 1;
-      const go = e.max ? (back ? plural(e.max, T('back to {n}, at most {max} time', to), T('back to {n}, at most {max} times', to))
-          : plural(e.max, T('on to {n}, at most {max} time', to), T('on to {n}, at most {max} times', to)))
-        : back ? T('back to {n}', to) : T('on to {n}', to);
-      li.append(el('div', 'dim', (e.when || []).length
-        ? T('If {when}: {go}.', {when: e.when.map(w => HOST_OUTCOME_WORDS[w] || w).join(' ' + T('or') + ' '), go}) : T('Otherwise: {go}.', {go})));
-    }
-    ol.append(li);
-  });
-  box.append(ol);
-  const ends = [...nodes.values()].filter(n => n.type === 'end' && n.detail).map(n => n.detail);
-  if (ends.length) box.append(el('div', 'plan-wf-ends', T('It ends early when one of these happens: {ends}.', {ends: ends.map(x => sentence(x).replace(/\.$/, '')).join('; ')})));
-  return box;
-}
-
 // Draws workflow w ({workflow: the haskap-host/1 document, graph: it drawn, harness.ui.plan_graph})
 // into holder, as the Proposed plan card's Workflow section draws it, and as Haskap's proposed
 // workflow piece in the chat does (page/new_planner.js npWorkflowPiece): the graph (page/graph.js:
-// Preview, − and +, Fit, the side panel, Export PNG, Full screen, Key), then "The workflow in words"
-// with Download workflow. key: the graph's key; steps: the plan's steps' entries in order; file: the
-// downloaded file's name, before "-workflow.json"; keep: the graph is drawn already, and stays as the
-// person left it. Returns the graph's key ('' when none is drawn).
+// Preview, − and +, Fit, the side panel, Export PNG, Download workflow, Full screen, Key); one that
+// could not be drawn says so, with the download. key: the graph's key; steps: the plan's steps'
+// entries in order; file: the downloaded file's name, before "-workflow.json"; keep: the graph is
+// drawn already, and stays as the person left it. Returns the graph's key ('' when none is drawn).
 function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow', keep = false}){
-  let drawn = '';
-  if (w.graph && window.HaskapGraph) {
-    const gbox = el('div', 'plan-graph'); gbox.dataset.part = 'plan-workflow-graph';
-    // Which of its cards each step is (the voice call's ink points at them): the steps' entries
-    // in order, and each entry's cards (its open group, its folded card, its single card).
-    gbox.dataset.steps = JSON.stringify(steps);
-    const cards = {};
-    for (const n of w.workflow.nodes || []) if (n.entry && !cards[n.entry]) cards[n.entry] = ['grp:' + n.id, 'wf:' + n.id];
-    gbox.dataset.cards = JSON.stringify(cards);
-    holder.append(gbox);
-    gbox.dataset.graph = key;
-    // It fills its box inside the card (fill), never wider than the card, fitted (fit): Fit's
-    // view once the card has its size, and again whenever that changes.
-    window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, poll: false, fill: true, fit: true, keep});
-    drawn = key;
+  const download = {part: 'plan-workflow-download', title: T('The workflow as it would run (haskap-host/1). Run it on this computer with harness host run <the file>.'),
+    run: () => { const url = URL.createObjectURL(new Blob([JSON.stringify(w.workflow, null, 1)], {type: 'application/json'})), a = el('a');
+      a.href = url; a.download = file + '-workflow.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); }};
+  if (!w.graph || !window.HaskapGraph) {
+    const p = el('p', 'dim', T('This workflow’s graph could not be drawn.') + ' '), dl = el('button', 'link small', T('Download workflow'));
+    dl.type = 'button'; dl.dataset.part = download.part; dl.title = download.title; dl.onclick = download.run;
+    p.dataset.part = 'plan-workflow-undrawn'; p.append(dl); holder.append(p); return '';
   }
-  const words = el('details', 'plan-wf-words'); words.append(el('summary', null, T('The workflow in words')), hostWorkflowWords(w.workflow));
-  words.open = !(w.graph && window.HaskapGraph);
-  const dl = el('button', 'link small', T('Download workflow')); dl.type = 'button'; dl.dataset.part = 'plan-workflow-download';
-  dl.title = T('The workflow as it would run (haskap-host/1). Run it on this computer with harness host run <the file>.');
-  dl.onclick = () => { const url = URL.createObjectURL(new Blob([JSON.stringify(w.workflow, null, 1)], {type: 'application/json'})), a = el('a');
-    a.href = url; a.download = file + '-workflow.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); };
-  words.append(dl);
-  holder.append(words);
-  return drawn;
+  const gbox = el('div', 'plan-graph'); gbox.dataset.part = 'plan-workflow-graph';
+  // Which of its cards each step is (the voice call's ink points at them): the steps' entries
+  // in order, and each entry's cards (its open group, its folded card, its single card).
+  gbox.dataset.steps = JSON.stringify(steps);
+  const cards = {};
+  for (const n of w.workflow.nodes || []) if (n.entry && !cards[n.entry]) cards[n.entry] = ['grp:' + n.id, 'wf:' + n.id];
+  gbox.dataset.cards = JSON.stringify(cards);
+  holder.append(gbox);
+  gbox.dataset.graph = key;
+  // It fills its box inside the card (fill), never wider than the card, fitted (fit): Fit's
+  // view once the card has its size, and again whenever that changes.
+  window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, poll: false, fill: true, fit: true, keep, download});
+  return key;
+}
+
+// What a person should know of step p of the plan (v.plan) before it runs, on one quiet line: that its
+// entry does not work on this connection and why, that its model declined it before, and how many
+// remembered facts it is given. Returns the element, or null when there is nothing to say.
+function hostPlanStepSaid(p){
+  if (!p) return null;
+  const facts = (p.memory || []).length, bad = p.works_here && p.works_here !== 'yes' ? p.works_here : '';
+  const says = [bad && T('Does not work on this connection here: {why}', {why: sentence(bad)}), p.refused_before,
+    facts && plural(facts, T('Given {n} remembered fact.', {n: facts}), T('Given {n} remembered facts.', {n: facts}))].filter(Boolean);
+  if (!says.length) return null;
+  const d = el('div', 'plan-credit', says.join(' ')); d.dataset.part = 'plan-step-said'; return d;
 }
 
 // Fills card node of conversation v from its start form (GET /api/agents/c/<id>/plan), as one
-// document: the goal (with the full task folded), the steps with each entry's credit, the workflow
+// document: the goal, the steps with each entry's credit, the workflow
 // and its graph, one line of how it runs (the model and connection, where it runs, what it works
 // on, the spending limit: from Haskap's questions), the modifiers for this run, then Start run.
 // Nothing here asks for those again: changes are asked for in the conversation. An earlier version's
@@ -769,10 +708,6 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const facts = el('dl', 'plan-facts');
   const goal = fact(facts, T('Goal')); goal.dataset.part = 'plan-goal';
   goal.append(el('b', null, t.title || f.title), el('br'), t.goal || f.goal || '');
-  // The full task (what done shows, when to stop, the assumptions).
-  const full = el('details', 'plan-more'); full.append(el('summary', null, T('The full task')));
-  if (typeof npTask === 'function') full.append(npTask(v));
-  goal.append(full);
   const stepsDd = fact(facts, T('Steps')); stepsDd.dataset.part = 'plan-steps';
   const ol = el('ol', 'plan-steps');
   // Why it cannot start (filled below); an entry's install is offered once, on its first step.
@@ -889,6 +824,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       installsShown.add(st.entry);
       li.append(hostPlanInstall(st, job => hostPlanInstallSaid(f, st, job, why), () => hostPlanRefill(v, node, {say, scope, picture})));
     }
+    const said = hostPlanStepSaid((v.plan || []).find(s => s.n === st.n)); if (said) li.append(said);
     if (st.leads) { const l = el('div', 'plan-credit', T('Leads a team: it gives the steps below their work while it works itself.')); l.dataset.part = 'plan-step-leads'; li.append(l); }
     if (st.route && (!routeOf(f.steps[i + 1]) || (f.steps[i + 1].route.lead || '') !== (st.route.lead || ''))) { const j = el('div', 'plan-route', st.route.lead ? T('{agent} starts them when it needs them, and brings in what they made.', {agent: st.route.lead}) : T('Haskap then brings what these routes made together.')); j.dataset.part = 'plan-routes-join'; li.append(j); }
     ol.append(li);
@@ -898,8 +834,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   if ((f.library || []).length) facts.append(...hostPlanLibrary(f, cid, () => hostPlanRefill(v, node, {say, scope, picture}), picture || earlier));
   node.append(facts);
   // The workflow that runs the plan, inside the card: its graph (each catalog entry a card that
-  // opens into its own steps), then the same in words; Haskap's own workflow is chosen when it
-  // made one for this version.
+  // opens into its own steps); Haskap's own workflow is chosen when it made one for this version.
   const flows = f.workflows || [];
   if (!flows.some(w => w.id === ch.workflow && w.current)) ch.workflow = ((flows.find(w => w.current) || {}).id) || 'plan';
   const wfSec = el('section', 'plan-wf-sec'); wfSec.dataset.part = 'plan-workflow';

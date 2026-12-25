@@ -596,7 +596,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     for w in workflows:
         try:
             w["graph"] = plan_graph.of_workflow(w["workflow"])
-        except Exception:  # noqa: BLE001 - the words below the graph still say the workflow
+        except Exception:  # noqa: BLE001 - the card says it could not be drawn, with the download
             w["graph"] = None
     # How long each step and the whole should take (harness.host.step_time).
     from harness.host import step_time

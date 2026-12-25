@@ -3,7 +3,7 @@
 #   phone's (390 px), light and dark: the workflow Haskap proposes is its own piece of its reply
 #   (page/new_planner.js npWorkflowPiece): a Workflow tag, its name and description, Haskap's own
 #   workflow graph with the very same DOM as the Proposed plan card's (page/plan.js
-#   hostWorkflowGraphInto: the same toolbar, Key and "The workflow in words"), "Each time, it asks
+#   hostWorkflowGraphInto: the same toolbar, with Download workflow, and Key), "Each time, it asks
 #   for" with its inputs, Save workflow and Change it, and no goal, kill criteria or Start run;
 #   saved, it says "✓ Saved · Open in Workflows" and the conversation says it was saved and where.
 #   The plan card's Save as workflow saves its workflow the same way. The Workflows tab lists only
@@ -34,7 +34,7 @@ SHOTS = shots_folder("workflow-piece")
 SIZES = {"desktop": (1280, 900), "phone": (390, 844)}
 
 # The graph's DOM in a box: its host's parts, its toolbar's buttons (id, words, shown), its Key
-# and its status chip; and the words below it.
+# and its status chip; and its Download workflow.
 SIG = """const sig = box => { const g = box.querySelector('[data-part=plan-workflow-graph]');
   if (!g) return null;
   const host = g.querySelector('.g-host');
@@ -42,8 +42,7 @@ SIG = """const sig = box => { const g = box.querySelector('[data-part=plan-workf
           tools: [...g.querySelectorAll('.g-tools > button')].map(b => b.id.replace(/^.*?graph-/, 'graph-') + ':' + b.textContent.trim() + ':' + b.hidden),
           key: [...g.querySelectorAll('summary')].map(s => s.textContent.trim()),
           svg: !!g.querySelector('svg'),
-          words: [...box.querySelectorAll('details.plan-wf-words > summary')].map(s => s.textContent.trim()),
-          download: !!box.querySelector('[data-part=plan-workflow-download]')}; };"""
+          download: !!g.querySelector('.g-tools [data-part=plan-workflow-download]')}; };"""
 PIECE = SIG + """
 const p = document.querySelector('[data-part=np-workflow]'), c = document.getElementById('plan-card');
 p.scrollIntoView({block: 'start'});
@@ -144,9 +143,9 @@ def test_the_workflow_piece_draws_the_plans_graph_and_saves(here, tmp_path, size
     finally:
         page.close()
     for got in (light, dark):
-        # The same graph as the plan card's: the same parts, toolbar, Key and words.
+        # The same graph as the plan card's: the same parts, toolbar and Key.
         assert got["piece"] and got["piece"] == got["card"], (got["piece"], got["card"])
-        assert got["piece"]["svg"] and got["piece"]["words"] == ["The workflow in words"]
+        assert got["piece"]["svg"] and got["piece"]["download"]
         assert any(t.startswith("graph-fit:Fit") for t in got["piece"]["tools"]), got["piece"]
         assert any(t.startswith(("graph-export:Export PNG", "graph-export:PNG"))
                    for t in got["piece"]["tools"]), got["piece"]

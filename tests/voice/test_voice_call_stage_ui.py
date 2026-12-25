@@ -179,7 +179,7 @@ def _resize(page, width, height):
 def test_haskap_presents_on_the_stage(auth, world, tmp_path):
     cid, eng = world["cid"], world["engine"]
     auth.enroll()
-    page = browser.Page(tmp_path / "profile", width=1280, height=900, extra_args=(
+    page = browser.Page(tmp_path / "profile", width=1280, height=780, extra_args=(
         "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
         "--autoplay-policy=no-user-gesture-required"))
     try:
@@ -214,7 +214,7 @@ def test_haskap_presents_on_the_stage(auth, world, tmp_path):
 
         # Resized to a phone's width the card reflows: the ink is laid out again on its anchors
         # (not scaled with the page), and again back at 1280.
-        for width, height in ((390, 844), (1280, 900)):
+        for width, height in ((390, 844), (1280, 780)):
             _resize(page, width, height)
             sup, git = page.js(NODE % "superpowers"), page.js(NODE % "gitleaks")
             shapes = page.js(INK.format(key="plan"))
@@ -266,7 +266,7 @@ def test_haskap_presents_on_the_stage(auth, world, tmp_path):
         line = next(e for e in page.js(INK.format(key=f"deck:{deck}:2")) if e[0] == "line")
         assert line[1] + line[3] <= 390 and line[3] < fit[2], (line, fit)
         _shot(page, "stage-phone-dark")
-        page.size(1280, 900)
+        page.size(1280, 780)
         page.js("document.documentElement.setAttribute('data-theme', 'light'); return 1")
 
         # Leave: the deck and the ink are cards of the chat; the deck presents again from there.

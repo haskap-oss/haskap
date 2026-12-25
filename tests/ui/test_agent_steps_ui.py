@@ -2,8 +2,8 @@
 # Purpose: Checks a person's saved agent as a workflow step on the real page, in Chrome at a
 #   desktop's width and a phone's (390 px): the Proposed plan card's graph draws the step as an
 #   agent card like any other, with the agent's name and "Your agent" (page/graph.js, harness.ui.
-#   plan_graph); its side panel names it with its version; "The workflow in words" and the plan's
-#   steps name it ("your agent Secret Spotter", "Your agent, version 1 · runs on Claude Code").
+#   plan_graph); its side panel names it with its version; the plan's steps name it ("Your agent,
+#   version 1 · runs on Claude Code").
 #   On Agents & workflows, Delete names the saved workflow with a step it does;
 #   Delete names that workflow before deleting; once deleted, the workflow's View workflow and
 #   its graph show the step as missing. Nothing scrolls sideways.
@@ -48,8 +48,7 @@ def here(world, tmp_path, monkeypatch):  # noqa: F811
 
 
 # The plan card's graph draws the step done by the person's agent as an agent card with its name
-# and "Your agent"; its side panel names it and its version; the words and the plan's steps name
-# it too.
+# and "Your agent"; its side panel names it and its version; the plan's steps name it too.
 @pytest.mark.parametrize("size", ["desktop", "phone"])
 def test_the_graph_draws_a_saved_agent_step(here, tmp_path, size):
     from tests.support.browser import Page
@@ -70,12 +69,10 @@ def test_the_graph_draws_a_saved_agent_step(here, tmp_path, size):
             const g = c.querySelector('[data-part=plan-workflow-graph] [data-saved-agent]');
             g.scrollIntoView({block: 'center'});
             const step = c.querySelector('[data-part=plan-steps] li[data-saved-agent]');
-            const words = c.querySelector('details.plan-wf-words'); words.open = true;
             return {id: g.dataset.savedAgent, kind: g.dataset.kind, missing: g.dataset.missing || '',
                     text: [...g.querySelectorAll('text')].map(t => t.textContent).join(' | '),
                     aria: g.getAttribute('aria-label'),
                     step: step.innerText, stepPart: step.querySelector('[data-part=plan-step-saved-agent]').innerText,
-                    words: c.querySelector('[data-part=plan-workflow-steps] li[data-saved-agent]').innerText,
                     wide: document.documentElement.scrollWidth, win: innerWidth}""")
         _shot(page, f"plan-graph-{size}.png")
         panel = page.js("""const g = document.querySelector('#plan-card [data-part=plan-workflow-graph] [data-saved-agent]');
@@ -93,7 +90,6 @@ def test_the_graph_draws_a_saved_agent_step(here, tmp_path, size):
     assert "Secret Spotter" in got["aria"] and "Your agent" in got["aria"], got["aria"]
     assert got["step"].startswith("Secret Spotter"), got["step"]
     assert got["stepPart"] == "Your agent, version 1 · runs on Claude Code", got["stepPart"]
-    assert "your agent Secret Spotter" in got["words"], got["words"]
     assert got["wide"] <= got["win"] + 1, got
     assert panel["h3"] == "Secret Spotter", panel
     assert "Your agent, version 1" in panel["text"] and "reviews the fix for secrets" in panel["text"]

@@ -148,6 +148,7 @@
 .g-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .g-tools button{min-height:32px;padding:0 10px;font-size:13.5px}
 .g-tools button.g-icon{width:34px;padding:0;font-size:17px;line-height:1}
+.g-tools .g-short{display:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .g-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:var(--r-pill);padding:2px 10px;font-size:12.5px;background:var(--raised)}
 .g-dot{width:9px;height:9px;border-radius:min(50%,var(--r-cap));background:var(--pend);display:inline-block;flex:none}
 .g-dot.p-running,.g-dot.p-working{background:var(--st-running)} .g-dot.p-completed{background:var(--st-completed)}
@@ -235,7 +236,7 @@
 @media (max-width:640px){
   .g-canvas{height:62vh;min-height:360px}
   .g-panel{position:fixed;inset-inline:0;bottom:0;top:auto;width:auto;max-width:none;max-height:58vh;border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) 0 0;z-index:40;padding:14px 16px 20px}
-  .g-tools button{min-height:36px} .g-tools .g-long{display:none}
+  .g-tools button{min-height:36px} .g-tools .g-long{display:none} .g-tools .g-short{display:block}
 }
 @media (prefers-reduced-motion: reduce){
   .g-node.s-working .g-ring{animation:none;opacity:.45}
@@ -895,6 +896,13 @@ body.g-full-open{overflow:hidden}
     st.ovBtn.hidden = true; st.ovBtn.setAttribute('aria-pressed', 'false');
     st.exportBtn = btn('graph-export', '', T('Export graph → PNG, 300 DPI: the whole graph, not just what is in view'), () => exportPng(st));
     st.exportBtn.append(h('span', 'g-long', T('Export') + ' '), document.createTextNode('PNG'));
+    // The workflow it draws, as a file, where the page gives one (opts.download: {title, part, run()}):
+    // its words, or on a narrow screen its mark.
+    if (st.opts.download) {
+      const d = btn('graph-download', '', T('Download workflow'), () => st.opts.download.run()); d.title = st.opts.download.title; d.dataset.part = st.opts.download.part;
+      d.append(h('span', 'g-long', T('Download workflow')));
+      s('path', {d: 'M12 4v11M7.5 11 12 15.5 16.5 11M5 19.5h14'}, s('svg', {class: 'g-short', viewBox: '0 0 24 24', 'aria-hidden': 'true'}, d));
+    }
     // Full screen: the same graph over the whole window (Escape, or the
     // button again, brings it back); the view is fitted again for the size.
     st.fullBtn = btn('graph-full', T('Full screen'), T('Show the graph over the whole window'), () => setFull(st, !st.host.classList.contains('g-full')));

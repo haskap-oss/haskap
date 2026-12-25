@@ -2169,13 +2169,14 @@ does it instead (usually a coding agent). It is kept as data too, in the plan's 
 
 Its Proposed plan shows:
 
-* the goal, and the full task (what done shows, when to stop, its assumptions);
+* the goal;
 * each step's entry, with its repository, version and licence;
-* the workflow that runs it, in words, with Download workflow (the `haskap-host/1` file
-  `harness host run` takes): the steps in order, then Haskap's checks, then your decision. When
-  the steps in order are not enough (a loop, a host agent's turn, a look of yours part way, a
-  measured claim), Haskap makes a workflow of its own for that version of the plan, using
-  only the plan's entries, and it is offered first. A new version of the plan replaces it;
+* the workflow that runs it, as a graph, with Download workflow in its toolbar (the
+  `haskap-host/1` file `harness host run` takes): the steps in order, then Haskap's checks, then
+  your decision. When the steps in order are not enough (a loop, a host agent's turn, a look of
+  yours part way, a measured claim), Haskap makes a workflow of its own for that version of the
+  plan, using only the plan's entries, and it is offered first. A new version of the plan replaces
+  it;
 * the connection every step works on, a second connection for a step whose entry takes two,
   where it runs (this computer, or a machine every step can run on), what it works on,
   and the spending limit;

@@ -56,8 +56,8 @@ const NEWPLAN_CSS = `
 .np-ink-pic{display:block;max-width:100%;max-height:260px;border-radius:min(10px,var(--r-cap));border:1px solid var(--line-soft)}
 .np-deck-md{white-space:pre-wrap;font-size:12.5px;max-height:220px;overflow:auto;background:var(--code);color:var(--code-ink);border-radius:min(8px,var(--r-cap));padding:8px}
 .np-shared-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:min(10px,var(--r-cap));padding:8px 10px;font-size:13px;color:var(--dim)}
-.np-q,.np-task{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
-.np-q h3,.np-task h3{margin:0;font-size:15px}
+.np-q{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
+.np-q h3{margin:0;font-size:15px}
 .np-opt{display:grid;text-align:start;gap:2px;padding:8px 10px}.np-opt small{color:var(--dim)}
 .np-box{display:grid;gap:6px}.np-box textarea{width:100%;min-height:60px}
 .np-problem{color:var(--st-failed)}
@@ -1251,28 +1251,6 @@ function npQuestion(cid, q, refresh){
   return sec;
 }
 
-// The proposed task and plan: goal, when it is done, kill criteria, numbered assumptions, each
-// step's entry with its credit and whether it works here, and the alternatives.
-function npTask(v){
-  const t = v.task, sec = el('section', 'np-task'); sec.dataset.part = 'np-task';
-  sec.append(el('h3', null, T('Proposed task: {title}', {title: t.title || ''})), el('p', null, t.goal || ''));
-  const list = (title, xs) => { if (!(xs || []).length) return; const ul = el('ul'); for (const x of xs) ul.append(el('li', null, typeof x === 'string' ? x : (x.n ? x.n + '. ' : '') + (x.text || ''))); sec.append(el('b', null, title), ul); };
-  list(T('Done when'), t.done_when); list(T('Stop if'), t.kill_criteria); list(T('Assumptions'), t.assumptions);
-  if ((v.plan || []).length) {
-    const ol = el('ol'); ol.dataset.part = 'np-plan';
-    for (const p of v.plan) { const li = el('li'); li.append(el('b', null, p.entry + (p.entry_point ? ' · ' + p.entry_point : '')), ': ' + (p.does || ''));
-      const c = p.credit || {}; if (c.custom) li.append(el('span', 'dim', ' (' + ceMadeBy(c.made_by) + ')')); else if (c.repo || c.version) li.append(el('span', 'dim', ' (' + [c.repo, c.version, c.licence_line || c.licence].filter(Boolean).join(', ') + ')'));
-      if (p.works_here === false) li.append(el('span', 'np-problem', ' ' + T('Does not work on this connection here.')));
-      // Its planned model declined this entry before (its safety rules): said before it runs.
-      if (p.refused_before) li.append(el('span', 'np-problem', ' ' + p.refused_before));
-      if ((p.memory || []).length) li.append(el('span', 'dim', ' ' + plural(p.memory.length, T('Given {n} remembered fact.', {n: p.memory.length}), T('Given {n} remembered facts.', {n: p.memory.length}))));
-      ol.append(li); }
-    sec.append(el('b', null, T('Plan')), ol);
-  }
-  for (const a of v.alternatives || []) sec.append(el('p', 'dim', a.tradeoff ? T('Alternative: {summary} ({tradeoff})', {summary: a.summary, tradeoff: a.tradeoff}) : T('Alternative: {summary}', {summary: a.summary})));
-  return sec;
-}
-
 // A guest's card that says it could not answer (c, a card of v.cards): at a plan's usage limit, when
 // the limit resets (in this browser's own time) and what to do, as Haskap's own stop says it;
 // Retry (POST /api/agents/c/<id>/retry-guest {card}; nothing is sent while the limit still stands)
@@ -1903,7 +1881,6 @@ async function renderAgentConversation(cid){
     // (A conversation from before its plan's time was kept: the plan last.)
     if (planLast) hostPlanMove(body, planLast.node);
     if (aside) aside.remove();
-    if (v.task && !plans) body.append(npTask(v));
     if (v.agent && v.agent.fields) body.append(npAgent(cid, v, refresh));
     // A reusable workflow Haskap proposed: its own piece of the reply, with Save workflow.
     if (v.recipe && v.recipe.workflow) npPlaceWorkflowPiece(cid, v, refresh, msgs);
@@ -1962,7 +1939,7 @@ function npPlaceWorkflowPiece(cid, v, refresh, msgs){
 // The workflow Haskap proposed (v.recipe: {version, name, description, steps, inputs, workflow,
 // saved}) as its own piece of Haskap's reply: a Workflow tag, its name and description, Haskap's own
 // workflow graph exactly as the Proposed plan card draws it (page/plan.js hostWorkflowGraphInto:
-// Preview, − and +, Fit, the side panel, Export PNG, Full screen, Key, "The workflow in words"),
+// Preview, − and +, Fit, the side panel, Export PNG, Download workflow, Full screen, Key),
 // "Each time, it asks for" with its inputs, then Save workflow (POST /api/agents/c/<id>/
 // save-workflow with the version read) and Change it (the chat box, for what to change). A
 // workflow is a recipe: no goal, no kill criteria and no Start run. Once saved: "✓ Saved · Open in

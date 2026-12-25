@@ -150,14 +150,11 @@ def test_the_plan_card_says_who_leads_whom(journey, tmp_path, monkeypatch):
             const all = (q) => [...c.querySelectorAll(q)].map(x => x.textContent);
             return {routes: all('[data-part=plan-step-route]'), leads: all('[data-part=plan-step-leads]'),
               join: all('[data-part=plan-routes-join]'), bands: all('.g-route .g-bname'),
-              total: c.querySelector('[data-part=plan-time]').textContent,
-              words: all('[data-part=plan-workflow-steps] li')}""")
+              total: c.querySelector('[data-part=plan-time]').textContent}""")
         assert got["routes"] == ["Checkout · on the team of Claude Code", "Search · on the team of Claude Code"], got
         assert got["leads"] == ["Leads a team: it gives the steps below their work while it works itself."], got
         assert got["join"] == ["Claude Code starts them when it needs them, and brings in what they made."], got
         assert sorted(got["bands"]) == ["Checkout", "Search"] and "1 h 20 min" in got["total"], got
-        assert any("claude-code leads Checkout and Search" in x for x in got["words"]), got
-        assert any(x.startswith("On the team, Search:") for x in got["words"]), got
         page.js("document.querySelector('#plan-card [data-part=plan-steps]').scrollIntoView(); return 1")
         _looks(page, "team-steps")
         page.js("document.querySelector('#plan-card [data-part=plan-workflow]').scrollIntoView(); return 1")

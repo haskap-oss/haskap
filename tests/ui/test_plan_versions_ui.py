@@ -174,8 +174,10 @@ def test_v1_v2_v3_each_stays_where_it_was_proposed(pw, tmp_path):
             return {buttons: [...c.querySelectorAll('button')].map(b => b.innerText.trim() || b.getAttribute('aria-label') || ''), inputs: c.querySelectorAll('input').length,
                     inert: c.querySelectorAll('[inert]').length, opacity: getComputedStyle(c).opacity,
                     ids: [...document.querySelectorAll('[id]')].map(e => e.id).filter((x, i, all) => x && all.indexOf(x) !== i),
-                    words: !!c.querySelector('details.plan-wf-words'), full: c.querySelector('[data-part=np-task]').textContent,
                     fit: (c.querySelector('.g-host') || {dataset: {}}).dataset.fit}""")
+        # What a step must say before it runs is one quiet line on it; nothing to say, no line.
+        said = page.js("""const say = p => { const d = hostPlanStepSaid(p); return d && d.textContent; };
+            return [say({works_here: 'yes', memory: []}), say({works_here: 'It needs an API key'}), say({works_here: 'yes', memory: ['a', 'b'], refused_before: 'Its model declined it before.'})]""")
         # Redraws: a message, then another: neither the folds nor the graphs change, nothing is replayed.
         page.js("window.__anims.length = 0; window.__n1 = document.getElementById('plan-card-v1'); window.__n2 = document.getElementById('plan-card');"
                 " window.__g1 = window.__n1.querySelector('.g-host'); document.querySelector('#plan-card-v1 [data-part=plan-fold]').focus(); return 1")
@@ -215,9 +217,13 @@ def test_v1_v2_v3_each_stays_where_it_was_proposed(pw, tmp_path):
     # The earlier card is the same card, with its own task and steps.
     assert opened[0]["open"] and both == 2 and opened[0]["graphs"] == 1, (opened, both)
     for words in ("Goal of version 1", "Steps", "Superpowers", "run unmodified", "Workflow", "claude-haiku-5-5",
-                  "Alternative: Another way 1", "The full task"):
+                  "Alternative: Another way 1"):
         assert words in opened[0]["text"], (words, opened[0]["text"])
-    assert "assumption of version 1" in ro["full"] and ro["words"] and ro["fit"], ro
+    assert ro["fit"], ro
+    assert said == [None, "Does not work on this connection here: It needs an API key.",
+                    "Its model declined it before. Given 2 remembered facts."], said
+    # No folds that say the task or the workflow again in words.
+    assert "The full task" not in opened[0]["text"] and "in words" not in opened[0]["text"], opened
     for b in ("Start run", "Save as workflow", "Use this instead", "Forget", "Remove"):
         assert b not in ro["buttons"], ro
     assert "Full screen" in " ".join(ro["buttons"]) and ro["inputs"] == 0 and ro["inert"] == 0 and ro["opacity"] == "1", ro

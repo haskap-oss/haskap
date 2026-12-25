@@ -285,8 +285,7 @@ def test_the_plan_card_says_what_runs_at_the_same_time(journey, tmp_path, monkey
               join: [...c.querySelectorAll('[data-part=plan-routes-join]')].map(x => x.innerText),
               times: [...c.querySelectorAll('[data-part=plan-step-time]')].map(x => x.innerText),
               total: c.querySelector('[data-part=plan-time]').innerText,
-              bands: [...c.querySelectorAll('.g-route .g-bname')].map(x => x.textContent),
-              words: [...c.querySelectorAll('[data-part=plan-workflow-steps] li')].map(x => x.textContent)}""")
+              bands: [...c.querySelectorAll('.g-route .g-bname')].map(x => x.textContent)}""")
         assert got["routes"] == ["Sign-in API · at the same time as Sign-in page and Docs",
                                  "Sign-in page · at the same time as Sign-in API and Docs",
                                  "Docs · at the same time as Sign-in API and Sign-in page"], got
@@ -299,8 +298,6 @@ def test_the_plan_card_says_what_runs_at_the_same_time(journey, tmp_path, monkey
         assert got["total"] == ("It should take about 1 h 5 min, with routes running at the same time. "
                                 "One step after another, it would be about 1 h 30 min."), got
         assert sorted(got["bands"]) == ["Docs", "Sign-in API", "Sign-in page"], got
-        words = got["words"]
-        assert words[1].startswith("In the route Sign-in API:") and "Sign-in API, Sign-in page and Docs" in words[5], words
         page.js("document.querySelector('#plan-card [data-part=plan-steps]').scrollIntoView(); return 1")
         _looks(page, "plan-steps")
         page.js("document.querySelector('#plan-card [data-part=plan-workflow]').scrollIntoView(); return 1")

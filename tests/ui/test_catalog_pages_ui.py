@@ -774,12 +774,11 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
         task = page.js("return (await until(() => { const c = document.getElementById('plan-card');"
                        " return c && c.innerText.includes('Start run') && c; }, 30000)).innerText")
         assert "Fix the login bug" in task and "Superpowers" in task and "Start run" in task
-        # The workflow that runs the plan, made with it: its steps in words, Haskap's checks, your
-        # decision, and a download. No Designer to ask.
-        # (Its words are in a closed "The workflow in words", so read as text, not as shown.)
-        flow = page.js("return document.querySelector('#plan-card [data-part=plan-workflow]').textContent")
+        # The workflow that runs the plan, made with it: its graph, with Haskap's checks, your
+        # decision, the way back and a download. No Designer to ask.
+        flow = page.js("return (await until(() => { const w = document.querySelector('#plan-card [data-part=plan-workflow]');"
+                       " return w && w.querySelector('svg [data-node]') && w; }, 20000)).textContent")
         assert "Haskap's checks" in flow and "Your decision" in flow and "Download workflow" in flow, flow
-        assert "you ask for changes: back to 1" in flow, flow
         assert not page.js("return !!document.getElementById('np-design')")
         # No title above a conversation (0faf2914).
         assert page.js("return document.getElementById('title').textContent") == ""

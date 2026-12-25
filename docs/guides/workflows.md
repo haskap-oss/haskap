@@ -34,8 +34,8 @@ files, up to 20 MB a file and 5 files a message. Any other file is refused when
 it is attached. See [agents.md](agents.md#attachments).
 
 **The task.** A proposed task holds its goal, **Done when** (what the finished
-work must do), **Stop if** (when to stop trying) and its assumptions. The plan
-card shows them under **The full task**.
+work must do), **Stop if** (when to stop trying) and its assumptions. Haskap's
+checks use them; the plan card shows the goal.
 
 **Licences.** Before a plan uses an entry whose licence limits its use, such as
 one free for non-commercial use only, Haskap asks whether the work is within
@@ -47,7 +47,7 @@ Haskap asks again. A "No" answer is never remembered. See
 
 **The proposed plan.** When the task is ready, the conversation shows the
 **Proposed plan**: the goal, the steps (each a catalog entry with its credit),
-the **Workflow** with its graph and **The workflow in words**, and one line on
+the **Workflow** with its graph, and one line on
 how it runs: the model and its connection, where it runs, what it works on and
 the spending limit. Haskap may propose the owner's own agents for steps, by what
 their tools allow.
