@@ -257,21 +257,12 @@ def test_a_plan_started_with_a_library_item_shows_it_in_the_graphs_takes(lw, tmp
         page.js(CARD, timeout=90)
         lib = page.js("return document.querySelector('#plan-card [data-part=plan-library]').innerText.replace(/\\s+/g, ' ').trim()")
         assert lib.startswith("weekly-report.pdf (PDF) Given to step 1 as a read-only copy"), lib
-        # The step's card on the graph: its entry's group opens into its steps; the first names
-        # the item in its Takes.
+        # The step's card on the graph names the item in its Takes.
         takes = page.js("""const host = document.querySelector('#plan-card [data-part=plan-workflow-graph]');
-            const grp = await until(() => host.querySelector('.g-node[data-kind=group][data-node^="grp:s1-"]'), 15000);
-            grp.dispatchEvent(new MouseEvent('click', {bubbles: true}));
-            await until(() => host.querySelector('.g-node[data-node^="s1-pdf-math-translate/"]'), 15000);
-            await new Promise(r => setTimeout(r, 500));
-            const cands = [...host.querySelectorAll('.g-node[data-node^="s1-pdf-math-translate/"]')];
-            for (const n of cands) {
-              n.dispatchEvent(new MouseEvent('click', {bubbles: true}));
-              await new Promise(r => setTimeout(r, 150));
-              const t = host.querySelector('[data-part=graph-details]:not([hidden]) [data-part=graph-takes]');
-              if (t) return {takes: t.textContent, node: n.dataset.node};
-            }
-            return {takes: '', nodes: cands.map(n => n.dataset.node)}""")
+            const card = await until(() => host.querySelector('.g-node[data-node^="wf:s1-"]'), 15000);
+            card.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+            const t = await until(() => host.querySelector('[data-part=graph-details]:not([hidden]) [data-part=graph-takes]'), 5000);
+            return {takes: t.textContent, node: card.dataset.node}""")
         assert takes["takes"] == "weekly-report.pdf from your Library", takes
         _shot(page, "plan-graph-takes.png")
         # Start: the run lives in the conversation (its strip), and is given the item.

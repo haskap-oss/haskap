@@ -92,7 +92,7 @@ button.er-diff-fhead{width:100%;border:0;border-bottom:1px solid var(--line-soft
 /* A run's own page: its chat box at the foot, the question panel just above it. */
 .er-page > .composer.cmp-own{position:sticky;bottom:0}
 .er-page > .er-dock:empty{display:none}
-.er-graph{height:min(640px,72vh);min-height:360px;display:flex;flex-direction:column;min-width:0}
+.er-graph{max-height:min(760px,78vh);display:flex;flex-direction:column;min-width:0}
 .er-totals{margin:0;font-size:13px}
 /* What Haskap's checks said of a deliverable (page/deliverables_panel.js). */
 .er-dv-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--dim)}.er-dv-check .st-ic{width:14px;height:14px}

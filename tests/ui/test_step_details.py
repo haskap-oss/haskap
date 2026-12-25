@@ -175,12 +175,12 @@ def test_a_step_still_to_run_and_its_reasons(ui, world):  # noqa: F811
     assert s["using"]["name"] == "gitleaks" and s["usual"] is None
 
 
-# Every card of a step (its entry's own steps) carries the same details.
-def test_each_card_of_a_step_carries_them(ui, world):  # noqa: F811
+# The step's card carries them, with its entry's own steps; the cards that are no step do not.
+def test_the_steps_card_carries_them(ui, world):  # noqa: F811
     status, g = call(ui, "GET", "/api/entry-runs/host-d1/graph")
     assert status == 200, g
-    mine = [n for n in g["nodes"] if n["id"].startswith(WRITE + "/")]
-    assert len(mine) > 1 and all(n["details"]["node"] == WRITE for n in mine)
+    mine = next(n for n in g["nodes"] if n["id"] == "wf:" + WRITE)
+    assert mine["details"]["node"] == WRITE and len(mine["own"]) > 1
     assert not any("details" in n for n in g["nodes"] if n["id"] in ("wf:uses", "wf:out", "wf:check"))
 
 

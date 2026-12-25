@@ -94,7 +94,7 @@ ol.plan-steps > li{min-width:0;overflow-wrap:anywhere}
 .plan-card .plan-choice small{display:block;color:var(--dim)}
 .plan-card .plan-field{display:grid;gap:3px;margin-top:6px}.plan-card .plan-field input[type=number]{max-width:10em}
 .plan-card .plan-runs{display:grid;gap:6px}
-.plan-card .plan-graph{height:min(520px,70vh);min-height:320px;min-width:0;display:flex;flex-direction:column;margin:6px 0}
+.plan-graph{max-height:min(680px,78vh);min-width:0;display:flex;flex-direction:column}.plan-graph:has(> .g-slim){max-height:1200px}.plan-card .plan-graph{margin:6px 0}
 .plan-wf-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin:4px 0 6px}
 .plan-wf-title{margin:0;font-size:14px;font-weight:600}
 /* Under the graph, a line for each step with something to do or to know before starting. */
@@ -605,10 +605,10 @@ function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow', k
   }
   const gbox = el('div', 'plan-graph'); gbox.dataset.part = 'plan-workflow-graph';
   // Which of its cards each step is (the voice call's ink points at them): the steps' entries
-  // in order, and each entry's cards (its open group, its folded card, its single card).
+  // in order, and each entry's card.
   gbox.dataset.steps = JSON.stringify(steps);
   const cards = {};
-  for (const n of w.workflow.nodes || []) if (n.entry && !cards[n.entry]) cards[n.entry] = ['grp:' + n.id, 'wf:' + n.id];
+  for (const n of w.workflow.nodes || []) if (n.entry && !cards[n.entry]) cards[n.entry] = 'wf:' + n.id;
   gbox.dataset.cards = JSON.stringify(cards);
   holder.append(gbox);
   gbox.dataset.graph = key;

@@ -215,8 +215,7 @@ def test_a_call_with_a_run_on_the_stage(auth, world, tmp_path):
         # The run moves on: the graph shows it on its next poll, in place.
         w, s = world["write"], world["scan"]
         state_of = ("(id => { const e = document.querySelector('[data-part=vc-run-graph] "
-                    "[data-node=\"wf:' + id + '\"], [data-part=vc-run-graph] [data-node=\"grp:' + id + "
-                    "'\"], [data-part=vc-run-graph] [data-group=\"grp:' + id + '\"]'); "
+                    "[data-node=\"wf:' + id + '\"]'); "
                     "return e ? e.dataset.state : ''; })")
         assert page.js(f"return {state_of}('{w}')") == "working"
         key = page.js("return window.HaskapCall.current().contentKey")
@@ -233,11 +232,7 @@ def test_a_call_with_a_run_on_the_stage(auth, world, tmp_path):
                               ".textContent", 20000)
         assert status.startswith("Running · step 2 of "), status
         # A click on a step shows its details on the stage (the call stays as it is).
-        page.js(f"""const g = '[data-part=vc-run-graph] ', sel = g + '.g-node[data-node^="{s}/"]';
-          if (!document.querySelector(sel)) {{
-            document.querySelector(g + '.g-node[data-node="grp:{s}"]').dispatchEvent(new MouseEvent('click', {{bubbles: true}}));
-            await until(() => document.querySelector(sel), 10000); }}
-          document.querySelector(sel).dispatchEvent(new MouseEvent('click', {{bubbles: true}}));
+        page.js(f"""document.querySelector('[data-part=vc-run-graph] .g-node[data-node="wf:{s}"]').dispatchEvent(new MouseEvent('click', {{bubbles: true}}));
           await until(() => {{ const p = document.querySelector('.vcall [data-part=graph-details]'); return p && !p.hidden; }}, 10000);
           return 1""")
         details = page.js("return document.querySelector('.vcall [data-part=graph-details]').innerText")

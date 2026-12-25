@@ -68,9 +68,9 @@ button.cr-step{cursor:pointer}button.cr-step:hover{background:var(--panel)}
 .cr-step-what{grid-column:2 / -1;color:var(--dim);font-size:13px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .cr-step-moved{-webkit-line-clamp:4}
 .cr-steps li[data-state=failed] .cr-step-what:not(.cr-step-moved){color:var(--st-failed);-webkit-line-clamp:4}
-.cr-side-body .er-graph{height:min(calc(100dvh - 250px),760px);min-height:320px}
+.cr-side-body .er-graph{max-height:min(calc(100dvh - 250px),760px)}
 .cr-graph[hidden]{display:none}
-@media (max-width:860px){.cr-made{min-height:38px}.cr-side-body .er-graph{height:min(calc(100dvh - 200px),680px)}}
+@media (max-width:860px){.cr-made{min-height:38px}.cr-side-body .er-graph{max-height:min(calc(100dvh - 200px),680px)}}
 /* A run's notes and its dividers look as the chat's (new_planner.js .np-quiet, .np-notice). */
 .cr-note{margin:0;text-align:center;color:var(--dim);font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
 .cr-note[data-tone=bad]{color:var(--st-failed)}.cr-note[data-tone=live]{color:var(--link)}

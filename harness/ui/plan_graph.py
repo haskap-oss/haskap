@@ -1,28 +1,38 @@
 # harness/ui/plan_graph.py
-# Purpose: The graph a Haskap plan's workflow is drawn as (page/graph.js draws it): each step
-#   that runs a catalog entry is one workflow group of that entry's own steps (its manifest's
-#   graph, harness.entries.entry_graph), which folds into one card and opens into its steps on
-#   its own; a host agent's turn, an extracted agent, an entry with no drawn graph, Haskap's
-#   checks and your decision are one card each; the workflow's moves join the entries' first
-#   and last steps, a move back is a revision with how many times at most; what it ends with
-#   is the Deliverables. Routes that run at the same time (a routes node) are bands one under
-#   another ("routes": each with its name, machine and state), between a card that starts them and
-#   one where their work is brought together; routes nested in a route are bands inside its band.
-#   A step given items from the person's Library names each in its Takes
-#   ("report.pdf from your Library"; harness.record.library_inputs). A step done by one of the
-#   person's saved agents is an agent card with the agent's name and "Your agent" (its row
-#   "Your agent"); one deleted, turned off or without the version it pins says "Your agent ·
-#   missing", blocked, with why (harness.host.saved_agents.problem).
-# Used by: harness.ui.plan_runs (the start form's workflows: "graph"),
+# Purpose: The graph a Haskap plan's workflow is drawn as (page/graph.js draws it): one card for each
+#   step (what it does, who does it and how long it should take), and "flow", the order they stand in:
+#   down is time, side by side is at the same time, inside is work a step leads. Everything else a
+#   step says is in the panel its card opens: the entry's version and licence, its own steps, what it
+#   takes, where it goes back to and how many times at most. A step given items from the person's
+#   Library names each in its Takes ("report.pdf from your Library"; harness.record.library_inputs).
+#   A step done by one of the person's saved agents names it; one deleted, turned off or without the
+#   version it pins says "Your agent · missing", blocked, with why (harness.host.saved_agents.problem).
+#   In a run, what was sent back, and in which round each step is.
+# Used by: harness.ui.plan_runs, harness.ui.agents_page, harness.ui.saved_workflow_routes (a
+#   workflow's "graph"), harness.ui.host_runs (a run's, live; routes_of, its routes),
+#   harness.haskap_agents.workflow_recipes (routes_of), tests/ui/test_plan_graph.py,
 #   tests/ui/test_graph_overlaps_ui.py.
+#
+# The graph: {"run_id", "version", "run", "nodes", "flow", "sent_back"}.
+#   A node: {"id" ("wf:<step>"; wf:uses, wf:out), "kind" (agent | check | human | io), "label", "who",
+#     "state", "seconds" (expected; None unknown), "machine" (its name when it is not this PC or its
+#     route's), "round" (2 and on: this step works again), "line" (more on what it is, in its panel),
+#     "assignment", "credit", "own" ([{"id", "label", "line", "state"}], the entry's own steps),
+#     "takes", "stops", "goes_back" ([{"to", "words"}]), "only" (when it runs, for a step that does not always), "saved_agent"}.
+#   The flow is a list of: {"card": node id}; {"fork": node id, "parts", "join" (whether its card says
+#     something: the routes' work is being brought together, or could not be)}; {"lead": node id, "parts"}
+#     (a card with work inside it). A part: {"id", "label", "machine", "state", "flow"}.
+#   "sent_back": [{"from", "to"}] (node ids), what a run did go back, the latest last.
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 
 from harness.ui.words import tr, tr_n
+
+# The outcomes that are the usual way on: a step reached only by others runs on a condition.
+USUAL = ("completed", "passed", "accept")
 
 
 # Returns: The outcome ``x`` of a move as its words say it on the graph (x itself when unknown).
@@ -31,19 +41,6 @@ def _when(x: str) -> str:
             "accept": tr("If you accept"), "revise": tr("If you ask for changes"),
             "reject": tr("If you reject"), "stopped": tr("If it is stopped"),
             "cannot_verify": tr("If it cannot be checked")}.get(x, x)
-
-
-# Returns: A card of the workflow (graph.js's node shape) with ``fields``.
-def _card(**fields) -> dict:
-    base = {"parent": None, "attached_to": None, "role": "", "agent": "", "step": "",
-            "state": "planned", "planned": False, "conditional": False, "model": {},
-            "connection": {}, "planned_model": {}, "planned_connection": {}, "history": [],
-            "progress": {"requests": None, "tool_calls": 0}, "start": "", "end": "",
-            "elapsed_s": None, "result": "", "result_tone": "", "assignment": "", "detail": "",
-            "links": [], "runs": [], "round": 0, "rounds": 0, "claim": {},
-            "model_recorded": False, "tools": [], "candidates": [], "sub": "", "line": "",
-            "repeats": "", "inject": []}
-    return {**base, **fields}
 
 
 # Returns: The task's reasons to stop (its kill criteria) behind person node ``n``'s question when
@@ -95,13 +92,11 @@ def routes_of(wf: dict) -> list[dict]:
     return sorted(out, key=lambda r: r["depth"])
 
 
-# Returns: Machine ``machine`` as a route's band names it: its label in Settings, Machines, "This PC"
-#   for this computer, "" for none named.
+# Returns: Machine ``machine`` as a step or a route names it: its label in Settings, Machines; ""
+#   for this PC and for none named.
 def _machine_label(machine: str) -> str:
-    if not machine:
+    if machine in ("", "local"):
         return ""
-    if machine == "local":
-        return tr("This PC")
     from harness.machines import registry
 
     try:
@@ -149,273 +144,192 @@ def _entry_graph(entry: str, point: str):
         return None, e
 
 
-# Returns: (the card's label, its row's label, its other fields) for a step done by the person's
-#   saved agent ``ref`` ({"id", "version", "name"}) in node ``n``: its name and "Your agent" (the
-#   step's own words as its assignment, beside the agent's version); for one a step cannot use
-#   now (harness.host.saved_agents.problem: deleted, that version gone, turned off), "Your agent ·
+# Returns: The card fields of a step done by the person's saved agent ``ref`` ({"id", "version",
+#   "name"}) in node ``n``: what it does, and the agent; for one a step cannot use now
+#   (harness.host.saved_agents.problem: deleted, that version gone, turned off), "Your agent ·
 #   missing", the blocked state and why, in the person's words.
-def _saved_agent_card(ref: dict, n: dict) -> tuple[str, str, dict]:
+def _saved_agent_card(ref: dict, n: dict) -> dict:
     from harness.host import saved_agents
 
-    # (The second line of a step done by one of the person's saved agents, and of one that is
-    # gone: "Your agent", "Your agent · missing".)
     name = str(ref.get("name") or n.get("label") or tr("Your agent"))
     version = int(ref.get("version") or 0)
     why = saved_agents.problem(str(ref.get("id") or ""), version, name)
-    out = {"line": tr("Your agent · missing") if why else tr("Your agent"),
-           "sub": tr("Your agent, version {n}", n=version) if version else tr("Your agent"),
+    title = str(n.get("title") or "")
+    out = {"label": title or name, "who": name if title else tr("Your agent"),
+           "line": tr("Your agent, version {n}", n=version) if version else tr("Your agent"),
            "saved_agent": {"id": str(ref.get("id") or ""), "version": version, "name": name,
                            **({"missing": why} if why else {})}}
     if why:
-        out.update(state="blocked", detail=why, result=tr("Missing"))
-    return name, tr("Your agent"), out
+        out.update(who=tr("Your agent · missing"), state="blocked", detail=why, result=tr("Missing"))
+    return out
 
 
-# Returns: The graph object of host workflow ``wf`` (haskap-host/1, as data) for graph.js: rows,
-#   nodes, edges, loops and one group per entry step (kind "entry": its rows, its nodes, its
-#   label and one line of credit), planned; ``states`` ({node id: state}, a live run's) colours
-#   the steps (an entry's group takes its node's state, its first own step working), and
-#   ``route_states`` ({(routes node id, route id): state}) its routes.
-def of_workflow(wf: dict, states: dict | None = None, route_states: dict | None = None) -> dict:
-    states = states or {}
+# Returns: The card fields of entry step ``n``: what it makes and which entry does it, its credit
+#   (version, licence) and its own steps, those of a finished step finished.
+def _entry_card(n: dict, state: str) -> dict:
+    from harness.entries import areas
+
+    g, e = _entry_graph(n["entry"], n.get("entry_point") or "")
+    name = e.manifest.name if e is not None else str(n["entry"])
+    out = {"label": str(n.get("title") or "") or name, "who": name}
+    if e is not None:
+        c = e.manifest
+        out["credit"] = " · ".join(x for x in (
+            c.upstream.tag or c.upstream.commit[:12], areas.licence_line(c) if c.upstream.licence else "",
+            tr("checks{#what the entry's step does}") if n.get("check") else tr("run unmodified")) if x)
+    if g is not None:
+        rows = [r["id"] for r in g["rows"]]
+        own = sorted((x for x in g["nodes"] if not x["id"].startswith("haskap:")),
+                     key=lambda x: (rows.index(x["row"]), x.get("order", 0)))
+        out["own"] = [{"id": x["id"].removeprefix("own:"), "label": x["label"], "line": x.get("line") or "",
+                       "state": "completed" if state == "completed" else "planned"} for x in own]
+    return out
+
+
+# Returns: The card fields of node ``n`` of workflow ``wf`` in ``state``.
+def _card_of(wf: dict, n: dict, state: str) -> dict:
+    from harness.record import library_inputs
+    from harness.ui import go_back, host_runs
+
+    kind, mine = n.get("type"), n.get("saved_agent")
+    out = {"kind": "agent", "label": go_back.name_of(n, wf), "who": host_runs._does(n), "state": state}
+    if kind == "agent" and isinstance(mine, dict):
+        out |= _saved_agent_card(mine, n)
+    elif kind == "entry" and n.get("entry"):
+        out |= _entry_card(n, state)
+    elif kind == "extracted":
+        out["line"] = tr("{entry}'s agent {agent}", entry=out["who"], agent=n.get("agent"))
+    elif kind == "check":
+        out |= {"kind": "check", "label": tr("Results checked"), "who": "",
+                "line": tr("Haskap's checks of what the steps made")}
+    elif kind == "routes":
+        out |= {"kind": "check", "label": tr("Work brought together"), "who": "",
+                "line": tr("One route after another")}
+    elif kind == "person":
+        # A planned task's decision asks the question alone; its reasons to stop are a list in the
+        # side panel (graph.js), not one run-on line.
+        stops = _stops(wf, n)
+        out |= {"kind": "human", "label": tr("Your decision"), "who": "",
+                "line": tr("Is this what you asked for?") if stops
+                else host_runs.question_words(n.get("question") or ""), **({"stops": stops} if stops else {})}
+    if n.get("team"):
+        out["who"] = tr("{agent} leads a team of {n}", n=len(n["team"]), agent=host_runs.leader_name(n))
+    if out["who"] == out["label"]:
+        out["who"] = ""
+    if n.get("task"):
+        out["assignment"] = n["task"]
+    if n.get("library"):
+        out["takes"] = library_inputs.takes_words(n["library"])
+    return out
+
+
+# Returns: {node id: its place} in the order the steps of workflow ``wf`` run; a routes node's is just
+#   before its routes' first step, which a move to it goes to.
+def _places(wf: dict, routes: list[dict]) -> dict[str, float]:
+    at = {n: float(i) for i, n in enumerate(_order(wf))}
+    for r in reversed(routes):
+        if not r["lead"]:
+            at[r["node"]] = min([at.get(r["node"], 0.0), *(at[n] - 0.5 for n in r["nodes"] if n in at)])
+    return at
+
+
+# Returns: Each move of workflow ``wf`` that goes back to an earlier step, as its data has it.
+def _back_moves(wf: dict, routes: list[dict]) -> list[dict]:
+    at = _places(wf, routes)
+    return [e for e in wf.get("edges") or [] if e.get("from") in at and e.get("to") in at
+            and at[e["to"]] <= at[e["from"]]]
+
+
+# Returns: ([{"from", "to"}] (step ids), what the run with records ``rows`` of workflow ``wf`` sent back, the
+#   latest last; the ids of the steps it is to do again and has not begun again yet).
+def sent_back(wf: dict, rows: list[dict]) -> tuple[list[dict], set[str]]:
     routes = routes_of(wf)
-    # The innermost route each step is in ("" for the workflow's own flow).
+    moves, at = _back_moves(wf, routes), _places(wf, routes)
+    homes = {k: {r["id"] for r in routes if k in r["nodes"]} for k in at}
+    out: list[dict] = []
+    again: set[str] = set()
+    for r in rows if moves else ():
+        node = str(r.get("state" if r.get("event") == "adapter_started" else "node") or "")
+        again.discard(node)
+        if r.get("event") != "host_step":
+            continue
+        e = next((e for e in moves if e["from"] == node
+                  and str(r.get("outcome")) in (e.get("when") or ["completed"])), None)
+        step = {"from": node, "to": str(e["to"])} if e else None
+        # (Past its most times, the move is not taken.)
+        if step is None or (e.get("max") and out.count(step) >= e["max"]):
+            continue
+        out.append(step)
+        # (Asked for inside a route, the routes beside it go on.)
+        again |= {k for k in at if at[step["to"]] <= at[k] <= at[node] and homes[node] <= homes[k]}
+    return out, again
+
+
+# Returns: The graph of host workflow ``wf`` (haskap-host/1, as data) for graph.js (see the header),
+#   planned; ``states`` ({node id: state}, a live run's) are its steps', ``route_states`` ({(routes
+#   node id, route id): state}) its routes', and ``seconds`` ({node id: seconds}) how long each step should
+#   take, by default what Haskap knows of them without your past runs; ``modifiers`` (the plan's or the
+#   run's: [{"kind", "step", "settings"}]) put a step on a machine.
+def of_workflow(wf: dict, states: dict | None = None, route_states: dict | None = None,
+                seconds: dict | None = None, modifiers: list[dict] | None = None) -> dict:
+    states = states or {}
+    put = {m.get("step"): str((m.get("settings") or {}).get("machine") or "")
+           for m in modifiers or [] if m.get("kind") == "machine"}
+    if seconds is None:
+        from harness.host import step_time
+
+        known = step_time.of_workflow(wf, None) or {}
+        seconds = {k: v["seconds"] for k, v in (known.get("steps") or {}).items()}
+    routes = routes_of(wf)
+    # The innermost route each step is in ("" for the workflow's own flow), and its machine.
     home = {n: r["id"] for r in routes for n in r["nodes"]}
-    nodes, rows, edges, loops, groups = [], [], [], [], []
-    ends: dict[str, dict] = {}            # workflow node -> {"firsts", "lasts"}
+    machine = {n: r["machine"] for r in routes for n in r["nodes"] if r["machine"]}
     byid = {n["id"]: n for n in wf.get("nodes") or []}
-    template = None
-    order = 0
-
-    def row(rid: str, label: str, route: str = "") -> str:
-        rows.append({"id": rid, "label": label, "within": "", **({"route": route} if route else {})})
-        return rid
-
-    def edge(a: str, b: str, kind: str = "handoff", label: str = "") -> None:
-        eid = f"{kind}:{a}->{b}"
-        if any(x["id"] == eid for x in edges):
-            return
-        edges.append({"id": eid, "from": a, "to": b, "kind": kind, "state": "planned",
-                      "label": label, "inject": []})
-
-    nodes.append(_card(id="wf:uses", kind="io", label=tr("Your request"),
-                       row=row("wf:row:uses", tr("Uses")), order=0,
-                       line=tr("From your conversation"),
-                       state="completed" if states else "planned"))
     ordered = _order(wf)
-    # An entry that does several of the steps: each of its cards is named by what the step makes.
-    does = [n["entry"] for n in byid.values() if n.get("type") == "entry" and n.get("entry")]
-    # A routes node's first card is drawn before its routes' steps, its second after them; the card
-    # of an agent that leads a team, before its members' steps, and one for what it brings in after.
-    begins = {}
-    for r in reversed([r for r in routes if not r["lead"]]):
-        at = min((ordered.index(k) for k in r["nodes"] if k in ordered), default=None)
-        if at is not None and (r["node"] not in begins or at <= begins[r["node"]]):
-            begins[r["node"]] = at
-    # Draws the card where the team of each agent ends with the step just drawn, innermost first.
-    def brought_in(at: int) -> None:
-        for boss in dict.fromkeys(r["node"] for r in reversed(routes) if r["lead"]):
-            mine = {k for r in routes if r["node"] == boss for k in r["nodes"]}
-            if at != max(i for i, k in enumerate(ordered) if k in mine):
-                continue
-            nodes.append(_card(id=f"wf:{boss}:team", kind="agent", label=tr("The team's work brought in"),
-                               line=tr("What its leader takes"),
-                               state="completed" if states.get(boss) == "completed" else "planned",
-                               order=order * 100 + 99,
-                               row=row(f"wf:row:{boss}:team", tr("Team"), home.get(boss, ""))))
-
-    for at, nid in enumerate(ordered):
-        if at:
-            brought_in(at - 1)
-        for fork in [r["node"] for r in routes if not r["lead"] and begins.get(r["node"]) == at]:
-            if fork in ends:
-                continue
-            n = len(byid[fork]["routes"])
-            mine = [r for r in routes if r["node"] == fork]
-            begun = any(k in states for r in mine for k in r["nodes"]) or any(
-                (route_states or {}).get((fork, r["route"])) for r in mine)
-            order += 1
-            nodes.append(_card(id=f"wf:{fork}:split", kind="check", haskap=True,
-                               label=tr_n(n, "{n} route", "{n} routes"),
-                               line=tr("At the same time"),
-                               state="completed" if begun else "planned", order=order * 100,
-                               row=row(f"wf:row:{fork}:split", tr("Routes"), home.get(fork, ""))))
-            ends[fork] = {"firsts": [f"wf:{fork}:split"], "lasts": ["wf:" + fork]}
-        n = byid[nid]
-        order += 1
-        state = states.get(nid, "planned")
-        kind = n.get("type")
-        band = home.get(nid, "")
-        if kind == "entry" and n.get("entry"):
-            g, e = _entry_graph(n["entry"], n.get("entry_point") or "")
-            if g is not None:
-                template = template or g
-                pre = nid + "/"
-                own = [x for x in g["nodes"] if not x["id"].startswith("haskap:")]
-                own_rows = [r for r in g["rows"] if any(x["row"] == r["id"] for x in own)]
-                ranked = sorted(own, key=lambda x: ([r["id"] for r in own_rows].index(x["row"]),
-                                                    x.get("order", 0)))
-                for x in own:
-                    s = state
-                    if state == "working":
-                        s = "completed" if x is ranked[0] and len(ranked) > 1 else "working" \
-                            if x is (ranked[1] if len(ranked) > 1 else ranked[0]) else "planned"
-                    nodes.append({**copy.deepcopy(x), "id": pre + x["id"], "row": pre + x["row"],
-                                  "state": s, "order": order * 100 + int(x.get("order") or 0)})
-                for r in own_rows:
-                    rows.append({**r, "id": pre + r["id"], **({"route": band} if band else {}),
-                                 "within": pre + r["within"] if r.get("within") else ""})
-                for lp in g.get("loops") or []:
-                    loops.append({**copy.deepcopy(lp), "id": pre + lp["id"],
-                                  "rows": [pre + r for r in lp.get("rows") or []]})
-                for x in g["edges"]:
-                    if not x["from"].startswith("haskap:") and not x["to"].startswith("haskap:"):
-                        edges.append({**copy.deepcopy(x), "id": pre + x["id"], "from": pre + x["from"],
-                                      "to": pre + x["to"], "state": "planned"})
-                firsts = [pre + x["to"] for x in g["edges"] if x["from"] == "haskap:uses"]
-                lasts = [pre + x["from"] for x in g["edges"] if not x["from"].startswith("haskap:")
-                         and x["to"].startswith("haskap:") and x.get("kind") != "revision"]
-                firsts = firsts or [pre + ranked[0]["id"]]
-                lasts = lasts or [pre + ranked[-1]["id"]]
-                if n.get("library"):
-                    # What it takes from the person's Library, on its first steps' Takes.
-                    from harness.record import library_inputs
-
-                    words = library_inputs.takes_words(n["library"])
-                    for x in nodes:
-                        if x["id"] in firsts:
-                            x["takes"] = [*words, *(t for t in x.get("takes") or []
-                                                    if t not in words)]
-                from harness.entries import areas
-
-                c = e.manifest
-                credit = " · ".join(x for x in (c.upstream.tag or c.upstream.commit[:12],
-                                                areas.licence_line(c) if c.upstream.licence
-                                                else "",
-                                                tr("checks{#what the entry's step does}")
-                                                if n.get("check") else tr("run unmodified"))
-                                  if x)
-                titled = bool(n.get("title")) and does.count(n["entry"]) > 1
-                groups.append({"id": "grp:" + nid, "label": n["title"] if titled else c.name,
-                               "summary": f"{c.name} · {credit}" if titled else credit,
-                               "state": state, "rows": [pre + r["id"] for r in own_rows],
-                               "nodes": [pre + x["id"] for x in own], "kind": "entry",
-                               "rowLabel": tr("Checks with an entry") if n.get("check")
-                               else tr("Entry"),
-                               "shared": ""})
-                ends[nid] = {"firsts": firsts, "lasts": lasts}
-                continue
-        # One card: a host agent's turn, an extracted agent, an entry with no drawn graph,
-        # Haskap's checks, your decision.
-        label, line, card_kind, rlabel = (n.get("label") or n.get("entry") or nid, "", "agent",
-                                          tr("Step"))
-        mine = n.get("saved_agent") if kind == "agent" else None
-        extra: dict = {}
-        if isinstance(mine, dict):
-            # One of the person's saved agents: a step with its name and "Your agent", in the
-            # host agents' lane; one deleted (or without the version it pins, or turned off)
-            # says it is missing, and why.
-            label, rlabel, extra = _saved_agent_card(mine, n)
-            line = extra.pop("line")
-            if extra.get("state"):
-                state = extra.pop("state")
-        elif kind == "agent":
-            line, rlabel = tr("A turn of {agent}", agent=n.get("agent")), tr("Host agent")
-        elif kind == "extracted":
-            line = tr("{entry}'s agent {agent}", entry=n.get("entry"), agent=n.get("agent"))
-            rlabel = tr("Agent")
-        elif kind == "entry":
-            line, card_kind, rlabel = f"{n.get('entry')} · {n.get('entry_point')}", "tool", \
-                tr("Entry")
-        elif kind == "check":
-            label, card_kind, rlabel = tr("Results checked"), "check", tr("Haskap checks")
-            line = tr("Haskap's checks of what the steps made")
-        elif kind == "routes":
-            label, card_kind, rlabel = tr("Work brought together"), "check", tr("Routes")
-            line = tr("One route after another")
-        elif kind == "person":
-            label, card_kind, rlabel = tr("Your decision"), "human", tr("Your decision")
-            from harness.ui.host_runs import question_words
-
-            line = question_words(n.get("question") or "")
-            stops = _stops(wf, n)
-            if stops:
-                # A planned task's decision: the card asks the question alone; its reasons to
-                # stop are a list in the side panel (graph.js), not one run-on line.
-                line, extra["stops"] = tr("Is this what you asked for?"), stops
-        cid = "wf:" + nid
-        if n.get("team"):
-            from harness.ui import host_runs
-
-            line = tr("{agent} leads a team of {n}", n=len(n["team"]), agent=host_runs.leader_name(n))
-            label = n.get("title") or label
-            rlabel = tr("Team leader")
-        from harness.record import library_inputs
-
-        nodes.append(_card(id=cid, kind=card_kind, label=label, line=line, state=state,
-                           row=row("wf:row:" + nid, rlabel, band), order=order * 100,
-                           haskap=kind in ("check", "routes"), assignment=n.get("task") or "",
-                           # What it takes from the person's Library (its Takes).
-                           **({"takes": library_inputs.takes_words(n["library"])}
-                              if n.get("library") else {}), **extra))
-        ends.setdefault(nid, {"firsts": [cid],
-                              "lasts": [f"wf:{nid}:team" if n.get("team") else cid]})
-    if ordered:
-        brought_in(len(ordered) - 1)
-    nodes.append(_card(id="wf:out", kind="io", label=tr("Deliverables"),
-                       line=tr("Checked, for your decision"),
-                       row=row("wf:row:out", tr("Deliverables")), order=(order + 1) * 100))
-    first = ends.get(wf.get("start"))
-    for a in ["wf:uses"]:
-        for b in (first or {}).get("firsts", []):
-            edge(a, b)
-    # (A move to a routes node goes to where its routes start.)
-    rank = {nid: begins.get(nid, i) - 0.5 if nid in begins else i for i, nid in enumerate(ordered)}
-    for r in routes:
-        start = next(x["start"] for x in byid[r["node"]]["team" if r["lead"] else "routes"]
-                     if x["id"] == r["route"])
-        for b in (ends.get(start) or {}).get("firsts", []):
-            edge(f"wf:{r['node']}" if r["lead"] else f"wf:{r['node']}:split", b)
+    nodes = [{"id": "wf:uses", "kind": "io", "label": tr("Your request"), "line": tr("From your conversation"),
+              "state": "completed" if states else "planned"}]
+    into: dict[str, list[dict]] = {}
     for e in wf.get("edges") or []:
-        a, b = ends.get(e.get("from")), e.get("to")
-        if a is None:
-            continue
-        if b == "join":
-            into = next((r["node"] + (":team" if r["lead"] else "") for r in reversed(routes)
-                         if e["from"] in r["nodes"]), "")
-            for x in a["lasts"] if into else ():
-                edge(x, "wf:" + into)
-            continue
-        if b == "end":
-            for x in a["lasts"]:
-                edge(x, "wf:out", "handoff", _words(e) if e.get("when") else "")
-            continue
-        if b not in ends:
-            continue          # a move to an end of its own (blocked, not passed, rejected)
-        back = rank.get(b, 0) <= (ordered.index(e["from"]) if e["from"] in ordered else 0)
-        for x in a["lasts"]:
-            for y in ends[b]["firsts"]:
-                edge(x, y, "revision" if back else "handoff", _words(e))
-    base = template or {"run": {"id": "plan", "status": "planned", "phase": "planned",
-                                "label": tr("Planned"), "running": False, "started": "", "ended": "",
-                                "working": 0, "team": True, "state": "planned",
-                                "current_round": 0, "fault": None, "incomplete": []},
-                        "states": {}, "available": [], "standing": None, "schema": 1}
-    body = {"rows": rows, "loops": loops, "nodes": nodes, "edges": edges, "groups": groups,
-            **({"routes": [
-                {"id": r["id"], "label": r["label"], "depth": r["depth"], "node": r["node"],
-                 "lead": r["lead"],
-                 "machine": _machine_label(r["machine"]),
-                 "state": (route_states or {}).get((r["node"], r["route"]))
-                 or _route_state(r, states),
-                 "rows": [q["id"] for q in rows if q.get("route") in
-                          [r["id"], *(x["id"] for x in routes if x["node"] in r["nodes"])]]}
-                for r in routes]} if routes else {})}
+        into.setdefault(str(e.get("to")), []).append(e)
+    back = _back_moves(wf, routes)
+    for nid in ordered:
+        n = byid[nid]
+        card = {"id": "wf:" + nid, "seconds": seconds.get(nid), **_card_of(wf, n, states.get(nid, "planned"))}
+        mine = put.get(nid) or str(n.get("machine") or "")
+        if mine and mine != machine.get(nid, ""):
+            card["machine"] = _machine_label(mine)
+        goes = [{"to": "wf:" + str(e["to"]), "words": _words(e)} for e in back if e["from"] == nid]
+        if goes:
+            card["goes_back"] = goes
+        on = [e for e in into.get(nid, []) if e not in back]
+        if on and all(e.get("when") and not set(e["when"]) & set(USUAL) for e in on):
+            card["only"] = _words(on[0])
+        nodes.append(card)
+    nodes.append({"id": "wf:out", "kind": "io", "label": tr("Deliverables"),
+                  "line": tr("Checked, for your decision"), "state": "planned"})
+
+    # The steps of route ``rid`` ("" for the workflow's own flow), in order.
+    def flow(rid: str) -> list[dict]:
+        out = []
+        for nid in ordered:
+            if home.get(nid, "") != rid:
+                continue
+            parts = [{"id": r["id"], "label": r["label"], "machine": _machine_label(r["machine"]),
+                      "state": (route_states or {}).get((nid, r["route"])) or _route_state(r, states),
+                      "flow": flow(r["id"])} for r in routes if r["node"] == nid]
+            if not parts:
+                out.append({"card": "wf:" + nid})
+            elif byid[nid].get("type") == "routes":
+                out.append({"fork": "wf:" + nid, "parts": parts,
+                            "join": states.get(nid, "planned") not in ("planned", "completed", "skipped")})
+            else:
+                out.append({"lead": "wf:" + nid, "parts": parts})
+        return out
+
+    body = {"nodes": nodes, "flow": [{"card": "wf:uses"}, *flow(""), {"card": "wf:out"}]}
     digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:12]
     live = bool(states)
-    run = {**copy.deepcopy(base["run"]), "id": "plan-" + digest,
-           **({"status": "running", "phase": "running", "label": tr("Running"), "running": True,
-               "state": "running", "preview": False} if live else {"preview": True})}
-    return {"run_id": "plan-" + digest, "schema": base.get("schema", 1), "version": "plan:" + digest,
-            "run": run, "states": base.get("states", {}), "available": [], "standing": None,
-            "injection": [], **body, "maxCol": 4}
+    return {"run_id": "plan-" + digest, "version": "plan:" + digest, **body, "sent_back": [],
+            "run": {"id": "plan-" + digest, "status": "running" if live else "planned",
+                    "phase": "running" if live else "planned", "state": "running" if live else "planned",
+                    "label": tr("Running") if live else tr("Planned"), "running": live, "preview": not live}}

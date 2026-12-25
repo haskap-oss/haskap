@@ -1,8 +1,7 @@
 # tests/ui/test_routes_ui.py
 # Purpose: Checks routes (parts of a plan that run at the same time) from the plan to the run's page:
 #   a plan whose steps name routes becomes a workflow that runs them beside each other, and one that
-#   cannot is refused with why; the graph draws each route as a band with its name, machine and state,
-#   a route inside a route in its band; a live run says where each route stands, what happened to it,
+#   cannot is refused with why; a live run says where each route stands, what happened to it,
 #   and asks about a conflict in the person's language without taking the answer for the approval of
 #   the finished work; and, in a real Chrome, the plan card and the run's Workflow say which steps run
 #   at the same time and how long it should take, at desktop and phone width, light and dark, and right to left.
@@ -23,7 +22,7 @@ import pytest
 from harness.haskap_agents import catalog_view, planner
 from harness.host import workflow as hw
 from harness.runtime import confine
-from harness.ui import host_runs, plan_graph, run_finish
+from harness.ui import host_runs, run_finish
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.support.shots import shots_folder
 
@@ -100,30 +99,6 @@ def test_a_plan_whose_routes_wait_on_each_other_is_refused():
     assert any(f"at most {hw.MAX_ROUTES} routes" in b for b in bad), bad
 
 
-# Each route is a band of its own rows, between the card that starts them and the one that brings
-# them together; one inside another is a band in its band.
-def test_the_graph_draws_each_route_as_a_band():
-    g = plan_graph.of_workflow(wf())
-    assert [(r["label"], r["depth"], r["state"]) for r in g["routes"]] == [
-        ("Sign-in API", 0, "planned"), ("Sign-in page", 0, "planned"), ("Docs", 0, "planned")]
-    of = {r["id"]: r.get("route") for r in g["rows"]}
-    row = {n["id"]: n["row"] for n in g["nodes"]}
-    split, join = "wf:routes-2:split", "wf:routes-2"
-    assert of[row[split]] is None and of[row[join]] is None
-    moves = {(e["from"].split("/")[0], e["to"].split("/")[0]) for e in g["edges"]}
-    assert {(split, "s2-superpowers"), (split, "s4-superpowers"), (split, "s5-superpowers"),
-            ("s3-gitleaks", join), ("s4-superpowers", join), ("s5-superpowers", join),
-            (join, "s6-superpowers")} <= moves
-    # One entry doing several steps: each card says what its step makes, then who does it.
-    first = next(x for x in g["groups"] if x["id"] == "grp:s1-superpowers")
-    assert first["label"] == "Shape of the sign-in" and first["summary"].startswith("Superpowers · ")
-    deep = plan_graph.of_workflow(nested())["routes"]
-    page = next(r for r in deep if r["label"] == "Sign-in page")
-    inner = [r for r in deep if r["depth"] == 1]
-    assert [r["label"] for r in inner] == ["Form", "Styles"] and all(
-        set(r["rows"]) < set(page["rows"]) for r in inner)
-
-
 # Writes run folder root/rid of PLAN: its first step done, Docs done, the API's scan and the page
 #   under way. Returns: (its folder, at(seconds) as the records write a time).
 def _run(root, rid: str):
@@ -180,11 +155,12 @@ def test_a_live_run_says_where_each_route_stands(tmp_path):
         def seen():
             code, g = host_runs.run_graph(state, d.name)
             assert code == 200, g
-            cards = {n["id"]: n["state"] for n in g["nodes"] if n["id"].startswith("wf:")}
-            return {r["label"]: r["state"] for r in g["routes"]}, cards["wf:routes-2:split"], cards["wf:routes-2"]
+            fork = next(i for i in g["flow"] if "fork" in i)
+            join = next(n for n in g["nodes"] if n["id"] == fork["fork"])
+            return {p["label"]: p["state"] for p in fork["parts"]}, fork["join"], join["state"]
 
         assert seen() == ({"Sign-in API": "working", "Sign-in page": "working", "Docs": "completed"},
-                          "completed", "planned")
+                          False, "planned")
         stages = {s["id"]: s for s in host_runs.stages_of(d, wf(), "running")}
         assert [stages[k]["state"] for k in ("s2-superpowers", "s3-gitleaks", "s4-superpowers", "s6-superpowers")
                 ] == ["completed", "running", "running", "planned"]
@@ -193,7 +169,7 @@ def test_a_live_run_says_where_each_route_stands(tmp_path):
         done = [{"ts": "2099-01-01T00:00:00Z", "event": "host_step", "node": n, "node_type": "entry",
                  "outcome": "completed"} for n in ("s3-gitleaks", "s4-superpowers")]
         _add(d, *done, route(9e5, "r1", "Sign-in API", "merged", files=["api.py"]))
-        assert seen()[2] == "working"
+        assert seen()[1:] == (True, "working")
         assert not [s for s in host_runs.stages_of(d, wf(), "running") if s["state"] == "running"]
     finally:
         driver.kill()
@@ -255,7 +231,7 @@ def _looks(page, name: str) -> None:
 
 
 # The plan card names each route over its first step, with those beside it, and says when their work
-# is brought together; its graph has a band for each; the same mirrored.
+# is brought together; its graph stands them side by side in one box; the same mirrored.
 @pytest.mark.browser
 @pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
 def test_the_plan_card_says_what_runs_at_the_same_time(journey, tmp_path, monkeypatch):
@@ -277,14 +253,14 @@ def test_the_plan_card_says_what_runs_at_the_same_time(journey, tmp_path, monkey
     page = Page(tmp_path / "chrome", width=1280, height=900)
     try:
         signin.open_signed_in(page, journey, f"/#planner/{v['id']}")
-        page.js("await until(() => document.querySelectorAll('#plan-card .g-route').length === 3, 60000);"
+        page.js("await until(() => document.querySelectorAll('#plan-card .g-pname').length === 3, 60000);"
                 " await new Promise(r => setTimeout(r, 400)); return 1", timeout=90)
-        got = page.js("""const c = document.getElementById('plan-card'), bands = [...c.querySelectorAll('.g-route .g-bname')].map(x => x.textContent); wfChoose('text');
+        got = page.js("""const c = document.getElementById('plan-card'), parts = [...c.querySelectorAll('.g-pname')].map(x => x.textContent); wfChoose('text');
             return {groups: [...c.querySelectorAll('.wf-group')].map(g => [g.dataset.group, g.querySelector('.wf-group-h').textContent, [...g.querySelectorAll('.wf-route')].map(r => [r.dataset.route, (r.querySelector('.wf-route-h') || {}).textContent || '', [...r.querySelectorAll('li[data-entry]')].map(l => l.value)])]),
               steps: [...c.querySelectorAll('ol.plan-steps li[data-entry]')].map(l => l.value),
               times: [...c.querySelectorAll('[data-part=plan-step-time]')].map(x => x.innerText),
               total: c.querySelector('[data-part=plan-time]').innerText,
-              bands}""")
+              parts}""")
         # In words: the steps in order, those of the routes indented under one heading.
         assert got["groups"] == [["together", "At the same time", [["Sign-in API", "Sign-in API", [2, 3]], ["Sign-in page", "Sign-in page", [4]], ["Docs", "Docs", [5]]]]], got
         assert got["steps"] == [1, 2, 3, 4, 5, 6], got
@@ -294,7 +270,7 @@ def test_the_plan_card_says_what_runs_at_the_same_time(journey, tmp_path, monkey
                                 "About 5 min", "About 10 min"], got
         assert got["total"] == ("It should take about 1 h 5 min, with routes running at the same time. "
                                 "One step after another, it would be about 1 h 30 min."), got
-        assert sorted(got["bands"]) == ["Docs", "Sign-in API", "Sign-in page"], got
+        assert got["parts"] == ["Sign-in API", "Sign-in page", "Docs"], got
         page.js("document.querySelector('#plan-card [data-part=plan-steps]').scrollIntoView(); return 1")
         _looks(page, "plan-steps")
         page.js("wfChoose('graph'); document.querySelector('#plan-card [data-part=plan-workflow]').scrollIntoView(); return 1")
@@ -307,7 +283,7 @@ def test_the_plan_card_says_what_runs_at_the_same_time(journey, tmp_path, monkey
 
 
 # The run's Workflow has each step's route beside who does it, both working ones at once, and its
-# graph a band for each route with where it stands.
+# time left counts the longer route.
 @pytest.mark.browser
 @pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
 @pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}")

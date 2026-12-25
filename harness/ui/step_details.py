@@ -14,7 +14,7 @@
 #   (model_name, for the plan card's steps),
 #   tests/ui/test_step_details.py.
 #
-# Each step card (the step's own card, and each card of its entry's own steps) gains "details":
+# Each step's card gains "start", "end", "elapsed_s" and (known) "seconds", as in its "details":
 #   {"node", "name", "kind" (entry | extracted | agent), "state" (the step's), "start", "end",
 #    "elapsed_s", "usual": {"seconds", "basis" ("Haskap's estimate" | "your runs" |
 #    "Haskap's tests"), "runs"} | null,
@@ -278,6 +278,7 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
         if ev.get("node"):
             events_of.setdefault(ev["node"], []).append(ev)
     now = time.time()
+    cards = {str(c.get("id")): c for c in g.get("nodes") or []}
     views: dict[str, dict] = {}
     for nid, n in by_id.items():
         if n.get("type") not in STEP_KINDS:
@@ -285,7 +286,8 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
         entry = str(n.get("entry") or "")
         m = _manifest(entry) if n.get("type") != "agent" else None
         rs = runs.get(nid) or []
-        last = rs[-1] if rs else None
+        # (Done again and not begun again yet: its earlier time is not this one's.)
+        last = rs[-1] if rs and states.get(nid, "planned") != "planned" else None
         from harness.entries.manifest import calls_model
 
         calls = not (m is not None and m.models is not None
@@ -320,11 +322,7 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
                   "in_progress": bool(d.get("in_progress")), "count": len(d.get("items") or []),
                   "expected": (d.get("progress") or {}).get("expected")}
                  for d in made.get(nid, [])]
-        own_labels = {}
-        prefix = nid + "/own:"
-        for c in g.get("nodes") or []:
-            if str(c.get("id", "")).startswith(prefix):
-                own_labels[c["id"][len(prefix):]] = str(c.get("label") or "")
+        own_labels = {x["id"]: str(x["label"]) for x in (cards.get("wf:" + nid) or {}).get("own") or []}
         step_live = (live.get("steps") or {}).get(nid) or {}
         using = None
         if m is not None:
@@ -369,11 +367,13 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
         views[nid]["takes"] = takes
     for c in g.get("nodes") or []:
         cid_ = str(c.get("id") or "")
-        nid = cid_[3:] if cid_.startswith("wf:") else cid_.split("/", 1)[0] if "/" in cid_ else ""
-        v = views.get(nid)
+        v = views.get(cid_[3:])
         if v is None:
             continue
         c["details"] = {k: x for k, x in v.items() if k != "takes"}
+        c |= {k: v[k] for k in ("start", "end", "elapsed_s")}
+        if v["usual"]:
+            c["seconds"] = v["usual"]["seconds"]
         have = [t for t in c.get("takes") or [] if isinstance(t, str)]
         c["takes"] = have + [t for t in v["takes"] if t not in have]
 

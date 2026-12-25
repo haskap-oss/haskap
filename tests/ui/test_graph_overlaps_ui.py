@@ -1,17 +1,14 @@
 # tests/ui/test_graph_overlaps_ui.py
 # Purpose: Checks in headless Chrome that no graph the page draws (page/graph.js) has anything
-#   overlapping: for EVERY listed catalog entry's graph, each entry point, and for nested
-#   workflows of entries (harness.ui.plan_graph: folded, every entry open, and open one at a
-#   time; routes that run at the same time among them, nested ones too, and an agent's team), and for a
-#   run page's live graph (harness.ui.host_runs.run_graph), on a wide canvas and
-#   on a phone: no card over a card, no line through a card that is
-#   not its own end, no line through words (a row's or a box's name, another line's words, or its
-#   own words when it runs up or down across them: a revision's "If you ask for changes" on the
-#   short stub out of Your decision, as a live run's graph had it), no
-#   line through an open entry's box that neither of its ends is in, no words
-#   over words or a card, and no words across a rounds' or a box's border
-#   (tests/support/graph_overlaps.js); and no words cut with "…" (a card as wide as its words, a
-#   line's words wrapped onto two lines as wide as they need). In English and in German.
+#   overlapping: for EVERY listed catalog entry's graph, each entry point; for workflows
+#   (harness.ui.plan_graph: steps in order, routes that run at the same time, nested ones too, and
+#   an agent's team, also right to left); and for a
+#   run page's live graph (harness.ui.host_runs.run_graph), on a wide canvas and on a phone: no card
+#   over a card, no line through a card that is not its own end or through words, no words
+#   over words, a card or a border (tests/support/graph_overlaps.js: graphOverlaps); no words
+#   cut with "…"; and a workflow's drawing says what its flow does: later is below, at the same time
+#   is side by side (one under another where there is no room), what a step leads is in its box,
+#   and nothing is wider than the canvas (graphOrder). In English and in German.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -49,10 +46,9 @@ def _entry_graphs() -> list[tuple[str, dict]]:
     return out
 
 
-# Returns: [(name, graph object, how it is drawn)] for nested workflows of catalog entries: a
-#   plan's own (its steps in order), and one with a loop back and a host agent's turn, each
-#   folded, open whole, and with one entry open at a time.
-def _nested_graphs() -> list[tuple[str, dict, dict]]:
+# Returns: [(name, graph object)] for workflows of catalog entries: a plan's own (its steps in order), one
+#   with a loop back and a host agent's turn, routes, routes in a route, and a team.
+def _workflow_graphs() -> list[tuple[str, dict]]:
     from harness.haskap_agents import planner
     from harness.ui import plan_graph
     from tests.ui import test_routes_ui as routes
@@ -85,21 +81,13 @@ def _nested_graphs() -> list[tuple[str, dict, dict]]:
                           {"from": "approve", "to": "end", "when": ["accept"]},
                           {"from": "approve", "to": "build", "when": ["revise"], "max": 3}]},
     }
-    out = []
-    for name, wf in plans.items():
-        g = plan_graph.of_workflow(wf)
-        ids = [gr["id"] for gr in g["groups"]]
-        out.append((f"{name}:folded", g, {"open": []}))
-        out.append((f"{name}:open", g, {"open": ids}))
-        for gid in ids:
-            out.append((f"{name}:open:{gid}", g, {"open": [gid]}))
-    return out
+    return [(name, plan_graph.of_workflow(wf)) for name, wf in plans.items()]
 
 
-# Returns: [(name, graph object, how it is drawn)] for a run page's live graph
+# Returns: [(name, graph object)] for a run page's live graph
 #   (harness.ui.host_runs.run_graph) of a one-entry run: waiting for the person, and ended with
-#   Haskap's checks failed; each folded and with its entry open.
-def _run_graphs(root: Path) -> list[tuple[str, dict, dict]]:
+#   Haskap's checks failed.
+def _run_graphs(root: Path) -> list[tuple[str, dict]]:
     import types
 
     from harness.ui import host_runs
@@ -120,9 +108,7 @@ def _run_graphs(root: Path) -> list[tuple[str, dict, dict]]:
                 (d / "audit.jsonl").write_text(rows, encoding="utf-8")
             status, g = host_runs.run_graph(state, rid)
             assert status == 200, g
-            name = f"run:{entry}:{'ended' if ended else 'waiting'}"
-            out.append((name + ":folded", g, {"open": []}))
-            out.append((name + ":open", g, {"open": [gr["id"] for gr in g["groups"]]}))
+            out.append((f"run:{entry}:{'ended' if ended else 'waiting'}", g))
     return out
 
 
@@ -135,28 +121,27 @@ def _first_point(eid: str) -> str:
     return own[0] if own else m.entry_points[0].id
 
 
-# Draws each graph in the page at each size and returns {name@size: [what overlaps]}.
+# Draws each graph in the page at each size, a workflow's also right to left. Returns: {name@size: [what is wrong]}.
 def _draw_all(page, items) -> dict:
     found = {}
     for w, h in SIZES:
-        for name, g, how in items:
-            got = page.js(f"""
-                const box = document.getElementById('ov-box');
-                box.style.width = '{w}px'; box.style.height = '{h}px'; box.textContent = '';
-                const key = 'ov-' + Math.random().toString(36).slice(2);
-                window.HaskapGraph.mountGraph(box, {json.dumps(g)}, {{key, preview: true, poll: false,
-                    open: {json.dumps(how.get("open"))}}});
-                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-                await new Promise(r => setTimeout(r, 60));
-                const host = box.querySelector('.g-host');
-                // (Nothing cut: every card's, line's and box's words whole, in any language.)
-                const cut = [...host.querySelectorAll('svg text')].map(t => t.textContent).filter(t => t.includes('…'))
-                  .map(t => 'words cut: ' + t);
-                const out = [...(window.graphOverlaps(host) || []), ...cut];
-                window.HaskapGraph.unmount(key);
-                return out;""")
-            if got:
-                found[f"{name}@{w}"] = got
+        for name, g in items:
+            for way in ("ltr", "rtl") if g.get("flow") else ("ltr",):
+                got = page.js(f"""
+                    const box = document.getElementById('ov-box'), g = {json.dumps(g)};
+                    box.style.width = '{w}px'; box.style.height = '{h}px'; box.textContent = ''; box.dir = '{way}';
+                    const key = 'ov-' + Math.random().toString(36).slice(2);
+                    window.HaskapGraph.mountGraph(box, g, {{key, preview: true, poll: false}});
+                    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                    await new Promise(r => setTimeout(r, 60));
+                    const host = box.querySelector('.g-host');
+                    // (Nothing cut: every card's, line's and box's words whole, in any language.)
+                    const cut = [...host.querySelectorAll('svg text')].map(t => t.textContent).filter(t => t.includes('…')).map(t => 'words cut: ' + t);
+                    const out = [...window.graphOverlaps(host), ...(g.flow ? window.graphOrder(host, g) : []), ...cut];
+                    window.HaskapGraph.unmount(key);
+                    return out;""")
+                if got:
+                    found[f"{name}@{w}:{way}"] = got
     return found
 
 
@@ -167,9 +152,9 @@ def test_no_graph_has_anything_overlapping(code, journey, tmp_path, monkeypatch)
     from tests.support.browser import Page
 
     monkeypatch.setattr(language, "current", lambda: code)
-    entries = [(n, g, {}) for n, g in _entry_graphs()]
-    nested = _nested_graphs() + _run_graphs(tmp_path / "runs")
-    assert len(entries) > 40 and nested
+    entries = _entry_graphs()
+    workflows = _workflow_graphs() + _run_graphs(tmp_path / "runs")
+    assert len(entries) > 40 and all(g["flow"] for _n, g in workflows)
     page = Page(tmp_path / "chrome", width=1400, height=900)
     try:
         signin.open_signed_in(page, journey)
@@ -177,7 +162,7 @@ def test_no_graph_has_anything_overlapping(code, journey, tmp_path, monkeypatch)
                 " const b = document.createElement('div'); b.id = 'ov-box';"
                 " b.style.cssText = 'position:fixed;left:0;top:0;z-index:9999;background:var(--bg);display:flex;flex-direction:column';"
                 " document.body.append(b);" + CHECK + " return 1")
-        found = _draw_all(page, entries + nested)
+        found = _draw_all(page, entries + workflows)
         errors = list(page.errors)
     finally:
         page.close()

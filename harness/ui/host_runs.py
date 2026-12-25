@@ -2640,13 +2640,17 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
         rows = [r for r in read_jsonl(folder / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         rows = []
+    back, again = plan_graph.sent_back(wf, rows)
+    # (What is done again and has not begun again yet stands ahead, not finished.)
     for r in rows:
-        if r.get("event") == "host_step":
+        if r.get("event") == "host_step" and str(r.get("node")) not in again:
             states[str(r.get("node"))] = _NODE_STATE.get(str(r.get("outcome")), "completed")
     for node, s in live["steps"].items():
+        if node in again:
+            continue
         states[node] = "working" if s["state"] == "working" else _NODE_STATE.get(s["state"], s["state"])
     for r in rows:
-        if r.get("event") == "host_step" and r.get("status") == "skipped":
+        if r.get("event") == "host_step" and r.get("status") == "skipped" and str(r.get("node")) not in again:
             states[str(r.get("node"))] = "skipped"
         elif r.get("event") == "adapter_started" and states.get(str(r.get("state"))) == "skipped":
             states[str(r.get("state"))] = "working"
@@ -2658,9 +2662,13 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
     on = (_describe(folder) or {}).get("state") == "running"
     # (A route's work is merged, or its conflict settled, before its routes node has ended.)
     for r in rows:
-        if r.get("event") == "host_route" and r.get("status") in ("merged", "conflict") and on:
+        if r.get("event") == "host_route" and r.get("status") in ("merged", "conflict") and on \
+                and str(r.get("node")) not in again:
             states.setdefault(str(r.get("node")), "working")
-    g = plan_graph.of_workflow(wf, states, _route_states(rows, on))
+    settings = _read(folder / "host" / "run.json")
+    g = plan_graph.of_workflow(wf, states, _route_states([r for r in rows if str(r.get("node")) not in again], on),
+                               modifiers=(settings if isinstance(settings, dict) else {}).get("modifiers"))
+    g["sent_back"] = [{k: "wf:" + x for k, x in b.items()} for b in back]
     dgroups = dv.of_run(folder)["groups"]
     made = {d["node"]: d for grp in dgroups for d in grp["deliverables"]}
     recent: dict[str, list[dict]] = {}
@@ -2668,28 +2676,24 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
         if ev.get("node") and (ev["kind"] in ("model", "tool", "command", "file", "note", "check")
                                or ev.get("control") == "model_moved"):
             _doing_now(recent.setdefault(ev["node"], []), ev)
+    times = _times_run(rows)
     for n in g["nodes"]:
-        nid = n["id"]
-        node = nid[3:] if nid.startswith("wf:") else nid.split("/", 1)[0]
-        own = nid.split("/own:", 1)[1] if "/own:" in nid else ""
+        node = n["id"][3:]
         step = live["steps"].get(node) or {}
-        if own and own in step.get("own", {}):
-            n["state"] = step["own"][own]
-        if own and step.get("current") == own or nid == "wf:" + node:
-            # (Where routes come together: the agent that settles a conflict is that step's.)
-            lines = (recent.get(node) or recent.get(node + "-merge", []))[-5:]
-            if lines:
-                n["detail"] = tr("What it is doing now:") + "\n" + "\n".join(
-                    map(_doing_line, lines))
-            d = made.get(node)
-            if d and d["items"]:
-                n["result"] = (tr("{n} {kind} so far", n=len(d["items"]),
-                                  kind=d["kind_name"].lower()) if d["set"]
-                               else f"{d['name']}: {d['items'][-1]['name']}")
-    for grp in g.get("groups") or []:
-        node = grp["id"].split(":", 1)[1]
-        if node in states:
-            grp["state"] = states[node]
+        for x in n.get("own") or []:
+            x["state"] = (step.get("own") or {}).get(x["id"], x["state"])
+        # (Where routes come together: the agent that settles a conflict is that step's.)
+        lines = [_doing_line(x) for x in (recent.get(node) or recent.get(node + "-merge", []))[-5:]]
+        if lines and n["state"] not in ("completed", "planned", "skipped"):
+            n["detail"] = tr("What it is doing now:") + "\n" + "\n".join(lines)
+        if n["state"] == "working":
+            own = next((x["label"] for x in n.get("own") or [] if x["id"] == step.get("current")), "")
+            n["now"] = own or (lines[-1] if lines else "")
+        n["round"] = times.get(node, 0) + (1 if n["state"] in ("working", "waiting") else 0)
+        d = made.get(node)
+        if d and d["items"]:
+            n["result"] = (tr("{n} {kind} so far", n=len(d["items"]), kind=d["kind_name"].lower()) if d["set"]
+                           else f"{d['name']}: {d['items'][-1]['name']}")
     # What each step shows when it is clicked (harness.ui.step_details): read on every poll, so
     # the details of the step working now follow it.
     from harness.ui import step_details
@@ -2704,14 +2708,24 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
 
     can = go_back.offered(rows, "running" if _busy(run_id) else st)
     for n in g["nodes"]:
-        cid = str(n["id"])
-        node = cid[3:].removesuffix(":split").removesuffix(":team") if cid.startswith("wf:") \
-            else cid.split("/", 1)[0]
-        if node in can:
-            n["back"] = node
+        if n["id"][3:] in can:
+            n["back"] = n["id"][3:]
+    done = st == "ended" and status.get("outcome") == "completed"
+    if done:
+        g["nodes"][-1]["state"] = "completed"       # (Its Deliverables.)
     g["run"] = {**g["run"], "running": st == "running", "status": st or "running",
+                "phase": "completed" if done else st or "running",
                 "label": entryrun_words(st), "preview": False}
     return 200, g
+
+
+# Returns: {step id: how many times it finished} in a run with records ``rows``.
+def _times_run(rows: list[dict]) -> dict[str, int]:
+    out: dict[str, set] = {}
+    for k, r in enumerate(rows):
+        if r.get("event") == "host_step":
+            out.setdefault(str(r.get("node")), set()).add(r.get("visit") or f"row {k}")
+    return {k: len(v) for k, v in out.items()}
 
 
 # Returns: {(routes node, route): its state on the graph} from a run's records ``rows``: what was

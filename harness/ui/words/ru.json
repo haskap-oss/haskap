@@ -2272,8 +2272,6 @@
  "you asked on {date} {month} {year}": "вы спросили {date} {month} {year}",
  "you asked on {date} {month}": "вы спросили {date} {month}",
  "Entry": "Запись",
- "{name}: every step shown": "{name}: показаны все шаги",
- "{name}: folded into one card": "{name}: свёрнуто в одну карточку",
  "The graph could not be read ({status}).": "Не удалось прочитать граф ({status}).",
  "Could not reach Haskap to read the graph.": "Не удалось связаться с Haskap, чтобы прочитать граф.",
  "Zoom out": "Уменьшить",
@@ -2318,13 +2316,9 @@
  "Key": "Легенда",
  "A plan: nothing has run.": "План: ещё ничего не запускалось.",
  "Rounds": "Раунды",
- "Fold {name} into one card": "Свернуть {name} в одну карточку",
- "Fold": "Свернуть",
  "This plan has no stages to draw.": "В этом плане нет этапов для отображения.",
  "Nothing to draw yet: no agent or stage is recorded for this run.": "Пока нечего рисовать: для этого запуска не записано ни одного агента или этапа.",
  "runs {rule}": "запускается {rule}",
- "folded: Enter shows every step": "свёрнуто: Enter покажет все шаги",
- "Show every step": "Показать все шаги",
  "Show side panel": "Показать боковую панель",
  "Show the side panel: the map and the steps": "Показать боковую панель: карту и шаги",
  "The whole drawing, small": "Весь рисунок в уменьшенном виде",
@@ -2403,7 +2397,6 @@
  "(not made yet)": "(ещё не создано)",
  "Makes": "Создаёт",
  "Close details": "Закрыть подробности",
- "part of the {name} step": "часть шага {name}",
  "Assignment": "Задание",
  "Result": "Результат",
  "Outcome": "Итог",
@@ -6811,5 +6804,6 @@
  "Haskap does not start when you log in.": "Haskap не запускается при входе в систему.",
  "After the computer restarts, schedules go on once Haskap runs again. **Start Haskap when I log in**, in Settings, Notifications, starts it for you, without opening a window. When an entry of the workflow needs your confirmation, you confirm it once, as you save the schedule. Haskap asks again when the schedule, the workflow or the text you confirmed changes.": "После перезагрузки компьютера расписания продолжаются, как только Haskap снова работает. **Запускать Haskap при входе в систему** в Настройках, Уведомления запускает его за вас, не открывая окно. Если запись воркфлоу требует вашего подтверждения, вы подтверждаете её один раз, когда сохраняете расписание. Haskap спросит снова, когда изменится расписание, воркфлоу или подтверждённый текст.",
  "Haskap has to be running at these times.": "В это время Haskap должен работать.",
- "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "Если закрыть его окно, он завершится, пока не включено **Работать в трее, когда окно закрыто** в Настройках, Уведомления."
+ "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "Если закрыть его окно, он завершится, пока не включено **Работать в трее, когда окно закрыто** в Настройках, Уведомления.",
+ "Goes back to": "Возвращается к"
 }

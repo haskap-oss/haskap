@@ -292,25 +292,25 @@ def test_slides_show_the_real_card_and_graph_and_ink_finds_their_steps(auth, rea
         # The plan, with its graph in the stage's view: node:gitleaks lands on gitleaks' card in
         # the graph, not its step's line.
         eng.segments.put(b"Show me the plan.")
-        _until(page, "!!document.querySelector('.vc-shown [data-part=plan-workflow-graph] .g-node[data-node=\"grp:s2-gitleaks\"]')", 30000)
+        _until(page, "!!document.querySelector('.vc-shown [data-part=plan-workflow-graph] .g-node[data-node=\"wf:s2-gitleaks\"]')", 30000)
         _until(page, f"{c}.readyKey === {c}.contentKey", 20000)
         page.js("document.querySelector('.vc-shown [data-part=plan-workflow-graph]').scrollIntoView({block: 'center'});"
                 " await new Promise(r => setTimeout(r, 600)); return 1")
         eng.segments.put(b"Point at gitleaks.")
         _until(page, "(window.HaskapCall.current().inks['plan'] || []).some(e => e.type === 'ellipse')", 30000)
         ell = next(e for e in page.js(INK.format(key="plan")) if e[0] == "ellipse")
-        card = page.js(CARD % '"grp:s2-gitleaks"')
+        card = page.js(CARD % '"wf:s2-gitleaks"')
         assert ell[6] == "graph" and _around(ell, card), (ell, card)
         _shot(page, "stage-graph-node")
         # It stays on that card after resizing to a phone's width and back, or at the graph's edge while that does not show it.
         shown = """const g = document.querySelector('.vc-shown [data-part=plan-workflow-graph] .g-canvas').getBoundingClientRect(),
-          r = document.querySelector('.vc-shown [data-part=plan-workflow-graph] .g-node[data-node="grp:s2-gitleaks"]').getBoundingClientRect();
+          r = document.querySelector('.vc-shown [data-part=plan-workflow-graph] .g-node[data-node="wf:s2-gitleaks"]').getBoundingClientRect();
           const w = Math.min(r.right, g.right) - Math.max(r.left, g.left), h = Math.min(r.bottom, g.bottom) - Math.max(r.top, g.top);
           return w > 0 && h > 0 && w * h >= 0.6 * r.width * r.height;"""
         for width, height in ((390, 844), (1280, 900)):
             _resize(page, width, height)
             ell = next((e for e in page.js(INK.format(key="plan")) if e[0] == "ellipse"), None)
-            card = page.js(CARD % '"grp:s2-gitleaks"')
+            card = page.js(CARD % '"wf:s2-gitleaks"')
             if page.js(shown):
                 assert ell[6] == "graph" and _around(ell, card, 2), (width, ell, card)
             else:

@@ -589,15 +589,6 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                 for o in accounts_missing((s["entry"] for s in steps if not s.get("owner")),
                                           required=False)]
     optional = [o for o in optional if o["accounts"]]
-    # Each workflow as its graph: every entry one card that opens into its own steps
-    # (harness.ui.plan_graph).
-    from harness.ui import plan_graph
-
-    for w in workflows:
-        try:
-            w["graph"] = plan_graph.of_workflow(w["workflow"])
-        except Exception:  # noqa: BLE001 - the card says it could not be drawn, with the download
-            w["graph"] = None
     # How long each step and the whole should take (harness.host.step_time).
     from harness.host import step_time
 
@@ -607,6 +598,16 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                                               str(v.get("connection") or ""))
         except Exception:  # noqa: BLE001 - a plan whose times cannot be read is shown without them
             w["time"] = None
+    # Each workflow as its graph, each step with that time (harness.ui.plan_graph).
+    from harness.ui import plan_graph
+
+    for w in workflows:
+        try:
+            w["graph"] = plan_graph.of_workflow(
+                w["workflow"], seconds={k: x["seconds"] for k, x in ((w["time"] or {}).get("steps") or {}).items()},
+                modifiers=planner.modifiers_of(v) if w.get("current") else None)
+        except Exception:  # noqa: BLE001 - the card says it could not be drawn, with the download
+            w["graph"] = None
     each = (workflows[-1]["time"] or {}).get("steps") or {}
     whole = {s["n"]: str(s.get("whole") or "") for s in plan}
     for s in steps:

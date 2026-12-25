@@ -44,17 +44,11 @@ FACTS = """const p = document.querySelector('[data-part=graph-details]');
           buttons: [...p.querySelectorAll('[data-part=graph-step-actions] button')].map(b => b.innerText)}"""
 
 
-# Clicks the graph's first card whose node id starts with prefix (a step's own cards); a folded
-# step (its group card) is opened first.
-def _click(page, prefix: str) -> None:
-    page.js(f"""const sel = '.g-node[data-node^="{prefix}/"]';
-      if (!document.querySelector(sel)) {{
-        const g = document.querySelector('.g-node[data-node="grp:{prefix}"]');
-        g.dispatchEvent(new MouseEvent('click', {{bubbles: true}}));
-        await until(() => document.querySelector(sel), 10000); }}
-      document.querySelector(sel).dispatchEvent(new MouseEvent('click', {{bubbles: true}}));
+# Clicks the card of step ``node`` on the graph, and waits for its details.
+def _click(page, node: str) -> None:
+    page.js(f"""document.querySelector('.g-node[data-node="wf:{node}"]').dispatchEvent(new MouseEvent('click', {{bubbles: true}}));
       await until(() => {{ const p = document.querySelector('[data-part=graph-details]');
-        return p && !p.hidden && (p.dataset.node || '').startsWith('{prefix}/'); }}, 10000);
+        return p && !p.hidden && p.dataset.node === 'wf:{node}'; }}, 10000);
       return 1""")
 
 
@@ -108,7 +102,7 @@ def test_a_steps_live_details(journey, tmp_path, monkeypatch):
                 f" await until(() => location.hash.startsWith('#planner/{cid}')"
                 f" && document.querySelector('[data-part=run-steps] [data-node=\"{WRITE}\"]'), 30000);"
                 " document.querySelector('[data-part=run-view] [data-view=graph]').click();"
-                f" await until(() => document.querySelector('[data-part=ws-side] .g-node[data-node^=\"{WRITE}/\"]'), 30000);"
+                f" await until(() => document.querySelector('[data-part=ws-side] .g-node[data-node=\"wf:{WRITE}\"]'), 30000);"
                 " return 1", timeout=60)
         # The step working now: every field.
         _click(page, WRITE)

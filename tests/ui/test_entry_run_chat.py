@@ -27,7 +27,8 @@ def test_the_live_graph_has_each_steps_state(ui, ready):  # noqa: F811
     assert status == 200, g
     by = {n["id"]: n for n in g["nodes"]}
     # gitleaks' own steps, from its live signals (none seen in this stand-in run: not reached).
-    assert by["run/own:findings"]["state"] == "not_reached", list(by)
+    own = {o["id"]: o["state"] for o in by["wf:run"]["own"]}
+    assert own["findings"] == "not_reached", own
     assert by["wf:approve"]["state"] == "waiting" and by["wf:check"]["state"] == "completed"
     assert by["wf:out"]["state"] == "planned"
     status, _ = call(ui, "GET", "/api/entry-runs/host-nope/graph")

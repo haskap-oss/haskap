@@ -120,7 +120,7 @@ def test_a_plan_started_in_a_conversation_stays_in_it(journey, tmp_path, monkeyp
         _shot(page, "workflow-panel-desktop.png")
         # The same as a graph, beside the chat: the chat stays in view, to its left.
         page.js("wsPanel || document.querySelector('[data-part=ws-open]').click(); document.querySelector('[data-part=ws-tab][data-tab=workflow]').click(); document.querySelector('[data-part=run-view] [data-view=graph]').click();"
-                " await until(() => /gitleaks/.test((document.querySelector('[data-part=ws-side] [data-part=entry-run-graph] svg') || {}).textContent || ''), 20000);"
+                " await until(() => /gitleaks/.test((document.querySelector('[data-part=ws-side] [data-part=entry-run-graph] .g-canvas svg') || {}).textContent || ''), 20000);"
                 " await new Promise(r => setTimeout(r, 600)); return 1")
         wf = page.js(STRIP)
         assert wf["side"] and wf["hash"] == f"#planner/{cid}/workflow", wf

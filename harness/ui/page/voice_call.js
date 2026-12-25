@@ -374,17 +374,13 @@
     try { steps = JSON.parse(gbox.dataset.steps || '[]'); cards = JSON.parse(gbox.dataset.cards || '{}'); } catch (e) { return null; }
     const entry = /^\d+$/.test(id) ? steps[Number(id) - 1] : Object.keys(cards).find(k => k.toLowerCase() === id.toLowerCase());
     const view = (gbox.querySelector('.g-canvas') || gbox).getBoundingClientRect();
-    for (const c of cards[entry] || []) {
-      const el = gbox.querySelector('.g-node[data-node="' + window.CSS.escape(c) + '"]') || gbox.querySelector('.g-group[data-group="' + window.CSS.escape(c) + '"] .g-gbox');
-      const r = el && el.getBoundingClientRect();
-      if (!r || r.width <= 4 || r.height <= 4) continue;
-      if (edge) {
-        const w = Math.min(r.width, 56), h = Math.min(r.height, 56), into = (v, lo, hi) => Math.max(lo + 10, Math.min(v, hi - 10));
-        return {left: into(r.left + (r.width - w) / 2, view.left, view.right - w), top: into(r.top + (r.height - h) / 2, view.top, view.bottom - h), width: w, height: h};
-      }
-      if (inside(r, view) >= 0.6) return r;
+    const el = cards[entry] && gbox.querySelector('.g-node[data-node="' + window.CSS.escape(cards[entry]) + '"]'), r = el && el.getBoundingClientRect();
+    if (!r || r.width <= 4 || r.height <= 4) return null;
+    if (edge) {
+      const w = Math.min(r.width, 56), h = Math.min(r.height, 56), into = (v, lo, hi) => Math.max(lo + 10, Math.min(v, hi - 10));
+      return {left: into(r.left + (r.width - w) / 2, view.left, view.right - w), top: into(r.top + (r.height - h) / 2, view.top, view.bottom - h), width: w, height: h};
     }
-    return null;
+    return inside(r, view) >= 0.6 ? r : null;
   }
   // Returns: the box of step id's card (its node id, its entry or name, or its number among the
   //   plan's steps; flow: the run's steps, GET /api/entry-runs/<id>) in the run's live graph
@@ -395,9 +391,7 @@
     const step = /^\d+$/.test(low) ? steps[Number(low) - 1]
       : steps.find(x => [x.id, x.entry, x.label].some(v => String(v || '').toLowerCase() === low) || String(x.id || '').toLowerCase().replace(/^s\d+-/, '') === low);
     const nid = window.CSS.escape(step ? step.id : id), view = gbox.getBoundingClientRect();
-    let els = ['.g-node[data-node="wf:' + nid + '"]', '.g-node[data-node="grp:' + nid + '"]', '.g-group[data-group="grp:' + nid + '"] .g-gbox']
-      .map(q => gbox.querySelector(q)).filter(Boolean);
-    if (!els.length) els = [...gbox.querySelectorAll('.g-node[data-node^="' + nid + '/"]')];
+    let els = [...gbox.querySelectorAll('.g-node[data-node="wf:' + nid + '"]')];
     if (!els.length) els = [...gbox.querySelectorAll('.g-node')].filter(n => ((n.querySelector('.g-title') || {}).textContent || '').trim().toLowerCase() === low);
     for (const el of els) { const r = el.getBoundingClientRect(); if (r.width > 4 && r.height > 4 && inside(r, view) >= 0.6) return r; }
     return null;
@@ -818,13 +812,11 @@
           try {
             window.HaskapGraph.mountGraph(hold, w.graph, {key: gk, preview: true, poll: false, fill: true});
             for (let i = 0; i < 100 && !(window.HaskapGraph.state(gk) || {}).bounds; i++) await new Promise(r => setTimeout(r, 30));
-            // Laid out for the slide's room under its heading (about 900 by 430).
-            const g = await window.HaskapGraph.exportSvg(gk, {dark: theme.dark, box: [900, 430]});
+            const g = await window.HaskapGraph.exportSvg(gk, {dark: theme.dark});
             if (!g) return null;
-            // Each step's cards in the drawing (all its groups open): by entry and by number.
-            const node = {}, steps = (f.steps || []).map(s => s.entry), cards = {};
-            for (const n of w.workflow.nodes || []) if (n.entry && !cards[n.entry]) cards[n.entry] = ['grp:' + n.id, 'wf:' + n.id];
-            for (const [entry, ids] of Object.entries(cards)) { const b = ids.map(i => g.boxes[i]).find(Boolean); if (b) node[entry.toLowerCase()] = b; }
+            // Each step's card in the drawing: by entry and by number.
+            const node = {}, steps = (f.steps || []).map(s => s.entry);
+            for (const n of w.workflow.nodes || []) { const b = g.boxes['wf:' + n.id]; if (n.entry && b && !node[n.entry.toLowerCase()]) node[n.entry.toLowerCase()] = b; }
             steps.forEach((e, i) => { if (node[String(e).toLowerCase()]) node[String(i + 1)] = node[String(e).toLowerCase()]; });
             return {svg: g.svg, w: g.width, h: g.height, alt: T('The plan’s workflow graph'), regions: {node}};
           } finally { window.HaskapGraph.unmount(gk); hold.remove(); }

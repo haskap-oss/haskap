@@ -2052,8 +2052,6 @@
  "you asked on {date} {month} {year}": "bạn đã hỏi vào ngày {date} {month} năm {year}",
  "you asked on {date} {month}": "bạn đã hỏi vào ngày {date} {month}",
  "Entry": "Mục",
- "{name}: every step shown": "{name}: hiện mọi bước",
- "{name}: folded into one card": "{name}: gộp thành một thẻ",
  "The graph could not be read ({status}).": "Không đọc được sơ đồ ({status}).",
  "Could not reach Haskap to read the graph.": "Không kết nối được Haskap để đọc sơ đồ.",
  "Zoom out": "Thu nhỏ",
@@ -2088,13 +2086,9 @@
  "Key": "Chú giải",
  "A plan: nothing has run.": "Một kế hoạch: chưa có gì chạy.",
  "Rounds": "Vòng",
- "Fold {name} into one card": "Gộp {name} thành một thẻ",
- "Fold": "Gộp",
  "This plan has no stages to draw.": "Kế hoạch này không có giai đoạn nào để vẽ.",
  "Nothing to draw yet: no agent or stage is recorded for this run.": "Chưa có gì để vẽ: không có agent hay giai đoạn nào được ghi lại cho lượt chạy này.",
  "runs {rule}": "chạy {rule}",
- "folded: Enter shows every step": "đã gộp: Enter để hiện mọi bước",
- "Show every step": "Hiện mọi bước",
  "Show side panel": "Hiện bảng bên",
  "Show the side panel: the map and the steps": "Hiện bảng bên: bản đồ và các bước",
  "The whole drawing, small": "Toàn bộ hình vẽ, thu nhỏ",
@@ -2143,7 +2137,6 @@
  "(not made yet)": "(chưa tạo)",
  "Makes": "Tạo ra",
  "Close details": "Đóng chi tiết",
- "part of the {name} step": "thuộc bước {name}",
  "Assignment": "Nhiệm vụ",
  "Result": "Kết quả",
  "Outcome": "Kết cục",
@@ -5726,5 +5719,6 @@
  "Haskap does not start when you log in.": "Haskap không khởi động khi bạn đăng nhập.",
  "After the computer restarts, schedules go on once Haskap runs again. **Start Haskap when I log in**, in Settings, Notifications, starts it for you, without opening a window. When an entry of the workflow needs your confirmation, you confirm it once, as you save the schedule. Haskap asks again when the schedule, the workflow or the text you confirmed changes.": "Sau khi máy tính khởi động lại, các lịch chạy tiếp tục khi Haskap chạy trở lại. **Khởi động Haskap khi tôi đăng nhập**, trong Cài đặt, Thông báo, khởi động nó cho bạn mà không mở cửa sổ. Khi một mục trong workflow cần bạn xác nhận, bạn xác nhận một lần lúc lưu lịch chạy. Haskap hỏi lại khi lịch chạy, workflow hoặc nội dung bạn đã xác nhận thay đổi.",
  "Haskap has to be running at these times.": "Haskap phải đang chạy vào những lúc này.",
- "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "Đóng cửa sổ sẽ thoát Haskap, trừ khi bạn bật **Tiếp tục chạy trong khay hệ thống khi đóng cửa sổ** trong Cài đặt, Thông báo."
+ "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "Đóng cửa sổ sẽ thoát Haskap, trừ khi bạn bật **Tiếp tục chạy trong khay hệ thống khi đóng cửa sổ** trong Cài đặt, Thông báo.",
+ "Goes back to": "Quay lại"
 }

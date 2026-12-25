@@ -106,7 +106,7 @@ body.ws-sizing,body.ws-sizing *{cursor:ew-resize;user-select:none}
 .ws-plan{display:grid;gap:12px;min-width:0}.ws-plan h3{margin:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}
 .ws-plan > ol{list-style:none;margin:0;padding:0;display:grid;gap:14px}.ws-plan > ol > li{display:grid;gap:4px;min-width:0;padding-inline-start:12px;border-inline-start:2px solid var(--line);overflow-wrap:anywhere}
 .ws-plan > ol > li[data-now]{border-color:var(--accent)}.ws-plan-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}.ws-plan-top button{margin-inline-start:auto}
-.ws-plan-flow{min-width:0;margin-bottom:14px}.ws-plan-flow .plan-graph{height:min(460px,56vh);min-height:280px;min-width:0;display:flex;flex-direction:column}
+.ws-plan-flow{min-width:0;margin-bottom:14px}
 .ws-plan-what{margin:0;padding:0;list-style:none;font-size:13px;color:var(--dim)}
 .cr-progress ~ .ws-plan{border-top:1px solid var(--line-soft);padding-top:14px}
 `;

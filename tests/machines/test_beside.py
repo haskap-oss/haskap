@@ -114,7 +114,8 @@ def test_a_route_is_moved_and_stays_there_in_the_next_version(tmp_path, _plannin
     assert [m["settings"]["machine"] for m in planner.modifiers_of(v) if m["kind"] == "machine"] == ["m-big"] * 2
     fork = next(n for n in v["workflow"]["nodes"] if n["type"] == "routes")
     assert [r.get("machine") for r in fork["routes"]] == ["m-big", None]
-    assert [r["machine"] for r in plan_graph.of_workflow(v["workflow"])["routes"]] == ["big-box", ""]
+    drawn = next(i for i in plan_graph.of_workflow(v["workflow"])["flow"] if "fork" in i)
+    assert [p["machine"] for p in drawn["parts"]] == ["big-box", ""]
     for args, why in (((2, 2, "m-big"), "no longer the current one"), ((1, 9, "m-big"), "no step 9"),
                       ((1, 3, "m-low"), "cannot run on low-box"), ((1, 3, "gone"), "no longer one of yours")):
         with pytest.raises(planner.AgentError, match=why):

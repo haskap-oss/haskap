@@ -298,7 +298,7 @@ def test_a_route_is_given_a_machine_on_the_plan_card(journey, tmp_path, monkeypa
     page = Page(tmp_path / "chrome", width=1280, height=900)
     try:
         signin.open_signed_in(page, journey, f"/#planner/{v['id']}")
-        page.js("await until(() => document.querySelectorAll('#plan-card .g-route').length === 3, 60000); return 1", timeout=90)
+        page.js("await until(() => document.querySelectorAll('#plan-card .g-pname').length === 3, 60000); return 1", timeout=90)
         # Under the graph, a line for each, named; in words, on its step.
         needs = page.js("return [...document.querySelectorAll('#plan-card [data-part=plan-needs] > li')].map(r => [r.querySelector('b').innerText, r.querySelectorAll('[data-part=plan-step-place]').length])")
         assert len(needs) == 5 and all(n and k == 1 for n, k in needs), needs
@@ -312,7 +312,7 @@ def test_a_route_is_given_a_machine_on_the_plan_card(journey, tmp_path, monkeypa
         assert got[2][2][3] == ["small-box (too little memory)", True], got[2]
         page.js("""const s = document.querySelectorAll('#plan-card [data-part=plan-step-place]')[2];
             s.value = 'lab'; s.dispatchEvent(new Event('change'));
-            await until(() => !s.isConnected, 30000); wfChoose('graph'); await until(() => [...document.querySelectorAll('#plan-card .g-route')].some(b => /lab-box/.test(b.textContent)), 30000); wfChoose('text'); return 1""", timeout=60)
+            await until(() => !s.isConnected, 30000); wfChoose('graph'); await until(() => [...document.querySelectorAll('#plan-card .g-pname')].some(b => /lab-box/.test(b.textContent)), 30000); wfChoose('text'); return 1""", timeout=60)
         steps = planner.get(v["id"])["plan"]
         assert [s.get("machine", "") for s in steps] == ["", "", "", "lab", "", ""] and steps[3]["placed_by"] == "you"
         assert page.js("return document.querySelectorAll('#plan-card [data-part=plan-step-place]')[2].value") == "lab"

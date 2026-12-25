@@ -2059,8 +2059,6 @@
  "you asked on {date} {month} {year}": "{date} {month} {year} tarihinde sordunuz",
  "you asked on {date} {month}": "{date} {month} tarihinde sordunuz",
  "Entry": "Öğe",
- "{name}: every step shown": "{name}: her adım gösteriliyor",
- "{name}: folded into one card": "{name}: tek bir karta katlandı",
  "The graph could not be read ({status}).": "Grafik okunamadı ({status}).",
  "Could not reach Haskap to read the graph.": "Grafiği okumak için Haskap'a ulaşılamadı.",
  "Zoom out": "Uzaklaştır",
@@ -2095,13 +2093,9 @@
  "Key": "Açıklama",
  "A plan: nothing has run.": "Bir plan: hiçbir şey çalışmadı.",
  "Rounds": "Turlar",
- "Fold {name} into one card": "{name} öğesini tek bir karta katla",
- "Fold": "Katla",
  "This plan has no stages to draw.": "Bu planın çizilecek aşaması yok.",
  "Nothing to draw yet: no agent or stage is recorded for this run.": "Henüz çizilecek bir şey yok: bu çalıştırma için hiçbir ajan veya aşama kaydedilmedi.",
  "runs {rule}": "çalışır: {rule}",
- "folded: Enter shows every step": "katlandı: Enter her adımı gösterir",
- "Show every step": "Her adımı göster",
  "Show side panel": "Yan paneli göster",
  "Show the side panel: the map and the steps": "Yan paneli göster: harita ve adımlar",
  "The whole drawing, small": "Çizimin tamamı, küçük",
@@ -2150,7 +2144,6 @@
  "(not made yet)": "(henüz yapılmadı)",
  "Makes": "Ürettikleri",
  "Close details": "Ayrıntıları kapat",
- "part of the {name} step": "{name} adımının parçası",
  "Assignment": "Görev",
  "Result": "Sonuç",
  "Outcome": "Çıktı",
@@ -5726,5 +5719,6 @@
  "Haskap does not start when you log in.": "Oturum açtığınızda Haskap başlamaz.",
  "After the computer restarts, schedules go on once Haskap runs again. **Start Haskap when I log in**, in Settings, Notifications, starts it for you, without opening a window. When an entry of the workflow needs your confirmation, you confirm it once, as you save the schedule. Haskap asks again when the schedule, the workflow or the text you confirmed changes.": "Bilgisayar yeniden başladıktan sonra zamanlamalar, Haskap yeniden çalışınca sürer. Ayarlar, Bildirimler bölümündeki **Oturum açtığımda Haskap’ı başlat**, onu pencere açmadan sizin için başlatır. İş akışındaki bir öğe onayınızı istiyorsa, zamanlamayı kaydederken bir kez onaylarsınız. Zamanlama, iş akışı veya onayladığınız metin değiştiğinde Haskap yeniden sorar.",
  "Haskap has to be running at these times.": "Bu saatlerde Haskap’ın çalışıyor olması gerekir.",
- "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "Ayarlar, Bildirimler bölümünde **Pencere kapatıldığında tepside çalışmaya devam et** açık değilse penceresini kapatmak Haskap’tan çıkar."
+ "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "Ayarlar, Bildirimler bölümünde **Pencere kapatıldığında tepside çalışmaya devam et** açık değilse penceresini kapatmak Haskap’tan çıkar.",
+ "Goes back to": "Geri döndüğü adım"
 }

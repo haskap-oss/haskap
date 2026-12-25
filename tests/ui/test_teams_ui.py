@@ -1,8 +1,7 @@
 # tests/ui/test_teams_ui.py
 # Purpose: Checks an agent that leads other steps as its team, from the plan to the run's page: a plan
 #   whose steps name who leads them becomes a workflow whose agent starts them itself, a saved one is
-#   the same plan again, and one that cannot is refused with why; the graph draws the leader, a band
-#   for each member and where their work is brought in; a run says in words what happened to each
+#   the same plan again, and one that cannot is refused with why; a run says in words what happened to each
 #   member; and, in a real Chrome, the plan card and the run's page show who leads whom, at desktop
 #   and phone width, light and dark, and right to left.
 # Used by: pytest (scripts/run_tests.py collects it); tests/ui/test_graph_overlaps_ui.py (wf).
@@ -21,7 +20,7 @@ import pytest
 from harness.haskap_agents import catalog_view, planner, workflow_recipes
 from harness.host import workflow as hw
 from harness.runtime import confine
-from harness.ui import host_runs, plan_graph
+from harness.ui import host_runs
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.ui.test_routes_ui import _add, _looks
 
@@ -89,23 +88,6 @@ def test_teams_that_cannot_work_are_sent_back(rows, says):
     assert any(says in b for b in bad), bad
 
 
-# The leader's card stands before its members' bands, the one for what it brings in after them.
-def test_the_graph_draws_the_leader_and_its_members():
-    w = wf()
-    g = plan_graph.of_workflow(w)
-    boss = next(n["id"] for n in w["nodes"] if n.get("team"))
-    assert [(r["label"], r["lead"], r["depth"]) for r in g["routes"]] == [("Checkout", True, 0), ("Search", True, 0)]
-    cards = {n["id"]: n for n in g["nodes"]}
-    lead, back = cards[f"wf:{boss}"], cards[f"wf:{boss}:team"]
-    assert lead["line"] == "Claude Code leads a team of 2" and lead["label"] == "The shop" and back["label"] == "The team's work brought in"
-    rows = [r["id"] for r in g["rows"]]
-    inside = [rows.index(i) for r in g["routes"] for i in r["rows"]]
-    assert rows.index(lead["row"]) < min(inside) and max(inside) < rows.index(back["row"])
-    moves = {(e["from"].split("/")[0], e["to"].split("/")[0]) for e in g["edges"]}
-    assert {(lead["id"], "s3-superpowers"), (lead["id"], "s5-superpowers"), ("s4-gitleaks", back["id"]),
-            ("s5-superpowers", back["id"]), (back["id"], "s6-superpowers")} <= moves, moves
-
-
 # What happened to a member is one sentence, naming who leads it.
 def test_what_happens_to_a_member_is_said_in_words():
     def said(status, **more):
@@ -144,18 +126,18 @@ def test_the_plan_card_says_who_leads_whom(journey, tmp_path, monkeypatch):
     page = Page(tmp_path / "chrome", width=1280, height=900)
     try:
         signin.open_signed_in(page, journey, f"/#planner/{v['id']}")
-        page.js("await until(() => document.querySelectorAll('#plan-card .g-route').length === 2, 60000);"
+        page.js("await until(() => document.querySelector('#plan-card .g-inside'), 60000);"
                 " await new Promise(r => setTimeout(r, 400)); return 1", timeout=90)
         got = page.js("""const c = document.getElementById('plan-card');
             const all = (q) => [...c.querySelectorAll(q)].map(x => x.textContent);
-            const bands = all('.g-route .g-bname'); wfChoose('text');
+            const parts = all('.g-node .g-title'); wfChoose('text');
             return {groups: [...c.querySelectorAll('.wf-group')].map(g => [g.dataset.group, g.querySelector('.wf-group-h').textContent, [...g.querySelectorAll('.wf-route')].map(r => [r.dataset.route, (r.querySelector('.wf-route-h') || {}).textContent || '', [...r.querySelectorAll('li[data-entry]')].map(l => l.value)])]),
-              steps: [...c.querySelectorAll('ol.plan-steps li[data-entry]')].map(l => l.value), bands,
+              steps: [...c.querySelectorAll('ol.plan-steps li[data-entry]')].map(l => l.value), parts,
               total: c.querySelector('[data-part=plan-time]').textContent}""")
         # In words: its team is indented under who leads it.
         assert [g[:2] + [[r[0] for r in g[2]]] for g in got["groups"]] == [["led", "Led by Claude Code", ["Checkout", "Search"]]], got
         assert got["steps"] == list(range(1, len(PLAN) + 1)), got
-        assert sorted(got["bands"]) == ["Checkout", "Search"] and "1 h 20 min" in got["total"], got
+        assert {"The shop", "Checkout", "Search"} <= set(got["parts"]) and "1 h 20 min" in got["total"], got
         page.js("document.querySelector('#plan-card [data-part=plan-steps]').scrollIntoView(); return 1")
         _looks(page, "team-steps")
         page.js("wfChoose('graph'); document.querySelector('#plan-card [data-part=plan-workflow]').scrollIntoView(); return 1")

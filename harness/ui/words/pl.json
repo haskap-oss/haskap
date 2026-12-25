@@ -2387,8 +2387,6 @@
  "you asked on {date} {month} {year}": "twoja prośba z {date} {month} {year}",
  "you asked on {date} {month}": "twoja prośba z {date} {month}",
  "Entry": "Wpis",
- "{name}: every step shown": "{name}: wszystkie kroki widoczne",
- "{name}: folded into one card": "{name}: zwinięty w jedną kartę",
  "The graph could not be read ({status}).": "Nie udało się odczytać grafu ({status}).",
  "Could not reach Haskap to read the graph.": "Nie udało się połączyć z Haskap, aby odczytać graf.",
  "Zoom out": "Pomniejsz",
@@ -2448,13 +2446,9 @@
  "Key": "Legenda",
  "A plan: nothing has run.": "Plan: nic jeszcze nie działało.",
  "Rounds": "Rundy",
- "Fold {name} into one card": "Zwiń {name} w jedną kartę",
- "Fold": "Zwiń",
  "This plan has no stages to draw.": "Ten plan nie ma etapów do narysowania.",
  "Nothing to draw yet: no agent or stage is recorded for this run.": "Jeszcze nie ma czego narysować: dla tego przebiegu nie zapisano żadnego agenta ani etapu.",
  "runs {rule}": "działa: {rule}",
- "folded: Enter shows every step": "zwinięty: Enter pokazuje wszystkie kroki",
- "Show every step": "Pokaż wszystkie kroki",
  "Show side panel": "Pokaż panel boczny",
  "Show the side panel: the map and the steps": "Pokaż panel boczny: mapę i kroki",
  "The whole drawing, small": "Cały rysunek, w małym rozmiarze",
@@ -2548,7 +2542,6 @@
  "(not made yet)": "(jeszcze nie powstał)",
  "Makes": "Tworzy",
  "Close details": "Zamknij szczegóły",
- "part of the {name} step": "część kroku {name}",
  "Assignment": "Przydział",
  "Result": "Wynik",
  "Outcome": "Rezultat",
@@ -7076,5 +7069,6 @@
  "Haskap does not start when you log in.": "Haskap nie uruchamia się, gdy się logujesz.",
  "After the computer restarts, schedules go on once Haskap runs again. **Start Haskap when I log in**, in Settings, Notifications, starts it for you, without opening a window. When an entry of the workflow needs your confirmation, you confirm it once, as you save the schedule. Haskap asks again when the schedule, the workflow or the text you confirmed changes.": "Po ponownym uruchomieniu komputera harmonogramy działają dalej, gdy Haskap znów działa. **Uruchamiaj Haskap, gdy się loguję**, w Ustawienia, Powiadomienia, uruchamia go za ciebie bez otwierania okna. Gdy wpis w workflow wymaga twojego potwierdzenia, potwierdzasz go raz, zapisując harmonogram. Haskap zapyta ponownie, gdy zmieni się harmonogram, workflow albo potwierdzony tekst.",
  "Haskap has to be running at these times.": "Haskap musi wtedy działać.",
- "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "Zamknięcie okna go wyłącza, chyba że włączysz **Działaj dalej w zasobniku po zamknięciu okna** w Ustawienia, Powiadomienia."
+ "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "Zamknięcie okna go wyłącza, chyba że włączysz **Działaj dalej w zasobniku po zamknięciu okna** w Ustawienia, Powiadomienia.",
+ "Goes back to": "Wraca do"
 }

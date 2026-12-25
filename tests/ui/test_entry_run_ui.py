@@ -170,7 +170,7 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
         _shot(page, "activity.png")
         # Workflow as a graph: the live one.
         page.js("wsPanel || document.querySelector('[data-part=ws-open]').click(); document.querySelector('[data-part=ws-tab][data-tab=workflow]').click(); document.querySelector('[data-part=run-view] [data-view=graph]').click();"
-                " await until(() => /gitleaks/.test((document.querySelector('[data-part=entry-run-graph] svg') || {}).textContent || ''), 20000);"
+                " await until(() => /gitleaks/.test((document.querySelector('[data-part=entry-run-graph] .g-canvas svg') || {}).textContent || ''), 20000);"
                 " await new Promise(r => setTimeout(r, 800)); return 1")
         graph = page.js("return document.querySelector('[data-part=entry-run-graph]').parentElement.innerText")
         assert "Sign in" not in graph and "could not" not in graph, graph
