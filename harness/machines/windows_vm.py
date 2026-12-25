@@ -66,7 +66,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from harness.machines import local_vm
+from harness.machines import local_vm, vm_hold
 from harness.machines.registry import MachineError
 from harness.runtime import file_lock
 from harness.runtime.language import kept, shown
@@ -116,6 +116,8 @@ SETUP_TIMEOUT = 3600.0
 MB = 1024 * 1024
 
 _lock = threading.RLock()
+# Who uses it, in every program of Haskap's (harness.machines.vm_hold).
+HOLDS = vm_hold.Holds(ID)
 _users = 0
 _last_used = 0.0
 _watch: threading.Thread | None = None
@@ -1179,10 +1181,11 @@ def start() -> None:
     if not state().get("created"):
         raise MachineError("This PC's Linux VM is not set up yet (Settings, Machines: Set up "
                            "the Linux VM).")
-    if state().get("backend") == "qemu":
-        qemu_start()
-    else:
-        wsl_start()
+    with HOLDS.starting():
+        if state().get("backend") == "qemu":
+            qemu_start()
+        else:
+            wsl_start()
 
 
 # Stops the VM: Haskap's own WSL distribution alone (`wsl --terminate`, never `--shutdown`,
@@ -1217,11 +1220,15 @@ def stop() -> bool:
 
 # Removes the VM and everything of it (Haskap's own distribution unregistered, its disks and
 # downloads deleted); the person's settings are kept. Returns: What was done, in plain words.
+# Errors: MachineError while a run uses it.
 def remove() -> str:
-    stop()
-    if wsl_listed():
-        _wsl(["--unregister", distro()], timeout=300)
-    file_lock.rmtree(home(), ignore_errors=True)
+    with HOLDS.alone() as free:
+        if not free:
+            raise MachineError("A run is using the Linux VM now; stop it first.")
+        stop()
+        if wsl_listed():
+            _wsl(["--unregister", distro()], timeout=300)
+        file_lock.rmtree(home(), ignore_errors=True)
     for name in ("id_ed25519", "id_ed25519.pub", "host_ed25519", "host_ed25519.pub",
                  "known_hosts"):
         with contextlib.suppress(OSError):
@@ -1288,10 +1295,11 @@ def use(require_ready: bool = True):
         _users += 1
         _watching()
     try:
-        if require_ready:
-            start()
-            provision()
-        yield
+        with HOLDS.using():
+            if require_ready:
+                start()
+                provision()
+            yield
     finally:
         with _lock:
             _users -= 1
@@ -1309,20 +1317,24 @@ def _watching() -> None:
             with _lock:
                 idle = not _users and time.monotonic() - _last_used >= IDLE_S
             if idle and running():
-                with contextlib.suppress(Exception):
-                    stop()
+                with contextlib.suppress(Exception), HOLDS.alone() as free:
+                    if free:
+                        stop()
 
     _watch = threading.Thread(target=loop, daemon=True, name="windows-linux-vm-idle")
     _watch.start()
 
 
-# Stops the VM when Haskap quits (called as the backend closes). Never raises.
+# Stops the VM when Haskap quits (called as the backend closes), unless a run still uses it: runs go
+# on without the app. Never raises.
 def stop_on_quit() -> None:
     if sys.platform != "win32":
         return
     with contextlib.suppress(Exception):
         if state().get("created"):
-            stop()
+            with HOLDS.alone() as free:
+                if free:
+                    stop()
 
 
 # ---------------------------------------------------------------- what the page shows

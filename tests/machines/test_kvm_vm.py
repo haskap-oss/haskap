@@ -582,14 +582,22 @@ def test_set_up_makes_it_a_machine_reached_by_ssh_alone(monkeypatch):
     assert m["kind"] == "ssh" and m["vm"] == "kvm" and m["state"] == "ready"
     assert m["ssh"] == {"user": "haskap-steps", "host": "127.0.0.1",
                         "port": kvm_vm.state()["port"]}
-    assert m["facts"]["memory_mb"] == 7900 and m["facts"]["sandbox"]["bwrap"] is True
+    # Its memory and cores are what the person gave it, not the little less the guest reports.
+    conf = kvm_vm.settings()
+    assert (m["facts"]["memory_mb"], m["facts"]["cpus"]) == (conf["memory_mb"], conf["cpus"])
+    assert m["facts"]["sandbox"]["bwrap"] is True
     assert "id_ed25519" not in json.dumps(m)       # no key in its record
     assert all(seen_m["ssh"]["user"] == "haskap-steps" for seen_m, _ in got["seen"])
     assert kvm_vm.state()["ready"] is True and kvm_vm.status()["state"] == "running"
     assert placement.problem(kvm_vm.ID) == "" and placement.any_ready() == ""
     # Its memory is the step's own: no instance's overhead.
-    fit = placement.fit({"entry": "x", "memory_mb": 7900, "gpu": "none", "platforms": ()}, m)
-    assert fit.ok, fit.reasons
+    need = {"entry": "x", "memory_mb": conf["memory_mb"], "gpu": "none", "platforms": ()}
+    assert placement.fit(need, m).ok, placement.fit(need, m).reasons
+    # Given less, what fits on it is told from that at once; given it back, the same.
+    kvm_vm.save_settings({"memory_mb": 1024})
+    assert "memory" in " ".join(placement.fit(need, registry.get(kvm_vm.ID)).reasons)
+    kvm_vm.save_settings({"memory_mb": None})
+    assert placement.fit(need, registry.get(kvm_vm.ID)).ok
 
 
 def test_a_vm_whose_sandbox_cannot_work_is_not_added(monkeypatch):
@@ -654,6 +662,27 @@ def test_removal_waits_for_the_steps_using_it(monkeypatch):
     monkeypatch.setattr(kvm_vm, "_users", 1)
     with pytest.raises(MachineError, match="using this PC's Linux VM"):
         kvm_vm.remove()
+    # A step of another run's, in a program of its own, is one too.
+    monkeypatch.setattr(kvm_vm, "_users", 0)
+    with kvm_vm.HOLDS.using(), pytest.raises(MachineError, match="using this PC's Linux VM"):
+        kvm_vm.remove()
+
+
+# A VM whose memory was changed while it ran is started again for the next step once nothing uses it,
+# and never under a step.
+@LINUX_HOST
+def test_new_memory_applies_once_nothing_uses_it(monkeypatch):
+    _set_up(monkeypatch)
+    kvm_vm._save(started_with=kvm_vm._size(kvm_vm.settings()))
+    stopped = []
+    monkeypatch.setattr(kvm_vm, "stop", lambda grace=0: stopped.append(1))
+    with kvm_vm.use():
+        assert not stopped
+    kvm_vm.save_settings({"memory_mb": 1024})
+    with kvm_vm.HOLDS.using(), kvm_vm.use():
+        assert not stopped
+    with kvm_vm.use():
+        assert stopped == [1]
 
 
 def test_it_stops_with_the_app_only_on_linux_and_only_when_made(monkeypatch):
@@ -667,6 +696,9 @@ def test_it_stops_with_the_app_only_on_linux_and_only_when_made(monkeypatch):
     kvm_vm.stop_on_quit()
     assert stopped == []
     monkeypatch.setattr(sys, "platform", "linux")
+    with kvm_vm.HOLDS.using():       # a run still uses it: it goes on without the app
+        kvm_vm.stop_on_quit()
+    assert stopped == []
     kvm_vm.stop_on_quit()
     assert stopped == [10.0]
 

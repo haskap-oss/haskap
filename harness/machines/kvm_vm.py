@@ -56,7 +56,7 @@ from pathlib import Path
 
 import yaml
 
-from harness.machines import local_vm, registry, ssh_machine, tunnel
+from harness.machines import local_vm, registry, ssh_machine, tunnel, vm_hold
 from harness.machines.registry import MachineError
 from harness.runtime import file_lock
 from harness.runtime.language import kept, shown
@@ -91,6 +91,8 @@ BOOT_WAIT = 180.0
 MB = 1024 * 1024
 
 _lock = threading.RLock()
+# Who uses it, in every program of Haskap's (harness.machines.vm_hold).
+HOLDS = vm_hold.Holds(ID)
 _users = 0
 _last_used = 0.0
 _watch: threading.Thread | None = None
@@ -196,12 +198,28 @@ def settings(facts: dict | None = None) -> dict:
     return local_vm.settings(host_facts() if facts is None else facts, path=_settings_path())
 
 
-# Saves the VM's memory and cores (local_vm.save_settings's rules, this PC's limits). They
-# apply the next time it starts.
+# Saves the VM's memory and cores (local_vm.save_settings's rules, this PC's limits), in its
+# machine record too, which says what fits on it. They apply the next time a step needs it: a VM
+# running with others is started again once nothing uses it (``use``).
 # Errors: MachineError naming the value that is not within this PC's limits.
 def save_settings(values: dict, facts: dict | None = None) -> dict:
-    return local_vm.save_settings(values, host_facts() if facts is None else facts,
-                                  path=_settings_path(make=True), where="this PC")
+    got = local_vm.save_settings(values, host_facts() if facts is None else facts,
+                                 path=_settings_path(make=True), where="this PC")
+    with contextlib.suppress(MachineError):
+        registry.update(ID, lambda r: r.update(facts=_sized(r.get("facts") or {}, got)))
+    return got
+
+
+# Returns: ``facts`` of the guest with the memory and cores of settings ``conf``: what the person gave
+#   it. (The guest itself reports a little less memory, its kernel's own part left out, so a step that
+#   needs 8 GB would never fit a VM of 8 GB.)
+def _sized(facts: dict, conf: dict) -> dict:
+    return {**facts, "memory_mb": int(conf["memory_mb"]), "cpus": int(conf["cpus"])}
+
+
+# Returns: What of settings ``conf`` a running VM was started with.
+def _size(conf: dict) -> dict:
+    return {k: int(conf[k]) for k in ("memory_mb", "cpus")}
 
 
 # ---------------------------------------------------------------- what this PC must have
@@ -627,7 +645,7 @@ def create(*, progress=None, opener=urllib.request.urlopen, call=subprocess.run,
 # Errors: MachineError when it was never made, cannot run here, QEMU ends at once, or the
 #   guest does not answer.
 def start(*, popen=subprocess.Popen, wait=None, tools_=None) -> dict:
-    with _lock:
+    with _lock, HOLDS.starting():
         running = pid()
         if running:
             return {"pid": running, "boot_s": 0.0}
@@ -652,12 +670,14 @@ def start(*, popen=subprocess.Popen, wait=None, tools_=None) -> dict:
         for f in ("qmp", "pid"):
             with contextlib.suppress(OSError):
                 p[f].unlink()
-        cmd = argv((tools_ or tools)()[0]["qemu"], settings(), port=port, first_boot=first)
+        conf = settings()
+        cmd = argv((tools_ or tools)()[0]["qemu"], conf, port=port, first_boot=first)
         began = time.monotonic()
         with open(p["log"], "ab") as log:
             proc = popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                          start_new_session=True, env=subprocess_env())
         p["pid"].write_text(str(proc.pid), encoding="utf-8")
+        _save(started_with=_size(conf))
         try:
             (wait or wait_ssh)(FIRST_BOOT_WAIT if first else BOOT_WAIT, proc)
         except MachineError:
@@ -764,8 +784,8 @@ def subprocess_env() -> dict[str, str]:
 # Stops the VM and removes it: its disk, image, state, keys, pinned host key and record.
 # Returns: A line for the person.
 def remove() -> str:
-    with _lock:
-        if _users:
+    with _lock, HOLDS.alone() as free:
+        if _users or not free:
             raise MachineError("A step is using this PC's Linux VM now; stop it first.")
         stop()
         h = home()
@@ -794,7 +814,8 @@ def _record_check(*, ssh_run=tunnel.run, prober=None) -> dict:
         detail = kept(saying("Ready. Steps run in a Debian VM on this PC, in Haskap's bubblewrap "
                              "sandbox there; it starts when a step needs it and stops by itself "
                              "afterwards."))
-    saved = {**rec, "state": st, **registry.detail(detail), "facts": facts,
+    saved = {**rec, "state": st, **registry.detail(detail),
+             "facts": _sized(facts, settings()) if facts else facts,
              "checked": time.time()}
     try:
         return registry.update(ID, lambda r: r.update(saved))
@@ -877,13 +898,18 @@ def use(require_ready: bool = True):
     if require_ready and not state().get("ready"):
         raise MachineError("This PC's Linux VM is not set up yet (Settings, Machines: Set up "
                            "the Linux VM).")
+    with HOLDS.alone() as free:
+        # Its memory or cores were changed while it ran, and nothing uses it: started again with them.
+        if free and pid() and state().get("started_with", _size(settings())) != _size(settings()):
+            stop()
     with _lock:
         _users += 1
         _watching()
     try:
-        if require_ready:
-            start()
-        yield record()
+        with HOLDS.using():
+            if require_ready:
+                start()
+            yield record()
     finally:
         with _lock:
             _users -= 1
@@ -901,19 +927,24 @@ def _watching() -> None:
             with _lock:
                 idle = not _users and time.monotonic() - _last_used >= IDLE_S
             if idle and pid():
-                stop()
+                with HOLDS.alone() as free:
+                    if free:
+                        stop()
 
     _watch = threading.Thread(target=loop, daemon=True, name="pc-linux-vm-idle")
     _watch.start()
 
 
-# Stops the VM when the app quits (called as the backend closes). Never raises.
+# Stops the VM when the app quits (called as the backend closes), unless a run still uses it: runs go
+# on without the app. Never raises.
 def stop_on_quit() -> None:
     if not sys.platform.startswith("linux"):
         return
     with contextlib.suppress(Exception):
         if state().get("created"):
-            stop(grace=10.0)
+            with HOLDS.alone() as free:
+                if free:
+                    stop(grace=10.0)
 
 
 # ---------------------------------------------------------------- what the page shows

@@ -46,6 +46,7 @@ from pathlib import Path
 
 import yaml
 
+from harness.machines import vm_hold
 from harness.machines.registry import MachineError
 from harness.runtime import file_lock
 from harness.runtime.language import kept, shown
@@ -88,6 +89,8 @@ SETUP_TIMEOUT = 3600.0
 MB = 1024 * 1024
 
 _lock = threading.RLock()
+# Who uses it, in every program of Haskap's (harness.machines.vm_hold).
+HOLDS = vm_hold.Holds(ID)
 _users = 0
 _last_used = 0.0
 _watch: threading.Thread | None = None
@@ -681,7 +684,7 @@ def create(*, progress=None, opener=urllib.request.urlopen, tool=_tool) -> dict:
 # Returns: {"pid", "boot_s"} (boot_s 0.0 when it was running already).
 # Errors: MachineError when it was never made, the runner ends at once, or it does not answer.
 def start(*, popen=subprocess.Popen, wait=None) -> dict:
-    with _lock:
+    with _lock, HOLDS.starting():
         running = pid()
         if running:
             return {"pid": running, "boot_s": 0.0}
@@ -803,8 +806,8 @@ def _alive(n: int) -> bool:
 
 # Stops the VM and removes it: its disk, state and keys. The pinned runner stays installed.
 def remove() -> str:
-    with _lock:
-        if _users:
+    with _lock, HOLDS.alone() as free:
+        if _users or not free:
             raise MachineError("A run is using the Linux VM now; stop it first.")
         stop()
         file_lock.rmtree(home(), ignore_errors=True)
@@ -1066,10 +1069,11 @@ def use(require_ready: bool = True):
         _users += 1
         _watching()
     try:
-        if require_ready:
-            start()
-            provision()
-        yield
+        with HOLDS.using():
+            if require_ready:
+                start()
+                provision()
+            yield
     finally:
         with _lock:
             _users -= 1
@@ -1087,19 +1091,24 @@ def _watching() -> None:
             with _lock:
                 idle = not _users and time.monotonic() - _last_used >= IDLE_S
             if idle and pid():
-                stop()
+                with HOLDS.alone() as free:
+                    if free:
+                        stop()
 
     _watch = threading.Thread(target=loop, daemon=True, name="linux-vm-idle")
     _watch.start()
 
 
-# Stops the VM when the app quits (called as the backend closes). Never raises.
+# Stops the VM when the app quits (called as the backend closes), unless a run still uses it: runs go
+# on without the app. Never raises.
 def stop_on_quit() -> None:
     if sys.platform != "darwin":
         return
     with contextlib.suppress(Exception):
         if state().get("created"):
-            stop(grace=10.0)
+            with HOLDS.alone() as free:
+                if free:
+                    stop(grace=10.0)
 
 
 # ---------------------------------------------------------------- what the page shows
