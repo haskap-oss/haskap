@@ -120,6 +120,8 @@ KINDS = {
     "suggest_new_chat": ("suggest_new_chat", ""),
     # Its chat opened to agents that join by themselves, or its places (places.py).
     "set_places": ("set_places", ""),
+    # Making a tool of the person's a custom entry (harness.custom_entries.planning).
+    "propose_entry": ("propose_entry", ""),
     # A voice call's: asking the person to approve an action, or to confirm one (Yes or No).
     "ask_person": ("ask_yes", ""), "ask_to_do": ("ask_yes", ""),
     # Haskap's own, not a tool: its turn waiting for an install the person chose (planner).
@@ -146,6 +148,7 @@ _SAFE = {
     "web_search": ("query",), "read_page": ("url",), "research_report": ("question",),
     "invite_guest": ("guest",),
     "give_verdict": ("verdict",), "propose_task": ("title",), "propose_agent": ("name",),
+    "propose_entry": ("name",),
     "wait_install": ("entry", "name"), "model_switch": ("from", "to", "why"),
     "ask_helpers": (), "report": (),
 }

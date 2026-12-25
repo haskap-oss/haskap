@@ -291,11 +291,17 @@ def unmet(raw, steps: int) -> tuple[list[dict], list[str]]:
 #   "added" (those compared though not named), "now"}, and the names that are no listed entry's.
 def compare(ids: list[str], connection: str | None, root: Path | None = None,
             model: str = "") -> tuple[dict, list[str]]:
-    listed = registry.entries()
+    from harness.custom_entries import planning
+
+    # (The person's custom entries are compared when they are named, their makers' text apart.)
+    own = planning.usable() if any(i.startswith("custom-") for i in ids) else {}
+    listed = {**registry.entries(), **own}
     unknown = [i for i in ids if i not in listed]
     these = widened(ids, {i: e.manifest for i, e in listed.items()})
     added = [i for i in these if i not in ids]
-    return {"entries": [row_of(listed[i], connection, root, model) for i in these],
+    rows = [row_of(listed[i], connection, root, model) for i in these]
+    rows = [planning.marked(own[r["id"]], r) if r["id"] in own else r for r in rows]
+    return {**({"note": planning.NOTE} if any(i in own for i in these) else {}), "entries": rows,
             **({"added": added} if added else {}), "now": now(connection, root)}, unknown
 
 

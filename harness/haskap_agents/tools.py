@@ -190,8 +190,9 @@ def fit_result(text: str) -> str:
 def entries_page(rows: list[dict], query: str = "", offset: int = 0) -> dict:
     words = str(query or "").lower().split()
     if words:
-        rows = [r for r in rows if all(w in " ".join(str(r.get(k) or "") for k in (
-            "id", "name", "kind", "outcome", "summary")).lower() for w in words)]
+        rows = [r for r in rows if all(w in " ".join(
+            str({**r, **(r.get("told_by_its_maker") or {})}.get(k) or "") for k in (
+                "id", "name", "kind", "outcome", "summary")).lower() for w in words)]
     total, start = len(rows), max(0, int(offset or 0))
     page, size = [], 0
     for r in rows[start:]:
@@ -217,6 +218,10 @@ def catalog_tools(connection: str | None) -> list[Spec]:
         except (TypeError, ValueError):
             return "offset is a whole number: where the page starts (0 for the first).", True
         got = entries_page(catalog_view.listing(connection), str(a.get("query") or ""), offset)
+        if any(r.get("custom") for r in got["entries"]):
+            from harness.custom_entries import planning
+
+            got = {"note": planning.NOTE, **got}
         return json.dumps(got, ensure_ascii=False, separators=(",", ":")), False
 
     def read_entry(a: dict) -> tuple[str, bool]:
@@ -227,10 +232,9 @@ def catalog_tools(connection: str | None) -> list[Spec]:
 
     return [
         Spec("list_entries", (
-            "List the catalog's entries: what each is for, entry points, "
-            "whether it is installed here (its size when not), the accounts it "
-            "needs and whether each is connected, and whether it works on this "
-            "connection. A page at a time."),
+            "List the catalog's entries, a page at a time: what each is for, entry "
+            "points, whether it is installed here (its size when not), the accounts "
+            "it needs and whether it works on this connection."),
              _obj({"query": {**_STR, "description": (
                  "Only entries whose id, name or description has every word")},
                    "offset": {"type": "integer", "minimum": 0, "description": (
@@ -331,6 +335,11 @@ def search_tool() -> Spec:
                                        k or tool_search.DEFAULT_K, request=request)
             out = {"mode": found.mode, "results": _with_install(list(found))}
             flat = out["results"]
+        from harness.custom_entries import planning
+
+        own = planning.found([query] if query and not needs else needs, request)
+        if own:
+            out["custom_entries"] = {"note": planning.NOTE, "results": own}
         if found.note:
             out["note"] = found.note
         if any(r.get("installed") is False for r in flat):
@@ -344,10 +353,9 @@ def search_tool() -> Spec:
         return json.dumps(out, indent=1), False
 
     return Spec("search_tools", (
-        "Search the skills of every catalog entry by what they do. Give the "
-        "separate things the job needs as needs, each searched on its own, "
-        "or one as query; and the whole request, which ranks them. The "
-        "results are candidates to choose from yourself."), SEARCH_SCHEMA, search_tools)
+        "Search the skills of every catalog entry by what they do: the "
+        "separate things the job needs as needs, or one as query, with the "
+        "whole request, which ranks them. You choose from the results."), SEARCH_SCHEMA, search_tools)
 
 
 # Returns: Search results ``rows`` with whether each one's entry is installed here, and its size
@@ -402,10 +410,9 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": (
                   "entry_point": _STR, "title": STEP_TITLE, "does": _STR,
                   "saved_agent": SAVED_AGENT,
                   "model": {**_STR, "description": (
-                      "A model of its own (route/model, a connected one): only when the "
-                      "person asks for it or chose Mix, or its agent needs another "
-                      "provider's (Codex an OpenAI one, Claude Code a Claude one). Else "
-                      "the step runs on the model the person picked")},
+                      "Its own route/model, a connected one: only when the person asks for "
+                      "it or chose Mix, or its agent needs another provider's (Codex an "
+                      "OpenAI one, Claude Code a Claude one). Else it runs on the person's")},
                   "agent": {**_STR, "description": (
                       "An agent extracted from the entry (its id from list_agents) that "
                       "does it")},
@@ -436,8 +443,8 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": (
                                              "enum": ["error", "warning", "note"]}}) | {
                                 "description": (
                                     "Run it as a check (only where acts_as_check is true) of the steps it"
-                                    " uses, or of the working copy; it fails at fail_at (default warning)"
-                                    " or above")}},
+                                    " uses, or of the working copy; fails from fail_at up (default "
+                                    "warning)")}},
                  ["does"])
 
 
@@ -556,8 +563,8 @@ def machine_tools() -> list[Spec]:
             "List this PC and the machines the person added: what each has, "
             "whether it is ready, and what of Haskap's share is free."), _obj({}), machines_view.list_machines),
         Spec("check_fit", ("Check whether a step fits on a machine: its entry's needs and those "
-                           "you inferred, against what the machine and Haskap's share of it have."
-                           " Says why not and what would work."), FIT_SCHEMA,
+                           "you inferred, against Haskap's share of it. Says why not and "
+                           "what would work."), FIT_SCHEMA,
              machines_view.check_fit),
     ]
 

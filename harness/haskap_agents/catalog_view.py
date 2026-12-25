@@ -73,11 +73,18 @@ def credit(entry) -> dict:
     with in_english():
         lic = areas.facts(m)
         short = areas.licence_short(m)
-    return {"entry": m.id, "name": m.name, "repo": m.upstream.repo,
-            "version": m.upstream.tag or m.upstream.commit[:12],
-            "commit": m.upstream.commit, "licence": m.upstream.licence,
-            "area": lic["area"], "licence_line": lic["licence_line"], "allows": lic["allows"],
-            "licence_short": short, "pinned_url": pinned_url(m.upstream)}
+    out = {"entry": m.id, "name": m.name, "repo": m.upstream.repo,
+           "version": m.upstream.tag or m.upstream.commit[:12],
+           "commit": m.upstream.commit, "licence": m.upstream.licence,
+           "area": lic["area"], "licence_line": lic["licence_line"], "allows": lic["allows"],
+           "licence_short": short, "pinned_url": pinned_url(m.upstream)}
+    if entry.custom:
+        # One of the person's custom entries: no repository, and always said to be custom, with
+        # who made it.
+        from harness.custom_entries import registry as custom_registry
+
+        out.update(repo="", pinned_url="", custom=True, made_by=custom_registry.maker(entry))
+    return out
 
 
 # Returns: Whether ``entry`` is installed on this computer, as Haskap is told it:
@@ -156,9 +163,20 @@ def works_on(m, connection: str) -> str:
 #   licence line and what it allows when it is not in main (harness.entries.areas), whether it
 #   is installed here (install_state), the accounts its main work needs with whether each is
 #   connected (accounts_of), and whether it works on ``connection`` (omitted when None). An entry that fails to load is left out (the catalog's own tests name it).
+#   The person's custom entries follow, their makers' text told apart (harness.custom_entries
+#   .planning).
 def listing(connection: str | None = None, base: Path | None = None) -> list[dict]:
+    from harness.custom_entries import planning
+
+    out = _rows(registry.entries(base).values(), connection)
+    own = planning.usable() if base is None else {}
+    return out + [planning.marked(own[r["id"]], r) for r in _rows(own.values(), connection)]
+
+
+# Returns: ``entries`` as listing() tells each.
+def _rows(entries, connection: str | None) -> list[dict]:
     out = []
-    for e in registry.entries(base).values():
+    for e in entries:
         m = e.manifest
         row = {"id": m.id, "name": m.name, "kind": m.kind, "outcome": m.outcome,
                "summary": " ".join(m.summary.split()),
@@ -195,6 +213,17 @@ def page(entry_id: str, base: Path | None = None) -> dict | None:
     e = registry.get(entry_id, base)
     if e is None:
         return None
+    if e.custom:
+        from harness.custom_entries import planning
+
+        if planning.refusal(entry_id):
+            return None
+        return {"note": planning.NOTE, **planning.marked(e, _page(e, base))}
+    return _page(e, base)
+
+
+# Returns: Entry ``e``'s page (page).
+def _page(e, base: Path | None) -> dict:
     m = e.manifest
     out = {"id": m.id, "name": m.name, "kind": m.kind, "outcome": m.outcome,
            "summary": " ".join(m.summary.split()), "credit": credit(e),
@@ -255,6 +284,12 @@ def agent_refusal(entry_id: str, agent_id: str, settings: dict | None = None,
 
 # Returns: Why ``entry_id`` / ``entry_point`` is not a listed entry's entry point, or "".
 def step_refusal(entry_id: str, entry_point: str, base: Path | None = None) -> str:
+    if str(entry_id).startswith("custom-"):
+        from harness.custom_entries import planning
+
+        why = planning.refusal(entry_id)
+        if why:
+            return why
     e = registry.get(entry_id, base)
     if e is None:
         known = ", ".join(registry.entries(base))

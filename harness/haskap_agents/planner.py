@@ -645,6 +645,10 @@ class Planner(Conversation):
         out += new_chat.specs(self)
         # Opening the chat to agents that join by themselves, and its places (Full auto).
         out += places.specs(self)
+        # Making a tool of the person's a custom entry, when they ask (harness.custom_entries).
+        from harness.custom_entries import planning as custom_planning
+
+        out += custom_planning.specs(self)
         if self.uses_memory():
             out.append(tools.remember_tool(self.remember))
         # The person's standing requests, and the archive of the conversation

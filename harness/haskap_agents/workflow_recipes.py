@@ -35,28 +35,27 @@ from harness.record import saved_workflows as store
 _STR = {"type": "string"}
 _STRS = {"type": "array", "items": {"type": "string"}}
 
+# (A field a plan's step has too is described there, once.)
 RECIPE_STEP = tools._obj({
-    "entry": {**_STR, "description": (
-        "The catalog entry (a skill pack too) that does it; left out with "
-        "saved_agent")},
+    "entry": _STR,
     "entry_point": _STR,
-    "title": tools.STEP_TITLE,
+    "title": tools.bare(tools.STEP_TITLE),
     "does": {**_STR, "description": "What this step does, in a few words"},
     "saved_agent": tools.SAVED_AGENT,
-    "agent": {**_STR, "description": "An agent extracted from the entry (its id from list_agents)"},
+    "agent": _STR,
     "uses": {"type": "array", "items": {"type": "integer"},
              "description": "Earlier step numbers whose results it takes"},
     "route": tools.bare(tools.STEP_ROUTE),
     "led_by": tools.bare(tools.STEP_LED_BY),
     "minutes": tools.STEP_MINUTES,
-    "check": tools.PLAN_STEP["properties"]["check"]}, ["does"])
+    "check": tools.bare(tools.PLAN_STEP["properties"]["check"])}, ["does"])
 
 RECIPE_SCHEMA = tools._obj({
     "name": {**_STR, "description": f"{store.NAME_MIN} to {store.NAME_MAX} characters, one line"},
     "description": {**_STR, "description": "One line: what it does, step by step, in plain words "
                     f"(at most {store.DESCRIPTION_MAX})"},
     "steps": {"type": "array", "minItems": 1, "items": RECIPE_STEP,
-              "description": "Its steps, in order"},
+              "description": "Its steps, in order, as a plan's"},
     "inputs": {"type": "array", "maxItems": store.MAX_INPUTS, "items": tools._obj({
         "name": {**_STR, "description": "Short, as the person would say it (\"What to fix\")"},
         "hint": {**_STR, "description": "A few words on what to give"},
@@ -226,6 +225,19 @@ def workflow_of_steps(name: str, description: str, steps: list[dict]) -> dict:
     return {**wf, "name": name, "description": description}
 
 
+# Returns: The name of the entry that does step ``s``; a custom entry's says that it is one, and
+#   who made it.
+def _entry_called(s: dict) -> str:
+    credit = s.get("credit") or {}
+    if credit.get("custom"):
+        from harness.custom_entries import registry as custom_registry
+
+        e = custom_registry.get(s["entry"])
+        if e is not None:
+            return custom_registry.named(e)
+    return str(credit.get("name") or s["entry"])
+
+
 # propose_reusable_workflow: checks a reusable workflow (its name and description, its inputs,
 #   checks and what it delivers; its steps as a plan's are; its workflow built from them, or its
 #   own, checked as a plan's is and using only the entries its steps name) and keeps it as the
@@ -276,7 +288,7 @@ def propose(conv, a: dict) -> tuple[str, bool]:
             "shape": "own" if own else "steps",
             "steps": [{"n": s["n"], "entry": s["entry"], "agent": s.get("agent") or "",
                        "name": str((s.get("saved_agent") or {}).get("name")
-                                   or (s.get("credit") or {}).get("name") or s["entry"]),
+                                   or _entry_called(s)),
                        "does": s.get("does") or "", "check": s.get("check") is not None,
                        **({"saved_agent": dict(s["saved_agent"])}
                           if s.get("saved_agent") else {})}

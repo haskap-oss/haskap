@@ -180,6 +180,8 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
                               "set_before_merge",
                               # A chat for another goal (harness.haskap_agents.new_chat).
                               "suggest_new_chat",
+                              # A tool of theirs as a custom entry (harness.custom_entries).
+                              "propose_entry",
                               "remember_request", "forget_request", "search_memory",
                               "show_deliverable", "propose_change", "tell_step",
                               "find_library",

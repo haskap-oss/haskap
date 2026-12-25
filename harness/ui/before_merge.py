@@ -130,6 +130,11 @@ def _can_start(rec: dict, path: str, model: str, second: str, compute: str) -> d
         return {**out, "why": "; ".join(problems)}
     out["steps"] = steps
     good, _bad = entries_routes._entries()
+    if any(s["entry"].startswith("custom-") for s in steps):
+        from harness.custom_entries import registry as custom_registry
+
+        good = dict(good)
+        custom_registry.add_to(good, {}, (s["entry"] for s in steps))
     models, manifests, why = [], [], []
     for s in steps:
         e = good.get(s["entry"])
