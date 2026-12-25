@@ -1662,7 +1662,7 @@ def act(state, rid: str, body) -> tuple[int, dict]:
 _WATCHED: dict[str, object] = {}
 _LOCK = threading.Lock()
 _THREAD: list[threading.Thread] = []
-# Off in unit tests that drive advance() themselves.
+# Off in unit tests that drive advance() themselves: a watcher an earlier test left ends too.
 AUTO = True
 
 
@@ -1754,13 +1754,13 @@ def watch_all(state) -> None:
 
 
 # The watcher's loop: every TICK seconds, advance each watched run; a run with nothing left to
-# watch is dropped; the loop ends when none is left.
+# watch is dropped; the loop ends when none is left, or AUTO is off.
 def _loop() -> None:
     while True:
         time.sleep(TICK)
         with _LOCK:
             todo = list(_WATCHED.items())
-            if not todo:
+            if not todo or not AUTO:
                 _THREAD.clear()
                 return
         for rid, state in todo:

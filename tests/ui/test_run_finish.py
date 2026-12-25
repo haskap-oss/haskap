@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -729,3 +730,17 @@ def test_an_approval_given_anywhere_opens_the_pull_request(tmp_path, monkeypatch
     run_finish.advance(g["state"], w.run_id)
     (pr,) = g["fake"].pulls
     assert not pr["draft"]
+
+
+# A watcher that an earlier test left running reads nothing of a test that turned the watcher off.
+def test_a_watcher_left_running_ends_once_it_is_off(monkeypatch):
+    read = []
+    monkeypatch.setattr(run_finish, "TICK", 0.02)
+    monkeypatch.setattr(run_finish, "_WATCHED", {"host-left": None})
+    monkeypatch.setattr(run_finish, "advance", lambda _state, rid: read.append(rid) or True)
+    monkeypatch.setattr(run_finish, "AUTO", False)
+    left = threading.Thread(target=run_finish._loop, daemon=True)
+    monkeypatch.setattr(run_finish, "_THREAD", [left])
+    left.start()
+    left.join(5)
+    assert not left.is_alive() and read == [] and run_finish._THREAD == []
