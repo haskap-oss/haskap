@@ -51,6 +51,8 @@ Each folder below is one part of the documentation:
 - [Catalog entries](guides/entries.md): the open-source projects Haskap runs unmodified
   through tested adapters, with the same controls for every entry; where each
   works today; how an entry is added and verified.
+- [Custom entries](guides/custom_entries.md): tools of your own as entries: making one,
+  what is checked, its folder, what it can access, sharing.
 - [Agents](guides/agents.md): Haskap, its guests, the owner's own agents, agent
   profiles, backups and tools.
 - [Crews](guides/crews.md): working with people you trust, each on their own Haskap:
