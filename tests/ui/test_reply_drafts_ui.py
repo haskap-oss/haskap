@@ -17,7 +17,9 @@ from tests.support.browser import Page
 from tests.ui.test_group_chat_ui import BOTH, _open, _shot, chat  # noqa: F401
 from tests.ui.test_model_picker import pytestmark, six  # noqa: F401
 
-SAY = ("const r = await post('/api/agents/c/%s/say', {text: %r});"
+# (A reply is on the page a moment before its turn is over: until then a message is refused.)
+SAY = ("await until(async () => !(await api('/api/agents/c/' + view.id)).speaking, 15000);"
+       " const r = await post('/api/agents/c/%s/say', {text: %r});"
        " if (!r.accepted) throw new Error(JSON.stringify(r));"
        " if (typeof npRefresh === 'function') npRefresh(); return 1")
 

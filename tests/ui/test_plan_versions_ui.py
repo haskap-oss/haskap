@@ -562,6 +562,8 @@ def test_the_panel_lists_the_plans_versions(pw, tmp_path, width):
         page.js("if (wsPanel) wsClose(); document.getElementById('chat').scrollTop = 0; return 1")
         page.click("#input")
         page.type("One more thing")
+        # (Until the page knows the turn before is over, this button is Stop.)
+        page.js("await until(() => document.getElementById('send').dataset.mode === 'send', 15000); return 1")
         page.click("#send")
         left = page.js("await until(() => document.querySelector('[data-part=np-messages]').innerText.includes('Noted.'), 30000);"
                        " await new Promise(r => setTimeout(r, 500)); const c = document.getElementById('chat');"
@@ -590,6 +592,8 @@ def test_a_sent_message_and_its_answer_are_followed_into_view(pw, tmp_path):
         pw["standin"].queue.append([*([("wait", gate)] if gate else []), ("text", answer)])
         page.click("#input")
         page.type(text)
+        # (Until the page knows the turn before is over, this button is Stop.)
+        page.js("await until(() => document.getElementById('send').dataset.mode === 'send', 15000); return 1")
         page.click("#send")
 
     came = ("await until(() => document.querySelector('[data-part=np-messages]').innerText.includes(%r), 30000);"
