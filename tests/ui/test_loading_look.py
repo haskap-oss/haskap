@@ -20,6 +20,7 @@ HELPERS = {"uiSay", "uiButtonWait", "uiWorkingLine", "uiLogoLoader", "uiAreaLoad
 PASS_ON = {
     "before_merge.js": {"text"},
     "local_models.js": {"act"},
+    "machine_map.js": {"wait"},
     "paid_search.js": {"tell"},
     "theme_wizard.js": {"step", "done"},
     "voice.js": {"say"},
@@ -66,16 +67,13 @@ ALLOWED = {
     "new_planner.js": {"Thinking…", "Writing its reply…"},
 }
 
-# The map of your machines draws its own first screen (tests/ui has its own tests of it).
-OWN = {"machine_map.js"}
-
 # A text ending in "…": T('Saving…') or T('Installing {name}…', {name}).
 WAIT = re.compile(r"\bT\((['\"`])((?:\\.|(?!\1).)*?(?:…|\.\.\.))\1")
 
 
 # Returns: the page's source files.
 def _sources():
-    return [p for p in [UI / "index.html", *sorted((UI / "page").glob("*.js"))] if p.name not in OWN]
+    return [UI / "index.html", *sorted((UI / "page").glob("*.js"))]
 
 
 # Returns: the names of the calls that hold position at of a line of source, innermost first.

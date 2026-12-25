@@ -5716,7 +5716,6 @@
  "“{name}” is saved as your workflow.": "حُفظ “{name}” ضمن سير عملك.",
  "Getting the map ({pct}%)…": "جارٍ جلب الخريطة ({pct}%)…",
  "Open map": "فتح الخريطة",
- "Opening the map…": "جارٍ فتح الخريطة…",
  "See it on the map of your machines": "شاهده على خريطة أجهزتك",
  "The map could not be downloaded. {why}": "تعذّر تنزيل الخريطة. {why}",
  "The map could not be drawn here.": "تعذّر رسم الخريطة هنا.",

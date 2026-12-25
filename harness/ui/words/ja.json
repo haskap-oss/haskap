@@ -5695,7 +5695,6 @@
  "“{name}” is saved as your workflow.": "「{name}」をあなたのワークフローとして保存しました。",
  "Getting the map ({pct}%)…": "マップを取得中 ({pct}%)…",
  "Open map": "マップを開く",
- "Opening the map…": "マップを開いています…",
  "See it on the map of your machines": "マシンのマップで見る",
  "The map could not be downloaded. {why}": "マップをダウンロードできませんでした。{why}",
  "The map could not be drawn here.": "ここではマップを描画できませんでした。",

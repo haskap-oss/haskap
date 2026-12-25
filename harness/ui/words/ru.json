@@ -6780,7 +6780,6 @@
  "“{name}” is saved as your workflow.": "«{name}»: воркфлоу сохранён.",
  "Getting the map ({pct}%)…": "Загрузка карты ({pct}%)…",
  "Open map": "Открыть карту",
- "Opening the map…": "Открываем карту…",
  "See it on the map of your machines": "Показать на карте ваших машин",
  "The map could not be downloaded. {why}": "Не удалось скачать карту. {why}",
  "The map could not be drawn here.": "Не удалось нарисовать карту здесь.",

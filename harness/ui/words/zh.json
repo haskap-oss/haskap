@@ -5695,7 +5695,6 @@
  "“{name}” is saved as your workflow.": "“{name}”已保存为你的工作流。",
  "Getting the map ({pct}%)…": "正在获取地图 ({pct}%)…",
  "Open map": "打开地图",
- "Opening the map…": "正在打开地图…",
  "See it on the map of your machines": "在你的机器地图上查看",
  "The map could not be downloaded. {why}": "无法下载地图。{why}",
  "The map could not be drawn here.": "无法在此处绘制地图。",

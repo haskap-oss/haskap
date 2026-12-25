@@ -5695,7 +5695,6 @@
  "“{name}” is saved as your workflow.": "“{name}” आपके वर्कफ़्लो के रूप में सेव हो गया।",
  "Getting the map ({pct}%)…": "नक्शा लाया जा रहा है ({pct}%)…",
  "Open map": "नक्शा खोलें",
- "Opening the map…": "नक्शा खुल रहा है…",
  "See it on the map of your machines": "इसे अपनी मशीनों के नक्शे पर देखें",
  "The map could not be downloaded. {why}": "नक्शा डाउनलोड नहीं हो सका। {why}",
  "The map could not be drawn here.": "नक्शा यहाँ नहीं बनाया जा सका।",

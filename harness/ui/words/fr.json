@@ -5710,7 +5710,6 @@
  "“{name}” is saved as your workflow.": "« {name} » est enregistré parmi vos workflows.",
  "Getting the map ({pct}%)…": "Récupération de la carte ({pct}%)…",
  "Open map": "Ouvrir la carte",
- "Opening the map…": "Ouverture de la carte…",
  "See it on the map of your machines": "Voir sur la carte de vos machines",
  "The map could not be downloaded. {why}": "La carte n’a pas pu être téléchargée. {why}",
  "The map could not be drawn here.": "La carte n’a pas pu être dessinée ici.",

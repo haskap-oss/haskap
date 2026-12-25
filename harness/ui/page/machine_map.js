@@ -104,7 +104,7 @@ function openMachineMap(at = ''){
   // Lays the machines out again for a window of another size.
   const resized = () => { if (frame) frame.send({room: room()}); };
   // Shows Haskap's loading animation in the middle of the window (words: what it waits for, when that says more than "Loading").
-  const wait = words => { if (say.dataset.wait !== (words || '1')) { say.dataset.wait = words || '1'; say.replaceChildren(uiLogoLoader(words)); } };
+  const wait = words => { if (say.dataset.wait !== (words || '1')) { say.dataset.wait = words || '1'; say.replaceChildren(uiInStep(uiLogoLoader(words))); } };
   // Says ``what`` in its place (nothing: it is all there).
   const tell = (...what) => { delete say.dataset.wait; say.replaceChildren(...what); };
   // Takes the drawing away: the list is the map then.

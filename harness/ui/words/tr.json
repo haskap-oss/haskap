@@ -5695,7 +5695,6 @@
  "“{name}” is saved as your workflow.": "“{name}” iş akışınız olarak kaydedildi.",
  "Getting the map ({pct}%)…": "Harita alınıyor (%{pct})…",
  "Open map": "Haritayı aç",
- "Opening the map…": "Harita açılıyor…",
  "See it on the map of your machines": "Makinelerinin haritasında gör",
  "The map could not be downloaded. {why}": "Harita indirilemedi. {why}",
  "The map could not be drawn here.": "Harita burada çizilemedi.",

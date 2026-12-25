@@ -5695,7 +5695,6 @@
  "“{name}” is saved as your workflow.": "“{name}” đã được lưu thành workflow của bạn.",
  "Getting the map ({pct}%)…": "Đang lấy bản đồ ({pct}%)…",
  "Open map": "Mở bản đồ",
- "Opening the map…": "Đang mở bản đồ…",
  "See it on the map of your machines": "Xem trên bản đồ các máy của bạn",
  "The map could not be downloaded. {why}": "Không tải được bản đồ. {why}",
  "The map could not be drawn here.": "Không vẽ được bản đồ ở đây.",

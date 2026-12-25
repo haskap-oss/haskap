@@ -5695,7 +5695,6 @@
  "“{name}” is saved as your workflow.": "“{name}”이(가) 내 워크플로로 저장되었습니다.",
  "Getting the map ({pct}%)…": "지도를 가져오는 중 ({pct}%)…",
  "Open map": "지도 열기",
- "Opening the map…": "지도를 여는 중…",
  "See it on the map of your machines": "머신 지도에서 보기",
  "The map could not be downloaded. {why}": "지도를 다운로드할 수 없습니다. {why}",
  "The map could not be drawn here.": "여기에 지도를 그릴 수 없습니다.",
