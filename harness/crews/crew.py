@@ -174,8 +174,13 @@ def outgoing_message(msg: dict, host: dict) -> dict:
 
 # Returns: The conversation fields a mirror holds (CONV_FIELDS) from the lead's record ``conv``.
 def conv_fields(conv: dict) -> dict:
+    from harness.haskap_agents import handles
+
     out = {k: copy.deepcopy(conv[k]) for k in CONV_FIELDS if k in conv}
     for row in out.get("guests") or []:
+        if isinstance(row, dict):
+            # The @ name it has now (the person may have changed it since it joined).
+            row["handle"] = handles.of_row(row)
         if isinstance(row, dict) and _SAVED_AGENT.match(str(row.get("id") or "")):
             # What Save a copy imports on a member's Haskap (harness.catalog.custom's export:
             # no id, history, model chain or authorization; the import checks it again).

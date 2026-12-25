@@ -105,13 +105,13 @@ def test_plan_answer_invite_mention_and_its_workflow(ui, scripted, acting_on):
     [card] = v["cards"]
     assert (card["verdict"], card["summary"]) == ("concerns", VERDICT["summary"])
     assert [g["id"] for g in v["guests"]] == ["critic"] and v["error"] == ""
-    # Its Spread pill is on (the default since df902b87) and Claude, the one family connected,
-    # is Haskap's too: its one quiet line keeps why (it shares the least used model).
+    # The chat's Spread models is off, as it starts: its one quiet line names the first model of its
+    # own list, and keeps no Spread reason.
     joined = next(m for m in v["messages"] if m["who"] == "system")
     assert joined["text"] == "Critic joined the conversation" and joined["model"] == "Claude Haiku 5.5"
-    assert joined["why"].startswith("spread: ")
+    assert not joined.get("why", "").startswith("spread")
     assert [a["id"] for a in v["here"]["agents"]] == ["critic"] and v["floor"]["busy"] is False
-    # × on its chip: it leaves, said as a quiet line.
+    # Remove, under In this chat: it leaves, said as a quiet line.
     assert call(ui, "POST", f"/api/agents/c/{cid}/dismiss", {"guest": "critic"})[0] == 200
     v = _until(ui, f"/api/agents/c/{cid}", lambda v: not v["speaking"])
     assert v["guests"] == [] and v["messages"][-1]["text"] == "Critic left · you removed it"
@@ -123,8 +123,8 @@ def test_plan_answer_invite_mention_and_its_workflow(ui, scripted, acting_on):
 
 
 # A saved agent of the person's with "Available to @mention in chats" on joins through the chat
-# box as a guest does (its chip with kind "agent"), answers what it was asked (no verdict card
-# shown, no reply from Haskap), and leaves with × on its chip; with the switch off, the message is
+# box as a guest does (listed with kind "agent"), answers what it was asked (no verdict card
+# shown, no reply from Haskap), and leaves with Remove; with the switch off, the message is
 # refused at once (409) with why, and nothing joins.
 def test_a_saved_agent_is_mentioned_through_the_chat_box_and_refused_when_off(ui, scripted):
     from harness.catalog import custom

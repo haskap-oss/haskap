@@ -12,6 +12,8 @@
 #   auto_checks  Approve automatically when every one of Haskap's checks on the result passed.
 #   full_auto    Approve automatically whatever the checks found; the decision and the checks'
 #                results are still recorded with the run.
+# The mode also says what the agents in chats do on their own (CHATS; harness.haskap_agents.acting):
+# one mode for every chat and run.
 # Whatever the mode, a run whose risk tier is R3 (a real-world action such as a live trade
 # or a payment) always asks. A run is decided by the mode that was in force when its checks
 # finished (mode_at, from "history"), never by one chosen afterwards. Saving a mode approves
@@ -37,6 +39,15 @@ MODES: dict[str, tuple[str, str]] = {
     "full_auto": (N_("Full auto"),
                   N_("I keep everything for you and tell you what the checks found.")),
 }
+# What each mode does to the agents in chats, in one line under it where the mode is chosen, and
+# what the mode covers, said there once.
+CHATS: dict[str, str] = {
+    "ask": N_("In chats, agents ask before they add something, and I ask before I answer them."),
+    "auto_checks": N_("In chats, agents join in by themselves, and I ask before I answer them."),
+    "full_auto": N_("In chats, agents join in and talk to each other, and I answer them and "
+                    "revise the plan."),
+}
+SCOPE = N_("The mode applies to all your chats and runs.")
 # What asks whatever the mode, said where the mode is chosen (the chip's pop-up, Help).
 ALWAYS_ASKS = N_("In every mode, Haskap asks for your approval before pushing to your GitHub "
                  "repository and before any action rated Very high risk: one that posts, pays "
@@ -96,7 +107,8 @@ def mode_at(t: float) -> str:
     return found
 
 
-# Returns: The page's view: the mode now, every mode with its words, the default, and the rule
+# Returns: The page's view: the mode now, every mode with its words ("text", and "chats" for the
+#   agents in chats), what it covers ("scope"), the default, and the rule
 #   that real-world actions always ask; in the person's language.
 def view() -> dict:
     from harness.ui.words import tr, translator
@@ -104,7 +116,9 @@ def view() -> dict:
     now = current()
     t = translator()
     return {**now, "default": DEFAULT,
-            "modes": [{"id": k, "name": t(v[0]), "text": t(v[1])} for k, v in MODES.items()],
+            "modes": [{"id": k, "name": t(v[0]), "text": t(v[1]),
+                       "chats": t(CHATS[k])} for k, v in MODES.items()],
+            "scope": t(SCOPE),
             "always_asks": t(ALWAYS_ASKS),
             "always_ask": tr("Real-world actions, such as a live trade or a payment (Very high "
                              "risk), always ask, whatever the mode.")}

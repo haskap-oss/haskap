@@ -470,7 +470,7 @@ function crewEmojiStep(s, a, closed, redraw){
 
 function crewAddDone(s, a, redraw){
   const name = (a.other && a.other.name) || T('They');
-  s.body.replaceChildren(el('p', null, T('{name} is one of your people now. Bring them into a conversation with @{handle}.', {name, handle: name.split(/\s+/)[0]})));
+  s.body.replaceChildren(el('p', null, T('{name} is one of your people now. Bring them into a conversation with @{handle}.', {name, handle: awHandle(name)})));
   const done = el('button', 'primary', T('Done')); done.type = 'button'; done.id = 'crews-add-done';
   done.onclick = () => { s.close(); redraw(); };
   s.foot.replaceChildren(done); done.focus();
@@ -1003,6 +1003,5 @@ function crewMenuItems(cid){
 async function crewMentionPeople(){
   const d = crewsState || await crewsLoad();
   if (!d || !d.me || !d.me.on) return [];
-  return (d.people || []).map(p => ({name: p.name, handle: String(p.name).trim().toLowerCase().split(/\s+/).join('-'),
-    by: T('Your people'), does: T('Brings {name} into this conversation', {name: p.name}), person: true}));
+  return (d.people || []).map(p => ({name: p.name, handle: awHandle(p.name), does: T('Brings {name} into this conversation', {name: p.name}), person: true}));
 }

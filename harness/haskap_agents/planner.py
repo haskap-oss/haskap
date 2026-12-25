@@ -57,6 +57,7 @@ from harness.haskap_agents import (
     ledger,
     merge_workflow,
     new_chat,
+    places,
     plan_versions,
     recall,
     run_tools,
@@ -642,6 +643,8 @@ class Planner(Conversation):
         out += merge_workflow.specs(self)
         # A chat of its own for a goal that is not this one's.
         out += new_chat.specs(self)
+        # Opening the chat to agents that join by themselves, and its places (Full auto).
+        out += places.specs(self)
         if self.uses_memory():
             out.append(tools.remember_tool(self.remember))
         # The person's standing requests, and the archive of the conversation
@@ -1353,6 +1356,10 @@ class Planner(Conversation):
             if any(i["guest"] == g.id for i in invites) or any(
                     x["id"] == g.id for x in self.doc.get("guests") or []):
                 return f"The {g.name} is invited already.", True
+            # (Those it invites this turn take places too.)
+            full = places.refusal({**self.doc, "guests": [*(self.doc.get("guests") or []), *invites]})
+            if full:
+                return f"{full} Go on without the {g.name}; the person can bring it in with @.", True
             alone = approval_settings.current().get("mode") == "full_auto"
             if not alone:
                 if any(x["guest"] == g.id and not x.get("taken") for x in suggested):
@@ -1611,8 +1618,8 @@ def start(request: str, connection: str, *, spoken: bool = False, root: Path | N
 #   "text": how the agent reads them (harness.documents.attachments.for_agent), "copy": a
 #   function given the conversation's files folder that copies them there read-only});
 #   ``project`` the project
-#   it is started on ({path, name}), which its plan then works on. Spread models is not set
-#   here: a plan's is on its card, an agent's its own pill (harness.haskap_agents.spread).
+#   it is started on ({path, name}), which its plan then works on. It starts with the places
+#   for agents Settings gives new chats (harness.haskap_agents.places), and Spread models off.
 def create(request: str, connection: str, *, spoken: bool = False,
            root: Path | None = None, files: dict | None = None, project: dict | None = None,
            intent: str = "", effort: str = "", agent: str = "", pack: str = "",
@@ -1650,6 +1657,7 @@ def create(request: str, connection: str, *, spoken: bool = False,
                                                                "picture")}
                             for f in files["files"]],
                      attached_text=str(files.get("text") or ""))
+    extra["places"] = places.settings()["start"]
     conv = Planner.new(connection, root, request=text, spoken=bool(spoken), questions=[],
                        task=None, plan=[], alternatives=[], runs=[], **extra)
     if extra.get("files") and files.get("copy") is not None:
@@ -1679,7 +1687,7 @@ def create(request: str, connection: str, *, spoken: bool = False,
 # Returns: The conversation.  Errors: hosting.HostUnavailable.
 def create_for_call(connection: str, *, root: Path | None = None, project: dict | None = None,
                     effort: str = "") -> Planner:
-    extra: dict = {"effort": str(effort)} if effort else {}
+    extra: dict = {"places": places.settings()["start"], **({"effort": str(effort)} if effort else {})}
     if isinstance(project, dict) and project.get("path"):
         extra["project"] = {"path": str(project["path"]), "name": str(project.get("name") or "")}
     return Planner.new(connection, root, request="", spoken=True, questions=[], task=None,

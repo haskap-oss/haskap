@@ -229,7 +229,7 @@ def test_a_crew_conversation_for_its_host(journey, tmp_path, sam, monkeypatch):
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert offered and "Sam Rivera" in offered[0] and "Your people" in offered[0]
+    assert offered and "Sam Rivera" in offered[0] and offered[0].endswith("@sam-rivera")
     assert "Build Pantry Pal" in seen["strip"] and seen["faces"] == 2
     assert "Crew settings" in seen["strip"] and "Bring people in" in seen["strip"]
     assert seen["who"] == "Sam Rivera" and seen["mark"] == "SR" and seen["left"]

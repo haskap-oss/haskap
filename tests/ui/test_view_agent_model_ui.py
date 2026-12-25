@@ -1,14 +1,13 @@
 # tests/ui/test_view_agent_model_ui.py
-# Purpose: View agent's model on the real page (page/myagents.js awModelMenu): the Model row's
-#   Change opens the composer's own model picker (page/composer_models.js: Search models, a
-#   section per plan by its name, the Default tag, Effort where the model takes one) anchored
-#   in the pop-up; choosing saves at once and the row and card follow. Haskap's choice is the
-#   composer's (Haskap's model for new conversations, its backups kept); an agent of the
-#   person's saves its primary with PUT /api/agent-profiles/<id>, its backups kept, and keeps no
-#   effort; a guest has no Change (its Model line is its default roster's first model). An old #agent-profiles/<id> address opens Agents and
-#   workflows, and no page code links to the editor that was there. "Made by" links to the
-#   maker's GitHub page. Screenshots of the open menu at 1440 and 390, light and dark
-#   (HASKAP_TEST_SHOTS).
+# Purpose: Changing an agent's model on the real page (page/myagents.js awRoster, awOpenAgent):
+#   View agent has no Model row: its models, in order, are the one place, and it uses the first. A
+#   link that changes Haskap's model opens the list's picker (the composer's own,
+#   page/composer_models.js: Search models, a section per plan by its name, the Default tag, no
+#   Effort) with the model in use dimmed; what is chosen there goes first, the others after it.
+#   Add a model puts one last. An agent of the person's saves its list with its profile. An old
+#   #agent-profiles/<id> address opens Agents and workflows, and no page code links to the editor
+#   that was there. "Made by" links to the maker's GitHub page. Screenshots of the open menu at
+#   1440 and 390, light and dark (HASKAP_TEST_SHOTS).
 # Used by: pytest browser runs; no model or provider is contacted (the Claude plan's client is
 #   tests/ui/test_model_picker.py's stand-in).
 
@@ -21,7 +20,6 @@ import pytest
 
 from harness.runtime import agent_profiles as ap
 from harness.runtime import confine
-from harness.ui import agents_page
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.planning.test_team_tree_ui import world  # noqa: F401
 from tests.support import signin
@@ -42,26 +40,26 @@ VIEW = """
 document.querySelector('#agent-card-' + CSS.escape(ID) + ' [data-part=view-agent]').click();
 await until(() => document.querySelector('.modal.aw-doc [data-part=agent-doc]'), 10000);
 const m = document.querySelector('.modal.aw-doc');
-return {model: m.querySelector('[data-part=agent-model-line]').innerText,
-  change: !!m.querySelector('#agent-change-model'),
+return {model: !!m.querySelector('[data-part=agent-model], [data-part=agent-model-line], #agent-change-model'),
+  rows: [...m.querySelectorAll('[data-part=agent-roster-row]')].map(r => r.dataset.ref),
   by: (m.querySelector('[data-part=agent-by] a') || {}).href || '',
   target: (m.querySelector('[data-part=agent-by] a') || {}).target || '',
   rel: (m.querySelector('[data-part=agent-by] a') || {}).rel || ''}
 """
 MENU = """
-const menu = await until(() => { const x = document.querySelector('.modal.aw-doc [data-part=agent-model-menu]');
+const menu = await until(() => { const x = document.querySelector('.modal.aw-doc [data-part=agent-roster-menu]');
   return x && x.dataset.ready === 'true' && x.querySelector('[data-part=composer-model-row]') && x; }, 20000);
 await new Promise(r => setTimeout(r, 250));
-const r = menu.getBoundingClientRect(), b = document.getElementById('agent-change-model').getBoundingClientRect();
+const r = menu.getBoundingClientRect(), b = document.querySelector('.modal.aw-doc [data-part=agent-roster-add]').getBoundingClientRect();
 return {cls: menu.className, inSheet: !!menu.closest('.modal.aw-doc .sheet'),
   search: (menu.querySelector('[data-part=composer-model-search]') || {}).placeholder || '',
   focus: document.activeElement === menu.querySelector('[data-part=composer-model-search]'),
   plans: [...menu.querySelectorAll('[data-part=composer-model-plan]')].map(x => x.textContent),
   rows: [...menu.querySelectorAll('[data-part=composer-model-section] [data-part=composer-model-row]')].map(o => o.dataset.id),
-  on: [...menu.querySelectorAll('[data-part=composer-model-row][aria-selected=true]')].map(o => o.dataset.id),
+  listed: [...menu.querySelectorAll('[data-part=composer-model-row][data-listed=true]')].map(o => o.dataset.id), label: menu.getAttribute('aria-label'),
   def: !!menu.querySelector('[data-part=composer-model-default]'),
   effort: !!menu.querySelector('[data-part=composer-effort]'),
-  expanded: document.getElementById('agent-change-model').getAttribute('aria-expanded'),
+  expanded: document.querySelector('.modal.aw-doc [data-part=agent-roster-add]').getAttribute('aria-expanded'),
   left: r.left, right: innerWidth - r.right, top: r.top, bottom: innerHeight - r.bottom, below: r.top - b.bottom,
   overflow: document.documentElement.scrollWidth - innerWidth}
 """
@@ -89,64 +87,60 @@ def _open_page(page, w, address="/#agent-profiles"):
     page.js("await until(() => document.getElementById('aw-tab-agents'), 30000); return 1")
 
 
-# Haskap: Change opens the composer's picker in the pop-up (its search focused, its plan's
-# section, Default, the model in use ticked); choosing Zephyr saves Haskap's model for new
-# conversations with its backup kept, the row and the card say it, and Effort (Zephyr takes one)
-# shows when the menu opens again. Escape closes the menu only. Shots at 1440 and 390, light
-# and dark.
+# A link that changes Haskap's model: its View agent opens with the picker under its list (its
+# search focused, its plan's section, Default, the one in use dimmed); choosing Zephyr puts it first
+# and keeps the others after it, and the card says so. Escape closes the menu only. Shots at 1440
+# and 390, light and dark.
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
 @_browser
-def test_haskap_s_change_is_the_composer_s_picker(plan, tmp_path, width, height):  # noqa: F811
+def test_a_link_to_haskaps_model_opens_its_lists_picker(plan, tmp_path, width, height):  # noqa: F811
     ap.save("spec", {"route": "claude-code", "model": "anthropic/claude-haiku-5-5"},
             [{"route": "claude-code", "model": "anthropic/claude-sonnet-5-5"}])
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         _open_page(page, plan)
-        v = _view(page, "haskap")
-        assert v["change"] and "Haiku" in v["model"], v
-        page.click("#agent-change-model")
+        page.js("awOpenAgent('haskap', {model: true}); return 1")
         got = page.js(MENU)
         assert "cmp-models" in got["cls"] and got["inSheet"] and got["expanded"] == "true", got
         assert got["search"] == "Search every model" and got["focus"], got
-        assert got["plans"] == ["Claude Ultra"] and got["def"], got
-        # (The model in use first, then the client's own order.)
-        assert got["rows"] == ["haiku", "opus", "zephyr", "sonnet"] and got["on"] == ["haiku"], got
+        assert got["plans"] == ["Claude Ultra"] and got["def"] and not got["effort"], got
+        assert sorted(got["rows"]) == ["haiku", "opus", "sonnet", "zephyr"] and got["listed"] == ["haiku"], got
         assert got["left"] >= 7 and got["right"] >= 7 and got["top"] >= 7 and got["bottom"] >= 7, got
         assert got["overflow"] <= 1, got
         for scheme in ("light", "dark"):
             page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
             _shot(page, f"haskap-menu-{width}-{scheme}.png")
         page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "light"}])
-        page.click(".modal.aw-doc [data-part=agent-model-menu] [data-part=composer-model-section] "
+        page.click(".modal.aw-doc [data-part=agent-roster-menu] [data-part=composer-model-section] "
                    "[data-part=composer-model-row][data-id=zephyr]")
-        after = page.js("""await until(() => !document.querySelector('[data-part=agent-model-menu]')
-              && /Zephyr/.test(document.querySelector('.modal.aw-doc [data-part=agent-model-line]').innerText), 15000);
-            return {line: document.querySelector('.modal.aw-doc [data-part=agent-model-line]').innerText,
-              card: document.querySelector('#agent-card-haskap .aw-model').innerText,
-              open: !!document.querySelector('.modal.aw-doc'), focus: document.activeElement.id}""")
-        assert after["open"] and after["focus"] == "agent-change-model", after
-        assert "Zephyr" in after["line"] and "Zephyr" in after["card"], after
+        after = page.js("""await until(() => !document.querySelector('[data-part=agent-roster-menu]')
+              && /Zephyr/.test(document.querySelector('#agent-card-haskap .aw-model').innerText), 15000);
+            return {rows: [...document.querySelectorAll('.modal.aw-doc [data-part=agent-roster-row]')].map(r => r.innerText),
+              open: !!document.querySelector('.modal.aw-doc'), focus: document.activeElement.dataset.part}""")
+        assert after["open"] and after["focus"] == "agent-roster-add" and len(after["rows"]) == 3, after
+        assert "Zephyr" in after["rows"][0], after
         cfg = ap.get("spec")
         assert cfg.primary == {"route": "claude-code", "model": "anthropic/claude-zephyr-9"}
-        assert [b["model"] for b in cfg.backups] == ["anthropic/claude-sonnet-5-5"], "its backup is kept"
-        page.click("#agent-change-model")
+        assert [b["model"] for b in cfg.backups] == ["anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-5"]
+        # Pressed by itself, Add a model adds one last: every listed one is dimmed.
+        page.click(".modal.aw-doc [data-part=agent-roster-add]")
         again = page.js(MENU)
-        assert again["on"] == ["zephyr"] and again["effort"], again
+        assert sorted(again["listed"]) == ["haiku", "sonnet", "zephyr"], again
         # Escape closes the menu, not the pop-up.
         page.press("Escape")
-        page.js("await until(() => !document.querySelector('[data-part=agent-model-menu]'), 5000); return 1")
+        page.js("await until(() => !document.querySelector('[data-part=agent-roster-menu]'), 5000); return 1")
         assert page.js("return !!document.querySelector('.modal.aw-doc')")
         assert not page.errors, page.errors
     finally:
         page.close()
 
 
-# An agent of the person's: Change opens the same picker for it (no Effort: it keeps none);
-# choosing saves its primary through PUT /api/agent-profiles/<id> with its backup as saved;
-# Haskap's model is not touched. A guest has no Change, only its words.
+# An agent of the person's and a guest: no Model row, the same list; a model added to the agent's
+# goes last in its profile. Haskap's model is not touched.
 @_browser
-def test_a_custom_agent_s_change_saves_its_primary_and_a_guest_has_none(plan, tmp_path):  # noqa: F811
+def test_the_list_is_the_one_place_for_every_agent(plan, tmp_path):  # noqa: F811
     from harness.catalog import custom
+    from harness.haskap_agents import spread
     from tests.planning.test_custom_agents import EXPERIMENTER
 
     mine = custom.create({**EXPERIMENTER, "name": "Experiment runner"})
@@ -157,26 +151,20 @@ def test_a_custom_agent_s_change_saves_its_primary_and_a_guest_has_none(plan, tm
     try:
         _open_page(page, plan)
         critic = _view(page, "critic")
-        # Its Model line is its default roster's first model (from the Claude plan connected).
-        from harness.haskap_agents import spread
-
-        rows = spread.roster_view("critic")
-        assert rows and critic["model"] == agents_page._guest_model(rows, True), (critic, rows)
-        assert not critic["change"] and critic["model"].startswith(rows[0]["name"] + " · "), critic
+        assert not critic["model"] and critic["rows"] == [r["ref"] for r in spread.roster_view("critic")], critic
         page.js("document.querySelector('.modal.aw-doc [data-part=pop-close]').click(); return 1")
         v = _view(page, mine.id)
-        assert v["change"], v
-        page.click("#agent-change-model")
+        assert not v["model"] and len(v["rows"]) == 2, v
+        page.click(".modal.aw-doc [data-part=agent-roster-add]")
         got = page.js(MENU)
-        assert got["on"] == ["haiku"] and not got["effort"], got
-        page.click(".modal.aw-doc [data-part=agent-model-menu] [data-part=composer-model-section] "
+        assert sorted(got["listed"]) == ["haiku", "opus"] and not got["effort"], got
+        page.click(".modal.aw-doc [data-part=agent-roster-menu] [data-part=composer-model-section] "
                    "[data-part=composer-model-row][data-id=sonnet]")
-        line = page.js("""await until(() => /Sonnet/.test(document.querySelector('.modal.aw-doc [data-part=agent-model-line]').innerText), 15000);
-            return document.querySelector('.modal.aw-doc [data-part=agent-model-line]').innerText""")
-        assert "Sonnet" in line and "then 1 backup" in line, line
+        page.js("await until(() => document.querySelectorAll('.modal.aw-doc [data-part=agent-roster-row]').length === 3"
+                " && document.querySelector('.modal.aw-doc [data-part=agent-roster][data-state=saved]'), 15000); return 1")
         cfg = ap.get(mine.id)
-        assert cfg.primary == {"route": "claude-code", "model": "anthropic/claude-sonnet-5-5"}
-        assert [b["model"] for b in cfg.backups] == ["anthropic/claude-opus-5-5"]
+        assert cfg.primary == {"route": "claude-code", "model": "anthropic/claude-haiku-5-5"}
+        assert [b["model"] for b in cfg.backups] == ["anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5"]
         assert ap.get("spec").primary == haskap, "Haskap's model is its own"
         assert not page.errors, page.errors
     finally:

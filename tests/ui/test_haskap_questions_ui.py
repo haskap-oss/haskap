@@ -224,8 +224,7 @@ def test_rejected_questions_and_a_guest_by_mention_are_system_lines(world, tmp_p
         page.close()
     assert rejected == ["User rejected the survey"], rejected
     # The Critic stays in the chat after it speaks (it leaves when the person lets it go).
-    # Its Spread pill is on (the default since df902b87) and only Claude is connected: its one
-    # quiet line names the model it shares.
+    # Its one quiet line names its model.
     assert seen["notices"][0] == "User rejected the survey", seen["notices"]
     assert seen["notices"][1].startswith("Critic joined · Claude") and len(seen["notices"]) == 2, seen["notices"]
     assert [" ".join(g.split()) for g in seen["guest"]] == ["Critic It has no way back."], seen["guest"]

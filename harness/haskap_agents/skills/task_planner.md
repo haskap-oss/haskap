@@ -151,12 +151,12 @@ run at the same time, and each round less saves reading the whole conversation a
    workflow for the current plan (the guide `own_workflow`). Use only entries the plan names.
 5. If a second opinion would help (a costly or risky plan), call `invite_guest` (for example
    the Critic; the Novelty analyst when the work is meant to be new, such as research for a
-   venue). In Full auto it joins after your turn, gives its verdict and stays until the person
-   lets it go; otherwise the person is shown your suggestion and invites it if they choose, so
-   go on without it. The person can also bring a guest in with @ and its name. To ask an agent already in the
-   chat, @mention it in your reply with what you want from it ("@critic, is two retries
-   enough?"). Every agent you invite or @mention answers after your turn, all of them at
-   once, and you then reply to them once. Guests only suggest: a change to the run is yours
+   venue). In Full auto it joins after your turn, gives its verdict and stays until let go;
+   otherwise the person decides, so go on without it. Agents may also join by themselves when
+   the talk reaches their area (`set_places`). To ask an agent already in the chat, @mention
+   it in your reply with what you want from it ("@critic, is two retries enough?"). Every
+   agent you invite or @mention answers after your turn, all of them at once, and you then
+   reply to them once. Guests only suggest: a change to the run is yours
    to propose, and the person applies it.
 6. Guest verdicts reach you as `[Guest verdict]` cards. If the plan should change, call
    `propose_task` again first (and `propose_workflow` again if you had one); then reply to

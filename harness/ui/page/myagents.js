@@ -1,17 +1,16 @@
 // harness/ui/page/myagents.js
 // Purpose: Agents & workflows (the sidebar's page, #agent-profiles): every agent and workflow as
-//   a card; the toolbar's How agents work together ▾ (awTogether: Spread models and In group chats
-//   for every agent at once); View agent, for every agent (with
-//   Change for its model, its models in order to reorder, add and remove (its roster, which
-//   Spread models picks from; a built-in agent's default list, with Use the default list once
-//   changed) with its small Spread models pill on that heading's line (hover or focus: what it
-//   does), Delete, and Duplicate and Export for an agent of the person's, and the skills it
-//   carries); View workflow (a step that is an agent opens its View agent) and View graph; the
+//   a card; View agent, for every agent: its @ name (Change gives it another), its models in order
+//   to reorder, add and remove (its roster: it uses the first, or another when a chat or a plan
+//   spreads models; a built-in agent's default list, with Use the default list once changed), its
+//   look, its @mention switch, Delete, and Duplicate and Export for an agent of the person's, and
+//   the skills it carries; View workflow (a step that is an agent opens its View agent) and View graph; the
 //   split button's New agent and New workflow (made through Haskap, in a conversation that opens
 //   with Haskap's own message: page/new_planner.js), Import and Export; and the import and
 //   export dialogs.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html renderProfilesPage
 //   (drawAgentsAndWorkflows) and the links that change Haskap's model (awOpenAgent);
+//   page/plan.js and page/new_planner.js (awSpreadMark); page/composer.js and page/crews.js (awHandle);
 //   page/new_planner.js (awOpenAgent, customAgentsData); page/trash.js (customAgentsData).
 //
 // A custom agent is an agent of the person's: its own name, purpose, instructions and tools
@@ -145,13 +144,12 @@ async function customImportFile(file, trigger){
 // The page the sidebar's "Agents & workflows" opens: tabs Agents (N) · Workflows (N), each a
 //   grid of cards (its name, "By @haskap-oss" or "By @<your GitHub user>" linked to that GitHub
 //   page, what it does and its model line; every agent but Haskap has a ⋯ with Delete agent);
-//   View agent (the mockup's A1: a centred pop-up with its name, its @handle under it for one that
-//   joins conversations, what it does, then rows Runs (each catalog entry or skill it runs, linked
-//   to its project), Model (with Change, but for a guest), Made by and Joins; its models in order
-//   with its Spread models pill; a quiet footer with Duplicate and Export for an agent of the
+//   View agent (the mockup's A1: a centred pop-up with its name, its @ name under it with Change,
+//   what it does, then rows Runs (each catalog entry or skill it runs, linked to its project),
+//   Skills and Made by; its models in order; its look and how to use it; a quiet footer with Duplicate and Export for an agent of the
 //   person's, and Delete); a workflow's View workflow (its steps in order, Haskap's checks, what
-//   it delivers, and a quiet footer with Rename and Delete, as its card's ⋯ has them) and View graph (a wide pop-up, drawn by page/graph.js); at the top right the
-//   How agents work together ▾, then one split button: New agent ▾ (New workflow ▾ on the
+//   it delivers, and a quiet footer with Rename and Delete, as its card's ⋯ has them) and View graph (a wide pop-up, drawn by page/graph.js); at the top right
+//   one split button: New agent ▾ (New workflow ▾ on the
 //   Workflows tab), whose ▾ holds Import an agent, Export all agents, Apply recommended setup and
 //   Restore previous models (on the Workflows tab: Import a workflow and Export all workflows,
 //   POST /api/agents/import-workflows and export-workflows). Reads GET /api/agents/library
@@ -183,7 +181,6 @@ const AW_CSS = `
 .aw-wf-empty{grid-column:1/-1}
 .modal.aw-doc .sheet{width:min(760px,100%)}
 .aw-doc .aw-by{margin:0 0 6px;color:var(--dim);font-size:13px}
-.aw-doc .aw-joins{margin:0 0 10px;padding:6px 10px;border-radius:var(--r-box);background:var(--accent-soft);color:var(--ink);font-size:13.5px}
 .aw-doc .aw-row{display:grid;grid-template-columns:12em minmax(0,1fr);gap:4px 16px;padding:10px 0;border-top:1px solid var(--line-soft);min-width:0}
 .aw-doc .aw-row > h4{margin:0;font-size:13px;font-weight:600;color:var(--dim)}
 .aw-doc .aw-row > div{min-width:0;font-size:14px;overflow-wrap:anywhere}
@@ -209,18 +206,30 @@ const AW_CSS = `
 .aw-agent .aw-pop-head{align-items:flex-start}
 .aw-agent .aw-pop-title{flex:1;min-width:0;display:grid;gap:2px}
 .modal.aw-pop.aw-agent .aw-pop-title h3{flex:none}
-.aw-agent .aw-handle{font-family:var(--mono);font-size:13px;color:var(--dim)}
+.aw-agent .aw-at{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-width:0;font-size:13px}
+.aw-agent .aw-handle{font-family:var(--mono);font-size:13px;color:var(--dim);min-width:0;overflow-wrap:anywhere}
+.aw-agent .aw-at-edit{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%;padding-top:4px}
+.aw-agent .aw-at-field{display:inline-flex;align-items:center;flex:1 1 180px;min-width:0;max-width:300px;height:34px;padding-inline-start:10px;
+  border:1px solid var(--line);border-radius:var(--r-box);background:var(--panel);color:var(--dim);font-family:var(--mono);font-size:13px}
+.aw-agent .aw-at-field:focus-within{outline:2px solid var(--link);outline-offset:1px}
+.aw-agent .aw-at-field input{flex:1;width:100%;min-width:0;height:100%;min-height:0;margin:0;padding-block:0;padding-inline:1px 8px;border:0;background:none;box-shadow:none;outline:0;
+  color:var(--ink);font:inherit}
+.aw-agent .aw-at-field input:focus-visible{outline:none!important}
+@media (max-width:560px){.aw-agent .aw-at-field{flex-basis:100%;max-width:none}}
+.aw-agent .aw-at-edit > button{height:34px;min-height:34px;margin:0}
+.aw-agent .aw-at-edit .problem{flex-basis:100%;margin:0;font-size:13px}.aw-agent .aw-at-edit .problem:empty{display:none}
 .modal.aw-pop.aw-agent .sheet>.body{padding-top:8px;gap:0}
 .aw-agent .aw-desc{margin:0;font-size:15px;color:var(--ink);text-wrap:pretty}
 .aw-agent .aw-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:9px 22px;margin:18px 0 0;font-size:14px}
 .aw-agent .aw-facts dt{color:var(--dim)}.aw-agent .aw-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .aw-agent .aw-run{display:block}.aw-agent .aw-run+.aw-run{margin-top:4px}
 .aw-agent .aw-run .gh-mark{vertical-align:-2px;margin-inline-end:7px}
+.aw-agent .aw-change.aw-skills-open{margin-inline-start:0;padding-inline:0;font-size:14px}
+.aw-agent .aw-skills-list{margin-top:8px}.aw-agent .aw-skills-list[hidden]{display:none}
 .aw-agent .aw-run .dim{color:var(--dim);font-size:inherit}
 .aw-agent .mono{font-family:var(--mono);font-size:13px}
 .aw-agent .aw-change{min-height:0;padding:0 2px;margin-inline-start:4px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;
   text-decoration:underline;text-underline-offset:2px;cursor:pointer;vertical-align:baseline}
-.aw-agent .aw-change[aria-expanded=true]{text-decoration-thickness:2px}
 .aw-agent .aw-change:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:min(4px,var(--r-cap))}
 .aw-maker{color:var(--link)}
 .aw-acts2 .aw-del{margin-inline-start:auto}
@@ -252,7 +261,6 @@ const AW_CSS = `
 .aw-agent .aw-acts2{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px;padding-top:12px;border-top:1px solid var(--line-soft)}
 @media(max-width:620px){.aw-agent .aw-facts{gap:9px 16px}}
 .modal.aw-pop .foot2:empty{display:none}
-.aw-pop .aw-joins{margin:0;padding:0;background:none;border-radius:0;font-size:13px;color:var(--link)}
 .aw-pop .aw-lead{margin:0;font-size:15.5px;color:var(--ink)}
 .aw-pop .aw-instr summary{cursor:pointer;color:var(--dim);font-size:13.5px}
 .aw-pop .aw-instr p{margin:8px 0 0;padding-block:4px;padding-inline:12px 0;border-inline-start:2px solid var(--accent-ring);white-space:pre-wrap;font-size:14px;color:var(--dim)}
@@ -265,36 +273,10 @@ const AW_CSS = `
 .aw-pop .aw-acts2{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line-soft);padding-top:12px}
 @media(max-width:620px){.modal.aw-pop{padding:12px}.aw-pop-head{padding:14px 14px 0}.aw-pop-by{padding:4px 14px 0}.modal.aw-pop .sheet>.body{padding:10px 14px 14px}}
 @media(max-width:560px){.aw-doc .aw-row{grid-template-columns:minmax(0,1fr)}}
-/* Spread models: the toolbar's one button for all, and each View agent's small pill on its
-   models' heading line. */
-.aw-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .aw-roster-head{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
 .aw-roster-head > h4{flex:1;min-width:0;overflow-wrap:anywhere}
-.aw-roster-head > .aw-spread-pill{flex:none}
-.aw-together > button{display:inline-flex;align-items:center;gap:7px;height:36px;min-height:36px;margin:0;padding:0 12px 0 14px;white-space:nowrap}
-@media(max-width:480px){.aw-together > button > span{display:none}.aw-together > button{padding:0 10px;gap:4px}
-  .aw-together > .aw-tg-panel{inset-inline-start:0;inset-inline-end:auto}}
-.aw-tg-ic{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.aw-tg-panel{width:min(360px,calc(100vw - 24px));padding:14px 16px;gap:14px;text-align:start}
-.aw-tg-sec{display:grid;gap:6px;justify-items:start}
-.aw-tg-sec + .aw-tg-sec{border-top:1px solid var(--line-soft);padding-top:14px}
-.aw-tg-t{display:flex;align-items:center;gap:7px;font-weight:600;font-size:13.5px}
-.aw-tg-d{margin:0;color:var(--dim);font-size:12.5px;line-height:1.45}
-.aw-tg-foot{margin:0;color:var(--faint);font-size:12px}
-.aw-tg-panel .aw-seg{margin-top:2px}
-.aw-tg-panel [data-part=effort-all] > button{padding:0 6px;font-size:12.5px}
-.aw-tg-panel .switch[aria-checked=mixed] .switch-track{background:color-mix(in srgb,var(--accent) 45%,var(--line))}
-/* Its switch says how many are on ("On for all", "On for 3 of 7"), not the settings' On and Off. */
-.aw-tg-panel button.set-sw .switch-label{display:inline;font-size:13px;font-weight:600;color:var(--ink)}
-.aw-tg-panel button.set-sw[aria-checked]::after{content:none}
-/* In group chats: a segmented control of its levels, and what the chosen one does. */
-.aw-acting{display:grid;gap:8px;min-width:0}
-.aw-seg{display:inline-flex;flex-wrap:wrap;justify-self:start;max-width:100%;border:1px solid var(--line);border-radius:min(10px,var(--r-cap));overflow:hidden}
-.aw-seg > button{border:0;border-radius:0;min-height:34px;padding:0 12px;background:transparent;color:var(--dim);font-size:13px;font-weight:500;box-shadow:none}
-.aw-seg > button + button{border-inline-start:1px solid var(--line)}
-.aw-seg > button[aria-checked=true]{background:var(--accent);color:var(--on-accent);font-weight:600}
-.aw-seg > button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
-.aw-acting-said{margin:0;font-size:12.5px}
+.aw-look{display:grid;gap:8px;min-width:0;margin-top:18px;padding-top:12px;border-top:1px solid var(--line-soft)}
+.aw-look h4{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
 .aw-swatches{display:flex;flex-wrap:wrap;align-items:center;gap:8px;position:relative}
 .aw-swatch{display:grid;place-items:center;width:28px;height:28px;min-height:28px;padding:0;border-radius:50%;border:0;background:var(--agent-color);box-shadow:none}
 .aw-swatch[aria-checked=true]{background:var(--agent-color);color:var(--panel);outline:2px solid var(--agent-color);outline-offset:2px}
@@ -312,21 +294,6 @@ const AW_CSS = `
 .aw-mark-sm[data-avatar]::before{content:none}
 .aw-mark.aw-mark-logo{border:1px solid var(--line);background:var(--raised) url("/assets/haskap-oss.svg") center/90% auto no-repeat}
 .aw-mark-sm.aw-mark-logo::before{content:none}
-.aw-roster .aw-spread-pill{display:inline-flex;align-items:center;gap:6px;height:28px;min-height:28px;margin:0;padding:0 11px;border:1px solid var(--line);
-  border-radius:min(999px,var(--r-cap));background:transparent;color:var(--dim);font:inherit;font-size:12.5px;font-weight:500;white-space:nowrap;cursor:pointer;box-shadow:none}
-.aw-roster .aw-spread-pill:hover{background:var(--line-soft);color:var(--ink)}
-.aw-spread-dot{flex:none;display:inline-flex;width:14px;height:14px}
-.aw-spread-dot svg{display:block;width:100%;height:100%;overflow:visible}
-.aw-spread-dot path{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.aw-roster .aw-spread-pill[aria-pressed=true],.aw-roster .aw-spread-pill[aria-pressed=true]:hover{background:var(--accent);color:var(--on-accent);font-weight:600;border-color:var(--accent)}
-.aw-roster .aw-spread-pill[aria-pressed=true]:hover{background:color-mix(in srgb,var(--accent) 88%,var(--ink))}
-.aw-roster .aw-spread-pill:focus-visible{outline:2px solid var(--link);outline-offset:2px}
-.aw-tip{position:fixed;z-index:1000;width:min(320px,calc(100vw - 16px));max-height:min(440px,calc(100vh - 16px));overflow:auto;
-  padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);color:var(--ink);
-  box-shadow:var(--shadow-lg);font-size:12.5px;font-weight:400;line-height:1.5;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
-.aw-tip a{pointer-events:auto}
-.aw-tip p{margin:0}
-@media(max-width:520px){.aw-tip{width:calc(100vw - 16px)}}
 .aw-roster-default{margin:0;font-size:12.5px;color:var(--dim)}
 .aw-pop .aw-step-agent{min-height:0;padding:0 2px;margin-inline-start:8px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;
   text-decoration:underline;text-underline-offset:2px;cursor:pointer;vertical-align:baseline}
@@ -336,89 +303,11 @@ const AW_CSS = `
 (() => { const s = document.createElement('style'); s.id = 'aw-css'; s.textContent = AW_CSS; document.head.append(s); })();
 
 // tab: the tab shown; login: the person's GitHub user ('' when not connected, null unread); show:
-//   the View agent to open once the page is drawn ({id, model}, awOpenAgent), or null.
-//   agents: the agents last drawn (GET /api/agents/library), whose "spread" the button counts.
+//   the View agent to open once the page is drawn ({id, model}, awOpenAgent), or null;
+//   agents: the agents last drawn (GET /api/agents/library), for a workflow's steps.
 const awState = {tab: 'agents', login: null, show: null, agents: []};
 
-// ------------------------------------------------------------------ Spread models
-// Each agent's own Spread models pill sits on its View agent's "X’s models, in order" line
-// (awSpreadPill; POST /api/agents/<id>/spread, default on). The toolbar's How agents work together
-// panel has one switch for every agent's pill at once (awTogether; POST /api/agents/spread): "On
-// for all", "Off for all" or "On for 3 of 7". Haskap has none: a plan's own switch is on its card
-// (page/plan.js hostPlanSpread).
-// Hovering or focusing either shows what it does (a tooltip, .aw-tip).
-
-let awTipId = 0, awTipOpen = null;
-
-// A tooltip on `anchor` shown while it (or the tip) is hovered or it has keyboard focus, gone
-// as soon as neither holds or the anchor is redrawn away (Escape hides it too), filled by
-// fill(tip) each time it shows; positioned under it (above when there is no room), inside the
-// window. Returns {refresh()} (fills it again while it is shown).
-function awTip(anchor, fill){
-  const tip = el('div', 'aw-tip'); tip.id = 'aw-tip-' + (++awTipId); tip.setAttribute('role', 'tooltip');
-  tip.dataset.part = 'spread-tip';
-  const place = () => {
-    if (!tip.isConnected) return;
-    if (!anchor.isConnected) { hide(); return; }
-    const r = anchor.getBoundingClientRect(), m = 8, gap = 8;
-    tip.style.width = Math.min(320, innerWidth - m * 2) + 'px';
-    const h = Math.min(tip.scrollHeight, innerHeight - m * 2), w = Math.min(tip.offsetWidth, innerWidth - m * 2);
-    // Its inline start on the anchor's (the right edge on a right-to-left page).
-    const start = getComputedStyle(anchor).direction === 'rtl' ? r.right - w : r.left;
-    const left = Math.max(m, Math.min(start, innerWidth - w - m));
-    const top = r.bottom + gap + h <= innerHeight - m ? r.bottom + gap : Math.max(m, r.top - h - gap);
-    tip.style.left = Math.round(left) + 'px'; tip.style.top = Math.round(top) + 'px';
-  };
-  // Fills it, and gives its words to the anchor for a screen reader (shown or not).
-  const draw = () => { tip.textContent = ''; fill(tip);
-    anchor.setAttribute('aria-description', [...tip.children].map(c => c.textContent).join(' ')); };
-  // While shown, it is checked a few times a second: it goes once neither the anchor nor the tip
-  // is under the pointer and the anchor has no keyboard focus, or once the anchor is gone (a
-  // click that redraws the toolbar), so it never outlives what it describes.
-  // clicked: the anchor's focus came from a pointer press, which does not keep it shown.
-  let watch = 0, clicked = false;
-  const focused = () => document.activeElement === anchor && !clicked;
-  const wanted = () => anchor.isConnected && (anchor.matches(':hover') || tip.matches(':hover') || focused());
-  function hide(){
-    clearInterval(watch); watch = 0;
-    tip.remove(); anchor.removeAttribute('aria-describedby');
-    if (awTipOpen === hide) awTipOpen = null;
-    removeEventListener('scroll', place, true); removeEventListener('resize', place);
-  }
-  function show(){
-    if (awTipOpen && awTipOpen !== hide) awTipOpen();
-    awTipOpen = hide; draw();
-    if (!tip.isConnected) { document.body.append(tip); addEventListener('scroll', place, true); addEventListener('resize', place); }
-    anchor.setAttribute('aria-describedby', tip.id); place();
-    if (!watch) watch = setInterval(() => { if (!wanted()) hide(); }, 250);
-  }
-  anchor.addEventListener('mouseenter', show);
-  // Leaving the anchor hides it, unless the pointer went onto the tip or the anchor has keyboard
-  // focus (a click's focus does not keep it).
-  anchor.addEventListener('mouseleave', e => { if (!tip.contains(e.relatedTarget) && !focused()) hide(); });
-  tip.addEventListener('mouseleave', e => { if (e.relatedTarget !== anchor && !anchor.contains(e.relatedTarget) && !focused()) hide(); });
-  anchor.addEventListener('pointerdown', () => { clicked = true; });
-  anchor.addEventListener('focus', () => { if (!clicked) show(); });
-  anchor.addEventListener('blur', () => { clicked = false; hide(); });
-  anchor.addEventListener('keydown', e => { if (e.key === 'Escape' && tip.isConnected) { e.preventDefault(); e.stopPropagation(); hide(); } });
-  // Its words for a screen reader before it is first shown, too (once the anchor is drawn).
-  queueMicrotask(draw);
-  return {refresh(){ draw(); place(); }};
-}
-
-// Every pill as the server now has them ({id: bool}): the agents drawn, the button and any pill
-// shown are drawn again.
-function awSpreadSet(pills){
-  for (const a of awState.agents) if (a.id in pills) a.spread = !!pills[a.id];
-  for (const x of document.querySelectorAll('[data-part=agent-spread-pill], [data-part=spread-all]'))
-    if (typeof x.awRedraw === 'function') x.awRedraw(pills);
-}
-
-// What agent a's pill does, in one paragraph.
-function awPillWords(a){
-  return T('When on, {name} tries to use a model of a different family from every other agent in the conversation, whatever they’re on: if they’re all on Claude, it takes the first model on its list that isn’t Claude. When off, it uses the first available model on its list.', {name: a.name});
-}
-
+// ------------------------------------------------------------------ Spread models' mark
 // Spread models' mark: a trefoil knot (MathWorld: x = sin t + 2 sin 2t, y = cos t − 2 cos 2t,
 // z = sin 3t), drawn flat on a 24×24 grid: where it crosses itself, the pass farther away (lower
 // z) is cut either side of the nearer one, so it reads as woven. Returns: its path data, worked
@@ -449,37 +338,13 @@ function awSpreadPath(){
   return awSpreadD;
 }
 
-// Returns: Spread models' mark as an element of class cls, in the ink around it (also the plan card's:
-// page/plan.js hostPlanSpread); a screen reader passes over it, as its words stand beside it.
+// Returns: Spread models' mark as an element of class cls, in the ink around it (the chat's switch,
+// page/new_planner.js npHereJoin; the plan card's, page/plan.js hostPlanSpread); a screen reader passes over it, as its words stand beside it.
 function awSpreadMark(cls){
   const dot = el('span', cls), ns = 'http://www.w3.org/2000/svg'; dot.setAttribute('aria-hidden', 'true');
   const svg = document.createElementNS(ns, 'svg'), knot = document.createElementNS(ns, 'path');
   svg.setAttribute('viewBox', '0 0 24 24'); knot.setAttribute('d', awSpreadPath()); svg.append(knot); dot.append(svg);
   return dot;
-}
-
-// Agent a's small "Spread models" pill (a toggle, aria-pressed), saved at once. Returns it.
-function awSpreadPill(a){
-  const b = el('button', 'aw-spread-pill'); b.type = 'button'; b.dataset.part = 'agent-spread-pill'; b.dataset.agent = a.id;
-  b.id = 'agent-spread-' + a.id; b.setAttribute('aria-label', T('Spread models for {name}', {name: a.name}));
-  // On or off is the pill's own fill (aria-pressed).
-  b.append(awSpreadMark('aw-spread-dot'), el('span', null, T('Spread models')));
-  let busy = false;
-  const draw = () => b.setAttribute('aria-pressed', String(a.spread !== false));
-  awTip(b, t => t.append(el('p', null, awPillWords(a))));
-  b.onclick = async () => {
-    if (busy) return;
-    busy = true;
-    const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/spread', 'POST', {on: a.spread === false});
-    busy = false;
-    if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
-    a.spread = !!r.on;
-    awSpreadSet((r.spread && r.spread.agents) || {[a.id]: a.spread});
-    if (typeof announce === 'function') announce(a.spread ? T('Spread models is on for {name}.', {name: a.name}) : T('Spread models is off for {name}.', {name: a.name}));
-  };
-  b.awRedraw = pills => { if (pills && a.id in pills) a.spread = !!pills[a.id]; draw(); };
-  draw();
-  return b;
 }
 
 // The agents' colors (harness.haskap_agents.colors.PALETTE), each with its name.
@@ -498,7 +363,7 @@ const AW_PIC_PX = 320;
 // agent past the eighth is given one of its own, shown as Custom). Each change is saved at once
 // and said in the Saved line; the cards show it at once, the chat from its next draw. Returns the section.
 function awColor(a){
-  const sec = el('section', 'aw-acting aw-color'); sec.dataset.part = 'agent-color';
+  const sec = el('section', 'aw-look aw-color'); sec.dataset.part = 'agent-color';
   const head = el('h4', null, T('How it looks in group chats')); head.id = 'agent-color-head-' + a.id;
   const save = async (color, name) => {
     const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/color', 'POST', {color});
@@ -589,261 +454,11 @@ function awColor(a){
 // Haskap's look in group chats, in its View agent: its logo, which stays (it has no color or picture
 // to choose). Returns the section.
 function awHaskapLook(){
-  const sec = el('section', 'aw-acting aw-color'); sec.dataset.part = 'agent-color';
+  const sec = el('section', 'aw-look aw-color'); sec.dataset.part = 'agent-color';
   const mark = el('span', 'aw-mark aw-mark-logo'); mark.setAttribute('aria-hidden', 'true'); mark.dataset.part = 'agent-mark';
   const pic = el('div', 'aw-pic'); pic.append(mark, el('span', 'dim', T('Haskap’s mark is its logo, and stays as it is.')));
   sec.append(el('h4', null, T('How it looks in group chats')), pic);
   return sec;
-}
-
-// The levels of taking part in group chats (harness.haskap_agents.acting), in order: [level,
-// name, what it does]; Haskap has the first two, worded for it.
-function awActingLevels(a){
-  if (a.id === 'haskap') return [
-    ['ask', T('Asks first'), T('Before it replies to the agents’ points, and revises the plan from them, it asks you: Let Haskap reply or Not now.')],
-    ['join', T('Replies on its own'), T('It replies to the agents’ points, and revises the plan from them, as it sees fit.')]];
-  return [
-    ['ask', T('Asks first'), T('It answers when you @mention it. When something comes up in its area, it asks you first: “{name} has something to add”, with Let it speak and Not now.', {name: a.name})],
-    ['join', T('Joins in'), T('It answers when you @mention it, and joins in on its own when something comes up in its area.')],
-    ['team', T('Works with others'), T('It joins in, and may @mention another agent here to ask it something, which then answers. When the agents agree, or you must decide, it @mentions you, and you get a notification.')]];
-}
-
-// Every agent's level as the server now has it ({id: level}): the agents drawn, the control for all
-// and any control shown are drawn again.
-function awActingSet(levels){
-  for (const a of awState.agents) if (a.id in levels) a.acting = levels[a.id];
-  for (const x of document.querySelectorAll('[data-part=agent-acting], [data-part=acting-all]'))
-    if (typeof x.awRedraw === 'function') x.awRedraw(levels);
-}
-
-// Agent a's "In group chats" row of its View agent: a three-way control (two for Haskap) and what
-// the chosen level does; saved at once and said in the Saved line. Returns the section.
-function awActing(a){
-  const sec = el('section', 'aw-acting'); sec.dataset.part = 'agent-acting';
-  const head = el('h4', null, T('In group chats')); head.id = 'agent-acting-head-' + a.id;
-  const seg = el('div', 'aw-seg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-labelledby', head.id);
-  const said = el('p', 'aw-acting-said dim'); said.dataset.part = 'agent-acting-said';
-  const levels = awActingLevels(a);
-  let busy = false;
-  const draw = () => {
-    const now = a.acting || 'ask';
-    for (const b of seg.children) { const on = b.dataset.level === now; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
-    said.textContent = (levels.find(l => l[0] === now) || levels[0])[2];
-  };
-  for (const [lv, name] of levels) {
-    const b = el('button', null, name); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.level = lv; b.dataset.part = 'agent-acting-' + lv;
-    b.onclick = async () => {
-      if (busy || (a.acting || 'ask') === lv) return;
-      busy = true;
-      const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/acting', 'POST', {level: lv});
-      busy = false;
-      if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
-      a.acting = r.level;
-      awActingSet((r.acting && r.acting.agents) || {[a.id]: a.acting});
-      customNote(T('{name} in group chats: {level}.', {name: a.name, level: name}));
-    };
-    b.onkeydown = e => {
-      const i = levels.findIndex(l => l[0] === lv), d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-      if (!d) return; e.preventDefault();
-      const next = seg.children[(i + d + levels.length) % levels.length]; next.focus(); next.click();
-    };
-    seg.append(b);
-  }
-  sec.append(head, seg, said);
-  sec.awRedraw = levels2 => { if (levels2 && a.id in levels2) a.acting = levels2[a.id]; draw(); };
-  draw();
-  return sec;
-}
-
-// An agent's efforts in conversations (harness.haskap_agents.effort), in order: [level, name, what
-// it does]. The same scale and words as Haskap's own in the chat box (effortName); a level the
-// agent's model does not take is sent as the nearest lower one it does.
-function awEffortLevels(){
-  return [
-    ['auto', T('Default'), T('What this agent’s kind of work calls for, on each model that takes an effort setting. A model that takes none uses its own default.')],
-    ['low', effortName('low'), T('Quicker and lighter: it thinks less before it answers.')],
-    ['medium', effortName('medium'), T('A balance of depth and speed.')],
-    ['high', effortName('high'), T('It thinks longer before it answers: slower, and it uses more of your plan.')],
-    ['xhigh', effortName('xhigh'), T('It thinks longer still. A model that does not take it uses the nearest lower level.')],
-    ['max', effortName('max'), T('It thinks as long as its model allows: slowest, and it uses the most of your plan. A model that does not take it uses the nearest lower level.')]];
-}
-
-// Every agent's effort as the server now has it ({id: level}): the agents drawn and any effort
-// control shown are drawn again.
-function awEffortSet(levels){
-  for (const a of awState.agents) if (a.id in levels) a.effort = levels[a.id];
-  for (const x of document.querySelectorAll('[data-part=agent-effort]'))
-    if (typeof x.awRedraw === 'function') x.awRedraw(levels);
-}
-
-// Agent a's "Effort" row of its View agent (not Haskap's: its effort is the chat box's): how hard
-// it thinks in conversations, a four-way control and what the chosen one does; saved at once and
-// said in the Saved line. Runs are not changed by it. Returns the section.
-function awEffort(a){
-  const sec = el('section', 'aw-acting'); sec.dataset.part = 'agent-effort';
-  const head = el('h4', null, T('Effort in conversations')); head.id = 'agent-effort-head-' + a.id;
-  const seg = el('div', 'aw-seg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-labelledby', head.id);
-  const said = el('p', 'aw-acting-said dim'); said.dataset.part = 'agent-effort-said';
-  const levels = awEffortLevels();
-  let busy = false;
-  const draw = () => {
-    const now = a.effort || 'auto';
-    for (const b of seg.children) { const on = b.dataset.level === now; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
-    said.textContent = (levels.find(l => l[0] === now) || levels[0])[2];
-  };
-  for (const [lv, name] of levels) {
-    const b = el('button', null, name); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.level = lv; b.dataset.part = 'agent-effort-' + lv;
-    b.onclick = async () => {
-      if (busy || (a.effort || 'auto') === lv) return;
-      busy = true;
-      const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/effort', 'POST', {level: lv});
-      busy = false;
-      if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
-      a.effort = r.level; draw();
-      customNote(T('{name}’s effort: {level}.', {name: a.name, level: name}));
-    };
-    b.onkeydown = e => {
-      const i = levels.findIndex(l => l[0] === lv), d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-      if (!d) return; e.preventDefault();
-      const next = seg.children[(i + d + levels.length) % levels.length]; next.focus(); next.click();
-    };
-    seg.append(b);
-  }
-  sec.append(head, seg, said);
-  sec.awRedraw = got => { if (got && a.id in got) a.effort = got[a.id]; draw(); };
-  draw();
-  return sec;
-}
-
-// The toolbar's "How agents work together ▾": one button opening a panel of what every agent does
-// in a conversation, each set for all at once (each agent's own is in its View agent):
-//   Spread models   a switch, on when every agent spreads ("On for all", "Off for all", "On for 3
-//                   of 7": mixed), turning every agent's pill on, or off when all are on;
-//   In group chats  Asks first, Joins in or Works with others (none marked while they differ);
-//   Effort in conversations  Default to Max for every agent but Haskap (its own is the chat
-//                   box's), none marked while they differ.
-// Each change is saved at once and said in the Saved line. Returns the control.
-function awTogether(){
-  const wrap = el('div', 'aw-split aw-together'); wrap.dataset.part = 'agents-together';
-  const b = el('button', 'ghost small'); b.type = 'button'; b.id = 'aw-together';
-  b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-expanded', 'false');
-  // (At phone width only its icons show: its name stays its accessible name and its title.)
-  b.setAttribute('aria-label', T('How agents work together')); b.title = T('How agents work together');
-  const ns = 'http://www.w3.org/2000/svg';
-  const icon = d => { const v = document.createElementNS(ns, 'svg'); v.setAttribute('viewBox', '0 0 24 24'); v.setAttribute('aria-hidden', 'true'); v.classList.add('aw-tg-ic');
-    for (const x of d) { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', x); v.append(p); } return v; };
-  b.append(icon(['M4 7h10M18 7h2M4 17h4M12 17h8', 'M14 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0', 'M8 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0']),
-    el('span', null, T('How agents work together')), icon(['M7 10l5 5 5-5']));
-  let panel = null;
-  const shut = () => { if (panel) { uiMenuClose(panel); panel = null; b.setAttribute('aria-expanded', 'false'); } };
-  const spreadCount = () => { const all = awState.agents.filter(a => a.id !== 'haskap'); return [all.filter(a => a.spread !== false).length, all.length]; };
-  const actingNow = () => { const all = awState.agents.filter(a => a.id !== 'haskap').map(a => a.acting || 'ask');
-    return all.length && all.every(x => x === all[0]) ? all[0] : 'mixed'; };
-  const effortNow = () => { const all = awState.agents.filter(a => a.id !== 'haskap').map(a => a.effort || 'auto');
-    return all.length && all.every(x => x === all[0]) ? all[0] : 'mixed'; };
-  const efforts = awEffortLevels();
-  const levels = [['ask', T('Asks first')], ['join', T('Joins in')], ['team', T('Works with others')]];
-  // What each level adds to the lead's "an agent you @mention always answers": speaking unasked
-  // (after asking you, or not) and talking to each other.
-  const levelLine = {ask: T('To add something unasked, they ask you first, and you choose Let it speak or Not now.'),
-    join: T('They add something unasked when it’s in their area, without asking you.'),
-    team: T('They add things unasked and talk it over with each other: each reads what the others said and replies only when it has something to add, until no one does. They @mention one another with questions, and you when you need to decide.'),
-    mixed: T('Mixed: each agent has its own.')};
-  const draw = () => {
-    if (!panel) return;
-    const [n, of] = spreadCount();
-    const sw = panel.querySelector('#aw-spread-all');
-    sw.setAttribute('aria-checked', n === of ? 'true' : n === 0 ? 'false' : 'mixed');
-    sw.querySelector('.switch-label').textContent = n === of ? T('On for all') : n === 0 ? T('Off for all') : T('On for {n} of {of}', {n, of});
-    const now = actingNow();
-    for (const x of panel.querySelectorAll('[data-part=acting-all] button')) {
-      const on = x.dataset.level === now; x.setAttribute('aria-checked', String(on)); x.tabIndex = on || (now === 'mixed' && x.dataset.level === 'ask') ? 0 : -1; }
-    panel.querySelector('[data-part=acting-all-said]').textContent = levelLine[now];
-    const en = effortNow();
-    for (const x of panel.querySelectorAll('[data-part=effort-all] button')) {
-      const on = x.dataset.level === en; x.setAttribute('aria-checked', String(on)); x.tabIndex = on || (en === 'mixed' && x.dataset.level === 'auto') ? 0 : -1; }
-    panel.querySelector('[data-part=effort-all-said]').textContent = en === 'mixed' ? levelLine.mixed
-      : en === 'auto' ? T('What each agent’s kind of work calls for, on each model that takes an effort setting. A model that takes none uses its own default.')
-      : (efforts.find(l => l[0] === en) || efforts[0])[2];
-  };
-  const open = () => {
-    panel = el('div', 'aw-menu aw-tg-panel'); panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', T('How agents work together'));
-    panel.dataset.part = 'agents-together-panel';
-    const knot = document.createElementNS(ns, 'svg'); knot.setAttribute('viewBox', '0 0 24 24'); knot.setAttribute('aria-hidden', 'true'); knot.classList.add('aw-tg-ic');
-    const kp = document.createElementNS(ns, 'path'); kp.setAttribute('d', awSpreadPath()); knot.append(kp);
-    // Spread models: one switch for all.
-    const sp = el('section', 'aw-tg-sec');
-    const st = el('div', 'aw-tg-t'); st.append(knot, el('span', null, T('Spread models')));
-    const sw = setSwitch(false, T('Spread models for every agent'), async () => {
-      const [n, of] = spreadCount(), on = n !== of;
-      const r = await customSend('/api/agents/spread', 'POST', {on});
-      if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); draw(); return false; }
-      awSpreadSet((r.spread && r.spread.agents) || {});
-      customNote(on ? T('Spread models is on for all agents.') : T('Spread models is off for all agents.'));
-      draw(); return true;
-    }, 'aw-spread-all');
-    sw.dataset.part = 'spread-all'; sw.awRedraw = draw;
-    sp.append(st, el('p', 'aw-tg-d', T('Each agent tries to use a model of a different family from the other agents in the conversation.')), sw);
-    // In group chats: three levels for all.
-    const gc = el('section', 'aw-tg-sec');
-    const gt = el('div', 'aw-tg-t'); gt.append(icon(['M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4 3.5V16H6.5A2.5 2.5 0 0 1 4 13.5z']), el('span', null, T('In group chats')));
-    const seg = el('div', 'aw-seg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', T('In group chats')); seg.dataset.part = 'acting-all'; seg.awRedraw = draw;
-    for (const [lv, name] of levels) {
-      const o = el('button', null, name); o.type = 'button'; o.setAttribute('role', 'radio'); o.dataset.level = lv; o.dataset.part = 'acting-all-' + lv;
-      o.onclick = async () => {
-        if (actingNow() === lv) return;
-        for (const x of seg.children) x.disabled = true;
-        const r = await customSend('/api/agents/acting', 'POST', {level: lv});
-        for (const x of seg.children) x.disabled = false;
-        if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
-        awActingSet((r.acting && r.acting.agents) || {});
-        customNote(T('Every agent in group chats: {level}.', {level: name})); draw();
-      };
-      seg.append(o);
-    }
-    seg.onkeydown = e => {
-      const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-      if (!d) return; e.preventDefault();
-      const i = [...seg.children].indexOf(document.activeElement); const next = seg.children[(i + d + seg.children.length) % seg.children.length]; next.focus();
-    };
-    const said = el('p', 'aw-tg-d'); said.dataset.part = 'acting-all-said';
-    gc.append(gt, el('p', 'aw-tg-d', T('Whether agents speak up on their own in a group chat, ask you first, or also talk to each other. An agent you @mention always answers.')), seg, said);
-    // Effort in conversations: the same scale for all (Haskap's own is the chat box's), under
-    // ascending bars.
-    const ef = el('section', 'aw-tg-sec');
-    const et = el('div', 'aw-tg-t'); et.append(icon(['M4.5 20v-4a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v4z', 'M10.5 20v-8.5a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1V20z', 'M16.5 20V5a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v15z']), el('span', null, T('Effort in conversations')));
-    const eseg = el('div', 'aw-seg'); eseg.setAttribute('role', 'radiogroup'); eseg.setAttribute('aria-label', T('Effort in conversations')); eseg.dataset.part = 'effort-all'; eseg.awRedraw = draw;
-    for (const [lv, name] of efforts) {
-      const o = el('button', null, name); o.type = 'button'; o.setAttribute('role', 'radio'); o.dataset.level = lv; o.dataset.part = 'effort-all-' + lv;
-      o.onclick = async () => {
-        if (effortNow() === lv) return;
-        for (const x of eseg.children) x.disabled = true;
-        const r = await customSend('/api/agents/effort', 'POST', {level: lv});
-        for (const x of eseg.children) x.disabled = false;
-        if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
-        awEffortSet((r.effort && r.effort.agents) || {});
-        customNote(T('Every agent’s effort: {level}.', {level: name})); draw();
-      };
-      eseg.append(o);
-    }
-    eseg.onkeydown = e => {
-      const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-      if (!d) return; e.preventDefault();
-      const i = [...eseg.children].indexOf(document.activeElement); const next = eseg.children[(i + d + eseg.children.length) % eseg.children.length]; next.focus();
-    };
-    const esaid = el('p', 'aw-tg-d'); esaid.dataset.part = 'effort-all-said';
-    ef.append(et, el('p', 'aw-tg-d', T('How hard the agents think before they answer in a chat. Haskap’s own is chosen in the chat box.')), eseg, esaid);
-    panel.append(sp, gc, ef, el('p', 'aw-tg-foot', T('Each agent’s own is in its View agent.')));
-    // Drawn in its state before it is shown, so the switch does not slide as it opens.
-    draw();
-    wrap.append(panel); b.setAttribute('aria-expanded', 'true'); uiMenuOpen(panel, b);
-    sw.focus();
-    panel.addEventListener('keydown', e => { if (e.key === 'Escape') { shut(); b.focus(); } });
-  };
-  b.onclick = e => { if (uiMenuRepeat(e)) return; if (panel) shut(); else open(); };
-  document.addEventListener('mousedown', e => { if (panel && !wrap.contains(e.target)) shut(); }, true);
-  wrap.append(b);
-  return wrap;
 }
 
 // Returns: "@you" made the person's GitHub @handle when GitHub is connected.
@@ -879,22 +494,20 @@ function awMaker(by){
 // The maker the server names "the person" until their GitHub user is known.
 const YOU_WORD = '@you';
 
-// View agent (the mockup's A1): the centred pop-up of agent a: its name with its @handle under
-// it (an agent that joins conversations), what it does, then rows: Runs (each catalog entry or
-// skill it runs, with the GitHub mark and its name linked to its project at the pinned version,
-// then what of it and its licence, dimmed; one line each), Model, Made by (linked to the maker's
-// GitHub page; " · version N" for an agent of the person's) and Joins (one that joins
-// conversations). Model has a small Change for an agent whose model is set here (a.profile:
-// Haskap, an agent of the person's; a guest's is chosen when it is invited): it opens the
-// composer's model menu (page/composer_models.js) anchored under it, and a choice is saved at
-// once (awModelMenu). A quiet footer holds Edit with Haskap, Duplicate and Export for an agent of
-// the person's, and Delete for every agent but Haskap.
-// opts.model opens the model menu at once (awOpenAgent).
+// View agent (the mockup's A1): the centred pop-up of agent a: its name with its @ name under it
+// (every agent but Haskap; with Change: awAtName), what it does, then rows: Runs (each catalog
+// entry or skill it runs, with the GitHub mark and its name linked to its project at the pinned
+// version, then what of it and its licence, dimmed; one line each), Skills ("7 skills", which
+// opens the list: awSkillsRow) and Made by (linked to the maker's GitHub page; " · version N" for
+// an agent of the person's); then its models, in order (awRoster: it uses the first), its look in
+// chats and how to use it. A quiet footer holds Edit with Haskap, Duplicate and Export for an
+// agent of the person's, and Delete for every agent but Haskap.
+// opts.model opens the list's model picker at once, for the model it uses (awOpenAgent).
 function awViewAgent(a, opts){
   const s = sheet(a.name, 'aw-doc aw-pop aw-agent');
   const h = s.wrap.querySelector('.sheet > h3'), head = el('div', 'aw-pop-head'), title = el('div', 'aw-pop-title');
   h.replaceWith(head); title.append(h);
-  if (a.joins && a.handle) { const hd = el('span', 'aw-handle', '@' + a.handle); hd.dataset.part = 'agent-handle'; title.append(hd); }
+  if (a.handle) title.append(awAtName(a, opts));
   const close = el('button', 'ghost small', T('Close')); close.type = 'button'; close.dataset.part = 'pop-close'; close.onclick = s.close;
   head.append(title, close);
   s.body.dataset.part = 'agent-doc';
@@ -915,64 +528,22 @@ function awViewAgent(a, opts){
     return line;
   });
   if (runs.length) row(T('Runs'), ...runs).dataset.part = 'agent-runs';
-  // What its web search needs: the Catalog's own row of a feature's needs (page/catalog.js).
-  // Skills: the skills an agent of the person's carries, one line each: the GitHub mark and the
-  // skill's name linked to its pack at the pinned version, then its pack, licence and risk,
-  // dimmed ("· from Premortem · MIT · Risk: Low"), and what stops it when its pack is gone.
-  const skills = (a.skills || []).map(s => {
-    const line = el('span', 'aw-run'); line.dataset.part = 'agent-skill';
-    const gh = typeof repoParts === 'function' && repoParts(s.repo).host === 'github.com';
-    if (s.pinned_url) {
-      const link = el('a', null, s.skill); link.href = s.pinned_url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      if (gh && typeof ghMark === 'function') line.append(ghMark('sm'));
-      line.append(link);
-    } else line.append(el('span', null, s.skill));
-    line.append(' ', el('span', 'dim', ['· ' + T('from {pack}', {pack: s.pack}), s.licence, s.risk ? T('Risk: {risk}', {risk: s.risk}) : ''].filter(Boolean).join(' · ')));
-    if (s.problem) line.append(...awProblem(s.problem, 'agent-skill-problem'));
-    return line;
-  });
-  if (skills.length) row(T('Skills'), ...skills).dataset.part = 'agent-skills';
-  let change = null;
-  if (a.model) {
-    const line = el('span', 'aw-model-line', a.model); line.dataset.part = 'agent-model-line';
-    const dd = row(T('Model'), line); dd.dataset.part = 'agent-model';
-    if (a.profile && window.HaskapModelPicker) {
-      change = el('button', 'link small aw-change', T('Change')); change.type = 'button'; change.id = 'agent-change-model';
-      change.dataset.part = 'agent-change-model'; change.setAttribute('aria-label', T('Change {name}’s model', {name: a.name}));
-      change.setAttribute('aria-haspopup', 'dialog'); change.setAttribute('aria-expanded', 'false');
-      dd.append(' ', change);
-      awModelMenu(a, change, s.wrap.querySelector('.sheet'), (model, x) => {
-        a.model = model; line.textContent = model;
-        const card = document.querySelector('#agent-card-' + CSS.escape(a.id) + ' .aw-model'); if (card) card.textContent = model;
-        if (x && roster) roster.set(x.roster || []);
-      });
-    }
-  }
-  let roster = null;
+  if ((a.skills || []).length) row(T('Skills'), ...awSkillsRow(a.skills)).dataset.part = 'agent-skills';
   // (An agent Haskap proposed in a conversation has no maker yet: awProposedCard.)
   if (a.by) { const by = row(T('Made by'), awMaker(a.by), a.own && a.version ? ' · ' + T('version {n}', {n: a.version}) : ''); by.dataset.part = 'agent-by'; }
-  if (a.joins && a.handle) {
-    const dd = row(T('Joins'), ...awWords(T('Type {handle} in any conversation'), {handle: () => el('span', 'mono', '@' + a.handle)})); dd.dataset.part = 'agent-joins';
-  }
   s.body.append(dl);
-  // Its models, in order (its roster), with its Spread models pill on that heading's line, for
-  // every agent: reorder, add from the picker, remove. (A proposed agent's are chosen once it is
-  // saved: awProposedRoster.)
+  // Its models, in order (its roster), for every agent: reorder, add from the picker, remove. (A
+  // proposed agent's are chosen once it is saved: awProposedRoster.)
+  let roster = null;
   if (opts && opts.proposed) s.body.append(awProposedRoster(a));
   else {
     roster = awRoster(a, s.wrap.querySelector('.sheet'), x => {
-      // Haskap's and an agent of the person's Model line is the roster's first model.
+      // The card's model line is what the server says it uses now.
       if (!x || !x.model) return;
       a.model = x.model;
-      const ln = s.body.querySelector('[data-part=agent-model-line]'); if (ln) ln.textContent = x.model;
       const card = document.querySelector('#agent-card-' + CSS.escape(a.id) + ' .aw-model'); if (card) card.textContent = x.model;
     });
     s.body.append(roster.el);
-    // How it takes part in group chats (asks first, joins in, works with others), its effort, and
-    // its color.
-    s.body.append(awActing(a));
-    // How hard it thinks (Haskap's is the chat box's effort).
-    if (a.id !== 'haskap') s.body.append(awEffort(a));
     if (a.id === 'haskap') s.body.append(awHaskapLook());
     else if (a.color) s.body.append(awColor(a));
   }
@@ -1002,7 +573,75 @@ function awViewAgent(a, opts){
     del.setAttribute('aria-label', T('Delete {name}', {name: a.name})); del.onclick = () => awDeleteAgent(a, s.close); acts.append(del);
   }
   if (acts.children.length) s.body.append(acts);
-  setTimeout(() => { if (!s.wrap.isConnected) return; if (opts && opts.model && change) change.click(); else close.focus(); }, 0);
+  setTimeout(() => { if (!s.wrap.isConnected) return; if (!(opts && opts.model && roster && roster.choose())) close.focus(); }, 0);
+}
+
+// View agent's @ name line: "@critic" and, unless it is only proposed, Change, which puts a field
+// in its place (its @ name to edit; Enter or Save saves it, POST /api/agents/<id>/handle; Escape or
+// Cancel leaves it). A name that cannot be used is said under the field, in the server's words; an
+// empty field goes back to the name's own. Everything that lists agents reads them again.
+// Returns: the line.
+function awAtName(a, opts){
+  const box = el('div', 'aw-at'); box.dataset.part = 'agent-at';
+  const draw = focus => {
+    box.textContent = '';
+    const at = el('bdi', 'aw-handle', '@' + a.handle); at.dataset.part = 'agent-handle'; box.append(at);
+    if (opts && opts.proposed) return;
+    const ch = el('button', 'link small aw-change', T('Change')); ch.type = 'button'; ch.id = 'agent-change-handle';
+    ch.setAttribute('aria-label', T('Change {name}’s @ name', {name: a.name})); ch.onclick = edit; box.append(ch);
+    if (focus) ch.focus();
+  };
+  const edit = () => {
+    box.textContent = '';
+    const row = el('form', 'aw-at-edit'), field = el('label', 'aw-at-field', '@'), inp = el('input'); field.dir = 'ltr';
+    inp.type = 'text'; inp.id = 'agent-handle-input'; inp.value = a.handle; inp.maxLength = 61; inp.placeholder = a.own ? awHandle(a.name) : a.id;
+    inp.autocomplete = 'off'; inp.autocapitalize = 'none'; inp.spellcheck = false; inp.setAttribute('aria-label', T('{name}’s @ name', {name: a.name}));
+    field.append(inp);
+    const save = el('button', 'primary small', T('Save')); save.type = 'submit'; save.id = 'agent-handle-save';
+    const cancel = el('button', 'ghost small', T('Cancel')); cancel.type = 'button'; cancel.id = 'agent-handle-cancel'; cancel.onclick = () => draw(true);
+    const why = el('p', 'problem'); why.id = 'agent-handle-why'; why.setAttribute('role', 'alert'); inp.setAttribute('aria-describedby', why.id);
+    row.append(field, save, cancel, why); box.append(row); inp.focus(); inp.select();
+    inp.oninput = () => { why.textContent = ''; inp.removeAttribute('aria-invalid'); };
+    row.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); draw(true); } });
+    row.onsubmit = async e => {
+      e.preventDefault(); if (save.disabled) return;
+      save.disabled = true;
+      const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/handle', 'POST', {handle: inp.value.trim()});
+      save.disabled = false;
+      if (!r || !r.ok) { why.textContent = customWhy(r) || T('Not saved. Try again.'); inp.setAttribute('aria-invalid', 'true'); inp.focus(); return; }
+      a.handle = r.handle; a.handle_set = !!r.handle_set; draw(true);
+      dispatchEvent(new Event('haskap-agents-changed'));
+      customNote(T('{name} is @{handle} now.', {name: a.name, handle: a.handle}));
+    };
+  };
+  draw();
+  return box;
+}
+
+// The Skills row of an agent of the person's: "7 skills", which opens and closes the list under it:
+// one line each, the GitHub mark and the skill's name linked to its pack at the pinned version, then
+// its pack, licence and risk, dimmed ("· from Premortem · MIT · Risk: Low"). The list is open from
+// the start when a skill's pack is gone: what stops it stands beside it. Returns: [button, list].
+function awSkillsRow(skills){
+  const list = el('div', 'aw-skills-list'); list.id = 'agent-skills-list'; list.dataset.part = 'agent-skills-list';
+  for (const k of skills) {
+    const line = el('span', 'aw-run'); line.dataset.part = 'agent-skill';
+    const gh = typeof repoParts === 'function' && repoParts(k.repo).host === 'github.com';
+    if (k.pinned_url) {
+      const link = el('a', null, k.skill); link.href = k.pinned_url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      if (gh && typeof ghMark === 'function') line.append(ghMark('sm'));
+      line.append(link);
+    } else line.append(el('span', null, k.skill));
+    line.append(' ', el('span', 'dim', ['· ' + T('from {pack}', {pack: k.pack}), k.licence, k.risk ? T('Risk: {risk}', {risk: k.risk}) : ''].filter(Boolean).join(' · ')));
+    if (k.problem) line.append(...awProblem(k.problem, 'agent-skill-problem'));
+    list.append(line);
+  }
+  const b = el('button', 'link small aw-change aw-skills-open', plural(skills.length, T('{n} skill', {n: skills.length}), T('{n} skills', {n: skills.length})));
+  b.type = 'button'; b.id = 'agent-skills-open'; b.setAttribute('aria-controls', list.id);
+  const show = on => { list.hidden = !on; b.setAttribute('aria-expanded', String(on)); };
+  b.onclick = () => show(list.hidden);
+  show(skills.some(k => k.problem));
+  return [b, list];
 }
 
 // ------------------------------------------------------------------ How to use it, View details
@@ -1081,8 +720,8 @@ function awProposedRoster(a){
 
 // View agent's "How to use it": for an agent of the person's, its "Available to @mention in
 // chats" switch (the page's setSwitch, which says On or Off; saved at once with the agent, POST
-// /api/agents/<id>/mention) and how to bring it in or use it in a workflow; for a built-in guest,
-// that it can always be @mentioned; for Haskap, that it is in every conversation. A proposed
+// /api/agents/<id>/mention) and how to bring it in, let it go or use it in a workflow; for a built-in
+// guest, that it can always be @mentioned; for Haskap, that it is in every conversation. A proposed
 // agent's switch is shown on, as it is saved, and can be changed once it is saved.
 function awHowToUse(a, opts){
   const o = opts || {};
@@ -1096,12 +735,11 @@ function awHowToUse(a, opts){
   const line = el('div', 'aw-how-line'); line.dataset.part = 'agent-mention-line';
   line.append(el('span', null, T('Available to @mention in chats')));
   sec.append(line);
-  const at = el('span', 'mono', '@' + (a.joins ? a.handle : a.mention_handle || ''));
   if (!a.own && !o.proposed) {
     // A built-in guest: always.
     const always = el('span', 'aw-how-always', T('Always')); always.dataset.part = 'agent-mention-always';
     line.append(always);
-    said(...awWords(T('Type {handle} in any conversation to bring it in; × on its chip sends it away, and {handle} brings it back.'), {handle: () => at.cloneNode(true)}));
+    said(T('Type its @ name in any conversation to bring it in. Remove, under In this chat, lets it go.'));
     return sec;
   }
   const sw = setSwitch(a.mention !== false, T('Available to @mention in chats'), o.proposed ? null : async next => {
@@ -1118,7 +756,7 @@ function awHowToUse(a, opts){
   if (o.proposed) sw.disabled = true;
   line.append(sw);
   if (o.proposed) said(T('On once it is saved; it can be changed in its View agent then.'));
-  said(...awWords(T('Type {handle} in any conversation to bring it in, like Haskap’s own guests; × on its chip sends it away. Off keeps it to workflows.'), {handle: () => at.cloneNode(true)}));
+  said(T('Type its @ name in any conversation to bring it in. Remove, under In this chat, lets it go. Off keeps it to workflows.'));
   said(T('In a workflow: ask Haskap to use it for a step.'));
   return sec;
 }
@@ -1236,11 +874,14 @@ function awInstructions(d, a, opts){
   return s;
 }
 
-// Returns: the @ handle an agent named name answers to in a chat, as the server says it
-// (harness.haskap_agents.groupchat agent_handle: @all is everyone's, so All is @all-agent).
+// Returns: the @ name an agent named name has of its own, until the person gives it another, as the
+// server says it (harness.haskap_agents.handles.default): its letters (of any language), their marks
+// and digits in lower case, every run of anything else a dash; all, haskap and you, which are no
+// agent's, get "-agent" after them.
 function awHandle(name){
-  const h = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return h === 'all' ? 'all-agent' : h;
+  const low = String(name || '').normalize('NFC').trim().replace(/^@+/, '').toLowerCase();
+  const h = [...low.replace(/[^\p{L}\p{N}\p{M}]+/gu, '-').replace(/^-|-$/g, '')].slice(0, 60).join('').replace(/-$/, '') || 'agent';
+  return ['all', 'haskap', 'you'].includes(h) ? h + '-agent' : h;
 }
 
 // The agent Haskap proposed in a conversation (v.agent: {version, fields, tools, skills, saved,
@@ -1257,7 +898,7 @@ function awProposedCard(cid, v, refresh){
   const tools = (p.tools || []).map(t => t.label);
   const x = {id: saved ? saved.id : '', name: f.name || '', does: f.description || f.purpose || '',
     model: T('No model chosen yet'), runs: [{text: T('Its own instructions'), detail: tools.length ? T('with {tools}', {tools: tools.join(', ')}) : T('with no tools')}],
-    skills: p.skills || [], mention: true, mention_handle: awHandle(f.name)};
+    skills: p.skills || [], mention: true, handle: awHandle(f.name)};
   // The saved agent's row on Agents & workflows (for its model line, and its View agent once
   // saved): read when there is one.
   let lib = null;
@@ -1304,25 +945,27 @@ function awProposedCard(cid, v, refresh){
   if (p.edit_of) card.dataset.editOf = p.edit_of;
   const modelLine = card.querySelector('.aw-model');
   // An agent saved, or an edit of one: its model line as Agents & workflows says it.
-  if (saved || p.edit_of) libRow().then(r => { if (r && r.model && modelLine) modelLine.textContent = r.model; });
+  // (Its @ name stays the one the person gave it, whatever its new name.)
+  if (saved || p.edit_of) libRow().then(r => { if (!r) return; if (r.model && modelLine) modelLine.textContent = r.model; if (r.handle && (saved || r.handle_set)) x.handle = r.handle; });
   return card;
 }
 
-// View agent's roster ("Critic’s models, in order", with the agent's Spread models pill on the
-// same line: awSpreadPill): agent a's models in order (a.roster, harness.haskap_agents.spread),
-// each row "1 · Opus 5.5 · Claude Max" (", pay per use" for a key) with a drag handle, Move up,
-// Move down and Remove, then Add a model (the composer's picker, in adding mode: the models
-// already listed dimmed). A built-in agent's list is its default (one short line says so; empty:
-// no plan or local model is connected) until it is changed; then Use the default list goes back
-// to it. Every change is saved at once (POST /api/agents/<id>/roster) and the list drawn from the
-// answer; a refusal is said under it and the list put back. After a save the agent's library row
-// is read again and given to onSaved (its Model line). Returns {el, set(rows)}.
+// View agent's roster ("Critic’s models, in order"): agent a's models in order (a.roster,
+// harness.haskap_agents.spread), each row "1 · Opus 5.5 · Claude Max" (", pay per use" for a key)
+// with a drag handle, Move up, Move down and Remove, then Add a model (the composer's picker, in
+// adding mode: the models already listed dimmed). The agent uses the first (another of them when
+// the first is not available, or when a chat or a plan spreads models). A built-in agent's list is
+// its default (one short line says so; empty: no plan or local model is connected) until it is
+// changed; then Use the default list goes back to it. Every change is saved at once (POST
+// /api/agents/<id>/roster) and the list drawn from the answer; a refusal is said under it and the
+// list put back. After a save the agent's library row is read again and given to onSaved (its card's
+// model line). choose() opens the picker for the model the agent uses: the choice goes first.
+// Returns {el, choose()} (choose: false when there is no picker).
 function awRoster(a, sheetEl, onSaved){
   const sec = el('section', 'aw-roster'); sec.dataset.part = 'agent-roster';
   const head = el('h4', null, T('{name}’s models, in order', {name: a.name})); head.id = 'agent-roster-head-' + a.id;
   const headRow = el('div', 'aw-roster-head'); headRow.dataset.part = 'agent-roster-headline';
-  // (Haskap has none: each of its plans has its own switch, on the plan card.)
-  headRow.append(head); if (a.id !== 'haskap') headRow.append(awSpreadPill(a));
+  headRow.append(head);
   // A built-in agent's list is its default until it is changed: it follows the plans connected.
   const fromDefault = el('p', 'aw-roster-default'); fromDefault.dataset.part = 'agent-roster-default';
   const back = el('button', 'ghost small', T('Use the default list')); back.type = 'button'; back.dataset.part = 'agent-roster-reset';
@@ -1330,7 +973,7 @@ function awRoster(a, sheetEl, onSaved){
   const said = el('p', 'aw-roster-said'); said.setAttribute('role', 'status'); said.dataset.part = 'agent-roster-said';
   const add = el('button', 'ghost small', T('Add a model')); add.type = 'button'; add.dataset.part = 'agent-roster-add';
   add.setAttribute('aria-haspopup', 'dialog'); add.setAttribute('aria-expanded', 'false');
-  let rows = (a.roster || []).slice(), busy = false, dragFrom = -1, saves = 0;
+  let rows = (a.roster || []).slice(), busy = false, dragFrom = -1, saves = 0, first = false;
   const key = r => r.route + '|' + r.model;
   // Saves `next` (the whole list in order; null: back to a built-in agent's default); the
   // answer's list is drawn, a refusal said. The section's data-state is "saving" until the
@@ -1406,15 +1049,18 @@ function awRoster(a, sheetEl, onSaved){
   // Add a model needs the composer's picker (page/composer_models.js); the list shows without it.
   if (window.HaskapModelPicker) {
     awAnchoredMenu(add, sheetEl, T('Add a model to {name}’s list', {name: a.name}), 'agent-roster-menu', (menu, close) => {
-      window.HaskapModelPicker.fill(menu, {cid: '', close, adding: true, effort: false, label: T('Add a model'),
-        exclude: rows.map(key), save: row => save([...rows, {route: row.route, model: row.model}])});
+      const top = first; first = false;
+      const at = row => ({route: row.route, model: row.model});
+      window.HaskapModelPicker.fill(menu, {cid: '', close, adding: true, effort: false, label: top ? T('{name}’s model', {name: a.name}) : T('Add a model'),
+        exclude: (top ? rows.slice(0, 1) : rows).map(key),
+        save: row => save(top ? [at(row), ...rows.filter(x => key(x) !== key(row))] : [...rows, at(row)])});
     });
   } else add.disabled = true;
   back.onclick = () => save(null);
   draw();
   const acts = el('div', 'aw-roster-acts'); acts.append(add, back);
   sec.append(headRow, fromDefault, ol, acts, said);
-  return {el: sec, set(next){ rows = (next || []).slice(); a.roster = rows; draw(); }};
+  return {el: sec, choose(){ if (add.disabled) return false; first = true; add.click(); return true; }};
 }
 
 // Delete for agent a (every agent but Haskap), as a conversation is deleted (page/trash.js
@@ -1466,39 +1112,6 @@ function awUndoToast(a){
       customNote(r && r.ok ? T('Restored.') : (customWhy(r) || T('Not restored.'))); if (view.kind === 'profiles') render(); }}});
 }
 
-// View agent's model menu: the composer's model picker (window.HaskapModelPicker.fill, the same
-// component: Search models, a section per plan, Recent, Default, the blocked models dimmed with
-// their reason, Effort), opened by button `btn` under it (above it when there is no room), inside
-// the pop-up's sheet. Haskap's model is the composer's own choice (POST /api/composer/model, no
-// conversation: Haskap's model for new conversations, its backups kept); an agent of the
-// person's saves its primary as its editor did (PUT /api/agent-profiles/<id>, its saved backups
-// kept as they are), and keeps no effort. A saved choice reads the agent's model line again
-// (GET /api/agents/library) and gives it to onSaved. Escape, a click outside or Change again
-// closes it.
-function awModelMenu(a, btn, sheetEl, onSaved){
-  const saved = async () => {
-    const lib = await api('/api/agents/library').catch(() => null);
-    const x = ((lib && lib.agents) || []).find(y => y.id === a.id);
-    if (x && x.model) onSaved(x.model, x);
-  };
-  // An agent of the person's: its primary, with the backups it has saved, as they are.
-  const save = async row => {
-    const d = await api('/api/agent-profiles').catch(() => null);
-    const p = ((d && d.profiles) || []).find(x => x.id === a.profile);
-    if (!p) return {ok: false, error: T('Couldn’t read this agent’s saved models. Try again.')};
-    const backups = (((p.saved || {}).backups) || []).map(b => ({route: b.route, model: b.model}))
-      .filter(b => !(b.route === row.route && b.model === row.model));
-    const r = await customSend('/api/agent-profiles/' + encodeURIComponent(a.profile), 'PUT',
-      {primary: {route: row.route, model: row.model}, backups});
-    return r && r.ok ? {ok: true} : {ok: false, error: customWhy(r) || ''};
-  };
-  awAnchoredMenu(btn, sheetEl, T('{name}’s model', {name: a.name}), 'agent-model-menu', (menu, close) => {
-    const own = a.profile !== 'spec';
-    window.HaskapModelPicker.fill(menu, {cid: '', close, onChange: saved,
-      ...(own ? {profile: a.profile, save, effort: false} : {})});
-  });
-}
-
 // A model picker pop-up (the composer's, filled by fill(menu, close)) opened by button `btn`
 // under it (above it when there is no room), inside the pop-up's sheet `sheetEl`; Escape, a click
 // outside or the button again closes it. `label` names it, `part` is its data-part.
@@ -1538,7 +1151,7 @@ function awAnchoredMenu(btn, sheetEl, label, part, fill){
   };
 }
 
-// Opens Agents & workflows with agent id's View agent, its model menu open too with
+// Opens Agents & workflows with agent id's View agent, its list's model picker open too with
 // opts.model (where another page says "Change Haskap's model"): the page is drawn, then the
 // pop-up (drawAgentsAndWorkflows reads awState.show).
 function awOpenAgent(id, opts){
@@ -1553,7 +1166,7 @@ function awCounts(w){
 }
 
 // View workflow: workflow w as a document: its steps in order (a step that is one of the agents
-// listed has View agent, its models and Spread models pill), Haskap's checks, what it delivers.
+// listed has View agent), Haskap's checks, what it delivers.
 function awViewWorkflow(w){
   const s = awPop(w.name, [T('By {who}', {who: awBy(w.by)}), awCounts(w)].filter(Boolean).join(' · ')); s.body.dataset.part = 'workflow-doc';
   if (w.does) s.body.append(el('p', 'aw-lead', w.does));
@@ -1666,7 +1279,7 @@ function awProblem(text, part){
 }
 
 // One card: name, maker, what it does, model line, its View buttons (an agent's View agent holds
-// its models and its Spread models pill; View details, everything else: awViewDetails). opts
+// its models; View details, everything else: awViewDetails). opts
 // (an agent's card in a conversation, awProposedCard): {noBy (no "By" line: who made it is not
 // known in a chat), id, view (), details () (what its two buttons open), head (a node before
 // its name), more (nodes after its model line), acts (buttons before View agent)}.
@@ -1893,8 +1506,6 @@ async function drawAgentsAndWorkflows(page, rerender){
     awState.login === null ? api('/api/github').catch(() => ({})) : Promise.resolve(null)]);
   if (gh) awState.login = gh.connected && gh.login ? gh.login : '';
   if (lib.error) { page.append(el('div', 'problem', T('Could not load the agents: {error}', {error: lib.error}))); return; }
-  // A tooltip left from the page drawn before goes with it.
-  for (const t of document.querySelectorAll('.aw-tip')) t.remove();
   awState.agents = lib.agents;
   const head = el('div', 'aw-head');
   const tabs = el('div', 'tabs wf-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', T('Agents & workflows'));
@@ -1909,10 +1520,7 @@ async function drawAgentsAndWorkflows(page, rerender){
     panels.agents.hidden = id !== 'agents'; panels.workflows.hidden = id !== 'workflows'; split.label(); };
   tabs.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault();
     const to = awState.tab === 'agents' ? 'workflows' : 'agents'; show(to); document.getElementById('aw-tab-' + to).focus(); });
-  // The toolbar's right end: the button for all Spread models pills, then New agent.
-  // What every agent does in a conversation (Spread models, group chats), in one place; then New.
-  const tools = el('div', 'aw-tools'); tools.append(awTogether(), split.el);
-  head.append(tabs, tools); page.append(head);
+  head.append(tabs, split.el); page.append(head);
   for (const a of lib.agents) panels.agents.append(awCard(a, 'agent'));
   awWorkflowsInto(panels.workflows, lib.workflows);
   page.append(panels.agents, panels.workflows);

@@ -101,7 +101,7 @@ def test_mention_switch_and_instructions_save_a_new_version(ui):
     a = _agent()
     lib = call(ui, "GET", "/api/agents/library")[1]
     row = next(x for x in lib["agents"] if x["id"] == a.id)
-    assert (row["mention"], row["mention_handle"]) == (True, "login-auditor")
+    assert (row["mention"], row["handle"]) == (True, "login-auditor")
     listed = [x["id"] for x in call(ui, "GET", "/api/agents/joiners?saved=1")[1]["agents"]]
     assert a.id in listed and a.id not in [x["id"] for x in call(ui, "GET", "/api/agents/joiners")[1]["agents"]]
     assert call(ui, "POST", f"/api/agents/{a.id}/mention", {"on": False}) == (200, {"ok": True, "on": False})

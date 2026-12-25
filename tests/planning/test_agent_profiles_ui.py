@@ -136,7 +136,7 @@ def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_for
         outside_settings = no_settings(page)
         page.click("#agent-card-haskap [data-part=view-agent]")
         popup = page.js("await until(() => document.querySelector('.modal.aw-doc'), 10000);"
-                        " const r = {hash: location.hash, change: !!document.getElementById('agent-change-model')};"
+                        " const r = {hash: location.hash, change: !!document.querySelector('.modal.aw-doc [data-part=agent-roster-add]')};"
                         " document.querySelector('.modal.aw-doc [data-part=pop-close]').click(); return r")
         # The Library is a page beside it, in the same navigation.
         page.click("#nav-library")

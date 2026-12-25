@@ -12,8 +12,9 @@
 //   plan, where it was proposed: one document of the goal, the
 //   steps, the workflow and its graph, one line of how it runs from your answers, the modifiers
 //   for this run and Start run), agents brought in by @mention or Haskap and their replies (they
-//   stay: the "In this chat" button at the start of the top bar, with their marks, lists Haskap and
-//   each agent with its model and Remove, npHere; an agent's words say when it joined in by itself; quiet lines say when one stopped to let you speak or left), a chat box that takes voice (with Stop
+//   stay: the "In this chat" button at the start of the top bar, in every conversation, with their marks,
+//   lists Haskap and each agent with its model and Remove, whether others may join and how many, and
+//   Spread models, npHere; an agent's words say when it joined in by itself; quiet lines say when one stopped to let you speak or left), a chat box that takes voice (with Stop
 //   while a turn runs), a turn that did not finish said plainly with its retry (a plan's usage
 //   limit and when it resets, the conversation's model requests or spending limit, your Stop), a
 //   guest that could not answer with its own retry (at a plan's limit: when it resets, in your
@@ -46,7 +47,7 @@ const NEWPLAN_CSS = `
 /* An @mention in a message: @you (an agent asking for you) bold in the accent colour, another
    agent's @name bold; a message that asks you says so by its name ("Critic · asks you"). Its
    question itself, asked with ask_you, is in the question panel above the chat box. */
-.np-at{font-weight:600;color:var(--ink);direction:ltr;unicode-bidi:isolate}
+.np-at{font-weight:600;color:var(--ink);unicode-bidi:plaintext}
 .np-at-you{font-weight:700;color:var(--accent)}
 .np-asks-you{color:var(--accent);font-weight:600}
 .np-tr-toggle{background:none;border:0;padding:2px 0;margin-top:4px;font:inherit;font-size:11.5px;color:var(--dim);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
@@ -114,7 +115,7 @@ const NEWPLAN_CSS = `
 .np-notice::before,.np-notice::after{content:'';flex:1;height:1px;background:var(--line)}
 .np-quiet{margin:0;text-align:center;color:var(--dim);font-size:12.5px;line-height:1.5}
 .np-quiet-model{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
-/* An agent asking to speak (its Acts on its own pill off): a quiet line with its two answers. */
+/* An agent asking to speak (in Ask mode): a quiet line with its two answers. */
 .np-ask{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 10px;margin:4px 0;font-size:13px;color:var(--ink)}
 .np-ask > .np-ask-words{font-weight:600}
 .np-ask > .dim{font-size:12.5px}
@@ -127,7 +128,8 @@ const NEWPLAN_CSS = `
 .np-new-chat > .np-problem-line:empty{display:none}
 .np-from-chat{font-size:12.5px;margin-bottom:8px}
 /* Who's here: a button at the start of the top bar, across from Workspace, with each agent's mark
-   overlapping the one before and how many there are; its list says each one's name and model. */
+   overlapping the one before and how many there are (quiet while Haskap is alone); its panel says each
+   one's name and model, then who may join and Spread models. */
 .hdr .np-here{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:0 11px 0 7px;white-space:nowrap;flex:none}
 [dir=rtl] .hdr .np-here{padding:0 7px 0 11px}
 .np-here[hidden]{display:none}
@@ -142,6 +144,19 @@ const NEWPLAN_CSS = `
 .np-here-list li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:0 10px;align-items:center;min-height:44px}
 .np-here-list li + li{border-top:1px solid var(--line-soft)}
 .np-here-list b{font-weight:600;overflow-wrap:anywhere}.np-here-list .dim{display:block;font-size:12.5px;overflow-wrap:anywhere}
+.hdr .np-here[data-alone]:not([aria-expanded=true]){border-color:transparent;background:none;box-shadow:none;color:var(--dim);font-weight:500}
+.hdr .np-here[data-alone]:hover{background:var(--line-soft);color:var(--ink)}
+.np-here-set{display:grid;margin-top:8px;border-top:1px solid var(--line)}
+.np-here-row{display:flex;align-items:center;gap:10px;min-height:52px}
+.np-here-row + .np-here-row{border-top:1px solid var(--line-soft)}
+.np-here-about{flex:1;min-width:0}.np-here-name{display:flex;align-items:center;font-weight:600;overflow-wrap:anywhere}
+.np-here-about .dim{display:block;font-size:12.5px;overflow-wrap:anywhere}
+.np-here-knot{display:inline-flex;flex:none;width:14px;height:14px;margin-inline-end:6px}
+.np-here-knot svg{display:block;width:100%;height:100%;overflow:visible}
+.np-here-knot path{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.np-here-step{display:inline-flex;flex:none;gap:4px}
+.np-here-step > button{width:32px;min-width:32px;height:32px;min-height:32px;margin:0;padding:0;display:grid;place-items:center;font-size:16px;line-height:1}
+.np-here-set > .np-problem-line{margin:4px 0 0}.np-here-set > .np-problem-line:empty{display:none}
 @media (max-width:640px){.hdr .np-here{min-height:44px;margin-inline-start:4px}.np-here-words{display:none}.np-here-list button{min-height:40px}}
 /* The quiet line about an agent not used in a while: its words, then Remove and Keep. Not a
    message: nothing in it is told to Haskap or the agents. */
@@ -429,28 +444,31 @@ async function renderNewPlanner(id){
 }
 
 // One message of the conversation: who said it, and its text (Markdown drawn safely by md()).
-// An agent asking the person first (harness.haskap_agents.acting: its Acts on its own pill is
-// off): "Critic has something to add" with Let it speak and Not now, or Haskap asking to reply to
+// An agent asking the person first (harness.haskap_agents.acting: in Ask mode): "Critic has something to add" with Let it speak and Not now, or Haskap asking to reply to
 // the agents' points; once answered, what was answered. Returns the line.
-// Haskap's suggestion of an agent for the chat, outside Full auto (planner invite_guest): its
-// reason and Invite, which brings it in asked that (POST /invite with suggested: true); once it
-// is here, or was invited, the suggestion stays without its button.
+// An agent offered for the chat, as one card: Haskap's suggestion outside Full auto (planner
+// invite_guest), its reason and Invite, which brings it in asked that; or, in Ask mode, an agent whose
+// area the talk reached (m.suggest.join: harness.haskap_agents.places), "Critic would like to join" with
+// Let it in and Not now. Both are POST /invite with suggested: true (Not now: yes: false). Answered,
+// or the agent here already, the card stays without its buttons, saying what was chosen.
 function npSuggest(cid, m, v, refresh){
-  const s = m.suggest || {}, d = el('div', 'np-ask'); d.dataset.part = 'np-suggest'; d.setAttribute('role', 'group');
-  d.append(el('span', 'np-ask-words', T('Haskap suggests inviting {name}', {name: s.name || ''})));
+  const s = m.suggest || {}, d = el('div', 'np-ask'); d.dataset.part = s.join ? 'np-join' : 'np-suggest'; d.setAttribute('role', 'group');
+  const words = s.join ? T('{name} would like to join', {name: s.name || ''}) : T('Haskap suggests inviting {name}', {name: s.name || ''});
+  d.setAttribute('aria-label', words); d.append(el('span', 'np-ask-words', words));
   if (s.why) d.append(el('span', 'dim', s.why));
-  const here = (v.guests || []).some(g => g.id === s.guest)
-    || (v.suggestions || []).some(x => x.guest === s.guest && x.taken);
-  if (here) return d;
-  const go = el('button', 'small', T('Invite')); go.type = 'button'; go.dataset.part = 'np-suggest-invite';
-  go.onclick = async () => {
-    go.disabled = true;
-    const r = await post('/api/agents/c/' + cid + '/invite', {guest: s.guest, suggested: true})
+  const row = (v.suggestions || []).find(x => s.id ? x.id === s.id : x.guest === s.guest && x.taken) || {};
+  if (s.join && (row.taken || row.passed)) { d.append(el('span', 'dim', row.taken ? T('You said yes.') : T('You said not now.'))); return d; }
+  if (row.taken || (v.guests || []).some(g => g.id === s.guest)) return d;
+  const send = yes => async () => {
+    for (const b of d.querySelectorAll('button')) b.disabled = true;
+    const r = await post('/api/agents/c/' + cid + '/invite', {guest: s.guest, suggested: true, ...(yes ? {} : {yes: false})})
       .catch(() => ({error: T('Could not reach Haskap.')}));
-    if (r && r.error) { go.disabled = false; d.append(el('span', 'np-problem-line', r.error)); return; }
+    if (r && r.error) { for (const b of d.querySelectorAll('button')) b.disabled = false; d.append(el('span', 'np-problem-line', r.error)); return; }
     refresh();
   };
+  const go = el('button', s.join ? 'small primary' : 'small', s.join ? T('Let it in') : T('Invite')); go.type = 'button'; go.dataset.part = s.join ? 'np-join-yes' : 'np-suggest-invite'; go.onclick = send(true);
   d.append(go);
+  if (s.join) { const no = el('button', 'small ghost', T('Not now')); no.type = 'button'; no.dataset.part = 'np-join-no'; no.onclick = send(false); d.append(no); }
   return d;
 }
 
@@ -498,8 +516,8 @@ function npAsk(cid, m, refresh){
   const a = m.asks || {}, d = el('div', 'np-ask'); d.dataset.part = 'np-ask'; d.dataset.ask = a.id || '';
   d.setAttribute('role', 'group');
   const haskap = a.kind === 'haskap', talk = a.kind === 'discuss';
-  // (A discussion of agents of Works with others still going after many replies: whether they
-  // go on, groupchat._turns. A check-in, not a limit.)
+  // (A discussion of the agents, in Full auto, still going after many replies: whether they go on,
+  // groupchat._turns. A check-in, not a limit.)
   const words = haskap ? T('Haskap can reply to {names} and revise the plan', {names: (a.names || []).join(', ')})
     : talk ? T('The agents are still discussing')
     : T('{name} has something to add', {name: a.name || ''});
@@ -518,7 +536,8 @@ function npAsk(cid, m, refresh){
   return d;
 }
 
-function npMessage(m){
+// Returns: message m of view v, drawn.
+function npMessage(m, v){
   // A system line: who joined or left, whom Haskap invited, a rejected survey.
   // Something a member showed on a voice call's stage (harness.voice.call): a card.
   if (m.who === 'system' && m.shared) { const d = el('div', 'np-msg'); d.dataset.who = 'shared'; d.dataset.part = 'np-shared';
@@ -554,10 +573,11 @@ function npMessage(m){
     }
     return n;
   }
-  // Past four agents in a chat: one quiet line that more of them make replies slower and dearer.
-  if (m.who === 'system' && m.crowd) {
-    const n = el('div', 'np-quiet'); n.setAttribute('role', 'status'); n.dataset.part = 'np-crowd';
-    n.append(el('span', null, T('{n} agents are in this chat. With this many, replies can take longer and cost more: each turn reads what they all said.', {n: m.crowd})));
+  // Haskap opened or closed the chat to other agents, or changed its places (Full auto): said each time.
+  if (m.who === 'system' && m.join_change) {
+    const c = m.join_change, n = el('div', 'np-quiet'); n.setAttribute('role', 'status'); n.dataset.part = 'np-join-change';
+    n.append(el('span', null, c.said === 'opened' ? T('Haskap opened this chat to other agents') : c.said === 'closed' ? T('Haskap closed this chat to other agents')
+      : T('Haskap set this chat’s places for agents to {n}', {n: c.places})));
     return n;
   }
   // The chat's lines, each kind with one look: a chapter of the conversation (a voice call starting
@@ -604,7 +624,7 @@ function npMessage(m){
   } else d.append(el('div', 'np-who', who + doing + (m.spoken ? ' · ' + T('spoken') + (m.voice ? ' · ' + m.voice : '') : '')), md(said));
   // Its @mentions stand out: an agent's @you (it asks for you) most of all, said by its name.
   const body = d.querySelector(':scope > .md');
-  if (body && npAtMentions(body) && (m.who === 'guest' || m.who === 'card')) {
+  if (body && npAtMentions(body, (((v || {}).here || {}).agents || []).map(a => a.name)) && (m.who === 'guest' || m.who === 'card')) {
     d.dataset.asksYou = '';
     const head = d.querySelector(':scope > .np-who');
     if (head) { const a = el('span', 'np-asks-you', ' · ' + T('asks you')); a.dataset.part = 'np-asks-you'; head.append(a); }
@@ -618,14 +638,19 @@ function npMessage(m){
 }
 
 // Marks the @mentions in rendered words node (md's output; code and links left as written): @you
-// in the accent colour (np-at-you), another @name bold (np-at). Returns: whether it holds @you.
-function npAtMentions(node){
+// in the accent colour (np-at-you), another @ name bold (np-at): one word of letters and digits of any
+// language, dashes and underscores (harness.haskap_agents.handles), or the full name of one of names, the
+// agents here ("@Security Reviewer"). Returns: whether it holds @you.
+function npAtMentions(node, names){
   let you = false;
+  const long = (names || []).filter(n => /\s/.test(n)).sort((a, b) => b.length - a.length)
+    .map(n => n.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + '(?![\\p{L}\\p{N}\\p{M}_-])');
+  const re = new RegExp('(^|[^\\p{L}\\p{N}\\p{M}_@])(@(?:' + [...long, '[\\p{L}\\p{N}\\p{M}_-]*[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}_-]*'].join('|') + '))', 'giu');
   const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, {acceptNode: t =>
     t.parentElement && t.parentElement.closest('code, pre, a, .np-at, .np-at-you') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
-  const texts = []; for (let t = walk.nextNode(); t; t = walk.nextNode()) if (/(^|[^\w@])@[A-Za-z]/.test(t.data)) texts.push(t);
+  const texts = []; for (let t = walk.nextNode(); t; t = walk.nextNode()) { re.lastIndex = 0; if (re.test(t.data)) texts.push(t); }
   for (const t of texts) {
-    const frag = document.createDocumentFragment(), re = /(^|[^\w@])(@[A-Za-z][\w-]*)/g;
+    const frag = document.createDocumentFragment(); re.lastIndex = 0;
     let at = 0, mm;
     while ((mm = re.exec(t.data))) {
       const start = mm.index + mm[1].length;
@@ -1080,7 +1105,7 @@ function npTimeline(cid, t, o){
 // A bubble of its own for a turn whose message is not in the chat (yet): the turn running now, or
 // one that ended without a message it could sit in. Returns the element.
 // Gives element node agent ``id``'s color (v.here.colors: harness.haskap_agents.colors), for its
-// mark, its message's edge and its chip. Haskap keeps its own look.
+// mark and its message's edge. Haskap keeps its own look.
 // Its picture too (v.here.avatars: its version), drawn in its mark in place of its letter.
 function npTint(node, id, v){
   const here = (v || {}).here || {}, key = (here.colors || {})[id];
@@ -1507,13 +1532,13 @@ function npHereMark(a, v){
   npTint(m, a.id, v); return m;
 }
 
-// Brings the button up to conversation cid's view v ('' or no agent in it: the button goes). Pressed, it
-// lists Haskap and each agent with its model, and Remove (POST /api/agents/c/<id>/dismiss: it leaves,
-// said as a quiet line "Critic left · you removed it").
+// Brings the button up to conversation cid's view v ('' or a view not read yet: the button goes). In every
+// conversation; quiet, with Haskap's mark alone, while no other agent is there. Pressed, it lists who is
+// here, who may join and Spread models (npHereList).
 function npHere(cid, v){
-  const h = (v || {}).here || {}, agents = (cid && h.agents) || [], title = document.getElementById('title');
+  const h = (v || {}).here, agents = (h && h.agents) || [], title = document.getElementById('title');
   let w = npHereBar;
-  if (!agents.length || !title) { if (w) { if (w.pop) w.pop.close(); w.b.remove(); w.cid = w.sig = ''; } return; }
+  if (!cid || !h || !title) { if (w) { if (w.pop) w.pop.close(); w.b.remove(); w.cid = w.sig = ''; } return; }
   if (!w) {
     const b = el('button', 'ghost small np-here'); b.type = 'button'; b.dataset.part = 'np-here'; b.setAttribute('aria-expanded', 'false'); b.title = T('In this chat');
     const marks = el('span', 'np-here-marks'), words = el('span', 'np-here-words'); b.append(marks, words);
@@ -1525,15 +1550,16 @@ function npHere(cid, v){
   }
   if (w.cid !== cid && w.pop) { w.pop.close(); w.pop = null; }
   npHerePlace(true);
-  const sig = JSON.stringify([cid, h.haskap, agents, h.colors, h.avatars]);
+  const sig = JSON.stringify([cid, h]);
   w.cid = cid; w.v = v;
   if (w.sig === sig) return;
   w.sig = sig;
-  const left = agents.length - NP_HERE_MARKS;
-  w.marks.replaceChildren(...(left > 0 ? agents.slice(0, NP_HERE_MARKS - 1) : agents).map(a => npHereMark(a, v)));
+  const left = agents.length - NP_HERE_MARKS, shown = agents.length ? agents : [{id: 'haskap', name: 'Haskap'}];
+  w.b.toggleAttribute('data-alone', !agents.length);
+  w.marks.replaceChildren(...(left > 0 ? shown.slice(0, NP_HERE_MARKS - 1) : shown).map(a => npHereMark(a, v)));
   if (left > 0) { const m = el('span', 'np-here-mark', '+' + (left + 1)); m.dataset.more = ''; m.setAttribute('aria-hidden', 'true'); w.marks.append(m); }
-  w.words.textContent = plural(agents.length, T('{n} agent', {n: agents.length}), T('{n} agents', {n: agents.length}));
-  w.b.setAttribute('aria-label', T('In this chat') + ': ' + w.words.textContent);
+  w.words.textContent = agents.length ? plural(agents.length, T('{n} agent', {n: agents.length}), T('{n} agents', {n: agents.length})) : T('In this chat');
+  w.b.setAttribute('aria-label', T('In this chat') + ': ' + (agents.length ? w.words.textContent : 'Haskap'));
   if (w.pop && w.pop.body.isConnected) npHereList(w);
 }
 
@@ -1549,7 +1575,10 @@ function npHerePlace(show){
   if (end) bar.prepend(w.b); else document.getElementById('menu').after(w.b);
 }
 
-// Fills the open list of w (npHereBar) with who is in its conversation.
+// Fills the open panel of w (npHereBar): Haskap and each agent with its model, and Remove (POST
+// /api/agents/c/<id>/dismiss: it leaves, said as a quiet line "Critic left · you removed it"); under a
+// line, Open to join with how many places are taken and − and + to change them, and Spread models
+// (npHereJoin). What had the focus keeps it when the panel is filled again.
 function npHereList(w){
   const h = w.v.here || {}, ul = el('ul', 'np-here-list'); ul.dataset.part = 'np-here-list';
   for (const a of [{id: 'haskap', name: 'Haskap', model: (h.haskap || {}).model}, ...h.agents]) {
@@ -1569,10 +1598,64 @@ function npHereList(w){
     }
     ul.append(li);
   }
-  const had = w.pop.body.contains(document.activeElement);
-  w.pop.body.replaceChildren(ul);
+  const at = w.pop.body.contains(document.activeElement) ? document.activeElement : null;
+  const li = at && at.closest('li');
+  // (A control being saved is disabled, which takes its focus: npHereJoin says which it was.)
+  const was = at ? [at.dataset.part || '', li ? li.dataset.agent : ''] : w.keep && document.activeElement === document.body ? [w.keep, ''] : null;
+  w.keep = '';
+  w.pop.body.replaceChildren(ul, ...npHereJoin(w));
+  if (!was) return;
   // (The one removed had the focus: the next one to remove takes it.)
-  if (had) { const f = ul.querySelector('button') || w.b; f.focus({preventScroll: true}); }
+  const same = [...w.pop.body.querySelectorAll('button')].find(b => b.dataset.part === was[0] && !b.disabled
+    && ((b.closest('li') || {dataset: {}}).dataset.agent || '') === was[1]);
+  const f = same || (was[0] === 'np-here-remove' ? ul.querySelector('button') : [...w.pop.body.querySelectorAll('.np-here-set button:not(:disabled)')][0]) || w.b;
+  f.focus({preventScroll: true});
+}
+
+// The panel's two settings of the chat of w (npHereBar), saved at once and drawn from the answer: whether
+// agents whose area the talk reaches may join by themselves, with the places taken and their number
+// (harness.haskap_agents.places; POST /api/agents/c/<id>/places), and Spread models, whether its
+// agents run on model families as different as can be (POST /c/<id>/chat-spread: they pick their models
+// again, shown in the list above). None in a teammate's chat, whose side decides; no Open to join
+// while an agent or a workflow is made. Returns: the elements.
+function npHereJoin(w){
+  const h = w.v.here || {}, j = h.join, box = el('div', 'np-here-set'); box.dataset.part = 'np-here-set';
+  if (!j && h.spread == null) return [];
+  const said = el('p', 'np-problem-line'); said.setAttribute('role', 'alert'); said.dataset.part = 'np-here-said';
+  // Sends body to the chat's route for the control named part, and draws the panel from the view it answers.
+  const send = async (part, route, body) => {
+    w.keep = part;
+    const cid = w.cid, r = await post('/api/agents/c/' + cid + '/' + route, body).catch(e => reachError(e));
+    if (!r || r.error || !r.here) { said.textContent = T('Not changed: {error}', {error: (r && r.error) || T('try again.')}); return false; }
+    if (w.cid === cid) { agentViews.set(cid, r); npHere(cid, r); }
+    if (npRefresh) npRefresh();
+    return true;
+  };
+  const row = (part, name, about, ...controls) => {
+    const d = el('div', 'np-here-row'), words = el('span', 'np-here-about'); d.dataset.part = part;
+    name.className = 'np-here-name'; about.id = part + '-about'; words.append(name, about); d.append(words, ...controls); box.append(d);
+    controls[controls.length - 1].setAttribute('aria-describedby', about.id);
+  };
+  if (j) {
+    const n = h.agents.length, name = el('b', null, T('Open to join'));
+    const about = el('span', 'dim', j.open ? T('{n} of {places} places', {n, places: j.places}) : T('Only you bring agents in'));
+    const sw = setSwitch(j.open, T('Open to join'), on => send('np-here-open', 'places', {open: on})); sw.dataset.part = 'np-here-open';
+    const step = el('span', 'np-here-step'); step.setAttribute('role', 'group'); step.setAttribute('aria-label', T('Places for agents'));
+    for (const [by, sign, label, part] of [[-1, '−', T('One place fewer'), 'np-here-fewer'], [1, '+', T('One place more'), 'np-here-more']]) {
+      const b = el('button', 'ghost small', sign); b.type = 'button'; b.dataset.part = part; b.setAttribute('aria-label', label); b.title = label;
+      const to = j.places + by; b.disabled = to < j.fewest || to > j.ceiling;
+      b.onclick = async () => { for (const x of step.children) x.disabled = true; if (!await send(part, 'places', {places: to})) npHereList(w); };
+      step.append(b);
+    }
+    row('np-here-join', name, about, ...(j.open ? [step, sw] : [sw]));
+  }
+  if (h.spread != null) {
+    const name = el('b'); name.append(awSpreadMark('np-here-knot'), T('Spread models'));
+    const sw = setSwitch(h.spread, T('Spread models'), on => send('np-here-spread', 'chat-spread', {on})); sw.dataset.part = 'np-here-spread';
+    row('np-here-models', name, el('span', 'dim', T('Agents on different model families')), sw);
+  }
+  box.append(said);
+  return [box];
 }
 
 // While an agent of the group chat speaks, the chat box sends again as soon as something is typed:
@@ -1623,9 +1706,9 @@ async function renderAgentConversation(cid){
     else if ((v.answers || []).some(a => a.status === 'researching')) follow(NP_POLL_MS * 5);
     // A crew: teammates speak, and Haskap answers them: read again every few seconds.
     else if (typeof crewPolls === 'function' && crewPolls(v)) follow(NP_CREW_POLL_MS);
-    // Agents in the chat: read again now and then, for an agent joining in on a step that
-    // finished.
-    else if (((v.here || {}).agents || []).length) follow(NP_AGENTS_POLL_MS);
+    // Agents in the chat, or others that may join it while its run goes on: read again now and then, for
+    // one joining in on a step that finished.
+    else if (((v.here || {}).agents || []).length || (((v.here || {}).join || {}).open && (v.runs || []).length)) follow(NP_AGENTS_POLL_MS);
     // An answer drawn here has been seen: no card says it a moment later (page/notifications.js).
     if (!v.speaking && typeof notifSeen === 'function') notifSeen(cid);
   };
@@ -1710,14 +1793,14 @@ async function renderAgentConversation(cid){
         const c = (v.cards || []).find(x => x.id === (m.card || {}).id) || m.card || {};
         const replied = i > 0 && all[i - 1].who === 'guest' && all[i - 1].guest === m.guest;
         if (replied && !c.failed) return;
-        const d = npMessage(m); d.dataset.part = c.failed ? 'np-guest-failed' : 'np-guest-said';
+        const d = npMessage(m, v); d.dataset.part = c.failed ? 'np-guest-failed' : 'np-guest-said';
         withTimeline(d, m); npTint(d, m.guest, v);
         if (c.failed && !c.retried && !v.speaking) d.append(npGuestRetry(cid, c, refresh));
         d.dataset.at = String(m.at || 0); msgs.append(d); return;
       }
       const d = m.who === 'sources' ? npSources(m, v) : m.asks ? npAsk(cid, m, refresh)
         : m.who === 'system' && m.suggest ? npSuggest(cid, m, v, refresh)
-        : m.who === 'system' && m.new_chat ? npNewChat(cid, m, v, refresh) : npMessage(m);
+        : m.who === 'system' && m.new_chat ? npNewChat(cid, m, v, refresh) : npMessage(m, v);
       withTimeline(d, m); if (m.who === 'guest' || m.who === 'sources') npTint(d, m.guest, v);
       // What Haskap showed of its run (a deliverable in its viewer) and proposed (a change to the
       // running plan, as a card), beneath its reply (page/conversation_run.js).
@@ -1819,8 +1902,9 @@ Object.assign(NP_TL_WORDS, {
   list_saved_workflows: [T('Listing your workflows {what}'), T('Listed your workflows {what}'), T('Could not list your workflows {what}'), T('Listing your workflows'), T('Listed your workflows'), T('Could not list your workflows'), T('list your workflows {what}'), T('list your workflows')],
   read_saved_workflow: [T('Reading your workflow {what}'), T('Read your workflow {what}'), T('Could not read your workflow {what}'), T('Reading your workflow'), T('Read your workflow'), T('Could not read your workflow'), T('read your workflow {what}'), T('read your workflow')],
   set_before_merge: [T('Setting what runs before merging: {what}'), T('Set what runs before merging: {what}'), T('Could not set what runs before merging: {what}'), T('Setting what runs before merging'), T('Set what runs before merging'), T('Could not set what runs before merging'), T('set what runs before merging: {what}'), T('set what runs before merging')],
+  set_places: [T('Setting who may join this chat'), T('Set who may join this chat'), T('Could not set who may join this chat'), T('Setting who may join this chat'), T('Set who may join this chat'), T('Could not set who may join this chat'), T('set who may join this chat'), T('set who may join this chat')],
   suggest_new_chat: [T('Suggesting a new chat: {what}'), T('Suggested a new chat: {what}'), T('Could not suggest a new chat: {what}'), T('Suggesting a new chat'), T('Suggested a new chat'), T('Could not suggest a new chat'), T('suggest a new chat: {what}'), T('suggest a new chat')]});
-Object.assign(NP_TL_OWN, {propose_reusable_workflow: T('proposed a workflow'), save_proposed_workflow: T('saved the workflow'), set_before_merge: T('set what runs before merging{#past}'), suggest_new_chat: T('suggested a new chat')});
+Object.assign(NP_TL_OWN, {propose_reusable_workflow: T('proposed a workflow'), save_proposed_workflow: T('saved the workflow'), set_before_merge: T('set what runs before merging{#past}'), set_places: T('set who may join this chat{#past}'), suggest_new_chat: T('suggested a new chat')});
 NP_TL_LOOK.add('list_saved_workflows'); NP_TL_LOOK.add('read_saved_workflow');
 
 // The graph drawn in each conversation's workflow piece (its key), unmounted when it is drawn

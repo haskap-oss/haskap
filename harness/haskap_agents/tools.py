@@ -554,10 +554,10 @@ def machine_tools() -> list[Spec]:
     return [
         Spec("list_machines", (
             "List this PC and the machines the person added: what each has, "
-            "whether it is ready, and Haskap's share of it with what is free now."), _obj({}), machines_view.list_machines),
+            "whether it is ready, and what of Haskap's share is free."), _obj({}), machines_view.list_machines),
         Spec("check_fit", ("Check whether a step fits on a machine: its entry's needs and those "
                            "you inferred, against what the machine and Haskap's share of it have."
-                           " Says each reason it does not and what would work."), FIT_SCHEMA,
+                           " Says why not and what would work."), FIT_SCHEMA,
              machines_view.check_fit),
     ]
 
@@ -574,8 +574,7 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
         Spec("ask_questions", (
             "Ask the person what you need to know before you propose the plan, "
             "all together, as numbered choices; each question says what it sets."
-            " End your turn after asking: the answers come as their next "
-            "message."), SURVEY_SCHEMA, conv.ask),
+            " Then end your turn: the answers are their next message."), SURVEY_SCHEMA, conv.ask),
         Spec("propose_task", (
             "Propose the task and its plan; call again to revise it. Haskap "
             "builds the workflow that runs the steps in order."),
@@ -583,10 +582,10 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
         Spec("propose_workflow", (
             "Only when the plan's steps in order are not enough (a loop, a "
             "reviewing turn, a person's look part way): your own workflow for "
-            "the current plan, using only the entries it names."), WORKFLOW_SCHEMA, conv.propose_workflow),
+            "the current plan, using only its entries."), WORKFLOW_SCHEMA, conv.propose_workflow),
         Spec("invite_guest", (
-            "Invite a guest (such as the Critic) to check the plan: in Full auto it joins "
-            "after this turn, otherwise the person decides."), GUEST_SCHEMA, conv.invite_guest),
+            "Invite a guest (such as the Critic) to check the plan: in Full auto it joins after "
+            "this turn and you reply; otherwise the person decides."), GUEST_SCHEMA, conv.invite_guest),
     ]
 
 
@@ -603,11 +602,9 @@ LIBRARY_SCHEMA = _obj({
 #   read-only copy (harness.record.library_inputs).
 def library_tool(handler) -> Spec:
     return Spec("find_library", (
-        "Find a file in the person's Library (what earlier runs made, "
-        "uploads, downloads) when they ask to use one; then call again with "
-        "attach to give it to this conversation's next run, where each step "
-        "whose entry takes its kind gets a read-only copy. Say which you "
-        "picked."),
+        "Find a file in the person's Library when they ask to use one; call "
+        "again with attach to give it to the next run (each step whose entry "
+        "takes its kind gets a read-only copy). Say which you picked."),
                 LIBRARY_SCHEMA, handler)
 
 

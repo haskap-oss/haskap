@@ -425,7 +425,7 @@ def taking(a: dict) -> tuple[dict, dict | None, list[str]]:
         ref = str(ref or "").strip()
         if ref:
             plan[n - 1]["model"] = ref
-            for key in ("spread", "model_why", "stays", "spread_off"):
+            for key in ("spread", "model_why", "stays"):
                 plan[n - 1].pop(key, None)
     return {**a, "plan": plan}, {"rec": rec, "values": values}, []
 

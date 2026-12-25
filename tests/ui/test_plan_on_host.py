@@ -347,10 +347,9 @@ def test_the_answers_set_up_the_run_and_its_modifiers(ui, world):  # noqa: F811
         {"choice": 0}, {"choice": 0}, {"choice": 0}]})[0] == 202
     _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("task") and not v["speaking"])
     # Spread models is the plan card's own switch, off until the person turns it on (not a
-    # question; the composer has no Spread pill or route, and the agents' pills say nothing of it).
+    # question; the composer has no Spread switch or route, and the agents have none of their own).
     assert call(ui, "POST", "/api/composer/spread", {"conversation": cid, "on": True})[0] == 404
-    status, got = call(ui, "POST", "/api/agents/spread", {"on": True})
-    assert status == 200 and "haskap" not in got["spread"]["agents"], got
+    assert call(ui, "POST", "/api/agents/spread", {"on": True})[0] == 404
     form = call(ui, "GET", f"/api/agents/c/{cid}/plan")[1]
     assert form["chips"] == ["Project memory"] and form["modifiers"] == []
     assert form["spread"]["on"] is False and "Haiku" in form["spread"]["model"], form["spread"]

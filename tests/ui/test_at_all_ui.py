@@ -2,6 +2,7 @@
 # Purpose: @all on the real page (page/composer.js's @ list, page/new_planner.js,
 #   harness.haskap_agents.groupchat): in a chat with no other agent the @ list has no @all, and a
 #   message that says it is answered by Haskap with a line under it saying no other agent is here;
+#   each row has the agent's name and, on the right, what one types (@critic), and typing either finds it;
 #   once agents are in the chat @all is the list's first row, "Everyone in this chat", picked with
 #   the keyboard, and sent it is marked as other mentions are and every agent here answers once. At
 #   1280 and 390 wide, light and dark; in Arabic the row is mirrored and in Arabic, @all as it is.
@@ -36,8 +37,9 @@ LIST = """
 await until(() => document.querySelector('[data-part=composer-mentions][data-ui-menu=open] [role=option]'), 10000);
 await new Promise(r => setTimeout(r, 300));
 const rows = [...document.querySelectorAll('[data-part=composer-mentions] [role=option]')], a = rows[0];
-const at = s => a.querySelector(s).getBoundingClientRect(), n = at('.cmp-mention-name'), b = at('.cmp-mention-by');
-return {names: rows.map(o => o.querySelector('.cmp-mention-name').innerText), by: a.querySelector('.cmp-mention-by').innerText,
+const at = s => a.querySelector(s).getBoundingClientRect(), n = at('.cmp-mention-name'), b = at('.cmp-mention-at');
+return {names: rows.map(o => o.querySelector('.cmp-mention-name').innerText), ats: rows.map(o => o.querySelector('.cmp-mention-at').innerText),
+  text: document.querySelector('[data-part=composer-mentions]').innerText, by: a.querySelector('.cmp-mention-at').innerText,
   tip: a.title, chosen: rows.findIndex(o => o.getAttribute('aria-selected') === 'true'), first: n.left < b.left,
   clear: n.right <= b.left || b.right <= n.left, dir: document.documentElement.dir, side: document.documentElement.scrollWidth > innerWidth + 1}
 """
@@ -94,6 +96,15 @@ def test_all_from_the_message_box(chat, tmp_path, width, height):  # noqa: F811
         _type(page, "@")
         got = page.js(LIST)
         assert "@all" not in got["names"] and "Critic" in got["names"], got
+        # Beside each name what one types; who made it is not said.
+        assert dict(zip(got["names"], got["ats"]))["Assumption auditor"] == "@assumptions", got
+        assert got["ats"][got["names"].index("Critic")] == "@critic" and "haskap-oss" not in got["text"], got
+        # Any word of the name finds it, and so does its @ name; picked, its @ name goes in.
+        for typed in ("audit", "assumptions", "assumptionaud"):
+            _type(page, "@" + typed)
+            assert page.js(LIST)["names"] == ["Assumption auditor"], typed
+        page.press("Enter")
+        assert page.js("return document.getElementById('input').value") == "@assumptions "
         ctl.queue.append([("text", "It is only me here.")])
         _type(page, "@all is this plan safe?")
         _send(page)

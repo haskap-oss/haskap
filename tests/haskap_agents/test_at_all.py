@@ -16,8 +16,9 @@ import types
 
 import pytest
 
-from harness.haskap_agents import acting, floor, groupchat, planner, quoted
+from harness.haskap_agents import floor, groupchat, planner, quoted
 from harness.haskap_agents.conversation import AgentError
+from harness.runtime import approval_settings
 from tests.haskap_agents.test_group_floor import (  # noqa: F401 - acting_on and quiet are fixtures
     BOTH,
     REVIEWER,
@@ -141,7 +142,7 @@ def test_what_counts_as_all(text, is_all):
 
 # An agent that works with the others writes @all, and so does Haskap: no one is set off.
 def test_an_agents_and_haskaps_all_ask_no_one(tmp_path, monkeypatch):
-    acting.set_level("critic", "team")
+    approval_settings.save("full_auto")
     cid, op, made = _world(tmp_path, [[verdict(), ("text", "Hey @all, what do you say?")]])
     _bring(tmp_path, cid, "critic", "reviewer")
     monkeypatch.setattr(floor, "area", lambda *a, **k: [])

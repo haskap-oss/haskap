@@ -376,9 +376,9 @@ def report_spec(conv, who: str, name: str, connection):
                 "some minutes. Say so in one sentence; do not wait for it."), False
 
     return Spec("research_report", (
-        "Have a cited report made on a question, in a run of its own that "
-        "takes minutes: only when the person asks for depth or a report; for"
-        " a fact, use web_search."),
+        "Have a cited report made on a question, in a run of its own (minutes): "
+        "only when the person asks for depth or a report; for a fact, use "
+        "web_search."),
                 _obj({"question": {"type": "string"}}, ["question"]), start)
 
 

@@ -250,7 +250,7 @@ def test_new_agent_is_made_through_haskap_and_saved(journey, tmp_path, monkeypat
     assert chat["model"] == "No model chosen yet", chat
     assert chat["buttons"] == ["Save agent", "Change it", "View agent", "View details"], chat
     # View agent shows the proposed fields: no maker yet, its switch on but not changeable yet.
-    assert chat["agent"]["title"] == "Changelog writer" and chat["agent"]["rows"] == ["Runs", "Model"], chat
+    assert chat["agent"]["title"] == "Changelog writer" and chat["agent"]["rows"] == ["Runs"], chat
     assert "Read git history" in chat["agent"]["runs"] and chat["agent"]["sw"] is True, chat
     assert chat["agent"]["acts"] == ["View details"], chat
     assert chat["details"]["rows"] == ["Does", "Tools", "Skills", "Context", "Limits", "Can touch",

@@ -1,15 +1,18 @@
 # harness/haskap_agents/groupchat.py
 # Purpose: The group chat around a conversation with Haskap. An agent (a guest) comes in when the
-#   person @mentions it (or /invite Critic) or Haskap invites it (its invite_guest tool), said as a
-#   system line ("Critic joined the conversation", "Haskap invited Critic"), and stays until it
-#   leaves: × on its chip, "@critic you can go" or "everyone can go", each said as a quiet line
+#   person @mentions it (or /invite Critic), Haskap invites it (its invite_guest tool), or the
+#   talk reaches its area while the chat is open and has a free place (harness.haskap_agents.places:
+#   by itself, or after Let it in in Ask mode), said as a system line ("Critic joined the
+#   conversation", "Haskap invited Critic"), and stays until it leaves: Remove under In this chat,
+#   "@critic you can go" or "everyone can go", each said as a quiet line
 #   ("Critic left · you removed it"); @critic brings it back with what it knew. @all from the
 #   person asks every agent in the chat, as naming each would (asked). The agents work
 #   as a group under Haskap's floor control (harness.haskap_agents.floor): the person first, then
 #   the agents they named (together), then agents joining in because something landed in their
 #   area (at most once per event: a step finishing, a change to the plan, a message about it), at
-#   most two agent replies per message of the person's unless they ask for more, then those of
-#   "Works with others" talking it over (_turns); the person's message stops an agent reply still
+#   most two agent replies per message of the person's unless they ask for more, then, in Full
+#   auto, the agents talking it over (_turns; what each approval mode lets them do on their own:
+#   harness.haskap_agents.acting); the person's message stops an agent reply still
 #   being written ("Reviewer stopped to let you speak") and the agents answer the new message
 #   instead. Each agent's area is what it is (area_of), never a topic it claims; every agent's
 #   brief shows the others' areas, so a point is left to the agent whose area it is. Haskap replies to the agents' points before it
@@ -17,9 +20,9 @@
 #   and the person applies it. A
 #   guest is a host agent given a skill from the catalog (the Critic: the Premortem pack's
 #   premortem skill; the Red team and the Assumption auditor: the PM Claude Skills pack's
-#   red-team-review and assumption-audit), run on the first available model of its roster, or with its own Spread
-#   models pill on (its View agent on Agents & workflows), of a model family no other agent
-#   here uses (harness.haskap_agents.spread;
+#   red-team-review and assumption-audit), run on the first available model of its roster, or with the chat's Spread
+#   models switch on (In this chat), of a model family no other agent here uses
+#   (harness.haskap_agents.spread;
 #   with no roster, on a connection of another model family than the planner's where one is
 #   connected, Haskap's cross-family rule). Each turn is a new session that sees only the task,
 #   its plan and the alternatives, the facts Haskap verified about the project (never the
@@ -39,7 +42,7 @@
 # limit has reset; while a recorded limit stands, nothing is sent, before or on a retry.
 #
 # A person's own saved agent with "Available to @mention in chats" on joins the same way when it
-# is @mentioned (by its name or its handle, "@security-reviewer"): a guest of kind "agent" that
+# is @mentioned (by its name or its @ name, "@security-reviewer": harness.haskap_agents.handles): a guest of kind "agent" that
 # speaks with its own instructions and skills and answers what it was asked (see "the person's
 # saved agents" below); one with the switch off is refused, said plainly (unmentionable_in).
 #
@@ -55,7 +58,16 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.haskap_agents import acting, catalog_view, floor, hosting, spread, tools
+from harness.haskap_agents import (
+    acting,
+    catalog_view,
+    floor,
+    handles,
+    hosting,
+    places,
+    spread,
+    tools,
+)
 from harness.haskap_agents.conversation import (
     LIMIT_KINDS,
     TURN_SECONDS,
@@ -69,10 +81,6 @@ from harness.haskap_agents.conversation import load as _load_conv
 from harness.haskap_agents.planner import Planner
 from harness.haskap_agents.planner import say as _planner_say
 from harness.ui.words import N_
-
-# The guests a conversation has before one more brings a note, said once: more agents make each
-# turn slower and dearer (each reads what all said). There is no limit.
-CROWD = 4
 
 
 # A guest that can be invited: its id, name, what it does, and its skill: a catalog skill
@@ -140,10 +148,10 @@ def area_of(g: Guest) -> str:
 _CMD = re.compile(r"^/(invite|dismiss)\s+@?(\S.*)$", re.IGNORECASE)
 
 
-# Returns: The guest named ``name`` (its id or name, any case, an "@" allowed), or None.
+# Returns: The guest named ``name`` (its @ name, name or id, any case, an "@" allowed), or None.
 def find(name: str) -> Guest | None:
-    n = str(name or "").strip().lstrip("@").lower()
-    return next((g for g in GUESTS.values() if n in (g.id, g.name.lower())), None)
+    a = handles.named(name, handles.every())
+    return GUESTS.get(a.id) if a is not None else None
 
 
 # ----------------------------------------------------------------- the person's saved agents
@@ -162,49 +170,18 @@ def find(name: str) -> Guest | None:
 AGENT_KIND = "agent"
 
 
-# Returns: The @ handle of a saved agent named ``name``: its name in lower case with every run of
-#   other characters a dash ("Security Reviewer" -> "security-reviewer"), as the composer's @
-#   list types it. An agent named All is "@all-agent": @all asks everyone (page/myagents.js
-#   awHandle says the same).
-def agent_handle(name: str) -> str:
-    h = re.sub(r"[^a-z0-9]+", "-", str(name or "").lower()).strip("-")
-    return f"{h}-agent" if h == floor.EVERYONE else h
-
-
-# Returns: Those of ``names`` an agent answers to with an @ before them: each but one whose only
-#   word is @all's ("All", "All!"), which asks everyone.
-def _at_names(*names) -> set[str]:
-    return {str(n) for n in names
-            if n and re.sub(r"\W+", "", str(n)).lower() != floor.EVERYONE}
-
-
 # Returns: The guest a saved agent ``a`` (harness.catalog.custom.CustomAgent) is.
 def _agent_guest(a) -> Guest:
     return Guest(a.id, a.name, a.description or a.purpose or "", entry="", skill="",
                  kind=AGENT_KIND)
 
 
-# Returns: Whether ``n`` (lower case, no "@") names a built-in guest: its id or name, or its name
-#   as one word.
-def builtin_name(n: str) -> bool:
-    return any(n in (g.id, g.name.lower(), agent_handle(g.name)) for g in GUESTS.values())
-
-
-# Returns: The person's saved agent named ``name`` (its id, name or handle, any case, an "@"
-#   allowed), whether or not it may be @mentioned; None when there is none or a built-in guest has
-#   that name (the built-in one is meant).
+# Returns: The person's saved agent named ``name`` (its @ name, name or id, any case, an "@"
+#   allowed), whether or not it may be @mentioned; None when there is none or a built-in guest is
+#   called that.
 def _saved_named(name: str):
-    n = str(name or "").strip().lstrip("@").lower()
-    if not n or builtin_name(n):
-        return None
-    from harness.catalog import custom
-
-    try:
-        rows = custom.listing().get("agents") or {}
-    except Exception:  # noqa: BLE001 - an unreadable store: no saved agent is named
-        return None
-    return next((a for a in rows.values()
-                 if n in (a.id.lower(), a.name.lower(), agent_handle(a.name))), None)
+    a = handles.named(name, handles.every())
+    return _saved(a.id) if a is not None and a.own else None
 
 
 # Returns: The guest ``name`` names for an invitation: a built-in guest (find), else a saved
@@ -258,52 +235,22 @@ def _kind(row: dict) -> str:
 
 
 # Returns: Why ``text`` cannot be sent as it is ("" when it can): it @mentions (or /invites) a
-#   saved agent of the person's that may not be @mentioned (its switch is off), by its name or
-#   handle; a built-in guest's name is never one.
+#   saved agent of the person's that may not be @mentioned (its switch is off).
 def unmentionable_in(text: str) -> str:
     from harness.catalog import custom
 
     text = str(text or "")
     if "@" not in text and not text.strip().lower().startswith("/invite"):
         return ""
-    try:
-        rows = list((custom.listing().get("agents") or {}).values())
-        ok = {a.id for a in custom.mentionable()}
-    except Exception:  # noqa: BLE001 - an unreadable store: nothing to refuse
-        return ""
+    every = handles.every()
     m = _CMD.match(text.strip())
-    invited = m.group(2).strip().lower() if m and m.group(1).lower() == "invite" else ""
-    for a in rows:
-        if a.id in ok or builtin_name(agent_handle(a.name)) or builtin_name(a.name.lower()):
-            continue
-        names = {a.name, agent_handle(a.name), a.id}
-        if invited in {n.lower() for n in names} or any(re.search(
-                r"(?<![\w@])@" + re.escape(n) + r"(?![\w-])", text, re.IGNORECASE)
-                for n in _at_names(*names)):
-            return _not_mentionable(a.name)
-    return ""
-
-
-# Returns: The ids of the person's saved agents ``text`` @mentions that may be @mentioned and are
-#   not in ``doc``'s chat yet, in the order mentioned (by name, "@Security Reviewer", or handle,
-#   "@security-reviewer").
-def _uninvited_saved(doc: dict, text: str) -> list[str]:
-    from harness.catalog import custom
-
-    here = {x["id"] for x in doc.get("guests") or []}
-    try:
-        rows = custom.mentionable()
-    except Exception:  # noqa: BLE001 - an unreadable store: none
-        return []
-    found = []
-    for a in rows:
-        if a.id in here or builtin_name(agent_handle(a.name)) or builtin_name(a.name.lower()):
-            continue
-        hits = [m.start() for n in _at_names(a.name, agent_handle(a.name)) for m in re.finditer(
-            r"(?<![\w@])@" + re.escape(n) + r"(?![\w-])", text, re.IGNORECASE)]
-        if hits:
-            found.append((min(hits), a.id))
-    return [aid for _, aid in sorted(found)]
+    said = [handles.named(m.group(2), every)] if m and m.group(1).lower() == "invite" else []
+    said += [a for _, _, a in handles.spans(handles.plain(text), every)]
+    said = [a for a in said if a is not None and a.own]
+    if not said:
+        return ""
+    ok = {a.id for a in custom.mentionable()}
+    return next((_not_mentionable(a.name) for a in said if a.id not in ok), "")
 
 
 # The frame a saved agent's session is given before its own instructions (skills/agent_guest.md).
@@ -444,16 +391,15 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
         guests = conv.doc.setdefault("guests", [])
         if any(x["id"] == g.id for x in guests):
             raise AgentError(f"the {g.name} is already here")
-        # Its roster, with Spread models as set on Agents & workflows (harness.haskap_agents.spread).
+        # Its roster, spread or not as this chat's switch says (harness.haskap_agents.spread).
         pick = spread.choose_guest(conv.doc, g.id, available, connection)
         now = _now()
-        # (A saved agent's row also keeps its kind and the @ handle it answers to.)
-        mine = {"kind": AGENT_KIND, "handle": agent_handle(g.name)} if g.kind == AGENT_KIND else {}
+        # (Its row keeps the @ name it has now, for a teammate's Haskap, which does not know it;
+        # here handles.of_row reads the one it has at the time.)
+        mine = {"handle": handles.of(g.id), **({"kind": AGENT_KIND} if g.kind == AGENT_KIND
+                                                else {})}
         guests.append({"id": g.id, "name": g.name, "invited_at": now, **mine,
                        **pick})
-        crowd = len(guests) if len(guests) > CROWD and not conv.doc.get("crowd_noted") else 0
-        if crowd:
-            conv.doc["crowd_noted"] = True
     back = floor.was_here(conv, g.id)
     # One quiet line, as a conversation says who comes and goes, with the model it is on
     # ("model") and why that one ("why", the page's tip on it); its row keeps the same.
@@ -462,9 +408,6 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
              model=spread.name_of(pick["connection"]) if pick.get("connection") else "",
              connection=pick["connection"], cross_family=bool(pick["cross_family"]),
              note=str(pick.get("note") or ""), why=str(pick.get("why") or ""))
-    if crowd:
-        conv.add("system", f"{crowd} agents are in this chat. With this many, replies can take "
-                 "longer and cost more: each turn reads what they all said.", crowd=crowd)
     # The key the agents' web searches bill, said once in a conversation.
     from harness.haskap_agents import paid_search
 
@@ -481,7 +424,7 @@ LEFT = {"removed": "you removed it", "told": "you said it can go",
         "everyone": "you let everyone go", "call": "the call ended"}
 
 
-# Dismisses guest ``name`` from ``cid`` (``why`` one of LEFT: × on its chip or the corner
+# Dismisses guest ``name`` from ``cid`` (``why`` one of LEFT: Remove under In this chat or the corner
 #   notification's Remove, "@critic you can go", "everyone can go", the end of the call it joined
 #   for); its earlier cards stay, and what it knew is kept for when it comes back. Said as a
 #   quiet line. Taken while no turn writes the conversation (a speaking agent ends first: dismiss_now).
@@ -515,7 +458,7 @@ def _leave(conv, name: str, why: str) -> None:
              left=why if why in LEFT else "removed")
 
 
-# Removes guest ``name`` from ``cid`` now, as × on its chip (or the corner notification's
+# Removes guest ``name`` from ``cid`` now, as Remove under In this chat (or the corner notification's
 #   Remove) does: an agent speaking or waiting for the floor is stopped first, then it leaves.
 #   (Not named remove: the UI's read-only test takes a call named remove for a file deletion.)
 # Returns: The view.  Errors: as dismiss.
@@ -549,51 +492,30 @@ def dismiss_now(cid: str, name: str, *, why: str = "removed", root: Path | None 
     return dismiss(cid, name, why=why, root=root)
 
 
-# Returns: The row of ``guests`` that ``name`` names (its id, name, or a saved agent's handle, any
-#   case, an "@" allowed), or None.
+# Returns: The row of ``guests`` that ``name`` names (as it is @mentioned: handles.forms, any case,
+#   an "@" allowed), or None.
 def _here_row(guests: list, name: str) -> dict | None:
-    n = str(name or "").strip().lstrip("@").lower()
-    g = find(n)
-    for x in guests:
-        names = {str(x.get("id") or "").lower(), str(x.get("name") or "").lower(),
-                 str(x.get("handle") or "").lower()} - {""}
-        if (g is not None and x.get("id") == g.id) or n in names:
-            return x
-    return None
+    here = {str(x.get("id") or "") for x in guests}
+    a = handles.named(name, [a for a in handles.people({"guests": guests}) if a.id in here])
+    return next((x for x in guests if a is not None and x.get("id") == a.id), None)
 
 
-# Returns: The invited guests ``text`` @mentions by name, in the order mentioned (a saved agent
-#   also by its handle). @all names no one here: it is the person's to say (asked), so an agent
+# Returns: The invited guests ``text`` @mentions, in the order mentioned (by @ name, full name or
+#   id: handles.spans). @all names no one here: it is the person's to say (asked), so an agent
 #   or Haskap writing it sets no one off.
 def mentioned(doc: dict, text: str) -> list[dict]:
-    found = []
-    for x in doc.get("guests") or []:
-        names = _at_names(x["name"], x["id"], x.get("handle"))
-        # Not followed by a word character or a dash: "@reviewer-2" names the guest
-        # "reviewer-2", not "reviewer" (the same edge _uninvited_saved uses).
-        hits = [(m.start(), m.end()) for n in names for m in re.finditer(
-            r"(?<![\w@])@" + re.escape(n) + r"(?![\w-])", text, re.IGNORECASE)]
-        if hits:
-            found.append((min(hits), x))
-    # A longer name at the same place wins ("@Reviewer 2" is "Reviewer 2", not "Reviewer").
-    found = [(h, x) for h, x in found
-             if not any(h2[0] == h[0] and h2[1] > h[1] and x2 is not x for h2, x2 in found)]
-    return [x for _, x in sorted(found, key=lambda t: t[0])]
+    rows = {str(x.get("id")): x for x in doc.get("guests") or []}
+    return [rows[a] for a in handles.called(doc, text) if a in rows] if rows else []
 
 
 # Returns: Whether the person's ``text`` says @all to the agents of ``doc``'s chat. A longer name
 #   at the same place wins, as in ``mentioned``: "@All Reviewer" is the agent of that name.
 def to_everyone(doc: dict, text: str) -> bool:
-    words, spots = floor.everyone_at(text)
+    words, spots = floor.everyone_at(handles.plain(text))
     if not spots:
         return False
-    names = [str(x.get("name") or "") for x in doc.get("guests") or []]
-    with contextlib.suppress(Exception):    # an unreadable store: no saved agent is named
-        from harness.catalog import custom
-
-        names += [a.name for a in custom.mentionable()]
-    return any(not any(re.match(r"@" + re.escape(n) + r"(?![\w-])", words[at:], re.IGNORECASE)
-                       for n in _at_names(*names)) for at in spots)
+    named = {start for start, _, _ in handles.spans(words, handles.people(doc))}
+    return any(at not in named for at in spots)
 
 
 # Returns: The invited guests the person's ``text`` asks: those it @mentions by name, in the order
@@ -612,16 +534,20 @@ def nobody_else(doc: dict, text: str) -> bool:
     return not doc.get("guests") and to_everyone(doc, text) and not _uninvited(doc, text)
 
 
-# Returns: The names ``text`` @mentions that are guests but not invited: the built-in guests' names,
-#   then the ids of the person's saved agents that may be @mentioned (_uninvited_saved).
+# Returns: The ids of the agents ``text`` @mentions that are not in ``doc``'s chat yet and may come:
+#   built-in guests, and the person's saved agents that may be @mentioned, in the order mentioned.
 def _uninvited(doc: dict, text: str) -> list[str]:
+    from harness.catalog import custom
+
     here = {x["id"] for x in doc.get("guests") or []}
-    out = []
-    for m in re.finditer(r"(?<![\w@])@([A-Za-z][\w-]*)", text):
-        g = find(m.group(1))
-        if g is not None and g.id not in here:
-            out.append(g.name)
-    return out + [a for a in _uninvited_saved(doc, text) if a not in out]
+    out = [a for a in handles.called(doc, text) if a not in here]
+    if any(a not in GUESTS for a in out):
+        try:
+            may = {a.id for a in custom.mentionable()}
+        except Exception:  # noqa: BLE001 - an unreadable store: none of them
+            may = set()
+        out = [a for a in out if a in GUESTS or a in may]
+    return out
 
 
 # ----------------------------------------------------------------- a guest speaks
@@ -669,7 +595,7 @@ def brief(doc: dict, text: str, gid: str = "", label: str = "", conv=None) -> st
 
 # Runs guest ``row`` (an invited guest) once on ``text`` in a new session, and records its
 #   reply (for the person) and its card (for the person and the planner).
-# Inputs: ``cancelled()`` says its reply is to stop (the person spoke over it, × on its chip,
+# Inputs: ``cancelled()`` says its reply is to stop (the person spoke over it, Remove,
 #   Stop): it then ends at once and records nothing; ``joined`` it joins in (something landed in
 #   its area), not asked by name; ``label`` what its brief calls ``text``.
 # Returns: The card, with what it said (``said``, not kept); for a stopped reply
@@ -788,12 +714,12 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
                                                                       conv=conv)
             if draft is not None:
                 draft.reset()      # (a backup model writes its reply from the start)
-            # (Its effort, as set in its View agent: harness.haskap_agents.effort.)
+            # (Its effort mirrors Haskap's in this conversation: harness.haskap_agents.effort.)
             from harness.haskap_agents import effort
 
             r = {"status": "interrupted"} if stop() else session.turn(
                 text=told, images=[], output_schema=None, cancelled=stop, on_text=draft,
-                effort=effort.for_turn(g.id, connection),
+                effort=effort.for_turn(g.id, connection, conv.doc.get("effort")),
                 **{"timeout": TURN_SECONDS, **bound})
         except Exception as exc:  # noqa: BLE001 - a guest's failure is said, never hidden
             r = {"status": "failed", "failure": {"detail": f"{type(exc).__name__}: {exc}"}}
@@ -963,7 +889,7 @@ CARRIED_LABEL = ("The person spoke while you were answering, so you stopped. Ans
 EVENT_LABEL = ("Something happened in your area. You may join in once: add only what is new for "
                "your area, in a few sentences. If you have nothing worth adding, answer only "
                f"{PASS}: nothing is shown.")
-# What an agent of "Works with others" is told when the others said something since it last
+# What an agent is told, in Full auto, when the others said something since it last
 #   spoke (the discussion, _open_floor): it speaks only when it adds something, as in a real
 #   group, and may stay quiet.
 DISCUSS_LABEL = ("The agents here are talking it over. Below is what was said in this round. "
@@ -1039,7 +965,7 @@ PARALLEL = 4
 # The agents of ``cid`` take the floor in waves and speak (Haskap's floor control): every agent
 #   queued now writes at once, each from the chat as it stands, and each reply lands as soon as
 #   it is done; what they said may bring others in (their area, or an @ of theirs), who write
-#   together in the next wave, having read the first. Then the agents of "Works with others"
+#   together in the next wave, having read the first. Then, in Full auto, the agents
 #   talk it over (_open_floor): each that has not read the latest replies gets a turn with what
 #   was said in the round, and speaks only when it adds something, else stays quiet (PASS); the
 #   round goes on while anyone speaks and ends when no one has anything to add, as a real group
@@ -1051,7 +977,7 @@ PARALLEL = 4
 #   person's message this round answers: once they send another, the round gives way (the agents
 #   writing stop, the rest wait to answer the new message); ``more`` the person asked for more
 #   than ``cap`` agent replies; ``since`` when the round began (its discussion is what was said
-#   from then; default now). An agent of "Works with others" may ask another by name, who answers
+#   from then; default now). In Full auto an agent may ask another by name, who answers
 #   it (again, if it spoke already).
 # Returns: The cards of the agents that spoke, in the order they finished (one that stayed quiet
 #   is not among them).
@@ -1111,7 +1037,7 @@ def _turns(cid: str, plan: list[tuple[str, str]], text: str, opener, *,
                     by_agent = key.startswith("agent:")
                     if key and not key.endswith(":again") and not by_agent \
                             and aid not in allowed and not acting.on(aid):
-                        # Its level is Asks first: it asks the person instead of joining in.
+                        # In Ask mode it asks the person instead of joining in.
                         label, words = events.get(key) or ("", text)
                         with conv.mu:
                             floor.mark_joined(conv.doc, aid, key)
@@ -1151,7 +1077,7 @@ def _turns(cid: str, plan: list[tuple[str, str]], text: str, opener, *,
                     while pending:
                         finished, pending = wait(pending, timeout=0.2,
                                                  return_when=FIRST_COMPLETED)
-                        # (× on a chip while the wave runs: the agent leaves now, here.)
+                        # (Remove while the wave runs: the agent leaves now, here.)
                         _leave_now(conv, cid)
                         for f in finished:
                             aid, row, key = futures[f][0], futures[f][1], futures[f][6]
@@ -1186,7 +1112,7 @@ def _turns(cid: str, plan: list[tuple[str, str]], text: str, opener, *,
                                 events[k] = (JOIN_LABEL, f"{row['name']} said: {said[:1500]}")
                                 joining = [(a, k) for a in ids]
                                 if acting.team(aid):
-                                    # It works with the others: the agents it @mentioned answer
+                                    # (Full auto.) It works with the others: the agents it @mentioned answer
                                     # it (again, if they spoke already), and an @you reaches the
                                     # person as a "needs you" notification.
                                     reply = str(card.get("said") or "")
@@ -1290,7 +1216,7 @@ def _round_text(msgs: list[dict], aid: str) -> str:
 
 
 # The next turns of the discussion in ``cid`` (_turns), all at once as the first answers are (a
-#   group talking, not people waiting their turn): of the agents here of "Works with others",
+#   group talking, not people waiting their turn), in Full auto: of the agents here,
 #   those that have not read a reply another agent
 #   gave in the round since they last took a turn in it or heard it (``last``, {agent id: when};
 #   else since they last spoke, else since the round began, ``since``). When more than
@@ -1427,17 +1353,20 @@ def mention(cid: str, text: str, *, root: Path | None = None, opener=None,
     return reply_to_guests(cid, critics, root=root, opener=opener)
 
 
-# A conversation's first message @mentions agents ("@critic is this a good idea?"): after
-#   Haskap's first turn (``view``), each named agent joins and answers it, as a mention later in
-#   the chat does.
-# Returns: The view (``view`` itself when the request names no agent).
+# After Haskap's first turn in a conversation (``view``): the agents its first message @mentions
+#   ("@critic is this a good idea?") join and answer it, as a mention later in the chat does; with
+#   none, one whose area it lands in may join (_join_in).
+# Returns: The view (``view`` itself when no agent came).
 def first_mentions(cid: str, view: dict, *, root: Path | None = None, opener=None) -> dict:
     conv = _load_conv(Planner, cid, root)
     text = str(conv.doc.get("request") or "").strip()
-    if not text or not (mentioned(conv.doc, text) or _uninvited(conv.doc, text)):
-        return view
     first = next((m for m in conv.doc.get("messages") or [] if m.get("who") == "person"), None)
-    return mention(cid, text, root=root, opener=opener, said=first)
+    if text and (mentioned(conv.doc, text) or _uninvited(conv.doc, text)):
+        return mention(cid, text, root=root, opener=opener, said=first)
+    if not text or first is None or not places.free(conv.doc):
+        return view
+    return _join_in(cid, text, first.get("at"), ({}, 0), [], floor.of(cid).epoch, root=root,
+                    opener=opener, view=view)
 
 
 # Haskap replies to the guests ``names`` who just gave their verdicts, before it revises the
@@ -1463,8 +1392,8 @@ def reply_to_guests(cid: str, names: list[str], *, root: Path | None = None,
         conv.save()
         return conv.view()
     if not allowed and not acting.on(acting.HASKAP):
-        # Haskap's Acts on its own pill is off: it asks before it answers the agents' points
-        # (and revises the plan from them).
+        # Outside Full auto it asks before it answers the agents' points (and revises the plan
+        # from them).
         _ask(conv, {"kind": "haskap", "names": list(names), "joined": bool(joined)},
              f"Haskap can reply to {_and(names)} and revise the plan")
         conv.save()
@@ -1556,9 +1485,8 @@ def answer_agent(cid: str, qid: str, choice, answer: str, *, root: Path | None =
     conv.save()
     with contextlib.suppress(Exception):
         notifications.resolve(f"needs-you:{conv.id}:{qid}")
-    # (A built-in guest is named by its id, "@assumptions"; a saved agent by its handle. An @all
-    # the agent wrote in its question or its options asks no one.)
-    handle = (row or {}).get("handle") or str(q.get("agent") or "")
+    # (An @all the agent wrote in its question or its options asks no one.)
+    handle = handles.of_row(row or {"id": q.get("agent"), "name": q.get("name")})
     return post(cid, f"@{handle}, on “{floor.not_everyone(q['question'])}”: {words}",
                 root=root, opener=opener)
 
@@ -1588,7 +1516,7 @@ MOST_TRIES = 4
 #   list (spread.backup: its roster, then the other connected plans, then Haskap's), at most
 #   MOST_TRIES in all: a model at its usage limit is skipped without a request. Each move is a
 #   step of its turn ("Moved to another model GPT-6.1-Sol → Opus 5.5 · at capacity"), never a
-#   line in the chat; the row (its chip) then says the model that answered. ``stop()`` says the
+#   line in the chat; the row then says the model that answered. ``stop()`` says the
 #   turn is to stop: no further try.
 # Returns: The last try's result (session.turn's), with the failure of a usage limit (kind,
 #   reset_at, sent False) when every model was at one.
@@ -1624,7 +1552,7 @@ def on_backups(conv, row: dict, gid: str, name: str, attempt, stop=lambda: False
             rec.finish(a, str(why), False)
         conn = nxt
     if conn and conn != row["connection"] and isinstance(r, dict) and r.get("status") != "failed":
-        # It answered on a backup: its row (its chip, its next turn) is on that model now.
+        # It answered on a backup: its row (its next turn) is on that model now.
         with conv.mu:
             for x in conv.doc.get("guests") or []:
                 if x.get("id") == gid:
@@ -1719,24 +1647,90 @@ def _reply(conv, names: list[str], opener, joined: bool) -> dict:
                     "and why.", opener)
 
 
-# The person chose Invite on Haskap's suggestion of guest ``gid`` (invite_guest outside Full auto):
-#   it comes as one Haskap invited does, asked what Haskap gave as its reason, gives its verdict
-#   and stays, and Haskap replies to it (follow_invites).
+# The person's answer to a card that offers agent ``gid`` in ``cid``'s chat. On Haskap's suggestion
+#   (invite_guest outside Full auto) Invite brings it as one Haskap invited: asked what Haskap gave
+#   as its reason, it gives its verdict and stays, and Haskap replies to it (follow_invites). On
+#   an agent's own ("Critic would like to join", _offer) Let it in brings it on what it wanted to
+#   join for; Not now (``yes`` False) leaves it out (places.passed). A full or closed chat takes
+#   it: the person said so.
 # Returns: The view.
-# Errors: AgentError when Haskap suggested no such guest, or it is here already.
-def take_suggestion(cid: str, gid: str, *, root: Path | None = None, opener=None) -> dict:
+# Errors: AgentError when no such agent was offered, or it is here already.
+def take_suggestion(cid: str, gid: str, *, yes: bool = True, root: Path | None = None,
+                    opener=None) -> dict:
     conv = _load_conv(Planner, cid, root)
+    if not yes:
+        if not places.passed(conv, gid):
+            raise AgentError("that agent is here already, or was not offered")
+        conv.save()
+        return conv.view()
     with conv.mu:
         got = next((x for x in reversed(conv.doc.get("suggestions") or [])
-                    if x.get("guest") == gid and not x.get("taken")), None)
+                    if x.get("guest") == gid and not x.get("taken") and not x.get("passed")), None)
         if got is None or _row(conv.doc, gid) is not None:
-            raise AgentError("that agent is here already, or Haskap did not suggest it")
+            raise AgentError("that agent is here already, or was not offered")
         got["taken"] = True
-        conv.doc.setdefault("invites", []).append(
-            {"guest": gid, "name": got.get("name") or gid, "why": got.get("why") or "",
-             "at": _now()})
+        event = got.get("event")
+        if not event:
+            conv.doc.setdefault("invites", []).append(
+                {"guest": gid, "name": got.get("name") or gid, "why": got.get("why") or "",
+                 "at": _now()})
     conv.save()
-    return follow_invites(cid, root=root, opener=opener)
+    if not event:
+        return follow_invites(cid, root=root, opener=opener)
+    invite(cid, gid, root=root)
+    key = str(event.get("key") or "")
+    spoke = _turns(cid, [(gid, key)], str(event.get("words") or ""), opener, root=root,
+                   epoch=floor.of(cid).epoch, allowed={gid},
+                   events={key: (event.get("label") or JOIN_LABEL, event.get("words") or "")})
+    worried = [c["name"] for c in spoke if c.get("verdict") in ("concerns", "disagree")]
+    if worried:
+        return reply_to_guests(cid, worried, root=root, opener=opener, joined=True)
+    return _load_conv(Planner, cid, root).view()
+
+
+# An agent that is not in ``cid``'s chat may join it: the one whose area ``events`` lands in best
+#   (places.best), when the chat is open and has a free place and no other agent came or was
+#   offered since ``since``. In Ask mode it is a card with Let it in and Not now
+#   (take_suggestion); else it joins (invite), and speaks on the event as those here do.
+# Inputs: ``events`` [(key, label, words the agent is given, the text matched, whether the person
+#   said it)].
+# Returns: (agent id, event key) when it joined, else None.
+def _newcomer(cid: str, events: list, *, root: Path | None, since: float = 0.0
+              ) -> tuple[str, str] | None:
+    conv = _load_conv(Planner, cid, root)
+    doc = conv.doc
+    if not places.free(doc, held=True) or doc.get("intent") or any(
+            float(x.get(k) or 0) >= since > 0 for rows, k in (
+                (doc.get("guests"), "invited_at"), (doc.get("suggestions"), "at"))
+            for x in rows or []) or any(
+            m.get("stop") and float(m.get("at") or 0) >= since > 0
+            for m in doc.get("messages") or []):
+        return None                     # (one came just now, or Haskap's turn failed)
+    got = places.best(conv, [(text, mine) for _, _, _, text, mine in events])
+    if got is None:
+        return None
+    agent, i = got
+    key, label, words = events[i][:3]
+    if acting.on(agent["id"]):
+        try:
+            invite(cid, agent["id"], root=root)
+        except AgentError:
+            return None                 # gone, or no longer to be @mentioned: nobody joins
+        return agent["id"], key
+
+    # (The card and what became of it are one by this id: the same agent may be offered again.)
+    card = secrets.token_hex(4)
+
+    def offer(c) -> None:
+        with c.mu:
+            c.doc.setdefault("suggestions", []).append({
+                "id": card, "guest": agent["id"], "name": agent["name"], "at": _now(), "why": "",
+                "event": {"key": key, "label": label, "words": str(words)[:1500]}})
+        c.add("system", f"{agent['name']} would like to join", suggest={
+            "id": card, "guest": agent["id"], "name": agent["name"], "why": "", "join": True})
+
+    _edit(cid, root, offer)
+    return None
 
 
 # The agents Haskap asked in its last turn: those it invited (invite_guest: each joins, and
@@ -1775,11 +1769,8 @@ def follow_invites(cid: str, view: dict | None = None, *, root: Path | None = No
         if fl.epoch != epoch:
             break
         if _row(_load_conv(Planner, cid, root).doc, gid) is None:
-            g = GUESTS.get(gid)
-            if g is None:
-                continue
             with contextlib.suppress(AgentError):
-                invite(cid, g.id, root=root)
+                invite(cid, gid, root=root)
         # (Asked by name, by Haskap: it answers past the cap of replies, never as joining in.)
         key = f"agent:haskap-{secrets.token_hex(4)}:{gid}"
         events[key] = ("Haskap asks you:", why or "Check the plan.")
@@ -1823,16 +1814,19 @@ def _plan_text(steps) -> dict[int, str]:
 #   what landed in their area: the person's message, Haskap's reply, a change Haskap made to the
 #   plan (``before`` its steps' text and task version before the turn), and the agents the
 #   person's message stopped or left waiting (they answer it instead). At most floor.REPLY_CAP
-#   in all, unless the person asked for more; Haskap then answers the ones with concerns.
-# Returns: The view.
+#   in all, unless the person asked for more; when there is room for one more reply, an agent
+#   that is not here may join for it (_newcomer). Haskap then answers the ones with concerns.
+# Returns: The view (``view``, when given and nobody joined in).
 def _join_in(cid: str, text: str, said_at, before: tuple, carried, epoch: int, *,
-             root: Path | None, opener) -> dict:
+             root: Path | None, opener, view: dict | None = None) -> dict:
     conv = _load_conv(Planner, cid, root)
     doc = conv.doc
     pkey = f"msg:{said_at}"
     events = {pkey: (JOIN_LABEL, text), pkey + ":again": (CARRIED_LABEL, text)}
     plan: list[tuple[str, str]] = []
     taken: set[str] = set()
+    # What landed, for an agent that is not here: (key, label, words, text, the person's own).
+    landed = [(pkey, JOIN_LABEL, text, text, True)]
 
     def add(ids, key) -> None:
         for a in ids:
@@ -1848,6 +1842,7 @@ def _join_in(cid: str, text: str, said_at, before: tuple, carried, epoch: int, *
     if reply is not None and str(reply.get("text") or "").strip():
         hkey = f"msg:{reply.get('at')}"
         events[hkey] = (JOIN_LABEL, "Haskap said: " + str(reply["text"])[:1500])
+        landed.append((hkey, *events[hkey], str(reply["text"]), False))
         add(floor.area(conv, reply["text"], hkey, but=taken), hkey)
     old_text, old_version = before
     version = int((doc.get("task") or {}).get("version") or 0)
@@ -1858,10 +1853,17 @@ def _join_in(cid: str, text: str, said_at, before: tuple, carried, epoch: int, *
         if changed:
             vkey = f"plan:v{version}"
             events[vkey] = (EVENT_LABEL, "Haskap changed the plan: " + changed[:1500])
+            landed.append((vkey, *events[vkey], changed, False))
             add(floor.area(conv, changed, vkey, but=taken), vkey)
-    if not plan:
-        return conv.view()
     more = floor.asks_for_more(text)
+    if (more or len(plan) < floor.REPLY_CAP) and floor.of(cid).epoch == epoch:
+        came = _newcomer(cid, landed, root=root, since=float(said_at or 0))
+        if came is not None:
+            plan.append(came)
+        conv = _load_conv(Planner, cid, root)
+    if not plan:
+        return view if view is not None and len(conv.doc.get("messages") or []) \
+            == len(view.get("messages") or []) else conv.view()
     keep = floor.order([], [a for a, _ in plan], more=more)
     spoke = _turns(cid, [(a, k) for a, k in plan if a in keep], text, opener, root=root,
                    epoch=epoch, more=more, events=events)
@@ -1898,6 +1900,8 @@ def post(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
     epoch, _ = fl.person_speaks()
     fl.wait_calm(floor.STOP_WAIT)
     fl.round_start()
+    # (The profiles of the agents that may join, ready by the end of Haskap's turn.)
+    places.warm()
     try:
         return _person_round(cid, text, epoch, spoken=spoken, root=root, opener=opener,
                              files=files, answers=answers)
@@ -1923,7 +1927,7 @@ def _person_round(cid: str, text: str, epoch: int, *, spoken: bool, root: Path |
     gone, everyone = floor.leaves(conv.doc, text)
     rest, recorded = text, False
     if gone:
-        rest = floor.without_leaves(text)
+        rest = floor.without_leaves(conv.doc, text)
         recorded = _edit(cid, root, lambda c: c.add(
             "person", text, **({"spoken": True} if spoken else {})))
         for a in gone:
@@ -1948,20 +1952,24 @@ def _person_round(cid: str, text: str, epoch: int, *, spoken: bool, root: Path |
     said_at = next((m.get("at") for m in reversed(v.get("messages") or [])
                     if m.get("who") == "person"), None)
     v = follow_invites(cid, v, root=root, opener=opener)
-    if fl.epoch != epoch or not (v.get("guests") or carried):
+    if fl.epoch != epoch or not (v.get("guests") or carried or places.free(v)):
         return v
-    return _join_in(cid, rest, said_at, before, carried, epoch, root=root, opener=opener)
+    return _join_in(cid, rest, said_at, before, carried, epoch, root=root, opener=opener, view=v)
 
 
 # A step of a run of ``cid``'s plan finished, or another event landed (``key`` names it once,
 #   ``text`` says it): each agent whose area it is about joins in, at most once per event and
-#   floor.REPLY_CAP in all, after any round on the floor now; Haskap then answers the ones with
+#   floor.REPLY_CAP in all, after any round on the floor now, and one that is not here may join
+#   for it (_newcomer); Haskap then answers the ones with
 #   concerns (a change to the run is its card, which the person applies).
-# Returns: The view, or None when it landed in no agent's area.
+# Returns: The view, or None when it landed in no agent's area here.
 def on_event(cid: str, key: str, text: str, *, root: Path | None = None,
              opener=None) -> dict | None:
     conv = _load_conv(Planner, cid, root)
-    ids = floor.area(conv, text, key)
+    ids = floor.order([], floor.area(conv, text, key))
+    if len(ids) < floor.REPLY_CAP:
+        came = _newcomer(cid, [(key, EVENT_LABEL, text, text, False)], root=root)
+        ids += [came[0]] if came is not None else []
     if not ids:
         return None
     fl = floor.of(cid)
@@ -1970,7 +1978,7 @@ def on_event(cid: str, key: str, text: str, *, root: Path | None = None,
     epoch = fl.epoch
     fl.round_start()
     try:
-        spoke = _turns(cid, [(a, key) for a in floor.order([], ids)], text, opener, root=root,
+        spoke = _turns(cid, [(a, key) for a in ids], text, opener, root=root,
                        epoch=epoch, events={key: (EVENT_LABEL, text)})
         worried = [c["name"] for c in spoke if c.get("verdict") in ("concerns", "disagree")]
         if worried and not _held_back(cid, epoch):
@@ -2004,7 +2012,7 @@ def watch_run(cid: str, folder, *, root: Path | None = None, opener=None,
         conv = _load_conv(Planner, cid, root)
     except AgentError:
         return []
-    if not conv.doc.get("guests"):
+    if not conv.doc.get("guests") and not places.free(conv.doc):
         return []
     run_id = Path(folder).name
     seen = set((conv.doc.get("floor") or {}).get("steps_seen") or [])
@@ -2058,15 +2066,37 @@ def _entry_name(eid: str) -> str:
 
 # ----------------------------------------------------------------- who's here
 
+# The person sets chat ``cid`` in its In this chat panel: whether agents may join by themselves
+#   (``is_open``), for how many places (``seats``: harness.haskap_agents.places), or whether its
+#   agents spread over model families (``spread_on``: they pick their models again, said when one
+#   moved).
+# Returns: The view.  Errors: ValueError for a value that is none, or a teammate's chat, which is
+#   set on their side; AgentError for no such conversation.
+def set_chat(cid: str, *, is_open=None, seats=None, spread_on=None, root: Path | None = None) -> dict:
+    conv = _load_conv(Planner, cid, root)
+    given = [x for x in (is_open, seats, spread_on) if x is not None]
+    if not given or places.theirs(conv.doc) or any(
+            not isinstance(x, bool) for x in (is_open, spread_on) if x is not None):
+        raise ValueError("nothing to set")
+    if spread_on is not None:
+        for line in spread.set_chat(conv, spread_on):
+            conv.add("system", line, spread=True)
+        conv.save()
+    else:
+        places.set_by_person(conv, is_open=is_open, places=seats)
+    return conv.view()
+
+
 # Returns: Who the In this chat button lists for conversation view ``v``: {"haskap": {"name", "model"}, "agents":
-#   [{"id", "name", "model" (its model's name, "Opus 5.5"), "connection", "kind"}] in the order
-#   they joined}.
+#   [{"id", "name", "handle", "model" (its model's name, "Opus 5.5"), "connection", "kind"}] in the
+#   order they joined, "join" (whether agents may join by themselves, and its places: places.view;
+#   None where none does), "spread" (the chat's Spread models switch; None in a teammate's chat)}.
 def here(v: dict, *, root: Path | None = None) -> dict:
     agents = []
     for g in v.get("guests") or []:
         gid = str(g.get("id") or "")
         conn = str(g.get("connection") or "")
-        agents.append({"id": gid, "name": str(g.get("name") or gid),
+        agents.append({"id": gid, "name": str(g.get("name") or gid), "handle": handles.of_row(g, v),
                        "model": spread.name_of(conn) if conn else "", "connection": conn,
                        "kind": str(g.get("kind") or getattr(GUESTS.get(gid), "kind", "critic"))})
     conn = str(v.get("connection") or "")
@@ -2078,6 +2108,7 @@ def here(v: dict, *, root: Path | None = None) -> dict:
     said = sorted(a for a in {str(m.get("guest") or "") for m in v.get("messages") or []}
                   | {a["id"] for a in agents} if a)
     return {"haskap": {"name": "Haskap", "model": spread.name_of(conn) if conn else ""},
-            "agents": agents,
+            "agents": agents, "join": places.view(v),
+            "spread": None if places.theirs(v) else spread.chat_on(v),
             "colors": {a: palette.get(a, colors.PALETTE[0]) for a in said},
             "avatars": avatars.versions(said)}

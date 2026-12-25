@@ -1,9 +1,11 @@
 # tests/haskap_agents/test_acting.py
-# Purpose: Checks each agent's Acts on its own pill (harness.haskap_agents.acting): off by default,
-#   an agent something landed in the area of asks the person first ("Critic has something to
-#   add") instead of joining in, and speaks only on Let it speak; Haskap asks before it replies to
-#   the agents' points; an agent the person @mentions always answers; Not now leaves it; an
-#   answered question cannot be answered again; the pills and the button for all are saved.
+# Purpose: Checks how agents take part in chats, which follows the approval mode
+#   (harness.haskap_agents.acting): in Ask, the default, an agent something landed in the area of
+#   asks the person first ("Critic has something to add") and speaks only on Let it speak, and
+#   Haskap asks before it replies to the agents' points; in Checks pass agents join in by
+#   themselves and Haskap still asks; in Full auto they talk to each other and Haskap replies.
+#   An agent the person @mentions always answers; Not now leaves it; an answered question cannot
+#   be answered again; the mode in force when something happens counts.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ from __future__ import annotations
 import pytest
 
 from harness.haskap_agents import acting, conversation, groupchat, planner
+from harness.runtime import approval_settings
 from tests.haskap_agents.test_group_floor import (
     BOTH,
     _give_area,
@@ -69,21 +72,43 @@ def test_off_an_agent_asks_first_and_haskap_too(tmp_path):
     assert [a["answer"] for a in _asks(tmp_path, cid)] == ["yes", "no", "yes"]
 
 
-def test_the_levels_are_saved_and_ask_first_by_default():
+# The three modes, each for agents and for Haskap; there is no setting beside it.
+def test_the_approval_mode_decides_how_agents_take_part():
     assert acting.level("critic") == "ask" and acting.level("haskap") == "ask"
-    acting.set_level("critic", "team")
-    assert acting.team("critic") and acting.on("critic") and not acting.on("reviewer")
-    for bad in (("nobody-here", "join"), ("critic", "loud"), ("haskap", "team")):
-        with pytest.raises(ValueError):
-            acting.set_level(*bad)
-    got = acting.set_all("team")["agents"]
-    assert got["haskap"] == "join" and got["critic"] == "team"
-    assert set(acting.set_all("ask")["agents"].values()) == {"ask"}
+    for mode, agents, haskap in (("auto_checks", "join", "ask"), ("full_auto", "team", "join"),
+                                 ("ask", "ask", "ask")):
+        approval_settings.save(mode)
+        assert (acting.level("critic"), acting.level("haskap")) == (agents, haskap)
+        assert acting.on("critic") is (mode != "ask") and acting.team("critic") is (agents == "team")
+        assert acting.on("haskap") is (mode == "full_auto") and not acting.team("haskap")
+    for gone in ("set_level", "set_all", "state"):
+        assert not hasattr(acting, gone)
+    assert "acting_agents" not in vars(__import__("harness.runtime.agent_profiles",
+                                                  fromlist=["x"]))
 
 
-# Works with others: an agent that @mentions another has it answer (past the cap of replies, as
+# Checks pass: the Critic, in whose area the message lands, speaks without asking; Haskap asks
+# before it replies to it. The mode changed meanwhile counts for what happens next.
+def test_when_checks_pass_agents_join_in_and_haskap_still_asks(tmp_path):
+    cid, op, made = _world(tmp_path, [[verdict("concerns", "Callers seek."), ("text", "They seek.")]],
+                           [[verdict("concerns", "Two."), ("text", "Two of them.")]])
+    groupchat.invite(cid, "critic", available=BOTH, root=tmp_path)
+    _give_area("critic", "failure modes")
+    approval_settings.save("auto_checks")
+    _haskap(made, "It streams.", "Still streams.")
+    groupchat.post(cid, "Are there failure modes?", root=tmp_path, opener=op)
+    said = [(w, t) for w, t in _said(tmp_path, cid) if w in ("guest", "planner")]
+    assert said[-2:] == [("planner", "It streams."), ("guest", "They seek.")]
+    [ask] = _asks(tmp_path, cid)
+    assert (ask["kind"], ask["names"]) == ("haskap", ["Critic"])
+    approval_settings.save("ask")
+    groupchat.post(cid, "More failure modes?", root=tmp_path, opener=op)
+    assert _asks(tmp_path, cid)[-1]["kind"] == "guest"
+
+
+# Full auto: an agent that @mentions another has it answer (past the cap of replies, as
 # it was asked by name), and its @you reaches the person as a "needs you" notification.
-def test_working_with_others_an_agent_asks_another_and_you(tmp_path):
+def test_in_full_auto_an_agent_asks_another_and_you(tmp_path):
     from harness.runtime import notifications
 
     cid, op, made = _world(
@@ -93,8 +118,7 @@ def test_working_with_others_an_agent_asks_another_and_you(tmp_path):
         [[verdict(), ("text", "It retries twice.")]])
     groupchat.invite(cid, "critic", available=BOTH, root=tmp_path)
     groupchat.invite(cid, "reviewer", available=BOTH, root=tmp_path)
-    acting.set_level("critic", "team")
-    acting.set_level("haskap", "join")
+    approval_settings.save("full_auto")
     _haskap(made, "Noted.")
     groupchat.post(cid, "@critic what can go wrong?", root=tmp_path, opener=op)
     said = [(w, t) for w, t in _said(tmp_path, cid) if w in ("guest", "planner")]
@@ -105,10 +129,10 @@ def test_working_with_others_an_agent_asks_another_and_you(tmp_path):
     assert "decide on retries" in need["words"] and "@you" not in need["words"]
 
 
-# Works with others: two agents go back and forth, each asking the other by name, and one asked
+# Full auto: two agents go back and forth, each asking the other by name, and one asked
 # again answers again (it spoke already); then each, having read the others, stays quiet (PASS)
 # and the round ends.
-def test_working_with_others_agents_go_back_and_forth(tmp_path):
+def test_in_full_auto_agents_go_back_and_forth(tmp_path):
     cid, op, made = _world(
         tmp_path,
         [[verdict("concerns", "Streams may drop."), ("text", "@reviewer, does the API retry?")]],
@@ -117,7 +141,7 @@ def test_working_with_others_agents_go_back_and_forth(tmp_path):
         [[("text", "PASS")]])
     groupchat.invite(cid, "critic", available=BOTH, root=tmp_path)
     groupchat.invite(cid, "reviewer", available=BOTH, root=tmp_path)
-    acting.set_all("team")
+    approval_settings.save("full_auto")
     _haskap(made, "Noted.")
     groupchat.post(cid, "@critic what can go wrong?", root=tmp_path, opener=op)
     said = [t for w, t in _said(tmp_path, cid) if w in ("guest", "planner")]
@@ -145,7 +169,7 @@ def test_agents_named_together_write_at_once_and_land_as_each_is_done(tmp_path):
     cid, op, made = _world(tmp_path)
     groupchat.invite(cid, "critic", available=BOTH, root=tmp_path)
     groupchat.invite(cid, "reviewer", available=BOTH, root=tmp_path)
-    acting.set_level("haskap", "join")
+    approval_settings.save("full_auto")
     _haskap(made, "Noted both.")
     together = threading.Barrier(2, timeout=10)
     opened: list = []
@@ -156,6 +180,8 @@ def test_agents_named_together_write_at_once_and_land_as_each_is_done(tmp_path):
             opened.append(self)
 
         def turn(self, **kw):
+            if self.n > 1:              # talking it over: nothing to add
+                return {"status": "completed", "text": groupchat.PASS, "requests": 1}
             together.wait()             # each waits for the other: they write at once
             if self.n == 0:
                 time.sleep(0.3)         # the first one opened is the slower
@@ -177,14 +203,13 @@ def test_agents_named_together_write_at_once_and_land_as_each_is_done(tmp_path):
     assert [(w, t) for w, t, _ in said[-3:]] == [("guest", "fast"), ("guest", "slow"),
                                                  ("planner", "Noted both.")]
     assert {g for _, _, g in said[-3:-1]} == {"critic", "reviewer"}
-    assert len(opened) == 2
 
 
-# Works with others, with no @mention at all: two agents answer the person together, then talk it
+# Full auto, with no @mention at all: two agents answer the person together, then talk it
 # over as a group does. Each reads what the other said; the Critic adds a disagreement, the
 # Reviewer has nothing to add (PASS) and then reads the Critic's new point and again passes; the
 # round ends when no one adds anything, and Haskap replies once.
-def test_working_with_others_agents_talk_it_over_until_no_one_adds_anything(tmp_path):
+def test_in_full_auto_agents_talk_it_over_until_no_one_adds_anything(tmp_path):
     cid, op, made = _world(
         tmp_path,
         [[verdict(), ("text", "Retries cover it.")]],
@@ -194,7 +219,7 @@ def test_working_with_others_agents_talk_it_over_until_no_one_adds_anything(tmp_
         [[("text", " pass. ")]])
     groupchat.invite(cid, "critic", available=BOTH, root=tmp_path)
     groupchat.invite(cid, "reviewer", available=BOTH, root=tmp_path)
-    acting.set_all("team")
+    approval_settings.save("full_auto")
     _haskap(made, "Noted: writes need a guard.")
     groupchat.post(cid, "@critic @reviewer is a retry safe?", root=tmp_path, opener=op)
     said = [(w, t) for w, t in _said(tmp_path, cid) if w in ("guest", "planner")]
@@ -231,7 +256,7 @@ def test_a_long_discussion_checks_in_and_goes_on_when_the_person_says_so(tmp_pat
         [[("text", "PASS")]])
     groupchat.invite(cid, "critic", available=BOTH, root=tmp_path)
     groupchat.invite(cid, "reviewer", available=BOTH, root=tmp_path)
-    acting.set_all("team")
+    approval_settings.save("full_auto")
     _haskap(made, "Agreed: guard the writes.")
     groupchat.post(cid, "@critic @reviewer is a retry safe?", root=tmp_path, opener=op)
     ask = _asks(tmp_path, cid)[-1]
@@ -268,7 +293,7 @@ def test_thats_enough_ends_the_discussion_and_haskap_replies(tmp_path, monkeypat
         [[("text", "PASS")]])
     groupchat.invite(cid, "critic", available=BOTH, root=tmp_path)
     groupchat.invite(cid, "reviewer", available=BOTH, root=tmp_path)
-    acting.set_all("team")
+    approval_settings.save("full_auto")
     _haskap(made, "Thanks: writes need a guard.")
     groupchat.post(cid, "@critic @reviewer is a retry safe?", root=tmp_path, opener=op)
     ask = _asks(tmp_path, cid)[-1]
@@ -292,7 +317,7 @@ def test_a_large_group_gives_the_floor_to_the_agents_it_concerns(tmp_path):
                       ("red-team", "attacks"), ("assumptions", "hidden assumptions")):
         groupchat.invite(cid, gid, available=BOTH, root=tmp_path)
         _give_area(gid, area)
-    acting.set_all("team")
+    approval_settings.save("full_auto")
     _haskap(made, "Noted.")
     groupchat.post(cid, "@critic @reviewer is a retry safe?", root=tmp_path, opener=op)
     said = [t for w, t in _said(tmp_path, cid) if w in ("guest", "planner")]

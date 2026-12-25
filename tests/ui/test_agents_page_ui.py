@@ -81,7 +81,7 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
         # Every agent card has two buttons, as a catalog entry has View workflow and View graph.
         assert got["buttons"] == ["View agent|View details"], got["buttons"]
         page.shot(shots / f"agents-{width}.png")
-        # View agent: the mockup's A1, centred; Joins for the Critic, who joins conversations.
+        # View agent: the mockup's A1, centred; its @ name once, under its name.
         doc = page.js("""document.querySelector('#agent-card-critic [data-part=view-agent]').click();
             await until(() => document.querySelector('.modal.aw-doc [data-part=agent-doc]'), 10000);
             const m = document.querySelector('.modal.aw-doc'), sh = m.querySelector('.sheet').getBoundingClientRect();
@@ -93,27 +93,27 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
               close: m.querySelector('.aw-pop-head [data-part=pop-close]').innerText,
               does: (m.querySelector('[data-part=agent-does]') || {}).innerText,
               runs: runs.innerText, link: runs.querySelector('a').href, mark: !!runs.querySelector('svg.gh-mark'),
-              model: m.querySelector('[data-part=agent-model]').innerText,
+              none: m.querySelector('[data-part=agent-roster-none]').innerText,
               by: m.querySelector('[data-part=agent-by]').innerText,
               byLink: (m.querySelector('[data-part=agent-by] a') || {}).href || '',
-              change: !!m.querySelector('#agent-change-model'),
-              joins: m.querySelector('[data-part=agent-joins]').innerText,
+              rename: m.querySelector('#agent-change-handle').getAttribute('aria-label'),
+              times: m.innerText.split('@critic').length - 1,
               acts: [...m.querySelectorAll('[data-part=agent-actions] button')].map(b => b.innerText),
               gone: ['agent-instructions', 'pop-by'].filter(p => m.querySelector('[data-part=' + p + ']')),
               text: m.innerText,
               foot: [...m.querySelectorAll('.foot2 button')].length,
               overflow: document.documentElement.scrollWidth - innerWidth}""")
-        assert doc["rows"] == ["Runs", "Model", "Made by", "Joins"], doc
+        assert doc["rows"] == ["Runs", "Made by"], doc
         assert doc["title"] == "Critic" and doc["handle"] == "@critic" and doc["close"] == "Close", doc
         assert doc["does"].startswith("Assumes the plan already failed"), doc
         assert doc["runs"].startswith("Premortem") and "its premortem skill · MIT" in doc["runs"], doc
         assert doc["link"].startswith("https://github.com/") and doc["mark"], doc
         # Only API keys are connected in this world, which a guest's default never runs on: said so.
-        assert doc["model"] == agents_page.GUEST_API_ONLY == (
-            "Not on your API keys by default; connect a plan or local model"), doc
-        assert doc["by"] == "@haskap-oss" and doc["joins"] == "Type @critic in any conversation", doc
+        assert doc["none"].startswith("None yet: only API keys are connected"), doc
+        assert doc["by"] == "@haskap-oss" and doc["times"] == 1, doc
+        assert doc["rename"] == "Change Critic’s @ name", doc
         assert doc["byLink"] == "https://github.com/haskap-oss", doc
-        assert doc["acts"] == ["View details", "Delete"] and not doc["change"] and not doc["gone"] and doc["foot"] == 0, doc
+        assert doc["acts"] == ["View details", "Delete"] and not doc["gone"] and doc["foot"] == 0, doc
         for gone in ("Its instructions", "Tools from the tool library", "What it may do",
                      "Where it fits in a workflow", "Model and backups", "Limits", "Used in"):
             assert gone not in doc["text"], gone
@@ -123,17 +123,15 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
             document.querySelector('#agent-card-haskap [data-part=view-agent]').click();
             await until(() => document.querySelector('.modal.aw-doc [data-part=agent-doc]'), 10000);
             const m = document.querySelector('.modal.aw-doc');
-            const r = {joins: !!m.querySelector('[data-part=agent-joins]'), handle: !!m.querySelector('[data-part=agent-handle]'),
+            const r = {handle: !!m.querySelector('[data-part=agent-handle]'),
               rows: [...m.querySelectorAll('[data-part=agent-facts] dt')].map(d => d.innerText),
               runs: m.querySelector('[data-part=agent-runs]').innerText,
               acts: [...m.querySelectorAll('[data-part=agent-actions] button')].map(b => b.innerText),
-              change: !!document.getElementById('agent-change-model'),
-              model: m.querySelector('[data-part=agent-model]').innerText};
+              models: m.querySelectorAll('[data-part=agent-roster] h4').length};
             document.querySelector('.modal.aw-doc [data-part=pop-close]').click(); return r""")
-        assert haskap["rows"] == ["Runs", "Model", "Made by"], haskap
+        assert haskap["rows"] == ["Runs", "Made by"], haskap
         assert haskap["runs"].startswith("Plans with every catalog entry"), haskap
-        assert not haskap["joins"] and not haskap["handle"], haskap
-        assert haskap["acts"] == ["View details"] and haskap["change"] and haskap["model"].endswith("Change"), haskap
+        assert not haskap["handle"] and haskap["acts"] == ["View details"] and haskap["models"] == 1, haskap
         # The Workflows tab: the split button follows; View workflow and View graph.
         wf = page.js("""document.getElementById('aw-tab-workflows').click();
             const main = document.getElementById('agents-new-main').innerText;
@@ -170,8 +168,8 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
 
 
 # View agent for an agent of the person's (the mockup's A1, as its A4 draws one): Runs says its
-# own instructions with its tools, Made by its maker and version, no Joins; Change beside its
-# model; its footer has Edit with Haskap, Duplicate, Export and Delete. Critic, Haskap and it at 1440 and 390, light and dark,
+# own instructions with its tools, Made by its maker and version, its @ name under its name; its
+# footer has Edit with Haskap, Duplicate, Export and Delete. Critic, Haskap and it at 1440 and 390, light and dark,
 # centred and inside the window; with HASKAP_TEST_SHOTS set, each is saved.
 def test_view_agent_for_each_kind_in_light_and_dark(world, tmp_path, monkeypatch):  # noqa: F811
     from harness.catalog import custom
@@ -192,14 +190,13 @@ def test_view_agent_for_each_kind_in_light_and_dark(world, tmp_path, monkeypatch
             const r = {{rows: [...m.querySelectorAll('[data-part=agent-facts] dt')].map(d => d.innerText),
               runs: m.querySelector('[data-part=agent-runs]').innerText,
               by: m.querySelector('[data-part=agent-by]').innerText,
-              handle: !!m.querySelector('[data-part=agent-handle]'),
-              change: !!m.querySelector('#agent-change-model'),
+              handle: m.querySelector('[data-part=agent-handle]').innerText,
               acts: [...m.querySelectorAll('[data-part=agent-actions] button')].map(b => b.innerText)}};
             m.querySelector('[data-part=pop-close]').click(); return r""")
-        assert own["rows"] == ["Runs", "Model", "Made by"], own
+        assert own["rows"] == ["Runs", "Made by"], own
         assert own["runs"].startswith("Its own instructions · with "), own
-        assert own["by"].endswith(" · version 1") and not own["handle"], own
-        assert own["acts"] == ["View details", "Edit with Haskap", "Duplicate", "Export", "Delete"] and own["change"], own
+        assert own["by"].endswith(" · version 1") and own["handle"] == "@experiment-runner", own
+        assert own["acts"] == ["View details", "Edit with Haskap", "Duplicate", "Export", "Delete"], own
         for scheme in ("light", "dark"):
             page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
             for width, height in ((1440, 900), (390, 844)):
@@ -259,7 +256,7 @@ def test_how_to_use_it_view_details_and_instructions(world, tmp_path, monkeypatc
             r.after = getComputedStyle(sw, '::after').content; return r""")
         assert how["role"] == "switch" and how["checked"] == "true" and how["said"] == '"On"', how
         assert how["after"] == '"Off"', how
-        assert "Available to @mention in chats" in how["text"] and "@login-auditor" in how["text"], how
+        assert "Available to @mention in chats" in how["text"] and "@login-auditor" not in how["text"], how
         assert "In a workflow: ask Haskap to use it for a step." in how["text"], how
         assert custom.get(mine.id).mention is False and custom.get(mine.id).version == 1
         det = page.js("""document.getElementById('agent-view-details').click();

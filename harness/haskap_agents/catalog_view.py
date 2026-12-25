@@ -491,7 +491,7 @@ def check_plan(steps, connection: str | None = None,
 def saved_agents() -> list[dict]:
     from harness.catalog import custom
     from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
-    from harness.haskap_agents.groupchat import agent_handle
+    from harness.haskap_agents import handles
     from harness.host import saved_agents as sa
 
     try:
@@ -501,7 +501,7 @@ def saved_agents() -> list[dict]:
     out = []
     for a in rows:
         why = sa.problem(a.id, a.version, a.name)
-        out.append({"id": a.id, "name": a.name, "handle": agent_handle(a.name),
+        out.append({"id": a.id, "name": a.name, "handle": handles.of(a.id),
                     "version": a.version, "purpose": a.purpose or a.description,
                     "description": a.description,
                     "capabilities": [caps[c].label for c in a.capabilities if c in caps],
@@ -515,15 +515,15 @@ def saved_agents() -> list[dict]:
 #   @handle (any case).
 def saved_agent_ref(key, version=None) -> tuple[dict | None, str]:
     from harness.catalog import custom
-    from harness.haskap_agents.groupchat import agent_handle
+    from harness.haskap_agents import handles
     from harness.host import saved_agents as sa
 
-    k = str(key or "").strip().lstrip("@").lower()
     try:
         rows = list((custom.listing().get("agents") or {}).values())
     except Exception:  # noqa: BLE001 - an unreadable store: no agent
         rows = []
-    a = next((x for x in rows if k in (x.id.lower(), x.name.lower(), agent_handle(x.name))), None)
+    said = handles.named(str(key or ""), [n for n in handles.every() if n.own])
+    a = next((x for x in rows if said is not None and x.id == said.id), None)
     if a is None:
         names = ", ".join(f"{x.name} ({x.id})" for x in rows) or "none"
         return None, (f"the person has no saved agent {key!r} (call list_saved_agents; their "

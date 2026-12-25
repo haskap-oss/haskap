@@ -408,8 +408,8 @@ def search_spec(conv) -> tools.Spec:
 
     return tools.Spec("search_memory", (
         "Search everything said and done in this conversation, by meaning and "
-        "by words, with the date of each: for a detail older than what you can see. The nearest "
-        "come first, even when none is about it."), SEARCH_SCHEMA, search_memory)
+        "by words, with dates: for a detail older than what you can see. The nearest come "
+        "first, even when none fits."), SEARCH_SCHEMA, search_memory)
 
 
 # ----------------------------------------------------------------- the rolling summary

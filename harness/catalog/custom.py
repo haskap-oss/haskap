@@ -149,6 +149,9 @@ class CustomAgent(BaseModel):
     # (harness.haskap_agents.groupchat); on by default. Saved with the agent by set_mention,
     # which does not raise its version; not in a run's snapshot or an export.
     mention: bool = True
+    # The @ name the person gave it ("" for its name's own: harness.haskap_agents.handles), saved
+    # by set_handle as mention is.
+    handle: str = ""
     name: str
     description: str = ""
     purpose: str = ""
@@ -742,6 +745,23 @@ def set_mention(cid: str, on: bool) -> CustomAgent:
     return agent
 
 
+# Gives a custom agent the @ name ``handle`` ("" for its name's own), which its caller checked
+# (harness.haskap_agents.handles.save). The version does not change.
+# Returns: The saved CustomAgent. Errors: KeyError for an unknown id; OSError.
+def set_handle(cid: str, handle: str) -> CustomAgent:
+    from harness.runtime import private_json
+
+    with private_json.locked(LOCK):
+        prev = get(cid)
+        if prev is None:
+            raise KeyError(cid)
+        if prev.handle == handle:
+            return prev
+        agent = prev.model_copy(update={"handle": str(handle), "saved_at": time.time()})
+        _write(agent)
+    return agent
+
+
 # Returns: The person's agents that can be @mentioned in a conversation now: stored, turned on,
 #   usable in this build and with "Available to @mention in chats" on, in creation order.
 def mentionable() -> list[CustomAgent]:
@@ -763,6 +783,15 @@ def _free_name(name: str, lib) -> str:
     raise AgentRefused([{"field": "name", "message": tr("Choose another name.")}])
 
 
+# Returns: New agent ``a`` with the @ name ``want`` its source had been given ("" for none), or a
+#   free one like it when that is another agent's (harness.haskap_agents.handles.fit).
+def _with_handle(a: CustomAgent, want: str) -> CustomAgent:
+    from harness.haskap_agents import handles
+
+    got = handles.fit(a.id, want)
+    return set_handle(a.id, got) if got else a
+
+
 # Duplicates a custom agent or one of Haskap's own agents (builtin_agents), or copies a
 # built-in team profile (TEMPLATES) as a new custom agent. The source is never changed: a built-in profile, its catalogue definition and its
 # saved chain stay as they are.
@@ -777,10 +806,12 @@ def duplicate(source: str, rts=None) -> CustomAgent:
     from harness.runtime import agent_profiles as ap
 
     lib = _library()
+    handle = ""
     mine = get(source) or builtin_agent(source)
     if mine is not None:
         fields = {k: v for k, v in mine.record().items() if k in EDITABLE}
         fields["name"] = _free_name(f"{mine.name} copy", lib)
+        handle = mine.handle
         if mine.id in BUILTIN_IDS:
             # Its copy names the built-in agent it was copied from (a template grants nothing).
             fields["template"] = mine.id
@@ -792,7 +823,7 @@ def duplicate(source: str, rts=None) -> CustomAgent:
                   "capabilities": template_capabilities(p)}
     else:
         raise KeyError(source)
-    agent = create(fields)
+    agent = _with_handle(create(fields), handle)
     cfg = ap.get(source)
     if cfg is not None:
         with contextlib.suppress(ap.SelectionRefused, OSError):
@@ -953,10 +984,11 @@ def views() -> dict:
 # ------------------------------------------------------------------ export and import
 
 
-# Returns: The fields of an agent an export carries (EXPORTED), as JSON data.
+# Returns: The fields of an agent an export carries (EXPORTED), as JSON data, with "handle", its
+#   @ name, when the person gave it one.
 def export_fields(agent: CustomAgent) -> dict:
     rec = agent.record()
-    return {k: rec[k] for k in EXPORTED}
+    return {**{k: rec[k] for k in EXPORTED}, **({"handle": agent.handle} if agent.handle else {})}
 
 
 # Returns: The export file of a stored agent: {"format": "haskap-agent", "version": 2,
@@ -979,7 +1011,8 @@ def agent_from_export(fields: Any, *, names: frozenset[str] = frozenset(),
                       left_out: list | None = None) -> tuple[dict, list]:
     if not isinstance(fields, dict):
         return {}, [{"field": "agent", "message": tr("The agent must be an object.")}]
-    unknown = [k for k in fields if k not in EXPORTED]
+    unknown = [k for k, v in fields.items()
+               if k not in EXPORTED and not (k == "handle" and isinstance(v, str))]
     if unknown:
         return {}, [{"field": k, "message": tr("An agent file cannot hold {field}.",
                                                          field=repr(k))} for k in unknown]
@@ -987,7 +1020,8 @@ def agent_from_export(fields: Any, *, names: frozenset[str] = frozenset(),
     if missing_:
         return {}, [{"field": k, "message": tr("The file has no {field}.", field=k)}
                     for k in missing_]
-    data = _clean(fields)
+    # (Its @ name is not one of the fields create takes: import_agent gives it.)
+    data = _clean({k: v for k, v in fields.items() if k != "handle"})
     if isinstance(data.get("capabilities"), list):
         data["capabilities"] = [c for c in data["capabilities"] if c not in IMPORT_NEVER]
     if isinstance(data.get("skills"), list):
@@ -1108,7 +1142,7 @@ def _field_named(p: dict) -> dict:
 # context or Web access (IMPORT_NEVER), no model chain and Web search saved Off. Its
 # capabilities are what the file lists less those,
 # shown before the import, and each run still gives it only what the step it fills offers
-# and the run allows.
+# and the run allows. It keeps the @ name it was given there, or gets a free one like it.
 # Returns: The new CustomAgent.
 # Errors: AgentRefused with parse_import()'s problems (nothing written); OSError.
 # Side effects: Writes the record. It searches only once given Web access (its tools).
@@ -1116,4 +1150,4 @@ def import_agent(doc: Any) -> CustomAgent:
     got = parse_import(doc)
     if not got["ok"]:
         raise AgentRefused(got["problems"])
-    return create(got["agent"])
+    return _with_handle(create(got["agent"]), str(doc["agent"].get("handle") or ""))

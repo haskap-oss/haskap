@@ -235,7 +235,8 @@ def test_the_catalog_filter_keeps_groups_and_star_order(world, tmp_path):
         page.close()
 
 
-# An agent of the person's carrying skills: its View agent's Skills row lists each with its pack,
+# An agent of the person's carrying skills: its View agent's Skills row says how many and opens the
+# list, each with its pack,
 # licence and risk, the skill linked to its pack at the pinned version.
 def test_the_agent_view_lists_its_skills(world, tmp_path):
     from harness.catalog import custom
@@ -247,11 +248,13 @@ def test_the_agent_view_lists_its_skills(world, tmp_path):
     try:
         got = page.js(f"""(await until(() => document.querySelector('#agent-card-{a.id} [data-part=view-agent]'), 30000)).click();
             await until(() => document.querySelector('.modal.aw-doc [data-part=agent-skills]'), 10000);
-            const m = document.querySelector('.modal.aw-doc');
-            return {{rows: [...m.querySelectorAll('[data-part=agent-facts] dt')].map(d => d.innerText),
-              skills: m.querySelector('[data-part=agent-skills]').innerText,
+            const m = document.querySelector('.modal.aw-doc'), open = m.querySelector('#agent-skills-open'), count = open.innerText;
+            open.click();
+            return {{rows: [...m.querySelectorAll('[data-part=agent-facts] dt')].map(d => d.innerText), count,
+              skills: m.querySelector('[data-part=agent-skill]').innerText,
               link: m.querySelector('[data-part=agent-skill] a').href, mark: !!m.querySelector('[data-part=agent-skill] svg.gh-mark')}}""")
-        assert got["rows"] == ["Runs", "Skills", "Model", "Made by"], got
+        assert got["rows"] == ["Runs", "Skills", "Made by"], got
+        assert got["count"] == "1 skill", got
         assert got["skills"] == "premortem · from Premortem · MIT · Risk: Low", got
         assert got["link"].startswith("https://github.com/PabloNAX/premortem-skill/tree/") and got["mark"], got
         assert not page.errors, page.errors

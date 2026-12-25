@@ -86,6 +86,9 @@ def test_the_mode_defaults_to_ask_is_saved_and_has_a_history(monkeypatch):
     v = aps.view()
     assert [m["id"] for m in v["modes"]] == ["ask", "auto_checks", "full_auto"]
     assert v["default"] == "ask" and "Very high risk" in v["always_ask"]
+    # Each mode says in one line what it does to the agents in chats, and once what it covers.
+    assert all(m["chats"].startswith("In chats, agents ") and m["chats"].count(".") == 1 for m in v["modes"])
+    assert v["scope"] == "The mode applies to all your chats and runs."
 
 
 # Checks every mode against passed and failed checks and each risk tier: Ask never approves,

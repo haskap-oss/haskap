@@ -364,9 +364,8 @@ def _write(profiles: dict, settings: dict | None = None) -> None:
 
 
 # Returns the person's global agent-profile settings object ({} when none). Holds
-# spread_reviewers (see spread_reviewers()), each agent's Spread pill (spread_agents,
-# spread_agent()), each agent's group-chat level (acting_agents()), each agent's effort
-# (effort_agents()) and the built-in guests' rosters (guest_roster()).
+# spread_reviewers (see spread_reviewers()), each agent's color (agent_colors()), the @ names the
+# person gave built-in guests (agent_handles()), the places of chats (chat_places()) and guests' rosters (guest_roster()).
 def settings() -> dict:
     s = _read().get("settings")
     return dict(s) if isinstance(s, dict) else {}
@@ -383,47 +382,6 @@ def spread_reviewers() -> bool:
     if handed in ("0", "1"):
         return handed == "1"
     return bool(settings().get("spread_reviewers", False))
-
-
-# Returns whether agent ``agent_id`` ("haskap", a guest's or a custom agent's id) takes part in
-# Spread models: its own pill (its View agent on Agents & workflows), kept under
-# "spread_agents" (default True).
-def spread_agent(agent_id: str) -> bool:
-    raw = settings().get("spread_agents")
-    got = raw.get(agent_id) if isinstance(raw, dict) else None
-    return got if isinstance(got, bool) else True
-
-
-# Returns {agent id: its pill} for every agent whose pill was set (the others are on).
-def spread_agents() -> dict[str, bool]:
-    raw = settings().get("spread_agents")
-    return {str(k): v for k, v in raw.items() if isinstance(v, bool)} if isinstance(raw, dict) \
-        else {}
-
-
-# Saves agent ``agent_id``'s Spread pill, preserving every profile and other setting.
-# Errors: OSError through _keep_damaged and _write.
-def set_spread_agent(agent_id: str, on: bool) -> None:
-    with _locked():
-        _keep_damaged()
-        s = settings()
-        flags = dict(s["spread_agents"]) if isinstance(s.get("spread_agents"), dict) else {}
-        flags[str(agent_id)] = bool(on)
-        s["spread_agents"] = flags
-        _write(profiles_raw(), s)
-
-
-# Saves several agents' Spread pills at once ({agent id: bool}, merged into the saved ones), as
-# the button for all on Agents & workflows sets them; every profile and other setting kept.
-# Errors: OSError through _keep_damaged and _write.
-def set_spread_agents(flags: dict) -> None:
-    with _locked():
-        _keep_damaged()
-        s = settings()
-        saved = dict(s["spread_agents"]) if isinstance(s.get("spread_agents"), dict) else {}
-        saved.update({str(k): bool(v) for k, v in flags.items()})
-        s["spread_agents"] = saved
-        _write(profiles_raw(), s)
 
 
 # Returns {agent id: its color} for every agent whose color the person chose (the others get one
@@ -446,47 +404,44 @@ def set_agent_color(agent_id: str, color: str) -> None:
         _write(profiles_raw(), s)
 
 
-# Returns {agent id: its reasoning effort in conversations} for every agent whose effort was set
-#   ("auto", "low", "medium" or "high"; the others are "auto"), kept under "effort_agents"
-#   (harness.haskap_agents.effort).
-def effort_agents() -> dict[str, str]:
-    raw = settings().get("effort_agents")
-    return {str(k): v for k, v in raw.items() if isinstance(v, str)} if isinstance(raw, dict) \
-        else {}
+# Returns {built-in guest's id: its @ name} for every one whose @ name the person changed (the
+#   others have their name's: harness.haskap_agents.handles), kept under "agent_handles".
+def agent_handles() -> dict[str, str]:
+    raw = settings().get("agent_handles")
+    return {str(k): v for k, v in raw.items() if isinstance(v, str) and v} \
+        if isinstance(raw, dict) else {}
 
 
-# Saves agents' efforts ({agent id: level}, merged into the saved ones); every profile and other
-# setting kept.
-# Errors: OSError through _keep_damaged and _write.
-def set_effort_agents(levels: dict) -> None:
+# Saves built-in guest ``agent_id``'s @ name ("" goes back to its name's own); every profile and
+# other setting kept. Errors: OSError through _keep_damaged and _write.
+def set_agent_handle(agent_id: str, handle: str) -> None:
     with _locked():
         _keep_damaged()
         s = settings()
-        saved = dict(s["effort_agents"]) if isinstance(s.get("effort_agents"), dict) else {}
-        saved.update({str(k): str(v) for k, v in levels.items()})
-        s["effort_agents"] = saved
+        saved = dict(s["agent_handles"]) if isinstance(s.get("agent_handles"), dict) else {}
+        if handle:
+            saved[str(agent_id)] = str(handle)
+        else:
+            saved.pop(str(agent_id), None)
+        s["agent_handles"] = saved
         _write(profiles_raw(), s)
 
 
-# Returns {agent id: how it takes part in group chats} for every agent whose level was set ("ask",
-#   "join" or "team"; the others ask the person first), kept under "acting_agents"
-#   (harness.haskap_agents.acting).
-def acting_agents() -> dict[str, str]:
-    raw = settings().get("acting_agents")
-    return {str(k): v for k, v in raw.items() if isinstance(v, str)} if isinstance(raw, dict) \
-        else {}
+# Returns Settings' numbers for agents joining chats by themselves ({"start", "most"}, those the
+#   person set), kept under "chat_places" (harness.haskap_agents.places reads them).
+def chat_places() -> dict:
+    raw = settings().get("chat_places")
+    return dict(raw) if isinstance(raw, dict) else {}
 
 
-# Saves agents' group-chat levels ({agent id: level}, merged into the saved ones); every profile
-# and other setting kept.
+# Saves those of the numbers given ({"start"?, "most"?}); every profile and other setting kept.
 # Errors: OSError through _keep_damaged and _write.
-def set_acting_agents(levels: dict) -> None:
+def set_chat_places(numbers: dict) -> None:
     with _locked():
         _keep_damaged()
         s = settings()
-        saved = dict(s["acting_agents"]) if isinstance(s.get("acting_agents"), dict) else {}
-        saved.update({str(k): str(v) for k, v in levels.items()})
-        s["acting_agents"] = saved
+        s["chat_places"] = {**(s["chat_places"] if isinstance(s.get("chat_places"), dict) else {}),
+                            **numbers}
         _write(profiles_raw(), s)
 
 

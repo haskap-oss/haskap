@@ -1,5 +1,5 @@
 // harness/ui/page/agent_marks.js
-// Purpose: An agent's mark as the chat, its chips and its View agent draw it: its color (a palette
+// Purpose: An agent's mark as the chat, the In this chat button and its View agent draw it: its color (a palette
 //   name or "#rrggbb", harness.haskap_agents.colors) as CSS that reads in light and dark themes,
 //   and its picture (harness.haskap_agents.avatars), fetched once per version with the owner's
 //   session and kept as a blob URL (the page's policy allows blob: images).

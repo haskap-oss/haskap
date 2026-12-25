@@ -1,5 +1,5 @@
 # tests/ui/test_discussion_ui.py
-# Purpose: The check-in of a long discussion between agents of "Works with others", on the real
+# Purpose: The check-in of a long discussion between agents in Full auto, on the real
 #   page (page/new_planner.js npAsk, harness.haskap_agents.groupchat._turns): an ask line, "The
 #   agents are still discussing", with Let them go on and That's enough; That's enough answers it
 #   and nothing more is said. At 1280 wide; a screenshot (HASKAP_TEST_SHOTS, group-chat).

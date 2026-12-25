@@ -59,12 +59,22 @@
 # POST /api/agents/c/<id>/survey {answers: [{choice} | {other}]}  answer Haskap's questions (202)
 # POST /api/agents/c/<id>/survey-reject                          reject them (202)
 # POST /api/agents/c/<id>/invite {guest, connection}             invite a guest (200 view)
-# POST /api/agents/c/<id>/invite {guest, suggested: true}         invite one Haskap suggested (202)
+# POST /api/agents/c/<id>/invite {guest, suggested: true, yes?}   answer a card that offers one:
+#                                           Haskap's suggestion, or an agent that would like to
+#                                           join (202); yes: false is Not now (200 view)
+# POST /api/agents/c/<id>/places {open? | places?}                whether agents may join this chat
+#                                           by themselves, and its places (200 view;
+#                                           harness.haskap_agents.places)
+# POST /api/agents/c/<id>/chat-spread {on}                        Spread models for this chat's
+#                                           agents, who pick their models again (200 view)
+# GET, POST /api/agents/chat-places {start? , most?}              Settings: the places new chats
+#                                           start with, the most Haskap sets in Full auto
+#                                           ({start, most, fewest, ceiling})
 # POST /api/agents/c/<id>/new-chat {suggestion, start: bool}    the chat of its own Haskap
 #                                           suggested for another goal: true makes it and runs its
 #                                           first turn (202 {id}); false keeps the goal in this
 #                                           chat, where Haskap goes on with it (202)
-# POST /api/agents/c/<id>/dismiss {guest}                        × on an agent's chip: it leaves
+# POST /api/agents/c/<id>/dismiss {guest}                        Remove, under In this chat: it leaves
 #                                           (one speaking is stopped first; 200 view)
 # POST /api/agents/c/<id>/retry                                  retry the stopped turn (202)
 # POST /api/agents/c/<id>/approve-more                           the larger request budget,
@@ -87,20 +97,9 @@
 #                                           harness.haskap_agents.spread); {default: true} puts a
 #                                           built-in guest's back to its default; 200 {ok, roster,
 #                                           follows_default}, 400 {ok: false, error} in plain words
-# POST /api/agents/<agent id>/spread {on}   an agent's own Spread models pill (its View agent;
-#                                           default on); 200 {ok, on, spread: {agents}}
-# POST /api/agents/spread {on}              the button for all: every agent's pill on or off at
-#                                           once (there is no general setting of its own);
-#                                           200 {ok, spread: {agents}}
-# POST /api/agents/<agent id>/acting {level}  how an agent takes part in group chats (its View
-#                                           agent): ask (the default), join or team
-#                                           (harness.haskap_agents.acting); 200 {ok, level, acting}
-# POST /api/agents/acting {level}           the control for all; 200 {ok, acting: {agents}}
-# POST /api/agents/<agent id>/effort {level}  how hard an agent thinks in conversations (its View
-#                                           agent): auto (the default), low, medium or high
-#                                           (harness.haskap_agents.effort); 200 {ok, level}
-# POST /api/agents/effort {level}           the control for all (but Haskap's, the chat box's);
-#                                           200 {ok, effort: {agents}}
+# POST /api/agents/<agent id>/handle {handle}  its @ name ("" goes back to its name's own;
+#                                           harness.haskap_agents.handles); 200 {ok, handle,
+#                                           handle_set}, 400 {ok: false, error} in plain words
 # POST /api/agents/<agent id>/color {color}  an agent's color (its mark in group chats;
 #                                           harness.haskap_agents.colors): a palette name or
 #                                           "#rrggbb"; 200 {ok, color}
@@ -541,15 +540,17 @@ def removed_guest_in(text: str) -> str:
     gone = agent_trash.removed_guests()
     if not gone:
         return ""
-    names = re.findall(r"(?<![\w@])@([A-Za-z][\w-]*)", text)
+    from harness.haskap_agents import handles
+
+    every = handles.every()
+    named = [a for _, _, a in handles.spans(handles.plain(text), every)]
     m = re.match(r"^/invite\s+@?(\S.*)$", text.strip(), re.IGNORECASE)
     if m:
-        names.append(m.group(1).strip())
-    for n in names:
-        g = groupchat.find(n)
-        if g is not None and g.id in gone:
+        named.append(handles.named(m.group(1), every))
+    for a in named:
+        if a is not None and a.id in gone:
             return tr("You deleted the {name}, so it cannot join. Restore it from Trash "
-                      "(Settings, System, Trash) to invite it.", name=g.name)
+                      "(Settings, System, Trash) to invite it.", name=a.name)
     return ""
 
 
@@ -565,6 +566,11 @@ def removed_guest_in(text: str) -> str:
 def agent_views_get(handler, path: str, query: dict) -> bool:
     from harness.ui import agent_details, agents_page
 
+    if path == "/api/agents/chat-places":
+        from harness.haskap_agents import places
+
+        handler._json(200, places.settings())
+        return True
     if path == "/api/agents/joiners" and (query.get("saved") or [""])[0] == "1":
         handler._json(200, agents_page.joiners(saved=True))
         return True
@@ -825,48 +831,21 @@ def post(handler, path: str, body: dict) -> bool:
                 _STARTED[rid] = dict(out)
         handler._json(status, out)
         return True
-    if path == "/api/agents/spread":
-        # The button for all in Agents & workflows' toolbar (page/myagents.js): {"on": bool}
-        # sets every agent's own pill at once.
-        from harness.haskap_agents import spread
-
-        if not isinstance(body.get("on"), bool):
-            handler._json(400, {"ok": False, "error": tr("Say whether Spread models is on.")})
-            return True
-        try:
-            got = spread.set_all(body["on"])
-        except OSError:
-            handler._json(500, {"ok": False, "error": tr("Your settings could not be saved.")})
-            return True
-        handler._json(200, {"ok": True, "spread": got})
-        return True
-    if path == "/api/agents/acting":
-        # The control for all of how agents take part in group chats: {"level": ask|join|team}.
-        from harness.haskap_agents import acting
+    if path == "/api/agents/chat-places":
+        # Settings' numbers for agents joining chats by themselves: {"start"? , "most"?}.
+        from harness.haskap_agents import places
 
         try:
-            got = acting.set_all(str(body.get("level") or ""))
+            got = places.save_settings(body.get("start"), body.get("most"))
         except ValueError:
-            handler._json(400, {"ok": False, "error": tr("Say how the agents take part.")})
+            handler._json(400, {"ok": False, "error": tr(
+                "A chat has {fewest} to {most} places.", fewest=places.FEWEST,
+                most=places.CEILING)})
             return True
         except OSError:
             handler._json(500, {"ok": False, "error": tr("Your settings could not be saved.")})
             return True
-        handler._json(200, {"ok": True, "acting": got})
-        return True
-    if path == "/api/agents/effort":
-        # The control for all of how hard the agents think in conversations: {"level": ...}.
-        from harness.haskap_agents import effort
-
-        try:
-            got = effort.set_all(str(body.get("level") or ""))
-        except ValueError:
-            handler._json(400, {"ok": False, "error": tr("Say how much effort this agent uses.")})
-            return True
-        except OSError:
-            handler._json(500, {"ok": False, "error": tr("Your settings could not be saved.")})
-            return True
-        handler._json(200, {"ok": True, "effort": got})
+        handler._json(200, {"ok": True, **got})
         return True
     m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/color$", path)
     if m:
@@ -883,55 +862,26 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         handler._json(200, {"ok": True, "color": colors.color_of(m.group(1))})
         return True
-    m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/effort$", path)
+    m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/handle$", path)
     if m:
-        # How hard an agent thinks in conversations, in its View agent: {"level": auto|low|...}.
-        from harness.haskap_agents import effort
+        # An agent's @ name in its View agent: {"handle": "" for its name's own}.
+        from harness.haskap_agents import handles
 
         try:
-            effort.set_level(m.group(1), str(body.get("level") or ""))
-        except ValueError:
-            handler._json(400, {"ok": False, "error": tr("Say how much effort this agent uses.")})
-            return True
-        except OSError:
-            handler._json(500, {"ok": False, "error": tr("Your settings could not be saved.")})
-            return True
-        handler._json(200, {"ok": True, "level": effort.level(m.group(1))})
-        return True
-    m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/acting$", path)
-    if m:
-        # How an agent takes part in group chats, in its View agent: {"level": ask|join|team}.
-        from harness.haskap_agents import acting
-
-        try:
-            acting.set_level(m.group(1), str(body.get("level") or ""))
-        except ValueError:
-            handler._json(400, {"ok": False, "error": tr("Say how this agent takes part.")})
-            return True
-        except OSError:
-            handler._json(500, {"ok": False, "error": tr("Your settings could not be saved.")})
-            return True
-        handler._json(200, {"ok": True, "level": acting.level(m.group(1)), "acting": acting.state()})
-        return True
-    m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/(roster|spread)$", path)
-    if m and m.group(2) == "spread":
-        # An agent's own Spread models pill in its View agent (page/myagents.js): {"on": bool}.
-        from harness.haskap_agents import spread
-
-        if not isinstance(body.get("on"), bool):
-            handler._json(400, {"ok": False, "error": tr("Say whether this agent spreads.")})
-            return True
-        try:
-            spread.set_takes_part(m.group(1), body["on"])
-        except spread.RosterRefused as exc:
+            got = handles.save(m.group(1), str(body.get("handle") or ""))
+        except handles.HandleRefused as exc:
             handler._json(400, {"ok": False, "error": str(exc)})
             return True
-        except OSError:
-            handler._json(500, {"ok": False, "error": tr("Your settings could not be saved.")})
+        except KeyError:
+            handler._json(404, {"ok": False, "error": tr("There is no such agent.")})
             return True
-        handler._json(200, {"ok": True, "on": spread.takes_part(m.group(1)),
-                            "spread": spread.state()})
+        except OSError:
+            handler._json(500, {"ok": False, "error": tr("Your agent could not be saved.")})
+            return True
+        # (The composer's @ list reads its agents again: page/composer.js.)
+        handler._json(200, {"ok": True, "handle": got, "handle_set": handles.is_set(m.group(1))})
         return True
+    m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/roster$", path)
     if m:
         # An agent's roster of models, edited on its View agent (page/myagents.js):
         # {"models": [{route, model}]} in order (harness.haskap_agents.spread.save_roster);
@@ -950,7 +900,7 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     m = re.match(r"^/api/agents/c/([^/]+)/(say|answer|invite|dismiss|retry|approve-more|stop|"
                  r"retry-guest|save-agent|place|spread|survey|survey-reject|library-remove|allow|agent-answer|"
-                 r"new-chat)$", path)
+                 r"new-chat|places|chat-spread)$", path)
     if not m:
         return False
     cid, action = m.groups()
@@ -981,10 +931,33 @@ def post(handler, path: str, body: dict) -> bool:
         handler._json(202, {"stopping": True})
         return True
     if action == "dismiss":
-        # × on an agent's chip: taken while agents speak (one speaking is stopped first, then it
+        # Remove, under In this chat: taken while agents speak (one speaking is stopped first, then it
         # leaves), never in the chat but for the quiet line of a leave.
         try:
             groupchat.dismiss_now(cid, text("guest"), why="removed")
+        except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+            handler._json(*_error(exc))
+            return True
+        handler._json(*view(cid))
+        return True
+    if action in ("places", "chat-spread"):
+        # The In this chat panel's switches and its places: taken while anyone speaks too, since
+        # they decide only what happens next.
+        try:
+            groupchat.set_chat(cid, **({"spread_on": body.get("on")} if action == "chat-spread" else
+                                       {"is_open": body.get("open"), "seats": body.get("places")}))
+        except ValueError:
+            handler._json(400, {"error": tr("That is not something this chat can be set to.")})
+            return True
+        except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+            handler._json(*_error(exc))
+            return True
+        handler._json(*view(cid))
+        return True
+    if action == "invite" and body.get("suggested") is True and body.get("yes") is False:
+        # Not now, on the card of an agent that would like to join: only the card changes.
+        try:
+            groupchat.take_suggestion(cid, text("guest"), yes=False)
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
             handler._json(*_error(exc))
             return True
@@ -1199,8 +1172,8 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(409, {"error": refused, "kind": "agent"})
             return True
         if body.get("suggested") is True:
-            # Haskap's suggestion, chosen: the guest is asked what Haskap gave as its reason, as
-            # one it invited is, and Haskap replies (groupchat.take_suggestion).
+            # The card of an agent Haskap suggested, or of one that would like to join, answered
+            # (groupchat.take_suggestion).
             _background(lambda: groupchat.take_suggestion(cid, text("guest")), cid=cid)
             handler._json(202, {"accepted": True})
             return True

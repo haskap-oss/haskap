@@ -12,7 +12,7 @@
 #   to the plan, a message about it), and a large group's discussion goes to the agents it most
 #   concerns (``ranked``). An
 #   agent that is quiet costs nothing (each of its turns starts afresh), so none is ever offered
-#   for removal; × on its chip removes it. On a voice call the same
+#   for removal; Remove under In this chat lets it go. On a voice call the same
 #   order holds; agents raise a hand instead of speaking, and the person's voice cuts anyone off.
 #   The person's words that ask for more replies or let agents go, and the small words an area
 #   match leaves out, are read in English and in each language Haskap's page is translated into.
@@ -42,7 +42,7 @@ from harness.runtime import text_words
 
 HASKAP = "haskap"
 # "@all": every agent in the chat, asked at once (harness.haskap_agents.groupchat.asked). The word
-#   is the same in every language and is no agent's handle (groupchat.agent_handle).
+#   is the same in every language and is no agent's @ name (harness.haskap_agents.handles).
 EVERYONE = "all"
 _EVERYONE = re.compile(r"(?<![\w@])@" + EVERYONE + r"(?![\w-])", re.IGNORECASE)
 # The most agent replies one message of the person's gets, unless they ask for more.
@@ -481,6 +481,8 @@ AREA_THRESHOLD = 0.32
 # different name and so a different cache key.
 _AREA_VECS: dict[tuple[str, str], dict] = {}
 _AREA_MU = threading.Lock()
+# The vectors of what was said last (_said_vector), the oldest first.
+_SAID_VECS: collections.OrderedDict = collections.OrderedDict()
 
 
 # Returns: The embedder for the semantic pass, or None (fall back to lexical ``about``):
@@ -520,28 +522,65 @@ def _profile_vector(name: str, aid: str, text: str):
     return row["vector"] if row is not None and row.get("digest") == _digest(text) else None
 
 
+# Returns: The ids of ``cands`` whose profile has no vector yet under ``embed``; None when there is no
+#   embedder here.
+def unembedded(cands: list[dict], embed="model") -> list[str] | None:
+    emb = _area_embedder(embed)
+    if emb is None:
+        return None
+    name = str(getattr(emb, "name", "embedder"))
+    with _AREA_MU:
+        return [c["id"] for c in cands
+                if _profile_vector(name, c["id"], _profile(c["name"], c["topic"])) is None]
+
+
+# Embeds the profiles of ``cands`` that have no vector yet, once, and keeps them.
+def warm(cands: list[dict], embed="model") -> None:
+    emb = _area_embedder(embed)
+    if emb is None:
+        return
+    name = str(getattr(emb, "name", "embedder"))
+    with _AREA_MU:
+        todo = [(c["id"], p) for c in cands for p in [_profile(c["name"], c["topic"])]
+                if _profile_vector(name, c["id"], p) is None]
+    if not todo:
+        return
+    vecs = emb([p for _, p in todo], query=False)
+    with _AREA_MU:
+        for (aid, p), v in zip(todo, vecs):
+            _AREA_VECS[(name, aid)] = {"digest": _digest(p), "vector": v}
+
+
+# Returns: The vector of what was said (``text``) under ``emb``, the last few kept: one event is
+#   matched against the agents here and those that may join.
+def _said_vector(emb, name: str, text: str):
+    key = (name, _digest(text))
+    with _AREA_MU:
+        if key in _SAID_VECS:
+            _SAID_VECS.move_to_end(key)
+            return _SAID_VECS[key]
+    v = emb([text], query=True)[0]
+    with _AREA_MU:
+        _SAID_VECS[key] = v
+        while len(_SAID_VECS) > 32:
+            _SAID_VECS.popitem(last=False)
+    return v
+
+
 # Returns: {id: cosine} of each of ``cands`` (area dicts: "id", "name", "topic") against
 #   ``text`` under ``embed`` (unit-vector cosine, i.e. dot product); None when the embedder is not
 #   available or cannot run (the caller then uses the lexical pass alone). Embeds the utterance
-#   once (query=True) and any un-cached profiles once (query=False), caching the profiles.
-def _semantic_scores(text: str, cands: list[dict], embed) -> dict | None:
+#   once (query=True) and any un-cached profiles once (query=False), keeping both.
+def scores(text: str, cands: list[dict], embed="model") -> dict | None:
     emb = _area_embedder(embed)
     if emb is None:
         return None
     if not cands:
         return {}
     name = str(getattr(emb, "name", "embedder"))
-    profiles = {c["id"]: _profile(c["name"], c["topic"]) for c in cands}
     try:
-        with _AREA_MU:
-            todo = [(aid, p) for aid, p in profiles.items()
-                    if _profile_vector(name, aid, p) is None]
-        if todo:
-            vecs = emb([p for _, p in todo], query=False)
-            with _AREA_MU:
-                for (aid, p), v in zip(todo, vecs):
-                    _AREA_VECS[(name, aid)] = {"digest": _digest(p), "vector": v}
-        q = emb([text], query=True)[0]
+        warm(cands, emb)
+        q = _said_vector(emb, name, text)
     except Exception:          # noqa: BLE001 - the model could not run here: lexical fallback
         return None
     from harness.haskap_agents.tool_search import _dot
@@ -549,16 +588,16 @@ def _semantic_scores(text: str, cands: list[dict], embed) -> dict | None:
     out = {}
     with _AREA_MU:
         for c in cands:
-            vec = _profile_vector(name, c["id"], profiles[c["id"]])
+            vec = _profile_vector(name, c["id"], _profile(c["name"], c["topic"]))
             if vec is not None:
                 out[c["id"]] = _dot(q, vec)
     return out
 
 
 # Returns: The ids of ``cands`` whose profile is at least AREA_THRESHOLD similar to ``text``;
-#   None when the embedder is not available (see _semantic_scores).
+#   None when the embedder is not available (see scores).
 def _semantic_area(text: str, cands: list[dict], embed) -> set | None:
-    got = _semantic_scores(text, cands, embed)
+    got = scores(text, cands, embed)
     return None if got is None else {i for i, v in got.items() if v >= AREA_THRESHOLD}
 
 
@@ -594,7 +633,7 @@ def ranked(conv, texts: dict, *, embed="model") -> list[str]:
         if not text.strip():
             continue
         lexical = about(c["topic"], text)
-        score = (_semantic_scores(text, [c], embed) or {}).get(c["id"], 0.0)
+        score = (scores(text, [c], embed) or {}).get(c["id"], 0.0)
         if lexical or score >= AREA_THRESHOLD:
             hits.append((not lexical, -score, i, c["id"]))
     return [h[3] for h in sorted(hits)]
@@ -602,33 +641,51 @@ def ranked(conv, texts: dict, *, embed="model") -> list[str]:
 
 # ----------------------------------------------------------------- leaving
 
+# Returns: ``text`` with each @ name of an agent in the chat of record ``doc`` replaced by a plain
+#   ASCII word of its own ("@agentn0"), so the patterns below read any agent's name (one of several
+#   words, or in any script), and {that word: (the agent's id, what was written)}.
+def _by_number(doc: dict, text: str) -> tuple[str, dict[str, tuple[str, str]]]:
+    from harness.haskap_agents import handles
+
+    text = handles.plain(text)
+    here = {str(g.get("id") or "") for g in doc.get("guests") or []}
+    out, at, who = [], 0, {}
+    for start, end, a in handles.spans(text, handles.people(doc)):
+        if a.id in here and start >= at:
+            word = f"@agentn{len(who)}"
+            who[word] = (a.id, text[start:end])
+            out += [text[at:start], word]
+            at = end
+    return "".join([*out, text[at:]]), who
+
+
 # Returns: (the guest ids ``text`` lets go, whether it lets everyone go): "@critic you can go"
-#   (any of the guests here, by name or id), "everyone can go", "@all you can go", or the same in
-#   another language of Haskap's page ("@critic du kannst gehen", "大家可以走了").
+#   (any of the guests here, as they are @mentioned), "everyone can go", "@all you can go", or the
+#   same in another language of Haskap's page ("@critic du kannst gehen", "大家可以走了").
 def leaves(doc: dict, text: str) -> tuple[list[str], bool]:
     here = doc.get("guests") or []
+    text, who = _by_number(doc, str(text or ""))
     said = text_words.plain(text)
-    if _LEAVE_ALL.search(str(text or "")) or _LEAVE_ALL_OTHER.search(said):
+    if _LEAVE_ALL.search(text) or _LEAVE_ALL_OTHER.search(said):
         return [str(g["id"]) for g in here], True
     out = []
-    for m in [*_LEAVE_ONE.finditer(str(text or "")), *_LEAVE_ONE_OTHER.finditer(said)]:
+    for m in [*_LEAVE_ONE.finditer(text), *_LEAVE_ONE_OTHER.finditer(said)]:
         n = m.group(1).lower()
         if n == EVERYONE and everyone_at(text)[1]:
             return [str(g["id"]) for g in here], True
-        for g in here:
-            names = {str(g.get("id") or "").lower(), str(g.get("name") or "").lower(),
-                     str(g.get("name") or "").lower().replace(" ", ""),
-                     str(g.get("handle") or "").lower()} - {""}
-            if n in names and g["id"] not in out:
-                out.append(str(g["id"]))
+        gid = who.get("@" + n, ("", ""))[0]
+        if gid and gid not in out:
+            out.append(gid)
     return out, False
 
 
-# Returns: ``text`` without the words that let agents go ("@critic you can go. And X?" -> "And
-#   X?"), for what the message asks beyond that.
-def without_leaves(text: str) -> str:
-    t = _LEAVE_ALL.sub(" ", _LEAVE_ONE.sub(" ", str(text or "")))
+# Returns: ``text``, said in the chat of record ``doc``, without the words that let agents go
+#   ("@critic you can go. And X?" -> "And X?"), for what the message asks beyond that.
+def without_leaves(doc: dict, text: str) -> str:
+    text, who = _by_number(doc, str(text or ""))
+    t = _LEAVE_ALL.sub(" ", _LEAVE_ONE.sub(" ", text))
     if _LEAVE_ALL_OTHER.search(text_words.plain(t)) or _LEAVE_ONE_OTHER.search(text_words.plain(t)):
         t = _LEAVE_ALL_OTHER.sub(" ", _LEAVE_ONE_OTHER.sub(" ", text_words.plain(t)))
+    for word in reversed(who):
+        t = t.replace(word, who[word][1])
     return " ".join(t.split()).strip(" .,;:!")
-

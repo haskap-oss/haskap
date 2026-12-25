@@ -23,6 +23,7 @@ from pathlib import Path
 
 from harness.crews import crew as crew_mod
 from harness.crews import wire
+from harness.haskap_agents import handles
 from harness.haskap_agents.floor import EVERYONE, everyone_at
 from harness.runtime import file_lock
 
@@ -132,7 +133,8 @@ def mark(root: Path, cid: str, crew_id: str, role: str, name: str) -> None:
     edit(root, cid, fn)
 
 
-# Returns: The forms ``name`` is @mentioned by: the whole name, its handle (sam-rivera), and
+# Returns: The forms ``name`` is @mentioned by: the whole name, its @ name (sam-rivera, as an
+#   agent's is made: harness.haskap_agents.handles.default), and
 #   its first word when no other name in ``names`` starts with the same word (so "@Sam" is
 #   Sam Rivera only while no Sam Lee is in the list too). Never "all": @all is for the agents.
 def _forms(name: str, names: list[str]) -> list[str]:
@@ -142,15 +144,13 @@ def _forms(name: str, names: list[str]) -> list[str]:
     first = name.split()[0]
     shared = sum(1 for n in names if n.strip() and n.strip().split()[0].lower() == first.lower())
     out = [name] if first == name or shared > 1 else [name, first]
-    # The composer's @ list puts a name's handle: its words, lowercase, joined by dashes.
-    handle = "-".join(name.lower().split())
+    handle = handles.default(name)
     out += [handle] if handle not in {f.lower() for f in out} else []
     return [f for f in out if f.lower() != EVERYONE]
 
 
 def _says(text: str, form: str) -> bool:
-    return re.search(r"(?<![\w@])@" + re.escape(form) + r"(?![\w-])", text or "",
-                     flags=re.IGNORECASE) is not None
+    return handles.at(form).search(text or "") is not None
 
 
 # Returns: Each @ position and the person it names (their index) or -1 for an invited
@@ -164,8 +164,7 @@ def _targets(text: str, people: list[str], agents: list[str]) -> dict[int, int]:
     forms.extend((unicodedata.normalize("NFC", a), -1) for a in agents if a and a.strip())
     found: dict[int, int] = {}
     for form, i in sorted(forms, key=lambda pair: (len(pair[0]), pair[1]), reverse=True):
-        pattern = r"(?<![\w@])@" + re.escape(form) + r"(?![\w-])"
-        for m in re.finditer(pattern, normalized, flags=re.IGNORECASE):
+        for m in handles.at(form).finditer(normalized):
             found.setdefault(m.start(), i)
     if normalized != text:
         # Keep positions in the original message so removing an @ changes nothing else.
@@ -183,11 +182,11 @@ def mentioned(text: str, people: list[dict], agents: list[str] | None = None) ->
     return [p for i, p in enumerate(people) if i in found]
 
 
-# Returns: The names, handles and ids an invited agent answers to in the group chat.
+# Returns: What the agents invited in the group chat of record ``doc`` answer to with an @
+#   (harness.haskap_agents.handles.forms).
 def agent_names(doc: dict) -> list[str]:
-    return [name for g in doc.get("guests") or [] if isinstance(g, dict)
-            for name in (g.get("name"), g.get("handle"), g.get("id"))
-            if isinstance(name, str) and name.strip()]
+    here = {str(g.get("id")) for g in doc.get("guests") or [] if isinstance(g, dict)}
+    return [f for a in handles.people(doc) if a.id in here for f in handles.forms(a)]
 
 
 # Returns: Whether ``text`` is only for people: it @mentions at least one of ``people`` (their

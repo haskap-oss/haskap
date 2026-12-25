@@ -662,11 +662,12 @@ class Call:
     #   members it removes ("remove the Critic", "dismiss the Red team"), as guest ids.
     def commands(self, text: str) -> tuple[list[str], list[str]]:
         from harness.catalog import agent_trash
+        from harness.haskap_agents import handles
 
         low = " " + re.sub(r"[^\w\s-]", " ", text.lower()) + " "
         invite, remove = [], []
         for g in agent_trash.guests():
-            for name in {g.name.lower(), g.id.replace("-", " "), g.id}:
+            for name in {g.name.lower(), g.id.replace("-", " "), g.id, handles.of(g.id)}:
                 n = re.escape(name)
                 if re.search(r"\b(?:invite|bring in|add|call in|get)\s+(?:the\s+|our\s+)?"
                              + n + r"\b", low) and g.id not in invite \
@@ -681,22 +682,22 @@ class Call:
     # Returns: The guests on the call text speaks to: one named at its start ("Critic, ...",
     #   "Hey Reviewer ...") or @mentioned; with @all (typed in the call's chat), every other one too.
     def addressed(self, text: str) -> list[str]:
-        from harness.haskap_agents import groupchat
+        from harness.haskap_agents import groupchat, handles
 
         low = str(text or "").lower()
+        called = handles.called({"guests": [{"id": m.id, "name": m.name} for m in self.members
+                                            if m.kind == "guest"]}, str(text or ""))
         out = []
         for m in self.members:
             if m.kind != "guest":
                 continue
-            names = {m.name.lower(), m.id.replace("-", " ")}
-            handles = {m.name.lower().replace(" ", ""), m.id}
+            names = {m.name.lower(), m.id.replace("-", " "), handles.of(m.id) or m.id}
             start = any(re.match(r"^\W*(?:(?:hey|ok|okay|so|and|now)\W+)?(?:the\s+)?"
                                  + re.escape(n) + r"\b", low) for n in names)
-            at = any(re.search(r"(?<![\w@])@" + re.escape(h) + r"\b", low) for h in handles)
-            if (start or at) and m.id not in out:
+            if (start or m.id in called) and m.id not in out:
                 out.append(m.id)
         guests = [m for m in self.members if m.kind == "guest"]
-        if groupchat.to_everyone({"guests": [{"name": m.name} for m in guests]}, text):
+        if groupchat.to_everyone({"guests": [{"id": m.id, "name": m.name} for m in guests]}, text):
             out += [m.id for m in guests if m.id not in out]
         return out
 

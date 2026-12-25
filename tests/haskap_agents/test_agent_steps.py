@@ -158,14 +158,14 @@ def test_an_own_workflow_names_only_the_saved_agents_its_plan_does(tmp_path):
     assert refused and other.id in why and "no step of the plan names" in why, why
 
 
-# The step's model comes from the agent's own roster: its first model that is available, with its
-# Spread models pill on or off, until Spread is on for the plan; then the first of another family
-# than the others', unless its pill is off (said so). The plan's modifiers carry it every time.
+# The step's model comes from the agent's own roster: its first model that is available, until
+# Spread is on for the plan; then the first of another family than the others'. The plan's
+# modifiers carry it every time.
 def test_a_saved_agent_step_takes_its_model_from_its_own_roster(monkeypatch):
     from harness.haskap_agents import hosting
 
     mine = custom.create(AGENT)
-    kimi, chatgpt = "kimi-code/kimi-k3", "chatgpt/gpt-6-luna"
+    kimi = "kimi-code/kimi-k3"
     monkeypatch.setattr(hosting, "refusal", lambda ref: "")
     monkeypatch.setattr(spread, "roster", lambda aid, planner="", options=None: [
         {"route": "chatgpt", "model": "openai/gpt-6-luna"},
@@ -175,19 +175,12 @@ def test_a_saved_agent_step_takes_its_model_from_its_own_roster(monkeypatch):
          "saved_agent": {"id": mine.id, "version": 1, "name": AGENT["name"]}}]}
     spread.assign_steps(doc, [CLAUDE, kimi], works=lambda s, r: True, calls=lambda s: True)
     step = doc["plan"][0]
-    assert step["model"] == kimi and "spread" not in step and "spread_off" not in step
+    assert step["model"] == kimi and "spread" not in step
     assert step["model_why"] == "its first model that is available"
-    doc["plan_spread"] = True
-    spread.set_takes_part(mine.id, False)
-    spread.assign_steps(doc, [CLAUDE, chatgpt, kimi], works=lambda s, r: True,
-                        calls=lambda s: True)
-    step = doc["plan"][0]
-    assert step["model"] == chatgpt and step["spread_off"] and "spread" not in step
-    assert step["model_why"].startswith(spread.OFF_FOR_AGENT)
     mods = planner.modifiers_of(doc, planner.plan_to_workflow(
         {"title": "t", "goal": "g", "kill_criteria": ["k"]}, doc["plan"]))
-    assert {"kind": "model", "step": "s1-claude-code", "settings": {"model": chatgpt}} in mods
-    spread.set_takes_part(mine.id, True)
+    assert {"kind": "model", "step": "s1-claude-code", "settings": {"model": kimi}} in mods
+    doc["plan_spread"] = True
     spread.assign_steps(doc, [CLAUDE, kimi], works=lambda s, r: True, calls=lambda s: True)
     assert doc["plan"][0]["model"] == kimi and doc["plan"][0]["spread"]
 

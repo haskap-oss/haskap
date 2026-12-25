@@ -2,16 +2,17 @@
 // Purpose: The composer, the same everywhere (the conversation, the run page, home): a box with
 //   one round button (voice while the box is empty, the send arrow once something is typed),
 //   voice mode ("Listening…" with a small wave above the box, and two round buttons: mute, and
-//   end voice), an @ list above the box of the agents that join conversations, with their maker
-//   (arrows, Enter or Tab pick one; Escape closes it), and the model as a small picker inside the
+//   end voice), an @ list above the box of the agents that join conversations, each row its name and,
+//   on the right, what one types to ask it (@critic); typing either finds it (arrows, Enter or Tab
+//   pick one; Escape closes it), and the model as a small picker inside the
 //   box, on the left after Attach, and the owner's approval mode as a chip by the round button
 //   (a small icon and a short label: Ask, Checks pass, Full auto; the icon alone on a narrow
 //   screen), whose pop-up opens upward from it, right-aligned to it, about 420px wide: a small
 //   "Approval" heading and one row per mode (icon, name, a line under it, a tick on the current
 //   one), saving a choice at once (page/approval_modes.js, the one place the mode is chosen). Nothing is drawn under the
 //   composer. In the bar, from the start (left to right; mirrored on a right-to-left page): Attach, the model, the box's note, the approval mode,
-//   the round button. Spread models is not here: it is set only on Agents & workflows (each
-//   agent's pill in its View agent, and the button for all, page/myagents.js).
+//   the round button. Who is in the chat, who may join it and Spread models are not here: they are
+//   under In this chat, in the top bar (page/new_planner.js npHere).
 // Used by: index.html (the page's own composer: HaskapComposer.attach on #box), and any page that
 //   needs a box of its own (HaskapComposer.create; the run page's steering box).
 //
@@ -25,7 +26,7 @@
 //     model: {label() -> string, title?() -> string, menu?(holder, close) -> done?} | null
 //                                   the small picker; menu fills its pop-up (choices, Change
 //                                   models) and may return done(holder), called before it closes,
-//     mentions() -> Promise<[{name, handle, by, does}]>   the agents that join conversations
+//     mentions() -> Promise<[{name, handle, does}]>   the agents that join conversations
 //                                   (default: GET /api/agents/joiners?saved=1: the built-in
 //                                   guests, then the person's saved agents with @mention on),
 //     everyone() -> bool            whether @all is in the @ list, first: another agent is in the
@@ -79,14 +80,14 @@
 @media (prefers-reduced-motion:reduce){.cmp-wave > i{animation:none;height:12px}}
 .cmp-mention{position:absolute;inset-inline-start:0;inset-inline-end:0;bottom:calc(100% + 8px);z-index:40;display:grid;padding:4px;max-height:330px;overflow:auto;
   background:var(--raised);border:1px solid var(--line);border-radius:min(14px,var(--r-cap));box-shadow:var(--shadow-md)}
-.cmp-mention-opt{display:grid;grid-template-columns:18px auto 1fr;align-items:center;gap:10px;min-height:32px;padding:0 10px;border:0;border-radius:min(6px,var(--r-cap));
-  background:transparent;color:var(--ink);text-align:start;font-size:14px;font-weight:400;justify-content:stretch;cursor:pointer}
-.cmp-mention-opt svg{width:16px;height:16px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round}
+.cmp-mention-opt{display:flex;align-items:center;gap:10px;width:100%;min-width:0;min-height:32px;padding:0 10px;border:0;border-radius:min(6px,var(--r-cap));
+  background:transparent;color:var(--ink);text-align:start;font-size:14px;font-weight:400;justify-content:flex-start;cursor:pointer}
+.cmp-mention-opt svg{flex:none;width:16px;height:16px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round}
 .cmp-mention-opt[aria-selected=true]{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
 .cmp-mention-opt:hover{background:var(--accent-soft)}
-.cmp-mention-name,.cmp-mention-by{unicode-bidi:plaintext}
-.cmp-mention-name{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cmp-mention-by{justify-self:end;color:var(--link);font-size:12.5px;font-weight:500;white-space:nowrap}
+.cmp-mention-name,.cmp-mention-at{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;unicode-bidi:plaintext}
+.cmp-mention-name{color:var(--ink)}
+.cmp-mention-at{margin-inline-start:auto;color:var(--dim);font-size:13px}
 .cmp-mention-none{padding:8px 10px;color:var(--ink);font-size:13px}
 .box-bar .cmp-model{font-weight:500;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The round button (or voice mode's two) is always at the right end of the box: the approval chip,
@@ -144,9 +145,15 @@
   // A telephone handset: a voice call.
   const PHONE = ['M5 4h3l2 5-2.5 1.5a11 11 0 0 0 5 5L14 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z'];
   const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-  // An agent's @ handle: its name's words joined, each capitalised (Assumption auditor: @AssumptionAuditor).
-  // A name's @ handle, always lowercase ("Critic" → critic, "Red Team" → red-team).
-  const handleOf = name => String(name || '').trim().toLowerCase().split(/\s+/).filter(Boolean).join('-');
+  // What one types after the @ to ask j, a row of the list: its @ name (page/myagents.js awHandle, for
+  // a row with none).
+  const atOf = j => String(j.handle || (typeof awHandle === 'function' ? awHandle(j.name) : j.name)).toLowerCase();
+  // Whether what was typed after the @ (q, lower case) begins row j's @ name, or its name: from any of its
+  // words, the words run together or with dashes ("sec", "reviewer" and "security-r" find Security Reviewer).
+  const calls = (j, q) => {
+    const words = String(j.name || '').normalize('NFC').toLowerCase().split(/[\s-]+/).filter(Boolean);
+    return [atOf(j), words.join(''), ...words.map((_, i) => words.slice(i).join('-'))].some(x => x.startsWith(q));
+  };
 
   let joinersCache = null;
   function defaultMentions() {
@@ -171,7 +178,7 @@
 
   // The @ list's first row in a chat with other agents: @all, the same word in every language, asks each of
   // them at once (harness.haskap_agents.groupchat asked).
-  const everyone = () => ({name: '@all', handle: 'all', by: T('Everyone in this chat'), does: T('Every agent in this chat answers your message'), all: true});
+  const everyone = () => ({name: '@all', handle: 'all', side: T('Everyone in this chat'), does: T('Every agent in this chat answers your message'), all: true});
 
   function attach(box, opts) {
     opts = opts || {}; addStyle();
@@ -308,14 +315,14 @@
     async function openMention() {
       const m = /(^|\s)@([\p{L}\p{M}\p{N}_-]*)$/u.exec(input.value.slice(0, input.selectionStart));
       if (!m) { closeMention(); return; }
-      const q = m[2].toLowerCase();
+      const q = m[2].normalize('NFC').toLowerCase();
       const joins = await (opts.mentions || defaultMentions)();
       const all = opts.everyone && opts.everyone() ? [everyone(), ...joins] : joins;
       // Typing (or a pick) may have moved on while the list was read.
       if (!/(^|\s)@([\p{L}\p{M}\p{N}_-]*)$/u.test(input.value.slice(0, input.selectionStart)) || document.activeElement !== input) {
         closeMention(); return;
       }
-      const hits = all.filter(j => handleOf(j.name).toLowerCase().startsWith(q) || String(j.handle || '').toLowerCase().startsWith(q));
+      const hits = all.filter(j => calls(j, q));
       if (!mention) {
         const lb = make('div', 'cmp-mention'); lb.setAttribute('role', 'listbox'); lb.dataset.part = 'composer-mentions';
         lb.setAttribute('aria-label', T('Agents that join conversations')); lb.id = 'cmp-mention-' + Math.random().toString(36).slice(2, 8);
@@ -329,7 +336,7 @@
       hits.forEach((h, i) => {
         const o = make('button', 'cmp-mention-opt'); o.type = 'button'; o.setAttribute('role', 'option'); o.tabIndex = -1;
         o.setAttribute('aria-selected', String(i === mention.i)); o.dataset.mention = String(i); o.title = h.does || '';
-        o.append(icon(h.all ? PEOPLE : PERSON), make('span', 'cmp-mention-name', h.name), make('span', 'cmp-mention-by', h.by || ''));
+        o.append(icon(h.all ? PEOPLE : PERSON), make('span', 'cmp-mention-name', h.name), make('span', 'cmp-mention-at', h.side || '@' + atOf(h)));
         lb.append(o);
       });
       const sel = lb.querySelector('[aria-selected=true]');
@@ -338,7 +345,7 @@
     }
     function pickMention(h) {
       const pos = input.selectionStart;
-      const before = input.value.slice(0, pos).replace(/@[\p{L}\p{M}\p{N}_-]*$/u, '@' + String(h.handle || handleOf(h.name)).toLowerCase() + ' ');
+      const before = input.value.slice(0, pos).replace(/@[\p{L}\p{M}\p{N}_-]*$/u, '@' + atOf(h) + ' ');
       input.value = before + input.value.slice(pos); input.focus(); input.selectionStart = input.selectionEnd = before.length;
       closeMention(); input.dispatchEvent(new Event('input', {bubbles: true}));
     }
@@ -549,5 +556,5 @@
     const first = menu.querySelector('.cmp-attach-opt'); if (first) first.focus();
   }
 
-  window.HaskapComposer = {attach, create, handleOf, attachMenu};
+  window.HaskapComposer = {attach, create, attachMenu};
 })();

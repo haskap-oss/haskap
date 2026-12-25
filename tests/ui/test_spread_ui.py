@@ -1,12 +1,12 @@
 # tests/ui/test_spread_ui.py
 # Purpose: Spread models on the real page (harness.haskap_agents.spread; page/composer.js,
 #   page/composer_models.js, page/myagents.js): the composer has no Spread models pill, with one
-#   connection or several and with every agent's pill on or off (Spread is set only on Agents and
-#   workflows); with their pills on, a conversation's guests spread (the join line when Spread
-#   picked, and the quiet system line when every family on a guest's list is in use); a roster
-#   edited in View agent (Add a model from the picker, the listed ones dimmed, reorder by arrows
-#   and by drag, remove), saved at once, its Model line the latest save's even when an earlier
-#   save's library read answers late. Screenshots of the composer, the roster editor and the
+#   connection or several (Spread is the chat's switch under In this chat:
+#   tests/ui/test_in_this_chat_ui.py); with a chat's switch on, its guests spread (the join line
+#   when Spread picked, and the quiet system line when every family on a guest's list is in use); a
+#   roster edited in View agent (Add a model from the picker, the listed ones dimmed, reorder by
+#   arrows and by drag, remove), saved at once, its card's model line the latest save's even when an
+#   earlier save's library read answers late. Screenshots of the composer, the roster editor and the
 #   system line at 1280 and 390, light and dark (HASKAP_TEST_SHOTS).
 # Used by: pytest browser runs, one file at a time; no model or provider is contacted (the clients'
 #   lists and Haskap's sessions are stand-ins: tests/ui/test_model_picker.py's worlds).
@@ -75,7 +75,7 @@ def test_no_pill_with_one_connection(plan, tmp_path):  # noqa: F811
         page.close()
 
 
-# Several connections, the general switch off and then on: still no pill on the home.
+# Several connections: still no pill on the home.
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
 def test_no_pill_with_several_connections(six, tmp_path, width, height):  # noqa: F811
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
@@ -86,20 +86,17 @@ def test_no_pill_with_several_connections(six, tmp_path, width, height):  # noqa
             _media(page, scheme)
             _shot(page, f"composer-{width}-{scheme}.png")
         _media(page, "light")
-        spread.set_all(False)
-        signin.open_signed_in(page, six, "/")
-        _no_pill(page)
         assert not page.errors, page.errors
     finally:
         page.close()
 
 
-# With their pills on (the default) a conversation's guests spread: a guest Spread placed on
+# With the chat's Spread models on, its guests spread: a guest Spread placed on
 # another family says it on its join line, and one that finds every family on its list in use
 # takes the least used and a quiet line says so in the chat, as joining and leaving are said.
 # The conversation's composer has no pill either.
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
-def test_the_pills_spread_a_conversation_and_the_quiet_line(six, tmp_path, monkeypatch, width, height):  # noqa: F811
+def test_a_chats_switch_spreads_its_agents_and_the_quiet_line(six, tmp_path, monkeypatch, width, height):  # noqa: F811
     planner_standin.install(monkeypatch)
     spread.save_roster("critic", [ROW["claude"], ROW["chatgpt"]])
     spread.save_roster("reviewer", [ROW["claude"], ROW["chatgpt"]])
@@ -112,7 +109,8 @@ def test_the_pills_spread_a_conversation_and_the_quiet_line(six, tmp_path, monke
                       + CLAUDE + "'}); location.hash = '#planner/' + r.id;"
                       " await until(async () => !(await api('/api/agents/c/' + r.id)).speaking, 30000); return r.id")
         v = page.js(f"return await api('/api/agents/c/{cid}')")
-        assert "spread" not in v, "a conversation keeps no Spread setting of its own"
+        assert v["here"]["spread"] is False, "off until the person turns it on"
+        groupchat.set_chat(cid, spread_on=True)
         _no_pill(page)
         groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT])
         groupchat.invite(cid, "reviewer", available=[CLAUDE, CHATGPT])
@@ -212,8 +210,8 @@ def test_a_roster_is_edited_in_view_agent(six, tmp_path, width, height):  # noqa
         page.click(f".modal.aw-doc [data-part=agent-roster-row][data-ref='{CLAUDE}'] [data-part=agent-roster-up]")
         page.js(f"await until(() => document.querySelector('.modal.aw-doc [data-part=agent-roster-row]').dataset.ref === '{CLAUDE}', 15000); return 1")
         assert [r["route"] for r in ap.guest_roster("critic")] == ["claude-code", "chatgpt"]
-        # Its Model line follows the roster's first model.
-        page.js("await until(() => /Opus/.test(document.querySelector('.modal.aw-doc [data-part=agent-model-line]').innerText), 15000);"
+        # Its card's model line follows the roster's first model.
+        page.js("await until(() => /Opus/.test(document.querySelector('#agent-card-critic .aw-model').innerText), 15000);"
                 " document.activeElement.blur(); return 1")
         for scheme in ("light", "dark"):
             _media(page, scheme)
@@ -235,7 +233,7 @@ def test_a_roster_is_edited_in_view_agent(six, tmp_path, width, height):  # noqa
         got = page.js(ROSTER)
         assert not got["side"], got
         # The card's model line follows the roster.
-        line = page.js("return document.querySelector('.modal.aw-doc [data-part=agent-model-line]').innerText")
+        line = page.js("return document.querySelector('#agent-card-critic .aw-model').innerText")
         assert spread.name_of(CHATGPT) in line, line
         assert not page.errors, page.errors
     finally:
@@ -255,7 +253,7 @@ window.fetch = (u, o) => {
 return 1"""
 
 
-# Two saves whose library reads answer in the reverse order: the Model line is the latest save's,
+# Two saves whose library reads answer in the reverse order: the card's line is the latest save's,
 # never the earlier one's answered late, and the roster says "saved" only once the latest save's
 # line is drawn.
 def test_a_late_answer_never_draws_an_older_model_line(six, tmp_path):  # noqa: F811
@@ -281,14 +279,14 @@ def test_a_late_answer_never_draws_an_older_model_line(six, tmp_path):  # noqa: 
         # The latest save's read answers first: its line is drawn and the roster is saved.
         line = page.js(f"""window.__held[1]();
             await until(() => document.querySelector("{sec}[data-state=saved]"), 15000);
-            return document.querySelector('.modal.aw-doc [data-part=agent-model-line]').innerText""")
+            return document.querySelector('#agent-card-critic .aw-model').innerText""")
         assert spread.name_of(CLAUDE) in line and "more" not in line, line
         # The earlier save's read answers late: taken, and the line stays the latest save's. (The
         # page takes the answer in the microtasks after its body is read; a zero timeout runs after
         # them.)
         line = page.js("""window.__held[0](); await until(() => window.__read === 2, 15000);
             await new Promise(r => setTimeout(r, 0));
-            return document.querySelector('.modal.aw-doc [data-part=agent-model-line]').innerText""")
+            return document.querySelector('#agent-card-critic .aw-model').innerText""")
         assert spread.name_of(CLAUDE) in line and "more" not in line, line
         assert page.js(f"return document.querySelector('{sec}').dataset.state") == "saved"
         assert not page.errors, page.errors

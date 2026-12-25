@@ -224,7 +224,7 @@ def test_the_composer(world, tmp_path, width, height):  # noqa: F811
             const rows = [...list.querySelectorAll('[role=option]')].map(o => o.innerText.replace(/\\s+/g, ' ').trim());
             return {rows, gap: b.top - l.bottom, wl: Math.abs(l.left - b.left), wr: Math.abs(l.right - b.right),
               bg: getComputedStyle(list).backgroundColor}""")
-        assert len(at["rows"]) >= 4 and all("@haskap-oss" in r for r in at["rows"])
+        assert len(at["rows"]) >= 4 and all(" @" in r and "haskap-oss" not in r for r in at["rows"])
         assert any(r.startswith("Critic") for r in at["rows"])
         assert 6 <= at["gap"] <= 10 and at["wl"] <= 2 and at["wr"] <= 2
         picked = page.js("""const i = document.getElementById('input');
@@ -362,6 +362,8 @@ return {head: head ? head.innerText : '', headFirst: m.firstElementChild === hea
         modes: [...m.querySelectorAll('[role=option]')].map(o => ({id: o.dataset.mode, name: o.querySelector('b').innerText,
           more: (o.querySelector('.cmp-apm-default') || {}).innerText || '', text: o.querySelector('small').innerText,
           selected: o.getAttribute('aria-selected'), tick: getComputedStyle(o.querySelector('.cmp-apm-tick')).visibility})),
+        chats: [...m.querySelectorAll('[role=option]')].map(o => (o.querySelector('[data-part=composer-approval-chats]') || {}).innerText || ''),
+        scope: [...m.querySelectorAll('[data-part=composer-approval-scope]')].map(x => x.innerText),
         lines: [...m.querySelectorAll('p:not(.cmp-apm-note)')].filter(p => p.offsetHeight).map(p => p.innerText),
         always: (m.querySelector('[data-part=composer-approval-always]') || {}).innerText || '',
         fills: [...m.querySelectorAll('[role=option]')].map(o => getComputedStyle(o).backgroundColor),
@@ -459,6 +461,9 @@ def test_the_approval_chip(world, tmp_path, width, height):  # noqa: F811
         assert menu["fills"][1] == menu["fills"][2] == "rgba(0, 0, 0, 0)", menu
         # Nothing but the heading and the rows: when a change applies, R3 and GitHub are in Help.
         assert menu["lines"] == [], menu
+        # What each mode does to the agents in chats, one line under it, and once what the mode covers.
+        assert menu["chats"] == [approval_settings.CHATS[k] for k in WORDS], menu
+        assert menu["scope"] == ["The mode applies to all your chats and runs."], menu
         # What always asks, said where the mode is chosen.
         assert menu["always"].startswith("In every mode, Haskap asks for your approval") and "Very high" in menu["always"], menu
         assert menu["focus"] == "ask" and menu["left"] >= 0 and menu["right"] <= menu["iw"], menu

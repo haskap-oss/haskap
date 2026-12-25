@@ -33,7 +33,7 @@
 #        Kept with the person's other model choices, in Haskap's state (PINS), not the browser.
 #
 # The picker picks the model, nothing else: no agent profiles, backups or chains are shown, and
-# no Spread models setting (that is set only on Agents & workflows, harness.ui.agents_routes).
+# no Spread models setting (that is under In this chat, harness.ui.agents_routes, and on a plan's card).
 # The one source of truth for new conversations stays the profile ("spec"); a conversation keeps
 # its own model in its record.
 #

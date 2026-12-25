@@ -839,15 +839,6 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       const r = el('span', 'dim', ' · '); r.append(awSpreadMark('plan-spread-mark'), T('spread')); r.dataset.part = 'plan-step-spread'; r.title = st.model_why || '';
       md.append(T('Model: {model}', {model: st.model_name}), r);
       li.append(md);
-    } else if (st.spread_off) {
-      // Spread models is on for the plan, but the pill of the saved agent that does this step is off.
-      const md = el('div', 'plan-credit'); md.dataset.part = 'plan-step-model';
-      const r = el('span', 'dim', (st.model_name ? ' · ' : '') + (st.model_why || T('Spread off for this agent')));
-      r.dataset.part = 'plan-step-spread-off';
-      r.title = T('This agent’s Spread models pill is off (its View agent in Agents & workflows), so this step uses the first model of its own list that is available.');
-      if (st.model_name) md.append(T('Model: {model}', {model: st.model_name}));
-      md.append(r);
-      li.append(md);
     } else if (st.model_name) {
       // The plan itself gave it a model of its own: it runs on that one, not on the run's.
       const md = el('div', 'plan-credit', T('Model: {model}', {model: st.model_name})); md.dataset.part = 'plan-step-model';

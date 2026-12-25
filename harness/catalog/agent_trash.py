@@ -129,7 +129,7 @@ def trash(aid: str) -> dict:
 
 # Brings agent ``aid`` back from Trash. Returns: its record.
 # Errors: TrashRefused when it is not in Trash, or an agent of the person's whose name another
-#   agent took meanwhile (renamed first: its record is never changed here).
+#   agent took meanwhile (renamed first: only its @ name changes here, when it is taken).
 def restore(aid: str) -> dict:
     from harness.catalog import custom
     from harness.runtime import private_json
@@ -145,8 +145,14 @@ def restore(aid: str) -> dict:
             if str(rec.get("name") or "").lower() in taken:
                 raise TrashRefused(f"Another agent is named {rec['name']} now. Rename that "
                                    "one first, then restore this one.")
+            # Its @ name may be another agent's by now: it then gets a free one like it.
+            from harness.haskap_agents import handles
+
+            called = handles.fit(rec["id"], str(json.loads(
+                src.read_text(encoding="utf-8")).get("handle") or ""))
             with private_json.locked(custom.LOCK):
                 file_lock.replace(src, custom.store_dir() / src.name)
+            custom.set_handle(rec["id"], called)
         del have[rec["id"]]
         _write(have)
     return rec

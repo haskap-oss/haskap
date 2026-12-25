@@ -2,16 +2,17 @@
 // Purpose: The owner's approval mode, one setting for every run, as the composer's approval chip
 //   shows it (page/composer.js draws the chip by the send button): reads and saves the mode, tells
 //   every chip on the page when it changes, and fills the chip's pop-up (a small "Approval"
-//   heading, then one row per mode: its icon, its name and one line under it, the default noted,
-//   a tick on the current one). When a change applies and the rules no mode changes (R3 always
+//   heading, then one row per mode: its icon, its name, one line for runs and one for the agents in
+//   chats, the default noted, a tick on the current one; under them, that it is one setting for all
+//   chats and runs). When a change applies and the rules no mode changes (R3 always
 //   asks; a GitHub project is always yours to approve) are in Help (#help/approval-mode) and
-//   docs/guides/entries.md, not in the pop-up. Settings no longer keeps a copy: this is the one place
-//   the mode is chosen.
+//   docs/guides/entries.md, not in the pop-up. This is the one place the mode is chosen.
 // Used by: page/composer.js (window.HaskapApprovalMode); reads GET /api/approval-mode and saves
 //   with POST /api/approval-mode {mode} (harness.ui.entries_routes,
 //   harness.runtime.approval_settings). The mode is applied by the server when a run's person
 //   step is reached, after the checks it follows have finished (harness.host.apply
-//   mode_decision: the mode in force then, once per visit), never by this page.
+//   mode_decision: the mode in force then, once per visit), and when something happens in a chat
+//   (harness.haskap_agents.acting), never by this page.
 
 window.HaskapApprovalMode = (() => {
   // Each mode's short label on the chip, and its icon (24-unit paths, drawn as strokes).
@@ -76,6 +77,8 @@ window.HaskapApprovalMode = (() => {
       const name = make('b', null, m.name); words.append(name);
       if (m.id === v.default) words.append(make('span', 'cmp-apm-default', ' ' + T('(default)')));
       words.append(make('small', null, m.text));
+      // What it does to the agents in chats (approval_settings.CHATS).
+      if (m.chats) { const c = make('small', 'cmp-apm-chats', m.chats); c.dataset.part = 'composer-approval-chats'; words.append(c); }
       const tick = icon(['M5 12.5l4.5 4.5L19 7.5'], 'cmp-apm-tick');
       o.append(icon(ICON[m.id] || ICON.ask, 'cmp-apm-icon'), words, tick);
       o.onclick = async () => {
@@ -101,6 +104,8 @@ window.HaskapApprovalMode = (() => {
       e.preventDefault(); for (const o of opts) o.tabIndex = -1; opts[to].tabIndex = 0; opts[to].focus();
     });
     holder.append(list, said);
+    // It is one setting, for every chat and run (approval_settings.SCOPE).
+    if (v.scope) { const note = make('p', 'cmp-apm-note', v.scope); note.dataset.part = 'composer-approval-scope'; holder.append(note); }
     // What asks whatever the mode (approval_settings.ALWAYS_ASKS), said where the mode is chosen.
     if (v.always_asks) { const note = make('p', 'cmp-apm-note', v.always_asks); note.dataset.part = 'composer-approval-always'; holder.append(note); }
     const first = opts.find(o => o.tabIndex === 0) || opts[0];

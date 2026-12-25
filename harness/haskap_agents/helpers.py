@@ -123,10 +123,10 @@ def web_specs(conv, who: str, connection: str, *, backend=None, fetcher=None) ->
         return untrusted(page), False
 
     return [
-        Spec("web_search", "Search the web through Haskap's search (recorded). A few short "
+        Spec("web_search", "Search the web (recorded). A few short "
              "keywords, not a sentence.", _obj({"query": _STR}, ["query"]), search),
-        Spec("read_page", "Read one web page through Haskap's fetch (recorded), to check what it "
-             "says before you rely on it.", _obj({"url": _STR}, ["url"]), read)]
+        Spec("read_page", "Read one web page (recorded), to check it before "
+             "you rely on it.", _obj({"url": _STR}, ["url"]), read)]
 
 
 # Records a helper's own calls on its row ``row`` (tools.Server's recorder).
@@ -218,7 +218,7 @@ def _one(conv, row: dict, ask: dict, who: str, name: str, connection: str, opene
                                        limit=conv.spend_allowance(), agent=f"helper-{who}")
         r = {"status": "interrupted"} if stop() else session.turn(
             text=text, images=[], output_schema=None, timeout=SECONDS, cancelled=stop,
-            on_text=None, effort=effort.for_turn(who, connection))
+            on_text=None, effort=effort.for_turn(who, connection, conv.doc.get("effort")))
     except Exception as exc:  # noqa: BLE001 - a helper's failure is said to who asked
         r = {"status": "failed", "failure": {"detail": f"{type(exc).__name__}: {exc}"}}
     finally:
@@ -315,9 +315,9 @@ def specs(conv, who: str, name: str, connection, *, opener=None, stop=None,
     return [*([*web_specs(conv, who, model()), research.report_spec(conv, who, name, model)]
               if web else []),
             Spec("ask_helpers", f"Ask one to {MOST} helpers at once, each a different perspective "
-                 "with one focused question. Each works by itself for a few minutes at most "
+                 "with one focused question. Each works for a few minutes at most "
                  "(reading the catalog" + (", searching the web" if web else "") + ") and reports "
-                 "its finding, its evidence and what stays uncertain to you alone.",
+                 "its finding, evidence and what stays uncertain.",
                  ASK_SCHEMA, ask)]
 
 

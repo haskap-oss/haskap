@@ -1,5 +1,5 @@
 # harness/haskap_agents/colors.py
-# Purpose: Each agent's color: the mark beside its messages and on its chip in a group chat (its
+# Purpose: Each agent's color: the mark beside its messages and under In this chat (its
 #   first letter, or its picture, in a ring of that color, and its message's edge), so agents tell
 #   apart at a glance. The person's choice in its View agent (one of PALETTE, or any color as
 #   "#rrggbb"), else one given by its place among the agents listed (spread.agent_ids, Haskap left

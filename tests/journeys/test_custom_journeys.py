@@ -62,7 +62,7 @@ def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
         # Its View agent opens on Agents & workflows: no model chosen yet.
         view = page.js("""const m = await until(() => document.querySelector('.modal.aw-doc [data-part=agent-doc]'), 30000);
             return {title: document.querySelector('.modal.aw-doc .aw-pop-head h3').innerText,
-                    model: m.querySelector('[data-part=agent-model-line]').innerText}""")
+                    model: m.querySelector('[data-part=agent-roster-none]').innerText}""")
         cid = next(a.id for a in custom.listing()["agents"].values() if a.name == "Eager helper")
         prof = page.js(f"return (await api('/api/agent-profiles')).profiles.find(p => p.id === '{cid}')")
         got = {"web": prof["web_search"]["mode"], "saved": prof["saved"]}
@@ -73,7 +73,7 @@ def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
 
     a = custom.get(cid)
     assert a is not None and "project_context" not in a.capabilities, a
-    assert view == {"title": "Eager helper", "model": "No model chosen yet"}, view
+    assert view == {"title": "Eager helper", "model": "None yet."}, view
     assert got["web"] == "on" and got["saved"] is None, got
     assert sorted(a.capabilities) == ["read_files", "run_commands"], a.capabilities
     assert "Eager helper" in preview, preview

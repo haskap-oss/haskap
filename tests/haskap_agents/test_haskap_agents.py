@@ -167,7 +167,7 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
     assert s.kw["provider"] == "claude-code" and s.kw["model"] == "claude-haiku-5-5"
     assert "# Haskap" in s.kw["instructions"] and "<!--" not in s.kw["instructions"]
     assert "Task Planner" not in s.kw["instructions"] and "Designer" not in s.kw["instructions"]
-    assert set(s.names()) == {"list_entries", "read_entry", "list_agents", "search_tools",
+    assert set(s.names()) == {"set_places", "list_entries", "read_entry", "list_agents", "search_tools",
                               "compare_entries", "list_machines", "check_fit",
                               # The person's own saved agents, for a step one of them does.
                               "list_saved_agents",
@@ -644,8 +644,8 @@ def test_a_guest_runs_on_another_model_family_when_one_is_connected(tmp_path):
     g = view["guests"][0]
     assert g["id"] == "critic" and g["connection"] == CHATGPT and g["cross_family"]
     joined = view["messages"][-1]
-    # The Critic's own Spread models pill is on by default, so its join line says Spread chose.
-    assert (joined["who"], joined["text"]) == ("system", "Critic joined · on GPT-6 Luna (spread)")
+    # (Spread models is off in a chat until turned on: this is the first model on its list.)
+    assert (joined["who"], joined["text"]) == ("system", "Critic joined the conversation")
     assert joined["connection"] == CHATGPT and joined["cross_family"]
 
 
@@ -738,8 +738,8 @@ def test_a_mention_brings_a_guest_in_before_and_after_there_is_a_task(tmp_path, 
         "verdict": "agree", "summary": "Fine."}), ("text", "ok")]])
     view = groupchat.post(cid2, "@Critic ok?", root=tmp_path / "two", opener=op2)
     said = [m["text"] for m in view["messages"] if m["who"] == "system"]
-    # Its Spread models pill is on by default: it joins on ChatGPT, away from Haskap's Claude.
-    assert said == [f"Critic joined · on {spread.name_of(CHATGPT)} (spread)"], said
+    # It joins on ChatGPT, away from Haskap's Claude, with Spread models off.
+    assert said == ["Critic joined the conversation"], said
     assert view["guests"][0]["connection"] == CHATGPT
     assert view["cards"][0]["verdict"] == "agree"
     assert [g["id"] for g in view["guests"]] == ["critic"]

@@ -118,6 +118,8 @@ KINDS = {
     "set_before_merge": ("set_before_merge", ""),
     # A chat of its own for another goal (harness.haskap_agents.new_chat).
     "suggest_new_chat": ("suggest_new_chat", ""),
+    # Its chat opened to agents that join by themselves, or its places (places.py).
+    "set_places": ("set_places", ""),
     # A voice call's: asking the person to approve an action, or to confirm one (Yes or No).
     "ask_person": ("ask_yes", ""), "ask_to_do": ("ask_yes", ""),
     # Haskap's own, not a tool: its turn waiting for an install the person chose (planner).

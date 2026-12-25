@@ -1,75 +1,26 @@
 # harness/haskap_agents/effort.py
-# Purpose: How hard each agent thinks in a conversation: its reasoning effort (its View agent on
-#   Agents & workflows, beside In group chats; How agents work together sets every agent's at
-#   once), sent with each of its turns where its connection's pinned client takes one
+# Purpose: How hard an agent thinks before it answers in a conversation: its reasoning effort,
+#   sent with each of its turns where its connection's pinned client takes one
 #   (harness.runtime.role_setup.ROUTE_EFFORT: Claude Code --effort, Codex turn/start effort, the
-#   Copilot CLI's --reasoning-effort). The same scale, and the same words, as Haskap's own effort
-#   in the chat box's model picker:
-#     auto    "Default" (the default): what its kind of work calls for (role_setup.effort_for on
+#   Copilot CLI's --reasoning-effort). Agents have no setting of their own for it: they mirror the
+#   effort chosen for Haskap in that conversation, in the chat box's model menu (Conversation's
+#   "effort"), read at each turn:
+#     none chosen (Default)   what the agent's kind of work calls for (role_setup.effort_for on
 #             the profile of its work, spread.GUEST_WORK: critique and review are "deep", high on
 #             Claude and medium on ChatGPT; a saved agent's answers are "standard", medium);
-#     low, medium, high, xhigh ("Extra high"), max   that level.
-#   An agent can be on any model of its list (its backups, Spread), so a level its model does not
-#   take (the levels its client listed for that model, harness.providers.client_models.efforts,
-#   else its route's) is sent as the nearest lower one it does (_fit). A connection that takes no
-#   effort setting (Kimi Code, the GLM Coding Plan) uses its own default either way. Haskap's own
-#   effort is the one chosen in the chat box (Conversation's "effort"), not this. Runs are not
-#   changed by it: each step's tool sends its own settings, as it does without Haskap.
-# Used by: harness.haskap_agents.groupchat (each agent's turn), harness.haskap_agents.research,
-#   harness.ui.agents_page (the control), harness.ui.agents_routes (its save, the control for
-#   all), tests/haskap_agents/test_effort.py.
+#     a level, "low" to "max"   that level.
+#   An agent can be on any model of its list, so a level its model does not take (the levels its
+#   client listed for that model, harness.providers.client_models.efforts, else its route's) is
+#   sent as the nearest lower one it does (_fit). A connection that takes no effort setting (Kimi
+#   Code, the GLM Coding Plan) uses its own default either way. Runs are not changed by it: each
+#   step's tool sends its own settings, as it does without Haskap.
+# Used by: harness.haskap_agents.groupchat (each agent's turn), harness.haskap_agents.helpers,
+#   tests/haskap_agents/test_effort.py.
 
 from __future__ import annotations
 
-HASKAP = "haskap"
-LEVELS = ("auto", "low", "medium", "high", "xhigh", "max")
 # Every level a client may take, lowest first (the order _fit steps down in).
 SCALE = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
-DEFAULT = "auto"
-
-
-# Returns: Agent ``agent_id``'s effort ("auto" when unset, unknown, or the settings cannot be read).
-def level(agent_id: str) -> str:
-    from harness.runtime import agent_profiles as ap
-
-    try:
-        got = ap.effort_agents().get(str(agent_id), DEFAULT)
-    except Exception:  # noqa: BLE001 - an unreadable settings file: auto
-        got = DEFAULT
-    return got if got in LEVELS else DEFAULT
-
-
-# Saves agent ``agent_id``'s effort.
-# Errors: ValueError for an agent that is not one (or Haskap, whose effort is the chat box's) or a
-#   level that is not one; OSError when the settings cannot be saved.
-def set_level(agent_id: str, value: str) -> None:
-    from harness.haskap_agents import spread
-    from harness.runtime import agent_profiles as ap
-
-    if agent_id == HASKAP or agent_id not in spread.agent_ids():
-        raise ValueError(f"there is no agent {agent_id!r} with an effort of its own")
-    if value not in LEVELS:
-        raise ValueError(f"{value!r} is not an effort")
-    ap.set_effort_agents({agent_id: value})
-
-
-# Returns: Every agent's effort but Haskap's: {"agents": {id: level}} (spread.agent_ids' order).
-def state() -> dict:
-    from harness.haskap_agents import spread
-
-    return {"agents": {a: level(a) for a in spread.agent_ids() if a != HASKAP}}
-
-
-# The control for all (How agents work together): sets every agent's effort but Haskap's to
-#   ``value``. Returns: state().  Errors: ValueError for a level that is not one; OSError.
-def set_all(value: str) -> dict:
-    from harness.haskap_agents import spread
-    from harness.runtime import agent_profiles as ap
-
-    if value not in LEVELS:
-        raise ValueError(f"{value!r} is not an effort")
-    ap.set_effort_agents({a: value for a in spread.agent_ids() if a != HASKAP})
-    return state()
 
 
 # Returns: ``chosen`` as route ``route``'s client takes it for ``model``: itself when listed for
@@ -99,18 +50,18 @@ def _fit(chosen: str, route: str, model: str) -> str | None:
     return None
 
 
-# Returns: The effort to send with one turn of agent ``agent_id`` on ``connection`` ("route/model"),
-#   or None for the connection's own default: Default as its work calls for, else the level
-#   chosen, each as its model takes it (_fit).
-def for_turn(agent_id: str, connection: str) -> str | None:
+# Returns: The effort to send with one turn of agent ``agent_id`` on ``connection`` ("route/model")
+#   in a conversation whose effort is ``chosen`` (the chat box's; None or "" for Default), or None
+#   for the connection's own default: on Default as its work calls for, else the level chosen, each
+#   as its model takes it (_fit).
+def for_turn(agent_id: str, connection: str, chosen: str | None = None) -> str | None:
     from harness.haskap_agents import spread
     from harness.runtime import role_setup
 
     route, _, model = str(connection or "").partition("/")
     if not route or not model:
         return None
-    chosen = level(agent_id)
-    if chosen == DEFAULT:
+    if not chosen or chosen == "auto":
         chosen = role_setup.effort_for(spread.GUEST_WORK.get(str(agent_id), ""), route, model)
         if chosen is None:
             return None

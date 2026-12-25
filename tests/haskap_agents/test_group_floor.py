@@ -28,7 +28,7 @@ from tests.haskap_agents.test_haskap_agents import CHATGPT, CLAUDE, TASK, opener
 BOTH = [CLAUDE, CHATGPT]
 
 
-# These tests are of agents acting on their own (their Acts on its own pill on); asking the person
+# These tests are of agents acting on their own (as in Full auto); asking the person
 # first is tests/haskap_agents/test_acting.py's.
 @pytest.fixture(autouse=True)
 def acting_on(monkeypatch):
@@ -284,7 +284,7 @@ def test_leaving_by_the_chip_by_you_can_go_and_by_everyone_can_go(tmp_path):
     for g in ("critic", "reviewer", "red-team"):
         groupchat.invite(cid, g, available=BOTH, root=tmp_path)
     turns = len(made[0].texts)
-    v = groupchat.dismiss_now(cid, "critic", root=tmp_path)     # × on its chip
+    v = groupchat.dismiss_now(cid, "critic", root=tmp_path)     # Remove, under In this chat
     assert v["messages"][-1]["text"] == "Critic left · you removed it"
     assert v["messages"][-1]["who"] == "system" and v["messages"][-1]["left"] == "removed"
     v = groupchat.post(cid, "@reviewer you can go", root=tmp_path, opener=op)
@@ -310,7 +310,7 @@ def test_leaving_by_the_chip_by_you_can_go_and_by_everyone_can_go(tmp_path):
 def test_more_replies_leaving_and_topics_in_the_persons_language():
     here = {"guests": [{"id": "critic", "name": "Critic"}, {"id": "tester", "name": "Tester"}]}
     assert floor.leaves(here, "@Critic danke, du kannst gehen. Und jetzt?") == (["critic"], False)
-    assert floor.without_leaves("@Critic danke, du kannst gehen. Und jetzt?") == "Und jetzt?"
+    assert floor.without_leaves(here, "@Critic danke, du kannst gehen. Und jetzt?") == "Und jetzt?"
     assert floor.leaves(here, "@critic 谢谢，可以走了") == (["critic"], False)
     assert floor.leaves(here, "@tester もう大丈夫です") == (["tester"], False)
     assert floor.leaves(here, "大家可以走了") == (["critic", "tester"], True)
@@ -363,7 +363,7 @@ def _saved_agent(**fields):
 
 
 # @Login Auditor (its name, as typed) brings a saved agent with @mention on into the chat as a
-# guest: its chip with its model, its own instructions and skills in its session, the guests'
+# guest: listed with its model, its own instructions and skills in its session, the guests'
 # tools without the verdict card, held to its own requests and minutes; it answers (no verdict,
 # and Haskap does not reply), × sends it away, and @login-auditor (its handle, as the
 # composer's @ list types it) brings it back with what it knew.
@@ -397,7 +397,7 @@ def test_a_saved_agent_is_mentioned_speaks_with_its_own_instructions_and_leaves(
     here = groupchat.here(planner.get(cid, root=tmp_path), root=tmp_path)
     assert [(x["id"], x["kind"]) for x in here["agents"]] == [(a.id, "agent")]
     assert floor.topic_of(_conv(tmp_path, cid), a.id) == "Reviews changes for security problems"
-    # × on its chip.
+    # Remove.
     v = groupchat.dismiss_now(cid, a.id, root=tmp_path)
     assert v["guests"] == []
     assert v["messages"][-1]["text"] == "Login Auditor left · you removed it"
@@ -413,9 +413,8 @@ def test_a_saved_agent_is_mentioned_speaks_with_its_own_instructions_and_leaves(
 
 # A saved agent with "Available to @mention in chats" off cannot be brought in, and the person is
 # told so plainly; it is left out of the composer's @ list until it is turned on again. One that
-# is on joins before there is a plan too (it answers what it was asked). A conversation has no
-# limit on guests: past groupchat.CROWD, it says once that more make replies slower and dearer.
-def test_a_saved_agent_with_mention_off_is_refused_and_a_crowd_is_noted_once(tmp_path, monkeypatch):
+# is on joins before there is a plan too (it answers what it was asked).
+def test_a_saved_agent_with_mention_off_is_refused(tmp_path):
     from harness.catalog import custom
     from harness.haskap_agents.conversation import AgentError
     from harness.ui import agents_page
@@ -443,15 +442,6 @@ def test_a_saved_agent_with_mention_off_is_refused_and_a_crowd_is_noted_once(tmp
     v = groupchat.post(early["id"], "@Login Auditor what do you do?", root=tmp_path,
                        opener=op2)
     assert [g["id"] for g in v["guests"]] == [a.id]
-    # No limit on guests: past CROWD, one quiet note, said once.
-    monkeypatch.setattr(groupchat, "CROWD", 1)
-    for name in ("critic", "reviewer", "red-team"):
-        groupchat.invite(cid, name, available=BOTH, root=tmp_path)
-    v = planner.get(cid, root=tmp_path)
-    assert len(v["guests"]) == 3
-    crowd = [m for m in v["messages"] if m.get("crowd")]
-    assert [m["crowd"] for m in crowd] == [2]
-    assert crowd[0]["text"].startswith("2 agents are in this chat.")
 
 
 # "@reviewer-2" names the guest "reviewer-2" only, not "reviewer" as well, and "@Reviewer 2" the

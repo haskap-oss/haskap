@@ -208,18 +208,8 @@ def _saved_agent_edits(ref: dict) -> bool:
 
 # Returns: Whether Spread models chose plan step ``s``'s model: {"spread", "model_name"
 #   (what its model is called, also of one the plan itself gave the step: planner.step_models;
-#   "" on the run's model), "model_why" (Spread's reason), "spread_off" (Spread is on for the plan, but
-#   its saved agent's own pill is off: "model_why" says so, "model_name" is the model it uses,
-#   ``run_model`` when none of its own)}.
-def _spread_of(s: dict, run_model: str = "") -> dict:
-    if s.get("spread_off"):
-        from harness.ui import step_details
-
-        # (A step of one of the person's saved agents has its own roster's first model.)
-        own = str(s.get("model") or "") or run_model
-        return {"spread": False, "spread_off": True,
-                "model_name": step_details.model_name(own) if own else "",
-                "model_why": str(s.get("model_why") or "")}
+#   "" on the run's model), "model_why" (Spread's reason)}.
+def _spread_of(s: dict) -> dict:
     name = ""
     if s.get("model"):
         from harness.ui import step_details
@@ -238,7 +228,7 @@ def _spread_of(s: dict, run_model: str = "") -> dict:
 #   "machine_label", "needs", "needs_words", "asked" ([{"text", "said"}]: the standing requests
 #   it follows), "route"? ({"name", "with" (the routes that run at the same time), "lead"? (the agent
 #   whose team it is on)}), "leads"? (its agent leads the steps after it), "spread",
-#   "model_name", "model_why", "spread_off"?, "time" (how long it should take:
+#   "model_name", "model_why", "time" (how long it should take:
 #   harness.host.step_time.expected, or null), "whole" (why a long one is not split), "places"? (on the first
 #   step of a route, and on each other step: where it can run, harness.machines.beside.choices),
 #   "placed_by" ("haskap", "you", "")}], "needs_model",
@@ -364,7 +354,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                       # model Spread models chose for it, with why (said quietly).
                       "asked": [{"text": str(a.get("text") or ""), "said": str(a.get("said") or "")}
                                 for a in s.get("asked") or [] if isinstance(a, dict)],
-                      **_spread_of(s, str(v.get("connection") or "")),
+                      **_spread_of(s),
                       **({"route": beside[s["n"]]} if s["n"] in beside else {}),
                       **({"leads": True} if s["n"] in leads else {}),
                       **({"owner": {"id": str(owned.get("id") or ""),

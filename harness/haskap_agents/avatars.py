@@ -1,6 +1,6 @@
 # harness/haskap_agents/avatars.py
 # Purpose: Each agent's picture, if the person gives it one (its View agent): shown in its round
-#   mark beside its messages and on its chip in a group chat, in place of its first letter, its
+#   mark beside its messages and under In this chat, in place of its first letter, its
 #   color staying as the ring and its message's edge (harness.haskap_agents.colors). A picture is
 #   a PNG, JPEG or WebP the person uploads, checked (its format by its content, at most MAX_BYTES,
 #   at most MAX_SIDE pixels a side, so a crafted file cannot use up memory), cropped to its centre
