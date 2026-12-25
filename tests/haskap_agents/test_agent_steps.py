@@ -215,21 +215,22 @@ def test_start_checks_the_agent_again_and_the_graph_says_it_is_missing(tmp_path,
     assert step["name"] == "Secret Spotter" and step["saved_agent"]["version"] == 1
     assert not step["code"], "it cannot edit files, so it makes no code change"
     c = card(f)
-    assert (c["label"], c["line"], c["kind"]) == ("Secret Spotter", "Your agent", "agent")
+    assert (c["label"], c["who"], c["kind"]) == ("Secret Spotter", "Your agent", "agent")
+    assert c["line"] == "Your agent, version 1"
     agent_trash.trash(mine.id)
     status, f = plan_runs.plan_form(SimpleNamespace(), v["id"])
     said = "Step 1: Your agent Secret Spotter was deleted, so its step cannot run."
     assert any(b.startswith(said) for b in f["blockers"]), f["blockers"]
     assert f["steps"][0]["saved_agent"]["missing"].startswith("Your agent Secret Spotter was")
     c = card(f)
-    assert c["line"] == "Your agent · missing" and c["state"] == "blocked"
+    assert c["who"] == "Your agent · missing" and c["state"] == "blocked"
     assert c["detail"].startswith("Your agent Secret Spotter was deleted")
     status, out = plan_runs.start(SimpleNamespace(), v["id"],
                                   {"task_version": f["task_version"], "request_id": "x-1"})
     assert status == 409 and said in out["error"], out
     agent_trash.restore(mine.id)
     status, f = plan_runs.plan_form(SimpleNamespace(), v["id"])
-    assert card(f)["line"] == "Your agent" and not any(said in b for b in f["blockers"])
+    assert card(f)["who"] == "Your agent" and not any(said in b for b in f["blockers"])
 
 
 # A step that is one of the person's saved agents carries its skill packs' licences: a skill from
