@@ -496,7 +496,8 @@ def finish_of(state, rid: str, folder: Path, v: dict) -> dict | None:
     # (A round of the workflow before a merge always pushes to the pull request it is for.)
     base = {"title": _title(v), "open_pr": bool(mine) or settings()["open_pr"]}
     if mine and intent.get("outdated"):
-        return {"stage": "outdated", **base, "before": {"name": mine.get("name")},
+        return {"stage": "outdated", **base, "over": bool(intent.get("over")),
+                "before": {"name": mine.get("name")},
                 "pr": {"number": mine.get("number"), "url": mine.get("url")}}
     if dec and dec["kind"] == "finish" and (v.get("can") or {}).get("decide"):
         return {"stage": "done", **base, **summary(folder, v), **_fixes(state, rid, folder)}

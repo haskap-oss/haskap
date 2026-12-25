@@ -5428,6 +5428,7 @@
  "“{name}” runs before merging in {project}.": "“{name}”会在 {project} 合并前运行。",
  "“{name}” runs on {pr} before it is merged…": "合并前正在 {pr} 上运行“{name}”…",
  "“{name}” was ended: {pr} changed after it began. It runs again once {pr} is ready.": "“{name}”已结束：它开始后 {pr} 发生了变化。{pr} 准备好后会再次运行。",
+ "“{name}” was ended: {pr} no longer needs it.": "“{name}”已结束：{pr} 不再需要它。",
  "set what runs before merging{#past}": "设置了合并前运行的内容",
  "**Before merging.** **Run before merging…**, in the **⋯** on a workflow’s card, runs it on a GitHub project’s pull requests. Once the checks on GitHub pass, it works on what the change touches, and Haskap’s **Merge** waits for it. What it makes goes to the same pull request once you approve it. So you can keep developing in Python, for example, and have each finished change translated to Rust and audited. If it fails, choose **Run it again** or **Skip it this time**.": "**合并之前。** 工作流卡片的 **⋯** 中的 **合并前运行…** 会在 GitHub 项目的拉取请求上运行该工作流。GitHub 上的检查通过后，它会处理更改涉及的部分，Haskap 的 **合并** 会等它完成。它产生的内容经你批准后会进入同一个拉取请求。例如，你可以继续用 Python 开发，并让每个完成的更改都翻译成 Rust 并接受审计。如果失败，请选择 **再运行一次** 或 **这次跳过**。",
  "Haskap suggests a new chat: {title}": "Haskap 建议开启新聊天：{title}",

@@ -440,9 +440,13 @@ def test_what_the_person_pushes_meanwhile_ends_the_round_and_it_runs_again(tmp_p
 @needs_sandbox
 @pytest.mark.parametrize("ends", ["closed", "failed", "off", "pushes off", "another workflow"])
 def test_a_round_nobody_needs_any_more_is_ended(tmp_path, monkeypatch, chosen, ends):
+    from harness.runtime import notifications
+
     w, g, head = _pushed(tmp_path, monkeypatch, chosen)
     before_merge.look_at_pushes(g["state"])
     r = _drive(w, g, g["seen"][-1], act(workspace=RUST))
+    monkeypatch.setattr(notifications_routes, "_planner", dict)
+    notifications_routes.scan(g["state"], force=True)
     if ends == "closed":
         g["fake"].pulls[0]["state"] = "closed"
     elif ends == "failed":
@@ -456,8 +460,13 @@ def test_a_round_nobody_needs_any_more_is_ended(tmp_path, monkeypatch, chosen, e
                                    steps=chosen["steps"])
         store.choose(FULL, rec["id"], {})
     before_merge.look_at_pushes(g["state"])
-    assert _view(g, r.run_id)["finish"]["stage"] == "outdated"
+    f = _view(g, r.run_id)["finish"]
+    # Its card says it runs again only when it does, and no notice calls it a failure.
+    assert f["stage"] == "outdated" and f["over"] is (ends != "failed"), f
     assert _rounds(g) == (2 if ends == "another workflow" else 1)
+    notifications_routes.scan(g["state"], force=True)
+    said = [(i["title"], i["done"]) for i in notifications.view()["items"] if i["run"] == r.run_id]
+    assert said == [("Approval needed", True)], said
     assert _kept(g).get("state") == {"failed": "next", "another workflow": "running"}.get(ends)
 
 

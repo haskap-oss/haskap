@@ -124,7 +124,8 @@ def _runs(state) -> dict | None:
                    "reason": str(status.get("reason") or ""), "goal": str(r.get("goal") or ""),
                    "purpose": str(started.get("purpose") or ""),
                    "point": str(started.get("entry_point") or ""), "entry": "", "entry_name": "",
-                   "question": "", "browser": "", "pr": None}
+                   "question": "", "browser": "", "pr": None,
+                   "outdated": bool(run_finish._intent(state, r["run_id"]).get("outdated"))}
             if row["purpose"]:
                 wf = host_runs._read(folder / "host" / "workflow.json")
                 row["entry"] = str(host_runs._entry_node(wf).get("entry") or "")
@@ -258,9 +259,10 @@ def _say_runs(out: _Out, before: dict | None, now: dict, planner: dict) -> None:
              tr("Approval needed"), r["browser"] or "", tr("Review"))
         # Its end, said once, when it was live at the last read (a service's or a setup step's
         # end is said by the service's own notices or its page).
-        # (An agent's own run, the Researcher's GPT Researcher, is said by the agent in the chat.)
+        # (An agent's own run, the Researcher's GPT Researcher, is said by the agent in the chat; a
+        # round before a merge that Haskap ended, its pull request having moved on, did not fail.)
         if bb.get("state") in LIVE and r["state"] not in LIVE \
-                and r["purpose"] not in ("service", "setup", "agent"):
+                and r["purpose"] not in ("service", "setup", "agent") and not r.get("outdated"):
             job = r["purpose"] == "scheduled"
             if r["state"] == "ended" and r["outcome"] == "completed":
                 if r["purpose"] != "scheduled":

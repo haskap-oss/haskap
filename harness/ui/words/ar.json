@@ -5437,6 +5437,7 @@
  "“{name}” runs before merging in {project}.": "يعمل “{name}” قبل الدمج في {project}.",
  "“{name}” runs on {pr} before it is merged…": "يعمل “{name}” على {pr} قبل دمجه…",
  "“{name}” was ended: {pr} changed after it began. It runs again once {pr} is ready.": "أُنهي “{name}”: تغيّر {pr} بعد أن بدأ. سيعمل مرة أخرى عندما يصبح {pr} جاهزًا.",
+ "“{name}” was ended: {pr} no longer needs it.": "أُنهي “{name}”: لم يعد {pr} بحاجة إليه.",
  "set what runs before merging{#past}": "عيّن ما يعمل قبل الدمج",
  "**Before merging.** **Run before merging…**, in the **⋯** on a workflow’s card, runs it on a GitHub project’s pull requests. Once the checks on GitHub pass, it works on what the change touches, and Haskap’s **Merge** waits for it. What it makes goes to the same pull request once you approve it. So you can keep developing in Python, for example, and have each finished change translated to Rust and audited. If it fails, choose **Run it again** or **Skip it this time**.": "**قبل الدمج.** **التشغيل قبل الدمج…**، في **⋯** على بطاقة سير العمل، يشغّله على طلبات السحب لمشروع على GitHub. عندما تنجح الفحوصات على GitHub، يعمل على ما يمسّه التغيير، وينتظره **دمج** في Haskap. وما ينتجه يذهب إلى طلب السحب نفسه بعد موافقتك. هكذا يمكنك مواصلة التطوير بلغة Python مثلًا، مع ترجمة كل تغيير مكتمل إلى Rust وتدقيقه أمنيًا. وإذا فشل، فاختر **شغّله مرة أخرى** أو **تخطَّه هذه المرة**.",
  "Haskap suggests a new chat: {title}": "يقترح Haskap محادثة جديدة: {title}",

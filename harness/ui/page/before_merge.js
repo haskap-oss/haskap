@@ -126,7 +126,7 @@ function bmSkip(v, ctx, cls){
 }
 
 // Returns: the finish card's parts of run v for a stage of the workflow before a merge: 'before' (the
-//   pull request is green and held for it), 'outdated' (its round, whose pull request moved on) and
+//   pull request is green and held for it), 'outdated' (its round, whose pull request moved on, or with f.over no longer needs it) and
 //   'before_passed' (its round of a pull request the person pushed, with nothing to change). f: the
 //   finish; ctx as crFinishParts'.
 function bmFinishParts(v, f, ctx){
@@ -135,6 +135,7 @@ function bmFinishParts(v, f, ctx){
   const text = t => el('p', 'rc-text', t);
   const row = (...xs) => { const r = el('div', 'rc-acts'); r.append(...xs.filter(Boolean)); return r; };
   const gh = () => { const a = rcLink(T('{pr} on GitHub', {pr}), p.url || '#', null, 'rc-pr-link'); a.classList.add('rc-right'); return a; };
+  if (f.stage === 'outdated' && f.over) return [text(T('“{name}” was ended: {pr} no longer needs it.', {name, pr})), row(gh())];
   if (f.stage === 'outdated') return [text(T('“{name}” was ended: {pr} changed after it began. It runs again once {pr} is ready.', {name, pr})), row(gh())];
   if (f.stage === 'before_passed') return [head(T('“{name}” found nothing to change in {pr}.', {name, pr})), text(T('You can merge it on GitHub.')), row(gh())];
   const look = b.run_id && !(typeof view !== 'undefined' && view.kind === 'entryrun' && view.id === b.run_id)

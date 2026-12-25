@@ -358,12 +358,14 @@ def _round(state, rid: str) -> dict:
 
 # Ends round ``rid``, begun on a head that is no longer the one to merge (or no longer wanted): a
 #   running one is stopped, one that waits for the person is turned down, and its card says why.
-def _end(state, rid: str) -> None:
+#   ``over``: nothing asks for it any more (merged, closed, skipped or no longer chosen), so it does not
+#   run again.
+def _end(state, rid: str, *, over: bool = False) -> None:
     from harness.ui import host_runs, run_finish
 
     if not rid or _round(state, rid)["state"] != "running":
         return
-    run_finish._set_intent(state, rid, outdated=True)
+    run_finish._set_intent(state, rid, outdated=True, over=over)
     code, v = host_runs.view(state, rid)
     if code != 200:
         return
@@ -424,7 +426,7 @@ def follow(state, rid: str, folder: Path, pr: dict, watch: dict) -> None:
     setting, old = store.of(str(pr.get("repo") or "")), dict(watch.get("before") or {})
     if setting is None:
         if old.get("state") == "running":
-            _end(state, old.get("run_id"))
+            _end(state, old.get("run_id"), over=True)
         watch.pop("before", None)
         return
     head, phase = str(pr.get("head_sha") or ""), str(watch.get("phase") or "")
@@ -447,7 +449,7 @@ def follow(state, rid: str, folder: Path, pr: dict, watch: dict) -> None:
     if old["state"] == "handed":
         watch.update(phase="fixing", fix_run=old["run_id"])
     elif old["state"] == "running" and (phase in OUTDATED or moved):
-        _end(state, old["run_id"])
+        _end(state, old["run_id"], over=phase in ("merged", "closed"))
         old.update(state="next", run_id="")
     elif phase in READY and not moved and (
             old["state"] == "next" or (old["state"] == "blocked" and not old.get("confirm"))):
@@ -510,7 +512,7 @@ def press(state, rid: str, *, skip: bool, confirmed: list[str] = ()) -> tuple[in
         old = {**(watch.get("before") or {}), "workflow": setting["workflow"],
                "head": pr.get("head_sha"), "name": name_of(setting)}
         if skip:
-            _end(state, old.get("run_id"))
+            _end(state, old.get("run_id"), over=True)
             old = {**old, "state": "skipped", "why": "", "confirm": []}
         elif old.get("state") == "running":
             return 409, {"error": tr("It is already running.")}
@@ -642,7 +644,7 @@ def look_at_pushes(state) -> None:
             r = store.of(str(was.get("repo") or ""))
             if r is None or not r.get("pushes") or r["workflow"] != was.get("workflow"):
                 if was.get("state") == "running":
-                    _end(state, was.get("run_id"))
+                    _end(state, was.get("run_id"), over=True)
                 del kept[key]
                 _keep(state, kept)
         rows = [r for r in store.every() if r.get("pushes") and r.get("path")
@@ -684,7 +686,7 @@ def _look_at(state, client, token: str, me: str, setting: dict, kept: dict[str, 
         # (GitHub lists the newest 100: one it left out is asked for.)
         if client.pull(full, int(kept[key]["number"])).get("state") != "open":
             if kept[key].get("state") == "running":
-                _end(state, kept[key].get("run_id"))
+                _end(state, kept[key].get("run_id"), over=True)
             del kept[key]
             _keep(state, kept)
 
@@ -806,7 +808,7 @@ def press_pushed(state, full: str, n: int, *, skip: bool, confirmed: list[str] =
             return 404, {"error": tr("No workflow runs before this is merged.")}
         if skip:
             if was.get("state") == "running":
-                _end(state, was.get("run_id"))
+                _end(state, was.get("run_id"), over=True)
             kept[key] = {**was, "state": "skipped", "why": "", "confirm": [], "waiting": False}
             _keep(state, kept)
             return 200, {"ok": True, "words": tr("Skipped this time.")}
