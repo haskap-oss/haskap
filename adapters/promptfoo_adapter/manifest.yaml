@@ -49,6 +49,7 @@ upstream:
   repo: https://github.com/promptfoo/promptfoo
   commit: 8569e72ed6cf7737082a6042be8d925e40f9739d
   tag: 0.125.1
+  other_systems: "8569e72ed6cf"
   licence: MIT
   licence_files: [LICENSE]
   authors: Ian Webster and the promptfoo contributors

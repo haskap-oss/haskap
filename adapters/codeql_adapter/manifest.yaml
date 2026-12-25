@@ -47,6 +47,7 @@ upstream:
   # The commit the tag v2.27.5 points to (2026-11-19), the release of the bundle below.
   commit: 7274f981f30c144fac3cd32bfb0ac70e1add9925
   tag: v2.27.5
+  other_systems: "7274f981f30c"
   licence: LicenseRef-GitHub-CodeQL-Terms
   licence_files: [LICENSE.md]
   authors: GitHub, Inc.

@@ -41,6 +41,7 @@ upstream:
   repo: https://github.com/docling-project/docling
   commit: 5e600e8d37a11f70b62f795ea1e3ce3a4052e551
   tag: v2.150.1
+  other_systems: "5e600e8d37a1"
   licence: MIT
   licence_files: [LICENSE]
   authors: The Docling contributors (IBM Research)

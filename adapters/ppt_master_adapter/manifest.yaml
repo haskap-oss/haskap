@@ -59,6 +59,7 @@ upstream:
   # A lightweight tag: the commit itself.
   commit: ce92fb43e4ade9c701f4c869e286f13fce743c72
   tag: v6.9.0
+  other_systems: "ce92fb43e4ad"
   licence: MIT
   licence_files: [LICENSE, skills/ppt-master/LICENSE]
   authors: Hugo He

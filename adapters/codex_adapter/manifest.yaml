@@ -26,6 +26,7 @@ upstream:
   repo: https://github.com/openai/codex
   commit: ccf9be8cc458bd6b8336fe84d68d8893f2691a5e
   tag: rust-v0.171.0
+  other_systems: "ccf9be8cc458"
   licence: Apache-2.0
   licence_files: [LICENSE, NOTICE]
   authors: OpenAI

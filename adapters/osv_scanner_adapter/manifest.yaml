@@ -73,6 +73,7 @@ upstream:
   repo: https://github.com/google/osv-scanner
   commit: bfe2f84abd2f09fe0b83ba7f6dad40d296762f40
   tag: v2.7.0
+  other_systems: "bfe2f84abd2f"
   licence: Apache-2.0
   licence_files: [LICENSE]
   authors: Google LLC and the OSV-Scanner contributors

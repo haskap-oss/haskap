@@ -54,6 +54,7 @@ upstream:
   # The commit the tag v7.42.0 points to.
   commit: 11e84ecf42e1a7bc885953afa58ba35d228a76ad
   tag: v7.42.0
+  other_systems: "11e84ecf42e1"
   licence: LGPL-2.1
   licence_files: [COPYING, GPL, GPLv3]
   authors: Meltytech, LLC and the MLT contributors

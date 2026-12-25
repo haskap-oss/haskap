@@ -63,6 +63,7 @@ upstream:
   repo: https://github.com/mattpocock/skills
   commit: d1478fcb140db0b93c0c8df17bcfd311844749d0
   tag: v1.3.2
+  other_systems: "d1478fcb140d"
   licence: MIT
   licence_files: [LICENSE]
   authors: Matt Pocock

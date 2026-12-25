@@ -71,6 +71,7 @@ upstream:
   commit: ""
   # The page states no date; the day it was recorded.
   tag: "2026-03-01"
+  other_systems: "2026-03-01"
   licence: LicenseRef-Unreal-Engine-EULA
   licence_files: [TERMS.txt]
   authors: Epic Games, Inc. (Unreal Engine); Abhishek Barali and the awesome-gamedev-agent-skills contributors (the skills, Apache-2.0)

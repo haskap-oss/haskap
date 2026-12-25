@@ -59,6 +59,7 @@ upstream:
   # No tags upstream; pyproject.toml says 2.2.9 at this commit.
   commit: 8f40787fbde8e6d8fe51c5a3553e5635fff40d2b
   tag: ""
+  other_systems: "8f40787fbde8"
   licence: MIT
   licence_files: [LICENSE]
   authors: Siddharth Ahuja and the MCP for Blender contributors

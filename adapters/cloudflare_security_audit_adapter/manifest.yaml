@@ -54,6 +54,7 @@ upstream:
   repo: https://github.com/cloudflare/security-audit-skill
   commit: b76cf16b6b6b9d386f37ca15dbc8b4d292c9a7f6
   tag: ""
+  other_systems: "b76cf16b6b6b"
   licence: MIT
   licence_files: [LICENSE]
   authors: Cloudflare

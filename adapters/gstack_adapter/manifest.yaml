@@ -188,6 +188,7 @@ upstream:
   # The commit the annotated tag v1.104.1.0 points to.
   commit: 306ff23b9d2bd7951b7f6c408c7376f3237520c9
   tag: v1.104.1.0
+  other_systems: "306ff23b9d2b"
   licence: MIT
   licence_files: [LICENSE, NOTICE.md]
   authors: Garry Tan

@@ -2936,5 +2936,9 @@
  "{repo} could not be fetched. Check that it is a public repository on GitHub.": "{repo} tidak dapat diambil. Pastikan itu repositori publik di GitHub.",
  "“{file}” cannot be in a custom entry: {why}.": "“{file}” tidak boleh ada di entri kustom: {why}.",
  "“{file}” cannot be read: {why}.": "“{file}” tidak dapat dibaca: {why}.",
- "“{name}” has not passed Haskap's checks, so it cannot run yet.": "“{name}” belum lolos pemeriksaan Haskap, jadi belum dapat dijalankan."
+ "“{name}” has not passed Haskap's checks, so it cannot run yet.": "“{name}” belum lolos pemeriksaan Haskap, jadi belum dapat dijalankan.",
+ "{name} has not been checked on {system} in this version": "{name} belum diperiksa di {system} dalam versi ini",
+ "Haskap has not checked this version on {system} yet, so it runs in this computer's Linux VM.": "Haskap belum memeriksa versi ini di {system}, jadi ia berjalan di VM Linux komputer ini.",
+ "Haskap has not checked this version on {system} yet. It still runs here; once you set up the Linux VM (Settings, Machines), it runs there instead.": "Haskap belum memeriksa versi ini di {system}. Ia tetap berjalan di sini; setelah Anda menyiapkan VM Linux (Setelan, Mesin), ia berjalan di sana.",
+ "Haskap has not checked this version on {system} yet. It still runs here.": "Haskap belum memeriksa versi ini di {system}. Ia tetap berjalan di sini."
 }

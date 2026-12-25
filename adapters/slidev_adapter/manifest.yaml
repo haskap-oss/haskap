@@ -54,6 +54,7 @@ upstream:
   # An annotated tag (d8c319de); this is its commit.
   commit: b547b48fe86b60bd3a502d4217b33840273667dd
   tag: v53.1.0
+  other_systems: "b547b48fe86b"
   licence: MIT
   licence_files: [LICENSE]
   authors: Anthony Fu and the Slidev contributors

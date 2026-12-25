@@ -35,6 +35,7 @@ upstream:
   # A lightweight tag: the commit itself.
   commit: 1fb5d4939ee2632674d2de117a434622443a0acb
   tag: "31.9.0"
+  other_systems: "1fb5d4939ee2"
   licence: Unlicense
   licence_files: [LICENSE]
   authors: WyattBlue and the auto-editor contributors

@@ -200,6 +200,12 @@ so.
   key, put in by the run on the Mac.
 * **Nothing to install on the Mac** for an entry with no Mac build: once the VM is set up, its
   card says it is installed in the Linux VM at its first run.
+* **A version not checked on the Mac yet runs there.** Haskap is developed on Linux, and each entry
+  records which version its Mac parts were made for. When the entry has moved on since, the VM runs
+  it once it is set up; until then, or when the VM cannot hold it or cannot start, it still runs
+  on the Mac as before. Its card and the run say which, and no entry is refused for this. The same goes
+  for an entry the Mac's own sandbox cannot hold at the moment (its checks fail after a macOS
+  update, say): the VM runs it when it can. This works the same way on Windows.
 * **Not there:** an entry built only for x86-64 Linux on an Apple Silicon Mac (nothing is
   emulated), an entry that requires a GPU, a plan's own sign-in in the sandbox (it never
   leaves the Mac: use another connection), optional data downloaded with an account of yours, an

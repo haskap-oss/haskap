@@ -24,6 +24,7 @@ upstream:
   repo: https://github.com/anomalyco/opencode
   commit: fedc6f208aa2bd54c1019227214568083f6380ad
   tag: v2.2.7
+  other_systems: "fedc6f208aa2"
   licence: MIT
   licence_files: [LICENSE]
   authors: the OpenCode contributors (formerly sst/opencode)

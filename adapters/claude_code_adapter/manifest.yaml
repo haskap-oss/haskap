@@ -32,6 +32,7 @@ upstream:
   repo: https://github.com/anthropics/claude-code
   commit: ""
   tag: "2.1.332"
+  other_systems: "2.1.332"
   licence: proprietary
   licence_files: []
   authors: Anthropic

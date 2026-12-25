@@ -42,6 +42,7 @@ upstream:
   # The commit the annotated tag v0.12.1 points to.
   commit: 24fa2254a9806091e6ee6a980e9f3bcfe0a9ba53
   tag: v0.12.1
+  other_systems: "24fa2254a980"
   licence: MIT
   licence_files: [LICENSE]
   authors: Charmbracelet, Inc

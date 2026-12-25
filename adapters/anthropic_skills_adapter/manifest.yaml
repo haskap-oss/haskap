@@ -75,6 +75,7 @@ upstream:
   repo: https://github.com/anthropics/skills
   commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
   tag: ""
+  other_systems: "e4bb5d960d87"
   licence: Apache-2.0
   licence_files:
     - skills/academy-guide/LICENSE.txt

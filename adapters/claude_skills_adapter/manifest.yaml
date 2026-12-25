@@ -57,6 +57,7 @@ upstream:
   repo: https://github.com/jeffallan/claude-skills
   commit: c2ab1d07c2fff462407b0ef85423a5422a176f94
   tag: v0.5.4
+  other_systems: "c2ab1d07c2ff"
   licence: MIT
   licence_files: [LICENSE, plugin/LICENSE]
   authors: Jeff Allan

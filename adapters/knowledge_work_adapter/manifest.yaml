@@ -81,6 +81,7 @@ upstream:
   repo: https://github.com/anthropics/knowledge-work-plugins
   commit: ac1fedc80c3113d3e2dee55b7c5a17ff887d0c25
   tag: ""
+  other_systems: "ac1fedc80c31"
   licence: Apache-2.0
   # The repository's licence, and each plugin's own copy of it where it has one.
   licence_files: [LICENSE, bio-research/LICENSE, cowork-plugin-management/LICENSE,

@@ -2936,5 +2936,9 @@
  "{repo} could not be fetched. Check that it is a public repository on GitHub.": "{repo} を取得できませんでした。GitHub の公開リポジトリか確認してください。",
  "“{file}” cannot be in a custom entry: {why}.": "「{file}」はカスタムエントリに入れられません: {why}。",
  "“{file}” cannot be read: {why}.": "「{file}」を読み取れません: {why}。",
- "“{name}” has not passed Haskap's checks, so it cannot run yet.": "「{name}」は Haskap のチェックに通っていないため、まだ実行できません。"
+ "“{name}” has not passed Haskap's checks, so it cannot run yet.": "「{name}」は Haskap のチェックに通っていないため、まだ実行できません。",
+ "{name} has not been checked on {system} in this version": "{name} のこのバージョンは {system} でまだ確認されていません",
+ "Haskap has not checked this version on {system} yet, so it runs in this computer's Linux VM.": "Haskap はこのバージョンを {system} でまだ確認していないため、このコンピューターの Linux VM の中で動作します。",
+ "Haskap has not checked this version on {system} yet. It still runs here; once you set up the Linux VM (Settings, Machines), it runs there instead.": "Haskap はこのバージョンを {system} でまだ確認していません。今もここで動作しますが、Linux VM をセットアップすると (設定、マシン)、代わりにそちらで動作します。",
+ "Haskap has not checked this version on {system} yet. It still runs here.": "Haskap はこのバージョンを {system} でまだ確認していません。今もここで動作します。"
 }

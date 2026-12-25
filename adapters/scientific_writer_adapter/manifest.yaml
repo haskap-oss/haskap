@@ -81,6 +81,7 @@ upstream:
   repo: https://github.com/K-Dense-AI/claude-scientific-writer
   commit: a2cbb1cc004014493dfe3dcd043f8f3a18134f86
   tag: v2.9.1
+  other_systems: "a2cbb1cc0040"
   licence: MIT
   licence_files: [LICENSE]
   authors: K-Dense Inc.

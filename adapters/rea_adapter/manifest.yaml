@@ -37,6 +37,7 @@ upstream:
   repo: https://github.com/morluto/rea
   commit: d74549e495c58eb4a560279fd9f05508401ea0a0
   tag: rea-agents-6.9.0
+  other_systems: "d74549e495c5"
   licence: MIT
   licence_files: [LICENSE]
   authors: Morluto and the REA contributors

@@ -33,6 +33,7 @@ upstream:
   repo: https://github.com/sipyourdrink-ltd/bernstein
   commit: 9c27d9977227594dd40dd2820153256c9500421e
   tag: v3.24.1
+  other_systems: "9c27d9977227"
   licence: Apache-2.0
   licence_files: [LICENSE, NOTICE]
   authors: Alex Chernysh and the Bernstein contributors

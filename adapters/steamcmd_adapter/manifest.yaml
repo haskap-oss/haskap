@@ -95,6 +95,7 @@ upstream:
   commit: ""
   # The date the agreement says it was last updated ("Revision Date").
   tag: "2026-09-10"
+  other_systems: "2026-09-10"
   licence: LicenseRef-Steam-Subscriber-Agreement
   licence_files: [TERMS.txt]
   authors: Valve Corporation (SteamCMD); Abhishek Barali and the awesome-gamedev-agent-skills contributors (the skill, Apache-2.0)

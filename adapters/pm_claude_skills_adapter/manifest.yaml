@@ -50,6 +50,7 @@ upstream:
   repo: https://github.com/mohitagw15856/pm-claude-skills
   commit: e0009a385c480fb0b5687e7412df67c7c64f7cee
   tag: "v84.0.0"
+  other_systems: "e0009a385c48"
   licence: MIT
   licence_files: [LICENSE]
   authors: Mohit Aggarwal

@@ -37,6 +37,7 @@ upstream:
   repo: https://github.com/wshobson/agents
   commit: 42203085cfc5736204bf0f6d436dff7e1da0bf3f
   tag: ""
+  other_systems: "42203085cfc5"
   licence: MIT
   licence_files: [LICENSE]
   authors: Seth Hobson

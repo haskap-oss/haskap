@@ -46,6 +46,7 @@ upstream:
   repo: https://github.com/coreyhaines31/marketingskills
   commit: 1f837447b20bb6f0e72d87b80ece1c221c362c7d
   tag: v2.14.12
+  other_systems: "1f837447b20b"
   licence: MIT
   licence_files: [LICENSE]
   authors: Corey Haines

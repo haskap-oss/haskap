@@ -2653,6 +2653,26 @@ voice does not use it) is kept only where it is used.
 4. List it in `adapters/index.yaml`, install it with `harness entries install <id>`, and
    verify it for real in its jail with `scripts/verify_entry.py <id>`.
 
+### Its parts on other systems
+
+Haskap is developed and tested on Linux, so an entry's pin can move there before anyone has looked
+at its Mac and Windows parts. Under `upstream:`, its manifest records the pin those parts were made
+for: `other_systems:`, the first 12 characters of the commit (the tag when there is no commit),
+once for all of them or per platform (`{darwin-arm64: "…", windows-x64: "…"}`). It says what the
+parts were made for, not that somebody ran them on a real Mac or PC.
+
+* **When you move a pin on Linux, leave that line as it is.** `scripts/upstream_import.py` says
+  which systems are now behind. There, the entry runs in the [Linux VM](machines.md#this-macs-linux-vm)
+  where that is set up and can hold it, and otherwise natively as before, with a plain notice.
+* **When you have looked at the parts of a system**, run
+  `scripts/other_systems.py checked <id> [macos|windows]`, which writes the line.
+* **To see what waits**, run `scripts/other_systems.py`.
+
+Haskap's own tools work the same way in `config/toolchains.yaml`: when only the Linux download
+moves, each platform left behind states the `version` it stays on in its own block.
+`tests/installation/test_pin_versions.py` fails until it does. `tests/platform/test_every_system.py`
+checks on Linux, for every entry, that each system runs it, runs it in the VM, or says why not.
+
 ### Its shelf
 
 Shelves are chosen by hand, never guessed from an entry's words, outputs or risk tier

@@ -16,6 +16,9 @@
 # that has per-machine blocks but none for this Mac is not installable there: it keeps only
 # its version and says why (toolchains.declared, "unavailable"), so a Linux download is never
 # taken for a Mac one. A block may itself set "unavailable" to refuse with its own reason.
+# A version moved ahead on Linux alone needs, in each block whose download stays older, that
+# download's own "version": it is then installed, checked and shown there by that version
+# (tests/installation/test_pin_versions.py; scripts/other_systems.py lists them).
 #
 # Kimi Code CLI is the runtime for Kimi Code sign-in (Continue with Kimi):
 # Haskap runs its local server, outside every sandbox, for the device-code

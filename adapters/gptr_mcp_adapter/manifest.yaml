@@ -62,6 +62,7 @@ upstream:
   repo: https://github.com/assafelovic/gptr-mcp
   commit: e8ba77d530c468b62af072e9a631ec83aa83ccd3
   tag: v0.0.1
+  other_systems: "e8ba77d530c4"
   licence: MIT
   licence_files: [LICENSE]
   authors: Assaf Elovic and the GPT Researcher contributors

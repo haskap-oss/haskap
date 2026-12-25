@@ -31,6 +31,7 @@ upstream:
   repo: https://github.com/opengrep/opengrep
   commit: 092c80faa0817840228349f93eff12a50fb9cf6b
   tag: v1.33.1
+  other_systems: "092c80faa081"
   licence: LGPL-2.1-only
   licence_files: [LICENSE, COPYRIGHT]
   authors: Semgrep Inc. and the opengrep contributors

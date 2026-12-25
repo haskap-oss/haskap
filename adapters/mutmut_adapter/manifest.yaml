@@ -20,6 +20,7 @@ upstream:
   repo: https://github.com/boxed/mutmut
   commit: 41353df71526c8309e77521b9342a539dd434479
   tag: 3.8.1
+  other_systems: "41353df71526"
   licence: BSD-3-Clause
   licence_files: [LICENSE]
   authors: Anders Hovmöller and the mutmut contributors

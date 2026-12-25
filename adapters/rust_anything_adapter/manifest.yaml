@@ -50,6 +50,7 @@ upstream:
   repo: https://github.com/erkamyaman/rust-anything
   commit: fd46a0fc8378563295dc6b7ce59103c4155fb5c5
   tag: v6.4.0
+  other_systems: "fd46a0fc8378"
   licence: MIT
   licence_files: [LICENSE-MIT]
   authors: Erkam Yaman

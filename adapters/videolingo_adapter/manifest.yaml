@@ -20,6 +20,7 @@ upstream:
   # The commit its tag v3.2.0 names.
   commit: 96d3fd20ad86aaa037e3c337041e700ba3f2ac14
   tag: v3.2.0
+  other_systems: "96d3fd20ad86"
   licence: Apache-2.0
   licence_files: [LICENSE]
   authors: Huanshere and the VideoLingo contributors

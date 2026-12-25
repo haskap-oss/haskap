@@ -54,6 +54,7 @@ upstream:
   # A lightweight tag: the commit itself.
   commit: d54cbbe3df17e8e5ce68312f483b4155836112aa
   tag: v2.0.0
+  other_systems: "d54cbbe3df17"
   licence: MIT
   licence_files: [LICENSE]
   authors: Stichting DuckDB Foundation

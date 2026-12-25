@@ -40,6 +40,7 @@ upstream:
   repo: https://github.com/excalidraw/cli
   commit: d1e716f1aef2c2417772366b3869bbaee7b385c6
   tag: ""
+  other_systems: "d1e716f1aef2"
   licence: MIT
   licence_files: [LICENSE]
   authors: Excalidraw

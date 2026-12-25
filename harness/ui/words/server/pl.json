@@ -3316,5 +3316,9 @@
  "{repo} could not be fetched. Check that it is a public repository on GitHub.": "Nie udało się pobrać {repo}. Sprawdź, czy to publiczne repozytorium na GitHubie.",
  "“{file}” cannot be in a custom entry: {why}.": "„{file}” nie może być we własnym wpisie: {why}.",
  "“{file}” cannot be read: {why}.": "Nie można odczytać „{file}”: {why}.",
- "“{name}” has not passed Haskap's checks, so it cannot run yet.": "„{name}” nie przeszedł kontroli Haskapa, więc nie może jeszcze działać."
+ "“{name}” has not passed Haskap's checks, so it cannot run yet.": "„{name}” nie przeszedł kontroli Haskapa, więc nie może jeszcze działać.",
+ "{name} has not been checked on {system} in this version": "{name} w tej wersji nie był sprawdzony w systemie {system}",
+ "Haskap has not checked this version on {system} yet, so it runs in this computer's Linux VM.": "Haskap nie sprawdził jeszcze tej wersji w systemie {system}, więc działa ona w VM z Linuksem na tym komputerze.",
+ "Haskap has not checked this version on {system} yet. It still runs here; once you set up the Linux VM (Settings, Machines), it runs there instead.": "Haskap nie sprawdził jeszcze tej wersji w systemie {system}. Nadal działa tutaj; po skonfigurowaniu VM z Linuksem (Ustawienia, Maszyny) będzie działać tam.",
+ "Haskap has not checked this version on {system} yet. It still runs here.": "Haskap nie sprawdził jeszcze tej wersji w systemie {system}. Nadal działa tutaj."
 }

@@ -2936,5 +2936,9 @@
  "{repo} could not be fetched. Check that it is a public repository on GitHub.": "{repo} alınamadı. GitHub'da herkese açık bir depo olduğunu denetleyin.",
  "“{file}” cannot be in a custom entry: {why}.": "“{file}” bir özel öğede olamaz: {why}.",
  "“{file}” cannot be read: {why}.": "“{file}” okunamıyor: {why}.",
- "“{name}” has not passed Haskap's checks, so it cannot run yet.": "“{name}” Haskap'ın denetimlerinden geçmedi, bu yüzden henüz çalışamaz."
+ "“{name}” has not passed Haskap's checks, so it cannot run yet.": "“{name}” Haskap'ın denetimlerinden geçmedi, bu yüzden henüz çalışamaz.",
+ "{name} has not been checked on {system} in this version": "{name} bu sürümde {system} üzerinde denetlenmedi",
+ "Haskap has not checked this version on {system} yet, so it runs in this computer's Linux VM.": "Haskap bu sürümü {system} üzerinde henüz denetlemedi, bu yüzden bu bilgisayarın Linux VM'inde çalışır.",
+ "Haskap has not checked this version on {system} yet. It still runs here; once you set up the Linux VM (Settings, Machines), it runs there instead.": "Haskap bu sürümü {system} üzerinde henüz denetlemedi. Hâlâ burada çalışır; Linux VM'i kurduğunuzda (Ayarlar, Makineler) orada çalışır.",
+ "Haskap has not checked this version on {system} yet. It still runs here.": "Haskap bu sürümü {system} üzerinde henüz denetlemedi. Hâlâ burada çalışır."
 }

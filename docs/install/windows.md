@@ -781,6 +781,11 @@ accepted and the optional data you turned on on this PC hold there too, but not 
 with an account of yours, whose key stays on this PC. An entry that needs a GPU never goes there,
 because the VM has none.
 
+Once it is set up, the VM also runs an entry whose version Haskap has not checked on Windows yet
+(its Windows parts were made for an earlier one), and one that Windows' own sandbox cannot hold at
+the moment, for example when its checks fail after a Windows update. Without the VM, an entry not
+checked yet runs on Windows as before; its card and the run say so.
+
 - **WSL 2**, where Windows has it on: Haskap imports a WSL distribution of its own
   (`haskap-vm-…`) from a pinned Debian root file system (`wsl --import`), with its packages from
   Debian's archive as it was on the pinned date. Your own distributions, your default one and

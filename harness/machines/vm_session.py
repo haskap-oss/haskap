@@ -1,5 +1,6 @@
 # harness/machines/vm_session.py
-# Purpose: One run of a catalog entry in this Mac's Linux VM (harness.machines.local_vm), for
+# Purpose: Which catalog entries run in this computer's Linux VM (wanted, prefers), and one run
+#   there: in this Mac's Linux VM (harness.machines.local_vm), for
 #   an entry macOS cannot hold natively (local_vm.reason), or in this PC's Linux VM on Windows
 #   (harness.machines.windows_vm, for an entry with no Windows build or that runs Linux
 #   containers: windows_vm.reason), the same way: on Windows each path of the run is the guest's form of it
@@ -60,6 +61,8 @@ from harness.entries import remote
 from harness.entries.remote_agent import tree_digest
 from harness.machines import local_vm, vm_guest
 from harness.machines.registry import MachineError
+from harness.runtime.language import kept
+from harness.ui.words import saying
 
 READY_WAIT = 60.0
 INSTALL_TIMEOUT = 3600.0
@@ -155,12 +158,69 @@ def refusal(m) -> str:
     return vm().refusal(m.name, why) if why else ""
 
 
+# Returns: Whether this computer's Linux VM is set up and can take entry ``m`` on ``connection``:
+#   it holds it (local_vm.holds), and ``m`` does not sign in to a plan itself on that connection,
+#   as such a sign-in never leaves this computer (Session.broker).
+def takes(m, connection: str = "") -> bool:
+    conns = getattr(getattr(m, "models", None), "connections", None) or {}
+    return (sys.platform in ("darwin", "win32") and local_vm.holds(m)
+            and conns.get(connection) != "native" and bool(vm().state().get("ready")))
+
+
+# Returns: Why ``m`` runs in this computer's Linux VM though it has a build for this computer and
+#   could be held here otherwise (``wanted`` is ""), or "" when it runs natively: that VM takes
+#   it on ``connection``, and its parts for this system were made for an older pin
+#   (EntryManifest.behind_on) or this computer's own sandbox does not hold it now
+#   (support.sandbox_problem). A sentence, its English keeping its saying.
+def prefers(m, connection: str = "") -> str:
+    from harness.entries import support
+
+    if not takes(m, connection) or wanted(m):
+        return ""
+    if behind(m):
+        return kept(saying("{name} has not been checked on {system} in this version",
+                           name=m.name, system=system_name()))
+    return support.sandbox_problem(m)
+
+
+# Returns: Whether ``m`` has parts for this Mac or Windows PC made for another pin than the one it
+#   has now (upstream.other_systems); never one that runs in the VM anyway (``wanted``).
+def behind(m) -> bool:
+    from harness.entries import install
+
+    return (sys.platform in ("darwin", "win32") and m.behind_on(install.platform_key())
+            and not wanted(m))
+
+
+# Returns: This computer's system by name.
+def system_name() -> str:
+    return "Windows" if sys.platform == "win32" else "macOS"
+
+
+# Returns: What a person is told of entry ``m`` whose parts here are behind its pin (``behind``):
+#   that its version has not been checked on this system, and where it runs: in the Linux VM
+#   (``there``), here until that VM is set up, or here. "" for any other entry. Its English
+#   keeping its saying.
+def unchecked(m, there: bool = False) -> str:
+    if not behind(m):
+        return ""
+    if there:
+        return kept(saying("Haskap has not checked this version on {system} yet, so it runs in "
+                           "this computer's Linux VM.", system=system_name()))
+    if local_vm.holds(m) and not vm().state().get("ready") and not vm().unavailable():
+        return kept(saying("Haskap has not checked this version on {system} yet. It still runs "
+                           "here; once you set up the Linux VM (Settings, Machines), it runs "
+                           "there instead.", system=system_name()))
+    return kept(saying("Haskap has not checked this version on {system} yet. It still runs "
+                       "here.", system=system_name()))
+
+
 # Returns: The platform entry ``m`` runs as on this computer: its Linux VM's where it runs there
-#   (``wanted``), else this computer's own.
+#   (``wanted``, ``prefers``), else this computer's own.
 def run_platform(m) -> str:
     from harness.entries import install
 
-    if sys.platform in ("darwin", "win32") and wanted(m):
+    if sys.platform in ("darwin", "win32") and (wanted(m) or prefers(m)):
         return local_vm.guest_platform()
     return install.platform_key()
 

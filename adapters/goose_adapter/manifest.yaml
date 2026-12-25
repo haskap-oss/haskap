@@ -37,6 +37,7 @@ upstream:
   repo: https://github.com/aaif-goose/goose
   commit: e62a656f460d6399b34c747014d810727ff70b05
   tag: v1.59.1
+  other_systems: "e62a656f460d"
   licence: Apache-2.0
   licence_files: [LICENSE]
   authors: Block, Inc. and the goose contributors

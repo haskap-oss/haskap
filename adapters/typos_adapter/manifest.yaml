@@ -24,6 +24,7 @@ upstream:
   repo: https://github.com/crate-ci/typos
   commit: 276087d9a4f06398b3e04825487805e2d7375888
   tag: v1.52.2
+  other_systems: "276087d9a4f0"
   licence: MIT OR Apache-2.0
   licence_files: [LICENSE-MIT, LICENSE-APACHE]
   authors: The typos contributors

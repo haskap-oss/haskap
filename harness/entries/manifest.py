@@ -114,6 +114,28 @@ class Upstream(_Strict):
     # (a program published only as downloads), whose source record pins its terms instead
     # (harness.entries.upstream: repo is the terms' URL, no commit, tag the terms' date).
     kind: Literal["git", "vendor-terms"] = "git"
+    # The pin the entry's Mac and Windows parts were made for (short_pin's form: the commit's
+    # first 12 characters, or the tag when it has no commit): one for all of them, or
+    # {platform: pin} where they differ. Whoever moves the pin on Linux leaves it as it is, so the
+    # other systems step aside from the new version (EntryManifest.behind_on) until their parts
+    # are looked at and scripts/other_systems.py records them. Every listed entry that names a Mac
+    # or Windows says it (tests/platform/test_every_system.py); "" says nothing.
+    other_systems: str | dict[str, str] = ""
+
+    # The pin in the short form other_systems records.
+    @property
+    def short_pin(self) -> str:
+        return self.commit[:12] or self.tag
+
+    @field_validator("other_systems")
+    @classmethod
+    def _other_systems(cls, v: str | dict[str, str]) -> str | dict[str, str]:
+        if isinstance(v, dict):
+            wrong = [p for p in v if p not in PLATFORMS or p.startswith("linux-")]
+            if wrong or not all(v.values()):
+                raise ValueError("upstream.other_systems gives a pin for each Mac or Windows "
+                                 f"platform it names (not {', '.join(wrong) or 'an empty one'})")
+        return v
 
     @field_validator("repo")
     @classmethod
@@ -3197,6 +3219,21 @@ class EntryManifest(_Strict):
         if self.install.extra:
             return tuple(p for p in PLATFORMS if p in self.install.extra)
         return DEFAULT_PLATFORMS
+
+    # Returns: The pin this entry's parts for ``platform`` (a Mac's or Windows') were made for, in
+    #   short_pin's form (upstream.other_systems), or "" where nothing says, as for Linux.
+    def made_for(self, platform: str) -> str:
+        if platform.startswith("linux-"):
+            return ""
+        made = self.upstream.other_systems
+        return made.get(platform, "") if isinstance(made, dict) else made
+
+    # Returns: Whether the pin moved on since this entry's parts for ``platform`` were made: it
+    #   has a build for that Mac or Windows platform, recorded for another pin than this one.
+    def behind_on(self, platform: str) -> bool:
+        made = self.made_for(platform)
+        return (platform in self.platforms and bool(made)
+                and made != self.upstream.short_pin)
 
     # Returns: The exception for ``connection`` on ``compute``, or None.
     def exception(self, connection: str, compute: str) -> SupportException | None:

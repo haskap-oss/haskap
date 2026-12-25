@@ -37,6 +37,7 @@ upstream:
   repo: https://github.com/vale-cli/vale
   commit: 4ce91ef208b37f9ac2894766e8cd7b33ffe3baed
   tag: v3.27.0
+  other_systems: "4ce91ef208b3"
   licence: MIT
   licence_files: [LICENSE]
   authors: Joseph Kato and the Vale contributors

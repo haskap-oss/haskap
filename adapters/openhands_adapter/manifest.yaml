@@ -40,6 +40,7 @@ upstream:
   repo: https://github.com/OpenHands/software-agent-sdk
   commit: 504a88cab0fb48ee5226238ad7b8f1d865fa84a8
   tag: v1.62.0
+  other_systems: "504a88cab0fb"
   licence: MIT
   licence_files: [LICENSE]
   authors: OpenHands contributors

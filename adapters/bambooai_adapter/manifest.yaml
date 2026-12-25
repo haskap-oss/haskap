@@ -29,6 +29,7 @@ upstream:
   repo: https://github.com/pgalko/BambooAI
   commit: 2153bf8bf86d73afc264468aa2e7a329b60f0a70
   tag: v2.7.4
+  other_systems: "2153bf8bf86d"
   licence: MIT
   licence_files: [LICENSE]
   authors: Palo Galko

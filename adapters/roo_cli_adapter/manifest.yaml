@@ -37,6 +37,7 @@ upstream:
   # takes (packages), the workspace's own files, the release workflow and the licence.
   commit: 3e237e60616a1ea9c0b8477de3a74ba942de7af2
   tag: cli-v0.1.17
+  other_systems: "3e237e60616a"
   licence: Apache-2.0
   licence_files: [LICENSE]
   authors: Roo Code, Inc.

@@ -18,8 +18,9 @@
 #   does not take away stays refused (harness.entries.needs.mac_problem: a GPU), with the
 #   native sandbox's readiness (mac_readiness); on Windows what has no Windows build or
 #   runs Linux containers runs in this PC's Linux VM (harness.machines.windows_vm.reason,
-#   likewise). Never a gap of the
-#   adapter.
+#   likewise). Once that VM is set up it also takes, where it can, an entry whose parts here are
+#   older than its pin and one the native sandbox does not hold now
+#   (harness.machines.vm_session.prefers). Never a gap of the adapter.
 # Refusals a run makes on top of a cell are declared too: a second connection
 # (``second_refusal``: an entry point that takes one, or a machine for an entry whose
 # two agents each need a jail of their own), and skills from the working copy on a
@@ -391,6 +392,13 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local",
         in_vm = windows_vm.reason(m)
         if in_vm:
             return windows_vm.refusal(m.name, in_vm)
+    if sys.platform in ("darwin", "win32") and compute == "local" and not native:
+        # One it has a build for goes to the VM too, once that is set up, while its parts here are
+        # older than its pin or this computer's own sandbox cannot hold it.
+        from harness.machines import vm_session
+
+        if vm_session.prefers(m, connection):
+            return ""
     from harness.entries import install
 
     here = install.platform_key()
@@ -408,19 +416,12 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local",
         why = placement.any_ready()
         return _of(m.name, why) if why else ""
     if sys.platform == "darwin":
-        why = _mac_refusal(m)
-        if why:
-            return why
         conns = getattr(m.models, "connections", None) or {}
         if connection == "claude_sub" and conns.get("claude_sub") == "native":
             from harness.subscription import native_claude
 
             if native_claude.enabled():
                 return _of(m.name, known_saying(MAC_CLAUDE_PLAN))
-    if sys.platform == "win32":
-        why = _windows_refusal(m)
-        if why:
-            return why
     # Each sandbox need (and the GPU when required), as this computer can give it
     # (harness.entries.needs): a missing piece is named, never hidden. A machine's
     # own devices are checked when a run is placed there (harness.entries.remote).
@@ -433,27 +434,45 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local",
     why = needs.network_problem(m, web=not native)
     if why:
         return _of(m.name, why)
-    if (m.controls.get("risky_commands") == "execve-audit"
-            or (m.pack is not None and m.pack.exec_check)):
+    if _checks_at_exec(m):
         if sys.platform == "darwin":
             return _of(m.name, known_saying(MAC_EXEC_CHECK))
-        if sys.platform == "win32":
+        if sys.platform != "win32" and not _exec_check_here():
+            return kept(saying("{name} checks every command at exec, which needs Linux seccomp "
+                               "user notification, and this computer's kernel does not offer it",
+                               name=m.name))
+    return sandbox_problem(m)
+
+
+# Returns: Whether every command ``m`` starts is checked as it starts (controls.risky_commands
+#   "execve-audit", or a pack's exec_check).
+def _checks_at_exec(m: EntryManifest) -> bool:
+    return (m.controls.get("risky_commands") == "execve-audit"
+            or (m.pack is not None and m.pack.exec_check))
+
+
+# Returns: Why this Mac's or Windows PC's own sandbox does not hold ``m`` now, whatever ``m``
+#   needs of it, or "" (always on Linux): there is none, on Windows its exec check cannot run,
+#   or its checks did not pass (after a system update, say). This computer's Linux VM takes such
+#   an entry where it can (harness.machines.vm_session.prefers).
+def sandbox_problem(m: EntryManifest) -> str:
+    if sys.platform == "darwin":
+        why = _mac_refusal(m)
+        if why:
+            return why
+        why = mac_readiness()
+        return _of(m.name, why) if why else ""
+    if sys.platform == "win32":
+        why = _windows_refusal(m)
+        if why:
+            return why
+        if _checks_at_exec(m):
             from harness.platform.windows import windows_exec_guard
 
             if windows_exec_guard.problem():
                 return _of(m.name, known_saying(WINDOWS_EXEC_CHECK))
-        elif not _exec_check_here():
-            return kept(saying("{name} checks every command at exec, which needs Linux seccomp "
-                               "user notification, and this computer's kernel does not offer it",
-                               name=m.name))
-    if sys.platform == "darwin":
-        why = mac_readiness()
-        if why:
-            return _of(m.name, why)
-    if sys.platform == "win32":
         why = windows_readiness()
-        if why:
-            return _of(m.name, why)
+        return _of(m.name, why) if why else ""
     return ""
 
 

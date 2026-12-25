@@ -33,6 +33,7 @@ upstream:
   repo: https://github.com/zarazhangrui/frontend-slides
   commit: 9906a34d640d2111f724544cbc50f7f130569ae1
   tag: ""
+  other_systems: "9906a34d640d"
   licence: MIT
   licence_files: [LICENSE]
   authors: Zara Zhang

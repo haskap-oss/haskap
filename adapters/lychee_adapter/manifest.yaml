@@ -17,6 +17,7 @@ upstream:
   repo: https://github.com/lycheeverse/lychee
   commit: 2bba271688c1abb1503097a064e6c3bc1d1b6a9b
   tag: lychee-v0.24.2
+  other_systems: "2bba271688c1"
   licence: Apache-2.0 OR MIT
   licence_files: [LICENSE-APACHE, LICENSE-MIT]
   authors: The lychee maintainers

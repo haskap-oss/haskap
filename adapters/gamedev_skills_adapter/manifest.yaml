@@ -100,6 +100,7 @@ upstream:
   repo: https://github.com/gamedev-skills/awesome-gamedev-agent-skills
   commit: c6ca6c41c839b68319ffc08430b99ab768debc32
   tag: ""
+  other_systems: "c6ca6c41c839"
   licence: Apache-2.0
   licence_files: [LICENSE, NOTICE]
   authors: Abhishek Barali and the awesome-gamedev-agent-skills contributors

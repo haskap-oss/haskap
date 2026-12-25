@@ -44,6 +44,7 @@ upstream:
   repo: https://github.com/elementalsouls/Claude-BugHunter
   commit: 6a2153d9932adf41fa4d7f5dee626047c5005a83
   tag: v2.1.0
+  other_systems: "6a2153d9932a"
   licence: MIT
   licence_files: [LICENSE, LICENSE-CONTENT]
   authors: Sachin Sharma (ElementalSoul)

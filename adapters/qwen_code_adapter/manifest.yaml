@@ -28,6 +28,7 @@ upstream:
   repo: https://github.com/QwenLM/qwen-code
   commit: f42fe0f3251172c1174d00382ece522eafb3c6c2
   tag: v0.27.2
+  other_systems: "f42fe0f32511"
   licence: Apache-2.0
   licence_files: [LICENSE]
   authors: Qwen Team, Google LLC

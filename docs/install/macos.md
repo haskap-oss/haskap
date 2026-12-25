@@ -65,7 +65,9 @@ profile denies everything that it does not name. Haskap applies the profile with
   per process on the Mac. Apple has deprecated `sandbox-exec`. Haskap tests it at startup
   and refuses to run without it. It never runs a command without a sandbox.
 
-If one of the checks fails, agent commands stay off. Nothing runs without the sandbox.
+If one of the checks fails, agent commands stay off on the Mac. Nothing runs without a sandbox:
+only the catalog entries the optional [Linux VM](#linux-vm-optional) can hold still run, inside it,
+once it is set up.
 
 ## What does not run on a Mac
 
@@ -184,5 +186,6 @@ Virtualization.framework, with Debian 13). It needs no password and installs not
 Mac. It is never started with the app: it starts when a step needs it, stops by itself five
 minutes after its last step and when you quit Haskap. Set it up, stop it, remove it, and set
 its memory and CPU cores in **Settings > Machines & keys**. Until it is set up, an entry that needs
-it says so instead of running. [Machines](../guides/machines.md#this-macs-linux-vm) describes what it
+it says so instead of running. Once it is set up it also runs an entry whose version Haskap has not
+checked on macOS yet; without it that entry runs on the Mac as before, and its card says so. [Machines](../guides/machines.md#this-macs-linux-vm) describes what it
 pins, how Haskap reaches it, how a step runs there, and what it cannot run.

@@ -98,6 +98,7 @@ upstream:
   repo: https://github.com/trailofbits/skills
   commit: 149d7b21f4067765b82e67029730b42d228ef4b4
   tag: ""
+  other_systems: "149d7b21f406"
   licence: CC-BY-SA-4.0
   licence_files: [LICENSE]
   authors: Trail of Bits

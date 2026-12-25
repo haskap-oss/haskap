@@ -56,6 +56,7 @@ upstream:
   repo: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
   commit: a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5
   tag: v2.15.0
+  other_systems: "a38d04c3d5c2"
   licence: MIT
   licence_files: [LICENSE]
   authors: nextlevelbuilder and the ui-ux-pro-max-skill contributors

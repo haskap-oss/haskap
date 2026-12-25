@@ -58,6 +58,7 @@ upstream:
   commit: ""
   # The date the agreement gives itself ("Last Updated").
   tag: "2026-10-05"
+  other_systems: "2026-10-05"
   licence: LicenseRef-MotherDuck-Terms
   licence_files: [TERMS.txt]
   authors: MotherDuck Corporation (its DuckDB extension); Stichting DuckDB Foundation (DuckDB 1.5.6 and its extensions, MIT)

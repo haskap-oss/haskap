@@ -56,11 +56,13 @@ class Entry:
     def source_refusal(self) -> str:
         if self.source_dir is None:
             # Nothing copied: the pin is the toolchain's hash-checked binary, whose
-            # version must be the one this adapter was tested with.
+            # version must be the one this adapter was tested with, or on a Mac or Windows PC the
+            # one its parts there were made for (upstream.other_systems).
             from harness.entries import install
 
             want = install.declared_version(self.manifest.install.toolchain)
-            if want != self.manifest.upstream.tag:
+            if want != self.manifest.upstream.tag and not (
+                    want and want == self.manifest.made_for(install.platform_key())):
                 return (f"{self.manifest.name} {self.manifest.upstream.tag} is the version "
                         f"its adapter was tested with, but {want or 'no version'} is pinned")
             return ""

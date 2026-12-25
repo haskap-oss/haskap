@@ -39,6 +39,7 @@ upstream:
   repo: https://github.com/1jehuang/jcode
   commit: 632b29e76cfe615b0e34253b025a10447ad241c3
   tag: v1.11.7
+  other_systems: "632b29e76cfe"
   licence: MIT
   licence_files: [LICENSE]
   authors: Jeremy Huang and the jcode contributors

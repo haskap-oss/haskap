@@ -26,6 +26,7 @@ upstream:
   repo: https://github.com/Aider-AI/aider
   commit: 253f0368b873ba30d8ee26e463718f0c03614ddf
   tag: v0.86.2
+  other_systems: "253f0368b873"
   licence: Apache-2.0
   licence_files: [LICENSE.txt]
   authors: Paul Gauthier and the Aider contributors

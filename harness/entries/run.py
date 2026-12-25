@@ -400,7 +400,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     if sys.platform in ("darwin", "win32") and _vm is None and not machine:
         # On a Mac, an entry macOS cannot hold natively runs in this Mac's Linux VM, and on
         # Windows one without a Windows build or that runs Linux containers in this PC's Linux
-        # VM (harness.machines.vm_session), held for this run and released when it ends.
+        # VM (harness.machines.vm_session), held for this run and released when it ends; and so
+        # does one whose parts here are older than its pin, or that the native sandbox does not
+        # hold now, where that VM is set up.
         asked = dict(locals())
         got = _in_linux_vm(asked)
         if got is not None:
@@ -1345,7 +1347,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 # Runs the run_entry call ``asked`` (its arguments by name) in this computer's Linux VM when
 # its entry, or the skill pack's host it would run on, cannot run natively here for a reason
 # the VM takes away (on a Mac harness.machines.local_vm.reason, on Windows
-# harness.machines.windows_vm.reason: no Windows build, or Linux containers).
+# harness.machines.windows_vm.reason: no Windows build, or Linux containers), or when that VM is
+# set up and better than this computer (vm_session.prefers: _where_better).
 # Returns: The Outcome, or None when it runs natively (or is not listed: run_entry says so).
 # Errors: EntryRefused when the VM is not set up or cannot be started.
 def _in_linux_vm(asked: dict) -> Outcome | None:
@@ -1359,7 +1362,7 @@ def _in_linux_vm(asked: dict) -> Outcome | None:
         # An entry point that drives the person's iPhone or iPad with this Mac's Xcode
         # (EntryPoint.apple_devices) runs here: the VM has neither.
         return None
-    why = vm_session.wanted(entry.manifest)
+    why, host = vm_session.wanted(entry.manifest), None
     if not why and on_host(entry.manifest, asked.get("entry_point_id")):
         from harness.entries import packs
 
@@ -1368,7 +1371,7 @@ def _in_linux_vm(asked: dict) -> Outcome | None:
                                      asked.get("base"), "local")
             why = vm_session.wanted(host.manifest)
     if not why:
-        return None
+        return _where_better(asked, entry, host)
     emit = asked.get("on_event") or (lambda _e: None)
     try:
         with vm_session.open_session() as vm:
@@ -1377,6 +1380,51 @@ def _in_linux_vm(asked: dict) -> Outcome | None:
             return run_entry(**{**asked, "_vm": vm})
     except vm_session.VmRefused as exc:
         raise refused_as(exc) from exc
+
+
+# Runs the run_entry call ``asked`` of ``entry`` (on ``host``, a skill pack's, or None), which
+# this Mac or Windows PC has a build for, in its Linux VM when that is set up and either has the
+# better parts: the pin of one of them moved on since its parts for this system were made, or
+# this computer's own sandbox does not hold it now (vm_session.prefers). An old part alone never
+# refuses a run: one the VM cannot take (what only this computer gives: a team, a second
+# connection, a runner of the caller's own), or that could not be started or installed there,
+# runs here, and says that its version has not been checked on this system.
+# Returns: The Outcome, or None when it runs natively.
+# Errors: EntryRefused when only the VM could hold it and could not be started.
+def _where_better(asked: dict, entry, host) -> Outcome | None:
+    from harness.machines import local_vm, vm_session
+
+    emit = asked.get("on_event") or (lambda _e: None)
+    parts = [e for e in (entry, host) if e is not None]
+    conn = asked["connection"]
+    why = next((w for e in parts for w in (vm_session.prefers(e.manifest, conn),) if w), "")
+    unheld = any(support.sandbox_problem(e.manifest) for e in parts)
+    if why and all(local_vm.holds(e.manifest) for e in parts) and vm_session.takes(
+            parts[-1].manifest, conn) and (unheld or not (
+                asked.get("team") or asked.get("second") or asked.get("runner"))):
+        started = False
+        try:
+            with vm_session.open_session() as vm:
+                emit({"event": "adapter_control", "control": "linux_vm",
+                      "reason": f"{why}: it runs in {vm_session.name()}"})
+                if not unheld:
+                    # Installed there before anything of the run is, so that it can still run here.
+                    if host is not None:
+                        vm.pack_installed(entry, emit)
+                    vm.installed(parts[-1], emit)
+                started = True
+                return run_entry(**{**asked, "_vm": vm})
+        except vm_session.VmRefused as exc:
+            if unheld or started:
+                raise refused_as(exc) from exc
+            emit({"event": "adapter_control", "control": "linux_vm",
+                  "reason": f"it runs on this computer after all: {exc}"})
+    for e in parts:
+        said = vm_session.unchecked(e.manifest)
+        if said:
+            emit({"event": "adapter_control", "control": "unchecked_version",
+                  "reason": f"{e.manifest.name}: {said}"})
+    return None
 
 
 # Runs the run_entry call ``asked`` (its arguments by name) on Windows on the saved machine it

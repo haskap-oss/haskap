@@ -3256,5 +3256,9 @@
  "{repo} could not be fetched. Check that it is a public repository on GitHub.": "Не удалось получить {repo}. Проверьте, что это публичный репозиторий на GitHub.",
  "“{file}” cannot be in a custom entry: {why}.": "«{file}» не может быть в своей записи: {why}.",
  "“{file}” cannot be read: {why}.": "«{file}» нельзя прочитать: {why}.",
- "“{name}” has not passed Haskap's checks, so it cannot run yet.": "«{name}» не прошла проверки Haskap, поэтому пока не может работать."
+ "“{name}” has not passed Haskap's checks, so it cannot run yet.": "«{name}» не прошла проверки Haskap, поэтому пока не может работать.",
+ "{name} has not been checked on {system} in this version": "{name} в этой версии ещё не проверен на {system}",
+ "Haskap has not checked this version on {system} yet, so it runs in this computer's Linux VM.": "Haskap ещё не проверил эту версию на {system}, поэтому она работает в Linux-ВМ этого компьютера.",
+ "Haskap has not checked this version on {system} yet. It still runs here; once you set up the Linux VM (Settings, Machines), it runs there instead.": "Haskap ещё не проверил эту версию на {system}. Она по-прежнему работает здесь; когда вы настроите Linux-ВМ (Настройки, Машины), она будет работать там.",
+ "Haskap has not checked this version on {system} yet. It still runs here.": "Haskap ещё не проверил эту версию на {system}. Она по-прежнему работает здесь."
 }

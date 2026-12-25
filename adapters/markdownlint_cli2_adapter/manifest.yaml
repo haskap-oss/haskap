@@ -28,6 +28,7 @@ upstream:
   repo: https://github.com/DavidAnson/markdownlint-cli2
   commit: c01a1853c19b175aee6a09f24e2ad9b748c485ad
   tag: v0.24.1
+  other_systems: "c01a1853c19b"
   licence: MIT
   licence_files: [LICENSE]
   authors: David Anson

@@ -45,6 +45,7 @@ upstream:
   # A lightweight tag: the commit itself.
   commit: 3dde36a9ddd68b8677397d9c59c891d9b8763b89
   tag: "3.14"
+  other_systems: "3dde36a9ddd6"
   licence: GPL-2.0-or-later
   licence_files: [COPYING.md, COPYRIGHT]
   authors: John MacFarlane and the pandoc contributors

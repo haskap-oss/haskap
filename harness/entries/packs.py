@@ -220,15 +220,15 @@ def skill_root(pack: registry.Entry, s, own: Path | None) -> Path | None:
     return other.source_dir
 
 
-# Returns: The platform the skills of ``m``'s pack run on here: this computer's, or on a Mac or
-#   Windows PC ``m`` has no build for, its Linux VM's (local_vm.guest_platform), which runs it
-#   there.
+# Returns: The platform the skills of ``m``'s pack run on here: this computer's, or its Linux
+#   VM's where ``m`` runs there (vm_session.run_platform) or has no build for this computer.
 def _skill_platform(m: EntryManifest) -> str:
     from harness.entries import install
-    from harness.machines import local_vm
+    from harness.machines import local_vm, vm_session
 
-    here = install.platform_key()
-    return here if here in m.platforms else local_vm.guest_platform()
+    if install.platform_key() not in m.platforms:
+        return local_vm.guest_platform()
+    return vm_session.run_platform(m)
 
 
 # Returns: Whether pack skill ``s`` of ``m`` is offered on this computer: one that names no

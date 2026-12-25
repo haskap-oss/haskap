@@ -34,6 +34,7 @@ upstream:
   repo: https://github.com/earendil-works/pi
   commit: d981de1229ef899957bbe968bc8dcda02a21f477
   tag: v0.85.1
+  other_systems: "d981de1229ef"
   licence: MIT
   licence_files: [LICENSE]
   authors: Mario Zechner and the pi contributors (Earendil Works)

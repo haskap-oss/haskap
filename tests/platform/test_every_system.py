@@ -2,7 +2,9 @@
 # Purpose: That every catalog entry has an answer on every system Haskap runs on, checked on Linux:
 #   on a Mac (Apple silicon and Intel) and on Windows (x64 and ARM64) each entry runs natively,
 #   runs in that computer's Linux VM, or is refused with a reason a person understands. So
-#   adding an entry or moving its pin on Linux cannot leave another system without one.
+#   adding an entry or moving its pin on Linux cannot leave another system without one: a moved
+#   pin (upstream.other_systems left as it was) steps aside into the VM or is said, and so does a
+#   native sandbox that stopped working.
 # Used by: pytest.
 #
 # Nothing here counts entries: each is held to the rule its own manifest gives it.
@@ -10,9 +12,12 @@
 from __future__ import annotations
 
 import pytest
+import yaml
 
 from harness.entries import install, packs, registry, support
 from harness.machines import local_vm, vm_session
+from harness.paths import harness_root
+from harness.runtime import toolchains
 from harness.ui import entries_routes
 from tests.support.pretend_system import SYSTEMS, manifests, pretend
 
@@ -91,6 +96,94 @@ def test_a_pack_the_vm_runs_has_a_host_there(monkeypatch, system):
         if m.kind == "skill-pack" and vm_session.wanted(m):
             hosts = [h.id for h in packs.hosts(m)]
             assert any(local_vm.holds(listed[h]) for h in hosts), (i, hosts)
+
+
+# Every entry with a build for a Mac or Windows says which pin its parts there were made for, and
+# a program Haskap pins for it that is older there than on Linux is not called up to date.
+def test_every_entry_says_what_its_other_parts_were_made_for():
+    raw = yaml.safe_load((harness_root() / toolchains.DECLARED).read_text(encoding="utf-8"))
+    tags = {"windows-x64": "win32-x64", "windows-arm64": "win32-arm64"}
+    missing, unsaid = [], []
+    for i in registry.listed():
+        m = registry.load_one(i).manifest
+        decl = raw.get(install._DECLARED.get(getattr(m.install, "toolchain", ""), "")) or {}
+        for p in m.platforms:
+            if p.startswith("linux-"):
+                continue
+            if not m.made_for(p):
+                missing.append((i, p))
+            here = toolchains.resolve(decl, tags.get(p, p)).get("version")
+            if str(here) != str(decl.get("version")) and not m.behind_on(p):
+                unsaid.append((i, p, here))
+    assert not missing, ("upstream.other_systems does not say the pin their parts there were made "
+                         "for (scripts/other_systems.py checked ID)")
+    assert not unsaid, "config/toolchains.yaml pins an older program there, and their record hides it"
+
+
+# Returns: The manifests, each with its Mac and Windows parts made for an older pin.
+def _older() -> dict:
+    return {i: m.model_copy(update={"upstream": m.upstream.model_copy(
+        update={"other_systems": "0" * 12})}) for i, m in manifests().items()}
+
+
+# A pin moved on Linux alone: with the VM set up an entry it can hold runs there, and any other
+# still runs here as before with a plain notice; without the VM each runs here with that notice,
+# which names the VM where it would help. None is refused for its age.
+@pytest.mark.parametrize("system", WITH_VM)
+def test_an_older_part_steps_aside_or_says_so(monkeypatch, system):
+    state = pretend(monkeypatch, system)
+    now, wrong = manifests(), {}
+    for i, m in _older().items():
+        # (Whether it runs natively is asked again without the VM: on Windows a pack whose skills
+        # run containers goes to the VM only once that is set up.)
+        state["ready"] = True
+        better, there = vm_session.prefers(m), entries_routes.unchecked_notice(m)
+        if system not in m.platforms or vm_session.wanted(m):
+            if better or there:
+                wrong[i] = "has no native parts to step aside"
+        else:
+            if bool(better) != local_vm.holds(m):
+                wrong[i] = f"in the VM: {better!r}"
+            if better and ("has not been checked on" not in better or vm_session.run_platform(m)
+                           != local_vm.guest_platform() or "" not in _whys(m)):
+                wrong[i] = better
+            if len(there) != 1 or ("so it runs in" in there[0]) != local_vm.holds(m):
+                wrong[i] = there
+        state["ready"] = False
+        if system not in m.platforms or vm_session.wanted(m):
+            continue
+        here = entries_routes.unchecked_notice(m)
+        if vm_session.prefers(m) or [w == "" for w in _whys(m)] != [w == "" for w in _whys(now[i])]:
+            wrong[i] = "does not run here without the VM"
+        if len(here) != 1 or "still runs here" not in here[0] or (
+                "set up the Linux VM" in here[0]) != local_vm.holds(m):
+            wrong[i] = here
+    assert not wrong
+
+
+# This computer's own sandbox fails its checks (after a system update, say): what the VM can hold
+# runs there once it is set up, on every connection but a plan's own sign-in, which never leaves
+# this computer; the rest says why not.
+@pytest.mark.parametrize("system", WITH_VM)
+def test_a_native_sandbox_that_fails_leaves_the_vm(monkeypatch, system):
+    state = pretend(monkeypatch, system)
+    for name in ("mac_readiness", "windows_readiness"):
+        monkeypatch.setattr(support, name, lambda: "runs only behind a sandbox that failed")
+    wrong = {}
+    for i, m in manifests().items():
+        state["ready"] = True
+        if system not in m.platforms or vm_session.wanted(m):
+            continue
+        if (vm_session.prefers(m) != "") != local_vm.holds(m) or (
+                local_vm.holds(m) and "" not in _whys(m)):
+            wrong[i] = _whys(m)
+        if vm_session.prefers(m, "claude_sub") and m.models is not None and \
+                m.models.connections.get("claude_sub") == "native":
+            wrong[i] = "would take the plan's sign-in to the VM"
+        state["ready"] = False
+        if vm_session.prefers(m) or "" in _whys(m):
+            wrong[i] = "runs though nothing can hold it"
+    assert not wrong
 
 
 # On Linux on ARM64 there is no such VM: an entry without a build for it says what it runs on.

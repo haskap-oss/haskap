@@ -381,6 +381,8 @@ class AdapterControl(AuditEvent):
                      "stack_started", "stack_step", "stack_stopped", "stack_egress",
                      "stack_service_exited", "stack_code_refused", "stack_tool_refused",
                      "agent_jail_started", "agent_jail_exited", "linux_vm", "vm_install",
+                     # It runs on this Mac or Windows PC in a version not checked there yet.
+                     "unchecked_version",
                      "optional_data", "environment",
                      # It waits for its turn on a plan as many steps as the person allows work
                      # on (``reason``: the plan), or its turn came.

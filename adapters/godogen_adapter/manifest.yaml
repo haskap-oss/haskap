@@ -91,6 +91,7 @@ upstream:
   # The repository has no tags; this is its 2026-10-16 release in CHANGELOG.md.
   commit: 40542b6c8efbdc40112c2b004fbaa6d67141846d
   tag: ""
+  other_systems: "40542b6c8efb"
   licence: MIT
   licence_files: [LICENSE.md]
   authors: Alex Ermolov and the godogen contributors

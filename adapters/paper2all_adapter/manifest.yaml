@@ -115,6 +115,7 @@ upstream:
   commit: ""
   # The date of that text (its commit, 2026-07-10).
   tag: "2026-07-10"
+  other_systems: "2026-07-10"
   licence: LicenseRef-No-Licence
   licence_files: [TERMS.txt]
   authors: Yuhang Chen, Tianpeng Lv, Siyi Zhang, Yixiang Yin, Yao Wan, Philip S. Yu and Dongping Chen (Paper2All, no licence); the Paper2Poster authors (its utils, camel and docling, MIT); K-Dense Inc. (the paper-2-web skill, MIT)

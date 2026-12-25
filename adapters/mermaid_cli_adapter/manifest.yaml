@@ -34,6 +34,7 @@ upstream:
   # 12.2.0 tag).
   commit: a5372aa93ff4effdc7fe9d91c3371f980c15346e
   tag: 12.2.0
+  other_systems: "a5372aa93ff4"
   licence: MIT
   licence_files: [LICENSE]
   authors: Tyler Long, Mindaugas Laganeckas, Alois Klink and the Mermaid CLI contributors

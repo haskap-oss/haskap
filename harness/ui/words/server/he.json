@@ -2939,5 +2939,9 @@
  "{repo} could not be fetched. Check that it is a public repository on GitHub.": "לא היה אפשר להביא את {repo}. יש לבדוק שזה מאגר ציבורי ב-GitHub.",
  "“{file}” cannot be in a custom entry: {why}.": "“{file}” לא יכול להיות ברשומה מותאמת אישית: {why}.",
  "“{file}” cannot be read: {why}.": "אי אפשר לקרוא את “{file}”: {why}.",
- "“{name}” has not passed Haskap's checks, so it cannot run yet.": "“{name}” לא עברה את הבדיקות של Haskap, ולכן היא עדיין לא יכולה לרוץ."
+ "“{name}” has not passed Haskap's checks, so it cannot run yet.": "“{name}” לא עברה את הבדיקות של Haskap, ולכן היא עדיין לא יכולה לרוץ.",
+ "{name} has not been checked on {system} in this version": "{name} לא נבדק ב-{system} בגרסה הזאת",
+ "Haskap has not checked this version on {system} yet, so it runs in this computer's Linux VM.": "Haskap עדיין לא בדקה את הגרסה הזאת ב-{system}, ולכן היא רצה במכונה הווירטואלית של Linux במחשב הזה.",
+ "Haskap has not checked this version on {system} yet. It still runs here; once you set up the Linux VM (Settings, Machines), it runs there instead.": "Haskap עדיין לא בדקה את הגרסה הזאת ב-{system}. היא עדיין רצה כאן; אחרי שתגדירו את המכונה הווירטואלית של Linux (הגדרות, מכונות), היא תרוץ שם במקום.",
+ "Haskap has not checked this version on {system} yet. It still runs here.": "Haskap עדיין לא בדקה את הגרסה הזאת ב-{system}. היא עדיין רצה כאן."
 }

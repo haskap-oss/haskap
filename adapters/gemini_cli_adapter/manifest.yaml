@@ -30,6 +30,7 @@ upstream:
   repo: https://github.com/google-gemini/gemini-cli
   commit: 5a5c7180ff3f0a02511f54b54db7f228d4982a30
   tag: v0.68.0
+  other_systems: "5a5c7180ff3f"
   licence: Apache-2.0
   licence_files: [LICENSE]
   authors: Google LLC

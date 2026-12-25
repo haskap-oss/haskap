@@ -47,6 +47,7 @@ upstream:
   # The commit the annotated tag v2.6.1 points to.
   commit: 2e40a5fa6220fc846fcc56d666831fd1315bedc7
   tag: v2.6.1
+  other_systems: "2e40a5fa6220"
   licence: MIT
   licence_files: [LICENSE]
   authors: agricidaniel

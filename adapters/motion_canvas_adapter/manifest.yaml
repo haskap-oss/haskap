@@ -47,6 +47,7 @@ upstream:
   # The commit the annotated tag v3.17.2 points to.
   commit: e735a995aa738ca682feb4204a39ee7db7b5d279
   tag: v3.17.2
+  other_systems: "e735a995aa73"
   licence: MIT
   licence_files: [LICENSE]
   authors: the Motion Canvas contributors

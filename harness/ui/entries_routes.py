@@ -386,8 +386,9 @@ def card(e) -> dict:
             # .licence_accept): {"title", "accepted"}, or None when it asks none.
             "licence_accept": licence,
             "has_graph": m.graph is not None,
-            # What a person should know before using it (its manifest's notices), plain words.
-            "notices": [" ".join(n.split()) for n in m.notices],
+            # What a person should know before using it (its manifest's notices), plain words, and
+            # on a Mac or Windows PC that its version has not been checked there yet.
+            "notices": [*unchecked_notice(m), *(" ".join(n.split()) for n in m.notices)],
             # A skill pack's skills an agent can carry (its manifest's pack.skills), by name.
             "skills": [s.name for s in m.pack.skills] if m.pack is not None else [],
             # Its own third-party accounts (harness.entries.accounts.uses): each with whether
@@ -461,6 +462,16 @@ def cannot_give(m) -> list[str]:
     from harness.entries import needs
 
     return [tr_known(needs._WHAT[n]) if n in needs._WHAT else n for n, _why in _blocking(m)]
+
+
+# Returns: [what the person is told of ``m`` while its parts for this Mac or Windows PC are
+#   older than its pin: vm_session.unchecked], in their language; [] for any other.
+def unchecked_notice(m) -> list[str]:
+    from harness.machines import vm_session
+
+    if not vm_session.behind(m):
+        return []
+    return [shown(vm_session.unchecked(m, there=bool(vm_session.prefers(m))))]
 
 
 # Returns: {"install_block" (why Install is off here, short: "Not available on Mac (Apple

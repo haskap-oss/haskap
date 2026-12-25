@@ -163,9 +163,16 @@ def _with(entry, rec: dict):
     if upstream.refusal(src, str(rec.get("commit") or "")):
         return None
     try:
+        # What its Mac and Windows parts were made for moves with the person's own upgrade, which
+        # their adapter planned from that release: only those behind the shipped pin stay behind.
+        was, now = entry.manifest.upstream, str(rec["commit"])[:12]
+        made = was.other_systems
+        made = ({p: now if v == was.short_pin else v for p, v in made.items()}
+                if isinstance(made, dict) else now if made == was.short_pin else made)
         m = patched(entry.manifest, {**(rec.get("patches") or {}),
                                      "upstream.commit": rec["commit"],
-                                     "upstream.tag": rec.get("tag") or ""})
+                                     "upstream.tag": rec.get("tag") or "",
+                                     "upstream.other_systems": made})
     except (ValueError, KeyError):
         return None
     return replace(entry, manifest=m, source_dir=src)

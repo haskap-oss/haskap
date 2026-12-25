@@ -27,6 +27,7 @@ upstream:
   repo: https://github.com/dequelabs/axe-core
   commit: e797173108eadfa4355fe06af331791734e1757f
   tag: v4.14.0
+  other_systems: "e797173108ea"
   licence: MPL-2.0
   licence_files: [LICENSE]
   authors: Deque Systems, Inc. and the axe-core contributors

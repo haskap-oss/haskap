@@ -23,6 +23,7 @@ upstream:
   # only its model releases).
   commit: 659b166caeabd56004f648e1e86a1f01d57eaf93
   tag: v0.6.1
+  other_systems: "659b166caeab"
   licence: MIT
   licence_files: [LICENSE]
   authors: thewh1teagle; Kokoro-82M by hexgrad (Apache-2.0 weights)

@@ -58,6 +58,7 @@ upstream:
   repo: https://github.com/NousResearch/hermes-agent
   commit: caafe5389ae585ef77387a962aee05b1bcf17029
   tag: v0.23.3
+  other_systems: "caafe5389ae5"
   licence: MIT
   licence_files: [LICENSE]
   authors: Nous Research

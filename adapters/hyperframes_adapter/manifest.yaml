@@ -64,6 +64,7 @@ upstream:
   repo: https://github.com/heygen-com/hyperframes
   commit: a4d96cdb312ee2c5647ad3ecc2bd7b6cdb49aeb5
   tag: v0.9.85
+  other_systems: "a4d96cdb312e"
   licence: Apache-2.0
   licence_files: [LICENSE]
   authors: HeyGen and the HyperFrames contributors

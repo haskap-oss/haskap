@@ -71,6 +71,7 @@ upstream:
   # A lightweight tag: the commit itself.
   commit: 337ac4e3c820d37b14eff30f337f82fbf75343c6
   tag: v0.11.10
+  other_systems: "337ac4e3c820"
   licence: MIT
   licence_files: [LICENSE]
   authors: Thompson Labs LLC

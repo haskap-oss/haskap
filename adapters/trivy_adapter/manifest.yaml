@@ -55,6 +55,7 @@ upstream:
   # A lightweight tag: the commit itself.
   commit: 3f6334d223b52188324af3b9923b4249cd206652
   tag: v0.76.2
+  other_systems: "3f6334d223b5"
   licence: Apache-2.0
   licence_files: [LICENSE, NOTICE]
   authors: Aqua Security Software Ltd. and the Trivy contributors

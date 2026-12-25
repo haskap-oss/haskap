@@ -17,6 +17,7 @@ upstream:
   repo: https://github.com/koalaman/shellcheck
   commit: aac0823e6b58f8a499e856e93738082691cbf212
   tag: v0.11.0
+  other_systems: "aac0823e6b58"
   licence: GPL-3.0-or-later
   licence_files: [LICENSE]
   authors: Vidar Holen and the ShellCheck contributors

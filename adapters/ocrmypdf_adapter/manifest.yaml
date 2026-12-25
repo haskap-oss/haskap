@@ -65,6 +65,7 @@ upstream:
   # The commit the annotated tag v17.14.1 points to.
   commit: 3343116ba204c99c9fee762d538dc1b668711bfb
   tag: v17.14.1
+  other_systems: "3343116ba204"
   licence: MPL-2.0
   licence_files: [LICENSE]
   authors: James R. Barlow and the OCRmyPDF contributors

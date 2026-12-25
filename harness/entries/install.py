@@ -139,13 +139,24 @@ def only_in_linux_vm(entry) -> bool:
 
 
 # Returns: Whether ``entry`` is ready for a run with nothing to install on this computer, as its
-#   Linux VM is set up and installs it there at its first run (only_in_linux_vm).
+#   Linux VM is set up and installs it there at its first run: one with no build for this computer
+#   (only_in_linux_vm), and one it is not installed on that runs in the VM all the same
+#   (harness.machines.vm_session.prefers: its parts here are older than its pin, or this
+#   computer's own sandbox cannot hold it now).
 def ready_in_linux_vm(entry) -> bool:
-    if not only_in_linux_vm(entry):
+    if sys.platform not in ("darwin", "win32"):
         return False
     from harness.machines import vm_session
 
-    return bool(vm_session.vm().state().get("ready"))
+    m = getattr(entry, "manifest", entry)
+    if platform_key() not in m.platforms:
+        return only_in_linux_vm(entry) and bool(vm_session.vm().state().get("ready"))
+    if not vm_session.prefers(m):
+        return False
+    try:
+        return m is entry or installed(entry) is None
+    except (OSError, ValueError):
+        return True
 
 
 # Returns: Why ``entry`` is not installed as pinned, in the words a run's refusal gives.
@@ -3567,11 +3578,11 @@ REMOVABLE = ("pip-venv", "npm-ci", "release")
 
 # Returns: Whether ``entry``'s installation is one Uninstall can remove (its method keeps it in
 #   a folder of its own, on this computer: not one installed only on its machine,
-#   on_its_machine, or in its Linux VM, only_in_linux_vm); whether it is installed now is
-#   installed()'s question.
+#   on_its_machine, or in its Linux VM, only_in_linux_vm or ready_in_linux_vm); whether it is
+#   installed now is installed()'s question.
 def removable(entry: Entry) -> bool:
     return (entry.manifest.install.method in REMOVABLE and not on_its_machine(entry)
-            and not only_in_linux_vm(entry))
+            and not only_in_linux_vm(entry) and not ready_in_linux_vm(entry))
 
 
 # Removes ``path`` and everything in it; a folder unpacked without write permission (a tar's

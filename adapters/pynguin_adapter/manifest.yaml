@@ -32,6 +32,7 @@ upstream:
   repo: https://github.com/se2p/pynguin
   commit: a5c25284a432dd915c36088979b5efd9114fa92d
   tag: 0.48.0
+  other_systems: "a5c25284a432"
   licence: MIT
   licence_files: [LICENSE.rst]
   authors: The Pynguin contributors (University of Passau)

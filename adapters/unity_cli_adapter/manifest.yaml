@@ -107,6 +107,7 @@ upstream:
   commit: ""
   # The date the terms say they were last updated ("Last updated: November 16, 2026").
   tag: "2026-11-16"
+  other_systems: "2026-11-16"
   licence: LicenseRef-Unity-Terms-of-Service
   licence_files: [TERMS.txt]
   authors: Unity Technologies (the Unity CLI); Abhishek Barali and the awesome-gamedev-agent-skills contributors (the skills, Apache-2.0)

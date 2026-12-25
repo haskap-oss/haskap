@@ -2939,5 +2939,9 @@
  "{repo} could not be fetched. Check that it is a public repository on GitHub.": "{repo} नहीं लाई जा सकी। जाँचें कि यह GitHub पर सार्वजनिक रिपॉज़िटरी है।",
  "“{file}” cannot be in a custom entry: {why}.": "“{file}” कस्टम एंट्री में नहीं हो सकती: {why}।",
  "“{file}” cannot be read: {why}.": "“{file}” पढ़ी नहीं जा सकती: {why}।",
- "“{name}” has not passed Haskap's checks, so it cannot run yet.": "“{name}” Haskap की जाँचों में पास नहीं हुई, इसलिए यह अभी नहीं चल सकती।"
+ "“{name}” has not passed Haskap's checks, so it cannot run yet.": "“{name}” Haskap की जाँचों में पास नहीं हुई, इसलिए यह अभी नहीं चल सकती।",
+ "{name} has not been checked on {system} in this version": "{name} को इस संस्करण में {system} पर नहीं जाँचा गया है",
+ "Haskap has not checked this version on {system} yet, so it runs in this computer's Linux VM.": "Haskap ने यह संस्करण अभी {system} पर नहीं जाँचा है, इसलिए यह इस कंप्यूटर के Linux VM में चलता है।",
+ "Haskap has not checked this version on {system} yet. It still runs here; once you set up the Linux VM (Settings, Machines), it runs there instead.": "Haskap ने यह संस्करण अभी {system} पर नहीं जाँचा है। यह अब भी यहीं चलता है; Linux VM सेट अप करने के बाद (सेटिंग्स, मशीनें) यह वहाँ चलेगा।",
+ "Haskap has not checked this version on {system} yet. It still runs here.": "Haskap ने यह संस्करण अभी {system} पर नहीं जाँचा है। यह अब भी यहीं चलता है।"
 }

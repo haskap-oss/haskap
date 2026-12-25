@@ -29,6 +29,7 @@ upstream:
   repo: https://github.com/d2lang/d2
   commit: d5a51743b6d5c00f1ec6f8340003f5d5a6ba4eda
   tag: v0.9.0
+  other_systems: "d5a51743b6d5"
   licence: MPL-2.0
   licence_files: [LICENSE.txt]
   authors: Terrastruct, Inc. and the D2 contributors

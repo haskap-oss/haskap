@@ -44,6 +44,7 @@ upstream:
   repo: https://github.com/DataDog/guarddog
   commit: 3da172679cb58b1c9a780f9f5d640f855be016dc
   tag: v3.2.0
+  other_systems: "3da172679cb5"
   licence: Apache-2.0
   licence_files: [LICENSE, NOTICE]
   authors: Datadog, Inc.

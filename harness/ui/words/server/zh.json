@@ -2936,5 +2936,9 @@
  "{repo} could not be fetched. Check that it is a public repository on GitHub.": "无法获取 {repo}。请确认它是 GitHub 上的公开仓库。",
  "“{file}” cannot be in a custom entry: {why}.": "“{file}”不能放在自定义条目中：{why}。",
  "“{file}” cannot be read: {why}.": "无法读取“{file}”：{why}。",
- "“{name}” has not passed Haskap's checks, so it cannot run yet.": "“{name}”尚未通过 Haskap 的检查，因此还不能运行。"
+ "“{name}” has not passed Haskap's checks, so it cannot run yet.": "“{name}”尚未通过 Haskap 的检查，因此还不能运行。",
+ "{name} has not been checked on {system} in this version": "{name} 的这个版本尚未在 {system} 上检查过",
+ "Haskap has not checked this version on {system} yet, so it runs in this computer's Linux VM.": "Haskap 尚未在 {system} 上检查过这个版本，因此它在这台电脑的 Linux 虚拟机中运行。",
+ "Haskap has not checked this version on {system} yet. It still runs here; once you set up the Linux VM (Settings, Machines), it runs there instead.": "Haskap 尚未在 {system} 上检查过这个版本。它仍在这里运行；设置好 Linux 虚拟机后（设置，机器），它会改在那里运行。",
+ "Haskap has not checked this version on {system} yet. It still runs here.": "Haskap 尚未在 {system} 上检查过这个版本。它仍在这里运行。"
 }

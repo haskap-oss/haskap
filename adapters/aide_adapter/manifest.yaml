@@ -32,6 +32,7 @@ upstream:
   repo: https://github.com/WecoAI/aideml
   commit: 6568c8bc27af51fe90ac83cdc87eb59512e4f527
   tag: v0.2.2
+  other_systems: "6568c8bc27af"
   licence: MIT
   licence_files: [LICENSE]
   authors: Weco AI

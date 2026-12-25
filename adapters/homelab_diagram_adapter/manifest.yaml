@@ -44,6 +44,7 @@ upstream:
   repo: https://github.com/Goblinmine/homelab-diagram
   commit: 7cff34280dcec48893fc56ae14effa7050994938
   tag: v0.6.1
+  other_systems: "7cff34280dce"
   licence: MIT
   licence_files: [LICENSE]
   authors: Goblinmine and the Homelab Diagram contributors

@@ -72,6 +72,7 @@ upstream:
   repo: https://github.com/getsentry/skills
   commit: c6bfe453920f579a497019f3b03e8adbf182c32d
   tag: ""
+  other_systems: "c6bfe453920f"
   licence: Apache-2.0
   licence_files: [LICENSE, skills/security-review/LICENSE, skills/django-perf-review/LICENSE]
   authors: Sentry; security-review's references derived from the OWASP Cheat Sheet Series (CC-BY-SA-4.0)

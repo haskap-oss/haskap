@@ -6,7 +6,8 @@
 #   licence is not free, kept apart as Debian keeps its non-free area): fetches
 #   exactly the pinned commit from its repository, copies its tree without .git, and
 #   writes the upstream record (harness.entries.upstream) with the tree hash, so any
-#   later edit is found.
+#   later edit is found. Then it says which systems' parts of the entry were made for the pin
+#   before (scripts/other_systems.py).
 # Used by: maintainers, when an entry is added or its pin is moved in a Haskap release.
 #   Never by Haskap at run time: nothing updates itself.
 #
@@ -119,7 +120,22 @@ def _vendor_terms(ap: argparse.ArgumentParser, args) -> int:
     print(f"{upstream.NONFREE}/{args.id}: the terms at {args.repo} of {args.date} ({name}, "
           f"sha256 {digest}; tree {record['tree_sha256'][:12]}); track its record with "
           f"git add -f {upstream.NONFREE}/{args.id}/{upstream.RECORD}")
+    _other_systems(args.id, args.date)
     return 0
+
+
+# Says which systems' parts of catalog entry ``entry_id`` were made for another pin than the one
+# just imported (``pin``: its commit, or its terms' date), and what to do about them
+# (scripts/other_systems.py). Nothing for a source that is not an entry's. Read from its manifest
+# alone: until that names the new pin, the entry itself does not load.
+def _other_systems(entry_id: str, pin: str) -> None:
+    from harness.entries import manifest
+    from scripts import other_systems
+
+    path = ROOT / "adapters" / f"{entry_id.replace('-', '_')}_adapter" / "manifest.yaml"
+    said = other_systems.moved(manifest.load(path), pin) if path.is_file() else ""
+    if said:
+        print(said)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -237,6 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{folder}/{args.id}: {args.repo} at {args.commit[:12]} "
           f"(tree {record['tree_sha256'][:12]}); track its record with "
           f"git add -f {folder}/{args.id}/{upstream.RECORD}")
+    _other_systems(args.id, args.commit[:12])
     return 0
 
 

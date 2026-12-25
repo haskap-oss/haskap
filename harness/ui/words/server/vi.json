@@ -2936,5 +2936,9 @@
  "{repo} could not be fetched. Check that it is a public repository on GitHub.": "Không lấy được {repo}. Hãy kiểm tra xem đó có phải là kho công khai trên GitHub không.",
  "“{file}” cannot be in a custom entry: {why}.": "“{file}” không được có trong mục tùy chỉnh: {why}.",
  "“{file}” cannot be read: {why}.": "Không đọc được “{file}”: {why}.",
- "“{name}” has not passed Haskap's checks, so it cannot run yet.": "“{name}” chưa qua kiểm tra của Haskap, nên chưa thể chạy."
+ "“{name}” has not passed Haskap's checks, so it cannot run yet.": "“{name}” chưa qua kiểm tra của Haskap, nên chưa thể chạy.",
+ "{name} has not been checked on {system} in this version": "{name} chưa được kiểm tra trên {system} ở phiên bản này",
+ "Haskap has not checked this version on {system} yet, so it runs in this computer's Linux VM.": "Haskap chưa kiểm tra phiên bản này trên {system}, nên nó chạy trong Linux VM của máy tính này.",
+ "Haskap has not checked this version on {system} yet. It still runs here; once you set up the Linux VM (Settings, Machines), it runs there instead.": "Haskap chưa kiểm tra phiên bản này trên {system}. Nó vẫn chạy ở đây; khi bạn thiết lập Linux VM (Cài đặt, Máy), nó sẽ chạy ở đó.",
+ "Haskap has not checked this version on {system} yet. It still runs here.": "Haskap chưa kiểm tra phiên bản này trên {system}. Nó vẫn chạy ở đây."
 }

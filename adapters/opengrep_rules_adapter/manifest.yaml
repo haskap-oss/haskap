@@ -54,6 +54,7 @@ upstream:
   repo: https://github.com/opengrep/opengrep-rules
   commit: f1d2b562b414783763fd02a6ed2736eaed622efa
   tag: ""
+  other_systems: "f1d2b562b414"
   licence: LicenseRef-Commons-Clause-LGPL-2.1
   licence_files: [LICENSE]
   authors: Semgrep, Inc. and the opengrep contributors (opengrep-rules); Semgrep Inc. and the opengrep contributors (opengrep v1.33.1, LGPL-2.1-only)

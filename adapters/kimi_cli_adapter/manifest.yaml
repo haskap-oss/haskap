@@ -37,6 +37,7 @@ upstream:
   # package's final release, only prints a notice that it has moved to Kimi Code).
   commit: 5c7db06c24a175b17a3fb44fa58872235c1888e8
   tag: 1.51.0
+  other_systems: "5c7db06c24a1"
   licence: Apache-2.0
   licence_files: [LICENSE, NOTICE]
   authors: Moonshot AI

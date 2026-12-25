@@ -44,6 +44,7 @@ upstream:
   # An annotated tag (a8240e59); this is its commit.
   commit: 7c07e0584ba8a92bf55c869cef4dabfbac00197c
   tag: v4.5.1
+  other_systems: "7c07e0584ba8"
   licence: MIT
   licence_files: [LICENSE]
   authors: Marp team

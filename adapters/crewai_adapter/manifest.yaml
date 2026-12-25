@@ -41,6 +41,7 @@ upstream:
   repo: https://github.com/crewAIInc/crewAI
   commit: 29311aeb08c5ec0079d95d1fad05f3b227518f52
   tag: 1.15.45
+  other_systems: "29311aeb08c5"
   licence: MIT
   licence_files: [LICENSE]
   authors: crewAI, Inc. and contributors

@@ -92,6 +92,7 @@ upstream:
   # The commit the annotated tag v3.24.3 points to (its latest release, 2026-11-14).
   commit: 36b22af2ff7b463e5f616f1d616a8f0cb7f43c35
   tag: v3.24.3
+  other_systems: "36b22af2ff7b"
   licence: CC-BY-NC-4.0
   licence_files: [LICENSE]
   authors: Cheng-I Wu

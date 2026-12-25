@@ -32,6 +32,7 @@ upstream:
   repo: https://github.com/GoogleChrome/lighthouse-ci
   commit: b0c42f47e6abef0801e90e7ef54e2b22c4c1443f
   tag: v0.16.1
+  other_systems: "b0c42f47e6ab"
   licence: Apache-2.0
   licence_files: [LICENSE]
   authors: Google LLC and the Lighthouse CI contributors

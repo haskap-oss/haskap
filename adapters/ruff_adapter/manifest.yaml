@@ -18,6 +18,7 @@ upstream:
   repo: https://github.com/astral-sh/ruff
   commit: a7ba68b4919e56b6af949a42b2da38fe4eec67a9
   tag: 0.17.6
+  other_systems: "a7ba68b4919e"
   licence: MIT
   licence_files: [LICENSE]
   authors: Astral Software Inc. and the ruff contributors

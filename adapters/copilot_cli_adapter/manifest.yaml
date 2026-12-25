@@ -38,6 +38,7 @@ upstream:
   # The commit the tag v1.0.119 points to, the release of the pinned binary.
   commit: f2d66f78770fa7f3a2f769dc533c74ecc97e06a5
   tag: v1.0.119
+  other_systems: "f2d66f78770f"
   licence: LicenseRef-GitHub-Copilot-CLI
   licence_files: [LICENSE.md]
   authors: GitHub, Inc.

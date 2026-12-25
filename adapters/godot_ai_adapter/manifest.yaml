@@ -60,6 +60,7 @@ upstream:
   # A lightweight tag: the commit itself.
   commit: 643c64f3edf984a9668b3043f4d20ebb2bbec6b6
   tag: v4.4.1
+  other_systems: "643c64f3edf9"
   licence: MIT
   licence_files: [LICENSE, plugin/addons/godot_ai/LICENSE]
   authors: The Godot AI contributors

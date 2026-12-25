@@ -41,6 +41,7 @@ upstream:
   repo: https://github.com/openai/codex-security
   commit: e5d5f2c7d4986c5aeb3bb773dfbd334dfee47d2d
   tag: npm-v0.8.3
+  other_systems: "e5d5f2c7d498"
   licence: Apache-2.0
   licence_files: [LICENSE]
   authors: OpenAI

@@ -25,6 +25,7 @@ upstream:
   repo: https://github.com/SWE-agent/mini-swe-agent
   commit: a83fcae82d2a08f0ee0c688f9d137b3566c097f8
   tag: v2.4.6
+  other_systems: "a83fcae82d2a"
   licence: MIT
   licence_files: [LICENSE.md]
   authors: Kilian A. Lieret and Carlos E. Jimenez

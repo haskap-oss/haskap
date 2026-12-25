@@ -2951,5 +2951,9 @@
  "{repo} could not be fetched. Check that it is a public repository on GitHub.": "تعذّر جلب {repo}. تأكد من أنه مستودع عام على GitHub.",
  "“{file}” cannot be in a custom entry: {why}.": "لا يمكن أن يكون “{file}” في عنصر مخصص: {why}.",
  "“{file}” cannot be read: {why}.": "تتعذر قراءة “{file}”: {why}.",
- "“{name}” has not passed Haskap's checks, so it cannot run yet.": "لم يجتز “{name}” فحوص Haskap، لذلك لا يمكن أن يعمل بعد."
+ "“{name}” has not passed Haskap's checks, so it cannot run yet.": "لم يجتز “{name}” فحوص Haskap، لذلك لا يمكن أن يعمل بعد.",
+ "{name} has not been checked on {system} in this version": "لم يُفحص {name} على {system} في هذا الإصدار",
+ "Haskap has not checked this version on {system} yet, so it runs in this computer's Linux VM.": "لم يفحص Haskap هذا الإصدار على {system} بعد، لذلك يعمل في جهاز Linux الافتراضي لهذا الكمبيوتر.",
+ "Haskap has not checked this version on {system} yet. It still runs here; once you set up the Linux VM (Settings, Machines), it runs there instead.": "لم يفحص Haskap هذا الإصدار على {system} بعد. ما زال يعمل هنا؛ وبعد إعداد جهاز Linux الافتراضي (الإعدادات، الأجهزة) سيعمل هناك بدلًا من ذلك.",
+ "Haskap has not checked this version on {system} yet. It still runs here.": "لم يفحص Haskap هذا الإصدار على {system} بعد. ما زال يعمل هنا."
 }
