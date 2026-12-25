@@ -243,8 +243,10 @@ def test_a_call_with_a_run_on_the_stage(auth, world, tmp_path):
         page.click(".vcall [data-part=graph-step-ask]")
         _until(page, "/Asked Haskap: Tell me about the/.test(document.querySelector('[data-part=vc-pill] span').textContent)", 10000)
         end = time.monotonic() + 30
+        # (That it was said aloud is marked a moment after its words are there.)
         while time.monotonic() < end and "Gitleaks reads the files now." not in [
-                m["text"] for m in planner.get(cid)["messages"] if m["who"] == "planner"]:
+                m["text"] for m in planner.get(cid)["messages"]
+                if m["who"] == "planner" and m.get("spoken")]:
             time.sleep(0.1)
         msgs = planner.get(cid)["messages"]
         asked = next(m for m in reversed(msgs) if m["who"] == "person")

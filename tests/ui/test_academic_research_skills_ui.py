@@ -57,7 +57,7 @@ def test_its_card_says_non_free_and_its_graph_opens_fitted(journey, tmp_path):
         box = _box(page)
         assert box["role"] == "dialog" and box["centred"], box
         got = page.js(f"""const s = {SHEET};
-            const host = s.querySelector('.g-host'), svg = host.querySelector('svg').getBoundingClientRect();
+            const host = s.querySelector('.g-host'), svg = host.querySelector('.g-canvas svg').getBoundingClientRect();
             const nodes = [...host.querySelectorAll('[data-node]')];
             const seen = n => {{ const r = n.getBoundingClientRect();
               return r.left >= svg.left - 1 && r.right <= svg.right + 1 && r.top >= svg.top - 1 && r.bottom <= svg.bottom + 1; }};

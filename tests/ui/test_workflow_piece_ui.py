@@ -41,7 +41,7 @@ SIG = """const sig = box => { const g = box.querySelector('[data-part=plan-workf
   return {box: g.className, host: host ? [...host.children].map(k => k.className) : [],
           tools: [...g.querySelectorAll('.g-tools > button')].map(b => b.id.replace(/^.*?graph-/, 'graph-') + ':' + b.textContent.trim() + ':' + b.hidden),
           key: [...g.querySelectorAll('summary')].map(s => s.textContent.trim()),
-          svg: !!g.querySelector('svg'),
+          svg: !!g.querySelector('.g-canvas svg'),
           download: !!g.querySelector('.g-tools [data-part=plan-workflow-download]')}; };"""
 PIECE = SIG + """
 const p = document.querySelector('[data-part=np-workflow]'), c = document.getElementById('plan-card');

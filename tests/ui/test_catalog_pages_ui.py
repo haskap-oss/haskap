@@ -340,7 +340,7 @@ def test_view_graph_opens_the_entrys_graph_over_the_catalog(journey, tmp_path):
         page.js(DRAWN + " await new Promise(r => setTimeout(r, 400)); return 1")
         _centred(_box(page), 1240)
         got = page.js(f"""const s = {sheet};
-            const host = s.querySelector('.g-host'), svg = host.querySelector('svg').getBoundingClientRect();
+            const host = s.querySelector('.g-host'), svg = host.querySelector('.g-canvas svg').getBoundingClientRect();
             const nodes = [...host.querySelectorAll('[data-node]')];
             const seen = n => {{ const r = n.getBoundingClientRect();
               return r.left >= svg.left - 1 && r.right <= svg.right + 1 && r.top >= svg.top - 1 && r.bottom <= svg.bottom + 1; }};
@@ -778,7 +778,7 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
         # decision, the way back and a download. No Designer to ask.
         flow = page.js("wfChoose('graph'); return (await until(() => { const w = document.querySelector('#plan-card [data-part=plan-workflow]');"
                        " return w && w.querySelector('svg [data-node]') && w; }, 20000)).textContent")
-        assert "Haskap's checks" in flow and "Your decision" in flow and "Download workflow" in flow, flow
+        assert "Results checked" in flow and "Your decision" in flow and "Download workflow" in flow, flow
         assert not page.js("return !!document.getElementById('np-design')")
         # No title above a conversation (0faf2914).
         assert page.js("return document.getElementById('title').textContent") == ""
