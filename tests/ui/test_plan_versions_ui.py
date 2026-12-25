@@ -238,11 +238,18 @@ def test_v1_v2_v3_each_stays_where_it_was_proposed(pw, tmp_path):
 
 # The words of a long reply, so the conversation scrolls.
 LONG = "\n\n".join(f"Paragraph {k}: what the game does and how it is built, in some detail." for k in range(14))
-# Follows, each frame from now for ms, how far message `sel`'s top is from the chat's top.
-FOLLOW = """const chat = document.getElementById('chat'), out = [], t0 = performance.now();
-  await new Promise(done => { const step = () => { const e = %s; out.push(e ? Math.round(e.getBoundingClientRect().top - chat.getBoundingClientRect().top) : null);
-    if (performance.now() - t0 < %d) requestAnimationFrame(step); else done(); }; step(); });
-  return out"""
+# From the moment card v1 begins to collapse, for ms: how far message `sel`'s top is from the chat's top, as each
+# frame shows it (read right after it: within one, the page may not have put it back in its place yet), in
+# window.__tops; how often the collapse was started, in window.__starts. In the middle of it the conversation
+# is drawn again twice, whole: each read of it counts as news.
+FOLLOW = """const was = Element.prototype.animate, read = api; let n = 0; window.__starts = 0;
+  api = async (...x) => { const r = await read(...x); return /^\\/api\\/agents\\/c\\/[^/?]+$/.test(x[0]) ? {...r, redraw: ++n} : r; };
+  const follow = () => { const chat = document.getElementById('chat'), out = [], t0 = performance.now(), shown = new MessageChannel();
+    const step = () => shown.port2.postMessage(0);
+    shown.port1.onmessage = () => { const e = %s; out.push(e ? Math.round(e.getBoundingClientRect().top - chat.getBoundingClientRect().top) : null);
+      if (performance.now() - t0 < %d) requestAnimationFrame(step); else { api = read; window.__tops = out; } };
+    requestAnimationFrame(step); setTimeout(() => npRefresh(), 60); setTimeout(() => npRefresh(), 200); };
+  Element.prototype.animate = function (k, o) { if (this.id === 'plan-card-v1' && 'height' in k[0] && !window.__starts++) follow(); return was.call(this, k, o); }; return 1"""
 MSG = "[...document.querySelectorAll('[data-part=np-messages] > .np-msg')].find(m => m.innerText.includes('%s'))"
 
 
@@ -269,13 +276,12 @@ def test_the_scroll_follows_near_the_bottom_and_stays_further_up(pw, tmp_path, b
         change(page, pw, cid, 2, gate="two", text="Change it")
         page.js("await until(() => document.querySelector('#title') && (agentViews.get(view.id) || {}).speaking, 10000); await new Promise(r => setTimeout(r, 500)); return 1")
         # The card collapses slowly, so the frames between are seen; the conversation is drawn again in the middle.
-        page.js("const was = Element.prototype.animate; window.__starts = 0; Element.prototype.animate = function (k, o) { if (this.id === 'plan-card-v1' && 'height' in k[0]) window.__starts++; return was.call(this, k, o); }; return 1")
+        page.js(FOLLOW % (MSG % "Part 0.", 1300))
         if busy:
             page.js("const was = hostPlanFollow; hostPlanFollow = (...a) => { was(...a); hostPlanFollow = was;"
                     f" const t = performance.now(); while (performance.now() - t < {busy}) {{ /* busy */ }} }}; return 1")
         pw["standin"].gate("two").set()
-        page.js("await until(() => document.getElementById('plan-card-v1') && document.getElementById('plan-card-v1').dataset.folding, 20000); return 1")
-        tops = page.js("npRefresh();" + FOLLOW % (MSG % "Part 0.", 900), timeout=30)
+        tops = page.js("return await until(() => window.__tops, 25000)", timeout=40)
         ready(page, 2)
         after = page.js(f"return Math.round({MSG % 'Part 0.'}.getBoundingClientRect().top - document.getElementById('chat').getBoundingClientRect().top)")
         starts = page.js("return window.__starts")

@@ -557,7 +557,7 @@ function hostPlanView(page, rows, seen, moved){
   }
   for (const k of seen.kids) {
     const node = k.top >= 0 && k.top < high ? hostPlanSame(page, k) : null;
-    if (node) { hostPlanFollow(chat, node, k.top, {from: k.top}); return; }
+    if (node) { hostPlanFollow(chat, node, k.top, {from: k.top, again: () => hostPlanSame(page, k)}); return; }
   }
   const over = seen.kids.find(x => x.node.plan && x.top < 0 && x.bottom > 0 && !x.node.plan.open);
   if (over) hostPlanFollow(chat, over.node, 16, {});
@@ -567,7 +567,7 @@ function hostPlanView(page, rows, seen, moved){
 // move (from: where it stands from the start; node of the options: the card that is being filled,
 // at most 2.5 s, or until no card collapses or opens any more). Stops when the person scrolls or touches the page.
 let hostPlanFollowing = null;
-function hostPlanFollow(chat, node, to, {from = null, node: card = null} = {}){
+function hostPlanFollow(chat, node, to, {from = null, node: card = null, again = null} = {}){
   if (hostPlanFollowing) hostPlanFollowing();
   const still = hostPlanStill(), t0 = performance.now(), most = card ? 2500 : PLAN_FOLD_MS + 120;
   const place = () => node.getBoundingClientRect().top - chat.getBoundingClientRect().top;
@@ -584,6 +584,8 @@ function hostPlanFollow(chat, node, to, {from = null, node: card = null} = {}){
   for (const m of marks) addEventListener(m, stop, {capture: true, passive: true});
   if (card) Promise.resolve(card.filled).then(() => setTimeout(() => { filled = true; }, still ? 0 : PLAN_FOLD_MS + 60));
   const step = () => {
+    // (A redraw meanwhile puts a new element in a message's place: that one is followed on.)
+    if (!off && !node.isConnected && again) node = again() || node;
     if (off || !node.isConnected) { stop(); return; }
     const t = performance.now() - t0, x = still ? 1 : Math.min(1, t / (PLAN_FOLD_MS + 80)), e = 1 - Math.pow(1 - x, 3);
     const want = start + (to - start) * e, d = place() - want;
