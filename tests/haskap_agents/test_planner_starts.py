@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from harness.haskap_agents import conversation, gateway, groupchat, hosting, planner
@@ -101,6 +103,37 @@ def _with_critic(tmp_path, *more):
     cid = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)["id"]
     groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT], root=tmp_path)
     return cid, op, made
+
+
+# Retry pressed as the turn before it is ending (its card is on the page a moment earlier) waits for
+# it and then asks; while someone goes on speaking it is refused.
+def test_retry_waits_for_a_turn_that_is_ending(tmp_path, monkeypatch):
+    failed = {"status": "failed", "failure": {"kind": "allowance_exhausted", "reset_at": 1_900_000_000.0,
+                                              "detail": "usage limit"}}
+    cid, op, made = _with_critic(tmp_path, [[("result", failed)]],
+                                 [[("call", "give_verdict", {"verdict": "concerns", "summary": "Thin."}),
+                                   ("text", "Done.")]])
+    card = groupchat.post(cid, "@Critic what could go wrong?", root=tmp_path, opener=op)["cards"][-1]
+    monkeypatch.setattr(hosting, "limit_now", lambda ref: None)
+    held, let_go = threading.Event(), threading.Event()
+
+    # (The turn that is ending: a lock is let go by the thread that took it.)
+    def speak() -> None:
+        with conversation._lock(cid):
+            held.set()
+            let_go.wait(20)
+
+    turn = threading.Thread(target=speak)
+    turn.start()
+    assert held.wait(10)
+    monkeypatch.setattr(groupchat, "RETRY_WAIT_S", 0.05)
+    with pytest.raises(conversation.Busy):
+        groupchat.retry(cid, card["id"], root=tmp_path, opener=op)
+    monkeypatch.setattr(groupchat, "RETRY_WAIT_S", 15.0)
+    threading.Timer(0.5, let_go.set).start()
+    v = groupchat.retry(cid, card["id"], root=tmp_path, opener=op)
+    turn.join()
+    assert len(made) == 3 and v["cards"][-1]["verdict"] == "concerns"
 
 
 def test_a_guest_at_its_plans_limit_says_when_and_retries_once_it_resets(tmp_path, monkeypatch):

@@ -828,14 +828,22 @@ def _limit_stop(connection: str, fail: dict, *, sent: bool) -> dict | None:
             "reset_at": reset if not unknown else None, "unknown_reset": unknown, "at": _now()}
 
 
+# How long Retry waits for a turn that is ending, in seconds.
+RETRY_WAIT_S = 5.0
+
+
 # Asks guest card ``card_id``'s guest again what it was asked, for a card of a guest that could
 #   not answer (its plan's usage limit, or another failure). While the plan's recorded limit
 #   stands nothing is sent: the card is kept, said again as not sent. The guest must still be
 #   invited. The new card replaces the old one for the planner (the old one is kept, marked
 #   ``retried``).
 # Returns: The view.  Errors: AgentError for a card that is not one, answered, or whose guest
-#   left; Busy while someone speaks.
+#   left; Busy while someone speaks (a turn that is just ending is waited for: its card is shown
+#   a moment before it is over).
 def retry(cid: str, card_id: str, *, root: Path | None = None, opener=None) -> dict:
+    turn = _lock(cid)
+    if turn.acquire(timeout=RETRY_WAIT_S):
+        turn.release()
     conv = _load_conv(Planner, cid, root)
     card = next((c for c in conv.doc.get("cards") or [] if c.get("id") == card_id), None)
     if card is None or not card.get("failed") or card.get("retried"):
