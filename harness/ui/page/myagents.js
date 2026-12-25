@@ -1234,6 +1234,13 @@ function awInstructions(d, a, opts){
   return s;
 }
 
+// Returns: the @ handle an agent named name answers to in a chat, as the server says it
+// (harness.haskap_agents.groupchat agent_handle: @all is everyone's, so All is @all-agent).
+function awHandle(name){
+  const h = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return h === 'all' ? 'all-agent' : h;
+}
+
 // The agent Haskap proposed in a conversation (v.agent: {version, fields, tools, skills, saved,
 // edit_of}) as the same card as on Agents & workflows (awCard), without its maker: a tag
 // (Proposed agent, Proposed changes, or Saved agent), its name, what it does and its model line,
@@ -1248,7 +1255,7 @@ function awProposedCard(cid, v, refresh){
   const tools = (p.tools || []).map(t => t.label);
   const x = {id: saved ? saved.id : '', name: f.name || '', does: f.description || f.purpose || '',
     model: T('No model chosen yet'), runs: [{text: T('Its own instructions'), detail: tools.length ? T('with {tools}', {tools: tools.join(', ')}) : T('with no tools')}],
-    skills: p.skills || [], mention: true, mention_handle: String(f.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')};
+    skills: p.skills || [], mention: true, mention_handle: awHandle(f.name)};
   // The saved agent's row on Agents & workflows (for its model line, and its View agent once
   // saved): read when there is one.
   let lib = null;

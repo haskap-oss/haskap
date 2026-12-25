@@ -72,6 +72,10 @@ cannot be reached now), who hosts it, **Bring people in** and **Crew settings**.
   else is speaking, knowing who said it. Each answer is paid on the host's connections, so a
   teammate's messages start at most 20 of Haskap's turns in 10 minutes; past that they still
   reach everyone, unanswered, and the chat says so once.
+- `@all` is for the agents in the conversation, not the people, who see every message anyway: a
+  message with it is never only for people. Yours, on the host's Haskap, asks every agent there. A
+  teammate's goes to Haskap, as a teammate's @mention of an agent does, and their **@** list does
+  not offer it.
 - On a member's Haskap, a message waits as **Sending…** until the host's Haskap has it.
   Files are sent from the host's Haskap only. Planning, answering Haskap's questions and
   starting the plan happen on the host's Haskap; a member's copy says so. The steps a member

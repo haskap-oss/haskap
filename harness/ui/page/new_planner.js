@@ -46,7 +46,7 @@ const NEWPLAN_CSS = `
 /* An @mention in a message: @you (an agent asking for you) bold in the accent colour, another
    agent's @name bold; a message that asks you says so by its name ("Critic · asks you"). Its
    question itself, asked with ask_you, is in the question panel above the chat box. */
-.np-at{font-weight:600;color:var(--ink)}
+.np-at{font-weight:600;color:var(--ink);direction:ltr;unicode-bidi:isolate}
 .np-at-you{font-weight:700;color:var(--accent)}
 .np-asks-you{color:var(--accent);font-weight:600}
 .np-tr-toggle{background:none;border:0;padding:2px 0;margin-top:4px;font:inherit;font-size:11.5px;color:var(--dim);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
@@ -1725,6 +1725,9 @@ async function renderAgentConversation(cid){
       // (Each message's time, so the run's quiet notes go between them.)
       d.dataset.at = String(m.at || 0);
       msgs.append(d);
+      // @all with no other agent here to ask (harness.haskap_agents.groupchat nobody_else): said right under it.
+      if (m.alone) { const n = el('div', 'np-quiet', T('No other agent is in this chat yet, so only Haskap answers @all. Type @ to bring one in.'));
+        n.setAttribute('role', 'status'); n.dataset.part = 'np-alone'; n.dataset.at = d.dataset.at; msgs.append(n); }
     });
     // A turn not drawn in a message: the one running now (at the end), or one whose message is not
     // shown, where it happened.

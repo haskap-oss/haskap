@@ -679,8 +679,10 @@ class Call:
         return invite, remove
 
     # Returns: The guests on the call text speaks to: one named at its start ("Critic, ...",
-    #   "Hey Reviewer ...") or @mentioned.
+    #   "Hey Reviewer ...") or @mentioned; with @all (typed in the call's chat), every other one too.
     def addressed(self, text: str) -> list[str]:
+        from harness.haskap_agents import groupchat
+
         low = str(text or "").lower()
         out = []
         for m in self.members:
@@ -693,6 +695,9 @@ class Call:
             at = any(re.search(r"(?<![\w@])@" + re.escape(h) + r"\b", low) for h in handles)
             if (start or at) and m.id not in out:
                 out.append(m.id)
+        guests = [m for m in self.members if m.kind == "guest"]
+        if groupchat.to_everyone({"guests": [{"name": m.name} for m in guests]}, text):
+            out += [m.id for m in guests if m.id not in out]
         return out
 
     # What the person said or typed: invites and removals it asks for, else the guests it speaks

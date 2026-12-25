@@ -3,7 +3,7 @@
 #   conversation with Haskap marked as a crew's ({"crew": {"id", "role": "host"}}): a
 #   teammate's message is said in it as theirs (speaking_as: recorded with who said it, and
 #   given to Haskap as their words, never yours); Haskap answers it as it answers yours, except
-#   a message only for people (it @mentions people and no agent or Haskap). On every other
+#   a message only for people (it @mentions people and no agent, @all or Haskap). On every other
 #   member's Haskap it is a mirror ({"crew": {"id", "role": "member"}}): a conversation record
 #   in the same store, so the sidebar lists it and the page shows it as any other, written only
 #   from the host's events (apply), never by a turn of its own.
@@ -23,6 +23,7 @@ from pathlib import Path
 
 from harness.crews import crew as crew_mod
 from harness.crews import wire
+from harness.haskap_agents.floor import EVERYONE, everyone_at
 from harness.runtime import file_lock
 
 # Who is speaking in the host's conversation when it is not you: {"id", "name"} or None.
@@ -133,7 +134,7 @@ def mark(root: Path, cid: str, crew_id: str, role: str, name: str) -> None:
 
 # Returns: The forms ``name`` is @mentioned by: the whole name, its handle (sam-rivera), and
 #   its first word when no other name in ``names`` starts with the same word (so "@Sam" is
-#   Sam Rivera only while no Sam Lee is in the list too).
+#   Sam Rivera only while no Sam Lee is in the list too). Never "all": @all is for the agents.
 def _forms(name: str, names: list[str]) -> list[str]:
     name = name.strip()
     if not name:
@@ -143,7 +144,8 @@ def _forms(name: str, names: list[str]) -> list[str]:
     out = [name] if first == name or shared > 1 else [name, first]
     # The composer's @ list puts a name's handle: its words, lowercase, joined by dashes.
     handle = "-".join(name.lower().split())
-    return out + ([handle] if handle not in {f.lower() for f in out} else [])
+    out += [handle] if handle not in {f.lower() for f in out} else []
+    return [f for f in out if f.lower() != EVERYONE]
 
 
 def _says(text: str, form: str) -> bool:
@@ -189,10 +191,11 @@ def agent_names(doc: dict) -> list[str]:
 
 
 # Returns: Whether ``text`` is only for people: it @mentions at least one of ``people`` (their
-#   names) and no agent of the conversation (``agents``, their names) and not Haskap.
+#   names) and no agent of the conversation (``agents``, their names), not @all and not Haskap.
 def only_for_people(text: str, people: list[str], agents: list[str]) -> bool:
     targets = _targets(text, people, agents)
-    return bool(targets) and -1 not in targets.values() and not _says(text, "Haskap")
+    return (bool(targets) and -1 not in targets.values() and not _says(text, "Haskap")
+            and not everyone_at(text)[1])
 
 
 # Returns: ``text`` with the @ taken off mentions of ``people`` (so the group chat does not

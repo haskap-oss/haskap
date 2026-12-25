@@ -1429,6 +1429,7 @@ class Planner(Conversation):
 
     # Records what the person said; an open question takes it as its answer.
     # answers=False: a message that is not an answer (Fix it and try again) leaves it open.
+    # One that says @all with no other agent here is marked "alone": the page says so under it.
     def person_says(self, text: str, spoken: bool = False, answers: bool = True) -> None:
         with self.mu:
             # Their new words come before any install the last answers left it waiting for.
@@ -1436,7 +1437,10 @@ class Planner(Conversation):
             qs = self.doc.get("questions") or []
             if answers and qs and qs[-1].get("answer") is None:
                 qs[-1]["answer"] = text
-        msg = self.add("person", text, **({"spoken": True} if spoken else {}))
+        from harness.haskap_agents import groupchat
+
+        alone = {"alone": True} if groupchat.nobody_else(self.doc, text) else {}
+        msg = self.add("person", text, **({"spoken": True} if spoken else {}), **alone)
         # A standing request it sets or ends (harness.haskap_agents.standing).
         self._standing_done = ""
         with contextlib.suppress(Exception):

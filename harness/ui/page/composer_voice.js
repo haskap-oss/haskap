@@ -81,6 +81,10 @@ function composerVoiceAttach(){
     call: {available: () => !!window.HaskapCall && (typeof experimentsOn !== 'function' || experimentsOn())
       && (!!convId() || (callFresh() && !!callConnection())),
       start: () => (convId() ? window.HaskapCall.start(convId()) : callFromFresh())},
+    // @all is in the @ list once another agent is in the chat. (Not on a member's copy of a crew's
+    // chat: a teammate's message is for Haskap, and brings in no agent there.)
+    everyone: () => { const v = (typeof agentViews !== 'undefined' && convId() && agentViews.get(convId())) || {};
+      return ((v.here || {}).agents || []).length > 0 && (v.crew_info || {}).role !== 'member'; },
     // The model picker (page/composer_models.js): the models the connection's own client lists;
     // choosing one sets this conversation's model and Haskap's for new ones.
     model: {

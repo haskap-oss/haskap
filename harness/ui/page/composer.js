@@ -28,6 +28,8 @@
 //     mentions() -> Promise<[{name, handle, by, does}]>   the agents that join conversations
 //                                   (default: GET /api/agents/joiners?saved=1: the built-in
 //                                   guests, then the person's saved agents with @mention on),
+//     everyone() -> bool            whether @all is in the @ list, first: another agent is in the
+//                                   chat this box writes to (default: never),
 //     voice: bool (default true)    the round button talks while the box is empty,
 //     call: {available() -> bool, start()} | null   voice mode's call button (a voice call in
 //                                   this conversation, or one that starts a conversation from a
@@ -82,6 +84,7 @@
 .cmp-mention-opt svg{width:16px;height:16px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round}
 .cmp-mention-opt[aria-selected=true]{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
 .cmp-mention-opt:hover{background:var(--accent-soft)}
+.cmp-mention-name,.cmp-mention-by{unicode-bidi:plaintext}
 .cmp-mention-name{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cmp-mention-by{justify-self:end;color:var(--link);font-size:12.5px;font-weight:500;white-space:nowrap}
 .cmp-mention-none{padding:8px 10px;color:var(--ink);font-size:13px}
@@ -137,6 +140,7 @@
   // The round button's voice mark: a sound wave (the mockup's), not a microphone.
   const WAVE = ['M6 10v4', 'M10 7v10', 'M14 5v14', 'M18 9v6'];
   const PERSON = ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0'];
+  const PEOPLE = ['M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 8a6 6 0 0 1 12 0', 'M16 4.6a3.5 3.5 0 0 1 0 5.8M18 14.2a6 6 0 0 1 3 4.8'];
   // A telephone handset: a voice call.
   const PHONE = ['M5 4h3l2 5-2.5 1.5a11 11 0 0 0 5 5L14 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z'];
   const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -164,6 +168,10 @@
   addEventListener('haskap-people-changed', () => { joinersCache = null; });
   // Paid web search turned on or off (page/paid_search.js): what an agent's search needs changed.
   addEventListener('haskap-search-changed', () => { joinersCache = null; });
+
+  // The @ list's first row in a chat with other agents: @all, the same word in every language, asks each of
+  // them at once (harness.haskap_agents.groupchat asked).
+  const everyone = () => ({name: '@all', handle: 'all', by: T('Everyone in this chat'), does: T('Every agent in this chat answers your message'), all: true});
 
   function attach(box, opts) {
     opts = opts || {}; addStyle();
@@ -301,7 +309,8 @@
       const m = /(^|\s)@([\p{L}\p{M}\p{N}_-]*)$/u.exec(input.value.slice(0, input.selectionStart));
       if (!m) { closeMention(); return; }
       const q = m[2].toLowerCase();
-      const all = await (opts.mentions || defaultMentions)();
+      const joins = await (opts.mentions || defaultMentions)();
+      const all = opts.everyone && opts.everyone() ? [everyone(), ...joins] : joins;
       // Typing (or a pick) may have moved on while the list was read.
       if (!/(^|\s)@([\p{L}\p{M}\p{N}_-]*)$/u.test(input.value.slice(0, input.selectionStart)) || document.activeElement !== input) {
         closeMention(); return;
@@ -320,7 +329,7 @@
       hits.forEach((h, i) => {
         const o = make('button', 'cmp-mention-opt'); o.type = 'button'; o.setAttribute('role', 'option'); o.tabIndex = -1;
         o.setAttribute('aria-selected', String(i === mention.i)); o.dataset.mention = String(i); o.title = h.does || '';
-        o.append(icon(PERSON), make('span', 'cmp-mention-name', h.name), make('span', 'cmp-mention-by', h.by || ''));
+        o.append(icon(h.all ? PEOPLE : PERSON), make('span', 'cmp-mention-name', h.name), make('span', 'cmp-mention-by', h.by || ''));
         lb.append(o);
       });
       const sel = lb.querySelector('[aria-selected=true]');

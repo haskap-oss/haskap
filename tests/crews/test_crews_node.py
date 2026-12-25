@@ -289,6 +289,31 @@ def test_a_person_can_share_an_agents_id():
     assert not chat.only_for_people("@Alex and @Haskap please review", ["Alex"], agents)
 
 
+# @all in a crew is for the agents: a message with it is never only for people, it brings in no
+# one of yours (not even one named All), and a teammate's goes to Haskap, as an @mention of theirs
+# of an agent does, starting no agent's turn.
+def test_all_in_a_crew_is_for_the_agents(haskaps, monkeypatch):
+    from harness.crews import node
+    from harness.haskap_agents import groupchat
+    from harness.haskap_agents.planner import Planner
+    from harness.ui import crews_routes
+
+    assert not chat.only_for_people("@Alex and @all, look", ["Alex"], [])
+    people = [{"name": "All Smith"}, {"name": "All"}, {"name": "Sam"}]
+    assert chat.mentioned("@all look", people) == []
+    assert chat.mentioned("@all-smith look", people) == [people[0]]
+    ray, sam, _alex, cid, crew_id = _crew_of_three(haskaps)
+    monkeypatch.setattr(node, "current", lambda: ray.node)
+    chat.edit(ray.conversations, cid, lambda c: c.update(guests=[{"name": "Critic", "id": "critic"}]))
+    said = crews_routes.host_say(cid, "@all and @Alex, look")
+    assert not said["only_people"] and said["brought"] == []
+    turns = []
+    monkeypatch.setattr(Planner, "run", lambda self, text: turns.append(text))
+    monkeypatch.setattr(groupchat, "_turns", lambda *a, **k: pytest.fail("an agent was asked"))
+    hooks.teammate_says(ray.node, ray.crew(crew_id), sam.id, "Sam", "@all is it safe?", "0" * 16)
+    assert turns == ["@all is it safe?"]
+
+
 # Makes the plan of crew conversation ``cid`` on its host ``h``: one step, ``member``'s.
 def _plan_for(h, cid, member):
     step = {"n": 1, "entry": "codex", "entry_point": "change", "does": "Write the API",

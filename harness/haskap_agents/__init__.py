@@ -45,7 +45,8 @@
 #           guests: [{id, name, invited_at, connection, family, cross_family,
 #                     note}],
 #           (messages of an agent also carry topic and joined_in; a system line of a leave
-#            carries left, one of an agent stopped for the person floor: stopped)
+#            carries left, one of an agent stopped for the person floor: stopped; a message of
+#            the person's saying @all with no other agent here carries alone: true)
 #           floor: {joined: {agent: [event keys]}, steps_seen: [event keys]},
 #           cards: [{guest, name, verdict: agree|concerns|disagree|none, summary, points[],
 #                    connection, family, cross_family, task_version, asked,

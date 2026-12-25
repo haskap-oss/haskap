@@ -1044,14 +1044,15 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     if action == "new-chat":
         # Kept in this chat: said as the person's own message, which Haskap then acts on.
-        from harness.haskap_agents import new_chat
+        from harness.haskap_agents import floor, new_chat
 
         try:
             title = new_chat.keep(cid, text("suggestion"))
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
             handler._json(*_error(exc))
             return True
-        words = tr("Keep “{title}” in this chat.", title=title)
+        # (Haskap's title: an @all in it asks no one.)
+        words = tr("Keep “{title}” in this chat.", title=floor.not_everyone(title))
         _background(lambda: groupchat.post(cid, words, answers=False), cid=cid)
         handler._json(202, {"accepted": True})
         return True

@@ -37,9 +37,14 @@ import re
 import threading
 import time
 
+from harness.haskap_agents.quoted import own_words
 from harness.runtime import text_words
 
 HASKAP = "haskap"
+# "@all": every agent in the chat, asked at once (harness.haskap_agents.groupchat.asked). The word
+#   is the same in every language and is no agent's handle (groupchat.agent_handle).
+EVERYONE = "all"
+_EVERYONE = re.compile(r"(?<![\w@])@" + EVERYONE + r"(?![\w-])", re.IGNORECASE)
 # The most agent replies one message of the person's gets, unless they ask for more.
 REPLY_CAP = 2
 # How long the person's message waits for an agent reply it stopped to end (seconds).
@@ -82,13 +87,15 @@ _MORE_OTHER = text_words.phrases((
     "皆さん", "みなさん", "みんな", "全員", "全てのエージェント", "すべてのエージェント", "여러분", "다들",
     "모두들", "모든 에이전트", "大家", "你们所有人", "你们每个人", "所有代理", "每个人", "आप सब", "आप सभी",
     "तुम सब", "सभी एजेंट", "हर कोई"))
-# The person letting agents go: "@critic you can go", "everyone can go".
-_GO = r"(?:you\s+can|you\s+may|can|may)\s+(?:go|leave)(?:\s+now)?"
+# The person letting agents go: "@critic you can go", "everyone can go" ("you can go ahead" and
+#   "you can go on" ask for more, and let no one go).
+_NOT_ON = r"(?!\s+(?:ahead|on|over|through|deeper|further)\b)"
+_GO = r"(?:you\s+can|you\s+may|can|may)\s+(?:go" + _NOT_ON + r"|leave)(?:\s+now)?"
 _LEAVE_ONE = re.compile(r"(?<![\w@])@([^\W\d_][\w-]*)\s*[,:]?\s*(?:thanks,?\s*|thank you,?\s*)?"
                         + _GO + r"\b", re.IGNORECASE)
 _LEAVE_ALL = re.compile(r"\b(?:every(?:one|body)|all of you|you all|the agents)\s*,?\s*"
-                        r"(?:can|may)\s+(?:all\s+)?(?:go|leave)\b|\byou\s+can\s+all\s+(?:go|leave)\b",
-                        re.IGNORECASE)
+                        r"(?:can|may)\s+(?:all\s+)?(?:go" + _NOT_ON + r"|leave)\b|"
+                        r"\byou\s+can\s+all\s+(?:go" + _NOT_ON + r"|leave)\b", re.IGNORECASE)
 # The same in the other languages of Haskap's page: "@critic du kannst gehen", "@critic
 #   もう大丈夫です", "大家可以走了" (an @name, then a thanks, then the words that let it go).
 _GO_OTHER = (r"(?:du\s+kannst|Sie\s+können)\s+(?:jetzt\s+)?gehen|tu\s+peux\s+(?:partir|y\s+aller)|"
@@ -285,6 +292,20 @@ def reset() -> None:
 def asks_for_more(text: str, named: int = 0) -> bool:
     return (bool(_MORE.search(str(text or ""))) or bool(_MORE_OTHER.search(text_words.plain(text)))
             or named > REPLY_CAP)
+
+
+# Returns: Where the person's own words in ``text`` say @all, after those words themselves
+#   (quoted.own_words: a run's output quoted in the message asks no one): (words, [positions]).
+#   As with any @name, "me@all.com", "@all-hands" and a plain "all" are not one.
+def everyone_at(text: str) -> tuple[str, list[int]]:
+    words = own_words(text)
+    return words, [m.start() for m in _EVERYONE.finditer(words)]
+
+
+# Returns: ``text``, words an agent wrote that go into a message of the person's, with the @ taken
+#   off each @all: only the person asks everyone.
+def not_everyone(text: str) -> str:
+    return _EVERYONE.sub(lambda m: m.group(0)[1:], str(text or ""))
 
 
 # Returns: Who speaks after the person, in order: the agents they named (in the order named),
@@ -582,8 +603,8 @@ def ranked(conv, texts: dict, *, embed="model") -> list[str]:
 # ----------------------------------------------------------------- leaving
 
 # Returns: (the guest ids ``text`` lets go, whether it lets everyone go): "@critic you can go"
-#   (any of the guests here, by name or id), "everyone can go", or the same in another language
-#   of Haskap's page ("@critic du kannst gehen", "大家可以走了").
+#   (any of the guests here, by name or id), "everyone can go", "@all you can go", or the same in
+#   another language of Haskap's page ("@critic du kannst gehen", "大家可以走了").
 def leaves(doc: dict, text: str) -> tuple[list[str], bool]:
     here = doc.get("guests") or []
     said = text_words.plain(text)
@@ -592,6 +613,8 @@ def leaves(doc: dict, text: str) -> tuple[list[str], bool]:
     out = []
     for m in [*_LEAVE_ONE.finditer(str(text or "")), *_LEAVE_ONE_OTHER.finditer(said)]:
         n = m.group(1).lower()
+        if n == EVERYONE and everyone_at(text)[1]:
+            return [str(g["id"]) for g in here], True
         for g in here:
             names = {str(g.get("id") or "").lower(), str(g.get("name") or "").lower(),
                      str(g.get("name") or "").lower().replace(" ", ""),

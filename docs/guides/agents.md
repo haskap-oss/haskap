@@ -39,6 +39,20 @@ card (agree, concerns or disagree). Haskap proposes any change to the plan as a 
 apply it. Agents you name together answer at once, and your message stops a guest's reply still
 being written.
 
+`@all` asks every agent in the chat, built-in guests and your own, as if you had @mentioned each
+one: the same turns, limits, **Stop** and records, and one answer each even when you name some of
+them too. It comes first in the **@** list once another agent is in the chat.
+
+* It invites no one. With no other agent in the chat (or in a new chat's first message), Haskap
+  answers as usual and a line under your message says no one else is here yet. Agents you name in
+  the same message join and answer.
+* Haskap takes the turn it takes after any @mentions: it replies to the points of the guests that
+  gave a verdict, not to your own agents' answers.
+* It is yours to say. An agent or Haskap writing `@all` asks no one, nor does an `@all` in the
+  output of a run quoted in **Fix it and try again**. "@all you can go" lets every agent go.
+* The word is the same in every language and is no agent's handle: an agent you named All answers
+  to `@all-agent`.
+
 Agents set to **Works with others** talk things over: after the first answers, each one that has
 not read the others' newest replies gets a turn with the round so far (the latest messages in
 full, earlier ones in short) and replies only when it has something to add from its area, until

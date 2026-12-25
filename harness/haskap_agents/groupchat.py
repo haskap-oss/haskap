@@ -3,7 +3,8 @@
 #   person @mentions it (or /invite Critic) or Haskap invites it (its invite_guest tool), said as a
 #   system line ("Critic joined the conversation", "Haskap invited Critic"), and stays until it
 #   leaves: × on its chip, "@critic you can go" or "everyone can go", each said as a quiet line
-#   ("Critic left · you removed it"); @critic brings it back with what it knew. The agents work
+#   ("Critic left · you removed it"); @critic brings it back with what it knew. @all from the
+#   person asks every agent in the chat, as naming each would (asked). The agents work
 #   as a group under Haskap's floor control (harness.haskap_agents.floor): the person first, then
 #   the agents they named (together), then agents joining in because something landed in their
 #   area (at most once per event: a step finishing, a change to the plan, a message about it), at
@@ -163,9 +164,18 @@ AGENT_KIND = "agent"
 
 # Returns: The @ handle of a saved agent named ``name``: its name in lower case with every run of
 #   other characters a dash ("Security Reviewer" -> "security-reviewer"), as the composer's @
-#   list types it.
+#   list types it. An agent named All is "@all-agent": @all asks everyone (page/myagents.js
+#   awHandle says the same).
 def agent_handle(name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", str(name or "").lower()).strip("-")
+    h = re.sub(r"[^a-z0-9]+", "-", str(name or "").lower()).strip("-")
+    return f"{h}-agent" if h == floor.EVERYONE else h
+
+
+# Returns: Those of ``names`` an agent answers to with an @ before them: each but one whose only
+#   word is @all's ("All", "All!"), which asks everyone.
+def _at_names(*names) -> set[str]:
+    return {str(n) for n in names
+            if n and re.sub(r"\W+", "", str(n)).lower() != floor.EVERYONE}
 
 
 # Returns: The guest a saved agent ``a`` (harness.catalog.custom.CustomAgent) is.
@@ -269,7 +279,7 @@ def unmentionable_in(text: str) -> str:
         names = {a.name, agent_handle(a.name), a.id}
         if invited in {n.lower() for n in names} or any(re.search(
                 r"(?<![\w@])@" + re.escape(n) + r"(?![\w-])", text, re.IGNORECASE)
-                for n in names if n):
+                for n in _at_names(*names)):
             return _not_mentionable(a.name)
     return ""
 
@@ -289,7 +299,7 @@ def _uninvited_saved(doc: dict, text: str) -> list[str]:
     for a in rows:
         if a.id in here or builtin_name(agent_handle(a.name)) or builtin_name(a.name.lower()):
             continue
-        hits = [m.start() for n in (a.name, agent_handle(a.name)) if n for m in re.finditer(
+        hits = [m.start() for n in _at_names(a.name, agent_handle(a.name)) for m in re.finditer(
             r"(?<![\w@])@" + re.escape(n) + r"(?![\w-])", text, re.IGNORECASE)]
         if hits:
             found.append((min(hits), a.id))
@@ -552,15 +562,16 @@ def _here_row(guests: list, name: str) -> dict | None:
     return None
 
 
-# Returns: The invited guests ``text`` @mentions, in the order mentioned (a saved agent also by
-#   its handle).
+# Returns: The invited guests ``text`` @mentions by name, in the order mentioned (a saved agent
+#   also by its handle). @all names no one here: it is the person's to say (asked), so an agent
+#   or Haskap writing it sets no one off.
 def mentioned(doc: dict, text: str) -> list[dict]:
     found = []
     for x in doc.get("guests") or []:
-        names = {x["name"], x["id"]} | ({x["handle"]} if x.get("handle") else set())
+        names = _at_names(x["name"], x["id"], x.get("handle"))
         # Not followed by a word character or a dash: "@reviewer-2" names the guest
         # "reviewer-2", not "reviewer" (the same edge _uninvited_saved uses).
-        hits = [(m.start(), m.end()) for n in names if n for m in re.finditer(
+        hits = [(m.start(), m.end()) for n in names for m in re.finditer(
             r"(?<![\w@])@" + re.escape(n) + r"(?![\w-])", text, re.IGNORECASE)]
         if hits:
             found.append((min(hits), x))
@@ -568,6 +579,37 @@ def mentioned(doc: dict, text: str) -> list[dict]:
     found = [(h, x) for h, x in found
              if not any(h2[0] == h[0] and h2[1] > h[1] and x2 is not x for h2, x2 in found)]
     return [x for _, x in sorted(found, key=lambda t: t[0])]
+
+
+# Returns: Whether the person's ``text`` says @all to the agents of ``doc``'s chat. A longer name
+#   at the same place wins, as in ``mentioned``: "@All Reviewer" is the agent of that name.
+def to_everyone(doc: dict, text: str) -> bool:
+    words, spots = floor.everyone_at(text)
+    if not spots:
+        return False
+    names = [str(x.get("name") or "") for x in doc.get("guests") or []]
+    with contextlib.suppress(Exception):    # an unreadable store: no saved agent is named
+        from harness.catalog import custom
+
+        names += [a.name for a in custom.mentionable()]
+    return any(not any(re.match(r"@" + re.escape(n) + r"(?![\w-])", words[at:], re.IGNORECASE)
+                       for n in _at_names(*names)) for at in spots)
+
+
+# Returns: The invited guests the person's ``text`` asks: those it @mentions by name, in the order
+#   mentioned (mentioned), then with @all every other one here, in the order they joined; each once.
+def asked(doc: dict, text: str) -> list[dict]:
+    rows = mentioned(doc, text)
+    if to_everyone(doc, text):
+        rows += [x for x in doc.get("guests") or [] if not any(x is r for r in rows)]
+    return rows
+
+
+# Returns: Whether the person's ``text`` says @all in a chat with no agent besides Haskap, and
+#   names none to bring in: Haskap answers as usual, and the page says so under the message
+#   (its "alone": Planner.person_says).
+def nobody_else(doc: dict, text: str) -> bool:
+    return not doc.get("guests") and to_everyone(doc, text) and not _uninvited(doc, text)
 
 
 # Returns: The names ``text`` @mentions that are guests but not invited: the built-in guests' names,
@@ -1331,11 +1373,13 @@ def _leave_now(conv, cid: str) -> None:
 #   the mention) and stays; the ones named speak in the order named, then agents joining in on the
 #   message (those the person's last message stopped or left waiting, and those whose area it is
 #   about), at most floor.REPLY_CAP in all unless the person asks for more; then Haskap replies to
-#   their points (reply_to_guests). Their cards reach Haskap.
+#   their points (reply_to_guests). Their cards reach Haskap. @all names every agent here (asked),
+#   after the ones named, and invites no one.
 # Inputs: (from post) ``epoch`` the person's message, ``carried`` the agents its sending stopped or
 #   left waiting, ``recorded`` the message is already in the chat, ``spoken`` it was said aloud.
 # Returns: The view.
-#   ``said`` the person's message already in the chat that this is (a conversation's first).
+#   ``said`` the person's message already in the chat that this is (a conversation's first): no
+#   agent was here when it was said, so its @all covers the ones it names.
 # Errors: AgentError when no invited guest is named; Busy while someone speaks.
 def mention(cid: str, text: str, *, root: Path | None = None, opener=None,
             epoch: int | None = None, carried=(), recorded: bool = False,
@@ -1347,7 +1391,7 @@ def mention(cid: str, text: str, *, root: Path | None = None, opener=None,
     for name in _uninvited(conv.doc, text):
         invite(cid, name, root=root)
     conv = _load_conv(Planner, cid, root)
-    rows = mentioned(conv.doc, text)
+    rows = asked(conv.doc, text) if said is None else mentioned(conv.doc, text)
     if not rows:
         raise AgentError("mention an invited guest, such as @critic")
     fl = floor.of(cid)
@@ -1503,8 +1547,8 @@ def answer_agent(cid: str, qid: str, choice, answer: str, *, root: Path | None =
             raise AgentError("this was answered already")
         opts = q.get("options") or []
         words = str(answer or "").strip() or (
-            opts[choice]["label"] if isinstance(choice, int) and not isinstance(choice, bool)
-            and 0 <= choice < len(opts) else "")
+            floor.not_everyone(opts[choice]["label"]) if isinstance(choice, int)
+            and not isinstance(choice, bool) and 0 <= choice < len(opts) else "")
         if not words:
             raise AgentError("choose one of the answers, or say your own")
         q["answer"] = words
@@ -1512,9 +1556,11 @@ def answer_agent(cid: str, qid: str, choice, answer: str, *, root: Path | None =
     conv.save()
     with contextlib.suppress(Exception):
         notifications.resolve(f"needs-you:{conv.id}:{qid}")
-    # (A built-in guest is named by its id, "@assumptions"; a saved agent by its handle.)
+    # (A built-in guest is named by its id, "@assumptions"; a saved agent by its handle. An @all
+    # the agent wrote in its question or its options asks no one.)
     handle = (row or {}).get("handle") or str(q.get("agent") or "")
-    return post(cid, f"@{handle}, on “{q['question']}”: {words}", root=root, opener=opener)
+    return post(cid, f"@{handle}, on “{floor.not_everyone(q['question'])}”: {words}",
+                root=root, opener=opener)
 
 
 # Says to the person, as a "needs you" notification, that agent ``name`` asks for them in
@@ -1826,10 +1872,10 @@ def _join_in(cid: str, text: str, said_at, before: tuple, carried, epoch: int, *
 
 
 # One message the person posts in the chat box: "/invite <guest>", "/dismiss <guest>", letting
-#   agents go ("@critic you can go", "everyone can go"), a message @mentioning agents, or anything
-#   else for the planner (then agents join in on what landed in their area). The person goes
-#   first: an agent reply still being written stops ("Reviewer stopped to let you speak"), and
-#   the agents answer this message instead.
+#   agents go ("@critic you can go", "everyone can go"), a message @mentioning agents (@all: every
+#   one here), or anything else for the planner (then agents join in on what landed in their
+#   area). The person goes first: an agent reply still being written stops ("Reviewer stopped to
+#   let you speak"), and the agents answer this message instead.
 # Returns: The view.  Errors: as the action taken.
 def post(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
          opener=None, available: list[str] | None = None, files: dict | None = None,
@@ -1840,7 +1886,7 @@ def post(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
     if off:
         raise AgentError(off)
     m = _CMD.match(text)
-    if files and files.get("files") and (m or mentioned(_load_conv(Planner, cid, root).doc, text)):
+    if files and files.get("files") and (m or asked(_load_conv(Planner, cid, root).doc, text)):
         raise AgentError("files go to Haskap: send them without a command or an "
                          "@mention")
     if m:
@@ -1887,7 +1933,7 @@ def _person_round(cid: str, text: str, epoch: int, *, spoken: bool, root: Path |
         if len(re.findall(r"\w+", rest)) < 2:
             return _load_conv(Planner, cid, root).view()
     conv = _load_conv(Planner, cid, root)
-    if mentioned(conv.doc, rest) or _uninvited(conv.doc, rest):
+    if asked(conv.doc, rest) or _uninvited(conv.doc, rest):
         return mention(cid, rest, root=root, opener=opener, epoch=epoch, carried=carried,
                        recorded=recorded, spoken=spoken)
     before = (_plan_text(conv.doc.get("plan")),
