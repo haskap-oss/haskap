@@ -313,6 +313,23 @@ def model_name(ref: str) -> str:
         return ref.split("/", 1)[-1]
 
 
+# Returns: {step id: the model it is on} in audit records ``rows``: the one it was last given to, by a
+#   start of it or by a move that has not started yet. A step visited again is on its own model again.
+def models_now(rows) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for r in rows:
+        event = r.get("event")
+        if event == "adapter_started":
+            node, model = r.get("state"), r.get("model")
+        elif event == "host_step_moved":
+            node, model = r.get("node"), r.get("to_model")
+        else:
+            continue
+        if node and model:
+            out[str(node)] = str(model)
+    return out
+
+
 # Returns: A connection as the person knows it ("ChatGPT plan").
 def connection_words(ref: str) -> str:
     try:
@@ -325,7 +342,7 @@ def connection_words(ref: str) -> str:
 
 
 # Returns: The saying (harness.ui.words.saying) of why model ``was`` did not do the step and which
-#   model does it now.
+#   model took it over: true while that one works on it and once it is done.
 # Inputs: kind, one of KINDS; quiet, whether it never said so (the run's records show it); project,
 #   the project's name; code, a limit's failure kind (harness.subscription.classify).
 def moved_say(kind: str, was: str, now: str, *, project: str = "", quiet: bool = False,
@@ -334,31 +351,31 @@ def moved_say(kind: str, was: str, now: str, *, project: str = "", quiet: bool =
 
     v = {"was": model_name(was), "now": model_name(now)}
     if kind == "project" and quiet:
-        return saying("{was} did not use {project} for this step, so {now} is doing it.",
+        return saying("{was} did not use {project} for this step, so {now} took it over.",
                       project=project, **v)
     if kind == "project":
-        return saying("{was} would not use {project} for this step, so {now} is doing it.",
+        return saying("{was} would not use {project} for this step, so {now} took it over.",
                       project=project, **v)
     if kind == "work":
-        return saying("{was} said it cannot do this kind of work, so {now} is doing this step.", **v)
+        return saying("{was} said it cannot do this kind of work, so {now} took this step over.", **v)
     if kind == "safety":
-        return saying("{was} declined this step under its safety rules, so {now} is doing it.", **v)
+        return saying("{was} declined this step under its safety rules, so {now} took it over.", **v)
     if kind == "limit":
         plan = connection_words(was)
         if code == "environment":
-            return saying("{was} could not start here, so {now} is doing this step.", **v)
+            return saying("{was} could not start here, so {now} took this step over.", **v)
         if code == classify.AUTH:
-            return saying("{plan} needs you to sign in again, so {now} is doing this step.",
+            return saying("{plan} needed you to sign in again, so {now} took this step over.",
                           plan=plan, now=v["now"])
         if code in (classify.OUTAGE, classify.AMBIGUOUS):
-            return saying("{plan} could not be reached, so {now} is doing this step.",
+            return saying("{plan} could not be reached, so {now} took this step over.",
                           plan=plan, now=v["now"])
         if code == classify.UNSUPPORTED:
-            return saying("{plan} does not offer {was} now, so {now} is doing this step.",
+            return saying("{plan} did not offer {was}, so {now} took this step over.",
                           plan=plan, **v)
-        return saying("{plan} is at its usage limit, so {now} is doing this step.",
+        return saying("{plan} was at its usage limit, so {now} took this step over.",
                       plan=plan, now=v["now"])
-    return saying("{was} did not do this step and gave no clear reason, so {now} is doing it.", **v)
+    return saying("{was} did not do this step and gave no clear reason, so {now} took it over.", **v)
 
 
 # Returns: The saying of what one model did, for the card that asks the person ("GPT-6.1 Sol would not

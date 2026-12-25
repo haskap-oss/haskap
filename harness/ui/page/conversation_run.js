@@ -336,7 +336,7 @@ function crStatus(box, v, activity, ctl){
   const first = v.back && v.back.from ? v.started : (evs[0] || {}).at || v.started;
   const last = v.state === 'running' ? new Date().toISOString() : ((evs[evs.length - 1] || {}).at || first);
   const mins = first ? Math.max(0, Math.round((new Date(last) - new Date(first)) / 60000)) : null;
-  const model = v.calls_model === false ? '' : crModel((step && step.model) || v.model);
+  const model = v.calls_model === false ? '' : crModel((step && (step.model_now || step.model)) || v.model);
   const who = ctl.brief && step && step.type !== 'person' ? (model ? T('{name} on {model}', {name: step.entry || step.label, model}) : (step.entry || step.label)) : '';
   // How long is left (harness.host.step_time.left), no finer than an estimate is.
   const left = v.time_left ? {time: hostPlanTime(v.time_left.seconds)} : null;
@@ -388,10 +388,12 @@ function crStageHead(v, s){
 // Returns: the instructions step s of run v was given by its plan, or '' when they say no more than its name.
 const crStageFor = (v, s) => s.label && s.label !== crStageName(v, s) && s.type !== 'check' && s.type !== 'person' ? s.label : '';
 
-// Returns: the model step s of run v works on, as it is said: the one its last request went to, else the one
-// it is set to (its own, or the run's); '' for a step that uses none.
+// Returns: the model step s of run v works on, as it is said: the one it was last given to (a move to
+// another model included), else the one its last request went to, else the one it is set to (its own,
+// or the run's); '' for a step that uses none.
 function crStageModel(v, s, act){
   if (!s.calls_model) return '';
+  if (s.model_now) return crModel(s.model_now);
   const last = act.all.filter(e => e.kind === 'model' && e.node === s.id && !e.safety && e.model).pop();
   return crModel((last && last.model) || s.model || v.model);
 }
@@ -585,7 +587,7 @@ function crRun(rid, hooks){
       (v.browser || []).length, v.browser_approval, (v.asking || []).map(q => q.id).join(','), (v.checks || []).map(c => c.check + c.status), v.needs_you,
       (v.explanations || []).length, (v.estimate || {}).actual, (v.connect || []).map(n => n.id || n.account.id), v.progress, v.rounds,
       me.proposals.map(p => p.id + p.status), v.finish, v.decision, v.budget, v.plan_limit, v.failure, v.left, v.scheduled, (v.retries || []).length]);
-    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && (live.notes || []).map(n => n.id), v.progress, (v.stages || []).map(x => x.state), v.time_left && hostPlanTime(v.time_left.seconds), v.back,
+    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && (live.notes || []).map(n => n.id), v.progress, (v.stages || []).map(x => [x.state, x.model_now, x.moved]), v.time_left && hostPlanTime(v.time_left.seconds), v.back,
       (v.previews || []).map(p => p.step + ':' + p.port), (v.exposed || []).map(x => x.address)]);
     if (key !== lastKey) {
       lastKey = key;

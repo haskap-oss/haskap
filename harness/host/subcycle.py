@@ -403,13 +403,13 @@ class Cycle:
             return []
         who = refusals.model_name(row["from_model"])
         if self.team:
-            return [saying("It goes on from the work its team has brought in.")]
+            return [saying("It went on from the work its team had brought in.")]
         try:
             row["kept"] = set_aside(self.run, self.node.id, self.visit, row["n"], self.workspace,
                                     self.start)
         except Exception as exc:  # noqa: BLE001 - said, and the step goes on from the copy as it is
             row["not_clean"] = f"{type(exc).__name__}: {exc}"[:300]
-            return [saying("The project could not be put back as it was before this step, so it goes on "
+            return [saying("The project could not be put back as it was before this step, so it went on "
                            "from what {was} changed.", was=who)]
         return [saying("The project is as it was before this step; what {was} changed is kept in {folder}.",
                        was=who, folder=row["kept"])]
@@ -456,7 +456,7 @@ class Cycle:
         row = {**row, "how": "person", "note": "\n".join(x for x in (row["note"], note) if x)[:MAX_NOTE]}
         if what == "ready":
             row = {**row, "act": "fixed", "to_model": row["from_model"]}
-            self._tell(row, [saying("You said it is ready, so {now} goes on with this step.",
+            self._tell(row, [saying("You said it is ready, so {now} went on with this step.",
                                     now=refusals.model_name(row["from_model"]))])
             return Next(again=self._again(row))
         if what == "another_way":

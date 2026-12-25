@@ -648,8 +648,8 @@ def plan_limit_of(folder: Path, v: dict) -> dict | None:
     if st not in ("paused", "interrupted", "stopped", "ended") or v.get("reason") == "budget" \
             or (st == "ended" and v.get("outcome") == "completed"):
         return None
-    models = [str(v.get("model") or "")] + [str(s.get("model") or "") for s in v.get("flow")
-                                            or []]
+    models = [str(v.get("model") or "")] + [str(s.get(k) or "") for s in v.get("flow") or []
+                                            for k in ("model", "model_now")]
     for route in dict.fromkeys(m.split("/", 1)[0] for m in models if "/" in m):
         try:
             lim = _limit(route)
@@ -697,7 +697,7 @@ def failure_of(folder: Path, v: dict) -> dict | None:
              else tr("Haskap's checks did not pass") if name
              else tr("It stopped before it finished"))
     # What Fix it and try again gives Haskap to find a fix from: the failed step's whole detail
-    # (its tool's last words) and the run's model.
+    # (its tool's last words) and the model that step was on, else the run's.
     from harness.ui import fix_hints
 
     detail = str((bad or {}).get("detail") or v.get("detail") or "")
@@ -708,8 +708,10 @@ def failure_of(folder: Path, v: dict) -> dict | None:
     if checks:
         detail = (detail + "\n" if detail else "") + "\n".join(checks[-6:])
     detail = detail[-2000:]
+    on = next((s for s in v.get("flow") or [] if node and s.get("id") == node), {})
     out = {"step": name, "node": node, "reason": _cap(reason.rstrip(".")) + "." if reason
-           else "", "title": title, "detail": detail, "model": str(v.get("model") or "")}
+           else "", "title": title, "detail": detail,
+           "model": str(on.get("model_now") or on.get("model") or v.get("model") or "")}
     # Known causes and their usual fixes (harness.ui.fix_hints), for Haskap's proposal.
     out["hints"] = fix_hints.hints(out)
     return out

@@ -87,6 +87,13 @@ def _rows(w):
     return refusals.of_run(w.run_dir / graph.HOST_DIR)
 
 
+# The model each step is on, as the run page is given it (its list of steps; the graph's details of it).
+def _on(w, state="running"):
+    from harness.ui import host_runs
+
+    return {s["id"]: s["model_now"] for s in host_runs.stages_of(w.run_dir, _wf(), state)}
+
+
 def _by_model(**of):
     # A script by the model a call is on: {start of its id: act}, else it works.
     def script(w):
@@ -108,7 +115,7 @@ def test_a_model_that_will_not_use_the_project_gives_the_step_to_the_next_on_the
     assert len({c["task"] for c in world.calls}) == 1
     first, second = _moves(world)
     assert first.words == (f"{refusals.model_name(MODEL)} would not use Strix for this step, so "
-                           f"{refusals.model_name(KIMI)} is doing it.")
+                           f"{refusals.model_name(KIMI)} took it over.")
     assert (first.kind, first.how, first.act) == ("project", "agent", "moved") and second.to_model == GPT
     # Remembered for the next plan, of this project.
     assert {(r["model"], r["kind"]) for r in refusals.of_project(str(world.repo))} == {
@@ -150,6 +157,8 @@ def test_no_more_than_four_models_try_a_step_before_the_person_is_asked(world, m
     assert next(c["label"] for c in asked[0]["choices"]) == label
     assert len(world.calls) == 5 and out["outcome"] == "completed"
     assert _moves(world)[-1].words.startswith("You gave this step to")
+    # The one the person gave it to is the one the page names.
+    assert _on(world, "ended") == {"s": "chatgpt/google-1"}
 
 
 def test_a_plan_at_its_limit_and_a_plan_paid_per_use_that_is_on_no_list_are_passed_over(world):
@@ -304,9 +313,9 @@ def test_something_missing_asks_and_the_same_model_goes_on_from_its_work(world):
     assert refusals.of_project(str(world.repo)) == []
 
 
-@pytest.mark.parametrize("kind,words", [(classify.EXHAUSTED, "is at its usage limit"),
+@pytest.mark.parametrize("kind,words", [(classify.EXHAUSTED, "was at its usage limit"),
                                         (classify.OUTAGE, "could not be reached"),
-                                        (classify.AUTH, "needs you to sign in again")])
+                                        (classify.AUTH, "needed you to sign in again")])
 def test_a_limit_or_an_outage_moves_on_and_keeps_the_work(world, kind, words):
     def script(n):
         if n == 0:
@@ -555,8 +564,31 @@ def test_a_run_cut_off_after_the_move_goes_on_with_the_model_it_had_got_to(world
     world.script["strix"] = script
     with pytest.raises(KeyboardInterrupt):
         world.host(_wf()).start()
+    # (Between the move and that model's start, too.)
+    assert _on(world, "paused") == {"s": GPT}
     out = world.host(_wf()).resume()
     assert out["outcome"] == "completed" and _models(world) == [MODEL, GPT, GPT]
+    assert _on(world, "ended") == {"s": GPT}
+
+
+def test_the_model_a_step_is_on_is_the_last_it_was_given_to():
+    start, move = (lambda m: {"event": "adapter_started", "state": "s", "model": m},
+                   lambda act, m: {"event": "host_step_moved", "node": "s", "act": act, "to_model": m})
+    assert refusals.models_now([]) == {}
+    rows = [start(MODEL), move("moved", GPT)]
+    assert refusals.models_now(rows) == {"s": GPT}
+    rows += [start(GPT), move("asked", "")]
+    assert refusals.models_now(rows) == {"s": GPT}              # asked about it: the last that had it
+    assert refusals.models_now([*rows, move("moved", KIMI)]) == {"s": KIMI}
+    assert refusals.models_now([*rows, start(MODEL)]) == {"s": MODEL}    # visited again
+
+
+@pytest.mark.parametrize("kind,code", [("project", ""), ("work", ""), ("safety", ""), ("other", ""), *(
+    ("limit", c) for c in ("environment", classify.AUTH, classify.OUTAGE, classify.UNSUPPORTED, ""))])
+def test_the_line_of_a_move_is_true_during_the_step_and_after_it(kind, code):
+    for quiet in (False, True):
+        said = refusals.english(refusals.moved_say(kind, MODEL, GPT, project="Strix", quiet=quiet, code=code))
+        assert said.endswith((" took it over.", " took this step over.")) and " is " not in said, said
 
 
 def test_routes_at_the_same_time_each_move_on_their_own(world):
@@ -713,7 +745,7 @@ def test_a_member_moves_on_its_own_and_a_leader_keeps_its_teams_work(tmp_path, m
     assert seen == [False, False] and world.ran("left") == 2 and world.ran("claude-code") == 2
     assert not (world.workspace / "half.txt").exists() and (world.workspace / "page.html").exists()
     said = {e.node: e.words for e in _moves(world)}
-    assert "is kept in" in said["p1"] and "It goes on from the work its team has brought in." in said["boss"]
+    assert "is kept in" in said["p1"] and "It went on from the work its team had brought in." in said["boss"]
 
 
 # A step a review sends back starts that round with its own model again, and a refusal in it is put back

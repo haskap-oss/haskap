@@ -197,7 +197,7 @@ names. Only a model cut off by a limit or an outage, and an agent that leads a t
 from its work.
 
 **What you see.** Each move is one sentence in the run's Chat and on the step ("Codex would not use
-Strix for this step, so Claude Opus 5.5 is doing it"). When you are asked, the card says what each model said
+Strix for this step, so Claude Opus 5.5 took it over"). When you are asked, the card says what each model said
 and offers **Try** the next model (never after a refusal for safety), **Do it another way** (you say
 what to do differently), **Skip this step** (where no later step needs it) and **Stop the run**. The
 run waits for you however long it takes, also in Full auto or on a schedule, and notifies you. The

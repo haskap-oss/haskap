@@ -92,7 +92,7 @@ def test_a_declined_step_moves_alone_and_the_later_steps_keep_the_chosen_model(
     assert (moved.node, moved.from_model, moved.to_model, moved.how) == \
         ("s1", MODEL, CHATGPT, "words")
     assert moved.words == (f"{refusals.model_name(MODEL)} declined this step under its safety rules, "
-                           f"so {refusals.model_name(CHATGPT)} is doing it.")
+                           f"so {refusals.model_name(CHATGPT)} took it over.")
     assert (moved.kind, moved.act) == ("safety", "moved")
     (row,) = refusals.of_run(w.run_dir / graph.HOST_DIR)
     assert (row["step"], row["from_model"], row["to_model"]) == ("s1", MODEL, CHATGPT)

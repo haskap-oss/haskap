@@ -43,12 +43,15 @@ SHOTS = shots_folder("refusals")
 GPT, KIMI = "chatgpt/gpt-6.1-sol", "kimi-code/kimi-k3"
 OPUS = "claude-code/claude-opus-5"
 DONE = {"notes": ("document", "notes.md", "Done: the work, with its findings written up in full.")}
-MOVED = "Claude Haiku 5.5 would not use Strix for this step, so GPT-6.1 Sol is doing it."
+MOVED = "Claude Haiku 5.5 would not use Strix for this step, so GPT-6.1 Sol took it over."
 
 PANEL = """const p = document.getElementById('np-survey'), b = p.querySelector('.np-survey-head b'), r = p.getBoundingClientRect();
   return {tag: p.querySelector('[data-part=np-ask-tag]').innerText, who: p.querySelector('[data-part=np-ask-who]').innerText, q: b.innerText, more: p.querySelector('[data-part=np-survey-more]').innerText,
     all: p.innerText, over: p.scrollWidth - p.clientWidth, inside: r.left >= 0 && r.right <= innerWidth + 1,
     wide: document.documentElement.scrollWidth - innerWidth}"""
+
+MODELS = """return Object.fromEntries([...document.querySelectorAll('[data-part=run-step]')].map(s => [s.dataset.node,
+    s.querySelector('[data-part=run-step-model]').innerText]))"""
 
 
 # A process that is one of this one's threads, running ``argv``'s host command.
@@ -78,7 +81,7 @@ class Moving(Page):
         conns = {k: "proxy" for k in ("api_key", "claude_sub", "chatgpt_sub", "kimi_sub")}
         for eid in ("strix", "docling"):
             m = SimpleNamespace(
-                id=eid, name=eid.title(), kind="own-client", summary="works", graph=None, pack=None, agents=(),
+                id=eid, name=eid.title(), kind="own-client", summary="works", usage=(), graph=None, pack=None, agents=(),
                 install=None, upstream=SimpleNamespace(repo="https://github.com/x/y", licence="MIT", tag="v1",
                                                        commit="0" * 40),
                 entry_points=[host_world._point("solve", ("notes", "document", False, "notes.md"))],
@@ -174,6 +177,14 @@ def test_a_step_moves_and_the_next_one_asks(journey, tmp_path, monkeypatch):
             [s.dataset.node, [s.dataset.state, (s.querySelector('[data-part=run-step-moved]') || {}).innerText || '']]))""")
         assert steps["scan"] == ["completed", MOVED] and steps["docs"][0] == "waiting" and steps["docs"][1], steps
 
+        # Each step's row names the model it is on now, not the one it started with, and so do the graph's
+        # details of the step.
+        models = page.js(MODELS)
+        assert models == {"scan": "Strix · gpt-6.1-sol", "docs": "Docling · kimi-k3"}, models
+        code, g = host_runs.run_graph(journey["state"], "host-one")
+        on = {d["node"]: d["model"]["ref"] for d in (n.get("details") for n in g["nodes"]) if d}
+        assert code == 200 and on["scan"] == GPT and on["docs"] == KIMI, on
+
         # The card that asks: who, each thing said on its own line, and what the person can do.
         got = page.js(PANEL)
         lines = got["more"].split("\n")
@@ -197,7 +208,10 @@ def test_a_step_moves_and_the_next_one_asks(journey, tmp_path, monkeypatch):
         page.js(f"location.hash = '#planner/{cid}/workflow'; if (!document.querySelector('[data-part=run-step-moved]')) document.querySelector('[data-part=ws-open]').click();"
                 " await until(() => document.querySelector('[data-part=run-step-moved]'), 20000); return 1")
         page.js("document.querySelector('[data-part=run-step-moved]').scrollIntoView({block: 'center'}); return 1")
-        _shot(page, "step-moved")
+        for theme in ("light", "dark"):
+            page.js(f"document.documentElement.setAttribute('data-theme', '{theme}'); return 1")
+            _shot(page, "step-moved" + ("-dark" if theme == "dark" else ""))
+        page.js("document.documentElement.setAttribute('data-theme', 'light'); return 1")
 
         # In Arabic nothing runs over either.
         page.js("document.documentElement.setAttribute('dir', 'rtl'); return 1")
@@ -205,6 +219,11 @@ def test_a_step_moves_and_the_next_one_asks(journey, tmp_path, monkeypatch):
         assert page.js(PANEL)["wide"] <= 1
         page.js("document.documentElement.removeAttribute('dir'); return 1")
         page.size(1280, 900)
+
+        # The run's status in one line (a call's card has it) names the same one.
+        line = page.js("""const v = await api('/api/entry-runs/host-one'), line = document.createElement('div');
+            erStatus(line, v, {steps: {}, all: []}, document.createElement('span'), () => {}); return line.innerText || line.textContent;""")
+        assert "Docling on kimi-k3" in line, line
 
         # Another way: the note goes to the step with the task, and it is done.
         page.js("""const c = [...document.querySelectorAll('#np-survey button')].find(b => b.innerText.includes('Do it another way'));
@@ -218,6 +237,8 @@ def test_a_step_moves_and_the_next_one_asks(journey, tmp_path, monkeypatch):
             await until(() => document.querySelector('[data-part=run-step][data-node=docs]').dataset.state === 'completed', 40000); return 1""", timeout=80)
         assert len(set(seen[:3])) == 1 and "Use the text files beside them." in seen[3] and seen[3].startswith(seen[0]), seen
         assert not ask_person.pending(folder)
+        # Done the person's way, it is on its own model again; the moved one stays on the one that did it.
+        assert page.js(MODELS) == {"scan": "Strix · gpt-6.1-sol", "docs": "Docling · claude-haiku-5-5"}
         _looks(page, "chat-line", "(document.querySelector('[data-part=run-note]') || document.body).scrollIntoView({block: 'center'})")
         page.size(390, 844)
         page.js("const x = document.querySelector('[data-part=ws-close]') || [...document.querySelectorAll('[data-part=ws-side] button')].find(b => /close/i.test(b.getAttribute('aria-label') || ''));"

@@ -35,7 +35,7 @@ import threading
 import time
 from pathlib import Path
 
-from harness.host import step_time
+from harness.host import refusals, step_time
 from harness.ui.words import tr
 
 # The workflow nodes that are steps with details of their own.
@@ -266,7 +266,7 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
         got = hg.read_json(folder / hg.HOST_DIR / "run.json")
         settings = got if isinstance(got, dict) else {}
     mods = [m for m in settings.get("modifiers") or [] if isinstance(m, dict)]
-    runs = step_time.runs_by_node(audit)
+    runs, on = step_time.runs_by_node(audit), refusals.models_now(audit)
     try:
         spent = spend(folder, runs)
     except Exception:  # noqa: BLE001 - spend that cannot be read is not shown
@@ -291,9 +291,10 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
         calls = not (m is not None and m.models is not None
                      and not calls_model(m, str(n.get("entry_point") or "")
                                          or (m.entry_points[0].id if m.entry_points else "")))
-        # Its model: what its entry was started on, else what the run will start it on.
-        ref = (last or {}).get("model") or _mod(mods, "model", nid).get("model") \
-            or str(n.get("model") or "") or str(settings.get("model") or "")
+        # Its model: what its entry was started on, or moved to since, else what the run will start it on.
+        planned = _mod(mods, "model", nid).get("model") or str(n.get("model") or "") \
+            or str(settings.get("model") or "")
+        ref = on.get(nid) or planned
         ref = ref if calls else ""
         route = providers.split(ref)[0] if ref else ""
         # Its machine: where its entry was started, else where the run will start it.
@@ -353,7 +354,7 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
             "model": {"ref": ref, "name": model_name(ref)} if ref else {},
             "connection": {"id": route, "name": connection_name(route)} if route else {},
             "spread": bool(p.get("spread")),
-            "model_why": str(p.get("model_why") or "") if p.get("spread") else "",
+            "model_why": str(p.get("model_why") or "") if p.get("spread") and ref == planned else "",
             "billing": bill,
             "requests": sp["requests"] if sp else None, "usd": sp["usd"] if sp else None,
             "limit": plan_limit(route) if working and bill == "plan" else None,

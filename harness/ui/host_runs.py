@@ -1689,6 +1689,10 @@ def view(state, run_id: str) -> tuple[int, dict]:
     out.update(steps=_steps_of(wf), plan=_plan_of(started), flow=flow_of(wf),
                progress=progress_of(folder, wf),
                stages=stages_of(folder, wf, st, out["outcome"]))
+    # (The steps you count name the model each is on now, as its row in the list of steps does.)
+    now = {s["id"]: s["model_now"] for s in out["stages"]}
+    for s in out["flow"]:
+        s["model_now"] = now.get(s["id"], "")
     out["time_left"] = _time_left(state, run_id, wf, out) if st == "running" else None
     settings = _read(folder / "host" / "run.json")
     machine = str((settings or {}).get("machine") or "") if isinstance(settings, dict) else ""
@@ -1934,12 +1938,14 @@ def _step_calls(n: dict) -> bool:
 
 # Returns: Every step of run ``folder`` (its workflow's data ``wf``, the run now in ``state``) as
 #   its Workflow lists them, Haskap's checks included, in order: [{"id", "type", "label",
-#   "entry", "model" (its own, "" for the run's), "calls_model", "route" and "lead" (flow_of's), "state" (planned | running |
+#   "entry", "model" (its own, "" for the run's), "model_now" (the one it was last given to, which a
+#   move changes: harness.host.refusals.models_now; "" before it starts), "calls_model", "route" and "lead" (flow_of's), "state" (planned | running |
 #   waiting | paused | stopped | interrupted | completed | warning | failed | skipped |
 #   not_reached: page/status.js), "began", "ended" (ISO times, "" when not known), "detail" (why
 #   it failed, "" else)}]. Only the round under way counts: the records after the last time the
 #   person asked for changes.
 def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
+    from harness.host import refusals
     from harness.record.jsonl import read_jsonl
 
     try:
@@ -1948,7 +1954,9 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
         raw = []
     routes, leads = _route_names(wf), _leads(wf)
     began, ended, states, why, moved = {}, {}, {}, {}, {}
-    for r in _this_round(raw, routes):
+    raw = _this_round(raw, routes)
+    on = refusals.models_now(raw)
+    for r in raw:
         event, at = r.get("event"), str(r.get("ts") or "")
         nid = str(r.get("state") or r.get("node") or "")
         if event == "adapter_started":
@@ -1986,7 +1994,7 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
         out.append({"id": nid, "type": str(n.get("type")), "label": str(n.get("label") or ""),
                     "title": str(n.get("title") or ""),
                     "entry": _does(n),
-                    "model": str(n.get("model") or ""), "calls_model": _step_calls(n),
+                    "model": str(n.get("model") or ""), "model_now": on.get(nid, ""), "calls_model": _step_calls(n),
                     "route": routes.get(nid, ""), "lead": leads.get(nid, ""), "state": now, "began": began.get(nid, ""),
                     "ended": ended.get(nid, "") if now != "running" else "",
                     "detail": why.get(nid, "") if now in ("failed", "warning") else "",
