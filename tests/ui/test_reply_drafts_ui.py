@@ -72,7 +72,7 @@ def test_a_reply_is_shown_as_it_is_written_then_replaced_by_the_message(chat, tm
         prep = page.js("const s = await until(() => document.querySelector('[data-part=np-turn] [data-part=np-step][data-preparing]'), 20000);"
                        " return {text: s.innerText.replace(/\\s+/g, ' ').trim(), state: s.dataset.state,"
                        " head: s.closest('[data-part=np-timeline]').querySelector('[data-part=np-tl-head]').innerText.replace(/\\s+/g, ' ').trim()}")
-        assert prep["state"] == "running" and prep["text"].startswith("Proposing the plan"), prep
+        assert prep["state"] == "running" and prep["text"].startswith("Writing the plan"), prep
         assert "action" not in prep["head"], prep
         page.js("document.querySelector('[data-part=np-step][data-preparing]').scrollIntoView({block: 'center'}); return 1")
         _shot(page, "preparing-1280-light.png")

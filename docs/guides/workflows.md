@@ -63,7 +63,9 @@ for example "No web research" or "Keep it under $5". Haskap proposes a new
 version. A plan changed meanwhile is never started unseen.
 
 **Versions of the plan.** Each version's card stays in the conversation where it
-was proposed. When a new one comes, the card before it collapses to one line
+was proposed. A version is shown once the turn that proposed it is over, also one
+that was stopped or failed; until then Haskap's line says it is writing the plan.
+When a new one comes, the card before it collapses to one line
 (its title, how many steps it has, and its version) and the new one opens below.
 The card's header opens or collapses any of them. Only the newest has **Start
 run**; an earlier one is the same card, to read, with its own graph. A version a

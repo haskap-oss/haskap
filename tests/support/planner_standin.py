@@ -12,7 +12,7 @@
 # (``queue``: ("call", tool, arguments) calls a tool, ("write", s) hands the turn's ``on_text``
 # its reply so far s, ("tool", name) tells its ``on_text`` the tool call its model is writing
 # (as Claude Code's partial messages do), ("wait", name) waits until the test sets ``gate(name)`` (or the turn is
-# stopped), ("text", s) ends the turn with s), or answers
+# stopped), ("fail", why) ends it as failed, ("text", s) ends the turn with s), or answers
 # ``reply``. Every turn's text is kept in ``texts``; every session's opening keywords in
 # ``opened``.
 
@@ -93,6 +93,8 @@ class _Session:
                 while not gate.wait(0.05) and time.monotonic() < until:
                     if kw["cancelled"]():
                         return {"status": "interrupted", "failure": None, "requests": 1}
+            elif step[0] == "fail":
+                return {"status": "failed", "requests": 1, "failure": {"detail": step[1]}}
             else:
                 return {"status": "completed", "text": step[1], "requests": 1,
                         "usage": {"inputTokens": 10, "outputTokens": 2}}

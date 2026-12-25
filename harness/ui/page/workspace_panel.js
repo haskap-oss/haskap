@@ -129,7 +129,7 @@ const WS_LONG = 12;
 const WS_TABS_CHAT = [['activity', T('Activity')], ['changes', T('Changes')], ['terminal', T('Terminal')], ['deliverables', T('Haskap’s notes')]];
 
 // Whether the conversation has a proposed plan; and the tabs with one and no run.
-const wsHasPlan = () => !!(((wsNow.v || {}).task || {}).version && ((wsNow.v || {}).plan || []).length);
+const wsHasPlan = () => !!(((wsNow.v || {}).plan || []).length && hostPlanRows(wsNow.v).length);
 const WS_TABS_PLAN = [['workflow', T('Plan')], ...WS_TABS_CHAT];
 
 const wsBytes = n => (typeof libraryBytes === 'function' ? libraryBytes(n) : (n || 0) + ' B');
@@ -386,10 +386,9 @@ function wsTabs(){
 // the one that is the plan now with its steps, each with when it was proposed, what it changed and Open in
 // chat. With a run (its own versions, changed while it ran, are Workflow's), only when there are several.
 function wsPlan(box, v, run){
-  const now = (v.task || {}).version || 0, rows = [...(v.plan_versions || []).filter(x => x.version !== now),
-    {version: now, at: v.plan_at, title: (v.task || {}).title || '', steps: (v.plan || []).length, changes: v.plan_changes}].reverse();
+  const now = (v.task || {}).version || 0, rows = hostPlanRows(v).reverse();
   let me = box.querySelector(':scope > [data-part=ws-plan]');
-  if (!now || !(v.plan || []).length || (run && rows.length < 2)) { if (me) me.remove(); return; }
+  if (!rows.length || !(v.plan || []).length || (run && rows.length < 2)) { if (me) me.remove(); return; }
   const key = JSON.stringify([v.id, run, rows, (v.plan || []).map(s => [s.title, s.route, s.entry])]);
   if (me && me.dataset.key === key) { if (run && box.lastChild !== me) box.append(me); return; }
   const next = el('section', 'ws-plan'); next.dataset.part = 'ws-plan'; next.dataset.key = key;

@@ -217,7 +217,7 @@ function hostPlanLine(node){
 function hostPlanChose(node){
   const p = node.plan;
   if (!hostPlanFolds.has(p.cid)) hostPlanFolds.set(p.cid, new Map());
-  hostPlanFolds.get(p.cid).set(p.version, {open: p.open, newest: !p.earlier});
+  hostPlanFolds.get(p.cid).set(p.version, {open: p.open, newest: !p.earlier || !!p.stood});
 }
 
 // Whether version version of conversation cid's plan is open: as the person left it, else the newest
@@ -278,6 +278,8 @@ function hostPlanGrow(node, change, {quiet = false, end = null} = {}){
 // pressed while it collapses), under its own ids, and collapsed in place.
 function hostPlanReplaced(node, quiet){
   const p = node.plan;
+  // (One that stood in while the newer was written, on a page opened meanwhile, is read only already.)
+  if (p.stood) { p.stood = false; if (p.open) hostPlanFold(node, false, {quiet}); return; }
   p.earlier = true; p.over = true; p.seq++;
   node.id = 'plan-card-v' + p.version;
   const h = node.querySelector('.plan-hd h2'); if (h) { h.id = 'plan-heading-v' + p.version; node.setAttribute('aria-labelledby', h.id); }
@@ -286,35 +288,58 @@ function hostPlanReplaced(node, quiet){
   if (p.open) hostPlanFold(node, false, {quiet}); else hostPlanShut(node);
 }
 
+// The first version of conversation v's plan that is not shown yet, or 0: one is shown when the turn of
+// Haskap's that proposed it is over (finished, stopped or failed) and its reply is in the chat, never
+// while Haskap still works on it. Several proposed in one turn come together.
+function hostPlanWaits(v){
+  const t = ((v.activity || {}).turns || []).filter(x => x.who === 'haskap').pop();
+  const works = t && (t.state === 'working' || (v.speaking && !(v.messages || []).some(m => m.turn === t.id)));
+  if (!works) return 0;
+  const all = [...(v.plan_versions || []), {version: (v.task || {}).version || 0, at: v.plan_at}];
+  const came = all.filter(x => x.version && Number(x.at || 0) >= Number(t.t0 || 0)).map(x => x.version);
+  return came.length ? Math.min(...came) : 0;
+}
+
+// The versions of conversation v's plan that are shown (hostPlanWaits), oldest first: [{version, at,
+// title, steps, changes}].
+function hostPlanRows(v){
+  const now = (v.task || {}).version || 0, wait = hostPlanWaits(v);
+  return [...(v.plan_versions || []).filter(x => x.version !== now).sort((a, b) => a.version - b.version),
+    {version: now, at: v.plan_at, title: (v.task || {}).title || '', steps: (v.plan || []).length, changes: v.plan_changes}]
+    .filter(x => x.version && (!wait || x.version < wait));
+}
+
 // The cards of conversation v's plan, oldest version first, for the chat: [{node, version, at (when
 // it was proposed, or null when that is not known), newest, fresh: it came now, replaced: a newer one
-// came now (hostPlanReplaced, once the conversation is drawn)}]. Each version's node is the same one
+// came now (hostPlanReplaced, once the conversation is drawn)}]. While Haskap works on a newer version
+// (hostPlanWaits), the one before it stands as it was, open, only not to be started. Each version's node is the same one
 // at every redraw (an open one brought up to date in place, so neither what the
 // person folded nor how far they read is undone). live: the conversation was on the page already,
 // so a version it did not have came just now: it eases in and the one before collapses in place.
 function hostPlanChat(v, {say, live = false}){
-  const cid = v.id, now = (v.task || {}).version || 0;
+  const cid = v.id, rows = hostPlanRows(v), last = (rows[rows.length - 1] || {}).version || 0, stands = last !== ((v.task || {}).version || 0);
   if (!hostPlanNodes.has(cid)) hostPlanNodes.set(cid, new Map());
   const nodes = hostPlanNodes.get(cid);
-  const rows = [...(v.plan_versions || []).filter(x => x.version !== now).sort((a, b) => a.version - b.version),
-    {version: now, at: v.plan_at, title: (v.task || {}).title || '', steps: (v.plan || []).length}];
   for (const [n, node] of [...nodes]) if (!rows.some(r => r.version === n)) { hostPlanGone(node); node.remove(); nodes.delete(n); }
   return rows.map(r => {
-    const newest = r.version === now;
-    const mine = newest ? v : {...v, task: {version: r.version, title: r.title}, plan: [], alternatives: [], from_workflow: null};
+    const newest = r.version === last, stand = newest && stands;
+    const mine = newest && !stand ? v : {...v, task: {version: r.version, title: r.title}, plan: [], alternatives: [], from_workflow: null};
     let node = nodes.get(r.version), fresh = false;
     if (!node) {
       fresh = live && newest;
-      node = hostPlanCard(mine, {say, fold: {open: hostPlanOpen(cid, r.version, newest), earlier: !newest}});
-      node.plan.fresh = fresh;
+      node = hostPlanCard(mine, {say, fold: {open: hostPlanOpen(cid, r.version, newest), earlier: !newest || stand}});
+      node.plan.fresh = fresh; node.plan.stood = stand;
       nodes.set(r.version, node);
+    } else if (stand && !node.plan.earlier) {
+      const go = node.querySelector('#plan-start');
+      if (go) { go.disabled = true; go.title = T('Haskap is writing a new version of this plan'); }
     } else {
       const p = node.plan;
       p.v = mine; p.say = say;
       if (newest || p.earlier) hostPlanAgain(node);
     }
     Object.assign(node.plan, {title: r.title, steps: r.steps}); hostPlanLine(node);
-    return {node, version: r.version, at: typeof r.at === 'number' ? r.at : null, newest, fresh, replaced: !newest && !node.plan.earlier};
+    return {node, version: r.version, at: typeof r.at === 'number' ? r.at : null, newest, fresh, replaced: !newest && (!node.plan.earlier || !!node.plan.stood)};
   });
 }
 

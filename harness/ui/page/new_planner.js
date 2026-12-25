@@ -732,7 +732,7 @@ const NP_TL_WORDS = {
   memory: [T('Searching the conversation for {what}'), T('Searched the conversation for {what}'), T('Could not search the conversation for {what}'), T('Searching the conversation for'), T('Searched the conversation for'), T('Could not search the conversation for'), T('search the conversation for {what}'), T('search the conversation for')],
   web_search: [T('Searching the web for {what}'), T('Searched the web for {what}'), T('Could not search the web for {what}'), T('Searching the web for'), T('Searched the web for'), T('Could not search the web for'), T('search the web for {what}'), T('search the web for')], read_page: [T('Reading {what}'), T('Read {what}'), T('Could not read {what}'), T('Reading'), T('Read'), T('Could not read'), T('read {what}'), T('read')],
   deep_research: [T('Starting research on {what}'), T('Started research on {what}'), T('Could not start research on {what}'), T('Starting research on'), T('Started research on'), T('Could not start research on'), T('start research on {what}'), T('start research on')],
-  ask_questions: [T('Asking you {what}'), T('Asked you {what}'), T('Could not ask you {what}'), T('Asking you'), T('Asked you'), T('Could not ask you'), T('ask you {what}'), T('ask you')], propose_task: [T('Proposing the plan {what}'), T('Proposed the plan {what}'), T('Could not propose the plan {what}'), T('Proposing the plan'), T('Proposed the plan'), T('Could not propose the plan'), T('propose the plan {what}'), T('propose the plan')],
+  ask_questions: [T('Asking you {what}'), T('Asked you {what}'), T('Could not ask you {what}'), T('Asking you'), T('Asked you'), T('Could not ask you'), T('ask you {what}'), T('ask you')], propose_task: [T('Writing the plan {what}'), T('Proposed the plan {what}'), T('Could not propose the plan {what}'), T('Writing the plan'), T('Proposed the plan'), T('Could not propose the plan'), T('propose the plan {what}'), T('propose the plan')],
   propose_workflow: [T('Proposing a workflow {what}'), T('Proposed a workflow {what}'), T('Could not propose a workflow {what}'), T('Proposing a workflow'), T('Proposed a workflow'), T('Could not propose a workflow'), T('propose a workflow {what}'), T('propose a workflow')], invite_guest: [T('Inviting {what}'), T('Invited {what}'), T('Could not invite {what}'), T('Inviting'), T('Invited'), T('Could not invite'), T('invite {what}'), T('invite')],
   propose_agent: [T('Proposing the agent {what}'), T('Proposed the agent {what}'), T('Could not propose the agent {what}'), T('Proposing the agent'), T('Proposed the agent'), T('Could not propose the agent'), T('propose the agent {what}'), T('propose the agent')],
   remember: [T('Remembering what you asked {what}'), T('Remembered what you asked {what}'), T('Could not remember what you asked {what}'), T('Remembering what you asked'), T('Remembered what you asked'), T('Could not remember what you asked'), T('remember what you asked {what}'), T('remember what you asked')],
@@ -1064,10 +1064,19 @@ const NP_TL_SELF = new Set(['give_verdict']);
 // runtime cannot tell, or when the turn is not running.
 const npTlPreparing = t => t.state === 'working' && t.preparing && t.preparing.tool
   ? {id: 'prep-' + t.id, tool: t.preparing.tool, kind: t.preparing.kind || 'tool', state: 'running', t0: t.preparing.t0 || t.t0, target: '', preparing: true} : null;
+// Turn t's steps as they are shown: its failed tries put right left out (npTlCorrected), the one its
+// model writes now last, and the plan it proposed still being written until the turn is over: it is
+// shown then (page/plan.js hostPlanWaits).
+function npTlActs(t){
+  const prep = npTlPreparing(t), acts = npTlCorrected(t.actions).concat(prep ? [prep] : []);
+  if (t.state !== 'working' || acts.some(a => a.state === 'running' || a.state === 'waiting')) return acts;
+  const k = acts.map(a => a.kind === 'propose_task' && a.state === 'done').lastIndexOf(true);
+  return k < 0 ? acts : acts.map((a, i) => i === k ? {...a, state: 'running'} : a);
+}
 function npTimeline(cid, t, o){
   const compact = !!(o && o.compact);
   const prep = npTlPreparing(t);
-  const acts = npTlCorrected(t.actions).concat(prep ? [prep] : []);
+  const acts = npTlActs(t);
   const live = t.state === 'working';
   if (!live && acts.every(a => NP_TL_SELF.has(a.kind) && a.state === 'done')) return null;
   const box = el('div', 'np-tl'); box.dataset.part = 'np-timeline'; box.dataset.turn = t.id; box.dataset.state = live ? 'working' : 'done';
@@ -1697,7 +1706,7 @@ async function renderAgentConversation(cid){
     clearTimeout(followTimer); followAt = at;
     followTimer = setTimeout(() => { followTimer = 0; refresh(); }, ms);
   };
-  // The newest version of the plan drawn (null before the first draw), and those a run was started from.
+  // The newest version of the plan drawn (null before the first draw, 0 for none), and those a run was started from.
   let planDrawn = null, planStarted = new Set();
   // Reads the conversation and draws it when it changed; reads again while a turn runs.
   const refresh = async () => {
@@ -1855,14 +1864,11 @@ async function renderAgentConversation(cid){
     // was. One that came just now eases in, the one before it collapsing in place. Once a run was
     // started from a version, its card stays where it was started, above the run's divider; the
     // conversation (and the run) go on below it.
+    // A version comes when the turn that proposed it is over, not while Haskap still works on it
+    // (page/plan.js hostPlanWaits); until then its line says it is writing the plan.
     let planRows = [], planLast = null;
-    // In order: a first plan is drawn once the running turn shows it proposing it, never before.
-    // (Only a plan that came during the running turn: v.plan_at, after it began.)
-    const mine = running.find(t => t.who === 'haskap');
-    const holdPlan = !!(mine && v.task && !(v.plan_versions || []).length && Number(v.plan_at || 0) >= Number(mine.t0 || 0)
-      && !(mine.actions || []).some(a => a.kind === 'propose_task'));
-    if (v.task && plans && !holdPlan) {
-      const version = v.task.version || 0;
+    const version = v.task && plans ? (hostPlanRows(v).pop() || {}).version || 0 : 0;
+    if (version) {
       planRows = hostPlanChat(v, {live: planDrawn !== null && version > planDrawn,
         say: async text => { const r = await post('/api/agents/c/' + cid + '/say', {text}).catch(e => reachError(e));
           if (!r.accepted) body.append(el('p', 'np-problem', r.error || T('Not sent.'))); setTimeout(refresh, 200); }});
@@ -1894,9 +1900,9 @@ async function renderAgentConversation(cid){
     if (typeof crDraw === 'function') crDraw(cid, v, page, msgs);
     // The one card about a custom entry, when there is something to say (page/custom_entries.js).
     if (typeof ceChat === 'function') ceChat(cid, v, msgs, refresh);
-    if (plans && !holdPlan) {
+    if (plans) {
       const first = planDrawn === null;
-      planDrawn = (v.task || {}).version || 0;
+      planDrawn = version;
       for (const r of planRows) { if (r.replaced) hostPlanReplaced(r.node); if (r.fresh) hostPlanIn(r.node); }
       const moved = first ? null : planRows.find(r => r.started && !r.fresh && !planStarted.has(r.version));
       planStarted = new Set(planRows.filter(r => r.started).map(r => r.version));
