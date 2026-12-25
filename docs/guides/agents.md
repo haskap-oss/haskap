@@ -198,6 +198,13 @@ ones are its backups. Haskap never replaces a saved choice: a model whose connec
 disconnected, at a limit or withdrawn stays in the list and is skipped while it cannot be used.
 Saving a profile authorizes no spending ([billing-and-limits.md](../models/billing-and-limits.md)).
 
+When a model declines to answer in a conversation, a quiet line says so. If it says it is not able
+to, the next model on that agent's list answers. If it declines under its safety rules, one model
+of one other family is asked, once, with the same message; if that one does not answer either,
+Haskap asks no other and tells you. The agent stays on the model you chose
+(`harness/haskap_agents/declined.py`). Runs follow the same rules
+([entries.md](entries.md#when-a-model-does-not-do-a-step)).
+
 ### Spread models
 
 The steps of a plan run on the model you picked. To run them on models of other families, turn

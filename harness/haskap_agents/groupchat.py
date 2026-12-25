@@ -728,7 +728,8 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
             if session is not None:
                 with contextlib.suppress(Exception):   # closing never fails the chat
                     session.close()
-        return r
+        # (With its verdict given, whatever it says is no refusal to answer: harness.haskap_agents.declined.)
+        return {**r, "judged": True} if card and isinstance(r, dict) else r
 
     if agent and rec is None:
         # A saved agent deleted (or moved to Trash) since it joined: nothing is sent.
@@ -774,8 +775,9 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
             # message): one that wrote nothing after its verdict still says its card's words, so
             # the person and the other agents (who read the agents' words, _open_floor) have them.
             reply = "\n".join([card["summary"], *(f"- {p}" for p in card.get("points") or [])])
-    out.update(id=secrets.token_hex(6), connection=row["connection"],
-               family=row.get("family", ""),
+    by = (r.get("by") if isinstance(r, dict) else "") or row["connection"]
+    out.update(id=secrets.token_hex(6), connection=by,
+               family=row.get("family", "") if by == row["connection"] else spread.family(by),
                cross_family=bool(row.get("cross_family")),
                task_version=int((conv.doc.get("task") or {}).get("version") or 0),
                asked=text, **({"kind": AGENT_KIND} if agent else {}))
@@ -1517,15 +1519,17 @@ MOST_TRIES = 4
 #   MOST_TRIES in all: a model at its usage limit is skipped without a request. Each move is a
 #   step of its turn ("Moved to another model GPT-6.1-Sol → Opus 5.5 · at capacity"), never a
 #   line in the chat; the row then says the model that answered. ``stop()`` says the
-#   turn is to stop: no further try.
+#   turn is to stop: no further try. One that declines to answer goes on by the rules of
+#   harness.haskap_agents.declined, said as a quiet line; the row keeps its model.
 # Returns: The last try's result (session.turn's), with the failure of a usage limit (kind,
-#   reset_at, sent False) when every model was at one.
+#   reset_at, sent False) when every model was at one, and "by", the model that ended it.
 def on_backups(conv, row: dict, gid: str, name: str, attempt, stop=lambda: False) -> dict:
-    from harness.haskap_agents import activity
+    from harness.haskap_agents import activity, declined
 
     tried: list[str] = []
     conn = str(row["connection"])
     r: dict = {}
+    turned = declined.Turn(conv, gid)
     while conn and len(tried) < MOST_TRIES:
         tried.append(conn)
         held = hosting.limit_now(conn)
@@ -1536,21 +1540,28 @@ def on_backups(conv, row: dict, gid: str, name: str, attempt, stop=lambda: False
                 "reset_at": st.get("reset_at"), "detail": "the plan's usage limit stands"}}
         else:
             r = attempt(conn)
-        if not (isinstance(r, dict) and r.get("status") == "failed") or stop():
+        nxt = None if stop() else turned.next(r, tried)
+        if stop() or nxt == "" or nxt is None and not (isinstance(r, dict) and r.get("status") == "failed"):
             break
         with conv.mu:
-            nxt = spread.backup(conv.doc, gid, tried)
+            nxt = nxt or spread.backup(conv.doc, gid, tried)
         if not nxt:
             break
         fail = r.get("failure") or {}
-        why = (fail.get("detail") or fail.get("message") or "") if isinstance(fail, dict) \
-            else str(fail)
+        why = (fail.get("detail") or fail.get("message") or "it declined to answer") \
+            if isinstance(fail, dict) else str(fail)
         with contextlib.suppress(Exception):
             rec = activity.Recorder(conv.id, conv.root, gid, name)
             a = rec.start("model_switch", {"from": spread.name_of(conn), "to": spread.name_of(nxt),
                                            "why": " ".join(str(why).split())[:120]})
             rec.finish(a, str(why), False)
         conn = nxt
+    if not stop():
+        turned.tell(conn, guest=gid, name=name)
+    if isinstance(r, dict):
+        r["by"] = conn
+    # (Declined: only this answer is another model's.)
+    conn = turned.home[0] if turned.home else conn
     if conn and conn != row["connection"] and isinstance(r, dict) and r.get("status") != "failed":
         # It answered on a backup: its row (its next turn) is on that model now.
         with conv.mu:

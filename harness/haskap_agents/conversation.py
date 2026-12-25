@@ -59,7 +59,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness.haskap_agents import activity, drafts, hosting, tools
+from harness.haskap_agents import activity, declined, drafts, hosting, tools
+from harness.ui.words import saying_text
 
 SKILLS = Path(__file__).resolve().parent / "skills"
 # The most clarifying questions one conversation may ask (spec-kit's rule).
@@ -396,6 +397,12 @@ class Conversation:
             out = copy.deepcopy(self.doc)
             # Read under the lock a finished turn holds while it swaps its draft for its message.
             out["drafts"] = drafts.of(self.id)
+        # (What Haskap keeps as a saying is said in the person's language.)
+        for m in out.get("messages") or []:
+            if isinstance(m, dict) and isinstance(m.get("say"), dict):
+                m["text"] = saying_text(m["say"])
+        if isinstance((out.get("stop") or {}).get("say"), dict):
+            out["stop"]["error"] = saying_text(out["stop"]["say"])
         out["speaking"] = speaking
         out["live"] = self.session is not None
         # What Haskap and its guests did, call by call, by turn (the running one too).
@@ -492,7 +499,7 @@ class Conversation:
         lines = []
         for m in self.doc["messages"][-HANDOFF_MESSAGES:]:
             who = m["who"]
-            if who == "guest" or m.get("stop"):
+            if who == "guest" or m.get("stop") or m.get("declined"):
                 continue                 # only a guest's card reaches the agent; a stop is Haskap's
             if who == "card":
                 lines.append(f"[Guest verdict] {m['text']}")
@@ -726,6 +733,8 @@ class Conversation:
         elif kind == "stopped":
             error = f"You stopped {who}’s turn before it answered."
             recovery = "Your message is kept. Retry this saved message when you are ready."
+        elif kind == "declined":
+            error, recovery = saying_text(fields["say"], english=True), "Your message is kept."
         elif kind == "plan_auth":
             error = f"{who} could not answer: {the}{name} needs to be signed in again."
             recovery = f"Reconnect {the}{name} in Model providers, then retry this saved message."
@@ -761,14 +770,15 @@ class Conversation:
     #   then the other connected plans; at most MOST_TRIES in all) after its model failed with
     #   ``why``: said as a step of its turn ("Moved to another model: Opus 5.5 → GPT-6.2 · at
     #   capacity"), never a message; the conversation stays on the model that answers.
+    # Inputs: to, the model it goes to, when that is decided (harness.haskap_agents.declined).
     # Returns: Whether it moved (``tried`` gains the new model).
-    def _fall_back(self, tried: list[str], why: str) -> bool:
+    def _fall_back(self, tried: list[str], why: str, to: str = "") -> bool:
         from harness.haskap_agents import spread
 
         if len(tried) >= MOST_TRIES:
             return False
         with self.mu:
-            nxt = spread.backup(self.doc, "haskap", tried)
+            nxt = to or spread.backup(self.doc, "haskap", tried)
         if not nxt or hosting.refusal(nxt):
             return False
         with contextlib.suppress(Exception):
@@ -835,6 +845,8 @@ class Conversation:
             # The models it tried this turn: one that fails moves it to the next on its list
             # (_fall_back), said only as a step of its turn.
             tried = [str(self.doc["connection"])]
+            # (One that declines to answer: by its own rules, harness.haskap_agents.declined.)
+            turned = declined.Turn(self, "haskap")
             while True:
                 held = self._held(stop_ev.is_set())
                 if held is not None and held["kind"] == "plan_limit" \
@@ -904,11 +916,19 @@ class Conversation:
                 if isinstance(r, dict) and (r.get("context") or {}).get("compactions"):
                     # Its client condensed the thread: what it was given is given again.
                     self.given.forget()
+                to = None if stop_ev.is_set() else turned.next(r, tried, acted=self._acted())
+                if to and self._fall_back(tried, "it declined to answer", to):
+                    continue
                 if isinstance(r, dict) and r.get("status") == "completed":
                     break
                 # (A turn that completed as Stop was pressed keeps its answer.)
                 stop = self._stop_of(r, stop_ev.is_set())
-                if stop["kind"] not in KEEP_STOPS and not self._acted() \
+                if to is not None:
+                    # (Its provider gave no words to keep: what happened is said in their place.)
+                    if declined.of(r) is not None:
+                        stop = self._stop("declined", sent=True, say=turned.words())
+                    turned.back()
+                elif stop["kind"] not in KEEP_STOPS and not self._acted() \
                         and self._fall_back(tried, stop.get("why") or stop["error"]):
                     continue
                 self._stopped(stop, text, images)
@@ -919,11 +939,13 @@ class Conversation:
                 usage["output_tokens"] += int(u.get("output_tokens") or u.get("outputTokens")
                                               or 0)
                 self.doc["stop"] = None
+                turned.tell(tried[-1])
                 # Its message takes its draft's place in one step (drafts): the finished text is
                 # what is kept, never the draft.
                 self.add(self.AGENT, str(r.get("text") or "").strip())
                 draft.close()
             self.after_turn()
+            turned.back()
             self._end_turn("done")
             self.save()
             return self.view()
