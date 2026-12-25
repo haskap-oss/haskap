@@ -14,7 +14,8 @@
 //   more (the removal of the old system: S3, and the run page with S4). Beside Start run, Save as
 //   workflow keeps the card's workflow on the Workflows tab (hostPlanSaveWorkflow); a plan made from a
 //   saved workflow says "From your workflow <name>" under its title (hostPlanFromWorkflow). The
-//   workflow's graph (hostWorkflowGraphInto) is also Haskap's proposed workflow piece's.
+//   workflow's graph (hostWorkflowGraphInto) is also Haskap's proposed workflow piece's and the Workspace
+//   panel's Plan tab's (page/workspace_panel.js).
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/new_planner.js
 //   (renderAgentConversation's draw: hostPlanChat); index.html (render: hostPlanLeave); page/voice_call.js (the call's stage, and the
 //   pictures of the card on its slides: hostPlanCard with a scope of its own).
@@ -898,7 +899,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   if (flows.length > 1) {
     const box = el('div', 'plan-choice'); box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', T('Workflow'));
     for (const w of flows) { const lab = el('label'); const r = el('input'); r.type = 'radio'; r.name = 'plan-wf-' + cid; r.value = w.id;
-      r.disabled = !w.current; r.checked = w.id === ch.workflow && w.current; r.onchange = () => { ch.workflow = w.id; sayTotal(); drawFlow(); };
+      r.disabled = !w.current; r.checked = w.id === ch.workflow && w.current; r.onchange = () => { ch.workflow = w.id; sayTotal(); drawFlow(); if (!scope && wsPanel) wsShow(); };
       lab.append(r, el('b', null, w.name)); box.append(lab); }
     wfSec.append(wfHead, box, shownFlow);
   } else wfSec.append(wfHead, shownFlow);

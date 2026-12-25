@@ -495,7 +495,9 @@ def test_a_redraw_with_the_focus_in_a_card_scrolls_nothing(pw, tmp_path):
     assert held == ["", 0], held
 
 
-# The Workspace panel's Plan, from the first proposal on: the plan's versions newest first, with what
+# The Workspace panel's Plan, from the first proposal on: the graph of its workflow as it is now (beside the
+# card's own in the chat, kept as it stands while the chat goes on, gone with the panel), then the plan's
+# versions newest first, with what
 # each changed and the steps of the plan as it is now; Open in chat opens a version's card and brings it
 # into view (at phone width the panel closes for it). A message sent from further up is brought into view.
 @pytest.mark.parametrize("width", [1280, 390])
@@ -511,13 +513,23 @@ def test_the_panel_lists_the_plans_versions(pw, tmp_path, width):
                     rows: [...s.querySelectorAll('li[data-version]')].map(l => [l.dataset.version, [...l.querySelectorAll('[data-part=ws-plan-changes] li')].map(x => x.textContent),
                                                                                l.querySelectorAll('.ws-plan-steps li').length]),
                     wide: document.documentElement.scrollWidth > innerWidth + 1}"""
+        drawn = """const f = await until(() => { const f = document.querySelector('[data-part=ws-plan-flow]'); return f && f.querySelectorAll('.g-node').length ? f : null; }, 20000), g = f.querySelector('[data-part=plan-workflow-graph]'), r = g.getBoundingClientRect(), b = document.querySelector('.cr-side-body').getBoundingClientRect();
+            return {steps: JSON.parse(g.dataset.steps), first: f.parentNode.firstElementChild === f, fits: r.left >= b.left - 1 && r.right <= b.right + 1 && r.height > 200, kept: g.querySelector('svg').dataset.mine || '',
+                    card: document.querySelectorAll('#plan-card [data-part=plan-workflow-graph] .g-node').length > 0}"""
         one = page.js("await until(() => document.querySelector('[data-part=ws-plan]'), 10000);" + look)
+        graphs = [page.js(drawn)]
+        page.js("document.querySelector('[data-part=ws-plan-flow] svg').dataset.mine = '1'; wsShow(); return 1")
+        graphs.append(page.js(drawn))
         change(page, pw, cid, 2)
         page.js("await until(() => document.querySelector('[data-part=ws-plan] li[data-version=\"2\"]'), 30000);"
                 " await until(async () => !(await api('/api/agents/c/' + view.id)).speaking, 30000);"
                 " await new Promise(r => setTimeout(r, 600)); return 1", timeout=60)
         two = page.js(look)
+        graphs.append(page.js("await until(() => { const g = document.querySelector('[data-part=ws-plan-flow] [data-part=plan-workflow-graph]'); return g && JSON.parse(g.dataset.steps).length === 2; }, 20000);" + drawn))
         shot(page, f"panel-{width}.png")
+        page.click("[data-part=ws-tab][data-tab=activity]")
+        gone = page.js("return [document.querySelectorAll('[data-part=ws-plan-flow]').length, wsFlow.gkey, document.querySelectorAll('#plan-card .g-node').length > 0]")
+        page.click("[data-part=ws-tab][data-tab=workflow]")
         page.click("[data-part=ws-plan] li[data-version='1'] [data-part=ws-plan-open]")
         shown = page.js("""await new Promise(r => setTimeout(r, 500));
             const c = document.getElementById('plan-card-v1'), b = c.getBoundingClientRect(), k = document.getElementById('chat').getBoundingClientRect();
@@ -537,6 +549,8 @@ def test_the_panel_lists_the_plans_versions(pw, tmp_path, width):
         page.close()
     assert one["tabs"] == ["workflow*", "activity", "changes", "deliverables"], one
     assert one["rows"] == [["1", [], 1]] and not one["wide"], one
+    assert [len(g["steps"]) for g in graphs] == [1, 1, 2] and all(g["first"] and g["fits"] and g["card"] for g in graphs), graphs
+    assert [g["kept"] for g in graphs[:2]] == ["", "1"] and gone == [0, "", True], (graphs, gone)
     assert [r[0] for r in two["rows"]] == ["2", "1"] and two["rows"][0][2] == 2, two
     assert two["rows"][0][1] == ["Add “gitleaks”"] and two["rows"][1][1] == ["As it was first proposed"], two
     assert not two["wide"], two

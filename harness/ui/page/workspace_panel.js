@@ -13,8 +13,9 @@
 //   what is still to come (page/deliverables_panel.js), then, folded, Haskap's notes: the files it keeps
 //   for itself, by folder, newest first, each marked New, Changed or Deleted by what Haskap did, with its
 //   kind, size and age, Open in the page's own viewers (page/results.js resultViewer), Download and Delete.
-//   With a plan and no run yet, Plan: the plan's versions, newest first, each with what it changed and
-//   Open in chat, which opens its card there; once a run is there they are at the end of Workflow.
+//   With a plan and no run yet, Plan: the graph of the workflow as it is now, the one its card draws
+//   (page/plan.js hostWorkflowGraphInto), then the plan's versions, newest first, each with what it
+//   changed and Open in chat, which opens its card there; once a run is there they are at the end of Workflow.
 //   With no run that tab is Haskap's notes alone. Activity: what happened, from the first message through
 //   the run, with the commands that were run as one of its filters (page/activity_panel.js). Changes: what
 //   changed in the code (page/changes_panel.js). Haskap's work in its workspace is also a quiet one-line note among the
@@ -105,6 +106,7 @@ body.ws-sizing,body.ws-sizing *{cursor:ew-resize;user-select:none}
 .ws-plan{display:grid;gap:12px;min-width:0}.ws-plan h3{margin:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}
 .ws-plan > ol{list-style:none;margin:0;padding:0;display:grid;gap:14px}.ws-plan > ol > li{display:grid;gap:4px;min-width:0;padding-inline-start:12px;border-inline-start:2px solid var(--line);overflow-wrap:anywhere}
 .ws-plan > ol > li[data-now]{border-color:var(--accent)}.ws-plan-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}.ws-plan-top button{margin-inline-start:auto}
+.ws-plan-flow{min-width:0;margin-bottom:14px}.ws-plan-flow .plan-graph{height:min(460px,56vh);min-height:280px;min-width:0;display:flex;flex-direction:column}
 .ws-plan-what{margin:0;padding:0;list-style:none;font-size:13px;color:var(--dim)}.ws-plan-steps{margin:4px 0 0;padding-inline-start:20px;font-size:13px;display:grid;gap:4px}.ws-plan-steps span{color:var(--dim)}
 .cr-progress ~ .ws-plan{border-top:1px solid var(--line-soft);padding-top:14px}
 `;
@@ -361,7 +363,7 @@ function wsAddress(tab){
 // Closes the panel and gives focus back to its button (quiet: as when the page it was on goes).
 function wsClose(quiet){
   if (!wsPanel) return;
-  wsPanel.side.remove(); wsPanel = null;
+  wsPlanFlowOff(); wsPanel.side.remove(); wsPanel = null;
   const main = document.querySelector('.main'); if (main) main.classList.remove('cr-open');
   wsEarlier(null);
   if (!quiet) wsAddress('');
@@ -382,6 +384,38 @@ function wsTabs(){
     }
   }
   for (const t of p.tabs.children) t.setAttribute('aria-selected', String(t.dataset.tab === p.tab));
+}
+
+// The graph the Plan tab shows: gkey (its key: page/graph.js; '' while there is none) and seq (a newer reading
+// of the plan makes an earlier one's answer void).
+const wsFlow = {gkey: '', seq: 0};
+// Takes the Plan tab's graph off the page (the tab or the panel closes, or a run's workflow takes its place).
+function wsPlanFlowOff(){
+  wsFlow.seq++;
+  if (wsFlow.gkey && window.HaskapGraph) window.HaskapGraph.unmount(wsFlow.gkey);
+  wsFlow.gkey = '';
+  const me = document.querySelector('[data-part=ws-plan-flow]'); if (me) me.remove();
+}
+// Draws the workflow of the newest version of conversation view v's plan that is shown (page/plan.js
+// hostPlanRows) at the top of box, as its card in the chat draws it, the workflow chosen there included. It is
+// read again only when that version or a step of it changed, and the graph then stays as the person left it.
+async function wsPlanFlow(box, v){
+  const rows = hostPlanRows(v), last = rows.length && (v.plan || []).length ? rows[rows.length - 1].version : 0;
+  if (!last) { wsPlanFlowOff(); return; }
+  const chosen = (hostPlanChoices.get(v.id) || {}).workflow || '', key = JSON.stringify([v.id, last, v.plan, chosen]);
+  let me = box.querySelector(':scope > [data-part=ws-plan-flow]');
+  if (me && me.dataset.key === key) return;
+  if (!me) { me = el('section', 'ws-plan-flow'); me.dataset.part = 'ws-plan-flow'; me.append(uiWorkingLine('p', T('Reading the plan…'), 'dim')); box.prepend(me); }
+  me.dataset.key = key;
+  const seq = ++wsFlow.seq;
+  const f = await api('/api/agents/c/' + encodeURIComponent(v.id) + '/plan' + (last === (v.task || {}).version ? '' : '?version=' + last)).catch(() => null);
+  if (seq !== wsFlow.seq || !me.isConnected) return;
+  const flows = (f && f.workflows) || [], w = flows.find(x => x.id === chosen && x.current) || flows.find(x => x.current) || flows[0];
+  const gkey = w ? 'ws-plan-graph-' + v.id + '-v' + last + '-' + w.id : '', keep = !!gkey && gkey === wsFlow.gkey;
+  if (wsFlow.gkey && !keep && window.HaskapGraph) window.HaskapGraph.unmount(wsFlow.gkey);
+  wsFlow.gkey = ''; me.textContent = '';
+  if (!w || !w.workflow) { me.append(el('p', 'dim', (f && f.error) || T('The plan could not be read.'))); return; }
+  wsFlow.gkey = hostWorkflowGraphInto(me, w, {key: gkey, keep, steps: (f.steps || []).map(s => s.entry), file: v.id});
 }
 
 // Draws the versions of conversation view v's plan in box, newest first (again only when they changed):
@@ -452,6 +486,7 @@ function wsShow(){
     if (!mine && wsHasRun()) { const r = uiWorkingLine('p', T('Reading the run…'), 'dim'); r.dataset.part = 'ws-reading'; box.prepend(r); }
   }
   if (p.tab === 'workflow') wsPlan(box, on.v, !!run);
+  if (p.tab === 'workflow' && !wsHasRun()) wsPlanFlow(box, on.v); else wsPlanFlowOff();
   // (A change or command asked for is brought into view once.)
   const picked = p.pick && !p.sought && box.querySelector('[data-picked=true]');
   if (picked) { p.sought = true; requestAnimationFrame(() => picked.scrollIntoView({block: 'start'})); }
