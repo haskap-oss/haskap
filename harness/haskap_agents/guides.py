@@ -33,7 +33,8 @@ WITH = {"compare_entries": "choosing", "list_machines": "machines", "check_fit":
                          "workspace_give"), "workspace")}
 # The guide that comes with a tool's first refusal.
 REFUSED = {"propose_agent": "agents", "propose_reusable_workflow": "reusable_workflows",
-           "propose_workflow": "own_workflow", "propose_entry": "custom_entries"}
+           "propose_workflow": "own_workflow", "propose_entry": "custom_entries",
+           "schedule_workflow": "saved_workflows"}
 # The guide a conversation is started for (its record's "intent").
 INTENDED = {"agent": "agents", "edit_agent": "agents", "workflow": "reusable_workflows"}
 

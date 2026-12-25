@@ -422,7 +422,8 @@ class UIState:
     TICK_SECONDS = 5.0
 
     # Ticks catalog entries' long-lived services and the notifications now, then every
-    # TICK_SECONDS until stop_control, and the entries' scheduled jobs when due.
+    # TICK_SECONDS until stop_control, the saved workflows whose time has come, and the entries'
+    # scheduled jobs when due.
     # Side effects: Starts a daemon thread (once).
     def start_control(self) -> None:
         if self._control_thread is not None:
@@ -432,6 +433,7 @@ class UIState:
         # tick tries again.
         def loop() -> None:
             from harness.entries import schedules, services
+            from harness.ui import workflow_schedules
 
             fired = time.monotonic()
 
@@ -454,6 +456,8 @@ class UIState:
             watch()
             while not self._control_stop.wait(self.TICK_SECONDS):
                 run_services()
+                # The saved workflows that run at set times (harness.ui.workflow_schedules).
+                workflow_schedules.tick(self)
                 watch()
                 if time.monotonic() - fired >= schedules.TICK_SECONDS:
                     # The scheduled jobs catalog entries keep, started as runs when due.

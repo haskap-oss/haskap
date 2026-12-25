@@ -1313,13 +1313,14 @@ function awCard(x, kind, opts){
         run: () => awDeleteAgent(x)}]}); };
     c.append(more);
   }
-  // A workflow's ⋯ on the Workflows tab, as an agent's: Run before merging… (page/before_merge.js),
-  // Rename workflow and Delete workflow.
+  // A workflow's ⋯ on the Workflows tab, as an agent's: Run at set times… (page/workflow_schedules.js),
+  // Run before merging… (page/before_merge.js), Rename workflow and Delete workflow.
   if (kind === 'workflow' && (x.saved || x.imported) && typeof openConvMenu === 'function') {
     const more = el('button', 'aw-card-more', '⋯'); more.type = 'button'; more.dataset.part = 'workflow-card-more';
     more.setAttribute('aria-label', T('More for {name}', {name: x.name})); more.setAttribute('aria-haspopup', 'menu'); more.title = T('More actions');
     more.onclick = e => { e.preventDefault(); e.stopPropagation();
       openConvMenu(more, {id: x.id, label: x.name, items: [
+        {id: 'workflow-menu-schedule', label: T('Run at set times…'), run: () => wfsOpen(x)},
         {id: 'workflow-menu-before-merge', label: T('Run before merging…'), run: () => bmDialog(x)},
         {id: 'workflow-menu-rename', label: T('Rename workflow'), run: () => awRenameWorkflow(x)},
         {id: 'workflow-menu-delete', label: T('Delete workflow'), danger: true, run: () => awDeleteWorkflow(x)}]}); };
@@ -1338,10 +1339,10 @@ function awCard(x, kind, opts){
 // ---- The Workflows tab: the person's saved workflows and the imported ones ----
 
 // Opens Agents & workflows on the Workflows tab with workflow id's graph open (its "Open in
-// Workflows" in a conversation, and a plan's "From your workflow"): the page is drawn, then the
-// graph (awWorkflowsInto reads awState.showWorkflow).
-function awOpenWorkflow(id){
-  awState.tab = 'workflows'; awState.showWorkflow = id || null;
+// Workflows" in a conversation, and a plan's "From your workflow"), or the schedule named (a notice of
+// it): the page is drawn, then that (awWorkflowsInto reads awState.showWorkflow, wfsInto showSchedule).
+function awOpenWorkflow(id, schedule){
+  awState.tab = 'workflows'; awState.showWorkflow = id || null; awState.showSchedule = schedule || null;
   if (view.kind === 'profiles') render(); else open('profiles');
 }
 
@@ -1354,6 +1355,7 @@ function awWorkflowsInto(panel, workflows){
     const facts = [w.asks && w.asks.length ? T('Asks for: {list}', {list: w.asks.join(', ')}) : '',
       w.used ? plural(w.used, T('Used {n} time', {n: w.used}), T('Used {n} times', {n: w.used})) : (w.saved ? T('Not used yet') : '')].filter(Boolean);
     if (facts.length) { const p = el('p', 'aw-model', facts.join(' · ')); p.dataset.part = 'workflow-card-facts'; c.insertBefore(p, c.querySelector('.aw-acts')); }
+    const timed = wfsCardLine(w); if (timed) c.insertBefore(timed, c.querySelector('.aw-acts'));
     const before = bmCardLine(w); if (before) c.insertBefore(before, c.querySelector('.aw-acts'));
     c.dataset.kind = w.imported ? 'imported' : 'saved'; c.style.cursor = 'pointer';
     c.addEventListener('click', e => { if (!e.target.closest('button, a, input, select, textarea')) awViewGraph(w); });
@@ -1366,7 +1368,7 @@ function awWorkflowsInto(panel, workflows){
       el('p', null, T('Ask Haskap for one with New workflow, or keep a plan’s workflow with Save as workflow on its card.')));
     panel.append(empty);
   }
-  setTimeout(() => bmPushedInto(panel, workflows), 0);
+  setTimeout(() => { bmPushedInto(panel, workflows); wfsInto(panel, workflows); }, 0);
   const want = awState.showWorkflow; awState.showWorkflow = null;
   const one = want && workflows.find(x => x.id === want);
   if (one) setTimeout(() => awViewGraph(one), 0);

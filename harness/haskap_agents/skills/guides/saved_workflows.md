@@ -30,3 +30,13 @@ When they want one to run by itself on their changes before those are merged ("t
 Rust and audit it before it's merged"), call `set_before_merge` with their exact words; when no
 saved workflow does that yet, propose it first with `propose_reusable_workflow`, and set it once
 they saved it. Never set it because it seems useful: only when they ask.
+
+When they want one to run by itself at set times ("run this every morning"), call
+`schedule_workflow` with their exact words, the workflow's id and `when`, in one of these forms
+(24-hour clock, the computer's time zone): `daily 08:00`, `weekdays 08:00`, `mon,thu 08:00`,
+`monthly 1 08:00`, `every 6 hours`, `every 30 minutes from 09:15`, `once 2027-01-05 09:00`, or five
+cron fields. Ask for the time only when their words leave it open ("every morning" is 08:00). It
+runs on this chat's project and model with the usual spending limit; give `model` or `max_usd` only
+when they named one. When what they want to repeat is no saved workflow yet, propose it first with
+`propose_reusable_workflow`, and schedule it once they saved it. Haskap has to be running at those
+times: say so. `off` pauses its schedules. Never schedule because it seems useful.

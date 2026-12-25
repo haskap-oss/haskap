@@ -116,6 +116,8 @@ KINDS = {
     "read_saved_workflow": ("read_saved_workflow", "look"),
     # The workflow before a project's merges (harness.haskap_agents.merge_workflow).
     "set_before_merge": ("set_before_merge", ""),
+    # A saved workflow at set times (harness.haskap_agents.schedule_workflow).
+    "schedule_workflow": ("schedule_workflow", ""),
     # A chat of its own for another goal (harness.haskap_agents.new_chat).
     "suggest_new_chat": ("suggest_new_chat", ""),
     # Its chat opened to agents that join by themselves, or its places (places.py).
@@ -582,6 +584,8 @@ def _target(tool: str, a: dict) -> str:
         return str(a.get("title") or "a plan")
     if tool == "suggest_new_chat":
         return str(a.get("title") or "another goal")
+    if tool == "schedule_workflow":
+        return str(a.get("when") or "a workflow")
     if tool == "propose_agent":
         return str(a.get("name") or "an agent")
     if tool == "give_verdict":

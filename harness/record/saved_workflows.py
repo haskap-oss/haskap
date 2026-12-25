@@ -342,8 +342,9 @@ def users_of(aid: str) -> list[str]:
     return [r["name"] for r in every() if uses_agent(r, aid)]
 
 
-# Records that conversation ``cid`` used workflow ``wid`` for a plan (each conversation once);
-#   a workflow that is no longer kept is left alone.
+# Records that conversation ``cid`` used workflow ``wid`` for a plan (each conversation once), or that
+#   run ``cid`` of one of its schedules (harness.ui.workflow_schedules) did; a workflow that is no longer
+#   kept is left alone.
 def mark_used(wid: str, cid: str) -> None:
     from harness.runtime import private_json
 

@@ -3020,5 +3020,32 @@
  "Reads and changes the copy a run works on": "يقرأ النسخة التي يعمل عليها التشغيل ويغيّرها",
  "Reads the copy a run works on": "يقرأ النسخة التي يعمل عليها التشغيل",
  "Risk": "المخاطر",
- "What it does, its maker says": "ما يفعله، حسب صانعه"
+ "What it does, its maker says": "ما يفعله، حسب صانعه",
+ "Choose at least one day.": "اختر يومًا واحدًا على الأقل.",
+ "Choose the date.": "اختر التاريخ.",
+ "Choose the time of day.": "اختر الوقت.",
+ "Give a whole number, 1 or more.": "أدخل عددًا صحيحًا، 1 أو أكثر.",
+ "It asks for {names}. Fill it in on the schedule.": "يطلب {names}. املأه في الجدول.",
+ "It has no model. Choose one in the schedule.": "ليس له نموذج. اختر واحدًا في الجدول.",
+ "It was due {when}, when Haskap was not running.": "كان موعده {when}، ولم يكن Haskap قيد التشغيل.",
+ "It was due {when}, when Haskap was not running. {n} times were missed; it runs once.": {
+  "one": "كان موعده {when}، ولم يكن Haskap قيد التشغيل. فات {n} وقت؛ ويعمل مرة واحدة.",
+  "other": "كان موعده {when}، ولم يكن Haskap قيد التشغيل. فات {n} من الأوقات؛ ويعمل مرة واحدة."
+ },
+ "Its last run was still going at {when}.": "كان تشغيله الأخير ما زال جاريًا في {when}.",
+ "Its workflow is in Trash. Restore it, or delete this schedule.": "سير عمله في سلة المهملات. استعده، أو احذف هذا الجدول.",
+ "Its workflow was deleted. Delete this schedule too.": "حُذف سير عمله. احذف هذا الجدول أيضًا.",
+ "Runs now, after a missed time: {name}": "يعمل الآن، بعد وقت فائت: {name}",
+ "Schedule": "الجدول",
+ "That cron line cannot be used: {why}.": "لا يمكن استخدام سطر cron هذا: {why}.",
+ "That schedule is not there any more.": "لم يعد هذا الجدول موجودًا.",
+ "That time has passed. Choose a later one.": "لقد مضى هذا الوقت. اختر وقتًا لاحقًا.",
+ "The folder {path} is not there.": "المجلد {path} غير موجود.",
+ "The project folder {path} is not there. Put it back, or choose another project in the schedule.": "مجلد المشروع {path} غير موجود. أعده إلى مكانه، أو اختر مشروعًا آخر في الجدول.",
+ "{model} cannot run it now: {why} Fix that in Settings, Models, or choose another model in the schedule.": "يتعذّر على {model} تشغيله الآن: {why} أصلح ذلك في الإعدادات، النماذج، أو اختر نموذجًا آخر في الجدول.",
+ "{model} is not one of your models now. Connect it in Settings, Models, or choose another model in the schedule.": "{model} ليس من نماذجك الآن. اربطه في الإعدادات، النماذج، أو اختر نموذجًا آخر في الجدول.",
+ "“{name}” could not run at its time": "تعذّر تشغيل “{name}” في وقته",
+ "“{name}” did not finish": "لم ينتهِ “{name}”",
+ "“{name}” needs your confirmation before it runs": "يحتاج “{name}” إلى تأكيدك قبل أن يعمل",
+ "“{name}” was skipped this time": "تم تخطي “{name}” هذه المرة"
 }

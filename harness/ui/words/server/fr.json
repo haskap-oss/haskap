@@ -3008,5 +3008,32 @@
  "Reads and changes the copy a run works on": "Lit et modifie la copie sur laquelle une exécution travaille",
  "Reads the copy a run works on": "Lit la copie sur laquelle une exécution travaille",
  "Risk": "Risque",
- "What it does, its maker says": "Ce qu’elle fait, selon son auteur"
+ "What it does, its maker says": "Ce qu’elle fait, selon son auteur",
+ "Choose at least one day.": "Choisissez au moins un jour.",
+ "Choose the date.": "Choisissez la date.",
+ "Choose the time of day.": "Choisissez l’heure.",
+ "Give a whole number, 1 or more.": "Donnez un nombre entier, 1 ou plus.",
+ "It asks for {names}. Fill it in on the schedule.": "Il demande {names}. Remplissez-le dans la planification.",
+ "It has no model. Choose one in the schedule.": "Il n’a pas de modèle. Choisissez-en un dans la planification.",
+ "It was due {when}, when Haskap was not running.": "Il était prévu le {when}, quand Haskap n’était pas en marche.",
+ "It was due {when}, when Haskap was not running. {n} times were missed; it runs once.": {
+  "one": "Il était prévu le {when}, quand Haskap n’était pas en marche. {n} heure a été manquée ; il s’exécute une fois.",
+  "other": "Il était prévu le {when}, quand Haskap n’était pas en marche. {n} heures ont été manquées ; il s’exécute une fois."
+ },
+ "Its last run was still going at {when}.": "Sa dernière exécution était encore en cours le {when}.",
+ "Its workflow is in Trash. Restore it, or delete this schedule.": "Son workflow est dans la Corbeille. Restaurez-le ou supprimez cette planification.",
+ "Its workflow was deleted. Delete this schedule too.": "Son workflow a été supprimé. Supprimez aussi cette planification.",
+ "Runs now, after a missed time: {name}": "S’exécute maintenant, après une heure manquée : {name}",
+ "Schedule": "Planification",
+ "That cron line cannot be used: {why}.": "Cette ligne cron ne peut pas être utilisée : {why}.",
+ "That schedule is not there any more.": "Cette planification n’existe plus.",
+ "That time has passed. Choose a later one.": "Cette heure est passée. Choisissez-en une plus tard.",
+ "The folder {path} is not there.": "Le dossier {path} est absent.",
+ "The project folder {path} is not there. Put it back, or choose another project in the schedule.": "Le dossier du projet {path} est absent. Remettez-le ou choisissez un autre projet dans la planification.",
+ "{model} cannot run it now: {why} Fix that in Settings, Models, or choose another model in the schedule.": "{model} ne peut pas l’exécuter maintenant : {why} Corrigez cela dans Réglages, Modèles, ou choisissez un autre modèle dans la planification.",
+ "{model} is not one of your models now. Connect it in Settings, Models, or choose another model in the schedule.": "{model} ne fait pas partie de vos modèles pour l’instant. Connectez-le dans Réglages, Modèles, ou choisissez un autre modèle dans la planification.",
+ "“{name}” could not run at its time": "« {name} » n’a pas pu s’exécuter à son heure",
+ "“{name}” did not finish": "« {name} » ne s’est pas terminé",
+ "“{name}” needs your confirmation before it runs": "« {name} » a besoin de votre confirmation avant de s’exécuter",
+ "“{name}” was skipped this time": "« {name} » a été ignoré cette fois"
 }

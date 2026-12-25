@@ -179,7 +179,7 @@ def test_rename_and_delete_a_saved_and_an_imported_workflow(here, tmp_path, size
     assert refused == "The name is one line of 2 to 60 characters.", refused
     assert renamed["pop"] == "Build and scan, renamed", renamed
     assert renamed["toast"].startswith("Workflow renamed: Build and scan, renamed."), renamed
-    assert menu == [["Run before merging…", False], ["Rename workflow", False],
+    assert menu == [["Run at set times…", False], ["Run before merging…", False], ["Rename workflow", False],
                     ["Delete workflow", True]], menu
     assert dialog["title"] == "Delete this workflow?" and dialog["focus"] == "workflow-delete-cancel"
     assert dialog["buttons"] == ["Cancel", "Delete"], dialog

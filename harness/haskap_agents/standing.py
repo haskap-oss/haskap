@@ -314,7 +314,7 @@ def person_source(conv, text: str) -> dict | None:
 # ----------------------------------------------------------------- Haskap's tools
 
 REMEMBER_SCHEMA = tools._obj({
-    "text": {**tools._STR, "description": "Their own words, exactly as in one of their messages"},
+    "text": {**tools._STR, "description": "Their exact words"},
     "kind": {"type": "string", "enum": ["standing", "decision"],
              "description": "standing (the default) or decision"}}, ["text"])
 FORGET_SCHEMA = tools._obj({"id": {**tools._STR, "description": "Its id from the ledger (\"r1\")"}}, ["id"])

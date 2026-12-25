@@ -6,7 +6,8 @@
 #   person, a run waiting for their decision or at its spending limit, a run that finished or
 #   failed, a pull request that became ready, failed a check, was asked for changes, conflicts
 #   or was merged, the workflow before a merge that could not start on a pull request the person
-#   pushed, and entries' services and scheduled jobs (harness.entries.services notices).
+#   pushed, a saved workflow's set times (missed, skipped, could not start, did not finish:
+#   harness.ui.workflow_schedules), and entries' services and scheduled jobs (harness.entries.services notices).
 # Used by: harness.ui.server (Handler.do_GET and _do_post hand these paths here, after the
 #   owner's session and the same-site rule were checked; UIState's run-control loop calls scan
 #   every few seconds); harness/ui/page/notifications.js.
@@ -125,6 +126,7 @@ def _runs(state) -> dict | None:
                    "purpose": str(started.get("purpose") or ""),
                    "point": str(started.get("entry_point") or ""), "entry": "", "entry_name": "",
                    "question": "", "browser": "", "pr": None,
+                   "schedule": bool(started.get("schedule")),
                    "outdated": bool(run_finish._intent(state, r["run_id"]).get("outdated"))}
             if row["purpose"]:
                 wf = host_runs._read(folder / "host" / "workflow.json")
@@ -272,6 +274,8 @@ def _say_runs(out: _Out, before: dict | None, now: dict, planner: dict) -> None:
             if r["state"] == "ended" and r["outcome"] == "completed":
                 if r["purpose"] != "scheduled":
                     out.add("done", tr("Run finished"), goal, where, part=part, **common)
+            elif r.get("schedule"):
+                pass        # (Said once while the reason is the same: _say_schedules.)
             elif r["state"] == "ended" and r["outcome"] != "rejected":
                 title = tr("A scheduled job failed") if job else tr("The run failed")
                 out.add("failed", title, tr("{goal}: it ended without finishing.", goal=goal),
@@ -383,6 +387,65 @@ def _say_pushed(out: _Out, before: dict | None, now: dict) -> None:
             out.resolves.add(f"pushed:{key}:{was.get('what')}")
 
 
+# Returns: What there is to say of the workflows that run at set times
+#   (harness.ui.workflow_schedules.signals), or None when not read.
+def _schedules(state) -> dict | None:
+    try:
+        from harness.ui import workflow_schedules
+
+        return workflow_schedules.signals(state)
+    except Exception as exc:  # noqa: BLE001 - not read now
+        print(f"notifications: schedules: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return None
+
+
+# Says a scheduled workflow that ran after its time or whose time was skipped, once each, and one that
+#   could not start or did not finish: again only when the reason changes, and done with once a run of
+#   it goes well or the schedule is deleted.
+def _say_schedules(out: _Out, before: dict | None, now: dict) -> None:
+    from harness.ui import clock
+
+    for sid, s in now.items():
+        was = (before or {}).get(sid) or {}
+        key, name = f"schedule:{sid}", s["name"]
+        common = {"open": {"kind": "profiles", "id": "workflows", "schedule": sid},
+                  "part": "run-toast"}
+        run = {"open": {"kind": "entryrun", "id": s["run_id"]}, "run": s["run_id"],
+               "part": "run-toast"}
+        if s["late"] and s["late"] != was.get("late"):
+            out.add("done", tr("Runs now, after a missed time: {name}", name=name),
+                    tr("It was due {when}, when Haskap was not running. {n} times were missed; it "
+                       "runs once.", when=clock.text(s["due"]), n=s["times"]) if s["times"] > 1 else
+                    tr("It was due {when}, when Haskap was not running.",
+                       when=clock.text(s["due"])), tr("Schedule"), **run)
+        if s["skipped"] and s["skipped"] != was.get("skipped"):
+            out.add("done", tr("“{name}” was skipped this time", name=name),
+                    tr("Its last run was still going at {when}.", when=clock.text(s["due"])),
+                    tr("Schedule"), **run)
+        t = s["trouble"]
+        if t is None:
+            if was.get("what"):
+                out.resolves.add(key)
+            continue
+        if s["what"] == was.get("what"):
+            continue
+        out.resolves.add(key)       # (What was said of it before, for another reason.)
+        if t["kind"] == "confirm":
+            out.add("approval", tr("“{name}” needs your confirmation before it runs", name=name),
+                    " ".join(c["text"] for c in t["confirm"]), tr("Schedule"), key=key,
+                    action=tr("Review"), **common)
+        elif t["kind"] == "blocked":
+            out.add("failed", tr("“{name}” could not run at its time", name=name), t["why"],
+                    tr("Schedule"), key=key, action=tr("Review"), **common)
+        else:
+            out.add("failed", tr("“{name}” did not finish", name=name), t["why"], tr("Schedule"),
+                    key=key, action=tr("Open the run"), open={"kind": "entryrun", "id": t["run_id"]},
+                    run=t["run_id"], part="run-toast")
+    for sid, was in (before or {}).items():
+        if sid not in now and was.get("what"):
+            out.resolves.add(f"schedule:{sid}")
+
+
 # Reads the sources and records what changed since the last read (all in the list's lock).
 # Returns: The items added.
 def scan(state, force: bool = False) -> list[dict]:
@@ -396,6 +459,7 @@ def scan(state, force: bool = False) -> list[dict]:
         runs = _runs(state)
         invites = _crew_invites()
         pushed = _pushed(state)
+        timed = _schedules(state)
         from harness.runtime import notifications
 
         def decide(seen: dict):
@@ -434,6 +498,10 @@ def scan(state, force: bool = False) -> list[dict]:
                 _say_pushed(out, seen.get("pushed"), pushed)
                 new["pushed"] = {k: {"what": "confirm" if v["confirm"] else "blocked"}
                                  for k, v in pushed.items()}
+            if timed is not None:
+                _say_schedules(out, seen.get("schedules"), timed)
+                new["schedules"] = {k: {x: v[x] for x in ("what", "late", "skipped")}
+                                    for k, v in timed.items()}
             return new, out.adds, out.resolves
 
         return notifications.observe(decide)

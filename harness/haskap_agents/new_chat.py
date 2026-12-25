@@ -27,16 +27,15 @@ TITLE_CHARS, REQUEST_CHARS, WHY_CHARS, BRIEF_CHARS = 80, 2000, 400, 6000
 
 SCHEMA = tools._obj({
     "title": {**tools._STR, "description": "That goal, in a few words"},
-    "why": {**tools._STR, "description": "Why it is its own goal, one sentence to the person"},
-    "request": {**tools._STR, "description": "The new chat's first message: what the person "
-                                             "wants there, in their own words"},
+    "why": {**tools._STR, "description": "Why, in one sentence to the person"},
+    "request": {**tools._STR, "description": "Its first message, in the person's words"},
     "brief": {**tools._STR, "description": (
-        "All it needs from this chat, of which it sees nothing else: what was found, what exists "
-        "and where, what was tried, what is open")},
+        "All it needs from this chat (it sees nothing else): what was found, made and tried, and "
+        "what is open")},
     "decisions": {"type": "array", "items": tools._STR,
-                  "description": "Ids of the ledger's decisions that hold there (\"d2\")"},
+                  "description": "Ids of the decisions that hold there (\"d2\")"},
     "files": {"type": "array", "items": tools._STR,
-              "description": "Names of the files attached here it needs"}},
+              "description": "Names of the attached files it needs"}},
     ["title", "why", "request", "brief"])
 
 

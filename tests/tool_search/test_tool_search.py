@@ -241,7 +241,7 @@ def test_search_tools_is_one_of_the_planners_tools(monkeypatch):
     assert names.index("list_saved_agents") == names.index("list_agents") + 1
     spec = tools.search_tool()
     # (One need as query, or several as needs: neither alone is required.)
-    assert spec.schema["required"] == [] and spec.schema["properties"]["needs"]["maxItems"] == 8
+    assert "required" not in spec.schema and spec.schema["properties"]["needs"]["maxItems"] == 8
     seen = {}
 
     def fake(query, k=20, request=""):

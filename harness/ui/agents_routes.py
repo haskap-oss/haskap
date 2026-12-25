@@ -900,7 +900,7 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     m = re.match(r"^/api/agents/c/([^/]+)/(say|answer|invite|dismiss|retry|approve-more|stop|"
                  r"retry-guest|save-agent|place|spread|survey|survey-reject|library-remove|allow|agent-answer|"
-                 r"new-chat|places|chat-spread)$", path)
+                 r"new-chat|places|chat-spread|schedule)$", path)
     if not m:
         return False
     cid, action = m.groups()
@@ -962,6 +962,17 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(*_error(exc))
             return True
         handler._json(*view(cid))
+        return True
+    if action == "schedule":
+        # The person's answer to a schedule Haskap proposed: {"schedule": its id, "yes": bool}.
+        from harness.haskap_agents import schedule_workflow
+
+        try:
+            schedule_workflow.answer(cid, text("schedule"), body.get("yes") is True)
+        except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+            handler._json(*_error(exc))
+            return True
+        handler._json(200, {"ok": True})
         return True
     if action == "new-chat" and body.get("start") is True:
         # The chat Haskap suggested, started: allowed while Haskap answers here, since it is

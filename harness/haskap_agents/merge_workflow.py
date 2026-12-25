@@ -13,13 +13,11 @@ from harness.haskap_agents import tools
 from harness.record import before_merge as store
 
 SCHEMA = tools._obj({
-    "asked": {**tools._STR, "description": "The person's own words asking for it, exactly"},
-    "workflow": {**tools._STR, "description": "The saved workflow's id or name (left out with off)"},
-    "inputs": {"type": "object", "additionalProperties": {"type": "string"},
-               "description": "Its inputs by name, used every time"},
-    "pushes": {"type": "boolean", "description": "Also on pull requests the person pushes "
-                                                 "themselves (true unless they say otherwise)"},
-    "off": {"type": "boolean", "description": "true: none runs any more"}}, ["asked"])
+    "asked": {**tools._STR, "description": "Their exact words asking for it"},
+    "workflow": {**tools._STR, "description": "The saved workflow's id"},
+    "inputs": {"type": "object", "additionalProperties": {"type": "string"}},
+    "pushes": {"type": "boolean", "description": "Also on pull requests they push (the default)"},
+    "off": {"type": "boolean", "description": "true: run none"}}, ["asked"])
 
 
 # Returns: The GitHub repository of conversation ``conv``'s project ("owner/name") and its folder,
@@ -96,8 +94,8 @@ def specs(conv) -> list[tools.Spec]:
                 "Workflows), where they can change it. Confirm it in a sentence."), False
 
     return [tools.Spec("set_before_merge", (
-        "Have one of the person's saved workflows run on every pull request of this project once "
-        "it is green, before it is merged, or stop that; only when they ask."),
+        "Have a saved workflow run on every green pull request of this project before its merge, "
+        "or stop that; only when they ask."),
         SCHEMA, set_before_merge)]
 
 

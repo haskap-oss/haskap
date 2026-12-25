@@ -1312,7 +1312,8 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
                                  "read.")}
     keep = ("entry", "entry_point", "works_on", "model", "second_model", "compute", "max_usd",
             "memory", "search", "memory_notes", "test_command", "plan", "modifiers",
-            *(() if follow else ("follow_up", "start_ref", "fixes", "before", "confirmed")))
+            *(() if follow else ("follow_up", "start_ref", "fixes", "before", "confirmed",
+                                 "schedule")))
     new = host_runs.new_run_id()
     ui = _ui(state, new)
     record = {**{k: rec[k] for k in keep if k in rec}, "run_id": new, "request_id": "",
@@ -1344,6 +1345,8 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
     if record.get("follow_up") and record.get("start_ref"):
         extra = ("--start-ref", str(record["start_ref"]),
                  "--follow-up", json.dumps(record["follow_up"]))
+    elif record.get("schedule"):
+        extra = ("--may-change-nothing",)
     code, out = host_runs.launch(
         state, new, record, model=str(record.get("model") or "") or host_runs.NO_MODEL,
         usd=float(record.get("max_usd") or 0) or host_runs.DEFAULT_USD,
@@ -1358,6 +1361,10 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         from harness.ui import before_merge
 
         before_merge.again(state, rid, new)
+    elif record.get("schedule"):
+        from harness.record import workflow_schedules
+
+        workflow_schedules.again(rid, new)
     plan = record.get("plan") if isinstance(record.get("plan"), dict) else None
     if code == 202 and plan and plan.get("conversation"):
         with contextlib.suppress(Exception):    # the round runs even when it is not recorded

@@ -3008,5 +3008,32 @@
  "Reads and changes the copy a run works on": "Lee y cambia la copia en la que trabaja una ejecución",
  "Reads the copy a run works on": "Lee la copia en la que trabaja una ejecución",
  "Risk": "Riesgo",
- "What it does, its maker says": "Qué hace, según su autor"
+ "What it does, its maker says": "Qué hace, según su autor",
+ "Choose at least one day.": "Elige al menos un día.",
+ "Choose the date.": "Elige la fecha.",
+ "Choose the time of day.": "Elige la hora.",
+ "Give a whole number, 1 or more.": "Indica un número entero, 1 o más.",
+ "It asks for {names}. Fill it in on the schedule.": "Pide {names}. Rellénalo en la programación.",
+ "It has no model. Choose one in the schedule.": "No tiene modelo. Elige uno en la programación.",
+ "It was due {when}, when Haskap was not running.": "Tocaba el {when}, cuando Haskap no estaba en marcha.",
+ "It was due {when}, when Haskap was not running. {n} times were missed; it runs once.": {
+  "one": "Tocaba el {when}, cuando Haskap no estaba en marcha. Se perdió {n} vez; se ejecuta una vez.",
+  "other": "Tocaba el {when}, cuando Haskap no estaba en marcha. Se perdieron {n} veces; se ejecuta una vez."
+ },
+ "Its last run was still going at {when}.": "Su última ejecución seguía en curso el {when}.",
+ "Its workflow is in Trash. Restore it, or delete this schedule.": "Su flujo de trabajo está en la Papelera. Restáuralo o elimina esta programación.",
+ "Its workflow was deleted. Delete this schedule too.": "Su flujo de trabajo se eliminó. Elimina también esta programación.",
+ "Runs now, after a missed time: {name}": "Se ejecuta ahora, tras una hora perdida: {name}",
+ "Schedule": "Programación",
+ "That cron line cannot be used: {why}.": "Esa línea cron no se puede usar: {why}.",
+ "That schedule is not there any more.": "Esa programación ya no existe.",
+ "That time has passed. Choose a later one.": "Esa hora ya pasó. Elige una posterior.",
+ "The folder {path} is not there.": "La carpeta {path} no está.",
+ "The project folder {path} is not there. Put it back, or choose another project in the schedule.": "La carpeta del proyecto {path} no está. Vuelve a ponerla o elige otro proyecto en la programación.",
+ "{model} cannot run it now: {why} Fix that in Settings, Models, or choose another model in the schedule.": "{model} no puede ejecutarlo ahora: {why} Arréglalo en Ajustes, Modelos, o elige otro modelo en la programación.",
+ "{model} is not one of your models now. Connect it in Settings, Models, or choose another model in the schedule.": "{model} no es uno de tus modelos ahora. Conéctalo en Ajustes, Modelos, o elige otro modelo en la programación.",
+ "“{name}” could not run at its time": "“{name}” no se pudo ejecutar a su hora",
+ "“{name}” did not finish": "“{name}” no terminó",
+ "“{name}” needs your confirmation before it runs": "“{name}” necesita tu confirmación antes de ejecutarse",
+ "“{name}” was skipped this time": "“{name}” se omitió esta vez"
 }

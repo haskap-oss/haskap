@@ -156,6 +156,38 @@ each project.
   its card offers Haskap's own **Merge** as well, after the checks on that pass.
 * **Haskap knows about it**, so its plans leave out steps this workflow does anyway.
 
+### At set times
+
+**Run at set times…**, in the **⋯** on a workflow's card, has the workflow run by itself. The
+owner can also ask in a conversation ("run this every weekday at 8"): Haskap shows the schedule
+on a card, and **Schedule it** keeps it. In Full auto Haskap sets it itself and says so.
+
+* **When.** Every day, on chosen days of the week, every month, every few hours or minutes,
+  once on a date, or by a cron line. Times are in the computer's time zone and stay right when
+  the clocks change; a schedule of every few hours counts the hours that passed. In a month
+  without the chosen day it runs on the last day.
+* **What it runs on.** Each schedule has its own inputs, project, model, **Spread models** (off
+  unless ticked), spending limit for each run and keys for runs. It always runs on the model
+  chosen for it. A workflow can have any number of schedules.
+* **A run is a run like any other**, with its page, **Stop**, result and the approval mode in
+  force. What needs the owner waits for them and is in the notifications. A run may find
+  nothing to do and end without a change. The latest one is in the sidebar's **Background**
+  group.
+* **The list of schedules** opens from the line on the card. It shows each one's next time and
+  last times, with **Run now**, **Pause**, **Change** and **Delete** (with **Undo**). Deleting
+  the workflow keeps its schedules, which do not run until it is restored.
+* **Haskap has to be running.** In a browser, Haskap goes on after the page is closed. The
+  desktop app quits with its window unless **Keep running in the tray when the window is
+  closed** is on ([desktop app](../install/desktop-app.md)). When Haskap was not running, or the
+  computer was off or asleep, a missed time runs once when it is back, however many were
+  missed, and Haskap says so. **Run a missed time once when Haskap is back** turns that off.
+* **Never two at once.** A time that comes while the schedule's last run is still going, or
+  waits for the owner, is skipped, and the list says so.
+* **When it cannot run**, because the workflow, the project's folder, an entry or the model's
+  sign-in is not there, it says what to fix, on the card and in the notifications, and tries
+  again at its next time. It notifies again only when the reason changes. An entry the owner
+  must confirm for each run waits for **Confirm and run it**.
+
 ### Import and export
 
 **Export all workflows** and **Import a workflow** are in the menu beside **New
@@ -180,7 +212,7 @@ System, Conversations.
 Above the list, **Needs your attention** lists the conversations that wait for
 the owner and the ones where Haskap is answering or a run is running. Runs
 Haskap starts on its own (an entry's service, its scheduled jobs and setup
-steps) are listed in their own **Background** group.
+steps, and workflows that run at set times) are listed in their own **Background** group.
 
 ## Project context
 

@@ -113,14 +113,20 @@ def repositories(state) -> list[dict]:
 # Returns: What starting saved workflow ``rec`` on the project at ``path`` needs, on ``model`` and
 #   ``second`` when its steps can use them, on machine ``compute`` when they can run there: {"steps"
 #   (checked), "model", "second_model", "compute", "why" (why it cannot start, ""), "confirm" (what
-#   the person confirms for each run of a dual-use entry)}.
-def _can_start(rec: dict, path: str, model: str, second: str, compute: str) -> dict:
+#   the person confirms for each run of a dual-use entry), "connections" (plan_runs.shared_connections'
+#   for the steps that call a model; [] when none does), "code" and "files" (whether a step changes
+#   code, and works on files at all), "bills" (its web search bills a key), "needs_model"}. ``exact``: on ``model``
+#   itself, never another; why it cannot be used is then left to the caller.
+def _can_start(rec: dict, path: str, model: str, second: str, compute: str, *,
+               exact: bool = False) -> dict:
+    from harness.entries import manifest as manifest_mod
     from harness.entries import setup, vendor_signins
     from harness.haskap_agents import catalog_view, planner, workflow_recipes
     from harness.ui import entries_routes, host_runs, plan_runs
 
     out = {"steps": [], "model": "", "second_model": "", "compute": "local", "why": "",
-           "confirm": []}
+           "confirm": [], "connections": [], "code": False, "files": False, "bills": False,
+           "needs_model": False}
     gone = workflow_recipes.missing_agents(rec)
     if gone:
         return {**out, "why": " ".join(gone)}
@@ -142,6 +148,9 @@ def _can_start(rec: dict, path: str, model: str, second: str, compute: str) -> d
             why.append(tr("{name} is not in the catalog any more.", name=s["entry"]))
             continue
         m = e.manifest
+        point = next((p for p in m.entry_points if p.id == s["entry_point"]), None)
+        out["code"] = out["code"] or bool(point is not None and host_runs._code(point))
+        out["files"] = out["files"] or manifest_mod.workspace_of(m, point) != "none"
         if m.id in {x.id for x in manifests}:
             continue
         manifests.append(m)
@@ -161,8 +170,12 @@ def _can_start(rec: dict, path: str, model: str, second: str, compute: str) -> d
     why += planner.licence_blockers({"plan": steps, "project": {
         "path": path, "name": Path(path).name} if path else None})
     if models:
-        works = [c["ref"] for c in plan_runs.shared_connections(models) if c["works"]]
-        if not works:
+        out["needs_model"] = True
+        out["connections"] = plan_runs.shared_connections(models)
+        works = [c["ref"] for c in out["connections"] if c["works"]]
+        if exact:
+            out["model"] = model if model in works else ""
+        elif not works:
             why.append(tr("None of your connections can run every step of it."))
         else:
             out["model"] = model if model in works else works[0]
@@ -176,6 +189,7 @@ def _can_start(rec: dict, path: str, model: str, second: str, compute: str) -> d
         why.append(tr("Its steps cannot all run on this computer or on one machine."))
     elif places:
         out["compute"] = compute if compute in places else places[0]
+    out["bills"] = bool(host_runs.search_bills(manifests)) if manifests else False
     return {**out, "why": " ".join(why)}
 
 
@@ -223,9 +237,10 @@ def _goal(n: int, title: str, files: list[str], again: bool) -> str:
 
 # Returns: (the workflow (haskap-host/1) saved workflow ``rec`` runs as here, with ``goal``, its
 #   inputs ``values`` and checked ``steps``; why it cannot run, ""). A round may find nothing to
-#   change, so no check asks for a change.
-def _workflow_of(rec: dict, goal: str, values: list[dict],
-                 steps: list[dict]) -> tuple[dict | None, str]:
+#   change, so no check asks for a change. ``shared``: its steps work in the run's one copy of the
+#   project, else each in a folder of its own.
+def _workflow_of(rec: dict, goal: str, values: list[dict], steps: list[dict], *,
+                 shared: bool = True) -> tuple[dict | None, str]:
     from harness.haskap_agents import planner, workflow_recipes
     from harness.ui import host_runs
 
@@ -239,7 +254,7 @@ def _workflow_of(rec: dict, goal: str, values: list[dict],
             if n.get("type") == "check":
                 n["kinds"] = [k for k in n.get("kinds") or [] if k != "files"]
     else:
-        wf = planner.plan_to_workflow(task, steps, shared=True, code=False,
+        wf = planner.plan_to_workflow(task, steps, shared=shared, code=False,
                                       revisions=host_runs.REVISIONS)
     wf, _sha, problems = planner.checked(wf)
     return wf, "; ".join(problems)

@@ -499,6 +499,33 @@ function npNewChat(cid, m, v, refresh){
   return d;
 }
 
+// A schedule Haskap proposes for a saved workflow (harness.haskap_agents.schedule_workflow): when it
+// runs, on what, and the person's choice: Schedule it or Not now. Once answered, or set by Haskap in
+// Full auto, what became of it, with a link to it on the Workflows tab.
+function npSchedule(cid, m, v, refresh){
+  const s = (v.schedules || []).find(x => x.id === m.schedule) || {rule: {every: 'cron', cron: ''}};
+  const d = el('div', 'np-ask np-new-chat'); d.dataset.part = 'np-schedule'; d.setAttribute('role', 'group');
+  const words = s.state === 'set' ? T('“{name}” runs by itself', {name: s.name || ''}) : T('Run “{name}” by itself?', {name: s.name || ''}); d.setAttribute('aria-label', words);
+  d.append(el('span', 'np-ask-words', words), el('span', null, wfsRuleWords(s.rule)),
+    el('span', 'dim', [...Object.entries(s.inputs || {}).map(([k, x]) => k + ': ' + x), s.project_name, s.model_name,
+      s.model ? T('at most {limit} a run', {limit: money(s.max_usd)}) : ''].filter(Boolean).join(' · ')));
+  if (s.state === 'refused') { d.append(el('span', 'dim', T('You chose not now.'))); return d; }
+  const see = () => rcLink(T('See it in Workflows'), '', () => awOpenWorkflow(null, s.schedule), 'np-schedule-open');
+  if (s.state === 'set') { d.append(see()); return d; }
+  d.append(el('span', 'dim', wfsRunningWords().replace(/\*\*/g, '')));
+  const row = el('div', 'np-new-chat-row'), said = el('span', 'np-problem-line'); said.setAttribute('role', 'alert');
+  const send = yes => async () => {
+    for (const b of row.querySelectorAll('button')) b.disabled = true; said.textContent = '';
+    const r = await post('/api/agents/c/' + cid + '/schedule', {schedule: s.id, yes}).catch(e => reachError(e));
+    if (!r.ok) { for (const b of row.querySelectorAll('button')) b.disabled = false; said.textContent = sentence(r.error || T('Not sent.')); return; }
+    refresh();
+  };
+  const go = el('button', 'small primary', T('Schedule it')); go.type = 'button'; go.dataset.part = 'np-schedule-yes'; go.onclick = send(true);
+  const no = el('button', 'small ghost', T('Not now')); no.type = 'button'; no.dataset.part = 'np-schedule-no'; no.onclick = send(false);
+  row.append(go, no); d.append(row, said);
+  return d;
+}
+
 // What goes along to a chat started from another, folded under label: its first message (request,
 // "" where it is in the chat already), Haskap's brief and the names of the files. Opened, it stays
 // open (by key) when the conversation is drawn again.
@@ -1806,7 +1833,8 @@ async function renderAgentConversation(cid){
       }
       const d = m.who === 'sources' ? npSources(m, v) : m.asks ? npAsk(cid, m, refresh)
         : m.who === 'system' && m.suggest ? npSuggest(cid, m, v, refresh)
-        : m.who === 'system' && m.new_chat ? npNewChat(cid, m, v, refresh) : npMessage(m, v);
+        : m.who === 'system' && m.new_chat ? npNewChat(cid, m, v, refresh)
+        : m.who === 'system' && m.schedule ? npSchedule(cid, m, v, refresh) : npMessage(m, v);
       withTimeline(d, m); if (m.who === 'guest' || m.who === 'sources') npTint(d, m.guest, v);
       // What Haskap showed of its run (a deliverable in its viewer) and proposed (a change to the
       // running plan, as a card), beneath its reply (page/conversation_run.js).
@@ -1910,9 +1938,10 @@ Object.assign(NP_TL_WORDS, {
   list_saved_workflows: [T('Listing your workflows {what}'), T('Listed your workflows {what}'), T('Could not list your workflows {what}'), T('Listing your workflows'), T('Listed your workflows'), T('Could not list your workflows'), T('list your workflows {what}'), T('list your workflows')],
   read_saved_workflow: [T('Reading your workflow {what}'), T('Read your workflow {what}'), T('Could not read your workflow {what}'), T('Reading your workflow'), T('Read your workflow'), T('Could not read your workflow'), T('read your workflow {what}'), T('read your workflow')],
   set_before_merge: [T('Setting what runs before merging: {what}'), T('Set what runs before merging: {what}'), T('Could not set what runs before merging: {what}'), T('Setting what runs before merging'), T('Set what runs before merging'), T('Could not set what runs before merging'), T('set what runs before merging: {what}'), T('set what runs before merging')],
+  schedule_workflow: [T('Planning when a workflow runs: {what}'), T('Planned when a workflow runs: {what}'), T('Could not plan when a workflow runs: {what}'), T('Planning when a workflow runs'), T('Planned when a workflow runs'), T('Could not plan when a workflow runs'), T('plan when a workflow runs: {what}'), T('plan when a workflow runs')],
   set_places: [T('Setting who may join this chat'), T('Set who may join this chat'), T('Could not set who may join this chat'), T('Setting who may join this chat'), T('Set who may join this chat'), T('Could not set who may join this chat'), T('set who may join this chat'), T('set who may join this chat')],
   suggest_new_chat: [T('Suggesting a new chat: {what}'), T('Suggested a new chat: {what}'), T('Could not suggest a new chat: {what}'), T('Suggesting a new chat'), T('Suggested a new chat'), T('Could not suggest a new chat'), T('suggest a new chat: {what}'), T('suggest a new chat')]});
-Object.assign(NP_TL_OWN, {propose_reusable_workflow: T('proposed a workflow'), save_proposed_workflow: T('saved the workflow'), set_before_merge: T('set what runs before merging{#past}'), set_places: T('set who may join this chat{#past}'), suggest_new_chat: T('suggested a new chat')});
+Object.assign(NP_TL_OWN, {propose_reusable_workflow: T('proposed a workflow'), save_proposed_workflow: T('saved the workflow'), set_before_merge: T('set what runs before merging{#past}'), schedule_workflow: T('planned when a workflow runs'), set_places: T('set who may join this chat{#past}'), suggest_new_chat: T('suggested a new chat')});
 NP_TL_LOOK.add('list_saved_workflows'); NP_TL_LOOK.add('read_saved_workflow');
 
 // The graph drawn in each conversation's workflow piece (its key), unmounted when it is drawn

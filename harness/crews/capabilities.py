@@ -59,7 +59,7 @@ def installed_entries() -> list[str]:
 
         found |= {VERSION + e.digest for e in custom_registry.entries(usable=True).values()
                   if install_queue.state_of(e)["installed"]}
-    except Exception:  # noqa: BLE001 - custom entries that cannot be read are not offered
+    except Exception:  # noqa: BLE001,S110 - custom entries that cannot be read are not offered
         pass
     return sorted(found)
 

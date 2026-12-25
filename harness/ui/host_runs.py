@@ -2153,7 +2153,9 @@ def listing(state) -> dict:
                # setup step), listed in the sidebar's Background group with what it needs.
                "purpose": str(started.get("purpose") or ""),
                "entry_point": str(started.get("entry_point") or ""),
-               "reason": str((r.get("status") or {}).get("reason") or "")}
+               "reason": str((r.get("status") or {}).get("reason") or ""),
+               # The schedule a saved workflow ran on (harness.ui.workflow_schedules).
+               "schedule": str((started.get("schedule") or {}).get("id") or "")}
         if row["purpose"]:
             row["entry_name"] = str((_entry_view(entry).get("entry") or {}).get("name")
                                     or entry) if entry else ""

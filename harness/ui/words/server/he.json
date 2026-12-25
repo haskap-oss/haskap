@@ -3008,5 +3008,32 @@
  "Reads and changes the copy a run works on": "קוראת ומשנה את העותק שהרצה עובדת עליו",
  "Reads the copy a run works on": "קוראת את העותק שהרצה עובדת עליו",
  "Risk": "סיכון",
- "What it does, its maker says": "מה היא עושה, לדברי היוצר שלה"
+ "What it does, its maker says": "מה היא עושה, לדברי היוצר שלה",
+ "Choose at least one day.": "בחרו לפחות יום אחד.",
+ "Choose the date.": "בחרו את התאריך.",
+ "Choose the time of day.": "בחרו את השעה.",
+ "Give a whole number, 1 or more.": "הזינו מספר שלם, 1 או יותר.",
+ "It asks for {names}. Fill it in on the schedule.": "הוא מבקש {names}. מלאו זאת בתזמון.",
+ "It has no model. Choose one in the schedule.": "אין לו מודל. בחרו אחד בתזמון.",
+ "It was due {when}, when Haskap was not running.": "הוא היה אמור לרוץ ב-{when}, כש-Haskap לא פעל.",
+ "It was due {when}, when Haskap was not running. {n} times were missed; it runs once.": {
+  "one": "הוא היה אמור לרוץ ב-{when}, כש-Haskap לא פעל. הוחמץ זמן {n}; הוא רץ פעם אחת.",
+  "other": "הוא היה אמור לרוץ ב-{when}, כש-Haskap לא פעל. הוחמצו {n} זמנים; הוא רץ פעם אחת."
+ },
+ "Its last run was still going at {when}.": "ההרצה האחרונה שלו עדיין נמשכה ב-{when}.",
+ "Its workflow is in Trash. Restore it, or delete this schedule.": "תהליך העבודה שלו באשפה. שחזרו אותו או מחקו את התזמון הזה.",
+ "Its workflow was deleted. Delete this schedule too.": "תהליך העבודה שלו נמחק. מחקו גם את התזמון הזה.",
+ "Runs now, after a missed time: {name}": "רץ עכשיו, אחרי זמן שהוחמץ: {name}",
+ "Schedule": "תזמון",
+ "That cron line cannot be used: {why}.": "אי אפשר להשתמש בשורת cron הזו: {why}.",
+ "That schedule is not there any more.": "התזמון הזה כבר לא קיים.",
+ "That time has passed. Choose a later one.": "הזמן הזה כבר עבר. בחרו זמן מאוחר יותר.",
+ "The folder {path} is not there.": "התיקייה {path} לא נמצאת.",
+ "The project folder {path} is not there. Put it back, or choose another project in the schedule.": "תיקיית הפרויקט {path} לא נמצאת. החזירו אותה או בחרו פרויקט אחר בתזמון.",
+ "{model} cannot run it now: {why} Fix that in Settings, Models, or choose another model in the schedule.": "{model} לא יכול להריץ אותו עכשיו: {why} תקנו זאת בהגדרות, מודלים, או בחרו מודל אחר בתזמון.",
+ "{model} is not one of your models now. Connect it in Settings, Models, or choose another model in the schedule.": "{model} הוא לא אחד מהמודלים שלך עכשיו. חברו אותו בהגדרות, מודלים, או בחרו מודל אחר בתזמון.",
+ "“{name}” could not run at its time": "לא ניתן היה להריץ את “{name}” בזמן שלו",
+ "“{name}” did not finish": "“{name}” לא הסתיים",
+ "“{name}” needs your confirmation before it runs": "“{name}” זקוק לאישור שלך לפני שירוץ",
+ "“{name}” was skipped this time": "“{name}” דולג הפעם"
 }

@@ -352,6 +352,10 @@ def start(state, rid: str, body) -> tuple[int, dict]:
         from harness.ui import before_merge
 
         before_merge.again(state, rid, new)
+    if record.get("schedule"):
+        from harness.record import workflow_schedules
+
+        workflow_schedules.again(rid, new)
     _record(state, rid, new, record, back.settings, name)
     return 202, {"run_id": new, "words": tr("Going back to “{step}” in a new attempt.", step=name)}
 

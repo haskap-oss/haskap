@@ -42,9 +42,8 @@ SCHEMA = _obj({
     "tool": {**_STR, "description": "Its name; none lists them"},
     "arguments": {"type": "object", "description": "What it takes; a file as "
                   "read_document's, or its path in what it works on"},
-    "on": {**_STR, "description": "What it works on a copy of: project, or a file or folder "
-                                  "of the chat"},
-    "run": {**_STR, "description": "Instead: an earlier run, to wait for again"}})
+    "on": {**_STR, "description": "Works on a copy of: project, or a chat file or folder"},
+    "run": {**_STR, "description": "An earlier run, to wait for instead"}})
 
 
 # The UI's state, by which runs are started (research.use_ui gives it as the window opens).

@@ -62,6 +62,7 @@ from harness.haskap_agents import (
     plan_versions,
     recall,
     run_tools,
+    schedule_workflow,
     standing,
     tools,
 )
@@ -642,6 +643,8 @@ class Planner(Conversation):
         out += workflow_recipes.specs(self)
         # The saved workflow its project's changes go through before they are merged.
         out += merge_workflow.specs(self)
+        # A saved workflow that runs by itself at set times, when the person asks.
+        out += schedule_workflow.specs(self)
         # A chat of its own for a goal that is not this one's.
         out += new_chat.specs(self)
         # Opening the chat to agents that join by themselves, and its places (Full auto).
@@ -696,15 +699,15 @@ class Planner(Conversation):
         return super().told() + helpers.guide() + driving.guide() + new_chat.guide()
 
     # Returns: The voice call's note while this conversation has a call (harness.voice.call_tools), the
-    #   keys saved for runs, the workflow before the project's merges and the chats started from
-    #   this one when they changed, and the guides due now (harness.haskap_agents.guides).
+    #   keys saved for runs, the workflow before the project's merges, the chats started from
+    #   this one and the schedules the person answered when they changed, and the guides due now (harness.haskap_agents.guides).
     def turn_note(self) -> str:
         from harness.haskap_agents import guides
         from harness.voice import call_tools
 
         keys = run_keys_note()
         return (call_tools.note(self.id, "Haskap") + self.given.once("keys", keys)
-                + merge_workflow.note(self) + new_chat.note(self)
+                + merge_workflow.note(self) + new_chat.note(self) + schedule_workflow.note(self)
                 + guides.due(self, keys=bool(keys)))
 
     # Returns: What Haskap's code did and noticed of the person's standing requests in their

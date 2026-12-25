@@ -40,11 +40,10 @@ RECIPE_STEP = tools._obj({
     "entry": _STR,
     "entry_point": _STR,
     "title": tools.bare(tools.STEP_TITLE),
-    "does": {**_STR, "description": "What this step does, in a few words"},
+    "does": _STR,
     "saved_agent": tools.SAVED_AGENT,
     "agent": _STR,
-    "uses": {"type": "array", "items": {"type": "integer"},
-             "description": "Earlier step numbers whose results it takes"},
+    "uses": {"type": "array", "items": {"type": "integer"}},
     "route": tools.bare(tools.STEP_ROUTE),
     "led_by": tools.bare(tools.STEP_LED_BY),
     "minutes": tools.STEP_MINUTES,
@@ -52,23 +51,22 @@ RECIPE_STEP = tools._obj({
 
 RECIPE_SCHEMA = tools._obj({
     "name": {**_STR, "description": f"{store.NAME_MIN} to {store.NAME_MAX} characters, one line"},
-    "description": {**_STR, "description": "One line: what it does, step by step, in plain words "
+    "description": {**_STR, "description": "One line: what it does, step by step "
                     f"(at most {store.DESCRIPTION_MAX})"},
     "steps": {"type": "array", "minItems": 1, "items": RECIPE_STEP,
               "description": "Its steps, in order, as a plan's"},
     "inputs": {"type": "array", "maxItems": store.MAX_INPUTS, "items": tools._obj({
-        "name": {**_STR, "description": "Short, as the person would say it (\"What to fix\")"},
-        "hint": {**_STR, "description": "A few words on what to give"},
+        "name": {**_STR, "description": "As the person would say it (\"What to fix\")"},
+        "hint": {**_STR, "description": "What to give"},
         "default": {**_STR, "description": (
-            "Used when the person gives none; left out when they must say it")}},
+            "Left out when they must say it")}},
         ["name", "hint"]),
         "description": "What it asks for each time: the parts that change"},
     "checks": {**_STRS, "description": (
-        "Its checks, in words, beside Haskap's own and the person's decision")},
-    "delivers": {**_STRS, "description": "What it delivers, in words"},
+        "Its checks, in words, beside Haskap's own")},
+    "delivers": _STRS,
     "workflow": {"type": "object", "description": (
-        "Only when its steps in order are not enough: its own, in the "
-        "haskap-host/1 format, of the entries its steps name")}},
+        "Only when steps in order are not enough: haskap-host/1, of the entries its steps name")}},
     ["name", "description", "steps"])
 
 SAVE_SCHEMA = tools._obj({"version": {"type": "integer", "description": (
@@ -88,8 +86,7 @@ def specs(conv) -> list[tools.Spec]:
             "it."),
             RECIPE_SCHEMA, lambda a: propose(conv, a)),
         tools.Spec("save_proposed_workflow", (
-            "Save the workflow you proposed, only when the person's last message"
-            " asks for it."),
+            "Save the workflow you proposed, only when the person's last message asks."),
             SAVE_SCHEMA, lambda a: save_by_request(conv, a)),
         tools.Spec("list_saved_workflows", (
             "List the person's saved workflows: what each does, the inputs it "

@@ -3008,5 +3008,32 @@
  "Reads and changes the copy a run works on": "Liest und ändert die Kopie, an der ein Lauf arbeitet",
  "Reads the copy a run works on": "Liest die Kopie, an der ein Lauf arbeitet",
  "Risk": "Risiko",
- "What it does, its maker says": "Was er tut, laut Ersteller"
+ "What it does, its maker says": "Was er tut, laut Ersteller",
+ "Choose at least one day.": "Wähle mindestens einen Tag.",
+ "Choose the date.": "Wähle das Datum.",
+ "Choose the time of day.": "Wähle die Uhrzeit.",
+ "Give a whole number, 1 or more.": "Gib eine ganze Zahl ab 1 an.",
+ "It asks for {names}. Fill it in on the schedule.": "Er fragt nach {names}. Trage es im Zeitplan ein.",
+ "It has no model. Choose one in the schedule.": "Er hat kein Modell. Wähle eines im Zeitplan.",
+ "It was due {when}, when Haskap was not running.": "Er war am {when} fällig, als Haskap nicht lief.",
+ "It was due {when}, when Haskap was not running. {n} times were missed; it runs once.": {
+  "one": "Er war am {when} fällig, als Haskap nicht lief. {n} Termin wurde verpasst; er läuft einmal.",
+  "other": "Er war am {when} fällig, als Haskap nicht lief. {n} Termine wurden verpasst; er läuft einmal."
+ },
+ "Its last run was still going at {when}.": "Der letzte Lauf lief am {when} noch.",
+ "Its workflow is in Trash. Restore it, or delete this schedule.": "Sein Workflow ist im Papierkorb. Stelle ihn wieder her oder lösche diesen Zeitplan.",
+ "Its workflow was deleted. Delete this schedule too.": "Sein Workflow wurde gelöscht. Lösche auch diesen Zeitplan.",
+ "Runs now, after a missed time: {name}": "Läuft jetzt, nach einem verpassten Termin: {name}",
+ "Schedule": "Zeitplan",
+ "That cron line cannot be used: {why}.": "Diese Cron-Zeile kann nicht verwendet werden: {why}.",
+ "That schedule is not there any more.": "Diesen Zeitplan gibt es nicht mehr.",
+ "That time has passed. Choose a later one.": "Dieser Termin ist vorbei. Wähle einen späteren.",
+ "The folder {path} is not there.": "Der Ordner {path} ist nicht da.",
+ "The project folder {path} is not there. Put it back, or choose another project in the schedule.": "Der Projektordner {path} ist nicht da. Leg ihn wieder dorthin oder wähle im Zeitplan ein anderes Projekt.",
+ "{model} cannot run it now: {why} Fix that in Settings, Models, or choose another model in the schedule.": "{model} kann ihn gerade nicht ausführen: {why} Behebe das unter Einstellungen, Modelle oder wähle im Zeitplan ein anderes Modell.",
+ "{model} is not one of your models now. Connect it in Settings, Models, or choose another model in the schedule.": "{model} gehört gerade nicht zu deinen Modellen. Verbinde es unter Einstellungen, Modelle oder wähle im Zeitplan ein anderes Modell.",
+ "“{name}” could not run at its time": "„{name}“ konnte zum Termin nicht laufen",
+ "“{name}” did not finish": "„{name}“ ist nicht fertig geworden",
+ "“{name}” needs your confirmation before it runs": "„{name}“ braucht deine Bestätigung, bevor er läuft",
+ "“{name}” was skipped this time": "„{name}“ wurde dieses Mal übersprungen"
 }
