@@ -464,12 +464,13 @@ def test_the_versions_at_every_size_and_theme(pw, tmp_path, width, height):
     assert wide[0] <= wide[1] + 1 and wide[2] == wide[3], wide
 
 
-# A redraw while a card's header has the focus leaves the chat scrolled where it was, at its bottom and
-# further up.
+# A turn, from the message to the reply, while a card's header has the focus moves nothing: the chat stays
+# scrolled where it was, at its bottom, further up and at the card itself, whose height stays the same (that Haskap still
+# answers is said beside its Start run).
 def test_a_redraw_with_the_focus_in_a_card_scrolls_nothing(pw, tmp_path):
     cid = start(pw)
     page = Page(tmp_path / "chrome", width=1280, height=860)
-    tops = []
+    tops, says = [], []
     try:
         media(page)
         open_at(page, pw, cid, 1)
@@ -482,21 +483,30 @@ def test_a_redraw_with_the_focus_in_a_card_scrolls_nothing(pw, tmp_path):
         for at in ("c.scrollHeight", "c.scrollHeight - c.clientHeight - 420", "300"):
             page.js(f"const c = document.getElementById('chat'); c.scrollTop = {at}; await new Promise(r => setTimeout(r, 300)); return 1")
             before = page.js("return document.getElementById('chat').scrollTop")
-            pw["standin"].queue.append([("text", "Noted.")])
-            # (Every frame from the redraws on.)
-            seen = page.js(f"""const c = document.getElementById('chat'), out = []; let on = true; (async () => {{ const f = () => {{ out.push(c.scrollTop); if (on) requestAnimationFrame(f); }}; f(); }})();
-                const n = document.querySelectorAll('[data-part=np-messages] > .np-msg').length; await post('/api/agents/c/{cid}/say', {{text: 'One more'}}); npRefresh();
-                await until(() => document.querySelectorAll('[data-part=np-messages] > .np-msg').length >= n + 2, 30000); await new Promise(r => setTimeout(r, 2500)); on = false; return [Math.min(...out), Math.max(...out), out[out.length - 1]]""", timeout=60)
+            gate = f"noted {at}"
+            pw["standin"].queue.append([("wait", gate), ("text", "Noted.")])
+            # (Every frame from the redraws on; the turn goes on until the card says so.)
+            seen = page.js(f"""const c = document.getElementById('chat'), out = [], tall = []; let on = true; (async () => {{ const f = () => {{ out.push(c.scrollTop); tall.push(document.getElementById('plan-card').offsetHeight); if (on) requestAnimationFrame(f); }}; f(); }})();
+                window.__still = {{out, tall, off: () => {{ on = false; }}}};
+                window.__n = document.querySelectorAll('[data-part=np-messages] > .np-msg').length; await post('/api/agents/c/{cid}/say', {{text: 'One more'}}); npRefresh();
+                await until(() => /still answering/.test(document.getElementById('plan-card').innerText), 30000);
+                return [document.getElementById('plan-start').disabled, document.querySelector('#plan-card [data-part=plan-answering]') ? 'beside' : 'above']""", timeout=60)
+            says.append(seen)
+            pw["standin"].gate(gate).set()
+            seen = page.js("""const {out, tall, off} = window.__still;
+                await until(() => document.querySelectorAll('[data-part=np-messages] > .np-msg').length >= window.__n + 2, 30000);
+                await until(() => !document.getElementById('plan-start').disabled && !/still answering/.test(document.getElementById('plan-card').innerText), 30000);
+                await new Promise(r => setTimeout(r, 300)); off(); return [Math.min(...out), Math.max(...out), Math.min(...tall), Math.max(...tall)]""", timeout=60)
             focus = page.js("return (document.activeElement.closest('.plan-card') || {}).id || ''")
             tops.append((before, seen, focus))
         held = page.js("return [document.getElementById('chat').style.overflowAnchor, hostPlanNoAnchors]")
         assert not page.errors, page.errors
     finally:
         page.close()
-    for before, (lowest, highest, last), focus in tops:
+    for before, (lowest, highest, low, tall), focus in tops:
         assert focus == "plan-card", tops
-        # (The card's own words may change by a line as Haskap answers: what is read is held against it.)
-        assert abs(lowest - before) <= 45 and abs(highest - before) <= 45 and abs(last - before) <= 3, tops
+        assert abs(lowest - before) <= 1 and abs(highest - before) <= 1 and low == tall, tops
+    assert says == [[True, "beside"]] * 3, says
     assert held == ["", 0], held
 
 

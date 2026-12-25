@@ -295,7 +295,8 @@ def race_of_step(s: dict, v: dict) -> dict:
 #   plan_graph)}], "project", "max_usd",
 #   "max_usd_limit", "approval" (the mode
 #   in words), "blockers" (why it cannot start now: an install, a required sign-in with a
-#   vendor, an account a step needs), "install_blockers" ({entry: the place in blockers of the
+#   vendor, an account a step needs), "answering" (the one of them that passes by itself, while
+#   Haskap answers; "" otherwise), "install_blockers" ({entry: the place in blockers of the
 #   one saying its install}), "signins" and "signin_blockers" (the same for each required
 #   sign-in not done, with its sign-in card), "accounts_missing" (the accounts its steps need,
 #   not connected), "accounts_optional" (the optional ones not connected), "outside_limit"
@@ -513,8 +514,9 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     remembered = v.get("licence_remembered")
     if remembered is None:
         remembered = planner.licence_remembered(v)
-    if v.get("speaking"):
-        blockers.append(tr("Haskap is still answering: wait for it to finish."))
+    answering = tr("Haskap is still answering: wait for it to finish.") if v.get("speaking") else ""
+    if answering:
+        blockers.append(answering)
     if manifests and not any(c["startable"] for c in compute):
         blockers.append(tr("It cannot run on this computer or on a machine: {why}.",
                            why=(compute[0]["why"] if compute
@@ -705,7 +707,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             "model": default_model,
             "works_on": works_on, "workflows": workflows, "project": project,
             "max_usd": host_runs.DEFAULT_USD, "max_usd_limit": host_runs.MAX_USD,
-            "approval": approval, "blockers": blockers,
+            "approval": approval, "blockers": blockers, "answering": answering,
             # The licence answers remembered for the project that this plan relies on
             # ([{"entry", "name", "project", "path", "label", "answer"}]), each with Forget.
             "licence_remembered": remembered,
@@ -808,7 +810,7 @@ def _read_only(form: dict, v: dict) -> dict:
     shown = next((w for w in flows if w["current"]), flows[-1])
     return {**form, "read_only": True, "task": v.get("task"), "plan": v.get("plan") or [],
             "alternatives": v.get("alternatives") or [], "workflows": [shown],
-            "saved_as": None, "blockers": [], "install_blockers": {}, "accounts_missing": [],
+            "saved_as": None, "blockers": [], "answering": "", "install_blockers": {}, "accounts_missing": [],
             "accounts_optional": [], "signins": [], "signin_blockers": {}, "confirm": [],
             "run_keys": [], "run_keys_why": ""}
 

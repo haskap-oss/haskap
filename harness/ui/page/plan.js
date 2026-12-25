@@ -73,6 +73,7 @@ ol.plan-steps > li{min-width:0;overflow-wrap:anywhere}
 .plan-card .plan-shown .sec{margin:0;padding:0;border:0}
 .plan-card .plan-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
 .plan-card .plan-acts .plan-details-link{margin-inline-start:auto;font-size:13.5px}
+.plan-card .plan-answering{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--st-warning)}
 .plan-card .plan-loading{color:var(--dim);font-size:13.5px}
 .plan-started{margin-block:4px 14px;margin-inline:42px 0;padding:10px 14px;border:1px solid var(--line);border-radius:var(--r-card);
   font-size:14px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;min-width:0}
@@ -84,6 +85,7 @@ ol.plan-steps > li{min-width:0;overflow-wrap:anywhere}
   .plan-card .plan-facts{grid-template-columns:1fr;gap:2px}
   .plan-card .plan-facts dd{margin-bottom:8px}
   .plan-card .plan-acts .plan-details-link{margin-inline-start:0}
+  .plan-card .plan-acts{position:relative} .plan-card .plan-answering{position:absolute;top:calc(100% + 3px);inset-inline:0;font-size:12px;line-height:17px}
   .plan-started{margin-inline-start:0}
 }
 .plan-card .plan-place{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:2px 0;max-width:100%}
@@ -1000,7 +1002,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const keys = typeof runKeysPick === 'function' ? runKeysPick(f) : null;
   if (keys) node.append(keys.node);
   why.id = 'plan-blocked'; why.dataset.part = 'plan-blocked'; why.setAttribute('role', 'status');
-  why.hidden = !(f.blockers || []).length; why.textContent = (f.blockers || []).join(' ');
+  hostPlanWhy(f, why);
   const acts = el('div', 'plan-acts');
   const go = el('button', 'primary', T('Start run')); go.type = 'button'; go.id = 'plan-start'; go.dataset.part = 'plan-start';
   const blocked = !!(f.blockers || []).length || (f.needs_model && !(f.setup || {}).model);
@@ -1030,6 +1032,12 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   };
   acts.append(go);
   if (!picture) acts.append(hostPlanSaveWorkflow(v, f, ch));
+  // (Beside the buttons, or in the gap under them on a phone: it comes and goes with every turn, and the card,
+  //  with all that is below it, never moves for it. Nor is it said of a plan that runs.)
+  if (f.answering && !hostPlanRunning(f)) {
+    const s = el('span', 'plan-answering', f.answering); s.dataset.part = 'plan-answering'; s.title = go.title = f.answering;
+    acts.append(s);
+  }
   node.append(why, acts, out);
   hostPlanEnd(v, f, node, say, false);
 }
@@ -1133,6 +1141,13 @@ function hostPlanInstall(st, said, installed){
   return box;
 }
 
+// Says in why, the card's reasons element, what must be done before a start (form f's blockers), without the one that
+// passes by itself (f.answering: beside Start run, hostPlanDraw).
+function hostPlanWhy(f, why){
+  const left = (f.blockers || []).filter(b => b !== f.answering);
+  why.textContent = left.join(' '); why.hidden = !left.length;
+}
+
 // The card's reason to wait for step st's install (its form f's blockers, the one the server gave
 // for that entry: f.install_blockers), said again from its job: "Installing Godogen… 40%. Start
 // run waits for it."; the other reasons stay as they are. why: the card's reasons element.
@@ -1144,7 +1159,7 @@ function hostPlanInstallSaid(f, st, job, why){
     : job.state === 'queued' ? T('Waiting to install {name}. Start run waits for it.', {name: st.name})
     : job.state === 'failed' ? sentence(job.error || T('{name} could not be installed', {name: st.name})) + ' ' + T('Try again to start.')
     : f.blockers[at];
-  why.textContent = f.blockers.join(' '); why.hidden = !f.blockers.length;
+  hostPlanWhy(f, why);
 }
 
 // The plan's "From your Library" fact: each item the conversation holds for its run (form f's
