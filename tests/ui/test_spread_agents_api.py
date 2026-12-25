@@ -24,8 +24,8 @@ def _agents(u):
 def test_the_pills_and_the_button_for_all_are_saved(ui):  # noqa: F811
     lib, by = _agents(ui)
     assert set(lib["spread"]) == {"agents"}, "no general switch"
-    assert lib["spread"]["agents"] == {a: True for a in by}
-    assert by["haskap"]["spread"] is True and by["critic"]["spread"] is True
+    assert lib["spread"]["agents"] == {a: True for a in by if a != "haskap"}
+    assert "spread" not in by["haskap"] and by["critic"]["spread"] is True
     assert by["critic"]["follows_default"] is True and by["haskap"]["follows_default"] is False
     assert isinstance(by["critic"]["roster"], list)
     # An agent's own pill.
@@ -41,10 +41,12 @@ def test_the_pills_and_the_button_for_all_are_saved(ui):  # noqa: F811
     # The button for all: every pill on, then every pill off.
     status, got = call(ui, "POST", "/api/agents/spread", {"on": True})
     assert status == 200 and all(got["spread"]["agents"].values()), got
-    assert all(a["spread"] for a in _agents(ui)[0]["agents"])
+    assert all(a["spread"] for a in _agents(ui)[0]["agents"] if a["id"] != "haskap")
     status, got = call(ui, "POST", "/api/agents/spread", {"on": False})
     assert status == 200 and not any(got["spread"]["agents"].values()), got
-    assert not any(a["spread"] for a in _agents(ui)[0]["agents"])
+    assert not any(a.get("spread") for a in _agents(ui)[0]["agents"])
+    # Haskap has no pill: each of its plans has its own switch.
+    assert call(ui, "POST", "/api/agents/haskap/spread", {"on": True})[0] == 400
     assert call(ui, "POST", "/api/agents/spread", {"on": "yes"})[0] == 400
     # The composer has no Spread pill: no route sets it, and its model lists say nothing of it.
     status, got = call(ui, "POST", "/api/composer/spread", {"on": True})

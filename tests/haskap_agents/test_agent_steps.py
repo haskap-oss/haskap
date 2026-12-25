@@ -158,9 +158,9 @@ def test_an_own_workflow_names_only_the_saved_agents_its_plan_does(tmp_path):
     assert refused and other.id in why and "no step of the plan names" in why, why
 
 
-# The step's model comes from the agent's own roster: with its own Spread models pill off, its
-# first model that is available (said so); with it on, the first of another family than the
-# others'. Either way the plan's modifiers carry it, whatever Haskap's own pill says.
+# The step's model comes from the agent's own roster: its first model that is available, with its
+# Spread models pill on or off, until Spread is on for the plan; then the first of another family
+# than the others', unless its pill is off (said so). The plan's modifiers carry it every time.
 def test_a_saved_agent_step_takes_its_model_from_its_own_roster(monkeypatch):
     from harness.haskap_agents import hosting
 
@@ -173,8 +173,12 @@ def test_a_saved_agent_step_takes_its_model_from_its_own_roster(monkeypatch):
     doc = {"connection": CLAUDE, "guests": [], "plan": [
         {"n": 1, "entry": "claude-code", "entry_point": "change", "does": "review",
          "saved_agent": {"id": mine.id, "version": 1, "name": AGENT["name"]}}]}
+    spread.assign_steps(doc, [CLAUDE, kimi], works=lambda s, r: True, calls=lambda s: True)
+    step = doc["plan"][0]
+    assert step["model"] == kimi and "spread" not in step and "spread_off" not in step
+    assert step["model_why"] == "its first model that is available"
+    doc["plan_spread"] = True
     spread.set_takes_part(mine.id, False)
-    spread.set_takes_part("haskap", False)
     spread.assign_steps(doc, [CLAUDE, chatgpt, kimi], works=lambda s, r: True,
                         calls=lambda s: True)
     step = doc["plan"][0]

@@ -208,9 +208,9 @@ def _saved_agent_edits(ref: dict) -> bool:
 
 # Returns: Whether Spread models chose plan step ``s``'s model: {"spread", "model_name"
 #   (what its model is called, also of one the plan itself gave the step: planner.step_models;
-#   "" on the run's model), "model_why" (Spread's reason), "spread_off" (its agent's own
-#   Spread models pill is off: "model_why" says so, "model_name" is the run's model,
-#   ``run_model``)}.
+#   "" on the run's model), "model_why" (Spread's reason), "spread_off" (Spread is on for the plan, but
+#   its saved agent's own pill is off: "model_why" says so, "model_name" is the model it uses,
+#   ``run_model`` when none of its own)}.
 def _spread_of(s: dict, run_model: str = "") -> dict:
     if s.get("spread_off"):
         from harness.ui import step_details
@@ -259,7 +259,7 @@ def _spread_of(s: dict, run_model: str = "") -> dict:
 #   sign-in not done, with its sign-in card), "accounts_missing" (the accounts its steps need,
 #   not connected), "accounts_optional" (the optional ones not connected), "outside_limit"
 #   ({"rows", "words"}: the accounts in use that bill the person outside the limit),
-#   "confirm" (what the person confirms for a dual-use entry's run), "runs" (started from it,
+#   "confirm" (what the person confirms for a dual-use entry's run), "spread" (spread_switch), "runs" (started from it,
 #   newest last)};
 #   (404 | 409, {"error"}) for no such conversation or no plan yet. With ``version`` (an earlier
 #   version, kept by harness.haskap_agents.plan_versions; the plan's own: as without it): what
@@ -612,6 +612,8 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                                                        planner.modifiers_of(v)),
             # (Whether a step searches the web on a key: the run can spend money then.)
             "bills": bool(host_runs.search_bills(manifests)) if manifests else False,
+            # Spread models for this plan, as its card's switch shows it.
+            "spread": spread_switch(v, needs_model, chosen["model"]),
             "chips": planner.chips_of(v), "modifiers": planner.modifiers_of(v),
             "goal": task.get("goal") or "", "steps": steps, "needs_model": needs_model,
             "connections": connections, "second_connection": bool(twos and needs_model),
@@ -650,6 +652,17 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             # "" or why none can be given to this plan's run (run_keys_refusal).
             "run_keys": run_keys_offered(), "run_keys_why": run_keys_refusal(v)}
     return 200, _read_only(form, v) if earlier else form
+
+
+# Returns: The plan card's Spread models switch for conversation view ``v``: {"on", "model" (what the
+#   run's model, ``model``, is called)}; None when no step calls a model or
+#   the plan is a crew's (each member's steps run on their own Haskap, on their own models).
+def spread_switch(v: dict, needs_model: bool, model: str) -> dict | None:
+    from harness.haskap_agents import spread
+
+    if not needs_model or any(s.get("owner") for s in v.get("plan") or [] if isinstance(s, dict)):
+        return None
+    return {"on": spread.is_on(v), "model": spread.name_of(model) if model else ""}
 
 
 # Returns: The connections offered to the steps that call a model, ``models`` ([(the step's entry's

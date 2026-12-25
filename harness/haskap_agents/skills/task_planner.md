@@ -62,8 +62,8 @@ run at the same time, and each round less saves reading the whole conversation a
      guests`: guest ids, or none), and the spending limit (`sets: max_usd`: US dollars),
      only when a pay-per-use API key is among the connected models: a plan's usage is the
      plan's own, so with plans alone there is no spending limit to ask about.
-     Never ask whether to spread models over families: each agent's own Spread models pill
-     on Agents & workflows decides that.
+     Never ask whether to spread models: steps run on their model unless they turn that on
+     (the plan card) or ask (`spread`).
    End your turn after asking; the answers come as the person's message. These answers set
    up the run; never ask for them again in the plan. A spending limit the person already
    stated in their own words and you do not ask about goes in `propose_task`'s `max_usd`,

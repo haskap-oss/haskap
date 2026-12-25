@@ -320,7 +320,10 @@ def _why(led: dict, s: dict, setup: dict) -> dict:
         # Spread models picked it (harness.haskap_agents.spread.assign_steps).
         out["model"] = str(s["model_why"])
     elif s.get("spread_off") and s.get("model_why"):
-        # Spread is on, but Haskap's own pill keeps its plan's steps out (spread.OFF_FOR_AGENT).
+        # Spread is on for the plan, but its agent's own pill keeps it out (spread.OFF_FOR_AGENT).
+        out["model"] = str(s["model_why"])
+    elif s.get("saved_agent") and s.get("model_why"):
+        # One of the person's saved agents, on its own list of models.
         out["model"] = str(s["model_why"])
     elif s.get("model"):
         out["model"] = "the plan step names it"

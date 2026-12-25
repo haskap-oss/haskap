@@ -314,10 +314,8 @@ def test_answers_are_the_persons_message_and_set_up_the_run(tmp_path):
     setup = view["setup"]
     assert setup["model"] == CHATGPT and setup["max_usd"] == 12.0
     assert setup["memory"] is True and setup["notes"] == ["Which language? Python"]
-    # Spreading the models is each agent's own pill on Agents & workflows (Haskap's off here),
-    # not a question; a conversation saves no value of its own.
+    # Spreading the steps' models is the plan card's own switch, off until turned on, not a question.
     from harness.haskap_agents import spread
-    spread.set_takes_part("haskap", False)
     assert "spread_reviewers" not in setup and spread.is_on(view) is False
     assert planner.modifiers_of(view) == []
     assert planner.chips_of(view) == ["Project memory"]

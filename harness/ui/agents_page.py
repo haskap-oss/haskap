@@ -259,7 +259,7 @@ YOU = "@you"
 #   on), "deletable" (every agent but Haskap: Delete moves it to Trash, agent_trash), "roster"
 #   (its models in order, which View agent edits: _roster), "follows_default" (a built-in
 #   guest's list is its default, following what is connected), "spread" (its own Spread models
-#   pill, default on), and for an agent of the person's "mention" and
+#   pill, default on; not on Haskap, which has none), and for an agent of the person's "mention" and
 #   "mention_handle" (_mention_of)}. A deleted agent is not listed. "spread": {"agents": {id:
 #   bool}} is every agent's pill (harness.haskap_agents.spread.state), which the page's button for all counts.
 #   workflow: {"id", "name", "by", "does", "model", "steps": [{"name", "does", "agent" (the id of
@@ -283,7 +283,7 @@ def library(state) -> dict:
         "runs": [{"text": tr("Plans with every catalog entry")}],
         "joins": False, "handle": "", "profile": "spec", "own": False,
         "deletable": False, "roster": _roster("haskap"), "follows_default": False,
-        "spread": _pill("haskap"), "acting": _acting("haskap"), "color": "", "avatar": ""}]
+        "acting": _acting("haskap"), "color": "", "avatar": ""}]
     from harness.haskap_agents import avatars, colors
 
     palette = colors.all_colors()
@@ -320,9 +320,10 @@ def library(state) -> dict:
             **_mention_of(a),
             # The saved workflows with a step it does: its Delete names them first.
             "used_in": _used_in(a.id)})
-    pills = {"agents": {a["id"]: a["spread"] for a in agents}}
+    # (Haskap has no pill: each of its plans has its own switch, on the plan card.)
+    pills = {"agents": {a["id"]: a["spread"] for a in agents if "spread" in a}}
     acting = {"agents": {a["id"]: a["acting"] for a in agents}}
-    ids = set(pills["agents"])
+    ids = set(acting["agents"])
     flows = workflows(state, you)
     for w in flows:
         for st in w.get("steps") or []:

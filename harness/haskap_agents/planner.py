@@ -469,6 +469,23 @@ def move_step(cid: str, version: int, n: int, key: str, *, root: Path | None = N
     return conv.view()
 
 
+# Turns Spread models on or off (``on``) for version ``version`` of conversation ``cid``'s plan, as
+#   the person chose on the plan card: on, its steps may run on models of other families than the one
+#   they picked. The plan keeps its version: which model does a step is no part of what it does.
+# Returns: The view.  Errors: AgentError when that version is not the current one.
+def spread_plan(cid: str, version: int, on: bool, *, root: Path | None = None) -> dict:
+    from harness.haskap_agents import spread
+
+    conv = _load(Planner, cid, root)
+    with conv.mu:
+        doc = conv.doc
+        if not doc.get("plan") or int((doc.get("task") or {}).get("version") or 0) != int(version):
+            raise AgentError("That version of the plan is no longer the current one.")
+        spread.set_on(doc, on)
+    conv.save()
+    return conv.view()
+
+
 # Returns: Whether ``paths`` (a plan's documentation_only) name only documentation and tests,
 #   at least one of them documentation: the rule Haskap's checks read it by
 #   (harness.checks.efficacy.documentation_task).
@@ -1167,11 +1184,15 @@ class Planner(Conversation):
             if isinstance(stated, int | float) and not isinstance(stated, bool) \
                     and "max_usd" not in setup:
                 _set(setup, "max_usd", str(stated), "Spending limit", f"${float(stated):g}")
-            # With Haskap's Spread models pill on (its View agent), each step's model
-            # (harness.haskap_agents.spread).
+            # Every step runs on the person's model unless Spread models is on for this plan
+            # (harness.haskap_agents.spread): when they asked for it in words, or turned it on
+            # for the plan this one revises. A plan after one that was started begins with it off.
             from harness.haskap_agents import spread
 
-            spread.assign_steps(self.doc)
+            asked = a.get("spread")
+            spread.set_on(self.doc, asked if isinstance(asked, bool) else (
+                spread.is_on(self.doc) and not any(
+                    r.get("task_version") == version - 1 for r in self.doc.get("runs") or [])))
             self.doc.update(workflow=wf, workflow_sha256=sha, workflow_from="plan",
                             workflow_task_version=version, workflow_notes="")
             recipes.record_use(self.doc, use, own, version)
@@ -1583,7 +1604,7 @@ def start(request: str, connection: str, *, spoken: bool = False, root: Path | N
 #   function given the conversation's files folder that copies them there read-only});
 #   ``project`` the project
 #   it is started on ({path, name}), which its plan then works on. Spread models is not set
-#   here: every conversation follows each agent's own pill (harness.haskap_agents.spread).
+#   here: a plan's is on its card, an agent's its own pill (harness.haskap_agents.spread).
 def create(request: str, connection: str, *, spoken: bool = False,
            root: Path | None = None, files: dict | None = None, project: dict | None = None,
            intent: str = "", effort: str = "", agent: str = "", pack: str = "",
@@ -2540,7 +2561,7 @@ def setup_of(doc: dict) -> dict:
 
 # Returns: The modifiers Haskap attaches to a run of conversation ``doc``'s plan from its answers
 #   and its plan (harness.host.modifiers: never stored on a saved workflow): with Spread models
-#   on for the plan (harness.haskap_agents.spread.is_on: Haskap's own pill), the reviewers spread
+#   on for the plan (harness.haskap_agents.spread.is_on: the plan card's switch), the reviewers spread
 #   over other families and each step's model as
 #   Spread picked it (on that step's node, found as a machine's is); a machine for each step the plan places on one (with what Haskap inferred
 #   it needs), on that step's node of workflow ``wf`` (the plan's own steps in order when None;

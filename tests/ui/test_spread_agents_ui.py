@@ -50,13 +50,13 @@ const r = t[0].getBoundingClientRect();
 return {n: t.length, paras: t[0].children.length, text: t[0].innerText.trim(), role: t[0].getAttribute('role'),
   inside: r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1}"""
 
-SHEET = """await until(() => document.querySelector('.modal.aw-doc [data-part=agent-roster] [data-part=agent-spread-pill]'), 15000);
+SHEET = """await until(() => document.querySelector('.modal.aw-doc [data-part=agent-roster] h4'), 15000);
 const s = document.querySelector('.modal.aw-doc [data-part=agent-roster]');
 const h = s.querySelector('h4'), p = s.querySelector('[data-part=agent-spread-pill]');
-const hr = h.getBoundingClientRect(), pr = p.getBoundingClientRect();
+const hr = h.getBoundingClientRect(), pr = p ? p.getBoundingClientRect() : {};
 const reset = s.querySelector('[data-part=agent-roster-reset]'), note = s.querySelector('[data-part=agent-roster-default]');
-return {head: h.innerText, pill: p.innerText.trim(), pressed: p.getAttribute('aria-pressed'), label: p.getAttribute('aria-label'),
-  sameLine: p.parentElement === h.parentElement && pr.top < hr.bottom && pr.bottom > hr.top,
+return {head: h.innerText, pill: p ? p.innerText.trim() : '', pressed: p && p.getAttribute('aria-pressed'), label: p && p.getAttribute('aria-label'),
+  sameLine: !!p && p.parentElement === h.parentElement && pr.top < hr.bottom && pr.bottom > hr.top,
   pillHeight: Math.round(pr.height),
   rows: [...s.querySelectorAll('[data-part=agent-roster-row]')].map(r => r.dataset.ref),
   text: s.innerText, add: !!s.querySelector('[data-part=agent-roster-add]'),
@@ -179,8 +179,8 @@ def test_the_toolbar_button_for_all_and_no_pills_on_the_cards(six, tmp_path, wid
 
 
 # View agent of every agent (Haskap, each built-in agent, an agent of the person's) shows its
-# models in order, as Haskap's (rows, Add a model), with the small pill on the heading's line and
-# no lead paragraph; the pill's hover shows one paragraph. Opened from the card, and from a link
+# models in order, as Haskap's (rows, Add a model), with the small pill on the heading's line (Haskap
+# has none: each of its plans has its own switch) and no lead paragraph; the pill's hover shows one paragraph. Opened from the card, and from a link
 # (awOpenAgent, as Haskap's links and a saved agent's do) after a fresh load.
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
 def test_view_agent_of_every_agent_shows_its_roster_and_the_pill(six, tmp_path, width, height):  # noqa: F811
@@ -199,9 +199,12 @@ def test_view_agent_of_every_agent_shows_its_roster_and_the_pill(six, tmp_path, 
             a = by[aid]
             got = _view(page, aid)
             assert got["head"] == a["name"] + "’s models, in order", (aid, got)
-            assert got["pill"] == "Spread models" and got["pressed"] == "true", (aid, got)
-            assert got["label"] == "Spread models for " + a["name"], (aid, got)
-            assert got["sameLine"] and got["pillHeight"] <= 30, (aid, got)
+            if aid == "haskap":
+                assert got["pill"] == "" and got["pressed"] is None, got
+            else:
+                assert got["pill"] == "Spread models" and got["pressed"] == "true", (aid, got)
+                assert got["label"] == "Spread models for " + a["name"], (aid, got)
+                assert got["sameLine"] and got["pillHeight"] <= 30, (aid, got)
             assert got["add"] and not got["lead"] and not got["side"], (aid, got)
             assert all(len(p) <= 60 for p in got["paras"]), (aid, got["paras"])
             assert got["rows"] == [r["ref"] for r in a["roster"]], (aid, got)
@@ -209,17 +212,17 @@ def test_view_agent_of_every_agent_shows_its_roster_and_the_pill(six, tmp_path, 
                 # Claude, ChatGPT and Kimi connected: Haskap's and every built-in agent's list
                 # holds models.
                 assert got["rows"], (aid, got)
+            if aid == "haskap":
+                _close(page)
+                continue
             # Its pill's description: one paragraph.
             page.js("document.activeElement && document.activeElement.blur(); return 1")
             _hover(page, f".modal.aw-doc #agent-spread-{aid}")
             tip = _tip(page)
             assert tip["paras"] == 1 and tip["inside"], (aid, tip)
-            if aid == "haskap":
-                assert tip["text"].startswith("When on, each step of Haskap’s plans tries to use a model of a different family"), tip
-            else:
-                assert tip["text"].startswith(f"When on, {a['name']} tries to use a model of a different family from every other agent"), tip
-                assert "When off, it uses the first available model on its list." in tip["text"], tip
-            if aid in ("critic", "haskap"):
+            assert tip["text"].startswith(f"When on, {a['name']} tries to use a model of a different family from every other agent"), tip
+            assert "When off, it uses the first available model on its list." in tip["text"], tip
+            if aid == "critic":
                 for scheme in ("light", "dark"):
                     _media(page, scheme)
                     _shot(page, f"view-agent-{aid}-tip-{width}-{scheme}.png")
@@ -243,7 +246,7 @@ def test_view_agent_of_every_agent_shows_its_roster_and_the_pill(six, tmp_path, 
             page.js("await until(() => typeof awOpenAgent === 'function', 30000);"
                     f" awOpenAgent({aid!r}); return 1")
             got = page.js(SHEET)
-            assert got["head"] == by[aid]["name"] + "’s models, in order" and got["sameLine"], (aid, got)
+            assert got["head"] == by[aid]["name"] + "’s models, in order" and got["sameLine"] == (aid != "haskap"), (aid, got)
             assert got["rows"] == [r["ref"] for r in by[aid]["roster"]], (aid, got)
             _close(page)
         assert not page.errors, page.errors
@@ -252,7 +255,7 @@ def test_view_agent_of_every_agent_shows_its_roster_and_the_pill(six, tmp_path, 
 
 
 # Toggling an agent's pill in View agent is saved, counted by the button, and kept through a
-# reload; Haskap's too.
+# reload; Haskap has none.
 def test_toggling_the_pill_is_saved_across_a_reload(six, tmp_path):  # noqa: F811
     page = Page(tmp_path / "chrome", width=1280, height=900)
     try:
@@ -274,13 +277,7 @@ def test_toggling_the_pill_is_saved_across_a_reload(six, tmp_path):  # noqa: F81
         got = _view(page, "critic")
         assert got["pressed"] == "false", got
         _close(page)
-        got = _view(page, "haskap")
-        page.click(".modal.aw-doc #agent-spread-haskap")
-        page.js("await until(() => document.querySelector('#agent-spread-haskap').getAttribute('aria-pressed') === 'false', 10000); return 1")
-        assert not spread.takes_part("haskap")
-        _close(page)
-        _open(page, six)
-        assert _view(page, "haskap")["pressed"] == "false"
+        assert _view(page, "haskap")["pressed"] is None
         _close(page)
         assert not page.errors, page.errors
     finally:
@@ -382,7 +379,7 @@ def test_the_pill_and_the_button_read_in_every_theme(six, tmp_path, scheme):  # 
         page.js("await until(() => window.HaskapAppearance, 30000); return 1")
         for theme in BUILTIN:
             page.js(f"HaskapAppearance.choose({theme!r}); await new Promise(r => setTimeout(r, 150)); return 1")
-            for aid in ("haskap", "critic"):
+            for aid in ("reviewer", "critic"):
                 _view(page, aid)
                 _away(page)
                 got[(theme, aid)] = page.js(THEMED)
@@ -393,10 +390,10 @@ def test_the_pill_and_the_button_read_in_every_theme(six, tmp_path, scheme):  # 
     finally:
         page.close()
     for (theme, aid), g in got.items():
-        assert g["pressed"] == ("true" if aid == "haskap" else "false"), (theme, aid, g)
-        assert _contrast(g["pillInk"], g["pill"]) >= (4.5 if aid == "haskap" else 3), (theme, scheme, aid, g)
+        assert g["pressed"] == ("true" if aid == "reviewer" else "false"), (theme, aid, g)
+        assert _contrast(g["pillInk"], g["pill"]) >= (4.5 if aid == "reviewer" else 3), (theme, scheme, aid, g)
         assert _contrast(g["allInk"], g["all"]) >= 4.5, (theme, scheme, g)
-        if aid == "haskap":
+        if aid == "reviewer":
             assert _contrast(g["dot"], g["pill"]) >= 1.3 or _contrast(g["pill"], g["sheet"]) >= 1.15, (theme, scheme, g)
 
 

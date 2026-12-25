@@ -463,6 +463,8 @@ TASK_SCHEMA = _obj({
                 "description": (
                     "US dollars, when the person stated a limit in their own words (\"$1 "
                     "limit\": 1) and no answer set one")},
+    "spread": {"type": "boolean", "description": (
+        "Only if the person asks: steps on different families")},
     "plan": {"type": "array", "minItems": 1, "items": PLAN_STEP,
              "description": "The steps; left out only with from_workflow"},
     "alternatives": {"type": "array", "items": _obj(
@@ -486,7 +488,7 @@ GUEST_SCHEMA = _obj({"guest": _STR, "why": _STR}, ["guest", "why"])
 
 # What one survey question sets of the run's setup: its
 # answer's option value (or the person's own words, under Other) becomes that setting.
-# (Spreading models over families is set on Agents & workflows, not a question.)
+# (Spreading a plan's steps over model families is the plan card's own switch, not a question.)
 SETS = ("model", "second_model", "machine", "works_on", "memory", "guests",
         "max_usd", "licence", "install", "key_use", "other")
 SURVEY_SCHEMA = _obj({

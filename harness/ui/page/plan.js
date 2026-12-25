@@ -104,6 +104,14 @@ const PLAN_CSS = `
 .plan-card details.plan-wf-words > summary{cursor:pointer;color:var(--dim);font-size:13.5px}
 .plan-card .plan-wf-title{margin:4px 0 0;font-size:14px;font-weight:600}
 .plan-card .plan-setup{margin:0;font-size:13.5px}
+.plan-card .plan-spread{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:13.5px}
+.plan-card .plan-spread-name{display:inline-flex;align-items:center}
+.plan-card .plan-spread-mark{display:inline-flex;flex:none;width:14px;height:14px;margin-inline-end:6px}
+.plan-card .plan-spread-mark svg{display:block;width:100%;height:100%;overflow:visible}
+.plan-card .plan-spread-mark path{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.plan-card [data-part=plan-step-spread] .plan-spread-mark{display:inline-block;line-height:0;width:11px;height:11px;margin-inline-end:4px;vertical-align:-1px}
+.plan-card [data-part=plan-step-spread] .plan-spread-mark svg{display:inline;vertical-align:baseline}
+.plan-card .plan-spread-said{margin:0;font-size:12.5px}
 .plan-card .plan-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .plan-card .plan-tags-label{color:var(--dim);font-size:12.5px;margin-inline-end:2px}
 .plan-card .plan-tag{border:1px solid var(--line);border-radius:min(999px,var(--r-cap));padding:2px 10px;font-size:12.5px;background:var(--panel)}
@@ -674,6 +682,33 @@ function hostPlanPlaces(v, f, st, places, redraw){
   return box;
 }
 
+// Returns: Whether version f.task_version of the plan runs now (its runs' state: entryRunRows).
+function hostPlanRunning(f){
+  const rows = typeof entryRunRows === 'object' ? entryRunRows : {};
+  return (f.runs || []).some(r => r.task_version === f.task_version
+    && ['running', 'starting', 'waiting', 'paused', undefined].includes((rows[r.run_id] || {}).state));
+}
+
+// Returns: The Spread models switch of plan form f of conversation v (f.spread: {on, model}): off, every
+// step runs on the model the person picked; on, for this plan only, its steps may take models of other
+// families (POST spread), and the card is drawn again (redraw). It waits while the plan runs.
+function hostPlanSpread(v, f, redraw){
+  const box = el('div', 'plan-spread'), said = el('p', 'dim plan-spread-said'); box.dataset.part = 'plan-spread';
+  said.setAttribute('role', 'status'); said.id = 'plan-spread-said-' + v.id;
+  said.textContent = f.spread.on ? T('On for this plan: its steps, and Haskap’s reviews, may use models of other families.')
+    : f.spread.model ? T('The steps run on {model}, the model you picked.', {model: f.spread.model}) : T('The steps run on the model you picked.');
+  const sw = setSwitch(f.spread.on, T('Spread models'), async on => {
+    const r = await post('/api/agents/c/' + encodeURIComponent(v.id) + '/spread', {version: f.task_version, on}).catch(e => reachError(e));
+    if (r.error) { said.textContent = r.error; return false; }
+    redraw(); return true;
+  });
+  sw.dataset.part = 'plan-spread-switch'; sw.setAttribute('aria-describedby', said.id);
+  sw.disabled = hostPlanRunning(f);
+  const name = el('span', 'plan-spread-name'); name.append(awSpreadMark('plan-spread-mark'), T('Spread models'));
+  box.append(name, sw, said);
+  return box;
+}
+
 // Returns: seconds s of an estimate, no finer than it is known: whole minutes, and from 20 on steps of five.
 function hostPlanTime(s){ const m = Math.max(1, Math.round(s / 60)); return crDur(60 * (m < 20 ? m : 5 * Math.round(m / 5))); }
 
@@ -801,16 +836,15 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     // The model Spread models chose for it, quietly: "· spread" (its reason on hover).
     if (st.spread && st.model_name) {
       const md = el('div', 'plan-credit'); md.dataset.part = 'plan-step-model';
-      const r = el('span', 'dim', ' · ' + T('spread')); r.dataset.part = 'plan-step-spread'; r.title = st.model_why || '';
+      const r = el('span', 'dim', ' · '); r.append(awSpreadMark('plan-spread-mark'), T('spread')); r.dataset.part = 'plan-step-spread'; r.title = st.model_why || '';
       md.append(T('Model: {model}', {model: st.model_name}), r);
       li.append(md);
     } else if (st.spread_off) {
-      // Haskap's own Spread models pill (its View agent) is off: its steps do not spread.
+      // Spread models is on for the plan, but the pill of the saved agent that does this step is off.
       const md = el('div', 'plan-credit'); md.dataset.part = 'plan-step-model';
       const r = el('span', 'dim', (st.model_name ? ' · ' : '') + (st.model_why || T('Spread off for this agent')));
       r.dataset.part = 'plan-step-spread-off';
-      r.title = st.saved_agent ? T('This agent’s Spread models pill is off (its View agent in Agents & workflows), so this step uses the first model of its own list that is available.')
-        : T('Haskap’s Spread models pill is off (its View agent in Agents & workflows), so this step uses Haskap’s model.');
+      r.title = T('This agent’s Spread models pill is off (its View agent in Agents & workflows), so this step uses the first model of its own list that is available.');
       if (st.model_name) md.append(T('Model: {model}', {model: st.model_name}));
       md.append(r);
       li.append(md);
@@ -875,6 +909,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   // How it runs, in one line, from Haskap's questions; then the modifiers for this run.
   const setup = el('p', 'dim plan-setup', f.setup_line || ''); setup.dataset.part = 'plan-setup';
   node.append(setup);
+  if (f.spread && !earlier && !picture) node.append(hostPlanSpread(v, f, () => hostPlanRefill(v, node, {say, scope, picture})));
   if ((f.chips || []).length) {
     const tags = el('div', 'plan-tags'); tags.dataset.part = 'plan-modifiers';
     tags.append(el('span', 'plan-tags-label', T('Modifiers for this run')));
@@ -928,9 +963,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   for (const t of ticks) t.box.onchange = () => { go.disabled = blocked || ticks.some(x => !x.box.checked); };
   const out = el('div', 'dim'); out.dataset.part = 'plan-start-said'; out.setAttribute('role', 'status');
   // This version of the plan running now: its run is above (its notes), not started twice.
-  const rows = typeof entryRunRows === 'object' ? entryRunRows : {};
-  if ((f.runs || []).some(r => r.task_version === f.task_version
-      && ['running', 'starting', 'waiting', 'paused', undefined].includes((rows[r.run_id] || {}).state))) {
+  if (hostPlanRunning(f)) {
     go.disabled = true; out.textContent = T('This plan is running now. Its progress is in Workspace, at the top.');
     for (const t of ticks) t.box.disabled = true;
   }

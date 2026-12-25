@@ -68,18 +68,9 @@ def _past(root: Path, rid: str, seconds: int) -> None:
 
 # A run of PLAN started from conversation ``cid``: its first step working on LUNA (three requests
 #   on its call so far, one more on another call), its second waiting to run on the lab box.
-# Returns: The modifiers a run of PLAN takes with Spread models on (Haskap's own pill, set for
-#   this read only and put back after).
+# Returns: The modifiers a run of PLAN takes with Spread models on for it.
 def _spread_modifiers(wf: dict) -> list[dict]:
-    from harness.haskap_agents import spread
-
-    # A plan's steps follow Haskap's own Spread models pill.
-    was = spread.takes_part("haskap")
-    spread.set_takes_part("haskap", True)
-    try:
-        return planner.modifiers_of({"plan": PLAN}, wf)
-    finally:
-        spread.set_takes_part("haskap", was)
+    return planner.modifiers_of({"plan": PLAN, "plan_spread": True}, wf)
 
 
 def _running(root: Path, rid: str = "host-d1", start: str = "2026-11-21T10:00:01Z",
@@ -286,7 +277,7 @@ def test_the_plan_card_names_a_model_the_plan_gave_a_step(ui, monkeypatch):  # n
     assert s2["model_name"] == ""
 
 
-# A step whose agent's own Spread models pill is off (Haskap's) says
+# A step whose saved agent's own Spread models pill is off, in a plan with Spread on, says
 # "Spread off for this agent" where Spread's reason is said: its details and the plan card,
 # whose model is then the run's own.
 def test_a_step_kept_out_by_its_agent_s_pill_says_so(ui, world, monkeypatch):  # noqa: F811

@@ -346,12 +346,20 @@ def test_the_answers_set_up_the_run_and_its_modifiers(ui, world):  # noqa: F811
     assert call(ui, "POST", f"/api/agents/c/{cid}/survey", {"answers": [
         {"choice": 0}, {"choice": 0}, {"choice": 0}]})[0] == 202
     _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("task") and not v["speaking"])
-    # Spread models is each agent's own pill on Agents & workflows (the button for all sets
-    # them; not a question; the composer has no Spread pill or route).
+    # Spread models is the plan card's own switch, off until the person turns it on (not a
+    # question; the composer has no Spread pill or route, and the agents' pills say nothing of it).
     assert call(ui, "POST", "/api/composer/spread", {"conversation": cid, "on": True})[0] == 404
     status, got = call(ui, "POST", "/api/agents/spread", {"on": True})
-    assert status == 200 and got["spread"]["agents"]["haskap"] is True, got
+    assert status == 200 and "haskap" not in got["spread"]["agents"], got
     form = call(ui, "GET", f"/api/agents/c/{cid}/plan")[1]
+    assert form["chips"] == ["Project memory"] and form["modifiers"] == []
+    assert form["spread"]["on"] is False and "Haiku" in form["spread"]["model"], form["spread"]
+    for wrong in ({"version": 1}, {"version": 1, "on": "yes"}, {"on": True}, {"version": 9, "on": True}):
+        assert call(ui, "POST", f"/api/agents/c/{cid}/spread", wrong)[0] == 400, wrong
+    status, got = call(ui, "POST", f"/api/agents/c/{cid}/spread", {"version": 1, "on": True})
+    assert status == 200 and got["task"]["version"] == 1, got
+    form = call(ui, "GET", f"/api/agents/c/{cid}/plan")[1]
+    assert form["spread"]["on"] is True
     assert form["setup"]["model"] == CLAUDE and form["setup"]["max_usd"] == 3.0
     assert set(form["setup"]["from_answers"]) == {"model", "max_usd", "memory"}
     # The answered limit is kept (max_usd above, --max-usd below), but a model on a plan cannot

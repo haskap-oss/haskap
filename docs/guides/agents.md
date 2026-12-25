@@ -135,12 +135,16 @@ Saving a profile authorizes no spending ([billing-and-limits.md](../models/billi
 
 ### Spread models
 
-Each agent has a **Spread models** pill on its View agent, beside its list. With it on, the
-agent takes the first model of its list (then of the other connected plans and local models)
-whose model family no other agent in the conversation uses now. The toolbar of Agents and
-workflows has one **Spread models** button that sets every agent's pill at once, and says the
-state in words ("On for all", "Off for all", "On for 3 of 7")
-(`harness/haskap_agents/spread.py`).
+The steps of a plan run on the model you picked. To run them on models of other families, turn
+on **Spread models** on the plan's card: it is off until you do, and is for that plan only.
+Haskap's reviews then use models of other families too. You can also ask for it in the chat.
+
+In a conversation, each agent but Haskap has a **Spread models** pill on its View agent, beside
+its list, on unless you turn it off. With it on, the agent takes the first model of its list
+(then of the other connected plans and local models) whose model family no other agent in the
+conversation uses now. The toolbar of Agents and workflows has one **Spread models** button that
+sets every agent's pill at once, and says the state in words ("On for all", "Off for all", "On
+for 3 of 7") (`harness/haskap_agents/spread.py`).
 
 ### Recommended setup
 

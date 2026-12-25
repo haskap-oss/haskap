@@ -1,7 +1,9 @@
 # harness/haskap_agents/spread.py
-# Purpose: Every agent's roster of models and each agent's own Spread models pill (its View agent
-#   on Agents & workflows; the page's one button sets every pill at once: set_all). There is
-#   no general switch: an agent spreads only when its own pill is on. A roster is an
+# Purpose: Every agent's roster of models, each agent's own Spread models pill (its View agent
+#   on Agents & workflows; the page's one button sets every pill at once: set_all), and a plan's
+#   own Spread models switch (the plan card; is_on, set_on). The model the person picked runs every
+#   step of a plan, unless they turn the switch on for that plan: it is off until then, and Haskap
+#   has no pill. An agent in the conversation spreads only when its own pill is on. A roster is an
 #   agent's ordered list of models ({"route", "model"}, the composer picker's rows): Haskap's is
 #   its agent profile's chain ("spec"), a custom agent's is its own profile's chain, and a
 #   built-in guest's (groupchat.GUESTS) is its default (default_roster: built from the connected
@@ -10,8 +12,8 @@
 #   (agent_profiles.guest_roster_saved). Without Spread an agent uses the first model of its
 #   roster that is available (an empty roster: what Haskap did before, harness.haskap_agents.
 #   hosting.choose_guest for a guest, the run's model for a plan's step). Each agent's pill is
-#   saved with the person's settings (agent_profiles.spread_agent, default on; a plan's steps
-#   follow Haskap's); a conversation has no setting of its own. An agent whose pill is on takes
+#   saved with the person's settings (agent_profiles.spread_agent, default on); a plan's switch
+#   is kept on its conversation's record ("plan_spread"). An agent whose pill is on takes
 #   the first model of its roster, then of the other connected plans and local models, whose
 #   model family no other agent in the conversation uses now, counting every other agent
 #   (Haskap, the guests, the plan's steps) whether or not they spread: with 100 agents on Claude
@@ -23,8 +25,8 @@
 #   where the agent's model is recorded (a guest's row, a plan step's "model" and "model_why";
 #   "Spread off for this agent" and "spread_off" when its pill is off), and everyone picks again
 #   when Haskap's model changes or a pill changes (repick, repick_open).
-# Used by: harness.haskap_agents.groupchat (invite), harness.haskap_agents.planner (create,
-#   set_model, propose_task, modifiers_of), harness.ui.agents_page (rosters and pills on Agents
+# Used by: harness.haskap_agents.groupchat (invite), harness.haskap_agents.planner (set_model,
+#   propose_task, spread_plan, modifiers_of), harness.ui.agents_page (rosters and pills on Agents
 #   and workflows), harness.ui.agents_routes (the pills' and rosters' saves, the button for all),
 #   tests/haskap_agents/test_spread.py.
 
@@ -306,44 +308,62 @@ def agent_ids() -> list[str]:
     return ids
 
 
-# Returns: Whether agent ``agent_id``'s own Spread models pill is on (default on; "spec" is
-#   Haskap's profile, so Haskap's).
+# Returns: The agents that have a pill: every one of agent_ids but Haskap, whose plans each have
+#   their own switch (is_on).
+def pill_ids() -> list[str]:
+    return [a for a in agent_ids() if a != HASKAP]
+
+
+# Returns: Whether agent ``agent_id``'s own Spread models pill is on (default on; Haskap has none).
 def takes_part(agent_id: str) -> bool:
     from harness.runtime import agent_profiles as ap
 
+    if agent_id in (HASKAP, PROFILE):
+        return False
     try:
-        return ap.spread_agent(HASKAP if agent_id == PROFILE else agent_id)
+        return ap.spread_agent(agent_id)
     except Exception:  # noqa: BLE001 - an unreadable settings file: on, the default
         return True
 
 
-# Returns: Whether Spread models is on for conversation record ``doc``'s plan: Haskap's own pill
-#   (a plan's steps, and its run's reviewers, follow it). (``doc`` is kept so callers say which
-#   conversation.)
+# Returns: Whether Spread models is on for the plan on conversation record ``doc`` (its steps, and
+#   its run's reviewers, follow it): only when the person turned it on for that plan.
 def is_on(doc: dict | None) -> bool:
-    del doc
-    return takes_part(HASKAP)
+    return (doc or {}).get("plan_spread") is True
 
 
-# Returns: Whether any agent in conversation record ``doc`` spreads: Haskap's pill (its plan's
-#   steps) or a guest's own.
+# Turns Spread models on or off for the plan on record ``doc`` (its lock held); the steps' models
+# are then set again (assign_steps).
+def set_on(doc: dict, on: bool, available: list[str] | None = None) -> None:
+    if on:
+        doc["plan_spread"] = True
+    else:
+        doc.pop("plan_spread", None)
+    assign_steps(doc, available)
+
+
+# Returns: Whether any agent in conversation record ``doc`` spreads (its plan's steps, or a guest),
+#   or a step has a model of its agent's own: they pick again when Haskap's model changes.
 def anyone(doc: dict | None) -> bool:
-    return takes_part(HASKAP) or any(takes_part(str(g.get("id") or ""))
-                                     for g in (doc or {}).get("guests") or [])
+    doc = doc or {}
+    return is_on(doc) or any(takes_part(str(g.get("id") or "")) for g in doc.get("guests") or []) \
+        or any(isinstance(s, dict) and s.get("saved_agent") for s in doc.get("plan") or [])
 
 
-# Saves agent ``agent_id``'s own pill (Haskap, a built-in guest, an agent of the person's); the
-# agents in the open conversations then pick again (repick_open).
-# Errors: RosterRefused for an agent that is not one; OSError.
+# Saves agent ``agent_id``'s own pill (a built-in guest, an agent of the person's); the agents in
+# the open conversations then pick again (repick_open).
+# Errors: RosterRefused for Haskap, which has none, and an agent that is not one; OSError.
 def set_takes_part(agent_id: str, on: bool) -> None:
     from harness.runtime import agent_profiles as ap
 
-    _profile(agent_id)
-    ap.set_spread_agent(HASKAP if agent_id == PROFILE else agent_id, bool(on))
+    if _profile(agent_id) == PROFILE:
+        raise RosterRefused("Haskap has no Spread models setting: turn it on for a plan, on the "
+                            "plan's card")
+    ap.set_spread_agent(agent_id, bool(on))
     repick_open()
 
 
-# Returns: Every listed agent's pill: {"agents": {id: bool}} (agent_ids' order).
+# Returns: Every pill: {"agents": {id: bool}} (pill_ids' order).
 def state() -> dict:
     from harness.runtime import agent_profiles as ap
 
@@ -351,16 +371,16 @@ def state() -> dict:
         saved = ap.spread_agents()
     except Exception:  # noqa: BLE001 - an unreadable settings file: every pill on
         saved = {}
-    return {"agents": {a: saved.get(a, True) for a in agent_ids()}}
+    return {"agents": {a: saved.get(a, True) for a in pill_ids()}}
 
 
-# The button for all on Agents & workflows: sets every listed agent's pill to ``on`` at once
+# The button for all on Agents & workflows: sets every agent's pill to ``on`` at once
 # (there is no separate general setting); the open conversations then pick again.
 # Returns: state().  Errors: OSError.
 def set_all(on: bool) -> dict:
     from harness.runtime import agent_profiles as ap
 
-    ap.set_spread_agents({a: bool(on) for a in agent_ids()})
+    ap.set_spread_agents({a: bool(on) for a in pill_ids()})
     repick_open()
     return state()
 
@@ -588,9 +608,9 @@ def choose_guest(doc: dict, gid: str, available: list[str] | None = None,
 
 # Records on each step of ``doc``'s plan the model Spread picks for it (its "model",
 # "model_why" and "spread": True; a step whose pick is the run's own model has no "model" of its
-# own, "stays": True and why) when Haskap's own pill is on (a plan's steps are Haskap's); with it
-# off, takes back the ones Spread recorded (the run's model is then every step's) and each step
-# that calls a model says so ("spread_off": True, "model_why": OFF_FOR_AGENT). A step's roster is
+# own, "stays": True and why) when the plan's switch is on (is_on); with it off, takes back the ones
+# Spread recorded, so every step runs on the run's model (one the plan pinned keeps its own, and
+# one done by a saved agent uses that agent's own list: _assign_saved). A step's roster is
 # the run's model (Haskap's), then the other connected plans its entry works on; the families in
 # use are every other agent's here (_others), and a step already on a family no one else uses
 # keeps it.
@@ -602,17 +622,12 @@ def assign_steps(doc: dict, available: list[str] | None = None, *,
     for s in every:
         if isinstance(s.get("saved_agent"), dict) and s["saved_agent"].get("id"):
             _assign_saved(doc, s, available, works=works, calls=calls)
-    # The other steps are Haskap's: they follow its own pill.
     plan = [s for s in every if not isinstance(s.get("saved_agent"), dict)]
-    if not takes_part(HASKAP):
+    if not is_on(doc):
         for s in plan:
             if s.pop("spread", None):
                 for k in ("model", "model_why", "stays"):
                     s.pop(k, None)
-            if s.pop("spread_off", None):
-                s.pop("model_why", None)
-            if not (s.get("model") and not s.get("spread")) and calls(s):
-                s.update(spread_off=True, model_why=OFF_FOR_AGENT)
         return
     planner = str(doc.get("connection") or "")
     usable, avail = _usable(planner, available)
@@ -621,8 +636,6 @@ def assign_steps(doc: dict, available: list[str] | None = None, *,
         if s.get("model") and not s.get("spread"):
             # A model the plan set itself stays (and counts as in use: _others).
             continue
-        if s.pop("spread_off", None):
-            s.pop("model_why", None)
         if not calls(s):
             continue
         keep = str(s.get("model") or "") if s.get("spread") else ""
@@ -642,10 +655,10 @@ def assign_steps(doc: dict, available: list[str] | None = None, *,
 
 
 # Records on plan step ``s`` of ``doc``, done by one of the person's saved agents, the model its
-# own roster gives it (its agent profile's chain, as every agent's roster): with its own Spread
-# models pill on, the first model of the roster (then of the other connected plans) whose family
-# no other agent here uses ("spread": True); with it off, its first model that is available
-# ("spread_off": True and why). The step's "model" is that model (none: the run's), with
+# own roster gives it (its agent profile's chain, as every agent's roster): its first model that is
+# available. With the plan's switch on, and its own Spread models pill too, the first model of the
+# roster (then of the other connected plans) whose family no other agent here uses ("spread":
+# True); its own pill off is said ("spread_off": True and why). The step's "model" is that model (none: the run's), with
 # "model_why"; a roster with nothing available leaves it on the run's model, said.
 def _assign_saved(doc: dict, s: dict, available: list[str] | None, *,
                   works: Callable[[dict, str], bool],
@@ -656,18 +669,19 @@ def _assign_saved(doc: dict, s: dict, available: list[str] | None, *,
         s.pop(k, None)
     if not calls(s):
         return
-    on = takes_part(aid)
+    asked = is_on(doc)
+    on = asked and takes_part(aid)
     planner = str(doc.get("connection") or "")
     usable, avail = _usable(planner, available)
     got = pick(roster(aid, planner), _others(doc, step=s, calls=calls),
                usable=lambda r: usable(r) and works(s, r), extra=avail if on else (),
                spread=on, keep=keep)
-    mark = {"spread": True} if on else {"spread_off": True}
+    mark = {"spread": True} if on else {"spread_off": True} if asked else {}
     if got is None:
         s.update(model_why="none of its own models is available, so it uses the run's model",
                  **mark)
         return
-    why = got.why if on else f"{OFF_FOR_AGENT}: {got.why}"
+    why = f"{OFF_FOR_AGENT}: {got.why}" if asked and not on else got.why
     if got.connection == planner:
         s.update(model_why=why, stays=True, **mark)
     else:

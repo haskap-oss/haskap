@@ -73,6 +73,8 @@
 # POST /api/agents/c/<id>/place {version, step, machine}         run a step of the plan, with its
 #                                                                 route, on a machine ("local":
 #                                                                 this PC)
+# POST /api/agents/c/<id>/spread {version, on}                   Spread models for the plan, as the
+#                                                               person set it on its card (200 view)
 # POST /api/agents/c/<id>/save-agent {version}                   save the agent Haskap proposed
 #                                           as one of the person's (200 view)
 # POST /api/agents/c/<id>/retry-guest {card}                     ask a guest again whose card
@@ -947,7 +949,7 @@ def post(handler, path: str, body: dict) -> bool:
                             "follows_default": spread.follows_default(m.group(1))})
         return True
     m = re.match(r"^/api/agents/c/([^/]+)/(say|answer|invite|dismiss|retry|approve-more|stop|"
-                 r"retry-guest|save-agent|place|survey|survey-reject|library-remove|allow|agent-answer|"
+                 r"retry-guest|save-agent|place|spread|survey|survey-reject|library-remove|allow|agent-answer|"
                  r"new-chat)$", path)
     if not m:
         return False
@@ -1166,6 +1168,17 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         try:
             handler._json(200, planner.move_step(cid, version, n, text("machine") or "local"))
+        except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+            handler._json(*_error(exc))
+        return True
+    if action == "spread":
+        # Spread models for this plan, on or off: {"version", "on"}.
+        version, on = body.get("version"), body.get("on")
+        if not isinstance(version, int) or isinstance(version, bool) or not isinstance(on, bool):
+            handler._json(400, {"error": tr("Say whether Spread models is on.")})
+            return True
+        try:
+            handler._json(200, planner.spread_plan(cid, version, on))
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
             handler._json(*_error(exc))
         return True

@@ -342,8 +342,8 @@ const awState = {tab: 'agents', login: null, show: null, agents: []};
 // Each agent's own Spread models pill sits on its View agent's "X’s models, in order" line
 // (awSpreadPill; POST /api/agents/<id>/spread, default on). The toolbar's How agents work together
 // panel has one switch for every agent's pill at once (awTogether; POST /api/agents/spread): "On
-// for all", "Off for all" or "On for 3 of 7". There is no other Spread setting (the message box
-// has none).
+// for all", "Off for all" or "On for 3 of 7". Haskap has none: a plan's own switch is on its card
+// (page/plan.js hostPlanSpread).
 // Hovering or focusing either shows what it does (a tooltip, .aw-tip).
 
 let awTipId = 0, awTipOpen = null;
@@ -414,7 +414,6 @@ function awSpreadSet(pills){
 
 // What agent a's pill does, in one paragraph.
 function awPillWords(a){
-  if (a.id === 'haskap') return T('When on, each step of Haskap’s plans tries to use a model of a different family from every other agent in the conversation, whatever they’re on: if they’re all on Claude, a step takes the first model that isn’t Claude. When off, the steps use Haskap’s model. Haskap itself keeps the model you chose.');
   return T('When on, {name} tries to use a model of a different family from every other agent in the conversation, whatever they’re on: if they’re all on Claude, it takes the first model on its list that isn’t Claude. When off, it uses the first available model on its list.', {name: a.name});
 }
 
@@ -448,16 +447,21 @@ function awSpreadPath(){
   return awSpreadD;
 }
 
+// Returns: Spread models' mark as an element of class cls, in the ink around it (also the plan card's:
+// page/plan.js hostPlanSpread); a screen reader passes over it, as its words stand beside it.
+function awSpreadMark(cls){
+  const dot = el('span', cls), ns = 'http://www.w3.org/2000/svg'; dot.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS(ns, 'svg'), knot = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24'); knot.setAttribute('d', awSpreadPath()); svg.append(knot); dot.append(svg);
+  return dot;
+}
+
 // Agent a's small "Spread models" pill (a toggle, aria-pressed), saved at once. Returns it.
 function awSpreadPill(a){
   const b = el('button', 'aw-spread-pill'); b.type = 'button'; b.dataset.part = 'agent-spread-pill'; b.dataset.agent = a.id;
   b.id = 'agent-spread-' + a.id; b.setAttribute('aria-label', T('Spread models for {name}', {name: a.name}));
-  // The woven trefoil (awSpreadPath); on or off is the pill's own fill (aria-pressed).
-  const dot = el('span', 'aw-spread-dot'); dot.setAttribute('aria-hidden', 'true');
-  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), knot = document.createElementNS(ns, 'path');
-  svg.setAttribute('viewBox', '0 0 24 24'); knot.setAttribute('d', awSpreadPath());
-  svg.append(knot); dot.append(svg);
-  b.append(dot, el('span', null, T('Spread models')));
+  // On or off is the pill's own fill (aria-pressed).
+  b.append(awSpreadMark('aw-spread-dot'), el('span', null, T('Spread models')));
   let busy = false;
   const draw = () => b.setAttribute('aria-pressed', String(a.spread !== false));
   awTip(b, t => t.append(el('p', null, awPillWords(a))));
@@ -730,7 +734,7 @@ function awTogether(){
     el('span', null, T('How agents work together')), icon(['M7 10l5 5 5-5']));
   let panel = null;
   const shut = () => { if (panel) { uiMenuClose(panel); panel = null; b.setAttribute('aria-expanded', 'false'); } };
-  const spreadCount = () => { const all = awState.agents; return [all.filter(a => a.spread !== false).length, all.length]; };
+  const spreadCount = () => { const all = awState.agents.filter(a => a.id !== 'haskap'); return [all.filter(a => a.spread !== false).length, all.length]; };
   const actingNow = () => { const all = awState.agents.filter(a => a.id !== 'haskap').map(a => a.acting || 'ask');
     return all.length && all.every(x => x === all[0]) ? all[0] : 'mixed'; };
   const effortNow = () => { const all = awState.agents.filter(a => a.id !== 'haskap').map(a => a.effort || 'auto');
@@ -1308,7 +1312,8 @@ function awRoster(a, sheetEl, onSaved){
   const sec = el('section', 'aw-roster'); sec.dataset.part = 'agent-roster';
   const head = el('h4', null, T('{name}’s models, in order', {name: a.name})); head.id = 'agent-roster-head-' + a.id;
   const headRow = el('div', 'aw-roster-head'); headRow.dataset.part = 'agent-roster-headline';
-  headRow.append(head, awSpreadPill(a));
+  // (Haskap has none: each of its plans has its own switch, on the plan card.)
+  headRow.append(head); if (a.id !== 'haskap') headRow.append(awSpreadPill(a));
   // A built-in agent's list is its default until it is changed: it follows the plans connected.
   const fromDefault = el('p', 'aw-roster-default'); fromDefault.dataset.part = 'agent-roster-default';
   const back = el('button', 'ghost small', T('Use the default list')); back.type = 'button'; back.dataset.part = 'agent-roster-reset';

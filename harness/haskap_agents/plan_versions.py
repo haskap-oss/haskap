@@ -19,7 +19,8 @@ import copy
 # The most earlier versions a conversation keeps.
 MOST = 20
 # What an earlier version's card shows, as the record held it when the plan was replaced.
-KEPT = ("task", "plan", "alternatives", "from_workflow", "library", "setup", "connection")
+KEPT = ("task", "plan", "alternatives", "from_workflow", "library", "setup", "connection",
+        "plan_spread")
 # The workflow Haskap made for that version itself (the one built from the steps is built again).
 OWN_WORKFLOW = ("workflow", "workflow_from", "workflow_task_version", "workflow_notes")
 
