@@ -209,7 +209,7 @@ async function deleteConversation(cid, run){
   body.append(el('p', 'dim', T('You can turn asking back on in Settings, System, Conversations.')));
   const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.id = 'delete-cancel'; cancel.onclick = close;
   const del = el('button', 'primary danger', T('Delete')); del.type = 'button'; del.id = 'delete-confirm';
-  del.onclick = async () => { del.disabled = true; cancel.disabled = true; del.textContent = T('Deleting…');
+  del.onclick = async () => { del.disabled = true; cancel.disabled = true; uiButtonWait(del, T('Deleting…'));
     const ok = await trashConversation(cid, cb.checked); if (ok !== null) close(); else { del.disabled = false; cancel.disabled = false; del.textContent = T('Delete'); } };
   foot.append(cancel, del);
   setTimeout(() => cancel.focus(), 0);
@@ -283,8 +283,8 @@ async function drawTrash(page){
   const head = el('div', 'trash-head'); head.append(h);
   box.append(head);
   page.append(box);
-  let r, ag, wf, ce; try { [r, ag, wf, ce] = await Promise.all([api('/api/trash'), api('/api/agents/trash').catch(() => ({items: []})),
-    api('/api/agents/workflows/trash').catch(() => ({items: []})), api('/api/custom-entries/trash').catch(() => ({items: []}))]); }
+  let r, ag, wf, ce; try { [r, ag, wf, ce] = await uiWait(box, Promise.all([api('/api/trash'), api('/api/agents/trash').catch(() => ({items: []})),
+    api('/api/agents/workflows/trash').catch(() => ({items: []})), api('/api/custom-entries/trash').catch(() => ({items: []}))])); }
   catch (e) { box.append(el('p', 'problem', T('Trash could not be read.'))); return; }
   const agents = (ag && ag.items) || []; agentTrashCount = agents.length;
   const flows = (wf && wf.items) || []; workflowTrashCount = flows.length;

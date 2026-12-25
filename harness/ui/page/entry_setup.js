@@ -702,7 +702,7 @@ function entryServiceBlock(e, sv, accounts, redraw){
   if (!needs || !sv.on) {
     const t = esButton(sv.on ? T('Turn off') : T('Turn on'), sv.on ? 'small' : 'primary small', 'entry-service-turn');
     t.title = sv.on ? T('Stop {name} answering until you turn it on again', {name: sv.name}) : T('Let {name} answer again', {name: sv.name});
-    t.onclick = async () => { t.disabled = true; msg.textContent = sv.on ? T('Turning off…') : T('Turning on…');
+    t.onclick = async () => { t.disabled = true; uiSay(msg, sv.on ? T('Turning off…') : T('Turning on…'));
       const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/services/' + sv.id, {on: !sv.on}).catch(x => ({error: String(x)}));
       if (!out || out.error) { t.disabled = false; msg.textContent = (out && out.error) || T('It could not be changed.'); return; }
       announce(out.service.line); redraw(); };
@@ -747,7 +747,7 @@ function entryLicenceGroup(e, l, done){
     const row = el('div', 'es-row');
     const b = el('button', 'primary small', T('Accept')); b.type = 'button'; b.dataset.part = 'entry-licence-accept';
     const msg = el('span', 'dim'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-licence-msg';
-    b.onclick = async () => { b.disabled = true; msg.textContent = T('Saving…');
+    b.onclick = async () => { b.disabled = true; uiSay(msg, T('Saving…'));
       const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/licence/accept', {sha256: l.sha256}).catch(x => ({error: String(x)}));
       if (!out || out.error || !out.licence) { b.disabled = false; msg.textContent = (out && out.error) || T('It could not be saved.'); return; }
       if (done) done(out.licence); };
@@ -777,7 +777,7 @@ function entryOptionalGroup(e, opts, redraw){
     const t = esButton(on ? T('Turn off') : T('Turn on'), 'small', 'entry-optional-turn');
     t.setAttribute('aria-label', on ? T('Turn off {name}', {name: o.set}) : T('Turn on {name}', {name: o.set}));
     const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status');
-    t.onclick = async () => { t.disabled = true; msg.textContent = T('Saving…');
+    t.onclick = async () => { t.disabled = true; uiSay(msg, T('Saving…'));
       const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/optional/' + encodeURIComponent(o.set), {on: !on, sha256: o.sha256}).catch(x => ({error: String(x)}));
       if (!out || out.error || !out.optional) { t.disabled = false; msg.textContent = (out && out.error) || T('It could not be saved.'); return; }
       redraw(); };
@@ -845,7 +845,7 @@ function entryPackagesList(s){
 // Starts adding Python extra x to entry e (POST /api/entries/<id>/extras) from button b, saying
 // how it goes in msg, then redraw().
 async function entryExtraAdd(e, x, b, msg, redraw){
-  b.disabled = true; msg.textContent = T('Checking it against its lock…');
+  b.disabled = true; uiSay(msg, T('Checking it against its lock…'));
   const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/extras', {request: e.id + '[' + x + ']'}).catch(err => ({error: String(err)}));
   if (!out || out.error || !out.job) { b.disabled = false; msg.textContent = (out && out.error) || T('It could not be added.'); return; }
   entryExtraFollow(e, out.job, msg, () => { b.disabled = false; redraw(); });
@@ -935,7 +935,7 @@ async function entryExtraFollow(e, job, msg, done){
   for (;;) {
     let j; try { j = await api('/api/entries/' + encodeURIComponent(e.id) + '/extras/' + encodeURIComponent(job)); }
     catch (err) { msg.textContent = T('Could not read how it is going: {error}', {error: err}); return; }
-    msg.textContent = j.words; msg.dataset.state = j.state;
+    uiSay(msg, j.words, j.state === 'adding'); uiInStep(msg); msg.dataset.state = j.state;
     if (j.state !== 'adding' || !msg.isConnected) { if (j.state !== 'adding') { announce(j.words); setTimeout(done, 1200); } return; }
     await new Promise(r => setTimeout(r, 2000));
   }
@@ -1002,7 +1002,8 @@ function entryWorksBestRows(e){
 // the accounts billed to the person), Storage (its size, what it keeps, its packages, its model
 // cache). Before it is installed only what can be said then is there.
 async function drawEntrySetup(box, e){
-  let d; try { d = await api('/api/entries/' + encodeURIComponent(e.id) + '/setup'); } catch (_) { return; }
+  const got = api('/api/entries/' + encodeURIComponent(e.id) + '/setup');
+  let d; try { d = await (box.firstChild ? got : uiWait(box, got, T('Loading…'))); } catch (_) { return; }
   const s = d.setup; if (!s) { box.textContent = ''; return; }
   const sec = el('section', 'es-setup'); sec.dataset.part = 'entry-setup'; sec.id = 'entry-setup-' + e.id;
   sec.dataset.installed = s.installed ? '1' : '0';
@@ -1164,7 +1165,7 @@ async function entryBrowserSigninsDialog(e, was, redraw){
   const url = '/api/entries/' + encodeURIComponent(e.id) + '/browser-signins';
   const {body, foot, close} = sheet(T('Sign-ins from your browser'));
   body.dataset.part = 'entry-signins-dialog';
-  let d; try { d = await api(url); } catch (err) { body.append(el('p', 'problem', String(err))); return; }
+  let d; try { d = await uiWait(body, api(url)); } catch (err) { body.append(el('p', 'problem', String(err))); return; }
   const profiles = d.profiles || [];
   const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.onclick = close;
   if (!profiles.length) {

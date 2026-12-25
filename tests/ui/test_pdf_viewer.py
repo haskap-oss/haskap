@@ -160,8 +160,8 @@ def test_a_pdf_result_is_drawn_in_the_sealed_viewer(journey, tmp_path):
         got = page.js("""return [...document.querySelectorAll('[data-part=result-pdf]')].map(f => ({
               drawn: f.dataset.drawn, refused: f.dataset.refused || '', sandbox: f.getAttribute('sandbox'),
               src: f.getAttribute('src'), viewer: f.closest('[data-part=result]').dataset.viewer,
-              said: f.parentElement.querySelector('[data-part=result-pdf-said]').innerText,
-              download: f.parentElement.querySelector('[data-part=result-download]').innerText}))""")
+              said: f.closest('.res-hold').parentElement.querySelector('[data-part=result-pdf-said]').innerText,
+              download: f.closest('.res-hold').parentElement.querySelector('[data-part=result-download]').innerText}))""")
         paper, broken = got
         assert paper["drawn"] == "true", got
         assert paper["sandbox"] == "allow-scripts" and paper["src"] == "/pdf-frame/index.html"

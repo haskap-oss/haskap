@@ -63,7 +63,7 @@ function chChanges(box, on){
     if (files.length) { const bar = el('div', 'ws-bar'), h = wsHead(T('Code change')), s = el('span', 'ch-sum'); s.append(plural(files.length, T('{n} file', {n: files.length}), T('{n} files', {n: files.length})) + ' ', ...erLines(change)); h.append(s); bar.append(h);
       const x = wsFoldAll(sec, list.map(fkey), () => { again(); const n = box.querySelector('[data-part=run-changes] [data-part=fold-all]'); if (n) n.focus({preventScroll: true}); }); if (x) bar.append(x); sec.append(bar); }
     if (one) { const p = el('p', 'ws-facts', one); p.dataset.part = 'diff-by'; sec.append(p); }
-    sec.append(el('p', 'ws-facts', !dv ? T('Reading the run…') : files.length ? T('In the run’s own copy. Your repository changes only after you approve.')
+    sec.append(!dv ? uiAreaLoader() : el('p', 'ws-facts', files.length ? T('In the run’s own copy. Your repository changes only after you approve.')
       : ['running', 'starting', 'waiting', 'paused'].includes(rv.state) ? T('No code changed yet.') : T('The run changed no code.')));
     if (files.length > CH_FIND) { const i = el('input'); i.type = 'search'; i.placeholder = T('Search {n} files', {n: files.length}); i.setAttribute('aria-label', i.placeholder); i.dataset.part = 'changes-search'; i.dataset.key = 'find'; i.value = box.chQ || '';
       i.oninput = () => { box.chQ = i.value; const at = i.selectionStart; again(); const n = box.querySelector('[data-part=changes-search]'); n.focus({preventScroll: true}); n.setSelectionRange(at, at); }; sec.append(i); }

@@ -1904,7 +1904,7 @@ function copyLine(text, id){
 }
 // One outcome on the setup page: ok, warn or err, with what to do. Returns the element.
 function wzNote(kind, title, text, fix){
-  const d = el('div', 'wz-note ' + kind); d.append(el('b', null, title));
+  const d = el('div', 'wz-note ' + kind); const b = el('b'); b.append(title ?? ''); d.append(b);
   if (text) d.append(el('div', null, sentence(text)));
   if (fix) d.append(el('div', 'fix', fix));
   return d;
@@ -2070,7 +2070,7 @@ async function showSetupWizard(st){
       const body = {password: pw.value};
       body.new_email = move.open ? newEmail.value.trim() : '';
       const mail = mailBody(); if (mail) body.mail = mail;
-      go.disabled = true; said = wzNote('', T('Sending the code…'), ''); note.replaceChildren(said);
+      go.disabled = true; said = wzNote('', uiWorkingLine('span', T('Sending the code…'), 'ui-in'), ''); note.replaceChildren(said);
       const r = await setupCall('/api/setup/owner', body);
       if (closed(r)) return;
       go.disabled = false;
@@ -2229,7 +2229,7 @@ async function showSetupWizard(st){
       const body = {email: email.value.trim()};
       if (pw.value) body.password = pw.value;
       if (app && app.value.trim()) body.app_password = app.value;
-      go.disabled = true; note.replaceChildren(wzNote('', T('Sending the code…'), ''));
+      go.disabled = true; note.replaceChildren(wzNote('', uiWorkingLine('span', T('Sending the code…'), 'ui-in'), ''));
       const r = await setupCall('/api/setup/owner', body);
       if (closed(r)) return;
       go.disabled = false; note.replaceChildren();
@@ -2292,8 +2292,8 @@ function signedIn(r){
   location.replace('/');
 }
 // POSTs b as JSON to /api path p through api() (session header, 401 handling). Returns the parsed answer.
-const post = (p, b) => api(p, {method:'POST', headers:{'Content-Type':'application/json'},
-  body: JSON.stringify(b || {})});
+const post = (p, b) => uiPressed(api(p, {method:'POST', headers:{'Content-Type':'application/json'},
+  body: JSON.stringify(b || {})}));
 // Money as a person reads it: a turn that cost a fraction of a cent is not free. US dollars, in
 // the viewer's language's way of writing them ("$1.50"; "1,50 $US" in French).
 const money = n => { n = Number(n || 0);
@@ -3124,9 +3124,9 @@ function errorBox(r){
   if (r.recovery) d.append(el('span', 'fix', r.recovery));
   return d;
 }
-// One GitHub sheet at a time: it opens only after GitHub answers, and a
-// click while it is waiting does nothing (a second picker could otherwise
-// open, and choosing from it start a second clone and access sheet).
+// One GitHub sheet at a time: it opens at once, with the loader until GitHub
+// answers, and a click while it is open does nothing (a second picker could
+// otherwise open, and choosing from it start a second clone and access sheet).
 // opts.repoOnly (the start page's step 2): the repositories only, without the
 // account's Disconnect; managing the account is the sidebar's.
 // Connect GitHub's "How do I get a token?": GitHub's token page with Haskap's name and access
@@ -3149,22 +3149,24 @@ function githubTokenHelp(){
   box.append(steps, classic);
   return box;
 }
-let ghOpening = false;
 // Without a connection: the token field (POST /api/github/connect). With one: the account with
 //   Disconnect (POST /api/github/disconnect) and the filterable repository list (GET
 //   /api/github/repos); choosing one clones or updates it and makes it the target (POST
-//   /api/github/select). Reads GET /api/github first; one sheet at a time (see ghOpening).
+//   /api/github/select). Reads GET /api/github first; one sheet at a time.
 // Inputs: opts.repoOnly (the start page's step 2) leaves out the account's Disconnect.
 async function openGithub(opts){
-  if (ghOpening || document.querySelector('.modal.github')) return;
+  if (document.querySelector('.modal.github')) return;
   const repoOnly = !!(opts && opts.repoOnly === true);
-  ghOpening = true;
-  try { await loadGithub(); } finally { ghOpening = false; }
-  const {wrap, body, foot, close: closeSheet} = sheet(!gh.connected ? T('Connect GitHub')
-    : repoOnly && meta.repo_chosen ? T('Change repository') : T('Choose a repository'), 'github');
+  const named = () => !gh.connected ? T('Connect GitHub') : repoOnly && meta.repo_chosen ? T('Change repository') : T('Choose a repository');
+  const {wrap, body, foot, close: closeSheet} = sheet(named(), 'github');
   wrap.dataset.mode = repoOnly ? 'repository' : 'github';
   const close = el('button', null, T('Close')); close.onclick = closeSheet;
   foot.append(close);
+  await uiWait(body, loadGithub());
+  if (!wrap.isConnected) return;
+  wrap.querySelector('h3').textContent = named();
+  // (Once its fields are there, the first has the focus, as in any pop-up.)
+  setTimeout(() => { if (document.activeElement === close) { const f = body.querySelector('input,button'); if (f) f.focus(); } }, 0);
 
   if (!gh.connected) {
     body.append(el('div', null, T('Paste a GitHub personal access token. It is checked against GitHub and stored in a file only your user can read.')));
@@ -3182,7 +3184,7 @@ async function openGithub(opts){
     // Checks and saves the pasted token (POST /api/github/connect), then reopens
     // the sheet connected; a failure leaves the token in the field to retry.
     const connect = async () => {
-      go.disabled = true; go.textContent = T('checking…'); notes.textContent = '';
+      go.disabled = true; uiButtonWait(go, T('checking…')); notes.textContent = '';
       const r = await post('/api/github/connect', {token: inp.value}).catch(reachError);
       go.disabled = false; go.textContent = T('Connect');
       if (!r.connected) { notes.append(errorBox(r)); return; }
@@ -3223,7 +3225,7 @@ async function openGithub(opts){
   if (gh.warning) body.append(el('div', 'warn-note', gh.warning));
   const filter = document.createElement('input'); filter.type = 'text';
   filter.placeholder = T('filter repositories…'); filter.setAttribute('aria-label', T('Filter repositories'));
-  const list = el('div', 'repos'); list.dataset.part = 'repo-list'; list.append(uiWorkingLine('div', T('Loading repositories…')));
+  const list = el('div', 'repos'); list.dataset.part = 'repo-list'; list.append(uiAreaLoader());
   const notes = el('div');
   // How its tests run is set up with the task, not here.
   body.append(filter, list, notes);
@@ -3254,7 +3256,7 @@ async function openGithub(opts){
       row.onclick = async () => {
         if (row.classList.contains('busy')) return;
         row.classList.add('busy'); notes.textContent = '';
-        tags.append(el('span', null, T('cloning…')));
+        tags.append(uiWorkingLine('span', T('cloning…'), 'ui-in'));
         const s = await post('/api/github/select', {full_name: x.full_name});
         row.classList.remove('busy'); draw();
         // Read back from the server (loadMeta), as the local picker does: setting
@@ -3563,6 +3565,15 @@ const UI_LOADING_CSS = `
 .ui-twin-mini{display:inline-grid;place-items:center;width:20px;height:20px;flex:none;vertical-align:middle}.ui-twin-mini>*{grid-area:1/1}.ui-twin-mini .ui-arc{--w:2px}.ui-twin-mini .ui-arc-a{width:20px;height:20px}.ui-twin-mini .ui-arc-b{width:14px;height:14px}
 .ui-working{display:flex;align-items:center;gap:9px;color:var(--dim)}
 .ui-working .ui-working-word{font-size:inherit;color:inherit;letter-spacing:normal}
+/* In a status line, a tag or a list's row (uiSay): as high as the words, so no line grows. In a button (uiButtonWait): over its
+   own label, which keeps its room, in the button's ink. */
+.ui-in{display:inline-flex;align-items:center;gap:.5em;max-width:100%;color:inherit;vertical-align:bottom}.ui-in>:last-child{min-width:0;overflow-wrap:anywhere}
+.ui-in .ui-twin-mini,.ui-in .ui-arc-a,.ui-btn-wait .ui-twin-mini,.ui-btn-wait .ui-arc-a{width:1.15em;height:1.15em}.ui-in .ui-arc-b,.ui-btn-wait .ui-arc-b{width:.75em;height:.75em}.ui-in .ui-arc,.ui-btn-wait .ui-arc{--w:1.5px}
+.ui-btn-wait{display:inline-grid;place-items:center}.ui-btn-wait>*{grid-area:1/1}.ui-btn-was{visibility:hidden}
+.ui-btn-wait .ui-arc-a{background:conic-gradient(from 0deg,transparent 0 70%,currentColor 100%)}.ui-btn-wait .ui-arc-b{background:conic-gradient(from 180deg,transparent 0 70%,currentColor 100%)}
+/* Drawn at once but shown after 150 ms, so what comes quickly does not flash. */
+.ui-logo-loader .ui-loading-word{max-width:46ch;text-align:center;text-wrap:balance}
+.ui-late{animation:ui-late 1ms .15s backwards}@keyframes ui-late{from{opacity:0}to{opacity:1}}
 @keyframes ui-arc-spin{to{transform:rotate(360deg)}}@keyframes ui-arc-back{to{transform:rotate(-360deg)}}
 .ui-loaded{display:contents}.ui-loaded>*{animation:ui-content-in .12s ease-out}.ui-crossfade-old{pointer-events:none;animation:ui-content-out .12s ease-in}@keyframes ui-content-in{from{opacity:0}to{opacity:1}}@keyframes ui-content-out{to{opacity:0}}@media(prefers-reduced-motion:reduce){.ui-arc,.ui-loaded>*,.ui-crossfade-old{animation:none}}
 .ui-load-error{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0}.ui-load-error p{margin:0;color:var(--dim)}
@@ -3575,15 +3586,17 @@ function uiTwinArcs(cls){
   return box;
 }
 // The loading placeholder every slow page shares: Haskap's logo (brandLogoUrl), still, inside
-// the two turning arcs; no caption, its name "Loading" for assistive technology.
-function uiLogoLoader(){
-  const box = el('div', 'ui-logo-loader'); box.dataset.part = 'loading'; box.setAttribute('aria-label', T('Loading'));
+// the two turning arcs; its name for assistive technology is its words. words: only where they say
+// more than "Loading" (how much is installed).
+function uiLogoLoader(words){
+  const said = String(words || T('Loading')).replace(/(…|\.\.\.)$/, '');
+  const box = el('div', 'ui-logo-loader'); box.dataset.part = 'loading'; box.setAttribute('aria-label', said);
   box.setAttribute('role', 'status');
   // The twin arcs (no logo), then "Loading" with dots that step . → .. → ... and round again;
   // the dots keep their space, so the word never moves.
   const twin = uiTwinArcs('ui-twin ui-twin-page');
-  const word = el('span', 'ui-loading-word', T('Loading'));
-  for (let i = 0; i < 3; i++) word.append(el('span', 'ui-dot', '.'));
+  const word = el('span', 'ui-loading-word', said);
+  if (!/[.!?]$/.test(said)) for (let i = 0; i < 3; i++) word.append(el('span', 'ui-dot', '.'));   // (a whole sentence has its own full stop)
   box.append(twin, word);
   return box;
 }
@@ -3605,6 +3618,66 @@ function uiWorkingLine(tag, words, cls){
     p.append(word); p.setAttribute('aria-label', w);
   } else p.append(el('span', null, w));
   return p;
+}
+// The loader of an area that is drawn at once and taken away by its content (a pop-up, a panel, a list):
+// the logo loader, seen after 150 ms (uiLoading's wait). Returns the element.
+function uiAreaLoader(words){ const box = uiLogoLoader(words); box.classList.add('ui-late'); return box; }
+// Says words in node, which it has already (a status line, a tag, a row): while they are a wait (they end
+// in "…", or going) with the small arcs before them, as high as the words; else as plain text. The next
+// words, or node.textContent, take their place.
+function uiSay(node, words, going = /(…|\.\.\.)$/.test(String(words || ''))){
+  if (!going) { node.textContent = words; return; }
+  const line = uiWorkingLine('span', words, 'ui-in'), was = node.childNodes.length === 1 && node.firstChild; line.removeAttribute('aria-label');
+  // (Other words of the same wait: the arcs turn on.)
+  if (was && was.nodeType === 1 && was.classList.contains('ui-in')) was.lastChild.replaceWith(line.lastChild); else node.replaceChildren(line);
+}
+// Shows that button b works: the small arcs over its label, whose room it keeps, so it does not change size;
+// words are its name meanwhile. The next b.textContent takes their place.
+function uiButtonWait(b, words){
+  const now = el('span', 'sr-only', String(words || '').replace(/(…|\.\.\.)$/, ''));
+  if (b.firstChild && b.firstChild.className === 'ui-btn-wait') { b.firstChild.lastChild.replaceWith(now); return; }
+  const w = el('span', 'ui-btn-wait'), was = el('span', 'ui-btn-was'); was.setAttribute('aria-hidden', 'true'); was.append(...b.childNodes);
+  w.append(was, uiWorkingArcs(), now); b.append(w);
+}
+// Waits for p, what button b was pressed for (something it opens is being read), with the arcs in b after 150 ms;
+// its label comes back then. Returns (or throws) what p does.
+async function uiPressWait(b, p){
+  const late = setTimeout(() => uiButtonWait(b, T('Loading')), 150);
+  try { return await p; } finally {
+    clearTimeout(late);
+    const w = b.firstChild; if (w && w.className === 'ui-btn-wait') w.replaceWith(...w.firstChild.childNodes);
+  }
+}
+// The button pressed last (null once what it asked for was answered).
+let uiLastPress = null;
+document.addEventListener('click', e => { uiLastPress = e.target.closest ? e.target.closest('button') : null; }, true);
+// A press that waits for its answer p (a POST) with its button disabled: the arcs in the button after 150 ms,
+// unless a line beside it says the wait already, or it has no words (an icon, a switch). Returns p.
+function uiPressed(p){
+  const b = uiLastPress;
+  if (!b || !b.disabled || b.getAttribute('role') || !b.textContent.trim()) return p;
+  let mine = null;
+  const late = setTimeout(() => {
+    const by = b.closest('.sheet') || (b.parentElement && b.parentElement.parentElement) || b;
+    if (!b.isConnected || !b.disabled || b.querySelector('.ui-btn-wait') || by.querySelector('.ui-in')) return;
+    uiButtonWait(b, b.textContent); mine = b.firstChild;
+  }, 150);
+  const end = () => { clearTimeout(late); if (uiLastPress === b) uiLastPress = null; if (mine && mine.parentNode === b) mine.replaceWith(...mine.firstChild.childNodes); };
+  p.then(end, end);
+  return p;
+}
+// Has node's arcs and dots turn on from where every other's are: for a line that is drawn anew at each read.
+function uiInStep(node){
+  for (const x of node.querySelectorAll('.ui-arc,.ui-dot')) x.style.animationDelay = -(performance.now() % 29640) + 'ms';
+  return node;
+}
+// Waits for p (a read) with the loader in parent, whose content comes then: the large one, or (words given) a
+// line of the small arcs where the area is small. Seen after 150 ms. Returns (or throws) what p does.
+async function uiWait(parent, p, words){
+  const wait = words ? uiWorkingLine('p', words, 'ui-late') : uiAreaLoader();
+  if (words) wait.setAttribute('role', 'status');
+  parent.append(wait);
+  try { return await p; } finally { wait.remove(); }
 }
 function uiLoading(parent, skeleton){
   let shown = false, shownAt = 0, settled = false;
@@ -4067,7 +4140,7 @@ function tryAgain(route, name, limit, o){
   box.dataset.state = 'ready';
   const b = el('button', o.cls || 'small', T('Try again')); b.type = 'button'; b.id = (o.id || 'try-again') + '-btn-' + route;
   b.onclick = async () => {
-    b.disabled = true; b.textContent = T('Allowing…');
+    b.disabled = true; uiButtonWait(b, T('Allowing…'));
     const res = await post('/api/providers/' + route + '/try-again', o.scope || {}).catch(e => ({ok: false, error: String(e)}));
     if (!res.ok) {
       b.disabled = false; b.textContent = T('Try again');
@@ -4116,7 +4189,7 @@ function modelRows(r){
   if (r.lists_models) {
     const msg = el('span', 'dim'); msg.setAttribute('role', 'status');
     const b = el('button', 'small', T('Refresh model list')); b.type = 'button'; b.id = 'list-models-' + r.id;
-    b.onclick = async () => { b.disabled = true; msg.textContent = T('Reading the model list…');
+    b.onclick = async () => { b.disabled = true; uiSay(msg, T('Reading the model list…'));
       const res = await post('/api/providers/' + r.id + '/models', {}).catch(e => ({ok: false, error: String(e)}));
       b.disabled = false;
       if (!res.ok) { msg.textContent = sentence(res.error || T('The model list could not be read.')); return; }
@@ -4271,7 +4344,7 @@ function quotaBlock(r, redraw){
   const ref = el('button', null, T('Refresh')); ref.type = 'button'; ref.id = 'usage-refresh-' + r.id;
   ref.setAttribute('aria-label', T('Refresh {name} usage', {name: r.name}));
   if (!q.can_refresh) { ref.disabled = true; ref.title = q.refresh_blocked || ''; }
-  ref.onclick = async () => { ref.disabled = true; msg.textContent = T('Reading from {by}…', {by});
+  ref.onclick = async () => { ref.disabled = true; uiSay(msg, T('Reading from {by}…', {by}));
     const res = await post('/api/providers/' + r.id + '/quota', {}).catch(e => ({ok: false, error: String(e)}));
     const note = res.ok ? (res.deduplicated ? T('Just read; showing that reading.') : T('Read.')) : sentence(res.error || T('Not read.'));
     const fresh = await redraw(note); announce(T('{name} usage: {note}', {name: r.name, note}));
@@ -4364,7 +4437,7 @@ function keyForm(r, msg, redraw, configured, hidden){
   const save = el('button', 'primary', configured ? T('Save new key') : T('Save key')); save.type = 'submit'; save.id = 'save-' + r.id;
   form.onsubmit = async e => { e.preventDefault();
     const key = inp.value.trim(); if (!key) { inp.focus(); return; }
-    save.disabled = true; msg.textContent = T('Saving…');
+    save.disabled = true; uiSay(msg, T('Saving…'));
     const body = {key, ...keyExtras.values()};
     let res = await post('/api/providers/' + r.id + '/key', body).catch(err => ({ok: false, error: String(err)}));
     inp.value = '';
@@ -4478,7 +4551,7 @@ function localActions(r, row, msg, redraw){
   form.append(...field('local-address', T('Server address'), addr), ...field('local-models', T('Models it serves, one a line'), models),
     ...field('local-key', T('Key (optional)'), key), el('p', 'dim key-help', T('An OpenAI-compatible server on this computer or your network: llama.cpp’s server, Ollama or vLLM. Haskap reads its model list to check it; nothing is billed.')), save);
   form.onsubmit = async e => { e.preventDefault();
-    save.disabled = true; msg.textContent = T('Saving and asking the server for its models…');
+    save.disabled = true; uiSay(msg, T('Saving and asking the server for its models…'));
     const body = {address: addr.value.trim(), models: models.value, ...(key.value.trim() ? {key: key.value.trim()} : {})};
     const res = await post('/api/providers/local/setup', body).catch(err => ({ok: false, error: String(err)}));
     key.value = ''; body.key = '';
@@ -4493,7 +4566,7 @@ function localActions(r, row, msg, redraw){
     ch.setAttribute('aria-expanded', 'false'); ch.setAttribute('aria-controls', form.id);
     ch.onclick = () => { form.hidden = !form.hidden; ch.setAttribute('aria-expanded', String(!form.hidden)); if (!form.hidden) addr.focus(); };
     const again = el('button', null, T('Refresh model list')); again.type = 'button'; again.id = 'local-check';
-    again.onclick = async () => { again.disabled = true; msg.textContent = T('Asking the server for its models…');
+    again.onclick = async () => { again.disabled = true; uiSay(msg, T('Asking the server for its models…'));
       const res = await post('/api/providers/local/check', {}).catch(err => ({ok: false, error: String(err)}));
       again.disabled = false; const c = res.check || {};
       msg.textContent = c.ok ? T('The server lists every model named.') : sentence(c.reason || res.error || T('The server could not be checked.')); };
@@ -4566,7 +4639,7 @@ async function connectPlan(btn, msg, another, redraw){
   // Opened by the click, so it is not blocked; pointed at OpenAI once the
   // server has started the sign-in and its 127.0.0.1 callback.
   const w = window.nativeOpen('about:blank', '_blank');
-  btn.disabled = true; msg.textContent = T('Opening OpenAI’s sign-in page…');
+  btn.disabled = true; uiSay(msg, T('Opening OpenAI’s sign-in page…'));
   const r = await post('/api/subscriptions/openai/connect', {another_account: !!another}).catch(e => ({ok: false, error: String(e)}));
   if (!r.ok) { if (w) w.close(); msg.textContent = r.error || T('Could not start the sign-in.'); btn.disabled = false; return; }
   if (w) { w.opener = null; w.location.href = r.authorize_url; }
@@ -4649,7 +4722,7 @@ function claudeTerminal(s, btn, msg, redraw, desk){
   why.append(s.relay_reason || '', ' ', helpLink('providers', T('Why')));
   const cmd = el('pre', 'cmd'); cmd.id = 'claude-terminal-cmd'; cmd.append(el('code', null, s.terminal || ''));
   const check = el('button', 'primary', T('Check sign-in')); check.type = 'button'; check.id = 'claude-check';
-  check.onclick = async () => { check.disabled = true; msg.textContent = T('Asking Claude Code on {host}…', {host: hostName()});
+  check.onclick = async () => { check.disabled = true; uiSay(msg, T('Asking Claude Code on {host}…', {host: hostName()}));
     // connect: the person's own Check sign-in connects the route again (ends a Disconnect).
     const r = await post('/api/providers/claude-code/signin/status', {connect: true}).catch(e => ({ok: false, error: String(e)}));
     check.disabled = false;
@@ -4704,7 +4777,7 @@ function claudeRecheck(){
 // that did not start (or ended already: expired, failed) is drawn again from the listing with
 // what happened, as an attempt's end is, so the poll does not draw it again without the words.
 async function connectClaude(btn, msg, redraw){
-  btn.disabled = true; msg.textContent = T('Starting Claude Code’s sign-in on {host}…', {host: hostName()});
+  btn.disabled = true; uiSay(msg, T('Starting Claude Code’s sign-in on {host}…', {host: hostName()}));
   // Drawn again meanwhile: Claude Code reported another state, now shown.
   if (claudeRead.pending) await claudeRead.pending;
   if (!document.body.contains(msg)) return;
@@ -4754,7 +4827,7 @@ function claudeAttempt(a, msg, redraw, btn){
     over = false; finish({status: 'cancelled', message: T('Sign-in cancelled.')}); };
   form.onsubmit = async e => { e.preventDefault();
     const code = inp.value.trim(); if (!code) { inp.focus(); return; }
-    sub.disabled = true; inp.disabled = true; msg.textContent = T('Claude Code is finishing the sign-in…');
+    sub.disabled = true; inp.disabled = true; uiSay(msg, T('Claude Code is finishing the sign-in…'));
     const r = await post('/api/providers/claude-code/signin/code', {code}).catch(err => ({ok: false, error: String(err)}));
     inp.value = ''; inp.disabled = false; sub.disabled = false;
     if (r.status === 'waiting' || (!r.status && r.error)) { msg.textContent = sentence(r.error || r.message); inp.focus(); return; }
@@ -4850,7 +4923,7 @@ async function connectKimi(btn, region, msg, redraw){
   // Opened by the click, so it is not blocked; pointed at Kimi's page once
   // the execution computer has started the sign-in.
   const w = window.nativeOpen('about:blank', '_blank');
-  btn.disabled = true; msg.textContent = T('Starting the sign-in on {host}…', {host: hostName()});
+  btn.disabled = true; uiSay(msg, T('Starting the sign-in on {host}…', {host: hostName()}));
   // (The card stays as it is while it starts: cardBusy.)
   const done = cardBusy(msg);
   try {
@@ -4937,7 +5010,7 @@ function antigravityTerminal(s, btn, msg, redraw){
   const box = el('div', 'claude-attempt'); box.id = 'antigravity-terminal';
   const cmd = el('pre', 'cmd'); cmd.id = 'antigravity-terminal-cmd'; cmd.append(el('code', null, s.terminal || ''));
   const check = el('button', 'primary', T('Check sign-in')); check.type = 'button'; check.id = 'antigravity-check';
-  check.onclick = async () => { check.disabled = true; msg.textContent = T('Asking the Antigravity CLI on {host}…', {host: hostName()});
+  check.onclick = async () => { check.disabled = true; uiSay(msg, T('Asking the Antigravity CLI on {host}…', {host: hostName()}));
     const r = await post('/api/providers/antigravity/signin/check', {}).catch(e => ({ok: false, error: String(e)}));
     check.disabled = false;
     if (r.ok) { await redraw(T('Signed in.')); announce(T('Signed in to Antigravity.')); return; }
@@ -4970,7 +5043,7 @@ function copilotActions(r, row, msg, redraw){
 // Starts the GitHub Copilot CLI's sign-in on the execution computer (POST
 // /api/providers/copilot/signin/start) and shows GitHub's page and code.
 async function connectCopilot(btn, msg, redraw){
-  btn.disabled = true; msg.textContent = T('Starting the sign-in on {host}…', {host: hostName()});
+  btn.disabled = true; uiSay(msg, T('Starting the sign-in on {host}…', {host: hostName()}));
   // (The card stays as it is while it starts: cardBusy.)
   const done = cardBusy(msg);
   try {
@@ -5105,7 +5178,7 @@ function connectRow(r){
   if (r.status_reason && !saysNotConnected(r)) g.append(el('p', 'set-d', r.status_reason));
   const b = el('button', null, T('Connect')); b.type = 'button'; b.id = 'connect-' + r.id;
   b.setAttribute('aria-label', T('Connect {name}', {name: routeRowName(r)})); b.setAttribute('aria-haspopup', 'dialog');
-  b.onclick = () => openConnect(r.id);
+  b.onclick = () => uiPressWait(b, openConnect(r.id));
   row.append(g, b);
   return row;
 }
@@ -5980,7 +6053,7 @@ function addSignIn(d, redraw){
     row.append(cancel, go); form.append(ef, pf, af, note, row); area.append(form);
     form.onsubmit = async e => {
       e.preventDefault();
-      [email, pw, app].forEach(x => fieldError(x, null)); go.disabled = true; note.replaceChildren(wzNote('', T('Sending the code…'), ''));
+      [email, pw, app].forEach(x => fieldError(x, null)); go.disabled = true; note.replaceChildren(wzNote('', uiWorkingLine('span', T('Sending the code…'), 'ui-in'), ''));
       const r = await post('/api/access/account', {what: 'account', email: email.value.trim(), password: pw.value, app_password: app.value}).catch(err => reachError(err));
       go.disabled = false; note.replaceChildren();
       if (!r.ok) {
@@ -6269,8 +6342,9 @@ let pendingOut = null;          // {where: 'new', text, state: 'sending'|'unsent
 // The person's message being sent (or not sent, with why) as a bubble.
 function pendingBubble(){
   const st = el('div', 'state' + (pendingOut.state === 'unsent' ? ' unsent' : ''),
-    pendingOut.state === 'sending' ? T('Sending…') : T('Not sent.') + ' ' + (pendingOut.error || '')
+    pendingOut.state === 'sending' ? '' : T('Not sent.') + ' ' + (pendingOut.error || '')
       + (pendingOut.recovery ? ' ' + pendingOut.recovery : ''));
+  if (pendingOut.state === 'sending') uiSay(st, T('Sending…'));
   st.dataset.part = 'send-state'; st.dataset.state = pendingOut.state;
   return bubble({who: 'human', text: pendingOut.text}, st);
 }
@@ -6613,7 +6687,8 @@ function fileKind(r){
 // /api/attachments/<id>); a picture, document, database or archive has none.
 function previewFile(id){
   openReader(T('Extracted text'), async body => {
-    const r = await api('/api/attachments/' + id);
+    const wait = uiAreaLoader(); body.append(wait);
+    const r = await api('/api/attachments/' + id).catch(e => reachError(e)); wait.remove();
     if (r.error) { body.append(errorBox(r)); return; }
     if (r.kind === 'image') {
       // The picture itself, as Haskap's reader made it, when it was read.
@@ -6753,7 +6828,7 @@ async function addFiles(list){
   for (const [i, f] of list.entries()) {
     const note = $('#box-note'), no = refusedHere(f, kinds);
     if (no) { note.textContent = no; note.dataset.part = 'attach-refused'; continue; }
-    note.textContent = T('Uploading {name}…', {name: f.name}); delete note.dataset.part;
+    uiSay(note, T('Uploading {name}…', {name: f.name})); delete note.dataset.part;
     let data;
     try { data = await new Promise((res, rej) => { const fr = new FileReader();
       fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = () => rej(fr.error); fr.readAsDataURL(f); }); }

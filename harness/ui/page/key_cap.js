@@ -30,7 +30,7 @@ async function keySpendCapRow(){
   paint();
   input.onchange = async () => {
     if (!input.checkValidity()) { status.textContent = T('Give a number of US dollars, or leave it empty for no cap.'); return; }
-    input.disabled = true; status.textContent = T('Saving…');
+    input.disabled = true; uiSay(status, T('Saving…'));
     const out = await post('/api/key-spend-cap', {usd_per_day: input.value === '' ? null : Number(input.value)}).catch(e => ({ok: false, error: String(e)}));
     input.disabled = false;
     if (out.ok) { keySpendCap = out.cap; paint();

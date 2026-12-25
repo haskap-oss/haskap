@@ -119,7 +119,7 @@ async function renderEntryRun(id){
   const mine = renderSeq;
   $('#title').textContent = T('Run');
   let v;
-  try { v = await api('/api/entry-runs/' + encodeURIComponent(id)); }
+  try { v = await uiWait($('#thread'), api('/api/entry-runs/' + encodeURIComponent(id))); }
   catch (err) { if (err.message !== 'locked' && mine === renderSeq) $('#thread').append(el('div', 'problem', T('Could not read this run: {error}', {error: err.message}))); return; }
   if (mine !== renderSeq) return;
   if (v && v.plan && v.plan.conversation) {
@@ -354,7 +354,7 @@ async function erOpen(id, d, n){
   const s = erPop(d.name);
   const by = el('p', 'er-pop-by'); by.dataset.part = 'pop-by'; s.head.after(by);
   try {
-    const out = await api('/api/run/' + encodeURIComponent(id) + '/results');
+    const out = await uiWait(s.body, api('/api/run/' + encodeURIComponent(id) + '/results'));
     const x = (out.results || []).find(r => r.n === n);
     if (x) { const card = resultCard(id, x); const meta = card.querySelector('.res-head .dim'); if (meta) by.textContent = meta.textContent; s.body.append(card); }
     else s.body.append(el('p', 'dim', T('It cannot be shown here: download it.')));
@@ -430,7 +430,7 @@ async function erOpenDiff(id, d, g){
   meta.append(el('span', null, g.entry_name + (d.version ? ' · ' + T('Version {n}', {n: d.version}) : '')));
   let out;
   const at = d.attempt, q = at ? '?step=' + encodeURIComponent(at.step) + '&attempt=' + encodeURIComponent(at.id) + '&visit=' + (at.visit || 0) : '';
-  try { out = await api('/api/entry-runs/' + encodeURIComponent(id) + '/change' + q); }
+  try { out = await uiWait(s.body, api('/api/entry-runs/' + encodeURIComponent(id) + '/change' + q)); }
   catch (e) { s.body.append(el('p', 'problem', String(e.message || e))); return; }
   const files = (out.files || []).filter(f => !d.only || d.only.includes(f.path)), sum = k => files.reduce((a, f) => a + (f[k] || 0), 0);
   if (files.length) meta.append(el('span', null, plural(files.length, T('{n} file', {n: files.length}), T('{n} files', {n: files.length}))), el('span', 'add', '+' + sum('added')), el('span', 'del', '−' + sum('removed')));
@@ -453,7 +453,7 @@ async function erOpenDiff(id, d, g){
 // POSTs action of run v (decide, pause, resume, stop) with body; says the answer in say and calls
 // again() to read the run anew.
 async function entryRunAct(v, action, body, say, again){
-  say.textContent = '…';
+  uiSay(say, T('Working…'));
   const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/' + action, body || {}).catch(err => reachError(err));
   say.textContent = out.error || out.words || '';
   again();
@@ -569,7 +569,7 @@ function entryRunPublish(box, v, again){
   // Sends one step; says the answer and reads the run again.
   const send = async (body, buttons) => {
     for (const b of buttons) b.disabled = true;
-    say.textContent = '…';
+    uiSay(say, T('Working…'));
     const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/publish',
       {confirm: true, commit: p.commit, request_id: entryRunRequestId(body.action), ...body}).catch(err => reachError(err));
     say.textContent = out.error ? T('Not done: {error}', {error: sentence(out.error)}) + (out.recovery ? ' ' + sentence(out.recovery) : '') : (out.words || '');
@@ -619,7 +619,7 @@ function entryRunPublish(box, v, again){
     const del = el('label'); const delBox = el('input'); delBox.type = 'checkbox'; del.append(delBox, ' ' + T('Delete the branch after merging'));
     let acks = [];
     look.onclick = async () => {
-      pre.textContent = ''; say.textContent = '…'; merge.disabled = true; acks = [];
+      pre.textContent = ''; uiSay(say, T('Working…')); merge.disabled = true; acks = [];
       const got = await api('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/publish?method=' + encodeURIComponent(method.value)).catch(err => reachError(err));
       say.textContent = got.error || got.live_error || '';
       const rows = (got.live || {}).preconditions || [];

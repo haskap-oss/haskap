@@ -257,7 +257,7 @@ def test_a_glb_result_is_drawn_in_the_sealed_viewer(journey, tmp_path):
         got = page.js("""const f = document.querySelector('[data-part=result-model3d]');
             return {drawn: f.dataset.drawn, sandbox: f.getAttribute('sandbox'), src: f.getAttribute('src'),
               said: document.querySelector('[data-part=result-model3d-said]').innerText,
-              download: !!f.parentElement.querySelector('[data-part=result-download]')}""")
+              download: !!f.closest('.res-hold').parentElement.querySelector('[data-part=result-download]')}""")
         assert got["drawn"] == "true", got
         assert got["sandbox"] == "allow-scripts" and got["src"] == "/model3d-frame/index.html"
         assert "1 part, 1 triangle." in got["said"] and got["download"]

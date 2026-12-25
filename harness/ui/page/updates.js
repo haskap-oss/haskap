@@ -145,7 +145,7 @@ function updPaint(){
   box.replaceChildren(); box.hidden = s.state === 'none';
   if (s.state === 'none') return;
   const [words, busy] = updWords(s);
-  const b = el('button', 'upd-btn' + (s.state === 'failed' ? ' bad' : ''), words); b.type = 'button'; b.id = 'upd-btn';
+  const b = el('button', 'upd-btn' + (s.state === 'failed' ? ' bad' : '')); uiSay(b, words, busy); uiInStep(b); b.type = 'button'; b.id = 'upd-btn';
   b.disabled = busy; if (s.state === 'failed' && s.message) b.title = s.message;
   b.onclick = () => { if (s.state === 'manual') updDialog(s); else requestDesktopAction('haskap://app/update'); };
   box.append(b);
@@ -202,14 +202,14 @@ async function drawUpdateSettings(page, into){
     const w = {none: T('Haskap is up to date.'), available: T('Version {version} is available.', {version: s.version}),
       downloading: T('Downloading update…'), verifying: T('Checking the update…'), installing: T('Installing… Haskap restarts'),
       manual: T('Version {version} is available.', {version: s.version}), failed: T('Update failed — retry')};
-    status.textContent = w[s.state] || '';
+    uiSay(status, w[s.state] || '', updWords(s)[1]);
     showNote(s.title, s.summary);
   };
   // Forgotten at the first state after the card left the page (no observer kept running).
   const watch = s => { if (!document.contains(card)) { updWatchers.delete(watch); return; } say(s); };
   updWatchers.add(watch);
   btn.onclick = async () => {
-    status.textContent = T('Checking…');
+    uiSay(status, T('Checking…'));
     // The desktop host answers with its own dialog (and set(), whose none says "up to date"); a
     // check it skips or that fails pushes nothing, so "Checking…" is not left standing.
     if (await updHost()) { requestDesktopAction('haskap://app/update-check'); status.textContent = ''; return; }

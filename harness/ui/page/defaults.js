@@ -556,7 +556,7 @@ function defConnections(){
     : last ? T('Model lists checked {when}.', {when: defWhen(last)}) : '';
   // Reads the connections' model lists again (metadata only), then works the preview out again.
   btn.onclick = async () => {
-    defState.refreshing = true; btn.disabled = true; btn.setAttribute('aria-busy', 'true'); when.textContent = T('Checking…');
+    defState.refreshing = true; btn.disabled = true; btn.setAttribute('aria-busy', 'true'); uiSay(when, T('Checking…'));
     const r = await post('/api/catalog/refresh', {why: 'user'}).catch(e => ({ok: false, error: String(e)}));
     defState.refreshing = false;
     if (!r || !r.ok) { btn.disabled = false; btn.removeAttribute('aria-busy'); when.textContent = T('Not checked: {error}', {error: sentence((r && r.error) || T('no answer'))}); return; }
@@ -595,7 +595,7 @@ async function defPreviewDialog(rerender, ticked){
   const h = el('h3', null, T('Recommended setup')); h.id = 'defaults-preview-h';
   // Worked out again after a tick: the rows stay in place until the new ones come.
   const top = dlg.scrollTop;
-  if (!ticked) { dlg.textContent = ''; dlg.append(h, uiWorkingLine('p', T('Working out the setup…'))); }
+  if (!ticked) { dlg.textContent = ''; dlg.append(h, uiAreaLoader(T('Working out the setup…'))); }
   else dlg.setAttribute('aria-busy', 'true');
   if (!dlg.open) dlg.showModal();
   // An Apply pressed while it is worked out again waits for it (go.onclick).

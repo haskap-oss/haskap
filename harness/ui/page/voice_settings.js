@@ -154,11 +154,11 @@ async function drawVoiceSettings(card){
   // then any download that ended meanwhile over it.
   // Returns: the answer, or null when the op was refused (said in words).
   const act = async (body, doing, done) => {
-    said.textContent = doing;
+    uiSay(said, doing);
     const r = await post('/api/voice/transcribe', body).catch(e => ({error: String(e)}));
     if (r.error) { said.textContent = T('Not changed: {error}', {error: sentence(r.error)}); paint(); return null; }
     const words = done ? done(r) : '';
-    if (words) { said.textContent = words; announce(words); }
+    if (words) { uiSay(said, words); announce(words); }
     adopt(r); poll();
     return r;
   };
@@ -219,9 +219,10 @@ async function drawVoiceSettings(card){
   const readyLine = () => {
     const r = d.ready || {state: 'unknown'};
     const p = el('p', 'vs-ready'); p.id = 'voice-ready'; p.dataset.state = r.state;
-    p.append(setDot(r.state === 'ready' ? 'on' : r.state === 'preparing' ? 'warn' : ''));
+    if (r.state === 'preparing') { const s = el('span'); uiSay(s, r.detail || T('Getting voice ready…'), true); p.append(uiInStep(s)); return p; }
+    p.append(setDot(r.state === 'ready' ? 'on' : ''));
     p.append(el('span', null, r.state === 'ready' ? (r.model ? T('The microphone is ready ({model}).', {model: r.model}) : T('The microphone is ready.'))
-      : r.state === 'preparing' ? (r.detail || T('Getting voice ready…')) : (r.detail || T('No speech model is downloaded yet.'))));
+      : (r.detail || T('No speech model is downloaded yet.'))));
     return p;
   };
 
@@ -481,7 +482,7 @@ function voiceSupertonicRow(opts){
     const s = st.state;
     line.replaceChildren(
       s === 'ready' ? setTag('✓ ' + T('Downloaded'), 'ok')
-        : s === 'installing' ? setTag(T('Downloading · {n}%', {n: st.total ? Math.min(100, Math.round(100 * (st.done || 0) / st.total)) : 0}), 'warn')
+        : s === 'installing' ? setTag(T('Downloading · {n}%', {n: st.total ? Math.min(100, Math.round(100 * (st.done || 0) / st.total)) : 0}), 'warn', true)
         : s === 'failed' ? setTag(T('Failed'), 'warn') : setTag(T('Not downloaded')),
       ...(s === 'ready' || s === 'installing' || s === 'not_installed'
         ? [' · ' + T('You accepted its licence on {when}.', {when: whenText(st.accepted_at) || st.accepted_at})] : []));
@@ -502,7 +503,7 @@ function voiceSupertonicRow(opts){
     .catch(e => { if (e && e.message === 'locked') throw e; });
   const ask = async body => { const r = await post('/api/voice/voices', body).catch(e => ({error: String(e && e.message || e)})); return r || {}; };
   read.onclick = async () => {
-    read.disabled = true; line.textContent = T('Fetching the licence…');
+    read.disabled = true; uiSay(line, T('Fetching the licence…'));
     const r = await ask({op: 'supertonic_terms'}); read.disabled = false;
     if (!r.text) { line.textContent = r.error || T('The licence could not be fetched.'); return; }
     shown = r.sha256; text.textContent = r.text; text.hidden = false;
@@ -558,7 +559,7 @@ function voiceHebrewRow(opts){
     sha = st.sha256 || sha;
     line.replaceChildren(
       s === 'ready' ? setTag('✓ ' + T('Downloaded'), 'ok')
-        : s === 'installing' ? setTag(T('Downloading · {n}%', {n: st.total ? Math.min(100, Math.round(100 * (st.done || 0) / st.total)) : 0}), 'warn')
+        : s === 'installing' ? setTag(T('Downloading · {n}%', {n: st.total ? Math.min(100, Math.round(100 * (st.done || 0) / st.total)) : 0}), 'warn', true)
         : s === 'failed' ? setTag(T('Failed'), 'warn') : setTag(T('Not downloaded')),
       ...(s === 'ready' || s === 'installing' || s === 'not_installed'
         ? [' · ' + T('You confirmed your use is non-commercial on {when}.', {when: whenText(st.accepted_at) || st.accepted_at})] : []));

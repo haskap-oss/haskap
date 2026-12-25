@@ -51,7 +51,7 @@ function bmPushedRow(p, again){
     why.textContent = sentence((r && r.error) || T('Not saved: try again.'));
   };
   const button = (words, cls, go, part) => acts.append(rcButton(words, cls, go, {part}));
-  const text = t => box.append(el('p', 'aw-model', t));
+  const text = (t, going) => { const q = el('p', 'aw-model'); uiSay(q, t, going); box.append(q); };
   const ask = p.state === 'blocked' && p.confirm.length;
   if (p.state === 'running') text(p.waiting ? T('“{name}” is done on {pr} and waits for your decision.', said) : T('“{name}” runs on {pr} before it is merged…', said));
   else text(ask ? T('“{name}” needs your confirmation before it runs on {pr}.', said) : p.state === 'failed' ? T('“{name}” did not finish on {pr}.', said) : T('“{name}” could not start on {pr}.', said));
@@ -70,7 +70,7 @@ async function bmDialog(w){
   wrap.dataset.part = 'before-merge-dialog';
   const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.onclick = close; foot.append(cancel);
   body.append(el('p', null, T('When a pull request is ready, I run it on what the change touches, and the merge waits for it. What it makes goes to the same pull request once you approve it.')));
-  const loading = uiWorkingLine('p', T('Loading…')); body.append(loading);
+  const loading = uiAreaLoader(); body.append(loading);
   const d = await api('/api/before-merge').catch(e => reachError(e));
   loading.remove();
   if (!wrap.isConnected) return;

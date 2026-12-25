@@ -236,7 +236,8 @@
     let rec = null, busy = false, raf = 0, downAt = 0, maxSeconds = 120, waiting = false;
     btn.title = T('Talk: click to start and again to stop, or hold and let go. The words go in at the cursor; nothing is sent.');
 
-    const say = t => { said.textContent = t || ''; said.title = t || ''; keep.hidden = true; keep.onclick = null; };
+    // Says t in the line beside Talk (going, or ending in "…": with the arcs, a wait).
+    const say = (t, going) => { uiSay(said, t || '', going); said.title = t || ''; keep.hidden = true; keep.onclick = null; };
     // Draws the level meter and the elapsed time while recording; stops at the length limit.
     const tick = () => {
       if (!rec) return;
@@ -248,7 +249,7 @@
     // Shows idle, waiting (voice getting ready), recording or working.
     const show = state => {
       btn.setAttribute('aria-pressed', state === 'recording' ? 'true' : 'false');
-      word.textContent = state === 'recording' ? T('Stop') : state === 'working' ? T('Writing…') : state === 'waiting' ? READYING : T('Talk');
+      uiSay(word, state === 'recording' ? T('Stop') : state === 'working' ? T('Writing…') : state === 'waiting' ? READYING : T('Talk'));
       btn.disabled = state === 'working'; meter.hidden = state !== 'recording';
       if (state !== 'recording') { cancelAnimationFrame(raf); bar.style.width = '0'; }
     };
@@ -263,7 +264,7 @@
       let st = await voiceStatus(true);
       let ready = readiness(st);
       if (ready.state === 'preparing') {
-        waiting = true; show('waiting'); say(ready.detail || READYING); goSettings(false);
+        waiting = true; show('waiting'); say(ready.detail || READYING, true); goSettings(false);
         st = await untilReady(() => waiting);
         if (!waiting || !st) return;
         waiting = false; show('idle'); ready = readiness(st);

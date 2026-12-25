@@ -16,7 +16,7 @@ async function riskCheckerRow(){
   const line = setSays({true: T('A model checks risky commands before they run. With none connected, they’re refused.'),
     false: T('Risky commands run without being checked. Runs still check their steps’ commands.')}, data.enabled !== false);
   const sw = setSwitch(data.enabled !== false, T('Safety checks'), async on => {
-    status.textContent = T('Saving…');
+    uiSay(status, T('Saving…'));
     const out = await post('/api/risk-checker', {enabled: on}).catch(e => ({ok: false, error: String(e)}));
     if (out.ok) { status.textContent = on ? T('Safety checks are on.') : T('Safety checks are off.'); line.say(on); return true; }
     status.textContent = out.error ? T('Not saved: {error}', {error: out.error}) : T('Not saved: try again.'); return false;

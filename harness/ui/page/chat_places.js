@@ -19,7 +19,7 @@ async function chatPlacesRows(){
     input.onchange = async () => {
       const n = Number(input.value);
       if (!input.value || !Number.isInteger(n) || n < s.fewest || n > s.ceiling) { status.textContent = T('{min} to {max}.', {min: s.fewest, max: s.ceiling}); return; }
-      input.disabled = true; status.textContent = T('Saving…');
+      input.disabled = true; uiSay(status, T('Saving…'));
       const out = await post('/api/agents/chat-places', {[key]: n}).catch(e => ({ok: false, error: String(e.message || e)}));
       input.disabled = false;
       if (out.ok) { s = out; setSaved(status, T('Saved: {name}.', {name})); return; }

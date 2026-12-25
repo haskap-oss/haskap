@@ -18,7 +18,7 @@ async function planStepsRow(){
   input.onchange = async () => {
     const n = Number(input.value);
     if (!input.value || !Number.isInteger(n) || n < s.min || n > s.max) { status.textContent = T('{min} to {max}.', {min: s.min, max: s.max}); return; }
-    input.disabled = true; status.textContent = T('Saving…');
+    input.disabled = true; uiSay(status, T('Saving…'));
     const out = await post('/api/plan-steps', {value: n}).catch(e => ({ok: false, error: String(e)}));
     input.disabled = false;
     if (out.ok) { s = out.settings; setSaved(status, T('Saved: {name}.', {name: title})); return; }

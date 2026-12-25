@@ -433,7 +433,7 @@ async function renderNewPlanner(id){
     el('p', 'np-lead', T('Haskap runs on your plan’s own client. It asks at most five questions, proposes a task and a plan made only of catalog entries, with the workflow that runs it, and you can invite guests such as the Critic. Start the plan and it runs on the LangGraph host under Haskap’s controls. The conversation box plans here too when Haskap’s model is on a plan.')));
   $('#thread').append(page);
   let o;
-  try { o = await api('/api/agents'); } catch (e) { if (e.message !== 'locked') page.append(el('div', 'problem', T('Could not load: {error}', {error: e.message}))); return; }
+  try { o = await uiWait(page, api('/api/agents')); } catch (e) { if (e.message !== 'locked') page.append(el('div', 'problem', T('Could not load: {error}', {error: e.message}))); return; }
   if (mine !== renderSeq) return;
   const form = el('section', 'np-form'); form.dataset.part = 'new-planner-form';
   const b = npBox(T('What do you want done?'));
@@ -445,7 +445,7 @@ async function renderNewPlanner(id){
   b.bar.append(sel, go);
   go.onclick = async () => {
     if (!b.input.value.trim()) { b.input.focus(); return; }
-    go.disabled = true; out.textContent = ''; out.append(el('p', 'dim', T('Haskap is reading your request…')));
+    go.disabled = true; out.textContent = ''; out.append(uiWorkingLine('p', T('Haskap is reading your request…')));
     const r = await post('/api/agents/planner', {request: b.input.value, connection: sel.value, spoken: b.spoken()}).catch(e => reachError(e));
     if (!r.job) { go.disabled = false; out.textContent = ''; out.append(el('p', 'np-problem', r.error || T('It could not start.'))); return; }
     // The conversation is made at once (its first turn runs on): opened now, it follows the turn.
@@ -680,7 +680,7 @@ function npMessage(m, v){
   const copy = typeof crewAgentCopy === 'function' ? crewAgentCopy(m) : null;
   if (copy) d.append(copy);
   // A message of yours in a crew someone else hosts, not taken by their Haskap yet.
-  if (m.sending) { d.dataset.sending = '1'; const s = el('div', 'crew-sending', T('Sending…')); s.setAttribute('role', 'status'); d.append(s); }
+  if (m.sending) { d.dataset.sending = '1'; const s = el('div', 'crew-sending'); uiSay(s, T('Sending…')); s.setAttribute('role', 'status'); d.append(s); }
   return d;
 }
 
@@ -910,7 +910,7 @@ function npTerm(cid, a, fold){
   const lines = o.lines || [];
   if (o.more) body.append(el('span', 'np-term-more', (o.total ? T('… {n} earlier lines', {n: (o.total - lines.length).toLocaleString(viewerLocale())}) : T('… earlier lines')) + '\n'));
   for (const l of lines) { if (l.startsWith('!')) body.append(el('span', 'np-term-err', l.slice(1) + '\n')); else body.append(l + '\n'); }
-  if (!lines.length) body.append(el('span', 'np-term-more', a.state === 'running' ? T('Waiting for its first output…') : T('It printed nothing.')));
+  if (!lines.length) { const w = el('span', 'np-term-more'); uiSay(w, a.state === 'running' ? T('Waiting for its first output…') : T('It printed nothing.')); body.append(w); }
   box.append(body);
   const foot = el('div', 'np-term-foot');
   if (a.state === 'running') foot.append(uiWorkingArcs(), T('Running · no network · writes only the workspace') + ' · ', npTimer(a.t0));
@@ -1324,7 +1324,7 @@ function npGuestRetry(cid, c, refresh){
   if (t.recovery) box.append(el('span', 'dim', t.recovery));
   const said = el('span');
   const retry = el('button', 'ghost small', T('Retry')); retry.type = 'button'; retry.dataset.part = 'np-guest-retry-button';
-  retry.onclick = async () => { retry.disabled = true; retry.textContent = T('Starting…');
+  retry.onclick = async () => { retry.disabled = true; uiButtonWait(retry, T('Starting…'));
     const r = await post('/api/agents/c/' + cid + '/retry-guest', {card: c.id}).catch(e => reachError(e));
     if (!r.accepted) { retry.disabled = false; retry.textContent = T('Retry'); said.textContent = r.error || T('Not sent.'); return; }
     setTimeout(refresh, 200); };
@@ -1357,7 +1357,7 @@ function npStop(cid, v, refresh){
   const row = el('div', 'row turn-error-actions'), said = el('div');
   // Sends one action (retry or approve-more) and follows the turn it starts.
   const act = (btn, what, label) => async () => {
-    btn.disabled = true; btn.textContent = T('Starting…');
+    btn.disabled = true; uiButtonWait(btn, T('Starting…'));
     const r = await post('/api/agents/c/' + cid + '/' + what, {}).catch(e => reachError(e));
     if (!r.accepted) { btn.disabled = false; btn.textContent = label; said.textContent = ''; said.append(el('p', 'np-problem', r.error || T('Not sent.'))); return; }
     setTimeout(refresh, 200);
@@ -1766,6 +1766,8 @@ async function renderAgentConversation(cid){
   const mine = renderSeq;
   $('#title').textContent = '';
   const page = el('div', 'np-page'); page.dataset.part = 'agent-conversation'; page.dataset.id = cid;
+  // (The loader until the conversation is first drawn.)
+  const reading = uiAreaLoader(); page.append(reading);
   $('#thread').append(page);
   const conns = (await api('/api/agents').catch(() => ({}))).connections || [];
   // The conversation's chat box is the composer (index.html).
@@ -1792,6 +1794,7 @@ async function renderAgentConversation(cid){
     const key = JSON.stringify(v, (k, x) => k === 'now' ? undefined : x);
     // (Never redrawn under a press: what is pressed would be gone before it is let go.)
     if (key !== last && npPressed) { follow(NP_PRESS_MS); return; }
+    reading.remove();
     if (key !== last) { last = key; draw(v); }
     agentViews.set(cid, v); if (typeof updateComposer === 'function') updateComposer();
     // (Faster while a reply is being written, so its words come in as they are written.)
@@ -1814,7 +1817,7 @@ async function renderAgentConversation(cid){
   const send = el('button', 'primary', T('Send')); send.type = 'button'; send.id = 'np-send';
   // Stop, while a turn runs: the runtime is interrupted and the message kept to retry.
   const stop = el('button', 'ghost', T('Stop')); stop.type = 'button'; stop.id = 'np-stop'; stop.hidden = true;
-  stop.onclick = async () => { stop.disabled = true; stop.textContent = T('Stopping…');
+  stop.onclick = async () => { stop.disabled = true; uiButtonWait(stop, T('Stopping…'));
     const r = await post('/api/agents/c/' + cid + '/stop', {}).catch(e => reachError(e));
     if (!r.stopping) { stop.disabled = false; stop.textContent = T('Stop'); }
     setTimeout(refresh, 200); };
@@ -2068,7 +2071,7 @@ function npWorkflowPiece(cid, v, refresh){
   else {
     const save = el('button', 'primary', T('Save workflow')); save.type = 'button'; save.dataset.part = 'np-workflow-save';
     save.disabled = !!v.speaking;
-    save.onclick = async () => { save.disabled = true; out.textContent = T('Saving…');
+    save.onclick = async () => { save.disabled = true; uiSay(out, T('Saving…'));
       const res = await post('/api/agents/c/' + encodeURIComponent(cid) + '/save-workflow', {version: r.version}).catch(e => reachError(e));
       if (res && res.recipe && res.recipe.saved) { out.textContent = ''; refresh(); return; }
       save.disabled = false; out.textContent = ''; out.append(el('p', 'np-problem', (res && res.error) || T('Not saved.'))); };

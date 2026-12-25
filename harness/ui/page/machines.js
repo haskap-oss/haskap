@@ -126,7 +126,7 @@ function machineDetails(m, redraw){
     rm.onclick = () => { s.close(); confirmRemoveMachine(m, redraw); };
     const check = el('button', null, T('Check now')); check.type = 'button'; check.id = 'machine-check-' + m.id;
     check.onclick = async () => {
-      check.disabled = true; error.textContent = T('Checking…');
+      check.disabled = true; uiSay(error, T('Checking…'));
       const r = await machinePost(m.id, 'check'); check.disabled = false;
       if (!r.ok) error.textContent = r.error; else { s.close(); redraw(); }
     };
@@ -204,7 +204,7 @@ function addMachineDialog(redraw){
         machineRentals(), error);
       const go = el('button', 'primary', T('Set it up and add it')); go.type = 'button'; go.id = 'machine-bare-go';
       go.onclick = async () => { go.disabled = true; s.wrap.classList.add('locked');
-        error.textContent = T('Setting it up. Installing bubblewrap can take a minute…');
+        uiSay(error, T('Setting it up. Installing bubblewrap can take a minute…'));
         const r = await machinePost('', 'add-ssh', {label: label.value, host: host.value.trim(), port: Number(port.value), user: user.value.trim()});
         s.wrap.classList.remove('locked'); go.disabled = false;
         if (!r.ok) { error.textContent = r.error; return; }
@@ -232,7 +232,7 @@ function addMachineDialog(redraw){
       grid.append(b, c);
       pane.append(make, snippet, grid);
       const go = el('button', 'primary', T('Add it')); go.type = 'button'; go.id = 'machine-newbare-go';
-      go.onclick = async () => { go.disabled = true; error.textContent = T('Checking the machine…');
+      go.onclick = async () => { go.disabled = true; uiSay(error, T('Checking the machine…'));
         const r = await machinePost('', 'add-prepared', {label: label.value, host: host.value.trim(), port: Number(port.value)});
         go.disabled = false;
         if (!r.ok) { error.textContent = r.error; return; }
@@ -251,7 +251,7 @@ function addMachineDialog(redraw){
       grid.append(b, c); pane.append(a, grid, d, el('p', 'dim', T('Checks: it answers over SSH with the key your SSH already accepted, it runs Debian 13 or Ubuntu 24.04 or later, and Incus works there.')), machineRentals(), error);
       const go = el('button', 'primary', T('Set it up and add it')); go.type = 'button'; go.id = 'machine-existing-go';
       go.onclick = async () => { go.disabled = true; s.wrap.classList.add('locked');
-        error.textContent = T('Setting it up. Installing Incus can take several minutes…');
+        uiSay(error, T('Setting it up. Installing Incus can take several minutes…'));
         const r = await machinePost('', 'add-existing', {label: label.value, host: host.value.trim(), port: Number(port.value), user: user.value.trim()});
         s.wrap.classList.remove('locked'); go.disabled = false;
         if (!r.ok) { error.textContent = r.error; return; }
@@ -289,7 +289,7 @@ function finishMachinePane(s, pane, r, name, redraw){
   const error = el('p', 'mach-error'); error.setAttribute('role', 'status'); pane.append(error);
   const later = el('button', 'ghost', T('Finish later')); later.type = 'button'; later.onclick = () => { s.close(); redraw(); };
   const go = el('button', 'primary', T('Finish adding it')); go.type = 'button'; go.id = 'machine-finish-go';
-  go.onclick = async () => { go.disabled = true; error.textContent = T('Checking the machine…');
+  go.onclick = async () => { go.disabled = true; uiSay(error, T('Checking the machine…'));
     const out = await machinePost('', 'finish', {join: r.join, label: name, user: r.user || 'haskap', host: host.value.trim(), port: Number(port.value)});
     go.disabled = false;
     if (!out.ok) { error.textContent = out.error; return; }
@@ -320,7 +320,7 @@ function finishJoinDialog(j, redraw){
   const error = el('p', 'mach-error'); error.setAttribute('role', 'status'); s.body.append(error);
   const cancel = el('button', 'ghost', T('Cancel')); cancel.type = 'button'; cancel.onclick = s.close;
   const go = el('button', 'primary', T('Finish adding it')); go.type = 'button'; go.id = 'join-go';
-  go.onclick = async () => { go.disabled = true; error.textContent = T('Checking the machine…');
+  go.onclick = async () => { go.disabled = true; uiSay(error, T('Checking the machine…'));
     const out = await machinePost('', 'finish', {join: j.id, label: j.label, user: 'haskap', host: host.value.trim(), port: Number(port.value)});
     go.disabled = false;
     if (!out.ok) { error.textContent = out.error; return; }
@@ -340,7 +340,7 @@ function linuxVmCard(vm, redraw){
   const tones = {running: ['on', T('Running'), 'ok'], stopped: ['on', T('Ready'), 'ok'], 'setting-up': ['', T('Setting up'), ''], failed: ['bad', T('Stopped'), 'warn'], absent: ['', T('Not set up'), ''], unavailable: ['', T('Not available'), '']};
   const tone = tones[vm.state] || ['', vm.state, ''];
   const status = setStatus('linux-vm-status');
-  const act = async (action, body) => { status.textContent = T('Working…'); const r = await machinePost(id, action, body);
+  const act = async (action, body) => { uiSay(status, T('Working…')); const r = await machinePost(id, action, body);
     if (!r.ok) { status.textContent = r.error || T('That did not work.'); return; } redraw(); };
   const buttons = [];
   if (vm.state === 'absent' || vm.state === 'failed') {
@@ -370,7 +370,7 @@ function linuxVmCard(vm, redraw){
     const said = setStatus('linux-vm-settings-status');
     const save = async () => {
       if (!m.checkValidity() || !c.checkValidity()) { said.textContent = T('Memory is from {min} to {max} GB and cores from {cmin} to {cmax} on {where}.', {min: gb(mem.min), max: gb(mem.max), cmin: cpu.min, cmax: cpu.max, where}); return; }
-      said.textContent = T('Saving…');
+      uiSay(said, T('Saving…'));
       const r = await machinePost(id, 'settings', {memory_mb: Math.round(Number(m.value) * 1024), cpus: Number(c.value)});
       if (r.ok) setSaved(said, vm.running ? T('Saved. The VM is running: this applies the next time it starts.') : T('Saved. It applies the next time the VM starts.'));
       else said.textContent = r.error || T('Not saved.'); };

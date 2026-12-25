@@ -407,7 +407,7 @@ async function wsPlanFlow(box, v){
   let me = box.querySelector(':scope > [data-part=ws-plan-flow]');
   if (me && me.dataset.key === key) return;
   if (!me) { me = el('section', 'ws-plan-flow'); me.dataset.part = 'ws-plan-flow'; box.prepend(me);
-    const head = el('div', 'plan-wf-head'); head.append(el('h3', 'plan-wf-title', T('Workflow')), wfSwitch()); me.append(head, el('div')); me.lastChild.append(uiWorkingLine('p', T('Reading the plan…'), 'dim')); }
+    const head = el('div', 'plan-wf-head'); head.append(el('h3', 'plan-wf-title', T('Workflow')), wfSwitch()); me.append(head, el('div')); me.lastChild.append(uiAreaLoader()); }
   me.dataset.key = key;
   const seq = ++wsFlow.seq;
   const f = await api('/api/agents/c/' + encodeURIComponent(v.id) + '/plan' + (last === (v.task || {}).version ? '' : '?version=' + last)).catch(() => null);
@@ -482,7 +482,7 @@ function wsShow(){
     for (const x of [...box.children]) if ((x.dataset.run && x !== mine) || x.dataset.part === 'ws-reading') x.remove();
     if (mine && mine.parentNode !== box) box.prepend(mine);
     if (mine && p.tab === 'workflow') run.shown();
-    if (!mine && wsHasRun()) { const r = uiWorkingLine('p', T('Reading the run…'), 'dim'); r.dataset.part = 'ws-reading'; box.prepend(r); }
+    if (!mine && wsHasRun()) { const r = uiAreaLoader(); r.dataset.part = 'ws-reading'; box.prepend(r); }
   }
   if (p.tab === 'workflow') wsPlan(box, on.v, !!run);
   if (p.tab === 'workflow' && !wsHasRun()) wsPlanFlow(box, on.v); else wsPlanFlowOff();
@@ -564,7 +564,9 @@ function wsMarks(v){
 async function wsList(){
   const p = wsPanel, cid = wsNow.cid; if (!p || p.tab !== 'deliverables') return;
   let v;
-  try { v = await api('/api/agents/c/' + encodeURIComponent(cid) + '/workspace'); }
+  const got = api('/api/agents/c/' + encodeURIComponent(cid) + '/workspace'), first = !p.facts.textContent && !p.own.querySelector('.ui-logo-loader') && !wsHasRun();
+  // (Read for the first time: with the loader; under a run's deliverables theirs is enough.)
+  try { v = await (first ? uiWait(p.own, got) : got); }
   catch (e) { if (e.message !== 'locked') p.facts.textContent = T('Could not read the workspace: {error}', {error: e.message}); return; }
   if (p !== wsPanel || p.tab !== 'deliverables' || cid !== wsNow.cid) return;
   if (v.error) { p.facts.textContent = v.error; return; }

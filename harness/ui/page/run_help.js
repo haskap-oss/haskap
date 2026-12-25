@@ -61,9 +61,9 @@ function entryRunHelp(box, v, again){
       b.title = T('Explains it with the Explain Simply skill, on a small model of this run’s connection, on its spending limit');
       const say = el('span', 'dim'); say.setAttribute('role', 'status');
       b.disabled = !!v.busy;
-      b.onclick = async () => { b.disabled = true; say.textContent = T('Asking…');
+      b.onclick = async () => { b.disabled = true; uiSay(say, T('Asking…'));
         const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/explain', {level: lvl.value}).catch(e => reachError(e));
-        say.textContent = (out && (out.error || out.words)) || ''; setTimeout(again, 1500); };
+        uiSay(say, (out && (out.error || out.words)) || ''); setTimeout(again, 1500); };
       row.append(lvl, b, say); card.append(row);
     }
     for (const x of (v.explanations || []).slice(-2)) {

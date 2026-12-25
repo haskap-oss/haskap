@@ -88,7 +88,7 @@ async function gbOpen(rid, node, visit, started, take = ''){
     if (names.length) { const ul = el('ul'); for (const n of names) ul.append(el('li', null, n)); d.append(ul); } else d.append(el('p', 'dim', none)); return d; };
   const field = (label, x) => { const l = el('label', 'gb-field'); l.append(el('span', null, label), x); return l; };
   const draw = async () => {
-    const mine = ++ask; go.disabled = true; said.textContent = ''; body.textContent = ''; body.append(uiWorkingLine('p', T('Reading what was kept of that step…')));
+    const mine = ++ask; go.disabled = true; said.textContent = ''; body.textContent = ''; body.append(uiAreaLoader());
     const out = await api('/api/entry-runs/' + encodeURIComponent(rid) + '/back?step=' + encodeURIComponent(at.node) + '&visit=' + (at.visit || 0) + (take ? '&take=' + take : '')).catch(e => reachError(e));
     if (mine !== ask || !dlg.isConnected) return;
     body.textContent = '';

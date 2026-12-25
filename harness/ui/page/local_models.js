@@ -100,7 +100,7 @@ async function localModelsPanel(box, msg, onWay){
   const wasDone = j => j.kind === 'runtime' ? (d.runtimes || []).some(r => r.id === j.runtime && r.installed)
     : (d.models || []).some(m => m.id === j.model && m.installed);
   const act = async (body, doing) => {
-    msg.textContent = doing;
+    uiSay(msg, doing);
     const r = await post('/api/local-models', body).catch(e => ({error: String(e)}));
     if (r.error) { msg.textContent = T('Not changed: {error}', {error: sentence(r.error)}); paint(); return null; }
     if (r.said) { msg.textContent = r.said; announce(r.said); }

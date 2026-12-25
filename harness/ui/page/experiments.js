@@ -76,7 +76,7 @@ async function experimentsCard(){
     installing = job.state === 'installing';
     if (job.state === 'installing') {
       const bar = el('progress'); bar.max = Math.max(1, job.total || 1); bar.value = job.done || 0; bar.setAttribute('aria-label', T('Installed so far'));
-      body.append(setRow(T('Installing the Experiments…'), T('{done} of {total}', {done: expSize(job.done), total: expSize(job.total)}), bar));
+      body.append(setRow(uiWorkingLine('p', T('Installing the Experiments…'), 'ui-in set-t'), T('{done} of {total}', {done: expSize(job.done), total: expSize(job.total)}), bar));
       timer = setTimeout(draw, 1500);
       return;
     }

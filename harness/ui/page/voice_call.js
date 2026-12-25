@@ -976,7 +976,7 @@
     wait(words, done, total) {
       this.stage.textContent = '';
       const w = mk('div', 'vc-wait'); w.dataset.part = 'vc-waiting'; w.setAttribute('role', 'status');
-      w.append(mk('div', null, words));
+      w.append(uiInStep(uiLogoLoader(words)));
       if (total) { const p = mk('progress'); p.max = total; p.value = done || 0; w.append(p); }
       this.stage.append(w);
     }
@@ -1561,7 +1561,7 @@
         const f = this.deckFrame = mk('iframe', 'vc-deck'); f.dataset.part = 'vc-deck'; f.title = st.title || T('Slides');
         f.setAttribute('sandbox', 'allow-scripts'); holder.append(f);
         if (this.tools && this.tools.state === 'ready') f.src = '/stage-frame/deck.html';
-        else holder.append(mk('div', 'dim', (this.tools && this.tools.detail) || T('The slide tools are installing…')));
+        else holder.append(uiLogoLoader((this.tools && this.tools.detail) || T('The slide tools are installing…')));
         return;
       }
       // Its buttons and links do what they do in the chat, through the same functions; one that
@@ -1644,7 +1644,7 @@
     // through the same functions and with the same questions first: what a card says to Haskap is
     // said to Haskap on the call, and what opens in the chat opens there (the call goes small).
     async render(node, st, key) {
-      node.dataset.part = 'vc-shown'; node.append(mk('div', 'dim', T('Loading…')));
+      node.dataset.part = 'vc-shown'; node.append(uiAreaLoader());
       const current = () => this.contentKey === key;
       const conv = await call('/api/agents/c/' + encodeURIComponent(this.cid)).catch(() => null);
       if (!current()) return;
@@ -1702,7 +1702,7 @@
         head.append(mk('b', null, st.name || st.title || ''), meta);
         const body = mk('div', 'cr-card-body'); body.dataset.part = 'run-shown-body';
         card.append(head, body);
-        if (typeof crShowInto === 'function') card.filled = crShowInto(body, meta, {run_id: st.run_id, id: st.dv})
+        if (typeof crShowInto === 'function') card.filled = uiWait(body, crShowInto(body, meta, {run_id: st.run_id, id: st.dv}))
           .catch(e => { body.append(mk('p', 'dim', T('It can’t be shown here: {error}', {error: (e && e.message) || e}))); });
         else body.append(mk('p', 'dim', T('It can’t be shown here. Open it in the chat.')));
         out.push(card);
@@ -2039,7 +2039,7 @@
     sel.onchange = async () => { const r = await voices({op: 'haskap_voice', voice: sel.value, source: 'local'});
       said.textContent = r.error || T('Haskap speaks with {name} on calls.', {name: r.name}); };
     listen.onclick = async () => {
-      listen.disabled = true; said.textContent = T('Saying a sample on this computer…');
+      listen.disabled = true; uiSay(said, T('Saying a sample on this computer…'));
       const r = await voices({op: 'listen', voice: sel.value}); listen.disabled = false;
       const sp = r && r.speech;
       if (sp && sp.state === 'installing') { said.textContent = T('Installing the voices first ({done} of {total} MB). Try again in a moment.', {done: Math.round((sp.done || 0) / 1048576), total: Math.round((sp.total || 0) / 1048576)}); return; }

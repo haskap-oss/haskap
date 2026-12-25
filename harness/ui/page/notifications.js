@@ -592,7 +592,7 @@ async function drawNotificationSettings(page){
   const sysName = desk ? T('System notifications') : T('Browser notifications');
   const said = setStatus('notif-status');
   const save = async (changes, words) => {
-    said.textContent = T('Saving…');
+    uiSay(said, T('Saving…'));
     const r = await post('/api/notifications/settings', changes).catch(e => reachError(e));
     if (!r || !r.ok) { said.textContent = (r && r.error) || T('Not saved.'); return false; }
     Object.assign(s, r.settings); NOTIF.settings = r.settings; notifTray();
@@ -737,7 +737,7 @@ function notifLoginRow(said){
   const says = setSays({true: T('Haskap starts by itself when you log in to the computer, without opening a window, so workflows with set times go on after a restart.'),
     false: T('After a restart, workflows with set times go on once you start Haskap.')}, on);
   const sw = setSwitch(on, label, async want => {
-    said.textContent = T('Saving…');
+    uiSay(said, T('Saving…'));
     const got = await notifSetLogin(want).catch(() => null), ok = !!got && got.on === want;
     said.textContent = !ok ? sentence((got && got.error) || T('Not saved.')) : want ? T('Haskap starts when you log in.') : T('Haskap does not start when you log in.');
     if (ok) says.say(want); return ok;

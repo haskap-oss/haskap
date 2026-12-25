@@ -54,6 +54,7 @@ function appInstallProgress(job){
   } else {
     words.textContent = last + (p && p.all ? ' · ' + T('{all} downloaded in all', {all: appInstallMB(p.all)}) : '');
   }
+  uiSay(words, words.textContent, true); uiInStep(words);
   box.append(bar, words);
   return box;
 }
@@ -77,7 +78,7 @@ function appInstallControl(c, done){
       said.textContent = why ? why + (job.result || '') : T('Not installed: {error}', {error: job.result || ''}); }
   };
   go.onclick = async () => {
-    go.disabled = true; said.textContent = T('Starting…');
+    go.disabled = true; uiSay(said, T('Starting…'));
     let r;
     try { r = await post('/api/install', {component: c.id}); } catch (e) { r = reachError(e); }
     if (r.error) { go.disabled = false; said.textContent = r.error; return; }

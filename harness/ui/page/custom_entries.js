@@ -78,7 +78,7 @@ async function ceSetup(x, again){
   const s = sheet(T('Set up {name}', {name: x.name}), 'cat-pop'); s.wrap.dataset.part = 'ce-setup-dialog';
   const box = el('div'), out = ceProblem(); s.body.append(box, out);
   s.foot.append(ceButton(T('Close'), 'ce-setup-close', s.close, 'ghost'));
-  const r = await api('/api/catalog/' + encodeURIComponent(x.id)).catch(e => reachError(e));
+  const r = await uiWait(box, api('/api/catalog/' + encodeURIComponent(x.id)).catch(e => reachError(e)));
   if (r.error) ceSay(out, r.error); else drawEntrySetup(box, r);
   // (However it is closed: what was missing may be connected now.)
   const gone = setInterval(() => { if (!s.wrap.isConnected) { clearInterval(gone); again(); } }, 500);
@@ -109,7 +109,7 @@ function ceShelf(page, tabs){
 // Reads the entries and draws them in section sec; again every few seconds while one is made or checked.
 async function ceFill(sec, count){
   let r;
-  try { r = await api(CE_API); } catch (e) { r = reachError(e); }
+  try { r = await (sec.firstChild ? api(CE_API) : uiWait(sec, api(CE_API))); } catch (e) { r = reachError(e); }
   if (r.error) { sec.textContent = ''; sec.append(el('div', 'problem', r.error)); return; }
   ceData = r;
   const again = () => ceFill(sec, count), rows = [...r.received, ...r.entries], held = sec.contains(document.activeElement);
@@ -140,7 +140,7 @@ function ceEntry(x, again){
   const c = el('div', 'cat-card'); c.dataset.part = 'ce-entry'; c.dataset.state = x.state; c.dataset.slug = x.slug || x.received || '';
   c.append(el('h4', null, x.name || T('A custom entry')));
   const state = ceStateWords(x);
-  if (state) { const n = el('div', 'cat-needs'), s = el('span', x.state === 'running' ? 'dim' : 'cat-need', state); s.dataset.part = 'ce-state'; n.append(s); c.append(n); }
+  if (state) { const n = el('div', 'cat-needs'), s = el('span', x.state === 'running' ? 'dim' : 'cat-need'); uiSay(s, state, x.state === 'running'); uiInStep(s); s.dataset.part = 'ce-state'; n.append(s); c.append(n); }
   c.append(el('div', 'ce-by', ceMadeBy(x.made_by) + (x.state === 'ready' ? ' · ' + T('version {version}', {version: x.version}) : '')));
   if (x.summary) c.append(ceTold('p', x.summary));
   if (x.only) c.append(el('p', 'dim', T('Only your agent {name} uses it.', {name: x.only})));
@@ -185,7 +185,7 @@ async function ceLook(x, again){
   ceLookInto(s.body, x);
   if (x.state === 'changed') {
     const box = el('div', 'ce-changed'); box.append(el('h5', null, T('What changed'))); s.body.insertBefore(box, s.body.querySelector('[data-part=ce-access]'));
-    const r = await api(CE_API + ceOf(x.slug, 'changes')).catch(e => reachError(e));
+    const r = await uiWait(box, api(CE_API + ceOf(x.slug, 'changes')).catch(e => reachError(e)), T('Loading…'));
     const pre = el('pre', 'ce-diff', r.error || r.text || ''); pre.tabIndex = 0; pre.setAttribute('aria-label', T('What changed')); pre.dataset.part = 'ce-diff'; box.append(pre);
   }
   const out = ceProblem(); s.body.append(out);
@@ -234,7 +234,7 @@ async function ceMake(o, done){
   const name = change ? null : field(T('Name'), el('input'));
   if (name) { name.type = 'text'; name.maxLength = 48; name.value = o.name || ''; name.dataset.part = 'ce-name'; }
   const about = field(change ? T('What should change') : T('What it should do (optional)'), el('textarea')); about.value = o.about || ''; about.dataset.part = 'ce-about';
-  const who = await api(CE_API + '/who').catch(e => reachError(e));
+  const who = await uiWait(s.body, api(CE_API + '/who').catch(e => reachError(e)), T('Loading…'));
   if (who.error) { ceSay(out, who.error); }
   const agents = (who.agents || []).filter(a => a.installed && a.models.length);
   const usual = agents.find(a => a.models.some(m => m.ref === o.model)) || agents.find(a => a.id === (who.usual || {}).agent) || agents[0];
@@ -277,7 +277,7 @@ function ceImport(again){
 // named (in the server's words), and nothing is sent until it is taken out.
 async function ceShare(x){
   const s = sheet(T('Share “{name}”', {name: x.name})); s.wrap.dataset.part = 'ce-share-dialog';
-  const r = await api(CE_API + ceOf(x.slug, 'outgoing')).catch(e => reachError(e)), out = ceProblem();
+  const r = await uiWait(s.body, api(CE_API + ceOf(x.slug, 'outgoing')).catch(e => reachError(e))), out = ceProblem();
   s.foot.append(ceButton(T('Close'), 'ce-share-close', s.close, 'ghost'));
   if (r.error) { ceSay(out, r.error); s.body.append(out); return; }
   s.body.append(el('p', null, T('Only its folder is sent: no keys, accounts, runs or conversations. Whoever gets it has to approve it before it runs.')));

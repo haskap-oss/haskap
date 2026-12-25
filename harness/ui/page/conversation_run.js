@@ -758,7 +758,7 @@ function crShown(cid, m){
     head.append(el('b', null, s.name), meta, open);
     const body = el('div', 'cr-card-body'); body.dataset.part = 'run-shown-body';
     card.append(head, body);
-    crShowInto(body, meta, s).catch(e => { if (e.message !== 'locked') body.append(el('p', 'dim', T('It cannot be shown here: {error}', {error: e.message || e}))); });
+    uiWait(body, crShowInto(body, meta, s), T('Loading…')).catch(e => { if (e.message !== 'locked') body.append(el('p', 'dim', T('It cannot be shown here: {error}', {error: e.message || e}))); });
     crShownCache.set(key, card);
     return card;
   });
@@ -811,7 +811,7 @@ function crPropFill(card, rec){
   const sig = rec ? rec.status + (rec.why || '') : '';
   if (card.dataset.sig === sig && card.childElementCount) return;
   card.dataset.sig = sig; card.textContent = '';
-  if (!rec) { card.append(el('span', 'dim', T('Reading the proposal…'))); return; }
+  if (!rec) { card.append(uiWorkingLine('span', T('Reading the proposal…'), 'ui-in dim')); return; }
   card.dataset.status = rec.status;
   card.append(el('b', null, crPropTitle(rec)));
   // (Haskap's own while it drives the run: its message above says why.)

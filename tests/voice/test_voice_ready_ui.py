@@ -66,12 +66,12 @@ def test_getting_ready_then_ready_then_none(auth, voice_world, tmp_path):  # noq
         # Voice mode while getting ready: it says so, and the call button waits.
         page.click("#vr-composer .send")
         page.js("await until(() => document.querySelector('#vr-composer [data-voice-btn=call]'), 5000); return 1")
-        page.js("await until(() => /Getting voice ready…/.test((document.querySelector('#vr-composer .cmp-wave-said') || {}).textContent || ''), 10000); return 1")
+        page.js("await until(() => /Getting voice ready(…|\\.\\.\\.)/.test((document.querySelector('#vr-composer .cmp-wave-said') || {}).textContent || ''), 10000); return 1")
         got = page.js(_STATE)
         assert got["ring"]["disabled"] and got["ring"]["label"].startswith("Getting voice ready…"), got
         # Talk on its own control waits too, saying so on its button.
         page.click("#vr-talk .vc-btn")
-        page.js("await until(() => document.querySelector('#vr-talk .vc-btn').textContent === 'Getting voice ready…', 5000); return 1")
+        page.js("await until(() => document.querySelector('#vr-talk .vc-btn .ui-in')?.textContent === 'Getting voice ready...', 5000); return 1")
         # Ready: the call button can be pressed, and both recordings start by themselves.
         gate.set()
         page.js("await until(() => document.querySelector('#vr-composer .send').dataset.voiceReady === 'ready', 15000); return 1")

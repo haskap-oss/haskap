@@ -165,11 +165,10 @@
   .tw-dsteps{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:5px;font-size:13px}
   .tw-dsteps li{display:flex;gap:8px;align-items:flex-start}
   .tw-dsteps li>i{flex:none;width:14px;height:14px;margin-top:2px;border-radius:50%}
-  .tw-dsteps li[data-s=run]>i{border:2px solid var(--line);border-top-color:var(--accent);animation:tw-spin 1s linear infinite}
+  .tw-dsteps .ui-twin-mini,.tw-dsteps .ui-arc-a{width:14px;height:14px}.tw-dsteps .ui-arc-b{width:9px;height:9px}.tw-dsteps .ui-arc{--w:1.5px}.tw-dsteps .ui-twin-mini{flex:none;margin-top:2px}
   .tw-dsteps li[data-s=ok]>i{background:var(--st-completed);-webkit-mask:radial-gradient(circle,#000 60%,transparent 62%);mask:radial-gradient(circle,#000 60%,transparent 62%)}
   .tw-dsteps li[data-s=fix]>i{background:var(--st-warning)}.tw-dsteps li[data-s=bad]>i{background:var(--st-failed)}
   .tw-dsteps li small{display:block;color:var(--dim);font-size:12px}
-  @keyframes tw-spin{to{transform:rotate(360deg)}}
   .tw-dfold{justify-self:start;display:flex;gap:8px;align-items:center;font-size:13px;font-weight:400;color:var(--dim);cursor:pointer;background:none;border:0;padding:0;min-height:0;box-shadow:none;text-align:start}
   .tw-dswatches{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--dim)}
   .tw-dswatches span{width:18px;height:18px;border-radius:5px;border:1px solid var(--line)}
@@ -228,7 +227,7 @@
   @media(max-width:620px){.tw-steps{padding:4px 16px 10px}}
   @media(max-width:760px){.tw-layout{grid-template-columns:minmax(0,1fr)}.tw-aside{position:static;order:-1}.tw-preview{height:230px}.tw-colors,.tw-fields{grid-template-columns:minmax(0,1fr)}.tw-styles{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-settings{grid-template-columns:minmax(0,1fr)}.tw-steps .tw-w{display:none}.tw-steps button{padding:0 4px}}
   @media(max-width:420px){.tw-preview{height:200px}.tw-app{grid-template-columns:30% minmax(0,1fr)}.tw-card .tw-chip{display:none}}
-  @media(prefers-reduced-motion:reduce){.tw-steps button{transition:none}.tw-dsteps li[data-s=run]>i{animation:none}}
+  @media(prefers-reduced-motion:reduce){.tw-steps button{transition:none}}
   @media(forced-colors:active){.tw-card-choice:has(input:checked),.tw-style:has(input:checked) .as-theme-preview{outline:2px solid Highlight}}
   `;
   function css(){if(document.getElementById('theme-wizard-css'))return;const s=make('style');s.id='theme-wizard-css';s.textContent=CSS;document.head.append(s);}
@@ -614,7 +613,7 @@
       const chosen=rec&&rec.kind===kind?{name:rec.file||rec.name,size:rec.size}:picture&&b.effect==='image'&&b.image&&!b.item?{name:T('Your picture'),size:0}:null;
       box.append(dropZone(picture?'tw-picture':'tw-video',picture?'image/jpeg,image/png,image/webp,image/avif':'video/mp4,video/webm,image/gif,image/webp',picture?T('Choose a picture'):T('Choose a video or GIF'),
         picture?T('JPEG, PNG, WebP or AVIF; it stays on this browser'):T('MP4, WebM, GIF or animated WebP, any size; it stays on this browser'),chosen,async f=>{
-          status.textContent=T('Preparing it…');let blob=f;
+          uiSay(status,T('Preparing it…'));let blob=f;
           if(picture){try{blob=await B.prepareImage(f);}catch(e){status.textContent=e?.reason==='type'?T('That file is not a JPEG, PNG, WebP or AVIF picture.'):T('That picture could not be read.');return;}}
           const added=await B.yours.add({name:f.name.replace(/\.[^.]+$/,'')||f.name,file:f.name,kind,origin:'upload',blob});
           if(!added){status.textContent=T('This browser is not keeping files for Haskap (its storage is blocked or full), so the file cannot be used.');return;}
@@ -656,7 +655,7 @@
     // delete each, and edit the code of a shader or code of one's own.
     function yoursList(){
       const fs=make('fieldset','tw-group');fs.dataset.part='background-yours';fs.append(make('legend',null,T('Yours')));
-      if(!mineLoaded)fs.append(make('p','tw-note',T('Looking on this browser…')));
+      if(!mineLoaded)fs.append(uiWorkingLine('p',T('Looking on this browser…'),'ui-in tw-note'));
       else if(!mine.length){
         // Empty: the Library's empty state (page/library.js .pcard.lib-empty), a size smaller.
         const empty=make('section','pcard lib-empty tw-yours-empty');empty.dataset.part='background-yours-empty';
@@ -851,8 +850,8 @@
     const scroll=()=>{thread.scrollTop=thread.scrollHeight;};
     // Haskap's steps as they happen: step(text) adds one running; done(li, state, text, small).
     function stepper(body){const ul=make('ul','tw-dsteps');ul.dataset.part='describe-steps';body.append(ul);
-      return {ul,step(text){const li=make('li');li.dataset.s='run';const sp=make('span',null,text);li.append(make('i'),sp);ul.append(li);scroll();return li;},
-        done(li,s,text,small){li.dataset.s=s;const sp=li.querySelector('span');sp.textContent=text;if(small)sp.append(make('small',null,small));scroll();}};}
+      return {ul,step(text){const li=make('li');li.dataset.s='run';const sp=make('span',null,text);li.append(uiWorkingArcs(),sp);ul.append(li);scroll();return li;},
+        done(li,s,text,small){li.dataset.s=s;if(s!=='run')li.firstChild.replaceWith(make('i'));const sp=li.lastChild;sp.textContent=text;if(small)sp.append(make('small',null,small));scroll();}};}
     // Compiles and test-renders bg's shader, sending an error back to be fixed (up to 3 tries),
     // then makes a working one that is unusually long or heavy lighter (lighten). themed: the
     // background belongs to a theme (which then has none when it cannot be made to work).

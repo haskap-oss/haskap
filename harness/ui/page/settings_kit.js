@@ -245,7 +245,7 @@ function setSays(says, value, note){
 function setDot(kind){ const d = el('span', 'set-dot' + (kind ? ' ' + kind : '')); d.setAttribute('aria-hidden', 'true'); return d; }
 
 // Returns: a small tag ('ok' or 'warn' tone when given).
-function setTag(text, tone){ const t = el('span', 'set-tag' + (tone ? ' ' + tone : ''), text); t.dataset.part = 'settings-tag'; return t; }
+function setTag(text, tone, going){ const t = el('span', 'set-tag' + (tone ? ' ' + tone : '')); uiSay(t, text, going); t.dataset.part = 'settings-tag'; return uiInStep(t); }
 
 // Returns: a link-styled button.
 function setLink(text, cls){ const b = el('button', 'set-link' + (cls ? ' ' + cls : ''), text); b.type = 'button'; return b; }

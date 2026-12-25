@@ -204,7 +204,7 @@ def test_the_run_page_resumes_on_a_saved_machine(world, tmp_path, monkeypatch): 
             return [...s.options].map(o => [o.value, o.textContent, o.disabled])""")
         page.js("""const s = document.querySelector('[data-part=entry-run-compute]'); s.value = 'm1';
             document.querySelector('[data-control=resume]').click();
-            await until(() => document.querySelector('[data-part=run-said]') && document.querySelector('[data-part=run-said]').textContent !== '…', 15000); return 1""")
+            await until(() => document.querySelector('[data-part=run-said]') && !document.querySelector('[data-part=run-said] .ui-in'), 15000); return 1""")
         assert not page.errors, page.errors
     finally:
         page.close()

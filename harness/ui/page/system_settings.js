@@ -41,7 +41,7 @@ async function drawSystemSettings(page) {
         cancelled:T('Installation checks cancelled.'), passed:T('Installation checks passed.'),
         failed:T('Installation checks failed. Check the installation and developer test logs before relying on this version.'),
         timed_out:T('Installation checks reached its time limit; no passing result is available.')};
-    result.textContent = data.error || (says[data.state] ?? T('No result yet.'));
+    uiSay(result, data.error || (says[data.state] ?? T('No result yet.')), running && !data.error); uiInStep(result);
     // The full suite is a developer's (a source checkout with the test packages): elsewhere its row
     // is not shown at all.
     full.closest('.set-row').hidden = !data.suite_available;
@@ -54,7 +54,7 @@ async function drawSystemSettings(page) {
     catch (_) { quick.disabled = false; full.disabled = true; result.textContent = T('Could not read check status. Reopen Settings, System to try again.'); result.closest('.set-row').hidden = false; }
   };
   const start = async kind => {
-    quick.disabled = full.disabled = true; result.textContent = T('Starting checks…'); result.closest('.set-row').hidden = false;
+    quick.disabled = full.disabled = true; uiSay(result, T('Starting checks…')); result.closest('.set-row').hidden = false;
     try {const data = await post('/api/system/checks', {kind}); paint(data); if(data.error){await read();result.textContent=data.error;}}
     catch (_) { result.textContent = T('Could not start checks. Try again.'); quick.disabled = false; }
   };

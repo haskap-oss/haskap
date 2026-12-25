@@ -31,7 +31,7 @@ async function languageCard(){
   };
   say(d);
   sel.onchange = async () => {
-    status.textContent = T('Saving…');
+    uiSay(status, T('Saving…'));
     const r = await post('/api/language', {language: sel.value}).catch(e => ({error: String(e)}));
     if (r.error) { status.textContent = T('Not saved: {error}', {error: r.error}); sel.value = d.choice || 'auto'; return; }
     // (The page itself is shown in the new language, or in English again: drawn anew.)
@@ -90,6 +90,6 @@ async function languageVoices(code, opts){
 function languageRestart(language){
   const wait = el('p', 'set-d', T('Haskap restarts to show its page in {language}. Nothing you were doing is lost.', {language}));
   wait.setAttribute('role', 'status');
-  languageDialog(T('Restarting Haskap in {language}…', {language}), [wait], []);
+  languageDialog(T('Restarting Haskap in {language}…', {language}), [uiLogoLoader(), wait], []);
   setTimeout(() => location.reload(), 1500);
 }

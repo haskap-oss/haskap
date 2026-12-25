@@ -187,7 +187,7 @@ async function wfsList(w){
   const done = el('button', 'primary', T('Close')); done.type = 'button'; done.id = 'schedules-close'; done.onclick = close;
   foot.append(add, done);
   const list = el('div'); list.style.cssText = 'display:grid;gap:12px'; body.append(list);
-  list.append(uiWorkingLine('p', T('Loading…')));
+  list.append(uiAreaLoader());
   let last = '', timer = 0;
   const load = async () => {
     clearTimeout(timer);
@@ -274,7 +274,7 @@ async function wfsForm(w, s){
   const {wrap, body, foot, close} = sheet(s ? T('Change when “{name}” runs', {name: w.name}) : T('Run “{name}” at set times', {name: w.name}));
   wrap.dataset.part = 'schedule-form';
   const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.onclick = close; foot.append(cancel);
-  const loading = uiWorkingLine('p', T('Loading…')); body.append(loading);
+  const loading = uiAreaLoader(); body.append(loading);
   const f = await api('/api/workflow-schedules/form?workflow=' + encodeURIComponent(w.id)).catch(e => reachError(e));
   loading.remove();
   if (!wrap.isConnected) return;

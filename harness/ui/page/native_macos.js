@@ -95,7 +95,7 @@
     send.disabled = state.working || !!why || !state.draft.trim();
     send.setAttribute('aria-busy', String(state.working));
     send.title = state.working ? T('Waiting for {name}…', {name: short(state.route)}) : T('Send (Enter). Shift+Enter for a new line');
-    $('#hint').textContent = state.error || why || (state.working ? T('Waiting for {name}…', {name: short(state.route)}) : T('Only your conversation text is sent. No files or Git operations can run.'));
+    uiSay($('#hint'), state.error || why || (state.working ? T('Waiting for {name}…', {name: short(state.route)}) : T('Only your conversation text is sent. No files or Git operations can run.')));
     return true;
   }
   function mainInput(value){
@@ -142,7 +142,7 @@
   async function providers(page, mine, tab){
     const note = el('p', 'dim', T('Use the subscription accounts already signed in on this Mac. Conversations have no repository, file or command tools; code-changing workflows are still being ported.'));
     page.append(note);
-    const waiting = el('p', 'dim', T('Checking your accounts…')); waiting.setAttribute('role', 'status'); page.append(waiting);
+    const waiting = uiAreaLoader(); page.append(waiting);
     let data;
     try { data = await api('/api/native-macos/accounts'); }
     catch (_) { data = {error:T('Could not check your Mac accounts. Try again.')}; }
@@ -160,7 +160,7 @@
       const check = el('button', 'ghost', T('Check connection')); check.type = 'button';
       const status = el('p', 'dim'); status.setAttribute('role', 'status');
       check.onclick = async () => {
-        check.disabled = true; status.textContent = T('Checking your account…');
+        check.disabled = true; uiSay(status, T('Checking your account…'));
         try {
           const result = await post('/api/native-macos/connect/' + encodeURIComponent(account.id), {});
           status.textContent = result.error || (result.account?.connected ? T('Account connected. Credentials stay in the provider’s secure store.') : T('Finish signing in to connect this account.'));
@@ -205,7 +205,7 @@
       send.disabled = state.working || !available() || !state.draft.trim(); select.disabled = state.working;
       input.readOnly = state.working;
       if (input.value !== state.draft) input.value = state.draft;
-      status.textContent = state.error || (state.working ? T('Waiting for {name}…', {name: name(state.route)}) : T('Tools are disabled. No files or Git operations can run.'));
+      uiSay(status, state.error || (state.working ? T('Waiting for {name}…', {name: name(state.route)}) : T('Tools are disabled. No files or Git operations can run.')));
     }
     function paint(){
       transcript.replaceChildren();

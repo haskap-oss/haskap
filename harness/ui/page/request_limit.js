@@ -75,7 +75,7 @@ function requestLimitField(o){
   const kind = v => v == null ? 'follow' : typeof v === 'number' ? 'number' : v;
   const show = () => { sel.value = kind(now); num.value = typeof now === 'number' ? now : ''; num.hidden = unit.hidden = sel.value !== 'number'; if (o.line) o.line.say(sel.value); };
   const save = async (value, confirm) => {
-    status.textContent = T('Saving…');
+    uiSay(status, T('Saving…'));
     const r = await post('/api/request-limit', {entry: o.entry || '', value, confirm: !!confirm}).catch(e => ({ok: false, error: String(e.message || e)}));
     if (!r.ok) { status.textContent = r.error ? T('Not saved: {error}', {error: r.error}) : T('Not saved: try again.'); show(); return; }
     now = value; show();

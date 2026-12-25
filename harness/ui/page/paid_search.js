@@ -90,7 +90,7 @@ async function paidSearchRow(tab){
   why.onclick = () => { reasons.hidden = !reasons.hidden; why.setAttribute('aria-expanded', String(!reasons.hidden)); };
   no.append(noLine, why, reasons);
   let timer = 0;
-  const tell = (words, keep) => { clearTimeout(timer); told.textContent = words; idle.toggleAttribute('data-off', !!words); if (words && !keep) timer = setTimeout(() => tell(''), 6000); };
+  const tell = (words, keep) => { clearTimeout(timer); uiSay(told, words); idle.toggleAttribute('data-off', !!words); if (words && !keep) timer = setTimeout(() => tell(''), 6000); };
   const paint = () => {
     const usable = d.keys.filter(k => k.available), using = d.keys.find(k => k.id === d.using);
     sw.setAttribute('aria-checked', String(d.on));

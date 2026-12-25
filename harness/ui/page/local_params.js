@@ -138,7 +138,7 @@ function localParamsSection(box, adv, redraw, msg){
     const save = el('button', 'primary', T('Save')); save.type = 'button'; save.id = 'lp-save-' + name;
     save.onclick = async () => {
       const values = collect(); if (values === null) return;
-      save.disabled = true; msg.textContent = T('Saving {name}’s settings…', {name});
+      save.disabled = true; uiSay(msg, T('Saving {name}’s settings…', {name}));
       const res = await post('/api/providers/local/params', {model: name, values})
         .catch(e => ({ok: false, error: String(e)}));
       save.disabled = false;
@@ -150,7 +150,7 @@ function localParamsSection(box, adv, redraw, msg){
     const reset = setLink(T('Reset to Auto')); reset.id = 'lp-reset-' + name;
     reset.hidden = !Object.keys(vals).length;
     reset.onclick = async () => {
-      reset.disabled = true; msg.textContent = T('Clearing {name}’s settings…', {name});
+      reset.disabled = true; uiSay(msg, T('Clearing {name}’s settings…', {name}));
       const res = await post('/api/providers/local/params', {model: name, values: {}})
         .catch(e => ({ok: false, error: String(e)}));
       if (!res.ok) { reset.disabled = false; err.hidden = false; err.textContent = sentence(res.error || T('Not cleared.')); return; }

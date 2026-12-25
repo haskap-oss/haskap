@@ -440,7 +440,7 @@ async function drawMemorySettings(page, mine){
     const off = more ? shown : 0;
     const url = '/api/memory/projects?sort=' + encodeURIComponent(sort.value) + '&q=' + encodeURIComponent(q.value.trim())
       + '&offset=' + off + '&limit=' + Math.max(MEMORY_PAGE, more ? MEMORY_PAGE : shown);
-    let d; try { d = await api(url); } catch (e) { if (mine === seq) pager.textContent = T('Could not load the projects: {error}', {error: e}); return; }
+    let d; try { d = await (pager.firstChild ? api(url) : uiWait(pager, api(url), T('Loading…'))); } catch (e) { if (mine === seq) pager.textContent = T('Could not load the projects: {error}', {error: e}); return; }
     if (mine !== seq) return;
     if (!more) { rows.replaceChildren(head); shown = 0; }
     for (const r of d.projects || []) rows.append(memoryProjectRow(r, () => memoryProjectPop(r, M, changed, tell)));
@@ -491,7 +491,7 @@ async function drawMemorySettings(page, mine){
   fb.setAttribute('aria-haspopup', 'dialog');
   forget.append(setRow(null, T('Forgetting removes every memory file on this computer. Finished runs are not read into memory again.'), fb));
   fb.onclick = async () => {
-    let d; try { d = await api('/api/memory/projects?sort=largest&limit=200'); } catch (e) { tell(T('Could not read what is remembered: {error}', {error: e})); return; }
+    let d; try { d = await uiPressWait(fb, api('/api/memory/projects?sort=largest&limit=200')); } catch (e) { tell(T('Could not read what is remembered: {error}', {error: e})); return; }
     const what = [];
     const n = (d.everywhere && d.everywhere.count) || 0;
     if (n) what.push(plural(n, T('{n} note for every project', {n}), T('{n} notes for every project', {n})));
@@ -541,7 +541,7 @@ async function memoryProjectPop(r, M, changed, tell){
   const say = tell || (w => announce(w));
   const s = setPop(r.name, {wide: true, part: 'memory-project-pop'}); s.wrap.querySelector('.sheet').classList.add('mm-pop');
   const where = setStatus();
-  s.body.append(el('p', 'mm-pop-sub', T('Reading what’s remembered…')));
+  s.body.append(uiAreaLoader());
   let v = null;
   const again = async words => { if (words) { where.textContent = words; say(words); }
     const got = await memoryRead(r.project, w => { where.textContent = w; }); if (got) { v = got; body(); } changed(); };

@@ -1173,7 +1173,7 @@ function hostPlanInstall(st, said, installed){
 // passes by itself (f.answering: beside Start run, hostPlanDraw).
 function hostPlanWhy(f, why){
   const left = (f.blockers || []).filter(b => b !== f.answering);
-  why.textContent = left.join(' '); why.hidden = !left.length;
+  uiSay(why, left.join(' '), Object.values(f.installs || {}).some(Boolean)); why.hidden = !left.length;
 }
 
 // The card's reason to wait for step st's install (its form f's blockers, the one the server gave
@@ -1182,6 +1182,7 @@ function hostPlanWhy(f, why){
 function hostPlanInstallSaid(f, st, job, why){
   const at = (f.install_blockers || {})[st.entry];
   if (at == null || !job) return;
+  f.installs = {...f.installs, [st.entry]: ['installing', 'queued'].includes(job.state)};
   f.blockers[at] = job.state === 'installing' ? (job.percent != null ? T('Installing {name}… {percent}%. Start run waits for it.', {name: st.name, percent: job.percent})
       : T('Installing {name}…. Start run waits for it.', {name: st.name}))
     : job.state === 'queued' ? T('Waiting to install {name}. Start run waits for it.', {name: st.name})

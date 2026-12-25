@@ -84,7 +84,7 @@ window.HaskapApprovalMode = (() => {
       o.onclick = async () => {
         if (o.getAttribute('aria-selected') === 'true') { said.textContent = T('Already chosen: {name}.', {name: m.name}); return; }
         for (const x of opts) x.disabled = true;
-        said.textContent = T('Saving…');
+        uiSay(said, T('Saving…'));
         const out = await save(m.id);
         for (const x of opts) x.disabled = false;
         if (out.ok) { mark(m.id); said.textContent = T('Saved: {name}.', {name: m.name}); }

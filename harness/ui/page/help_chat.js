@@ -32,11 +32,7 @@ const HELP_CHAT_CSS = `
 .help-chat.open{opacity:1;transform:none}
 .help-chat-msg{animation:help-chat-in .2s ease both}
 @keyframes help-chat-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-.help-chat-dots{display:inline-flex;gap:4px;align-items:center;height:16px}
-.help-chat-dots i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.35;animation:help-chat-dot 1.1s infinite ease-in-out}
-.help-chat-dots i:nth-child(2){animation-delay:.15s}.help-chat-dots i:nth-child(3){animation-delay:.3s}
-@keyframes help-chat-dot{0%,80%,100%{opacity:.25;transform:none}40%{opacity:.9;transform:translateY(-3px)}}
-@media (prefers-reduced-motion:reduce){.help-chat,.help-fab{transition:none}.help-chat-msg,.help-chat-dots i{animation:none}}
+@media (prefers-reduced-motion:reduce){.help-chat,.help-fab{transition:none}.help-chat-msg{animation:none}}
 .help-chat-head{display:flex;align-items:center;gap:10px;padding:10px 12px 10px 16px;border-bottom:1px solid var(--line-soft)}
 .help-chat-head .grow{flex:1}
 .help-chat-list{flex:1;min-height:120px;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
@@ -177,7 +173,8 @@ function helpChatBuild(){
 
 // Loads the chat so far (GET /api/help-chat) and draws it.
 async function helpChatLoad(){
-  try { helpChat.data = await api('/api/help-chat'); } catch (e) { helpChat.data = {messages: [], error: String(e)}; }
+  const got = api('/api/help-chat');
+  try { helpChat.data = await (helpChat.data ? got : uiWait(document.getElementById('help-chat-list'), got)); } catch (e) { helpChat.data = {messages: [], error: String(e)}; }
   helpChatDraw();
 }
 
@@ -237,8 +234,7 @@ function helpChatDraw(){
   if (helpChat.busy) {
     const w = el('div', 'np-msg help-chat-msg help-chat-wait'); w.id = 'help-chat-wait';
     w.dataset.who = 'planner'; w.dataset.logo = ''; w.dataset.mark = ''; w.append(el('div', 'np-who', 'Haskap'));
-    const dots = el('span', 'help-chat-dots'); dots.setAttribute('role', 'status'); dots.setAttribute('aria-label', T('Thinking…'));
-    dots.append(el('i'), el('i'), el('i')); w.append(dots); list.append(w);
+    const wait = uiWorkingLine('span', T('Thinking…'), 'ui-in dim'); wait.setAttribute('role', 'status'); w.append(wait); list.append(w);
   }
   list.scrollTop = list.scrollHeight;
 }

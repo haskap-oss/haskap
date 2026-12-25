@@ -93,7 +93,7 @@ async function libraryPickerOpen(onPick, already){
   search.oninput = draw; kind.onchange = draw; date.onchange = draw;
   add.onclick = () => { const out = [...chosen.values()]; dlg.close(); if (out.length) onPick(out); };
   said();
-  list.append(el('li', 'lp-empty', T('Loading your Library…')));
+  const wait = el('li'); wait.append(uiAreaLoader()); list.append(wait);
   dlg.showModal(); search.focus();
   try {
     const data = await api('/api/library/items?' + new URLSearchParams({sort: 'recent'}));

@@ -498,7 +498,7 @@ function entryInstallShow(box, j, name, retry){
     ? (j.position > 1 ? T('Waiting to install {name} ({n} in line)…', {name, n: j.position}) : T('Waiting to install {name}…', {name}))
     : (pct != null ? T('Installing {name}… {n}%', {name, n: pct}) : T('Installing {name}…', {name}))
       + (j.phase && j.phase !== 'Starting' ? ' · ' + j.phase : '');
-  const line = el('div', 'entry-install-said', said); line.dataset.part = 'entry-install-said'; line.setAttribute('role', 'status');
+  const line = el('div', 'entry-install-said'); uiSay(line, said, true); uiInStep(line); line.dataset.part = 'entry-install-said'; line.setAttribute('role', 'status');
   box.append(bar, line);
 }
 // The entries uninstalled on this page (their cards say Install again).
@@ -530,7 +530,7 @@ function entryUninstallAsk(box, e, done, back){
   });
   yes.onclick = async () => {
     yes.disabled = true; no.disabled = true; said.className = 'entry-install-said'; said.removeAttribute('role');
-    said.textContent = T('Uninstalling {name}…', {name: e.name}); said.setAttribute('role', 'status');
+    uiSay(said, T('Uninstalling {name}…', {name: e.name})); said.setAttribute('role', 'status');
     const r = await post('/api/catalog/' + encodeURIComponent(e.id) + '/uninstall', {}).catch(err => reachError(err));
     if (!r || r.error || r.state !== 'not_installed') {
       said.className = 'problem'; said.setAttribute('role', 'alert');
@@ -765,7 +765,7 @@ async function renderCatalog(entryId, tab){
     el('p', 'cat-lead', T('Popular open-source projects, run exactly as their authors made them. Every one runs in its own sandbox, on your connections and within your spending limit, and nothing it makes is kept until you approve it.')));
   $('#thread').append(page);
   let data;
-  try { data = await catalogLoad(); } catch (e) { if (e.message !== 'locked') page.append(el('div', 'problem', T('Could not load the catalog: {error}', {error: e.message}))); return; }
+  try { data = await uiWait(page, catalogLoad()); } catch (e) { if (e.message !== 'locked') page.append(el('div', 'problem', T('Could not load the catalog: {error}', {error: e.message}))); return; }
   if (mine !== renderSeq) return;
   const byId = Object.fromEntries((data.entries || []).map(e => [e.id, e]));
   const full = (data.shelves || []).filter(s => s.count);

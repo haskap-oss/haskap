@@ -55,7 +55,7 @@ function searchCardLine(r, row){
     const b = el('button', 'ghost small', T('Check again')); b.type = 'button'; b.id = 'search-check-' + (row || '') + r.id; b.dataset.part = 'search-check';
     const said = el('span', 'search-check-said'); said.setAttribute('role', 'status');
     b.onclick = async () => {
-      b.disabled = true; said.textContent = ' ' + T('Checking with one search…');
+      b.disabled = true; uiSay(said, T('Checking with one search…'));
       const out = await post('/api/search/check', {connection: r.id}).catch(e => ({ok: false, error: String(e)}));
       if (out.search && out.search.line && !row) p.firstChild.textContent = out.search.line;
       // Refused again: the card line already gives the reason; say only when

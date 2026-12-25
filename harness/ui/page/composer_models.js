@@ -651,7 +651,7 @@
       // (Nothing read at all, and the read failed: no list to show "as of" its time.)
       if (!v || !Array.isArray(v.plans) || (failedRead && !v.plans.some(p => (p.listing || {}).at))) {
         holder.append(top);
-        if (!failedRead) holder.append(make('div', 'cmp-mm-none', T('Reading the models…')), said);
+        if (!failedRead) holder.append(uiAreaLoader(), said);
         else { const m = make('div', 'cmp-mm-none', T('Couldn’t read the models right now.')); m.dataset.part = 'composer-model-failed'; holder.append(m, again(), said); }
       } else {
         holder.append(top, scroll, foot);

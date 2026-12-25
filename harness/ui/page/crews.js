@@ -32,9 +32,6 @@ const CREWS_CSS = `
 .crew-pop .body>p{margin:0}
 .crew-step{font-size:12.5px;color:var(--dim);margin:0}
 .crew-wait{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;color:var(--dim)}
-.crew-spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:crew-spin 1s linear infinite;flex:none}
-@keyframes crew-spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.crew-spin{animation:none}}
 .crew-emoji{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:0;padding:0;list-style:none}
 .crew-emoji li{display:grid;justify-items:center;gap:2px;padding:8px 2px;border:1px solid var(--line-soft);border-radius:min(10px,var(--r-cap));background:var(--panel)}
 .crew-emoji .e{font-size:28px;line-height:1.1}
@@ -185,7 +182,8 @@ function crewInvitesCard(d, redraw){
     const who = el('div', 'who');
     const when = whenText(new Date((inv.at || 0) * 1000).toISOString());
     who.append(el('p', 'n', inv.name), el('p', 's', T('From {who}', {who: inv.host_name || T('someone you added')}) + (when ? ' · ' + when : '')
-      + (inv.joining ? ' · ' + T('Joining…') : '')));
+      + (inv.joining ? ' · ' : '')));
+    if (inv.joining) who.lastChild.append(uiWorkingLine('span', T('Joining…'), 'ui-in'));
     const answer = (yes, b) => async () => {
       b.disabled = true;
       const r = await post('/api/crews/invites/' + (yes ? 'join' : 'decline'), {crew: inv.crew}).catch(err => reachError(err));
@@ -380,16 +378,16 @@ async function crewAddPerson(redraw){
   s.x.onclick = s.close;
   s.wrap.addEventListener('keydown', e => { if (e.key === 'Escape') closed = true; });
   const note = el('div', 'wz-result'); note.setAttribute('role', 'alert');
-  s.body.append(el('p', 'crew-wait', T('Making a link…')));
+  s.body.append(uiAreaLoader());
   const r = await post('/api/crews/link', {}).catch(err => reachError(err));
   if (closed) return;
   if (!r.ok) { s.body.replaceChildren(wzNote('err', T('No link was made'), r.error)); crewFoot(s, T('Close')).pop().onclick = s.close; return; }
   const aid = r.adding.id;
   s.body.replaceChildren(el('p', 'crew-step', T('Step 1 of 2')), el('p', null, T('Send this link to the person you want to add, in any chat you already use.')),
     copyLine(r.link, 'crews-link'), el('p', 'set-d', T('It works once and stops working in 10 minutes. They open it in their Haskap: Settings, Crews, Open a link.')));
-  const wait = el('p', 'crew-wait'); wait.setAttribute('role', 'status'); wait.append(el('span', 'crew-spin'), el('span', null, T('Waiting for them to open it…')));
+  const wait = el('p', 'crew-wait'); wait.setAttribute('role', 'status'); uiSay(wait, T('Waiting for them to open it…'));
   s.body.append(wait, note);
-  const [cancel] = crewFoot(s, T('Waiting…')); s.foot.lastChild.disabled = true;
+  const [cancel, go] = crewFoot(s, ''); uiSay(go, T('Waiting…')); go.disabled = true;
   cancel.onclick = async () => { s.close(); await post('/api/crews/different', {adding: aid}).catch(() => {}); };
   crewFollowAdding(s, aid, () => closed, redraw);
 }
@@ -462,7 +460,7 @@ function crewEmojiStep(s, a, closed, redraw){
     if (r.adding.state === 'done') { crewAddDone(s, r.adding, redraw); return; }
     if (r.adding.state === 'failed') { crewAddFailed(s, r.adding.why || T('It didn’t work.'), redraw); return; }
     const wait = el('p', 'crew-wait'); wait.setAttribute('role', 'status');
-    wait.append(el('span', 'crew-spin'), el('span', null, T('Waiting for {name} to say they match too…', {name})));
+    uiSay(wait, T('Waiting for {name} to say they match too…', {name}));
     note.replaceChildren(wait);
     crewFollowAdding(s, a.id, closed, redraw);
   };
@@ -683,7 +681,7 @@ function crewOfferRow(c, o, refresh){
     return row;
   }
   if (o.state === 'installing') {
-    w.append(el('p', null, T('Installing {name} for “{label}”…', {name, label})), el('p', 's', T('It starts once {name} is installed.', {name})));
+    w.append(uiWorkingLine('p', T('Installing {name} for “{label}”…', {name, label}), 'ui-in'), el('p', 's', T('It starts once {name} is installed.', {name})));
     row.append(w, decline); return row;
   }
   if (o.state === 'blocked') {

@@ -81,9 +81,9 @@ function rcAnd(xs){ xs = xs.filter(Boolean); return xs.length < 2 ? (xs[0] || ''
 // POSTs the card's press (POST /api/entry-runs/<id>/finish {action, ...}), says the answer in say
 // and reads the run again. Returns the answer.
 async function rcFinish(v, body, ctx){
-  ctx.say.textContent = '…';
+  uiSay(ctx.say, T('Working…'));
   const out = await post('/api/entry-runs/' + encodeURIComponent((v.finish || {}).run || v.run_id) + '/finish', body).catch(e => reachError(e));
-  ctx.say.textContent = (out && out.error) ? sentence(out.error) + (out.recovery ? ' ' + sentence(out.recovery) : '') : (out && out.words) || '';
+  uiSay(ctx.say, (out && out.error) ? sentence(out.error) + (out.recovery ? ' ' + sentence(out.recovery) : '') : (out && out.words) || '');
   ctx.again();
   return out || {};
 }
@@ -135,9 +135,9 @@ function rcExplainRow(v, ctx){
   for (const l of ex.levels || []) { const o = el('option', null, l.name); o.value = l.id; lvl.append(o); }
   lvl.value = ex.level || 'short';
   lvl.onchange = () => { ex.level = lvl.value; post('/api/run-help', {explain: {level: lvl.value}}).catch(() => null); };
-  const b = rcButton(T('Explain'), 'ghost small', async x => { x.disabled = true; ctx.say.textContent = T('Asking…');
+  const b = rcButton(T('Explain'), 'ghost small', async x => { x.disabled = true; uiSay(ctx.say, T('Asking…'));
     const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/explain', {level: lvl.value || 'short'}).catch(e => reachError(e));
-    ctx.say.textContent = (out && (out.error || out.words)) || ''; setTimeout(ctx.again, 1500); }, {part: 'needs-you-ask'});
+    uiSay(ctx.say, (out && (out.error || out.words)) || ''); setTimeout(ctx.again, 1500); }, {part: 'needs-you-ask'});
   b.title = T('Explains it with the Explain Simply skill, on a small model of this run’s connection, on its spending limit');
   b.disabled = !!v.busy;
   if ((ex.levels || []).length) row.append(lvl);
@@ -265,7 +265,7 @@ function rcBrowser(v, ctx){
 function rcScreen(v, ba){
   const s = sheet(T('Its screen'), 'wide er-pop'); s.wrap.dataset.part = 'rc-screen';
   const box = el('div', 'rc-screen'); s.body.append(box);
-  const said = el('p', 'dim', T('Reading its screen…')); box.append(said);
+  const said = el('div', 'dim'); said.append(uiAreaLoader()); box.append(said);
   const img = el('img'); img.alt = T('What its browser shows now'); img.hidden = true; box.append(img);
   const url = '/api/entry-runs/' + encodeURIComponent(v.run_id) + '/screen?id=' + encodeURIComponent(ba.id);
   let n = 0;
@@ -465,7 +465,7 @@ async function rcProposeFix(v, fl, ctx, b){
     const i = $('#input'); if (i) { i.value = text; i.focus(); }
     return;
   }
-  b.disabled = true; ctx.say.textContent = T('Asking Haskap for a fix…');
+  b.disabled = true; uiSay(ctx.say, T('Asking Haskap for a fix…'));
   const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/say', {text, answers: false}).catch(e => reachError(e));
   b.disabled = false;
   if (!r || !r.accepted) { ctx.say.textContent = sentence((r && r.error) || T('Haskap could not be asked.')); return; }
@@ -698,7 +698,7 @@ async function crOpenPrRow(){
   const line = setSays({true: T('On a GitHub project, Approve opens a pull request and Haskap watches its checks.'),
     false: T('Approve keeps the change on a branch here.')}, data.open_pr !== false);
   const sw = setSwitch(data.open_pr !== false, T('When you approve, open a pull request'), async on => {
-    status.textContent = T('Saving…');
+    uiSay(status, T('Saving…'));
     const out = await post('/api/finish-settings', {open_pr: on}).catch(e => ({ok: false, error: String(e)}));
     if (out.ok) { status.textContent = on ? T('Approve opens a pull request.') : T('Approve keeps the change on a branch here.'); line.say(on); return true; }
     status.textContent = out.error ? T('Not saved: {error}', {error: out.error}) : T('Not saved: try again.'); return false;

@@ -377,7 +377,7 @@ function awColor(a){
   const up = el('button', 'ghost small', T('Upload a picture')); up.type = 'button'; up.dataset.part = 'agent-avatar-upload'; up.onclick = () => file.click();
   const rm = el('button', 'ghost small', T('Remove picture')); rm.type = 'button'; rm.dataset.part = 'agent-avatar-remove';
   const sendPic = async body => {
-    up.disabled = rm.disabled = true; const was = up.textContent; if (body.data) up.textContent = T('Saving…');
+    up.disabled = rm.disabled = true; const was = up.textContent; if (body.data) uiButtonWait(up, T('Saving…'));
     const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/avatar', 'POST', body);
     up.disabled = rm.disabled = false; up.textContent = was;
     if (!r || !r.ok) { customNote(T('Not changed: {error}', {error: customWhy(r) || T('try again.')})); return; }
@@ -774,7 +774,7 @@ async function awViewDetails(a, opts){
   const o = opts || {};
   const s = awPop(T('{name} · details', {name: a.name}), '', 'aw-details');
   s.body.dataset.part = 'agent-details';
-  const wait = el('p', 'dim', T('Reading…')); s.body.append(wait);
+  const wait = uiAreaLoader(); s.body.append(wait);
   const url = o.proposed && o.cid ? '/api/agents/c/' + encodeURIComponent(o.cid) + '/agent-details'
     : '/api/agents/' + encodeURIComponent(a.id) + '/details';
   const d = await api(url).catch(e => ({error: String(e.message || e)}));
@@ -920,7 +920,7 @@ function awProposedCard(cid, v, refresh){
   } else {
     const save = el('button', 'primary small', T('Save agent')); save.type = 'button'; save.id = 'np-save-agent';
     save.disabled = !!v.speaking;
-    save.onclick = async () => { save.disabled = true; out.textContent = T('Saving…');
+    save.onclick = async () => { save.disabled = true; uiSay(out, T('Saving…'));
       const r = await post('/api/agents/c/' + cid + '/save-agent', {version: p.version}).catch(e => reachError(e));
       if (r && r.agent && r.agent.saved) { customAgentsData = null; dispatchEvent(new Event('haskap-agents-changed')); refresh(); return; }
       save.disabled = false; out.textContent = ''; out.append(el('span', 'np-problem', (r && r.error) || T('Not saved.'))); };
@@ -1092,7 +1092,7 @@ function awDeleteAgent(a, then){
   const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.id = 'agent-delete-cancel'; cancel.onclick = close;
   const del = el('button', 'primary danger', T('Delete')); del.type = 'button'; del.id = 'agent-delete-confirm';
   del.onclick = async () => {
-    del.disabled = true; cancel.disabled = true; del.textContent = T('Deleting…');
+    del.disabled = true; cancel.disabled = true; uiButtonWait(del, T('Deleting…'));
     const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/trash', 'POST', {});
     if (!r || !r.ok) { del.disabled = false; cancel.disabled = false; del.textContent = T('Delete'); why.textContent = customWhy(r) || T('Not deleted. Try again.'); return; }
     close(); if (typeof then === 'function') then();
@@ -1243,7 +1243,7 @@ function awDeleteWorkflow(w, then){
   const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.id = 'workflow-delete-cancel'; cancel.onclick = close;
   const del = el('button', 'primary danger', T('Delete')); del.type = 'button'; del.id = 'workflow-delete-confirm';
   del.onclick = async () => {
-    del.disabled = true; cancel.disabled = true; del.textContent = T('Deleting…');
+    del.disabled = true; cancel.disabled = true; uiButtonWait(del, T('Deleting…'));
     const r = await customSend('/api/agents/workflows/' + encodeURIComponent(w.id) + '/trash', 'POST', {});
     if (!r || !r.ok) { del.disabled = false; cancel.disabled = false; del.textContent = T('Delete'); why.textContent = customWhy(r) || T('Not deleted. Try again.'); return; }
     close(); if (typeof then === 'function') then();

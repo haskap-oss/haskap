@@ -168,7 +168,7 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
         page.js("document.querySelector('[data-part=rc-ask-changes]').click(); return 1")
         assert page.js("return !!document.querySelector('[data-part=entry-run-note]').offsetParent")
         page.js("document.querySelector('[data-decision=approve]').click();"
-                " await until(() => document.querySelector('[data-part=run-said]').textContent !== '…', 10000); return 1")
+                " await until(() => !document.querySelector('[data-part=run-said] .ui-in'), 10000); return 1")
         assert seen[-1][seen[-1].index("--decision") + 1] == "approve"
 
         got = _card(page, budget.name, "budget")
@@ -179,7 +179,7 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
         assert page.js("return document.querySelector('[data-part=entry-run-usd]').value") == "7"
         _looks(page, "budget")
         page.js("document.querySelector('[data-part=rc-raise]').click();"
-                " await until(() => document.querySelector('[data-part=run-said]').textContent !== '…', 10000); return 1")
+                " await until(() => !document.querySelector('[data-part=run-said] .ui-in'), 10000); return 1")
         assert seen[-1][seen[-1].index("--max-usd") + 1] == "7"
 
         got = _card(page, limited.name, "plan-limit")

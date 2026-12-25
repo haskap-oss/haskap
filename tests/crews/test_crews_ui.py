@@ -600,7 +600,7 @@ def test_ask_before_joining_a_crew_shows_the_invite_with_join_and_decline(journe
         kick = sam.node.kick
         monkeypatch.setattr(sam.node, "kick", lambda: threading.Timer(3, kick).start())
         page.js(f"document.querySelector('[data-crew={crews[0]}] [aria-label^=Join]').click();"
-                " await until(() => /Joining…/.test((document.getElementById('crews-invites') || {}).innerText || ''), 15000);"
+                " await until(() => /Joining/.test((document.getElementById('crews-invites') || {}).innerText || ''), 15000);"
                 " await until(() => !document.getElementById('crews-invites'), 15000); return 1")
         until(lambda: (node.place.crew_doc(crews[0]) or {}).get("state") == "open")
         assert not page.errors, page.errors

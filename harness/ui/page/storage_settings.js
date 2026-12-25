@@ -31,7 +31,7 @@ async function drawStorageSettings(page){
   const status = setStatus('storage-status');
   input.onchange = async () => {
     if (!input.checkValidity()) { status.textContent = T('Enter a positive number of GB, or leave it empty for no limit.'); return; }
-    input.disabled = true; status.textContent = T('Saving…');
+    input.disabled = true; uiSay(status, T('Saving…'));
     const out = await post('/api/library/storage', {limit_gb: Number(input.value || 0)}).catch(e => ({ok: false, error: String(e)}));
     if (out.ok) { data.limit_gb = Number(input.value || 0); paint(); setSaved(status, T('Storage limit saved.')); }
     else status.textContent = out.error ? T('Not saved: {error}', {error: out.error}) : T('Not saved: try again.');
@@ -48,7 +48,7 @@ async function drawStorageSettings(page){
   const sameSays = setSays({true: T('When an upload’s name is already in your Library, Haskap asks whether to keep both or replace.'),
     false: T('When an upload’s name is already in your Library, Haskap keeps both as “name (1)” and tells you in the corner.')}, up.ask_same_name !== false);
   const sw = setSwitch(up.ask_same_name !== false, T('Ask when a file with the same name is uploaded'), async on => {
-    said.textContent = T('Saving…');
+    uiSay(said, T('Saving…'));
     const out = await post('/api/uploads/settings', {ask_same_name: on}).catch(e => ({error: String(e)}));
     if (out.error) { said.textContent = T('Not saved: {error}', {error: out.error}); return false; }
     setSaved(said, T('Saved: {name}.', {name: T('Files with the same name')})); sameSays.say(on);
