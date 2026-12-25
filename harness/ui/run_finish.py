@@ -62,6 +62,9 @@ FIRST_POLL = 15.0
 MAX_POLL = 300.0
 WAIT_POLL = 900.0
 ERROR_POLL = 1800.0
+# How long after a push GitHub may show a pull request as ready while it lists none of its checks yet:
+# GitHub Actions adds them some seconds later. Until then one with none counts as still being checked.
+CHECKS_APPEAR = 30.0
 # How often the watcher wakes to see what is due, in seconds.
 TICK = 1.0
 # The most characters of what GitHub said that a Fix it round's writing step is given.
@@ -844,6 +847,17 @@ def phase_of(read: dict, head: str) -> tuple[str, list[dict]]:
     return "ready", pre
 
 
+# Returns: When Haskap pushed the head pull request record ``pr`` names (its journal's "ts"), 0 when it
+#   does not say.
+def _pushed_at(pr: dict) -> float:
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(str(pr.get("ts") or "")).timestamp()
+    except ValueError:
+        return 0.0
+
+
 # Returns: The checks on a pull request's head for its card: {"total", "done", "failed":
 #   [{"name", "url", "summary"}]}.
 def _checks_part(read: dict) -> dict:
@@ -927,6 +941,9 @@ def poll(state, rid: str, *, now: float | None = None, client=None) -> dict:
         watch.update(error=str(exc)[:300], errors=errors, next_at=now + wait, interval=wait)
         _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
         return watch
+    if phase in ("ready", "review") and read["checks"]["state"] == "none" \
+            and now - _pushed_at(pr) < CHECKS_APPEAR:
+        phase = "pending"
     comments = _comments_part(client, str(pr["repo"]), read) \
         if phase in ("ready", "review", "changes") else []
     changed = phase != old.get("phase")

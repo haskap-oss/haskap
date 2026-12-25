@@ -143,6 +143,18 @@ def _open(w, g):
     return pr
 
 
+# GitHub shows a pull request as ready some seconds before it lists its checks: one pushed a moment ago
+# with none is still being checked; a repository with no checks at all is ready soon after.
+@needs_sandbox
+def test_one_just_pushed_is_not_ready_before_its_checks_are_listed(tmp_path, monkeypatch):
+    w, g = _waiting(tmp_path, monkeypatch)
+    _open(w, g)
+    now = time.time()
+    watch = run_finish.poll(g["state"], w.run_id, now=now)
+    assert watch["phase"] == "pending" and _view(g, w.run_id)["finish"]["stage"] == "open", watch
+    assert run_finish.poll(g["state"], w.run_id, now=now + run_finish.CHECKS_APPEAR + 1)["phase"] == "ready"
+
+
 @needs_sandbox
 def test_the_finish_card_changes_in_place_from_done_to_merged(tmp_path, monkeypatch):
     w, g = _waiting(tmp_path, monkeypatch)
