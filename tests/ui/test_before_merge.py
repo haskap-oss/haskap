@@ -44,6 +44,7 @@ def chosen(monkeypatch):
     from harness.haskap_agents import catalog_view, workflow_recipes
 
     monkeypatch.setattr(before_merge, "ROUND_POLL", 0)
+    monkeypatch.setattr(before_merge, "ENDING_FOR", 0)     # (test_one_only_starting_... tries again)
     # (The world's catalog is a stand-in with no real manifests to check a workflow against.)
     monkeypatch.setattr(catalog_view, "workflow_problems", lambda wf: [])
     monkeypatch.setattr(before_merge, "_can_start", lambda *a: {
@@ -536,6 +537,37 @@ def test_one_that_cannot_start_on_it_is_said_and_confirmed(tmp_path, monkeypatch
     assert code == 202 and _kept(g)["run_id"] == out["run_id"], out
     notifications_routes.scan(g["state"], force=True)
     assert all(i["done"] for i in said())
+
+
+# One that is skipped in the moment it starts can neither be stopped nor turned down yet: it is ended as
+# soon as it can be, also by the server's next start, and its approval is never asked for.
+@needs_sandbox
+@pytest.mark.parametrize("restarted", [False, True], ids=["same server", "server started again"])
+def test_one_only_starting_is_ended_as_soon_as_it_can_be(tmp_path, monkeypatch, chosen, restarted):
+    from harness.runtime import notifications
+
+    _w, g, _head = _pushed(tmp_path, monkeypatch, chosen)
+    monkeypatch.setattr(notifications_routes, "_planner", dict)
+    notifications_routes.scan(g["state"], force=True)
+    before_merge.look_at_pushes(g["state"])
+    rid = _kept(g)["run_id"]
+    monkeypatch.setattr(host_runs, "_busy", lambda r: r == rid)      # its process is only starting
+    if not restarted:
+        monkeypatch.setattr(before_merge, "ENDING_FOR", 90)
+    assert before_merge.save(g["state"], {"repo": FULL, "number": 1, "press": "skip"})[0] == 200
+    r = _drive(_w, g, g["seen"][-1], act(workspace=RUST))
+    assert r.status["status"] == "waiting", r.status
+    notifications_routes.scan(g["state"], force=True)
+    monkeypatch.setattr(host_runs, "_busy", lambda r: False)
+    if restarted:
+        before_merge._end_left_over(g["state"])
+    until = time.time() + 30
+    while _view(g, rid)["state"] == "waiting" and time.time() < until:
+        time.sleep(0.2)
+    assert _view(g, rid)["state"] == "ended", _view(g, rid)["state"]
+    assert _view(g, rid)["finish"]["over"] is True and _kept(g)["state"] == "skipped"
+    notifications_routes.scan(g["state"], force=True)
+    assert not [i["title"] for i in notifications.view()["items"] if i["run"] == rid]
 
 
 # A commit the person pushes on top of a pull request Haskap opened is theirs: the workflow runs on it,

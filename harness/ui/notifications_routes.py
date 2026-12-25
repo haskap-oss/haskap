@@ -242,12 +242,16 @@ def _say_runs(out: _Out, before: dict | None, now: dict, planner: dict) -> None:
                 out.resolves.add(key)
 
         bb = b or {}
-        need(r["state"] == "waiting", bb.get("state") == "waiting", f"run:{rid}:decide",
+        # (A round before a merge that Haskap is ending asks for nothing any more.)
+        asks_you = not r.get("outdated")
+        need(r["state"] == "waiting" and asks_you, bb.get("state") == "waiting" and not bb.get("outdated"), f"run:{rid}:decide",
              "approval", tr("Approval needed"),
              tr("{goal}: the run waits for your decision.", goal=goal), tr("Review"))
         # (A service's spending limit is said by the service's own notice.)
-        budget = r["state"] == "paused" and r["reason"] == "budget" and r["purpose"] != "service"
-        need(budget, bb.get("state") == "paused" and bb.get("reason") == "budget",
+        budget = r["state"] == "paused" and r["reason"] == "budget" and r["purpose"] != "service" \
+            and asks_you
+        need(budget, bb.get("state") == "paused" and bb.get("reason") == "budget"
+             and not bb.get("outdated"),
              f"run:{rid}:budget", "approval", tr("Approval needed"),
              tr("{goal}: paused at its spending limit.", goal=goal), tr("Review"))
         asks = (tr("{name} is waiting for your answer: {question}", name=name,

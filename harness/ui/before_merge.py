@@ -53,6 +53,9 @@ OUTDATED = ("failed", "changes", "conflict", "merged", "closed")
 # How often a round under way is looked at, and the person's own pull requests are, in seconds.
 ROUND_POLL = 5.0
 PUSH_POLL = 120.0
+# How long a round that is to end is tried again, in seconds: one that is only starting, or whose
+# process is just going, can neither be stopped nor turned down yet.
+ENDING_FOR = 180.0
 PUSHES = "before-merge-pushes.json"
 # The most changed files a round's task names (the rest are counted).
 MAX_FILES = 40
@@ -361,18 +364,51 @@ def _round(state, rid: str) -> dict:
 #   ``over``: nothing asks for it any more (merged, closed, skipped or no longer chosen), so it does not
 #   run again.
 def _end(state, rid: str, *, over: bool = False) -> None:
-    from harness.ui import host_runs, run_finish
+    from harness.ui import run_finish
 
     if not rid or _round(state, rid)["state"] != "running":
         return
     run_finish._set_intent(state, rid, outdated=True, over=over)
+    if not _end_now(state, rid) and ENDING_FOR:
+        threading.Thread(target=_keep_ending, args=(state, rid), name=f"end-{rid}", daemon=True).start()
+
+
+# Stops round ``rid`` or turns it down, whichever it can take now.  Returns: True when it is at its end
+#   (or paused: nothing of it is at work, and only the person takes it on).
+def _end_now(state, rid: str) -> bool:
+    from harness.ui import host_runs
+
+    if _round(state, rid)["state"] != "running":
+        return True
     code, v = host_runs.view(state, rid)
-    if code != 200:
-        return
+    if code != 200 or v.get("state") == "paused":
+        return True
     if (v.get("can") or {}).get("stop"):
         host_runs.stop(state, rid)
     elif (v.get("can") or {}).get("decide"):
         host_runs.decide(state, rid, {"decision": "reject"})
+    return False
+
+
+# _end_now again every second until round ``rid`` is at its end, for ENDING_FOR seconds.
+def _keep_ending(state, rid: str) -> None:
+    until = time.time() + ENDING_FOR
+    while time.time() < until:
+        time.sleep(1)
+        with contextlib.suppress(Exception):    # a record half written: read again
+            if _end_now(state, rid):
+                return
+
+
+# Goes on ending the rounds that Haskap was ending when its server last stopped (the newest 50 runs).
+def _end_left_over(state) -> None:
+    from harness.host import runs
+    from harness.ui import host_runs, run_finish
+
+    for r in runs.list_runs(host_runs.root_of(state))[:50]:
+        intent = run_finish._intent(state, r["run_id"])
+        if intent.get("outdated") and round_of(state, r["run_id"]):
+            _end(state, r["run_id"], over=bool(intent.get("over")))
 
 
 # ------------------------------------------------------------------ a pull request's gate
@@ -833,11 +869,14 @@ def press_pushed(state, full: str, n: int, *, skip: bool, confirmed: list[str] =
     return 202, {"ok": True, "run_id": now["run_id"]}
 
 
-# Looks at the person's own pull requests every PUSH_POLL seconds, from now on (called once, when the
+# Ends what was left of the rounds being ended, then looks at the person's own pull requests every
+# PUSH_POLL seconds, from now on (called once, when the
 # server starts); nothing is read from GitHub while no repository is chosen with them, and a look that
 # fails is tried again at the next.
 def watch_pushes(state) -> None:
     def loop() -> None:
+        with contextlib.suppress(Exception):
+            _end_left_over(state)
         while True:
             with contextlib.suppress(Exception):    # GitHub not connected or not reached: next time
                 look_at_pushes(state)
