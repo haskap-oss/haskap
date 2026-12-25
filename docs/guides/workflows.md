@@ -334,8 +334,9 @@ printed** and **Stop here**.
 
 Parts of a plan that do not wait for each other run as **routes**, at the same time, each on a copy
 of the project of its own; Haskap then brings what they made together (`harness/host/routes.py`).
-The plan card names each route, and the graph draws it as a band. Up to eight run side by side, and
-a route can hold routes of its own.
+The plan card names each route, and the graph draws them side by side under **At the same time**, the
+line parting before them and meeting again after (one below the other where the place is narrow). Up
+to eight run side by side, and a route can hold routes of its own.
 
 Each step on the plan card says about how long it should take, and below the steps the plan says how
 long the whole should: routes at the same time take as long as the longest of them. A running plan
@@ -382,7 +383,7 @@ again with what to do differently (`harness/host/lead.py`). Ask for it in the ch
 run these"), or let Haskap choose it when who has to do what only shows as the work goes. When the
 parts are known from the start, routes cost less, because nobody has to lead them.
 
-The plan card says who leads whom, and the graph draws a band for each member below its leader. A
+The plan card says who leads whom, and the graph draws the members inside a box of their leader's. A
 member works on a copy of the project as its leader's is when it starts it; what the leader does not
 bring in is left out. Where both changed the same place, the leader settles it. A team has up to eight
 members, and a leader starts them at most 24 times.

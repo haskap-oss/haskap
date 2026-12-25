@@ -277,7 +277,7 @@ def test_the_list_takes_the_maps_place(journey, tmp_path, machines, monkeypatch)
         driver.wait()
 
 
-# The person moves a route on the plan card, and the graph's band names the machine.
+# The person moves a route on the plan card, and the graph names the machine.
 @pytest.mark.browser
 @pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
 def test_a_route_is_given_a_machine_on_the_plan_card(journey, tmp_path, monkeypatch, machines):

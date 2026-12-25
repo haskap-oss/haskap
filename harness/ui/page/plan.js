@@ -899,7 +899,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   if ((f.library || []).length) facts.append(...hostPlanLibrary(f, cid, () => hostPlanRefill(v, node, {say, scope, picture}), picture || earlier));
   node.append(facts);
   // The workflow that runs the plan, inside the card, as the person looks at workflows (page/workflow_view.js):
-  // its graph (each catalog entry a card that opens into its own steps), with what must be done or known before
+  // its graph (each step a card; press one for its details), with what must be done or known before
   // starting under it, or its steps in words. Haskap's own workflow is chosen when it made one for this version.
   const flows = f.workflows || [];
   if (!flows.some(w => w.id === ch.workflow && w.current)) ch.workflow = ((flows.find(w => w.current) || {}).id) || 'plan';
