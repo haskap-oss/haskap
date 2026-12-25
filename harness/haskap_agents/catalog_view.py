@@ -129,7 +129,7 @@ def accounts_of(m, required: bool = False) -> list[dict]:
 #   what)". The plan card offers Connect for each, and Start waits for them.
 def accounts_to_connect(steps) -> list[str]:
     out = []
-    for eid in dict.fromkeys(str(s.get("entry") or "") for s in steps if not s.get("owner")):
+    for eid in dict.fromkeys(str(s.get("entry") or "") for s in every_agent(steps) if not s.get("owner")):
         try:
             e = registry.get(eid) if eid else None
         except ValueError:
@@ -514,7 +514,41 @@ def check_plan(steps, connection: str | None = None,
         if row["n"] > 1 and given[row["n"]].get("expected") is True:
             row["expected"] = True
         row.update(step_route(given[row["n"]]), **step_minutes(given[row["n"]]))
+        if given[row["n"]].get("race") not in (None, False):
+            second, why = _second_agent(row, given[row["n"]]["race"], connection, base)
+            problems += why
+            row["race"] = second
     return out, problems or lead_problems(out, given) or route_problems(out)
+
+
+# Returns: (the second agent that tries checked plan step ``row`` at the same time, from what the step's
+#   "race" ``said``: {} for the step's own agent again; else its entry, entry_point, agent or
+#   saved_agent, credit and works_here, as a step has them; with a "model" when it names one; the
+#   problems).
+def _second_agent(row: dict, said, connection: str | None, base: Path | None) -> tuple[dict, list[str]]:
+    r = said if isinstance(said, dict) else {}
+    if row.get("check") is not None:
+        return {}, [f"step {row['n']}: two agents cannot race on a check, which makes nothing to pick from"]
+    named = {k: r[k] for k in ("entry", "entry_point", "agent", "saved_agent") if r.get(k)}
+    model = str(r.get("model") or "").strip()
+    if not named:
+        return {"model": model} if model else {}, []
+    rows, why = check_plan([{"does": row["does"], **named}], connection, base)
+    if why:
+        return {}, [f"step {row['n']}, its second agent: {w.removeprefix('step 1: ').removeprefix('step 1 ')}"
+                    for w in why]
+    return {**{k: v for k, v in rows[0].items() if k in (
+        "entry", "entry_point", "agent", "saved_agent", "credit", "works_here")},
+        **({"model": model} if model else {})}, []
+
+
+# Returns: Plan steps ``steps`` and, for each that two agents try, the second one's as a step of the same
+#   number: what is asked of every agent of a plan (its licence, its install, its accounts) is asked of
+#   both.
+def every_agent(steps: list[dict]) -> list[dict]:
+    return [*steps, *({**s["race"], "n": s.get("n"), "does": s.get("does") or "",
+                       **({"owner": s["owner"]} if s.get("owner") else {})}
+                      for s in steps if isinstance(s.get("race"), dict) and s["race"].get("entry"))]
 
 
 # ----------------------------------------------------------------- the person's saved agents

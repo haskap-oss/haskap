@@ -653,7 +653,7 @@ class Driver:
         mine = [e for e in got["events"] if e.get("node") == at and e.get("at")]
         if not mine or steering.held(folder, at):
             return None
-        wf = _workflow(folder)
+        wf = hw.with_attempts(_workflow(folder))
         node = next((n for n in wf.get("nodes") or [] if n.get("id") == at), {})
         if any(i in working for m in node.get("team") or () for i in replan.remaining(wf, m["start"])):
             return None          # (it waits for its team, whose steps are looked at)
@@ -734,7 +734,7 @@ class Driver:
             return "on"
         if verdict == "note":
             to = at if ask.get("type") in WORKING else str(ask.get("next") or "")
-            wf = _workflow(folder)
+            wf = hw.with_attempts(_workflow(folder))
             if not any(n["id"] == to and n["type"] in replan.WORK for n in wf.get("nodes") or []):
                 live_driving.log(folder, {**row, "kind": "on"})
                 return "on"

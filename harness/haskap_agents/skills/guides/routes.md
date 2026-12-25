@@ -30,6 +30,21 @@ routes made together, and the next step with no `route` goes on from all of it.
   `machines`). When this PC has too little memory for every route at once, Haskap puts those that
   do not fit on the person's other machines and tells you; the person can move them on the card.
 
+### Two agents on one hard step
+
+A step with `race` is tried by two agents at the same time, each on its own copy from the same point.
+Haskap runs its checks on both, has a reviewer that is not told who made which compare them, and the
+better change goes on; the other is kept, and the person can take it instead.
+
+- Give it when the person asks ("have two agents try the login fix"), or for a step that is really hard
+  or easy to get wrong, where a second try is worth it. Few plans need one: it costs about twice as much
+  and takes the same time. When you propose it yourself, say in your reply which step, why, and that it
+  costs about twice as much for that step, so they can say no.
+- `{}`: the step's own agent again, on a model of another family that Haskap picks. Another agent: its
+  `entry` and `entry_point`, or `agent`, or `saved_agent`; a `model` only when they name one.
+- To turn it off, propose the plan again without it.
+- Not on a check, nor on a step that acts outside the project (sends, publishes, buys): both would do it.
+
 A route inside a route needs your own workflow (`propose_workflow`): a node of type `routes`,
 `{"id", "type": "routes", "routes": [{"id", "title", "start": the route's first node, "machine"}]}`.
 The routes' own nodes stand in `nodes` beside all others, the last of each with an edge to `"join"`,

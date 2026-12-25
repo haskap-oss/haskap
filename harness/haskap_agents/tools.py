@@ -404,15 +404,18 @@ STEP_LED_BY = {"type": "integer", "description": (
 # How long a step should take, and why a long one is not split (harness.host.step_time).
 STEP_MINUTES = {"type": "number", "exclusiveMinimum": 0, "description": (
     "Always: how many minutes you expect it to take")}
+# The second of two agents that try a step at the same time (harness.host.race).
+STEP_RACE = {"type": "object", "description": (
+    "Two agents try it at once, at twice the cost: {}, or who the second is (guide `routes`)")}
 PLAN_STEP = _obj({"entry": {**_STR, "description": (
     "The catalog entry (a skill pack too) that does it; left out with "
     "saved_agent")},
                   "entry_point": _STR, "title": STEP_TITLE, "does": _STR,
                   "saved_agent": SAVED_AGENT,
                   "model": {**_STR, "description": (
-                      "Its own route/model, a connected one: only when the person asks for "
-                      "it or chose Mix, or its agent needs another provider's (Codex an "
-                      "OpenAI one, Claude Code a Claude one). Else it runs on the person's")},
+                      "Its own route/model, a connected one: only if the person asks or chose "
+                      "Mix, or its agent needs another provider's (Codex an OpenAI one). "
+                      "Else the person's")},
                   "agent": {**_STR, "description": (
                       "An agent extracted from the entry (its id from list_agents) that "
                       "does it")},
@@ -420,6 +423,7 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": (
                            "description": "Earlier step numbers whose results it takes"},
                   "route": STEP_ROUTE,
                   "led_by": STEP_LED_BY,
+                  "race": STEP_RACE,
                   "minutes": STEP_MINUTES,
                   "whole": {**_STR, "description": (
                       "Why a step of 30 minutes or more cannot be split")},
@@ -437,14 +441,13 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": (
                       "description": (
                           "What you infer it needs beyond its entry's manifest, and why")},
                   "owner": {**_STR, "description": (
-                      "In a crew only: the person whose Haskap runs it (as the crew note "
-                      "names them), best one with its entry installed; not for this Haskap")},
+                      "In a crew only: whose Haskap runs it (as the crew note names them), best "
+                      "one with its entry installed")},
                   "check": _obj({"fail_at": {"type": "string",
                                              "enum": ["error", "warning", "note"]}}) | {
                                 "description": (
-                                    "Run it as a check (only where acts_as_check is true) of the steps it"
-                                    " uses, or of the working copy; fails from fail_at up (default "
-                                    "warning)")}},
+                                    "Run it as a check (where acts_as_check is true) of the steps it "
+                                    "uses, or of the working copy; fails from fail_at up")}},
                  ["does"])
 
 
@@ -467,8 +470,7 @@ TASK_SCHEMA = _obj({
                   "description": "What a finished result must show, in short lines"},
     "kill_criteria": {**_STRS, "minItems": 1,
                       "description": (
-                          "Results that mean stop, not ship: short phrases of a dozen words or"
-                          " so")},
+                          "Results that mean stop, not ship: a dozen words each")},
     "assumptions": {**_STRS, "description": "What you assumed instead of asking"},
     "documentation_only": {**_STRS, "description": (
         "Only when nothing but documentation changes: those files or folders"
@@ -530,15 +532,14 @@ SURVEY_SCHEMA = _obj({
         "key": {**_STR, "description": "For key_use: the saved key's name"},
         "options": {"type": "array", "minItems": 2, "maxItems": 6, "items": _obj(
             {"label": _STR, "detail": _STR, "value": _STR}, ["label"]),
-            "description": ("The choices, your recommended one first (the person can always "
-                            "answer in their own words)")}},
+            "description": ("The choices, your recommended one first (their own words are "
+                            "always possible)")}},
         ["question"])}}, ["questions"])
 
 WORKFLOW_SCHEMA = _obj({
     "workflow": {"type": "object", "description": "The workflow in the haskap-host/1 format"},
     "notes": {**_STR, "description": (
-        "For the person, in a sentence or two: why the steps in order were "
-        "not enough")}}, ["workflow"])
+        "For the person, in a sentence: why steps in order were not enough")}}, ["workflow"])
 
 VERDICT_SCHEMA = _obj({
     "verdict": {"type": "string", "enum": ["agree", "concerns", "disagree"]},
@@ -562,7 +563,7 @@ def machine_tools() -> list[Spec]:
             "List this PC and the machines the person added: what each has, "
             "whether it is ready, and what of Haskap's share is free."), _obj({}), machines_view.list_machines),
         Spec("check_fit", ("Check whether a step fits on a machine: its entry's needs and those "
-                           "you inferred, against Haskap's share of it. Says why not and "
+                           "you inferred, against Haskap's share. Says why not and "
                            "what would work."), FIT_SCHEMA,
              machines_view.check_fit),
     ]
@@ -579,8 +580,7 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
         search_tool(),
         Spec("ask_questions", (
             "Ask the person what you need to know before you propose the plan, "
-            "all together, as numbered choices; each question says what it sets."
-            " Then end your turn: the answers are their next message."), SURVEY_SCHEMA, conv.ask),
+            "all together, as numbered choices. Then end your turn: the answers are their next message."), SURVEY_SCHEMA, conv.ask),
         Spec("propose_task", (
             "Propose the task and its plan, or revise it. Haskap builds the "
             "workflow that runs the steps in order."),
@@ -596,10 +596,10 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
 
 
 LIBRARY_SCHEMA = _obj({
-    "words": {**_STR, "description": "Words of its name, kind or where it came from"},
+    "words": {**_STR, "description": "Of its name, kind or origin"},
     "kind": {**_STR, "description": "Such as pdf, image, data, document, spreadsheet or archive"},
-    "days": {"type": "number", "minimum": 1, "description": "Only from the last this many days"},
-    "attach": {**_STR, "description": "The id of an item you found: gives it to the next run"}})
+    "days": {"type": "number", "minimum": 1, "description": "From the last this many days"},
+    "attach": {**_STR, "description": "The id of one you found"}})
 
 
 # Returns: The tool with which Haskap finds something in the person's Library (run outputs,

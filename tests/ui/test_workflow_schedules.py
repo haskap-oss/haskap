@@ -318,6 +318,36 @@ def test_what_an_entry_asks_is_confirmed_once_for_the_schedule(w, monkeypatch):
     assert ws.trouble(w.state, store.get(row["id"])) is None
 
 
+# Two agents that try a step at its set times: what the second one asks is confirmed with the first's, once, and
+# each run has both; a second one that is not installed is said like any other.
+def test_a_step_two_agents_try_runs_on_a_schedule(w):
+    from harness.haskap_agents import catalog_view, workflow_recipes
+    from harness.ui import before_merge
+
+    steps, why = catalog_view.check_plan([{**STEPS[0], "race": {"entry": "artex", "entry_point": "test"}}, STEPS[1]], None)
+    assert not why, why
+    rec = saved_workflows.save(workflow_recipes.workflow_of_steps("Race", "Updates them.", steps), name="Race",
+                               description="Updates them.", steps=workflow_recipes.plan_steps(steps), inputs=[])
+    asks = ws.asks_of(rec)
+    assert [a["entry"] for a in asks] == ["artex"] and asks == before_merge.to_confirm([{"entry": "artex"}])
+    row = store.save(rec, schedule_times.parse("daily 08:00", at("2026-12-23 20:00"), ZONE), inputs={},
+                     project=str(w.project), model=MODEL, max_usd=3.5, now=at("2026-12-23 20:00"))
+    assert ws.trouble(w.state, row)["kind"] == "confirm"
+    assert ws.press(w.state, row["id"], "confirm", {a["entry"]: a["text"] for a in asks})[0] == 200
+    for day in ("2026-12-24", "2026-12-25"):
+        w.tick(f"{day} 08:00")
+        h = store.get(row["id"])["history"][0]
+        assert h["what"] == "run", h
+        kept = host_runs._ui_dir(w.state, h["run_id"])
+        assert "artex" in json.loads((kept / "started.json").read_text())["confirmed"]
+        [n] = [n for n in json.loads((kept / "workflow.json").read_text())["nodes"] if n.get("race")]
+        assert n["race"]["entry"] == "artex" and n["entry"] == "superpowers", n
+        w.end(status="ended", outcome="completed")
+    w.missing.add("artex")
+    w.tick("2026-12-26 08:00")
+    assert "not installed" in ws.trouble(w.state, store.get(row["id"]))["why"]
+
+
 # Run now confirms it for the schedule too.
 def test_confirm_and_run_it_confirms_it_for_every_run(w, monkeypatch):
     words = {"gitleaks": "Only yours."}

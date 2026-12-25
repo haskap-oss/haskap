@@ -123,9 +123,12 @@ def _entries_of(steps: list[dict]) -> dict:
     return good
 
 
-# Returns: What the person confirms before the dual-use entries of ``steps`` run, in each entry's own
-#   words as they are now: [{"entry", "name", "text"}].
+# Returns: What the person confirms before the dual-use entries of ``steps`` run, those of a second agent
+#   that tries one of them included, in each entry's own words as they are now: [{"entry", "name", "text"}].
 def to_confirm(steps: list[dict]) -> list[dict]:
+    from harness.haskap_agents import catalog_view
+
+    steps = catalog_view.every_agent(steps)
     good = _entries_of(steps)
     found = [good[i].manifest for i in dict.fromkeys(str(s.get("entry") or "") for s in steps)
              if i in good]
@@ -159,15 +162,17 @@ def _can_start(rec: dict, path: str, model: str, second: str, compute: str, *,
         return {**out, "why": "; ".join(problems)}
     out["steps"] = steps
     out["confirm"] = to_confirm(steps)
-    good = _entries_of(steps)
+    # (Both agents of a step two try.)
+    agents = catalog_view.every_agent(steps)
+    good = _entries_of(agents)
     models, manifests, why = [], [], []
-    for s in steps:
+    for s in agents:
         e = good.get(s["entry"])
         if e is None:
             why.append(tr("{name} is not in the catalog any more.", name=s["entry"]))
             continue
         m = e.manifest
-        point = next((p for p in m.entry_points if p.id == s["entry_point"]), None)
+        point = next((p for p in m.entry_points if p.id == (s.get("entry_point") or "")), None)
         out["code"] = out["code"] or bool(point is not None and host_runs._code(point))
         out["files"] = out["files"] or manifest_mod.workspace_of(m, point) != "none"
         if m.id in {x.id for x in manifests}:

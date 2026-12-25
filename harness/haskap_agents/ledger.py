@@ -702,8 +702,9 @@ def run_event(folder: Path) -> dict | None:
     for s in steps.values():
         u = usage.get((s["node"], s["entry"])) or {}
         s.update(requests=u.get("requests"), usd=u.get("usd"))
+    steps, raced = _raced(folder, steps, recs)
     ev["steps"] = list(steps.values())
-    ev["drove"] = _drove(folder)
+    ev["drove"] = [*raced, *_drove(folder)][-DROVE:]
     dels = []
     with contextlib.suppress(Exception):     # a run whose deliverables cannot be read has none
         from harness.host import deliverables
@@ -771,6 +772,38 @@ def _signature(folder: Path) -> str:
         except OSError:
             parts.append("-")
     return "|".join(parts)
+
+
+# Returns: (steps ``steps`` of run ``folder`` with the two attempts at a step two agents try
+#   (harness.host.race) as that one step: at work until one is picked, with what both spent; whose work
+#   went on and why, by its records ``recs``, as _drove's rows).
+def _raced(folder: Path, steps: dict[str, dict], recs: list[dict]) -> tuple[dict, list[dict]]:
+    from harness.host import workflow as hw
+
+    try:
+        tries = hw.attempts(json.loads((Path(folder) / "host" / "workflow.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        tries = {}
+    if not tries:
+        return steps, []
+    ended = {str(r.get("node")): r for r in recs if r.get("event") == "host_race"}
+    out: dict[str, dict] = {}
+    for node, s in steps.items():
+        step, _which = tries.get(node, (node, ""))
+        if step == node:
+            out[node] = s
+            continue
+        end = ended.get(step)
+        s = {**s, "node": step, "state": "running" if end is None else "completed" if end.get("winner") else "failed",
+             "ended": str((end or {}).get("ts") or "")}
+        was = out.get(step)
+        if was is not None:
+            both = {k: None if was[k] is None and s[k] is None else (was[k] or 0) + (s[k] or 0)
+                    for k in ("requests", "usd")}
+            s = {**was, **both, "state": s["state"], "ended": s["ended"]}
+        out[step] = s
+    return out, [{"at": step, "did": f"had two agents try it: {r.get('why') or ''}"[:500]}
+                 for step, r in ended.items()]
 
 
 # Returns: What Haskap did in run ``folder`` as it drove it (harness.haskap_agents.driving), the last

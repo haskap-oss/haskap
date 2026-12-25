@@ -46,6 +46,7 @@ RECIPE_STEP = tools._obj({
     "uses": {"type": "array", "items": {"type": "integer"}},
     "route": tools.bare(tools.STEP_ROUTE),
     "led_by": tools.bare(tools.STEP_LED_BY),
+    "race": tools.bare(tools.STEP_RACE),
     "minutes": tools.STEP_MINUTES,
     "check": tools.bare(tools.PLAN_STEP["properties"]["check"])}, ["does"])
 
@@ -102,6 +103,7 @@ def listing() -> list[dict]:
     return [{"id": r["id"], "name": r["name"], "description": r["description"],
              "kind": r["kind"], "asks_for": r["inputs"],
              "steps": [{"entry": s.get("entry"), "does": s.get("does"),
+                        **({"race": s["race"]} if s.get("race") is not None else {}),
                         **_agent_said(s.get("saved_agent"))}
                        for s in r["steps"] or steps_of(r["workflow"])],
              "used": r["used"]} for r in store.every()]
@@ -185,12 +187,14 @@ def steps_of(wf: dict) -> list[dict]:
             s["entry_point"] = str(n["entry_point"])
         if n.get("check"):
             s["check"] = {"fail_at": str(n["check"].get("fail_at") or "warning")}
+        if n.get("race") is not None:
+            s["race"] = dict(n["race"])
         out.append(s)
     return out
 
 
 # Returns: Plan steps ``steps`` (as catalog_view.check_plan gives them) as a saved workflow keeps
-#   them: [{entry, entry_point, agent?, title?, does, uses, route?, led_by?, minutes?, check?}].
+#   them: [{entry, entry_point, agent?, title?, does, uses, route?, led_by?, minutes?, check?, race?}].
 def plan_steps(steps: list[dict]) -> list[dict]:
     out = []
     for s in steps:
@@ -206,6 +210,10 @@ def plan_steps(steps: list[dict]) -> list[dict]:
             row["agent"] = s["agent"]
         if s.get("check") is not None:
             row["check"] = dict(s["check"])
+        if s.get("race") is not None:
+            # (Its second agent; as for every step, not a model: Haskap picks the second's when it runs.)
+            row["race"] = {k: s["race"][k] for k in ("entry", "entry_point", "agent", "saved_agent")
+                           if s["race"].get(k)}
         out.append(row)
     return out
 
@@ -274,9 +282,10 @@ def made(conv, a: dict) -> tuple[dict | None, str]:
             wf, _sha, why = planner.checked(a.get("workflow"))
             if wf is None:
                 raise store.SavedWorkflowError(why)
-            extra = sorted(planner.entries_of(wf) - {s["entry"] for s in steps})
+            agents = catalog_view.every_agent(steps)
+            extra = sorted(planner.entries_of(wf) - {s["entry"] for s in agents})
             extra += sorted(planner.saved_agents_of(wf) - {
-                (s.get("saved_agent") or {}).get("id") for s in steps})
+                (s.get("saved_agent") or {}).get("id") for s in agents})
             if extra:
                 raise store.SavedWorkflowError([
                     "the workflow uses " + ", ".join(extra) + ", which none of its steps "
@@ -456,8 +465,10 @@ def missing_agents(rec: dict) -> list[str]:
 
     out = []
     steps = rec.get("steps") or steps_of(rec.get("workflow") or {})
-    for k, s in enumerate(steps, 1):
-        ref = s.get("saved_agent") if isinstance(s, dict) else None
+    # (The second agent that tries a step at the same time too.)
+    refs = [(k, x.get("saved_agent")) for k, s in enumerate(steps, 1) if isinstance(s, dict)
+            for x in (s, s.get("race")) if isinstance(x, dict)]
+    for k, ref in refs:
         if not isinstance(ref, dict) or not ref.get("id"):
             continue
         why = saved_agents.problem(str(ref["id"]), int(ref.get("version") or 0),
@@ -504,9 +515,10 @@ def for_run(use: dict, task: dict, steps: list[dict]) -> tuple[dict | None, str,
     data, sha, problems = planner.checked(wf)
     if data is None:
         return None, "", problems
-    extra = sorted(planner.entries_of(data) - {s["entry"] for s in steps})
+    agents = catalog_view.every_agent(steps)
+    extra = sorted(planner.entries_of(data) - {s["entry"] for s in agents})
     extra += sorted(planner.saved_agents_of(data) - {
-        (s.get("saved_agent") or {}).get("id") for s in steps})
+        (s.get("saved_agent") or {}).get("id") for s in agents})
     if extra:
         return None, "", ["the saved workflow uses " + ", ".join(extra) + ", which its steps "
                           "do not name"]

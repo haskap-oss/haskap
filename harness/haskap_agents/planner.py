@@ -220,6 +220,16 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
                             "name": str(s["owner"]["name"])}
         if s["n"] in teams:
             node["team"] = teams[s["n"]]
+        if s.get("race") is not None:
+            # A second agent tries it at the same time (harness.host.race).
+            r = s["race"]
+            node["race"] = {
+                **({"saved_agent": {"id": str(r["saved_agent"]["id"]),
+                                    "version": int(r["saved_agent"]["version"]),
+                                    "name": str(r["saved_agent"].get("name") or "")}} if r.get("saved_agent")
+                   else {"entry": r["entry"], "agent": r["agent"]} if r.get("agent")
+                   else {k: r[k] for k in ("entry", "entry_point") if r.get(k)}),
+                **({"model": r["model"]} if r.get("model") else {})}
         nodes.append(node)
         edges += [{"from": nid, "to": after[s["n"]],
                    "when": ["passed"] if node.get("check") else ["completed"]},
@@ -350,14 +360,16 @@ def entries_of(wf: dict) -> set[str]:
             out.add(str(n["entry"]))
         elif n.get("type") == "agent" and n.get("agent"):
             out.add(str(n["agent"]))
+        if (n.get("race") or {}).get("entry"):
+            out.add(str(n["race"]["entry"]))
     return out
 
 
 # Returns: The ids of the person's saved agents host workflow ``wf`` (as data) has do a turn.
 def saved_agents_of(wf: dict) -> set[str]:
-    return {str(n["saved_agent"].get("id")) for n in wf.get("nodes") or []
-            if isinstance(n, dict) and n.get("type") == "agent"
-            and isinstance(n.get("saved_agent"), dict)}
+    return {str(n["saved_agent"].get("id")) for x in wf.get("nodes") or [] if isinstance(x, dict)
+            for n in (x if x.get("type") == "agent" else {}, x.get("race") or {})
+            if isinstance(n.get("saved_agent"), dict)}
 
 
 # Puts on each checked step of ``steps`` where its raw step says it runs ("machine": a machine's
@@ -536,6 +548,21 @@ def step_models(raw, steps: list[dict], connected: list[str] | None = None) -> l
             s.pop("spread", None)
             s.pop("model_why", None)
     return problems
+
+
+# Checks the model that each raw step of ``raw`` names for the second agent that tries it (its "race"),
+#   as step_models does a step's own.
+# Returns: The problems found.
+def race_models(raw, steps: list[dict], connected: list[str] | None = None) -> list[str]:
+    out = []
+    for s in steps:
+        r = s.get("race")
+        if not isinstance(r, dict) or not r.get("model"):
+            continue
+        second = {**(r if r.get("entry") else {k: s.get(k) for k in ("entry", "entry_point", "agent")}), "n": 1}
+        out += [f"step {s['n']}, its second agent: {w.removeprefix('step 1: ').removeprefix('step 1 ')}"
+                for w in step_models([{"model": r["model"]}], [second], connected)]
+    return out
 
 
 # Returns: The models of ``works`` to name in place of ``want``: those of its connection (at most
@@ -1143,7 +1170,7 @@ class Planner(Conversation):
         problems += self._step_memory(a.get("plan"), steps)
         problems += standing.on_steps(self, a.get("plan"), steps)
         problems += step_machines(a.get("plan"), steps)
-        problems += step_models(a.get("plan"), steps)
+        problems += step_models(a.get("plan"), steps) + race_models(a.get("plan"), steps)
         with self.mu:
             setup = dict(self.doc.get("setup") or {})
         problems += mix_problems(setup, steps)
@@ -1154,7 +1181,8 @@ class Planner(Conversation):
         with self.mu:
             problems += crew_planning.owners(self.doc, a.get("plan"), steps)
             problems += licence_problems(self.doc, steps)
-            problems += install_problems(self.doc, [s for s in steps if not s.get("owner")])
+            problems += install_problems(self.doc, [
+                s for s in catalog_view.every_agent(steps) if not s.get("owner")])
         alternatives = []
         for k, alt in enumerate(a.get("alternatives") or [], 1):
             if not isinstance(alt, dict) or not str(alt.get("summary") or "").strip():
@@ -1264,6 +1292,8 @@ class Planner(Conversation):
         return (f"Recorded task version {version}; the person sees it now, with the workflow "
                 "that runs its steps in order." + _time_told(wf, str(self.doc.get("connection") or ""))
                 + (f" It is from their workflow {use['rec']['name']}." if use else "")
+                + ("".join(f" Two agents try step {s['n']} at the same time, which costs about twice as much; "
+                           "the plan card says so." for s in steps if s.get("race") is not None))
                 + (" It shows " + ", ".join(placed) + " among the plan's modifiers; nothing runs "
                    "there until the person starts the plan." if placed else "")
                 + (" Haskap put " + " and ".join(f"{m['route']} on {m['label']}" for m in moved)
@@ -1292,10 +1322,10 @@ class Planner(Conversation):
         wf, sha, problems = checked(a.get("workflow"))
         if wf is None:
             return "Not recorded: " + "; ".join(problems) + ". Fix these and call again.", True
-        planned = {s["entry"] for s in self.doc.get("plan") or []}
+        planned = {s["entry"] for s in catalog_view.every_agent(self.doc.get("plan") or [])}
         extra = sorted(entries_of(wf) - planned)
         extra += sorted(saved_agents_of(wf) - {(s.get("saved_agent") or {}).get("id")
-                                               for s in self.doc.get("plan") or []})
+                                               for s in catalog_view.every_agent(self.doc.get("plan") or [])})
         if extra:
             return ("Not recorded: the workflow uses " + ", ".join(extra) + ", which no step "
                     "of the plan names. Add a step for each to the plan with propose_task "
@@ -2032,7 +2062,7 @@ def _licence_entries(steps) -> list[str]:
     from harness.host import saved_agents
 
     out = []
-    for st in steps or []:
+    for st in catalog_view.every_agent(steps or []):
         eid = str(st.get("entry") or "")
         out.append(eid)
         # A step of an entry with non-free parts (manifest nonfree_parts) is given their skills
