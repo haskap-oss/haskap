@@ -600,13 +600,14 @@ def extract_run(run_dir: Path, owner_cid: str, earlier: tuple[str, ...] | list[s
     items += _step_items(rid, task, steps, of("adapter_finished"), makers, mk, label, nodes)
     # (A model the person picked says nothing of the one before it.)
     for n, e in enumerate((e for e in of("host_step_moved") if e.get("act") != "picked"), 1):
-        to = str(e.get("to_model") or "")
+        # (Why is in what Haskap said then: a usage limit is no refusal, and only some are for safety.)
+        to, step = str(e.get("to_model") or ""), label(str(e.get("node") or ""))
+        said = str(e.get("words") or "").strip() or f"{e.get('from_model')} did not do it" + (
+            f"; it was moved to {to}." if to else ".")
         items.append(mk(f"moved:{n}", "known_issue", "haskap_verified",
-                        f"Step {label(str(e.get('node') or ''))} moved to another model",
-                        f"{e.get('from_model')} declined step {label(str(e.get('node') or ''))} "
-                        "under its own safety rules"
-                        + (f"; it was moved to {to}" if to else
-                           "; it stopped: no model of another family was connected")
+                        f"Step {step} moved to another model" if to not in ("", e.get("from_model"))
+                        else f"Step {step} needed your answer",
+                        f"Step {step}: {said}"
                         + (f" ({e.get('reason')})" if e.get("reason") else ""), e.get("ts")))
     return _capped(items, RUN_CAP), "ok"
 

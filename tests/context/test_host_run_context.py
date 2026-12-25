@@ -165,6 +165,12 @@ def test_waiting_failed_moved_and_rejected_runs(tmp_path):
                              reason="it declined to write about lock picking"),
         events.HostStepMoved(node="report", visit=1, entry="researcher", from_model="openai/gpt-6",
                              to_model="glm-coding/glm-5.3", kind="", act="picked", how="person"),
+        events.HostStepMoved(node="report", visit=2, entry="researcher", kind="limit", act="moved",
+                             from_model="glm-coding/glm-5.3", to_model="openai/gpt-6",
+                             words="Your GLM plan was at its usage limit, so GPT-6 took this step over."),
+        events.HostStepMoved(node="report", visit=2, entry="researcher", kind="work", act="asked",
+                             from_model="openai/gpt-6", to_model="",
+                             words="GPT-6 said it cannot do this kind of work."),
         events.HostStep(node="report", node_type="entry", visit=1, status="failed",
                         outcome="failed", detail="the entry ran out of time"),
         events.HostEnded(kind="external_blocker", detail="A step could not finish.", steps=1)),
@@ -174,8 +180,11 @@ def test_waiting_failed_moved_and_rejected_runs(tmp_path):
     assert (got["step:report"].kind, got["step:report"].status) == ("failed_attempt", "failed")
     assert "ran out of time" in got["step:report"].text
     assert got["moved:1"].kind == "known_issue" and "openai/gpt-6" in got["moved:1"].text
+    # Each says its own reason: a usage limit is never told as a refusal for safety.
+    assert "usage limit" in got["moved:2"].text and "cannot do this kind" in got["moved:3"].text
+    assert not any("safety" in got[f"moved:{n}"].text for n in (1, 2, 3))
     # (A model the person picked is no refusal of the one before it.)
-    assert "moved:2" not in got
+    assert "moved:4" not in got
 
     rejected = hr.write_run(root, "host-20261201-130000-dddddd", conversation=CID, evs=(
         events.HostStep(node="approve", node_type="person", visit=1, status="completed",
