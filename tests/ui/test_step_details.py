@@ -273,6 +273,19 @@ def test_the_plan_cards_steps_carry_their_reasons(ui, monkeypatch):  # noqa: F81
     assert (s2["machine"], s2["machine_label"]) == ("lab-box", "Lab box")
 
 
+# A model the plan itself gave a step (not Spread) is on the card too: that step does not run on the
+# model the person picked for the run.
+def test_the_plan_card_names_a_model_the_plan_gave_a_step(ui, monkeypatch):  # noqa: F811
+    from harness.ui import plan_runs
+
+    plan = [{**PLAN[0], "spread": False, "model_why": ""}, PLAN[1]]
+    monkeypatch.setattr(planner, "get", lambda cid: {"id": cid, "task": TASK, "plan": plan})
+    status, f = plan_runs.plan_form(ui["state"], CID)
+    s1, s2 = f["steps"]
+    assert status == 200 and s1["model_name"] and not s1["spread"] and s1["model_why"] == ""
+    assert s2["model_name"] == ""
+
+
 # A step whose agent's own Spread models pill is off (Haskap's) says
 # "Spread off for this agent" where Spread's reason is said: its details and the plan card,
 # whose model is then the run's own.

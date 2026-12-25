@@ -395,7 +395,8 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": (
                       "A model of its own (route/model, a connected one): when the person "
                       "asks for it, on every step that calls a model when they chose Mix, "
                       "or when its agent needs another provider's than the run's (Codex an"
-                      " OpenAI one, Claude Code a Claude one)")},
+                      " OpenAI one, Claude Code a Claude one). Otherwise leave it out: the "
+                      "step runs on the model the person picked")},
                   "agent": {**_STR, "description": (
                       "An agent extracted from the entry (its id from list_agents) that "
                       "does it")},

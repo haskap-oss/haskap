@@ -814,6 +814,10 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       if (st.model_name) md.append(T('Model: {model}', {model: st.model_name}));
       md.append(r);
       li.append(md);
+    } else if (st.model_name) {
+      // The plan itself gave it a model of its own: it runs on that one, not on the run's.
+      const md = el('div', 'plan-credit', T('Model: {model}', {model: st.model_name})); md.dataset.part = 'plan-step-model';
+      li.append(md);
     }
     // How long it should take, and why a long one is not split into routes.
     if (st.time && st.time.seconds || st.whole) {

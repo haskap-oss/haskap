@@ -243,6 +243,15 @@ def test_the_plan_cards_steps_say_their_reasons(journey, tmp_path, monkeypatch):
         assert got["askedWhat"] == f"“{ASK}”"
         assert got["model"][0].startswith("Model: ") and got["model"][0].endswith(" · spread"), got
         assert got["model"][1] == "" and got["spreadWhy"] == SPREAD_WHY
+        # A model the plan itself gave the step is named the same way, without "spread".
+        pinned = plan_of(said.isoformat())
+        pinned[0].update(spread=False, model_why="")
+        monkeypatch.setattr(planner, "get", lambda cid: {"id": cid, "task": TASK, "plan": pinned})
+        own = page.js(f"""const node = document.createElement('div'), loading = document.createElement('div');
+          node.append(loading); document.getElementById('thread').append(node);
+          await hostPlanFill({{id: {json.dumps(CID)}, task: {json.dumps(TASK)}}}, node, loading, {{say: () => {{}}}});
+          return [...node.querySelectorAll('[data-part=plan-step-model]')].map(e => e.innerText)""", timeout=60)
+        assert own == [got["model"][0].removesuffix(" · spread")], own
         if SHOTS.name:
             page.js("document.getElementById('test-plan-card').scrollIntoView(); return 1")
             page.shot(SHOTS / "plan-card-steps-1280-light.png")

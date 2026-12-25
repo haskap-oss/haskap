@@ -207,7 +207,8 @@ def _saved_agent_edits(ref: dict) -> bool:
 
 
 # Returns: Whether Spread models chose plan step ``s``'s model: {"spread", "model_name"
-#   (what its model is called), "model_why" (Spread's reason), "spread_off" (its agent's own
+#   (what its model is called, also of one the plan itself gave the step: planner.step_models;
+#   "" on the run's model), "model_why" (Spread's reason), "spread_off" (its agent's own
 #   Spread models pill is off: "model_why" says so, "model_name" is the run's model,
 #   ``run_model``)}.
 def _spread_of(s: dict, run_model: str = "") -> dict:
@@ -219,14 +220,14 @@ def _spread_of(s: dict, run_model: str = "") -> dict:
         return {"spread": False, "spread_off": True,
                 "model_name": step_details.model_name(own) if own else "",
                 "model_why": str(s.get("model_why") or "")}
-    if not s.get("spread"):
-        return {"spread": False, "model_name": "", "model_why": ""}
     name = ""
     if s.get("model"):
         from harness.ui import step_details
 
         name = step_details.model_name(str(s["model"]))
-    return {"spread": True, "model_name": name, "model_why": str(s.get("model_why") or "")}
+    on = bool(s.get("spread"))
+    return {"spread": on, "model_name": name,
+            "model_why": str(s.get("model_why") or "") if on else ""}
 
 
 # Returns: (status, GET /api/agents/c/<id>/plan): {"conversation", "task_version", "title",
