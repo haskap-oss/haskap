@@ -408,8 +408,9 @@ def test_turn_on_sets_up_starts_and_checks_the_gateway_in_one_press(journey, tmp
     assert r["ok"] and r["started"]["kept"] and r["origin"] == ORIGIN, r
     assert path.read_text(encoding="utf-8").endswith("# mine\n")
     assert any(c.startswith("restart ") for c in fake["log"].read_text(encoding="utf-8").splitlines())
-    # A new authority (here: its files removed) gets a container and data volume of its own.
+    # A new authority (here: its key and certificate removed) gets a container and data volume of its own.
     (folder / remote_access.ROOT_FILE).unlink()
+    remote_access.ca_key_path().unlink()
     status, r = _req(journey, "POST", "/api/access/start", body={}, session=sid)
     calls = fake["log"].read_text(encoding="utf-8").splitlines()
     assert r["ok"] and f"rm -f {remote_access.CONTAINER}" in calls and f"volume rm {volume}" in calls, calls
@@ -439,6 +440,51 @@ def test_the_address_prefers_the_ip_and_follows_a_new_one(monkeypatch):
     assert remote_access.moved("https://192.168.1.20:8443") == "https://192.168.1.30:8443"
     assert remote_access.moved("https://192.168.1.30:8443") == ""
     assert remote_access.moved("https://pc1.local:8443") == ""
+
+
+# Checks that upkeep puts a gateway folder that went missing back whole, for the same addresses and
+# with the same authority (every device's file goes on working), and restarts the gateway once; that
+# it leaves a whole one, one the person stopped and an edited Caddyfile alone.
+def test_upkeep_puts_missing_gateway_files_back(tmp_path, monkeypatch):
+    import shutil
+
+    monkeypatch.setattr(remote_access, "gateway_dir", lambda: tmp_path / "gw")
+    box, restarts = {"state": "running"}, []
+    monkeypatch.setattr(remote_access, "gateway_state", lambda: box["state"])
+    monkeypatch.setattr(remote_access, "reload_gateway", lambda: restarts.append(1))
+    remote_access.enable(ORIGIN, ["https://100.101.102.103:8443"], True)
+    r, folder = remote_access.load(), remote_access.gateway_dir()
+    remote_access.save_caddyfile(r.origin, 9123, r.extra)
+    was = {f.name: f.read_bytes() for f in folder.iterdir()}
+    assert not remote_access.upkeep(9123) and not restarts, "whole: left alone"
+    shutil.rmtree(folder)
+    box["state"] = "stopped"
+    assert not remote_access.upkeep(9123) and not folder.exists(), "stopped by the person: left so"
+    for state in ("failing", "running"):
+        box["state"] = state
+        shutil.rmtree(folder, ignore_errors=True)
+        restarts.clear()
+        assert remote_access.upkeep(9123) and restarts == [1]
+        now = {f.name: f.read_bytes() for f in folder.iterdir()}
+        assert set(now) == set(was) and now["Caddyfile"] == was["Caddyfile"], now.keys()
+        assert now[remote_access.ROOT_FILE] == was[remote_access.ROOT_FILE], "the same authority"
+        assert not remote_access.upkeep(9123)
+    mine = was["Caddyfile"] + b"# mine\n"
+    (folder / "Caddyfile").write_bytes(mine)
+    (folder / remote_access.DEVICES_FILE).unlink()
+    assert remote_access.upkeep(9123) and (folder / remote_access.DEVICES_FILE).is_file()
+    assert (folder / "Caddyfile").read_bytes() == mine
+
+
+# Checks that a gateway Docker starts over and over is not called running, and can be stopped.
+@pytest.mark.parametrize(("said", "state"), [("true false", "running"), ("true true", "failing"),
+                                             ("false false", "stopped")])
+def test_a_gateway_that_cannot_start_is_not_called_running(monkeypatch, said, state):
+    asked = []
+    monkeypatch.setattr(remote_access.shutil, "which", lambda name: "/usr/bin/docker")
+    monkeypatch.setattr(remote_access, "_docker", lambda args, timeout: asked.append(args[0]) or (0, said))
+    assert remote_access.gateway_state() == state
+    assert remote_access.stop_gateway()["ok"] and ("stop" in asked) is (state != "stopped")
 
 
 # Checks the gateway's authority may vouch only for private addresses and local names: a server

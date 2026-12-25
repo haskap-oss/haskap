@@ -29,7 +29,7 @@ Everything is in **Settings > Access & devices**, in a browser on the execution 
 2. Under **Devices**, click **Add a device**, say what it is (**iPhone or iPad**, **Android**, **Windows**, **Mac** or **Linux**; it is named after that, and you can change the name), and click **Make its file**. The pop-up then lists the steps: download the one file and open it on the device, enter the file's password (shown only this once), trust the gateway, and the address to open.
 3. Install the file on the device (see [On the other device](#on-the-other-device)) and open the address the card shows.
 
-If this computer's firewall (ufw) is on, the card shows the command that lets other devices reach port 8443 (`sudo ufw allow 8443/tcp`). If the computer's private address changes, the card shows the new one with **Use it**. **Turn off** turns browser access off and stops the gateway's container. Haskap replaces a saved Caddyfile only when nobody edited it after Haskap wrote it; an edited one is kept and used.
+If this computer's firewall (ufw) is on, the card shows the command that lets other devices reach port 8443 (`sudo ufw allow 8443/tcp`). If the computer's private address changes, the card shows the new one with **Use it**. **Turn off** turns browser access off and stops the gateway's container. If files in `~/haskap-gateway/` go missing, Haskap writes them again when it starts (and twice a day) and restarts the gateway; devices keep working. Haskap replaces a saved Caddyfile only when nobody edited it after Haskap wrote it; an edited one is kept and used.
 
 The equivalent `docker run` command, for reference:
 
@@ -62,7 +62,7 @@ The gateway's certificate names every address it answers at; Haskap makes it aga
 
 ### On the other device
 
-The device's one file holds its own certificate and the certificate of Haskap's gateway authority, so the device both proves it is yours and trusts the gateway's HTTPS. That authority may vouch only for private network addresses and local names (`.local`, `.lan`, `.home.arpa`, `.internal`, `.home`; its X.509 name constraints): even with its key, no one could pass for a public site to the device. Its key is `gateway-ca.key` in `~/haskap-gateway/` (0600); Caddy signs the gateway's certificates with it.
+The device's one file holds its own certificate and the certificate of Haskap's gateway authority, so the device both proves it is yours and trusts the gateway's HTTPS. That authority may vouch only for private network addresses and local names (`.local`, `.lan`, `.home.arpa`, `.internal`, `.home`; its X.509 name constraints): even with its key, no one could pass for a public site to the device. Its key is `gateway-ca.key` in Haskap's settings folder (0600), never in `~/haskap-gateway/`; Haskap signs the gateway's certificate with it.
 
 * **iPhone or iPad:** the file is a configuration profile. Open it, then in **Settings** tap **Profile Downloaded**, **Install**, and enter the password. Then turn on **Haskap gateway** under **Settings > General > About > Certificate Trust Settings**.
 * **Android:** **Settings > Security > Encryption & credentials > Install a certificate > VPN & app user certificate** (the names vary by maker), pick the file and enter the password. Open the address in Chrome.

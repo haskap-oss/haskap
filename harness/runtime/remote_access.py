@@ -528,16 +528,26 @@ def apply_device_change() -> dict:
     return reload_gateway()
 
 
-# Keeps a running gateway's certificate current: while browser access is on and the gateway runs,
-# makes its certificate again when it nears its end (ensure_server_cert) and restarts the gateway
-# to use it. Never raises.
-# Returns: True when the gateway was restarted with a new certificate.
-def upkeep() -> bool:
+# Returns: whether every file the gateway reads is in gateway_dir().
+def _complete() -> bool:
+    return all((gateway_dir() / f).is_file() for f in (
+        "Caddyfile", CLIENT_CA_FILE, DEVICES_FILE, SERVER_CERT_FILE, SERVER_KEY_FILE))
+
+
+# Keeps the gateway in order while browser access is on: makes its certificate again when it nears
+# its end (ensure_server_cert), writes its files for upstream_port again when any is missing (a
+# gateway without its Caddyfile starts over and over, and answers nobody), and restarts it to use
+# them. A gateway the person stopped or that is not there is left so. Never raises.
+# Returns: True when the gateway was restarted.
+def upkeep(upstream_port: int = 8765) -> bool:
     try:
         r = load()
-        if not r.enabled or gateway_state() != "running":
+        if not r.enabled or gateway_state() not in ("running", "failing"):
             return False
-        if ensure_server_cert(r.origins):
+        whole = _complete()
+        if not whole:
+            save_caddyfile(r.origin, upstream_port, r.extra)
+        if ensure_server_cert(r.origins) or not whole:
             reload_gateway()
             return True
     except Exception:  # noqa: BLE001 - upkeep tries again later; the page shows the gateway's state
@@ -547,7 +557,7 @@ def upkeep() -> bool:
 
 # Closes it while it is not offered (close), else runs upkeep now and then every interval seconds,
 # on a daemon thread.
-def start_upkeep(interval: float = 12 * 3600) -> None:
+def start_upkeep(upstream_port: int = 8765, interval: float = 12 * 3600) -> None:
     import threading
 
     def loop():
@@ -555,7 +565,7 @@ def start_upkeep(interval: float = 12 * 3600) -> None:
             close()
             return
         while True:
-            upkeep()
+            upkeep(upstream_port)
             time.sleep(interval)
     threading.Thread(target=loop, name="gateway-upkeep", daemon=True).start()
 
@@ -616,11 +626,25 @@ def _covered(host: str, nets: list, names: list) -> bool:
         return any(host == n or host.endswith("." + n) for n in names)
 
 
+# Returns: whether the authority certificate at crt is the one of the key at key.
+def _signed_by(crt: Path, key: Path) -> bool:
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+
+    try:
+        return x509.load_pem_x509_certificate(crt.read_bytes()).public_key() == \
+            serialization.load_pem_private_key(key.read_bytes(), None).public_key()
+    except (OSError, ValueError):
+        return False
+
+
 # Makes Haskap's gateway authority in folder when it is missing, or when origin's host is outside
 # its name constraints (an address that is not private, or a name under none of the local
 # suffixes: that host is then added to them, and devices need new files).
+# Its certificate is also kept beside its key, in the settings folder: a gateway folder that went
+# missing gets the same authority back, and every device's file goes on working.
 # Returns: The authority's certificate (PEM bytes).
-# Side effects: Writes ROOT_FILE (0644) and ROOT_KEY_FILE (0600) in folder.
+# Side effects: Writes ROOT_FILE (0644) in folder and beside the key, and ROOT_KEY_FILE (0600).
 def ensure_gateway_ca(origin: str | list[str] | tuple[str, ...], folder: Path | None = None) -> bytes:
     import datetime
 
@@ -633,12 +657,18 @@ def ensure_gateway_ca(origin: str | list[str] | tuple[str, ...], folder: Path | 
     wanted = [origin] if isinstance(origin, str) else list(origin)
     hosts = [urlsplit(normalise_origin(o)).hostname or "" for o in wanted]
     crt, key_path = folder / ROOT_FILE, ca_key_path()
+    kept = key_path.with_name(ROOT_FILE)
     try:
+        if not crt.exists() and _signed_by(kept, key_path):
+            folder.mkdir(parents=True, exist_ok=True)
+            _write_public(crt, kept.read_text(encoding="utf-8"))
         have = x509.load_pem_x509_certificate(crt.read_bytes())
         nc = have.extensions.get_extension_for_class(x509.NameConstraints).value
         nets = [g.value for g in nc.permitted_subtrees or [] if isinstance(g, x509.IPAddress)]
         names = [g.value for g in nc.permitted_subtrees or [] if isinstance(g, x509.DNSName)]
         if key_path.is_file() and all(_covered(h, nets, names) for h in hosts):
+            if not kept.exists():
+                _write_public(kept, crt.read_text(encoding="utf-8"))
             return crt.read_bytes()
     except (OSError, ValueError, x509.ExtensionNotFound):
         pass
@@ -673,6 +703,7 @@ def ensure_gateway_ca(origin: str | list[str] | tuple[str, ...], folder: Path | 
     folder.mkdir(parents=True, exist_ok=True)
     _write_private(key_path, key)
     out = cert.public_bytes(serialization.Encoding.PEM)
+    _write_public(kept, out.decode())
     _write_public(crt, out.decode())
     return out
 
@@ -782,14 +813,17 @@ def _docker(args: list[str], timeout: float) -> tuple[int, str]:
     return done.returncode, (done.stderr or done.stdout).strip()[:300]
 
 
-# Returns the gateway container's state: "running", "stopped", "absent" or "no_docker".
+# Returns the gateway container's state: "running", "failing" (it ends as soon as it starts, and
+#   Docker starts it again and again: Docker calls that running too), "stopped", "absent" or
+#   "no_docker".
 def gateway_state() -> str:
     if not shutil.which("docker"):
         return "no_docker"
-    code, said = _docker(["inspect", "-f", "{{.State.Running}}", CONTAINER], 20)
+    code, said = _docker(["inspect", "-f", "{{.State.Running}} {{.State.Restarting}}", CONTAINER], 20)
     if code != 0:
         return "absent"
-    return "running" if said == "true" else "stopped"
+    running, _, again = said.partition(" ")
+    return "stopped" if running != "true" else "failing" if again == "true" else "running"
 
 
 # Returns the gateway authority's certificate (ROOT_FILE): {"pem", "sha256"} (the
@@ -873,7 +907,7 @@ def start_gateway(origin: str, upstream_port: int, wait: float = 90.0,
 # Stops the gateway's container, if there is one; it stays stopped after a reboot.
 # Returns: {"ok", "detail"}.
 def stop_gateway() -> dict:
-    if gateway_state() != "running":
+    if gateway_state() not in ("running", "failing"):
         return {"ok": True, "detail": ""}
     code, said = _docker(["stop", "-t", "5", CONTAINER], 60)
     return {"ok": code == 0, "detail": "" if code == 0 else f"The gateway did not stop ({said})."}

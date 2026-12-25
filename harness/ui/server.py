@@ -3579,7 +3579,7 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     # offered, a gateway from before is stopped instead (close).
     from harness.runtime import remote_access
 
-    remote_access.start_upkeep()
+    remote_access.start_upkeep(state.port)
     # This computer's Linux VM, stopped a while after its last use: a run's own program, which may
     # have started it, ends with the run. (Nothing runs for it while there is none.)
     _linux_vm().watch()

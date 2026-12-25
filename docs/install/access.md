@@ -173,6 +173,7 @@ The files are in `haskap-data/config/` in the checkout (`$HASKAP_HOME/config` wh
 | `smtp-password` | The Gmail app password (or another service's credential), read only to send a code |
 | `install.json` | The port setup chose |
 | `remote-access.json` | Whether browser access from other devices is on, and its address ([remote.md](remote.md#https-gateway)) |
+| `gateway-ca.key`, `gateway-ca.crt` | The gateway authority's private key, and a copy of its certificate so that a lost `~/haskap-gateway/` gets the same authority back ([remote.md](remote.md#on-the-other-device)) |
 | `device-ca.key`, `device-ca.crt` | The device certificate authority's private key and certificate ([remote.md](remote.md#device-certificates)) |
 | `device-check.key`, `device-check.crt` | Haskap's own certificate for **Check the gateway** |
 | `device-certs.json` | Each device certificate: its name, certificate (public), fingerprint, when it was made, expires, was last seen and was revoked. No key or password |
