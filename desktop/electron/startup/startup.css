@@ -43,7 +43,14 @@ pre{text-align:left;max-height:260px;overflow:auto;white-space:pre-wrap;overflow
 .start-button,.start-button:hover:not(:disabled){display:block;width:100%;min-height:42px;color:var(--on-berry)}
 .start-button:disabled{opacity:1;cursor:wait}
 .start-button:focus-visible{outline-color:var(--berry)}
-/* Busy: Haskap's two arcs (the loader's, .ui-twin-mini) before the status words. */
+/* A wait in a button or a line of the install: the arcs before its words, in a button in its own colour. */
+.start-button:has(.ui-twin-mini){display:flex;align-items:center;justify-content:center;gap:9px}
+:is(.start-button,.overall-said,.part-state) .ui-twin-mini{order:-1}
+.overall-said:has(.ui-twin-mini){display:flex;align-items:center;justify-content:center;gap:7px}.part-state:has(.ui-twin-mini){display:inline-flex;align-items:center;gap:7px}
+:is(.overall-said,.part-state) .ui-twin-mini,:is(.overall-said,.part-state) .ui-arc-a{width:14px;height:14px}:is(.overall-said,.part-state) .ui-arc-b{width:9px;height:9px}:is(.overall-said,.part-state) .ui-arc{--w:1.5px}
+.start-button .ui-arc-a{background:conic-gradient(from 0deg,transparent 0 70%,currentColor 100%)}.start-button .ui-arc-b{background:conic-gradient(from 180deg,transparent 0 70%,currentColor 100%)}
+/* Busy: Haskap's two arcs (the loader's, .ui-twin-mini) before the status words (on the removal page, while it checks). */
+main:has(#cancel:disabled) .status-arcs{display:inline-grid!important}
 .status-line{display:flex;align-items:center;justify-content:center;gap:9px;margin:0 0 16px}
 .status-line #status{margin:0}
 .status-line .status-arcs{display:none}
@@ -67,7 +74,7 @@ pre{text-align:left;max-height:260px;overflow:auto;white-space:pre-wrap;overflow
 .log-empty{margin:14px 0 0;padding:14px 16px;border:1px solid var(--line-soft);border-radius:12px;font-size:12px;line-height:1.65;color:var(--dim)}
 .welcome pre{color:var(--ink);max-height:180px;text-align:left;direction:ltr;unicode-bidi:isolate;font-size:12px}
 .welcome-footer{text-align:center;font-size:12px;line-height:1.7;color:var(--dim);margin-top:22px}
-@keyframes startup-spin{to{transform:rotate(360deg)}}
+
 /* The first start's steps. */
 .steps{display:flex;justify-content:center;gap:6px;flex-wrap:wrap;list-style:none;margin:-14px 0 18px;padding:0;font-size:12px;color:var(--dim)}
 .steps li{padding:3px 10px;border-radius:999px;border:1px solid var(--line-soft)}

@@ -45,7 +45,8 @@ function render(message,busy,failed=false){
   status.textContent=message;
   status.hidden=!message.trim();
   start.disabled=busy;
-  start.textContent=busy?T('Starting…'):failed?T('Try again'):T('Start Haskap OSS');
+  const label=busy?T('Starting…'):failed?T('Try again'):T('Start Haskap OSS');
+  if(start.textContent!==label){start.textContent=label;if(busy)start.append(arcs());}
   state.dataset.state=busy?'busy':failed?'error':'idle';
   state.setAttribute('aria-busy',String(busy));
   if(failed)details.open=true;
@@ -55,6 +56,9 @@ function el(tag,className,text){const node=document.createElement(tag);if(classN
 function button(words,primary,action){const node=el('button',primary?'start-button':'quiet-button',words);node.type='button';node.onclick=action;return node;}
 // Bytes as a person reads a size: "about" is added where it is an estimate.
 function size(n){n=Number(n)||0;if(n>=10e9)return Math.round(n/1e9)+' GB';if(n>=1e9)return (n/1e9).toFixed(1)+' GB';return Math.max(1,Math.round(n/1e6))+' MB';}
+// The two small arcs of a wait (.ui-twin-mini), drawn before the words of what they are put in, and
+// turning on from where they were when that is drawn anew.
+function arcs(){const box=el('span','ui-twin-mini');box.setAttribute('aria-hidden','true');for(const c of['ui-arc ui-arc-a','ui-arc ui-arc-b']){const a=el('span',c);if(a.style)a.style.animationDelay=-(Date.now()%29640)+'ms';box.append(a);}return box;}
 // The loader's words, its dots stepping as the app's do (. .. ...), kept in their place.
 function loading(words){loader.hidden=!words;loaderText.replaceChildren(String(words||'').replace(/(…|\.\.\.)$/,''));if(words)for(let i=0;i<3;i++){const d=el('span','ui-dot','.');d.setAttribute('aria-hidden','true');loaderText.append(d);}loaderText.setAttribute('aria-label',words||'');}
 // The step pills (none: n is null) and a flow card with its title and lead.
@@ -196,7 +200,7 @@ function showInstall(id){
   stepView(3,T('Installing {name}',{name}),T('You can close this window. Installing carries on, and if it stops it picks up where it left off.'));loading(T('Installing'));
   const bar=el('progress','overall');bar.max=100;bar.value=0;bar.setAttribute('aria-label',T('Installed so far'));
   const said=el('p','overall-said',T('Starting…')),rows=el('ul','parts'),stopped=el('div','stopped');stopped.hidden=true;
-  install={bar,said,rows,stopped};
+  said.append(arcs());install={bar,said,rows,stopped};
   flow.append(bar,said,rows,stopped);
   if(offer)paint({rows:offer.sizes[id].parts.map(p=>({...p,state:'waiting',done_bytes:0})),percent:0,done_bytes:0,total_bytes:offer.sizes[id].bytes});
 }
@@ -214,7 +218,7 @@ function paint(progress){
     const item=el('li'),head=el('div','part'),done=row.state==='done';item.dataset.state=row.state;
     const name=el('span','part-name');if(done)name.append(el('span','mark mark-ok','✓'));name.append(partName(row.name));
     const state=done?(row.failed?T('done ({count} did not install)',{count:row.failed}):T('done')):row.state==='failed'?T('did not install'):row.state==='active'?(row.finishing?T('Finishing…'):T('{done} of {total}',{done:size(row.done_bytes),total:size(row.bytes)})):T('waiting');
-    head.append(name,el('span','part-state',state));item.append(head);
+    const at=el('span','part-state',state);if(row.state==='active')at.append(arcs());head.append(name,at);item.append(head);
     if(row.state==='active'){const bar=el('progress');if(!row.finishing){bar.max=row.bytes||1;bar.value=row.done_bytes;}item.append(bar);}
     return item;}));
 }
