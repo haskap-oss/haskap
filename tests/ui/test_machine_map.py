@@ -19,7 +19,7 @@ import pytest
 
 from harness.haskap_agents import planner
 from harness.local_llm import hardware
-from harness.machines import registry
+from harness.machines import fresh, registry
 from harness.ui import host_runs, machine_map
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.support.shots import shots_folder
@@ -47,6 +47,7 @@ SMALL["facts"]["share"]["memory_mb"] = GB
 def machines(monkeypatch):
     monkeypatch.setattr(registry, "load", lambda: [json.loads(json.dumps(m)) for m in (LAB, NAS, SMALL)])
     monkeypatch.setattr(machine_map, "answers", lambda host, port: not host.startswith("nas"))
+    monkeypatch.setattr(fresh, "start", lambda busy, answers: [])
 
 
 # Puts the page's working step of run folder ``d`` on machine lab, as its record says.

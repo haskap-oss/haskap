@@ -159,7 +159,7 @@ def free_port() -> int:
 
 
 # Returns: The SSH address (host, port) machine record ``m`` is reached at, or None.
-def _address(m: dict) -> tuple[str, int] | None:
+def address_of(m: dict) -> tuple[str, int] | None:
     ssh = m.get("ssh") or {}
     try:
         return (str(ssh["host"]).lower(), int(ssh["port"]))
@@ -179,11 +179,11 @@ def add(record: dict) -> dict:
     # (A machine reached by SSH alone, kind "ssh", has no Incus remote.)
     if record.get("kind") != "ssh" and not incus.valid_name(record.get("remote", "x")):
         raise MachineError("the machine's Incus remote has no usable name")
-    at = _address(record)
+    at = address_of(record)
     with _locked() as data:
         if any(m.get("id") == record["id"] for m in data["machines"]):
             raise MachineError("that machine is already added")
-        replaced = [m for m in data["machines"] if at is not None and _address(m) == at]
+        replaced = [m for m in data["machines"] if at is not None and address_of(m) == at]
         data["machines"] = [m for m in data["machines"] if m not in replaced]
         data["machines"].append(record)
     for m in replaced:

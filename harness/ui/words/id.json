@@ -5726,5 +5726,10 @@
  "After the computer restarts, schedules go on once Haskap runs again. **Start Haskap when I log in**, in Settings, Notifications, starts it for you, without opening a window. When an entry of the workflow needs your confirmation, you confirm it once, as you save the schedule. Haskap asks again when the schedule, the workflow or the text you confirmed changes.": "Setelah komputer dimulai ulang, jadwal berlanjut begitu Haskap berjalan lagi. **Mulai Haskap saat saya masuk**, di Setelan, Notifikasi, menjalankannya untuk Anda tanpa membuka jendela. Jika sebuah entri dalam alur kerja memerlukan konfirmasi Anda, Anda mengonfirmasinya sekali, saat menyimpan jadwal. Haskap bertanya lagi saat jadwal, alur kerja, atau teks yang Anda konfirmasi berubah.",
  "Haskap has to be running at these times.": "Haskap harus berjalan pada waktu ini.",
  "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "Menutup jendelanya akan mengakhirinya, kecuali Anda mengaktifkan **Tetap berjalan di tray saat jendela ditutup** di Setelan, Notifikasi.",
- "Goes back to": "Kembali ke"
+ "Goes back to": "Kembali ke",
+ "Add {name}": "Tambahkan {name}",
+ "From your SSH settings": "Dari pengaturan SSH Anda",
+ "From your SSH settings ({n})": "Dari pengaturan SSH Anda ({n})",
+ "Computers named in your own SSH settings. Haskap contacts one only once you add it.": "Komputer yang tercantum di pengaturan SSH Anda sendiri. Haskap baru menghubungi salah satunya saat Anda menambahkannya.",
+ "**Add machine** there can start from a computer named in your own SSH settings (`~/.ssh/config`): Haskap reads the names, addresses, users and ports there, and contacts no computer until you add it. **Open map** shows every machine and what runs on each now.": "**Tambahkan mesin** di sana dapat dimulai dari komputer yang tercantum di pengaturan SSH Anda sendiri (`~/.ssh/config`): Haskap membaca nama, alamat, pengguna, dan port di sana, dan tidak menghubungi komputer mana pun sampai Anda menambahkannya. **Buka peta** menampilkan semua mesin dan apa yang sedang berjalan di masing-masing."
 }

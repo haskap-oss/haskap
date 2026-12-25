@@ -5,8 +5,8 @@
 #   a screen reader has, and as the drawing (a Homelab Diagram project), made anew each time and never
 #   kept. A machine answers when its SSH port takes a connection: nothing is sent and nobody logs in,
 #   so it can be asked often. This PC's Linux VM is off until a step needs it, which is said, not
-#   taken for a fault.
-# Used by: harness.ui.server (GET /api/machines/map, POST /api/machines/map/install),
+#   taken for a fault. When the map opens, what the machines have is read again (harness.machines.fresh).
+# Used by: harness.ui.server (GET /api/machines/map, POST /api/machines/map/install and /fresh),
 #   harness/ui/page/machine_map.js, tests/ui/test_machine_map.py, tests/ui/test_machine_map_chrome.py.
 #
 # Machine names and addresses are private: they are read here for the person's own page and never put
@@ -354,4 +354,14 @@ def install() -> dict:
     return {"ok": True, "app": map_app.start_install()}
 
 
-__all__ = ("answer", "answers", "at_work", "containers", "drawing", "install", "machines", "standing")
+# Starts reading again, in the background, what the machines added have, as the map opens
+# (harness.machines.fresh: none that was checked just now, has a step at work or does not answer); the
+# map shows it when it is next read. Returns: {"ok": True}.
+def fresh(state) -> dict:
+    from harness.machines import fresh as fresh_facts
+
+    fresh_facts.start(set(at_work(state)), answers)
+    return {"ok": True}
+
+
+__all__ = ("answer", "answers", "at_work", "containers", "drawing", "fresh", "install", "machines", "standing")

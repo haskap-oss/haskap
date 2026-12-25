@@ -5741,5 +5741,10 @@
  "After the computer restarts, schedules go on once Haskap runs again. **Start Haskap when I log in**, in Settings, Notifications, starts it for you, without opening a window. When an entry of the workflow needs your confirmation, you confirm it once, as you save the schedule. Haskap asks again when the schedule, the workflow or the text you confirmed changes.": "Après un redémarrage de l’ordinateur, les planifications reprennent dès que Haskap est de nouveau en marche. **Démarrer Haskap à l’ouverture de ma session**, dans Réglages, Notifications, le lance pour vous sans ouvrir de fenêtre. Si une entrée du workflow a besoin de votre confirmation, vous la confirmez une seule fois, en enregistrant la planification. Haskap redemande quand la planification, le workflow ou le texte confirmé change.",
  "Haskap has to be running at these times.": "Haskap doit être en marche à ces heures.",
  "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "Fermer sa fenêtre le quitte, sauf si vous activez **Continuer dans la zone de notification quand la fenêtre est fermée** dans Réglages, Notifications.",
- "Goes back to": "Revient à"
+ "Goes back to": "Revient à",
+ "Add {name}": "Ajouter {name}",
+ "From your SSH settings": "Depuis vos réglages SSH",
+ "From your SSH settings ({n})": "Depuis vos réglages SSH ({n})",
+ "Computers named in your own SSH settings. Haskap contacts one only once you add it.": "Ordinateurs nommés dans vos propres réglages SSH. Haskap n’en contacte un que lorsque vous l’ajoutez.",
+ "**Add machine** there can start from a computer named in your own SSH settings (`~/.ssh/config`): Haskap reads the names, addresses, users and ports there, and contacts no computer until you add it. **Open map** shows every machine and what runs on each now.": "**Ajouter une machine** peut y partir d’un ordinateur nommé dans vos propres réglages SSH (`~/.ssh/config`) : Haskap y lit les noms, adresses, utilisateurs et ports, et ne contacte aucun ordinateur avant que vous l’ajoutiez. **Ouvrir la carte** montre toutes les machines et ce qui s’exécute sur chacune en ce moment."
 }

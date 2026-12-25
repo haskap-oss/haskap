@@ -5726,5 +5726,10 @@
  "After the computer restarts, schedules go on once Haskap runs again. **Start Haskap when I log in**, in Settings, Notifications, starts it for you, without opening a window. When an entry of the workflow needs your confirmation, you confirm it once, as you save the schedule. Haskap asks again when the schedule, the workflow or the text you confirmed changes.": "电脑重启后，Haskap 重新运行时，定时计划就会继续。“设置”的“通知”中的 **登录时启动 Haskap** 会替你启动它，不打开窗口。如果工作流中的条目需要你确认，你在保存定时计划时确认一次即可。当定时计划、工作流或你确认过的文字更改时，Haskap 会再次询问。",
  "Haskap has to be running at these times.": "到这些时间时 Haskap 必须在运行。",
  "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "关闭窗口会退出 Haskap，除非你在“设置”的“通知”中开启 **关闭窗口时在托盘中保持运行**。",
- "Goes back to": "返回到"
+ "Goes back to": "返回到",
+ "Add {name}": "添加 {name}",
+ "From your SSH settings": "来自你的 SSH 设置",
+ "From your SSH settings ({n})": "来自你的 SSH 设置（{n}）",
+ "Computers named in your own SSH settings. Haskap contacts one only once you add it.": "你自己的 SSH 设置中写明的电脑。只有在你添加时，Haskap 才会联系其中一台。",
+ "**Add machine** there can start from a computer named in your own SSH settings (`~/.ssh/config`): Haskap reads the names, addresses, users and ports there, and contacts no computer until you add it. **Open map** shows every machine and what runs on each now.": "那里的 **添加机器** 可以从你自己的 SSH 设置（`~/.ssh/config`）中写明的电脑开始：Haskap 从中读取名称、地址、用户和端口，在你添加之前不会联系任何电脑。**打开地图** 显示所有机器以及每台机器上现在正在运行的内容。"
 }

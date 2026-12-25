@@ -5,9 +5,10 @@
 //   (harness.ui.machine_map_frame) in the person's theme and kept fresh while it is open. A press on a step
 //   opens its run, one on a machine its details. On a phone, in a browser too old for the editor and while it
 //   is not installed (it is then downloaded, with Retry when that fails), a list of the machines and what runs
-//   on each takes its place; a screen reader always has that list.
+//   on each takes its place; a screen reader always has that list. As it opens, what the machines have is read
+//   again in the background, and a link beside the title leads to the computers the person's SSH settings name.
 // Used by: page/machines.js drawMachinesSettings, page/conversation_run.js crRun (openMachineMap). Reads GET
-//   /api/machines/map and posts to /api/machines/map/install (harness.ui.machine_map); its side of the frame
+//   /api/machines/map and posts to /api/machines/map/install and /fresh (harness.ui.machine_map); its side of the frame
 //   is harness/ui/machine_map_frame/frame.js.
 
 const MACHINE_MAP_CSS = `
@@ -23,6 +24,8 @@ const MACHINE_MAP_CSS = `
 .mmap-zoom button{border:0;border-radius:0;background:transparent;color:var(--ink);min-width:34px;min-height:32px;padding:0 9px;font-size:13px;cursor:pointer}
 .mmap-zoom button+button{border-inline-start:1px solid var(--line)}
 .mmap-zoom button:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.mmap-found{flex:none} .mmap-found[hidden]{display:none}
+@media(max-width:700px){.modal.set-pop.mmap-pop .set-pop-head{flex-wrap:wrap} .mmap-found{order:1;flex-basis:100%;justify-content:flex-start;text-align:start}}
 .mmap-say{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0;padding:14px 22px;font-size:13px;color:var(--dim)}
 .mmap-say:empty{display:none}
 .mmap[data-drawn="1"] .mmap-say{position:absolute;inset:0;justify-content:center;pointer-events:none}
@@ -96,7 +99,8 @@ function openMachineMap(at = ''){
   say.setAttribute('role', 'status'); list.dataset.part = 'machine-map-list'; zoom.dataset.part = 'machine-map-zoom'; zoom.hidden = true;
   for (const [n, sign, name] of [[-1, '−', T('Zoom out')], [0, T('Fit'), T('Fit')], [1, '+', T('Zoom in')]]) {
     const b = el('button', null, sign); b.type = 'button'; b.setAttribute('aria-label', name); b.onclick = () => frame && frame.send({zoom: n}); zoom.append(b); }
-  s.x.before(zoom); box.append(say, list); s.body.append(box); s.x.focus();
+  const more = setLink('', 'mmap-found'); more.dataset.part = 'machine-map-found'; more.setAttribute('aria-haspopup', 'dialog'); more.hidden = true;
+  s.x.before(more, zoom); box.append(say, list); s.body.append(box); s.x.focus();
   const small = matchMedia('(max-width:700px)');
   let frame = null, sent = null, data = null, drawing = null, listed = '', broken = '', old = false, timer = 0, starts = 0;
   // Returns: the room the drawing has, which is the window's: [width, height].
@@ -125,7 +129,18 @@ function openMachineMap(at = ''){
   // Shows machine ``id``'s details, as the list of the machines does.
   const details = async id => {
     const got = await api('/api/machines').catch(() => null), m = got && got.machines && got.machines.find(x => x.id === id);
-    if (m && box.isConnected) machineDetails(m, () => { if (view.kind === 'settings' && view.id === 'machines') render(); read(); });
+    if (m && box.isConnected) machineDetails(m, changed);
+  };
+  // The machines were changed from here: Settings behind the map, the map and what is offered are read again.
+  const changed = () => { if (view.kind === 'settings' && view.id === 'machines') render(); read(); offer(); };
+  // Puts the link to the computers of the person's SSH settings beside the title, when there are some.
+  const offer = async () => {
+    const found = await foundMachines();
+    more.hidden = !found.length; more.textContent = T('From your SSH settings ({n})', {n: found.length});
+    more.onclick = () => {
+      const p = setPop(T('From your SSH settings'), {part: 'machine-map-offers', cls: 'mach-dialog'});
+      p.body.append(...foundMachineList(found, m => { p.close(); addMachineDialog(changed, m); }));
+    };
   };
   // Opens the drawing's frame.
   const open = () => {
@@ -179,5 +194,6 @@ function openMachineMap(at = ''){
   const next = ms => { clearTimeout(timer); timer = setTimeout(() => { if (box.isConnected && document.hidden) document.addEventListener('visibilitychange', read, {once: true}); else read(); }, ms); };
   small.addEventListener('change', redraw); addEventListener('resize', resized);
   wait(); box.dataset.drawn = '1';
-  read();
+  read(); offer();
+  post('/api/machines/map/fresh', {}).catch(() => null);
 }

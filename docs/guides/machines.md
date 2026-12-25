@@ -21,6 +21,14 @@ A run with a step on another machine has a link that opens the map at that machi
 machine answers, Haskap only opens a connection to its SSH port and closes it again, without logging
 in (`harness/ui/machine_map.py`).
 
+As the map opens, what each machine has (CPUs, memory, GPU, free disk) is read again in the
+background and appears when it is there: Haskap logs in as **Check now** does, never asking for a
+password or about a key. A machine that was checked or tried in the last five minutes, has a step at
+work or does not answer is left alone and keeps what was last read of it, and the Linux VM is not
+started for it. Of a machine with Incus only its hardware is read; whether its Incus works, and
+Haskap's share there, are what **Check now** last found (`harness/machines/fresh.py`). An SSH agent
+set to ask you before each use of a key asks then too.
+
 The map is drawn by [Homelab Diagram](https://github.com/Goblinmine/homelab-diagram)'s own editor,
 unmodified, in the colours of your theme. It only shows: to draw your network yourself, use the
 catalog entry Homelab Diagram. The map, with your machines' names and addresses, stays on this
@@ -53,6 +61,16 @@ provider. It logs in with your own SSH agent, and pins the machine's host key fr
   `adapters/_shared/machines/prepare_incus.sh` as root with that machine's own sudo. If its sudo
   wants a password, run `harness machines add you@host --ask-sudo-password` in a terminal:
   Ansible asks for it there, and Haskap never sees it.
+  **From your SSH settings**, under the list and beside the map's title, offers the computers your own
+  `~/.ssh/config` names (and the files it includes) that are not added yet; **Add** opens the same
+  form filled in, and adds nothing by itself. Haskap reads only each one's name, address, user and
+  port, and contacts none of them; the names stay on the page on this PC, and no model is given them.
+  Patterns, places that keep code (GitHub, GitLab and the like) and this PC itself are left out. So is
+  a computer Haskap could not reach as your ssh does: it logs in by address alone, without your SSH
+  settings, so one that needs `ProxyJump`, `ProxyCommand` or `HostKeyAlias`, one with an IPv6 address,
+  and one whose address hangs on a `Match` block only ssh can judge (`exec`, `user` and the like) are
+  not offered (`harness/machines/ssh_config.py`). A key named only in that file has to be in your SSH
+  agent (`ssh-add`).
 * **A new machine you are about to create.** Haskap gives you a cloud-init snippet to paste
   into your cloud's user-data field. On first boot it runs the same script and lets the SSH keys
   your agent holds log in as `haskap` (no password, no sudo). Once the machine is up, log in once

@@ -8,9 +8,12 @@
 //   into its cloud-init, then its address) and how steps are kept apart there (Incus, set up by
 //   Haskap with Ansible and recommended, or Haskap's lighter bubblewrap sandbox without Incus;
 //   container-style rentals said to be unsupported), then what Haskap checks and the join flow.
-//   "Open map" shows them all and what runs where now in a pop-up (page/machine_map.js).
+//   "Open map" shows them all and what runs where now in a pop-up (page/machine_map.js). The computers the
+//   person's own SSH settings name are one folded line under them, each with an Add that opens the guide
+//   filled in; the map has the same list.
 //   Then the Safety checks switch and "When you approve, open a pull request" (page/run_cards.js).
-// Used by: index.html renderSettings (drawMachinesSettings); reads GET /api/machines and changes
+// Used by: index.html renderSettings (drawMachinesSettings), page/machine_map.js (machineDetails, foundMachines,
+//   foundMachineList); reads GET /api/machines and /api/machines/found (harness.machines.ssh_config) and changes
 //   machines with POST /api/machines/... (harness.ui.machines_routes). Works at 390px wide.
 
 const MACHINES_CSS = `
@@ -35,6 +38,10 @@ const MACHINES_CSS = `
 .mach-dialog pre.mach-snippet{max-height:40vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11.5px;margin:0;padding:8px;border:1px solid var(--line);border-radius:min(8px,var(--r-cap))}
 .mach-dialog p{margin:0}
 .mach-limits input{width:64px}
+.mach-found{list-style:none;margin:0;padding:0}
+.mach-found li{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line-soft)}
+.mach-found li:first-child{border-top:0}
+.mach-found span{flex:1;min-width:0;overflow-wrap:anywhere} .mach-found small{display:block;color:var(--dim);font-size:12.5px;margin-top:2px}
 @media(max-width:520px){.mach-dialog .mach-fields{grid-template-columns:1fr}}
 @media(max-width:420px){.mach-where{grid-template-columns:1fr}}
 `;
@@ -164,8 +171,9 @@ function machineRentals(){
 // Add machine: one guide asking where the machine is (a computer reached over SSH, or a new VM or
 // server) and how steps are kept apart there (Incus, recommended, or the lighter sandbox without
 // it); the two answers make one of four kinds (ssh, new, bare, newbare), each with its steps, what
-// Haskap needs, what it checks, and its button.
-function addMachineDialog(redraw){
+// Haskap needs, what it checks, and its button. from: the computer of the person's SSH settings it is
+// opened for ({name, user, host, port}, foundMachines), filled in where a computer they can log in to is asked for.
+function addMachineDialog(redraw, from = {}){
   const s = setPop(T('Add a machine'), {part: 'machine-add', cls: 'mach-dialog'});
   const choice = (cls, legend) => { const f = el('fieldset', cls); f.append(el('legend', null, legend)); return f; };
   const radio = (name, id, on) => { const r = el('input'); r.type = 'radio'; r.name = name; r.id = id; r.checked = on;
@@ -194,11 +202,11 @@ function addMachineDialog(redraw){
       pane.append(setSteps([T('Log in to it with ssh once yourself, so your SSH knows its key; Haskap uses that key.'),
         T('Your user there needs sudo: Haskap installs bubblewrap with Ansible and makes the user steps run as (haskap-steps), which your SSH agent’s keys log in as.'),
         T('Give its address below. Haskap checks that a sandbox starts there before adding it.')]));
-      const [a, label] = machineField('machine-bare-label', T('Name (shown here)'), '');
+      const [a, label] = machineField('machine-bare-label', T('Name (shown here)'), from.name);
       const grid = el('div', 'mach-fields');
-      const [b, host] = machineField('machine-bare-host', T('Address (name or IP)'), '');
-      const [c, port] = machineField('machine-bare-port', T('SSH port'), '22', 'number');
-      const [d, user] = machineField('machine-bare-user', T('User name there'), '');
+      const [b, host] = machineField('machine-bare-host', T('Address (name or IP)'), from.host);
+      const [c, port] = machineField('machine-bare-port', T('SSH port'), from.port || '22', 'number');
+      const [d, user] = machineField('machine-bare-user', T('User name there'), from.user);
       grid.append(b, c);
       pane.append(a, grid, d, el('p', 'dim', T('Checks: it answers over SSH with the key your SSH already accepted, it runs Debian or Ubuntu with systemd, bubblewrap starts a sandbox there, and a step can be held to a memory limit.')),
         machineRentals(), error);
@@ -243,11 +251,11 @@ function addMachineDialog(redraw){
     if (kind === 'ssh') {
       pane.append(setSteps([T('Log in to it with ssh once yourself, so your SSH knows its key; Haskap uses that key.'),
         T('Your user there needs sudo: Haskap installs Incus with Ansible.'), T('Give its address below. Haskap reads its CPUs, memory, GPUs and free disk, and sets a share for Haskap.')]));
-      const [a, label] = machineField('machine-label', T('Name (shown here)'), '');
+      const [a, label] = machineField('machine-label', T('Name (shown here)'), from.name);
       const grid = el('div', 'mach-fields');
-      const [b, host] = machineField('machine-host', T('Address (name or IP)'), '');
-      const [c, port] = machineField('machine-port', T('SSH port'), '22', 'number');
-      const [d, user] = machineField('machine-user', T('User name there'), '');
+      const [b, host] = machineField('machine-host', T('Address (name or IP)'), from.host);
+      const [c, port] = machineField('machine-port', T('SSH port'), from.port || '22', 'number');
+      const [d, user] = machineField('machine-user', T('User name there'), from.user);
       grid.append(b, c); pane.append(a, grid, d, el('p', 'dim', T('Checks: it answers over SSH with the key your SSH already accepted, it runs Debian 13 or Ubuntu 24.04 or later, and Incus works there.')), machineRentals(), error);
       const go = el('button', 'primary', T('Set it up and add it')); go.type = 'button'; go.id = 'machine-existing-go';
       go.onclick = async () => { go.disabled = true; s.wrap.classList.add('locked');
@@ -390,9 +398,25 @@ function linuxVmCard(vm, redraw){
   return card;
 }
 
-// Settings, Machines (GET /api/machines).
+// Returns: the computers the person's own SSH settings name that are not added yet ([] when there are none).
+async function foundMachines(){ const d = await api('/api/machines/found').catch(() => null); return (d && d.found) || []; }
+
+// Returns: the nodes that offer the computers ``found``: where they come from, and each with an Add that calls
+// add(computer); nothing is added by it.
+function foundMachineList(found, add){
+  const ul = el('ul', 'mach-found'); ul.dataset.part = 'machine-found';
+  for (const m of found) {
+    const li = el('li'), words = el('span', null, m.name), b = el('button', null, T('Add')); b.type = 'button';
+    words.append(el('small', null, (m.user ? m.user + '@' : '') + m.host + (m.port === 22 ? '' : ':' + m.port)));
+    b.setAttribute('aria-label', T('Add {name}', {name: m.name})); b.setAttribute('aria-haspopup', 'dialog'); b.onclick = () => add(m);
+    li.append(words, b); ul.append(li);
+  }
+  return [el('p', 'dim', T('Computers named in your own SSH settings. Haskap contacts one only once you add it.')), ul];
+}
+
+// Settings, Machines (GET /api/machines and /api/machines/found).
 async function drawMachinesSettings(page, mine){
-  const data = await api('/api/machines').catch(e => ({error: String(e)}));
+  const [data, found] = await Promise.all([api('/api/machines').catch(e => ({error: String(e)})), foundMachines()]);
   if (mine !== renderSeq) return;
   if (data.error) { page.append(el('div', 'problem', T('Could not load the machines: {error}', {error: data.error}))); return; }
   const redraw = () => { if (view.kind === 'settings' && view.id === 'machines') render(); };
@@ -405,6 +429,10 @@ async function drawMachinesSettings(page, mine){
   const map = el('button', null, T('Open map')); map.type = 'button'; map.id = 'machine-map-open';
   map.setAttribute('aria-haspopup', 'dialog'); map.onclick = () => openMachineMap();
   list.append(setRow(null, null, add, map));
+  if (found.length) {
+    const more = setFold([el('span', 'set-t', T('From your SSH settings ({n})', {n: found.length}))], [], {id: 'machines-found'});
+    more.body.append(...foundMachineList(found, m => addMachineDialog(redraw, m))); list.append(more.fold);
+  }
   if (data.linux_vm) page.append(linuxVmCard(data.linux_vm, redraw));
   // The keys a run's own code may be given at its Start (page/run_keys.js).
   if (typeof runKeysCard === 'function') {

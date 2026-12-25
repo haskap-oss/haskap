@@ -5726,5 +5726,10 @@
  "After the computer restarts, schedules go on once Haskap runs again. **Start Haskap when I log in**, in Settings, Notifications, starts it for you, without opening a window. When an entry of the workflow needs your confirmation, you confirm it once, as you save the schedule. Haskap asks again when the schedule, the workflow or the text you confirmed changes.": "कंप्यूटर रीस्टार्ट होने के बाद, Haskap के फिर से चलते ही शेड्यूल जारी रहते हैं। सेटिंग्स, सूचनाएँ में **मेरे लॉग इन करने पर Haskap शुरू करें** इसे बिना विंडो खोले आपके लिए शुरू करता है। अगर वर्कफ़्लो की किसी एंट्री को आपकी पुष्टि चाहिए, तो आप शेड्यूल सेव करते समय एक बार पुष्टि करते हैं। शेड्यूल, वर्कफ़्लो या पुष्टि किया गया टेक्स्ट बदलने पर Haskap फिर पूछता है।",
  "Haskap has to be running at these times.": "इन समयों पर Haskap का चलते रहना ज़रूरी है।",
  "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "इसकी विंडो बंद करने पर यह बंद हो जाता है, जब तक आप सेटिंग्स, सूचनाएँ में **विंडो बंद होने पर ट्रे में चलता रहे** चालू न करें।",
- "Goes back to": "यहाँ वापस जाता है"
+ "Goes back to": "यहाँ वापस जाता है",
+ "Add {name}": "{name} जोड़ें",
+ "From your SSH settings": "आपकी SSH सेटिंग्स से",
+ "From your SSH settings ({n})": "आपकी SSH सेटिंग्स से ({n})",
+ "Computers named in your own SSH settings. Haskap contacts one only once you add it.": "आपकी अपनी SSH सेटिंग्स में लिखे कंप्यूटर। Haskap इनमें से किसी से तभी संपर्क करता है जब आप उसे जोड़ते हैं।",
+ "**Add machine** there can start from a computer named in your own SSH settings (`~/.ssh/config`): Haskap reads the names, addresses, users and ports there, and contacts no computer until you add it. **Open map** shows every machine and what runs on each now.": "वहाँ **मशीन जोड़ें** आपकी अपनी SSH सेटिंग्स (`~/.ssh/config`) में लिखे किसी कंप्यूटर से शुरू हो सकता है: Haskap वहाँ से नाम, पते, यूज़र और पोर्ट पढ़ता है, और जब तक आप उसे न जोड़ें, किसी कंप्यूटर से संपर्क नहीं करता। **नक्शा खोलें** हर मशीन और उस पर अभी क्या चल रहा है, दिखाता है।"
 }

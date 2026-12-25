@@ -5747,5 +5747,10 @@
  "After the computer restarts, schedules go on once Haskap runs again. **Start Haskap when I log in**, in Settings, Notifications, starts it for you, without opening a window. When an entry of the workflow needs your confirmation, you confirm it once, as you save the schedule. Haskap asks again when the schedule, the workflow or the text you confirmed changes.": "بعد إعادة تشغيل الكمبيوتر، تستمر الجداول عندما يعمل Haskap من جديد. **بدء Haskap عند تسجيل دخولي**، في الإعدادات، الإشعارات، يشغّله لك دون فتح نافذة. وإذا احتاج عنصر في سير العمل إلى تأكيدك، فأنت تؤكّده مرة واحدة عند حفظ الجدول. يسألك Haskap مجددًا عندما يتغيّر الجدول أو سير العمل أو النص الذي أكّدته.",
  "Haskap has to be running at these times.": "يجب أن يكون Haskap قيد التشغيل في هذه الأوقات.",
  "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "إغلاق نافذته يُنهيه، إلا إذا شغّلت **مواصلة العمل في علبة النظام عند إغلاق النافذة** في الإعدادات، الإشعارات.",
- "Goes back to": "يعود إلى"
+ "Goes back to": "يعود إلى",
+ "Add {name}": "إضافة {name}",
+ "From your SSH settings": "من إعدادات SSH لديك",
+ "From your SSH settings ({n})": "من إعدادات SSH لديك ({n})",
+ "Computers named in your own SSH settings. Haskap contacts one only once you add it.": "أجهزة كمبيوتر مذكورة في إعدادات SSH الخاصة بك. لا يتصل Haskap بأي منها إلا بعد أن تضيفه.",
+ "**Add machine** there can start from a computer named in your own SSH settings (`~/.ssh/config`): Haskap reads the names, addresses, users and ports there, and contacts no computer until you add it. **Open map** shows every machine and what runs on each now.": "يمكن أن يبدأ **إضافة جهاز** هناك من كمبيوتر مذكور في إعدادات SSH الخاصة بك (`~/.ssh/config`): يقرأ Haskap منها الأسماء والعناوين والمستخدمين والمنافذ، ولا يتصل بأي كمبيوتر حتى تضيفه. ويعرض **فتح الخريطة** كل الأجهزة وما يعمل على كل منها الآن."
 }

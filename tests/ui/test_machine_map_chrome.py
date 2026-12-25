@@ -4,8 +4,9 @@
 #   page's dialogs are; this PC alone, in a pop-up no larger than it needs; machines with steps at work,
 #   put on and taken off as they come and go without the drawing being opened again; a press on a step
 #   opening its run and one on a machine its details; opened from a run at its machine; the theme changed
-#   while it is open; nothing fetched from outside, nothing read once it is closed; and the list where the
-#   map cannot be drawn.
+#   while it is open; nothing fetched from outside, nothing read once it is closed; the list where the
+#   map cannot be drawn; what the machines have read again once as it opens; and the computers of the person's
+#   SSH settings, offered in Settings and from the map.
 # Used by: pytest (scripts/run_tests.py collects it). HASKAP_TEST_SHOTS names a directory for
 #   screenshots.
 #
@@ -28,7 +29,7 @@ from websockets.sync import client as ws_client
 
 from harness.compute import resources
 from harness.local_llm import hardware
-from harness.machines import map_app, registry
+from harness.machines import fresh, map_app, registry, ssh_config
 from harness.ui import machine_map
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.support.shots import shots_folder
@@ -71,11 +72,13 @@ def _step(run, step, label, entry, route="", mb=4 * GB, lead=""):
 
 
 # The computer the page shows: ``world.machines`` are added to it, ``world.work`` is what runs where, and
-# ``world.vm`` its Linux VM; each may be changed while the page is open.
+# ``world.vm`` its Linux VM; each may be changed while the page is open. ``world.fresh`` counts how often what
+# the machines have was asked for again.
 @pytest.fixture
 def world(journey, program, monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    w = types.SimpleNamespace(machines=[], work={}, vm=None, journey=journey, off=set())
+    w = types.SimpleNamespace(machines=[], work={}, vm=None, journey=journey, off=set(), fresh=[])
+    monkeypatch.setattr(fresh, "start", lambda busy, answers: w.fresh.append(sorted(busy)))
     monkeypatch.setattr(map_app, "find", lambda: program)
     monkeypatch.setattr(registry, "load", lambda: json.loads(json.dumps(w.machines)))
     monkeypatch.setattr(machine_map, "answers", lambda host, port: host not in w.off)
@@ -480,3 +483,107 @@ def test_the_list_is_there_for_a_phone_an_old_browser_and_a_screen_reader(world,
     look.page.click(f"{MAP} [data-machine=lab] [data-part=machine-map-step]")
     look.page.js(f"await until(() => location.hash === '#entryrun/run-1' && !document.querySelector('{MAP}'), 5000); return 1")
     assert not look.page.errors, look.page.errors
+
+
+# As it opens, what the machines have is asked for again, once; the map stands meanwhile and shows it when it is there.
+def test_new_hardware_comes_onto_the_open_map(world, look):
+    world.machines = [_machine("lab", "lab-box")]
+    look.open()
+    assert "64 GB" in look.frame(WORDS) and "RTX 5090" not in look.frame(WORDS)
+    world.machines[0]["facts"]["gpu"] = {"present": True, "name": "RTX 5090", "memory_mb": 32 * GB}
+    look.frame("await until(() => document.querySelector('svg.canvas').textContent.includes('RTX 5090'), 15000); return 1")
+    assert world.fresh == [[]], "asked for once, not each time the map is read"
+    assert not look.page.errors, look.page.errors
+
+
+FOUND = """Host nas
+  HostName 192.168.1.20
+  User root
+  Port 2222
+Host tower
+  HostName tower.home
+Host git-box
+  HostName github.com
+Host behind
+  ProxyJump nas
+Host *
+  User ada
+"""
+# The fields of the form that adds a machine, without Incus or with it.
+FIELDS = """await until(() => document.getElementById('%s-host')); const v = k => document.getElementById('%s-' + k).value;
+    return [v('label'), v('user'), v('host'), v('port')]"""
+
+
+# The computers of the person's SSH settings are one folded line in Settings and a link beside the map's title; Add
+# opens the form filled in, and adds nothing.
+def test_computers_of_the_ssh_settings_are_offered(world, look, tmp_path, monkeypatch):
+    page, config = look.page, tmp_path / "made-up" / "config"
+    monkeypatch.setattr(ssh_config, "file", lambda: config)
+    look.open()
+    page.js("await new Promise(r => setTimeout(r, 500)); return 1")
+    assert page.js(f"return [!document.getElementById('machines-found-body'), document.querySelector('{MAP} .mmap-found').offsetHeight]") == [True, 0], "none, so nothing is shown"
+    page.press("Escape")
+    config.parent.mkdir()
+    config.write_text(FOUND, encoding="utf-8")
+    page.js("location.hash = '#settings/models'; await until(() => !document.getElementById('machine-add')); return 1")
+    page.js("location.hash = '#settings/machines'; await until(() => document.getElementById('machines-found-body'), 20000); return 1", timeout=40)
+    fold = "[aria-controls=machines-found-body]"
+    assert page.js(f"return [document.querySelector('{fold}').innerText, document.getElementById('machines-found-body').hidden]") == ["From your SSH settings (2)", True]
+    look.shot("settings-closed")
+    page.click(fold)
+    rows = "return [...document.querySelectorAll('[data-part=machine-found] li')].map(li => li.innerText.replace(/\\n+/g, ' | '))"
+    assert page.js(rows) == ["nas | root@192.168.1.20:2222 | Add", "tower | ada@tower.home | Add"]
+    # Filled in, whichever way its steps are kept apart.
+    page.click("[data-part=machine-found] li button")
+    assert page.js(FIELDS % ("machine", "machine")) == ["nas", "root", "192.168.1.20", "2222"]
+    page.js("document.getElementById('machine-iso-bare').click(); return 1")
+    assert page.js(FIELDS % ("machine-bare", "machine-bare")) == ["nas", "root", "192.168.1.20", "2222"]
+    look.shot("add-filled-in")
+    page.press("Escape")
+    page.js("document.getElementById('machine-add').click(); return 1")
+    assert page.js(FIELDS % ("machine", "machine")) == ["", "", "", "22"], "the plain way in stays empty"
+    page.press("Escape")
+    for theme in ("light", "dark"):
+        page.js(f"document.documentElement.setAttribute('data-theme', '{theme}'); return 1")
+        for w, h in ((1280, 1000), (390, 844)):
+            page.size(w, h)
+            page.js("document.getElementById('machines-found-body').scrollIntoView({block: 'center'}); return 1")
+            assert page.js("return document.documentElement.scrollWidth - innerWidth") <= 1
+            look.shot(f"settings-{theme}-{w}")
+    page.size(1280, 1000)
+    # From the map, over it: the window keeps its size, and adding from there reads the map again.
+    world.machines = [_machine("lab", "lab-box")]
+    for theme in ("dark", "light"):
+        page.js(f"document.documentElement.setAttribute('data-theme', '{theme}'); return 1")
+        page.click("#machine-map-open")
+        look.drawn()
+        page.js(f"await until(() => document.querySelector('{MAP} .mmap-found').offsetHeight); return 1")
+        look.shot(f"map-{theme}")
+        page.click(f"{MAP} .mmap-found")
+        assert page.js(rows + ".slice(-2)") == ["nas | root@192.168.1.20:2222 | Add", "tower | ada@tower.home | Add"]
+        look.shot(f"map-offers-{theme}")
+        page.press("Escape")
+        page.press("Escape")
+        page.js(f"await until(() => !document.querySelector('{MAP}')); return 1")
+    page.click("#machine-map-open")
+    look.drawn()
+    page.js(f"await until(() => document.querySelector('{MAP} .mmap-found').offsetHeight); return 1")
+    page.click(f"{MAP} .mmap-found")
+    page.click("[data-part=machine-map-offers] li:last-child button")
+    assert page.js(FIELDS % ("machine", "machine")) == ["tower", "ada", "tower.home", "22"]
+    assert page.js("return document.querySelector('[data-part=machine-map-offers]')") is None
+    # (Its answer stands in for the setup, which reaches the machine.)
+    page.js("window.machinePost = async (id, act, body) => { window.posted = [id, act, body]; return {ok: true}; }; return 1")
+    world.machines.append(_machine("tower", "tower", ssh={"user": "ada", "host": "tower.home", "port": 22}))
+    page.click("#machine-existing-go")
+    page.js(f"await until(() => document.querySelector('{MAP} .mmap-found').textContent.endsWith('(1)')); return 1")
+    assert page.js("return posted") == ["", "add-existing", {"label": "tower", "host": "tower.home", "port": 22, "user": "ada"}]
+    look.frame("await until(() => document.querySelector('svg.canvas').textContent.includes('tower.home')); return 1")
+    # On a phone it is a line of its own over the list.
+    page.size(390, 844)
+    page.js(f"await until(() => !document.querySelector('{MAP} iframe')); return 1")
+    assert page.js("return document.documentElement.scrollWidth - innerWidth") <= 1
+    for theme in ("light", "dark"):
+        page.js(f"document.documentElement.setAttribute('data-theme', '{theme}'); return 1")
+        look.shot(f"map-{theme}-390")
+    assert not page.errors, page.errors

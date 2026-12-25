@@ -286,11 +286,16 @@ if sys.platform == "win32":
 
 
 # Autouse, per test: points XDG_STATE_HOME (publication records) and XDG_CONFIG_HOME (the
-#   GitHub token) at fresh temporary directories.
+#   GitHub token) at fresh temporary directories, and the person's SSH settings (which Settings,
+#   Machines offers computers from) at a file that is not there.
 @pytest.fixture(autouse=True)
 def _own_state_dir(tmp_path_factory, monkeypatch):
+    from harness.machines import ssh_config
+
+    config = tmp_path_factory.mktemp("config")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path_factory.mktemp("state")))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("config")))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    monkeypatch.setattr(ssh_config, "file", lambda: config / "ssh" / "config")
 
 
 # Autouse, per test: no browser's language has been seen yet, so one test's page in French does

@@ -5726,5 +5726,10 @@
  "After the computer restarts, schedules go on once Haskap runs again. **Start Haskap when I log in**, in Settings, Notifications, starts it for you, without opening a window. When an entry of the workflow needs your confirmation, you confirm it once, as you save the schedule. Haskap asks again when the schedule, the workflow or the text you confirmed changes.": "컴퓨터를 다시 시작한 뒤에는 Haskap이 다시 실행되면 일정이 계속됩니다. 설정, 알림의 **로그인할 때 Haskap 시작**을 켜면 창을 열지 않고 자동으로 시작됩니다. 워크플로의 항목에 확인이 필요하면 일정을 저장할 때 한 번만 확인합니다. 일정, 워크플로 또는 확인한 문구가 바뀌면 Haskap이 다시 묻습니다.",
  "Haskap has to be running at these times.": "이 시간에 Haskap이 실행 중이어야 합니다.",
  "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "설정의 알림에서 **창을 닫아도 트레이에서 계속 실행**을 켜지 않으면 창을 닫을 때 종료됩니다.",
- "Goes back to": "되돌아가는 단계"
+ "Goes back to": "되돌아가는 단계",
+ "Add {name}": "{name} 추가",
+ "From your SSH settings": "내 SSH 설정에서",
+ "From your SSH settings ({n})": "내 SSH 설정에서 ({n})",
+ "Computers named in your own SSH settings. Haskap contacts one only once you add it.": "내 SSH 설정에 적힌 컴퓨터입니다. Haskap은 추가할 때에만 연결합니다.",
+ "**Add machine** there can start from a computer named in your own SSH settings (`~/.ssh/config`): Haskap reads the names, addresses, users and ports there, and contacts no computer until you add it. **Open map** shows every machine and what runs on each now.": "거기의 **머신 추가**는 내 SSH 설정(`~/.ssh/config`)에 적힌 컴퓨터에서 시작할 수 있습니다. Haskap은 거기서 이름, 주소, 사용자, 포트를 읽으며, 추가하기 전에는 어떤 컴퓨터에도 연결하지 않습니다. **지도 열기**는 모든 머신과 지금 각각에서 실행 중인 것을 보여 줍니다."
 }

@@ -5726,5 +5726,10 @@
  "After the computer restarts, schedules go on once Haskap runs again. **Start Haskap when I log in**, in Settings, Notifications, starts it for you, without opening a window. When an entry of the workflow needs your confirmation, you confirm it once, as you save the schedule. Haskap asks again when the schedule, the workflow or the text you confirmed changes.": "コンピューターの再起動後、スケジュールは Haskap がまた動き始めると続きます。設定の「通知」にある **ログイン時に Haskap を起動する** をオンにすると、ウィンドウを開かずに自動で起動します。ワークフローのエントリに確認が必要な場合は、スケジュールを保存するときに一度だけ確認します。スケジュール、ワークフロー、または確認した文章が変わると、Haskap がもう一度確認を求めます。",
  "Haskap has to be running at these times.": "この時刻に Haskap が動いている必要があります。",
  "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "設定の「通知」で **ウィンドウを閉じてもトレイで実行を続ける** をオンにしていない場合、ウィンドウを閉じると終了します。",
- "Goes back to": "戻り先"
+ "Goes back to": "戻り先",
+ "Add {name}": "{name} を追加",
+ "From your SSH settings": "SSH 設定から",
+ "From your SSH settings ({n})": "SSH 設定から（{n}）",
+ "Computers named in your own SSH settings. Haskap contacts one only once you add it.": "あなた自身の SSH 設定に書かれているコンピューターです。Haskap が接続するのは、追加したときだけです。",
+ "**Add machine** there can start from a computer named in your own SSH settings (`~/.ssh/config`): Haskap reads the names, addresses, users and ports there, and contacts no computer until you add it. **Open map** shows every machine and what runs on each now.": "そこの **マシンを追加** は、あなた自身の SSH 設定（`~/.ssh/config`）に書かれたコンピューターから始められます。Haskap はそこから名前、アドレス、ユーザー、ポートを読み取り、追加するまではどのコンピューターにも接続しません。**マップを開く** では、すべてのマシンと、それぞれで今実行されているものが表示されます。"
 }

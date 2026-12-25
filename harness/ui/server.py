@@ -2836,6 +2836,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(403, {"error": "not for a sandboxed process"})
             return self._json(200, machine_map.answer(self.state, (query.get("mark") or [""])[0]))
 
+        if path == "/api/machines/found":
+            # The computers the person's own SSH settings name (harness.machines.ssh_config), for
+            # their page on this PC alone, the only one that can add them.
+            from harness.machines import ssh_config
+
+            if self._caller().sandboxed:
+                return self._json(403, {"error": "not for a sandboxed process"})
+            return self._json(200, {"found": ssh_config.found() if self._is_local() else []})
+
         if path == "/api/planner":
             # "catalog": the connection a new conversation's Haskap runs on
             # (harness.ui.plan_runs.catalog_connection), "" when today's planner answers.
@@ -3247,6 +3256,16 @@ class Handler(BaseHTTPRequestHandler):
             if self._caller().sandboxed:
                 return self._json(403, {"error": "not for a sandboxed process"})
             return self._json(200, machine_map.install())
+
+        if path == "/api/machines/map/fresh":
+            # The map was opened: what the machines have is read again (harness.ui.machine_map.fresh),
+            # by whoever may check one now.
+            from harness.ui import machine_map
+
+            if self._caller().sandboxed or not self._is_local():
+                return self._json(403, {"error": tr("only a browser on this PC, connected "
+                                                    "directly, can change the machines")})
+            return self._json(200, machine_map.fresh(self.state))
 
         if path.startswith("/api/machines/"):
             # /api/machines/<action> (adding one) or /api/machines/<id>/<action>.

@@ -5726,5 +5726,10 @@
  "After the computer restarts, schedules go on once Haskap runs again. **Start Haskap when I log in**, in Settings, Notifications, starts it for you, without opening a window. When an entry of the workflow needs your confirmation, you confirm it once, as you save the schedule. Haskap asks again when the schedule, the workflow or the text you confirmed changes.": "Sau khi máy tính khởi động lại, các lịch chạy tiếp tục khi Haskap chạy trở lại. **Khởi động Haskap khi tôi đăng nhập**, trong Cài đặt, Thông báo, khởi động nó cho bạn mà không mở cửa sổ. Khi một mục trong workflow cần bạn xác nhận, bạn xác nhận một lần lúc lưu lịch chạy. Haskap hỏi lại khi lịch chạy, workflow hoặc nội dung bạn đã xác nhận thay đổi.",
  "Haskap has to be running at these times.": "Haskap phải đang chạy vào những lúc này.",
  "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "Đóng cửa sổ sẽ thoát Haskap, trừ khi bạn bật **Tiếp tục chạy trong khay hệ thống khi đóng cửa sổ** trong Cài đặt, Thông báo.",
- "Goes back to": "Quay lại"
+ "Goes back to": "Quay lại",
+ "Add {name}": "Thêm {name}",
+ "From your SSH settings": "Từ cài đặt SSH của bạn",
+ "From your SSH settings ({n})": "Từ cài đặt SSH của bạn ({n})",
+ "Computers named in your own SSH settings. Haskap contacts one only once you add it.": "Các máy tính có tên trong cài đặt SSH của chính bạn. Haskap chỉ liên hệ với một máy khi bạn thêm nó.",
+ "**Add machine** there can start from a computer named in your own SSH settings (`~/.ssh/config`): Haskap reads the names, addresses, users and ports there, and contacts no computer until you add it. **Open map** shows every machine and what runs on each now.": "**Thêm máy** ở đó có thể bắt đầu từ một máy tính có tên trong cài đặt SSH của chính bạn (`~/.ssh/config`): Haskap đọc tên, địa chỉ, người dùng và cổng ở đó, và không liên hệ với máy tính nào cho đến khi bạn thêm nó. **Mở bản đồ** hiển thị mọi máy và những gì đang chạy trên từng máy."
 }

@@ -5726,5 +5726,10 @@
  "After the computer restarts, schedules go on once Haskap runs again. **Start Haskap when I log in**, in Settings, Notifications, starts it for you, without opening a window. When an entry of the workflow needs your confirmation, you confirm it once, as you save the schedule. Haskap asks again when the schedule, the workflow or the text you confirmed changes.": "Bilgisayar yeniden başladıktan sonra zamanlamalar, Haskap yeniden çalışınca sürer. Ayarlar, Bildirimler bölümündeki **Oturum açtığımda Haskap’ı başlat**, onu pencere açmadan sizin için başlatır. İş akışındaki bir öğe onayınızı istiyorsa, zamanlamayı kaydederken bir kez onaylarsınız. Zamanlama, iş akışı veya onayladığınız metin değiştiğinde Haskap yeniden sorar.",
  "Haskap has to be running at these times.": "Bu saatlerde Haskap’ın çalışıyor olması gerekir.",
  "Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.": "Ayarlar, Bildirimler bölümünde **Pencere kapatıldığında tepside çalışmaya devam et** açık değilse penceresini kapatmak Haskap’tan çıkar.",
- "Goes back to": "Geri döndüğü adım"
+ "Goes back to": "Geri döndüğü adım",
+ "Add {name}": "{name} ekle",
+ "From your SSH settings": "SSH ayarlarınızdan",
+ "From your SSH settings ({n})": "SSH ayarlarınızdan ({n})",
+ "Computers named in your own SSH settings. Haskap contacts one only once you add it.": "Kendi SSH ayarlarınızda adı geçen bilgisayarlar. Haskap bunlardan biriyle ancak siz eklediğinizde bağlantı kurar.",
+ "**Add machine** there can start from a computer named in your own SSH settings (`~/.ssh/config`): Haskap reads the names, addresses, users and ports there, and contacts no computer until you add it. **Open map** shows every machine and what runs on each now.": "Oradaki **Makine ekle**, kendi SSH ayarlarınızda (`~/.ssh/config`) adı geçen bir bilgisayardan başlayabilir: Haskap oradan adları, adresleri, kullanıcıları ve portları okur ve siz ekleyene kadar hiçbir bilgisayarla bağlantı kurmaz. **Haritayı aç**, tüm makineleri ve şu anda her birinde neyin çalıştığını gösterir."
 }
