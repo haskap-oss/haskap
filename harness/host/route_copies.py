@@ -155,9 +155,13 @@ class Copies:
     # Returns: What working copy ``ws`` of route ``name`` changed since commit ``base``, as a patch.
     # Errors: CopiesError.
     def patch(self, name: str, ws: Path, base: str) -> str:
-        now = self.snapshot(name, ws, base)
+        return self.between(name, base, self.snapshot(name, ws, base))
+
+    # Returns: What changed between commits ``a`` and ``b`` of ``name``'s snapshots, as a patch.
+    # Errors: CopiesError.
+    def between(self, name: str, a: str, b: str) -> str:
         try:
-            return host_git.out(self._repo(name), "diff", *host_git.DIFF_FLAGS, base, now)
+            return host_git.out(self._repo(name), "diff", *host_git.DIFF_FLAGS, a, b)
         except host_git.GitError as exc:
             raise CopiesError(str(exc)[:400]) from exc
 

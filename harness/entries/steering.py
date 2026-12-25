@@ -85,8 +85,16 @@ class NoteRefused(Said, ValueError):
     pass
 
 
+# Returns: {attempt id: (step id, which)} of the steps of run folder ``run_dir`` that two agents try at the
+#   same time (harness.host.race).
+def _attempts(run_dir: Path) -> dict[str, tuple[str, str]]:
+    from harness.host import workflow as hw
+
+    return hw.attempts(_read(Path(run_dir) / "host" / "workflow.json") or {})
+
+
 # Writes a note for run folder ``run_dir``: ``text`` from ``by`` (BY), for host step ``step``
-# ("" for whichever step runs next).
+# ("" for whichever step runs next). For a step two agents try, each of the two is given it.
 # Returns: The note ({"id", "text", "by", "step", "posted"}).
 # Errors: NoteRefused (a ValueError: its English, and in the person's language on the page) for an empty or too long text, an unknown writer or a step that is not a
 #   step id.
@@ -100,10 +108,12 @@ def post(run_dir: Path, text: str, *, by: str = "person", step: str = "") -> dic
         raise NoteRefused("a note is written by {who}", who=" or ".join(BY))
     if step and not _STEP.match(step):
         raise NoteRefused("“{step}” is not a step of a workflow", step=step)
-    note = {"id": _NOTE_ID + secrets.token_hex(6), "text": text, "by": by, "step": step,
-            "posted": _now()}
-    _write(Path(run_dir) / FOLDER / PENDING / f"{note['id']}.json", note)
-    return note
+    both = [k for k, (own, _t) in _attempts(run_dir).items() if own == step] if step else []
+    made = [{"id": _NOTE_ID + secrets.token_hex(6), "text": text, "by": by, "step": to, "posted": _now()}
+            for to in both or [step]]
+    for note in made:
+        _write(Path(run_dir) / FOLDER / PENDING / f"{note['id']}.json", note)
+    return {**made[0], "step": step}
 
 
 # Returns: The notes of run folder ``run_dir`` in ``state`` (PENDING, TAKEN, DELIVERED),
@@ -135,10 +145,16 @@ def marked(note: dict) -> str:
 #   left out. For Haskap's reviewers of those steps' work, as context only.
 def given_by_person(run_dir: Path, steps) -> list[dict]:
     want = {str(s) for s in steps if s}
+    tries = _attempts(run_dir)
     out: list[dict] = []
     for n in notes(run_dir, DELIVERED):
         step = str(n.get("for_step") or "")
         text = str(n.get("text") or "").strip()[:MAX_TEXT]
+        if step not in want and step in tries:
+            # (Given to both attempts at a step: said once, as the step's.)
+            step = tries[step][0]
+            if any((x["step"], x["text"]) == (step, text) for x in out):
+                continue
         if n.get("by") != "person" or step not in want or not text:
             continue
         out.append({"id": str(n.get("id") or ""), "text": text,
@@ -342,11 +358,16 @@ def hold(run_dir: Path, step: str, on: bool, *, by: str = "person", why: str = "
             path.unlink()
 
 
-# Returns: The hold of ``step`` ({"step", "by", "why", "at"}), or None when it is not held.
+# Returns: The hold of ``step`` ({"step", "by", "why", "at"}), or None when it is not held. An attempt at a
+#   step two agents try is held with its step.
 def held(run_dir: Path, step: str) -> dict | None:
     if not step or not _STEP.match(step):
         return None
-    return _read(Path(run_dir) / HOLDS / f"{step}.json")
+    folder = Path(run_dir) / HOLDS
+    got = _read(folder / f"{step}.json")
+    if got is None and folder.is_dir() and (own := _attempts(run_dir).get(step)):
+        got = _read(folder / f"{own[0]}.json")
+    return got
 
 
 # Returns: Every step held now, by step.

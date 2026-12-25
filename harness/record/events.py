@@ -576,7 +576,9 @@ class HostRoute(AuditEvent):
     (tests_failed, ``detail``: what fails), and pass again (tests_mended) or not (tests_left) after
     an agent's turn.
     With ``lead`` (its name), ``node`` is an agent that leads a team and ``route`` a member of it
-    (harness.host.lead): started on the task in ``detail``, or stopped."""
+    (harness.host.lead): started on the task in ``detail``, or stopped.
+    With ``race``, ``node`` is a step two agents try at the same time and ``route`` one of the two
+    attempts (harness.host.race); HostRace says which one's change went on."""
 
     EVENT = "host_route"
     node: str
@@ -586,10 +588,30 @@ class HostRoute(AuditEvent):
     status: Literal["started", "waiting", "share", "completed", "failed", "stopped", "merged",
                     "conflict", "tests_passed", "tests_failed", "tests_mended", "tests_left"]
     lead: str = ""
+    race: bool = False
     machine: str = ""
     detail: str = ""
     files: list[str] = Field(default_factory=list)
     conflicts: list[str] = Field(default_factory=list)
+
+
+class HostRace(AuditEvent):
+    """How the two attempts at step ``node`` (its ``visit``) ended (harness.host.race): the
+    ``winner`` whose change went on ("try1" or "try2"; "" when both failed), what decided it
+    (``by``: only the other did not finish, checks one passed and the other did not, same they
+    made the same change, compared a reviewer's comparison by model ``reviewer``, person, own
+    nothing could tell them apart, so the step's own agent's), why, as sayings and in English,
+    and each attempt: its id, name, entry, model, status, detail, files and checks."""
+
+    EVENT = "host_race"
+    node: str
+    visit: int
+    winner: str = ""
+    by: Literal["only", "checks", "same", "compared", "person", "own", "none"]
+    why: str = ""
+    say: list[dict] = Field(default_factory=list)
+    reviewer: str = ""
+    attempts: list[dict] = Field(default_factory=list)
 
 
 class HostExtracted(AuditEvent):
@@ -665,7 +687,8 @@ class HostEnded(AuditEvent):
 class HostWentBack(AuditEvent):
     """This run was made by going back to a step of another one (harness.host.go_back): run
     ``from_run`` as it was when step ``node``'s ``visit`` began, told ``note`` and on ``model``
-    when the person gave them. Every record before this one was carried over from that run, and
+    when the person gave them, or (``take``: "try1" or "try2") with the other of the two attempts
+    at that step taken instead (harness.host.race). Every record before this one was carried over from that run, and
     its spending with it (``spent_usd``): counted there already. ``kept`` names each step taken
     as it was ("<step>-<visit>"), ``again`` the steps done again, ``left_out`` the folders of
     its working copy that could not be put back and start empty."""
@@ -676,6 +699,7 @@ class HostWentBack(AuditEvent):
     visit: int
     note: str = ""
     model: str = ""
+    take: str = ""
     kept: list[str] = Field(default_factory=list)
     again: list[str] = Field(default_factory=list)
     left_out: list[str] = Field(default_factory=list)
@@ -783,7 +807,7 @@ class HostAnswerRead(AuditEvent):
     why: str = ""
 
 
-EVENTS.update({cls.EVENT: cls for cls in (HostStarted, HostStep, HostPaused, HostEnded, HostWentBack, HostApplied, HostExtracted, HostSkillsOffered, HostResultCheck, HostExplained, HostModifiers, HostStepMoved, HostAnswerRead, HostRoute)})
+EVENTS.update({cls.EVENT: cls for cls in (HostStarted, HostStep, HostPaused, HostEnded, HostWentBack, HostApplied, HostExtracted, HostSkillsOffered, HostResultCheck, HostExplained, HostModifiers, HostStepMoved, HostAnswerRead, HostRoute, HostRace)})
 
 
 class HostPublished(AuditEvent):

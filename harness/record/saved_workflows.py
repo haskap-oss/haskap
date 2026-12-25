@@ -79,7 +79,14 @@ def strip_run_only(doc: dict) -> tuple[dict, list[str]]:
         if gone:
             said.append(f"{n.get('label') or n.get('id')}: "
                         + ", ".join(RUN_ONLY[k] for k in gone))
-        out["nodes"].append({k: v for k, v in n.items() if k not in RUN_ONLY})
+        kept = {k: v for k, v in n.items() if k not in RUN_ONLY}
+        if isinstance(n.get("race"), dict):
+            # (The step stays one two agents try; the second one's model is picked when it runs.)
+            its = [k for k in ("model", "machine") if n["race"].get(k)]
+            if its:
+                said.append(f"{n.get('label') or n.get('id')}: its second agent's " + " and ".join(its))
+            kept["race"] = {k: v for k, v in n["race"].items() if k not in RUN_ONLY}
+        out["nodes"].append(kept)
     return out, said
 
 
@@ -325,14 +332,17 @@ def find(key: str) -> dict | None:
 
 
 # Returns: Whether workflow record ``r`` (every's shape) has the person's saved agent ``aid`` do
-#   a step: one of its steps names it, or an agent node of its workflow does.
+#   a step: one of its steps names it (or as the second agent that tries it), or an agent node of its
+#   workflow does.
 def uses_agent(r: dict, aid: str) -> bool:
     aid = str(aid or "")
     if not aid:
         return False
-    steps = [s.get("saved_agent") for s in r.get("steps") or [] if isinstance(s, dict)]
-    nodes = [n.get("saved_agent") for n in (r.get("workflow") or {}).get("nodes") or []
-             if isinstance(n, dict) and n.get("type") == "agent"]
+    nodes = [n for n in (r.get("workflow") or {}).get("nodes") or [] if isinstance(n, dict)]
+    mine = [s for s in r.get("steps") or [] if isinstance(s, dict)]
+    seconds = [x["race"].get("saved_agent") for x in [*mine, *nodes] if isinstance(x.get("race"), dict)]
+    steps = [*(s.get("saved_agent") for s in mine), *seconds]
+    nodes = [n.get("saved_agent") for n in nodes if n.get("type") == "agent"]
     return any(isinstance(x, dict) and x.get("id") == aid for x in steps + nodes)
 
 

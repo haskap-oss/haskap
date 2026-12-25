@@ -1297,6 +1297,41 @@ def _task_of(run: HostRun, nodes) -> str:
     return "\n\n".join(parts)
 
 
+# What a request of Haskap's own (a review: harness.checks.review; the comparison of two attempts:
+#   harness.host.race) for step ``nid`` is made with on the run's budget; ``late`` is said when it has to
+#   wait for the allowance.
+# Returns: (admit(model): the id of the call it admits; settle(id); on_revoked(event), which records its
+#   grant's end).
+def asking(run: HostRun, nid: str, late: str):
+    import uuid
+
+    from harness.checks import review as rv
+    from harness.record.budget import BudgetExceeded
+
+    ledger = getattr(getattr(run.proxy, "state", None), "ledger", None)
+
+    def admit(model: str) -> str:
+        cid = f"review-{nid}-{uuid.uuid4().hex[:10]}"
+        while ledger is not None:
+            try:
+                ledger.admit(call_id=cid, stage=rv.STAGE, role=rv.ROLE, model=model)
+                break
+            except BudgetExceeded as exc:
+                if "no price is known" in str(exc):
+                    raise rv.ReviewError(str(exc)) from None
+                wait_for_allowance(nid, f"{late}: {exc}")
+        return cid
+
+    def settle(cid: str) -> None:
+        if ledger is not None:
+            ledger.settle(cid, cost=0.0, tokens=0, outcome="review")
+
+    def revoked(e: dict) -> None:
+        run.record(events.AdapterGrantRevoked(ticket_id=run.run_id, state=nid, **e))
+
+    return admit, settle, revoked
+
+
 # Runs the review by another model family of ``items`` (the outputs of ``nodes`` that are
 # not a code change) for check ``node`` (harness.checks.review): on the first of the
 # check's reviewers, the run's, its second connection, its own connection and the connected
@@ -1306,36 +1341,14 @@ def _task_of(run: HostRun, nodes) -> str:
 # Returns: harness.checks.review.review's result.
 def _review_result(run: HostRun, node, visit: int, results: dict, nodes: list[str],
                    items: list[dict]) -> dict:
-    import uuid
-
     from harness.checks import review as rv
-    from harness.record.budget import BudgetExceeded
 
     by = rv.authors(results, nodes)
     pool = [*node.reviewers, *run.reviewers, run.second_model, run.model, *rv.connected()]
     tokens = sorted({t for m in by.values() for t in (m, m.split("/", 1)[-1])}
                     | {str((results.get(n) or {}).get("entry") or "") for n in nodes},
                     key=len, reverse=True)
-    ledger = getattr(getattr(run.proxy, "state", None), "ledger", None)
-
-    def admit(model: str) -> str:
-        cid = f"review-{node.id}-{uuid.uuid4().hex[:10]}"
-        while ledger is not None:
-            try:
-                ledger.admit(call_id=cid, stage=rv.STAGE, role=rv.ROLE, model=model)
-                break
-            except BudgetExceeded as exc:
-                if "no price is known" in str(exc):
-                    raise rv.ReviewError(str(exc)) from None
-                wait_for_allowance(node.id, f"the review of the result was not started: {exc}")
-        return cid
-
-    def settle(cid: str) -> None:
-        if ledger is not None:
-            ledger.settle(cid, cost=0.0, tokens=0, outcome="review")
-
-    def revoked(e: dict) -> None:
-        run.record(events.AdapterGrantRevoked(ticket_id=run.run_id, state=node.id, **e))
+    admit, settle, revoked = asking(run, node.id, "the review of the result was not started")
 
     # A report or document is judged against the documents it worked from (its folder).
     cites = {i["node"] for i in items if i["kind"] in ("report", "document")}
@@ -1452,11 +1465,13 @@ def _end(run: HostRun, journal, node, visit: int, results: dict) -> dict:
 
 # A routes node: harness.host.routes drives its routes and brings their work together; it is
 # given the run's state too, which its routes' steps go on from.
-# Runs a node that holds parts of the flow: routes at the same time, or an agent leading a team.
+# Runs a node that holds parts of the flow: routes at the same time, a step two agents try, or an agent
+#   leading a team.
 def _parts(run: HostRun, journal, node, visit: int, results: dict, state: dict) -> dict:
-    from harness.host import lead, routes
+    from harness.host import lead, race, routes
 
-    do = routes.run_routes if node.type == "routes" else lead.run_lead
+    do = race.run_race if getattr(node, "race", None) is not None else \
+        routes.run_routes if node.type == "routes" else lead.run_lead
     return do(run, journal, node, visit, results, state)
 
 
@@ -1547,7 +1562,7 @@ def _node_fn(run: HostRun, journal, node):
         halted = _checkpoint(run, node, visit)
         if halted is not None:
             return {"route": GRAPH_END, "halt": {**halted, "at": node.id}}
-        if hw.parts_of(node):
+        if hw.parts_of(node) or getattr(node, "race", None) is not None:
             result = _parts(run, journal, node, visit, results, state)
             # What the steps of its routes, or of its team, did is the run's, as if they had run here.
             merge = result.pop("merge")

@@ -343,6 +343,20 @@ def attach(wf: dict, items: list[dict]) -> tuple[dict, list[dict]]:
     return out, [it for it in items if it["id"] not in taken]
 
 
+# Returns: A step's "library" (as data or as workflow.LibraryInput) as entry ``entry_id`` takes it, which
+#   tries the same step (harness.host.race): each item to its entry point's own input for that kind, those
+#   it does not take left out; None for none.
+def for_entry(library, entry_id: str, entry_point: str) -> list[dict] | None:
+    point = _point_of({"type": "entry", "entry": entry_id, "entry_point": entry_point})
+    out = []
+    for x in library or ():
+        row = x if isinstance(x, dict) else x.model_dump()
+        port = port_for(point, str(row.get("kind") or "")) if point is not None else ""
+        if port:
+            out.append({**row, "port": port})
+    return out or None
+
+
 # Returns: The plain sentence for ``refused`` items no step takes ("Nothing in this plan takes a
 #   spreadsheet (budget.xlsx). Ask Haskap to change the plan, or remove it."), or "" for none.
 def refusal(refused: list[dict]) -> str:

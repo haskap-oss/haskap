@@ -193,6 +193,8 @@ class World:
         from harness.checks import review as result_review
 
         self.result_asks: list[dict] = []
+        # The call of the step at work in this thread (steps at the same time each have their own).
+        self.mine = threading.local()
         self.result_answer: Callable[[str], str | None] = passing_review
         monkeypatch.setattr(result_review, "ask", self._result_ask)
         monkeypatch.setattr(result_review, "connected", list)
@@ -223,9 +225,10 @@ class World:
         n = sum(1 for c in self.calls if c["entry"] == entry_id and not c["review"])
         task = Path(inputs["task"]).read_text(encoding="utf-8")
         review = "You are an independent reviewer" in task
-        self.calls.append({"entry": entry_id, "entry_point": entry_point_id, "task": task,
-                           "call_id": call_id, "model": model, "workspace": Path(workspace),
-                           "review": review, "inputs": dict(inputs), "kw": dict(_kw)})
+        self.mine.call = {"entry": entry_id, "entry_point": entry_point_id, "task": task,
+                          "call_id": call_id, "model": model, "workspace": Path(workspace),
+                          "review": review, "inputs": dict(inputs), "kw": dict(_kw)}
+        self.calls.append(self.mine.call)
         if review:
             from harness.host import checks
 

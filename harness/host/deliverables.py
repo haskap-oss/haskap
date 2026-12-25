@@ -119,6 +119,29 @@ def _item(o: dict, run_dir: Path) -> dict:
             "sha256": str(o.get("sha256") or ""), "size": size}
 
 
+# Returns: What step ``node`` that two agents try at the same time (harness.host.race) made, by records ``recs``:
+#   (the node of the agent whose work went on, the ids its records are under, {"finished" (each time the work
+#   of one went on, how that attempt ended), "running"}). Until one is picked, both are at work.
+def _raced(node: dict, recs: list[dict]) -> tuple[dict, set[str], dict]:
+    from harness.host import workflow as hw
+
+    ids = {hw.attempt_id(str(node["id"]), t): t for t in hw.TRIES}
+    last, finished, won, going = {}, [], "", False
+    for r in recs:
+        if r.get("event") == "adapter_started" and r.get("state") in ids:
+            going = True
+        elif r.get("event") == "adapter_finished" and r.get("state") in ids:
+            last[ids[r["state"]]] = r
+        elif r.get("event") == "host_race" and r.get("node") == node["id"]:
+            going, won = False, str(r.get("winner") or "")
+            if (r := last.get(won or hw.TRIES[0])) is not None:
+                finished.append(r)
+    if going or not won:
+        return node, set(ids), {"finished": finished, "running": going}
+    k = hw.TRIES.index(won)
+    return hw.doers(node)[k], {hw.attempt_id(str(node["id"]), won)}, {"finished": finished, "running": False}
+
+
 # Returns: GET /api/entry-runs/<id>/deliverables of run folder ``run_dir``: {"groups": [{"node",
 #   "entry", "entry_name", "state", "said" (_said), "site" (the web page it built: harness.host.sites.of, or None), "check", "check_words", "deliverables": [{"id", "name"
 #   (the output's), "kind", "kind_name", "entry", "node", "version", "versions" (how many),
@@ -140,7 +163,9 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
     groups = []
     total = ready = 0
     for nid in order(wf):
-        node = by_node.get(nid) or {}
+        node, mine, ended = by_node.get(nid) or {}, {nid}, None
+        if node.get("race") is not None:
+            node, mine, ended = _raced(node, recs)
         eid = str(node.get("entry") or node.get("agent") or "")
         try:
             e = registry.get(eid) if eid else None
@@ -149,10 +174,10 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
         m = e.manifest if e is not None else None
         # (A custom entry's name always says that it is one, and who made it.)
         called = "" if m is None else custom_registry.named(e) if getattr(e, "custom", False) else m.name
-        started = [r for r in recs if r.get("event") == "adapter_started" and r.get("state") == nid]
+        started = [r for r in recs if r.get("event") == "adapter_started" and r.get("state") in mine]
         finished = [r for r in recs if r.get("event") == "adapter_finished"
-                    and r.get("state") == nid]
-        running = len(started) > len(finished)
+                    and r.get("state") == nid] if ended is None else ended["finished"]
+        running = len(started) > len(finished) if ended is None else ended["running"]
         verdict, detail = _verdict(nid, wf, steps, checks)
         if running:
             verdict = "running"
@@ -174,7 +199,7 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
             t0 = str(started[-1].get("ts") or "")
             seen: dict[str, dict] = {}
             for r in recs:
-                if r.get("event") == "adapter_signal" and r.get("state") == nid \
+                if r.get("event") == "adapter_signal" and r.get("state") in mine \
                         and r.get("signal") == "file" and str(r.get("ts") or "") >= t0:
                     path = str(r.get("path") or "")
                     if r.get("change") == "removed":
@@ -431,6 +456,18 @@ def change_of(run_dir: Path, *, now: bool = False) -> dict:
                 why = "The run's working copy could not be read."
         else:
             why = "The run kept no copy of the project to show its change from."
+    return _change(patch, source, truncated, why)
+
+
+# Returns: The change kept as patch file ``path`` in run folder ``run_dir``, as change_of gives one; None when
+#   there is none (harness.ui.race_view: an attempt whose work did not go on).
+def patch_change(run_dir: Path, path: Path) -> dict | None:
+    got = _read_inside(run_dir, path, MAX_PATCH_BYTES)
+    return None if got is None else _change(got[0], "attempt", got[1], "")
+
+
+# Returns: change_of's answer for ``patch``.
+def _change(patch: str, source: str, truncated: bool, why: str) -> dict:
     files = parse_patch(patch) if source else []
     return {"source": source, "source_words": SOURCE_WORDS.get(source, ""), "files": files,
             "added": sum(f["added"] for f in files), "removed": sum(f["removed"] for f in files),

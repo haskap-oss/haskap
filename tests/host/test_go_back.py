@@ -79,7 +79,7 @@ class Back(World):
 
     # A step that says in a file of its own which call it was and what it saw.
     def writes(self, _n) -> dict:
-        c = self.calls[-1]
+        c = self.mine.call
         name = c["call_id"].split("/")[-1].split(":")[-1]
         saw = sorted(p.name for p in c["workspace"].glob("*.txt"))
         task = c["task"].split("\n")[0].removeprefix("do ")

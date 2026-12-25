@@ -91,9 +91,11 @@ def usage_of(folder: Path, own: bool = False) -> dict:
     by_call: dict[str, list[dict]] = {}
     for r in rows:
         by_call.setdefault(str(r.get("call_id") or ""), []).append(r)
+    from harness.host import workflow as hw
+
     try:
         wf = json.loads((folder / "host" / "workflow.json").read_text(encoding="utf-8"))
-        nodes = {str(n.get("id")) for n in wf.get("nodes") or () if isinstance(n, dict)}
+        nodes = {str(n.get("id")) for n in wf.get("nodes") or () if isinstance(n, dict)} | set(hw.attempts(wf))
     except (OSError, ValueError, AttributeError):
         nodes = set()
     finished = {(str(e.get("state") or ""), str(e.get("entry_id") or ""))
@@ -226,6 +228,16 @@ def step(entry: str, entry_point: str, model: str, runs: list[dict],
     return out
 
 
+# Returns: The estimate of a step two agents try at the same time: what ``a`` and ``b`` take together.
+def _both(a: dict, b: dict) -> dict:
+    def added(k: str, digits: int):
+        return None if a[k] is None or b[k] is None else _r(
+            *(a[k][x] + b[k][x] for x in ("low", "median", "high")), digits=digits)
+
+    return {**a, "requests": added("requests", 0), "usd": added("usd", 4),
+            "calls_model": a["calls_model"] or b["calls_model"], "runs": min(a["runs"], b["runs"])}
+
+
 def _r(lo, mid, hi, digits: int = 0) -> dict:
     if digits:
         return {"low": round(lo, digits), "median": round(mid, digits), "high": round(hi, digits)}
@@ -263,6 +275,8 @@ def code_review(runs: list[dict], basis: str = "runs") -> dict:
 #   "basis"}.
 def workflow(data: dict, model: str, *, roots=(), basis: str = "runs", skip: str = "",
              second_model: str = "") -> dict:
+    from harness.host import workflow as hw
+
     runs = [usage_of(d, own=True) for d in past_runs(roots, skip)] if basis == "runs" else []
     nodes = [n for n in (data or {}).get("nodes") or () if isinstance(n, dict)]
     steps, checks = [], []
@@ -271,13 +285,19 @@ def workflow(data: dict, model: str, *, roots=(), basis: str = "runs", skip: str
         kind = n.get("type")
         if kind not in ("entry", "agent", "extracted"):
             continue
-        entry = str(n.get("entry") or n.get("agent") or "") if kind != "agent" \
-            else str(n.get("agent") or "claude-code")
-        point = str(n.get("entry_point") or "")
-        if kind == "extracted" or not point:
-            point = _point_of(entry, n)
-        on = str(n.get("model") or model)
-        s = step(entry, point, on, runs, basis)
+        s = None
+        for x in hw.doers(n):
+            entry = str(x.get("entry") or x.get("agent") or "") if x.get("type") != "agent" \
+                else str(x.get("agent") or "claude-code")
+            point = str(x.get("entry_point") or "")
+            if x.get("type") == "extracted" or not point:
+                point = _point_of(entry, x)
+            one = step(entry, point, str(x.get("model") or model), runs, basis)
+            s = one if s is None else _both(s, one)
+        if n.get("race") is not None:
+            # (By how it works, not measured: none when the checks tell them apart, else one, or its second try.)
+            checks.append({"node": str(n.get("id")), "what": "the comparison of the two attempts at a step",
+                           "requests": _r(0, 1, 2), "basis": "how it works", "runs": 0})
         s.update(node=str(n.get("id") or ""), label=str(n.get("label") or ""))
         steps.append(s)
         if _makes_code(entry, point) and n.get("workspace") != "own":

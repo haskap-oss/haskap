@@ -51,6 +51,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.host import evidence, refusals
+from harness.host import workflow as hw
 from harness.host.refusals import Refusal
 from harness.record import events
 from harness.runtime import file_lock
@@ -499,7 +500,9 @@ class Cycle:
         out.append(("another_way", saying("Do it another way"), saying("Say what to do differently.")))
         if skippable(self.run, self.node):
             out.append(("skip", saying("Skip this step"), saying("The run goes on without it.")))
-        out.append(("stop", saying("Stop the run"), None))
+        # (The other of two agents trying the same step goes on: harness.host.race.)
+        out.append(("stop", saying("Stop this attempt") if tried_step(self.run, self.node.id)
+                    else saying("Stop the run"), None))
         return out
 
     # Returns: The question's lines, as sayings: what each model said, and what is done and left.
@@ -519,53 +522,62 @@ class Cycle:
             out.append(saying("• Still to do: {words}", words=row["left"]))
         return out
 
-    # Asks ``lines`` with the choices ``can`` and waits for the answer, however long it takes; paused, the
-    #   run stops here and asks again when it is resumed.
+    # Asks ``lines`` with the choices ``can`` (answered).
     # Returns: (what they chose: a name of ``can``, or "another_way" for words of their own; their words).
     def _answer(self, lines: list[dict], can) -> tuple[str, str]:
-        from harness.entries import ask_person
-        from harness.host import graph
-        from harness.runtime import pause_request
-
-        run, step = self.run, self.node.id
-        where = Path(run.run_dir)
-        # (One left by a process of this run that ended while it waited.)
-        for q in ask_person.pending(where):
-            if not q.get("entry_id") and q.get("step") == step:
-                ask_person.finish(where, q["id"], "withdrawn", why="asked again")
-        question = "\n".join(refusals.english(x) for x in lines)[:ask_person.MAX_QUESTION]
-        q = ask_person.ask(where, question, [
-            {"label": refusals.english(label), "detail": refusals.english(detail) if detail else ""}
-            for _, label, detail in can], True, step=step, max_s=0,
-            say={"question": lines, "choices": [[a, b] for _, a, b in can]})
-
-        # Records how the question stands.
-        def told(status: str, **more) -> None:
-            run.record(events.AdapterQuestion(
-                ticket_id=run.run_id, state=step, entry_id="Haskap", question_id=q["id"], status=status,
-                question=question, choices=[refusals.english(label) for _, label, _ in can], **more))
-
-        told("asked")
-        while (got := ask_person.take(where, q["id"])) is None:
-            paused = pause_request.pause_requested(where) is not None
-            if paused or run.stopped():
-                why = "the run was paused" if paused else "the run was stopped"
-                ask_person.finish(where, q["id"], "withdrawn", why=why)
-                told("withdrawn", why=why)
-                if not paused:
-                    return "stop", ""
-                graph.stop_here({"kind": "pause", "node": step})
-                return self._answer(lines, can)
-            time.sleep(_POLL)
-        ask_person.finish(where, q["id"], "answered", got=got)
-        told("answered", answer=got["answer"], choice=got["choice"], by=got["by"])
-        k = got.get("choice")
-        if isinstance(k, int) and 0 <= k < len(can):
-            return can[k][0], str(got.get("note") or "").strip()[:MAX_NOTE]
-        return "another_way", str(got.get("answer") or "").strip()[:MAX_NOTE]
+        got, words = answered(self.run, self.node.id, lines, can)
+        return got or "another_way", words
 
 
 # ------------------------------------------------------------------ helpers
+
+# Asks the person ``lines`` (sayings) for step ``step`` of ``run`` with the choices ``can`` ([(name, its
+#   label, its detail or None)], as sayings) and waits for the answer, however long it takes; paused, the
+#   run stops here and asks again when it is resumed. ``own``: whether they may answer in words of their own.
+# Returns: (the name they chose, "" for words of their own; their words); ("stop", "") when the run's
+#   steps are stopped meanwhile.
+# Used by: Cycle, harness.host.race.
+def answered(run, step: str, lines: list[dict], can, own: bool = True) -> tuple[str, str]:
+    from harness.entries import ask_person
+    from harness.host import graph
+    from harness.runtime import pause_request
+
+    where = Path(run.run_dir)
+    # (One left by a process of this run that ended while it waited.)
+    for q in ask_person.pending(where):
+        if not q.get("entry_id") and q.get("step") == step:
+            ask_person.finish(where, q["id"], "withdrawn", why="asked again")
+    question = "\n".join(refusals.english(x) for x in lines)[:ask_person.MAX_QUESTION]
+    q = ask_person.ask(where, question, [
+        {"label": refusals.english(label), "detail": refusals.english(detail) if detail else ""}
+        for _, label, detail in can], own, step=step, max_s=0,
+        say={"question": lines, "choices": [[a, b] for _, a, b in can]})
+
+    # Records how the question stands.
+    def told(status: str, **more) -> None:
+        run.record(events.AdapterQuestion(
+            ticket_id=run.run_id, state=step, entry_id="Haskap", question_id=q["id"], status=status,
+            question=question, choices=[refusals.english(label) for _, label, _ in can], **more))
+
+    told("asked")
+    while (got := ask_person.take(where, q["id"])) is None:
+        paused = pause_request.pause_requested(where) is not None
+        if paused or run.stopped():
+            why = "the run was paused" if paused else "the run was stopped"
+            ask_person.finish(where, q["id"], "withdrawn", why=why)
+            told("withdrawn", why=why)
+            if not paused:
+                return "stop", ""
+            graph.stop_here({"kind": "pause", "node": step})
+            return answered(run, step, lines, can, own)
+        time.sleep(_POLL)
+    ask_person.finish(where, q["id"], "answered", got=got)
+    told("answered", answer=got["answer"], choice=got["choice"], by=got["by"])
+    k = got.get("choice")
+    if isinstance(k, int) and 0 <= k < len(can):
+        return can[k][0], str(got.get("note") or "").strip()[:MAX_NOTE]
+    return "", str(got.get("answer") or "").strip()[:MAX_NOTE]
+
 
 # Returns: The latest row of step ``step``'s visit in the run's record, or {}.
 def latest(run, step: str, visit: int) -> dict:
@@ -628,6 +640,14 @@ def picked(run_dir: Path, step: str, visit: int, model: str, was: str = "") -> N
         kind=row["kind"], act="picked").to_record(run_dir.name))
 
 
+# Returns: The step ``nid`` is one of the two attempts at in ``run`` (harness.host.race), "" when it is a
+#   step of its own.
+def tried_step(run, nid: str) -> str:
+    last = (getattr(run, "within", ()) or ({},))[-1]
+    step = str(last.get("node") or "")
+    return step if last.get("id") in hw.TRIES and nid == hw.attempt_id(step, last["id"]) else ""
+
+
 # Returns: Whether the run's plan can go on without step ``node``: no other step takes or checks what it
 #   makes, and a way leads on once it is done.
 def skippable(run, node) -> bool:
@@ -635,13 +655,15 @@ def skippable(run, node) -> bool:
 
     if run.workflow.node(node.id) is None or getattr(node, "check", None) is not None:
         return False
+    # (One of two attempts at a step: what takes the step's work names the step.)
+    names = {node.id, tried_step(run, node.id) or node.id}
     named: set[str] = set()
 
     def walk(v, own: str) -> None:
         if isinstance(v, dict):
             own = str(v.get("id") or own)
             for k, x in v.items():
-                if k in ("inputs", "of") and isinstance(x, list | tuple) and own != node.id:
+                if k in ("inputs", "of") and isinstance(x, list | tuple) and own not in names:
                     named.update(str(i) for i in x if isinstance(i, str))
                 walk(x, own)
         elif isinstance(v, list | tuple):
@@ -652,7 +674,7 @@ def skippable(run, node) -> bool:
     except Exception:  # noqa: BLE001 - a plan that cannot be read says nothing may be left out
         return False
     walk(run.workflow.dump(), "")
-    return node.id not in named and graph.choose(run.workflow, node.id, "completed", {})[0] is not None
+    return not names & named and graph.choose(run.workflow, node.id, "completed", {})[0] is not None
 
 
 # Keeps what step ``step`` changed in ``workspace`` in the run's folder, and puts the working copy back as
@@ -721,4 +743,4 @@ def with_note(task: str, note: str) -> str:
         if note else task
 
 
-__all__ = ("ASIDE", "MOST_MODELS", "Aside", "Cycle", "Next", "judge", "latest", "set_aside", "skippable", "with_note")
+__all__ = ("ASIDE", "MOST_MODELS", "Aside", "Cycle", "Next", "answered", "judge", "latest", "set_aside", "skippable", "with_note")

@@ -144,6 +144,17 @@ def keep(run_dir: Path, node: str, workspace: Path, before: str) -> bool:
     return True
 
 
+# Keeps the page attempt ``node`` of the two at step ``step`` left (harness.host.race) as the step's, its work
+#   being the one that goes on; with none, the step has none.
+def adopt(run_dir: Path, node: str, step: str) -> None:
+    home = Path(run_dir) / "host" / DIR
+    if not _NODE.fullmatch(node) or not _NODE.fullmatch(step):
+        return
+    shutil.rmtree(home / step, ignore_errors=True)
+    if of(run_dir, node) is not None:
+        shutil.copytree(home / node, home / step)
+
+
 # Returns: The page step ``node`` of the run in ``run_dir`` left: {"digest", "from" (its folder in the project),
 #   "files", "bytes", "at"}, or None for none.
 def of(run_dir: Path, node: str) -> dict | None:

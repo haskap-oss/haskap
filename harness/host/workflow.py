@@ -19,6 +19,10 @@
 #    agent node done by a person's saved agent names it: "saved_agent": {"id", "version",
 #    "name"}, the version pinned when the workflow was made; a crew's step its owner's Haskap
 #    runs names them: "crew": {"crew", "owner", "name"})
+#    (an entry, agent or extracted node with "race" is tried by two agents at the same time, each on
+#    a copy of its own, and Haskap's checks help pick whose change goes on: harness.host.race. It
+#    stays one step here. {"race": {}} is the same agent again on another model; "entry" and
+#    "entry_point", "agent" or "saved_agent" name another agent, "model" and "machine" where it runs)
 #    "edges": [{"from", "to": <node id or "end">, "when": [<outcome>...], "max": <n>}]}
 # A node's outcome is one word of OUTCOMES: an entry, agent turn or extracted agent ends
 # completed, failed
@@ -162,6 +166,8 @@ class EntryNode(_Strict):
     # input's name, as a copy; "." is all of it, and "@files/<path>" is one of the files the window
     # that started the run kept for it. None (left out of the file) for none.
     given: dict[StrictStr, StrictStr] | None = None
+    # A second agent tries this step at the same time (Race). None (left out of the file): one does it.
+    race: Race | None = None
 
 
 # A person's saved agent (harness.catalog.custom) that does an agent node's turn: its id and the
@@ -173,6 +179,19 @@ class SavedAgentRef(_Strict):
     id: Annotated[StrictStr, Field(pattern=r"^ca-[0-9a-f]{10}$")]
     version: Annotated[StrictInt, Field(ge=1)]
     name: StrictStr = ""
+
+
+# The second of the two agents that try a step at the same time (harness.host.race): a catalog entry's
+# entry point, one of an entry's extracted agents, or a person's saved agent; with none of these, the
+# step's own agent again. ``model`` "" lets Haskap pick one of another family when the step starts;
+# ``machine`` None is the step's own.
+class Race(_Strict):
+    entry: StrictStr = ""
+    entry_point: StrictStr = ""
+    agent: StrictStr = ""
+    saved_agent: SavedAgentRef | None = None
+    model: StrictStr = ""
+    machine: StrictStr | None = None
 
 
 # One route of a routes node, or one member of the team an agent leads: its id, its name as the person
@@ -225,6 +244,8 @@ class AgentNode(_Strict):
     # often as it needs (MAX_STARTS), and whose change it brings into its own copy. None (left out of
     # the file): it works alone.
     team: Annotated[list[Route], Field(min_length=1, max_length=MAX_ROUTES)] | None = None
+    # A second agent tries this step at the same time, as an entry node's.
+    race: Race | None = None
 
 
 # An agent extracted from a catalog entry (its Open Agent Spec, adapters/<entry>_adapter/
@@ -254,6 +275,8 @@ class ExtractedNode(_Strict):
     machine: StrictStr | None = None
     # A crew's step its owner's Haskap runs (CrewOwner); None: this Haskap runs it.
     crew: CrewOwner | None = None
+    # A second agent tries this step at the same time, as an entry node's.
+    race: Race | None = None
 
 
 # Several routes run at the same time (harness.host.routes), each on a working copy, checkpoint
@@ -562,6 +585,8 @@ def problems(wf: HostWorkflow) -> list[str]:
                 out.append(f"node {n.id}: a saved agent runs on this Haskap, not a teammate's")
             if n.type == "entry" and n.check is not None:
                 out.append(f"node {n.id}: a check runs on this Haskap, not a teammate's")
+        if getattr(n, "race", None) is not None:
+            out += [f"node {n.id}: {p}" for p in _race_problems(n, known)]
         if n.type == "check" and not n.of and n.custom_entry is None:
             out.append(f"node {n.id}: a check names the nodes whose outputs it checks")
         if n.type == "check":
@@ -585,6 +610,176 @@ def problems(wf: HostWorkflow) -> list[str]:
     if not out:
         out += route_problems(wf) or _loop_problems(wf) + _reach_problems(wf)
     return out
+
+
+# How the two attempts at step "x" that two agents try at the same time are named: x-try1, x-try2.
+TRIES = ("try1", "try2")
+
+
+# Returns: The id of attempt ``which`` (one of TRIES) at step ``nid``.
+def attempt_id(nid: str, which: str) -> str:
+    return f"{nid}-{which}"
+
+
+# Returns: {attempt id: (step id, "try1" or "try2")} of every step of workflow ``wf`` (as data) that two
+#   agents try at the same time, and of the members of the team such a step leads.
+# Used by: whatever shows an attempt as its step's (harness.ui.host_runs, harness.host.go_back).
+def attempts(wf: dict) -> dict[str, tuple[str, str]]:
+    nodes = [n for n in (wf or {}).get("nodes") or [] if isinstance(n, dict)]
+    edges = [e for e in (wf or {}).get("edges") or [] if isinstance(e, dict)]
+    out: dict[str, tuple[str, str]] = {}
+    for n in nodes:
+        if n.get("race") is None:
+            continue
+        mine, todo = [str(n.get("id"))], [r.get("start") for r in n.get("team") or ()]
+        while todo:
+            k = str(todo.pop())
+            node = next((x for x in nodes if x.get("id") == k), None)
+            if k in mine or node is None or node.get("type") == "end":
+                continue
+            mine.append(k)
+            todo += [r.get("start") for r in [*(node.get("team") or ()), *(node.get("routes") or ())]]
+            todo += [e.get("to") for e in edges if e.get("from") == k]
+        out.update({attempt_id(k, t): (k, t) for k in mine for t in TRIES})
+    return out
+
+
+# Returns: (workflow ``wf`` (as data) with each step two agents try as what it runs: a routes node of its
+#   name whose two routes are its attempts, each with the team it leads (race_workflow); {id: such a step
+#   as it was}). One that cannot be read stays as it is.
+# Used by: with_attempts, harness.ui.plan_graph (a workflow's graph).
+def opened(wf: dict) -> tuple[dict, dict[str, dict]]:
+    was: dict[str, dict] = {}
+    while any(isinstance(n, dict) and n.get("race") is not None for n in wf.get("nodes") or []):
+        try:
+            parsed = HostWorkflow.model_validate(wf)
+            node = next(n for n in parsed.nodes if getattr(n, "race", None) is not None)
+            inner = race_workflow(parsed, node)[0].dump()
+        except ValueError:
+            break
+        team = {k for r in parts_of(node) for k in route_nodes(parsed, r.start)}
+        was[node.id] = next(n for n in wf["nodes"] if n["id"] == node.id)
+        kept = [n for n in wf["nodes"] if n["id"] not in team and n["id"] != node.id]
+        have = {n["id"] for n in kept}
+        wf = {**wf, "nodes": [*kept, *(n for n in inner["nodes"] if n["id"] not in have)],
+              "edges": [*(e for e in wf["edges"] if e["from"] not in team),
+                        *(e for e in inner["edges"] if e["from"] != node.id)]}
+    return wf, was
+
+
+# Returns: Workflow ``wf`` (as data) with each attempt at a step two agents try, and the team it leads, as
+#   nodes of their own beside the step, for what reads a run's records by node.
+# Used by: harness.ui.host_runs, harness.haskap_agents.driving.
+def with_attempts(wf: dict) -> dict:
+    more, was = opened(wf)
+    have = {str(n.get("id")) for n in wf.get("nodes") or [] if isinstance(n, dict)}
+    return {**wf, "nodes": [*wf["nodes"], *(n for n in more["nodes"] if n["id"] not in have)]} if was else wf
+
+
+# Returns: The step that ``nid`` is an attempt at, by ``tries`` (attempts()); ``nid`` for any other.
+def step_of(tries: dict[str, tuple[str, str]], nid: str) -> str:
+    nid = str(nid or "")
+    while nid in tries:
+        nid = tries[nid][0]
+    return nid
+
+
+# Returns: What is wrong with the race of node ``n``, whose workflow has the nodes ``known``.
+def _race_problems(n, known: set[str]) -> list[str]:
+    r, out = n.race, []
+    if getattr(n, "check", None) is not None:
+        out.append("two agents cannot try a check: it finds, and makes nothing to choose between")
+    if r.saved_agent is not None and (r.entry or r.agent):
+        out.append("its race names a saved agent and another agent: give one of them")
+    if (r.agent or r.entry_point) and not r.entry:
+        out.append("its race names an agent or entry point and not the entry it is of")
+    if r.agent and r.entry_point:
+        out.append("its race names an extracted agent and an entry point: give one of them")
+    if r.model and "/" not in r.model:
+        out.append(f"its race's model must be route/model, not {r.model!r}")
+    taken = sorted(k for t in TRIES if (k := attempt_id(n.id, t)) in known)
+    if taken:
+        out.append(f"{taken} are the names of its two attempts; name those nodes otherwise")
+    return out
+
+
+# Returns: The two nodes that try step ``node`` at the same time: its own, then its race's.
+def attempt_nodes(node) -> list:
+    r = node.race
+    first = node.model_copy(update={"id": attempt_id(node.id, TRIES[0]), "race": None})
+    also = {"id": attempt_id(node.id, TRIES[1]), "race": None,
+            **({"model": r.model} if r.model else {}),
+            **({"machine": r.machine} if r.machine is not None else {})}
+    if r.saved_agent is None and not r.entry:
+        return [first, node.model_copy(update=also)]
+    # (Another agent is given the same task, inputs and working copy; what is the first agent's own,
+    # its team, skills and settings, is not carried over.)
+    same = {k: getattr(node, k) for k in ("label", "title", "minutes", "task", "inputs", "workspace",
+                                          "machine", "crew")}
+    if r.saved_agent is not None:
+        own = same["workspace"] if same["workspace"] != "auto" else "shared"
+        return [first, AgentNode(type="agent", agent=SAVED_AGENT_HOST, saved_agent=r.saved_agent,
+                                 notes=getattr(node, "notes", None), **{**same, "workspace": own, **also})]
+    if r.agent:
+        return [first, ExtractedNode(type="extracted", entry=r.entry, agent=r.agent, **{**same, **also})]
+    from harness.record import library_inputs
+
+    return [first, EntryNode(type="entry", entry=r.entry, entry_point=r.entry_point,
+                             notes=getattr(node, "notes", None), library=library_inputs.for_entry(
+                                 getattr(node, "library", None), r.entry, r.entry_point),
+                             **{**same, **also})]
+
+
+# Returns: Node ``n`` of a workflow (as data) as each agent that does it: itself, and for one two agents
+#   try the second as a node of the same id.
+# Used by: harness.host.estimate, harness.ui.plan_runs.
+def doers(n: dict) -> list[dict]:
+    r = n.get("race")
+    if r is None:
+        return [n]
+    kept = {k: v for k, v in n.items() if k != "race"}
+    more = {k: r[k] for k in ("model", "machine") if r.get(k)}
+    if r.get("saved_agent") or r.get("entry"):
+        kept = {k: kept[k] for k in ("id", "label", "title", "task", "workspace", "machine") if k in kept}
+        more |= {"type": "agent", "agent": SAVED_AGENT_HOST, "saved_agent": r["saved_agent"]} \
+            if r.get("saved_agent") else {"type": "extracted" if r.get("agent") else "entry",
+                                          **{k: r[k] for k in ("entry", "entry_point", "agent") if r.get(k)}}
+    return [{k: v for k, v in n.items() if k != "race"}, {**kept, **more}]
+
+
+# Returns: The workflow of the race of step ``node`` of ``wf`` alone (harness.host.race): a routes node
+#   of its name whose two routes are its attempts, each with what it leads (a team's steps, named for
+#   the attempt); and that routes node. ``second`` is the attempt node to use for the second.
+def race_workflow(wf: HostWorkflow, node, second=None) -> tuple[HostWorkflow, RoutesNode]:
+    pair = attempt_nodes(node)
+    if second is not None:
+        pair[1] = second
+    nodes, edges, ends = [], [], {}
+    for which, n in zip(TRIES, pair, strict=True):
+        under = [k for r in parts_of(n) for k in route_nodes(wf, r.start)]
+        named = {k: attempt_id(k, which) for k in under}
+
+        def of(k: str, named=named) -> str:
+            return named.get(k, k)
+
+        def renamed(x, named=named, of=of):
+            moved = {f: [r.model_copy(update={"start": of(r.start)}) for r in getattr(x, f)]
+                     for f in ("team", "routes") if getattr(x, f, None)}
+            took = {"inputs": [of(k) for k in x.inputs]} if getattr(x, "inputs", None) else {}
+            return x.model_copy(update={**moved, **took, **({"id": of(x.id)} if x.id in named else {})})
+
+        nodes += [renamed(n), *(renamed(wf.node(k)) for k in under)]
+        edges.append(Edge(**{"from": n.id, "to": JOIN}))
+        for e in wf.edges:
+            if e.from_ in named:
+                edges.append(e.model_copy(update={"from_": of(e.from_), "to": of(e.to)}))
+                if (end := wf.node(e.to)) is not None and end.type == "end":
+                    ends[end.id] = end
+    fork = RoutesNode(type="routes", id=node.id, label=node.label, title=node.title,
+                      routes=[Route(id=t, start=n.id) for t, n in zip(TRIES, pair, strict=True)])
+    edges.append(Edge(**{"from": node.id, "to": END}))
+    return HostWorkflow(name=wf.name, start=node.id, max_steps=wf.max_steps,
+                        nodes=[fork, *nodes, *ends.values()], edges=edges), fork
 
 
 # Returns: The separate parts of the flow node ``n`` holds: a routes node's routes, the members of the

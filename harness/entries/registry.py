@@ -180,15 +180,26 @@ def ran(entry_id: str) -> Entry | None:
 
 
 # Returns: ``steps`` (a plan's steps, or a workflow's nodes: dicts) with each that names an entry
-#   that was replaced naming its replacement, and the old id as its "was_entry" when ``note``
-#   (a plan's steps, whose card says so); the same list when none does.
+#   that was replaced (itself, or as the second agent that tries it: its "race") naming its
+#   replacement, and the old id as its "was_entry" when ``note`` (a plan's steps, whose card says so);
+#   the same list when none does.
 def renamed(steps, note: bool = False):
     old = _checkout_replaced()
-    if not isinstance(steps, list) or not any(
-            isinstance(s, dict) and s.get("entry") in old for s in steps):
+
+    def one(s):
+        if not isinstance(s, dict):
+            return s
+        r = s.get("race")
+        if isinstance(r, dict) and r.get("entry") in old:
+            s = {**s, "race": {**r, "entry": old[r["entry"]]}}
+        if s.get("entry") in old:
+            s = {**s, "entry": old[s["entry"]], **({"was_entry": s["entry"]} if note else {})}
+        return s
+
+    if not isinstance(steps, list):
         return steps
-    return [{**s, "entry": old[s["entry"]], **({"was_entry": s["entry"]} if note else {})}
-            if isinstance(s, dict) and s.get("entry") in old else s for s in steps]
+    out = [one(s) for s in steps]
+    return steps if all(a is b for a, b in zip(out, steps, strict=True)) else out
 
 
 # Returns: Workflow document ``doc`` (haskap-host/1) with ``renamed`` nodes; as it is otherwise.

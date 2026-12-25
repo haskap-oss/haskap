@@ -22,6 +22,9 @@
 #     crash, told where its team stands, on its copy as it was when that member started; the member goes
 #     on from the step, and the members started before it are kept. What was started after it is not.
 #   * a step that ran more than once: each time is a place of its own.
+#   * a step two agents tried at the same time (harness.host.race): both try it again. Or, with ``take``, the
+#     attempt whose work did not go on is taken instead: neither tries it again, both attempts and their
+#     records are kept, and the run goes on with that one's change.
 #
 # The plan is the run's own as it was when the step began, with what each kept route's part of it had
 # become: never the conversation's newest plan.
@@ -37,7 +40,7 @@ import shutil
 import time
 from pathlib import Path
 
-from harness.host import graph, lead, route_copies, routes, step_starts, subcycle
+from harness.host import graph, lead, race, route_copies, routes, step_starts, subcycle
 from harness.host import workflow as hw
 from harness.host.kept_copies import KeptError
 from harness.host.replan import WORK
@@ -77,12 +80,16 @@ def _owner(row: dict) -> str:
 #   changes nothing.
 class Back:
 
+    # ``take``: the attempt at the step to take instead of the one whose work went on ("" for neither).
     # Errors: GoBackError when that place cannot be gone back to.
-    def __init__(self, run_dir: Path, node: str, visit: int = 0) -> None:
+    def __init__(self, run_dir: Path, node: str, visit: int = 0, take: str = "") -> None:
         from harness.host import runs
 
-        self.dir, self.node = Path(run_dir), node
+        self.dir, self.take, self.taken = Path(run_dir), take, ("", "")
         self.host = self.dir / graph.HOST_DIR
+        # (An attempt at a step is no place of its own: its step is.)
+        self.tries = hw.attempts(graph.read_json(self.host / graph.WORKFLOW) or {})
+        self.node = node = hw.step_of(self.tries, node)
         self.settings = graph.read_json(self.host / RUN_FILE)
         if not isinstance(self.settings, dict):
             raise GoBackError("This run’s own records cannot be read, so it cannot go back to a step.")
@@ -103,7 +110,53 @@ class Back:
         # The routes and teams it is in, outermost first, each with its own start.
         self.levels = [(w, self._start(w["node"], int(w["visit"]))) for w in self.at["within"]]
         self.plan = self._plan()
+        self.tries = {**self.tries, **hw.attempts(self.plan.dump())}
         self._limits()
+        if take:
+            self._taking()
+
+    # Has the attempts at the step kept, whole, for the one the person takes instead.
+    # Errors: GoBackError when it cannot be taken.
+    def _taking(self) -> None:
+        held = graph.read_json(self.host / race.FOLDER / f"{self.node}-{self.visit}" / routes.STATE)
+        rows = held.get("attempts") if isinstance(held, dict) else None
+        row = rows.get(self.take) if isinstance(rows, dict) and len(rows) == len(hw.TRIES) else None
+        if row is None:
+            raise GoBackError("Haskap did not keep both attempts at that step, so the other one cannot be taken.",
+                              kind="not_kept")
+        if row.get("status") != "completed":
+            raise GoBackError("{name} did not finish that step, so its work cannot be taken.", kind="not_kept",
+                              name=str(row.get("name") or self.take))
+        if (held.get("decided") or {}).get("winner") == self.take:
+            raise GoBackError("{name}'s work is the one that went on.", kind="not_kept",
+                              name=str(row.get("name") or self.take))
+        # (Whose work goes on, and whose not.)
+        self.taken = (str(row.get("name") or self.take), next(
+            (str(r.get("name") or k) for k, r in rows.items() if k != self.take), ""))
+        # (Their records are kept up to where the step ended: a later time of it is not.)
+        end = next(at for at, r in _rows(self.dir / AUDIT) if r.get("event") == "host_step"
+                   and r.get("node") == self.node and int(r.get("visit") or 0) == self.visit)
+        later = [r for r in self._starts() if r["logs"].get(AUDIT, 0) > end]
+        upto = min(later, key=lambda r: r["logs"][AUDIT])["logs"] if later else dict.fromkeys(
+            self._records(), _LAST)
+        under = {k for k in self.tries if self._raced(k) == self.node}
+        for o in [*under, *(f"route:{self.node}:{t}" for t in hw.TRIES)]:
+            self.upto[o] = upto
+
+    # Returns: The step of the plan whose attempt ``nid`` is, or is a member of the team of ("" for none).
+    def _raced(self, nid: str) -> str:
+        if nid not in self.tries:
+            return ""
+        own, _t = self.tries[nid]
+        return next((n.id for n in self.plan.nodes if getattr(n, "race", None) is not None and (
+            n.id == own or own in [k for r in hw.parts_of(n) for k in hw.route_nodes(self.plan, r.start)])), "")
+
+    # Returns: The steps that start with node ``start`` of a route (harness.host.workflow.route_nodes), with the
+    #   attempts at them and what their records are of.
+    def _steps_from(self, start: str) -> list[str]:
+        ids = hw.route_nodes(self.plan, start)
+        return [*ids, *(k for k, (own, _t) in self.tries.items() if own in ids),
+                *(f"route:{n}:{t}" for n in ids for t in hw.TRIES)]
 
     # Returns: The start of step ``node``'s ``visit``. Errors: GoBackError when it was not kept.
     def _start(self, node: str, visit: int) -> dict:
@@ -148,7 +201,7 @@ class Back:
             how = {"level": k, "id": r.id, "route": r, "folder": folder / r.id}
             stand = _stand(folder / r.id, f"{w['node']}-{w['visit']}-{r.id}")
             end = step_starts.read_end(self.dir, w["node"], w["visit"], r.id)
-            owners = [*hw.route_nodes(self.plan, r.start), f"route:{w['node']}:{r.id}"]
+            owners = [*self._steps_from(r.start), f"route:{w['node']}:{r.id}"]
             if stand is None:
                 how.update(how="fresh", files=start["files"])
                 upto = start["logs"]
@@ -210,7 +263,7 @@ class Back:
 
     def _owners(self, node, w: dict, member: str) -> list[str]:
         m = next((m for m in node.team if m.id == member), None)
-        return [*(hw.route_nodes(self.plan, m.start) if m else ()), f"route:{w['node']}:{member}"]
+        return [*(self._steps_from(m.start) if m else ()), f"route:{w['node']}:{member}"]
 
     def _gone(self, r) -> GoBackError:
         return GoBackError("“{name}” ran beside that step, and what it made is not kept, so the two could "
@@ -264,14 +317,16 @@ class Back:
         return rec["logs"].get(AUDIT, 0) < self._limit(rec["node"], AUDIT)
 
     # Returns: ([(step, visit)] that are kept, [step] that are done again: the step itself first), each in
-    #   the order they ended.
+    #   the order they ended. With an attempt taken instead the step is not done again: what follows is.
     def steps(self) -> tuple[list[tuple[str, int]], list[str]]:
-        kept, again = [], [self.node]
+        kept, again = [], [] if self.take else [self.node]
         for at, r in _rows(self.dir / AUDIT):
             if r.get("event") != "host_step" or r.get("node_type") == "end":
                 continue
             nid, visit = str(r.get("node")), int(r.get("visit") or 0)
-            if at < self._limit(nid, AUDIT):
+            if nid in self.tries:       # (An attempt: its step is what is counted.)
+                continue
+            if at < self._limit(nid, AUDIT) or self.take and (nid, visit) == (self.node, self.visit):
                 kept.append((nid, visit))
             elif nid not in again:
                 again.append(nid)
@@ -280,12 +335,12 @@ class Back:
     # Returns: What had been spent when the step began, with what the routes and members beside it spent
     #   after it, as a ledger's summary (harness.record.budget).
     def spent(self) -> dict:
-        if not self.levels:
+        if not self.levels and not self.take:
             return dict(self.at.get("ledger") or {})
         from harness.host import estimate
 
         # (Before the routes nothing was under way: from there on, each request is counted by itself.)
-        first = self.levels[0][1]
+        first = self.levels[0][1] if self.levels else self.at
         out, base = dict(first.get("ledger") or {}), self._offsets(first)
         rows = [r for r in self.lines(PROXY) if r.get("_at", 0) >= base]
         more = estimate._usd([r for r in rows if estimate._sent(r.get("status"))]) or 0.0
@@ -321,6 +376,8 @@ class Back:
 
     # Returns: Whether the step takes a note, and whether it takes another model.
     def takes(self) -> tuple[bool, bool]:
+        if self.take:
+            return False, False
         n = self.plan.node(self.node)
         return n is not None and (n.type in WORK or n.type == "routes"), n is not None and n.type in WORK
 
@@ -357,7 +414,7 @@ class Back:
     # Returns: The copies of the project the run still has, where a file only listed may be read.
     def _sources(self) -> list[Path]:
         out = [self.host / "workspace"]
-        for d in (routes.FOLDER, lead.FOLDER):
+        for d in (routes.FOLDER, lead.FOLDER, race.FOLDER):
             out += [p for p in (self.host / d).glob("*/**/workspace") if p.is_dir()]
         return [p for p in out if p.is_dir()]
 
@@ -458,13 +515,13 @@ def _graft(plan: dict, now: dict, nid: str, rid: str) -> None:
 # ------------------------------------------------------------------ the new run
 
 # Makes run ``new`` of run folder ``run_dir``, standing where step ``node`` of it began (its ``visit``; 0: the
-#   last time), told ``note`` and on ``model`` when given. Nothing of the old run is changed.
+#   last time), told ``note`` and on ``model`` when given, or with attempt ``take`` of it taken. Nothing of the old run is changed.
 # Returns: (its folder, its settings, the folders left out of its working copy). It is paused before
 #   that step: `harness host resume` goes on with it.
 # Errors: GoBackError; the new folder is removed.
-def prepare(run_dir: Path, new: str, node: str, visit: int = 0, *, note: str = "", model: str = ""
-            ) -> tuple[Path, dict, list[str]]:
-    back = Back(run_dir, node, visit)
+def prepare(run_dir: Path, new: str, node: str, visit: int = 0, *, note: str = "", model: str = "",
+            take: str = "") -> tuple[Path, dict, list[str]]:
+    back = Back(run_dir, node, visit, take)
     back.check(note, model)
     dest = back.dir.parent / new
     if dest.exists():
@@ -520,7 +577,7 @@ class _Copy:
                     "workspace": str(ws) if ws else "", "modifiers": self._modifiers(old),
                     "allowance": [{"usd": old.get("max_usd"), "at": graph._now()}],
                     "went_back": {"run_id": back.dir.name, "step": back.node, "visit": back.visit,
-                                  "note": self.note, "model": self.model, "left_out": left,
+                                  "note": self.note, "model": self.model, "take": back.taken[0], "left_out": left,
                                   "spent_usd": back.spent().get("usd"), "at": time.time(),
                                   "records": {n: now[-1] for n, (_was, now) in self.offsets.items()}}}
         if follow := self._follow_up(old):
@@ -539,7 +596,7 @@ class _Copy:
         with open(self.dest / AUDIT, "a", encoding="utf-8") as f:
             f.write(json.dumps(events.HostWentBack(
                 from_run=back.dir.name, node=back.node, visit=back.visit, note=self.note, model=self.model,
-                kept=[f"{n}-{v}" for n, v in kept], again=again, left_out=left,
+                take=back.take, kept=[f"{n}-{v}" for n, v in kept], again=again, left_out=left,
                 spent_usd=float(back.spent().get("usd") or 0)).to_record(self.dest.name),
                 ensure_ascii=False) + "\n")
         graph.write_json(self.host / graph.WORKFLOW, plan.dump())
@@ -635,7 +692,8 @@ class _Copy:
 
     # Copies the checkpoint of a route as it is, its paths the new run's.
     def _checkpoint_file(self, src: Path, dest: Path) -> None:
-        shutil.copyfile(src, dest)
+        if src != dest:
+            shutil.copyfile(src, dest)
         saver = graph.FileSaver(dest)
         saver.blobs = {k: self._blob(saver, v) for k, v in saver.blobs.items()}
         saver.writes = type(saver.writes)(dict, {o: {i: (w[0], w[1], self._blob(saver, w[2]), w[3])
@@ -659,6 +717,7 @@ class _Copy:
         mine = {f"{r['node']}-{r['visit']}" for r in self.starts}
         gone = {f"{n}-{v}" for n, vs in step_starts.kept(back.dir).items() for v in vs} - mine
         under = {f"{w['node']}-{w['visit']}" for w, _s in back.levels}
+        both = f"{back.node}-{back.visit}" if back.take else ""
         for d in step_starts.HELD:
             src = back.host / d
             for p in sorted(src.iterdir()) if src.is_dir() else ():
@@ -668,9 +727,13 @@ class _Copy:
                 if d in ("routes", "teams") and p.name in under or step in gone or not (
                         step in mine or p.name in held.get(d, ()) or owner and back.upto[owner]):
                     continue
+                if d == race.FOLDER and p.name == both:
+                    continue
                 if d == "sites" and p.stat().st_mtime > back.at["at"] and not owner:
                     continue            # (Built again by a later time of the same step.)
                 self._bring(p, self.host / d / p.name)
+        if both:
+            self._attempts(both)
         for rel in back.at["loose"]:
             src = back.dir / rel
             parts = Path(rel).parts
@@ -690,6 +753,16 @@ class _Copy:
             if given.is_dir() and not there.exists():
                 route_copies.copy_tree(given, there)
 
+    # Copies both attempts at the step, kept as ``name``, with the one to take instead: harness.host.race goes
+    #   on from there without either trying it again.
+    def _attempts(self, name: str) -> None:
+        there = self.host / race.FOLDER / name
+        self._bring(self.back.host / race.FOLDER / name, there)
+        held = self.moved(graph.read_json(there / routes.STATE) or {})
+        for k in ("decided", "merged", "pending", "told", "asks"):
+            held.pop(k, None)
+        graph.write_json(there / routes.STATE, {**held, "take": self.back.take})
+
     # Copies ``src`` (a folder, or a file) to ``dest``, links as links; a repository of Haskap's own that reads
     #   another's objects reads the new run's.
     def _bring(self, src: Path, dest: Path) -> None:
@@ -703,7 +776,7 @@ class _Copy:
                 p.write_text(re.sub(self._from.pattern.replace(r"(?=[/\\\"])", r"(?=/)"),
                                     lambda _m: str(self.dest), p.read_text(encoding="utf-8")), encoding="utf-8")
         for p in dest.rglob(graph.CHECKPOINT):
-            if not p.is_symlink() and dest.parent.name in ("routes", "teams"):
+            if not p.is_symlink() and dest.parent.name in ("routes", "teams", "races"):
                 self._checkpoint_file(p, p)
 
     # The team as it stood: Haskap's snapshots of it, the checkpoints and copies of members still at work, and
@@ -820,18 +893,19 @@ class _Silent:
         return
 
 
-# Returns: What going back to step ``node`` of run ``run_dir`` (its ``visit``; 0: the last time) would do: {"node",
+# Returns: What going back to step ``node`` of run ``run_dir`` (its ``visit``; 0: the last time; ``take``: with that
+#   attempt at it taken instead) would do: {"node",
 #   "visit", "visits" (each time it ran), "kept" ([[step, visit]]), "again" ([step], it first), "left_out" (folders
 #   that start empty), "spent_usd", "max_usd", "note" and "model" (whether it takes them), "beside" ({"redo",
 #   "live": [route name]}), "lead" (the step whose agent starts its turn again, "" for none), "changed_plan"
 #   (the plan changed after it)}.
 # Errors: GoBackError.
-def look(run_dir: Path, node: str, visit: int = 0) -> dict:
-    back = Back(run_dir, node, visit)
+def look(run_dir: Path, node: str, visit: int = 0, take: str = "") -> dict:
+    back = Back(run_dir, node, visit, take)
     kept, again = back.steps()
     takes_note, takes_model = back.takes()
     now = graph.read_json(back.host / graph.WORKFLOW)
-    return {"node": node, "visit": back.visit, "visits": back.visits, "kept": [list(x) for x in kept],
+    return {"node": back.node, "visit": back.visit, "visits": back.visits, "kept": [list(x) for x in kept],
             "again": again, "left_out": back.left_out(), "spent_usd": back.spent().get("usd"),
             "max_usd": back.settings.get("max_usd"), "note": takes_note, "model": takes_model,
             "beside": {how: [b["route"].title or b["id"] for b in back.beside if b["how"] == how]

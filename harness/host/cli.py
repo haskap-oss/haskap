@@ -11,6 +11,7 @@
 #   harness host resume <run id> [--decision approve|revise|reject --note TEXT] [--max-usd N]
 #       [--machine NAME|local]
 #   harness host back <run id> --step ID [--visit N] [--note TEXT] [--model ROUTE/MODEL]
+#                     [--take try1|try2]
 #       [--run-id ID]
 #   harness host estimate <workflow> --model ROUTE/MODEL [--basis runs|tests]
 #   harness host explain <run id> [--level short|detailed|beginner]
@@ -164,6 +165,8 @@ def add_parser(sub) -> None:
     bk.add_argument("--note", default="", help="what it is to do another way")
     bk.add_argument("--model", default="", metavar="ROUTE/MODEL",
                     help="another model for that step")
+    bk.add_argument("--take", default="", choices=("", "try1", "try2"),
+                    help="for a step two agents tried: go on with this attempt's work instead")
     bk.add_argument("--run-id", dest="new_id", default="", help="the new run's id")
     bk.add_argument("--runs-root", default="")
     li = a.add_parser("list", help="list the host runs and their states")
@@ -947,7 +950,8 @@ def _back(args) -> int:
     new = args.new_id or time.strftime("host-%Y%m%d-%H%M%S-") + secrets.token_hex(3)
     try:
         _dir, _settings, left = go_back.prepare(root / args.run_id, new, args.step, args.visit,
-                                                note=args.note.strip(), model=args.model)
+                                                note=args.note.strip(), model=args.model,
+                                                take=args.take)
     except go_back.GoBackError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2

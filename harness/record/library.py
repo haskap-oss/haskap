@@ -92,7 +92,7 @@ def run_outputs(run_dir: Path) -> list[dict]:
     try:
         with (run_dir / "audit.jsonl").open("rb") as fh:
             for raw in fh:
-                if b'"adapter_finished"' not in raw and b'"host_ended"' not in raw:
+                if not any(k in raw for k in (b'"adapter_finished"', b'"host_ended"', b'"host_race"')):
                     continue
                 try:
                     e = json.loads(raw)
@@ -100,6 +100,12 @@ def run_outputs(run_dir: Path) -> list[dict]:
                     continue
                 if isinstance(e, dict) and e.get("event") == "host_ended":
                     ended = str(e.get("kind") or "ended")
+                    continue
+                if isinstance(e, dict) and e.get("event") == "host_race":
+                    # (Two agents tried this step: what the one whose work did not go on made is the run's.)
+                    lost = {str(a.get("node")) for a in e.get("attempts") or () if isinstance(a, dict)
+                            and a.get("id") != e.get("winner")}
+                    latest = {k: v for k, v in latest.items() if k[0] not in lost}
                     continue
                 if not isinstance(e, dict) or e.get("event") != "adapter_finished":
                     continue
