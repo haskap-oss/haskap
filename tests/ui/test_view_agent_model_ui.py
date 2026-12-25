@@ -49,6 +49,8 @@ return {model: !!m.querySelector('[data-part=agent-model], [data-part=agent-mode
 MENU = """
 const menu = await until(() => { const x = document.querySelector('.modal.aw-doc [data-part=agent-roster-menu]');
   return x && x.dataset.ready === 'true' && x.querySelector('[data-part=composer-model-row]') && x; }, 20000);
+// (Haskap's saved list shows first; the client's own, whose ids these are, a moment later.)
+await until(() => menu.querySelector('[data-part=composer-model-row][data-id=haiku]'), 20000);
 await new Promise(r => setTimeout(r, 250));
 const r = menu.getBoundingClientRect(), b = document.querySelector('.modal.aw-doc [data-part=agent-roster-add]').getBoundingClientRect();
 return {cls: menu.className, inSheet: !!menu.closest('.modal.aw-doc .sheet'),

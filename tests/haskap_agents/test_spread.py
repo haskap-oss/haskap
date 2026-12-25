@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import pytest
 
+from harness.entries import install
 from harness.haskap_agents import conversation, groupchat, hosting, planner, spread
 from harness.runtime import agent_profiles as ap
 from tests.haskap_agents.test_haskap_agents import CHATGPT, CLAUDE, TASK, opener
@@ -340,7 +341,8 @@ def test_the_model_picked_runs_every_step_until_spread_is_turned_on_for_the_plan
                         lambda prefer="", paid=False: [CLAUDE, local])
     monkeypatch.setattr(spread.assign_steps, "__kwdefaults__",
                         {"works": lambda s, r: True, "calls": lambda s: True})
-    # (One step, whose entry needs no install.)
+    # (One step, whose entry counts as installed whatever this computer has.)
+    monkeypatch.setattr(install, "installed", lambda e: tmp_path)
     task = {**TASK, "plan": TASK["plan"][:1], "alternatives": []}
     op, _made = opener([[("call", "propose_task", task), ("text", "Proposed.")]])
     cid = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)["id"]

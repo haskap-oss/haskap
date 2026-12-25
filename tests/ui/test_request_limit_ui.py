@@ -141,7 +141,9 @@ def test_every_entrys_limit_in_settings(journey, tmp_path):
         _open_settings(page)
         got = _shows(page, f)
         assert got["value"] == "none" and got["hidden"], got
+        page.js(f"{FRESH} return 1")
         _choose(page, f, "recommended")
+        page.js(f"await until(() => /Saved/.test({SAVED}), 8000); return 1")
         assert request_limit.current().all == "recommended"
         assert not page.errors, page.errors
     finally:
