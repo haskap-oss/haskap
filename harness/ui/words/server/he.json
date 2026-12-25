@@ -3035,5 +3035,10 @@
  "“{name}” could not run at its time": "לא ניתן היה להריץ את “{name}” בזמן שלו",
  "“{name}” did not finish": "“{name}” לא הסתיים",
  "“{name}” needs your confirmation before it runs": "“{name}” זקוק לאישור שלך לפני שירוץ",
- "“{name}” was skipped this time": "“{name}” דולג הפעם"
+ "“{name}” was skipped this time": "“{name}” דולג הפעם",
+ "Choose what to save it as.": "צריך לבחור בתור מה לשמור.",
+ "It cannot be a custom entry: nothing here runs without a model.": "זו לא יכולה להיות רשומה מותאמת אישית: שום דבר כאן לא רץ בלי מודל.",
+ "It cannot be a workflow: there are no steps here to repeat.": "זה לא יכול להיות תהליך עבודה: אין כאן שלבים לחזור עליהם.",
+ "It cannot be an agent: there are no instructions here for one to follow.": "זה לא יכול להיות סוכן: אין כאן הוראות לפעול לפיהן.",
+ "There is nothing to save here any more.": "אין כאן יותר מה לשמור."
 }

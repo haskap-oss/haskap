@@ -3414,5 +3414,10 @@
  "“{name}” could not run at its time": "„{name}” nie mógł zadziałać o swojej porze",
  "“{name}” did not finish": "„{name}” nie został ukończony",
  "“{name}” needs your confirmation before it runs": "„{name}” wymaga twojego potwierdzenia, zanim zadziała",
- "“{name}” was skipped this time": "„{name}” tym razem pominięto"
+ "“{name}” was skipped this time": "„{name}” tym razem pominięto",
+ "Choose what to save it as.": "Wybierz, jako co to zapisać.",
+ "It cannot be a custom entry: nothing here runs without a model.": "To nie może być własny wpis: nic tu nie działa bez modelu.",
+ "It cannot be a workflow: there are no steps here to repeat.": "To nie może być workflow: nie ma tu kroków do powtórzenia.",
+ "It cannot be an agent: there are no instructions here for one to follow.": "To nie może być agent: nie ma tu instrukcji do wykonania.",
+ "There is nothing to save here any more.": "Nie ma tu już nic do zapisania."
 }

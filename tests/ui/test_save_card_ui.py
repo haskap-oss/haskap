@@ -16,7 +16,17 @@ import pytest
 from tests.support.browser import Page
 from tests.support.shots import shots_folder
 from tests.ui.test_custom_entries_ui import (  # noqa: F401 - the fixtures
-    CHROME, SIDE, _media, card, chat, cw, press, pw, said, world)
+    CHROME,
+    SIDE,
+    _media,
+    card,
+    chat,
+    cw,
+    press,
+    pw,
+    said,
+    world,
+)
 
 pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
@@ -110,7 +120,7 @@ def test_what_it_is_can_be_changed(cw, tmp_path):  # noqa: F811
         rename(page, "Release notes")
         choose(page, "entry")
         got = said(page, CARD)
-        assert "as a custom entry?" in got["text"] and "a program that runs without a model" in got["text"], got
+        assert got["text"].startswith("Save “Release notes” as a custom entry?") and "a program that runs without a model" in got["text"], got
         assert page.js("return document.querySelector('[data-part=ce-name]').value") == "Release notes"
         shot(page, "changed-to-entry")
         choose(page, "workflow")

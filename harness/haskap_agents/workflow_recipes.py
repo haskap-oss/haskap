@@ -70,8 +70,8 @@ RECIPE_SCHEMA = tools._obj({
     ["name", "description", "steps"])
 
 SAVE_SCHEMA = tools._obj({"version": {"type": "integer", "description": (
-    "Which version (default: the latest)")}})
-READ_SCHEMA = tools._obj({"id": {**_STR, "description": "The saved workflow's id, or its name"}},
+    "Default: the latest")}})
+READ_SCHEMA = tools._obj({"id": {**_STR, "description": "Its id or name"}},
                          ["id"])
 # A person's words that ask to save something.
 _SAVE_WORDS = re.compile(r"\b(save|keep|store)\b", re.IGNORECASE)
@@ -576,7 +576,8 @@ def inputs_of_plan(v: dict, works_on_project: bool = False) -> list[dict]:
 #   person's: its steps in order (``which`` "plan": the workflow every plan gets, shape "steps")
 #   or Haskap's own workflow for it (``which`` "haskap", shape "own"), named by the plan's
 #   title, described by its goal, asking each time for ``inputs`` (inputs_of_plan); ``doc`` the
-#   workflow as the plan's card shows it; ``called``: another name the person gave it. The chat says nothing of it: the card shows Saved.
+#   workflow as the plan's card shows it; ``called``: another name the person gave
+#   it. The chat says nothing of it: the card shows Saved.
 # Returns: The saved record.  Errors: AgentError (the plan changed, or the store refuses it).
 def save_plan(cid: str, version: int, which: str, doc: dict, inputs: list[dict], *,
               root=None, called: str = "") -> dict:

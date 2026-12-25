@@ -3035,5 +3035,10 @@
  "“{name}” could not run at its time": "« {name} » n’a pas pu s’exécuter à son heure",
  "“{name}” did not finish": "« {name} » ne s’est pas terminé",
  "“{name}” needs your confirmation before it runs": "« {name} » a besoin de votre confirmation avant de s’exécuter",
- "“{name}” was skipped this time": "« {name} » a été ignoré cette fois"
+ "“{name}” was skipped this time": "« {name} » a été ignoré cette fois",
+ "Choose what to save it as.": "Choisissez sous quelle forme l’enregistrer.",
+ "It cannot be a custom entry: nothing here runs without a model.": "Ce ne peut pas être une entrée personnalisée : rien ici ne s’exécute sans modèle.",
+ "It cannot be a workflow: there are no steps here to repeat.": "Ce ne peut pas être un workflow : il n’y a pas d’étapes à répéter ici.",
+ "It cannot be an agent: there are no instructions here for one to follow.": "Ce ne peut pas être un agent : il n’y a pas d’instructions à suivre ici.",
+ "There is nothing to save here any more.": "Il n’y a plus rien à enregistrer ici."
 }

@@ -3029,5 +3029,10 @@
  "“{name}” could not run at its time": "“{name}” zamanında çalışamadı",
  "“{name}” did not finish": "“{name}” bitmedi",
  "“{name}” needs your confirmation before it runs": "“{name}” çalışmadan önce onayınızı istiyor",
- "“{name}” was skipped this time": "“{name}” bu sefer atlandı"
+ "“{name}” was skipped this time": "“{name}” bu sefer atlandı",
+ "Choose what to save it as.": "Ne olarak kaydedileceğini seçin.",
+ "It cannot be a custom entry: nothing here runs without a model.": "Özel öğe olamaz: burada model olmadan çalışan bir şey yok.",
+ "It cannot be a workflow: there are no steps here to repeat.": "İş akışı olamaz: burada tekrarlanacak adım yok.",
+ "It cannot be an agent: there are no instructions here for one to follow.": "Ajan olamaz: burada izleyeceği talimat yok.",
+ "There is nothing to save here any more.": "Burada artık kaydedilecek bir şey yok."
 }

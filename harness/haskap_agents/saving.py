@@ -42,18 +42,17 @@ SAID_S = 3600
 _STR = {"type": "string"}
 SCHEMA = tools._obj({
     "as": {"type": "string", "enum": list(KINDS)},
-    "asked": {**_STR, "description": "Their exact words asking for it"},
+    "asked": {**_STR, "description": "Their exact words"},
     "name": _STR,
     "about": {**_STR, "description": "What it does, or what to change"},
     "agent": {"type": "object", "description": "propose_agent's fields"},
     "workflow": {"type": "object", "description": "propose_reusable_workflow's "
-                                                  "(default: the plan)"},
+                                                  "(else the plan)"},
     "from": {"type": "string", "enum": ["run", "folder", "repo", "entry"]},
-    "at": {**_STR, "description": "The program's run id (default: the last), full path, GitHub "
-                                  "address or custom entry id"}},
+    "at": {**_STR, "description": "Its run id (default: the last), full path, GitHub "
+                                  "address or entry id"}},
     ["as", "asked", "name"])
-SAID = ("Offer to save something when the person asks to, or to change a custom entry (guide "
-        "saving). Only they save it.")
+SAID = "Offer to save something, or to change a custom entry, when they ask (guide saving)."
 
 
 # ------------------------------------------------------------------ the planner's tool

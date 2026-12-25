@@ -3047,5 +3047,10 @@
  "“{name}” could not run at its time": "تعذّر تشغيل “{name}” في وقته",
  "“{name}” did not finish": "لم ينتهِ “{name}”",
  "“{name}” needs your confirmation before it runs": "يحتاج “{name}” إلى تأكيدك قبل أن يعمل",
- "“{name}” was skipped this time": "تم تخطي “{name}” هذه المرة"
+ "“{name}” was skipped this time": "تم تخطي “{name}” هذه المرة",
+ "Choose what to save it as.": "اختر على أي هيئة يُحفظ.",
+ "It cannot be a custom entry: nothing here runs without a model.": "لا يمكن أن يكون عنصرًا مخصصًا: لا شيء هنا يعمل دون نموذج.",
+ "It cannot be a workflow: there are no steps here to repeat.": "لا يمكن أن يكون سير عمل: لا توجد هنا خطوات لتكرارها.",
+ "It cannot be an agent: there are no instructions here for one to follow.": "لا يمكن أن يكون وكيلًا: لا توجد هنا تعليمات ليتبعها.",
+ "There is nothing to save here any more.": "لم يعد هنا ما يُحفظ."
 }

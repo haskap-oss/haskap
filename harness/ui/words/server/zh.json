@@ -3029,5 +3029,10 @@
  "“{name}” could not run at its time": "“{name}”未能按时运行",
  "“{name}” did not finish": "“{name}”未完成",
  "“{name}” needs your confirmation before it runs": "“{name}”运行前需要你确认",
- "“{name}” was skipped this time": "“{name}”这次被跳过"
+ "“{name}” was skipped this time": "“{name}”这次被跳过",
+ "Choose what to save it as.": "请选择保存为什么。",
+ "It cannot be a custom entry: nothing here runs without a model.": "它不能是自定义条目：这里没有不需要模型就能运行的东西。",
+ "It cannot be a workflow: there are no steps here to repeat.": "它不能是工作流：这里没有可以重复的步骤。",
+ "It cannot be an agent: there are no instructions here for one to follow.": "它不能是智能体：这里没有可供遵循的指示。",
+ "There is nothing to save here any more.": "这里已经没有可保存的内容了。"
 }

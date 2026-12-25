@@ -3029,5 +3029,10 @@
  "“{name}” could not run at its time": "“{name}” không chạy được đúng giờ",
  "“{name}” did not finish": "“{name}” chưa hoàn tất",
  "“{name}” needs your confirmation before it runs": "“{name}” cần bạn xác nhận trước khi chạy",
- "“{name}” was skipped this time": "“{name}” bị bỏ qua lần này"
+ "“{name}” was skipped this time": "“{name}” bị bỏ qua lần này",
+ "Choose what to save it as.": "Hãy chọn lưu thành gì.",
+ "It cannot be a custom entry: nothing here runs without a model.": "Đây không thể là mục tùy chỉnh: ở đây không có gì chạy được mà không cần mô hình.",
+ "It cannot be a workflow: there are no steps here to repeat.": "Đây không thể là workflow: ở đây không có bước nào để lặp lại.",
+ "It cannot be an agent: there are no instructions here for one to follow.": "Đây không thể là agent: ở đây không có chỉ dẫn nào để làm theo.",
+ "There is nothing to save here any more.": "Ở đây không còn gì để lưu."
 }

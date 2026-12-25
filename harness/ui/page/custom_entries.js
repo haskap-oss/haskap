@@ -441,9 +441,11 @@ function ceSaveCard(cid, k, d, h, acts, out, no, again){
     again(); if (typeof npRefresh === 'function' && npRefresh) npRefresh(); }, 'small primary');
   const other = ceButton(T('Other agent or model'), 'ce-make', () => ceMake({from: src, name: name.value.trim() || k.name, about: k.about, model: k.model, offer: k.offer, conversation: cid}, again), 'small ghost');
   const open = (words, node) => { const x = el('details', 'ce-more'); x.append(el('summary', null, words), node); more.append(x); };
+  const title = () => { const n = {name: name.value.trim() || k.name};
+    h.textContent = {agent: T('Save “{name}” as an agent?', n), workflow: T('Save “{name}” as a workflow?', n), entry: T('Save “{name}” as a custom entry?', n)}[as.value]; };
   const draw = () => {
+    title();
     const kind = as.value, not = k.kinds[kind], tool = kind === 'agent' && k.from, runs = kind === 'entry' || tool;
-    h.textContent = {agent: T('Save “{name}” as an agent?', {name: k.name}), workflow: T('Save “{name}” as a workflow?', {name: k.name}), entry: T('Save “{name}” as a custom entry?', {name: k.name})}[kind];
     why.textContent = not || (tool ? T('It has instructions and a program: an agent follows the instructions and has the program as its tool.')
       : kind === 'agent' ? T('It is instructions: nothing in it runs without a model.')
       : kind === 'workflow' ? T('It is steps in a fixed order that you can run again on other work.')
@@ -456,14 +458,14 @@ function ceSaveCard(cid, k, d, h, acts, out, no, again){
     }
     if (kind === 'workflow' && k.steps.length) { const ol = el('ol', 'ce-list'); for (const x of k.steps) ol.append(ceTold('li', x)); open(T('Its steps'), ol); }
     if (runs) {
-      if (src.path || src.url) more.append(el('p', 'dim', T('Its program: {place}', {place: src.path || src.url})));
+      if (src.path || src.url) more.append(el('p', 'dim', T('Its program: {place}', {place: '\u2066' + (src.path || src.url) + '\u2069'})));
       const m = k.maker; more.append(el('p', 'dim', !m ? T('No agent here can make it: install Claude Code or Codex and connect a model first.')
         : m.usd ? T('{agent} ({model}) connects the program in a run you can stop, for at most {usd}. You see what it can access before you add it.', {agent: m.agent, model: m.model, usd: money(m.usd)})
         : T('{agent} ({model}) connects the program in a run you can stop. You see what it can access before you add it.', {agent: m.agent, model: m.model})));
       if (tool) { const l = el('label', 'ce-check'); l.style.display = 'flex'; all.style.width = 'auto'; l.append(all, el('span', null, T('Plans and other agents can use the program too'))); more.append(l); }
     }
   };
-  as.onchange = draw; draw();
+  as.onchange = draw; name.oninput = title; draw();
   d.append(why, row, more); acts.append(save, other, no(['/not-now', {offer: k.offer}]));
 }
 
