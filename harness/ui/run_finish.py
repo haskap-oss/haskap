@@ -30,7 +30,8 @@
 #   "url"}], "comments" (open review comments, read while it is ready, waits for a review or is
 #   asked for changes: [{"who", "path", "line", "body", "url"}]), "methods" and "message" (the
 #   Ready card's merge), "unknowns", "all_ok", "read_at", "next_at", "interval", "error",
-#   "errors", "merged_by" (you | standing), "standing" (the request's words), "fix_run",
+#   "errors", "merged_by" (you | standing), "standing" (the request's words), "fix_run", "went_on"
+#   (that round is another attempt at this one, gone back in: harness.ui.go_back),
 #   "follow_up", "before" (the workflow before its merge: harness.ui.before_merge)}.
 # Settings: <config dir>/finish.json {"open_pr": bool (When you approve, open a pull request;
 #   on unless turned off), "merge_methods": {repository: the merge method last used there}}.
@@ -523,7 +524,7 @@ def finish_of(state, rid: str, folder: Path, v: dict) -> dict | None:
         if phase in before_merge.READY and before_merge.holds(pr, watch):
             out["stage"] = "before"
         if phase == "fixing":
-            out["fix_run"] = str(watch.get("fix_run") or "")
+            out.update(fix_run=str(watch.get("fix_run") or ""), went_on=bool(watch.get("went_on")))
         return out
     if intent.get("open_pr"):
         if intent.get("error"):
@@ -1177,6 +1178,9 @@ def open_pr(state, rid: str) -> bool:
            {**{k: v for k, v in publish.watched(folder).items()
                if k not in ("phase", "fix_run", "merged_by")},
             "phase": "pending", "next_at": now + FIRST_POLL, "interval": FIRST_POLL})
+    from harness.ui import go_back
+
+    go_back.handed_on(state, rid, folder)
     return True
 
 

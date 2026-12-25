@@ -56,6 +56,9 @@
 # GET  /api/entry-runs/<id>/graph[?version=n]  its workflow as a live graph (harness.ui.plan_graph), each
 #                                           step's state and what it is doing now, and what
 #                                           each step shows when clicked (harness.ui.step_details)
+# GET  /api/entry-runs/<id>/back?step=&visit=    what going back to a step would keep and do again
+# POST /api/entry-runs/<id>/back {step, visit, note, model}   goes back to it, in a new run of its own
+#                                           (harness.ui.go_back)
 # POST /api/entry-runs/<id>/propose {kind (agent | machine | model), handle, step, machine, model,
 #                                     text}   a proposal to change the run (harness.ui.run_changes):
 #                                           put an agent in after a step, or move a step that has
@@ -1171,6 +1174,9 @@ def event_words(r: dict, calls_model: bool = True) -> str:
             return tr("Paused before {step}, for Haskap's change to the plan.",
                       step=_step_words(node))
         return tr("Paused by you before {step}.", step=_step_words(node))
+    if ev == "host_went_back":
+        return tr("Went back to {step} of an earlier run, with what was done before it: that is what the lines "
+                  "above say.", step=_step_words(node))
     if ev == "host_ended":
         kind = str(r.get("kind"))
         return tr("{ending}: {detail}", ending=end_words(kind) or kind,
@@ -1587,7 +1593,8 @@ def _entry_node(wf) -> dict:
 #   changes: rounds_of), "flow" (the steps you count: flow_of), "progress" ({"n", "of"}:
 #   progress_of), "stages" (every step with its state and times: stages_of), "time_left" (while it
 #   runs: _time_left) and harness.ui.run_finish.view_parts' "decision", "finish", "budget",
-#   "plan_limit", "failure", "retries", "left" and "scheduled", and "plan_asked".
+#   "plan_limit", "failure", "retries", "left" and "scheduled", "plan_asked", and "back"
+#   (harness.ui.go_back.view_part).
 def view(state, run_id: str) -> tuple[int, dict]:
 
     if not RUN_ID.match(run_id or ""):
@@ -1708,6 +1715,10 @@ def view(state, run_id: str) -> tuple[int, dict]:
         p.get("status") == "open" and (run_changes.of_a_route(p) if out["state"] == "running" else
                                        out["state"] == "paused" and p.get("kind") in run_changes.DRIVING)
         for p in run_changes.proposals(folder))
+    # The steps it can be gone back to, where it went back from and what went back in it.
+    from harness.ui import go_back
+
+    out["back"] = go_back.view_part(state, run_id, folder, "running" if busy else st)
     _note_ledger(out.get("plan"), folder)
     _money_said(out, started)
     return 200, out
@@ -2440,6 +2451,10 @@ def publish_step(state, run_id: str, body: dict) -> tuple[int, dict]:
         return (400 if exc.kind == "input" else 409), {
             "error": str(exc), "kind": exc.kind, "recovery": exc.recovery}
     act = res["action"]
+    if act in ("push", "open_pr"):
+        from harness.ui import go_back
+
+        go_back.handed_on(state, run_id, folder)
     words = tr("Pushed to GitHub.") if act == "push" else tr("The pull request is open.") \
         if act == "open_pr" else tr("It is ready for review.") if act == "mark_ready" \
         else tr("Merged.") if act == "merge" else {}[act]
@@ -2451,7 +2466,7 @@ def publish_step(state, run_id: str, body: dict) -> tuple[int, dict]:
 
 _RUN = re.compile(r"^/api/entry-runs/([^/]+)(?:/(decide|pause|resume|stop|publish|"
                   r"approve-action|answer|live|deliverables|change|steer|hold|graph|propose|"
-                  r"proposal|site))?$")
+                  r"proposal|site|back))?$")
 
 
 # What each node of a host workflow is called when it has run, by how it ended.
@@ -2577,6 +2592,16 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
                      cid=(_plan_of(_read(_ui_dir(state, run_id) / "started.json"))
                           or {}).get("conversation", ""))
     st = (_describe(folder) or {}).get("state", "")
+    # The cards of steps that finished offer going back to them (their "back": the step).
+    from harness.ui import go_back
+
+    can = go_back.offered(rows, "running" if _busy(run_id) else st)
+    for n in g["nodes"]:
+        cid = str(n["id"])
+        node = cid[3:].removesuffix(":split").removesuffix(":team") if cid.startswith("wf:") \
+            else cid.split("/", 1)[0]
+        if node in can:
+            n["back"] = node
     g["run"] = {**g["run"], "running": st == "running", "status": st or "running",
                 "label": entryrun_words(st), "preview": False}
     return 200, g
@@ -2904,6 +2929,14 @@ def get(handler, path: str, query: dict) -> bool:
         handler._json(*_cleaned(handler, *run_graph(handler.state, m.group(1),
                                                     int(n) if re.fullmatch(r"\d{1,4}", n) else None)))
         return True
+    if m and m.group(2) == "back":
+        from harness.ui import go_back
+
+        q = query if isinstance(query, dict) else {}
+        step, n = (str((x[0] if isinstance(x, list) and x else x) or "") for x in (q.get("step"), q.get("visit")))
+        handler._json(*_cleaned(handler, *go_back.look(handler.state, m.group(1), step,
+                                                       int(n) if re.fullmatch(r"\d{1,4}", n) else 0)))
+        return True
     if m and m.group(2) in ("propose", "proposal"):
         folder = run_dir(handler.state, m.group(1))
         handler._json(*_cleaned(handler, *((200, {"proposals": _proposals(folder)}) if folder is not None
@@ -2945,6 +2978,10 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(*answer_proposal(handler.state, rid, body))
         elif act == "site":
             handler._json(*site(handler, rid, body))
+        elif act == "back":
+            from harness.ui import go_back
+
+            handler._json(*go_back.start(handler.state, rid, body))
         elif act in ("live", "deliverables", "change", "graph"):
             handler._json(405, {"error": tr("Read it with GET.")})
         else:

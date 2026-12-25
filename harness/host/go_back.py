@@ -53,6 +53,8 @@ _LAST = float("inf")
 _TOGETHER = frozenset({"merged", "conflict", "tests_passed", "tests_failed", "tests_mended", "tests_left"})
 # The records of a run and of its steps' requests.
 AUDIT, PROXY = "audit.jsonl", "proxy.jsonl"
+# What the window keeps for a run beside the runs (harness.ui.host_runs) that the run itself reads.
+OURS = ("library", "documents")
 
 
 # Why a run cannot go back to a step, for the page (harness.ui.words.said_error_text) and in English;
@@ -322,6 +324,16 @@ class Back:
         n = self.plan.node(self.node)
         return n is not None and (n.type in WORK or n.type == "routes"), n is not None and n.type in WORK
 
+    # Errors: GoBackError when the step takes no ``note`` or no ``model`` of its own.
+    def check(self, note: str, model: str) -> None:
+        takes_note, takes_model = self.takes()
+        if note and not takes_note:
+            raise GoBackError("That step takes no note: nobody works on it but Haskap or you.", kind="note")
+        if model and not takes_model:
+            raise GoBackError("That step works on no model of its own.", kind="model")
+        if len(note) > MAX_NOTE:
+            raise GoBackError("Say it in at most {n} characters.", kind="note", n=MAX_NOTE)
+
     # Returns: The plan, as data, with ``note`` told to the step (to the first of each route, for routes)
     #   and ``model`` given to it.
     def changed(self, note: str, model: str) -> dict:
@@ -454,13 +466,7 @@ def _graft(plan: dict, now: dict, nid: str, rid: str) -> None:
 def prepare(run_dir: Path, new: str, node: str, visit: int = 0, *, note: str = "", model: str = ""
             ) -> tuple[Path, dict, list[str]]:
     back = Back(run_dir, node, visit)
-    takes_note, takes_model = back.takes()
-    if note and not takes_note:
-        raise GoBackError("That step takes no note: nobody works on it but Haskap or you.", kind="note")
-    if model and not takes_model:
-        raise GoBackError("That step works on no model of its own.", kind="model")
-    if len(note) > MAX_NOTE:
-        raise GoBackError("Say it in at most {n} characters.", kind="note", n=MAX_NOTE)
+    back.check(note, model)
     dest = back.dir.parent / new
     if dest.exists():
         raise GoBackError("There is a run of that name already.")
@@ -490,14 +496,18 @@ class _Copy:
         self._to = json.dumps(str(dest))[1:-1]
         self.starts = [r for r in back._starts() if back.before(r)]
 
-    # Returns: ``doc`` with every path in the old run's folder in the new one's.
+    # Returns: ``doc`` with every path in the old run's folder, and in what the window keeps for it, in the
+    #   new one's.
     def moved(self, doc):
-        return json.loads(re.sub(f"(?:{self._from.pattern})", lambda _m: self._to, json.dumps(doc)))
+        text = re.sub(f"(?:{self._from.pattern})", lambda _m: self._to, json.dumps(doc))
+        for d in OURS:
+            text = text.replace(f"/.ui/{self.back.dir.name}/{d}", f"/.ui/{self.dest.name}/{d}")
+        return json.loads(text)
 
     # Returns: (its settings, the folders left out).
     def make(self) -> tuple[dict, list[str]]:
         back, old = self.back, self.back.settings
-        plan = hw.parse(back.changed(self.note, self.model))
+        plan = hw.parse(self.moved(back.changed(self.note, self.model)))
         self.host.mkdir(parents=True)
         left = self._workspaces()
         self._folders()
@@ -514,6 +524,8 @@ class _Copy:
                                   "note": self.note, "model": self.model, "left_out": left,
                                   "spent_usd": back.spent().get("usd"), "at": time.time(),
                                   "records": {n: now[-1] for n, (_was, now) in self.offsets.items()}}}
+        if follow := self._follow_up(old):
+            settings["follow_up"] = follow
         if ws and old.get("run_keys"):
             from harness.host import run_key_files
 
@@ -552,6 +564,21 @@ class _Copy:
         for r in (state.get("results") or {}).values():
             r.pop("applied", None)
         return state
+
+    # Returns: The pull request a round that fixes one goes on with, or None. When the old run pushed its
+    #   fix there, the new one's change goes on top of it, as one more commit: a pushed branch is never
+    #   rewritten.
+    def _follow_up(self, old: dict) -> dict | None:
+        from harness.host import publish
+
+        fu = publish.follow_up_of(old)
+        if fu is None:
+            return None
+        pushed = next((r for r in reversed(publish.journal(self.back.dir)) if r.get("event") == "pushed"), None)
+        if pushed is None:
+            return fu
+        return {**fu, "run_id": self.back.dir.name, "head_sha": pushed["final_commit"], "merge_base": "",
+                "began": fu.get("began") or fu["head_sha"]}
 
     # Returns: The run's modifiers, without a model set for the step when it is given another, and with a
     #   branch of its own when the old run has, or may still take, the one named.
@@ -657,10 +684,12 @@ class _Copy:
                 self._team(b)
         for name, sha in back.at["texts"].items():
             graph.write_json(self.host / name, self.moved(back._json(sha)))
-        library = back.dir.parent / ".ui" / back.dir.name / "library"
-        there = back.dir.parent / ".ui" / self.dest.name / "library"
-        if library.is_dir() and not there.exists():
-            route_copies.copy_tree(library, there)
+        # (What the run was given from the Library, and the documents it works on.)
+        for d in OURS:
+            given = back.dir.parent / ".ui" / back.dir.name / d
+            there = back.dir.parent / ".ui" / self.dest.name / d
+            if given.is_dir() and not there.exists():
+                route_copies.copy_tree(given, there)
 
     # Copies ``src`` (a folder, or a file) to ``dest``, links as links; a repository of Haskap's own that reads
     #   another's objects reads the new run's.

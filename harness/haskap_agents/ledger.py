@@ -724,6 +724,9 @@ def run_event(folder: Path) -> dict | None:
                              "where": f"run {desc['run_id']}: {where}" if where else
                              f"run {desc['run_id']}"})
     ev["deliverables"] = dels
+    # (What was decided before it went back to a step is the run's it went back in: harness.host.go_back.)
+    went = max((k for k, x in enumerate(recs) if x.get("event") == "host_went_back"), default=-1)
+    recs = recs[went + 1:]
     ev["decisions"] = [{"key": f"{desc['run_id']}:{k}", "what": "Your decision on run "
                         + desc["run_id"], "decision": str(r.get("outcome") or ""),
                         "note": str(r.get("detail") or "")}

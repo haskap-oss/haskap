@@ -43,7 +43,8 @@
 #   * A follow-up round (the conversation's Fix it on a pull request: harness.ui.run_finish)
 #     is a run whose settings name the pull request it fixes (run.json "follow_up": {"run_id"
 #     of the run that last pushed it, "repo", "branch", "number", "url", "head_sha" (the head
-#     it fixes), "base_branch"}). It started from that head's checked tree, so its final commit
+#     it fixes), "base_branch", "began" (the commit it began from, when that is not the head: one
+#     gone back in, harness.host.go_back)}). It started from that head's checked tree, so its final commit
 #     has the head as its parent (the trees are checked equal), and it is pushed to the same
 #     branch as a fast-forward only while GitHub still shows the branch at that head; the same
 #     pull request is then adopted, never another opened, and its title and description are
@@ -750,7 +751,9 @@ def _fetch_head(run_dir: Path, store: Path, fu: dict, base: str, frozen: str) ->
             raise refuse(f"could not copy {head[:12]} into the commit store: "
                          f"{got.stderr.strip()[:200]}", "internal", "nothing was published")
     _fetch_from_old(run_dir, store, fu, f"refs/haskap/final/{head}", head)
-    had = host_git.run(store, "rev-parse", "--verify", "--quiet", f"{head}^{{tree}}")
+    # (A round gone back in after its fix was pushed goes on top of that fix, and began where the fix did:
+    # harness.host.go_back.)
+    had = host_git.run(store, "rev-parse", "--verify", "--quiet", f"{fu.get('began') or head}^{{tree}}")
     began = host_git.run(frozen or "/nonexistent", "rev-parse", "--verify", "--quiet",
                          f"{base}^{{tree}}")
     if had.returncode or began.returncode or had.stdout.strip() != began.stdout.strip():

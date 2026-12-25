@@ -1713,7 +1713,8 @@ def first_turn(conv: Planner, opener=None) -> dict:
 
 
 # Records on conversation ``cid`` a run started from its plan (harness.ui.plan_runs):
-#   ``rec`` {run_id, at, task_version, workflow, connection, max_usd, works_on}.
+#   ``rec`` {run_id, at, task_version, workflow, connection, max_usd, works_on, and for one that went
+#   back to a step of another run: again_of, went_back (the step's name)}.
 # Returns: The view.  Errors: AgentError for a conversation that is not one.
 def record_run(cid: str, rec: dict, *, root: Path | None = None) -> dict:
     conv = _load(Planner, cid, root)
@@ -1727,7 +1728,10 @@ def record_run(cid: str, rec: dict, *, root: Path | None = None) -> dict:
             {"kind": "run", "run_id": rid, "state": "starting",
              "model": str(rec.get("connection") or ""), "max_usd": rec.get("max_usd")},
             {"kind": "decision", "key": f"run:{rid}", "by": "person", "source": "start",
-             "text": f"Started the plan (task version {rec.get('task_version')}) as run {rid}"
+             "text": (f"Went back to the step “{rec['went_back']}” of run {rec.get('again_of')} to try another "
+                      f"way from there, as run {rid}; run {rec.get('again_of')} stays as it was"
+                      if rec.get("went_back") else
+                      f"Started the plan (task version {rec.get('task_version')}) as run {rid}")
              + (f" on {rec.get('connection')}" if rec.get("connection") else "")
              + (f", at most ${float(rec['max_usd']):.2f}" if isinstance(
                  rec.get("max_usd"), int | float) else "")},
