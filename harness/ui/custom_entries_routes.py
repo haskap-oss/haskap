@@ -3,7 +3,7 @@
 #   section, the one card of a conversation, making, checking, approving, sharing and removing one,
 #   and opening its folder on this computer.
 # Used by: harness.ui.server (GET and POST, after the owner's session and the same-site rule were
-#   checked), harness/ui/page/custom_entries.js, tests/custom_entries/test_routes.py.
+#   checked), harness/ui/page/custom_entries.js, tests/custom_entries/test_custom_entry_routes.py.
 #
 # An entry is always named by its folder's name (slug) or a received one's id: no request gives a
 # path of an entry, and the folder that is opened is only ever Haskap's own answer to that name.

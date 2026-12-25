@@ -1,4 +1,4 @@
-# tests/custom_entries/test_routes.py
+# tests/custom_entries/test_custom_entry_routes.py
 # Purpose: The page's paths for custom entries (harness.ui.custom_entries_routes) and what they show
 #   (harness.custom_entries.shown): an entry is only ever named, never a path; its folder opens on
 #   this computer alone; approving takes the version shown; a file sent stays inert; and the one card

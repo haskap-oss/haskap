@@ -1,4 +1,4 @@
-# tests/custom_entries/test_archive.py
+# tests/custom_entries/test_custom_entry_archive.py
 # Purpose: Checks a custom entry as one file: the same files come out as went in and nothing of
 #   this computer goes with them, and a hostile archive is refused with nothing written outside
 #   its new folder.
