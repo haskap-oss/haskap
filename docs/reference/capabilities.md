@@ -51,8 +51,8 @@ proven on every provider and computer.
 * **Remote access.** Off for everyone until it is tested on real phones
   ([remote.md](../install/remote.md#https-gateway)). The HTTPS gateway was tested against real Caddy in Docker
   on the same computer. The gateway's device
-  certificates were tested with curl against Caddy 2.11; importing a `.p12` file
-  on a real phone was not tested.
+  certificates were tested with curl and Chrome on Linux against Caddy 2.11, also
+  through real Tailscale clients; a real phone was not tested.
 
 ## Supported
 

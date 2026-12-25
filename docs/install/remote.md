@@ -74,11 +74,11 @@ Then open the address. When the browser asks which certificate to use, choose th
 
 If the browser shows a certificate warning for the address, do not continue past it: the device does not trust the gateway yet, or another server is answering, and a sign-in code or a provider key sent past it could go to that server.
 
-Installing these files on a real phone or computer was not tested; the files were checked with OpenSSL and Python's `cryptography`, and the gateway with curl against Caddy 2.11.
+On Linux, installing the file and the root in the certificate list Chrome uses, opening the address and signing in was tested with a real Chrome 156. Installing them on a real phone, a Windows PC or a Mac was not tested.
 
 The page shows times in the device's own time zone, also in Haskap's sentences (for example a usage limit's reset time): the page sends its time zone with each request.
 
-A trusted root can vouch for any site name, not only the execution computer's. Remove a device's certificates from it when you stop using browser access there. Deleting the gateway's data volume makes a new authority, and every device then needs the new root. Importing the root into a real system or browser store was not tested.
+A trusted root can vouch for any site name, not only the execution computer's. Remove a device's certificates from it when you stop using browser access there. Deleting the gateway's data volume makes a new authority, and every device then needs the new root.
 
 ### Device certificates
 
@@ -107,7 +107,7 @@ How it is made:
 * A certificate that expires stops working by itself. Make a new one for the device.
 * Deleting `device-ca.key` makes a new authority the next time a certificate is made: every earlier certificate is then recorded as revoked, and each device needs a new one.
 
-Importing a `.p12` file on a real phone or into a real system store was not tested; the files were checked with OpenSSL and Python's `cryptography`, and the gateway with curl against Caddy 2.11.
+Importing a `.p12` file on a real phone, a Windows PC or a Mac was not tested ([On the other device](#on-the-other-device)).
 
 ### Limits
 
@@ -117,7 +117,7 @@ Importing a `.p12` file on a real phone or into a real system store was not test
 * A ChatGPT plan must be connected from a browser on the execution computer: OpenAI sends the browser back to `127.0.0.1`. Once connected, runs started from any device can use it ([providers.md](../models/providers.md#openai)).
 * When the execution computer is off or off the network, other devices get a connection error. A status page that stays up needs a gateway on another computer that is always on.
 
-The gateway was tested on one computer, with stand-in devices; From anywhere through a real VPN app on a real phone was not tested.
+From anywhere was tested with real Tailscale clients (1.104, coordinated by Headscale) on one computer, in two networks that reach each other only through Tailscale's relay: turning it on, a device refused without its file, signing in with Chrome, a lost gateway folder put back, revoking and turning off. A real phone, Tailscale's own coordination server and mobile data were not tested.
 
 ## Machines
 
