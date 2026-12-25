@@ -17,6 +17,7 @@ import pytest
 
 from harness.custom_entries import confined, folder, manifest, registry, store
 from harness.custom_entries.refusals import CustomRefused
+from harness.entries import broker
 from harness.entries.refusals import EntryRefused
 from tests.support import custom_entries_world as world
 
@@ -405,3 +406,59 @@ def test_no_key_for_runs_is_given_to_a_run_with_one(home):
     node = SimpleNamespace(type="entry", entry="custom-word-count", crew=None)
     got = graph._run_entry(run, None, node, 1, {})
     assert got["status"] == "failed" and "given keys" in got["detail"]
+
+
+# ------------------------------------------------------------------ no sandbox, and its model
+
+# Without a sandbox the runner is never called, so neither it nor the program leaves a trace.
+@world.needs_sandbox
+@pytest.mark.parametrize("missing", ["bwrap", "broker"])
+def test_without_a_sandbox_nothing_of_it_starts(jail, monkeypatch, missing):
+    real, more = broker.shutil.which, {}
+    if missing == "bwrap":
+        monkeypatch.setattr(broker.shutil, "which",
+                            lambda name, *a, **k: None if name == "bwrap" else real(name, *a, **k))
+    else:
+        more["broker_path"] = str(jail.tmp / "nobody.sock")
+    world.put()
+    world.usable()
+    world.installed("custom-word-count", monkeypatch)
+    called = []
+    monkeypatch.setattr(confined, "checked_plan", lambda *a: called.append(a))
+    with pytest.raises(EntryRefused, match="could not be run in its sandbox"):
+        jail.run("custom-word-count", "count", inputs={}, **more)
+    assert not called and not list((jail.dir / "out").glob("*"))
+
+
+ASKS = '''    import json, os, urllib.request
+    body = {"model": os.environ["TOOL_MODEL"], "messages": [{"role": "user", "content": "hi"}]}
+    asked = urllib.request.Request(os.environ["TOOL_URL"] + "/chat/completions",
+        json.dumps(body).encode(), {"Content-Type": "application/json",
+                                    "Authorization": "Bearer " + os.environ["TOOL_KEY"]})
+    said = json.load(urllib.request.urlopen(asked, timeout=20))["choices"][0]["message"]["content"]
+    (Path(__import__("sys").argv[2]) / "env.json").write_text(json.dumps(dict(os.environ)))
+    (Path(__import__("sys").argv[2]) / "said.txt").write_text(said)
+    given = options.parse_args()'''
+
+
+# One that calls a model does so only through the run's own way to it, with that run's token: a key
+# of the person's is nowhere in what its program sees.
+@world.needs_sandbox
+def test_its_model_is_reached_through_haskap_and_no_key_is_seen(jail, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "a-key-of-the-person")
+    where = world.put()
+    world.change(where, "adapter/manifest.yaml", "  protocol: none\n",
+                 "  protocol: openai-chat\n"
+                 "  env: {base_url: TOOL_URL, key: TOOL_KEY, model: TOOL_MODEL}\n")
+    world.change(where, RUNNER, "import re\n", "import re\n\nfrom adapters._shared import model_env\n")
+    world.change(where, RUNNER, "env={}", "env=model_env.for_manifest(ctx)")
+    world.change(where, "tool/word_count.py", "    given = options.parse_args()", ASKS)
+    world.usable()
+    world.installed("custom-word-count", monkeypatch)
+    got = jail.run("custom-word-count", "count", inputs={})
+    assert got.status == "completed", got
+    assert (jail.dir / "out" / "said.txt").read_text(encoding="utf-8") == "hello from model"
+    assert len(jail.seen) == 1 and jail.seen[0]["body"]["model"] == "gpt-x"
+    seen = (jail.dir / "out" / "env.json").read_text(encoding="utf-8")
+    assert "a-key-of-the-person" not in seen + str(jail.seen)
+    assert jail.seen[0]["auth"].removeprefix("Bearer ") in seen
