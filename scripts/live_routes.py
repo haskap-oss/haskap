@@ -11,10 +11,13 @@
 #   .venv/bin/python scripts/live_routes.py chatgpt/gpt-6-luna codex
 #   .venv/bin/python scripts/live_routes.py --local qwen3.5-4b
 #   .venv/bin/python scripts/live_routes.py claude-code/claude-haiku-5-5 --clash
+#   .venv/bin/python scripts/live_routes.py claude-code/claude-haiku-5-5 --machine pc-linux-vm
 #
 # With --clash each route also adds a line at the same place of one file, which Git cannot put
 # together: the agent Haskap gives such a clash to (the connection's own coding agent, which must
 # be installed) must leave both lines there and no mark of Git's.
+# With --machine the second route runs on that machine (Settings, Machines; its id, as
+# `harness machines list` gives it), the first on this computer.
 # The second argument is the entry that does the steps (default mini-swe-agent; it must be
 # installed). --local installs the pinned llama.cpp and that pinned model where they are missing,
 # picks them for the Local model connection, and runs on them: no account, nothing billed. The
@@ -89,13 +92,14 @@ def task(name: str, clash: bool) -> str:
             f"`python3 -m unittest test_{name}` to see it pass, then stop.")
 
 
-# Returns: The workflow: two routes at the same time, each one step of ``entry``.
-def workflow(entry: str, point: str, clash: bool) -> dict:
+# Returns: The workflow: two routes at the same time, each one step of ``entry``, the second on
+#   ``machine`` ("": on this computer too).
+def workflow(entry: str, point: str, clash: bool, machine: str) -> dict:
     step = lambda n: {"id": n, "type": "entry", "entry": entry, "entry_point": point, "task": task(n, clash)}
     return {"format": "haskap-host/1", "name": "Two routes, live", "start": "both", "nodes": [
         {"id": "both", "type": "routes", "routes": [
             {"id": "a", "title": "Slugs", "start": "slug"},
-            {"id": "b", "title": "Prices", "start": "price"}]},
+            {"id": "b", "title": "Prices", "start": "price", **({"machine": machine} if machine else {})}]},
         step("slug"), step("price"),
         {"id": "blocked", "type": "end", "outcome": "external_blocker", "detail": "a route stopped"}],
         "edges": [{"from": "slug", "to": "join", "when": ["completed"]}, {"from": "slug", "to": "blocked"},
@@ -147,7 +151,7 @@ def seconds_beside(rows: list[dict]) -> float:
 
 
 # Runs the check. Returns: the exit code.
-def main(ref: str, entry: str, clash: bool) -> int:
+def main(ref: str, entry: str, clash: bool, machine: str) -> int:
     from harness.entries import registry
     from harness.runtime import run_control
     from harness.runtime.run_env import subprocess_env
@@ -156,7 +160,7 @@ def main(ref: str, entry: str, clash: bool) -> int:
     print("kept in:", tmp, flush=True)
     make_project(tmp / "project")
     point = registry.get(entry).manifest.entry_points[0].id
-    (tmp / "workflow.json").write_text(json.dumps(workflow(entry, point, clash), indent=1), encoding="utf-8")
+    (tmp / "workflow.json").write_text(json.dumps(workflow(entry, point, clash, machine), indent=1), encoding="utf-8")
     t0 = time.monotonic()
     with (tmp / "run.log").open("w") as log:
         proc = subprocess.Popen(
@@ -195,6 +199,9 @@ def main(ref: str, entry: str, clash: bool) -> int:
           "both routes' work was brought together": settled and sorted(joined) == ["a", "b"]
           and sorted(joined.values()) == (["conflict", "merged"] if clash else ["merged", "merged"]),
           "the project's tests pass on it": tested.returncode == 0}
+    if machine:
+        ran = {r["title"]: r["machine"] for r in rows if r["event"] == "host_route" and r["status"] == "started"}
+        ok[f"Prices ran on {machine}, Slugs on this computer"] = ran == {"Slugs": "", "Prices": machine}
     if clash:
         notes = (run / "host" / "workspace" / "NOTES.md").read_text(encoding="utf-8")
         print("NOTES.md:", notes)
@@ -209,9 +216,15 @@ def main(ref: str, entry: str, clash: bool) -> int:
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if a != "--clash"]
+    elsewhere = ""
+    if "--machine" in args:
+        k = args.index("--machine")
+        elsewhere = "".join(args[k + 1:k + 2])
+        del args[k:k + 2]
     if not args or not os.environ.get("HASKAP_HOME"):
         print("Set HASKAP_HOME to a folder of its own, then: live_routes.py <route/model> [entry], "
-              "or live_routes.py --local <model> [entry]; --clash to have them change the same place")
+              "or live_routes.py --local <model> [entry]; --clash to have them change the same place; "
+              "--machine <id> to have the second route run there")
         sys.exit(2)
     model = pick_local(args.pop(1)) if args[0] == "--local" else args[0]
-    sys.exit(main(model, (args[1:] or ["mini-swe-agent"])[0], "--clash" in sys.argv))
+    sys.exit(main(model, (args[1:] or ["mini-swe-agent"])[0], "--clash" in sys.argv, elsewhere))
