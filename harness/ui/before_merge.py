@@ -615,7 +615,6 @@ def _kept(state) -> dict[str, dict]:
 def _keep(state, kept: dict[str, dict]) -> None:
     from harness.host import graph
 
-    _pushes_file(state).parent.mkdir(parents=True, exist_ok=True)
     graph.write_json(_pushes_file(state), kept)
 
 
