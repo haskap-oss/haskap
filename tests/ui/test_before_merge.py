@@ -416,8 +416,20 @@ def test_what_the_person_pushes_meanwhile_ends_the_round_and_it_runs_again(tmp_p
     f = _view(g, r2.run_id)["finish"]
     assert f["stage"] == "fixing" and f["fix_run"] == r3.run_id and f["before"]["state"] == "handed", f
     g["fake"].check_runs[_git(g["bare"], "rev-parse", "refs/heads/mine")] = GREEN
+    assert run_finish.poll(g["state"], r3.run_id, now=time.time())["phase"] == "ready"
+    # With nothing to change in what they push last, nothing is pushed and that card hands over too.
+    fourth = _push(w, {"README.md": "# Greet\n"}, message="Say what it is")
+    g["fake"].check_runs[fourth] = GREEN
+    before_merge.look_at_pushes(g["state"])
+    r4 = _drive(w, g, g["seen"][-1], act())
+    assert run_finish.approve(g["state"], r4.run_id)[0] == 202
+    before_merge.look_at_pushes(g["state"])
+    assert _kept(g)["state"] == "passed" and _git(g["bare"], "rev-parse", "refs/heads/mine") == fourth
+    assert _view(g, r4.run_id)["finish"]["stage"] == "before_passed"
     run_finish.poll(g["state"], r3.run_id, now=time.time())
-    assert run_finish.merge(g["state"], r3.run_id, {"method": "squash"})[0] == 200
+    assert _view(g, r3.run_id)["finish"]["fix_run"] == r4.run_id
+    before_merge.look_at_pushes(g["state"])
+    assert _rounds(g) == 4
 
 
 # A round under way ends with its pull request (closed, merged by hand, a check that failed after all)

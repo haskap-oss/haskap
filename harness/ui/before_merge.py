@@ -438,9 +438,9 @@ def follow(state, rid: str, folder: Path, pr: dict, watch: dict) -> None:
     if old["state"] in ("running", "failed") and old.get("run_id"):
         old.update({"why": "", **_round(state, old["run_id"])})
     moved = str(watch.get("pr_head") or head) != head
-    # (The person pushed on top, and the round on what they pushed has pushed in its turn.)
+    # (The person pushed on top, and the round on what they pushed has finished: it goes on from there.)
     newer = _kept(state).get(_key(str(pr.get("repo")), int(pr["number"]))) or {} if moved else {}
-    if newer.get("state") == "handed" and newer.get("run_id") not in ("", None, rid):
+    if newer.get("state") in ("handed", "passed") and newer.get("run_id") not in ("", None, rid):
         if old["state"] == "running":
             _end(state, old.get("run_id"))
         old.update(state="handed", run_id=newer["run_id"], waiting=False, why="")

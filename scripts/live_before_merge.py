@@ -157,6 +157,12 @@ class StandIn:
         self.client().create_pull(self.full, head=branch, base="main", title=title, body="", draft=False)
         self.fake.pulls[-1]["user"] = {"login": self.fake.login}
 
+    # Merges pull request ``n``, as the person does on GitHub.
+    def merge_by_hand(self, n: int) -> None:
+        client = self.client()
+        client.merge_pull(self.full, n, method="squash", sha=client.pull(self.full, n)["head"]["sha"],
+                          title="", message="")
+
     # Says how the checks on ``head`` go: still running, or passed (``done``).
     def checks_say(self, head: str, done: bool) -> None:
         self.fake.check_runs[head] = [{"name": "ci", "status": "completed", "conclusion": "success"}
@@ -237,17 +243,26 @@ class RealGitHub:
         return [(n, bool(p.get("merged")), str(p["head"]["sha"]))
                 for n in sorted(self.numbers) for p in [client.pull(self.full, n)]]
 
-    # Opens the pull request of ``branch`` with gh, signed in as the person.
-    def open_by_hand(self, branch: str, title: str) -> None:
+    # Runs ``gh pr`` on this repository, signed in as the person. Returns: what it printed.
+    # Errors: SystemExit when it fails.
+    def _gh(self, *args: str) -> str:
         from harness.runtime.run_env import subprocess_env
 
-        out = subprocess.run(["gh", "pr", "create", "-R", self.full, "--head", branch, "--base", "main",
-                              "--title", title, "--body", "Pushed by hand, for Haskap's live check."],
-                             check=False, text=True, capture_output=True, cwd=self.project,
-                             env={**subprocess_env(), **self.env, "GH_TOKEN": self.token})
+        out = subprocess.run(["gh", "pr", *args, "-R", self.full], check=False, text=True, capture_output=True,
+                             cwd=self.project, env={**subprocess_env(), **self.env, "GH_TOKEN": self.token})
         if out.returncode:
-            raise SystemExit(f"FAIL gh could not open the pull request: {out.stderr.strip()}")
-        print("opened by hand:", out.stdout.strip(), flush=True)
+            raise SystemExit(f"FAIL gh pr {args[0]}: {out.stderr.strip()}")
+        return out.stdout.strip()
+
+    # Opens the pull request of ``branch`` with gh.
+    def open_by_hand(self, branch: str, title: str) -> None:
+        print("opened by hand:", self._gh("create", "--head", branch, "--base", "main", "--title", title,
+                                         "--body", "Pushed by hand, for Haskap's live check."), flush=True)
+
+    # Merges pull request ``n`` with gh.
+    def merge_by_hand(self, n: int) -> None:
+        self._gh("merge", str(n), "--squash")
+        print("merged by hand:", f"#{n}", flush=True)
 
     # GitHub's own checks say how they go.
     def checks_say(self, head: str, done: bool) -> None:
@@ -532,34 +547,25 @@ def check_by_hand(state, hub, ref: str, tmp: Path) -> int:
     ok["it does not run again on what it made itself"] = (
         watch["phase"] == "ready" and watch["before"]["state"] == "passed" and new not in [h for h, _s in started])
 
-    # The person goes on from what it pushed.
+    # The person goes on from what it pushed, with nothing in it to translate, and merges on GitHub.
     git(there, "merge", "-q", "--ff-only", f"origin/{branch}")
-    fourth = push("Take underscores as spaces", {
-        "slug.py": SLUG.replace("title.lower()", 'title.lower().replace("_", " ")')
-                       .replace("Names for", "Short names for"),
-        "test_slug.py": SLUG_TEST + "\n\ndef test_underscores():\n    assert slug('a_b') == 'a-b'\n"})
+    fourth = push("Say what this is", {"README.md": "# Slugs\n\nNames for web addresses.\n"})
     e = round_on(fourth, "fourth commit", d)
     task = json.loads((host_runs._ui_dir(state, e) / "workflow.json").read_text(encoding="utf-8"))["nodes"][0]["task"]
     ok["it is told only what changed since it last ran"] = (
-        "already ran" in task and "\n- slug.py" in task and ".rs" not in task.split("changed since:")[-1])
-    wait_for_decision(state, e)
-    new = approve(state, hub, e)
-    git(there, "fetch", "-q", "origin", env=getattr(hub, "env", None))
-    print("it made:", *git(there, "diff", "--name-status", fourth, new).splitlines(), sep="\n   ")
-    ok["it brought what it had made up to date, on the same pull request"] = (
-        [x[0] for x in hub.pulls()] == [n] and git(there, "rev-parse", f"{new}^") == fourth)
-    time.sleep(4)
+        "already ran" in task and "\n- README.md" in task and "slug" not in task.split("changed since:")[-1])
+    changed = (wait_for_decision(state, e)["finish"].get("changed") or {}).get("files") or 0
+    print("it changed", changed, "files", flush=True)
+    code, out = run_finish.approve(state, e)
+    p = wait_for_push(state, lambda p: p.get("state") in ("passed", "handed", "failed"), "the last round ends")
+    ok["it finds nothing to change, pushes nothing and says so"] = (
+        code == 202 and not changed and p["state"] == "passed" and hub.client().branch_sha(hub.full, branch) == fourth
+        and host_runs.view(state, e)[1]["finish"]["stage"] == "before_passed")
     run_finish.poll(state, d)
-    ok["the earlier round's card hands over to it"] = (
-        host_runs.view(state, d)[1]["finish"].get("fix_run") == e)
-    hub.checks_say(new, False)
-    hub.checks_pass(state, e, new)
-    d = e
-    code, out = run_finish.merge(state, d, {"method": "squash"})
-    print("   Merge says:", out.get("words") or out.get("error"), flush=True)
-    ok["then it is merged"] = code == 200 and [(m, h) for _n, m, h in hub.pulls()] == [(True, new)]
-    time.sleep(8)
-    ok["a merged one is not kept"] = not before_merge.pushed(state)
+    ok["the earlier round's card hands over to it"] = host_runs.view(state, d)[1]["finish"].get("fix_run") == e
+    hub.merge_by_hand(n)
+    wait_for_push(state, lambda p: not p, "a merged one is not kept")
+    ok["merged on GitHub, it is not looked at any more"] = [(m, h) for _n, m, h in hub.pulls()] == [(True, fourth)]
     ok["the person's project folder was left as it was"] = hub.git("branch", "--show-current") == "main" \
         and not hub.git("status", "--porcelain")
     return report(ok)
