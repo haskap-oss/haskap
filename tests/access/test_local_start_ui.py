@@ -1,7 +1,7 @@
 # tests/access/test_local_start_ui.py
 # Purpose: Checks Haskap without sign-in as a person sees it, in a real browser at desktop and phone
 #   width, light, dark and right to left: the setup link's Start on this computer opens the app with
-#   no account; Settings, Access & devices says another device needs sign-in first; a browser that is
+#   no account; Settings, Access & devices says another device cannot open Haskap yet; a browser that is
 #   not signed in is told how to get a link, and a new link opens it at once; Add sign-in takes the
 #   Gmail address, a password, the app password and the emailed code, and from then on the page asks
 #   for them.
@@ -37,18 +37,20 @@ def _look(page, name: str, size: str) -> None:
 
 
 @pytest.mark.parametrize("size", list(SIZES))
-def test_a_person_starts_without_an_account_and_adds_sign_in_later(gmail, tmp_path, size):
+def test_a_person_starts_without_an_account_and_adds_sign_in_later(gmail, tmp_path, size, monkeypatch):
     from tests.support.browser import Page
 
     _chrome()
     remote_access.disable()
+    # (As people have it: another device cannot open Haskap yet, and nothing tells them to set it up.)
+    monkeypatch.delenv(remote_access.TRY_ENV)
     w = gmail
     page, other = Page(tmp_path / "one", *SIZES[size]), Page(tmp_path / "two", *SIZES[size])
     try:
         # 1. The link: one press starts it.
         page.goto(f"{w.base}/#setup={w.grant()}")
         _until(page, "document.activeElement && document.activeElement.id === 'wz-start'")
-        assert "no account, email or password is needed" in _text(page)
+        assert "no account, email or password is needed" in _text(page) and "another device" not in _text(page)
         assert page.js("return document.querySelectorAll('#setup-wizard input').length") == 0
         _look(page, "start", size)
         # Sign-in first is there too, and goes back.
@@ -66,7 +68,7 @@ def test_a_person_starts_without_an_account_and_adds_sign_in_later(gmail, tmp_pa
         # 2. A browser with no session: how to get a link; a new link opens it at once.
         other.goto(w.base + "/")
         _until(other, "document.getElementById('signin-link')")
-        assert "./setup.sh" in _text(other) and "add sign-in first" in _text(other)
+        assert "./setup.sh" in _text(other) and "another device" not in _text(other)
         _look(other, "link-needed", size)
         other.goto("about:blank")
         other.goto(f"{w.base}/#setup={w.grant()}")
@@ -75,7 +77,9 @@ def test_a_person_starts_without_an_account_and_adds_sign_in_later(gmail, tmp_pa
         # 3. Settings: no other device until sign-in is added.
         page.goto(w.base + "/#settings/access")
         _until(page, "document.getElementById('access-add')")
-        assert "Add sign-in first, above." in page.js("return document.querySelector('main').innerText")
+        main = page.js("return document.querySelector('main').innerText")
+        assert "Not ready yet: opening Haskap from another device" in main and "Tailscale" not in main, main
+        assert page.js("return document.getElementById('access-turn').disabled") is True
         page.click("#access-add")
         _until(page, "document.activeElement && document.activeElement.id === 'access-add-email'")
         page.type(GMAIL)

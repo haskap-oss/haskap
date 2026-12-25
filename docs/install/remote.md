@@ -8,6 +8,8 @@ Haskap listens only on `127.0.0.1` on the execution computer. Another device rea
 
 ## HTTPS gateway
 
+> **Not ready yet.** Remote access has not been tested on a real phone or over a real VPN app, so it is off for everyone: Settings says so, nothing turns it on, and a gateway that an earlier version started is stopped when Haskap starts. The rest of this page, up to [Machines](#machines), describes how it works once it is ready. To test it, start Haskap from a terminal with `HASKAP_TRY_REMOTE_ACCESS=1` in its environment.
+
 The gateway runs on the execution computer in Docker (Caddy). It accepts HTTPS from other devices on your local network and forwards each request to Haskap on `127.0.0.1`. Browser access stays off until you turn it on.
 
 Requirements:

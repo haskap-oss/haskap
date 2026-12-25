@@ -169,10 +169,12 @@ def cmd_certs_list(args: argparse.Namespace) -> int:
 # Makes a certificate for the device NAME and writes it, as a .p12 file, to --out (0600, never
 # over an existing file); prints its one-time password once, then writes the gateway's trust
 # files again and restarts the gateway (harness.runtime.remote_access.apply_device_change).
-# Returns: 0; 2 when the name is refused or the file exists or cannot be written.
+# Returns: 0; 2 while other devices cannot open Haskap yet, when the name is refused or the file exists or cannot be written.
 def cmd_certs_make(args: argparse.Namespace) -> int:
     from harness.runtime import remote_access
 
+    if not remote_access.offered():
+        return _fail(remote_access.not_ready())
     out = Path(args.out).expanduser()
     if out.exists():
         return _fail(f"{out} already exists; give another --out")

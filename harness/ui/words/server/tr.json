@@ -2031,6 +2031,7 @@
  "Choose installation checks or the full test suite.": "Kurulum kontrolleri veya tam test paketi seçeneklerinden birini seçin.",
  "No device has a certificate yet. The gateway lets in only devices with one, so make a certificate for a device first.": "Henüz hiçbir cihazın sertifikası yok. Ağ geçidi yalnızca sertifikası olan cihazları içeri alır, bu yüzden önce bir cihaz için sertifika oluşturun.",
  "Browser access from other devices is off.": "Diğer cihazlardan tarayıcı erişimi kapalı.",
+ "Not ready yet: opening Haskap from another device comes once it has been tested on real phones and computers.": "Henüz hazır değil: Haskap’ı başka bir cihazdan açma, gerçek telefonlarda ve bilgisayarlarda test edildikten sonra gelecek.",
  "Not signed out.": "Oturum kapatılmadı.",
  "This setup link is not valid any more: it expired, it was replaced by a newer one, or setup is complete. On the computer that runs Haskap, run ./setup.sh again for a new link.": "Bu kurulum bağlantısı artık geçerli değil: süresi doldu, daha yenisiyle değiştirildi veya kurulum tamamlandı. Haskap'ı çalıştıran bilgisayarda yeni bir bağlantı için ./setup.sh komutunu yeniden çalıştırın.",
  "Open the setup link that ./setup.sh printed on the computer that runs Haskap.": "Haskap'ı çalıştıran bilgisayarda ./setup.sh komutunun yazdırdığı kurulum bağlantısını açın.",

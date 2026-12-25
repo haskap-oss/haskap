@@ -122,8 +122,7 @@ instalację. `./setup.sh --required-only` pomija wpisy katalogu, a
 
 ## Pierwsze uruchomienie
 
-1. Naciśnij **Uruchom na tym komputerze**: konto nie jest potrzebne. Aby otworzyć Haskapa z innego urządzenia,
-   dodaj później logowanie w **Ustawienia, Dostęp i urządzenia** ([Dostęp](../../install/access.md)).
+1. Naciśnij **Uruchom na tym komputerze**: konto nie jest potrzebne.
 2. Połącz model w **Settings, Models** (Ustawienia, Modele).
 3. Opisz, czego chcesz, w nowej rozmowie.
 

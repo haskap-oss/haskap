@@ -123,6 +123,8 @@ Catalog entries and agents run in jails, and Haskap's own checks run confined ([
 
 ## Remote access
 
+Opening Haskap from another device is not ready yet and is off for everyone ([remote.md](remote.md#https-gateway)). These are for testing it.
+
 * **Another device shows a connection error.** The execution computer is off or off the network.
 * **"Haskap is not responding on the execution computer".** The gateway runs, but Haskap does not. Start Haskap there; the page reconnects.
 * **A certificate warning on another device.** The device does not trust the gateway's root, or another server answers. Do not continue. Compare the fingerprint ([remote.md](remote.md#https-gateway)).

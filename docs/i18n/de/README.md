@@ -126,8 +126,7 @@ oder zu reparieren. `./setup.sh --required-only` überspringt die Katalogeinträ
 
 ## Erster Start
 
-1. Klicken Sie auf **Auf diesem Computer starten**: Sie brauchen kein Konto. Um Haskap auf einem anderen
-   Gerät zu öffnen, fügen Sie später unter **Einstellungen, Zugriff und Geräte** eine Anmeldung hinzu ([Zugriff](../../install/access.md)).
+1. Klicken Sie auf **Auf diesem Computer starten**: Sie brauchen kein Konto.
 2. Verbinden Sie ein Modell unter **Settings, Models**.
 3. Beschreiben Sie in einer neuen Unterhaltung, was Sie wollen.
 

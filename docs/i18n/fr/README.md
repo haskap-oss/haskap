@@ -128,8 +128,7 @@ installation. `./setup.sh --required-only` ignore les entrées du catalogue, et
 
 ## Premier démarrage
 
-1. Appuyez sur **Démarrer sur cet ordinateur** : aucun compte n'est nécessaire. Pour ouvrir Haskap depuis un autre
-   appareil, ajoutez plus tard la connexion dans **Réglages, Accès et appareils** ([Accès](../../install/access.md)).
+1. Appuyez sur **Démarrer sur cet ordinateur** : aucun compte n'est nécessaire.
 2. Connectez un modèle dans **Settings, Models** (Réglages, Modèles).
 3. Décrivez ce que vous voulez dans une nouvelle conversation.
 

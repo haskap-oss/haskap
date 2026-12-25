@@ -121,8 +121,7 @@ bản cài. `./setup.sh --required-only` bỏ qua các mục trong danh mục, v
 
 ## Lần khởi động đầu
 
-1. Nhấn **Bắt đầu trên máy tính này**: không cần tài khoản. Để mở Haskap từ thiết bị khác, sau này hãy thêm
-   đăng nhập trong **Cài đặt, Truy cập & thiết bị** ([Truy cập](../../install/access.md)).
+1. Nhấn **Bắt đầu trên máy tính này**: không cần tài khoản.
 2. Kết nối một model trong **Cài đặt, Model**.
 3. Mô tả điều bạn muốn trong một cuộc trò chuyện mới.
 

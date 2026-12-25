@@ -124,8 +124,7 @@ instalasi. `./setup.sh --required-only` melewati entri katalog, dan
 
 ## Mulai pertama
 
-1. Tekan **Mulai di komputer ini**: tidak perlu akun. Untuk membuka Haskap dari perangkat lain, tambahkan
-   proses masuk nanti di **Setelan, Akses & perangkat** ([Akses](../../install/access.md)).
+1. Tekan **Mulai di komputer ini**: tidak perlu akun.
 2. Hubungkan model di **Settings, Models** (Setelan, Model).
 3. Jelaskan apa yang Anda inginkan di percakapan baru.
 

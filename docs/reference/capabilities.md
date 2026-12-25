@@ -48,7 +48,8 @@ proven on every provider and computer.
   were tested only against a local GitHub stand-in, with real git
   repositories. Organization rules, branch protection and GitHub Enterprise
   were not tested on real GitHub.
-* **Remote access.** The HTTPS gateway was tested against real Caddy in Docker
+* **Remote access.** Off for everyone until it is tested on real phones
+  ([remote.md](../install/remote.md#https-gateway)). The HTTPS gateway was tested against real Caddy in Docker
   on the same computer. The gateway's device
   certificates were tested with curl against Caddy 2.11; importing a `.p12` file
   on a real phone was not tested.
@@ -106,7 +107,7 @@ These work and are tested, but are less complete or less verified.
   `harness usage` ([providers.md](../models/providers.md#usage-and-plan-tier)).
 * **Machines**: other computers a step runs on, in an Incus instance there
   ([machines.md](../guides/machines.md)).
-* **The HTTPS gateway** for access from another device
+* **The HTTPS gateway** for access from another device, off until it is ready
   ([remote.md](../install/remote.md#https-gateway)).
 * **Mail services other than Gmail** for sign-in codes.
 * **The demo** (`make demo-empty`), which uses local stand-ins only.

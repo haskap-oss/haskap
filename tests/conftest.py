@@ -369,6 +369,15 @@ def _own_gateway_container(monkeypatch):
     monkeypatch.setattr(remote_access, "CONTAINER", f"haskap-gateway-test-{os.getpid()}")
 
 
+# Autouse, per test: another device may open Haskap (remote_access.TRY_ENV), so what is not ready for
+#   people yet stays tested; the tests of its being off take this away again.
+@pytest.fixture(autouse=True)
+def _remote_access_being_tested(monkeypatch):
+    from harness.runtime import remote_access
+
+    monkeypatch.setenv(remote_access.TRY_ENV, "1")
+
+
 # Autouse, per test: a fresh request ledger for this process (request_limit.STATE), so one
 #   test's counted requests and held tokens never reach the next test's calls.
 @pytest.fixture(autouse=True)

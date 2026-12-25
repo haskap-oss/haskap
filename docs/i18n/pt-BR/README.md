@@ -123,8 +123,7 @@ instalação. `./setup.sh --required-only` pula as entradas do catálogo, e
 
 ## Primeira inicialização
 
-1. Pressione **Começar neste computador**: não é preciso conta. Para abrir o Haskap em outro dispositivo, adicione
-   o login depois em **Configurações, Acesso e dispositivos** ([Acesso](../../install/access.md)).
+1. Pressione **Começar neste computador**: não é preciso conta.
 2. Conecte um modelo em **Settings, Models**.
 3. Descreva o que você quer em uma nova conversa.
 

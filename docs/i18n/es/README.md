@@ -89,7 +89,7 @@ cd haskap
 
 ## Primer inicio
 
-1. Pulsa **Empezar en este ordenador**: no hace falta cuenta. Para abrir Haskap desde otro dispositivo, añade más tarde el inicio de sesión en **Ajustes, Acceso y dispositivos** ([Acceso](../../install/access.md)).
+1. Pulsa **Empezar en este ordenador**: no hace falta cuenta.
 2. Conecta un modelo en **Settings, Models**.
 3. Describe lo que quieres en una conversación nueva.
 

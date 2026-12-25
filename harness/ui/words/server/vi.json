@@ -2031,6 +2031,7 @@
  "Choose installation checks or the full test suite.": "Hãy chọn kiểm tra cài đặt hoặc toàn bộ bộ test.",
  "No device has a certificate yet. The gateway lets in only devices with one, so make a certificate for a device first.": "Chưa thiết bị nào có chứng chỉ. Gateway chỉ cho phép thiết bị có chứng chỉ, nên hãy tạo chứng chỉ cho một thiết bị trước.",
  "Browser access from other devices is off.": "Truy cập bằng trình duyệt từ thiết bị khác đang tắt.",
+ "Not ready yet: opening Haskap from another device comes once it has been tested on real phones and computers.": "Chưa sẵn sàng: việc mở Haskap từ thiết bị khác sẽ có sau khi được thử trên điện thoại và máy tính thật.",
  "Not signed out.": "Chưa đăng xuất.",
  "This setup link is not valid any more: it expired, it was replaced by a newer one, or setup is complete. On the computer that runs Haskap, run ./setup.sh again for a new link.": "Liên kết thiết lập này không còn hợp lệ: nó đã hết hạn, đã được thay bằng liên kết mới hơn, hoặc thiết lập đã hoàn tất. Trên máy tính chạy Haskap, hãy chạy lại ./setup.sh để có liên kết mới.",
  "Open the setup link that ./setup.sh printed on the computer that runs Haskap.": "Hãy mở liên kết thiết lập mà ./setup.sh đã in ra trên máy tính chạy Haskap.",

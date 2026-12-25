@@ -2366,6 +2366,7 @@
  "Choose installation checks or the full test suite.": "Wybierz sprawdzenia instalacji lub pełny zestaw testów.",
  "No device has a certificate yet. The gateway lets in only devices with one, so make a certificate for a device first.": "Żadne urządzenie nie ma jeszcze certyfikatu. Bramka wpuszcza tylko urządzenia z certyfikatem, więc najpierw utwórz certyfikat dla urządzenia.",
  "Browser access from other devices is off.": "Dostęp przez przeglądarkę z innych urządzeń jest wyłączony.",
+ "Not ready yet: opening Haskap from another device comes once it has been tested on real phones and computers.": "Jeszcze niegotowe: otwieranie Haskap z innego urządzenia pojawi się po przetestowaniu na prawdziwych telefonach i komputerach.",
  "Not signed out.": "Nie wylogowano.",
  "This setup link is not valid any more: it expired, it was replaced by a newer one, or setup is complete. On the computer that runs Haskap, run ./setup.sh again for a new link.": "Ten link konfiguracyjny jest już nieważny: wygasł, zastąpił go nowszy albo konfiguracja jest zakończona. Na komputerze, na którym działa Haskap, uruchom ponownie ./setup.sh, aby dostać nowy link.",
  "Open the setup link that ./setup.sh printed on the computer that runs Haskap.": "Otwórz link konfiguracyjny, który ./setup.sh wypisał na komputerze, na którym działa Haskap.",

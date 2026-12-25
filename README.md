@@ -118,8 +118,7 @@ and whether Haskap is running. Details: [Getting started](docs/install/getting-s
 
 ## First start
 
-1. Press **Start on this computer**: no account is needed. To open Haskap from another device,
-   add sign-in later in **Settings, Access & devices** ([Access](docs/install/access.md)).
+1. Press **Start on this computer**: no account is needed.
 2. Connect a model in **Settings, Models**.
 3. Describe what you want in a new conversation.
 

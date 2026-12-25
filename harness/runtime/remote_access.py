@@ -19,6 +19,10 @@
 # a connection error while that computer is off; exposing the gateway to the internet is a
 # separate decision this module does not take (the generated configuration aborts
 # requests from outside Caddy's private_ranges).
+# Not ready yet (READY): it has not been tested on a real phone or over a real VPN app, so it is off
+# for everyone. While it is, load() says off whatever was saved, nothing turns it on, no device
+# certificate is made, and a gateway a version before this started is stopped (close). To test it,
+# start Haskap with HASKAP_TRY_REMOTE_ACCESS=1.
 
 from __future__ import annotations
 
@@ -41,6 +45,22 @@ from urllib.parse import urlsplit
 from harness.paths import config_dir
 from harness.runtime import file_lock
 from harness.ui.words import tr
+
+# Whether another device may open Haskap (the page says the same: OTHER_DEVICES in
+# harness/ui/index.html), and what the environment sets to 1 to test it before that.
+READY = False
+TRY_ENV = "HASKAP_TRY_REMOTE_ACCESS"
+
+
+# Returns: whether another device may open Haskap: READY, or being tested (TRY_ENV).
+def offered() -> bool:
+    return READY or os.environ.get(TRY_ENV) == "1"
+
+
+# Returns: why another device cannot open Haskap yet, in the page's language ("" when it can).
+def not_ready() -> str:
+    return "" if offered() else tr("Not ready yet: opening Haskap from another device comes once it "
+                                   "has been tested on real phones and computers.")
 
 
 # Returns the setting's path, <settings folder>/remote-access.json.
@@ -116,7 +136,8 @@ def normalise_origin(text: str) -> str:
 
 
 # Reads the saved setting.
-# Returns: The setting; off (with the stored origin, when the file says off) when the file
+# Returns: The setting; off while it is not offered, and (with the stored origin) when the file
+#   says off; also off when the file
 #   is missing, unreadable, not JSON, has "enabled" other than exactly true (a string such as
 #   "false", a number or null reads as off), or its origin no longer passes normalise_origin.
 #   An enabled_at that is not a number reads as 0.
@@ -127,7 +148,7 @@ def load() -> Remote:
         raw = json.loads(settings_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return Remote(enabled=False)
-    if not isinstance(raw, dict) or raw.get("enabled") is not True:
+    if not isinstance(raw, dict) or raw.get("enabled") is not True or not offered():
         return Remote(enabled=False, origin=str(raw.get("origin") or "") if isinstance(raw, dict) else "")
     try:
         origin = normalise_origin(str(raw.get("origin") or ""))
@@ -167,11 +188,13 @@ def _write(data: dict) -> None:
 
 # Turns remote access on for origin, and the extra addresses (from anywhere, with anywhere).
 # Returns: load() after the write.
-# Errors: ValueError through normalise_origin, and for an owner without sign-in
-#   (harness.access.owner): a device could not sign in; OSError through _write.
+# Errors: ValueError while it is not offered (not_ready), through normalise_origin, and for an
+#   owner without sign-in (harness.access.owner): a device could not sign in; OSError through _write.
 def enable(origin: str, extra: list[str] | tuple[str, ...] = (), anywhere: bool = False) -> Remote:
     from harness.access import owner
 
+    if not offered():
+        raise ValueError(not_ready())
     current = owner.load()
     if current is not None and current.local:
         raise ValueError(tr("Add sign-in first: another device signs in with your email address, "
@@ -522,11 +545,15 @@ def upkeep() -> bool:
     return False
 
 
-# Runs upkeep now and then every interval seconds, on a daemon thread.
+# Closes it while it is not offered (close), else runs upkeep now and then every interval seconds,
+# on a daemon thread.
 def start_upkeep(interval: float = 12 * 3600) -> None:
     import threading
 
     def loop():
+        if not offered():
+            close()
+            return
         while True:
             upkeep()
             time.sleep(interval)
@@ -850,6 +877,30 @@ def stop_gateway() -> dict:
         return {"ok": True, "detail": ""}
     code, said = _docker(["stop", "-t", "5", CONTAINER], 60)
     return {"ok": code == 0, "detail": "" if code == 0 else f"The gateway did not stop ({said})."}
+
+
+# While it is not offered: turns off what was turned on before (an earlier version, or a test) and
+# stops its gateway, so nothing of it stays open or restarts with Docker. The certificates and the
+# gateway's files stay. Only a gateway that reads this Haskap's own folder (gateway_dir) is stopped:
+# another Haskap's on this computer has the same name. Tried again at the next start when Docker
+# could not stop it. Never raises.
+# Returns: True when it was on and is now off, with its gateway stopped.
+def close() -> bool:
+    try:
+        raw = json.loads(settings_path().read_text(encoding="utf-8"))
+        if offered() or not isinstance(raw, dict) or raw.get("enabled") is not True:
+            return False
+        code, said = _docker(["inspect", "-f", '{{range .Mounts}}{{if eq .Destination "' + CONTAINER_DIR
+                              + '"}}{{.Source}}{{end}}{{end}}', CONTAINER], 20)
+        if code == 0:
+            if said == str(gateway_dir()) and _docker(["stop", "-t", "5", CONTAINER], 60)[0] != 0:
+                return False
+        elif code != 127 and "no such" not in said.lower():
+            return False    # Docker did not answer: it may start the gateway again later
+        _write({"enabled": False, "origin": str(raw.get("origin") or ""), "anywhere": raw.get("anywhere") is True})
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 # Private networks (VPNs) this computer is on that other devices of the person's can also join

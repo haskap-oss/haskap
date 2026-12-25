@@ -2040,6 +2040,8 @@ class Handler(BaseHTTPRequestHandler):
                                  "it first, or choose another name."),
                  "unknown": tr("That device certificate is not on the list any more."),
                  "revoked": tr("That device certificate was already revoked.")}
+        if action == "device-cert" and not remote_access.offered():
+            return 200, {"ok": False, "reason": "not_ready", "error": remote_access.not_ready()}
         try:
             if action == "device-cert":
                 # One file for the device: its certificate with the gateway's root certificate
@@ -3573,7 +3575,8 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     state.driver = driving.Driver(state)
     state.driver.start()
     # The gateway's certificate, made again before it ends while browser access is on
-    # (harness.runtime.remote_access.upkeep): now, and twice a day.
+    # (harness.runtime.remote_access.upkeep): now, and twice a day. While browser access is not
+    # offered, a gateway from before is stopped instead (close).
     from harness.runtime import remote_access
 
     remote_access.start_upkeep()

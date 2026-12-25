@@ -3,9 +3,9 @@
 Haskap opens only for its owner. An installation has one owner and no other accounts; there is no registration. There are two ways to own one:
 
 * **Without sign-in**, on the execution computer alone. The setup link opens Haskap in a browser there (also at the end of an SSH tunnel to it, on a computer without a screen), with no email address or password. No other device can open it.
-* **With sign-in**: your email address, a password and an emailed code, in every browser. Another device needs it, through the HTTPS gateway ([remote.md](remote.md)).
+* **With sign-in**: your email address, a password and an emailed code, in every browser. Another device needs it, through the HTTPS gateway, once [remote access](remote.md#https-gateway) is ready; it is off for now.
 
-Start without sign-in and [add it](#adding-sign-in) when you want Haskap on another device, or set it up first.
+Start without sign-in and [add it](#adding-sign-in) later, or set it up first.
 
 Signing in to Haskap decides who may use this installation. Connecting a model provider is a separate step, done after sign-in in **Settings > Models** ([providers.md](../models/providers.md)).
 

@@ -1848,6 +1848,9 @@ function showSignInCode(st, r){
     done: x => signedIn(x),
     restart: () => { authPost('/api/auth/cancel', pending); forgetSignin(); wrap.remove(); lockShown = null; showSignIn(st); }});
 }
+// Whether another device may open Haskap (READY in harness/runtime/remote_access.py says the same, and
+// the server enforces it): until then the page does not tell anyone to set it up.
+const OTHER_DEVICES = false;
 // Haskap without sign-in, in a browser that is not signed in: a link made on its computer opens it.
 function showLinkNeeded(){
   const {body, foot} = signinSheet(T('Open Haskap on its own computer'), 'signin-link');
@@ -1855,7 +1858,7 @@ function showLinkNeeded(){
   if (nativeMac()) body.append(el('p', null, T('Quit Haskap and open it again: the Mac app starts its backend with a new setup link and opens this page with it. The link works for two hours.')));
   else if (deskHost()) body.append(deskLine('link', 'link-desktop'));
   else body.append(el('p', null, T('On that computer, in the Haskap folder, run:')), copyLine('./setup.sh', 'setup-cmd'));
-  body.append(el('p', 'dim', T('To open it from another device, add sign-in first: Settings, Access & devices.')));
+  if (OTHER_DEVICES) body.append(el('p', 'dim', T('To open it from another device, add sign-in first: Settings, Access & devices.')));
   const again = el('button', 'primary', T('Check again')); again.id = 'signin-recheck'; again.type = 'button';
   again.onclick = () => location.reload();
   foot.append(again);
@@ -2163,7 +2166,7 @@ async function showSetupWizard(st){
     panel.replaceChildren(); s.foot.replaceChildren();
     const note = el('div', 'wz-result'); note.setAttribute('role', 'alert');
     panel.append(el('p', null, T('Start now: no account, email or password is needed. Haskap opens only in this browser, on this computer.')),
-      el('p', 'dim', T('To open it from another device, add sign-in at any time in Settings, Access & devices.')), note);
+      OTHER_DEVICES ? el('p', 'dim', T('To open it from another device, add sign-in at any time in Settings, Access & devices.')) : '', note);
     const add = el('button', 'ghost', T('Set up sign-in first')); add.type = 'button'; add.id = 'wz-sign-in'; add.onclick = drawGmail;
     const go = el('button', 'primary', T('Start on this computer')); go.type = 'button'; go.id = 'wz-start';
     go.onclick = async () => {
@@ -2263,7 +2266,7 @@ async function showSetupWizard(st){
 async function showReady(local){
   let inst = null; try { inst = await api('/api/install'); } catch (e) { /* the sheet says less */ }
   const s = sheet(T('Haskap is ready'), 'ready-sheet'); s.wrap.id = 'setup-ready';
-  s.body.append(el('p', null, local ? T('It opens only on this computer. To open it from another device, add sign-in in Settings, Access & devices.')
+  s.body.append(el('p', null, local ? (OTHER_DEVICES ? T('It opens only on this computer. To open it from another device, add sign-in in Settings, Access & devices.') : T('It opens only on this computer.'))
     : T('You are signed in as the owner. Only you can sign in to this Haskap, here and from any other device: with your email address, your password and a code emailed to you.')));
   if (inst) {
     const ul = el('ul', 'wz-parts');
@@ -5671,7 +5674,8 @@ const HELP = [
   {id: 'access', q: T('Access and devices'), a: [
     T('**Without an account.** Haskap can start on this computer alone, with no email or password: its link opens it (for a new one: `./setup.sh link`), and no other device can open it. **Add sign-in** in Settings, Access & devices, when you want to open it from another device. From then on:'),
     T('**Owner sign-in.** Every device and every way in asks for the owner’s email address and password, then a 6-digit code emailed to that address. A code works once, for 10 minutes, in the browser that asked for it. There is one owner: `./setup.sh` on the execution computer sets it up, and `./setup.sh recover-owner` there resets a forgotten password.'),
-    T('**Another device.** In Settings, Access & devices, press **Turn on**, then **Add a device**: install its one file on the device and open the address shown. You still sign in as usual.'),
+    OTHER_DEVICES ? T('**Another device.** In Settings, Access & devices, press **Turn on**, then **Add a device**: install its one file on the device and open the address shown. You still sign in as usual.')
+      : T('**Another device.** Not ready yet: opening Haskap from another device comes once it has been tested on real phones and computers.'),
     T('**Machines** in Settings are other computers a step can run on, each step in an Incus instance there with the same controls; its results come back here, checked. Haskap reaches them through SSH with your own SSH agent and keeps no private key. Everything else runs on the execution computer, and only while it is on.')],
    links: [[T('Access & devices'), 'settings', 'access'], [T('Machines & keys'), 'settings', 'machines']]},
   {id: 'terminal', q: T('Using a terminal'), a: [
@@ -6035,7 +6039,7 @@ function addSignIn(d, redraw){
   const sec = setCard(null, null, 'access-account');
   const area = el('div', 'set-fold-body wz-form'); area.id = 'access-account-form'; area.hidden = true;
   const add = el('button', null, T('Add sign-in')); add.type = 'button'; add.id = 'access-add';
-  const line = setRow(T('Owner'), T('No sign-in: Haskap opens only on this computer. Another device needs your email address, a password and an emailed code.'), add); line.id = 'access-signin';
+  const line = setRow(T('Owner'), OTHER_DEVICES ? T('No sign-in: Haskap opens only on this computer. Another device needs your email address, a password and an emailed code.') : T('No sign-in: Haskap opens only on this computer.'), add); line.id = 'access-signin';
   sec.append(line, area);
   const close = () => { area.replaceChildren(); area.hidden = true; add.hidden = false; add.focus(); };
   add.onclick = () => {

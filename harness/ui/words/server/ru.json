@@ -2306,6 +2306,7 @@
  "Choose installation checks or the full test suite.": "Выберите проверки установки или полный набор тестов.",
  "No device has a certificate yet. The gateway lets in only devices with one, so make a certificate for a device first.": "Ни у одного устройства пока нет сертификата. Шлюз пускает только устройства с сертификатом, поэтому сначала создайте сертификат для устройства.",
  "Browser access from other devices is off.": "Доступ из браузера с других устройств выключен.",
+ "Not ready yet: opening Haskap from another device comes once it has been tested on real phones and computers.": "Пока не готово: открыть Haskap с другого устройства можно будет после проверки на настоящих телефонах и компьютерах.",
  "Not signed out.": "Выход не выполнен.",
  "This setup link is not valid any more: it expired, it was replaced by a newer one, or setup is complete. On the computer that runs Haskap, run ./setup.sh again for a new link.": "Эта ссылка настройки больше недействительна: она истекла, заменена более новой или настройка завершена. На компьютере, где работает Haskap, снова запустите ./setup.sh, чтобы получить новую ссылку.",
  "Open the setup link that ./setup.sh printed on the computer that runs Haskap.": "Откройте ссылку настройки, которую ./setup.sh вывел на компьютере, где работает Haskap.",

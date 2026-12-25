@@ -819,6 +819,7 @@
  "Your message and files are kept; nothing was sent.": "你的消息和文件已保留；没有发送任何内容。",
  "Choose installation checks or the full test suite.": "请选择安装检查或完整测试套件。",
  "Browser access from other devices is off.": "从其他设备访问浏览器的功能已关闭。",
+ "Not ready yet: opening Haskap from another device comes once it has been tested on real phones and computers.": "尚未就绪：从其他设备打开 Haskap 的功能，会在真实的手机和电脑上测试后提供。",
  "Not signed out.": "未退出登录。",
  "This setup link is not valid any more: it expired, it was replaced by a newer one, or setup is complete. On the computer that runs Haskap, run ./setup.sh again for a new link.": "此设置链接已失效：它已过期、已被更新的链接取代，或设置已完成。请在运行 Haskap 的电脑上重新运行 ./setup.sh 以获取新链接。",
  "Open the setup link that ./setup.sh printed on the computer that runs Haskap.": "请打开 ./setup.sh 在运行 Haskap 的电脑上打印的设置链接。",

@@ -81,9 +81,10 @@ checkout folder while Haskap is stopped.
 
 1. On the page that `./setup.sh` opens, press **Start on this computer**. No
    account, email address or password is needed, and Haskap opens only on
-   this computer. To open it from another device, add sign-in later in
-   **Settings > Access & devices**: a Gmail address, a Haskap password and an
-   emailed code ([Access](access.md)).
+   this computer. You can add sign-in later in **Settings > Access & devices**:
+   a Gmail address, a Haskap password and an emailed code
+   ([Access](access.md)). Opening Haskap from another device is not ready yet
+   ([Remote access](remote.md#https-gateway)).
 2. Connect at least one model provider in **Settings > Models**: a
    subscription sign-in, an API key or a local model
    ([Model providers](../models/providers.md)). Connecting sends no model request. A

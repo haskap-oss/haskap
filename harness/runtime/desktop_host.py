@@ -76,10 +76,14 @@ def client_origin(server_port: int) -> str:
 
 
 # Returns: Why browser access from other devices (harness.runtime.remote_access) cannot
-#   work here, or "" when it can. In the container the gateway would have to run inside it
+#   work here, or "" when it can. While it is not ready it works nowhere (not_ready). In the container the gateway would have to run inside it
 #   and its port is not published; the Mac and Windows apps' native processes have no Linux
 #   host network for the gateway's `docker run --network host` to share.
 def remote_access_unavailable() -> str:
+    from harness.runtime import remote_access
+
+    if not remote_access.offered():
+        return remote_access.not_ready()
     which = kind()
     if which == "container":
         return ("Haskap runs inside the desktop app's private Linux container. Only the app on "

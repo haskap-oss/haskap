@@ -819,6 +819,7 @@
  "Your message and files are kept; nothing was sent.": "Votre message et vos fichiers sont conservés ; rien n’a été envoyé.",
  "Choose installation checks or the full test suite.": "Choisissez les vérifications de l’installation ou la suite de tests complète.",
  "Browser access from other devices is off.": "L’accès navigateur depuis d’autres appareils est désactivé.",
+ "Not ready yet: opening Haskap from another device comes once it has been tested on real phones and computers.": "Pas encore prêt : ouvrir Haskap depuis un autre appareil sera possible une fois testé sur de vrais téléphones et ordinateurs.",
  "Not signed out.": "Non déconnecté.",
  "This setup link is not valid any more: it expired, it was replaced by a newer one, or setup is complete. On the computer that runs Haskap, run ./setup.sh again for a new link.": "Ce lien de configuration n’est plus valide : il a expiré, il a été remplacé par un plus récent, ou la configuration est terminée. Sur l’ordinateur qui exécute Haskap, relancez ./setup.sh pour obtenir un nouveau lien.",
  "Open the setup link that ./setup.sh printed on the computer that runs Haskap.": "Ouvrez le lien de configuration que ./setup.sh a affiché sur l’ordinateur qui exécute Haskap.",

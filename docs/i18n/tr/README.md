@@ -122,8 +122,7 @@ Haskap'ı tarayıcınızda açar. Bir kurulumu sürdürmek veya onarmak için is
 
 ## İlk başlatma
 
-1. **Bu bilgisayarda başlat**'a basın: hesap gerekmez. Haskap'ı başka bir cihazdan açmak için daha sonra
-   **Ayarlar, Erişim ve cihazlar** bölümünden oturum açma ekleyin ([Erişim](../../install/access.md)).
+1. **Bu bilgisayarda başlat**'a basın: hesap gerekmez.
 2. **Ayarlar, Modeller**'den bir model bağlayın.
 3. Yeni bir konuşmada ne istediğinizi anlatın.
 
