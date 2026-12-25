@@ -418,7 +418,8 @@ _IDLE_SCRIPT = f"""#!/bin/sh
 # Powers this VM off when nobody has been logged in for {GUEST_IDLE_MIN} minutes.
 f=/run/haskap-idle
 if pgrep -u {USER} -f sshd >/dev/null 2>&1; then echo 0 > "$f"; touch /run/haskap-used; exit 0; fi
-[ -e /run/haskap-used ] || exit 0
+# Not during its first start. (A login can end between two checks, never seen here.)
+[ -e /run/haskap-used ] || [ -e /var/lib/cloud/instance/boot-finished ] || exit 0
 n=$(( $(cat "$f" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$f"
 [ "$n" -lt {GUEST_IDLE_MIN} ] || systemctl poweroff

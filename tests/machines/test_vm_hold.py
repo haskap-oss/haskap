@@ -15,7 +15,9 @@ import sys
 import threading
 import time
 
-from harness.machines import vm_hold
+import pytest
+
+from harness.machines import kvm_vm, local_vm, vm_hold
 from harness.runtime import run_control
 
 HOLD = """import sys, time
@@ -127,6 +129,34 @@ def test_a_program_started_meanwhile_keeps_no_hold():
     finally:
         child.kill()
         child.wait(timeout=30)
+
+
+# The guest's own check, once a minute: powered off after GUEST_IDLE_MIN of them with nobody logged
+# in, also when no check ever saw a login (a short run's ends between two); never in its first boot.
+@pytest.mark.skipif(sys.platform == "win32", reason="it is the guest's shell script")
+@pytest.mark.parametrize("vm", [local_vm, kvm_vm])
+def test_the_guest_powers_itself_off_though_no_check_saw_a_login(vm, tmp_path):
+    for name, does in (("pgrep", f'[ -e "{tmp_path}/login" ]'), ("systemctl", f'echo "$1" >> "{tmp_path}/did"')):
+        (tmp_path / name).write_text(f"#!/bin/sh\n{does}\n")
+        (tmp_path / name).chmod(0o755)
+    done = tmp_path / "boot-finished"
+    script = vm._IDLE_SCRIPT.replace("/run/", f"{tmp_path}/").replace(
+        "/var/lib/cloud/instance/boot-finished", str(done))
+
+    def checks(n: int) -> bool:
+        for _ in range(n):
+            subprocess.run(["/bin/sh", "-c", script], check=True, timeout=30,
+                           env={"PATH": f"{tmp_path}:/usr/bin:/bin"})
+        return (tmp_path / "did").exists()
+
+    assert not checks(vm.GUEST_IDLE_MIN + 5)        # its first boot goes on
+    done.touch()
+    assert not checks(vm.GUEST_IDLE_MIN - 1)
+    (tmp_path / "login").touch()
+    assert not checks(1)                            # counted from the last login seen
+    (tmp_path / "login").unlink()
+    assert not checks(vm.GUEST_IDLE_MIN - 1) and checks(1)
+    assert (tmp_path / "did").read_text() == "poweroff\n"
 
 
 # Ending a run ends what it started, but not what it set apart (the VM it happened to start), told by
