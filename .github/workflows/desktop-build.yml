@@ -91,9 +91,16 @@ jobs:
       - name: Test staged source line endings
         run: python -m unittest discover -s tests/system -p test_desktop_source_newlines.py -v
       - run: npm run dist:${{ matrix.target }} -- ${{ matrix.arch }}
+        if: matrix.target != 'macos'
         working-directory: desktop/electron
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # The command a person runs on a Mac, without the .venv made above, as in a clean checkout.
+      - name: Build the Mac app with make dmg
+        if: matrix.target == 'macos'
+        run: |
+          rm -rf .venv
+          make dmg
       - name: Check packages match the requested architecture
         if: matrix.target != 'macos'
         shell: bash

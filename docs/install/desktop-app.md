@@ -114,11 +114,16 @@ sudo apt install ./desktop/electron/dist/Haskap-<version>-linux-<arch>.deb
 icons are made with it) and `npm ci` if `desktop/electron` has no `node_modules`. It
 needs Node 22.18 or later (the release builds use Node 26) and Rust's `cargo` (the
 package carries Haskap's native helpers, compiled
-during the build): it stops and says so if `cargo` is missing. On a Mac,
-`make dist-macos` builds the Mac app the same way. On Windows, `make exe` builds the installer
-`.exe`, first installing what the build lacks (Rust and the MSVC C++ build tools among them);
-see [Building the installer](windows.md#building-the-installer). Electron and electron-builder are
+during the build): it stops and says so if `cargo` is missing. Electron and electron-builder are
 pinned in `desktop/electron/package-lock.json`.
+
+Each system's package is built on that system:
+
+| On | Command | Builds | More |
+| --- | --- | --- | --- |
+| Linux | `make deb` | `.deb` and AppImage | above |
+| macOS | `make dmg` | `.dmg` and `.zip` | [Building the app](macos.md#building-the-app) |
+| Windows | `make exe` | the installer, `.exe` | [Building the installer](windows.md#building-the-installer) |
 
 The same build by hand, with the desktop app's own tests first:
 

@@ -24,7 +24,7 @@ MODE_FLAG  := $(if $(MODE),--mode "$(MODE)",)
 HARNESS    := $(PYTHON) -m harness.cli --config $(CONFIG) $(TEST_FLAG) $(MODE_FLAG)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup setup-dev lock test test-fast test-release test-serial test-prune test-group test-seed test-prelive lint sandbox-check ui demo-empty dev clean test-browser deb dist-linux dist-macos exe dist-windows package-prereqs
+.PHONY: help setup setup-dev lock test test-fast test-release test-serial test-prune test-group test-seed test-prelive lint sandbox-check ui demo-empty dev clean test-browser deb dist-linux dmg dist-macos exe dist-windows package-prereqs
 
 help:
 	@echo "Install and set up (safe to repeat):"
@@ -59,7 +59,7 @@ help:
 	@echo ""
 	@echo "Package the desktop app (each on its own OS; sets up what the build needs first):"
 	@echo "  make deb                       Linux: the .deb (and an AppImage), then prints its sudo apt install line"
-	@echo "  make dist-macos                macOS: the .dmg and .zip for this Mac"
+	@echo "  make dmg                       macOS: the .dmg (and a .zip) for this Mac, setting up what the build needs first"
 	@echo "  make exe                       Windows: the installer .exe (ARCH=arm64 or x64 for the other), setting up the build's tools first"
 	@echo "  (Windows without make: powershell -ExecutionPolicy Bypass -File desktop/windows/build_exe.ps1)"
 
@@ -211,10 +211,12 @@ deb dist-linux: package-prereqs
 	  test -n "$$deb" || { echo "The build finished but wrote no .deb to $(ELECTRON)/dist/."; exit 1; }; \
 	  echo ""; echo "Built $$deb"; echo "Install it with:  sudo apt install ./$$deb"
 
-# macOS: on a Mac, the .dmg and .zip for that Mac's architecture.
-dist-macos: package-prereqs
-	@cd $(ELECTRON) && node build.cjs macos
-	@echo ""; echo "Built:"; ls -t $(ELECTRON)/dist/*.dmg $(ELECTRON)/dist/*.zip 2>/dev/null | head -2
+# macOS: on a Mac, the .dmg and .zip for that Mac's processor. desktop/macos/build_dmg.sh does the
+# work (./setup.sh, which package-prereqs runs, is for Linux only): where one is missing it first
+# makes .venv with the logo renderer and installs the build's npm packages (npm ci), and it stops
+# when Node, Rust's cargo or Apple's Command Line Tools are not installed.
+dmg dist-macos:
+	@desktop/macos/build_dmg.sh
 
 # Windows: the installer (.exe) for this PC's architecture, or ARCH=x64 / ARCH=arm64, from make in
 # Git Bash. desktop/windows/build_exe.ps1 does the work, so a PC without make runs the same build

@@ -14,9 +14,8 @@ The Mac app is alpha, like the rest of Haskap.
 * Apple's `sandbox-exec` tool at `/usr/bin/sandbox-exec`. It is part of macOS. Haskap
   checks it at startup.
 * Apple silicon or Intel. The release build runs on Apple silicon runners. The release
-  does not include an Intel download. An Intel Mac can build its own app from the source
-  checkout with `npm run dist:macos` in `desktop/electron`. That build is not part of the
-  release.
+  does not include an Intel download. An Intel Mac can [build its own app](#building-the-app)
+  from the source checkout. That build is not part of the release.
 
 Haskap's sandbox checks were measured on macOS 27 on Apple silicon. On other versions,
 the app runs the same checks at startup and reports the result.
@@ -160,6 +159,23 @@ In the app, choose **Settings > System > Remove Haskap**. Then choose one of:
 
 You can also quit Haskap and move **Haskap OSS** to the Trash. This leaves your data in
 place.
+
+## Building the app
+
+From a checkout, on a Mac, one command builds the app for that Mac's processor and prints where
+the `.dmg` is:
+
+```bash
+make dmg
+```
+
+It needs Node 22.18 or later, Rust's `cargo` ([rustup.rs](https://rustup.rs)) and Apple's Command
+Line Tools (`xcode-select --install`), and stops and says so when one is missing. What else the
+build needs it sets up itself: `.venv` with Python 3.12 and the logo renderer the icons are drawn
+with (with the uv that `config/toolchains.yaml` pins, each download checked against its hash), and
+the build's pinned npm packages (`npm ci`). `desktop/macos/build_dmg.sh --no-install` lists what is
+missing and installs nothing. The app you build has no Apple Developer ID, so macOS may refuse to
+open it the first time, as with the download.
 
 ## Linux VM (optional)
 
