@@ -248,8 +248,10 @@ MSG = "[...document.querySelectorAll('[data-part=np-messages] > .np-msg')].find(
 
 # Further up, what the person reads stays where it is while the card above it collapses; near the
 # bottom the new plan is brought into view, and a redraw in the middle of a collapse neither stops
-# it nor starts it again.
-def test_the_scroll_follows_near_the_bottom_and_stays_further_up(pw, tmp_path):
+# it nor starts it again. busy: the page draws nothing for that many ms right after the collapse began
+# (a slow computer), so the collapse ends that much later: it is followed to its end.
+@pytest.mark.parametrize("busy", [0, 400])
+def test_the_scroll_follows_near_the_bottom_and_stays_further_up(pw, tmp_path, busy):
     cid = start(pw)
     page = Page(tmp_path / "chrome", width=1280, height=860)
     try:
@@ -268,6 +270,9 @@ def test_the_scroll_follows_near_the_bottom_and_stays_further_up(pw, tmp_path):
         page.js("await until(() => document.querySelector('#title') && (agentViews.get(view.id) || {}).speaking, 10000); await new Promise(r => setTimeout(r, 500)); return 1")
         # The card collapses slowly, so the frames between are seen; the conversation is drawn again in the middle.
         page.js("const was = Element.prototype.animate; window.__starts = 0; Element.prototype.animate = function (k, o) { if (this.id === 'plan-card-v1' && 'height' in k[0]) window.__starts++; return was.call(this, k, o); }; return 1")
+        if busy:
+            page.js("const was = hostPlanFollow; hostPlanFollow = (...a) => { was(...a); hostPlanFollow = was;"
+                    f" const t = performance.now(); while (performance.now() - t < {busy}) {{ /* busy */ }} }}; return 1")
         pw["standin"].gate("two").set()
         page.js("await until(() => document.getElementById('plan-card-v1') && document.getElementById('plan-card-v1').dataset.folding, 20000); return 1")
         tops = page.js("npRefresh();" + FOLLOW % (MSG % "Part 0.", 900), timeout=30)

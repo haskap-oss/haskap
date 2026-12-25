@@ -537,7 +537,7 @@ function hostPlanView(page, rows, seen, moved){
 
 // Scrolls chat so that node comes to stand to pixels under its top, following it while the cards
 // move (from: where it stands from the start; node of the options: the card that is being filled,
-// at most 2.5 s). Stops when the person scrolls or touches the page.
+// at most 2.5 s, or until no card collapses or opens any more). Stops when the person scrolls or touches the page.
 let hostPlanFollowing = null;
 function hostPlanFollow(chat, node, to, {from = null, node: card = null} = {}){
   if (hostPlanFollowing) hostPlanFollowing();
@@ -560,7 +560,8 @@ function hostPlanFollow(chat, node, to, {from = null, node: card = null} = {}){
     const t = performance.now() - t0, x = still ? 1 : Math.min(1, t / (PLAN_FOLD_MS + 80)), e = 1 - Math.pow(1 - x, 3);
     const want = start + (to - start) * e, d = place() - want;
     if (Math.abs(d) >= .5) chat.scrollTop += d;
-    if (t > most || (filled && t > PLAN_FOLD_MS + 120)) { stop(); return; }
+    // (A card that still collapses or opens is followed to its end, however late a busy page let it begin.)
+    if ((t > most || (filled && t > PLAN_FOLD_MS + 120)) && !chat.querySelector('.plan-card[data-folding]')) { stop(); return; }
     requestAnimationFrame(step);
   };
   step();
