@@ -544,6 +544,8 @@ def test_the_panel_lists_the_plans_versions(pw, tmp_path, width):
         page.click("[data-part=ws-tab][data-tab=activity]")
         gone = page.js("return [document.querySelectorAll('[data-part=ws-plan-flow]').length, wsFlow.gkey, document.querySelectorAll('#plan-card .g-node').length > 0]")
         page.click("[data-part=ws-tab][data-tab=workflow]")
+        # (Clear of the round Help button in the corner.)
+        page.js("document.querySelector(\"[data-part=ws-plan] li[data-version='1'] [data-part=ws-plan-open]\").scrollIntoView({block: 'center'}); return 1")
         page.click("[data-part=ws-plan] li[data-version='1'] [data-part=ws-plan-open]")
         shown = page.js("""await new Promise(r => setTimeout(r, 500));
             const c = document.getElementById('plan-card-v1'), b = c.getBoundingClientRect(), k = document.getElementById('chat').getBoundingClientRect();
@@ -569,7 +571,45 @@ def test_the_panel_lists_the_plans_versions(pw, tmp_path, width):
     assert two["rows"][0][1] == ["Add “gitleaks”"] and two["rows"][1][1] == ["As it was first proposed"], two
     assert not two["wide"], two
     assert shown == {"open": "true", "inView": True, "panel": width > 860}, shown
-    assert left < 120, left
+    assert left <= 2, left
+
+
+# What the person sends from the box, and what comes of it, is followed into view: a short answer whole, a
+# long one from its start, their message at the top of the view; once they scroll up, nothing moves.
+def test_a_sent_message_and_its_answer_are_followed_into_view(pw, tmp_path):
+    cid = start(pw)
+    page = Page(tmp_path / "chrome", width=1280, height=860)
+
+    def say(text: str, answer: str, gate: str = "") -> None:
+        pw["standin"].queue.append([*([("wait", gate)] if gate else []), ("text", answer)])
+        page.click("#input")
+        page.type(text)
+        page.click("#send")
+
+    came = ("await until(() => document.querySelector('[data-part=np-messages]').innerText.includes(%r), 30000);"
+            " await until(async () => !(await api('/api/agents/c/' + view.id)).speaking, 30000); await new Promise(r => setTimeout(r, 600));"
+            " const c = document.getElementById('chat'), top = c.getBoundingClientRect().top, mine = [...document.querySelectorAll('[data-part=np-messages] > .np-msg[data-who=person]')].pop().getBoundingClientRect();"
+            " return {left: Math.round(c.scrollHeight - c.scrollTop - c.clientHeight), mine: Math.round(mine.top - top), at: Math.round(c.scrollTop)}")
+    try:
+        media(page)
+        open_at(page, pw, cid, 1)
+        page.js("document.getElementById('chat').scrollTop = 0; return 1")
+        say("A short one", "Short answer.")
+        short = page.js(came % "Short answer.", timeout=60)
+        say("A long one", f"Long answer.\n\n{LONG}{LONG}")
+        long = page.js(came % "Long answer.", timeout=60)
+        # Scrolled up while Haskap answers: what they read stays.
+        say("Another", "Late answer.", gate="late")
+        page.js("await until(() => [...document.querySelectorAll('.np-msg[data-who=person]')].some(m => /Another/.test(m.innerText)), 30000);"
+                " document.getElementById('chat').scrollTop = 200; await new Promise(r => setTimeout(r, 200)); return 1")
+        pw["standin"].gate("late").set()
+        up = page.js(came % "Late answer.", timeout=60)
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert short["left"] <= 2, short
+    assert 0 <= long["mine"] <= 24 and long["left"] > 100, long
+    assert up["at"] == 200, up
 
 
 # A need of the job no catalog entry fits is said on the card, with the step that does it instead; an

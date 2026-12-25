@@ -6884,7 +6884,7 @@ $('#send').onclick = async () => {
       announce(toPeople ? T('Sent.') : T('Sent. Haskap is reading it.'));
       const v = agentViews.get(where); if (v && !toPeople) agentViews.set(where, {...v, speaking: true});
       // What was sent, and what comes of it, is at the chat's end: shown, wherever the person was reading.
-      if (whereNow() === where) $('#chat').scrollTop = $('#chat').scrollHeight;
+      if (whereNow() === where) hostPlanSend(where);
       if (typeof npRefresh === 'function') npRefresh();
     }
     updateComposer();

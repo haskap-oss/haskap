@@ -478,6 +478,29 @@ function hostPlanPlace(v, rows, msgs){
 // Where the chat was scrolled to when the person was last near its bottom: they still are while they have not
 // scrolled since, however much came below it.
 let hostPlanEndAt = -1;
+// The message the person sent from the box, while the chat follows it and what comes of it: {id (the conversation),
+// at (where the chat was scrolled to for it)}, or null once they scroll up.
+let hostPlanSent = null;
+// Shows the end of the chat for a message just sent in conversation id; what comes after is followed (hostPlanShowSent).
+function hostPlanSend(id){
+  const chat = document.getElementById('chat');
+  chat.scrollTop = chat.scrollHeight; hostPlanSent = {id, at: chat.scrollTop};
+}
+
+// After a redraw: what was sent, and what comes of it, is brought into view as it comes, until the message
+// itself stands at the top of the view, so a long answer is read from its start; never scrolls back up.
+function hostPlanShowSent(page, chat){
+  if (!hostPlanSent) return;
+  if (hostPlanSent.id !== view.id || chat.scrollTop < hostPlanSent.at - 2) { hostPlanSent = null; return; }
+  const msgs = page.querySelector('[data-part=np-messages]');
+  const mine = msgs && [...msgs.children].filter(k => k.dataset.who === 'person').pop();
+  if (!mine) return;
+  const by = Math.min(chat.scrollHeight - chat.clientHeight - chat.scrollTop, mine.getBoundingClientRect().top - chat.getBoundingClientRect().top - 16);
+  // (They are still at the chat's end for it, so a plan that comes next is brought into view.)
+  if (by > 0) chat.scrollTop += by;
+  hostPlanSent.at = hostPlanEndAt = chat.scrollTop;
+}
+
 // What the person has in view in the conversation, read before it is drawn again: {chat, at (its scroll), end (near
 // its bottom), kids (its messages' places), cards (each card's)}; given to hostPlanView after.
 function hostPlanSeen(page){
@@ -506,7 +529,8 @@ function hostPlanSame(page, k){
 // brought into view; further up, what the person reads stays where it is on the screen while the
 // card above it collapses (when that card itself fills the view, its header stays in view). A card
 // that moved because its run started is kept where it was on the screen; and with neither, what the
-// person reads stays where it is whatever others did above it.
+// person reads stays where it is whatever others did above it, but for a message they just sent
+// (hostPlanShowSent).
 function hostPlanView(page, rows, seen, moved){
   if (!seen) return;
   // (A card moved with the focus in it makes the browser lay the half-drawn page out, which is shorter.)
@@ -521,8 +545,10 @@ function hostPlanView(page, rows, seen, moved){
     if (hostPlanFollowing) return;
     const k = seen.kids.find(x => x.bottom > 0 && x.top < high && hostPlanSame(page, x)), node = k && hostPlanSame(page, k);
     if (node) chat.scrollTop += node.getBoundingClientRect().top - chat.getBoundingClientRect().top - k.top;
+    hostPlanShowSent(page, chat);
     return;
   }
+  hostPlanSent = null;
   if (seen.end) {
     // With the reply that proposed it above it, as much of it as there is room for.
     const prev = fresh.node.previousElementSibling, above = prev && !prev.plan ? prev.getBoundingClientRect().height + 26 : 16;
