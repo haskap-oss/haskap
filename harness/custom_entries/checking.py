@@ -86,7 +86,7 @@ def static_problems(where: Path, slug: str) -> list[dict]:
 def of_run(run, node, visit: int) -> dict:
     from harness.host import graph
 
-    spec = node.custom_entry
+    wanted = node.custom_entry
     work = run.host_dir / "custom-entry" / str(visit)
     problems: list[dict] = []
     digest = ""
@@ -95,21 +95,21 @@ def of_run(run, node, visit: int) -> dict:
     try:
         if work.exists():
             shutil.rmtree(work)
-        folder.copy(_subject(run, spec), work / "entry")
+        folder.copy(_subject(run, wanted), work / "entry")
         digest = folder.digest(work / "entry")
-        problems = static_problems(work / "entry", spec.slug)
+        problems = static_problems(work / "entry", wanted.slug)
         if not problems:
-            problems = _tried(run, node, visit, spec.slug, digest, work / "entry")
-        if spec.made and not problems:
-            if folder.of(spec.slug).exists() and folder.digest(folder.of(spec.slug)) != spec.was:
+            problems = _tried(run, node, visit, wanted.slug, digest, work / "entry")
+        if wanted.made and not problems:
+            if folder.of(wanted.slug).exists() and folder.digest(folder.of(wanted.slug)) != wanted.was:
                 failed = "cannot_verify"
                 raise CustomRefused("Its folder changed while this version was made, so it was "
                                     "left as it is.")
-            store.place_in_folder(spec.slug, work / "entry")
-            if not store.record(spec.slug).get("origin"):
-                store.came_from(spec.slug, "made", run=run.run_id)
-        if digest and (not spec.made or not problems):
-            store.checked(spec.slug, digest, problems, run.run_id)
+            store.place_in_folder(wanted.slug, work / "entry")
+            if not store.record(wanted.slug).get("origin"):
+                store.came_from(wanted.slug, "made", run=run.run_id)
+        if digest and (not wanted.made or not problems):
+            store.checked(wanted.slug, digest, problems, run.run_id)
     except CustomRefused as exc:
         problems = [_said(exc)]
     except OSError as exc:
@@ -122,19 +122,19 @@ def of_run(run, node, visit: int) -> dict:
             "problems": words, "problems_say": problems, "outputs": [],
             "note": ("Haskap's checks did not pass. Correct each of these in entry/ and nothing "
                      "else:\n" + "\n".join(f"- {w}" for w in words))[:6000] if words else "",
-            "custom_entry": {"slug": spec.slug, "digest": digest, "made": spec.made}}
+            "custom_entry": {"slug": wanted.slug, "digest": digest, "made": wanted.made}}
 
 
-# Returns: The folder of the entry that check ``spec`` of ``run`` is about.
+# Returns: The folder of the entry that check ``wanted`` of ``run`` is about.
 # Errors: CustomRefused when there is none.
-def _subject(run, spec) -> Path:
-    if spec.made:
+def _subject(run, wanted) -> Path:
+    if wanted.made:
         src = Path(run.workspace or run.host_dir / "none") / IN_RUN
         if not src.is_dir() or src.is_symlink():
             raise CustomRefused("There is no folder {folder}: make the entry there.",
                                 folder=IN_RUN + "/")
         return src
-    return store.version_dir(spec.slug, str(store.record(spec.slug).get("approved") or ""))
+    return store.version_dir(wanted.slug, str(store.record(wanted.slug).get("approved") or ""))
 
 
 # Installs the entry in ``where`` and runs its tests and samples. Returns: the problems.
