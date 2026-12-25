@@ -95,6 +95,11 @@ class ReviewError(RuntimeError):
     pass
 
 
+# The reviewer declined to review, under its own or its provider's rules.
+class ReviewRefused(ReviewError):
+    pass
+
+
 # One output a reviewer is shown: its label, what it is, and its text when it is given as
 # text (what an evidence quote must be found in).
 @dataclass
@@ -524,7 +529,8 @@ def request(route: str, bare: str, user: str, images: list, rehosted: bool,
 #   bounds the answer (a theme with its background shader asks for more).
 # Returns: (the answer's text, {"connection", "model", "answered_model", "grant_id",
 #   "request_id"}).
-# Errors: ReviewError for a failed request, or an answer from another model than asked.
+# Errors: ReviewError for a failed request, or an answer from another model than asked;
+#   ReviewRefused when the provider ended the answer as a refusal.
 def ask(*, state, base_url: str, model: str, call_id: str, user: str, images: list,
         agent: str, on_revoked=None, post=None, timeout: float = TIMEOUT,
         system: str = INSTRUCTIONS, role: str = RUN_ROLE,
@@ -565,6 +571,8 @@ def ask(*, state, base_url: str, model: str, call_id: str, user: str, images: li
     answered = str(call.answered_model or "")
     if answered and answered != bare and not answered.startswith(bare + "-"):
         raise ReviewError(f"the review was answered by {answered}, not {bare}")
+    if getattr(call, "refusal", ""):
+        raise ReviewRefused(f"{bare} declined the request ({call.refusal})")
     try:
         text = risk_model._answer_text(doc)
     except risk_model.RiskModelError as exc:
@@ -583,6 +591,9 @@ def ask(*, state, base_url: str, model: str, call_id: str, user: str, images: li
 #   document worked from, shown too (sources_text); notes, the person's own notes to the
 #   steps that made it (harness.entries.steering.given_by_person), shown as theirs: context
 #   only, the reviewer still decides.
+# A reviewer that declines to review gives its place, once, to the next of the pool of yet another
+#   family, shown exactly the same (harness.host.subcycle's rule); refused again, or with no one left,
+#   the review failed: a result is never passed without it.
 # Returns: {"status": passed | blocked | failed | not_reviewed, "detail" (in plain words),
 #   "reviewer", "family", "verdict", "reasoning", "checked", "findings", "evidence",
 #   "outputs" (labels and names shown), "pictures", "requests", "asked" (each request's
@@ -592,11 +603,38 @@ def review(*, run, node: str, items: list[dict], pool, by: dict[str, str], task:
            sources=(), notes=()) -> dict:
     from harness.review.families import model_family
 
+    pool = list(pool)
     model, why = choose(pool, by)
     base = {"reviewer": model, "family": model_family(model) if model else "",
             "authors": sorted(by), "requests": 0, "asked": [], "outputs": []}
     if not model:
         return {**base, "status": "not_reviewed", "detail": why}
+    given = {"run": run, "node": node, "items": items, "task": task, "kill": kill, "tokens": tokens,
+             "admit": admit, "settle": settle, "on_revoked": on_revoked, "post": post,
+             "sources": sources, "notes": notes}
+    try:
+        return _reviewed_by(model, base, **given)
+    except ReviewRefused as exc:
+        first = str(exc)
+    other, _why = choose(pool, {**by, model_family(model): model})
+    said = f"{model} declined to review it: {first}."
+    if other:
+        base.update(reviewer=other, family=model_family(other), declined=[model])
+        try:
+            got = _reviewed_by(other, base, **given)
+            return {**got, "detail": f"{said} {got['detail']}"}
+        except ReviewRefused as exc:
+            said += f" {other} declined too: {exc}."
+    return {**base, "status": "failed", "detail": f"{said} A result is never passed without its review."}
+
+
+# Has ``model`` review as review() says; ``base`` counts its requests and gets what was shown.
+# Returns: review()'s result.
+# Errors: ReviewRefused when it declines instead of giving a verdict.
+def _reviewed_by(model: str, base: dict, *, run, node: str, items: list[dict], task: str, kill, tokens,
+                 admit, settle, on_revoked, post, sources, notes) -> dict:
+    from harness.host import refusals
+
     pictures = takes_images(model)
     shown, outputs, images = material(items, pictures, tokens)
     base["outputs"] = [{"label": s.label, "name": s.name, "kind": s.kind, "node": s.node,
@@ -628,6 +666,9 @@ def review(*, run, node: str, items: list[dict], pool, by: dict[str, str], task:
                              call_id=call_id, user=text_in, images=images,
                              agent=f"{node}-{uuid.uuid4().hex[:6]}", on_revoked=on_revoked,
                              post=post)
+        except ReviewRefused:
+            base["requests"] += 1
+            raise
         except ReviewError as exc:
             base["requests"] += 1
             return {**base, "status": "failed",
@@ -638,6 +679,8 @@ def review(*, run, node: str, items: list[dict], pool, by: dict[str, str], task:
         base["requests"] += 1
         base["asked"].append(meta)
         verdict, reasons = read_verdict(text, shown)
+        if verdict is None and refusals.reading(text).refusal == "plain":
+            raise ReviewRefused("its answer declined it instead of giving a verdict")
         if verdict is not None:
             words = ("passed" if verdict["verdict"] == "pass" else "blocked")
             detail = (f"Reviewed by {model} ({base['family']}): {words}. "

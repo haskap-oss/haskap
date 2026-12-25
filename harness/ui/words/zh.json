@@ -5525,5 +5525,6 @@
  "A pay-per-use model (an API key or OpenRouter) is only picked when it is on that agent’s list, and what it costs counts toward your spending cap. If you change Haskap’s model or **Spread models**, the agents in open conversations pick again, and a quiet line says who moved.": "按量付费的模型（API 密钥或 OpenRouter）只有在该智能体的列表中时才会被选用，其费用计入你的支出封顶。如果你更改了 Haskap 的模型或 **分散模型**，打开的对话中的智能体会重新挑选，并用一行简短提示说明谁换了模型。",
  "Every agent’s card has two buttons. **View agent** shows its @ name, what the agent does, what it runs (each catalog entry or skill, linked to its project), its models in order, how it looks in chats, and **How to use it**. Its foot has **View details**; your own agents also have **Edit with Haskap**, **Duplicate** and **Export**, and every agent but Haskap has **Delete**.": "每个智能体的卡片都有两个按钮。**查看智能体** 显示它的 @名、它做什么、它运行什么（每个目录条目或技能，并链接到其项目）、按顺序排列的模型、它在聊天中的样子，以及 **使用方法**。底部有 **查看详情**；你自己的智能体还有 **用 Haskap 编辑**、**创建副本** 和 **导出**，除 Haskap 外的每个智能体都有 **删除**。",
  "Type its @ name in any conversation to bring it in. Remove, under In this chat, lets it go.": "在任何对话中输入它的 @名即可把它带进来。在“在此聊天中”里选择“移除”会让它离开。",
- "Type its @ name in any conversation to bring it in. Remove, under In this chat, lets it go. Off keeps it to workflows.": "在任何对话中输入它的 @名即可把它带进来。在“在此聊天中”里选择“移除”会让它离开。关闭后，它只用于工作流。"
+ "Type its @ name in any conversation to bring it in. Remove, under In this chat, lets it go. Off keeps it to workflows.": "在任何对话中输入它的 @名即可把它带进来。在“在此聊天中”里选择“移除”会让它离开。关闭后，它只用于工作流。",
+ "Models that did not do a step": "没有完成某个步骤的模型"
 }

@@ -25,6 +25,8 @@
 # POST /api/memory/facts/<id>/delete                                     deletes it
 # POST /api/memory/facts/<id>/confirm                                    "Still true"
 # POST /api/memory/forget {project?, confirm: true}       forgets a project, or everything
+# POST /api/memory/refused/forget {project, entry, model}  forgets that a model did not do an entry's
+#      work in that project (harness.host.refusals), so planning no longer warns of it
 # POST /api/agents/c/<planner id>/memory {use}           memory on or off in that conversation
 
 from __future__ import annotations
@@ -116,6 +118,7 @@ def page(state, project: str) -> dict:
     now = ms.current()
     v = memory.view(project)
     if v.get("project") and v["project"] != memory.EVERYWHERE:
+        v["refused"] = _refused(v["project"])
         v["path"] = _shown(v["project"])
         v["used"] = (known(state).get(v["project"]) or {}).get("used") or None
     return {"settings": _settings(),
@@ -123,6 +126,27 @@ def page(state, project: str) -> dict:
             "projects": [{"project": p["project"], "name": memory.project_name(p["project"]),
                           "count": p["count"], "on": ms.is_on(p["project"], now)}
                          for p in memory.store().projects()]}
+
+
+# Returns: The models that did not do a step in ``project``, newest first: [{"entry", "model", "words",
+#   "at" (a Unix time)}] (harness.host.refusals: the planner warns of them until they are too old).
+def _refused(project: str) -> list[dict]:
+    from datetime import datetime
+
+    from harness.entries import registry
+    from harness.host import refusals
+    from harness.ui.words import saying_text
+
+    out = []
+    for r in refusals.of_project(project):
+        try:
+            name = registry.get(r["entry"]).manifest.name
+        except (AttributeError, ValueError):
+            name = r["entry"]
+        out.append({"entry": r["entry"], "model": r["model"],
+                    "words": saying_text(refusals.did_say(r["kind"], r["model"], project=name, named=True)),
+                    "at": datetime.fromisoformat(r["at"]).timestamp()})
+    return out
 
 
 # Returns: One project's row: {"project", "name", "path" (as shown; "" for Everywhere), "count",
@@ -270,8 +294,20 @@ def post(handler, path: str, body: dict) -> bool:
             if not project:
                 handler._json(404, {"error": tr("Haskap knows no such project.")})
                 return True
-        n = memory.forget(project)
+        from harness.host import refusals
+
+        n = memory.forget(project) + refusals.forget(project)
         handler._json(200, {"ok": True, "forgotten": n, "at": time.time()})
+        return True
+    if path == "/api/memory/refused/forget":
+        from harness.host import refusals
+
+        project = _project(handler.state, str(body.get("project") or ""))
+        entry, model = str(body.get("entry") or ""), str(body.get("model") or "")
+        if not project or not entry or not model or not refusals.forget(project, entry, model):
+            handler._json(404, {"error": tr("Haskap does not remember that any more.")})
+            return True
+        handler._json(200, {"ok": True})
         return True
     m = _FACT.match(path)
     if not m:

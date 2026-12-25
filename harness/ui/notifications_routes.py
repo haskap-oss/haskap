@@ -134,7 +134,8 @@ def _runs(state) -> dict | None:
             if st == "running":
                 asked = host_runs.asking_of(folder)
                 if asked:
-                    row["question"] = (str(asked[0].get("question") or "")
+                    # (Its first line: what Haskap itself asks says more below it.)
+                    row["question"] = (str(asked[0].get("question") or "").split("\n")[0]
                                        or tr("It asks a question."))
                 b = host_runs.browser_approval_of(folder)
                 if b:

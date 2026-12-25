@@ -254,7 +254,8 @@ def _reviewer_refusal(model: str) -> str:
 
 # Runs Haskap's candidate checks of the change the run's copy holds for check node `node`.
 # Inputs: results are the run's node results (whose shared nodes are the change's authors);
-#   review(model, role, task, cand) runs one reviewing turn and returns (verdict document
+#   review(model, role, task, cand, beside=families) runs one reviewing turn (beside: the other
+#   reviewers' families, which may not take its place) and returns (verdict document
 #   or None, why none).
 # Returns: {"passed" (the gate passed but for a person's approval), "problems" (each failed
 #   check, in the gate's words), "candidate" (make_candidate's record with the gate's
@@ -398,7 +399,9 @@ def run_checks(run, node, visit: int, results: dict,
                            t, [k for k in tokens if len(k) > 2])))
     verdicts, missing, reviews = [], [], {}
     for role, model in roles.items():
-        doc, why = review(model, role, task, cand)
+        doc, why = review(model, role, task, cand,
+                          beside=[model_family(m) for m in roles.values() if m != model])
+        model = str((doc or {}).pop("reviewed_by", "") or model)
         reviews[role] = {"model": model, "family": model_family(model),
                          **({"verdict": doc.get("verdict")} if doc else {"missing": why})}
         if doc is None:

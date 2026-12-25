@@ -983,6 +983,7 @@ def _grant_use_words(use: str) -> str:
             "second_connection": lambda: tr("its second connection's model access"),
             "safety_check": lambda: tr("a safety check's model access"),
             "review": lambda: tr("a review's model access"),
+            "answer_check": lambda: tr("the model access for reading an answer"),
             "search": lambda: tr("its web search access")}.get(use, lambda: tr("its access"))()
 
 
@@ -1154,8 +1155,14 @@ def event_words(r: dict, calls_model: bool = True) -> str:
     if ev == "host_route":
         return _route_words(r)
     if ev == "host_step_moved":
-        # A step its model declined (its safety rules): moved, or stopped (harness.host.refusals).
-        return str(r.get("words") or "")[:600]
+        # A step its model did not do: given to another, or asked about (harness.host.subcycle).
+        return ((saying_text(r["say"]) if isinstance(r.get("say"), dict) else "")
+                or str(r.get("words") or ""))[:900]
+    if ev == "host_answer_read":
+        from harness.host.refusals import model_name
+
+        return tr("{model} read this step's answer for Haskap, because its records left it unclear "
+                  "whether the step was done.", model=model_name(str(r.get("model")))) if r.get("model") else ""
     if ev == "host_result_check":
         # Shown in the run page's checks section (result_checks_of), not as a line here.
         return ""
@@ -1450,6 +1457,14 @@ def asking_of(folder: Path) -> list[dict]:
             str(s.get("label") or s.get("agent") or "") or tr("The run")
         # (What Haskap itself asks for a route, harness.host.routes.ANSWERS, is its own words.)
         say = str if entry else tr_known
+        own = q.get("say") if not entry and isinstance(q.get("say"), dict) else None
+        if own:
+            # (A question Haskap kept as sayings: said in the person's language.)
+            lines = [saying_text(x) for x in own.get("question") or ()]
+            named = [[saying_text(x) if x else "" for x in c] for c in own.get("choices") or ()]
+            q = {**q, "question": "\n".join(lines) or q.get("question"),
+                 "choices": [{"label": a, "detail": b} for a, b in named] or q.get("choices")}
+            say, name = str, "Haskap"
         out.append({"id": str(q.get("id") or ""), "question": str(q.get("question") or ""),
                     "choices": [{"label": say(str(c.get("label") or "")),
                                  "detail": say(c["detail"]) if c.get("detail") else ""}
@@ -1927,7 +1942,7 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
     except (OSError, ValueError):
         raw = []
     routes, leads = _route_names(wf), _leads(wf)
-    began, ended, states, why = {}, {}, {}, {}
+    began, ended, states, why, moved = {}, {}, {}, {}, {}
     for r in _this_round(raw, routes):
         event, at = r.get("event"), str(r.get("ts") or "")
         nid = str(r.get("state") or r.get("node") or "")
@@ -1940,6 +1955,14 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
             ended[nid] = at
             states[nid] = "stopped" if how == "reject" else _NODE_STATE.get(how, "completed")
             why[nid] = str(r.get("detail") or why.get(nid) or "")[:400]
+            if r.get("status") == "skipped":        # (By the person, asked about it.)
+                states[nid] = "skipped"
+        elif event == "host_step_moved":
+            # Its model did not do it: given to another one, or the person is asked
+            # (harness.host.subcycle), which its line says.
+            moved[nid] = event_words(r)
+            states[nid] = "waiting" if r.get("act") == "asked" else "running"
+            ended.pop(nid, None)
     waits = str((_read(Path(folder) / "host" / "status.json") or {}).get("node") or "")
     out = []
     for n in _in_order(wf):
@@ -1949,7 +1972,7 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
         now = states.get(nid, "")
         if state == "waiting" and nid == waits:
             now = "waiting"
-        elif now == "running" and state != "running":
+        elif now in ("running", "waiting") and state != "running":
             # (Under way when the run left it: said as the run itself is.)
             now = state if state in ("paused", "interrupted") else "stopped"
         elif not now:
@@ -1961,7 +1984,8 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
                     "model": str(n.get("model") or ""), "calls_model": _step_calls(n),
                     "route": routes.get(nid, ""), "lead": leads.get(nid, ""), "state": now, "began": began.get(nid, ""),
                     "ended": ended.get(nid, "") if now != "running" else "",
-                    "detail": why.get(nid, "") if now in ("failed", "warning") else ""})
+                    "detail": why.get(nid, "") if now in ("failed", "warning") else "",
+                    "moved": moved.get(nid, "")})
     # (A check says only when it ends, and an entry's sandbox takes a moment to start: while the
     # run goes on and no step says it is working, the next one is.)
     # (While routes' work is brought together, no step is.)
@@ -2544,6 +2568,11 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
             states[str(r.get("node"))] = _NODE_STATE.get(str(r.get("outcome")), "completed")
     for node, s in live["steps"].items():
         states[node] = "working" if s["state"] == "working" else _NODE_STATE.get(s["state"], s["state"])
+    for r in rows:
+        if r.get("event") == "host_step" and r.get("status") == "skipped":
+            states[str(r.get("node"))] = "skipped"
+        elif r.get("event") == "adapter_started" and states.get(str(r.get("state"))) == "skipped":
+            states[str(r.get("state"))] = "working"
     status = (_describe(folder) or {}).get("status") or {}
     if status.get("status") == "waiting" and status.get("node"):
         states[str(status["node"])] = "waiting"
@@ -2559,7 +2588,8 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
     made = {d["node"]: d for grp in dgroups for d in grp["deliverables"]}
     recent: dict[str, list[dict]] = {}
     for ev in live["events"]:
-        if ev.get("node") and ev["kind"] in ("model", "tool", "command", "file", "note", "check"):
+        if ev.get("node") and (ev["kind"] in ("model", "tool", "command", "file", "note", "check")
+                               or ev.get("control") == "model_moved"):
             _doing_now(recent.setdefault(ev["node"], []), ev)
     for n in g["nodes"]:
         nid = n["id"]

@@ -166,6 +166,7 @@ const NEWPLAN_CSS = `
 .np-survey{border:1px solid var(--line);border-radius:min(14px,var(--r-cap));background:var(--raised);box-shadow:var(--shadow-md);padding:10px;margin-bottom:8px;display:grid;gap:2px}
 .np-survey-head{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:2px 4px 8px}
 .np-survey-head b{flex:1;font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-size:18px;color:var(--ink)}
+.np-survey-more{white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;padding:0 4px 10px;color:var(--dim);font-size:13.5px;line-height:1.5}
 .np-survey-nav{display:inline-flex;align-items:center;gap:6px;flex:none;color:var(--dim);font-size:12.5px;white-space:nowrap}
 .np-survey-nav button{min-height:24px;width:24px;min-width:24px;padding:0;border:0;background:transparent;color:var(--dim);font-size:16px;border-radius:min(6px,var(--r-cap))}
 .np-survey-nav button:not(:disabled):hover{background:var(--accent-soft);color:var(--link)}
@@ -1462,7 +1463,9 @@ function npAskPanel(holder, pages, opts){
     const tag = el('div', 'np-ask-who'); tag.dataset.part = 'np-ask-who';
     const pill = el('span', 'np-ask-tag', q.tag || T('Haskap asks')); pill.dataset.part = 'np-ask-tag';
     tag.append(pill); if (q.sub) tag.append(el('span', null, q.sub));
-    const head = el('div', 'np-survey-head'); head.append(el('b', null, q.question));
+    // (A question of several lines asks in its first; what it says after that is smaller, below it.)
+    const [asked, ...more] = String(q.question || '').split('\n');
+    const head = el('div', 'np-survey-head'); head.append(el('b', null, asked));
     const nav = el('span', 'np-survey-nav');
     const prev = el('button', 'ghost small', '‹'); prev.type = 'button'; prev.disabled = st.i === 0;
     prev.setAttribute('aria-label', T('Previous question')); prev.onclick = () => { st.i--; draw('prev'); };
@@ -1480,6 +1483,7 @@ function npAskPanel(holder, pages, opts){
       nav.append(x);
     }
     head.append(nav); panel.append(tag, head);
+    if (more.length) { const m = el('div', 'np-survey-more', more.join('\n')); m.dataset.part = 'np-survey-more'; panel.append(m); }
     const body = el('div', 'np-survey-body'); if (dir) body.dataset.dir = dir;
     const given = q.group ? st.answers[q.key] : null;
     (q.options || []).forEach((o, k) => {
@@ -1490,15 +1494,15 @@ function npAskPanel(holder, pages, opts){
     });
     // Every question ends with Other: your own answer, typed.
     const other = el('div', 'np-survey-other'); other.dataset.n = String((q.options || []).length + 1);
-    const f = el('input'); f.type = 'text'; f.placeholder = T('Other: type your own answer'); f.setAttribute('aria-label', T('Other: your own answer'));
+    const f = el('input'); f.type = 'text'; f.placeholder = (q.options || []).length ? T('Other: type your own answer') : T('Your answer'); f.setAttribute('aria-label', T('Other: your own answer'));
     f.dataset.part = 'np-survey-other';
     if (given && given.other) f.value = given.other;
     f.onkeydown = e => { if (e.key === 'Enter' && !imeBusy(e) && f.value.trim()) { e.preventDefault(); pick({other: f.value.trim()}); } };
     other.append(el('span', 'np-survey-num', String((q.options || []).length + 1)), f); body.append(other);
     const n = (q.options || []).length + 1;
     const after = qs[st.i + 1];
-    const keys = el('div', 'np-survey-keys', (after ? T('Next: {who}: “{question}”', {who: after.tag, question: after.question}) + ' · ' : '')
-      + T('1–{n} to choose · ← → to move', {n}) + (q.wait ? ' · ' + q.wait : ''));
+    const keys = el('div', 'np-survey-keys', (after ? T('Next: {who}: “{question}”', {who: after.tag, question: String(after.question || '').split('\n')[0]}) + ' · ' : '')
+      + (n > 1 || qs.length > 1 ? T('1–{n} to choose · ← → to move', {n}) : '') + (q.wait ? (n > 1 || qs.length > 1 ? ' · ' : '') + q.wait : ''));
     panel.append(body, keys);
   };
   // Keys work wherever focus is, but in a text box (the Other answer, the chat box).

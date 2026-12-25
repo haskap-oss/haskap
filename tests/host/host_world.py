@@ -17,6 +17,8 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -90,12 +92,40 @@ CATALOG = {
 
 
 # One scripted run of an entry: what it ends as, the files it writes in its outputs folder
-# and its working copy, and a verdict file it writes for a reviewing turn.
+# and its working copy, and a verdict file it writes for a reviewing turn; its agent's last words
+# (said), what it told Haskap of not doing the work (cannot), what its host agent's own record of
+# events holds (stream: {file name: [events]}) and the failure its last request ended on (failure).
 def act(status: str = "completed", outputs: dict | None = None,
         workspace: dict | None = None, verdict: str = "", note: str = "",
-        refused: str = "") -> dict:
+        refused: str = "", said: str = "", cannot: dict | None = None,
+        stream: dict | None = None, failure=None) -> dict:
     return {"status": status, "outputs": outputs or {}, "workspace": workspace or {},
-            "verdict": verdict, "note": note, "refused": refused}
+            "verdict": verdict, "note": note, "refused": refused, "said": said, "cannot": cannot,
+            "stream": stream or {}, "failure": failure}
+
+
+# Answers the questions run ``run_dir`` asks the person, one after another, with ``answers``: the label
+#   of a choice (with a note after "::"), or words of one's own. Returns: the questions asked, as they
+#   come (each also with "shown", as the run page gives it).
+def answering(run_dir: Path, *answers: str) -> list[dict]:
+    from harness.entries import ask_person
+    from harness.ui import host_runs
+
+    asked: list[dict] = []
+
+    def work() -> None:
+        for a in answers:
+            while not (got := ask_person.pending(run_dir)):
+                time.sleep(0.02)
+            q = got[0]
+            asked.append({**q, "shown": host_runs.asking_of(run_dir)[0]})
+            label, _, note = a.partition("::")
+            k = next((k for k, c in enumerate(q["choices"]) if c["label"] == label), None)
+            ask_person.answer(run_dir, q["id"], note if k is not None else a, k)
+            while any(p["id"] == q["id"] for p in ask_person.pending(run_dir)):
+                time.sleep(0.02)
+    threading.Thread(target=work, daemon=True).start()
+    return asked
 
 
 # Returns: A passing, evidence-backed verdict on the packet ``user`` (what a result's
@@ -140,12 +170,18 @@ class World:
         # writes none.
         self.review: dict | None = {"verdict": "pass", "reasoning": "greet now returns what "
                                     "its test asks, and nothing else changed"}
+        # What the next reviewing turns do instead (act()s: one that refuses writes no verdict).
+        self.review_acts: list[dict] = []
         self.ledger = Ledger(run_usd_ceiling=ceiling)
-        self.proxy = SimpleNamespace(state=SimpleNamespace(ledger=self.ledger),
+        self.failures: dict = {}
+        self.proxy = SimpleNamespace(state=SimpleNamespace(ledger=self.ledger, calls=[],
+                                                           ended_failure=self.failures.get),
                                      base_url="http://127.0.0.1:4321")
         # entry id -> a function of its call number (0, 1, ...) giving an act().
         self.script: dict[str, Callable[[int], dict]] = {}
         self.calls: list[dict] = []
+        # The host agent a skill pack is said to run on.
+        self.pack_host = ""
         # A cost charged to the ledger by every entry run (as the proxy would).
         self.cost = 0.0
         # Raised by run_entry for an entry id (a crash), once.
@@ -193,14 +229,15 @@ class World:
         if review:
             from harness.host import checks
 
-            a = act()
-            if self.review is not None:
+            a = self.review_acts.pop(0) if self.review_acts else act()
+            if self.review is not None and not a["said"] and not a["cannot"]:
                 (Path(workspace) / checks.REVIEW_FILE).write_text(json.dumps(self.review), encoding="utf-8")
         else:
             a = self.script.get(entry_id, lambda _n: act())(n)
         on_event({"event": "adapter_started", "entry_id": entry_id,
                   "entry_point": entry_point_id, "commit": "abc", "connection": "api_key",
-                  "model": model, "grant_id": f"g-{len(self.calls)}"})
+                  "model": model, "grant_id": f"g-{len(self.calls)}",
+                  **({"host": self.pack_host} if self.pack_host else {})})
         outs = []
         for name, (kind, rel, text) in a["outputs"].items():
             p = Path(outputs_dir) / rel
@@ -218,7 +255,13 @@ class World:
         if a.get("refused"):
             # The proxy refused a request at the allowance while it ran.
             self.ledger.refusals.append(a["refused"])
-        outcome = Outcome(status=a["status"], outputs=tuple(outs), detail=a["note"])
+        for name, rows in a["stream"].items():
+            Path(_kw["scratch"], name).write_text("".join(json.dumps(r) + "\n" for r in rows),
+                                                 encoding="utf-8")
+        if a["failure"] is not None:
+            self.failures[call_id] = a["failure"]
+        outcome = Outcome(status=a["status"], outputs=tuple(outs), detail=a["note"], said=a["said"],
+                          cannot=a["cannot"])
         on_event({"event": "adapter_finished", "entry_id": entry_id,
                   "entry_point": entry_point_id, "status": outcome.status,
                   "detail": outcome.detail,

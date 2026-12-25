@@ -465,9 +465,12 @@ def host_agent_for(route: str) -> str:
 # too) or an extracted node (an extracted agent, run by harness.host.extracted.Runner on
 # its entry's entry point, its provenance recorded first as host_extracted), once, through
 # harness.entries.step.run_in. A finished run journalled earlier is taken up instead. A step
-# the run's allowance does not admit waits for it (wait_for_allowance). A step its model
-# declined under its own safety rules is moved, this once, to a connected provider of another
-# model family (harness.host.refusals; ``_moved``: that move, for the step run again). An agent
+# the run's allowance does not admit waits for it (wait_for_allowance). A step its model did not do
+# (it declined it, would not use the project, lacks something, or was cut off) goes on as
+# harness.host.subcycle says: on the next model of the person's list, or as the person answers
+# (``_moved``: what it is run again with). Never re-prompts the declining model, and never adds words
+# meant to get any model past its own safety rules: the next one gets exactly the task it had. A check's
+# reviewer (``aside``: harness.host.subcycle.Aside) moves only to a family that made none of it. An agent
 # node done by a person's saved agent (its "saved_agent") runs the version the workflow pinned,
 # checked again first (harness.host.saved_agents: a deleted or turned-off agent fails the step,
 # said plainly): its words and skills as the turn's notes, its capabilities narrowing the turn's
@@ -478,9 +481,10 @@ def host_agent_for(route: str) -> str:
 # Returns: The node's result (for an extracted agent, with its credit and typed outputs; for a
 #   saved agent, "saved_agent": {"id", "version", "name"}).
 def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
-               _moved: dict | None = None, team=None) -> dict:
+               _moved: dict | None = None, team=None, aside=None) -> dict:
     from harness.entries import registry, support
     from harness.entries import step as entry_step
+    from harness.host import evidence, subcycle
     from harness.host import journal as journal_mod
     from harness.record.budget import BudgetExceeded
     from harness.runtime import proxy as proxy_mod
@@ -495,6 +499,11 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         # Run on this Haskap after all (the crew's rule, or the host's choice): as any step.
         node = node.model_copy(update={"crew": None})
     entry_id = node.entry if node.type in ("entry", "extracted") else node.agent
+    if aside is not None:
+        # (A reviewing turn that moved runs on the host agent of its new model's own connection.)
+        now = _moved or subcycle.latest(run, node.id, visit)
+        to = str(now.get("model") or now.get("to_model") or "")
+        entry_id = host_agent_for(to.split("/", 1)[0]) if to else entry_id
     try:
         e = registry.get(entry_id)
     except ValueError as exc:
@@ -559,7 +568,13 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
     if mine is not None:
         # A saved agent changes the run's working copy only with Edit files.
         shared = saved_agents.shares_copy(mine, node.workspace)
-    folder = run.host_dir / "nodes" / f"{node.id}-{visit}{'-moved' if _moved else ''}"
+    cycle = subcycle.Cycle(run, node, visit, entry=e, point=point, agent=mine.id if mine is not None
+                           else "", team=team is not None, aside=aside, shared=shared,
+                           avoid=_reviewed_families(node, results))
+    # (A run paused or cut off after the step had moved goes on with the model it had got to.)
+    _moved = _moved or cycle.left_at()
+    at = int((_moved or {}).get("folder") or 0)
+    folder = run.host_dir / "nodes" / f"{node.id}-{visit}{'-moved' if at else ''}{at if at > 1 else ''}"
     if shared and run.workspace is None:
         return _failed(f"{node.id} works in the run's copy of the repository, and this run "
                        "has none")
@@ -577,7 +592,10 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                             ignore=(shutil.ignore_patterns(".env") if run.run_keys else None))
         except OSError as exc:
             return _failed(f"{node.id}: its copy of the work could not be made: {exc}")
+    if aside is not None and aside.fill is not None and not workspace.exists():
+        aside.fill(workspace)
     workspace.mkdir(parents=True, exist_ok=True)
+    cycle.workspace = workspace
     if as_check is not None and as_check.of:
         why = _copy_results(run, as_check.of, results, workspace)
         if why:
@@ -585,8 +603,8 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
     from harness.host import modifiers as mods
 
     chosen = (mods.of(run, "model", node.id) or {}).get("model") or node.model
-    if _moved:
-        # This step alone, on the provider it was moved to; the run's other steps, and a later
+    if _moved and _moved["model"]:
+        # This step alone, on the model it was moved to; the run's other steps, and a later
         # visit of this one, keep the model the person chose.
         chosen = _moved["model"]
     route, model = (chosen.split("/", 1)[0], chosen) if chosen else (run.route, run.model)
@@ -643,22 +661,30 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         offered = _offer_skills(run, node, visit, entry_id, folder)
         if isinstance(offered, dict):
             return offered
-    task = "\n\n".join(t for t in (node.task.strip(), _handoff(run, node, results)) if t)
+    task = "\n\n".join(t for t in (subcycle.with_note(node.task.strip(), (_moved or {}).get("note", "")),
+                                   _handoff(run, node, results)) if t)
     given = _library_inputs(run, node, folder)
     if isinstance(given, dict) and given.get("status") == "failed":
         return given
     if not _moved:
         journal.start(oid, "entry", node=node.id, entry=entry_id)
+    # (The person was being asked what to do with it when the run stopped: they are asked again.)
+    after = cycle.ask_again()
+    if after is not None and after.again is not None:
+        return _run_entry(run, journal, node, visit, results, _moved=after.again, team=team, aside=aside)
+    cycle.begin()
     runner = None
     if agent is not None:
         runner = hx.Runner(agent, node.settings)
         _record_extracted(run, node, visit, agent, staged)
-    # What the step's own record is read from for a refusal (harness.host.refusals): the
-    # proxy's records of its requests, and whether it changed the working copy it shares.
+    # What the step's own record is read from (harness.host.subcycle): the proxy's records of its
+    # requests, its guards' of its commands, and whether it changed the working copy it shares.
+    guarded = evidence.mark(Path(run.run_dir))
     calls_before = len(getattr(getattr(run.proxy, "state", None), "calls", None) or ())
     copy_before = snapshot(workspace) if shared else None
     page_before = _page_digest(workspace) if shared else ""
-    while True:
+    rec = after.rec if after is not None else None
+    while rec is None:
         refused = len(getattr(ledger, "refusals", None) or ())
         controls, watching = _held_while_paused(
             Path(run.run_dir), node.id, run.stopped if team is None else
@@ -725,21 +751,23 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         break
     from harness.entries.manifest import calls_model
 
-    if not rec.get("blocker") and m.models is not None and calls_model(m, point):
-        moved = _declined(run, node, visit, m, entry_id, model, rec, calls_before, copy_before,
-                          workspace, _moved)
-        if moved is not None and moved.get("model"):
-            # The same step, the same task, word for word, on another family's provider.
-            return _run_entry(run, journal, node, visit, results, _moved=moved, team=team)
-        if moved is not None:
-            # No other family connected: the step stops here, and says so.
-            rec = {**rec, "status": "failed", "blocker": "refused",
-                   "detail": moved["words"]}
+    if after is None and calls_model(m, point):
+        after = cycle.after(
+            rec, model=model, calls=_requests_of(run, rec, calls_before), folder=folder, since=guarded,
+            host=str(rec.get("host") or entry_id), moved=_moved,
+            changed=copy_before is not None and snapshot(workspace) != copy_before)
+        if after is not None and after.again is not None:
+            # The same step, the same task, word for word, on the next model.
+            return _run_entry(run, journal, node, visit, results, _moved=after.again, team=team,
+                              aside=aside)
+        rec = after.rec if after is not None else rec
     if shared and rec["status"] == "completed":
         # The web page it built, if it built one, as it is now: later steps change the same copy.
         with contextlib.suppress(Exception):
             sites.keep(Path(run.run_dir), node.id, workspace, page_before)
-    result = {"status": rec["status"], "outcome": rec["status"],
+    # (A step the person skipped leads on as one that is done, and is shown as skipped.)
+    result = {"status": rec["status"],
+              "outcome": "completed" if rec["status"] == "skipped" else rec["status"],
               "detail": str(rec.get("detail") or "")[:4000],
               **({"detail_say": rec["detail_say"]} if isinstance(rec.get("detail_say"), dict)
                  else {}),
@@ -770,8 +798,8 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         # Refused before it started: not journalled, so a resume tries it again.
         result["blocker"] = rec["blocker"]
         if rec["blocker"] == "refused":
-            # Declined by its model with no other family connected: the run stops here, and
-            # a resume asks the step's own model first again.
+            # Not done, and the person stopped the run here: a resume asks the step's own model
+            # first again.
             result["halt"] = {"kind": "external_blocker", "detail": result["detail"]}
         return result
     if node.type == "agent" and node.verdict_file and result["status"] == "completed":
@@ -792,43 +820,24 @@ def _page_digest(workspace: Path) -> str:
         return ""
 
 
-# Sees whether the step's model declined it under its own safety rules (harness.host.refusals
-# .detect, on the step's own record) and, when it did: says so in the run's Chat and records it
-# (audit event host_step_moved, host/refusals.json, the state folder's refusals.jsonl), and
-# chooses a connected provider of another model family for this one step.
-# Never re-prompts the declining model, and never adds words meant to get any model past its
-# own safety rules: the step moves to another provider with exactly the task it had.
-# Returns: None when it was not declined; else {"model" (the provider's "route/model"; "" when
-#   none is connected, or when it was declined again after its one move), "from_model",
-#   "reason", "words"}.
-def _declined(run: HostRun, node, visit: int, m, entry_id: str, model: str, rec: dict,
-              calls_before: int, copy_before, workspace: Path, moved: dict | None):
-    from harness.host import refusals
+# Returns: The proxy's records of step ``rec``'s own requests, oldest first, of those made since it had
+#   ``before`` of them. (A step of another route may run beside it.)
+def _requests_of(run: HostRun, rec: dict, before: int) -> list:
+    return [c for c in list(getattr(getattr(run.proxy, "state", None), "calls", None) or ())[before:]
+            if str(getattr(c, "call_id", "") or "") in ("", str(rec.get("call_id") or ""))]
 
-    # (Only this step's own requests: a step of another route may run beside it.)
-    calls = [c for c in list(getattr(getattr(run.proxy, "state", None), "calls", None)
-                             or ())[calls_before:]
-             if str(getattr(c, "call_id", "") or "") in ("", str(rec.get("call_id") or ""))]
-    changed = copy_before is not None and snapshot(workspace) != copy_before
-    found = refusals.detect(rec, calls, Path(run.run_dir), changed=changed)
-    if found is None:
-        return None
-    if moved:
-        # Declined on the second family too: no third try (and never back to the first);
-        # the step stops, said and recorded like a step with nowhere to go.
-        alt, why = "", (f"It was already moved here from {refusals.family_words(moved['from_model'])}"
-                        ", and Haskap moves a step once")
-    else:
-        alt, why = refusals.alternative(model, m, pool=[run.second_model, *run.reviewers])
-    said = refusals.words(node.id, model, moved_to=alt, why_none=why)
-    refusals.remember(run.host_dir, {"step": node.id, "entry": entry_id, "visit": visit,
-                                     "from_model": model, "to_model": alt,
-                                     "reason": found.reason, "how": found.how,
-                                     "code": found.code})
-    run.record(events.HostStepMoved(node=node.id, visit=visit, entry=entry_id,
-                                    from_model=model, to_model=alt, reason=found.reason,
-                                    how=found.how, words=said))
-    return {"model": alt, "from_model": model, "reason": found.reason, "words": said}
+
+# Returns: The model families whose work step ``node`` reviews, when it is a review (it gives a verdict)
+#   and its own model is of none of them: they may not do it in its place either.
+def _reviewed_families(node, results: dict) -> frozenset[str]:
+    from harness.checks import review
+    from harness.review.families import model_family
+
+    if not getattr(node, "verdict_file", None):
+        return frozenset()
+    by = review.authors(results, [k for k, r in results.items() if isinstance(r, dict)
+                                  and (r.get("shared") or k in node.inputs)])
+    return frozenset() if node.model and model_family(node.model) in by else frozenset(by)
 
 
 # Copies the outputs of the nodes ``of`` names (their last results) into ``dest``, each as
@@ -1075,20 +1084,24 @@ def _not_reviewed(run: HostRun, node, results: dict) -> str:
 
 # Runs one reviewing turn of a check's candidate checks: the host agent that is route's own
 # client (host_agent_for), on model, in a folder of its own holding the candidate's files,
-# given task; its verdict file is read afterwards.
+# given task; its verdict file is read afterwards. ``beside``: the families of the other reviewers.
 # Returns: (the verdict document, "") or (None, why there is none).
 def _review(run: HostRun, journal, check, visit: int, results: dict, model: str, role: str,
-            task: str, cand: dict) -> tuple[dict | None, str]:
+            task: str, cand: dict, beside=()) -> tuple[dict | None, str]:
     from harness.host import checks
+    from harness.host.subcycle import Aside
     from harness.runtime import git_ops
 
     rnode = hw.AgentNode(type="agent", id=f"{check.id}-{role.split('_')[0]}-review",
                          agent=host_agent_for(model.split("/", 1)[0]), task=task,
                          workspace="own", model=model)
-    ws = run.host_dir / "nodes" / f"{rnode.id}-{visit}" / "workspace"
-    if not (ws / checks.REVIEW_FILE).is_file():
-        git_ops.export_tree(Path(cand["frozen"]), cand["commit"], ws)
-    res = _run_entry(run, journal, rnode, visit, results)
+    # Each model given this turn has the candidate's files afresh. One that refuses gives its place to a
+    # family that made none of the change; with none left the review is missing, never a pass.
+    aside = Aside(fill=lambda ws: git_ops.export_tree(Path(cand["frozen"]), cand["commit"], ws),
+                  verdict=checks.REVIEW_FILE, avoid=frozenset((*checks.authors(results), *beside)))
+    res = _run_entry(run, journal, rnode, visit, results, aside=aside)
+    ws = _inside(run.run_dir, str(res.get("workspace") or "")) or \
+        run.host_dir / "nodes" / f"{rnode.id}-{visit}" / "workspace"
     if res.get("status") not in ("completed", "failed") or res.get("blocker"):
         return None, f"its turn ended {res.get('status')}: {str(res.get('detail'))[:300]}"
     # A turn its adapter read as failed (an empty closing message, say) still gave its
@@ -1096,6 +1109,9 @@ def _review(run: HostRun, journal, check, visit: int, results: dict, model: str,
     doc, why = checks.read_review(ws)
     if doc is None and res.get("status") != "completed":
         why = f"its turn ended failed ({str(res.get('detail'))[:200]}) and {why}"
+    if doc is not None:
+        # (Who reviewed it in the end: the verdict is recorded as that model's. Never the reviewer's to say.)
+        doc["reviewed_by"] = str(res.get("model") or model)
     return doc, why
 
 
@@ -1185,8 +1201,8 @@ def _check(run: HostRun, journal, node, visit: int, results: dict) -> dict:
 
             done = checks.run_checks(
                 run, node, visit, results,
-                lambda model, role, task, cand: _review(run, journal, node, visit, results,
-                                                        model, role, task, cand),
+                lambda model, role, task, cand, **kw: _review(run, journal, node, visit, results,
+                                                              model, role, task, cand, **kw),
                 lambda entry, task, files: _scan(run, journal, node, visit, results, entry, task, files),
                 fixed_first=_goes_back(run.workflow, node.id, visit))
             problems += done["problems"] or ([] if done["passed"] else

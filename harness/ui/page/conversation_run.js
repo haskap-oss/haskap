@@ -64,7 +64,8 @@ button.cr-step{cursor:pointer}button.cr-step:hover{background:var(--panel)}
 .cr-view{display:flex;gap:6px;align-items:center}.cr-view .ws-fold-all{margin-inline-start:auto}.cr-view .ws-fold-all[hidden]{display:none}.cr-view button[data-view]{min-height:30px;padding:0;margin-inline-end:10px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:13px;cursor:pointer}
 .cr-view button[data-view]:hover{color:var(--ink)}.cr-view button[data-view]:hover{background:transparent}.cr-view button[aria-pressed=true]{color:var(--ink);font-weight:600}
 .cr-step-what{grid-column:2 / -1;color:var(--dim);font-size:13px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
-.cr-steps li[data-state=failed] .cr-step-what{color:var(--st-failed);-webkit-line-clamp:4}
+.cr-step-moved{-webkit-line-clamp:4}
+.cr-steps li[data-state=failed] .cr-step-what:not(.cr-step-moved){color:var(--st-failed);-webkit-line-clamp:4}
 .cr-side-body .er-graph{height:min(calc(100dvh - 250px),760px);min-height:320px}
 .cr-graph[hidden]{display:none}
 @media (max-width:860px){.cr-view button[data-view],.cr-made{min-height:38px}.cr-side-body .er-graph{height:min(calc(100dvh - 200px),680px)}}
@@ -178,19 +179,19 @@ function crVersions(box, me){
 // answer you gave, a note that reached a step, each change you applied; then, for a run under
 // way, the step working now and the questions it waits on. Round dividers are crRounds'.
 function crNotes(v, events, proposals, live){
-  const out = [], began = {};
+  const out = [], began = {}, ended = {};
   const note = (at, text, tone) => { const p = el('p', 'cr-note', text); p.dataset.part = 'run-note';
-    if (tone) p.dataset.tone = tone; out.push({at: crSecs(at), el: p}); };
+    if (tone) p.dataset.tone = tone; const n = {at: crSecs(at), el: p}; out.push(n); return n; };
   // (What a run took over from the attempt it went back in is that one's to say.)
   const since = v.back && v.back.from ? Number(v.back.from.at) || 0 : 0;
   for (const e of events || []) {
     if (since && crSecs(e.at) < since) continue;
-    if (e.kind === 'step' && e.state === 'working') { began[e.node] = e.at; continue; }
+    if (e.kind === 'step' && e.state === 'working') { began[e.node] = e.at; delete ended[e.node]; continue; }
     if (e.kind === 'step') {
       const took = began[e.node] ? ' · ' + crDur(crSecs(e.at) - crSecs(began[e.node])) : '';
       const ok = e.state === 'completed';
       const step = crStepName(v, e.node);
-      note(e.at, (ok ? '✓ ' + T('{step} finished', {step}) : '✗ ' + (e.state ? T('{step} ended {state}', {step, state: e.state})
+      ended[e.node] = note(e.at, (ok ? '✓ ' + T('{step} finished', {step}) : '✗ ' + (e.state ? T('{step} ended {state}', {step, state: e.state})
         : T('{step} ended early', {step}))) + took, ok ? '' : 'bad');
       delete began[e.node];
     } else if (e.kind === 'check' && e.check === 'checks') {
@@ -199,7 +200,11 @@ function crNotes(v, events, proposals, live){
       const said = {pause: T('Paused before its next step'), resume: T('Resumed'), stop: T('Stopped'),
         spending_cap: T('Reached its limit')}[e.control];
       if (said) note(e.at, '· ' + said);
-      else if (e.control === 'model_moved') note(e.at, '· ' + sentence(e.text));
+      else if (e.control === 'model_moved') {
+        // (Its model did not do it, so that turn's "✓ … finished" is not said: this line says how it ended.)
+        if (ended[e.node]) { out.splice(out.indexOf(ended[e.node]), 1); delete ended[e.node]; }
+        note(e.at, '· ' + crStepName(v, e.node) + ': ' + sentence(e.text));
+      }
       else if (e.control === 'question' && e.status === 'answered') note(e.at, '✓ ' + T('You answered {step}: “{answer}”', {step: crStepName(v, e.node), answer: e.answer || ''}));
       else if (e.control === 'question' && e.status === 'unanswered') note(e.at, '· ' + T('No answer came to {step}’s question, so it went on without one', {step: crStepName(v, e.node)}));
     } else if (e.kind === 'note') {
@@ -423,6 +428,8 @@ function crSteps(list, me){
     const why = crView === 'steps' && me.why && !me.why.hidden && v.failure && v.failure.node === s.id ? me.why : null;
     const what = why ? '' : s.state === 'failed' && s.detail ? sentence(s.detail) : s.state === 'running' && now[s.id] ? now[s.id] : '';
     if (what) row.append(el('span', 'cr-step-what', what));
+    // (Its model did not do it, so another one does, or you are asked: said once, on the step too.)
+    if (s.moved) { const m = el('span', 'cr-step-what cr-step-moved', s.moved); m.dataset.part = 'run-step-moved'; row.append(m); }
     li.append(row);
     if (why) li.append(why);
     if (open) { const b = el('div', 'cr-step-asked'); b.dataset.part = 'run-step-asked'; b.append(md(asked));
@@ -711,8 +718,8 @@ function crAskPages(cid){
 // answer).
 function crRunAskPages(v, ctl){
   return (v.asking || []).map(q => ({key: 'run:' + v.run_id + ':' + q.id, tag: q.asker ? T('{who} asks', {who: q.asker}) : T('The run asks'),
-    sub: T('through Haskap') + (q.step_n ? ' · ' + (q.step_name && q.step_name !== q.asker ? T('step {n} “{name}”', {n: q.step_n, name: q.step_name})
-      : T('step {n}', {n: q.step_n})) : ''),
+    sub: [q.asker === 'Haskap' ? '' : T('through Haskap'), q.step_n ? (q.step_name && q.step_name !== q.asker ? T('step {n} “{name}”', {n: q.step_n, name: q.step_name})
+      : T('step {n}', {n: q.step_n})) : ''].filter(Boolean).join(' · '),
     question: q.question, options: q.choices || [], other: q.other !== false || !(q.choices || []).length,
     wait: q.max_s ? T('With no answer in {n} min, it goes on without one.', {n: Math.round(q.max_s / 60)}) : '',
     answer: async a => {

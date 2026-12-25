@@ -599,6 +599,47 @@ def test_the_memory_api_views_and_changes_only_known_projects(tmp_path, monkeypa
     assert h.out[-1] == (200, {"ok": True, "memory": False})
 
 
+# The models that did not do a step in a project are listed with its memory and deleted there, one or with
+# the project; nothing of them is kept while memory is off or the project is left out.
+def test_models_that_did_not_do_a_step_are_listed_and_cleared_with_the_project(tmp_path, monkeypatch, db):
+    from harness.host import refusals
+    from harness.ui import agents_routes, host_runs
+
+    proj = _project(tmp_path)
+    monkeypatch.setattr(refusals, "_known_path", lambda: tmp_path / "refusals.jsonl")
+    monkeypatch.setattr(host_runs, "_project", lambda st: {"path": proj, "name": "proj"})
+    (tmp_path / "runs").mkdir()
+    h = _Handler(SimpleNamespace(host_runs_root=tmp_path / "runs"))
+    row = {"entry": "docling", "from_model": "anthropic/claude-haiku-5-5", "kind": "project"}
+
+    def listed():
+        agents_routes.get(h, "/api/memory", {})
+        return h.out[-1][1]["project"]["refused"]
+    refusals.remember(row, proj)
+    refusals.remember({**row, "entry": "gone-entry", "kind": "safety"}, proj)
+    refusals.remember(row, str(tmp_path / "other"))
+    words = [r["words"] for r in listed()]
+    assert sorted(words) == ["Claude Haiku 5.5 declined gone-entry under its safety rules",
+                             "Claude Haiku 5.5 would not use Docling"]
+    one = {"project": proj, "entry": "docling", "model": row["from_model"]}
+    assert refusals.planning_note("docling", "Docling", row["from_model"], proj)
+    assert agents_routes.post(h, "/api/memory/refused/forget", one) and h.out[-1][0] == 200
+    assert refusals.planning_note("docling", "Docling", row["from_model"], proj) == ""
+    assert agents_routes.post(h, "/api/memory/refused/forget", one) and h.out[-1][0] == 404
+    assert [r["entry"] for r in listed()] == ["gone-entry"]
+    # Left out: what is there stays, nothing is added, and the planner is told nothing.
+    ms.save(project=proj, left_out=True)
+    refusals.remember({**row, "entry": "new"}, proj)
+    assert [r["entry"] for r in listed()] == ["gone-entry"]
+    assert refusals.planning_note("gone-entry", "Gone", row["from_model"], proj) == ""
+    ms.save(project=proj, left_out=False)
+    assert agents_routes.post(h, "/api/memory/forget", {"project": proj, "confirm": True})
+    assert listed() == [] and len(refusals.of_project(str(tmp_path / "other"))) == 1
+    ms.save(on=False)
+    refusals.remember(row, proj)
+    assert refusals.of_project(proj) == []
+
+
 # A message asks to remember in the person's language too ("记住", "merk dir"), each word only
 # as a whole word ("Linie" does not hold "nie"); English is read as before.
 @pytest.mark.parametrize("text, asks", [

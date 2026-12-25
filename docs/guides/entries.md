@@ -155,21 +155,68 @@ missing.
 Everything is pinned and nothing updates itself, not even from upstream: a new version of an
 entry arrives only in a new Haskap release, after its adapter is tested again.
 
-### When a model declines a step
+### When a model does not do a step
 
-Some models decline some work under their own safety rules (a reverse-engineering entry on
-Claude, for example). Haskap sees it in the step's own record: the provider's refusal stop
-reason or policy code on a model request, or a final answer that only says "I can't help with
-that" and made nothing. It says so at once in the run's Chat ("Claude declined this step (its
-safety rules). Moving it to GPT-6.1-Sol on your ChatGPT plan.") and runs that one step again,
-with exactly the same task, on a connected provider of another model family (the run's second
-connection and named reviewers first, then each connected plan). The next steps go back to the
-model you chose, and a step visited again asks its own model first. A step is moved once; with
-no other family connected, or declined again after its move, it stops and says what you can do.
+A model can decline a step under its safety rules, say it cannot do that kind of work, or quietly
+do something else than use the project it was told to use. Haskap notices, and gives that one step
+to another model by the rules below (`harness/host/subcycle.py`).
+
+**How it notices.** It reads the run's own records first, and the first that is clear decides:
+
+1. the provider's refusal stop reason or policy code on a model request;
+2. what the agent told Haskap: every agent that can ask you a question can also say that it cannot
+   or will not do the work (the tool `cannot_do_this`: a reason from a short list, a sentence, what
+   is done and what is left). Its words are data: it cannot choose a model, reach another agent or
+   raise a limit;
+3. a usage limit, an outage or an ended sign-in under a step that failed;
+4. a short refusal as its whole answer, with nothing made, in any of Haskap's languages;
+5. the project was never used, where the agent's record of its tool calls would show it
+   (`harness/host/evidence.py`). Where no record can show it, Haskap says "not known" and never
+   takes that as a reason by itself.
+
+Only when these leave it unclear (a refusal inside a long answer or after files changed, something
+promised that was not made) does a small connected model read the final answer, once, and pick one
+word of the same short list (`harness/host/answer_reader.py`). That request counts in the run's
+spending. A step that plainly did its work is never read.
+
+**What it does:**
+
+| Why | What happens |
+| --- | --- |
+| It would not use the project, or said it cannot do this kind of work | The next model on your own list does it: a saved agent's list, Haskap's, the run's second model and reviewers, your other agents' lists, then your other connected plans. A family that gave the same reason is skipped. After four models in all, or at the end of the list, you are asked |
+| Safety, or no clear reason | One model of one other family, once, with exactly the same task. If that one does not do it either, you are asked. Haskap never tries your plans one after another, and never rewords, splits or softens a task or adds to it |
+| A tool, access or a sign-in is missing | You are asked at once, since another model would miss it too. Once you say it is ready, the same model goes on from its work |
+| A usage limit, an outage, an ended sign-in | The next model on your list goes on from the work done so far. With none left the step fails or pauses as before |
+
+A refusal whose words speak of safety counts as safety, whatever reason came with it. A model paid
+per use is taken only when it is on one of your lists.
+
+**The next model starts clean.** The project is put back as it was when the step began, and what
+the first model changed is kept in the run's folder (`host/set-aside/`), which the line in the Chat
+names. Only a model cut off by a limit or an outage, and an agent that leads a team, is followed on
+from its work.
+
+**What you see.** Each move is one sentence in the run's Chat and on the step ("Codex would not use
+Strix for this step, so Claude Opus 5.5 is doing it"). When you are asked, the card says what each model said
+and offers **Try** the next model (never after a refusal for safety), **Do it another way** (you say
+what to do differently), **Skip this step** (where no later step needs it) and **Stop the run**. The
+run waits for you however long it takes, also in Full auto or on a schedule, and notifies you. The
+next steps go back to the model you chose, and so does the same step when it is visited again.
+
+It works the same in routes that run at once, for a team's members and its leader, on another
+machine, in a **Fix it** round and for a check: a reviewer that declines gives its place to a
+family that made none of the work, and a change is never passed without its review.
+
 Each move is in Activity, in the run's `host/refusals.json` and in its audit log
-(`host_step_moved`: step, from-model, to-model, reason). Haskap never adds words meant to get a
-model past its own safety rules: only the provider changes. When planning, the Task Planner
-tells you when a planned entry was declined by the planned model's family before.
+(`host_step_moved`). Haskap remembers for 90 days which model did not do which entry's work in a
+project, and says so when it plans that again. Settings, Memory lists it with the project, where you
+can delete it.
+
+**In a conversation** the same holds when Haskap or an agent you invited declines to answer
+(`harness/haskap_agents/declined.py`): one other family for safety, the next model on its list when
+it says it is not able to, one quiet line saying so, and the conversation stays on the model you
+chose. Disagreeing with a plan, critical findings, a question, or saying that nothing in the catalog
+fits is not declining.
 
 ## Free and non-free entries
 
@@ -2201,7 +2248,7 @@ CLAUDE.md and AGENTS.md are never changed.
 * on or off for new projects (on by default);
 * what guests get;
 * which kinds of fact are kept;
-* the project's facts.
+* the project's facts, and the models that did not do a step there.
 
 Among its questions before a plan, Haskap can ask whether to use what it remembers about the
 project; the answer shows on the plan as **Project memory**. A run started without memory is
@@ -2288,7 +2335,9 @@ in the middle of its run and wait for your answer, for its own back-and-forth mo
 Research Skills' Socratic dialogues and its consent questions, a skill that says to check with
 the user). Every run has a socket for it, bound into its jail at `/run/haskap-ask.sock`; its
 tool, `ask_person` (`adapters/_shared/injail/haskap_ask_mcp.py`), is given to Claude Code,
-Codex, OpenCode and Hermes Agent as the MCP server `haskap-ask`, and works as a command for an
+Codex, OpenCode, Gemini CLI, Qwen Code, Kimi CLI, Copilot CLI, Goose, Roo CLI, jcode, OpenHands and
+Hermes Agent as the MCP server `haskap-ask` (with `cannot_do_this`:
+[When a model does not do a step](#when-a-model-does-not-do-a-step)), and works as a command for an
 entry's own program (`--ask "..." [--choice ...]`). The question, with choices or not, is a
 question card on the run page (answer with a choice, your own words, or a choice with a note;
 or `harness host answer <run> --choice <n>`, `--text <words>`, or both). While it waits:

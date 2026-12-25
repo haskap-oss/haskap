@@ -626,7 +626,8 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
         and one without; a rate limit (429); a balance used up or the provider's own spend limit;
         a wrong key or a key from the other region; a refused OpenAI organization or project, or
         Anthropic workspace; a model the account isn't given; an ended sign-in or an expired
-        plan; a safety refusal (the step moved to another model family, harness.host.refusals);
+        plan; a model that does not do its step (declines it, will not use the project, says it cannot:
+        harness.host.subcycle, built and tested with stand-ins 2026-12-24);
         a provider outage; a local model's server that is down; and Haskap's own API spending
         limit (Haskap's, never recorded as the provider's).
       - The cycle, for each: the real answer classified right (harness.subscription.classify;
@@ -643,7 +644,7 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
         sentence (what refused, until when, what to do), keeps every finished step and output,
         and goes on from that step when the limit ends or Try again lets a request through;
         that a step a provider refused on its safety rules, with no other family to move to,
-        stops with that reason rather than failing silently or retrying forever; that a change
+        asks the person rather than failing silently or retrying forever; that a change
         nobody else can review is marked not reviewed, so only the person can approve it; and
         the same in a conversation with Haskap and in each of the host agents an entry runs on.
       - Detection, tested for every connection: a test per connection that feeds each refusal's

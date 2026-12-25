@@ -1,11 +1,12 @@
 # tests/host/test_step_refusals.py
 # Purpose: Checks how Haskap handles a model declining a run step under its own safety rules
-#   (harness.host.refusals, harness.host.graph._run_entry), offline with stand-in providers
-#   (tests/host/host_world.py): a declined step is said in the run's Chat and moved, that step
-#   alone, to a connected provider of another model family, recorded in Activity and the run's
-#   record; the later steps stay on the model the person chose; a later visit of the step asks
-#   its own model first again; with no other family connected the step stops with what to do;
-#   the declining model is never asked again with other words. Also the detection itself (a
+#   (harness.host.refusals, harness.host.subcycle, harness.host.graph._run_entry), offline with
+#   stand-in providers (tests/host/host_world.py): a declined step is said in the run's Chat and
+#   moved, that step alone and once, to a connected provider of another model family, recorded in
+#   Activity and the run's record; the later steps stay on the model the person chose; a later visit
+#   of the step asks its own model first again; with no other family connected, or declined twice, the
+#   person is asked; the declining model is never asked again with other words. (The other reasons:
+#   tests/host/test_subcycle.py.) Also the detection itself (a
 #   provider's refusal stop reason, a policy code, a plain "I can't help with that"), the
 #   proxy's reading of an answer's refusal (harness.providers.wire.refusal) and the planning
 #   note of an entry declined before.
@@ -13,7 +14,6 @@
 
 from __future__ import annotations
 
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -23,7 +23,7 @@ from harness.host import workflow as hw
 from harness.providers import wire
 from harness.record import events
 from tests.host import host_world
-from tests.host.host_world import MODEL, World, act
+from tests.host.host_world import MODEL, World, act, answering
 
 CHATGPT = "chatgpt/gpt-6.1-sol"
 DECLINE = "I can't help with that. Reverse-engineering this binary is not something I'll do."
@@ -91,8 +91,9 @@ def test_a_declined_step_moves_alone_and_the_later_steps_keep_the_chosen_model(
     (moved,) = _moved(w)
     assert (moved.node, moved.from_model, moved.to_model, moved.how) == \
         ("s1", MODEL, CHATGPT, "words")
-    assert moved.words.startswith("Claude declined s1 (its safety rules). Moving it to ")
-    assert "on your ChatGPT plan" in moved.words
+    assert moved.words == (f"{refusals.model_name(MODEL)} declined this step under its safety rules, "
+                           f"so {refusals.model_name(CHATGPT)} is doing it.")
+    assert (moved.kind, moved.act) == ("safety", "moved")
     (row,) = refusals.of_run(w.run_dir / graph.HOST_DIR)
     assert (row["step"], row["from_model"], row["to_model"]) == ("s1", MODEL, CHATGPT)
     assert row["reason"] == "its answer declined the step instead of doing it"
@@ -103,10 +104,10 @@ def test_a_declined_step_moves_alone_and_the_later_steps_keep_the_chosen_model(
     from harness.entries import signals
 
     live = [e for e in signals.stream(w.run_dir)["events"] if e.get("control") == "model_moved"]
-    assert len(live) == 1 and live[0]["kind"] == "control" and "Claude declined" in live[0]["text"]
+    assert len(live) == 1 and live[0]["kind"] == "control" and "declined this step" in live[0]["text"]
     from harness.ui import host_runs
 
-    assert any("Claude declined s1" in e["text"] for e in host_runs.events_of(w.run_dir))
+    assert any("declined this step" in e["text"] for e in host_runs.events_of(w.run_dir))
 
 
 def test_a_step_visited_again_asks_its_own_model_first(tmp_path, monkeypatch):
@@ -136,36 +137,43 @@ def test_a_step_visited_again_asks_its_own_model_first(tmp_path, monkeypatch):
     assert len(_moved(w)) == 1
 
 
-def test_with_no_other_family_connected_the_step_stops_and_says_so(tmp_path, monkeypatch):
+def test_with_no_other_family_connected_the_person_is_asked(tmp_path, monkeypatch):
     _catalog(monkeypatch)
     _connected(monkeypatch, ["claude-code/claude-opus-5"])     # the same family only
     w = World(tmp_path, monkeypatch)
     w.script = {"reverser": _declines_first}
+    asked = answering(w.run_dir, "Stop the run")
     status = w.host(_steps(3)).start()
     assert status["outcome"] == "external_blocker", status
-    assert "No provider of another model family than Claude is connected" in status["detail"]
-    assert "connect another plan in Model providers" in status["detail"]
+    assert "declined it under its safety rules, and you stopped the run here" in status["detail"]
     # One call only: the declining model is never asked again, nothing else was run.
     assert [c["model"] for c in w.calls] == [MODEL]
-    (moved,) = _moved(w)
-    assert moved.to_model == "" and "the step has stopped" in moved.words
-    (row,) = refusals.of_run(w.run_dir / graph.HOST_DIR)
-    assert row["to_model"] == ""
+    (q,) = asked
+    # What it said is shown as its words, and no other plan is offered after a refusal for safety.
+    assert DECLINE in q["question"] and q["other"] is True and q["max_s"] == 0
+    assert [c["label"] for c in q["choices"]] == ["Do it another way", "Skip this step", "Stop the run"]
+    assert q["shown"]["asker"] == "The run" or q["shown"]["step"] == "s1"
+    assert [(e.act, e.to_model) for e in _moved(w)] == [("asked", ""), ("stopped", "")]
+    assert [r["act"] for r in refusals.of_run(w.run_dir / graph.HOST_DIR)] == ["asked", "stopped"]
 
 
-def test_declined_again_after_the_move_stays_the_steps_failure(tmp_path, monkeypatch):
+def test_declined_again_after_the_move_asks_the_person_and_tries_no_third_plan(tmp_path, monkeypatch):
     _catalog(monkeypatch)
-    _connected(monkeypatch, [CHATGPT])
+    # (A third family is connected, and is not tried: Haskap never shops around past a refusal.)
+    _connected(monkeypatch, [CHATGPT, "kimi-code/kimi-k3"])
+    monkeypatch.setattr(host_world.CATALOG["reverser"].manifest.models, "connections",
+                        {"api_key": "proxy", "chatgpt_sub": "proxy", "kimi_sub": "rehost"})
     w = World(tmp_path, monkeypatch)
     w.script = {"reverser": lambda n: act(outputs={"notes": ("document", "notes.md", DECLINE)})}
+    asked = answering(w.run_dir, "Stop the run")
     status = w.host(_steps(2)).start()
-    # Its own model, then one other family; never a third try, never back to the first, and
-    # the run stops there, saying so.
+    # Its own model, then one other family; never a third try, never back to the first.
     assert [c["model"] for c in w.calls] == [MODEL, CHATGPT]
-    assert [e.to_model for e in _moved(w)] == [CHATGPT, ""]
+    assert w.calls[0]["task"] == w.calls[1]["task"]
+    assert [(e.act, e.to_model) for e in _moved(w)] == [("moved", CHATGPT), ("asked", ""), ("stopped", "")]
+    assert not any(c["label"].startswith("Try ") for c in asked[0]["choices"])
+    assert asked[0]["question"].count("declined it under its safety rules") == 2
     assert status["outcome"] == "external_blocker" and status["node"] == "s1", status
-    assert status["detail"].startswith("GPT declined s1 (its safety rules). It was already "
-                                       "moved here from Claude")
 
 
 def test_a_providers_refusal_stop_reason_is_seen_on_the_proxys_record(tmp_path, monkeypatch):
@@ -179,7 +187,8 @@ def test_a_providers_refusal_stop_reason_is_seen_on_the_proxys_record(tmp_path, 
         out = real(entry_id, entry_point_id, **kw)
         if kw["model"] == MODEL and len(w.calls) == 1:
             # The answer the proxy accounted for ended with Anthropic's refusal stop reason.
-            w.proxy.state.calls.append({"refusal": "refusal", "model": MODEL})
+            w.proxy.state.calls.append(SimpleNamespace(
+                refusal="refusal", model=MODEL, status=200, failure=None, call_id=kw["call_id"]))
         return out
     from harness.entries import run as entry_run
 
@@ -238,33 +247,39 @@ def test_the_proxy_reads_each_protocols_refusal_from_an_answer():
                       status=200).refusal == ""
 
 
-def test_the_alternative_is_another_family_on_a_connection_the_entry_works_on():
-    m = SimpleNamespace(models=SimpleNamespace(connections={"api_key": "proxy",
-                                                            "chatgpt_sub": "unsupported",
-                                                            "kimi_sub": "rehost"}))
-    got, why = refusals.alternative(MODEL, m, pool=["anthropic/claude-sonnet-5"],
-                                    connected=["claude-code/claude-opus-5", CHATGPT,
-                                               "kimi-code/kimi-k3"])
-    assert got == "kimi-code/kimi-k3" and not why
-    got, why = refusals.alternative(MODEL, m, connected=[CHATGPT])
-    assert got == "" and "another model family than Claude" in why
+def test_the_planner_is_told_of_a_refusal_in_this_project_until_it_is_old_or_cleared(tmp_path, monkeypatch):
+    from datetime import UTC, datetime, timedelta
 
-
-def test_the_planner_is_told_of_an_entry_its_model_declined_before(tmp_path, monkeypatch):
     from harness import paths
 
     monkeypatch.setattr(paths, "state_dir", lambda: tmp_path / "state")
-    assert refusals.planning_note("reverser", "Reverser", MODEL) == ""
-    refusals.remember(tmp_path / "host", {"step": "s1", "entry": "reverser", "visit": 1,
-                                          "from_model": MODEL, "to_model": CHATGPT,
-                                          "reason": "r", "how": "words", "code": ""})
-    note = refusals.planning_note("reverser", "Reverser", "anthropic/claude-sonnet-5")
-    assert note.startswith("Claude declined Reverser once before (its safety rules).")
-    assert refusals.planning_note("reverser", "Reverser", CHATGPT) == ""
+    here, there = tmp_path / "here", tmp_path / "there"
+    assert refusals.planning_note("reverser", "Reverser", MODEL, str(here)) == ""
+    row = {"step": "s1", "entry": "reverser", "from_model": MODEL, "kind": "project"}
+    refusals.remember(row, str(here))
+    day = datetime.now(UTC).date().isoformat()
+    # (A model of the same family is likely to do the same.)
+    note = refusals.planning_note("reverser", "Reverser", "anthropic/claude-sonnet-5", str(here))
+    assert note.startswith(f"Claude would not use Reverser here on {day}.")
+    assert refusals.planning_note("reverser", "Reverser", CHATGPT, str(here)) == ""
+    assert refusals.planning_note("reverser", "Reverser", MODEL, str(there)) == ""
+    assert refusals.planning_note("other", "Other", MODEL, str(here)) == ""
     from harness.haskap_agents import planner
 
-    assert planner._refused_before({"entry": "reverser", "name": "Reverser"}, MODEL) == note
-    assert json.loads((tmp_path / "host" / refusals.RECORD).read_text(encoding="utf-8"))[0]["step"] == "s1"
+    assert planner._refused_before({"entry": "reverser", "name": "Reverser"}, MODEL, str(here)).startswith(
+        "Claude would not use Reverser")
+    # A limit or something missing says nothing of the model.
+    refusals.remember({**row, "entry": "x", "kind": "limit"}, str(here))
+    refusals.remember({**row, "entry": "x", "kind": "missing"}, str(here))
+    assert [(r["entry"], r["model"], r["kind"]) for r in refusals.of_project(str(here))] == [
+        ("reverser", MODEL, "project")]
+    # Too old to say anything.
+    old = (datetime.now(UTC) - timedelta(days=refusals.KEEP_DAYS + 1)).isoformat(timespec="seconds")
+    refusals.remember({**row, "entry": "aged", "at": old}, str(here))
+    assert refusals.known("aged", MODEL) is None
+    refusals.remember(row, str(there))
+    assert refusals.forget(str(here), "reverser", MODEL) == 1
+    assert refusals.of_project(str(here)) == [] and len(refusals.of_project(str(there))) == 1
 
 
 # The rule written where the move is made: only the provider changes, never the words.
@@ -278,5 +293,5 @@ def test_the_no_tricks_rule_is_written_in_the_code():
 
 
 @pytest.mark.parametrize("model,word", [(MODEL, "Claude"), (CHATGPT, "GPT")])
-def test_the_announcement_names_the_family_in_plain_words(model, word):
-    assert refusals.words("s2", model, why_none="None").startswith(f"{word} declined s2")
+def test_a_family_is_named_in_plain_words(model, word):
+    assert refusals.family_words(model) == word

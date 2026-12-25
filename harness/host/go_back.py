@@ -37,7 +37,7 @@ import shutil
 import time
 from pathlib import Path
 
-from harness.host import graph, lead, route_copies, routes, step_starts
+from harness.host import graph, lead, route_copies, routes, step_starts, subcycle
 from harness.host import workflow as hw
 from harness.host.kept_copies import KeptError
 from harness.host.replan import WORK
@@ -347,8 +347,7 @@ class Back:
 
         if note:
             for n in first(self.node):
-                n["task"] = (f"{n.get('task') or ''}\n\nThis step is done again, another way. The person "
-                             f"says: {note}").strip()
+                n["task"] = subcycle.with_note(str(n.get("task") or ""), note)
         if model:
             nodes[self.node]["model"] = model
         return out
@@ -663,7 +662,7 @@ class _Copy:
         for d in step_starts.HELD:
             src = back.host / d
             for p in sorted(src.iterdir()) if src.is_dir() else ():
-                step = p.name.removesuffix("-moved")
+                step = re.sub(r"-moved\d*$", "", p.name)
                 owner = next((o for o in sorted(back.upto, key=len, reverse=True)
                               if p.name == o or p.name.startswith(o + "-")), "")
                 if d in ("routes", "teams") and p.name in under or step in gone or not (

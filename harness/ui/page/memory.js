@@ -6,7 +6,8 @@
 //   every project Haskap knows (not only the window's), searched, sorted and shown a page at a
 //   time with Show more, each row its name, folder, what is remembered ("12 facts · 3 decisions
 //   · 2 notes", or Left out), when it was last used and ›; a project's pop-up with its facts,
-//   decisions and notes as readable items (Edit, Delete, Still true), "+ Add a note", Leave this
+//   decisions and notes as readable items (Edit, Delete, Still true), the models that did not do a
+//   step there (Delete), "+ Add a note", Leave this
 //   project out (or Remember it again), Forget this project and Open as files (facts.md,
 //   decisions.md, notes.md rendered by the page's md()); "What's remembered and shared", with
 //   its table pop-up (Haskap keeps | Agents you invite get, a row per kind, the ready-made
@@ -262,6 +263,19 @@ function memoryItem(f, changed, fail){
     acts.append(ed, del);
   };
   draw(); li.append(acts);
+  return li;
+}
+
+// One model that did not do an entry's work in project (x: memory_routes._refused) as a readable item:
+// what it did, when, and Delete, which lets Haskap plan it there again without a warning.
+function memoryRefused(x, project, changed, fail){
+  const li = el('li', 'mm-item'), g = el('div', 'set-grow'), acts = el('div', 'mm-acts'), del = setLink(T('Delete')); li.dataset.part = 'memory-refused-item';
+  g.append(el('p', 'mm-item-t', x.words), el('p', 'mm-item-s', memoryWhen(x.at)));
+  del.dataset.part = 'memory-refused-delete'; del.setAttribute('aria-label', T('Delete') + ': ' + x.words);
+  del.onclick = async () => { del.disabled = true;
+    const out = await post('/api/memory/refused/forget', {project, entry: x.entry, model: x.model}).catch(e => reachError(e));
+    if (out && out.ok) changed(T('Deleted.')); else { del.disabled = false; fail((out && out.error) || T('Not deleted.')); } };
+  acts.append(del); li.append(g, acts);
   return li;
 }
 
@@ -561,6 +575,14 @@ async function memoryProjectPop(r, M, changed, tell){
     sec(T('Facts Haskap checked'), 'fact', T('None yet. Haskap adds what it checks in finished runs.'));
     sec(T('Your decisions'), 'decision', T('None yet. Decisions you make in conversations and runs show here.'));
     sec(T('What you asked to remember'), 'note', T('Nothing yet.'), true);
+    // (A model that did not do an entry's work here: the plans Haskap makes warn of it until it is deleted or old.)
+    const refused = p.refused || [];
+    if (refused.length) {
+      const box = el('div', 'mm-sec'), ul = el('ul', 'mm-list'); box.dataset.part = 'memory-refused';
+      box.append(el('p', 'mm-h', T('Models that did not do a step') + ' · ' + refused.length));
+      for (const x of refused) ul.append(memoryRefused(x, r.project, again, fail));
+      box.append(ul); s.body.append(box);
+    }
     if (!p.left_out) {
       const lv = el('div', 'mm-leave'); const g = el('div', 'set-grow');
       g.append(el('p', 'set-t', T('Leave this project out')), el('p', 'set-d', T('Haskap won’t use or add to this project’s memory. What’s listed here is kept, so you can bring it back any time.')));
@@ -573,8 +595,8 @@ async function memoryProjectPop(r, M, changed, tell){
     s.body.append(where);
     const counts = {fact: 0, decision: 0, note: 0}; for (const f of facts) counts[f.group] = (counts[f.group] || 0) + 1;
     const forget = el('button', 'danger', T('Forget this project')); forget.type = 'button'; forget.id = 'memory-forget-project';
-    forget.disabled = !facts.length; forget.setAttribute('aria-haspopup', 'dialog');
-    forget.onclick = () => memoryForgetPop(T('Forget {name}?', {name: r.name}), T('Haskap will forget all it remembers about {name}:', {name: r.name}), [memorySummary(counts)].filter(Boolean),
+    forget.disabled = !facts.length && !refused.length; forget.setAttribute('aria-haspopup', 'dialog');
+    forget.onclick = () => memoryForgetPop(T('Forget {name}?', {name: r.name}), T('Haskap will forget all it remembers about {name}:', {name: r.name}), [memorySummary(counts), refused.length ? T('Models that did not do a step') : ''].filter(Boolean),
       [T('Notes for every project and other projects stay.'), T('Runs that already finished aren’t read again, so this can’t be undone.')],
       T('Forget {name}', {name: r.name}), async () => {
         const out = await post('/api/memory/forget', {confirm: true, project: r.project}).catch(e => reachError(e));

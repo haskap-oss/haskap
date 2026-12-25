@@ -31,7 +31,7 @@ from harness.host.kept_copies import Kept
 
 FOLDER = "steps"
 # The folders of host/ whose items are written once, by name.
-HELD = ("nodes", "candidates", "approvals", "measure", "sites", "routes", "teams")
+HELD = ("nodes", "candidates", "approvals", "measure", "sites", "routes", "teams", "set-aside")
 # The files of host/ that are written over as the run goes on.
 TEXTS = ("candidate.json", "refusals.json")
 # Records outside the run folder's top.
