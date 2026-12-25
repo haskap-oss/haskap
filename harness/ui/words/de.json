@@ -5425,6 +5425,8 @@
  "set what runs before merging: {what}": "festlegen, was vor dem Mergen läuft: {what}",
  "{pr} has what “{name}” made. GitHub’s checks are running.": "{pr} enthält, was „{name}“ erstellt hat. Die Prüfungen von GitHub laufen.",
  "“{name}” could not start on {pr}, so it is not merged.": "„{name}“ konnte auf {pr} nicht starten, deshalb wird nicht gemergt.",
+ "“{name}” could not start on {pr}.": "„{name}“ konnte auf {pr} nicht starten.",
+ "“{name}” did not finish on {pr}.": "„{name}“ wurde auf {pr} nicht fertig.",
  "“{name}” did not finish on {pr}, so it is not merged.": "„{name}“ wurde auf {pr} nicht fertig, deshalb wird nicht gemergt.",
  "“{name}” finished on it.": "„{name}“ ist damit fertig.",
  "“{name}” found nothing to change in {pr}.": "„{name}“ hat in {pr} nichts zu ändern gefunden.",

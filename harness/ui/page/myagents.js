@@ -176,6 +176,8 @@ const AW_CSS = `
 .aw-card .aw-by{margin:0;font-size:12.5px;color:var(--link)}
 .aw-card .aw-does{margin:0;font-size:13.5px;color:var(--ink);flex:1}
 .aw-card .aw-model{margin:0;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere}
+.aw-card [data-part=before-merge-pushed]{display:flex;flex-direction:column;gap:6px;border-inline-start:2px solid var(--line);padding-inline-start:10px;margin:4px 0}
+.aw-card [data-part=before-merge-pushed] .problem{margin:0}.aw-card [data-part=before-merge-pushed] .problem:empty{display:none}
 .aw-card .aw-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .aw-empty{color:var(--dim);margin:14px 0 0}
 .aw-wf-empty{grid-column:1/-1}
@@ -1751,6 +1753,7 @@ function awWorkflowsInto(panel, workflows){
       el('p', null, T('Ask Haskap for one with New workflow, or keep a plan’s workflow with Save as workflow on its card.')));
     panel.append(empty);
   }
+  setTimeout(() => bmPushedInto(panel, workflows), 0);
   const want = awState.showWorkflow; awState.showWorkflow = null;
   const one = want && workflows.find(x => x.id === want);
   if (one) setTimeout(() => awViewGraph(one), 0);

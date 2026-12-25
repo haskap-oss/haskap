@@ -143,7 +143,17 @@ each project.
 * **Pull requests the owner pushes themselves** are included while **Also on pull
   requests I push myself** is ticked: open ones that are not drafts, by the connected
   account, on a branch of the same repository. Haskap looks for them every two minutes
-  while it is running.
+  while it is running, and gives GitHub time to list a new commit's checks. A commit the
+  owner pushes while a round is under way ends that round, and nothing of theirs is
+  overwritten; the workflow runs again on the new commit once its checks pass. Closing or
+  merging the pull request ends the round too. A round goes on the model, machine and
+  spending limit of the owner's last run on that project, or on the model of their last
+  conversation when there is none.
+* **Where those stand.** The workflow's card on the **Workflows** tab lists the ones it is
+  working on, failed on or could not start on, with **Run it again**, **Confirm and run it**
+  and **Skip it this time**. One it could not start on is also in the notifications. The
+  owner merges these on GitHub, which does not wait; once a round has pushed what it made,
+  its card offers Haskap's own **Merge** as well, after the checks on that pass.
 * **Haskap knows about it**, so its plans leave out steps this workflow does anyway.
 
 ### Import and export

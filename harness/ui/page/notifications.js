@@ -353,7 +353,9 @@ function notifOpen(it, acted){
   if (typeof catalogPop !== 'undefined' && catalogPop && catalogPop.dismiss) catalogPop.dismiss(false);
   if (typeof setNav === 'function' && document.body.classList.contains('nav-open')) setNav(false, {restoreFocus: false});
   const o = it.open || {};
-  if (o.kind && o.id && typeof open === 'function') open(o.kind, o.id);
+  // (A workflow before a merge that could not start: the Workflows tab, page/before_merge.js.)
+  if (o.kind === 'profiles' && typeof awOpenWorkflow === 'function') awOpenWorkflow(null);
+  else if (o.kind && o.id && typeof open === 'function') open(o.kind, o.id);
 }
 // Opens item id from a system notification (the desktop app's click, a browser notification's).
 function notifOpenId(id){

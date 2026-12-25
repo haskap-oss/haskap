@@ -2706,6 +2706,8 @@
  "{route} changed the same places as another route in {files}.": "{route} hat in {files} dieselben Stellen geändert wie eine andere Route.",
  "#{number} could not be read from GitHub.": "#{number} konnte nicht von GitHub gelesen werden.",
  "#{n} waits: “{name}” could not start": "#{n} wartet: „{name}“ konnte nicht starten",
+ "“{name}” could not start on #{n}": "„{name}“ konnte auf #{n} nicht starten",
+ "“{name}” needs your confirmation before it runs on #{n}": "„{name}“ braucht deine Bestätigung, bevor er auf #{n} läuft",
  "A deleted workflow": "Ein gelöschter Workflow",
  "Choose one of your GitHub projects.": "Wähle eines deiner GitHub-Projekte.",
  "Confirm it first.": "Bestätige es zuerst.",

@@ -5,7 +5,8 @@
 #   whether or not a page is open: a turn of Haskap answered or stopped, a question for the
 #   person, a run waiting for their decision or at its spending limit, a run that finished or
 #   failed, a pull request that became ready, failed a check, was asked for changes, conflicts
-#   or was merged, and entries' services and scheduled jobs (harness.entries.services notices).
+#   or was merged, the workflow before a merge that could not start on a pull request the person
+#   pushed, and entries' services and scheduled jobs (harness.entries.services notices).
 # Used by: harness.ui.server (Handler.do_GET and _do_post hand these paths here, after the
 #   owner's session and the same-site rule were checked; UIState's run-control loop calls scan
 #   every few seconds); harness/ui/page/notifications.js.
@@ -341,6 +342,40 @@ def _say_crew_invites(out: _Out, before: dict | None, now: dict) -> None:
             out.resolves.add(f"crew-invite:{cid}")
 
 
+# Returns: The person's own pull requests the workflow before a merge could not start on
+#   (harness.ui.before_merge.pushed; one that ran or runs is said by its run): {"<repo>#<number>":
+#   {"number", "name", "why", "confirm" (it waits for their confirmation)}}; None when not read.
+def _pushed(state) -> dict | None:
+    try:
+        from harness.ui import before_merge
+
+        return {f"{p['repo']}#{p['number']}": {
+            "number": p["number"], "name": p["name"], "confirm": bool(p["confirm"]),
+            "why": p["why"] or " ".join(c["text"] for c in p["confirm"])}
+            for p in before_merge.pushed(state) if p["state"] == "blocked"}
+    except Exception:  # noqa: BLE001 - not read now
+        return None
+
+
+# Says each of those once, and again when what it waits for changed; resolves the ones gone.
+def _say_pushed(out: _Out, before: dict | None, now: dict) -> None:
+    before = before or {}
+    for key, p in now.items():
+        what = "confirm" if p["confirm"] else "blocked"
+        if (before.get(key) or {}).get("what") == what:
+            continue
+        out.resolves.add(f"pushed:{key}:{'blocked' if p['confirm'] else 'confirm'}")
+        title = (tr("“{name}” needs your confirmation before it runs on #{n}", name=p["name"],
+                    n=p["number"]) if p["confirm"]
+                 else tr("“{name}” could not start on #{n}", name=p["name"], n=p["number"]))
+        out.add("approval" if p["confirm"] else "failed", title, p["why"], key.rsplit("#", 1)[0],
+                open={"kind": "profiles", "id": "workflows"}, key=f"pushed:{key}:{what}",
+                action=tr("Review"), part="pr-toast")
+    for key, was in before.items():
+        if key not in now:
+            out.resolves.add(f"pushed:{key}:{was.get('what')}")
+
+
 # Reads the sources and records what changed since the last read (all in the list's lock).
 # Returns: The items added.
 def scan(state, force: bool = False) -> list[dict]:
@@ -353,6 +388,7 @@ def scan(state, force: bool = False) -> list[dict]:
         planner = _planner()
         runs = _runs(state)
         invites = _crew_invites()
+        pushed = _pushed(state)
         from harness.runtime import notifications
 
         def decide(seen: dict):
@@ -387,6 +423,10 @@ def scan(state, force: bool = False) -> list[dict]:
             if invites is not None:
                 _say_crew_invites(out, seen.get("crew_invites"), invites)
                 new["crew_invites"] = {k: {} for k in invites}
+            if pushed is not None:
+                _say_pushed(out, seen.get("pushed"), pushed)
+                new["pushed"] = {k: {"what": "confirm" if v["confirm"] else "blocked"}
+                                 for k, v in pushed.items()}
             return new, out.adds, out.resolves
 
         return notifications.observe(decide)

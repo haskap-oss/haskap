@@ -5416,6 +5416,8 @@
  "set what runs before merging: {what}": "병합 전에 실행할 항목 설정: {what}",
  "{pr} has what “{name}” made. GitHub’s checks are running.": "{pr}에 “{name}”의 결과가 반영되었습니다. GitHub 검사가 실행 중입니다.",
  "“{name}” could not start on {pr}, so it is not merged.": "“{name}”을(를) {pr}에서 시작하지 못해 병합하지 않았습니다.",
+ "“{name}” could not start on {pr}.": "“{name}”을(를) {pr}에서 시작하지 못했습니다.",
+ "“{name}” did not finish on {pr}.": "“{name}”이(가) {pr}에서 끝나지 않았습니다.",
  "“{name}” did not finish on {pr}, so it is not merged.": "“{name}”이(가) {pr}에서 끝나지 않아 병합하지 않았습니다.",
  "“{name}” finished on it.": "“{name}”이(가) 완료되었습니다.",
  "“{name}” found nothing to change in {pr}.": "“{name}”이(가) {pr}에서 바꿀 것을 찾지 못했습니다.",

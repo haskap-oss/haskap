@@ -2706,6 +2706,8 @@
  "{route} changed the same places as another route in {files}.": "{route} ने {files} में वही जगहें बदलीं जो एक दूसरे रास्ते ने बदलीं।",
  "#{number} could not be read from GitHub.": "#{number} को GitHub से पढ़ा नहीं जा सका।",
  "#{n} waits: “{name}” could not start": "#{n} रुका है: “{name}” शुरू नहीं हो सका",
+ "“{name}” could not start on #{n}": "“{name}” #{n} पर शुरू नहीं हो सका",
+ "“{name}” needs your confirmation before it runs on #{n}": "#{n} पर चलने से पहले “{name}” को आपकी पुष्टि चाहिए",
  "A deleted workflow": "हटाया गया वर्कफ़्लो",
  "Choose one of your GitHub projects.": "अपना कोई GitHub प्रोजेक्ट चुनें।",
  "Confirm it first.": "पहले इसकी पुष्टि करें।",

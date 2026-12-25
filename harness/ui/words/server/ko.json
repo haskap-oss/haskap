@@ -2703,6 +2703,8 @@
  "{route} changed the same places as another route in {files}.": "{route}: {files}에서 다른 경로와 같은 위치를 변경했습니다.",
  "#{number} could not be read from GitHub.": "GitHub에서 #{number}을(를) 읽지 못했습니다.",
  "#{n} waits: “{name}” could not start": "#{n} 대기 중: “{name}”을(를) 시작하지 못했습니다",
+ "“{name}” could not start on #{n}": "“{name}”을(를) #{n}에서 시작하지 못했습니다",
+ "“{name}” needs your confirmation before it runs on #{n}": "“{name}”을(를) #{n}에서 실행하려면 먼저 확인이 필요합니다",
  "A deleted workflow": "삭제된 워크플로",
  "Choose one of your GitHub projects.": "GitHub 프로젝트 중 하나를 선택하세요.",
  "Confirm it first.": "먼저 확인해 주세요.",

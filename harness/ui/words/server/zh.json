@@ -2703,6 +2703,8 @@
  "{route} changed the same places as another route in {files}.": "{route} 与另一条路线修改了 {files} 中的相同位置。",
  "#{number} could not be read from GitHub.": "无法从 GitHub 读取 #{number}。",
  "#{n} waits: “{name}” could not start": "#{n} 正在等待：“{name}”无法启动",
+ "“{name}” could not start on #{n}": "“{name}”无法在 #{n} 上启动",
+ "“{name}” needs your confirmation before it runs on #{n}": "“{name}”在 #{n} 上运行前需要你确认",
  "A deleted workflow": "已删除的工作流",
  "Choose one of your GitHub projects.": "请选择你的一个 GitHub 项目。",
  "Confirm it first.": "请先确认。",

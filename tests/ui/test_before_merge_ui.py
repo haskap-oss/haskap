@@ -5,7 +5,9 @@
 #   myself"), a refusal said in it, the line on the card once saved, and Stop running it. On the run's
 #   card: a green pull request held while the workflow runs, its round opened from there ("“Rust and
 #   audit” is done on #1", Approve and push), what the card says when it was turned down, with Run it
-#   again and Skip it this time, and Merge offered after. At desktop and phone width, light and dark,
+#   again and Skip it this time, and Merge offered after. On the workflow's card: the pull requests the
+#   person pushed that it is at work on, failed on or could not start on, with their presses, and the
+#   notice of one it could not start on, which opens that tab. At desktop and phone width, light and dark,
 #   and right to left.
 # Used by: pytest (scripts/run_tests.py collects it). HASKAP_TEST_SHOTS names a directory for
 #   screenshots (its "before-merge" folder).
@@ -112,6 +114,76 @@ def test_the_choice_on_a_workflows_card(world, tmp_path, monkeypatch, chosen, si
         repos.clear()
         got = _dialog(page, wid)
         assert "None of your projects is on GitHub yet" in got["text"] and got["buttons"] == ["Cancel"], got
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# The person's own pull requests under the workflow's card: one that waits for a yes, opened from its
+# notice, one that failed and one that could not start; each press goes to the server for that one.
+@pytest.mark.parametrize("size", ["desktop", "phone"])
+def test_the_persons_own_pull_requests_on_the_card(world, tmp_path, monkeypatch, chosen, size):  # noqa: F811
+    from harness.runtime import notifications
+    from tests.support.browser import Page
+
+    wid, presses = chosen["id"], []
+    row = {"repo": FULL, "title": "Greet", "url": f"https://github.test/{FULL}/pull/1", "workflow": wid,
+           "name": "Rust and audit", "run_id": "", "waiting": False, "why": "", "confirm": []}
+    rows = [{**row, "number": 1, "state": "blocked", "confirm": [
+                {"entry": "claude-code", "name": "Claude Code", "text": "I may test this."}]},
+            {**row, "number": 2, "state": "failed", "run_id": "host-x", "why": "cargo is missing"},
+            {**row, "number": 3, "state": "blocked", "why": "Gitleaks is not installed on this computer."},
+            {**row, "number": 4, "state": "running", "run_id": "host-y", "waiting": True},
+            {**row, "number": 5, "state": "passed"}]
+
+    def press(state, full, n, *, skip, confirmed=()):
+        presses.append((full, n, skip, list(confirmed)))
+        if n == 3 and not skip:
+            return 409, {"error": "It runs once GitHub's checks have passed."}
+        rows[:] = [r for r in rows if r["number"] != n]
+        return (200 if skip else 202), {"ok": True}
+
+    monkeypatch.setattr(before_merge, "pushed", lambda state: rows)
+    monkeypatch.setattr(before_merge, "press_pushed", press)
+    page = Page(tmp_path / "chrome", *SIZES[size])
+    shown = """return [...document.querySelectorAll('[data-part=before-merge-pushed]')].map(x => [x.innerText,
+        [...x.querySelectorAll('button')].map(b => b.innerText)])"""
+    count = "await until(() => document.querySelectorAll('[data-part=before-merge-pushed]').length === {}, 10000); return 1"
+    try:
+        signin.open_signed_in(page, world, "/#agent-profiles")
+        page.js("await api('/api/notifications?scan=1'); await notifPoll(); return 1")
+        (item,) = [i for i in notifications.view()["items"] if i["title"].endswith("on #1")]
+        page.js(f"notifOpenId('{item['id']}'); return 1")
+        page.js(count.format(4))
+        got = page.js(shown)
+        assert got[0][0].startswith(f"“Rust and audit” needs your confirmation before it runs on {FULL}#1."), got
+        assert "Claude Code: I may test this." in got[0][0], got
+        assert got[0][1] == ["Confirm and run it", "Skip it this time"], got
+        assert got[1][0].startswith(f"“Rust and audit” did not finish on {FULL}#2."), got
+        assert "argo is missing" in got[1][0], got
+        assert got[1][1] == ["Run it again", "Open the round", "Skip it this time"], got
+        assert got[2][0].startswith(f"“Rust and audit” could not start on {FULL}#3."), got
+        assert got[2][1] == ["Try again", "Skip it this time"], got
+        assert "waits for your decision" in got[3][0] and got[3][1] == ["Open the round", "Skip it this time"], got
+        assert page.js(WIDE) <= 1
+        for theme in ("light", "dark"):
+            page.js(f"document.documentElement.setAttribute('data-theme', '{theme}'); document.querySelector('[data-part=before-merge-pushed]').scrollIntoView(); return 1")
+            _shot(page, f"pushed-{size}-{theme}.png")
+        page.js("document.documentElement.dir = 'rtl'; return 1")
+        assert page.js(WIDE) <= 1
+        _shot(page, f"pushed-{size}-rtl.png")
+        page.js("document.documentElement.dir = 'ltr'; return 1")
+        page.click("[data-part=before-merge-pushed] [data-part=before-merge-run]")
+        page.js(count.format(3))
+        # A refusal is said there, and its buttons work again.
+        page.js("document.querySelectorAll('[data-part=before-merge-run]')[1].click(); return 1")
+        assert page.js("""const x = document.querySelectorAll('[data-part=before-merge-pushed]')[1];
+            await until(() => x.querySelector('.problem').innerText, 5000);
+            return [x.querySelector('.problem').innerText, x.querySelector('button').disabled]""") \
+            == ["It runs once GitHub's checks have passed.", False]
+        page.js("document.querySelector('[data-part=before-merge-skip]').click(); return 1")
+        page.js(count.format(2))
+        assert presses == [(FULL, 1, False, ["claude-code"]), (FULL, 3, False, []), (FULL, 2, True, [])]
         assert not page.errors, page.errors
     finally:
         page.close()

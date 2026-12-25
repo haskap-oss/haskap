@@ -2718,6 +2718,8 @@
  "{route} changed the same places as another route in {files}.": "غيّر {route} المواضع نفسها التي غيّرها مسار آخر في {files}.",
  "#{number} could not be read from GitHub.": "تعذّرت قراءة #{number} من GitHub.",
  "#{n} waits: “{name}” could not start": "#{n} ينتظر: تعذّر بدء “{name}”",
+ "“{name}” could not start on #{n}": "تعذّر بدء “{name}” على #{n}",
+ "“{name}” needs your confirmation before it runs on #{n}": "يحتاج “{name}” إلى تأكيدك قبل أن يعمل على #{n}",
  "A deleted workflow": "سير عمل محذوف",
  "Choose one of your GitHub projects.": "اختر أحد مشاريعك على GitHub.",
  "Confirm it first.": "أكّده أولًا.",

@@ -5416,6 +5416,8 @@
  "set what runs before merging: {what}": "đặt thứ chạy trước khi merge: {what}",
  "{pr} has what “{name}” made. GitHub’s checks are running.": "{pr} đã có kết quả của “{name}”. Các bước kiểm tra của GitHub đang chạy.",
  "“{name}” could not start on {pr}, so it is not merged.": "“{name}” không thể bắt đầu trên {pr}, nên chưa merge.",
+ "“{name}” could not start on {pr}.": "“{name}” không thể bắt đầu trên {pr}.",
+ "“{name}” did not finish on {pr}.": "“{name}” chưa hoàn tất trên {pr}.",
  "“{name}” did not finish on {pr}, so it is not merged.": "“{name}” chưa hoàn tất trên {pr}, nên chưa merge.",
  "“{name}” finished on it.": "“{name}” đã chạy xong trên đó.",
  "“{name}” found nothing to change in {pr}.": "“{name}” không thấy gì cần thay đổi trong {pr}.",

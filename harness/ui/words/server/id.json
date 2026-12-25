@@ -2703,6 +2703,8 @@
  "{route} changed the same places as another route in {files}.": "{route} mengubah tempat yang sama dengan rute lain di {files}.",
  "#{number} could not be read from GitHub.": "#{number} tidak dapat dibaca dari GitHub.",
  "#{n} waits: “{name}” could not start": "#{n} menunggu: “{name}” tidak dapat dimulai",
+ "“{name}” could not start on #{n}": "“{name}” tidak dapat dimulai pada #{n}",
+ "“{name}” needs your confirmation before it runs on #{n}": "“{name}” memerlukan konfirmasi Anda sebelum berjalan pada #{n}",
  "A deleted workflow": "Alur kerja yang dihapus",
  "Choose one of your GitHub projects.": "Pilih salah satu proyek GitHub Anda.",
  "Confirm it first.": "Konfirmasikan dulu.",

@@ -263,45 +263,359 @@ def test_a_round_whose_pull_request_moved_on_is_ended(tmp_path, monkeypatch, cho
     assert not (_view(g, r.run_id)["can"] or {}).get("decide")
 
 
-@needs_sandbox
-def test_it_also_runs_on_a_pull_request_the_person_pushed(tmp_path, monkeypatch, chosen):
+# Commits ``files`` on the person's branch ``mine`` with git and pushes it, as they do from another
+# clone of theirs (a branch their project's folder does not have). Returns: its newest commit.
+def _push(w, files, *, message="Greet the world", start="main") -> str:
+    there = w.repo.parent / "other-clone"
+    if not there.exists():
+        _git(w.repo, "clone", "-q", _git(w.repo, "remote", "get-url", "origin"), str(there))
+        _git(there, "checkout", "-q", "-b", "mine", f"origin/{start}")
+    else:
+        _git(there, "pull", "-q", "--ff-only", "origin", "mine")
+    for name, text in files.items():
+        (there / name).parent.mkdir(parents=True, exist_ok=True)
+        (there / name).write_text(text, encoding="utf-8")
+    _git(there, "add", "-A")
+    _git(there, "-c", "user.name=me", "-c", "user.email=me@example.invalid", "commit", "-qm", message)
+    _git(there, "push", "-q", "origin", "mine")
+    return _git(there, "rev-parse", "HEAD")
+
+
+# The person's own pull request, green: a branch pushed with git, opened on GitHub itself. Returns:
+# the world, the stand-in's parts, its newest commit.
+def _pushed(tmp_path, monkeypatch, chosen):
     w, g = _waiting(tmp_path, monkeypatch)
     store.choose(FULL, chosen["id"], {}, path=str(w.repo))
-    # The person's own branch and pull request, made with git and on GitHub.
-    _git(w.repo, "checkout", "-q", "-b", "mine")
-    (w.repo / "app.py").write_text("def greet():\n    return 'hello, world'\n", encoding="utf-8")
-    _git(w.repo, "-c", "user.name=me", "-c", "user.email=me@example.invalid", "commit", "-qam",
-         "Greet the world")
-    _git(w.repo, "push", "-q", "origin", "mine")
-    head = _git(w.repo, "rev-parse", "mine")
-    _git(w.repo, "checkout", "-q", "main")
-    pr = g["client"].create_pull(FULL, head="mine", base="main", title="Greet the world", body="",
-                                 draft=False)
-    seen = len(g["seen"])
-    before_merge.look_at_pushes(g["state"])
-    assert len(g["seen"]) == seen, "one by another account is left alone"
+    head = _push(w, {"app.py": "def greet():\n    return 'hello, world'\n"})
+    g["client"].create_pull(FULL, head="mine", base="main", title="Greet the world", body="", draft=False)
     g["fake"].pulls[0]["user"] = {"login": "octo"}
+    g["fake"].check_runs[head] = GREEN
+    return w, g, head
+
+
+# How many rounds were started so far; what this window keeps of the pull request the person pushed.
+def _rounds(g) -> int:
+    return sum("--follow-up" in a for a in g["seen"])
+
+
+def _kept(g) -> dict:
+    return next((p for p in before_merge.listing(g["state"])["pushed"]), {})
+
+
+@needs_sandbox
+def test_it_also_runs_on_a_pull_request_the_person_pushed(tmp_path, monkeypatch, chosen):
+    w, g, head = _pushed(tmp_path, monkeypatch, chosen)
+    # Work of theirs not committed yet, on a branch of their own, is not in the way.
+    _git(w.repo, "checkout", "-q", "-b", "elsewhere")
+    (w.repo / "app.py").write_text("half done", encoding="utf-8")
+    g["fake"].pulls[0]["user"] = {"login": "someone"}
+    before_merge.look_at_pushes(g["state"])
+    assert not _rounds(g) and not _kept(g), "one by another account is left alone"
+    g["fake"].pulls[0]["user"] = {"login": "octo"}
+    g["fake"].pulls[0]["draft"] = True
+    before_merge.look_at_pushes(g["state"])
+    assert not _rounds(g), "a draft is left alone"
+    g["fake"].pulls[0]["draft"] = False
     g["fake"].check_runs[head] = [{"name": "ci", "status": "in_progress"}]
     before_merge.look_at_pushes(g["state"])
-    assert len(g["seen"]) == seen, "nothing starts before the checks passed"
+    assert not _rounds(g) and _kept(g)["state"] == "next", "nothing starts before the checks passed"
     g["fake"].check_runs[head] = GREEN
     before_merge.look_at_pushes(g["state"])
     before_merge.look_at_pushes(g["state"])
-    assert len(g["seen"]) == seen + 1, "once for each head"
+    assert _rounds(g) == 1, "once for each head"
     r = _drive(w, g, g["seen"][-1], act(workspace=RUST))
     assert "\n- app.py" in r.wf["nodes"][0]["task"]
+    before_merge.look_at_pushes(g["state"])
+    assert _kept(g)["waiting"] is True and _kept(g)["run_id"] == r.run_id, _kept(g)
+    # Haskap offers no Merge of its own before what it made is on the pull request.
+    assert run_finish.merge(g["state"], r.run_id, {"method": "squash"})[0] == 404
     assert run_finish.approve(g["state"], r.run_id)[0] == 202
     run_finish.advance(g["state"], r.run_id)
     f = _view(g, r.run_id)["finish"]
-    assert f["stage"] == "open" and f["pr"]["number"] == pr["number"], f
+    assert f["stage"] == "open" and f["pr"]["number"] == 1, f
+    assert len(g["fake"].pulls) == 1
     new = _git(g["bare"], "rev-parse", "refs/heads/mine")
     assert _git(g["bare"], "rev-parse", f"{new}^") == head
-    # Its own push is watched by its run: it does not run on that again, and Merge is offered.
+    # Its own push is watched by its run: it does not run on that again. Merge waits for the checks
+    # on what it pushed, and is then offered.
+    g["fake"].check_runs[new] = [{"name": "ci", "status": "in_progress"}]
+    before_merge.look_at_pushes(g["state"])
+    run_finish.poll(g["state"], r.run_id, now=time.time())
+    assert run_finish.merge(g["state"], r.run_id, {"method": "squash"})[0] == 409
     g["fake"].check_runs[new] = GREEN
     before_merge.look_at_pushes(g["state"])
     assert run_finish.poll(g["state"], r.run_id, now=time.time())["before"]["state"] == "passed"
-    assert _view(g, r.run_id)["finish"]["stage"] == "ready"
-    assert _git(w.repo, "rev-parse", "mine") == head, "their own branch is not touched"
+    assert _view(g, r.run_id)["finish"]["stage"] == "ready" and _rounds(g) == 1
+    assert run_finish.merge(g["state"], r.run_id, {"method": "squash"})[0] == 200
+    assert g["fake"].merges[0]["head"] == new
+    before_merge.look_at_pushes(g["state"])
+    assert not _kept(g), "a merged one is not kept"
+    assert _git(w.repo, "branch", "--show-current") == "elsewhere"
+    assert (w.repo / "app.py").read_text(encoding="utf-8") == "half done"
+
+
+# GitHub shows a pull request opened a moment ago as ready before it lists its checks.
+@needs_sandbox
+def test_one_just_opened_waits_for_its_checks_to_be_listed(tmp_path, monkeypatch, chosen):
+    _w, g, head = _pushed(tmp_path, monkeypatch, chosen)
+    del g["fake"].check_runs[head]
+    before_merge.look_at_pushes(g["state"])
+    assert not _rounds(g), "its checks may not be listed yet"
+    g["fake"].check_runs[head] = [{"name": "ci", "status": "queued"}]
+    before_merge.look_at_pushes(g["state"])
+    assert not _rounds(g)
+    # A repository with no checks at all: it runs once they had the time to appear.
+    del g["fake"].check_runs[head]
+    monkeypatch.setattr(run_finish, "CHECKS_APPEAR", 0)
+    before_merge.look_at_pushes(g["state"])
+    assert _rounds(g) == 1
+
+
+@needs_sandbox
+def test_what_the_person_pushes_meanwhile_ends_the_round_and_it_runs_again(tmp_path, monkeypatch,
+                                                                         chosen):
+    w, g, _head = _pushed(tmp_path, monkeypatch, chosen)
+    before_merge.look_at_pushes(g["state"])
+    r = _drive(w, g, g["seen"][-1], act(workspace=RUST))
+    second = _push(w, {"more.py": "A = 1\n"}, message="More")
+    # Approved before Haskap looked: nothing of theirs is overwritten.
+    assert run_finish.approve(g["state"], r.run_id)[0] == 202
+    run_finish.advance(g["state"], r.run_id)
+    assert _view(g, r.run_id)["finish"]["stage"] == "not_opened"
+    assert _git(g["bare"], "rev-parse", "refs/heads/mine") == second
+    before_merge.look_at_pushes(g["state"])
+    assert _view(g, r.run_id)["finish"]["stage"] == "outdated" and _rounds(g) == 1
+    g["fake"].check_runs[second] = GREEN
+    before_merge.look_at_pushes(g["state"])
+    assert _rounds(g) == 2
+    r2 = _drive(w, g, g["seen"][-1], act(workspace=RUST))
+    assert "\n- more.py" in r2.wf["nodes"][0]["task"] and "\n- app.py" in r2.wf["nodes"][0]["task"]
+    run_finish.approve(g["state"], r2.run_id)
+    run_finish.advance(g["state"], r2.run_id)
+    made = _git(g["bare"], "rev-parse", "refs/heads/mine")
+    g["fake"].check_runs[made] = GREEN
+    before_merge.look_at_pushes(g["state"])
+    # They push once more, on top of what it made: it runs again, told only what changed since.
+    third = _push(w, {"last.py": "B = 2\n"}, message="Last")
+    assert _git(g["bare"], "rev-parse", f"{third}^") == made
+    g["fake"].check_runs[third] = GREEN
+    run_finish.poll(g["state"], r2.run_id, now=time.time())
+    assert run_finish.merge(g["state"], r2.run_id, {"method": "squash"})[0] == 409
+    before_merge.look_at_pushes(g["state"])
+    assert _rounds(g) == 3
+    r3 = _drive(w, g, g["seen"][-1], act(workspace={
+        "rust/last.rs": "pub const B: i32 = 2;\n", "tests/test_last.py":
+            "from last import B\n\n\ndef test_last():\n    assert B == 2\n"}))
+    task = r3.wf["nodes"][0]["task"]
+    assert "already ran" in task and "\n- last.py" in task and "app.py" not in task, task
+    run_finish.approve(g["state"], r3.run_id)
+    run_finish.advance(g["state"], r3.run_id)
+    # The earlier round's card hands over to the one that pushed last, which offers Merge.
+    before_merge.look_at_pushes(g["state"])
+    run_finish.poll(g["state"], r2.run_id, now=time.time())
+    f = _view(g, r2.run_id)["finish"]
+    assert f["stage"] == "fixing" and f["fix_run"] == r3.run_id and f["before"]["state"] == "handed", f
+    g["fake"].check_runs[_git(g["bare"], "rev-parse", "refs/heads/mine")] = GREEN
+    run_finish.poll(g["state"], r3.run_id, now=time.time())
+    assert run_finish.merge(g["state"], r3.run_id, {"method": "squash"})[0] == 200
+
+
+# A round under way ends with its pull request (closed, merged by hand, a check that failed after all)
+# and with the choice.
+@needs_sandbox
+@pytest.mark.parametrize("ends", ["closed", "failed", "off", "pushes off", "another workflow"])
+def test_a_round_nobody_needs_any_more_is_ended(tmp_path, monkeypatch, chosen, ends):
+    w, g, head = _pushed(tmp_path, monkeypatch, chosen)
+    before_merge.look_at_pushes(g["state"])
+    r = _drive(w, g, g["seen"][-1], act(workspace=RUST))
+    if ends == "closed":
+        g["fake"].pulls[0]["state"] = "closed"
+    elif ends == "failed":
+        g["fake"].check_runs[head] = [{"name": "ci", "status": "completed", "conclusion": "failure"}]
+    elif ends == "off":
+        store.clear(FULL)
+    elif ends == "pushes off":
+        store.choose(FULL, chosen["id"], {}, pushes=False)
+    else:
+        rec = saved_workflows.save(chosen["workflow"], name="Another", description="Audits it.",
+                                   steps=chosen["steps"])
+        store.choose(FULL, rec["id"], {})
+    before_merge.look_at_pushes(g["state"])
+    assert _view(g, r.run_id)["finish"]["stage"] == "outdated"
+    assert _rounds(g) == (2 if ends == "another workflow" else 1)
+    assert _kept(g).get("state") == {"failed": "next", "another workflow": "running"}.get(ends)
+
+
+@needs_sandbox
+def test_one_that_failed_on_it_is_run_again_or_skipped(tmp_path, monkeypatch, chosen):
+    w, g, _head = _pushed(tmp_path, monkeypatch, chosen)
+    before_merge.look_at_pushes(g["state"])
+    r = _drive(w, g, g["seen"][-1], act("failed", note="cargo is missing"))
+    before_merge.look_at_pushes(g["state"])
+    assert _kept(g)["state"] == "failed" and "cargo is missing" in _kept(g)["why"], _kept(g)
+    assert _rounds(g) == 1, "a failed one is not started again by itself"
+    # Try again on its own card is that round again, followed as the first was.
+    code, out = run_finish.act(g["state"], r.run_id, {"action": "rerun"})
+    assert code == 202 and _kept(g)["run_id"] == out["run_id"], out
+    again = _drive(w, g, g["seen"][-1], act(workspace=RUST))
+    assert host_runs.decide(g["state"], again.run_id, {"decision": "reject"})[0] == 202
+    before_merge.look_at_pushes(g["state"])
+    assert _kept(g)["state"] == "failed" and "rejected" in _kept(g)["why"], _kept(g)
+    # Run it again and Skip it this time where the Workflows tab lists it.
+    press = {"repo": FULL, "number": 1}
+    code, out = before_merge.save(g["state"], {**press, "press": "run"})
+    assert code == 202 and _rounds(g) == 3, out
+    assert before_merge.save(g["state"], {**press, "press": "run"})[0] == 409
+    last = _drive(w, g, g["seen"][-1], act(workspace=RUST))
+    assert before_merge.save(g["state"], {**press, "press": "skip"})[0] == 200
+    assert not (_view(g, last.run_id)["can"] or {}).get("decide")
+    before_merge.look_at_pushes(g["state"])
+    assert _rounds(g) == 3 and _kept(g)["state"] == "skipped", "not again on this commit"
+    second = _push(w, {"more.py": "A = 1\n"})
+    g["fake"].check_runs[second] = GREEN
+    before_merge.look_at_pushes(g["state"])
+    assert _rounds(g) == 4 and _kept(g)["state"] == "running", "the next commit is looked at again"
+    assert before_merge.save(g["state"], {**press, "number": 9, "press": "skip"})[0] == 404
+
+
+# One that cannot start has no run to say so: it is a notice, and the Workflows tab has its presses.
+@needs_sandbox
+def test_one_that_cannot_start_on_it_is_said_and_confirmed(tmp_path, monkeypatch, chosen):
+    from harness.runtime import notifications
+
+    can, why = before_merge._can_start, "Rust and audit is not installed."
+    confirm = [{"entry": "claude-code", "name": "Claude Code", "text": "I may test this."}]
+    monkeypatch.setattr(before_merge, "_can_start", lambda *a: {**can(*a), "why": why})
+    _w, g, _head = _pushed(tmp_path, monkeypatch, chosen)
+    monkeypatch.setattr(notifications_routes, "_planner", dict)
+    said = lambda: [i for i in notifications.view()["items"] if "#1" in i["title"]]
+    notifications_routes.scan(g["state"], force=True)
+    before_merge.look_at_pushes(g["state"])
+    before_merge.look_at_pushes(g["state"])
+    assert _kept(g)["state"] == "blocked" and _kept(g)["why"] == why, _kept(g)
+    notifications_routes.scan(g["state"], force=True)
+    notifications_routes.scan(g["state"], force=True)
+    (one,) = said()
+    assert one["title"] == "“Rust and audit” could not start on #1" and one["words"] == why, one
+    assert one["open"] == {"kind": "profiles", "id": "workflows"} and not one["done"]
+    # What was missing is there now, and the entry asks for the person's yes: nothing starts without it.
+    monkeypatch.setattr(before_merge, "_can_start", lambda *a: {**can(*a), "confirm": confirm})
+    before_merge.look_at_pushes(g["state"])
+    assert _kept(g)["confirm"] == confirm and not _rounds(g), _kept(g)
+    notifications_routes.scan(g["state"], force=True)
+    assert [(i["title"], i["done"]) for i in said()] == [
+        ("“Rust and audit” needs your confirmation before it runs on #1", False),
+        ("“Rust and audit” could not start on #1", True)], said()
+    press = {"repo": FULL, "number": 1, "press": "run"}
+    assert before_merge.save(g["state"], press)[0] == 409 and not _rounds(g)
+    code, out = before_merge.save(g["state"], {**press, "confirmed": ["claude-code"]})
+    assert code == 202 and _kept(g)["run_id"] == out["run_id"], out
+    notifications_routes.scan(g["state"], force=True)
+    assert all(i["done"] for i in said())
+
+
+# A commit the person pushes on top of a pull request Haskap opened is theirs: the workflow runs on it,
+# and the card of Haskap's run hands over to that round once it pushed.
+@needs_sandbox
+def test_what_the_person_pushes_to_haskaps_pull_request_is_looked_at(tmp_path, monkeypatch, chosen):
+    w, g = _waiting(tmp_path, monkeypatch)
+    store.choose(FULL, chosen["id"], {}, path=str(w.repo))
+    _green(w, g)
+    g["fake"].pulls[0]["user"] = {"login": "octo"}
+    first = _drive(w, g, g["seen"][-1], act(workspace=RUST))
+    there = tmp_path / "other-clone"
+    _git(w.repo, "clone", "-q", "-b", "haskap/host-test", f"{g['git_base']}/{FULL}.git", str(there))
+    (there / "more.py").write_text("A = 1\n", encoding="utf-8")
+    _git(there, "add", "-A")
+    _git(there, "-c", "user.name=me", "-c", "user.email=me@example.invalid", "commit", "-qm", "More")
+    _git(there, "push", "-q", "origin", "HEAD")
+    mine = _git(there, "rev-parse", "HEAD")
+    g["fake"].check_runs[mine] = GREEN
+    run_finish.poll(g["state"], w.run_id, now=time.time())
+    assert _view(g, first.run_id)["finish"]["stage"] == "outdated"
+    assert run_finish.merge(g["state"], w.run_id, {"method": "squash"})[0] == 409
+    before_merge.look_at_pushes(g["state"])
+    assert _rounds(g) == 2 and _kept(g)["state"] == "running"
+    r = _drive(w, g, g["seen"][-1], act(workspace=RUST))
+    run_finish.approve(g["state"], r.run_id)
+    run_finish.advance(g["state"], r.run_id)
+    assert _git(g["bare"], "rev-parse", "haskap/host-test^") == mine
+    before_merge.look_at_pushes(g["state"])
+    run_finish.poll(g["state"], w.run_id, now=time.time())
+    f = _view(g, w.run_id)["finish"]
+    assert f["stage"] == "fixing" and f["fix_run"] == r.run_id, f
+    assert _rounds(g) == 2 and len(g["fake"].pulls) == 1
+
+
+# With no run of theirs behind the pull request, its round goes as their last run on that project did;
+# else on the model they last talked to Haskap with, that project's conversations first.
+@needs_sandbox
+def test_its_round_runs_as_the_persons_last_run_there(tmp_path, monkeypatch, chosen):
+    import os
+
+    from harness.haskap_agents import conversation
+
+    w, g, _head = _pushed(tmp_path, monkeypatch, chosen)
+    ui = host_runs._ui_dir(g["state"], w.run_id) / "started.json"
+    was = json.loads(ui.read_text(encoding="utf-8"))
+    graph.write_json(ui, {**was, "model": "a/small", "max_usd": 3, "compute": "pc-2"})
+    assert before_merge._as_before(g["state"], str(w.repo)) == {
+        "model": "a/small", "second_model": None, "compute": "pc-2", "max_usd": 3}
+    asked = []
+    can = before_merge._can_start
+    monkeypatch.setattr(before_merge, "_can_start", lambda *a: asked.append(a[2:]) or can(*a))
+    before_merge.look_at_pushes(g["state"])
+    assert asked == [("a/small", "", "pc-2")]
+    started = json.loads((host_runs._ui_dir(g["state"], _kept(g)["run_id"]) / "started.json")
+                         .read_text(encoding="utf-8"))
+    assert started["max_usd"] == 3 and "conversation" not in started["plan"], started
+    # No run of theirs there (a round of the workflow is not one): their conversations.
+    graph.write_json(ui, {**was, "before": {"of": ""}})
+    files = []
+    for n, (ref, path) in enumerate([("b/here", str(w.repo)), ("c/other", "/elsewhere")]):
+        files.append(tmp_path / f"planner-{n}.json")
+        graph.write_json(files[-1], {"connection": ref, "project": {"path": path}})
+        os.utime(files[-1], (n + 1, n + 1))
+    monkeypatch.setattr(conversation, "record_files", lambda kind: files)
+    assert before_merge._as_before(g["state"], str(w.repo)) == {"model": "b/here"}
+    files.pop(0)
+    assert before_merge._as_before(g["state"], str(w.repo)) == {"model": "c/other"}
+    files.clear()
+    assert before_merge._as_before(g["state"], str(w.repo)) == {}
+
+
+# What went wrong with one repository, or after a round began, never starts a second one.
+@needs_sandbox
+def test_a_look_that_fails_on_the_way_starts_nothing_twice(tmp_path, monkeypatch, chosen):
+    w, g, _head = _pushed(tmp_path, monkeypatch, chosen)
+    store.choose("acme/zebra", chosen["id"], {}, path=str(w.repo))     # not on the stand-in: refused
+    store.choose("acme/aardvark", chosen["id"], {}, path=str(w.repo))
+    before_merge.look_at_pushes(g["state"])
+    before_merge.look_at_pushes(g["state"])
+    assert _rounds(g) == 1 and _kept(g)["state"] == "running"
+
+
+# The repository as the project's remote spells it is GitHub's, whatever its case.
+@needs_sandbox
+def test_a_repository_spelled_another_way_is_the_same(tmp_path, monkeypatch, chosen):
+    _w, g, _head = _pushed(tmp_path, monkeypatch, chosen)
+    g["fake"].pulls[0]["head"]["repo"] = {"full_name": "Acme/Widgets"}
+    before_merge.look_at_pushes(g["state"])
+    assert _rounds(g) == 1
+
+
+# A pull request Haskap opened is its own run's, also while a round fixes review comments on it.
+@needs_sandbox
+def test_haskaps_own_pull_request_is_never_taken_for_the_persons(tmp_path, monkeypatch, chosen):
+    w, g = _waiting(tmp_path, monkeypatch)
+    store.choose(FULL, chosen["id"], {}, path=str(w.repo))
+    _green(w, g)
+    g["fake"].pulls[0]["user"] = {"login": "octo"}
+    assert _rounds(g) == 1
+    path = w.run_dir / "host" / publish.PUBLISH / publish.WATCH
+    graph.write_json(path, {**publish.watched(w.run_dir), "phase": "fixing", "fix_run": "host-fix"})
+    before_merge.look_at_pushes(g["state"])
+    assert _rounds(g) == 1 and not _kept(g)
 
 
 @needs_sandbox

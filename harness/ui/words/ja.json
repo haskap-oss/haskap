@@ -5416,6 +5416,8 @@
  "set what runs before merging: {what}": "マージ前に実行するものを設定: {what}",
  "{pr} has what “{name}” made. GitHub’s checks are running.": "{pr} に「{name}」の結果が入りました。GitHub のチェックを実行中です。",
  "“{name}” could not start on {pr}, so it is not merged.": "「{name}」を {pr} で開始できなかったため、マージしていません。",
+ "“{name}” could not start on {pr}.": "「{name}」を {pr} で開始できませんでした。",
+ "“{name}” did not finish on {pr}.": "「{name}」は {pr} で完了しませんでした。",
  "“{name}” did not finish on {pr}, so it is not merged.": "「{name}」が {pr} で完了しなかったため、マージしていません。",
  "“{name}” finished on it.": "「{name}」は完了しています。",
  "“{name}” found nothing to change in {pr}.": "「{name}」は {pr} に変更すべき点を見つけませんでした。",

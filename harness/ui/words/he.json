@@ -5425,6 +5425,8 @@
  "set what runs before merging: {what}": "לקבוע מה רץ לפני המיזוג: {what}",
  "{pr} has what “{name}” made. GitHub’s checks are running.": "ב-{pr} נמצא מה ש-“{name}” יצר. הבדיקות של GitHub רצות.",
  "“{name}” could not start on {pr}, so it is not merged.": "“{name}” לא הצליח להתחיל על {pr}, ולכן הוא לא מוזג.",
+ "“{name}” could not start on {pr}.": "“{name}” לא הצליח להתחיל על {pr}.",
+ "“{name}” did not finish on {pr}.": "“{name}” לא הסתיים על {pr}.",
  "“{name}” did not finish on {pr}, so it is not merged.": "“{name}” לא הסתיים על {pr}, ולכן הוא לא מוזג.",
  "“{name}” finished on it.": "“{name}” סיים לעבוד עליו.",
  "“{name}” found nothing to change in {pr}.": "“{name}” לא מצא מה לשנות ב-{pr}.",

@@ -5416,6 +5416,8 @@
  "set what runs before merging: {what}": "तय करना कि मर्ज से पहले क्या चलेगा: {what}",
  "{pr} has what “{name}” made. GitHub’s checks are running.": "{pr} में वह है जो “{name}” ने बनाया। GitHub की जाँच चल रही हैं।",
  "“{name}” could not start on {pr}, so it is not merged.": "“{name}” {pr} पर शुरू नहीं हो सका, इसलिए इसे मर्ज नहीं किया गया।",
+ "“{name}” could not start on {pr}.": "“{name}” {pr} पर शुरू नहीं हो सका।",
+ "“{name}” did not finish on {pr}.": "“{name}” {pr} पर पूरा नहीं हुआ।",
  "“{name}” did not finish on {pr}, so it is not merged.": "“{name}” {pr} पर पूरा नहीं हुआ, इसलिए इसे मर्ज नहीं किया गया।",
  "“{name}” finished on it.": "“{name}” इस पर पूरा हो गया।",
  "“{name}” found nothing to change in {pr}.": "“{name}” को {pr} में बदलने लायक कुछ नहीं मिला।",

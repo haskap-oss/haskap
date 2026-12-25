@@ -5416,6 +5416,8 @@
  "set what runs before merging: {what}": "birleştirmeden önce neyin çalışacağını ayarla: {what}",
  "{pr} has what “{name}” made. GitHub’s checks are running.": "{pr}, “{name}” iş akışının ürettiğini içeriyor. GitHub'ın kontrolleri çalışıyor.",
  "“{name}” could not start on {pr}, so it is not merged.": "“{name}” {pr} üzerinde başlayamadı, bu yüzden birleştirilmedi.",
+ "“{name}” could not start on {pr}.": "“{name}” {pr} üzerinde başlayamadı.",
+ "“{name}” did not finish on {pr}.": "“{name}” {pr} üzerinde bitmedi.",
  "“{name}” did not finish on {pr}, so it is not merged.": "“{name}” {pr} üzerinde bitmedi, bu yüzden birleştirilmedi.",
  "“{name}” finished on it.": "“{name}” bunun üzerinde tamamlandı.",
  "“{name}” found nothing to change in {pr}.": "“{name}” {pr} içinde değiştirecek bir şey bulmadı.",

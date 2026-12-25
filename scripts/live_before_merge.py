@@ -10,6 +10,12 @@
 #   .venv/bin/python scripts/live_before_merge.py claude-code/claude-haiku-5-5
 #   .venv/bin/python scripts/live_before_merge.py claude-code/claude-haiku-5-5 rust-anything
 #   .venv/bin/python scripts/live_before_merge.py claude-code/claude-haiku-5-5 rust-anything you/a-test-repo
+#   .venv/bin/python scripts/live_before_merge.py --by-hand claude-code/claude-haiku-5-5 claude-code you/a-test-repo
+#
+# --by-hand checks it on a pull request the person pushes themselves instead: this script finishes the
+# module, pushes the branch with git from another clone and opens the pull request (with gh on GitHub),
+# and Haskap's own look every few seconds finds it. Skip it this time, a round that is stopped and run
+# again, a commit pushed while a round is under way, and one pushed on top of what it made are checked.
 #
 # The second argument is the entry the workflow's one step uses (default claude-code; it must be
 # installed). The runs, their agents, Git and the pull request's branch are real; GitHub itself is the
@@ -65,6 +71,22 @@ TRANSLATE = ("Translate each Python module the pull request changes to Rust, as 
              "rust/ whose one dependency is the regex crate (regex = \"1\"), which it uses: one Rust module "
              "for each, with unit tests that give the same results as the Python. Leave out build output. "
              "When the crate cannot be downloaded where you work, write it all the same.")
+
+
+# The module as a person finishes it themselves, and its tests (--by-hand).
+SLUG = '''"""Names for web addresses."""
+
+
+def slug(title):
+    """title in lower case, its words joined by single hyphens, without spaces at its ends."""
+    return "-".join(title.lower().split())
+'''
+SLUG_TEST = """from slug import slug
+
+
+def test_slug():
+    assert slug("  Hello  Wide World ") == "hello-wide-world"
+"""
 
 
 # Runs git in ``cwd``, with ``env`` added to its environment. Returns: what it printed.
@@ -130,6 +152,16 @@ class StandIn:
         merged = {m["head"] for m in self.fake.merges}
         return [(p["number"], bool(merged), next(iter(merged), "")) for p in self.fake.pulls]
 
+    # Opens the pull request of ``branch``, as the person does on GitHub.
+    def open_by_hand(self, branch: str, title: str) -> None:
+        self.client().create_pull(self.full, head=branch, base="main", title=title, body="", draft=False)
+        self.fake.pulls[-1]["user"] = {"login": self.fake.login}
+
+    # Says how the checks on ``head`` go: still running, or passed (``done``).
+    def checks_say(self, head: str, done: bool) -> None:
+        self.fake.check_runs[head] = [{"name": "ci", "status": "completed", "conclusion": "success"}
+                                      if done else {"name": "ci", "status": "in_progress"}]
+
 
 # GitHub itself, on the private repository ``full`` made for this check, with a GitHub Actions check.
 class RealGitHub:
@@ -144,7 +176,7 @@ class RealGitHub:
         if not token:
             raise SystemExit("FAIL export GITHUB_TOKEN, or connect GitHub in this HASKAP_HOME")
         self.full, self.git_base, self.project = full, GITHUB_WEB, tmp / "project"
-        self.env = git_auth_env(token)
+        self.env, self.token = git_auth_env(token), token
         self.client = lambda: GitHubClient(token, live=True)
         repo = self.client().repo(full)
         if not repo.private or not repo.can_push:
@@ -204,6 +236,22 @@ class RealGitHub:
         self.numbers |= {p["number"] for p in client.open_pulls(self.full)} - self.old
         return [(n, bool(p.get("merged")), str(p["head"]["sha"]))
                 for n in sorted(self.numbers) for p in [client.pull(self.full, n)]]
+
+    # Opens the pull request of ``branch`` with gh, signed in as the person.
+    def open_by_hand(self, branch: str, title: str) -> None:
+        from harness.runtime.run_env import subprocess_env
+
+        out = subprocess.run(["gh", "pr", "create", "-R", self.full, "--head", branch, "--base", "main",
+                              "--title", title, "--body", "Pushed by hand, for Haskap's live check."],
+                             check=False, text=True, capture_output=True, cwd=self.project,
+                             env={**subprocess_env(), **self.env, "GH_TOKEN": self.token})
+        if out.returncode:
+            raise SystemExit(f"FAIL gh could not open the pull request: {out.stderr.strip()}")
+        print("opened by hand:", out.stdout.strip(), flush=True)
+
+    # GitHub's own checks say how they go.
+    def checks_say(self, head: str, done: bool) -> None:
+        pass
 
 
 # Returns: Haskap's window over the runs in ``tmp``, for the GitHub of ``hub``.
@@ -357,6 +405,166 @@ def check(state, hub, ref: str) -> int:
     return report(ok)
 
 
+# Waits until what Haskap keeps of the person's pull request satisfies ``done``. Returns: it.
+# Errors: SystemExit after CHECK_SECONDS.
+def wait_for_push(state, done, what: str) -> dict:
+    from harness.ui import before_merge
+
+    t0, last = time.monotonic(), None
+    while time.monotonic() - t0 < CHECK_SECONDS:
+        p = next(iter(before_merge.pushed(state)), {})
+        now = {k: p.get(k) for k in ("number", "state", "run_id", "waiting", "why")}
+        if now != last:
+            print(f"   {time.monotonic() - t0:.0f} s, Haskap:", now, flush=True)
+            last = now
+        if done(p):
+            return p
+        time.sleep(0.5)
+    raise SystemExit(f"FAIL {what}: {last}")
+
+
+# Returns: the state of GitHub's checks on ``head`` (none | pending | success | failure).
+def checks_on(hub, head: str) -> str:
+    from harness.github.publishing import checks_of
+
+    client = hub.client()
+    return checks_of(client.check_runs(hub.full, head), client.statuses(hub.full, head), [])["state"]
+
+
+# Runs the check on a pull request pushed by hand. Returns: the exit code.
+def check_by_hand(state, hub, ref: str, tmp: Path) -> int:
+    from harness.ui import before_merge, host_runs, run_finish
+
+    ok: dict[str, bool] = {}
+    started: list[tuple[str, str]] = []             # (the commit a round began on, its checks then)
+    launch = before_merge._launch
+
+    # Notes what GitHub says of the checks at the moment a round begins, then starts it.
+    def noted(state, setting, follow, **kw):
+        started.append((follow["head_sha"], checks_on(hub, follow["head_sha"])))
+        return launch(state, setting, follow, **kw)
+
+    before_merge._launch = noted
+    # (As if the person's last run on the project had been on this model.)
+    before_merge._as_before = lambda _state, _path: {"model": ref, "max_usd": 1}
+    before_merge.PUSH_POLL = 3.0
+    before_merge.watch_pushes(state)
+
+    # Commits ``files`` on the person's branch in their other clone and pushes it. Returns: its commit.
+    there, branch = tmp / "other-clone", f"by-hand/{tmp.name[-8:]}"
+    git(tmp, "clone", "-q", hub.git("remote", "get-url", "origin"), str(there), env=getattr(hub, "env", None))
+    git(there, "checkout", "-q", "-b", branch)
+
+    def push(message: str, files: dict[str, str]) -> str:
+        for name, text in files.items():
+            (there / name).write_text(text, encoding="utf-8")
+        git(there, "add", "-A")
+        git(there, "commit", "-q", "-m", message)
+        head = git(there, "rev-parse", "HEAD")
+        hub.checks_say(head, False)
+        git(there, "push", "-q", "origin", branch, env=getattr(hub, "env", None))
+        print("pushed by hand:", head[:12], message, flush=True)
+        return head
+
+    # Waits for the round on ``head``, checked to have begun only once GitHub's checks passed.
+    def round_on(head: str, what: str, not_run: str = "") -> str:
+        time.sleep(7)
+        ok[f"{what}: it does not start while the checks run"] = head not in [h for h, _s in started]
+        hub.checks_say(head, True)
+        p = wait_for_push(state, lambda p: p.get("state") == "running" and p.get("run_id") != not_run, what)
+        ok[f"{what}: it starts by itself once the checks passed"] = (head, "success") in started
+        return p["run_id"]
+
+    # Returns: whether round ``rid`` is no longer at work, looked at for up to a minute.
+    def is_over(rid: str) -> bool:
+        for _ in range(60):
+            code, v = host_runs.view(state, rid)
+            if code == 200 and v["state"] not in ("starting", "running", "waiting", "paused"):
+                return True
+            time.sleep(1)
+        return False
+
+    first = push("Make slugs", {"slug.py": SLUG, "test_slug.py": SLUG_TEST})
+    hub.open_by_hand(branch, "Make slugs")
+    p = wait_for_push(state, lambda p: p.get("number"), "Haskap notices the pull request")
+    ok["Haskap notices a pull request made by hand"] = True
+    n = p["number"]
+    a = round_on(first, "first commit")
+    code, out = before_merge.press_pushed(state, hub.full, n, skip=True)
+    time.sleep(8)
+    ok["Skip it this time ends the round, and it does not begin again on that commit"] = (
+        code == 200 and is_over(a) and len(started) == 1
+        and next(iter(before_merge.pushed(state)))["state"] == "skipped")
+
+    second = push("Say what a slug is", {"slug.py": SLUG.replace("Names for", "Short names for")})
+    b = round_on(second, "second commit", a)
+    time.sleep(5)
+    host_runs.stop(state, b)
+    p = wait_for_push(state, lambda p: p.get("state") == "failed", "a round that stopped is said")
+    ok["a round that did not finish is said, and is not begun again by itself"] = (
+        bool(p["why"]) and p["run_id"] == b and len(started) == 2)
+    code, out = before_merge.press_pushed(state, hub.full, n, skip=False)
+    ok["Run it again starts another on the same commit"] = code == 202 and started[-1][0] == second
+    c = out.get("run_id") or ""
+
+    third = push("Test an empty title", {"test_slug.py": SLUG_TEST + "\n\ndef test_empty():\n    assert slug('') == ''\n"})
+    wait_for_push(state, lambda p: p.get("run_id") != c, "a newer commit ends the round")
+    ok["a commit pushed meanwhile ends the round begun on the older one"] = is_over(c) and bool(
+        run_finish._intent(state, c).get("outdated"))
+    d = round_on(third, "third commit", c)
+    wait_for_decision(state, d)
+    ok["Haskap offers no Merge before it pushed"] = run_finish.merge(state, d, {"method": "squash"})[0] == 404
+    new = approve(state, hub, d)
+    git(there, "fetch", "-q", "origin", env=getattr(hub, "env", None))
+    changed = git(there, "diff", "--name-status", third, new).splitlines()
+    print("it made:", *changed, sep="\n   ")
+    ok["what it made is on the same pull request, on top of the person's commit"] = (
+        [x[0] for x in hub.pulls()] == [n] and git(there, "rev-parse", f"{new}^") == third)
+    ok["it left every file of the person's as it was"] = all(x.startswith("A") for x in changed)
+    ok["it wrote Rust"] = any(x.endswith(".rs") for x in changed)
+    hub.checks_say(new, False)
+    hub.checks_run(state, d, new) if isinstance(hub, StandIn) else run_finish.poll(state, d)
+    code, out = run_finish.merge(state, d, {"method": "squash"})
+    print("   Merge says:", out.get("error"), flush=True)
+    ok["Merge waits for the checks on what it pushed"] = code == 409 and not any(m for _n, m, _h in hub.pulls())
+    watch = hub.checks_pass(state, d, new)
+    time.sleep(8)
+    ok["it does not run again on what it made itself"] = (
+        watch["phase"] == "ready" and watch["before"]["state"] == "passed" and new not in [h for h, _s in started])
+
+    # The person goes on from what it pushed.
+    git(there, "merge", "-q", "--ff-only", f"origin/{branch}")
+    fourth = push("Take underscores as spaces", {
+        "slug.py": SLUG.replace("title.lower()", 'title.lower().replace("_", " ")')
+                       .replace("Names for", "Short names for"),
+        "test_slug.py": SLUG_TEST + "\n\ndef test_underscores():\n    assert slug('a_b') == 'a-b'\n"})
+    e = round_on(fourth, "fourth commit", d)
+    task = json.loads((host_runs._ui_dir(state, e) / "workflow.json").read_text(encoding="utf-8"))["nodes"][0]["task"]
+    ok["it is told only what changed since it last ran"] = (
+        "already ran" in task and "\n- slug.py" in task and ".rs" not in task.split("changed since:")[-1])
+    wait_for_decision(state, e)
+    new = approve(state, hub, e)
+    git(there, "fetch", "-q", "origin", env=getattr(hub, "env", None))
+    print("it made:", *git(there, "diff", "--name-status", fourth, new).splitlines(), sep="\n   ")
+    ok["it brought what it had made up to date, on the same pull request"] = (
+        [x[0] for x in hub.pulls()] == [n] and git(there, "rev-parse", f"{new}^") == fourth)
+    time.sleep(4)
+    run_finish.poll(state, d)
+    ok["the earlier round's card hands over to it"] = (
+        host_runs.view(state, d)[1]["finish"].get("fix_run") == e)
+    hub.checks_say(new, False)
+    hub.checks_pass(state, e, new)
+    d = e
+    code, out = run_finish.merge(state, d, {"method": "squash"})
+    print("   Merge says:", out.get("words") or out.get("error"), flush=True)
+    ok["then it is merged"] = code == 200 and [(m, h) for _n, m, h in hub.pulls()] == [(True, new)]
+    time.sleep(8)
+    ok["a merged one is not kept"] = not before_merge.pushed(state)
+    ok["the person's project folder was left as it was"] = hub.git("branch", "--show-current") == "main" \
+        and not hub.git("status", "--porcelain")
+    return report(ok)
+
+
 # Prints each check of ``ok``. Returns: the exit code.
 def report(ok: dict[str, bool]) -> int:
     for what, good in ok.items():
@@ -365,7 +573,7 @@ def report(ok: dict[str, bool]) -> int:
 
 
 # Sets the check up, runs it, and takes back the workflow it saved. Returns: the exit code.
-def main(ref: str, entry: str, full: str) -> int:
+def main(ref: str, entry: str, full: str, by_hand: bool = False) -> int:
     from harness.record import before_merge, saved_workflows
 
     tmp = Path(tempfile.mkdtemp(prefix="haskap-live-before-merge-", dir="/var/tmp"))
@@ -374,7 +582,7 @@ def main(ref: str, entry: str, full: str) -> int:
     state = window(tmp, hub)
     rec = choose_workflow(entry, hub)
     try:
-        return check(state, hub, ref)
+        return check_by_hand(state, hub, ref, tmp) if by_hand else check(state, hub, ref)
     finally:
         before_merge.clear(hub.full)
         saved_workflows.trash(rec["id"])
@@ -382,11 +590,13 @@ def main(ref: str, entry: str, full: str) -> int:
 
 
 if __name__ == "__main__":
-    args = sys.argv[1:]
+    args = [a for a in sys.argv[1:] if a != "--by-hand"]
     if not args or not os.environ.get("HASKAP_HOME"):
-        print("Set HASKAP_HOME to a folder of its own, then: live_before_merge.py <route/model> [entry] [owner/name]")
+        print("Set HASKAP_HOME to a folder of its own, then: live_before_merge.py "
+              "[--by-hand] <route/model> [entry] [owner/name]")
         sys.exit(2)
     from harness.runtime.credentials import credential_names, harden_environment
 
     harden_environment(credential_names())  # an exported GITHUB_TOKEN reaches no run
-    sys.exit(main(args[0], (args[1:] or ["claude-code"])[0], (args[2:] or [""])[0]))
+    sys.exit(main(args[0], (args[1:] or ["claude-code"])[0], (args[2:] or [""])[0],
+                  "--by-hand" in sys.argv[1:]))

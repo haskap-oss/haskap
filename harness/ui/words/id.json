@@ -5416,6 +5416,8 @@
  "set what runs before merging: {what}": "mengatur apa yang berjalan sebelum penggabungan: {what}",
  "{pr} has what “{name}” made. GitHub’s checks are running.": "{pr} berisi hasil dari “{name}”. Pemeriksaan GitHub sedang berjalan.",
  "“{name}” could not start on {pr}, so it is not merged.": "“{name}” tidak dapat dimulai pada {pr}, jadi belum digabungkan.",
+ "“{name}” could not start on {pr}.": "“{name}” tidak dapat dimulai pada {pr}.",
+ "“{name}” did not finish on {pr}.": "“{name}” tidak selesai pada {pr}.",
  "“{name}” did not finish on {pr}, so it is not merged.": "“{name}” tidak selesai pada {pr}, jadi belum digabungkan.",
  "“{name}” finished on it.": "“{name}” sudah selesai mengerjakannya.",
  "“{name}” found nothing to change in {pr}.": "“{name}” tidak menemukan yang perlu diubah di {pr}.",

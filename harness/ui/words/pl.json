@@ -6721,6 +6721,8 @@
  "set what runs before merging: {what}": "ustawić, co działa przed scaleniem: {what}",
  "{pr} has what “{name}” made. GitHub’s checks are running.": "{pr} zawiera to, co zrobił „{name}”. Sprawdzenia GitHuba trwają.",
  "“{name}” could not start on {pr}, so it is not merged.": "„{name}” nie mógł ruszyć na {pr}, więc nie został on scalony.",
+ "“{name}” could not start on {pr}.": "„{name}” nie mógł ruszyć na {pr}.",
+ "“{name}” did not finish on {pr}.": "„{name}” nie skończył na {pr}.",
  "“{name}” did not finish on {pr}, so it is not merged.": "„{name}” nie skończył na {pr}, więc nie został on scalony.",
  "“{name}” finished on it.": "„{name}” skończył na nim pracę.",
  "“{name}” found nothing to change in {pr}.": "„{name}” nie znalazł nic do zmiany w {pr}.",

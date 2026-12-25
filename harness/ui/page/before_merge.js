@@ -2,10 +2,12 @@
 // Purpose: The saved workflow a GitHub project's changes go through before they are merged
 //   (harness.ui.before_merge). On the Workflows tab: a workflow's ⋯ "Run before merging…", its pop-up
 //   (which project, what it asks for, whether it also runs on pull requests you push yourself, Stop
-//   running it), and the line on its card that says where it runs. On Haskap's last card: a pull
+//   running it), the line on its card that says where it runs, and under it the pull requests the
+//   person pushed that it runs on, waits for them on, failed on or could not start on, with their
+//   presses. On Haskap's last card: a pull
 //   request held until it finished (it runs, waits for you, failed or could not start, with Run it
 //   again and Skip it this time), and what its own round says once it ended.
-// Used by: page/myagents.js (bmDialog, bmCardLine), page/run_cards.js (bmFinishParts, bmSkip); reads
+// Used by: page/myagents.js (bmDialog, bmCardLine, bmPushedInto), page/run_cards.js (bmFinishParts, bmSkip); reads
 //   and POSTs /api/before-merge; the card's presses go through page/run_cards.js rcFinish.
 
 // Returns: the line under workflow w's name on its card, "Runs before merging in acme/widgets", or
@@ -14,6 +16,52 @@ function bmCardLine(w){
   if (!(w.before || []).length) return null;
   const p = el('p', 'aw-model', T('Runs before merging in {projects}', {projects: rcAnd(w.before)}));
   p.dataset.part = 'workflow-before-merge'; return p;
+}
+
+// What it says of the person's own pull request while it needs a look, by its state.
+const BM_SHOWN = ['running', 'failed', 'blocked'];
+
+// Fills in, under each card's "Runs before merging in …" (panel: the Workflows tab; workflows: its
+// cards'), the pull requests the person pushed that the workflow is at work on or could not finish on.
+// Nothing is asked of the server while no workflow runs before a merge.
+async function bmPushedInto(panel, workflows){
+  if (!workflows.some(w => (w.before || []).length)) return;
+  const d = await api('/api/before-merge').catch(() => null);
+  if (!d || !panel.isConnected) return;
+  for (const old of panel.querySelectorAll('[data-part=before-merge-pushed]')) old.remove();
+  for (const p of (d.pushed || []).filter(x => BM_SHOWN.includes(x.state))) {
+    const line = panel.querySelector('#workflow-card-' + CSS.escape(p.workflow) + ' [data-part=workflow-before-merge]');
+    if (!line) continue;
+    let after = line; while ((after.nextElementSibling || {dataset: {}}).dataset.part === 'before-merge-pushed') after = after.nextElementSibling;
+    after.after(bmPushedRow(p, () => bmPushedInto(panel, workflows)));
+  }
+}
+
+// Returns: what the card says of the person's own pull request p (GET /api/before-merge "pushed"),
+//   with its presses; again() reads them all anew after one.
+function bmPushedRow(p, again){
+  const box = el('div'); box.dataset.part = 'before-merge-pushed'; box.dataset.state = p.state;
+  const pr = p.repo + '#' + p.number, said = {name: p.name, pr}, acts = el('div', 'rc-acts');
+  const why = el('p', 'problem'); why.setAttribute('role', 'alert');
+  const press = (what, confirmed) => async () => {
+    for (const b of acts.querySelectorAll('button')) b.disabled = true;
+    const r = await post('/api/before-merge', {repo: p.repo, number: p.number, press: what, confirmed: confirmed || []}).catch(e => reachError(e));
+    if (r && r.ok) { again(); return; }
+    for (const b of acts.querySelectorAll('button')) b.disabled = false;
+    why.textContent = sentence((r && r.error) || T('Not saved: try again.'));
+  };
+  const button = (words, cls, go, part) => acts.append(rcButton(words, cls, go, {part}));
+  const text = t => box.append(el('p', 'aw-model', t));
+  const ask = p.state === 'blocked' && p.confirm.length;
+  if (p.state === 'running') text(p.waiting ? T('“{name}” is done on {pr} and waits for your decision.', said) : T('“{name}” runs on {pr} before it is merged…', said));
+  else text(ask ? T('“{name}” needs your confirmation before it runs on {pr}.', said) : p.state === 'failed' ? T('“{name}” did not finish on {pr}.', said) : T('“{name}” could not start on {pr}.', said));
+  for (const c of p.confirm) { const q = el('p', 'aw-model'); q.append(el('b', null, c.name + ': '), c.text); box.append(q); }
+  if (p.why) text(sentence(p.why));
+  if (p.state !== 'running') button(ask ? T('Confirm and run it') : p.state === 'failed' ? T('Run it again') : T('Try again'), 'primary small', press('run', p.confirm.map(c => c.entry)), 'before-merge-run');
+  if (p.run_id) button(T('Open the round'), 'ghost small', () => open('entryrun', p.run_id), 'before-merge-round');
+  button(T('Skip it this time'), 'ghost small', press('skip'), 'before-merge-skip');
+  acts.append(rcLink(T('{pr} on GitHub', {pr: '#' + p.number}), p.url || '#', null, 'before-merge-link'));
+  box.append(acts, why); return box;
 }
 
 // Opens the pop-up that has workflow w run before the merges of a project of the person's.

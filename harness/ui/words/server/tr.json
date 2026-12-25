@@ -2703,6 +2703,8 @@
  "{route} changed the same places as another route in {files}.": "{route}, şu dosyalarda başka bir kolla aynı yerleri değiştirdi: {files}.",
  "#{number} could not be read from GitHub.": "#{number} GitHub'dan okunamadı.",
  "#{n} waits: “{name}” could not start": "#{n} bekliyor: “{name}” başlayamadı",
+ "“{name}” could not start on #{n}": "“{name}” #{n} üzerinde başlayamadı",
+ "“{name}” needs your confirmation before it runs on #{n}": "“{name}” #{n} üzerinde çalışmadan önce onayınızı istiyor",
  "A deleted workflow": "Silinmiş bir iş akışı",
  "Choose one of your GitHub projects.": "GitHub projelerinizden birini seçin.",
  "Confirm it first.": "Önce onaylayın.",

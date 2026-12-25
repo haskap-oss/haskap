@@ -3023,6 +3023,8 @@
  "{route} changed the same places as another route in {files}.": "Ветка «{route}» изменила те же места, что и другая ветка, в {files}.",
  "#{number} could not be read from GitHub.": "Не удалось прочитать #{number} с GitHub.",
  "#{n} waits: “{name}” could not start": "#{n} ждёт: «{name}» не удалось запустить",
+ "“{name}” could not start on #{n}": "«{name}» не удалось запустить на #{n}",
+ "“{name}” needs your confirmation before it runs on #{n}": "«{name}» нужно ваше подтверждение перед запуском на #{n}",
  "A deleted workflow": "Удалённый воркфлоу",
  "Choose one of your GitHub projects.": "Выберите один из своих проектов GitHub.",
  "Confirm it first.": "Сначала подтвердите это.",

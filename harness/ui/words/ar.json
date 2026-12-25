@@ -5425,6 +5425,8 @@
  "set what runs before merging: {what}": "تعيين ما يعمل قبل الدمج: {what}",
  "{pr} has what “{name}” made. GitHub’s checks are running.": "يحتوي {pr} على ما أنتجه “{name}”. فحوصات GitHub قيد التشغيل.",
  "“{name}” could not start on {pr}, so it is not merged.": "تعذّر بدء “{name}” على {pr}، لذلك لم يُدمج.",
+ "“{name}” could not start on {pr}.": "تعذّر بدء “{name}” على {pr}.",
+ "“{name}” did not finish on {pr}.": "لم ينتهِ “{name}” على {pr}.",
  "“{name}” did not finish on {pr}, so it is not merged.": "لم ينتهِ “{name}” على {pr}، لذلك لم يُدمج.",
  "“{name}” finished on it.": "انتهى “{name}” عليه.",
  "“{name}” found nothing to change in {pr}.": "لم يجد “{name}” ما يغيّره في {pr}.",

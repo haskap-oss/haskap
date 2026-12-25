@@ -2703,6 +2703,8 @@
  "{route} changed the same places as another route in {files}.": "{route} đã thay đổi cùng những chỗ với một nhánh khác trong {files}.",
  "#{number} could not be read from GitHub.": "Không đọc được #{number} từ GitHub.",
  "#{n} waits: “{name}” could not start": "#{n} đang chờ: “{name}” không thể bắt đầu",
+ "“{name}” could not start on #{n}": "“{name}” không thể bắt đầu trên #{n}",
+ "“{name}” needs your confirmation before it runs on #{n}": "“{name}” cần bạn xác nhận trước khi chạy trên #{n}",
  "A deleted workflow": "Một workflow đã xóa",
  "Choose one of your GitHub projects.": "Hãy chọn một dự án GitHub của bạn.",
  "Confirm it first.": "Hãy xác nhận trước.",

@@ -2706,6 +2706,8 @@
  "{route} changed the same places as another route in {files}.": "{route} שינה את אותם מקומות כמו מסלול אחר ב־{files}.",
  "#{number} could not be read from GitHub.": "לא ניתן היה לקרוא את #{number} מ-GitHub.",
  "#{n} waits: “{name}” could not start": "#{n} ממתין: “{name}” לא הצליח להתחיל",
+ "“{name}” could not start on #{n}": "“{name}” לא הצליח להתחיל על #{n}",
+ "“{name}” needs your confirmation before it runs on #{n}": "“{name}” זקוק לאישור שלך לפני שירוץ על #{n}",
  "A deleted workflow": "תהליך עבודה שנמחק",
  "Choose one of your GitHub projects.": "יש לבחור אחד מפרויקטי ה-GitHub שלך.",
  "Confirm it first.": "יש לאשר אותו קודם.",

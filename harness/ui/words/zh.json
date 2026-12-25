@@ -5416,6 +5416,8 @@
  "set what runs before merging: {what}": "设置合并前运行的内容：{what}",
  "{pr} has what “{name}” made. GitHub’s checks are running.": "{pr} 已包含“{name}”产生的内容。GitHub 的检查正在运行。",
  "“{name}” could not start on {pr}, so it is not merged.": "“{name}”无法在 {pr} 上启动，因此未合并。",
+ "“{name}” could not start on {pr}.": "“{name}”无法在 {pr} 上启动。",
+ "“{name}” did not finish on {pr}.": "“{name}”未能在 {pr} 上完成。",
  "“{name}” did not finish on {pr}, so it is not merged.": "“{name}”未能在 {pr} 上完成，因此未合并。",
  "“{name}” finished on it.": "“{name}”已对它运行完毕。",
  "“{name}” found nothing to change in {pr}.": "“{name}”在 {pr} 中没有发现需要更改的内容。",

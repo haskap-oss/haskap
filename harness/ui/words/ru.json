@@ -6451,6 +6451,8 @@
  "set what runs before merging: {what}": "задать, что запускается перед слиянием: {what}",
  "{pr} has what “{name}” made. GitHub’s checks are running.": "В {pr} есть то, что сделал «{name}». Проверки GitHub выполняются.",
  "“{name}” could not start on {pr}, so it is not merged.": "«{name}» не удалось запустить на {pr}, поэтому слияния не было.",
+ "“{name}” could not start on {pr}.": "«{name}» не удалось запустить на {pr}.",
+ "“{name}” did not finish on {pr}.": "«{name}» не закончил работу на {pr}.",
  "“{name}” did not finish on {pr}, so it is not merged.": "«{name}» не закончил работу на {pr}, поэтому слияния не было.",
  "“{name}” finished on it.": "«{name}» закончил работу на нём.",
  "“{name}” found nothing to change in {pr}.": "«{name}» не нашёл, что изменить в {pr}.",

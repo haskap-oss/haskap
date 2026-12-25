@@ -2703,6 +2703,8 @@
  "{route} changed the same places as another route in {files}.": "{route} は {files} で別のルートと同じ箇所を変更しました。",
  "#{number} could not be read from GitHub.": "#{number} を GitHub から読み取れませんでした。",
  "#{n} waits: “{name}” could not start": "#{n} は待機中: 「{name}」を開始できませんでした",
+ "“{name}” could not start on #{n}": "「{name}」を #{n} で開始できませんでした",
+ "“{name}” needs your confirmation before it runs on #{n}": "#{n} で実行する前に、「{name}」にはあなたの確認が必要です",
  "A deleted workflow": "削除されたワークフロー",
  "Choose one of your GitHub projects.": "GitHub プロジェクトを 1 つ選んでください。",
  "Confirm it first.": "先に確認してください。",
