@@ -18,9 +18,7 @@
 const convId = () => (typeof plannerHere === 'function' && plannerHere() ? view.id : '');
 
 // A fresh chat (the start page, no conversation yet): a call there starts its conversation.
-// (Not while the start page is locked: GitHub and a repository come first, index.html startSteps.)
-const callFresh = () => typeof view !== 'undefined' && view.kind === 'none'
-  && (typeof startSteps !== 'function' || startSteps().ready);
+const callFresh = () => typeof view !== 'undefined' && view.kind === 'none';
 // The connection a first message would be sent on (GET /api/planner's "catalog"), or ''.
 const callConnection = () => (((typeof plannerOpts !== 'undefined' && plannerOpts) || {}).catalog || {}).connection || '';
 // Why the last call from a fresh chat could not start ('' when none): said under the box, where a
@@ -93,7 +91,9 @@ function composerVoiceAttach(){
       menu: (holder, close) => {
         if (!window.HaskapModelPicker) return null;
         const [x, undo] = extra();
-        window.HaskapModelPicker.fill(holder, {cid: convId(), close, extra: x});
+        // (In a new chat: what the first message goes to is read again, before anything is sent.)
+        const onChange = () => { if (!convId()) { plannerOpts = null; loadPlanner(); } };
+        window.HaskapModelPicker.fill(holder, {cid: convId(), close, extra: x, onChange});
         // Put back under the composer (hidden there), whole.
         return () => { if (x) { undo(); x.classList.remove('cmp-mm-extra'); if (opts) opts.prepend(x); } };
       },

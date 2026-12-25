@@ -333,22 +333,22 @@ def test_the_three_steps_stay_until_the_first_message(journey, tmp_path, size, m
         standin.holding.clear()
         page.close()
 
-    # First visit: three steps, step 1 to take now; nothing to send to yet.
+    # First visit: three steps, describing the task the one to take now, the others optional.
     assert fresh["welcome"] and fresh["heading"] in [g for v in catalogue().values() for g in v], fresh
-    assert [s["state"] for s in fresh["steps"]] == ["current", "later", "later"], fresh
-    assert fresh["steps"][0]["buttons"] == ["Connect"] and fresh["composer"] and not fresh["send"]
+    assert [s["state"] for s in fresh["steps"]] == ["later", "later", "current"], fresh
+    assert fresh["steps"][0]["buttons"] == ["Connect"] and fresh["composer"]
 
     # Before a repository: the account with its green check and its Change;
     # step 2 offers the choice; step 3 is visible below; nothing replaced.
     s1, s2, s3 = connected["steps"]
     assert connected["same"], "connecting GitHub repainted the steps where they were"
     assert s1["state"] == "done" and s1["check"] and s1["detail"] == "as @octo" and s1["buttons"] == ["Change"]
-    assert s2["state"] == "current" and s2["buttons"] == ["Choose"] and s2["current"] == "step"
-    assert s3["shown"] and s3["state"] == "later" and not connected["compact"]
+    assert s2["state"] == "later" and s2["buttons"] == ["Choose"]
+    assert s3["shown"] and s3["state"] == "current" and s3["current"] == "step" and not connected["compact"]
 
     # Cancelled and failed choices: the steps unchanged, draft and file kept.
     for st in (cancelled_first, failed_first):
-        assert st["same"] and [s["state"] for s in st["steps"]] == ["done", "current", "later"], st
+        assert st["same"] and [s["state"] for s in st["steps"]] == ["done", "later", "current"], st
         assert st["steps"][0]["buttons"] == ["Change"] and st["steps"][1]["buttons"] == ["Choose"]
         assert st["draft"] == "Pagination drops the last partial page." and st["files"] == ["notes.txt"]
     assert "Not Found" in failed_note or "not found" in failed_note.lower(), failed_note

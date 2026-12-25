@@ -16,8 +16,8 @@
 #   mode changes are in Help); arrows move, Enter chooses (saved on the server, read back),
 #   Escape closes and gives focus back to the chip. Haskap working is the two small arcs; the
 #   page loader the logo inside the two arcs, still under reduced motion. The start page's box is
-#   locked (read-only, no voice mode, no call) until GitHub is connected and a repository chosen,
-#   and unlocks with no reload once both are; a conversation's box is never locked.
+#   open with no GitHub and no repository, which the steps call optional; it is locked (read-only,
+#   no voice mode, no call) only while no model is connected.
 # Used by: pytest browser runs; no model or provider is contacted (Haskap is the stand-in of
 #   tests/support/planner_standin.py).
 
@@ -46,7 +46,7 @@ pytestmark = [pytest.mark.browser,
 
 # The start page's first two steps (Connect GitHub, Choose a repository) as the server reports
 # them (stand-ins for UIState.github_status and target_chosen; nothing reaches GitHub): done
-# unless a test changes them. Until both are done the start page's composer is locked.
+# unless a test changes them.
 @pytest.fixture(autouse=True)
 def steps(monkeypatch):
     from harness.ui import server
@@ -67,14 +67,14 @@ LOCK = """const i = document.getElementById('input'), s = document.getElementByI
           locked: document.getElementById('box').dataset.locked || ''}"""
 
 
-# The start page is locked until GitHub is connected and a repository chosen (the welcome's
-# steps 1 and 2): no typing, no voice mode, no call; both done, it unlocks with no reload, and
-# voice mode has the call. A conversation is never held.
-def test_the_start_page_waits_for_github_and_a_repository(world, steps, tmp_path, monkeypatch):  # noqa: F811
+# A first message needs neither GitHub nor a repository: with none, the start page's box takes
+# typing, files, voice mode and a call; the steps say both are optional and that Haskap can start a
+# new project, and the first idea is to make something new. The steps follow what is connected and
+# chosen with no reload.
+def test_the_start_page_needs_no_github_and_no_repository(world, steps, tmp_path, monkeypatch):  # noqa: F811
     from harness.ui import server
 
-    # Haskap has its model (the stand-in answers its turns), so a fresh chat's call can start
-    # once unlocked.
+    # Haskap has its model (the stand-in answers its turns), so a fresh chat's call can start.
     planner_standin.install(monkeypatch)
     options = server.UIState._planner_options
     route, model = planner_standin.CONNECTION.split("/", 1)
@@ -82,67 +82,67 @@ def test_the_start_page_waits_for_github_and_a_repository(world, steps, tmp_path
         **options(self), "selected": {"route": route, "model": model, "name": "Haiku 5.5",
                                       "route_name": "Claude", "route_kind": "subscription"}})
     steps.update(github=False, repo=False)
+    look = """const t = [...document.querySelectorAll('[data-part=first-run-step]')];
+      return {states: t.map(s => s.dataset.state), said: t.map(s => s.querySelector('.what .dim').textContent),
+              primary: t.filter(s => s.querySelector('button.primary')).length,
+              idea: document.querySelector('.prompt-idea-label').textContent}"""
     page = Page(tmp_path / "chrome", width=1280, height=900)
     try:
         signin.open_signed_in(page, world, "/")
         page.js("await until(() => document.getElementById('box').haskapComposer && metaLoaded"
                 " && ghLoaded && plannerOpts, 30000); await new Promise(r => setTimeout(r, 200));"
                 " return 1", timeout=60)
-        # No GitHub, no repository: locked, and it says what to do first.
         got = page.js(LOCK)
-        # (The round button shows its voice icon, greyed, never the arrow.)
-        assert got == {"readOnly": True, "place": "Connect GitHub and choose a repository first",
-                       "disabled": True, "mode": "voice",
-                       "title": "Connect GitHub and choose a repository first",
-                       "attach": True, "locked": "start-steps"}, got
-        # Typing does nothing; the round button cannot start voice mode.
-        page.click("#input")
-        page.call("Input.insertText", text="a")
-        assert page.js("return document.getElementById('input').value") == ""
-        page.js("document.getElementById('send').click(); await new Promise(r => setTimeout(r, 200));"
-                " return 1")
-        assert not page.js("return !!document.querySelector('[data-part=composer-listening]')")
-        # GitHub connected, no repository yet: still locked.
-        steps["github"] = True
-        page.js("await loadGithub(); return 1")
-        got = page.js(LOCK)
-        assert got["readOnly"] and got["disabled"] and got["place"] == "Choose a repository first"
-        assert page.js("return document.querySelector('[data-part=first-run-step][data-key=\"1\"]')"
-                       ".dataset.state") == "done"
-        # A repository but no GitHub: locked too.
-        steps.update(github=False, repo=True)
-        page.js("await loadGithub(); await loadMeta(); return 1")
-        got = page.js(LOCK)
-        assert got["readOnly"] and got["disabled"] and got["place"] == "Connect GitHub first"
-        # Both done: unlocked at once, no reload; voice mode, with the call between Mute and End.
-        steps["github"] = True
-        page.js("window.notReloaded = 1; await loadGithub(); return 1")
-        got = page.js(LOCK)
-        assert not got["readOnly"] and not got["disabled"] and got["mode"] == "voice", got
-        assert not got["attach"] and got["locked"] == "" and got["place"] != got["title"]
-        assert page.js("return window.notReloaded") == 1
-        assert page.js("return [...document.querySelectorAll('[data-part=first-run-step]')]"
-                       ".map(s => s.dataset.state)") == ["done", "done", "current"]
+        assert not got["readOnly"] and not got["disabled"] and not got["attach"], got
+        assert got["mode"] == "voice" and got["locked"] == "", got
+        assert page.js(look) == {
+            "states": ["later", "later", "current"], "primary": 0, "idea": "Make something new",
+            "said": ["optional: lets Haskap clone your repository", "optional: one of your GitHub repositories",
+                     "With no repository, Haskap can start a new project for it."]}
+        # Voice mode, with the call between Mute and End.
         page.click("#send")
         page.js("await until(() => document.querySelector('[data-voice-btn=end]'), 10000); return 1")
         assert page.js("return [...document.querySelectorAll('[data-voice-btn]')].map(b => "
                        "b.dataset.voiceBtn)") == ["mute", "call", "end"]
         page.click("[data-voice-btn=end]")
+        # The first idea fills the box, which takes typing.
+        page.click(".prompt-idea")
+        assert page.js("return document.getElementById('input').value").startswith("Help me make something new")
         page.click("#input")
         page.call("Input.insertText", text="a")
-        assert page.js("return document.getElementById('input').value") == "a"
-        # A conversation is never held, even with the steps undone again.
-        steps.update(github=False, repo=False)
-        page.js("const r = await post('/api/agents/planner', {request: 'Check for secrets', connection: '"
-                + planner_standin.CONNECTION + "'}); await loadGithub(); await loadMeta();"
-                " location.hash = '#planner/' + r.id; await until(() => plannerHere()"
-                " && document.querySelector('[data-part=agent-conversation]'), 30000);"
-                " await new Promise(r => setTimeout(r, 300)); return 1", timeout=60)
-        got = page.js(LOCK)
-        assert not got["readOnly"] and got["locked"] == "" and not got["attach"], got
-        # Back on the start page, locked again.
-        page.js("open('none'); await new Promise(r => setTimeout(r, 300)); return 1")
-        assert page.js(LOCK)["readOnly"]
+        assert "a" in page.js("return document.getElementById('input').value")
+        # GitHub connected and a repository chosen: said at once, the same page.
+        steps.update(github=True, repo=True)
+        page.js("window.notReloaded = 1; await loadGithub(); await loadMeta(); return 1")
+        got = page.js(look)
+        assert got["states"] == ["done", "done", "current"] and got["idea"] == "Understand the repository", got
+        assert got["said"][2] == "Then review the proposed setup and start."
+        assert page.js("return window.notReloaded") == 1
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# A model picked on the start page is the one the first message goes to: what Haskap runs on is read
+# again at once, and an answer asked for before the pick, coming in after it, is not used.
+def test_the_first_message_goes_to_the_model_just_picked(world, steps, tmp_path):  # noqa: F811
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        signin.open_signed_in(page, world, "/")
+        got = page.js("""await until(() => document.getElementById('box').haskapComposer && metaLoaded && ghLoaded && plannerOpts, 30000);
+            const real = window.fetch, late = []; let model = 'old';
+            window.fetch = (u, ...r) => { if (new URL(u.url || u, location.href).pathname !== '/api/planner') return real(u, ...r);
+              const mine = () => new Response(JSON.stringify({catalog: {connection: 'claude-code/' + mine.of}, selected: {name: mine.of}, configured: true, connections: []}),
+                {headers: {'content-type': 'application/json'}}); mine.of = model;
+              return model === 'old' ? new Promise(ok => late.push(() => ok(mine()))) : Promise.resolve(mine()); };
+            const fill = window.HaskapModelPicker.fill; let o = null;
+            window.HaskapModelPicker.fill = (h, x) => { o = x; };
+            loadPlanner();
+            document.querySelector('[data-part=composer-model]').click(); await until(() => o, 5000);
+            model = 'new'; o.onChange({}); await new Promise(r => setTimeout(r, 50));
+            late.forEach(f => f()); await new Promise(r => setTimeout(r, 50));
+            const now = plannerOpts.catalog.connection; window.fetch = real; window.HaskapModelPicker.fill = fill; return now""", timeout=60)
+        assert got == "claude-code/new"
         assert not page.errors, page.errors
     finally:
         page.close()

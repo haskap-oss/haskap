@@ -2633,8 +2633,12 @@ let plannerOpts = null, plannerAt = 0;
 // Reads GET /api/planner (Haskap's model and connection; null on failure) and redraws the
 // composer's line from it.
 async function loadPlanner(){
-  plannerAt = Date.now(); const asked = plannerAt;
-  try { plannerOpts = await api('/api/planner'); } catch (e) { plannerOpts = null; }
+  plannerAt = Math.max(Date.now(), plannerAt + 1); const asked = plannerAt;
+  let got = null;
+  try { got = await api('/api/planner'); } catch (e) { /* said by the composer: null */ }
+  // (An answer asked for before a later one, as before another model was chosen, is not used.)
+  if (asked !== plannerAt) return;
+  plannerOpts = got;
   updateComposer();
   // Which reading the line was drawn from: equal to plannerAt once the latest one is drawn.
   $('#planner-line').dataset.read = String(asked);
@@ -6003,7 +6007,9 @@ function welcomeHeading(){
 function welcomeIdeas(chosen){
   const inspect = chosen ? T('First inspect the selected repository.') : T('First ask what I want to make and which repository to use.');
   return [
-    [T('Understand the repository'), T('Get oriented before changing anything.'), T('Help me understand how this repository is structured. {inspect} Explain its main parts, how they fit together and where a new contributor should start. Do not edit files yet.', {inspect})],
+    // (With no repository chosen there is none to understand: the first idea makes something new.)
+    chosen ? [T('Understand the repository'), T('Get oriented before changing anything.'), T('Help me understand how this repository is structured. {inspect} Explain its main parts, how they fit together and where a new contributor should start. Do not edit files yet.', {inspect})]
+      : [T('Make something new'), T('A small app, a website or a script.'), T('Help me make something new, in a project of its own. Ask what it should do and who it is for, then propose the smallest version I can use today and build it.')],
     [T('Track down a bug'), T('Start with what happened and what you expected.'), T('Find the cause of a bug in my project. Ask me for the actual behavior, expected behavior and reproduction steps. Then trace the cause before proposing a fix.')],
     [T('Implement a small feature'), T('Turn an idea into a small first change.'), T('Help me implement a small feature. {inspect} Ask about the intended behavior, propose a focused first change and explain how we can verify it.', {inspect})],
     [T('Research an approach'), T('Compare options before committing to one.'), T('Research the best approach to a technical problem. Ask what I am deciding between, weigh the options with their trade-offs, and recommend one with the reasoning.')],
@@ -6017,9 +6023,9 @@ function welcomeIdeas(chosen){
     [T('Shape a workflow'), T('Make a recurring task repeatable.'), T('Create a reusable workflow for a recurring task. Ask about the goal, inputs and expected result, then suggest the agents, steps and review points needed. Keep execution and publishing behind the existing approvals.')]
   ];
 }
-// The empty page of a new conversation: the three first-change steps (connect
-// GitHub, choose a repository, describe the task) and the prompt, until the
-// first message is saved.
+// The empty page of a new conversation: the start steps (connect GitHub and
+// choose a repository, for work on one; describe the task) and the prompt, until
+// the first message is saved.
 function renderWelcome(){
   $('#title').textContent = '';
   if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.drawMain($('#thread'))) return;
@@ -6031,7 +6037,7 @@ function renderWelcome(){
   e.append(intro);
   // Started from a project (page/projects.js): it opens there.
   const inProject = projNewInLine(); if (inProject) e.append(inProject);
-  // The three things a first change needs, in order. They stay, with the
+  // What a first change starts from: GitHub and a repository, for work on one, and the task. They stay, with the
   // heading and the composer, until the first message is saved (the
   // conversation then takes the page). Connecting GitHub or choosing or
   // changing the repository repaints them where they are (paintSteps):
@@ -6059,7 +6065,7 @@ function renderWelcome(){
       // A suggestion only prepares an editable draft. Existing text, attachments and sends stay untouched.
       idea.onclick = () => {
         const input = $('#input');
-        // Locked until the first two steps are done (startSteps): said, nothing is put in the box.
+        // Locked while no model is connected (updateComposer): said, nothing is put in the box.
         if (input.readOnly) { announce(input.placeholder); return; }
         if (!input.value.trim()) {
           input.value = prompt; input.dispatchEvent(new Event('input', {bubbles: true}));
@@ -6121,46 +6127,39 @@ function paintStep(li, s){
 // GitHub account is managed from the repository button in the sidebar.
 // False when the start page is not on screen.
 // The start page's first two steps, from what the server says (meta, gh): GitHub connected
-// (conn), a repository chosen (chosen); ready once both are done, the step to take now (now). The
-// one source for the welcome's steps (paintSteps) and the start page's composer lock
-// (updateComposer): until ready, nothing can be typed or said there.
+// (conn), a repository chosen (chosen). Neither is needed to start: Haskap talks, plans and makes a
+// new project without them.
 function startSteps(){
-  const chosen = !!meta.repo_chosen, conn = !!gh.connected, ready = chosen && conn;
-  return {chosen, conn, ready, now: ready ? 3 : conn ? 2 : 1};
-}
-// What the start page's locked composer says to do first ('' once both steps are done).
-function startStepsFirst(){
-  const s = startSteps();
-  return s.ready ? '' : !s.conn && !s.chosen ? T('Connect GitHub and choose a repository first')
-    : !s.conn ? T('Connect GitHub first') : T('Choose a repository first');
+  return {chosen: !!meta.repo_chosen, conn: !!gh.connected};
 }
 function paintSteps(){
   const w = view.kind === 'none' && document.querySelector('#thread [data-part=welcome]');
   const all = w ? w.querySelectorAll('[data-part=first-run-step]') : [];
   if (all.length !== 3) return false;
-  const {chosen, conn, now} = startSteps();
+  const {chosen, conn} = startSteps();
   // Opens the repository chooser without the account's Disconnect.
   const repoOnly = () => openGithub({repoOnly: true});
   paintStep(all[0], conn
     ? {done: true, title: T('Connect GitHub'), detail: T('as @{login}', {login: gh.login}),
        action: chosen ? '' : T('Change'), id: 'start-github', onclick: openGithub}
-    : {now: now === 1, title: T('Connect GitHub'), id: 'start-github', onclick: openGithub,
-       detail: gh.error ? gh.error : chosen ? T('needed to start, and to publish a pull request')
-         : gh.source === 'disconnected' ? T('disconnected; local clones and runs are kept') : T('lets Haskap clone your repository'),
-       action: T('Connect'), primary: now === 1});
+    : {title: T('Connect GitHub'), id: 'start-github', onclick: openGithub,
+       detail: gh.error ? gh.error : chosen ? T('needed to publish a pull request')
+         : gh.source === 'disconnected' ? T('disconnected; local clones and runs are kept') : T('optional: lets Haskap clone your repository'),
+       action: T('Connect')});
   paintStep(all[1], chosen
     ? {done: true, title: T('Choose a repository'), detail: chosenRepoLabel(),
        action: T('Change repository'), id: 'start-repo', onclick: repoOnly}
-    : {now: now === 2, title: T('Choose a repository'), id: 'start-repo', onclick: repoOnly,
+    : {title: T('Choose a repository'), id: 'start-repo', onclick: repoOnly,
        // The one chosen last, kept for this start, that could not be chosen again: why (server restore_target).
        detail: meta.repo_not_restored ? T('The repository chosen last ({name}) could not be chosen again: {why}.', {name: meta.repo_not_restored.path.split('/').filter(Boolean).pop(),
            why: meta.repo_not_restored.why.replace(/\.$/, '')})
-         : T('one of your GitHub repositories'),
-       action: T('Choose'), primary: now === 2});
-  paintStep(all[2], {now: now === 3, title: T('Describe the task below'),
-    detail: T('Then review the proposed setup and start.')});
+         : T('optional: one of your GitHub repositories'),
+       action: T('Choose')});
+  paintStep(all[2], {now: true, title: T('Describe the task below'),
+    detail: chosen ? T('Then review the proposed setup and start.')
+      : T('With no repository, Haskap can start a new project for it.')});
   // New agent and New workflow (Haskap's own first message): the steps only while GitHub or the
-  // repository is still to do for a workflow; never for an agent, which needs neither.
+  // repository is still to do for a workflow; never for an agent, which works on neither.
   if ('opening' in w.dataset) {
     const box = w.querySelector('[data-part=first-run-steps]');
     if (box) box.hidden = (typeof npNewIntent !== 'undefined' && npNewIntent !== 'workflow') || (conn && chosen);
@@ -6514,24 +6513,17 @@ function updateComposerNow(){
       if (!po.configured && !(po.connections || []).some(c => c.available)) {
         const m = el('a', null, T('Open Model providers')); m.href = '#settings/models'; m.id = 'planner-providers-link';
         m.onclick = e => { e.preventDefault(); goSection('models'); }; line.append(' · ', m); } }
-    // Until GitHub is connected and a repository chosen (the welcome's steps 1 and 2,
-    // startSteps), nothing can be typed or said here: the box is read-only, the round button
-    // (so voice mode and its call) and Attach are disabled, and the box says what to do first.
-    // Making an agent works on no repository, so New agent and Edit with Haskap are not held.
-    // Only once both steps are known (the account and the chosen repository both read): one
-    // read before the other would lock the box for a moment and take the focus from Attach.
-    const steps = agentIntent || !(ghLoaded && metaLoaded) ? '' : startStepsFirst();
-    // No model connected at all: nothing can be typed or said here
-    // either, in a new conversation, New agent, Edit with Haskap and New workflow alike.
-    const noModel = plannerOpts && !pl && !po.configured && !(po.connections || []).some(c => c.available)
+    // No model connected at all: nothing can be typed or said here, in a new conversation, New
+    // agent, Edit with Haskap and New workflow alike: the box is read-only, the round button (so
+    // voice mode and its call) and Attach are disabled, and the box says what to do first.
+    const first = plannerOpts && !pl && !po.configured && !(po.connections || []).some(c => c.available)
       ? T('Connect a model first, in Settings, Models') : '';
-    const first = steps || noModel;
     if (first) {
       inp.readOnly = true; $('#attach').disabled = true; $('#file').disabled = true;
       // The round button reads the box as read-only: its voice button shows, greyed.
       const c = box.haskapComposer; if (c) c.refresh();
       send.disabled = true; inp.placeholder = first; send.title = first;
-      box.dataset.locked = steps ? 'start-steps' : 'no-model';
+      box.dataset.locked = 'no-model';
     } else {
       const blocked = filesBlockSend(where);
       // The round button reads the box as open again (its voice title comes back); Send's
@@ -6868,6 +6860,8 @@ $('#send').onclick = async () => {
       const toPeople = !!r.crew && (r.crew === true || r.crew.only_people);
       announce(toPeople ? T('Sent.') : T('Sent. Haskap is reading it.'));
       const v = agentViews.get(where); if (v && !toPeople) agentViews.set(where, {...v, speaking: true});
+      // What was sent, and what comes of it, is at the chat's end: shown, wherever the person was reading.
+      if (whereNow() === where) $('#chat').scrollTop = $('#chat').scrollHeight;
       if (typeof npRefresh === 'function') npRefresh();
     }
     updateComposer();
