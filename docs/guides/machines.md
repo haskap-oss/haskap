@@ -179,8 +179,9 @@ so.
   itself off after 15 minutes with no connection. Its memory and CPU cores are yours to set in
   **Settings → Machines**: by default a quarter of the Mac's memory (2 to 8 GB) and half its
   performance cores (1 to 4), at most half the memory and all the performance cores; a change
-  applies the next time it starts. Its disk is one sparse file that takes space only as it is
-  used.
+  applies the next time it starts. Runs that go on at the same time share it, whichever started
+  it; changed settings, and an updated Haskap's copy in the guest, wait until nothing uses it. Its
+  disk is one sparse file that takes space only as it is used.
 * **Reached only by Haskap.** Its SSH server listens on no network address: Haskap reaches it
   over the VM's own socket (a Unix socket in Haskap's folder), with a key made for this VM and
   kept in Haskap's settings (never `~/.ssh`, never your SSH agent). The guest's host key is
@@ -203,7 +204,9 @@ The VM is not a machine in the list above and uses no Incus: the VM itself is th
 Linux, and Haskap's sandbox inside it is the same as on a Linux PC. `harness machines vm
 status|set-up|start|stop|remove|settings` does the same in a terminal, and
 `scripts/macos_vm_smoke.py` checks it on a real Mac and prints its timings and the VM
-process's CPU and memory.
+process's CPU and memory; `HASKAP_REAL_MAC_VM=1 HASKAP_LIVE_PROVIDER_TESTS=1` with
+`tests/machines/test_real_vm_sharing.py` checks there that several of Haskap's programs share it
+(`HASKAP_REAL_VM=1` on a Linux PC, for its own VM below).
 
 ## This PC's Linux VM
 

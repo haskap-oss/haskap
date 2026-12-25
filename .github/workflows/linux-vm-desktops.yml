@@ -1,0 +1,141 @@
+name: Haskap's Linux VM on macOS and Windows
+# Whether Haskap's programs (the app and each run) share this computer's Linux VM without stopping it
+# under each other, and new memory and cores apply once nothing uses it, on real Macs and Windows PCs
+# (harness/machines/local_vm.py, windows_vm.py, vm_hold.py). Linux's own (kvm_vm.py) is tried the same
+# way on a Linux PC with KVM: HASKAP_REAL_VM=1 (tests/machines/test_real_vm_sharing.py).
+# * programs: each system's own file locks, process table and arguments, sockets and signals, with
+#   stand-ins for the programs that run a VM (tests/support/vm_tools_standin.py) where they can run.
+# * mac-vm, windows-vm: the same with the real VM: the pinned vfkit and Debian on an Intel Mac runner
+#   (the Apple silicon runners are VMs that start none of their own), and on Windows both backends,
+#   WSL 2 and the pinned QEMU. Each downloads its pins and takes long (QEMU's emulation most), so
+#   only a change of the VM's own files starts it.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'harness/machines/vm_hold.py'
+      - 'harness/machines/local_vm.py'
+      - 'harness/machines/windows_vm.py'
+      - 'harness/runtime/file_lock.py'
+      - 'harness/runtime/run_control.py'
+      - 'harness/platform/macos/macos_process.py'
+      - 'harness/platform/windows/windows_process.py'
+      - 'desktop/windows/runtime/launcher.py'
+      - 'scripts/macos_vm_pin.py'
+      - 'tests/machines/test_vm_hold.py'
+      - 'tests/machines/test_vm_sharing.py'
+      - 'tests/machines/test_real_vm_sharing.py'
+      - 'tests/support/vm_program.py'
+      - 'tests/support/vm_tools_standin.py'
+      - '.github/workflows/linux-vm-desktops.yml'
+permissions:
+  contents: read
+concurrency:
+  group: linux-vm-desktops-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    name: ${{ matrix.what }} (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-latest, what: programs}
+          - {runner: macos-15-intel, what: programs}
+          - {runner: windows-latest, what: programs}
+          - {runner: windows-11-arm, what: programs}
+          - {runner: macos-15-intel, what: mac-vm}
+          - {runner: windows-latest, what: windows-vm, backend: wsl}
+          - {runner: windows-latest, what: windows-vm, backend: qemu}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.what == 'programs' && 30 || 150 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # Its Python only fetches Haskap's own below (macos-native.yml says why).
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      # Haskap's pinned Python for this computer with the locked, hash-checked packages (pytest
+      # included), made by the same code as the apps' (desktop/electron/stage_runtime.py), first on
+      # PATH for every later step.
+      - name: Haskap's pinned Python (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          python3 -I - "$RUNNER_TEMP/haskap-python" <<'EOF'
+          import os, sys, tarfile, tempfile
+          from pathlib import Path
+          sys.path.insert(0, 'desktop/electron')
+          import stage_runtime
+          pin = stage_runtime.read_pin('python_runtime', stage_runtime.host_tag())
+          dest = Path(sys.argv[1])
+          dest.mkdir()
+          with tempfile.TemporaryDirectory() as work:
+              archive = stage_runtime.fetch_verified(pin['url'], pin['sha256'], Path(work))
+              with tarfile.open(archive) as tar:
+                  tar.extractall(dest, filter='data')
+          python = dest / pin['binary']
+          if not (python.parent / 'python').exists():
+              (python.parent / 'python').symlink_to(python.name)
+          with open(os.environ['GITHUB_PATH'], 'a') as path:
+              path.write(f'{python.parent}\n')
+          EOF
+      - name: The locked packages (macOS)
+        if: runner.os == 'macOS'
+        run: python3 -m pip install -q --require-hashes --no-deps -r requirements.lock
+      - name: Haskap's pinned Python and the locked packages (Windows)
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, 'desktop/electron')
+          import stage_runtime
+          tag = {'AMD64': 'win32-x64', 'ARM64': 'win32-arm64'}[os.environ['PROCESSOR_ARCHITECTURE']]
+          dest = Path(os.environ['RUNNER_TEMP']) / 'haskap-python'
+          stage_runtime.stage_windows_python(dest, tag)
+          python = next(dest.rglob('python.exe'))
+          with open(os.environ['GITHUB_PATH'], 'a', encoding='utf-8') as path:
+              path.write(f'{python.parent}\n')
+
+      - name: Programs share the VM
+        if: matrix.what == 'programs'
+        run: >-
+          python -m pytest -q -rs tests/machines/test_vm_hold.py tests/machines/test_vm_sharing.py
+          tests/machines/test_local_vm.py tests/machines/test_windows_vm.py
+      - name: The Windows app stops the VM as it quits
+        if: matrix.what == 'programs' && runner.os == 'Windows'
+        run: python -m pytest -q -rs tests/platform/windows/test_windows_launcher.py tests/platform/windows/test_windows_process.py
+
+      # Haskap pins no guest for Intel Macs yet: this runner's checkout alone gets one, of the same
+      # versions as Apple silicon's, by the script that writes the pins (each download checked
+      # against its publisher's digest). Nothing is committed.
+      - name: A guest for this Intel Mac
+        if: matrix.what == 'mac-vm'
+        run: |
+          test "$(sysctl -n kern.hv_support)" = 1 || { echo "this runner starts no VM"; exit 1; }
+          python3 - <<'EOF'
+          import subprocess, sys
+          import yaml
+          pins = yaml.safe_load(open('config/toolchains.yaml', encoding='utf-8'))
+          sys.exit(subprocess.run([
+              sys.executable, 'scripts/macos_vm_pin.py', '--vfkit', 'v' + pins['vfkit']['version'],
+              '--debian-build', pins['mac_vm_image']['version']]).returncode)
+          EOF
+      - name: What this PC says of WSL
+        if: matrix.backend == 'wsl'
+        run: |
+          wsl --version
+          wsl --status
+          python -c "import sys; from harness.machines import windows_vm; sys.exit(windows_vm.wsl_problem() or 0)"
+      # Each ran, none was skipped: a skip here would hide a VM never tried.
+      - name: Programs share the real VM
+        if: matrix.what != 'programs'
+        shell: bash
+        env:
+          HASKAP_LIVE_PROVIDER_TESTS: "1"
+          HASKAP_REAL_MAC_VM: ${{ matrix.what == 'mac-vm' && '1' || '' }}
+          HASKAP_REAL_WINDOWS_VM: ${{ matrix.what == 'windows-vm' && '1' || '' }}
+          HASKAP_REAL_WINDOWS_VM_BACKEND: ${{ matrix.backend }}
+        run: |
+          python -m pytest -s -rs tests/machines/test_real_vm_sharing.py 2>&1 | tee real-vm.log
+          ! grep -E "[0-9]+ skipped" real-vm.log

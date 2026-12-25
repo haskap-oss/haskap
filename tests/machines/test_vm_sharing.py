@@ -42,12 +42,16 @@ class Computer:
         self.programs.append(Program(self.kind, self.root))
         return self.programs[-1]
 
-    # Returns: The events of the names given, in order; a VM on a disk in use is never right.
-    def events(self, *names) -> list[dict]:
+    # Returns: Every event, in order.
+    def log(self) -> list[dict]:
         try:
-            all_ = [json.loads(x) for x in (self.folder / "events.log").read_text().splitlines()]
+            return [json.loads(x) for x in (self.folder / "events.log").read_text().splitlines()]
         except OSError:
             return []
+
+    # Returns: The events of the names given, in order; a VM on a disk in use is never right.
+    def events(self, *names) -> list[dict]:
+        all_ = self.log()
         assert not [e for e in all_ if e["event"] == "double"], "two VMs were started on one disk"
         return [e for e in all_ if e["event"] in names]
 
@@ -65,8 +69,8 @@ class Computer:
         for p in self.programs:
             if p.p.poll() is None:
                 p.kill()
-        for e in self.events("boot"):
-            vm = run_control.identify(e["pid"])
+        for e in self.log():
+            vm = run_control.identify(e["pid"]) if e["event"] == "boot" else None
             if vm and any(b"vm_tools_standin.py" in a for a in run_control.arguments(vm.pid)):
                 run_control.send(vm, signal.SIGKILL)
 

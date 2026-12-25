@@ -773,8 +773,8 @@ No administrator rights are needed either way.
   your `.wslconfig` are never used or changed, and Haskap stops only its own distribution
   (`wsl --terminate`, never `wsl --shutdown`). It mounts none of your drives and runs no Windows
   program (its `/etc/wsl.conf` turns automount and interop off), and no Windows variable is
-  passed into it. Its memory is held to the VM's setting by its own systemd (a limit on the
-  slice everything of Haskap's runs in there), so your `.wslconfig` stays as it is.
+  passed into it. Its memory and cores are held to the VM's settings by its own systemd (limits on
+  the slice everything of Haskap's runs in there), so your `.wslconfig` stays as it is.
 - **QEMU**, on a PC without WSL 2: a pinned QEMU for Windows (its files taken out of the
   installer by the pinned 7-Zip in Windows' sandbox; the installer is never run) emulates the
   pinned Debian cloud image in software, with the memory and cores you set. This works on any
@@ -793,7 +793,10 @@ places are copied there and back, each checked by its digest. If the VM or any o
 cannot be set up, the run does not start.
 
 The VM starts when such an entry runs and stops five minutes after the last one, and when
-Haskap quits. Settings, Machines shows its state, disk use, memory and cores (by default 2 GB
+Haskap quits. Runs that go on at the same time share it, and it stays for them whichever run
+started it or is stopped; one that still runs when you quit Haskap keeps it (afterwards WSL ends
+it, and QEMU's guest powers itself off after 15 minutes with no connection). New memory and cores
+apply the next time it starts, which is the next run once nothing uses it. Settings, Machines shows its state, disk use, memory and cores (by default 2 GB
 and 2 cores) and lets you stop or remove it; `harness machines vm settings --backend qemu`
 chooses QEMU even where WSL 2 is there.
 
@@ -803,7 +806,8 @@ removes it afterwards (`HASKAP_REAL_WINDOWS_VM_BACKEND=qemu` for QEMU). On WSL 2
 Windows 11 it first passed on 2026-12-18: set up in about two and a half minutes, 520 MB of
 disk, a socket round trip over the link in under a second. QEMU passed on 2026-12-19 with
 1 GB and one core: set up in about nine minutes, about 930 MB of disk, its first catalog
-entry installed there in about three minutes.
+entry installed there in about three minutes. `tests/machines/test_real_vm_sharing.py`, with the
+same variables, checks that several of Haskap's programs share one.
 
 ## Running an entry on a saved Linux machine
 
