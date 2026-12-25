@@ -3460,22 +3460,9 @@ class _UIServer(ThreadingHTTPServer):
         state = getattr(self.RequestHandlerClass, "state", None)
         if state is not None and hasattr(state, "stop_control"):
             state.stop_control()
-        if sys.platform == "darwin":
-            # This Mac's Linux VM stops with the app (it starts again when a step needs it).
-            from harness.machines import local_vm
-
-            local_vm.stop_on_quit()
-        elif sys.platform.startswith("linux"):
-            # So does this PC's (harness.machines.kvm_vm), when it was set up.
-            from harness.machines import kvm_vm
-
-            kvm_vm.stop_on_quit()
-        elif sys.platform == "win32":
-            # And on Windows this PC's (harness.machines.windows_vm: its own WSL distribution
-            # alone, or the QEMU it started).
-            from harness.machines import windows_vm
-
-            windows_vm.stop_on_quit()
+        # This computer's Linux VM stops with the app, unless a run still uses it (it starts again
+        # when a step needs it).
+        _linux_vm().stop_on_quit()
 
     # Stops serving, then the continuations.
     def shutdown(self) -> None:
@@ -3490,6 +3477,15 @@ class _UIServer(ThreadingHTTPServer):
             super().server_close()
         finally:
             self._stop_continuations()
+
+
+# Returns: The module of this computer's Linux VM: a Mac's (harness.machines.local_vm), Windows'
+#   (harness.machines.windows_vm: its own WSL distribution alone, or the QEMU it started) or a
+#   Linux PC's (harness.machines.kvm_vm).
+def _linux_vm():
+    from harness.machines import kvm_vm, local_vm, windows_vm
+
+    return {"darwin": local_vm, "win32": windows_vm}.get(sys.platform, kvm_vm)
 
 
 # Builds the UI server on 127.0.0.1:port (never 0.0.0.0), not yet serving: restores the
@@ -3544,6 +3540,9 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     from harness.runtime import remote_access
 
     remote_access.start_upkeep()
+    # This computer's Linux VM, stopped a while after its last use: a run's own program, which may
+    # have started it, ends with the run. (Nothing runs for it while there is none.)
+    _linux_vm().watch()
     # Crews (harness.crews): its connection, only when the Experiments are on
     # (harness.experiments) and the person turned Crews on.
     try:

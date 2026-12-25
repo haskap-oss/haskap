@@ -2818,5 +2818,6 @@
  "“{name}” ran beside that step, and what it made is not kept, so the two could not be brought together again. Go back to the step before the routes instead.": "نُفِّذ «{name}» إلى جانب تلك الخطوة، ولم يُحفظ ما أنجزه، لذا لا يمكن جمع الاثنين من جديد. عُد بدلًا من ذلك إلى الخطوة التي قبل المسارات.",
  "“{route}” ran beside it and failed. It goes on from the step that failed, so the two can be brought together.": "نُفِّذ «{route}» إلى جانبها وفشل. وهو يتابع من الخطوة التي فشلت، حتى يمكن جمع الاثنين.",
  "“{route}” ran beside it and was not done. It goes on from where it was.": "نُفِّذ «{route}» إلى جانبها ولم ينتهِ. وهو يتابع من حيث كان.",
- "“{route}” runs beside it and had not started. It starts now.": "يُنفَّذ «{route}» إلى جانبها ولم يكن قد بدأ. وهو يبدأ الآن."
+ "“{route}” runs beside it and had not started. It starts now.": "يُنفَّذ «{route}» إلى جانبها ولم يكن قد بدأ. وهو يبدأ الآن.",
+ "The Linux VM still runs a step that started before Haskap was updated. Try again once that step has ended.": "لا يزال جهاز Linux الافتراضي يشغّل خطوة بدأت قبل تحديث Haskap. حاول مجددًا بعد انتهاء تلك الخطوة."
 }

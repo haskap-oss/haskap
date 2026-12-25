@@ -2803,5 +2803,6 @@
  "“{name}” ran beside that step, and what it made is not kept, so the two could not be brought together again. Go back to the step before the routes instead.": "“{name}”이(가) 그 단계와 나란히 실행되었는데 그 결과물이 보관되지 않아, 둘을 다시 합칠 수 없습니다. 대신 경로들 이전 단계로 돌아가세요.",
  "“{route}” ran beside it and failed. It goes on from the step that failed, so the two can be brought together.": "“{route}”이(가) 나란히 실행되다 실패했습니다. 둘을 합칠 수 있도록 실패한 단계부터 이어 갑니다.",
  "“{route}” ran beside it and was not done. It goes on from where it was.": "“{route}”이(가) 나란히 실행되었고 끝나지 않았습니다. 하던 곳에서 이어 갑니다.",
- "“{route}” runs beside it and had not started. It starts now.": "“{route}”은(는) 나란히 실행되는 경로로 아직 시작하지 않았습니다. 지금 시작합니다."
+ "“{route}” runs beside it and had not started. It starts now.": "“{route}”은(는) 나란히 실행되는 경로로 아직 시작하지 않았습니다. 지금 시작합니다.",
+ "The Linux VM still runs a step that started before Haskap was updated. Try again once that step has ended.": "Linux VM에서 Haskap이 업데이트되기 전에 시작된 단계가 아직 실행 중입니다. 그 단계가 끝난 뒤 다시 시도하세요."
 }

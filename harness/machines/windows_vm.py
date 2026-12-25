@@ -37,7 +37,8 @@
 #   there and back by digest; the run's sockets reached through the link
 #   (harness.machines.vm_link), never a network port. It is opt-in: nothing is downloaded or
 #   made until the person sets it up (Settings, Machines), it starts only when such an entry
-#   runs, and stops IDLE_S after the last one ended and when Haskap quits. Where the backend
+#   runs, and stops IDLE_S after the last one ended and when Haskap quits (the QEMU guest also
+#   powers itself off when nobody was logged in for a while, as the Mac's does). Where the backend
 #   or a control cannot be set up, the entry is refused with the reason; nothing falls back to
 #   something weaker.
 # Used by: harness.machines.vm_session (a run there), harness.entries.support (what Windows says
@@ -56,6 +57,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -68,7 +70,7 @@ from pathlib import Path
 
 from harness.machines import local_vm, vm_hold
 from harness.machines.registry import MachineError
-from harness.runtime import file_lock
+from harness.runtime import file_lock, run_control
 from harness.runtime.language import kept, shown
 from harness.ui.words import N_, known_saying, saying, tr, tr_known
 
@@ -118,9 +120,6 @@ MB = 1024 * 1024
 _lock = threading.RLock()
 # Who uses it, in every program of Haskap's (harness.machines.vm_hold).
 HOLDS = vm_hold.Holds(ID)
-_users = 0
-_last_used = 0.0
-_watch: threading.Thread | None = None
 _setting_up: threading.Thread | None = None
 _qemu_proc: subprocess.Popen | None = None
 
@@ -154,14 +153,15 @@ def _state_path() -> Path:
 # Returns: What is recorded of the VM ({} when it was never made).
 def state() -> dict:
     try:
-        got = json.loads(_state_path().read_text(encoding="utf-8"))
+        got = json.loads(file_lock.read_text(_state_path()))
     except (OSError, ValueError):
         return {}
     return got if isinstance(got, dict) else {}
 
 
+# Records ``change`` of the VM, one program at a time (the app and a run may both).
 def _save(**change) -> dict:
-    with _lock:
+    with HOLDS.saving():
         s = {**state(), **change}
         tmp = _state_path().with_name("vm.json.new")
         tmp.write_text(json.dumps(s, indent=1, sort_keys=True), encoding="utf-8")
@@ -215,7 +215,7 @@ def _settings_path() -> Path:
 def settings(facts: dict | None = None) -> dict:
     lim = limits(facts)
     try:
-        got = json.loads(_settings_path().read_text(encoding="utf-8"))
+        got = json.loads(file_lock.read_text(_settings_path()))
     except (OSError, ValueError):
         got = {}
     out = {}
@@ -228,13 +228,16 @@ def settings(facts: dict | None = None) -> dict:
     return out
 
 
-# Saves ``values`` (memory_mb, cpus, backend), each checked against this PC's limits; applied
-# the next time the VM starts. Returns: The settings now.
+# Saves ``values`` (memory_mb, cpus, backend), each checked against this PC's limits; a value of
+# None goes back to this PC's default. Applied the next time the VM starts: one running with others
+# is started again for the next run once nothing uses it (``use``). Returns: The settings now.
 # Errors: MachineError naming the setting refused (nothing is saved then).
 def save_settings(values: dict, facts: dict | None = None) -> dict:
     lim = limits(facts)
     cur = settings(facts)
     for k, v in values.items():
+        if v is None and k in ("memory_mb", "cpus", "backend"):
+            v = "auto" if k == "backend" else lim[k]["default"]
         if k == "backend":
             if v not in ("auto", "wsl", "qemu"):
                 raise MachineError("Choose WSL, QEMU or automatic for this PC's Linux VM.")
@@ -312,7 +315,8 @@ def ssh_exe(name: str = "ssh") -> Path:
 # Runs wsl.exe with ``args``. Returns: The CompletedProcess (bytes).
 def _wsl(args: list[str], *, input: bytes | None = None, stdin=None, stdout=None,
          timeout: float = 120.0) -> subprocess.CompletedProcess:
-    kw = {"stdin": stdin} if stdin is not None else {"input": input}
+    # (Nothing given: never what this program itself is being given.)
+    kw = {"input": input} if input is not None else {"stdin": stdin or subprocess.DEVNULL}
     outs = ({"stdout": stdout, "stderr": subprocess.PIPE} if stdout is not None
             else {"capture_output": True})
     return subprocess.run([str(wsl_exe()), *args], timeout=timeout, env=subprocess_env(),
@@ -490,10 +494,12 @@ exec systemd-run --user --scope --quiet --collect --slice=haskap.slice -- /bin/s
 
 
 # Returns: The drop-in of USER's slice holding everything Haskap runs there to ``memory_mb``
-#   (no swap) and ``tasks`` processes.
-def slice_limit(memory_mb: int, tasks: int = 8192) -> str:
+#   (no swap), ``tasks`` processes and, when given, ``cpus`` cores' time (WSL gives a distribution
+#   all of the PC's; QEMU's guest has only the cores it was started with).
+def slice_limit(memory_mb: int, tasks: int = 8192, cpus: int = 0) -> str:
+    cores = f"CPUQuota={int(cpus) * 100}%\n" if cpus else ""
     return ("# Haskap (harness/machines/windows_vm.py): this PC's Linux VM's limit.\n[Slice]\n"
-            f"MemoryMax={int(memory_mb)}M\nMemorySwapMax=0\nTasksMax={int(tasks)}\n")
+            f"MemoryMax={int(memory_mb)}M\nMemorySwapMax=0\nTasksMax={int(tasks)}\n{cores}")
 
 
 # The QEMU guest's memory setting as QEMU gives it at each start (-fw_cfg: harness/machines/
@@ -569,8 +575,15 @@ def first_boot_script(snapshot: str, qemu: bool = False, memory_mb: int = 0) -> 
     if qemu:
         files[BOOT_LIMIT] = BOOT_LIMIT_SCRIPT
         files[BOOT_UNIT] = BOOT_UNIT_TEXT
+        # Powered off when nobody has been logged in for a while, as the Mac's: a run that goes on
+        # after Haskap closed leaves nothing that would stop it.
+        files["/usr/local/sbin/haskap-idle"] = local_vm._IDLE_SCRIPT
+        files["/etc/systemd/system/haskap-idle.service"] = local_vm._IDLE_SERVICE
+        files["/etc/systemd/system/haskap-idle.timer"] = local_vm._IDLE_TIMER
     lines = ["set -eu", "export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8",
-             "rm -f /etc/apt/sources.list"]
+             "rm -f /etc/apt/sources.list",
+             # (An install a stop cut short last time is finished first.)
+             "dpkg --configure -a"]
     for path, text in files.items():
         lines.append(f"mkdir -p {shlex.quote(str(Path(path).parent.as_posix()))}")
         lines.append(f"cat > {shlex.quote(path)} <<'HASKAP_EOF'\n{text}HASKAP_EOF")
@@ -603,7 +616,10 @@ def first_boot_script(snapshot: str, qemu: bool = False, memory_mb: int = 0) -> 
                   # USER's manager running from now on (its login over SSH needs it), started
                   # again: Haskap's SSH probes during this boot started it before its bus
                   # (dbus-user-session) was installed, and it would run on without one.
-                  f"loginctl enable-linger {USER}", f"systemctl restart user@{UID}.service"]
+                  f"loginctl enable-linger {USER}", f"systemctl restart user@{UID}.service",
+                  # (Last: a slow first boot is never taken for an idle one.)
+                  "chmod 0755 /usr/local/sbin/haskap-idle",
+                  "systemctl enable --now haskap-idle.timer"]
     return "\n".join(lines) + "\n"
 
 
@@ -689,7 +705,8 @@ def command_argv(command: str, *, root: bool = False) -> list[str]:
 # Errors: MachineError when the guest could not be reached or did not answer in time.
 def run(command: str, *, timeout: float = 120.0, input=None, stdin=None, stdout=None,
         binary: bool = False, root: bool = False) -> subprocess.CompletedProcess:
-    kw = {"stdin": stdin} if stdin is not None else {"input": input}
+    # (Nothing given: never what this program itself is being given.)
+    kw = {"input": input} if input is not None else {"stdin": stdin or subprocess.DEVNULL}
     outs = ({"stdout": stdout, "stderr": subprocess.PIPE} if stdout is not None
             else {"capture_output": True})
     try:
@@ -759,9 +776,18 @@ def guest_requirements(lock: str) -> str:
     return "\n".join(out) + "\n"
 
 
+# Returns: Whether the guest's copy of Haskap is not the one here (``stamp``: source_stamp's).
+def stale(stamp: str | None = None) -> bool:
+    from harness.paths import harness_root
+
+    s = state()
+    return (not s.get("ready")
+            or s.get("source") != (stamp or local_vm.source_stamp(harness_root())))
+
+
 # Makes the guest's copy of Haskap the one here (sent as an archive when it differs) and its
 # small Python environment (GUEST_WHEELS, pinned by hash), and the pinned uv that installs
-# entries there with the Python GUEST_ENTRY_PYTHON. The VM must be running.
+# entries there with the Python GUEST_ENTRY_PYTHON. The VM must be running, and nothing else use it.
 # Errors: MachineError with what failed.
 def provision(*, progress=None, runner_=None) -> None:
     from harness.paths import harness_root
@@ -770,9 +796,10 @@ def provision(*, progress=None, runner_=None) -> None:
     call = runner_ or run
     root = harness_root()
     stamp = local_vm.source_stamp(root)
-    if state().get("source") == stamp and state().get("ready"):
+    if not stale(stamp):
         return
     say("source")
+    _save(source="")            # what is there is no whole copy until this ends
     q = shlex.quote(GUEST_ROOT)
     unpack = (f"mkdir -p {q} && cd {q} && find . -mindepth 1 -maxdepth 1 -exec rm -rf {{}} + "
               "&& tar -xzf -")
@@ -864,11 +891,14 @@ def _said_by_wsl(p: subprocess.CompletedProcess) -> str:
     return " ".join(text.replace("\0", "").split())[:300] or f"exit {p.returncode}"
 
 
-# Starts Haskap's distribution (its systemd as init), writes its memory limit (the person's
-# setting) into USER's slice and waits for USER's manager. Errors: MachineError.
+# Starts Haskap's distribution (its systemd as init), writes its limits (the person's memory and
+# cores) into USER's slice and waits for USER's manager. One that runs keeps the limits it was
+# started with: another run may be using them. Errors: MachineError.
 def wsl_start() -> None:
-    conf = settings()
-    limit = slice_limit(conf["memory_mb"])
+    conf, s = settings(), state()
+    if local_vm.outgrown(s, conf) and wsl_listed(running=True):
+        conf.update(s["started_with"])
+    limit = slice_limit(conf["memory_mb"], cpus=conf["cpus"])
     drop = f"/etc/systemd/system/user-{UID}.slice.d/50-haskap.conf"
     script = (f"mkdir -p /etc/systemd/system/user-{UID}.slice.d && cat > {drop} <<'HASKAP_EOF'\n"
               f"{limit}HASKAP_EOF\n"
@@ -877,6 +907,7 @@ def wsl_start() -> None:
               "i=$((i+1)); [ $i -le 600 ] || break; sleep 0.2; done\n"
               f"systemctl daemon-reload && systemctl start user@{UID}.service && "
               f"systemctl show -p MemoryMax --value user-{UID}.slice\n")
+    _save(started_with=local_vm.size(conf))
     p = run(script, root=True, timeout=BOOT_WAIT)
     want = str(int(conf["memory_mb"]) * MB)
     if p.returncode != 0 or (p.stdout or "").strip().splitlines()[-1:] != [want]:
@@ -1055,15 +1086,20 @@ def _free_port() -> int:
 # Errors: MachineError.
 def qemu_create(*, progress=None, opener=urllib.request.urlopen) -> None:
     say = progress or (lambda *_a: None)
-    p = _qpaths()
+    p, s = _qpaths(), state()
+    if local_vm.half_booted({**s, "booted": s.get("first_boot")}) and not qemu_pid():
+        # A first boot that was cut short (Haskap ended, a restart of this PC) never goes on: its disk
+        # is made again.
+        with contextlib.suppress(OSError):
+            p["disk"].unlink()
     if not p["disk"].is_file():
         say("runner")
         exe = install_qemu(opener=opener, progress=lambda d, t: say("runner", d, t))
         say("image")
-        img = fetch("image", opener=opener, progress=lambda d, t: say("image", d, t))
-        say("disk")
         if not p["base"].is_file():
-            file_lock.replace(img, p["base"])
+            file_lock.replace(fetch("image", opener=opener,
+                                    progress=lambda d, t: say("image", d, t)), p["base"])
+        say("disk")
         made = subprocess.run([str(exe.with_name("qemu-img.exe")), "create", "-q", "-f", "qcow2",
                                "-F", "qcow2", "-b", str(p["base"]), str(p["disk"]),
                                f"{DISK_GB}G"], capture_output=True, text=True, timeout=120,
@@ -1071,43 +1107,67 @@ def qemu_create(*, progress=None, opener=urllib.request.urlopen) -> None:
         if made.returncode != 0:
             raise MachineError("This PC's Linux VM's disk could not be made: {why}",
                                why=(made.stderr or "").strip()[-300:])
-        _save(backend="qemu", created=time.time(), first_boot=False, ready=False)
+        _save(backend="qemu", created=time.time(), first_boot=False, ready=False,
+              started_with={})
     if not state().get("first_boot"):
-        k = keys()
-        user, meta = cloud_init(k)
-        file_lock.rmtree(p["seed"], ignore_errors=True)
-        p["seed"].mkdir()
-        (p["seed"] / "user-data").write_text(user, encoding="utf-8", newline="\n")
-        (p["seed"] / "meta-data").write_text(meta, encoding="utf-8", newline="\n")
+        if not qemu_pid():       # (else a setup that ended in its first boot: waited for again)
+            user, meta = cloud_init(keys())
+            file_lock.rmtree(p["seed"], ignore_errors=True)
+            p["seed"].mkdir()
+            (p["seed"] / "user-data").write_text(user, encoding="utf-8", newline="\n")
+            (p["seed"] / "meta-data").write_text(meta, encoding="utf-8", newline="\n")
         say("boot")
         try:
             qemu_start(first_boot=True)
             _wait_ssh(FIRST_BOOT_WAIT, ready_file=True)
         finally:
             file_lock.rmtree(p["seed"], ignore_errors=True)
-        _save(first_boot=True)
+        _save(first_boot=True, answered=qemu_pid())
 
 
-# Starts QEMU when it is not running. Errors: MachineError when it does not come up.
+# Starts QEMU when it is not running and (but on the first boot) waits until the guest answers: one
+# that a program which ended meanwhile had started is waited for, and one that is being stopped is
+# ended and started again. Errors: MachineError when it does not come up.
 def qemu_start(*, first_boot: bool = False, popen=subprocess.Popen) -> None:
     global _qemu_proc
-    if qemu_pid():
+    n, s = qemu_pid(), state()
+    if n and s.get("stopping") == n:
+        stop()
+        n = 0
+    if n:
+        if not first_boot and s.get("answered") != n:
+            _answers()
         return
     exe = _qemu_dir() / "qemu-system-x86_64.exe"
     if not exe.is_file():
         raise MachineError("This PC's Linux VM's QEMU is not installed; set the VM up again.")
-    port = _free_port()
-    _save(port=port)
+    port, conf = _free_port(), settings()
+    with contextlib.suppress(OSError):
+        _qpaths()["pid"].unlink()
+    _save(port=port, started_with=local_vm.size(conf), answered=0, stopping=0)
     # (QEMU keeps its own copy of the log's handle; this side's closes once it started.)
     with open(_qpaths()["console"].with_name("qemu.log"), "ab") as log:
-        _qemu_proc = popen(qemu_argv(str(exe), settings(), port=port, first_boot=first_boot),
+        _qemu_proc = popen(qemu_argv(str(exe), conf, port=port, first_boot=first_boot),
                            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                            env=subprocess_env(),
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
                            | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
     _qpaths()["pid"].write_text(str(_qemu_proc.pid), encoding="utf-8")
+    # Other runs use it too: ending the run that starts it leaves it.
+    run_control.set_apart(ID, _qemu_proc.pid)
     if not first_boot:
+        _answers()
+
+
+# Waits until the QEMU guest answers, and records that it did; one that does not is stopped.
+# Errors: MachineError when it does not.
+def _answers() -> None:
+    try:
         _wait_ssh(BOOT_WAIT)
+    except MachineError:
+        stop()
+        raise
+    _save(answered=qemu_pid())
 
 
 # Waits until the guest answers over SSH (``ready_file``: and its first boot finished).
@@ -1121,6 +1181,7 @@ def _wait_ssh(seconds: float, *, ready_file: bool = False) -> None:
                                "{log}).", log=str(_qpaths()["console"]))
         with contextlib.suppress(subprocess.TimeoutExpired, OSError):
             p = subprocess.run([*ssh_argv_base(), probe], capture_output=True, timeout=60,
+                               stdin=subprocess.DEVNULL,
                                check=False, env=subprocess_env())
             if p.returncode == 0:
                 return
@@ -1129,41 +1190,28 @@ def _wait_ssh(seconds: float, *, ready_file: bool = False) -> None:
                        log=str(_qpaths()["console"]))
 
 
-# Returns: QEMU's process id when it is running (the process Haskap started, by its recorded id
-#   and its program's name), else 0.
+# Returns: What the QEMU guest's process file holds ("" when there is none).
+def _pid_text() -> str:
+    try:
+        return file_lock.read_text(_qpaths()["pid"]).strip()
+    except OSError:
+        return ""
+
+
+# Returns: Whether process ``n`` runs and is QEMU on this VM's disk, by its arguments: never another
+#   QEMU (an Android emulator's, another Haskap's VM) that has its number now.
+def _runs(n: int) -> bool:
+    if _qemu_proc is not None and _qemu_proc.pid == n and _qemu_proc.poll() is not None:
+        return False
+    disk = os.path.normcase(f"file={_qpaths()['disk']},")
+    return run_control.runs(n, lambda args: any(
+        os.path.normcase(os.fsdecode(a)).startswith(disk) for a in args))
+
+
+# Returns: QEMU's process id when it is running, whichever program of Haskap's started it, else 0.
 def qemu_pid() -> int:
-    if _qemu_proc is not None and _qemu_proc.poll() is None:
-        return _qemu_proc.pid
-    try:
-        n = int(_qpaths()["pid"].read_text(encoding="utf-8").strip())
-    except (OSError, ValueError):
-        return 0
-    return n if _image_name(n).lower() == "qemu-system-x86_64.exe" else 0
-
-
-# Returns: The file name of process ``pid``'s program ("" when it cannot be read).
-def _image_name(pid: int) -> str:
-    if sys.platform != "win32" or pid <= 0:
-        return ""
-    import ctypes
-    from ctypes import wintypes
-
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = wintypes.HANDLE
-    h = k32.OpenProcess(0x1000, False, pid)
-    if not h:
-        return ""
-    try:
-        buf = ctypes.create_unicode_buffer(1024)
-        size = wintypes.DWORD(1024)
-        if not k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
-            return ""
-        code = wintypes.DWORD()
-        if k32.GetExitCodeProcess(h, ctypes.byref(code)) and code.value != 259:
-            return ""
-        return Path(buf.value).name
-    finally:
-        k32.CloseHandle(h)
+    n = _pid_text()
+    return int(n) if n.isdigit() and _runs(int(n)) else 0
 
 
 # ---------------------------------------------------------------- start, stop, remove
@@ -1186,6 +1234,7 @@ def start() -> None:
             qemu_start()
         else:
             wsl_start()
+    HOLDS.used()
 
 
 # Stops the VM: Haskap's own WSL distribution alone (`wsl --terminate`, never `--shutdown`,
@@ -1196,21 +1245,26 @@ def stop() -> bool:
     if not state().get("created"):
         return False
     if state().get("backend") == "qemu":
-        n = qemu_pid()
+        was, n = _pid_text(), qemu_pid()
         if not n:
             return False
+        # Recorded first: should this program end now, the next start ends it and starts it again.
+        _save(stopping=n)
+        # (QEMU is ended as a power cut ends a PC: what the guest wrote is on its disk first.)
         with contextlib.suppress(Exception):
-            run("systemctl --user exit >/dev/null 2>&1; true", timeout=15)
-        if _qemu_proc is not None and _qemu_proc.pid == n:
-            _qemu_proc.terminate()
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                _qemu_proc.wait(timeout=20)
-            _qemu_proc = None
-        else:
-            subprocess.run(["taskkill", "/PID", str(n), "/F"], capture_output=True,
-                           timeout=30, check=False, env=subprocess_env())
+            run("sync; systemctl --user exit >/dev/null 2>&1; true", timeout=15)
         with contextlib.suppress(OSError):
-            _qpaths()["pid"].unlink()
+            os.kill(n, signal.SIGTERM)          # (TerminateProcess)
+        # Until it is gone its disk is open, and the next start would fail on it.
+        end = time.monotonic() + 20
+        while time.monotonic() < end and _runs(n):
+            time.sleep(0.1)
+        if _qemu_proc is not None and _qemu_proc.poll() is not None:
+            _qemu_proc = None
+        # (Another program may have started it again meanwhile: that one's file stays.)
+        if _pid_text() == was:
+            with contextlib.suppress(OSError):
+                _qpaths()["pid"].unlink()
         return True
     was = wsl_listed(running=True)
     if was:
@@ -1222,7 +1276,7 @@ def stop() -> bool:
 # downloads deleted); the person's settings are kept. Returns: What was done, in plain words.
 # Errors: MachineError while a run uses it.
 def remove() -> str:
-    with HOLDS.alone() as free:
+    with HOLDS.alone(wait=True) as free:
         if not free:
             raise MachineError("A run is using the Linux VM now; stop it first.")
         stop()
@@ -1237,13 +1291,17 @@ def remove() -> str:
 
 
 # Sets the VM up from nothing, or finishes a setup that stopped: made on its backend, started,
-# provisioned. ``progress(phase, done=0, total=0)`` is told each phase. Errors: MachineError.
+# provisioned. ``progress(phase, done=0, total=0)`` is told each phase. Errors: MachineError, or
+# while a run uses it.
 def set_up(progress=None) -> dict:
     say = progress or (lambda *_a: None)
     why = unavailable()
     if why:
         raise MachineError("This PC's Linux VM cannot be set up: {why}.", why=why)
-    with use(require_ready=False):
+    watch()
+    with HOLDS.alone(wait=True) as free:
+        if not free:
+            raise MachineError("A run is using the Linux VM now; stop it first.")
         if backend() == "qemu":
             qemu_create(progress=say)
         else:
@@ -1277,63 +1335,45 @@ def set_up_in_background() -> None:
         _setting_up.start()
 
 
-def _touch() -> None:
-    global _last_used
-    _last_used = time.monotonic()
-
-
-# Holds the VM for one run: started when it is not running (its copy of Haskap brought up to
-# date), kept up while any run holds it, and stopped IDLE_S after the last one let go.
-# Errors: MachineError when it is not set up (``require_ready``) or does not start.
+# Holds the VM for one run: started when it is not running (its copy of Haskap brought up to date
+# first, and started again when its memory or cores were changed while it ran: each only while
+# nothing else uses it), kept up while any run holds it, and stopped IDLE_S after the last one let go.
+# Errors: MachineError when it is not set up, does not start, or still runs a step of the Haskap
+#   from before an update.
 @contextlib.contextmanager
-def use(require_ready: bool = True):
-    global _users
-    if require_ready and not state().get("ready"):
+def use():
+    if not state().get("ready"):
         raise MachineError("This PC's Linux VM is not set up yet (Settings, Machines: Set up "
                            "the Linux VM).")
-    with _lock:
-        _users += 1
-        _watching()
-    try:
-        with HOLDS.using():
-            if require_ready:
-                start()
-                provision()
-            yield
-    finally:
-        with _lock:
-            _users -= 1
-            _touch()
+    watch()
+    with HOLDS.alone(wait=True) as free:
+        if free and local_vm.outgrown(state(), settings()) and running():
+            stop()
+        if stale():
+            if not free:
+                raise MachineError(local_vm.BEFORE_UPDATE)
+            start()
+            provision()
+    with HOLDS.using():
+        start()
+        yield
 
 
-def _watching() -> None:
-    global _watch
-    if _watch is not None and _watch.is_alive():
-        return
-
-    def loop() -> None:
-        while True:
-            time.sleep(15)
-            with _lock:
-                idle = not _users and time.monotonic() - _last_used >= IDLE_S
-            if idle and running():
-                with contextlib.suppress(Exception), HOLDS.alone() as free:
-                    if free:
-                        stop()
-
-    _watch = threading.Thread(target=loop, daemon=True, name="windows-linux-vm-idle")
-    _watch.start()
+# Looks from now on whether the VM is idle (Haskap's window, from its start: a run's program ends
+# with the run, and the VM stops IDLE_S after it).
+def watch() -> None:
+    HOLDS.watch(IDLE_S, running, stop)
 
 
 # Stops the VM when Haskap quits (called as the backend closes), unless a run still uses it: runs go
-# on without the app. Never raises.
+# on without the app. A setup of the app's own ends with it. Never raises.
 def stop_on_quit() -> None:
     if sys.platform != "win32":
         return
     with contextlib.suppress(Exception):
         if state().get("created"):
             with HOLDS.alone() as free:
-                if free:
+                if free or (local_vm.setting_up(_setting_up) and not state().get("ready")):
                     stop()
 
 
@@ -1379,7 +1419,7 @@ def status() -> dict:
            "setup_about": tr_known(SETUP_ABOUT, size=f"{size // MB} MB")}
     why = unavailable()
     s = state()
-    busy = _setting_up is not None and _setting_up.is_alive()
+    busy = local_vm.setting_up(_setting_up)
     is_running = running() if s.get("created") else False
     out["running"] = is_running
     if why and not s.get("created"):

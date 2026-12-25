@@ -73,6 +73,38 @@ def proc_stat(pid: int) -> dict | None:
         return None
 
 
+# Returns: The arguments process ``pid`` was started with, its program first ([] when it has ended or
+#   they cannot be read: another user's process).
+def arguments(pid: int) -> list[bytes]:
+    if sys.platform == "win32":
+        from harness.platform.windows import windows_process
+        return [os.fsencode(a) for a in windows_process.argv(pid)]
+    if sys.platform == "darwin":
+        from harness.platform.macos import macos_process
+        return macos_process.args_environment(pid)[0]
+    try:
+        return Path(f"/proc/{int(pid)}/cmdline").read_bytes().split(b"\0")[:-1]
+    except OSError:
+        return []
+
+
+# Returns: Whether process ``pid`` runs (one that ended and is not reaped yet does not) and its
+#   arguments are those ``fits`` takes. A program just started has none for an instant: it is looked
+#   at again.
+def runs(pid: int, fits) -> bool:
+    end = time.monotonic() + 0.5
+    while pid > 1:
+        st = proc_stat(pid)
+        if st is None or st["state"] in ("Z", "X"):
+            return False
+        if args := arguments(pid):
+            return bool(fits(args))
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.005)
+    return False
+
+
 # Returns: True when /proc/<pid>/environ holds exactly TOKEN_ENV=token; False for an empty
 #   token or an unreadable environment (another user's process, an ended one).
 def carries(pid: int, token: str) -> bool:
@@ -233,6 +265,40 @@ def _table() -> dict[int, dict]:
     return out
 
 
+# Sets process ``pid`` apart as ``name`` (in place of the one set apart so before): it outlives the run
+#   that happened to start it, as other runs use it too (this computer's Linux VM:
+#   harness.machines.*_vm), so ending that run's tree leaves it running (Tree.gather).
+# Errors: OSError when it cannot be recorded.
+def set_apart(name: str, pid: int) -> None:
+    from harness.paths import state_dir
+    from harness.runtime import file_lock
+
+    ident = identify(pid)
+    if ident is None:                   # it has ended already
+        return
+    folder = state_dir() / "apart"
+    file_lock.mkdir_private(folder, parents=True, exist_ok=True)
+    new = folder / f"{name}.json.{os.getpid()}"
+    new.write_text(json.dumps(ident.as_dict()), encoding="utf-8")
+    file_lock.replace(new, folder / f"{name}.json")
+
+
+# Returns: The processes set apart (set_apart), pid -> start time, as recorded in this boot.
+def _apart() -> dict[int, str]:
+    from harness.paths import state_dir
+    from harness.runtime import file_lock
+
+    out: dict[int, str] = {}
+    for path in (state_dir() / "apart").glob("*.json"):
+        try:
+            ident = Identity.from_dict(json.loads(file_lock.read_text(path)))
+        except (OSError, ValueError, TypeError):
+            continue
+        if ident is not None and ident.boot == boot_id():
+            out[ident.pid] = ident.start
+    return out
+
+
 # A run's processes, each kept as pid -> start time. members only grows: gather() is called
 # repeatedly while the run stops, so processes it starts while stopping and those its exit leaves
 # behind (reparented) are still ended.
@@ -268,11 +334,15 @@ class Tree:
     #   while the root runs, or while a process of the run or a carrier of the root's token is
     #   in it;
     # * or it carries the root's token.
-    # Zombies are skipped for session and token matches.
+    # Zombies are skipped for session and token matches. One set apart (set_apart: a VM other runs
+    # use) is never the run's, nor what it started.
     def gather(self) -> None:
         if self.root.boot != boot_id():
             return
         table = _table()
+        for pid, start in _apart().items():
+            if table.get(pid, {}).get("start") == start:
+                del table[pid]
         floor = int(self.root.start)
         token = self.root.token
         known = {**self.seed, **{p: s for p, s in self.members.items() if p not in self._by_token}}

@@ -163,7 +163,7 @@ function doctor(root,{spawnProcess=spawn,python=null,onOutput=()=>{},timeout=180
 }
 
 class LocalBackend {
-  constructor({spawnProcess=spawn,python=null,timeout=45000,platform=process.platform}={}){this.platform=platform;this.spawnProcess=spawnProcess;this.python=python;this.timeout=timeout;this.child=null;this.url=null;this.execution=null;}
+  constructor({spawnProcess=spawn,python=null,timeout=45000,platform=process.platform}={}){this.platform=platform;this.spawnProcess=spawnProcess;this.python=python;this.timeout=timeout;this.child=null;this.url=null;this.execution=null;this.place=null;}
   // Status text in one fixed shape whether or not the API runs; agent execution is shown as
   // enabled only from an accepted handshake whose verified capabilities said so.
   status(){
@@ -183,7 +183,7 @@ class LocalBackend {
     const args=[...(typeof py==='string'?[]:py.prefix||[]),'-I','-B',launcherFor(root,this.platform),'--serve','--source-root',root,'--data-root',dataHome,'--port','8765'];
     return new Promise((resolve,reject)=>{
       const child=this.spawnProcess(command,args,{cwd:root,env:backendEnvironment(this.platform),shell:false,stdio:['ignore','pipe','pipe']});
-      this.child=child;let pending='',settled=false;
+      this.child=child;this.place=[root,dataHome];let pending='',settled=false;
       const fail=message=>{if(settled)return;settled=true;clearTimeout(timer);if(this.child===child){this.url=null;}if(!child.killed)child.kill('SIGTERM');reject(Error(message));};
       const timer=setTimeout(()=>fail('The local backend did not become ready in 45 seconds.'),this.timeout);
       child.stdout.on('data',data=>{
@@ -210,6 +210,23 @@ class LocalBackend {
       const timer=setTimeout(()=>{if(child.exitCode===null)child.kill('SIGKILL');},10000);
       child.once('close',()=>{clearTimeout(timer);if(this.child===child)this.child=null;resolve();});
       child.kill('SIGTERM');
+    });
+    await this.stopLinuxVm();
+  }
+  // Windows ends the local API at once (it has no SIGTERM), before it can stop the Linux VM as it
+  // closes on a Mac: the launcher's --stop-linux-vm does it, unless a run still uses the VM. Waited
+  // for (an update replaces the files it runs from), up to ``limit``; it finishes by itself when the
+  // app ends first. Never fails.
+  stopLinuxVm(limit=20000){
+    if(this.platform!=='win32'||!this.place)return Promise.resolve();
+    const [root,dataHome]=this.place;this.place=null;
+    return new Promise(resolve=>{
+      const timer=setTimeout(resolve,limit),done=()=>{clearTimeout(timer);resolve();};
+      try{
+        const py=this.python||windowsPythonFor();
+        const child=this.spawnProcess(typeof py==='string'?py:py.command,[...(typeof py==='string'?[]:py.prefix||[]),'-I','-B',launcherFor(root,this.platform),'--stop-linux-vm','--source-root',root,'--data-root',dataHome],{cwd:root,env:backendEnvironment(this.platform),shell:false,stdio:'ignore',windowsHide:true});
+        child.on('error',done);child.on('close',done);
+      }catch{done();}
     });
   }
 }

@@ -3183,5 +3183,6 @@
  "“{name}” ran beside that step, and what it made is not kept, so the two could not be brought together again. Go back to the step before the routes instead.": "„{name}” działała obok tego kroku, a to, co zrobiła, nie jest zachowane, więc nie dałoby się ich znów połączyć. Wróć zamiast tego do kroku przed ścieżkami.",
  "“{route}” ran beside it and failed. It goes on from the step that failed, so the two can be brought together.": "„{route}” działała obok i się nie powiodła. Idzie dalej od kroku, który się nie powiódł, aby można było je połączyć.",
  "“{route}” ran beside it and was not done. It goes on from where it was.": "„{route}” działała obok i nie była skończona. Idzie dalej od miejsca, w którym była.",
- "“{route}” runs beside it and had not started. It starts now.": "„{route}” działa obok i jeszcze się nie zaczęła. Zaczyna się teraz."
+ "“{route}” runs beside it and had not started. It starts now.": "„{route}” działa obok i jeszcze się nie zaczęła. Zaczyna się teraz.",
+ "The Linux VM still runs a step that started before Haskap was updated. Try again once that step has ended.": "VM z Linuksem nadal wykonuje krok, który rozpoczął się przed aktualizacją Haskap. Spróbuj ponownie, gdy ten krok się zakończy."
 }

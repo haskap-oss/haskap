@@ -2806,5 +2806,6 @@
  "“{name}” ran beside that step, and what it made is not kept, so the two could not be brought together again. Go back to the step before the routes instead.": "“{name}” רץ לצד אותו שלב, ומה שהוא יצר לא נשמר, ולכן אי אפשר יהיה לחבר את השניים מחדש. חזרו במקום זאת לשלב שלפני המסלולים.",
  "“{route}” ran beside it and failed. It goes on from the step that failed, so the two can be brought together.": "“{route}” רץ לצידו ונכשל. הוא ממשיך מהשלב שנכשל, כדי שאפשר יהיה לחבר את השניים.",
  "“{route}” ran beside it and was not done. It goes on from where it was.": "“{route}” רץ לצידו ולא הסתיים. הוא ממשיך מהמקום שבו היה.",
- "“{route}” runs beside it and had not started. It starts now.": "“{route}” רץ לצידו ועדיין לא התחיל. הוא מתחיל עכשיו."
+ "“{route}” runs beside it and had not started. It starts now.": "“{route}” רץ לצידו ועדיין לא התחיל. הוא מתחיל עכשיו.",
+ "The Linux VM still runs a step that started before Haskap was updated. Try again once that step has ended.": "המכונה הווירטואלית של Linux עדיין מריצה שלב שהתחיל לפני ש-Haskap עודכן. נסו שוב אחרי שהשלב הזה יסתיים."
 }

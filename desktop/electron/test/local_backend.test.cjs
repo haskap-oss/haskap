@@ -115,3 +115,27 @@ test('native-windows runs the Windows launcher with the bundled Python, keeping 
  assert.equal(seen.c,bundled.command);assert.deepEqual(seen.a.slice(0,3),['-B','-I','-B']);assert.equal(seen.a[3],'C:\\app\\desktop\\windows\\runtime\\launcher.py');
  assert.equal(seen.o.shell,false);assert.match(backend.status(),/native Windows process/);
 });
+// Windows ends the local API at once, so the Linux VM it would have stopped is stopped by the
+// launcher afterwards (a Mac's API does it as it closes); a stop is never held up by it for long.
+test('stopping the local API on Windows also stops its Linux VM, once and never without end',async()=>{
+ const make=(platform,endsHelper=true)=>{
+  const calls=[];
+  const backend=new LocalBackend({platform,python:'/fixture/python',spawnProcess:(c,a,o)=>{
+   const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.killed=false;child.exitCode=null;
+   child.kill=()=>{child.killed=true;child.exitCode=1;process.nextTick(()=>child.emit('close',1));};
+   calls.push({a,o,child,first:calls[0]?.child.exitCode});
+   if(a.includes('--stop-linux-vm')&&endsHelper)process.nextTick(()=>child.emit('close',0));
+   return child;
+  },timeout:1000});
+  const ready=backend.start('/source','/data');calls[0].child.stdout.emit('data',Buffer.from(JSON.stringify(record)+'\n'));
+  return{calls,backend,ready};
+ };
+ const win=make('win32');await win.ready;await win.backend.stop();await win.backend.stop();
+ assert.equal(win.calls.length,2);
+ const {a,o,first}=win.calls[1];
+ assert.equal(first,1,'only once the API ended');assert.equal(o.shell,false);
+ assert.deepEqual(a.slice(-5),['--stop-linux-vm','--source-root','/source','--data-root','/data']);
+ const mac=make('darwin');await mac.ready;await mac.backend.stop();assert.equal(mac.calls.length,1);
+ const stuck=make('win32',false);await stuck.ready;stuck.backend.place=['/source','/data'];await stuck.backend.stopLinuxVm(20);
+ assert.equal(stuck.calls.length,2);await stuck.backend.stop();
+});

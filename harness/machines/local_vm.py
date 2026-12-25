@@ -48,7 +48,7 @@ import yaml
 
 from harness.machines import vm_hold
 from harness.machines.registry import MachineError
-from harness.runtime import file_lock
+from harness.runtime import file_lock, run_control
 from harness.runtime.language import kept, shown
 from harness.ui.words import N_, known_saying, saying, saying_text, tr, tr_known
 
@@ -87,13 +87,12 @@ FIRST_BOOT_WAIT = 1200.0
 BOOT_WAIT = 120.0
 SETUP_TIMEOUT = 3600.0
 MB = 1024 * 1024
+# The Mac's own OpenSSH client.
+SSH = "/usr/bin/ssh"
 
 _lock = threading.RLock()
 # Who uses it, in every program of Haskap's (harness.machines.vm_hold).
 HOLDS = vm_hold.Holds(ID)
-_users = 0
-_last_used = 0.0
-_watch: threading.Thread | None = None
 _setting_up: threading.Thread | None = None
 
 
@@ -121,13 +120,14 @@ def secrets_dir() -> Path:
 
 
 # Returns: The folder its two Unix sockets are in: the VM's folder, or a short one in the
-#   person's home (0700) when that path is longer than macOS takes for a socket.
+#   person's home (0700) when that path is longer than macOS takes for a socket (named after the
+#   VM's folder, so another Haskap's VM never has the same one).
 def socket_dir() -> Path:
     from harness.runtime import socket_path
 
     d = home()
     if len(os.fsencode(str(d / "ssh.sock"))) > socket_path.DARWIN_MAX:
-        d = Path.home() / ".haskap-vm"
+        d = Path.home() / f".haskap-vm-{hashlib.sha256(os.fsencode(str(d))).hexdigest()[:8]}"
         d.mkdir(exist_ok=True)
         os.chmod(d, 0o700)
     return d
@@ -140,14 +140,15 @@ def _state_path() -> Path:
 # Returns: What is recorded of the VM ({} when it was never made).
 def state() -> dict:
     try:
-        got = json.loads(_state_path().read_text(encoding="utf-8"))
+        got = json.loads(file_lock.read_text(_state_path()))
     except (OSError, ValueError):
         return {}
     return got if isinstance(got, dict) else {}
 
 
+# Records ``change`` of the VM, one program at a time (the app and a run may both).
 def _save(**change) -> dict:
-    with _lock:
+    with HOLDS.saving():
         s = {**state(), **change}
         tmp = _state_path().with_name("vm.json.new")
         tmp.write_text(json.dumps(s, indent=1, sort_keys=True), encoding="utf-8")
@@ -201,7 +202,7 @@ def _settings_path() -> Path:
 def settings(facts: dict | None = None, *, path: Path | None = None) -> dict:
     lim = limits(facts)
     try:
-        saved = json.loads((path or _settings_path()).read_text(encoding="utf-8"))
+        saved = json.loads(file_lock.read_text(path or _settings_path()))
     except (OSError, ValueError):
         saved = {}
     out, custom = {}, []
@@ -216,7 +217,8 @@ def settings(facts: dict | None = None, *, path: Path | None = None) -> dict:
 
 
 # Saves the VM's memory (``memory_mb``) and cores (``cpus``) from ``values``; a value of None
-# (or "default") goes back to this Mac's default. They apply the next time the VM starts.
+# (or "default") goes back to this Mac's default. They apply the next time the VM starts: one
+# running with others is started again for the next run once nothing uses it (``use``).
 # Returns: The settings as saved.
 # Errors: MachineError naming the value that is not a whole number within this Mac's limits.
 #   ``path`` and ``where`` are another VM's settings file and computer (harness.machines.kvm_vm).
@@ -225,7 +227,7 @@ def save_settings(values: dict, facts: dict | None = None, *, path: Path | None 
     lim = limits(facts)
     path = path or _settings_path()
     try:
-        saved = json.loads(path.read_text(encoding="utf-8"))
+        saved = json.loads(file_lock.read_text(path))
     except (OSError, ValueError):
         saved = {}
     saved = saved if isinstance(saved, dict) else {}
@@ -255,6 +257,22 @@ def save_settings(values: dict, facts: dict | None = None, *, path: Path | None 
     os.chmod(tmp, 0o600)
     file_lock.replace(tmp, path)
     return settings(facts, path=path)
+
+
+# Returns: What of settings ``conf`` a running VM was started with.
+def size(conf: dict) -> dict:
+    return {k: int(conf[k]) for k in ("memory_mb", "cpus")}
+
+
+# Returns: Whether the VM of state ``s`` was started with a memory or cores other than its
+#   settings' (``conf``) now.
+def outgrown(s: dict, conf: dict) -> bool:
+    return bool(s.get("started_with")) and s["started_with"] != size(conf)
+
+
+# Returns: Whether the VM of state ``s`` was started for its first boot and never finished it.
+def half_booted(s: dict) -> bool:
+    return bool(s.get("created") and s.get("started_with") and not s.get("booted"))
 
 
 # ---------------------------------------------------------------- pins
@@ -627,27 +645,41 @@ def argv(binary: Path, conf: dict, *, mac: str, first_boot: bool = False) -> lis
             "--restful-uri", f"unix://{p['rest']}"]
 
 
+# Returns: What the VM's process file holds ("" when there is none).
+def _pid_text() -> str:
+    try:
+        return _paths()["pid"].read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+# Returns: Whether process ``n`` runs and is this VM's runner, by its arguments (its own
+#   disk): never another vfkit (Podman's machine, another Haskap's VM) that has its number now,
+#   nor one that ended and is not reaped yet by the program that started it.
+def _runs(n: int) -> bool:
+    if n <= 1:
+        return False
+    with contextlib.suppress(ChildProcessError, OSError):
+        # Reaped first when it is an ended child of this process.
+        if os.waitpid(n, os.WNOHANG)[0] == n:
+            return False
+    disk = os.fsencode(f"virtio-blk,path={_paths()['disk']}")
+    return run_control.runs(n, lambda args: disk in args)
+
+
 # Returns: The runner's process id when the VM is running, else 0.
 def pid() -> int:
-    try:
-        n = int(_paths()["pid"].read_text(encoding="utf-8").strip())
-        os.kill(n, 0)
-    except (OSError, ValueError):
-        return 0
-    try:
-        # Reaped first when it is an ended child of this process (a zombie still answers kill).
-        if os.waitpid(n, os.WNOHANG)[0] == n:
-            return 0
-    except ChildProcessError:
-        pass
-    except OSError:
-        return 0
-    try:
-        out = subprocess.run(["/bin/ps", "-o", "stat=,comm=", "-p", str(n)], capture_output=True,
-                             text=True, encoding="utf-8", errors="replace", timeout=10, check=False, env=subprocess_env()).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return n
-    return n if "vfkit" in out and not out.strip().startswith("Z") else 0
+    n = _pid_text()
+    return int(n) if n.isdigit() and _runs(int(n)) else 0
+
+
+# Forgets the VM's process, when its file still holds ``was``: another program may have started the
+# VM again meanwhile, and that one's file and sockets stay.
+def _forget(was: str) -> None:
+    if was and _pid_text() == was:
+        for f in ("pid", "ssh", "rest"):
+            with contextlib.suppress(OSError):
+                _paths()[f].unlink()
 
 
 # Makes the VM (nothing is started): the runner installed, the image downloaded and checked,
@@ -661,6 +693,12 @@ def create(*, progress=None, opener=urllib.request.urlopen, tool=_tool) -> dict:
     p = _paths()
     say("runner")
     install_runner(opener=opener, tool=tool)
+    if half_booted(state()) and not pid():
+        # A first boot that was cut short (Haskap quit, a restart of the Mac) never goes on: its disk
+        # is made again.
+        for f in (p["disk"], p["efi"]):
+            with contextlib.suppress(OSError):
+                f.unlink()
     if not p["disk"].is_file():
         img = pins()["image"]
         archive = home() / "image.tar.xz"
@@ -675,36 +713,47 @@ def create(*, progress=None, opener=urllib.request.urlopen, tool=_tool) -> dict:
             path.write_text(text, encoding="utf-8")
             os.chmod(path, 0o600)
         mac = "52:54:00:" + ":".join(f"{b:02x}" for b in os.urandom(3))
-        _save(created=time.time(), mac=mac, booted=False, ready=False,
+        _save(created=time.time(), mac=mac, booted=False, ready=False, started_with={},
               image=str(img.get("url") or ""))
     return state()
 
 
-# Starts the VM when it is not running and waits until it answers over SSH.
+# Starts the VM when it is not running and waits until it answers over SSH: one that a program
+# which ended meanwhile had started is waited for, and one that is going off is ended and started
+# again.
 # Returns: {"pid", "boot_s"} (boot_s 0.0 when it was running already).
 # Errors: MachineError when it was never made, the runner ends at once, or it does not answer.
 def start(*, popen=subprocess.Popen, wait=None) -> dict:
     with _lock, HOLDS.starting():
-        running = pid()
-        if running:
+        running, s = pid(), state()
+        if running and s.get("stopping") == running:
+            stop()
+            running = 0
+        if running and s.get("answered") == running:
             return {"pid": running, "boot_s": 0.0}
-        s = state()
         binary = runner()
         p = _paths()
         if not s.get("created") or binary is None or not p["disk"].is_file():
             raise MachineError("This Mac's Linux VM is not set up yet (Settings, Machines: Set "
                                "up the Linux VM).")
         first = not s.get("booted")
-        for sock in (p["ssh"], p["rest"]):
-            with contextlib.suppress(OSError):
-                sock.unlink()
-        cmd = argv(binary, settings(), mac=str(s["mac"]), first_boot=first)
         began = time.monotonic()
-        with open(p["log"], "ab") as log:
-            proc = popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                         start_new_session=True,
-                         env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home())})
-        p["pid"].write_text(str(proc.pid), encoding="utf-8")
+        if running:
+            proc = Running(running, pid)
+        else:
+            for f in (p["pid"], p["ssh"], p["rest"]):
+                with contextlib.suppress(OSError):
+                    f.unlink()
+            conf = settings()
+            cmd = argv(binary, conf, mac=str(s["mac"]), first_boot=first)
+            _save(started_with=size(conf), answered=0, stopping=0)
+            with open(p["log"], "ab") as log:
+                proc = popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                             start_new_session=True,
+                             env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home())})
+            p["pid"].write_text(str(proc.pid), encoding="utf-8")
+            # Other runs use it too: ending the run that starts it leaves it.
+            run_control.set_apart(ID, proc.pid)
         try:
             (wait or wait_ssh)(FIRST_BOOT_WAIT if first else BOOT_WAIT, proc)
         except MachineError:
@@ -713,9 +762,20 @@ def start(*, popen=subprocess.Popen, wait=None) -> dict:
         if first:
             # The first-boot data held the guest's host key: not kept once it has booted.
             p["user_data"].write_text("#cloud-config\n{}\n", encoding="utf-8")
-            _save(booted=True)
-        _touch()
+        _save(booted=True, answered=proc.pid)
+        HOLDS.used()
         return {"pid": proc.pid, "boot_s": round(time.monotonic() - began, 1)}
+
+
+# A VM's process ``pid`` that another program started, with what start's wait asks of a Popen;
+# ``running`` returns the VM's process id now.
+class Running:
+    def __init__(self, pid: int, running) -> None:
+        self.pid, self._running = pid, running
+
+    # Returns: None while it runs, else 0.
+    def poll(self) -> int | None:
+        return None if self._running() == self.pid else 0
 
 
 # Waits until the guest answers a command over SSH.
@@ -772,11 +832,15 @@ def _rest(method: str, path: str, body: dict | None = None, timeout: float = 5.0
 # Returns: Whether it was running.
 def stop(grace: float = 20.0) -> bool:
     with _lock:
-        n = pid()
-        if not n:
-            with contextlib.suppress(OSError):
-                _paths()["pid"].unlink()
-            return False
+        return _end(grace)
+
+
+# stop, without waiting for a start this program is in.
+def _end(grace: float) -> bool:
+    was, n = _pid_text(), pid()
+    if n:
+        # Recorded first: should this program end now, the next start waits for it to be gone.
+        _save(stopping=n)
         with contextlib.suppress(OSError, ValueError, http.client.HTTPException):
             _rest("POST", "/vm/state", {"state": "Stop"})
         for sig, wait in ((None, grace), (signal.SIGTERM, 10.0), (signal.SIGKILL, 5.0)):
@@ -784,33 +848,22 @@ def stop(grace: float = 20.0) -> bool:
                 with contextlib.suppress(OSError):
                     os.kill(n, sig)
             end = time.monotonic() + wait
-            while time.monotonic() < end and _alive(n):
+            while time.monotonic() < end and _runs(n):
                 time.sleep(0.25)
-            if not _alive(n):
+            if not _runs(n):
                 break
-        for f in ("pid", "ssh", "rest"):
-            with contextlib.suppress(OSError):
-                _paths()[f].unlink()
-        return True
-
-
-def _alive(n: int) -> bool:
-    with contextlib.suppress(ChildProcessError, OSError):
-        os.waitpid(n, os.WNOHANG)
-    try:
-        os.kill(n, 0)
-        return True
-    except OSError:
-        return False
+    _forget(was)
+    return bool(n)
 
 
 # Stops the VM and removes it: its disk, state and keys. The pinned runner stays installed.
 def remove() -> str:
-    with _lock, HOLDS.alone() as free:
-        if _users or not free:
+    with HOLDS.alone(wait=True) as free:
+        if not free:
             raise MachineError("A run is using the Linux VM now; stop it first.")
         stop()
-        file_lock.rmtree(home(), ignore_errors=True)
+        for d in {socket_dir(), home()}:
+            file_lock.rmtree(d, ignore_errors=True)
         for name in ("id_ed25519", "id_ed25519.pub", "host_ed25519", "host_ed25519.pub",
                      "known_hosts"):
             with contextlib.suppress(OSError):
@@ -847,7 +900,7 @@ def ssh_options() -> list[str]:
 #   (socket there, socket here) Unix-socket tunnels, and ``command`` run there (none: -N).
 def ssh_argv(command: str | None = None, *, local: tuple[tuple[str, str], ...] = (),
              reverse: tuple[tuple[str, str], ...] = ()) -> list[str]:
-    out = ["/usr/bin/ssh", *ssh_options(), "-l", USER]
+    out = [SSH, *ssh_options(), "-l", USER]
     for here, there in local:
         out += ["-L", f"{here}:{there}"]
     for there, here in reverse:
@@ -874,7 +927,8 @@ ssh_env = subprocess_env
 # Errors: MachineError when the guest could not be reached.
 def run(command: str, *, timeout: float = 120.0, input=None, stdin=None, stdout=None,
         binary: bool = False) -> subprocess.CompletedProcess:
-    kw = {"stdin": stdin} if stdin is not None else {"input": input}
+    # (Nothing given: never what this program itself is being given.)
+    kw = {"input": input} if input is not None else {"stdin": stdin or subprocess.DEVNULL}
     outs = ({"stdout": stdout, "stderr": subprocess.PIPE} if stdout is not None
             else {"capture_output": True})
     try:
@@ -974,9 +1028,17 @@ def guest_python() -> str:
     return shlex.quote(str(harness_root() / ".venv" / "bin" / "python"))
 
 
+# Returns: Whether the guest's copy of Haskap is not the one here (``stamp``: source_stamp's).
+def stale(stamp: str | None = None) -> bool:
+    from harness.paths import harness_root
+
+    s = state()
+    return not s.get("ready") or s.get("source") != (stamp or source_stamp(harness_root()))
+
+
 # Makes the guest's copy of Haskap the one here (sent as an archive when it differs) and runs
 # Haskap's own Linux setup there (its pinned Python environment and tools; no catalog entry),
-# as the guest's user without sudo. The VM must be running.
+# as the guest's user without sudo. The VM must be running, and nothing else use it.
 # Errors: MachineError with the setup's last lines.
 def provision(*, progress=None, runner_=None) -> None:
     from harness.paths import harness_root
@@ -985,12 +1047,13 @@ def provision(*, progress=None, runner_=None) -> None:
     call = runner_ or run
     root = harness_root()
     stamp = source_stamp(root)
-    if state().get("source") == stamp and state().get("ready"):
+    if not stale(stamp):
         return
     if not (root / "setup.sh").is_file():
         raise MachineError("This copy of Haskap does not hold its Linux setup (setup.sh), so "
                            "the Linux VM cannot be given Haskap's Linux side.")
     say("source")
+    _save(source="")            # what is there is no whole copy until this ends
     q = shlex.quote(str(root))
     # The Python environment made there (.venv) is kept across a new copy of the source.
     unpack = (f"mkdir -p {q} && cd {q} && find . -mindepth 1 -maxdepth 1 ! -name .venv "
@@ -1012,10 +1075,13 @@ def provision(*, progress=None, runner_=None) -> None:
 
 # Sets the VM up from nothing, or finishes a setup that stopped: made, started, provisioned.
 # ``progress(phase, done=0, total=0)`` is told each phase.
-# Errors: MachineError with the reason.
+# Errors: MachineError with the reason, or while a run uses it.
 def set_up(progress=None) -> dict:
     say = progress or (lambda *_a: None)
-    with use(require_ready=False):
+    HOLDS.watch(IDLE_S, pid, stop)
+    with HOLDS.alone(wait=True) as free:
+        if not free:
+            raise MachineError("A run is using the Linux VM now; stop it first.")
         create(progress=say)
         say("boot")
         start()
@@ -1051,56 +1117,44 @@ def set_up_in_background() -> None:
 # ---------------------------------------------------------------- use, idle, quit
 
 
-def _touch() -> None:
-    global _last_used
-    _last_used = time.monotonic()
-
-
-# Holds the VM for one run: started when it is not running (and its copy of Haskap brought up
-# to date), kept up while any run holds it, and stopped IDLE_S after the last one let go.
-# Errors: MachineError when it is not set up (``require_ready``) or does not start.
+# Holds the VM for one run: started when it is not running (its copy of Haskap brought up to date
+# first, and started again when its memory or cores were changed while it ran: each only while
+# nothing else uses it), kept up while any run holds it, and stopped IDLE_S after the last one let go.
+# Errors: MachineError when it is not set up, does not start, or still runs a step of the Haskap
+#   from before an update.
 @contextlib.contextmanager
-def use(require_ready: bool = True):
-    global _users
-    if require_ready and not state().get("ready"):
+def use():
+    if not state().get("ready"):
         raise MachineError("This Mac's Linux VM is not set up yet (Settings, Machines: Set up "
                            "the Linux VM).")
-    with _lock:
-        _users += 1
-        _watching()
-    try:
-        with HOLDS.using():
-            if require_ready:
-                start()
-                provision()
-            yield
-    finally:
-        with _lock:
-            _users -= 1
-            _touch()
+    HOLDS.watch(IDLE_S, pid, stop)
+    with HOLDS.alone(wait=True) as free:
+        if free and outgrown(state(), settings()) and pid():
+            stop()
+        if stale():
+            if not free:
+                raise MachineError(BEFORE_UPDATE)
+            start()
+            provision()
+    with HOLDS.using():
+        start()
+        yield
 
 
-def _watching() -> None:
-    global _watch
-    if _watch is not None and _watch.is_alive():
-        return
+# What a run is told while the VM still runs one that Haskap started before it was updated (the
+# guest has one copy of Haskap, which that run is using).
+BEFORE_UPDATE = N_("The Linux VM still runs a step that started before Haskap was updated. Try again "
+                   "once that step has ended.")
 
-    def loop() -> None:
-        while True:
-            time.sleep(15)
-            with _lock:
-                idle = not _users and time.monotonic() - _last_used >= IDLE_S
-            if idle and pid():
-                with HOLDS.alone() as free:
-                    if free:
-                        stop()
 
-    _watch = threading.Thread(target=loop, daemon=True, name="linux-vm-idle")
-    _watch.start()
+# Looks from now on whether the VM is idle (the app, from its start: a run's program ends with the
+# run, and the VM stops IDLE_S after it).
+def watch() -> None:
+    HOLDS.watch(IDLE_S, pid, stop)
 
 
 # Stops the VM when the app quits (called as the backend closes), unless a run still uses it: runs go
-# on without the app. Never raises.
+# on without the app. A setup of the app's own ends with it. Never raises.
 def stop_on_quit() -> None:
     if sys.platform != "darwin":
         return
@@ -1109,6 +1163,13 @@ def stop_on_quit() -> None:
             with HOLDS.alone() as free:
                 if free:
                     stop(grace=10.0)
+                elif setting_up(_setting_up) and not state().get("ready"):
+                    _end(10.0)
+
+
+# Returns: Whether setup thread ``t`` is at work.
+def setting_up(t: threading.Thread | None) -> bool:
+    return t is not None and t.is_alive()
 
 
 # ---------------------------------------------------------------- what the page shows
@@ -1131,7 +1192,7 @@ def status() -> dict:
            "download_bytes": download_bytes(), "idle_s": IDLE_S}
     why = unavailable()
     s = state()
-    busy = _setting_up is not None and _setting_up.is_alive()
+    busy = setting_up(_setting_up)
     running = bool(pid()) if s.get("created") else False
     out["running"] = running
     if why and not s.get("created"):

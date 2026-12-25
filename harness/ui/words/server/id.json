@@ -2803,5 +2803,6 @@
  "“{name}” ran beside that step, and what it made is not kept, so the two could not be brought together again. Go back to the step before the routes instead.": "“{name}” berjalan di samping langkah itu, dan hasilnya tidak disimpan, jadi keduanya tidak dapat disatukan lagi. Kembalilah ke langkah sebelum rute-rute itu.",
  "“{route}” ran beside it and failed. It goes on from the step that failed, so the two can be brought together.": "“{route}” berjalan di sampingnya dan gagal. Rute itu melanjutkan dari langkah yang gagal, agar keduanya dapat disatukan.",
  "“{route}” ran beside it and was not done. It goes on from where it was.": "“{route}” berjalan di sampingnya dan belum selesai. Rute itu melanjutkan dari posisinya saat itu.",
- "“{route}” runs beside it and had not started. It starts now.": "“{route}” berjalan di sampingnya dan belum dimulai. Rute itu dimulai sekarang."
+ "“{route}” runs beside it and had not started. It starts now.": "“{route}” berjalan di sampingnya dan belum dimulai. Rute itu dimulai sekarang.",
+ "The Linux VM still runs a step that started before Haskap was updated. Try again once that step has ended.": "VM Linux masih menjalankan langkah yang dimulai sebelum Haskap diperbarui. Coba lagi setelah langkah itu selesai."
 }

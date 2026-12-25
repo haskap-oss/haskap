@@ -148,6 +148,23 @@ class WindowsClaudeSignInTests(unittest.TestCase):
         self.assertFalse(self.config.exists())
 
 
+class WindowsStopLinuxVmTests(unittest.TestCase):
+    """The app runs --stop-linux-vm once the local API ended: Haskap's own stop as it quits, on
+    this data folder's VM, with nothing served."""
+
+    def test_it_stops_this_data_folders_vm(self):
+        stopped = []
+        vm = types.ModuleType("harness.machines.windows_vm")
+        vm.stop_on_quit = lambda: stopped.append(os.environ["HASKAP_HOME"])
+        from harness import machines
+        with tempfile.TemporaryDirectory() as data, patch.dict(os.environ), \
+                patch.dict(sys.modules, {vm.__name__: vm}), \
+                patch.object(machines, "windows_vm", vm, create=True):
+            code = launcher.main(["--stop-linux-vm", "--source-root", str(ROOT),
+                                  "--data-root", data])
+            self.assertEqual((code, stopped), (0, [str(Path(data).resolve())]))
+
+
 class WindowsInstallMissingTests(unittest.TestCase):
     """As it starts, the app installs only what Haskap itself needs and lacks (its own git,
     BusyBox), with setup's own installer; a failure is logged and never stops the backend."""

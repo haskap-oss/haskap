@@ -831,12 +831,18 @@ def cmd_link(args: argparse.Namespace) -> int:
     return 0
 
 
-# Stops this checkout's Haskap on the port (install.stop()).
+# Stops this checkout's Haskap on the port (install.stop()), and on Windows, where that ends it at
+# once, the Linux VM it would have stopped as it closed (unless a run uses it).
 # Returns: 0, also when it was not running.
 def cmd_stop(args: argparse.Namespace) -> int:
     port = _port(args)
     if install.running(port) is None:
         _say(f"Haskap is not running for this checkout on port {port}.")
         return 0
-    _say("Stopped." if install.stop(port) else "Asked Haskap to stop; it has not yet.")
+    stopped = install.stop(port)
+    if stopped:
+        from harness.machines import windows_vm
+
+        windows_vm.stop_on_quit()
+    _say("Stopped." if stopped else "Asked Haskap to stop; it has not yet.")
     return 0

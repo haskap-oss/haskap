@@ -2806,5 +2806,6 @@
  "“{name}” ran beside that step, and what it made is not kept, so the two could not be brought together again. Go back to the step before the routes instead.": "“{name}” उस चरण के साथ-साथ चला, और उसने जो बनाया वह सहेजा नहीं गया, इसलिए दोनों को फिर से जोड़ा नहीं जा सकता। इसकी जगह रास्तों से पहले वाले चरण पर वापस जाएँ।",
  "“{route}” ran beside it and failed. It goes on from the step that failed, so the two can be brought together.": "“{route}” इसके साथ-साथ चला और असफल रहा। वह असफल हुए चरण से आगे बढ़ता है, ताकि दोनों को जोड़ा जा सके।",
  "“{route}” ran beside it and was not done. It goes on from where it was.": "“{route}” इसके साथ-साथ चला और पूरा नहीं हुआ था। वह जहाँ था वहीं से आगे बढ़ता है।",
- "“{route}” runs beside it and had not started. It starts now.": "“{route}” इसके साथ-साथ चलता है और शुरू नहीं हुआ था। वह अब शुरू होता है।"
+ "“{route}” runs beside it and had not started. It starts now.": "“{route}” इसके साथ-साथ चलता है और शुरू नहीं हुआ था। वह अब शुरू होता है।",
+ "The Linux VM still runs a step that started before Haskap was updated. Try again once that step has ended.": "Linux VM अभी भी वह चरण चला रहा है जो Haskap के अपडेट होने से पहले शुरू हुआ था। उस चरण के समाप्त होने पर फिर से कोशिश करें।"
 }

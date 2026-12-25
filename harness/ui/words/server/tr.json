@@ -2803,5 +2803,6 @@
  "“{name}” ran beside that step, and what it made is not kept, so the two could not be brought together again. Go back to the step before the routes instead.": "“{name}” o adımın yanında çalıştı ve yaptıkları saklanmadı, bu yüzden ikisi yeniden birleştirilemez. Bunun yerine kollardan önceki adıma dönün.",
  "“{route}” ran beside it and failed. It goes on from the step that failed, so the two can be brought together.": "“{route}” yanında çalıştı ve başarısız oldu. İkisi birleştirilebilsin diye başarısız olan adımdan devam eder.",
  "“{route}” ran beside it and was not done. It goes on from where it was.": "“{route}” yanında çalıştı ve bitmemişti. Kaldığı yerden devam eder.",
- "“{route}” runs beside it and had not started. It starts now.": "“{route}” yanında çalışır ve henüz başlamamıştı. Şimdi başlar."
+ "“{route}” runs beside it and had not started. It starts now.": "“{route}” yanında çalışır ve henüz başlamamıştı. Şimdi başlar.",
+ "The Linux VM still runs a step that started before Haskap was updated. Try again once that step has ended.": "Linux VM'i hâlâ Haskap güncellenmeden önce başlamış bir adımı çalıştırıyor. O adım bitince yeniden deneyin."
 }

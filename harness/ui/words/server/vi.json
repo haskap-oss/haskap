@@ -2803,5 +2803,6 @@
  "“{name}” ran beside that step, and what it made is not kept, so the two could not be brought together again. Go back to the step before the routes instead.": "“{name}” đã chạy bên cạnh bước đó, và những gì nó làm ra không được giữ lại, nên không thể ghép hai bên lại với nhau. Hãy quay lại bước trước các nhánh.",
  "“{route}” ran beside it and failed. It goes on from the step that failed, so the two can be brought together.": "“{route}” đã chạy bên cạnh và thất bại. Nó tiếp tục từ bước bị thất bại, để hai bên có thể được ghép lại.",
  "“{route}” ran beside it and was not done. It goes on from where it was.": "“{route}” đã chạy bên cạnh và chưa xong. Nó tiếp tục từ chỗ đang dở.",
- "“{route}” runs beside it and had not started. It starts now.": "“{route}” chạy bên cạnh và chưa bắt đầu. Nó bắt đầu bây giờ."
+ "“{route}” runs beside it and had not started. It starts now.": "“{route}” chạy bên cạnh và chưa bắt đầu. Nó bắt đầu bây giờ.",
+ "The Linux VM still runs a step that started before Haskap was updated. Try again once that step has ended.": "Linux VM vẫn đang chạy một bước bắt đầu trước khi Haskap được cập nhật. Hãy thử lại khi bước đó kết thúc."
 }

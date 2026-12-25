@@ -58,7 +58,7 @@ import yaml
 
 from harness.machines import local_vm, registry, ssh_machine, tunnel, vm_hold
 from harness.machines.registry import MachineError
-from harness.runtime import file_lock
+from harness.runtime import file_lock, run_control
 from harness.runtime.language import kept, shown
 from harness.ui.words import N_, known_saying, saying, saying_text, tr, tr_known
 
@@ -93,9 +93,6 @@ MB = 1024 * 1024
 _lock = threading.RLock()
 # Who uses it, in every program of Haskap's (harness.machines.vm_hold).
 HOLDS = vm_hold.Holds(ID)
-_users = 0
-_last_used = 0.0
-_watch: threading.Thread | None = None
 _setting_up: threading.Thread | None = None
 _checked_image: tuple | None = None
 
@@ -145,8 +142,9 @@ def state() -> dict:
     return got if isinstance(got, dict) else {}
 
 
+# Records ``change`` of the VM, one program at a time (the app and a run may both).
 def _save(**change) -> dict:
-    with _lock:
+    with HOLDS.saving():
         home()
         s = {**state(), **change}
         tmp = _state_path().with_name("vm.json.new")
@@ -215,11 +213,6 @@ def save_settings(values: dict, facts: dict | None = None) -> dict:
 #   needs 8 GB would never fit a VM of 8 GB.)
 def _sized(facts: dict, conf: dict) -> dict:
     return {**facts, "memory_mb": int(conf["memory_mb"]), "cpus": int(conf["cpus"])}
-
-
-# Returns: What of settings ``conf`` a running VM was started with.
-def _size(conf: dict) -> dict:
-    return {k: int(conf[k]) for k in ("memory_mb", "cpus")}
 
 
 # ---------------------------------------------------------------- what this PC must have
@@ -570,28 +563,40 @@ def argv(qemu: str, conf: dict, *, port: int, first_boot: bool = False) -> list[
             "-qmp", f"unix:{p['qmp']},server=on,wait=off"]
 
 
-# Returns: QEMU's process id when the VM is running, else 0 (a process of that id that is not
-#   QEMU on this VM's disk is not it).
-def pid() -> int:
+# Returns: What the VM's process file holds ("" when there is none).
+def _pid_text() -> str:
     try:
-        n = int(_paths()["pid"].read_text(encoding="utf-8").strip())
-    except (OSError, ValueError):
-        return 0
+        return _paths()["pid"].read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+# Returns: Whether process ``n`` runs and is QEMU on this VM's disk, by its arguments: never another
+#   that has its number now, nor one that ended and is not reaped yet.
+def _runs(n: int) -> bool:
+    if n <= 1:
+        return False
     with contextlib.suppress(ChildProcessError, OSError):
         if os.waitpid(n, os.WNOHANG)[0] == n:
-            return 0
-    try:
-        cmd = Path(f"/proc/{n}/cmdline").read_bytes().split(b"\0")
-        st = Path(f"/proc/{n}/stat").read_text(encoding="utf-8")
-    except OSError:
-        return 0
-    if st.rsplit(")", 1)[-1].split()[:1] == ["Z"]:
-        return 0
+            return False
     disk = f"file={_paths()['disk']},".encode()
-    if not (cmd and Path(os.fsdecode(cmd[0])).name.startswith("qemu-system")
-            and any(a.startswith(disk) for a in cmd)):
-        return 0
-    return n
+    return run_control.runs(n, lambda args: Path(os.fsdecode(args[0])).name.startswith(
+        "qemu-system") and any(a.startswith(disk) for a in args))
+
+
+# Returns: QEMU's process id when the VM is running, else 0.
+def pid() -> int:
+    n = _pid_text()
+    return int(n) if n.isdigit() and _runs(int(n)) else 0
+
+
+# Forgets the VM's process, when its file still holds ``was``: another program may have started the
+# VM again meanwhile, and that one's file and socket stay.
+def _forget(was: str) -> None:
+    if was and _pid_text() == was:
+        for f in ("pid", "qmp"):
+            with contextlib.suppress(OSError):
+                _paths()[f].unlink()
 
 
 # Returns: A free port on this PC's loopback: ``want`` when nothing listens on it, else another.
@@ -618,6 +623,11 @@ def create(*, progress=None, opener=urllib.request.urlopen, call=subprocess.run,
     got = (tools_ or tools)()[0]
     home()
     p = _paths()
+    if local_vm.half_booted(state()) and not pid():
+        # A first boot that was cut short (Haskap quit, a restart of this PC) never goes on: its disk
+        # is made again.
+        with contextlib.suppress(OSError):
+            p["disk"].unlink()
     if not p["disk"].is_file():
         say("image")
         fetch_image(p["base"], opener=opener,
@@ -634,50 +644,35 @@ def create(*, progress=None, opener=urllib.request.urlopen, call=subprocess.run,
                                why=str(r.stderr or "").strip()[-300:])
         os.chmod(part, 0o600)
         file_lock.replace(part, p["disk"])
-        _save(created=time.time(), booted=False, ready=False, port=_port(),
+        _save(created=time.time(), booted=False, ready=False, started_with={}, port=_port(),
               image=str(pin().get("url") or ""))
     return state()
 
 
 # Starts the VM when it is not running and waits until its user logs in over SSH, its host key
-# the pinned one, and its first boot finished (READY_FILE).
+# the pinned one, and its first boot finished (READY_FILE): one that a program which ended meanwhile
+# had started is waited for, and one that is going off is ended and started again.
 # Returns: {"pid", "boot_s"} (boot_s 0.0 when it was running already).
 # Errors: MachineError when it was never made, cannot run here, QEMU ends at once, or the
 #   guest does not answer.
 def start(*, popen=subprocess.Popen, wait=None, tools_=None) -> dict:
     with _lock, HOLDS.starting():
-        running = pid()
-        if running:
+        running, s = pid(), state()
+        if running and s.get("stopping") == running:
+            stop()
+            running = 0
+        if running and s.get("answered") == running:
             return {"pid": running, "boot_s": 0.0}
-        s = state()
         p = _paths()
         if not s.get("created") or not p["disk"].is_file():
             raise MachineError("This PC's Linux VM is not set up yet (Settings, Machines: Set "
                                "up the Linux VM).")
-        why = unavailable(tools_=tools_)
-        if why:
-            raise MachineError("This PC's Linux VM cannot start: {why}.", why=why)
-        check_image(p["base"])
         first = not s.get("booted")
-        if first and not p["seed"].is_file():
-            raise MachineError("This PC's Linux VM lost its first-boot data before it booted; "
-                               "remove it and set it up again.")
-        port = _port(int(s.get("port") or 0))
-        if port != s.get("port"):
-            _save(port=port)
-            with contextlib.suppress(MachineError):
-                registry.update(ID, lambda r: r["ssh"].update(port=port))
-        for f in ("qmp", "pid"):
-            with contextlib.suppress(OSError):
-                p[f].unlink()
-        conf = settings()
-        cmd = argv((tools_ or tools)()[0]["qemu"], conf, port=port, first_boot=first)
         began = time.monotonic()
-        with open(p["log"], "ab") as log:
-            proc = popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                         start_new_session=True, env=subprocess_env())
-        p["pid"].write_text(str(proc.pid), encoding="utf-8")
-        _save(started_with=_size(conf))
+        if running:
+            proc = local_vm.Running(running, pid)
+        else:
+            proc = _launch(s, first, popen, tools_)
         try:
             (wait or wait_ssh)(FIRST_BOOT_WAIT if first else BOOT_WAIT, proc)
         except MachineError:
@@ -687,9 +682,41 @@ def start(*, popen=subprocess.Popen, wait=None, tools_=None) -> dict:
             # The seed held the guest's host key: not kept once it has booted.
             with contextlib.suppress(OSError):
                 p["seed"].unlink()
-            _save(booted=True)
-        _touch()
+        _save(booted=True, answered=proc.pid)
+        HOLDS.used()
         return {"pid": proc.pid, "boot_s": round(time.monotonic() - began, 1)}
+
+
+# Starts QEMU for the VM of state ``s`` with its settings (``first``: its first boot).
+# Returns: Its process, recorded.
+# Errors: MachineError when it cannot run here or lost its first-boot data.
+def _launch(s: dict, first: bool, popen, tools_):
+    p = _paths()
+    why = unavailable(tools_=tools_)
+    if why:
+        raise MachineError("This PC's Linux VM cannot start: {why}.", why=why)
+    check_image(p["base"])
+    if first and not p["seed"].is_file():
+        raise MachineError("This PC's Linux VM lost its first-boot data before it booted; "
+                           "remove it and set it up again.")
+    port = _port(int(s.get("port") or 0))
+    if port != s.get("port"):
+        _save(port=port)
+        with contextlib.suppress(MachineError):
+            registry.update(ID, lambda r: r["ssh"].update(port=port))
+    for f in ("qmp", "pid"):
+        with contextlib.suppress(OSError):
+            p[f].unlink()
+    conf = settings()
+    cmd = argv((tools_ or tools)()[0]["qemu"], conf, port=port, first_boot=first)
+    _save(started_with=local_vm.size(conf), answered=0, stopping=0)
+    with open(p["log"], "ab") as log:
+        proc = popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                     start_new_session=True, env=subprocess_env())
+    p["pid"].write_text(str(proc.pid), encoding="utf-8")
+    # Other runs use it too: ending the run that starts it leaves it.
+    run_control.set_apart(ID, proc.pid)
+    return proc
 
 
 # Waits until the guest's user logs in and its first boot finished.
@@ -739,12 +766,15 @@ def _qmp(command: str, timeout: float = 5.0) -> None:
 # Returns: Whether it was running.
 def stop(grace: float = 20.0) -> bool:
     with _lock:
-        n = pid()
-        if not n:
-            for f in ("pid", "qmp"):
-                with contextlib.suppress(OSError):
-                    _paths()[f].unlink()
-            return False
+        return _end(grace)
+
+
+# stop, without waiting for a start this program is in.
+def _end(grace: float) -> bool:
+    was, n = _pid_text(), pid()
+    if n:
+        # Recorded first: should this program end now, the next start waits for it to be gone.
+        _save(stopping=n)
         with contextlib.suppress(OSError, ValueError):
             _qmp("system_powerdown")
         for sig, wait in ((None, grace), (signal.SIGTERM, 10.0), (signal.SIGKILL, 5.0)):
@@ -752,27 +782,12 @@ def stop(grace: float = 20.0) -> bool:
                 with contextlib.suppress(OSError):
                     os.kill(n, sig)
             end = time.monotonic() + wait
-            while time.monotonic() < end and _alive(n):
+            while time.monotonic() < end and _runs(n):
                 time.sleep(0.25)
-            if not _alive(n):
+            if not _runs(n):
                 break
-        for f in ("pid", "qmp"):
-            with contextlib.suppress(OSError):
-                _paths()[f].unlink()
-        return True
-
-
-def _alive(n: int) -> bool:
-    with contextlib.suppress(ChildProcessError, OSError):
-        os.waitpid(n, os.WNOHANG)
-    try:
-        os.kill(n, 0)
-    except OSError:
-        return False
-    with contextlib.suppress(OSError):
-        if Path(f"/proc/{n}/stat").read_text(encoding="utf-8").rsplit(")", 1)[-1].split()[:1] == ["Z"]:
-            return False
-    return True
+    _forget(was)
+    return bool(n)
 
 
 # Returns: The environment QEMU and its tools run with: a fixed PATH, HOME and locale, nothing
@@ -784,8 +799,8 @@ def subprocess_env() -> dict[str, str]:
 # Stops the VM and removes it: its disk, image, state, keys, pinned host key and record.
 # Returns: A line for the person.
 def remove() -> str:
-    with _lock, HOLDS.alone() as free:
-        if _users or not free:
+    with HOLDS.alone(wait=True) as free:
+        if not free:
             raise MachineError("A step is using this PC's Linux VM now; stop it first.")
         stop()
         h = home()
@@ -838,10 +853,13 @@ def check(*, ssh_run=tunnel.run, prober=None) -> dict:
 # Sets the VM up from nothing, or finishes a setup that stopped: made, started, checked as a
 # machine (refused, with why, when a step's sandbox cannot work there), added to the machines.
 # ``progress(phase, done=0, total=0)`` is told each phase.
-# Errors: MachineError with the reason.
+# Errors: MachineError with the reason, or while a step uses it.
 def set_up(progress=None, *, ssh_run=tunnel.run, prober=None) -> dict:
     say = progress or (lambda *_a: None)
-    with use(require_ready=False):
+    watch()
+    with HOLDS.alone(wait=True) as free:
+        if not free:
+            raise MachineError("A step is using this PC's Linux VM now; stop it first.")
         create(progress=say)
         say("boot")
         start()
@@ -883,60 +901,33 @@ def set_up_in_background() -> None:
 # ---------------------------------------------------------------- use, idle, quit
 
 
-def _touch() -> None:
-    global _last_used
-    _last_used = time.monotonic()
-
-
-# Holds the VM for one step: started when it is not running, kept up while any step holds it,
-# and stopped IDLE_S after the last one let go.
+# Holds the VM for one step: started when it is not running (again, when its memory or cores were
+# changed while it ran and nothing else uses it), kept up while any step holds it, and stopped
+# IDLE_S after the last one let go.
 # Yields: Its machine record now (its port may have changed when it started).
-# Errors: MachineError when it is not set up (``require_ready``) or does not start.
+# Errors: MachineError when it is not set up or does not start.
 @contextlib.contextmanager
-def use(require_ready: bool = True):
-    global _users
-    if require_ready and not state().get("ready"):
+def use():
+    if not state().get("ready"):
         raise MachineError("This PC's Linux VM is not set up yet (Settings, Machines: Set up "
                            "the Linux VM).")
-    with HOLDS.alone() as free:
-        # Its memory or cores were changed while it ran, and nothing uses it: started again with them.
-        if free and pid() and state().get("started_with", _size(settings())) != _size(settings()):
+    watch()
+    with HOLDS.alone(wait=True) as free:
+        if free and local_vm.outgrown(state(), settings()) and pid():
             stop()
-    with _lock:
-        _users += 1
-        _watching()
-    try:
-        with HOLDS.using():
-            if require_ready:
-                start()
-            yield record()
-    finally:
-        with _lock:
-            _users -= 1
-            _touch()
+    with HOLDS.using():
+        start()
+        yield record()
 
 
-def _watching() -> None:
-    global _watch
-    if _watch is not None and _watch.is_alive():
-        return
-
-    def loop() -> None:
-        while True:
-            time.sleep(15)
-            with _lock:
-                idle = not _users and time.monotonic() - _last_used >= IDLE_S
-            if idle and pid():
-                with HOLDS.alone() as free:
-                    if free:
-                        stop()
-
-    _watch = threading.Thread(target=loop, daemon=True, name="pc-linux-vm-idle")
-    _watch.start()
+# Looks from now on whether the VM is idle (the app, from its start: a step's program ends with its
+# run, and the VM stops IDLE_S after it).
+def watch() -> None:
+    HOLDS.watch(IDLE_S, pid, stop)
 
 
 # Stops the VM when the app quits (called as the backend closes), unless a run still uses it: runs go
-# on without the app. Never raises.
+# on without the app. A setup of the app's own ends with it. Never raises.
 def stop_on_quit() -> None:
     if not sys.platform.startswith("linux"):
         return
@@ -945,6 +936,8 @@ def stop_on_quit() -> None:
             with HOLDS.alone() as free:
                 if free:
                     stop(grace=10.0)
+                elif local_vm.setting_up(_setting_up) and not state().get("ready"):
+                    _end(10.0)
 
 
 # ---------------------------------------------------------------- what the page shows
@@ -977,7 +970,7 @@ def status() -> dict:
                                                              size=f"{size // MB} MB")}
     why = unavailable()
     s = state()
-    busy = _setting_up is not None and _setting_up.is_alive()
+    busy = local_vm.setting_up(_setting_up)
     running = bool(pid()) if s.get("created") else False
     out["running"] = running
     if why and not s.get("created"):

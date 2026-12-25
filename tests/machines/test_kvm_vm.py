@@ -35,6 +35,7 @@ from harness.machines import (
     incus,
     join,
     kvm_vm,
+    local_vm,
     placement,
     registry,
     ssh_machine,
@@ -73,8 +74,7 @@ def _own_places(tmp_path, monkeypatch):
     monkeypatch.setattr(incus, "local_socket", lambda: None)
     monkeypatch.setattr(kvm_vm, "_setting_up", None)
     monkeypatch.setattr(kvm_vm, "_checked_image", None)
-    monkeypatch.setattr(kvm_vm, "_users", 0)
-    monkeypatch.setattr(kvm_vm, "_watching", lambda: None)
+    monkeypatch.setattr(kvm_vm, "watch", lambda: None)
     return tmp_path
 
 
@@ -620,7 +620,8 @@ def test_a_step_placed_on_it_starts_it_and_runs_in_its_sandbox_there(monkeypatch
     got = {}
 
     def fake_run(m, launch, send, ops, on_start=None):
-        got.update(transport=m.t, users=kvm_vm._users)
+        with kvm_vm.HOLDS.alone() as free:
+            got.update(transport=m.t, held=not free)
 
     monkeypatch.setattr(remote, "run", fake_run)
     never = lambda *a, **k: pytest.fail("no Incus call for this PC's Linux VM")
@@ -628,13 +629,16 @@ def test_a_step_placed_on_it_starts_it_and_runs_in_its_sandbox_there(monkeypatch
     placed = placement.run(kvm_vm.ID, launch, lambda e: None, iter(()), call=never)
     assert placed.instance is None and placed.target.ssh_only and started == [1]
     assert isinstance(got["transport"], ssh_machine.SSHTransport)
-    assert got["transport"].m["vm"] == "kvm" and got["users"] == 1 and kvm_vm._users == 0
+    assert got["transport"].m["vm"] == "kvm" and got["held"]
+    with kvm_vm.HOLDS.alone() as free:
+        assert free
     # One that cannot start is refused before anything ran.
     monkeypatch.setattr(kvm_vm, "start",
                         lambda **kw: (_ for _ in ()).throw(MachineError("no KVM now")))
     with pytest.raises(remote.RemoteRefused, match="no KVM now"):
         placement.run(kvm_vm.ID, launch, lambda e: None, iter(()), call=never)
-    assert kvm_vm._users == 0
+    with kvm_vm.HOLDS.alone() as free:
+        assert free
 
 
 @LINUX_HOST
@@ -658,12 +662,7 @@ def test_its_check_starts_it_and_its_removal_takes_everything(monkeypatch):
     assert kvm_vm.HOST_ALIAS not in tunnel.known_hosts().read_text(encoding="utf-8")
 
 
-def test_removal_waits_for_the_steps_using_it(monkeypatch):
-    monkeypatch.setattr(kvm_vm, "_users", 1)
-    with pytest.raises(MachineError, match="using this PC's Linux VM"):
-        kvm_vm.remove()
-    # A step of another run's, in a program of its own, is one too.
-    monkeypatch.setattr(kvm_vm, "_users", 0)
+def test_removal_waits_for_the_steps_using_it():
     with kvm_vm.HOLDS.using(), pytest.raises(MachineError, match="using this PC's Linux VM"):
         kvm_vm.remove()
 
@@ -673,7 +672,7 @@ def test_removal_waits_for_the_steps_using_it(monkeypatch):
 @LINUX_HOST
 def test_new_memory_applies_once_nothing_uses_it(monkeypatch):
     _set_up(monkeypatch)
-    kvm_vm._save(started_with=kvm_vm._size(kvm_vm.settings()))
+    kvm_vm._save(started_with=local_vm.size(kvm_vm.settings()))
     stopped = []
     monkeypatch.setattr(kvm_vm, "stop", lambda grace=0: stopped.append(1))
     with kvm_vm.use():

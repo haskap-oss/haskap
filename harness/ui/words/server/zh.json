@@ -2803,5 +2803,6 @@
  "“{name}” ran beside that step, and what it made is not kept, so the two could not be brought together again. Go back to the step before the routes instead.": "“{name}”与该步骤并行运行过，而它做出的内容没有保留，因此两者无法重新合到一起。请改为回到各路线之前的步骤。",
  "“{route}” ran beside it and failed. It goes on from the step that failed, so the two can be brought together.": "“{route}”与它并行运行并失败了。它会从失败的步骤继续，以便两者能合到一起。",
  "“{route}” ran beside it and was not done. It goes on from where it was.": "“{route}”与它并行运行，尚未完成。它会从原来的位置继续。",
- "“{route}” runs beside it and had not started. It starts now.": "“{route}”与它并行运行，之前还没有开始。它现在开始。"
+ "“{route}” runs beside it and had not started. It starts now.": "“{route}”与它并行运行，之前还没有开始。它现在开始。",
+ "The Linux VM still runs a step that started before Haskap was updated. Try again once that step has ended.": "Linux 虚拟机仍在运行 Haskap 更新之前开始的步骤。请在该步骤结束后重试。"
 }

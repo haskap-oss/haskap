@@ -348,6 +348,42 @@ def test_start_refuses_a_vm_that_was_never_made_and_use_one_not_set_up():
     assert local_vm.stop() is False
 
 
+# A first boot that was cut short (Haskap quit) never goes on: its disk is made again; one that
+# finished is kept.
+def test_a_disk_whose_first_boot_was_cut_short_is_made_again(monkeypatch):
+    p, img = local_vm._paths(), {"url": "https://x/i.tar.xz", "sha256": "0", "size": 1}
+    monkeypatch.setattr(local_vm, "unavailable", lambda: "")
+    monkeypatch.setattr(local_vm, "install_runner", lambda **kw: None)
+    monkeypatch.setattr(local_vm, "pins", lambda: {"image": img})
+    monkeypatch.setattr(local_vm, "keys", dict)
+    monkeypatch.setattr(local_vm, "cloud_init", lambda k: ("user", "meta"))
+    monkeypatch.setattr(local_vm, "download", lambda url, sha, size, dest, **kw:
+                        dest.write_text("archive"))
+    monkeypatch.setattr(local_vm, "write_disk", lambda a, dest, **kw: dest.write_text("new"))
+    for booted, disk in ((True, "old"), (False, "new")):
+        p["disk"].write_text("old")
+        local_vm._save(created=1.0, booted=booted, started_with={"memory_mb": 2048, "cpus": 2})
+        local_vm.create()
+        assert p["disk"].read_text() == disk
+    # (Made again and not started yet: kept by the next look.)
+    p["disk"].write_text("fresh")
+    local_vm.create()
+    assert p["disk"].read_text() == "fresh"
+
+
+# Where the data folder's path is too long for a socket, two Haskaps' VMs have a folder each.
+def test_two_haskaps_with_long_paths_never_share_the_vms_sockets(monkeypatch, tmp_path):
+    monkeypatch.setattr(local_vm.Path, "home", lambda: tmp_path)
+    seen = set()
+    for name in ("one", "two"):
+        long = tmp_path / ("d" * 100) / name
+        long.mkdir(parents=True)
+        monkeypatch.setattr(local_vm, "home", lambda d=long: d)
+        seen.add(local_vm.socket_dir())
+        assert local_vm.socket_dir().parent == tmp_path
+    assert len(seen) == 2
+
+
 def test_start_waits_for_ssh_and_forgets_the_first_boot_data(tmp_path, monkeypatch):
     monkeypatch.setattr(local_vm, "host_facts", lambda read=None: _mac(16, 4))
     p = local_vm._paths()

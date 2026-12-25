@@ -82,6 +82,9 @@ def test_settings_are_kept_held_to_the_limits_and_refused_outside_them(monkeypat
         with pytest.raises(MachineError, match=word):
             windows_vm.save_settings(bad)
     assert windows_vm.settings()["memory_mb"] == 3 * GB
+    # "Use the defaults" (the page sends no value for each).
+    windows_vm.save_settings({"memory_mb": None, "cpus": None, "backend": None})
+    assert windows_vm.settings() == {"memory_mb": 2 * GB, "cpus": 2, "backend": "auto"}
 
 
 def test_wsl_2_is_chosen_where_it_answers_else_qemu_else_neither(monkeypatch):
@@ -297,7 +300,52 @@ def test_the_memory_limit_must_be_in_force_before_anything_runs(monkeypatch):
     monkeypatch.setattr(windows_vm, "run", lambda command, root=False, timeout=0, **kw: (
         ran.append(command), subprocess.CompletedProcess(command, 0, "2147483648\n", ""))[1])
     windows_vm.wsl_start()
-    assert ran[-1] == "true"
+    assert ran[-1] == "true" and "CPUQuota=200%" in ran[0]
+    # One that runs with others keeps the limits it was started with, whatever was set since.
+    windows_vm._save(started_with={"memory_mb": 2048, "cpus": 1})
+    monkeypatch.setattr(windows_vm, "settings", lambda facts=None: {"memory_mb": 1024, "cpus": 2,
+                                                                     "backend": "wsl"})
+    monkeypatch.setattr(windows_vm, "wsl_listed", lambda running=False: True)
+    ran.clear()
+    windows_vm.wsl_start()
+    assert "MemoryMax=2048M" in ran[0] and "CPUQuota=100%" in ran[0]
+    assert windows_vm.state()["started_with"] == {"memory_mb": 2048, "cpus": 1}
+
+
+# What the QEMU guest is ended by, once nothing of this PC's is there to stop it: only once its first
+# boot (minutes long, emulated) is over. WSL ends an idle distribution itself.
+def test_the_qemu_guest_powers_itself_off_when_nobody_uses_it():
+    script = windows_vm.first_boot_script("20261123T000000Z", qemu=True, memory_mb=1024)
+    assert "systemctl poweroff" in script
+    assert script.rstrip().endswith("systemctl enable --now haskap-idle.timer")
+    assert "haskap-idle" not in windows_vm.first_boot_script("20261123T000000Z")
+
+
+# A first boot that was cut short leaves a disk that never finishes: it is made again; one that still
+# boots (its setup's program ended) is waited for as it is.
+def test_a_first_boot_cut_short_is_made_again_and_one_that_goes_on_is_waited_for(monkeypatch):
+    p, made, started = windows_vm._qpaths(), [], []
+    monkeypatch.setattr(windows_vm, "install_qemu", lambda **kw: windows_vm._qemu_dir() / "q.exe")
+    monkeypatch.setattr(windows_vm, "cloud_init", lambda k: ("user", "meta"))
+    monkeypatch.setattr(windows_vm, "keys", dict)
+    monkeypatch.setattr(windows_vm, "qemu_start", lambda **kw: started.append(
+        (p["seed"] / "user-data").exists()))
+    monkeypatch.setattr(windows_vm, "_wait_ssh", lambda *a, **kw: None)
+    monkeypatch.setattr(windows_vm.subprocess, "run", lambda argv, **kw: (
+        made.append(argv), p["disk"].write_text("new"),
+        subprocess.CompletedProcess(argv, 0, "", ""))[-1])
+    p["base"].write_text("image")
+    cut_short = {"created": 1.0, "backend": "qemu", "first_boot": False,
+                 "started_with": {"memory_mb": 1024, "cpus": 1}}
+    for runs, disk, told in ((7, "old", False), (0, "new", True)):
+        p["disk"].write_text("old")
+        windows_vm._save(**cut_short)
+        monkeypatch.setattr(windows_vm, "qemu_pid", lambda n=runs: n)
+        started.clear()
+        windows_vm.qemu_create()
+        assert p["disk"].read_text() == disk and started == [told]
+        assert windows_vm.state()["first_boot"] is True and not p["seed"].exists()
+    assert len(made) == 1
 
 
 # ---------------------------------------------------------------- QEMU

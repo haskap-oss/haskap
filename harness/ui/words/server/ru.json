@@ -3123,5 +3123,6 @@
  "“{name}” ran beside that step, and what it made is not kept, so the two could not be brought together again. Go back to the step before the routes instead.": "«{name}» выполнялась рядом с этим шагом, и то, что она сделала, не сохранено, поэтому соединить их снова не получится. Вернитесь вместо этого к шагу перед параллельными ветками.",
  "“{route}” ran beside it and failed. It goes on from the step that failed, so the two can be brought together.": "«{route}» выполнялась рядом и завершилась ошибкой. Она продолжит с шага, где произошла ошибка, чтобы их можно было соединить.",
  "“{route}” ran beside it and was not done. It goes on from where it was.": "«{route}» выполнялась рядом и не была закончена. Она продолжит с того места, где была.",
- "“{route}” runs beside it and had not started. It starts now.": "«{route}» выполняется рядом и ещё не начиналась. Она начинается сейчас."
+ "“{route}” runs beside it and had not started. It starts now.": "«{route}» выполняется рядом и ещё не начиналась. Она начинается сейчас.",
+ "The Linux VM still runs a step that started before Haskap was updated. Try again once that step has ended.": "Linux-ВМ ещё выполняет шаг, начатый до обновления Haskap. Повторите попытку, когда этот шаг завершится."
 }

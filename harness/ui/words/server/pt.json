@@ -2806,5 +2806,6 @@
  "“{name}” ran beside that step, and what it made is not kept, so the two could not be brought together again. Go back to the step before the routes instead.": "“{name}” foi executada ao lado dessa etapa, e o que ela fez não foi guardado, então as duas não poderiam ser reunidas de novo. Volte para a etapa antes das rotas.",
  "“{route}” ran beside it and failed. It goes on from the step that failed, so the two can be brought together.": "“{route}” foi executada ao lado e falhou. Ela continua da etapa que falhou, para que as duas possam ser reunidas.",
  "“{route}” ran beside it and was not done. It goes on from where it was.": "“{route}” foi executada ao lado e não tinha terminado. Ela continua de onde estava.",
- "“{route}” runs beside it and had not started. It starts now.": "“{route}” é executada ao lado e não tinha começado. Ela começa agora."
+ "“{route}” runs beside it and had not started. It starts now.": "“{route}” é executada ao lado e não tinha começado. Ela começa agora.",
+ "The Linux VM still runs a step that started before Haskap was updated. Try again once that step has ended.": "A VM Linux ainda está executando uma etapa que começou antes de o Haskap ser atualizado. Tente de novo quando essa etapa terminar."
 }

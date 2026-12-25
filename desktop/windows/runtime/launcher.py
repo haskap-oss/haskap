@@ -3,7 +3,8 @@
 The Windows desktop app's default backend (desktop/electron/local_backend.cjs starts it; its
 Docker engine is the opt-in, HASKAP_DESKTOP_BACKEND=docker), run on the installer's own
 Python with Haskap's locked packages (desktop/electron/stage_runtime.py --windows-runtime),
-which also runs --check on it before packaging. Stdout is a private, one-line JSON
+which also runs --check on it before packaging. --stop-linux-vm stops Haskap's Linux VM as the
+app quits. Stdout is a private, one-line JSON
 handshake to the owning desktop application (same contract as
 desktop/macos/runtime/launcher.py); it can carry a first-run setup grant, so never
 print or log it. Diagnostics go to stderr. --check is read-only. --claude-signin runs Claude
@@ -211,6 +212,22 @@ def serve(source: Path, data: Path, port: int, output) -> int:
     return 0
 
 
+def stop_linux_vm(source: Path, data: Path) -> int:
+    """Stop Haskap's Linux VM, unless a run still uses it (runs go on without the app).
+
+    Run by the app once the local API ended: Windows ends that process at once, so it cannot do
+    this as it closes, as the Mac's does.
+    """
+    os.environ.clear()
+    os.environ.update(native_environment(data, _START_ENV))
+    if str(source) not in sys.path:
+        sys.path.insert(0, str(source))
+    from harness.machines import windows_vm
+
+    windows_vm.stop_on_quit()
+    return 0
+
+
 def doctor(source: Path, output) -> int:
     """Read-only readiness report from the real sandbox probe; exit 0 = the report ran."""
     if str(source) not in sys.path:
@@ -278,6 +295,8 @@ def main(argv: list[str] | None = None) -> int:
     action.add_argument("--check", action="store_true", help="read-only prerequisite report")
     action.add_argument("--serve", action="store_true", help="start the actual local API")
     action.add_argument("--doctor", action="store_true", help="print the sandbox readiness report")
+    action.add_argument("--stop-linux-vm", action="store_true",
+                        help="stop Haskap's Linux VM unless a run uses it")
     action.add_argument("--claude-signin", action="store_true",
                         help="run Claude Code's own sign-in at this console")
     parser.add_argument("--source-root", type=Path, default=default_source())
@@ -289,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
     source, data = args.source_root.expanduser().resolve(), args.data_root.expanduser().resolve()
     if args.doctor:
         return doctor(source, sys.stdout)
+    if args.stop_linux_vm:
+        return stop_linux_vm(source, data)
     if args.claude_signin:
         try:
             return claude_signin(source, data)

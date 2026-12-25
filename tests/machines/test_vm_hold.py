@@ -1,17 +1,22 @@
 # tests/machines/test_vm_hold.py
 # Purpose: Checks who uses a VM of this computer across programs (harness.machines.vm_hold): any number
 #   use it at once, it is stopped only when nobody does, a use that begins while it is being stopped
-#   waits, one program at a time starts it, and a program that is killed lets go of it.
+#   waits, one program at a time starts it, a program that is killed lets go of it, one that waits to
+#   have it alone waits for another that has it, never for a use, and it is idle from its last use in
+#   any program. On each system with its own locks.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
+import os
+import signal
 import subprocess
 import sys
 import threading
 import time
 
 from harness.machines import vm_hold
+from harness.runtime import run_control
 
 HOLD = """import sys, time
 from harness.machines import vm_hold
@@ -61,3 +66,88 @@ def test_a_use_waits_while_it_is_stopped_and_one_starts_it_at_a_time():
     for t in threads:
         t.join(timeout=30)
     assert seen == ["in", "out"] * 3
+
+
+def test_who_waits_to_have_it_alone_waits_for_a_stop_and_never_for_a_use():
+    holds, got = vm_hold.Holds("a-vm"), []
+
+    def want():
+        with holds.alone(wait=True) as free:
+            got.append(free)
+            time.sleep(0.1)
+
+    # Several at once while it is being stopped: each has it alone in turn.
+    threads = [threading.Thread(target=want) for _ in range(3)]
+    with holds.alone() as free:
+        assert free
+        for t in threads:
+            t.start()
+        time.sleep(0.3)
+        assert got == []
+    for t in threads:
+        t.join(timeout=30)
+    assert got == [True] * 3
+    with holds.using():
+        began = time.monotonic()
+        with holds.alone(wait=True) as free:
+            assert not free and time.monotonic() - began < 5
+
+
+def test_it_is_idle_from_its_last_use_in_any_program():
+    app, run, stopped = vm_hold.Holds("a-vm"), vm_hold.Holds("a-vm"), []
+
+    def look(idle_s, runs=True):
+        return app.stop_if_idle(idle_s, lambda: runs, lambda: stopped.append(1))
+
+    assert app.last_used() is None and not look(0.0)
+    with run.using():
+        assert not look(0.0) and not stopped        # however long it lasts
+    assert not look(60.0)
+    # Found stopped: not asked about again until it is used again.
+    time.sleep(0.05)
+    assert not look(0.0, runs=False) and not look(0.0)
+    with run.using():
+        pass
+    time.sleep(0.05)
+    assert look(0.0) and stopped == [1] and not look(0.0)
+    # A clock set back does not keep it running for good.
+    ahead = time.time() + 3600
+    os.utime(app._path("use"), (ahead, ahead))
+    assert not look(1.0)
+    assert app.last_used() < ahead - 3000
+
+
+def test_a_program_started_meanwhile_keeps_no_hold():
+    holds = vm_hold.Holds("a-vm")
+    with holds.using():
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        with holds.alone() as free:
+            assert free
+    finally:
+        child.kill()
+        child.wait(timeout=30)
+
+
+# Ending a run ends what it started, but not what it set apart (the VM it happened to start), told by
+# its start time too: another process that has its number is the run's.
+def test_what_is_set_apart_outlives_the_run_that_started_it():
+    starts = ("import subprocess, sys, time\n"
+              "ps = [subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])"
+              " for _ in range(2)]\n"
+              "print(*(p.pid for p in ps), flush=True)\ntime.sleep(60)\n")
+    run = subprocess.Popen([sys.executable, "-c", starts], stdout=subprocess.PIPE, text=True,
+                           start_new_session=True)
+    vm, tool = (run_control.identify(int(n)) for n in run.stdout.readline().split())
+    try:
+        run_control.set_apart("a-vm", vm.pid)
+        run_control.end_tree(run_control.identify(run.pid), deadline=time.time() + 5, leader=True)
+        run.wait(timeout=30)
+        end = time.monotonic() + 10
+        while run_control.alive(tool) and time.monotonic() < end:
+            time.sleep(0.05)
+        assert run_control.alive(vm) and not run_control.alive(tool)
+    finally:
+        run.stdout.close()
+        for one in (vm, tool):
+            run_control.send(one, getattr(signal, "SIGKILL", signal.SIGTERM))
