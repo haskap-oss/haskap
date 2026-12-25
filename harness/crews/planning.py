@@ -172,6 +172,8 @@ def reown(node, cid: str, version: int, n: int, to: str) -> dict:
         m = crew_mod.member(rec, to)
         if m is None:
             raise store.CrewsError("Choose someone in the crew.")
+        if _entry_of(node, rec, n).startswith("custom-"):
+            raise store.CrewsError("A custom entry runs only on the Haskap that has it.")
         owner = {"id": m["id"], "name": m["name"], "crew": rec["id"]}
         info = node.peers.get(m["id"])
         if info is not None and _entry_of(node, rec, n) not in set(info.get("can") or []):
@@ -304,6 +306,10 @@ def owners(doc: dict, raw_plan, steps: list[dict]) -> list[str]:
         if raw[n - 1].get("machine"):
             problems.append(f"step {n}: a step on a machine runs from this Haskap; leave its "
                             "owner or its machine out")
+            continue
+        if str(step.get("entry") or "").startswith("custom-"):
+            problems.append(f"step {n}: a custom entry is on this Haskap only, so it cannot be "
+                            f"{m['name']}'s step")
             continue
         if step.get("check") is not None:
             problems.append(f"step {n}: a check runs on this Haskap, where the run's copy is; "

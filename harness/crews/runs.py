@@ -934,6 +934,9 @@ class Runs:
                "goal": wire.text(msg, "goal", 500, ""),
                "shared": msg.get("shared") is True, "at": self.node.clock(),
                "state": "asked", "run_id": "", "why": "", "said": []}
+        if off["entry"].startswith("custom-"):
+            # (An entry of the same id here is another one: what theirs is, this Haskap cannot say.)
+            raise store.CrewRefused("A custom entry runs only on the Haskap that has it.")
         with self.mu:
             have = self._read_offer(step)
             if have is not None and have.get("state") not in ("cancelled",):

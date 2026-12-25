@@ -19,8 +19,11 @@ import struct
 MAX_FRAME = 2 * 1024 * 1024
 # The largest body (a working copy, a change).
 MAX_BODY = 512 * 1024 * 1024
-# The only messages that come with a file (a step's copy, and what it made).
-BODY_KINDS = ("step.offer", "step.result")
+# The largest custom entry (harness.custom_entries.archive.MAX_ARCHIVE).
+MAX_ENTRY = 33 * 1024 * 1024
+# The only messages that come with a file (a step's copy, what it made, and a custom entry), and
+# the most each may be.
+BODY_KINDS = {"step.offer": MAX_BODY, "step.result": MAX_BODY, "crew.entry": MAX_ENTRY}
 # The protocol each Haskap speaks (Iroh's ALPN).
 ALPN = b"haskap/crews/1"
 _KIND = re.compile(r"^[a-z][a-z0-9_.]{0,39}$")
@@ -79,7 +82,8 @@ def body_of(msg: dict) -> tuple[int, str]:
         return 0, ""
     if msg.get("t") not in BODY_KINDS:
         raise BadMessage(f"{str(msg.get('t'))[:40]} comes with no file")
-    if not isinstance(n, int) or isinstance(n, bool) or not 0 <= n <= MAX_BODY:
+    if not isinstance(n, int) or isinstance(n, bool) or not 0 <= n <= BODY_KINDS[
+            msg["t"]]:
         raise BadMessage("the body's length is not one Haskap accepts")
     sha = msg.get("sha256")
     if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):

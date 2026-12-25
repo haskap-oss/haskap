@@ -202,6 +202,10 @@ class Node:
         from harness.crews import runs
 
         self.runs = runs.Runs(self)
+        # Custom entries sent in a crew's chat.
+        from harness.crews import entries
+
+        self.entries = entries.Entries(self)
 
     # ------------------------------------------------------------------ running
 
