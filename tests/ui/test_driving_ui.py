@@ -50,7 +50,7 @@ def _shots(page, name):
 #   changed, by whom and why, in Activity too, and the one before it still shows its graph.
 def _versions(page, changed: bool) -> None:
     page.js("document.querySelector('[data-part=ws-open]').click();"
-            " await until(() => document.querySelectorAll('[data-part=run-step]').length, 20000); return 1", timeout=40)
+            " wfChoose('text'); await until(() => document.querySelectorAll('[data-part=run-step]').length, 20000); return 1", timeout=40)
     if not changed:
         # (A run of a plan never changed says the plan's own version; one of no plan says none.)
         assert page.js("return document.querySelector('[data-part=run-versions]').hidden")
@@ -192,10 +192,10 @@ def test_a_step_that_may_change_says_so_on_the_plan(journey, tmp_path, monkeypat
     monkeypatch.setattr("harness.haskap_agents.planner.install_problems", lambda doc, steps: [])
     page = _page(journey, tmp_path)
     try:
-        page.js("const r = await post('/api/agents/planner', {request: 'Fix it', connection: '"
+        page.js("wfChoose('text'); const r = await post('/api/agents/planner', {request: 'Fix it', connection: '"
                 + planner_standin.CONNECTION + "'}); location.hash = '#planner/' + r.id;"
                 " await until(() => document.querySelector('[data-part=plan-steps] li'), 30000); return 1", timeout=60)
-        said = page.js("return [...document.querySelectorAll('[data-part=plan-steps] > ol > li, [data-part=plan-steps] ol.plan-steps > li')].map(l => !!l.querySelector('[data-part=plan-step-expected]'))")
+        said = page.js("return [...document.querySelectorAll('[data-part=plan-steps] li[data-entry]')].map(l => !!l.querySelector('[data-part=plan-step-expected]'))")
         assert said[:2] == [False, True], "the first step is always firm"
         if SHOTS.name:
             page.shot(SHOTS / "plan-1280-light.png")

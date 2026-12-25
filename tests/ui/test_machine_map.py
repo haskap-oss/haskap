@@ -181,7 +181,11 @@ def test_a_route_is_given_a_machine_on_the_plan_card(journey, tmp_path, monkeypa
     try:
         signin.open_signed_in(page, journey, f"/#planner/{v['id']}")
         page.js("await until(() => document.querySelectorAll('#plan-card .g-route').length === 3, 60000); return 1", timeout=90)
-        got = page.js("""return [...document.querySelectorAll('#plan-card [data-part=plan-step-place]')].map(s => [s.closest('li').dataset.route || '',
+        # Under the graph, a line for each, named; in words, on its step.
+        needs = page.js("return [...document.querySelectorAll('#plan-card [data-part=plan-needs] > li')].map(r => [r.querySelector('b').innerText, r.querySelectorAll('[data-part=plan-step-place]').length])")
+        assert len(needs) == 5 and all(n and k == 1 for n, k in needs), needs
+        _looks(page, "plan-places-graph", "#plan-card [data-part=plan-workflow]")
+        got = page.js("""wfChoose('text'); return [...document.querySelectorAll('#plan-card [data-part=plan-step-place]')].map(s => [(s.closest('.wf-route') || {dataset: {}}).dataset.route || '',
             s.value, [...s.options].map(o => [o.textContent, o.disabled])])""")
         # One for each step or route, on its first step.
         assert [(r, at) for r, at, _o in got] == [("", "local"), ("Sign-in API", "local"), ("Sign-in page", "local"),
@@ -190,7 +194,7 @@ def test_a_route_is_given_a_machine_on_the_plan_card(journey, tmp_path, monkeypa
         assert got[2][2][3] == ["small-box (too little memory)", True], got[2]
         page.js("""const s = document.querySelectorAll('#plan-card [data-part=plan-step-place]')[2];
             s.value = 'lab'; s.dispatchEvent(new Event('change'));
-            await until(() => [...document.querySelectorAll('#plan-card .g-route')].some(b => /lab-box/.test(b.textContent)), 30000); return 1""", timeout=60)
+            await until(() => !s.isConnected, 30000); wfChoose('graph'); await until(() => [...document.querySelectorAll('#plan-card .g-route')].some(b => /lab-box/.test(b.textContent)), 30000); wfChoose('text'); return 1""", timeout=60)
         steps = planner.get(v["id"])["plan"]
         assert [s.get("machine", "") for s in steps] == ["", "", "", "lab", "", ""] and steps[3]["placed_by"] == "you"
         assert page.js("return document.querySelectorAll('#plan-card [data-part=plan-step-place]')[2].value") == "lab"

@@ -174,13 +174,13 @@ def test_haskap_asks_to_install_and_waits_for_it_before_it_plans(world, tmp_path
                 "   /Waiting for Godogen to install 40%/.test(l.innerText)), 60000); return 1", timeout=120)
         waiting = page.js("return {line: [...document.querySelectorAll('.np-line')].map(l => l.innerText)"
                           "  .find(t => /Waiting for Godogen to install/.test(t)) || '',"
-                          "  plan: !!document.querySelector('#plan-card [data-part=plan-steps]')}")
+                          "  plan: !!document.querySelector('#plan-card [data-part=plan-workflow]')}")
         _shot(page, "waiting-for-install-desktop.png")
         page.size(390, 844)
         phone = page.js("return {wide: document.documentElement.scrollWidth, win: innerWidth}")
         page.size(1280, 900)
         s.release("godogen")
-        page.js("await until(() => document.querySelector('#plan-card [data-part=plan-steps]'), 30000);"
+        page.js("await until(() => document.querySelector('#plan-card [data-part=plan-workflow]'), 30000);"
                 " document.getElementById('plan-card').scrollIntoView({block: 'start'});"
                 " await new Promise(r => setTimeout(r, 500)); return 1", timeout=60)
         after = page.js(PLAN)

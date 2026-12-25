@@ -130,13 +130,14 @@ def test_a_plan_from_the_conversation_box_runs_on_the_host(world, tmp_path, monk
               && document.querySelector('#plan-card[data-flow=host] #plan-start'), 60000);
             await new Promise(r => setTimeout(r, 500)); return 1""", timeout=120)
         page.js("await until(() => document.querySelector('#plan-card [data-part=plan-workflow-graph] svg'), 30000); return 1")
-        card = page.js("""const c = document.getElementById('plan-card');
+        card = page.js("""const c = document.getElementById('plan-card'), graph = !!c.querySelector('[data-part=plan-workflow-graph] svg');
+            wfChoose('text');
             return {text: c.innerText, start: document.getElementById('plan-start').disabled,
                     forms: c.querySelectorAll('select, input[type=number], input[type=radio], fieldset').length,
                     gone: ['plan-model', 'plan-usd', 'plan-adjust'].filter(id => document.getElementById(id)),
                     parts: [...c.children].map(x => x.dataset.part || x.className).filter(Boolean),
                     setup: c.querySelector('[data-part=plan-setup]').innerText,
-                    graph: !!c.querySelector('[data-part=plan-workflow-graph] svg'),
+                    graph,
                     links: [...c.querySelectorAll('[data-part=plan-steps] a')].map(a => a.href),
                     intro: [...document.querySelectorAll('[data-part=agent-conversation] p.dim')].map(p => p.innerText)
                       .filter(t => /^Runs on |^On your project/.test(t)),
@@ -159,7 +160,7 @@ def test_a_plan_from_the_conversation_box_runs_on_the_host(world, tmp_path, monk
     finally:
         page.close()
     assert made and made[0].kw["provider"] and made[0].kw["model"] == "claude-opus-5-5", made[0].kw
-    for k in ("Proposed plan", "Goal", "Fix the login bug", "Steps", "Superpowers", "gitleaks",
+    for k in ("Proposed plan", "Goal", "Fix the login bug", "Superpowers", "gitleaks",
               "Workflow", "Start run", "Alternative:"):
         assert k in card["text"], (k, card["text"])
     for k in ("Resources", "Spending limit", "Adjust plan", "Where it runs", "What it works on",

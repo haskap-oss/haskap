@@ -6,7 +6,7 @@
 //   to this computer, with Copy, and its live previews, each with Open; why it failed, with what can be
 //   done; then its steps in order, Haskap's checks and your decision among them, each with its state's
 //   mark, its model, its time, what it is doing now and what it made, or the same as a live graph
-//   (Steps or Graph, the one chosen last). The run's progress
+//   (Graph or Text, as the person looks at workflows: page/workflow_view.js). The run's progress
 //   is also quiet one-line notes among the messages ("✓ gitleaks finished · 40 s"), with a divider where
 //   it started and one for each later round ("Round 2": Ask for changes, a Fix it, or a new run of the
 //   plan); where the run is now and what you can do is Haskap's last card, one per scenario, and the
@@ -43,6 +43,8 @@ const CONV_RUN_CSS = `
 /* Its steps. */
 .cr-progress{display:grid;gap:14px;min-width:0}
 .cr-steps{list-style:none;margin:0;padding:0}.cr-steps[hidden]{display:none}
+/* Steps beside each other or an agent's team: under their heading, where a step's words begin. */
+.cr-steps > .wf-group{padding:8px 2px 12px 32px}[dir=rtl] .cr-steps > .wf-group{padding:8px 32px 12px 2px}.cr-steps .wf-routes .wf-group{padding-inline-start:0}
 /* One line from the first step to the last, the part that is done in the colour of done. */
 .cr-steps > li{position:relative}.cr-steps > [data-part=run-step]:not(:last-child)::before{content:"";position:absolute;inset-inline-start:10px;top:33px;bottom:-9px;width:2px;border-radius:1px;background:var(--line)}.cr-steps > li[data-state=completed]:not(:last-child)::before{background:var(--st-completed)}
 .cr-steps > li[data-state=not_reached] .cr-step,.cr-steps > li[data-state=skipped] .cr-step{color:var(--dim)}
@@ -61,14 +63,13 @@ button.cr-step{cursor:pointer}button.cr-step:hover{background:var(--panel)}
 .cr-versions{font-size:13px;min-width:0}.cr-versions[hidden]{display:none}.cr-versions summary{cursor:pointer;color:var(--dim);font-variant-numeric:tabular-nums}.cr-versions summary:hover{color:var(--ink)}
 .cr-versions ol{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}.cr-versions li{overflow-wrap:anywhere;border-inline-start:2px solid var(--line);padding-inline-start:10px}
 .cr-was{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:13px;margin:0 0 8px}
-.cr-view{display:flex;gap:6px;align-items:center}.cr-view .ws-fold-all{margin-inline-start:auto}.cr-view .ws-fold-all[hidden]{display:none}.cr-view button[data-view]{min-height:30px;padding:0;margin-inline-end:10px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:13px;cursor:pointer}
-.cr-view button[data-view]:hover{color:var(--ink)}.cr-view button[data-view]:hover{background:transparent}.cr-view button[aria-pressed=true]{color:var(--ink);font-weight:600}
+.cr-view{display:flex;gap:6px;align-items:center;margin-bottom:4px}.cr-view .ws-fold-all{margin-inline-start:auto}.cr-view .ws-fold-all[hidden]{display:none}
 .cr-step-what{grid-column:2 / -1;color:var(--dim);font-size:13px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .cr-step-moved{-webkit-line-clamp:4}
 .cr-steps li[data-state=failed] .cr-step-what:not(.cr-step-moved){color:var(--st-failed);-webkit-line-clamp:4}
 .cr-side-body .er-graph{height:min(calc(100dvh - 250px),760px);min-height:320px}
 .cr-graph[hidden]{display:none}
-@media (max-width:860px){.cr-view button[data-view],.cr-made{min-height:38px}.cr-side-body .er-graph{height:min(calc(100dvh - 200px),680px)}}
+@media (max-width:860px){.cr-made{min-height:38px}.cr-side-body .er-graph{height:min(calc(100dvh - 200px),680px)}}
 /* A run's notes and its dividers look as the chat's (new_planner.js .np-quiet, .np-notice). */
 .cr-note{margin:0;text-align:center;color:var(--dim);font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
 .cr-note[data-tone=bad]{color:var(--st-failed)}.cr-note[data-tone=live]{color:var(--link)}
@@ -400,7 +401,8 @@ function crStageModel(v, s, act){
 
 // Fills list with the steps of run me (its crRun; v.stages): each its state's mark, its name, its model, how
 // long it took (ticking while it works) or that it was not reached, what it is for, what it does now or why it
-// failed, and what it made, each opening in Deliverables. A step that did something opens its Activity.
+// failed, and what it made, each opening in Deliverables; those that run at the same time, and an agent's team,
+// indented under a heading that says so. A step that did something opens its Activity.
 function crSteps(list, me){
   const v = me.v, act = me.act, had = document.activeElement, focus = had && list.contains(had) ? had.dataset.key : '', inWhy = had && me.why && me.why.contains(had) && list.contains(had) ? had : null;
   if (me.why && list.contains(me.why)) me.whyAt.after(me.why);
@@ -411,7 +413,7 @@ function crSteps(list, me){
   // only once it is reached.)
   const ahead = s => ['check', 'person'].includes(s.type) && ['planned', 'not_reached', 'skipped'].includes(s.state);
   const key = s => 'w:' + me.rid + ':' + s.id, opens = [], again = () => crSteps(list, me);
-  for (const s of (v.stages || []).filter(x => !ahead(x))) {
+  const line = s => {
     const [name, who] = crStageHead(v, s), asked = crStageFor(v, s), li = el('li'); li.dataset.part = 'run-step'; li.dataset.node = s.id; li.dataset.state = s.state;
     // Pressed, it shows its instructions whole; one with none of its own opens what it did.
     const row = el(asked || did.has(s.id) ? 'button' : 'div', 'cr-step'), shows = () => wsOpen('activity', {node: s.id, name}), open = !!asked && wsIsOpen(key(s), false);
@@ -424,10 +426,10 @@ function crSteps(list, me){
     else if (s.began && s.ended) when.textContent = crDur(crSecs(s.ended) - crSecs(s.began));
     row.append(window.HaskapStatus.icon(s.state), el('span', 'cr-step-name', name), when); if (asked) row.append(uiChevron());
     if (s.route) li.dataset.route = s.route;
-    const model = [who, crStageModel(v, s, act), ...(s.lead ? [s.route === name ? '' : s.route, T('on the team of {agent}', {agent: s.lead})] : [s.route ? T('route {name}', {name: s.route}) : ''])].filter(Boolean).join(' · ');
+    const model = [who, crStageModel(v, s, act)].filter(Boolean).join(' · ');
     if (model) { const m = el('span', 'cr-step-model', model); m.dataset.part = 'run-step-model'; row.append(m); }
     // (Why the run failed is on the step that failed, with what can be done.)
-    const why = crView === 'steps' && me.why && !me.why.hidden && v.failure && v.failure.node === s.id ? me.why : null;
+    const why = wfView() === 'text' && me.why && !me.why.hidden && v.failure && v.failure.node === s.id ? me.why : null;
     const what = why ? '' : s.state === 'failed' && s.detail ? sentence(s.detail) : s.state === 'running' && now[s.id] ? now[s.id] : '';
     if (what) row.append(el('span', 'cr-step-what', what));
     // (Its model did not do it, so another one does, or you are asked: said once, on the step too.)
@@ -453,12 +455,14 @@ function crSteps(list, me){
         b.onclick = () => wsOpen('deliverables', {dv: made[0].id}); box.append(b); }
       li.append(box);
     }
-    list.append(li);
-  }
+    return li;
+  };
+  // (Those that run beside each other, and an agent's team, under a heading of their own: page/workflow_view.js.)
+  wfOutline(list, (v.stages || []).filter(x => !ahead(x)), s => s.in || [], line, s => crStageHead(v, s)[0]);
   const next = (v.stages || []).filter(x => ahead(x) && x.state === 'planned').map(x => x.type);
   if (next.length) { const li = el('li', 'cr-then', !next.includes('person') ? T('Then Haskap checks the work.') : next.includes('check') ? T('Then Haskap checks the work, and you decide.') : T('Then you decide.')); li.dataset.part = 'run-then'; list.append(li); }
   const bar = me.workflow && me.workflow.querySelector('[data-part=run-view]'), old = bar && bar.querySelector('[data-part=fold-all]'), every = bar && wsFoldAll(bar, opens, again);
-  if (old) old.remove(); if (every) { every.hidden = crView !== 'steps'; bar.append(every); }
+  if (old) old.remove(); if (every) { every.hidden = wfView() !== 'text'; bar.append(every); }
   if (focus) { const f = [...list.querySelectorAll('[data-key]')].find(x => x.dataset.key === focus); if (f) f.focus({preventScroll: true}); }
   else if (inWhy) inWhy.focus({preventScroll: true});
 }
@@ -498,8 +502,6 @@ function crLive(v, say){
 
 // How many of the things a step made Workflow names, the newest; all of them are in Deliverables.
 const CR_MADE = 3;
-// Workflow's view, steps or graph, as the person chose it last.
-let crView = 'steps';
 
 // One run, read while it is under way: its view (GET /api/entry-runs/<id>), its live signals,
 // its proposals and its deliverables, with what the panel beside the chat shows of it
@@ -516,12 +518,13 @@ function crRun(rid, hooks){
   // Says words where Haskap's card says what a press did.
   const tell = words => { me.said.textContent = words;
     if (!me.said.isConnected && hooks.stateInto) { const box = el('div', 'er-state rc-card'); box.dataset.part = 'entry-run-state'; box.append(me.said); hooks.stateInto(box); } };
-  // Workflow: where it is, why it failed, then its steps or its graph.
+  // Workflow: where it is, why it failed, then its graph or its steps in words.
   const flow = me.workflow = el('div', 'cr-progress'); flow.dataset.run = rid;
   const status = el('div', 'cr-status'), why = el('div', 'cr-why'), steps = el('ol', 'cr-steps'), graph = el('div', 'cr-graph');
   why.dataset.part = 'run-why'; why.hidden = true; steps.dataset.part = 'run-steps'; steps.setAttribute('aria-label', T('Steps'));
-  const views = el('div', 'cr-view'); views.setAttribute('role', 'group'); views.setAttribute('aria-label', T('Workflow')); views.dataset.part = 'run-view';
-  for (const [k, words] of [['steps', T('Steps')], ['graph', T('Graph')]]) { const b = el('button', null, words); b.type = 'button'; b.dataset.view = k; b.onclick = () => { crView = k; me.was = null; me.shown(); }; views.append(b); }
+  // (Pressed, it also puts the run's own plan back in the place of an earlier version's.)
+  const views = el('div', 'cr-view'), look = wfSwitch(); views.dataset.part = 'run-view'; views.append(look);
+  look.addEventListener('click', e => { if (me.was && e.target.closest('[data-view]')) { me.was = null; me.shown(); } });
   // Its plan's versions, and an earlier one's graph while it is looked at (me.was) in place of the run's own.
   const vers = el('div', 'cr-versions'), was = el('div', 'cr-graph'); vers.dataset.part = 'run-versions'; was.dataset.part = 'run-was'; vers.hidden = was.hidden = true; me.was = null;
   const showWas = () => {
@@ -533,10 +536,10 @@ function crRun(rid, hooks){
   };
   me.shown = () => {
     if (me.v) crVersions(vers, me); showWas();
-    for (const b of views.children) { if (b.dataset.view) b.setAttribute('aria-pressed', String(b.dataset.view === crView)); else b.hidden = crView !== 'steps'; }
-    steps.hidden = crView !== 'steps'; graph.hidden = crView !== 'graph'; if (me.v && views.dataset.on !== crView) { views.dataset.on = crView; crSteps(steps, me); }
-    if (me.was) { steps.hidden = graph.hidden = true; for (const b of views.children) if (b.dataset.view) b.setAttribute('aria-pressed', 'false'); return; }
-    if (crView === 'graph') erGraph(graph, rid, graphHooks);
+    const now = wfView(); for (const b of look.children) b.setAttribute('aria-pressed', String(!me.was && b.dataset.view === now));
+    steps.hidden = now !== 'text'; graph.hidden = now !== 'graph'; if (me.v && views.dataset.on !== now) { views.dataset.on = now; crSteps(steps, me); }
+    if (me.was) { steps.hidden = graph.hidden = true; return; }
+    if (now === 'graph') erGraph(graph, rid, graphHooks);
   };
   // Which attempt it goes on from, and which went on from it (page/go_back.js).
   const lines = el('div', 'gb-lines'); lines.dataset.part = 'go-back-lines'; lines.hidden = true;

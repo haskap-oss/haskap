@@ -223,6 +223,14 @@ def test_later_rounds_are_dividers_in_the_same_conversation(journey, tmp_path, m
         assert page.js(shown) == [first.name, first.name, 2], page.js(shown)
         page.js("wsClose(); document.querySelector('[data-part=ws-open]').click(); await until(() => document.querySelector('[data-part=run-step]'), 15000); return 1")
         assert page.js(shown) == [second.name, second.name, 3], page.js(shown)
+        # Its workflow opens on the live graph; Text chosen here is the plan card's in the chat too.
+        views = "return [...document.querySelectorAll('[data-part=workflow-view]')].map(b => [!!b.closest('[data-part=run-view]'), b.querySelector('[aria-pressed=true]').dataset.view])"
+        page.js("await until(() => document.querySelector('[data-part=entry-run-graph] .g-node'), 20000); return 1")
+        page.js("const c = document.querySelector('.plan-card [data-part=plan-fold][aria-expanded=false]'); if (c) c.click(); await until(() => document.querySelector('.plan-card [data-part=workflow-view]'), 20000); return 1")
+        assert sorted(page.js(views)) == [[False, "graph"], [True, "graph"]], page.js(views)
+        page.js("document.querySelector('[data-part=run-view] [data-view=text]').click(); return 1")
+        assert sorted(page.js(views)) == [[False, "text"], [True, "text"]], page.js(views)
+        assert page.js("return [!!document.querySelector('.plan-card [data-part=plan-steps]'), document.querySelector('[data-part=run-steps]').hidden]") == [True, False]
         assert not page.errors, page.errors
     finally:
         page.close()

@@ -13,8 +13,8 @@
 //   what is still to come (page/deliverables_panel.js), then, folded, Haskap's notes: the files it keeps
 //   for itself, by folder, newest first, each marked New, Changed or Deleted by what Haskap did, with its
 //   kind, size and age, Open in the page's own viewers (page/results.js resultViewer), Download and Delete.
-//   With a plan and no run yet, Plan: the graph of the workflow as it is now, the one its card draws
-//   (page/plan.js hostWorkflowGraphInto), then the plan's versions, newest first, each with what it
+//   With a plan and no run yet, Plan: the workflow as it is now, as its card has it: its graph
+//   (page/plan.js hostWorkflowGraphInto) or its text (page/workflow_view.js), then the plan's versions, newest first, each with what it
 //   changed and Open in chat, which opens its card there; once a run is there they are at the end of Workflow.
 //   With no run that tab is Haskap's notes alone. Activity: what happened, from the first message through
 //   the run, with the commands that were run as one of its filters (page/activity_panel.js). Changes: what
@@ -107,7 +107,7 @@ body.ws-sizing,body.ws-sizing *{cursor:ew-resize;user-select:none}
 .ws-plan > ol{list-style:none;margin:0;padding:0;display:grid;gap:14px}.ws-plan > ol > li{display:grid;gap:4px;min-width:0;padding-inline-start:12px;border-inline-start:2px solid var(--line);overflow-wrap:anywhere}
 .ws-plan > ol > li[data-now]{border-color:var(--accent)}.ws-plan-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}.ws-plan-top button{margin-inline-start:auto}
 .ws-plan-flow{min-width:0;margin-bottom:14px}.ws-plan-flow .plan-graph{height:min(460px,56vh);min-height:280px;min-width:0;display:flex;flex-direction:column}
-.ws-plan-what{margin:0;padding:0;list-style:none;font-size:13px;color:var(--dim)}.ws-plan-steps{margin:4px 0 0;padding-inline-start:20px;font-size:13px;display:grid;gap:4px}.ws-plan-steps span{color:var(--dim)}
+.ws-plan-what{margin:0;padding:0;list-style:none;font-size:13px;color:var(--dim)}
 .cr-progress ~ .ws-plan{border-top:1px solid var(--line-soft);padding-top:14px}
 `;
 (() => { const s = document.createElement('style'); s.id = 'workspace-panel-css'; s.textContent = WS_CSS; document.head.append(s); })();
@@ -397,35 +397,38 @@ function wsPlanFlowOff(){
   const me = document.querySelector('[data-part=ws-plan-flow]'); if (me) me.remove();
 }
 // Draws the workflow of the newest version of conversation view v's plan that is shown (page/plan.js
-// hostPlanRows) at the top of box, as its card in the chat draws it, the workflow chosen there included. It is
+// hostPlanRows) at the top of box, as its card in the chat draws it, the workflow chosen there included, as
+// its graph or in words (page/workflow_view.js: nothing in them is done here, that is on the card). It is
 // read again only when that version or a step of it changed, and the graph then stays as the person left it.
 async function wsPlanFlow(box, v){
   const rows = hostPlanRows(v), last = rows.length && (v.plan || []).length ? rows[rows.length - 1].version : 0;
   if (!last) { wsPlanFlowOff(); return; }
-  const chosen = (hostPlanChoices.get(v.id) || {}).workflow || '', key = JSON.stringify([v.id, last, v.plan, chosen]);
+  const chosen = (hostPlanChoices.get(v.id) || {}).workflow || '', key = JSON.stringify([v.id, last, v.plan, chosen, wfView()]);
   let me = box.querySelector(':scope > [data-part=ws-plan-flow]');
   if (me && me.dataset.key === key) return;
-  if (!me) { me = el('section', 'ws-plan-flow'); me.dataset.part = 'ws-plan-flow'; me.append(uiWorkingLine('p', T('Reading the plan…'), 'dim')); box.prepend(me); }
+  if (!me) { me = el('section', 'ws-plan-flow'); me.dataset.part = 'ws-plan-flow'; box.prepend(me);
+    const head = el('div', 'plan-wf-head'); head.append(el('h3', 'plan-wf-title', T('Workflow')), wfSwitch()); me.append(head, el('div')); me.lastChild.append(uiWorkingLine('p', T('Reading the plan…'), 'dim')); }
   me.dataset.key = key;
   const seq = ++wsFlow.seq;
   const f = await api('/api/agents/c/' + encodeURIComponent(v.id) + '/plan' + (last === (v.task || {}).version ? '' : '?version=' + last)).catch(() => null);
   if (seq !== wsFlow.seq || !me.isConnected) return;
   const flows = (f && f.workflows) || [], w = flows.find(x => x.id === chosen && x.current) || flows.find(x => x.current) || flows[0];
-  const gkey = w ? 'ws-plan-graph-' + v.id + '-v' + last + '-' + w.id : '', keep = !!gkey && gkey === wsFlow.gkey;
+  const words = wfView() === 'text', into = me.lastChild, gkey = w && !words ? 'ws-plan-graph-' + v.id + '-v' + last + '-' + w.id : '', keep = !!gkey && gkey === wsFlow.gkey;
   if (wsFlow.gkey && !keep && window.HaskapGraph) window.HaskapGraph.unmount(wsFlow.gkey);
-  wsFlow.gkey = ''; me.textContent = '';
-  if (!w || !w.workflow) { me.append(el('p', 'dim', (f && f.error) || T('The plan could not be read.'))); return; }
-  wsFlow.gkey = hostWorkflowGraphInto(me, w, {key: gkey, keep, steps: (f.steps || []).map(s => s.entry), file: v.id});
+  wsFlow.gkey = ''; into.textContent = '';
+  if (!w || !w.workflow) { into.append(el('p', 'dim', (f && f.error) || T('The plan could not be read.'))); return; }
+  if (words) { into.append(hostPlanText(v, f, {read: true}).box); return; }
+  wsFlow.gkey = hostWorkflowGraphInto(into, w, {key: gkey, keep, steps: (f.steps || []).map(s => s.entry), file: v.id});
 }
 
 // Draws the versions of conversation view v's plan in box, newest first (again only when they changed):
-// the one that is the plan now with its steps, each with when it was proposed, what it changed and Open in
+// each with when it was proposed, what it changed and Open in
 // chat. With a run (its own versions, changed while it ran, are Workflow's), only when there are several.
 function wsPlan(box, v, run){
   const now = (v.task || {}).version || 0, rows = hostPlanRows(v).reverse();
   let me = box.querySelector(':scope > [data-part=ws-plan]');
   if (!rows.length || !(v.plan || []).length || (run && rows.length < 2)) { if (me) me.remove(); return; }
-  const key = JSON.stringify([v.id, run, rows, (v.plan || []).map(s => [s.title, s.route, s.entry])]);
+  const key = JSON.stringify([v.id, run, rows]);
   if (me && me.dataset.key === key) { if (run && box.lastChild !== me) box.append(me); return; }
   const next = el('section', 'ws-plan'); next.dataset.part = 'ws-plan'; next.dataset.key = key;
   next.append(el('h3', null, rows[0].title || T('Plan')));
@@ -441,11 +444,7 @@ function wsPlan(box, v, run){
     const what = el('ul', 'ws-plan-what'); what.dataset.part = 'ws-plan-changes';
     for (const words of !x.changes ? [T('As it was first proposed')] : x.changes.length ? x.changes.map(wsPlanChange) : [T('The same steps')]) what.append(el('li', null, words));
     if (rows.length > 1) li.append(what);
-    if (x.version === now && !run) {
-      const steps = el('ol', 'ws-plan-steps');
-      for (const s of v.plan) { const i = el('li', null, s.title || (s.credit || {}).name || s.entry); if (s.route) i.append(' ', el('span', null, '· ' + s.route)); steps.append(i); }
-      li.dataset.now = ''; li.append(steps);
-    }
+    if (x.version === now && !run) li.dataset.now = '';
     list.append(li);
   }
   next.append(list);

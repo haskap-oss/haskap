@@ -185,15 +185,12 @@ def test_haskap_presents_on_the_stage(auth, world, tmp_path):
     try:
         _open(page, auth, cid)
 
-        # The plan, with Haskap's arrow from its tool, laid out on the two nodes (the graph is
-        # below the stage's view, so on their steps' lines).
+        # The plan, with Haskap's arrow from its tool, laid out on the two nodes (looked at as text,
+        # so on their steps' lines).
+        page.js("wfChoose('text'); return 1")
         eng.segments.put(b"Show me the plan.")
         _until(page, "!!document.querySelector('.vc-shown [data-part=plan-card] [data-part=plan-steps] li')", 30000)
         _until(page, "(window.HaskapCall.current().inks['plan'] || []).some(e => e.type === 'arrow')", 30000)
-        # (What this part checks: the graph is below the stage's view, so its nodes are not shown.)
-        assert page.js("const g = document.querySelector('.vc-shown [data-part=plan-workflow-graph] .g-node[data-node=\"grp:s1-superpowers\"]'),"
-                       " c = document.querySelector('[data-part=vc-canvas]').getBoundingClientRect();"
-                       " return !g || g.getBoundingClientRect().top > c.bottom - 20")
         sup = page.js(NODE % "superpowers")
         git = page.js(NODE % "gitleaks")
         arrow = next(e for e in page.js(INK.format(key="plan")) if e[0] == "arrow")
@@ -304,26 +301,38 @@ def test_slides_show_the_real_card_and_graph_and_ink_finds_their_steps(auth, rea
         ell = next(e for e in page.js(INK.format(key="plan")) if e[0] == "ellipse")
         card = page.js(CARD % '"grp:s2-gitleaks"')
         assert ell[6] == "graph" and _around(ell, card), (ell, card)
-        step = page.js(NODE % "gitleaks")
-        assert not _around(ell, step), (ell, step)
         _shot(page, "stage-graph-node")
-        # It stays on that card after resizing to a phone's width and back; while the narrow graph
-        # does not show the card (it is wider than its view there), on the step's line.
-        shown = """const g = document.querySelector('.vc-shown [data-part=plan-workflow-graph]').getBoundingClientRect(),
+        # It stays on that card after resizing to a phone's width and back, or at the graph's edge while that does not show it.
+        shown = """const g = document.querySelector('.vc-shown [data-part=plan-workflow-graph] .g-canvas').getBoundingClientRect(),
           r = document.querySelector('.vc-shown [data-part=plan-workflow-graph] .g-node[data-node="grp:s2-gitleaks"]').getBoundingClientRect();
           const w = Math.min(r.right, g.right) - Math.max(r.left, g.left), h = Math.min(r.bottom, g.bottom) - Math.max(r.top, g.top);
           return w > 0 && h > 0 && w * h >= 0.6 * r.width * r.height;"""
         for width, height in ((390, 844), (1280, 900)):
             _resize(page, width, height)
-            ell = next(e for e in page.js(INK.format(key="plan")) if e[0] == "ellipse")
-            card, step = page.js(CARD % '"grp:s2-gitleaks"'), page.js(NODE % "gitleaks")
+            ell = next((e for e in page.js(INK.format(key="plan")) if e[0] == "ellipse"), None)
+            card = page.js(CARD % '"grp:s2-gitleaks"')
             if page.js(shown):
                 assert ell[6] == "graph" and _around(ell, card, 2), (width, ell, card)
             else:
-                assert width == 390 and ell[6] == "graph" and _around(ell, step, 2), (width, ell, step)
+                # (The narrow graph does not show the card: small, at the graph's edge towards it, not lost out of sight.)
+                whole = page.js("const w = document.querySelector('[data-part=vc-wrap]').getBoundingClientRect(), r = document.querySelector('.vc-shown [data-part=plan-workflow-graph] .g-canvas').getBoundingClientRect(); return [r.left - w.left, r.top - w.top, r.width, r.height]")
+                mid = (ell[1] + ell[3] / 2, ell[2] + ell[4] / 2)
+                assert width == 390 and ell[3] < 140 and ell[4] < 140, (width, ell)
+                assert whole[0] <= mid[0] <= whole[0] + whole[2] and whole[1] <= mid[1] <= whole[1] + whole[3], (width, ell, whole)
             if width == 390:
                 _shot(page, "stage-graph-node-phone")
-        assert _around(ell, card, 2) and not _around(ell, step), (ell, card, step)
+                # (The ink lies over all that is shown, also what the stage scrolls to.)
+                assert page.js("return document.querySelector('[data-part=vc-ink]').offsetHeight >= document.querySelector('.vc-shown').offsetHeight")
+        assert _around(ell, card, 2), (ell, card)
+        # As text there is no graph to point in: it is on the step's line.
+        page.js(MARK)
+        page.js("wfChoose('text'); return 1")
+        page.js(f"{c}.scheduleRelayout(0); return 1")
+        page.js(SETTLED, timeout=30)
+        ell = next(e for e in page.js(INK.format(key="plan")) if e[0] == "ellipse")
+        step = page.js(NODE % "gitleaks")
+        assert _around(ell, step, 2), (ell, step)
+        page.js("wfChoose('graph'); return 1")
 
         # The deck: slide 1 the real plan card as a picture, slide 2 the plan's graph as vector,
         # slide 3 the simple diagram. Each picture is made once.

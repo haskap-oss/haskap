@@ -148,16 +148,17 @@ def test_the_plan_card_says_who_leads_whom(journey, tmp_path, monkeypatch):
                 " await new Promise(r => setTimeout(r, 400)); return 1", timeout=90)
         got = page.js("""const c = document.getElementById('plan-card');
             const all = (q) => [...c.querySelectorAll(q)].map(x => x.textContent);
-            return {routes: all('[data-part=plan-step-route]'), leads: all('[data-part=plan-step-leads]'),
-              join: all('[data-part=plan-routes-join]'), bands: all('.g-route .g-bname'),
+            const bands = all('.g-route .g-bname'); wfChoose('text');
+            return {groups: [...c.querySelectorAll('.wf-group')].map(g => [g.dataset.group, g.querySelector('.wf-group-h').textContent, [...g.querySelectorAll('.wf-route')].map(r => [r.dataset.route, (r.querySelector('.wf-route-h') || {}).textContent || '', [...r.querySelectorAll('li[data-entry]')].map(l => l.value)])]),
+              steps: [...c.querySelectorAll('ol.plan-steps li[data-entry]')].map(l => l.value), bands,
               total: c.querySelector('[data-part=plan-time]').textContent}""")
-        assert got["routes"] == ["Checkout · on the team of Claude Code", "Search · on the team of Claude Code"], got
-        assert got["leads"] == ["Leads a team: it gives the steps below their work while it works itself."], got
-        assert got["join"] == ["Claude Code starts them when it needs them, and brings in what they made."], got
+        # In words: its team is indented under who leads it.
+        assert [g[:2] + [[r[0] for r in g[2]]] for g in got["groups"]] == [["led", "Led by Claude Code", ["Checkout", "Search"]]], got
+        assert got["steps"] == list(range(1, len(PLAN) + 1)), got
         assert sorted(got["bands"]) == ["Checkout", "Search"] and "1 h 20 min" in got["total"], got
         page.js("document.querySelector('#plan-card [data-part=plan-steps]').scrollIntoView(); return 1")
         _looks(page, "team-steps")
-        page.js("document.querySelector('#plan-card [data-part=plan-workflow]').scrollIntoView(); return 1")
+        page.js("wfChoose('graph'); document.querySelector('#plan-card [data-part=plan-workflow]').scrollIntoView(); return 1")
         _looks(page, "team-graph")
         page.js("document.documentElement.dir = 'rtl'; return 1")
         _looks(page, "team-graph-rtl")
@@ -211,12 +212,14 @@ def test_the_run_page_shows_the_leader_and_its_member_working(journey, tmp_path)
                 " await until(() => document.querySelector('[data-part=ws-open][data-state=running]'), 30000); return 1", timeout=60)
         page.click("[data-part=ws-open]")
         page.js("await until(() => document.querySelectorAll('[data-part=run-step]').length === 6, 15000); return 1")
+        page.js("wfChoose('text'); return 1")
         steps = page.js("return [...document.querySelectorAll('[data-part=run-step]')].map(l => [l.dataset.route || '', l.dataset.state])")
         assert steps == [["", "completed"], ["", "running"], ["Checkout", "planned"], ["Checkout", "planned"],
                          ["Search", "running"], ["", "planned"]], steps
         said = page.js("return [...document.querySelectorAll('[data-part=run-step-model]')].map(x => x.textContent)")
-        assert said[1].startswith("Claude Code") and said[4].endswith(" · on the team of Claude Code"), said
-        assert "Checkout · on the team of Claude Code" in said[3] and "Checkout" not in said[2], said
+        assert said[1].startswith("Claude Code") and not any("team of" in x for x in said), said
+        assert page.js("const g = document.querySelector('[data-part=run-steps] .wf-group'); return [g.dataset.group, g.querySelector('.wf-group-h').textContent,"
+                       " [...g.querySelectorAll('.wf-route')].map(r => r.dataset.route)]") == ["led", "Led by Claude Code", ["Checkout", "Search"]]
         _looks(page, "team-run")
         assert not page.errors, page.errors
     finally:

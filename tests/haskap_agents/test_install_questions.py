@@ -237,8 +237,8 @@ def test_start_waits_for_the_install_and_the_catalog_queues_the_same(ui, world, 
     assert step["installed"] is False and step["size"]["words"] == "about 2.1 GB"
     assert step["install"] is None
     at = f["install_blockers"]["gitleaks"]
-    assert f["blockers"][at] == ("gitleaks isn't installed yet (about 2.1 GB). Install it on its "
-                                 "step to start.")
+    assert f["blockers"][at] == ("gitleaks isn't installed yet (about 2.1 GB). Install it to "
+                                 "start.")
     # The step's Install is the Catalog's route.
     st, job = call(ui, "POST", "/api/catalog/gitleaks/install", {})
     assert st == 202 and job["entry"] == "gitleaks"

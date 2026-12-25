@@ -150,7 +150,7 @@ def test_rename_and_delete_a_saved_and_an_imported_workflow(here, tmp_path, size
             const c = document.getElementById('plan-card'), f = c.querySelector('[data-part=plan-from-workflow]');
             c.scrollIntoView({block: 'start'});
             return {from: f.innerText.trim(), deleted: f.dataset.deleted, link: !!f.querySelector('a'),
-                    steps: c.querySelectorAll('[data-part=plan-steps] li').length,
+                    steps: JSON.parse(c.querySelector('[data-part=plan-workflow-graph]').dataset.steps).length,
                     start: !!document.getElementById('plan-start'), wide: document.documentElement.scrollWidth - innerWidth}""",
                        timeout=90)
         _shot(page, f"plan-from-deleted-{size}.png")

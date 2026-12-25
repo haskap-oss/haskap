@@ -198,7 +198,8 @@
 .vc-wait{flex:1;display:grid;place-items:center;align-content:center;gap:12px;padding:24px;text-align:center;color:var(--dim)}
 .vc-wait progress{width:min(320px,80vw)}
 .vc-canvas{cursor:zoom-in}.vc-canvas.drawing{cursor:default}.vc-shown{display:grid;gap:12px;min-width:0}
-.vc-wrap{position:relative;min-height:100%}
+/* (As high as what it shows, also where that is more than the stage: the ink lies over all of it.) */
+.vc-canvas:has(> .vc-wrap){display:flex;flex-direction:column}.vc-wrap{position:relative;flex:1 0 auto}
 .vc-ink{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;pointer-events:none;z-index:2}
 .vc-canvas.drawing .vc-ink{pointer-events:auto}
 .vc-board{min-height:max(360px,100%);border-radius:min(10px,var(--r-cap));background:var(--raised);
@@ -366,17 +367,22 @@
   }
   // Returns: the box of plan node id's card (an entry, or a step's number) in the plan's graph
   //   inside holder (page/plan.js names each step's cards), when it is drawn there and mostly
-  //   within the graph's view; else null.
-  function graphCard(id, holder) {
+  //   within the graph's view; else null, or with edge the place at the view's edge nearest to it.
+  function graphCard(id, holder, edge) {
     const gbox = holder.querySelector('[data-part=plan-workflow-graph]'); if (!gbox) return null;
     let steps = [], cards = {};
     try { steps = JSON.parse(gbox.dataset.steps || '[]'); cards = JSON.parse(gbox.dataset.cards || '{}'); } catch (e) { return null; }
     const entry = /^\d+$/.test(id) ? steps[Number(id) - 1] : Object.keys(cards).find(k => k.toLowerCase() === id.toLowerCase());
-    const view = gbox.getBoundingClientRect();
+    const view = (gbox.querySelector('.g-canvas') || gbox).getBoundingClientRect();
     for (const c of cards[entry] || []) {
       const el = gbox.querySelector('.g-node[data-node="' + window.CSS.escape(c) + '"]') || gbox.querySelector('.g-group[data-group="' + window.CSS.escape(c) + '"] .g-gbox');
       const r = el && el.getBoundingClientRect();
-      if (r && r.width > 4 && r.height > 4 && inside(r, view) >= 0.6) return r;
+      if (!r || r.width <= 4 || r.height <= 4) continue;
+      if (edge) {
+        const w = Math.min(r.width, 56), h = Math.min(r.height, 56), into = (v, lo, hi) => Math.max(lo + 10, Math.min(v, hi - 10));
+        return {left: into(r.left + (r.width - w) / 2, view.left, view.right - w), top: into(r.top + (r.height - h) / 2, view.top, view.bottom - h), width: w, height: h};
+      }
+      if (inside(r, view) >= 0.6) return r;
     }
     return null;
   }
@@ -427,7 +433,7 @@
   //   (where the slide's title and pictures are in the deck frame), pictures (the deck's, with
   //   their regions), prefer (what it was on before: "graph", "step" or "card")}.
   //   A plan node is its card in the plan's graph while the graph shows it, else its step's line
-  //   in the plan card; lines or a file of a change are the diff's rows; on a slide, the same in
+  //   in the plan card, else (neither shown) the graph's edge nearest to it; lines or a file of a change are the diff's rows; on a slide, the same in
   //   the slide's picture of the graph or the card (their places measured when it was made). A
   //   region of what is shown, a slide; "whole": all that is shown. "on" says which it is.
   function anchorRect(at, ctx) {
@@ -440,7 +446,7 @@
     if (m) {
       // The run's live graph: the step's card in it.
       if (holder.querySelector('[data-part=vc-run-graph]')) { const g = runGraphNode(m[1], holder, ctx.flow); return g ? rel(g, 'graph') : null; }
-      const items = [...holder.querySelectorAll('[data-part=plan-steps] li')];
+      const items = [...holder.querySelectorAll('[data-part=plan-steps] li[data-entry]')];
       const hit = /^\d+$/.test(m[1]) ? items[Number(m[1]) - 1] : items.find(li => (li.dataset.entry || '').toLowerCase() === m[1].toLowerCase());
       const line = hit ? stepLine(hit) : null, card = graphCard(m[1], holder);
       if (card && line) {
@@ -450,7 +456,10 @@
         if (on !== 'graph' && on !== 'step') { const seen = (ctx.canvas || wrap).getBoundingClientRect(); on = inside(card, seen) >= 0.6 || inside(line, seen) < 0.6 ? 'graph' : 'step'; }
         return on === 'graph' ? rel(card, 'graph') : rel(line, 'step');
       }
-      return card ? rel(card, 'graph') : line ? rel(line, 'step') : null;
+      if (card || line) return card ? rel(card, 'graph') : rel(line, 'step');
+      // (Its card is out of the graph's view, and its line is not shown: at the graph's edge, towards it.)
+      const off = graphCard(m[1], holder, true);
+      return off ? {...rel(off, 'graph'), off: true} : null;
     }
     m = /^lines?:(?:(.+):)?(\d+)(?:-(\d+))?$/.exec(at);
     if (m) {
@@ -754,7 +763,7 @@
   // Returns: the regions of a plan card: each step's line, by its entry and by its number.
   function planRegions(node, rect) {
     const out = {node: {}};
-    [...node.querySelectorAll('[data-part=plan-steps] li')].forEach((li, i) => {
+    [...node.querySelectorAll('[data-part=plan-steps] li[data-entry]')].forEach((li, i) => {
       const r = rect(stepLine(li)); out.node[String(i + 1)] = r;
       const e = (li.dataset.entry || '').toLowerCase(); if (e && !out.node[e]) out.node[e] = r;
     });
@@ -826,7 +835,7 @@
         const card = hostPlanCard(conv, {say: () => {}, scope: 'picture', picture: true}); card.removeAttribute('id');
         await card.filled;
         // What the slide shows of it: the plan, not what is done with it.
-        card.querySelectorAll('[data-part=plan-workflow],.plan-acts,[data-part=plan-start-said],[data-part=plan-blocked],[data-part=plan-step-install],[data-part=plan-alternative],[data-part=plan-runs]').forEach(n => n.remove());
+        card.querySelectorAll('.plan-acts,[data-part=plan-start-said],[data-part=plan-blocked],[data-part=plan-step-install],[data-part=plan-alternative],[data-part=plan-runs]').forEach(n => n.remove());
         const pic = await cardPicture(card, planRegions);
         return pic && {...pic, alt: T('The proposed plan')};
       });
@@ -1478,7 +1487,8 @@
       const x0 = pts ? Math.min(...pts.map(p => p[0])) : 0, y0 = pts ? Math.min(...pts.map(p => p[1])) : 0;
       const c = {x: e.x + x0 + s.w / 2, y: e.y + y0 + s.h / 2};
       const names = [];
-      for (const li of this.holder.querySelectorAll('[data-part=plan-steps] li')) if (li.dataset.entry) names.push(['node:' + li.dataset.entry, 'step'], ['node:' + li.dataset.entry, 'graph']);
+      for (const li of this.holder.querySelectorAll('[data-part=plan-steps] li[data-entry]')) names.push(['node:' + li.dataset.entry, 'step'], ['node:' + li.dataset.entry, 'graph']);
+      for (const g of this.holder.querySelectorAll('[data-part=plan-workflow-graph]')) for (const e of new Set(JSON.parse(g.dataset.steps || '[]'))) names.push(['node:' + e, 'graph']);
       for (const f of this.holder.querySelectorAll('[data-part=entry-run-diff-file]')) {
         names.push(['file:' + f.dataset.path, '']);
         const box = this.wrap.getBoundingClientRect();
@@ -1500,7 +1510,7 @@
       let best = null;
       for (const [at, on] of names) {
         const r = rectOf(at, on);
-        if (!r || (on && r.on !== on) || c.x < r.x || c.x > r.x + r.w || c.y < r.y || c.y > r.y + r.h) continue;
+        if (!r || r.off || (on && r.on !== on) || c.x < r.x || c.x > r.x + r.w || c.y < r.y || c.y > r.y + r.h) continue;
         if (!best || r.w * r.h < best.area) best = {at, on: r.on, area: r.w * r.h};
       }
       return best ? {at: best.at, on: best.on} : {at: 'whole', on: ''};

@@ -104,6 +104,7 @@ def test_a_plan_runs_on_the_model_picked_until_spread_is_turned_on(pw, tmp_path,
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         open_at(page, pw, cid, 1)
+        page.js("wfChoose('text'); return 1")
         got = page.js(CARD)
         assert got["on"] == "false" and got["name"] == "Spread models" and got["start"], got
         assert got["said"] == f"The steps run on {spread.name_of(mine)}, the model you picked.", got
@@ -124,6 +125,7 @@ def test_a_plan_runs_on_the_model_picked_until_spread_is_turned_on(pw, tmp_path,
         assert got["models"] == [] and "Spread" not in got["mods"], got
         # On again, and a change to the plan before it is started keeps it; the earlier card is read
         # only, with no switch.
+        page.js("wfChoose('graph'); await until(() => document.querySelector('#plan-card .g-node'), 20000); await new Promise(r => setTimeout(r, 900)); return 1")
         seen = pressed_in_place(page)
         assert seen["shrank"] <= 1 and not seen["words"] and seen["graph"], seen
         assert seen["moved"] <= 1 and seen["focus"], seen

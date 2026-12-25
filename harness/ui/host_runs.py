@@ -1931,6 +1931,22 @@ def _leads(wf) -> dict[str, str]:
     return {n: leader_name(nodes[r["node"]]) for n, r in inner.items() if r["lead"]}
 
 
+# Returns: {step id: the routes and teams of a host workflow's data it runs in, outermost first} for the steps
+#   in any: [{"node" (the step that starts them), "label" (the route's or the member's name), "lead" (what the
+#   agent whose team it is is called; "" for a route)}].
+def _parts_in(wf) -> dict[str, list[dict]]:
+    from harness.ui import plan_graph
+
+    wf = wf if isinstance(wf, dict) else {}
+    nodes = {str(n.get("id")): n for n in _in_order(wf)}
+    out: dict[str, list[dict]] = {}
+    for r in plan_graph.routes_of(wf):
+        for n in r["nodes"]:
+            out.setdefault(n, []).append({"node": r["node"], "label": r["label"],
+                                          "lead": leader_name(nodes[r["node"]]) if r["lead"] else ""})
+    return out
+
+
 # Returns: What agent step ``n`` (a workflow's node, as data) is called as a team's leader: the person's
 #   agent by its name, else its host agent.
 def leader_name(n: dict) -> str:
@@ -1971,7 +1987,8 @@ def _step_calls(n: dict) -> bool:
 # Returns: Every step of run ``folder`` (its workflow's data ``wf``, the run now in ``state``) as
 #   its Workflow lists them, Haskap's checks included, in order: [{"id", "type", "label",
 #   "entry", "model" (its own, "" for the run's), "model_now" (the one it was last given to, which a
-#   move changes: harness.host.refusals.models_now; "" before it starts), "calls_model", "route" and "lead" (flow_of's), "state" (planned | running |
+#   move changes: harness.host.refusals.models_now; "" before it starts), "calls_model",
+#   "route" and "lead" (flow_of's), "in" (the routes and teams it runs in: _parts_in), "state" (planned | running |
 #   waiting | paused | stopped | interrupted | completed | warning | failed | skipped |
 #   not_reached: page/status.js), "began", "ended" (ISO times, "" when not known), "detail" (why
 #   it failed, "" else)}]. Only the round under way counts: the records after the last time the
@@ -1984,7 +2001,7 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
         raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         raw = []
-    routes, leads = _route_names(wf), _leads(wf)
+    routes, leads, parts = _route_names(wf), _leads(wf), _parts_in(wf)
     began, ended, states, why, moved = {}, {}, {}, {}, {}
     raw = _this_round(raw, routes)
     on = refusals.models_now(raw)
@@ -2027,7 +2044,8 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
                     "title": str(n.get("title") or ""),
                     "entry": _does(n),
                     "model": str(n.get("model") or ""), "model_now": on.get(nid, ""), "calls_model": _step_calls(n),
-                    "route": routes.get(nid, ""), "lead": leads.get(nid, ""), "state": now, "began": began.get(nid, ""),
+                    "route": routes.get(nid, ""), "lead": leads.get(nid, ""), "in": parts.get(nid, []),
+                    "state": now, "began": began.get(nid, ""),
                     "ended": ended.get(nid, "") if now != "running" else "",
                     "detail": why.get(nid, "") if now in ("failed", "warning") else "",
                     "moved": moved.get(nid, "")})

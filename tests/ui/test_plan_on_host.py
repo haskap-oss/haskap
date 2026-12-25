@@ -168,7 +168,7 @@ def test_the_start_form_names_the_plans_entries_and_controls(ui, world):  # noqa
     finally:
         install.installed = install_was
     assert f2["blockers"][0].startswith("Superpowers isn't installed yet (")
-    assert f2["blockers"][0].endswith("Install it on its step to start.")
+    assert f2["blockers"][0].endswith("Install it to start.")
     assert f2["install_blockers"] == {"superpowers": 0, "gitleaks": 1}
     assert call(ui, "GET", "/api/agents/c/planner-0000000000000000/plan")[0] == 404
 

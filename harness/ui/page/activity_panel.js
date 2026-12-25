@@ -20,7 +20,7 @@ const PA_CSS = `
 .pa-bar[hidden],.pa-find[hidden]{display:none}
 .pa-chip{min-height:30px;padding:0;margin-inline-end:10px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
 .pa-chip:hover{color:var(--ink)}
-.pa-chip:hover{background:transparent}.pa-chip[aria-pressed=true]{color:var(--ink);font-weight:600}
+.pa-bar .pa-chip:hover:not(:disabled){background:transparent}.pa-chip[aria-pressed=true]{color:var(--ink);font-weight:600}
 .pa-chip[data-filter=problems]{color:var(--st-failed)}
 .pa-bar .pa-find:not([hidden]){margin-inline:auto 0;width:32px;min-height:30px;padding:0;display:grid;place-items:center}
 .pa-bar .ws-fold-all{margin-inline-start:auto}.pa-bar:has(.ws-fold-all) .pa-find:not([hidden]){margin-inline-start:0}

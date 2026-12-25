@@ -68,12 +68,15 @@ def test_the_graph_draws_a_saved_agent_step(here, tmp_path, size):
         got = page.js("""const c = document.getElementById('plan-card');
             const g = c.querySelector('[data-part=plan-workflow-graph] [data-saved-agent]');
             g.scrollIntoView({block: 'center'});
+            const shown = !!c.querySelector('[data-part=plan-steps]'); wfChoose('text');
             const step = c.querySelector('[data-part=plan-steps] li[data-saved-agent]');
             return {id: g.dataset.savedAgent, kind: g.dataset.kind, missing: g.dataset.missing || '',
                     text: [...g.querySelectorAll('text')].map(t => t.textContent).join(' | '),
                     aria: g.getAttribute('aria-label'),
                     step: step.innerText, stepPart: step.querySelector('[data-part=plan-step-saved-agent]').innerText,
                     wide: document.documentElement.scrollWidth, win: innerWidth}""")
+        page.js("""wfChoose('graph'); await until(() => document.querySelector('#plan-card [data-part=plan-workflow-graph] svg [data-saved-agent]'), 20000);
+            document.querySelector('#plan-card [data-part=plan-workflow]').scrollIntoView(); await new Promise(r => setTimeout(r, 600)); return 1""", timeout=40)
         _shot(page, f"plan-graph-{size}.png")
         panel = page.js("""const g = document.querySelector('#plan-card [data-part=plan-workflow-graph] [data-saved-agent]');
             g.dispatchEvent(new MouseEvent('click', {bubbles: true}));

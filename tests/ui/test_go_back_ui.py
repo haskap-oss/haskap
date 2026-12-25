@@ -64,9 +64,9 @@ def _looks(page, name: str) -> None:
     page.js("document.documentElement.setAttribute('data-theme', 'light'); return 1")
 
 
-# Opens run ``rid``'s page with its Workflow panel, and step ``node``'s row there.
+# Opens run ``rid``'s page with its Workflow panel as text, and step ``node``'s row there.
 def _step(page, rid: str, node: str) -> None:
-    page.js(f"""if (location.hash !== '#entryrun/{rid}') location.hash = '#entryrun/{rid}';
+    page.js(f"""wfChoose('text'); if (location.hash !== '#entryrun/{rid}') location.hash = '#entryrun/{rid}';
         await until(() => document.querySelector('[data-part=ws-open][data-state]'), 30000);
         if (!document.querySelector('[data-part=ws-side] [data-part=run-status]')) document.querySelector('[data-part=ws-open]').click();
         const row = () => document.querySelector('[data-part=run-step][data-node={node}]');
@@ -152,7 +152,7 @@ def test_in_a_conversation_it_is_the_next_run(journey, tmp_path, monkeypatch):
         w.begin(wf=wf, cid=cid)
         planner.record_run(cid, {"run_id": "host-one", "folder": str(w.runs / "host-one"), "task_version": 1, "at": 1.0})
         w.decide("host-one", "revise")
-        page.js(f"""location.hash = '#planner/{cid}/workflow';
+        page.js(f"""wfChoose('text'); location.hash = '#planner/{cid}/workflow';
             const row = () => document.querySelector('[data-part=run-step][data-node=code]');
             await until(() => {{ const b = row() && row().querySelector('button.cr-step[aria-expanded=false]'); if (b) b.click();
               return row() && row().querySelector('[data-part=go-back]'); }}, 40000);

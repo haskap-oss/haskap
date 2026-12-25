@@ -765,7 +765,7 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
         assert page.js("return location.hash").startswith("#planner/planner-")
         q = page.js("return document.getElementById('np-survey').innerText")
         assert "Which language?" in q and "recommended" in q, q
-        page.js("document.querySelector('#np-survey .np-survey-opt[data-n=\"1\"]').click();"
+        page.js("wfChoose('text'); document.querySelector('#np-survey .np-survey-opt[data-n=\"1\"]').click();"
                 " await until(() => document.querySelector('#plan-card[data-flow=host] [data-part=plan-steps] li')"
                 "   && !document.querySelector('[data-part=agent-conversation] [data-part=np-working]'), 30000);"
                 " return 1")
@@ -776,7 +776,7 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
         assert "Fix the login bug" in task and "Superpowers" in task and "Start run" in task
         # The workflow that runs the plan, made with it: its graph, with Haskap's checks, your
         # decision, the way back and a download. No Designer to ask.
-        flow = page.js("return (await until(() => { const w = document.querySelector('#plan-card [data-part=plan-workflow]');"
+        flow = page.js("wfChoose('graph'); return (await until(() => { const w = document.querySelector('#plan-card [data-part=plan-workflow]');"
                        " return w && w.querySelector('svg [data-node]') && w; }, 20000)).textContent")
         assert "Haskap's checks" in flow and "Your decision" in flow and "Download workflow" in flow, flow
         assert not page.js("return !!document.getElementById('np-design')")

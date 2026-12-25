@@ -175,8 +175,8 @@ def test_v1_v2_v3_each_stays_where_it_was_proposed(pw, tmp_path):
                     inert: c.querySelectorAll('[inert]').length, opacity: getComputedStyle(c).opacity,
                     ids: [...document.querySelectorAll('[id]')].map(e => e.id).filter((x, i, all) => x && all.indexOf(x) !== i),
                     fit: (c.querySelector('.g-host') || {dataset: {}}).dataset.fit}""")
-        # What a step must say before it runs is one quiet line on it; nothing to say, no line.
-        said = page.js("""const say = p => { const d = hostPlanStepSaid(p); return d && d.textContent; };
+        # What a step must say before it runs is a quiet line on it for each; nothing to say, no line.
+        said = page.js("""const say = p => hostPlanStepSaid(p).map(d => d && d.textContent).filter(Boolean).join(' ') || null;
             return [say({works_here: 'yes', memory: []}), say({works_here: 'It needs an API key'}), say({works_here: 'yes', memory: ['a', 'b'], refused_before: 'Its model declined it before.'})]""")
         # Redraws: a message, then another: neither the folds nor the graphs change, nothing is replayed.
         page.js("window.__anims.length = 0; window.__n1 = document.getElementById('plan-card-v1'); window.__n2 = document.getElementById('plan-card');"
@@ -216,7 +216,7 @@ def test_v1_v2_v3_each_stays_where_it_was_proposed(pw, tmp_path):
     assert anims.count([1, "height"]) == 1 and anims.count([2, "opacity+transform"]) == 1, anims
     # The earlier card is the same card, with its own task and steps.
     assert opened[0]["open"] and both == 2 and opened[0]["graphs"] == 1, (opened, both)
-    for words in ("Goal of version 1", "Steps", "Superpowers", "run unmodified", "Workflow", "claude-haiku-5-5",
+    for words in ("Goal of version 1", "Graph", "Text", "Workflow", "claude-haiku-5-5",
                   "Alternative: Another way 1"):
         assert words in opened[0]["text"], (words, opened[0]["text"])
     assert ro["fit"], ro
@@ -510,8 +510,7 @@ def test_the_panel_lists_the_plans_versions(pw, tmp_path, width):
         page.click("[data-part=ws-open]")
         look = """const s = document.querySelector('[data-part=ws-plan]');
             return {tabs: [...document.querySelectorAll('[data-part=ws-tab]')].map(t => t.dataset.tab + (t.getAttribute('aria-selected') === 'true' ? '*' : '')),
-                    rows: [...s.querySelectorAll('li[data-version]')].map(l => [l.dataset.version, [...l.querySelectorAll('[data-part=ws-plan-changes] li')].map(x => x.textContent),
-                                                                               l.querySelectorAll('.ws-plan-steps li').length]),
+                    rows: [...s.querySelectorAll('li[data-version]')].map(l => [l.dataset.version, [...l.querySelectorAll('[data-part=ws-plan-changes] li')].map(x => x.textContent)]),
                     wide: document.documentElement.scrollWidth > innerWidth + 1}"""
         drawn = """const f = await until(() => { const f = document.querySelector('[data-part=ws-plan-flow]'); return f && f.querySelectorAll('.g-node').length ? f : null; }, 20000), g = f.querySelector('[data-part=plan-workflow-graph]'), r = g.getBoundingClientRect(), b = document.querySelector('.cr-side-body').getBoundingClientRect();
             return {steps: JSON.parse(g.dataset.steps), first: f.parentNode.firstElementChild === f, fits: r.left >= b.left - 1 && r.right <= b.right + 1 && r.height > 200, kept: g.querySelector('svg').dataset.mine || '',
@@ -548,10 +547,10 @@ def test_the_panel_lists_the_plans_versions(pw, tmp_path, width):
     finally:
         page.close()
     assert one["tabs"] == ["workflow*", "activity", "changes", "deliverables"], one
-    assert one["rows"] == [["1", [], 1]] and not one["wide"], one
+    assert one["rows"] == [["1", []]] and not one["wide"], one
     assert [len(g["steps"]) for g in graphs] == [1, 1, 2] and all(g["first"] and g["fits"] and g["card"] for g in graphs), graphs
     assert [g["kept"] for g in graphs[:2]] == ["", "1"] and gone == [0, "", True], (graphs, gone)
-    assert [r[0] for r in two["rows"]] == ["2", "1"] and two["rows"][0][2] == 2, two
+    assert [r[0] for r in two["rows"]] == ["2", "1"], two
     assert two["rows"][0][1] == ["Add “gitleaks”"] and two["rows"][1][1] == ["As it was first proposed"], two
     assert not two["wide"], two
     assert shown == {"open": "true", "inView": True, "panel": width > 860}, shown

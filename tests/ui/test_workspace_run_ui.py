@@ -236,6 +236,10 @@ def test_the_panel_while_a_run_goes_and_after_it_failed(journey, tmp_path):
         assert rounds == [["step:home", "completed", 1, True], ["step:home:1", "running", 1, False]], rounds
         # Workflow: where it is, each step's model, what the one working now does, what one made.
         page.click("[data-part=ws-open]")
+        # (It opens on its live graph; what follows is its text, the same choice for every workflow.)
+        page.js("await until(() => document.querySelector('[data-part=entry-run-graph] .g-node'), 15000); return 1")
+        assert page.js("return document.querySelector('[data-part=run-steps]').hidden")
+        page.click("[data-part=run-view] [data-view=text]")
         page.js("await until(() => document.querySelectorAll('[data-part=run-step]').length === 3 && document.querySelector('[data-part=run-step-made]'), 15000); return 1")
         tabs = page.js("return [...document.querySelectorAll('[data-part=ws-tab]')].map(t => t.innerText)")
         assert tabs == ["Workflow", "Deliverables", "Activity", "Changes"], tabs
@@ -280,14 +284,14 @@ def test_the_panel_while_a_run_goes_and_after_it_failed(journey, tmp_path):
         assert page.js(wide) == 400
         page.js("document.querySelector('[data-part=ws-grip]').dispatchEvent(new MouseEvent('dblclick', {bubbles: true})); return 1")
         assert page.js(wide) == was and page.js("return localStorage.getItem('workspace-width')") is None
-        # Steps or their graph: the choice stays as the tabs change.
+        # Its text or its graph: the choice stays as the tabs change.
         page.click("[data-part=run-view] [data-view=graph]")
         page.js("await until(() => document.querySelector('[data-part=entry-run-graph]') && document.querySelector('[data-part=entry-run-graph]').offsetHeight > 200, 15000); return 1")
         assert page.js("return document.querySelector('[data-part=run-steps]').hidden")
         _tab(page, "changes")
         _tab(page, "workflow")
         assert page.js("return document.querySelector('[data-part=run-view] [data-view=graph]').getAttribute('aria-pressed')") == "true"
-        page.click("[data-part=run-view] [data-view=steps]")
+        page.click("[data-part=run-view] [data-view=text]")
         # What a step made opens in Deliverables: by step, in the workflow's order, the rest to come.
         page.click("[data-part=run-steps] [data-node=home] [data-part=run-step-made]")
         page.js("await until(() => document.querySelector('[data-part=run-file]'), 15000); return 1")

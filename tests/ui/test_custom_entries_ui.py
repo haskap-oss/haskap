@@ -303,7 +303,7 @@ def test_share_names_what_is_sent_and_a_plan_names_a_custom_step(cw, tmp_path):
         v = planner.start("How many words has my text?", planner_standin.CONNECTION)
         assert (v.get("task") or {}).get("version") == 1, json.dumps(v)[:2000]
         signin.open_signed_in(page, cw, f"/#planner/{v['id']}")
-        page.js("await until(() => document.querySelector('[data-part=plan-step-custom]'), 30000); return 1", timeout=60)
+        page.js("wfChoose('text'); await until(() => document.querySelector('[data-part=plan-step-custom]'), 30000); return 1", timeout=60)
         line = page.js("return document.querySelector('[data-part=plan-step-custom]').innerText")
         assert line.startswith("Custom entry, made by you · version ") and "unmodified" not in line, line
         assert not page.errors, page.errors

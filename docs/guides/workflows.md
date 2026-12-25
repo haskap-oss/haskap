@@ -251,15 +251,18 @@ A run lives in the conversation it was started from. The **Workspace** button at
 the top of the conversation says how it is doing and what it has spent of its
 limit: "Workspace · Running 2 of 4 · $1.84 of $5.00", with **Stop** beside it,
 "Needs you" in amber while it waits for the owner, "Paused", "Run failed" or
-"Run done". It opens the panel beside the chat, with five tabs:
+"Run done". It opens the panel beside the chat, with four tabs:
 
 * **Workflow**: how long the run has taken and what it has spent of its limit,
   with **Pause**, **Stop** or **Resume** as the run allows; why it failed, with
-  what can be done; and its steps, each with a short name that says what it is
+  what can be done; and its steps as a live graph. **Text** lists them instead (the
+  choice, **Graph** or **Text**, is the same on every plan and run, and the browser
+  keeps it): each with a short name that says what it is
   for, who does it, its state, its model, its time, what it is doing now and what it
   made; press one to read its instructions whole. Haskap's checks and your decision
-  are said in a line after the steps, and become steps once they are reached.
-  **Graph** draws them as the live workflow.
+  are said in a line after the steps, and become steps once they are reached. Steps
+  that run at the same time, and the team an agent leads, are indented under a heading
+  that says so.
 * **Deliverables**: what the run made, read from the first step to the last. Each
   step that made something is a section: what it was for, who did it, what it says
   it made, then the thing itself on the page: the report, the pictures, the video or

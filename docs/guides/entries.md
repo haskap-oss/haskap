@@ -2170,10 +2170,14 @@ does it instead (usually a coding agent). It is kept as data too, in the plan's 
 Its Proposed plan shows:
 
 * the goal;
-* each step's entry, with its repository, version and licence;
-* the workflow that runs it, as a graph, with Download workflow in its toolbar (the
-  `haskap-host/1` file `harness host run` takes): the steps in order, then Haskap's checks, then
-  your decision. When the steps in order are not enough (a loop, a host agent's turn, a look of
+* the workflow that runs it, as its graph or its text (**Graph** and **Text**; the choice is kept in
+  the browser, for every plan and run): the steps in order, then Haskap's checks, then your
+  decision. The text has each step's entry, with its repository, version and licence, its model and
+  time, with steps that run at the same time and an agent's team indented under a heading; the
+  graph has them in the panel of a card you press, and Download workflow in its toolbar (the
+  `haskap-host/1` file `harness host run` takes). What must be done or known before starting (an
+  install, a step that does not work on this connection, where a step runs) is on the step in the
+  text, and on a line under the graph that names the step. When the steps in order are not enough (a loop, a host agent's turn, a look of
   yours part way, a measured claim), Haskap makes a workflow of its own for that version of the
   plan, using only the plan's entries, and it is offered first. A new version of the plan replaces
   it;

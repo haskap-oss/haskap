@@ -100,6 +100,9 @@ def test_a_link_to_haskaps_model_opens_its_lists_picker(plan, tmp_path, width, h
     try:
         _open_page(page, plan)
         page.js("awOpenAgent('haskap', {model: true}); return 1")
+        # (Which Claude plan it is may be read a moment after the menu opens.)
+        page.js("""await until(() => (document.querySelector('[data-part=agent-roster-menu] [data-part=composer-model-plan]')
+            || {}).textContent === 'Claude Ultra', 10000).catch(() => 0); return 1""")
         got = page.js(MENU)
         assert "cmp-models" in got["cls"] and got["inSheet"] and got["expanded"] == "true", got
         assert got["search"] == "Search every model" and got["focus"], got

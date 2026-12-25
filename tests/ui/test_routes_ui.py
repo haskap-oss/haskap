@@ -279,18 +279,15 @@ def test_the_plan_card_says_what_runs_at_the_same_time(journey, tmp_path, monkey
         signin.open_signed_in(page, journey, f"/#planner/{v['id']}")
         page.js("await until(() => document.querySelectorAll('#plan-card .g-route').length === 3, 60000);"
                 " await new Promise(r => setTimeout(r, 400)); return 1", timeout=90)
-        got = page.js("""const c = document.getElementById('plan-card');
-            return {routes: [...c.querySelectorAll('[data-part=plan-step-route]')].map(x => x.innerText),
-              steps: [...c.querySelectorAll('ol.plan-steps > li')].map(l => l.dataset.route || ''),
-              join: [...c.querySelectorAll('[data-part=plan-routes-join]')].map(x => x.innerText),
+        got = page.js("""const c = document.getElementById('plan-card'), bands = [...c.querySelectorAll('.g-route .g-bname')].map(x => x.textContent); wfChoose('text');
+            return {groups: [...c.querySelectorAll('.wf-group')].map(g => [g.dataset.group, g.querySelector('.wf-group-h').textContent, [...g.querySelectorAll('.wf-route')].map(r => [r.dataset.route, (r.querySelector('.wf-route-h') || {}).textContent || '', [...r.querySelectorAll('li[data-entry]')].map(l => l.value)])]),
+              steps: [...c.querySelectorAll('ol.plan-steps li[data-entry]')].map(l => l.value),
               times: [...c.querySelectorAll('[data-part=plan-step-time]')].map(x => x.innerText),
               total: c.querySelector('[data-part=plan-time]').innerText,
-              bands: [...c.querySelectorAll('.g-route .g-bname')].map(x => x.textContent)}""")
-        assert got["routes"] == ["Sign-in API · at the same time as Sign-in page and Docs",
-                                 "Sign-in page · at the same time as Sign-in API and Docs",
-                                 "Docs · at the same time as Sign-in API and Sign-in page"], got
-        assert got["steps"] == ["", "Sign-in API", "Sign-in API", "Sign-in page", "Docs", ""], got
-        assert got["join"] == ["Haskap then brings what these routes made together."], got
+              bands}""")
+        # In words: the steps in order, those of the routes indented under one heading.
+        assert got["groups"] == [["together", "At the same time", [["Sign-in API", "Sign-in API", [2, 3]], ["Sign-in page", "Sign-in page", [4]], ["Docs", "Docs", [5]]]]], got
+        assert got["steps"] == [1, 2, 3, 4, 5, 6], got
         # How long each step should take and why the long one stays whole; the whole is its longest route's.
         assert got["times"] == ["About 10 min", "About 20 min", "About 1 min",
                                 "About 45 min · not split into routes: it is all one form",
@@ -300,7 +297,7 @@ def test_the_plan_card_says_what_runs_at_the_same_time(journey, tmp_path, monkey
         assert sorted(got["bands"]) == ["Docs", "Sign-in API", "Sign-in page"], got
         page.js("document.querySelector('#plan-card [data-part=plan-steps]').scrollIntoView(); return 1")
         _looks(page, "plan-steps")
-        page.js("document.querySelector('#plan-card [data-part=plan-workflow]').scrollIntoView(); return 1")
+        page.js("wfChoose('graph'); document.querySelector('#plan-card [data-part=plan-workflow]').scrollIntoView(); return 1")
         _looks(page, "plan-graph")
         page.js("document.documentElement.dir = 'rtl'; return 1")
         _looks(page, "plan-graph-rtl")
@@ -329,11 +326,12 @@ def test_the_run_page_shows_both_routes_working(journey, tmp_path):
                 " await until(() => document.querySelector('[data-part=ws-open][data-state=running]'), 30000); return 1", timeout=60)
         page.click("[data-part=ws-open]")
         page.js("await until(() => document.querySelectorAll('[data-part=run-step]').length === 6, 15000); return 1")
+        page.js("wfChoose('text'); return 1")
         steps = page.js("return [...document.querySelectorAll('[data-part=run-step]')].map(l => [l.dataset.route || '', l.dataset.state])")
         assert steps == [["", "completed"], ["Sign-in API", "completed"], ["Sign-in API", "running"],
                          ["Sign-in page", "running"], ["Docs", "completed"], ["", "planned"]], steps
-        assert "route Sign-in page" in page.js(
-            "return document.querySelector('[data-part=run-step][data-route=\"Sign-in page\"]').innerText")
+        assert page.js("return [...document.querySelectorAll('[data-part=run-steps] .wf-group-h, [data-part=run-steps] .wf-route-h')].map(x => x.innerText)") == [
+            "At the same time", "Sign-in API", "Sign-in page", "Docs"]
         # Its scan is due already, so what is left is at least the longer route's.
         facts = page.js("return document.querySelector('[data-part=run-status-facts]').innerText")
         assert "at least 50 min left" in facts, facts

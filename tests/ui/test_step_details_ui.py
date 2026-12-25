@@ -230,7 +230,7 @@ def test_the_plan_cards_steps_say_their_reasons(journey, tmp_path, monkeypatch):
     page = Page(tmp_path / "chrome")
     try:
         _signed_in(page, journey)
-        got = page.js(f"""const node = document.createElement('div'), loading = document.createElement('div');
+        got = page.js(f"""wfChoose('text'); const node = document.createElement('div'), loading = document.createElement('div');
           node.id = 'test-plan-card'; node.append(loading); document.getElementById('thread').append(node);
           await hostPlanFill({{id: {json.dumps(CID)}, task: {json.dumps(TASK)}}}, node, loading, {{say: () => {{}}}});
           const steps = [...node.querySelectorAll('[data-part=plan-steps] li[data-entry]')];
@@ -247,7 +247,7 @@ def test_the_plan_cards_steps_say_their_reasons(journey, tmp_path, monkeypatch):
         pinned = plan_of(said.isoformat())
         pinned[0].update(spread=False, model_why="")
         monkeypatch.setattr(planner, "get", lambda cid: {"id": cid, "task": TASK, "plan": pinned})
-        own = page.js(f"""const node = document.createElement('div'), loading = document.createElement('div');
+        own = page.js(f"""wfChoose('text'); const node = document.createElement('div'), loading = document.createElement('div');
           node.append(loading); document.getElementById('thread').append(node);
           await hostPlanFill({{id: {json.dumps(CID)}, task: {json.dumps(TASK)}}}, node, loading, {{say: () => {{}}}});
           return [...node.querySelectorAll('[data-part=plan-step-model]')].map(e => e.innerText)""", timeout=60)

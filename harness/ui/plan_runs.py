@@ -223,9 +223,9 @@ def install_blocker(name: str, job: dict | None, size: dict) -> str:
         return tr("Waiting to install {name}. Start run waits for it.", name=name)
     if state == "failed":
         said = str(job.get("error") or tr("{name} could not be installed.", name=name)).strip()
-        return said + ("" if said.endswith(".") else ".") + " " + tr("Try again on its step.")
+        return said + ("" if said.endswith(".") else ".") + " " + tr("Try again to start.")
     words = (size or {}).get("words") or tr("size not known")
-    return tr("{name} isn't installed yet ({size}). Install it on its step to start.",
+    return tr("{name} isn't installed yet ({size}). Install it to start.",
               name=name, size=words)
 
 

@@ -1,9 +1,10 @@
 // harness/ui/page/plan.js
 // Purpose: The Proposed plan card. In a conversation with Haskap (#planner/<id>, the plan flow:
 //   harness.haskap_agents, harness.ui.plan_runs), the plan Haskap proposed, made of catalog
-//   entries, as one document: Goal, Steps (each entry with its credit), the items it is given from
-//   the person's Library (which steps take each; Remove), the Workflow and its
-//   graph (page/graph.js, harness.ui.plan_graph; Download workflow in its toolbar), one line of
+//   entries, as one document: Goal, the items it is given from the person's Library (which steps take
+//   each; Remove), the Workflow as the person looks at workflows (page/workflow_view.js): its graph
+//   (page/graph.js, harness.ui.plan_graph; Download workflow in its toolbar) with a line under it for
+//   each step with something to do or to know first, or its steps in words, each entry with its credit; one line of
 //   how it runs (model and connection, where, what it works on, the limit: from Haskap's
 //   questions), the modifiers for this run, and Start run (on the LangGraph host; the run lives
 //   in the same conversation: page/conversation_run.js); then the runs started from it. A step whose entry is not installed offers its
@@ -60,10 +61,10 @@ const PLAN_CSS = `
 .plan-card .plan-facts{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px;margin:0;font-size:14px}
 .plan-card .plan-facts dt{color:var(--dim)}
 .plan-card .plan-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
-.plan-card ol.plan-steps{margin:0;padding-inline-start:20px;display:flex;flex-direction:column;gap:3px}
-.plan-card ol.plan-steps .when{color:var(--dim)}
-.plan-card .plan-expected{display:inline-block;padding:0 7px;border:1px solid var(--line);border-radius:min(999px,var(--r-cap));color:var(--dim);font-size:11.5px;line-height:18px;vertical-align:1px}
-.plan-card .plan-checks{color:var(--dim);font-size:13px;margin-top:4px}
+ol.plan-steps{margin:0;padding-inline-start:20px;display:flex;flex-direction:column;gap:6px;font-size:14px}ol.plan-steps:has(> .wf-group):not(:has(> li:not(.wf-group))){padding-inline-start:0}
+ol.plan-steps > li{min-width:0;overflow-wrap:anywhere}
+.plan-expected{display:inline-block;padding:0 7px;border:1px solid var(--line);border-radius:min(999px,var(--r-cap));color:var(--dim);font-size:11.5px;line-height:18px;vertical-align:1px}
+.plan-checks{color:var(--dim);font-size:13px;margin:6px 0 0}.plan-checks[hidden]{display:none}
 .plan-card ul.plan-library{margin:0;padding-inline-start:18px;display:grid;gap:4px;font-size:13.5px}
 .plan-card .plan-res{display:flex;flex-direction:column;gap:2px}
 .plan-card .plan-res .request-limit{margin:0}
@@ -85,27 +86,30 @@ const PLAN_CSS = `
   .plan-card .plan-acts .plan-details-link{margin-inline-start:0}
   .plan-started{margin-inline-start:0}
 }
-/* Steps that run beside each other, in routes: a rule down their side, each route named over its first step. */
-.plan-card ol.plan-steps li[data-route]{border-inline-start:2px solid var(--line);padding-inline-start:10px}
-.plan-card .plan-route{font-size:12.5px;color:var(--dim)} .plan-card .plan-route b{color:var(--ink)}
 .plan-card .plan-place{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:2px 0;max-width:100%}
 .plan-card .plan-place select{width:auto;min-width:0;max-width:min(100%,18rem);min-height:0;height:28px;padding:2px 8px;font-size:12.5px;border-radius:min(8px,var(--r-cap))}
 @media (pointer:coarse){.plan-card .plan-place select{height:40px}}
-.plan-card .plan-credit{color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}
+.plan-credit{color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}
 .plan-card .plan-choice{display:grid;gap:6px;margin-top:6px}.plan-card .plan-choice label{display:flex;gap:8px;align-items:baseline}
 .plan-card .plan-choice small{display:block;color:var(--dim)}
 .plan-card .plan-field{display:grid;gap:3px;margin-top:6px}.plan-card .plan-field input[type=number]{max-width:10em}
 .plan-card .plan-runs{display:grid;gap:6px}
 .plan-card .plan-graph{height:min(520px,70vh);min-height:320px;min-width:0;display:flex;flex-direction:column;margin:6px 0}
-.plan-card .plan-wf-title{margin:4px 0 0;font-size:14px;font-weight:600}
+.plan-wf-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin:4px 0 6px}
+.plan-wf-title{margin:0;font-size:14px;font-weight:600}
+/* Under the graph, a line for each step with something to do or to know before starting. */
+.plan-needs{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:fit-content(45%) minmax(0,1fr);gap:6px 12px}.plan-needs[hidden]{display:none}
+.plan-need{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:center;row-gap:2px;min-width:0;font-size:13px}.plan-need > :not(b){grid-column:2}.plan-need > b{font-weight:600;overflow-wrap:anywhere}.plan-need > *{min-width:0}
+.plan-card .plan-need .plan-install,.plan-card .plan-need .plan-place{margin:0}
+@media (max-width:640px){.plan-needs{grid-template-columns:minmax(0,1fr)}.plan-need > :not(b){grid-column:1}}
 .plan-card .plan-setup{margin:0;font-size:13.5px}
 .plan-card .plan-spread{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:13.5px}
 .plan-card .plan-spread-name{display:inline-flex;align-items:center}
-.plan-card .plan-spread-mark{display:inline-flex;flex:none;width:14px;height:14px;margin-inline-end:6px}
-.plan-card .plan-spread-mark svg{display:block;width:100%;height:100%;overflow:visible}
-.plan-card .plan-spread-mark path{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.plan-card [data-part=plan-step-spread] .plan-spread-mark{display:inline-block;line-height:0;width:11px;height:11px;margin-inline-end:4px;vertical-align:-1px}
-.plan-card [data-part=plan-step-spread] .plan-spread-mark svg{display:inline;vertical-align:baseline}
+.plan-spread-mark{display:inline-flex;flex:none;width:14px;height:14px;margin-inline-end:6px}
+.plan-spread-mark svg{display:block;width:100%;height:100%;overflow:visible}
+.plan-spread-mark path{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+[data-part=plan-step-spread] .plan-spread-mark{display:inline-block;line-height:0;width:11px;height:11px;margin-inline-end:4px;vertical-align:-1px}
+[data-part=plan-step-spread] .plan-spread-mark svg{display:inline;vertical-align:baseline}
 .plan-card .plan-spread-said{margin:0;font-size:12.5px}
 .plan-card .plan-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .plan-card .plan-tags-label{color:var(--dim);font-size:12.5px;margin-inline-end:2px}
@@ -614,21 +618,18 @@ function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow', k
   return key;
 }
 
-// What a person should know of step p of the plan (v.plan) before it runs, on one quiet line: that its
-// entry does not work on this connection and why, that its model declined it before, and how many
-// remembered facts it is given. Returns the element, or null when there is nothing to say.
+// What a person should know of step p of the plan (v.plan) before it runs, each on one quiet line: [that its entry
+// does not work on this connection and why, or that its model declined it before; how many remembered facts it
+// is given], null for what there is nothing to say of.
 function hostPlanStepSaid(p){
-  if (!p) return null;
-  const facts = (p.memory || []).length, bad = p.works_here && p.works_here !== 'yes' ? p.works_here : '';
-  const says = [bad && T('Does not work on this connection here: {why}', {why: sentence(bad)}), p.refused_before,
-    facts && plural(facts, T('Given {n} remembered fact.', {n: facts}), T('Given {n} remembered facts.', {n: facts}))].filter(Boolean);
-  if (!says.length) return null;
-  const d = el('div', 'plan-credit', says.join(' ')); d.dataset.part = 'plan-step-said'; return d;
+  const facts = ((p || {}).memory || []).length, bad = p && p.works_here && p.works_here !== 'yes' ? p.works_here : '';
+  const line = (part, words) => { const d = words && el('div', 'plan-credit', words); if (d) d.dataset.part = part; return d || null; };
+  return [line('plan-step-warned', [bad && T('Does not work on this connection here: {why}', {why: sentence(bad)}), (p || {}).refused_before].filter(Boolean).join(' ')),
+    line('plan-step-said', facts ? plural(facts, T('Given {n} remembered fact.', {n: facts}), T('Given {n} remembered facts.', {n: facts})) : '')];
 }
 
 // Fills card node of conversation v from its start form (GET /api/agents/c/<id>/plan), as one
-// document: the goal, the steps with each entry's credit, the workflow
-// and its graph, one line of how it runs (the model and connection, where it runs, what it works
+// document: the goal, the workflow as its graph or its steps in words, one line of how it runs (the model and connection, where it runs, what it works
 // on, the spending limit: from Haskap's questions), the modifiers for this run, then Start run.
 // Nothing here asks for those again: changes are asked for in the conversation. An earlier version's
 // card is the same document, read only: nothing in it installs, connects, removes, chooses or starts.
@@ -729,6 +730,149 @@ function hostPlanTotal(w){
     : T('It should take about {time}.', {time});
 }
 
+// Step st of plan form f of conversation v as a line of the plan's text: its number, what it is and does, its
+// credit, where it runs, its model and time. o: {read (to be
+// read only: nothing in it installs, places or asks), picture, shown (the entries whose install a line
+// offers already), why (the card's reasons to wait), refill(pressed) (reads the card again)}. Returns {li, st,
+// must: what of it the person must act on or know before starting, in li now}.
+function hostPlanStep(v, f, st, {read = false, picture = false, shown: installsShown = new Set(), why = null, refill = () => {}} = {}){
+  const li = el('li'), needs = [], must = e => { li.append(e); needs.push(e); }; li.dataset.entry = st.entry;
+  li.dataset.n = String(st.n); li.value = st.n;
+  const was = st.was ? ' ' + T('(was {name})', {name: st.was}) + ' ' : ' ';
+  if (st.title) li.append(el('b', null, st.title), ' ', el('span', 'dim', st.name), was, el('div', 'plan-does', st.does || st.entry_point));
+  else li.append(el('b', null, st.name), was, st.does || st.entry_point);
+  // A later step that hangs on what the earlier ones find (harness.haskap_agents.driving).
+  if (st.expected) { const x = el('span', 'plan-expected', T('May change')); x.dataset.part = 'plan-step-expected'; x.title = T('It depends on what the earlier steps find, so Haskap may change it.'); li.append(' ', x); }
+  const c = st.credit || {}, cr = el('div', 'plan-credit');
+  if (c.repo) { const a = el('a', null, c.repo); a.href = c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer'; cr.append(a); }
+  if (st.saved_agent) {
+    // One of the person's saved agents: "Your agent, version 2", run on Claude Code; one that is
+    // gone says why (Start waits, in the card's blockers).
+    li.dataset.savedAgent = st.saved_agent.id || '';
+    const sa = el('div', 'plan-credit'); sa.dataset.part = 'plan-step-saved-agent';
+    sa.append(T('Your agent, version {n} · runs on {name}', {n: st.saved_agent.version || 1, name: c.name || st.entry}));
+    li.append(sa);
+    if (st.saved_agent.missing) { const m = el('div', 'warn-note', st.saved_agent.missing); m.dataset.part = 'plan-step-agent-missing'; must(m); }
+  } else if (c.custom) {
+    // One of the person's custom entries: always said to be, with who made it.
+    cr.dataset.part = 'plan-step-custom';
+    cr.append([ceMadeBy(c.made_by), T('version {version}', {version: c.version}), c.licence_line || c.licence].filter(Boolean).join(' · ')); li.append(cr);
+  } else {
+    cr.append([typeof catalogVersion === 'function' ? catalogVersion(c) : c.version, c.licence_line || c.licence, st.agent ? T('its extracted agent {agent}', {agent: st.agent}) : T('run unmodified')].filter(Boolean).map(x => ' · ' + x).join(''));
+    li.append(cr);
+    // What runs what, and the vendor's program it needs.
+    if (st.run_by) { const rb = el('div', 'plan-credit', st.run_by); rb.dataset.part = 'plan-step-run-by'; li.append(rb); }
+  }
+  // A crew's step its owner's Haskap runs (harness.crews.planning): their mark and name, or
+  // "your Haskap" on theirs. It installs, connects and asks there, so nothing waits here.
+  if (st.owner) {
+    li.dataset.owner = st.owner.id || '';
+    const ow = el('div', 'plan-credit plan-owner'); ow.dataset.part = 'plan-step-owner';
+    const yours = typeof crewYou !== 'undefined' && crewYou && crewYou === st.owner.id;
+    if (typeof crewFace === 'function') ow.append(crewFace({id: st.owner.id, name: st.owner.name}, true));
+    ow.append(yours ? T('Runs on your Haskap') : T('Runs on {name}’s Haskap', {name: st.owner.name}));
+    // An entry like it, used in place of the one their Haskap doesn't have.
+    if (st.owner.instead_of) {
+      const r = el('span', 'dim', '· ' + (yours ? T('in place of {entry}, which yours doesn’t have', {entry: st.owner.instead_of})
+        : T('in place of {entry}, which theirs doesn’t have', {entry: st.owner.instead_of})));
+      r.dataset.part = 'plan-step-instead'; ow.append(r);
+    }
+    must(ow);
+    const wait = read ? null : (f.crew_waits || []).find(x => x.n === st.n);
+    if (wait) must(hostPlanCrewWait(v, wait, refill));
+    // Your step, on your copy of a crew's plan, whose entry is not installed here: its
+    // install offered now (never a reason anything waits: the step waits for it when it comes).
+    if (!read && !st.elsewhere && ((f.crew_mine || []).includes(st.n) || (st.owner.you && !st.installed)) && !installsShown.has(st.entry)) {
+      installsShown.add(st.entry);
+      must(hostPlanInstall(st, () => {}, refill));
+    }
+  }
+  // Asked for someone whose Haskap doesn't have its entry, so it runs where it's installed
+  // (harness.crews.planning): said, and on their copy, its install offered for next time
+  // (nothing waits for it).
+  if (st.asked_for) {
+    const a = st.asked_for;
+    const where = a.on_you ? T('your Haskap') : a.on ? T('{name}’s Haskap', {name: a.on}) : T('the host’s Haskap');
+    const note = el('div', 'plan-credit', a.you ? T('Your Haskap doesn’t have {entry}, so it runs on {where}. Install it to take steps like this.', {entry: a.entry_name, where})
+      : T('{name}’s Haskap doesn’t have {entry}, so it runs on {where}.', {name: a.name, entry: a.entry_name, where}));
+    note.dataset.part = 'plan-step-asked-for'; must(note);
+    if (a.you && a.missing && !read && !installsShown.has(st.entry)) {
+      installsShown.add(st.entry);
+      must(hostPlanInstall(st, () => {}, refill));
+    }
+  }
+  // Where the plan places it, and what Haskap inferred it needs: said as Haskap's inference,
+  // which the person changes by asking Haskap in the conversation.
+  // A standing request it follows, quietly: "· you asked on Tuesday" (page/graph.js askedWords).
+  const away = st.machine && st.machine !== 'local';
+  const asked = window.HaskapGraph && window.HaskapGraph.askedWords ? window.HaskapGraph.askedWords(st.asked) : '';
+  const places = !read && !picture && st.places && st.places.length > 1 ? st.places : null;
+  if (away || st.needs_words || asked || places) {
+    const pl = el('div', 'plan-credit'); pl.dataset.part = 'plan-step-machine';
+    if (places) pl.append(hostPlanPlaces(v, f, st, places, refill));
+    else if (away || asked) pl.append(away ? T('Runs on {machine}', {machine: st.machine_label || st.machine}) : T('Runs on this computer'));
+    if (asked) { const r = el('span', 'dim', ' · ' + asked); r.dataset.part = 'plan-step-asked'; r.title = (st.asked || []).map(a => '“' + a.text + '”').join('; '); pl.append(r); }
+    if (st.needs_words) pl.append((pl.childNodes.length ? ' · ' : '') + ((st.needs || {}).why
+      ? T("Haskap's inference: it needs {needs} ({why}). Tell Haskap if that is wrong.", {needs: st.needs_words, why: st.needs.why})
+      : T("Haskap's inference: it needs {needs}. Tell Haskap if that is wrong.", {needs: st.needs_words})));
+    if (places || away) must(pl); else li.append(pl);
+  }
+  // The model Spread models chose for it, quietly: "· spread" (its reason on hover).
+  if (st.spread && st.model_name) {
+    const md = el('div', 'plan-credit'); md.dataset.part = 'plan-step-model';
+    const r = el('span', 'dim', ' · '); r.append(awSpreadMark('plan-spread-mark'), T('spread')); r.dataset.part = 'plan-step-spread'; r.title = st.model_why || '';
+    md.append(T('Model: {model}', {model: st.model_name}), r);
+    li.append(md);
+  } else if (st.model_name) {
+    // The plan itself gave it a model of its own: it runs on that one, not on the run's.
+    const md = el('div', 'plan-credit', T('Model: {model}', {model: st.model_name})); md.dataset.part = 'plan-step-model';
+    li.append(md);
+  }
+  // How long it should take, and why a long one is not split into routes.
+  if (st.time && st.time.seconds || st.whole) {
+    const tm = el('div', 'plan-credit'); tm.dataset.part = 'plan-step-time';
+    if (st.time && st.time.seconds) { const t = el('span', null, T('About {time}', {time: hostPlanTime(st.time.seconds)})); if (window.HaskapGraph && window.HaskapGraph.timeBasis) t.title = window.HaskapGraph.timeBasis(st.time); tm.append(t); }
+    if (st.whole) tm.append((tm.childNodes.length ? ' · ' : '') + T('not split into routes: {why}', {why: st.whole}));
+    li.append(tm);
+  }
+  if (!read && !st.installed && !st.owner && !installsShown.has(st.entry)) {
+    installsShown.add(st.entry);
+    must(hostPlanInstall(st, job => hostPlanInstallSaid(f, st, job, why), refill));
+  }
+  const [bad, said] = hostPlanStepSaid((v.plan || []).find(s => s.n === st.n)); if (bad) must(bad); if (said) li.append(said);
+  return {li, st, must: needs};
+}
+
+// The parts of the plan step st of a plan form is in, for the text (page/workflow_view.js wfOutline): the routes
+// it runs beside, or the team it is on.
+const hostPlanPath = st => !st.route ? [] : [{node: st.route.lead ? 'led ' + st.route.lead : JSON.stringify([st.route.name, ...(st.route.with || [])].sort()), label: st.route.name, lead: st.route.lead || ''}];
+
+// Plan form f of conversation v in words: its steps (o: hostPlanStep's), then Haskap's checks. Returns {box, lines
+// (each step's: hostPlanStep)}.
+function hostPlanText(v, f, o){
+  const box = el('div', 'plan-text'), ol = el('ol', 'plan-steps'), lines = []; box.dataset.part = 'plan-steps';
+  // (An entry's install is offered once, on its first step.)
+  o = {...o, shown: new Set()};
+  wfOutline(ol, f.steps || [], hostPlanPath, st => { const x = hostPlanStep(v, f, st, o); lines.push(x); return x.li; }, st => st.title || st.name);
+  box.append(ol, el('div', 'plan-checks', T('Then Haskap checks what they made, and your decision.')));
+  return {box, lines};
+}
+
+// What the person must act on or know before starting (lines: hostPlanText's), out of the text and a line under the
+// graph for each step it is about, named; the elements themselves, so an install under way goes on. Returns {box,
+// back() (puts it all back into the text)}.
+function hostPlanNeeds(lines){
+  const box = el('ul', 'plan-needs'), marks = []; box.dataset.part = 'plan-needs';
+  for (const {st, must} of lines) {
+    if (!must.length) continue;
+    const row = el('li', 'plan-need'); row.dataset.entry = st.entry; row.append(el('b', null, st.title || st.name));
+    for (const e of must) { const mark = document.createComment(''); e.before(mark); marks.push([mark, e]); row.append(e); }
+    box.append(row);
+  }
+  box.hidden = !box.childElementCount;
+  return {box, back: () => { for (const [mark, e] of marks) mark.replaceWith(e); }};
+}
+
 // Draws start form f into card node of conversation v (hostPlanFill).
 function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const cid = v.id, p = node.plan || null, earlier = !!(p && p.earlier);
@@ -746,167 +890,60 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const facts = el('dl', 'plan-facts');
   const goal = fact(facts, T('Goal')); goal.dataset.part = 'plan-goal';
   goal.append(el('b', null, t.title || f.title), el('br'), t.goal || f.goal || '');
-  const stepsDd = fact(facts, T('Steps')); stepsDd.dataset.part = 'plan-steps';
-  const ol = el('ol', 'plan-steps');
-  // Why it cannot start (filled below); an entry's install is offered once, on its first step.
-  const why = el('div', 'warn-note'), installsShown = new Set();
-  for (const [i, st] of (f.steps || []).entries()) {
-    const li = el('li'); li.dataset.entry = st.entry;
-    // In a route that runs beside others: its name, and which, over its first step.
-    const routeOf = s => s && s.route ? s.route.name : '';
-    if (st.route) {
-      li.dataset.route = st.route.name;
-      if (routeOf(f.steps[i - 1]) !== st.route.name) {
-        const rt = el('div', 'plan-route'); rt.dataset.part = 'plan-step-route';
-        rt.append(el('b', null, st.route.name), ' · ' + (st.route.lead ? T('on the team of {agent}', {agent: st.route.lead}) : T('at the same time as {routes}', {routes: rcAnd(st.route.with)}))); li.append(rt);
-      }
-    }
-    const was = st.was ? ' ' + T('(was {name})', {name: st.was}) + ' ' : ' ';
-    if (st.title) li.append(el('b', null, st.title), ' ', el('span', 'dim', st.name), was, el('div', 'plan-does', st.does || st.entry_point));
-    else li.append(el('b', null, st.name), was, st.does || st.entry_point);
-    // A later step that hangs on what the earlier ones find (harness.haskap_agents.driving).
-    if (st.expected) { const x = el('span', 'plan-expected', T('May change')); x.dataset.part = 'plan-step-expected'; x.title = T('It depends on what the earlier steps find, so Haskap may change it.'); li.append(' ', x); }
-    const c = st.credit || {}, cr = el('div', 'plan-credit');
-    if (c.repo) { const a = el('a', null, c.repo); a.href = c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer'; cr.append(a); }
-    if (st.saved_agent) {
-      // One of the person's saved agents: "Your agent, version 2", run on Claude Code; one that is
-      // gone says why (Start waits, in the card's blockers).
-      li.dataset.savedAgent = st.saved_agent.id || '';
-      const sa = el('div', 'plan-credit'); sa.dataset.part = 'plan-step-saved-agent';
-      sa.append(T('Your agent, version {n} · runs on {name}', {n: st.saved_agent.version || 1, name: c.name || st.entry}));
-      li.append(sa);
-      if (st.saved_agent.missing) { const m = el('div', 'warn-note', st.saved_agent.missing); m.dataset.part = 'plan-step-agent-missing'; li.append(m); }
-    } else if (c.custom) {
-      // One of the person's custom entries: always said to be, with who made it.
-      cr.dataset.part = 'plan-step-custom';
-      cr.append([ceMadeBy(c.made_by), T('version {version}', {version: c.version}), c.licence_line || c.licence].filter(Boolean).join(' · ')); li.append(cr);
-    } else {
-      cr.append([typeof catalogVersion === 'function' ? catalogVersion(c) : c.version, c.licence_line || c.licence, st.agent ? T('its extracted agent {agent}', {agent: st.agent}) : T('run unmodified')].filter(Boolean).map(x => ' · ' + x).join(''));
-      li.append(cr);
-      // What runs what, and the vendor's program it needs.
-      if (st.run_by) { const rb = el('div', 'plan-credit', st.run_by); rb.dataset.part = 'plan-step-run-by'; li.append(rb); }
-    }
-    // A crew's step its owner's Haskap runs (harness.crews.planning): their mark and name, or
-    // "your Haskap" on theirs. It installs, connects and asks there, so nothing waits here.
-    if (st.owner) {
-      li.dataset.owner = st.owner.id || '';
-      const ow = el('div', 'plan-credit plan-owner'); ow.dataset.part = 'plan-step-owner';
-      const yours = typeof crewYou !== 'undefined' && crewYou && crewYou === st.owner.id;
-      if (typeof crewFace === 'function') ow.append(crewFace({id: st.owner.id, name: st.owner.name}, true));
-      ow.append(yours ? T('Runs on your Haskap') : T('Runs on {name}’s Haskap', {name: st.owner.name}));
-      // An entry like it, used in place of the one their Haskap doesn't have.
-      if (st.owner.instead_of) {
-        const r = el('span', 'dim', '· ' + (yours ? T('in place of {entry}, which yours doesn’t have', {entry: st.owner.instead_of})
-          : T('in place of {entry}, which theirs doesn’t have', {entry: st.owner.instead_of})));
-        r.dataset.part = 'plan-step-instead'; ow.append(r);
-      }
-      li.append(ow);
-      const wait = earlier ? null : (f.crew_waits || []).find(x => x.n === st.n);
-      if (wait) li.append(hostPlanCrewWait(v, wait, () => hostPlanRefill(v, node, {say, scope, picture})));
-      // Your step, on your copy of a crew's plan, whose entry is not installed here: its
-      // install offered now (never a reason anything waits: the step waits for it when it comes).
-      if (!earlier && !st.elsewhere && ((f.crew_mine || []).includes(st.n) || (st.owner.you && !st.installed)) && !installsShown.has(st.entry)) {
-        installsShown.add(st.entry);
-        li.append(hostPlanInstall(st, () => {}, () => hostPlanRefill(v, node, {say, scope, picture})));
-      }
-    }
-    // Asked for someone whose Haskap doesn't have its entry, so it runs where it's installed
-    // (harness.crews.planning): said, and on their copy, its install offered for next time
-    // (nothing waits for it).
-    if (st.asked_for) {
-      const a = st.asked_for;
-      const where = a.on_you ? T('your Haskap') : a.on ? T('{name}’s Haskap', {name: a.on}) : T('the host’s Haskap');
-      const note = el('div', 'plan-credit', a.you ? T('Your Haskap doesn’t have {entry}, so it runs on {where}. Install it to take steps like this.', {entry: a.entry_name, where})
-        : T('{name}’s Haskap doesn’t have {entry}, so it runs on {where}.', {name: a.name, entry: a.entry_name, where}));
-      note.dataset.part = 'plan-step-asked-for'; li.append(note);
-      if (a.you && a.missing && !earlier && !installsShown.has(st.entry)) {
-        installsShown.add(st.entry);
-        li.append(hostPlanInstall(st, () => {}, () => hostPlanRefill(v, node, {say, scope, picture})));
-      }
-    }
-    // Where the plan places it, and what Haskap inferred it needs: said as Haskap's inference,
-    // which the person changes by asking Haskap in the conversation.
-    // A standing request it follows, quietly: "· you asked on Tuesday" (page/graph.js askedWords).
-    const away = st.machine && st.machine !== 'local';
-    const asked = window.HaskapGraph && window.HaskapGraph.askedWords ? window.HaskapGraph.askedWords(st.asked) : '';
-    const places = !picture && st.places && st.places.length > 1 ? st.places : null;
-    if (away || st.needs_words || asked || places) {
-      const pl = el('div', 'plan-credit'); pl.dataset.part = 'plan-step-machine';
-      if (places) pl.append(hostPlanPlaces(v, f, st, places, pressed => hostPlanRefill(v, node, {say, scope, picture, pressed})));
-      else if (away || asked) pl.append(away ? T('Runs on {machine}', {machine: st.machine_label || st.machine}) : T('Runs on this computer'));
-      if (asked) { const r = el('span', 'dim', ' · ' + asked); r.dataset.part = 'plan-step-asked'; r.title = (st.asked || []).map(a => '“' + a.text + '”').join('; '); pl.append(r); }
-      if (st.needs_words) pl.append((pl.childNodes.length ? ' · ' : '') + ((st.needs || {}).why
-        ? T("Haskap's inference: it needs {needs} ({why}). Tell Haskap if that is wrong.", {needs: st.needs_words, why: st.needs.why})
-        : T("Haskap's inference: it needs {needs}. Tell Haskap if that is wrong.", {needs: st.needs_words})));
-      li.append(pl);
-    }
-    // The model Spread models chose for it, quietly: "· spread" (its reason on hover).
-    if (st.spread && st.model_name) {
-      const md = el('div', 'plan-credit'); md.dataset.part = 'plan-step-model';
-      const r = el('span', 'dim', ' · '); r.append(awSpreadMark('plan-spread-mark'), T('spread')); r.dataset.part = 'plan-step-spread'; r.title = st.model_why || '';
-      md.append(T('Model: {model}', {model: st.model_name}), r);
-      li.append(md);
-    } else if (st.model_name) {
-      // The plan itself gave it a model of its own: it runs on that one, not on the run's.
-      const md = el('div', 'plan-credit', T('Model: {model}', {model: st.model_name})); md.dataset.part = 'plan-step-model';
-      li.append(md);
-    }
-    // How long it should take, and why a long one is not split into routes.
-    if (st.time && st.time.seconds || st.whole) {
-      const tm = el('div', 'plan-credit'); tm.dataset.part = 'plan-step-time';
-      if (st.time && st.time.seconds) { const t = el('span', null, T('About {time}', {time: hostPlanTime(st.time.seconds)})); if (window.HaskapGraph && window.HaskapGraph.timeBasis) t.title = window.HaskapGraph.timeBasis(st.time); tm.append(t); }
-      if (st.whole) tm.append((tm.childNodes.length ? ' · ' : '') + T('not split into routes: {why}', {why: st.whole}));
-      li.append(tm);
-    }
-    if (!earlier && !st.installed && !st.owner && !installsShown.has(st.entry)) {
-      installsShown.add(st.entry);
-      li.append(hostPlanInstall(st, job => hostPlanInstallSaid(f, st, job, why), () => hostPlanRefill(v, node, {say, scope, picture})));
-    }
-    const said = hostPlanStepSaid((v.plan || []).find(s => s.n === st.n)); if (said) li.append(said);
-    if (st.leads) { const l = el('div', 'plan-credit', T('Leads a team: it gives the steps below their work while it works itself.')); l.dataset.part = 'plan-step-leads'; li.append(l); }
-    if (st.route && (!routeOf(f.steps[i + 1]) || (f.steps[i + 1].route.lead || '') !== (st.route.lead || ''))) { const j = el('div', 'plan-route', st.route.lead ? T('{agent} starts them when it needs them, and brings in what they made.', {agent: st.route.lead}) : T('Haskap then brings what these routes made together.')); j.dataset.part = 'plan-routes-join'; li.append(j); }
-    ol.append(li);
-  }
-  const total = el('div', 'plan-checks'); total.dataset.part = 'plan-time';
-  stepsDd.append(ol, el('div', 'plan-checks', T('Then Haskap checks what they made, and your decision.')), total);
+  // Why it cannot start (filled below).
+  const why = el('div', 'warn-note');
+  const text = hostPlanText(v, f, {read: earlier, picture, why, refill: pressed => hostPlanRefill(v, node, {say, scope, picture, pressed})});
+  // (A picture of the card is of its words.)
+  if (picture) fact(facts, T('Steps')).append(text.box);
+  const total = el('p', 'plan-checks'); total.dataset.part = 'plan-time';
   if ((f.library || []).length) facts.append(...hostPlanLibrary(f, cid, () => hostPlanRefill(v, node, {say, scope, picture}), picture || earlier));
   node.append(facts);
-  // The workflow that runs the plan, inside the card: its graph (each catalog entry a card that
-  // opens into its own steps); Haskap's own workflow is chosen when it made one for this version.
+  // The workflow that runs the plan, inside the card, as the person looks at workflows (page/workflow_view.js):
+  // its graph (each catalog entry a card that opens into its own steps), with what must be done or known before
+  // starting under it, or its steps in words. Haskap's own workflow is chosen when it made one for this version.
   const flows = f.workflows || [];
   if (!flows.some(w => w.id === ch.workflow && w.current)) ch.workflow = ((flows.find(w => w.current) || {}).id) || 'plan';
   const wfSec = el('section', 'plan-wf-sec'); wfSec.dataset.part = 'plan-workflow';
-  const wfHead = el('h3', 'plan-wf-title', T('Workflow'));
-  const shownFlow = el('div');
+  const wfHead = el('div', 'plan-wf-head'); wfHead.append(el('h3', 'plan-wf-title', T('Workflow')), wfSwitch());
+  const shownFlow = el('div'), wfBody = el('div'); let needs = null;
   const sayTotal = () => { total.textContent = hostPlanTotal(flows.find(w => w.id === ch.workflow)); total.hidden = !total.textContent; };
   sayTotal();
   const drawFlow = () => {
-    shownFlow.textContent = '';
+    if (needs) needs.back(); needs = null;
+    shownFlow.textContent = ''; wfBody.textContent = '';
+    const words = wfView() === 'text'; wfBody.dataset.view = words ? 'text' : 'graph';
+    if (words) wfBody.append(text.box);
     // (A copy elsewhere shows one version at a time: its graph of another goes too.)
     if (scope) for (const k of [...hostPlanGraphs.keys()]) if (k !== place && k.startsWith(cid + '|' + scope + '|')) hostPlanGraphOff(k);
     const w = flows.find(x => x.id === ch.workflow);
     const mine = w ? 'plan-graph-' + (scope ? scope + '-' : '') + cid + '-v' + f.task_version + '-' + w.id : '';
     // The same workflow's graph, on the card already, is brought up to date as it stands.
-    const keep = !!(w && w.graph && !picture) && hostPlanGraphs.get(place) === mine;
+    const keep = !!(w && w.graph) && !words && hostPlanGraphs.get(place) === mine;
     if (!keep) hostPlanGraphOff(place);
-    if (!w || !w.workflow || picture) return;
+    if (words || !w || !w.workflow) { if (!words) wfBody.append(text.box); return; }
+    wfBody.append(shownFlow);
     if (earlier && w.id === 'haskap') shownFlow.append(el('p', null, w.name));
     if (w.text && (flows.length > 1 || earlier && w.id === 'haskap')) shownFlow.append(el('p', 'dim', w.text));
     const key = hostWorkflowGraphInto(shownFlow, w, {key: mine, keep,
       steps: (f.steps || []).map(s => s.entry), file: earlier ? cid + '-version-' + f.task_version : cid});
     if (key) hostPlanGraphs.set(place, key);
+    // (With no graph to look at, its words.)
+    if (!key) { wfBody.append(text.box); return; }
+    needs = hostPlanNeeds(text.lines); wfBody.append(needs.box);
   };
   if (flows.length > 1) {
     const box = el('div', 'plan-choice'); box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', T('Workflow'));
     for (const w of flows) { const lab = el('label'); const r = el('input'); r.type = 'radio'; r.name = 'plan-wf-' + cid; r.value = w.id;
       r.disabled = !w.current; r.checked = w.id === ch.workflow && w.current; r.onchange = () => { ch.workflow = w.id; sayTotal(); drawFlow(); if (!scope && wsPanel) wsShow(); };
       lab.append(r, el('b', null, w.name)); box.append(lab); }
-    wfSec.append(wfHead, box, shownFlow);
-  } else wfSec.append(wfHead, shownFlow);
-  node.append(wfSec);
+    wfSec.append(wfHead, box, wfBody, total);
+  } else wfSec.append(wfHead, wfBody, total);
+  if (!picture) node.append(wfSec);
   // (A collapsed card draws its graph when it opens.)
   if (p) p.drawFlow = drawFlow;
-  if (!p || p.open) drawFlow();
+  // The person looks at workflows the other way now: only this section is drawn anew.
+  if (p) p.look = () => { if (wfBody.dataset.view === wfView() || !wfBody.isConnected || !p.open) return; const held = hostPlanHeld(node); hostPlanGrow(node, drawFlow, {quiet: true}); held(); };
+  if (!picture && (!p || p.open)) drawFlow();
   // How it runs, in one line, from Haskap's questions; then the modifiers for this run.
   const setup = el('p', 'dim plan-setup', f.setup_line || ''); setup.dataset.part = 'plan-setup';
   node.append(setup);
@@ -1098,7 +1135,7 @@ function hostPlanInstallSaid(f, st, job, why){
   f.blockers[at] = job.state === 'installing' ? (job.percent != null ? T('Installing {name}… {percent}%. Start run waits for it.', {name: st.name, percent: job.percent})
       : T('Installing {name}…. Start run waits for it.', {name: st.name}))
     : job.state === 'queued' ? T('Waiting to install {name}. Start run waits for it.', {name: st.name})
-    : job.state === 'failed' ? sentence(job.error || T('{name} could not be installed', {name: st.name})) + ' ' + T('Try again on its step.')
+    : job.state === 'failed' ? sentence(job.error || T('{name} could not be installed', {name: st.name})) + ' ' + T('Try again to start.')
     : f.blockers[at];
   why.textContent = f.blockers.join(' '); why.hidden = !f.blockers.length;
 }

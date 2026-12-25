@@ -596,4 +596,5 @@ def test_someone_a_member_brings_in_can_still_join_after_the_introduction_ran_ou
     priya.node.join_invite(crew_id)
     until(lambda: priya.crew(crew_id) and priya.crew(crew_id).get("state") == "open")
     doc = priya.crew(crew_id)
-    assert doc["host"] == ray.id and doc["via"] == sam.id and priya.place.invites() == []
+    assert doc["host"] == ray.id and doc["via"] == sam.id
+    until(lambda: priya.place.invites() == [])    # (it goes a moment after the crew is open)

@@ -206,7 +206,7 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         assert q["options"][0] == PLANNER_QUESTION["options"][0]["label"], q
         # 5. The recommended answer: the Proposed plan, made of catalog entries with their credit.
         page.click("#np-survey .np-survey-opt[data-n='1']")
-        card = page.js("""await until(() => document.querySelector('#plan-card [data-part=plan-steps]'), 120000);
+        card = page.js("""await until(() => document.querySelector('#plan-card [data-part=plan-workflow]'), 120000); wfChoose('text');
             return {steps: document.querySelector('#plan-card [data-part=plan-steps]').innerText,
                     goal: document.querySelector('#plan-card [data-part=plan-goal]').innerText,
                     start: !!document.getElementById('plan-start')}""")
