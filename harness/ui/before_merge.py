@@ -110,6 +110,29 @@ def repositories(state) -> list[dict]:
 
 # ------------------------------------------------------------------ whether it can start
 
+# Returns: The catalog's entries, with the person's own ones that ``steps`` name: {id: entry}.
+def _entries_of(steps: list[dict]) -> dict:
+    from harness.ui import entries_routes
+
+    good, _bad = entries_routes._entries()
+    if any(str(s.get("entry") or "").startswith("custom-") for s in steps):
+        from harness.custom_entries import registry as custom_registry
+
+        good = dict(good)
+        custom_registry.add_to(good, {}, (s["entry"] for s in steps if s.get("entry")))
+    return good
+
+
+# Returns: What the person confirms before the dual-use entries of ``steps`` run, in each entry's own
+#   words as they are now: [{"entry", "name", "text"}].
+def to_confirm(steps: list[dict]) -> list[dict]:
+    good = _entries_of(steps)
+    found = [good[i].manifest for i in dict.fromkeys(str(s.get("entry") or "") for s in steps)
+             if i in good]
+    return [{"entry": m.id, "name": m.name, "text": " ".join(m.risk.confirm.split())}
+            for m in found if m.risk.confirm]
+
+
 # Returns: What starting saved workflow ``rec`` on the project at ``path`` needs, on ``model`` and
 #   ``second`` when its steps can use them, on machine ``compute`` when they can run there: {"steps"
 #   (checked), "model", "second_model", "compute", "why" (why it cannot start, ""), "confirm" (what
@@ -135,12 +158,8 @@ def _can_start(rec: dict, path: str, model: str, second: str, compute: str, *,
     if problems:
         return {**out, "why": "; ".join(problems)}
     out["steps"] = steps
-    good, _bad = entries_routes._entries()
-    if any(s["entry"].startswith("custom-") for s in steps):
-        from harness.custom_entries import registry as custom_registry
-
-        good = dict(good)
-        custom_registry.add_to(good, {}, (s["entry"] for s in steps))
+    out["confirm"] = to_confirm(steps)
+    good = _entries_of(steps)
     models, manifests, why = [], [], []
     for s in steps:
         e = good.get(s["entry"])
@@ -159,9 +178,6 @@ def _can_start(rec: dict, path: str, model: str, second: str, compute: str, *,
         said = vendor_signins.blocker(e)
         if said:
             why.append(said)
-        if m.risk.confirm:
-            out["confirm"].append({"entry": m.id, "name": m.name,
-                                   "text": " ".join(m.risk.confirm.split())})
         if entries_routes.card(e)["needs_model"]:
             models.append((m, host_runs.connections_for(m)))
     for n in plan_runs.accounts_missing(m.id for m in manifests):

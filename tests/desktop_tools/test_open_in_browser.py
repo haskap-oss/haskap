@@ -42,7 +42,7 @@ def test_the_page_never_opens_wider_addresses():
     # Only the fixed action addresses are opened, and the host policy allows exactly
     # the same set: open-browser (Access & devices), the Claude sign-in terminal (the Claude
     # card, claudeTerminal: on its first click and on Open the terminal again),
-    # update/update-check (the update card), notify/tray (notifications), and the two
+    # update/update-check (the update card), notify/tray/login (notifications), and the two
     # removal modes (System).
     import re
     # index.html opens the Claude sign-in terminal (twice: Sign in, and its retry) and

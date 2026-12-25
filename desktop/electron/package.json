@@ -68,6 +68,7 @@
       "runtime.cjs",
       "removal.cjs",
       "legacy.cjs",
+      "login_start.cjs",
       "local_backend.cjs",
       "runtime_manifest.cjs",
       "setup_flow.cjs",

@@ -3040,5 +3040,7 @@
  "It cannot be a custom entry: nothing here runs without a model.": "Não pode ser uma entrada personalizada: nada aqui é executado sem um modelo.",
  "It cannot be a workflow: there are no steps here to repeat.": "Não pode ser um fluxo de trabalho: não há etapas para repetir aqui.",
  "It cannot be an agent: there are no instructions here for one to follow.": "Não pode ser um agente: não há instruções para seguir aqui.",
- "There is nothing to save here any more.": "Não há mais nada para salvar aqui."
+ "There is nothing to save here any more.": "Não há mais nada para salvar aqui.",
+ "What it asks you to confirm has changed. Read it, then try again.": "O que ele pede para você confirmar mudou. Leia e tente de novo.",
+ "The file that starts Haskap at login could not be changed: {error}.": "Não foi possível alterar o arquivo que inicia o Haskap ao entrar na conta: {error}."
 }

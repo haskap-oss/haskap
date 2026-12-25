@@ -1,7 +1,7 @@
 # harness/record/workflow_schedules.py
 # Purpose: The saved workflows that run by themselves at set times ("every weekday at 8, check my
 #   dependencies"): each schedule's times, what its runs are given (inputs, project, model, spending
-#   limit), whether it is paused, and what became of its last times.
+#   limit), whether it is paused, what the person confirmed for it, and what became of its last times.
 # Used by: harness.ui.workflow_schedules (starts what is due, its routes),
 #   harness.haskap_agents.schedule_workflow (what Haskap is told of them, and its tool),
 #   harness.ui.run_finish and harness.ui.go_back (again), harness.ui.agents_page,
@@ -13,7 +13,9 @@
 #   (harness.record.schedule_times), "inputs": {<name>: <value>}, "project" (a folder, or ""), "model"
 #   ("route/model", or "" when no step calls one), "spread" (Spread models), "max_usd", "run_keys"
 #   ([<name>]), "catch_up" (a time missed while Haskap was not running runs once it is back), "paused",
-#   "made", "seen" (every time up to this one was dealt with), "history" (newest first)}.
+#   "made", "seen" (every time up to this one was dealt with), "confirmed" (what the person confirmed
+#   for all its runs, once: {"at" (when), "words" ({<entry>: <the words they read>}), "of" (binding's, of
+#   the schedule and its workflow as they were)}; none when they did not), "history" (newest first)}.
 # A history row: {"at", "due" (its time; the last one of several; 0 for Run now), "times" (how many it
 #   stands for), "what": run | missed | skipped | blocked, "run_id" (its run; for skipped, the one that
 #   was still going), "late" (it ran after its time, as Haskap was not running then), "why", "confirm"
@@ -22,6 +24,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 import time
@@ -33,6 +36,13 @@ LOCK = "workflow-schedules.lock"
 # What is kept of a schedule's past times, and of the schedules deleted last.
 HISTORY = 30
 DELETED = 20
+
+
+# What a schedule's runs are given, and what of its workflow they do: what the person's confirmation is
+# for (its name and its pause are not part of it).
+SETTINGS = ("workflow", "rule", "inputs", "project", "model", "spread", "max_usd", "run_keys",
+            "catch_up")
+WORK = ("shape", "description", "steps", "inputs", "checks", "delivers")
 
 
 # Why a schedule cannot be kept, in plain English (its callers word it for the person).
@@ -84,6 +94,39 @@ def _change(sid: str, change) -> dict | None:
     return row
 
 
+# Returns: What stands for schedule ``row`` and its saved workflow ``rec`` as they are now: another text
+#   once a setting of the schedule or a step of the workflow is another.
+def binding(row: dict, rec: dict) -> str:
+    does = {k: v for k, v in (rec.get("workflow") or {}).items() if k != "name"}
+    text = json.dumps([{k: row.get(k) for k in SETTINGS}, {k: rec.get(k) for k in WORK}, does],
+                      sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+# Returns: Whether what the person confirmed for schedule ``row`` still holds: for ``words`` ({<entry>:
+#   <its words now>}), with the schedule and its workflow ``rec`` as they were then.
+def confirmed(row: dict, rec: dict, words: dict[str, str]) -> bool:
+    was = row.get("confirmed")
+    return isinstance(was, dict) and was.get("words") == words \
+        and was.get("of") == binding(row, rec)
+
+
+# Keeps that the person confirmed ``words`` for every run of schedule ``row`` (as they were shown it) of
+#   workflow ``rec``.  Returns: the schedule, or None when it changed meanwhile or is gone.
+def confirm(row: dict, rec: dict, words: dict[str, str], now: float | None = None) -> dict | None:
+    of = binding(row, rec)
+
+    # (Only for the schedule they were shown.)
+    def change(kept: dict) -> bool | None:
+        if binding(kept, rec) != of:
+            return False
+        kept["confirmed"] = {"at": time.time() if now is None else now, "words": dict(words),
+                             "of": of}
+        return None
+
+    return _change(row["id"], change)
+
+
 # Returns: Every schedule, in the order they were made; ``workflow``: only that workflow's.
 def every(workflow: str = "") -> list[dict]:
     return [r for r in _doc()["schedules"] if not workflow or r["workflow"] == workflow]
@@ -106,11 +149,13 @@ def filled(rec: dict, given: dict | None) -> tuple[list[dict], list[str]]:
 
 # Keeps a schedule: schedule ``sid``'s new settings, or a new one ("").  Inputs: ``rec`` the saved
 #   workflow; ``rule`` when it runs (schedule_times.clean's); the rest as the file has them. A schedule
-#   whose times changed counts from ``now``.
+#   whose times changed counts from ``now``. ``words``: what the person confirmed for it as they saved
+#   it ({<entry>: <the words they read>}); without, nothing is confirmed for it any more.
 # Returns: The schedule as kept.  Errors: ScheduleError, schedule_times.ScheduleTimeError.
 def save(rec: dict, rule: dict, *, sid: str = "", inputs: dict | None = None, project: str = "",
          model: str = "", spread: bool = False, max_usd: float = 0, run_keys: list | None = None,
-         catch_up: bool = True, now: float | None = None) -> dict:
+         catch_up: bool = True, words: dict[str, str] | None = None,
+         now: float | None = None) -> dict:
     from harness.runtime import private_json
 
     now = time.time() if now is None else now
@@ -137,6 +182,9 @@ def save(rec: dict, rule: dict, *, sid: str = "", inputs: dict | None = None, pr
                 and not any(h.get("due") for h in row["history"]):
             raise ScheduleError("that time has passed")
         row.update(fields)
+        row.pop("confirmed", None)
+        if words:
+            row["confirmed"] = {"at": now, "words": dict(words), "of": binding(row, rec)}
         _write(doc)
     return row
 
@@ -247,5 +295,5 @@ def again(old: str, new: str) -> None:
             _change(r["id"], change)
 
 
-__all__ = ("ScheduleError", "again", "claim", "delete", "ended", "every", "filled", "get", "note",
+__all__ = ("ScheduleError", "again", "binding", "claim", "confirm", "confirmed", "delete", "ended", "every", "filled", "get", "note",
            "pause", "restore", "save")

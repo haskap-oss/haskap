@@ -3040,5 +3040,7 @@
  "It cannot be a custom entry: nothing here runs without a model.": "זו לא יכולה להיות רשומה מותאמת אישית: שום דבר כאן לא רץ בלי מודל.",
  "It cannot be a workflow: there are no steps here to repeat.": "זה לא יכול להיות תהליך עבודה: אין כאן שלבים לחזור עליהם.",
  "It cannot be an agent: there are no instructions here for one to follow.": "זה לא יכול להיות סוכן: אין כאן הוראות לפעול לפיהן.",
- "There is nothing to save here any more.": "אין כאן יותר מה לשמור."
+ "There is nothing to save here any more.": "אין כאן יותר מה לשמור.",
+ "What it asks you to confirm has changed. Read it, then try again.": "מה שצריך לאשר השתנה. קראו אותו ונסו שוב.",
+ "The file that starts Haskap at login could not be changed: {error}.": "לא ניתן היה לשנות את הקובץ שמפעיל את Haskap בכניסה לחשבון: {error}."
 }

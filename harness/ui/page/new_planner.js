@@ -529,11 +529,13 @@ function npSchedule(cid, m, v, refresh){
   if (s.state === 'refused') { d.append(el('span', 'dim', T('You chose not now.'))); return d; }
   const see = () => rcLink(T('See it in Workflows'), '', () => awOpenWorkflow(null, s.schedule), 'np-schedule-open');
   if (s.state === 'set') { d.append(see()); return d; }
-  d.append(el('span', 'dim', wfsRunningWords().replace(/\*\*/g, '')));
+  d.append(wfsRunning('span'));
+  const asks = wfsAsks(s.confirm); if (asks) d.append(asks);
+  if (s.changed) d.append(el('span', 'np-problem-line', T('What it asks you to confirm has changed. Read it, then try again.')));
   const row = el('div', 'np-new-chat-row'), said = el('span', 'np-problem-line'); said.setAttribute('role', 'alert');
   const send = yes => async () => {
     for (const b of row.querySelectorAll('button')) b.disabled = true; said.textContent = '';
-    const r = await post('/api/agents/c/' + cid + '/schedule', {schedule: s.id, yes}).catch(e => reachError(e));
+    const r = await post('/api/agents/c/' + cid + '/schedule', {schedule: s.id, yes, confirmed: wfsRead(s.confirm)}).catch(e => reachError(e));
     if (!r.ok) { for (const b of row.querySelectorAll('button')) b.disabled = false; said.textContent = sentence(r.error || T('Not sent.')); return; }
     refresh();
   };

@@ -56,8 +56,38 @@ choose:
    size later.
 3. Press **Start on this computer** in the window that opens ([access.md](access.md#first-run)).
 
-After that, **Start Haskap OSS** opens the workspace. The app has no login item
-and does not start with the computer.
+After that, **Start Haskap OSS** opens the workspace. The app does not start with
+the computer unless you turn that on.
+
+## Start at login
+
+**Start Haskap when I log in** (**Settings > Notifications**, off by default)
+starts Haskap after you log in, so
+[workflows with set times](../guides/workflows.md#at-set-times) go on after a
+restart. It opens no window:
+
+* With **Keep running in the tray when the window is closed** on, Haskap waits
+  in the tray and its notifications come.
+* Without it, on Linux only the backend runs, and the app ends; opening Haskap
+  shows its window. On a Mac and Windows the window waits minimised, because the
+  backend ends with the app.
+* If Haskap cannot start, or an installation is not finished, its first window
+  opens and says so.
+
+On Linux the setting is one file,
+`~/.config/autostart/haskap-desktop.desktop` (`$XDG_CONFIG_HOME` is respected).
+It needs no administrator rights. Turning the setting off, or **Remove
+Haskap…**, removes that file. A file you changed is kept: off marks it
+`Hidden=true`. The switch shows what the file does now, so it is off once you
+delete the file or turn the entry off in your desktop's own settings. When the
+app has moved, its next start corrects the file; until then the desktop ignores
+it. On a Mac and Windows the setting is the system's own login item (not tested
+yet).
+
+A Haskap run from its source on Linux has the same setting, with its own file
+(`haskap-<id>.desktop`). It starts Haskap in the background as `./setup.sh`
+does, without opening a browser. It works when you log in to a desktop, not for
+a server without one.
 
 ## Menus
 
@@ -79,7 +109,8 @@ and repair messages name these menu actions instead.
 
 Closing the workspace window quits the app unless **Keep running in the tray
 when the window is closed** is on (**Settings > Notifications**, off by
-default). Plain GNOME shows no tray icon without the AppIndicator extension.
+default). On Linux the backend goes on without the app until **Stop backend…**,
+so runs and schedules do too; on a Mac and Windows it ends with the app. Plain GNOME shows no tray icon without the AppIndicator extension.
 Notifications use the system's notification centre, so Do Not Disturb applies.
 
 ## Window boundary
@@ -89,7 +120,7 @@ renderer sandbox and context isolation on. It loads only the backend's exact
 `http://127.0.0.1:PORT` origin; other hosts, ports and navigations are refused,
 and an external HTTPS link opens in the system browser after a confirmation.
 File uploads use the native file picker and downloads a native Save dialog.
-Notifications and the tray use fixed `haskap://app` actions whose fields the
+Notifications, the tray and the start at login use fixed `haskap://app` actions whose fields the
 main process validates (`desktop/electron/policy.cjs`). None of this replaces
 the backend's own sign-in and approval checks.
 

@@ -6,19 +6,24 @@
 #   Haskap was not running runs once when it is back, however many were missed (or is only noted, when
 #   the person chose so); one that comes while the last run is still going is skipped. A run that
 #   cannot start (its workflow deleted, the project folder gone, the model signed out, an entry not
-#   installed) says what to fix, and the schedule goes on.
+#   installed) says what to fix, and the schedule goes on. What an entry has the person confirm before
+#   it runs, they confirm once for the schedule, as they save it or on its row; its runs then start by
+#   themselves until the schedule, the workflow's steps or those words change. Only their own press
+#   confirms it, in every approval mode.
 # Used by: harness.ui.server (tick, in the run-control loop), harness.ui.entries_routes (its routes),
 #   harness.ui.notifications_routes (troubles), harness.haskap_agents.schedule_workflow (form, save,
 #   next_of), page/workflow_schedules.js, tests/ui/test_workflow_schedules.py,
 #   tests/ui/test_workflow_schedules_ui.py.
 #
-# A scheduled run's started.json has "schedule": {"id", "due", "late"}.
+# A scheduled run's started.json has "schedule": {"id", "due", "late", "confirmed_at" (when the person
+#   confirmed what "confirmed" has, {<entry>: <its words>})}.
 #
 # Routes: GET /api/workflow-schedules  {"schedules": [(view)], "zone"}
 #         GET /api/workflow-schedules/form?workflow=<id>  what a schedule of it can be given (form)
 #         POST /api/workflow-schedules  {workflow, when, inputs, project, model, spread, max_usd,
-#                run_keys, catch_up, id?} (save)  {"ok", "schedule"}
-#              | {id, press: run {confirmed} | pause | resume | delete | restore}  (press)
+#                run_keys, catch_up, confirmed, id?} (save)  {"ok", "schedule"}
+#              | {id, press: confirm {confirmed} | run {confirmed} | pause | resume | delete
+#                | restore}  (press)
 
 from __future__ import annotations
 
@@ -148,12 +153,31 @@ def _goal(rec: dict) -> str:
             "work. If there is nothing to do this time, say so plainly and change nothing.")
 
 
-# Starts a run of schedule ``row`` for its time ``due`` (0: Run now; ``late``: after it was missed);
-#   ``confirmed``: the dual-use entries the person confirmed for it.
+# Returns: What the person has to confirm for all runs of schedule ``row`` of workflow ``rec`` before it
+#   runs, as its entries ask now ([{"entry", "name", "text"}]; ``asks``: known already): nothing when
+#   they did, and the schedule, the workflow's steps and those words are as they were then.
+def _to_confirm(row: dict, rec: dict, asks: list[dict] | None = None) -> list[dict]:
+    asks = asks_of(rec) if asks is None else asks
+    return [] if not asks or store.confirmed(row, rec, _words(asks)) else asks
+
+
+# Returns: What the entries of workflow ``rec`` have the person confirm now (before_merge.to_confirm).
+def asks_of(rec: dict) -> list[dict]:
+    from harness.haskap_agents import workflow_recipes
+    from harness.ui import before_merge
+
+    return before_merge.to_confirm(rec["steps"] or workflow_recipes.steps_of(rec["workflow"]))
+
+
+# Returns: ``asks`` as {entry: its words}.
+def _words(asks: list[dict]) -> dict[str, str]:
+    return {c["entry"]: c["text"] for c in asks}
+
+
+# Starts a run of schedule ``row`` for its time ``due`` (0: Run now; ``late``: after it was missed).
 # Returns: What its history says of it: {"what": "run", "run_id"} or {"what": "blocked", "why",
 #   "confirm"}.
-def _start(state, row: dict, *, due: float = 0, late: bool = False,
-           confirmed: list[str] = ()) -> dict:
+def _start(state, row: dict, *, due: float = 0, late: bool = False) -> dict:
     from harness.haskap_agents import planner, spread
     from harness.record import saved_workflows
     from harness.runtime import greenfield
@@ -183,8 +207,9 @@ def _start(state, row: dict, *, due: float = 0, late: bool = False,
         whys.append(_model_why(model, can["connections"]))
     if whys:
         return blocked(" ".join(whys))
-    if any(c["entry"] not in confirmed for c in can["confirm"]):
-        return blocked("", can["confirm"])
+    asks = _to_confirm(row, rec, can["confirm"])
+    if asks:
+        return blocked("", asks)
     works = "project" if path and can["files"] else "empty" if can["code"] else "nothing"
     wf, why = before_merge._workflow_of(rec, _goal(rec), values, can["steps"],
                                         shared=works != "nothing")
@@ -211,8 +236,9 @@ def _start(state, row: dict, *, due: float = 0, late: bool = False,
               "plan": {"workflow": "schedule", "title": rec["name"]},
               "schedule": {"id": row["id"], "due": due, "late": late}}
     if can["confirm"]:
-        # What the person confirmed for this run, in the words they were shown.
-        record["confirmed"] = {c["entry"]: c["text"] for c in can["confirm"]}
+        # What the person confirmed for the schedule's runs, in the words they were shown, and when.
+        record["confirmed"] = dict(row["confirmed"]["words"])
+        record["schedule"]["confirmed_at"] = row["confirmed"]["at"]
     repo = path if works == "project" else ""
     try:
         host_runs._write(ui / "started.json", {**record, "at": time.time(), "prepared": False})
@@ -292,19 +318,26 @@ def _due(state, row: dict, now: float, zone) -> None:
 
 # ------------------------------------------------------------------ as the page and the notices have it
 
-# Returns: What the person has to know of schedule ``row`` now, from its newest times: {"kind": failed
-#   (its last run that ended did not finish) | blocked | confirm (it could not start), "why",
-#   "confirm", "run_id"}, or None when its last run went well. One that failed is still said while the
-#   next one runs; what kept it from starting is not once one did.
+# Returns: What the person has to know of schedule ``row`` now: {"kind": confirm (it waits for what they
+#   confirm for its runs; "again": they did, and something changed since) | failed (its last run that
+#   ended did not finish) | blocked (it could not start), "why", "confirm", "run_id"}, or None when its
+#   last run went well. One that failed is still said while the next one runs; what kept it from
+#   starting is not once one did.
 def trouble(state, row: dict) -> dict | None:
+    from harness.ui import before_merge
+
+    rec = before_merge._workflow(row)
+    asks = _to_confirm(row, rec) if rec is not None and next_of(row) is not None else []
+    if asks:
+        return {"kind": "confirm", "why": "", "confirm": asks, "run_id": "",
+                "again": bool(row.get("confirmed"))}
     started = False
     for h in row.get("history") or []:
         if h.get("what") == "blocked":
-            if started:
+            # (One that waited for their confirmation has it now, or has no times any more.)
+            if started or h.get("confirm"):
                 return None
-            return {"kind": "confirm" if h.get("confirm") else "blocked",
-                    "why": str(h.get("why") or ""), "confirm": list(h.get("confirm") or []),
-                    "run_id": ""}
+            return {"kind": "blocked", "why": str(h.get("why") or ""), "confirm": [], "run_id": ""}
         if h.get("what") != "run":
             continue
         got = _row_state(state, h)
@@ -361,7 +394,7 @@ def signals(state) -> dict[str, dict]:
     for row in store.every():
         t = trouble(state, row)
         newest = (row.get("history") or [{}])[0]
-        what = f"{t['kind']}: {t['why'] or t['confirm']}" if t else ""
+        what = f"{t['kind']}: {t['why'] or _words(t['confirm'])}" if t else ""
         out[row["id"]] = {
             "name": str(row.get("name") or ""), "workflow": row["workflow"], "trouble": t,
             "what": re.sub(r"\d+", "0", what)[:400], "due": newest.get("due") or 0,
@@ -392,7 +425,7 @@ def projects(state) -> list[dict]:
 #   "why"}]), "model" (Haskap's own when it can run every step, else the first that can), "files"
 #   (a step works on files: a project can be chosen), "code", "projects", "project", "max_usd",
 #   "run_keys", "run_keys_why", "why" (why it could not start now), "confirm" ([{"entry", "name",
-#   "text"}]), "zone"}) or (404, {"error"}).
+#   "text"}]: what saving it confirms for all its runs), "zone"}) or (404, {"error"}).
 def form(state, wid: str) -> tuple[int, dict]:
     from harness.record import saved_workflows
     from harness.ui import (
@@ -469,8 +502,10 @@ def filled_in(rec: dict, body: dict, project: str, model: str) -> tuple[dict, st
 
 
 # Keeps a schedule as POST /api/workflow-schedules gives it ("when": schedule_times' rule; "id": the one
-#   it changes), what it leaves out as filled_in has it.
-# Returns: (200, {"row" (as kept)}) or (400 | 404 | 409, {"error"}).
+#   it changes), what it leaves out as filled_in has it. ``body``'s "confirmed" is what the person read
+#   and confirmed for all its runs as they pressed ({entry: its words}); only their own press gives it.
+# Returns: (200, {"row" (as kept)}) or (400 | 404 | 409, {"error", "confirm"? (what they have to read
+#   and confirm, when that is not what its entries ask now)}).
 def keep(body: dict, project: str, model: str, now: float | None = None) -> tuple[int, dict]:
     from harness.record import saved_workflows
 
@@ -484,12 +519,15 @@ def keep(body: dict, project: str, model: str, now: float | None = None) -> tupl
     body, why = filled_in(rec, body, project, model)
     if why:
         return 400, {"error": why}
-    rule = body.get("when")
+    rule, asks = body.get("when"), asks_of(rec)
+    if asks and body.get("confirmed") != _words(asks):
+        return 409, {"error": tr("What it asks you to confirm has changed. Read it, then try again.")
+                     if body.get("confirmed") else tr("Confirm it first."), "confirm": asks}
     try:
         row = store.save(rec, rule, sid=sid, inputs=body["inputs"], project=body["project"],
                          model=body["model"], spread=body.get("spread") is True,
                          max_usd=body["max_usd"], run_keys=body["run_keys"],
-                         catch_up=body.get("catch_up") is not False, now=now)
+                         catch_up=body.get("catch_up") is not False, words=_words(asks), now=now)
     except schedule_times.ScheduleTimeError as exc:
         return 400, {"error": _time_why(rule, exc)}
     except store.ScheduleError as exc:
@@ -508,10 +546,13 @@ def save(state, body: dict, now: float | None = None) -> tuple[int, dict]:
     return (200, {"ok": True, "schedule": view(state, out["row"], now)}) if code == 200 else (code, out)
 
 
-# Carries out a press on schedule ``sid``: run (Run now, whether or not it is paused; ``confirmed``: the
-#   entries the person confirmed for it), pause, resume, delete or restore (Undo).
-# Returns: (200 | 202, {"ok", "run_id"?}) or (404 | 409, {"error"}).
-def press(state, sid: str, what: str, confirmed: list[str] = ()) -> tuple[int, dict]:
+# Carries out a press on schedule ``sid``: confirm (what its entries ask, for all its runs), run (Run now,
+#   whether or not it is paused), pause, resume, delete or restore (Undo). ``confirmed``: what the
+#   person read and confirms with it ({entry: its words}).
+# Returns: (200 | 202, {"ok", "run_id"?}) or (404 | 409, {"error", "confirm"?}).
+def press(state, sid: str, what: str, confirmed: dict | None = None) -> tuple[int, dict]:
+    from harness.ui import before_merge
+
     gone = (404, {"error": tr("That schedule is not there any more.")})
     if what in ("pause", "resume"):
         return (200, {"ok": True}) if store.pause(sid, what == "pause") else gone
@@ -523,9 +564,20 @@ def press(state, sid: str, what: str, confirmed: list[str] = ()) -> tuple[int, d
         row = store.get(sid)
         if row is None:
             return gone
-        if going(state, row):
+        if what == "run" and going(state, row):
             return 409, {"error": tr("It is already running.")}
-        got = _start(state, row, confirmed=confirmed)
+        rec = before_merge._workflow(row)
+        asks = _to_confirm(row, rec) if rec is not None else []
+        if asks:
+            if confirmed == _words(asks):
+                row = store.confirm(row, rec, confirmed)
+            if confirmed != _words(asks) or row is None:
+                return 409, {"error": tr("What it asks you to confirm has changed. Read it, then "
+                                         "try again.") if confirmed else tr("Confirm it first."),
+                             "confirm": asks}
+        if what == "confirm":
+            return 200, {"ok": True}
+        got = _start(state, row)
         if got["what"] == "blocked":
             # (Said to the person who pressed, not kept: none of its times came.)
             return 409, {"error": got["why"] or tr("Confirm it first."), "confirm": got["confirm"]}
@@ -551,14 +603,13 @@ def post(handler, path: str, body) -> bool:
     if path != _PATH:
         return False
     body = body if isinstance(body, dict) else {}
-    if body.get("press") in ("run", "pause", "resume", "delete", "restore"):
-        ticked = body.get("confirmed")
+    if body.get("press") in ("confirm", "run", "pause", "resume", "delete", "restore"):
         handler._json(*press(handler.state, str(body.get("id") or ""), body["press"],
-                             [str(x) for x in ticked] if isinstance(ticked, list) else []))
+                             body.get("confirmed")))
     else:
         handler._json(*save(handler.state, body))
     return True
 
 
-__all__ = ("filled_in", "form", "get", "going", "how", "keep", "model_name", "next_of", "post", "press", "projects", "save", "signals",
+__all__ = ("asks_of", "filled_in", "form", "get", "going", "how", "keep", "model_name", "next_of", "post", "press", "projects", "save", "signals",
            "tick", "trouble", "view")

@@ -47,6 +47,13 @@ function appAction(raw){
       if(params.length===1&&params[0][0]==='on'&&(params[0][1]==='1'||params[0][1]==='0'))return{name:'tray',on:params[0][1]==='1'};
       return null;
     }
+    // Start Haskap when I log in (login_start.cjs): on, off, or what it is now (no field).
+    if(url.pathname==='/login'){
+      const params=[...url.searchParams];
+      if(!url.search)return{name:'login',on:null};
+      if(params.length===1&&params[0][0]==='on'&&(params[0][1]==='1'||params[0][1]==='0'))return{name:'login',on:params[0][1]==='1'};
+      return null;
+    }
     if(url.pathname==='/remove'){
       const params=[...url.searchParams];
       if(params.length===1&&params[0][0]==='mode'&&(params[0][1]==='app'||params[0][1]==='all'))

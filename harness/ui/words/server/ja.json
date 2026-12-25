@@ -3034,5 +3034,7 @@
  "It cannot be a custom entry: nothing here runs without a model.": "カスタムエントリにはできません。ここにはモデルなしで動くものがありません。",
  "It cannot be a workflow: there are no steps here to repeat.": "ワークフローにはできません。ここには繰り返す手順がありません。",
  "It cannot be an agent: there are no instructions here for one to follow.": "エージェントにはできません。ここには従う指示がありません。",
- "There is nothing to save here any more.": "ここに保存するものはもうありません。"
+ "There is nothing to save here any more.": "ここに保存するものはもうありません。",
+ "What it asks you to confirm has changed. Read it, then try again.": "確認する内容が変わりました。読んでから、もう一度お試しください。",
+ "The file that starts Haskap at login could not be changed: {error}.": "ログイン時に Haskap を起動するファイルを変更できませんでした: {error}。"
 }

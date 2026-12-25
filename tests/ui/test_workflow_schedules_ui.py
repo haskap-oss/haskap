@@ -4,7 +4,8 @@
 #   "Run at set times…", its pop-up (how often, what the workflow asks for, project, model, spending
 #   limit, a missed time, that Haskap has to be running), a refusal said in it, and the line on the
 #   card once saved; the list of its schedules with the next time and the last ones, Run now, Pause,
-#   Change, Delete and Undo; what could not run and what to confirm; a schedule whose workflow was
+#   Change, Delete and Undo; what could not run; what the person confirms once for the schedule, on its
+#   row, the form and the chat's card, and again when it changed; a schedule whose workflow was
 #   deleted; the notice of a missed time and of one that could not run, which opens it; and the
 #   sidebar's row. In a chat: the card Haskap proposes a schedule on, Schedule it and Not now, and the
 #   one it set itself in Full auto. At desktop and phone width, light, dark and right to left.
@@ -28,7 +29,14 @@ from tests.ui.test_group_chat_ui import CLAUDE, chat  # noqa: F401 - the fixture
 from tests.ui.test_model_picker import _start, six  # noqa: F401 - the fixture
 from tests.ui.test_proposed_plan_ui import world  # noqa: F401 - the fixture
 from tests.ui.test_workflow_manage_ui import WIDE, _workflows
-from tests.ui.test_workflow_schedules import DONE, FAILED, MODEL, OTHER, prepare
+from tests.ui.test_workflow_schedules import (
+    DONE,
+    FAILED,
+    MODEL,
+    OTHER,
+    _asking,
+    prepare,
+)
 
 pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
@@ -287,31 +295,97 @@ def test_in_arabic(world, timed, tmp_path, monkeypatch, size):  # noqa: F811
         page.close()
 
 
-# A dual-use entry: the schedule asks the person, in its own words, and runs once they confirm it.
-def test_what_the_person_confirms(world, timed, tmp_path, monkeypatch):  # noqa: F811
-    from harness.ui import before_merge
+ONCE = "You confirm this once, for all runs of this schedule."
+
+
+# A dual-use entry: a schedule made before it asked waits, in the entry's own words; one press confirms it
+# for all its runs. The form shows the words it confirms, and newer ones when they changed meanwhile.
+@pytest.mark.parametrize("size", ["desktop", "phone"])
+def test_what_the_person_confirms(world, timed, tmp_path, monkeypatch, size):  # noqa: F811
     from tests.support.browser import Page
 
-    can = before_merge._can_start
-    monkeypatch.setattr(before_merge, "_can_start", lambda *a, **k: {
-        **can(*a, **k), "confirm": [{"entry": "gitleaks", "name": "Gitleaks", "text": "Only what is yours."}]})
+    words = {"Gitleaks": "Only what is yours."}
+    _asking(monkeypatch, words)
     start = time.time() - 2 * DAY
-    store.save(timed.rec, {"every": "hours", "n": 24, "from": start}, inputs={"Package": "x"},
-               project=str(timed.project), model=MODEL, max_usd=3, now=start)
+    row = store.save(timed.rec, {"every": "hours", "n": 24, "from": start}, inputs={"Package": "x"},
+                     project=str(timed.project), model=MODEL, max_usd=3, now=start)
     timed.at_once(timed.state, start + DAY)
-    page = Page(tmp_path / "chrome", *SIZES["desktop"])
+    page = Page(tmp_path / "chrome", *SIZES[size])
+    seen = "return (document.querySelector('[data-part=schedule-confirms]') || {}).innerText || ''"
     try:
         signin.open_signed_in(page, world, "/#agent-profiles")
         _workflows(page)
         page.js("(await until(() => document.querySelector('[data-part=workflow-schedule-line]'), 10000)).click(); return 1")
         (got,) = page.js(LIST)
         assert "It needs your confirmation before it runs." in got["problem"], got
-        assert "Gitleaks: Only what is yours." in got["text"] and got["past"] == ["Waited for your confirmation"], got
-        _shot(page, "confirm-light.png")
+        assert "Gitleaks: Only what is yours." in got["text"] and ONCE in got["text"], got
+        assert got["past"] == ["Waited for your confirmation"], got
+        assert page.js("return document.querySelector('[data-part=schedule-confirm]').innerText") == "Confirm it"
+        _looks(page, f"confirm-{size}")
         page.click("[data-part=schedule-confirm]")
-        page.js("await until(() => document.querySelectorAll('[data-part=schedule-past] li').length === 2, 10000); return 1")
-        assert page.js(LIST)[0]["problem"] == "" and len(timed.seen) == 1
+        page.js("await until(() => !document.querySelector('[data-part=schedule-problem]'), 10000); return 1")
+        assert store.get(row["id"])["confirmed"]["words"] == words and not timed.seen, "confirmed, not run"
+        # The entry says something else: asked again, and Run now confirms it too.
+        words["Gitleaks"] = "Only what is yours, with leave."
+        page.js("document.getElementById('schedules-close').click(); render(); return 1")
+        page.js("(await until(() => /Confirm it again/.test((document.querySelector('[data-part=workflow-schedule-problem]') || {}).innerText)"
+                " && document.querySelector('[data-part=workflow-schedule-line]'), 10000)).click(); return 1")
+        assert page.js(LIST)[0]["problem"].startswith("Confirm it again before it runs: the schedule, its workflow or the text")
+        page.click("[data-part=schedule-run]")
+        page.js("await until(() => /and run it/.test(document.querySelector('[data-part=schedule-confirm]').innerText), 10000); return 1")
+        assert not timed.seen
+        page.click("[data-part=schedule-confirm]")
+        page.js("await until(() => /Running/.test((document.querySelector('[data-part=schedule-past] li') || {}).innerText), 10000); return 1")
+        assert len(timed.seen) == 1 and page.js(LIST)[0]["problem"] == ""
+        # Changed on the form: its words are read there, newer ones before it is saved.
+        page.click("[data-part=schedule-change]")
+        page.js(FORM)
+        assert "with leave" in page.js(seen) and ONCE in page.js(seen)
+        page.js("document.querySelector('[data-part=schedule-confirms]').scrollIntoView({block: 'center'}); return 1")
+        _looks(page, f"form-confirm-{size}")
+        words["Gitleaks"] = "Newest words."
+        page.click("#schedule-save")
+        page.js("await until(() => /has changed. Read it/.test(document.getElementById('schedule-form-why').innerText), 10000); return 1")
+        assert "Newest words." in page.js(seen) and store.get(row["id"])["confirmed"]["words"] != words
+        page.click("#schedule-save")
+        page.js("await until(() => !document.querySelector('[data-part=schedule-form]'), 10000); return 1")
+        assert store.get(row["id"])["confirmed"]["words"] == words
         assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# In a chat, also in Full auto: Haskap leaves the card for the person, with the words Schedule it confirms.
+@pytest.mark.parametrize("size", ["desktop", "phone"])
+def test_the_card_waits_for_what_only_the_person_confirms(chat, tmp_path, monkeypatch, size):  # noqa: F811
+    from harness.runtime import approval_settings
+    from tests.support.browser import Page
+
+    monkeypatch.setattr(ws, "tick", lambda state: None)
+    w = prepare(chat["world"]["state"], tmp_path, monkeypatch)
+    words = {"Gitleaks": "Only what is yours."}
+    _asking(monkeypatch, words)
+    monkeypatch.setattr(approval_settings, "current", lambda: {"mode": "full_auto"})
+    ask = {"asked": "check my dependencies every weekday morning", "workflow": w.rec["id"],
+           "when": "weekdays 08:00", "inputs": {"Package": "numpy"}, "model": MODEL}
+    ctl, page = chat["ctl"], Page(tmp_path / "chrome", *SIZES[size])
+    try:
+        ctl.queue.append([("call", "schedule_workflow", ask), ("text", "Confirm it on the card.")])
+        _start(page, chat["world"])
+        page.js("const r = await post('/api/agents/planner', {request: 'Please check my dependencies every weekday morning', connection: '"
+                + CLAUDE + "'}); location.hash = '#planner/' + r.id;"
+                " await until(async () => !(await api('/api/agents/c/' + r.id)).speaking, 30000); return 1")
+        said = "const c = await until(() => document.querySelector('[data-part=np-schedule]'), 20000); c.scrollIntoView({block: 'center'}); return c.innerText"
+        got = page.js(said)
+        assert "Gitleaks: Only what is yours." in got and ONCE in got and "Schedule it" in got and store.every() == [], got
+        _looks(page, f"chat-confirm-{size}")
+        words["Gitleaks"] = "Newer words."
+        page.click("[data-part=np-schedule-yes]")
+        page.js("await until(() => /Newer words/.test(document.querySelector('[data-part=np-schedule]').innerText), 10000); return 1")
+        assert "What it asks you to confirm has changed." in page.js(said) and store.every() == []
+        page.click("[data-part=np-schedule-yes]")
+        page.js("await until(() => document.querySelector('[data-part=np-schedule-open]'), 10000); return 1")
+        assert store.every()[0]["confirmed"]["words"] == words and not page.errors, page.errors
     finally:
         page.close()
 

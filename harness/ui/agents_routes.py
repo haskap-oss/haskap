@@ -964,11 +964,13 @@ def post(handler, path: str, body: dict) -> bool:
         handler._json(*view(cid))
         return True
     if action == "schedule":
-        # The person's answer to a schedule Haskap proposed: {"schedule": its id, "yes": bool}.
+        # The person's answer to a schedule Haskap proposed: {"schedule": its id, "yes": bool,
+        # "confirmed": what its card had them read and confirm, {entry: its words}}.
         from harness.haskap_agents import schedule_workflow
 
         try:
-            schedule_workflow.answer(cid, text("schedule"), body.get("yes") is True)
+            schedule_workflow.answer(cid, text("schedule"), body.get("yes") is True,
+                                     body.get("confirmed"))
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
             handler._json(*_error(exc))
             return True

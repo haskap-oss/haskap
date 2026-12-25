@@ -1,7 +1,8 @@
 # tests/haskap_agents/test_schedule_workflow.py
 # Purpose: Checks a schedule asked for in the chat (harness.haskap_agents.schedule_workflow): Haskap
 #   proposes it on the person's own words only, on the chat's project and model; it is kept once they
-#   confirm it, or by Haskap itself in Full auto; what it still asks for, a time that is not one and a
+#   confirm it, or by Haskap itself in Full auto, but never when an entry asks for the person's own
+#   confirmation; what it still asks for, a time that is not one and a
 #   second one while the first waits are refused in words that say what to do; off pauses it; and
 #   Haskap is told once what they answered.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -98,6 +99,31 @@ def test_in_full_auto_haskap_sets_it_itself_and_says_so(chat, full_auto):  # noq
     assert (row["state"], row["by"], row["schedule"]) == ("set", "haskap", store.every()[0]["id"])
     assert len(row["rule"]["at"]) == 5, "the card says from when it counts"
     assert schedule_workflow.note(conv) == "", "Haskap knows what it did"
+
+
+# What an entry has the person confirm: Haskap never does, in Full auto too; the card waits with the
+# words, confirms exactly those, and stays with the new ones when they changed meanwhile.
+def test_only_the_person_confirms_what_an_entry_asks(chat, full_auto, monkeypatch):  # noqa: F811
+    from harness.ui import before_merge
+
+    conv, _rec, call = chat
+    words = {"superpowers": "Only yours."}
+    monkeypatch.setattr(before_merge, "to_confirm", lambda steps: [
+        {"entry": k, "name": "Superpowers", "text": v} for k, v in words.items()])
+    said, error = call()
+    assert not error and said.startswith("Proposed:") and "which only they can give" in said, said
+    row = conv.doc["schedules"][0]
+    assert row["state"] == "open" and store.every() == []
+    assert row["confirm"] == [{"entry": "superpowers", "name": "Superpowers", "text": "Only yours."}]
+    schedule_workflow.answer(conv.id, "s1", True)
+    assert conv.doc["schedules"][0]["state"] == "open" and store.every() == [], "not without the words"
+    words["superpowers"] = "Newer words."
+    schedule_workflow.answer(conv.id, "s1", True, {"superpowers": "Only yours."})
+    row = conv.doc["schedules"][0]
+    assert (row["state"], row["changed"], row["confirm"][0]["text"]) == ("open", True, "Newer words.")
+    schedule_workflow.answer(conv.id, "s1", True, dict(words))
+    assert conv.doc["schedules"][0]["state"] == "set" and conv.doc["schedules"][0]["by"] == "person"
+    assert store.every()[0]["confirmed"]["words"] == words
 
 
 def test_what_it_cannot_do_is_said(chat):

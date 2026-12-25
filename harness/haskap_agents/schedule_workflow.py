@@ -1,7 +1,8 @@
 # harness/haskap_agents/schedule_workflow.py
 # Purpose: "Run this every morning", said in a chat: Haskap proposes a schedule of one of the person's
 #   saved workflows (schedule_workflow) on a card, and it is kept once they confirm it; in Full auto
-#   Haskap keeps it itself, and the card says so. Asked to stop, it pauses the workflow's schedules.
+#   Haskap keeps it itself, and the card says so, unless an entry of it has something only the person
+#   can confirm: the card has its words, and waits. Asked to stop, it pauses the workflow's schedules.
 #   Only ever on the person's own words.
 # Used by: harness.haskap_agents.planner (its tools, turn_note), harness.ui.agents_routes (POST
 #   /api/agents/c/<id>/schedule), harness/ui/page/new_planner.js npSchedule (the card, from the view's
@@ -11,6 +12,8 @@
 # Kept in the conversation's record:
 #   schedules: [{id: "s1", workflow, name, rule (with "at", as it is shown), inputs, project,
 #                project_name, model, model_name, max_usd, at, state: open|set|refused,
+#                confirm ([{entry, name, text}]: what Schedule it confirms for all its runs), changed
+#                (those words are others than the person had read when they pressed it),
 #                by (haskap: in Full auto; person), schedule (its id, once set)}]
 
 from __future__ import annotations
@@ -79,8 +82,11 @@ def specs(conv) -> list[tools.Spec]:
         row = {**{k: body[k] for k in ("workflow", "inputs", "project", "model", "max_usd")},
                "name": rec["name"], "rule": schedule_times.shown(rule), "at": time.time(),
                "project_name": Path(body["project"]).name if body["project"] else "",
-               "model_name": workflow_schedules.model_name(body["model"]), "state": "open"}
-        auto = acting.mode() == "full_auto"
+               "model_name": workflow_schedules.model_name(body["model"]), "state": "open",
+               "confirm": workflow_schedules.asks_of(rec)}
+        # (What an entry has the person confirm is theirs alone, in Full auto too.)
+        full = acting.mode() == "full_auto"
+        auto = full and not row["confirm"]
         with conv.mu:
             rows = conv.doc.setdefault("schedules", [])
             if any(r["state"] == "open" and r["workflow"] == rec["id"]
@@ -101,6 +107,9 @@ def specs(conv) -> list[tools.Spec]:
             return (f"Scheduled: {rec['name']} runs {when}, while Haskap is running. The person is "
                     f"shown it, and can change it on the workflow's card.{more} Say it in a "
                     "sentence."), False
+        if full:
+            more += (f" {', '.join(c['name'] for c in row['confirm'])} asks for the person's own "
+                     "confirmation, which only they can give, in Full auto too.")
         return (f"Proposed: the person is shown a card with {rec['name']} running {when}, and it is "
                 f"scheduled once they confirm it there.{more} Say so in a sentence; do not say it is "
                 "scheduled."), False
@@ -110,23 +119,30 @@ def specs(conv) -> list[tools.Spec]:
         SCHEMA, schedule_workflow)]
 
 
-# Keeps the schedule that ``row`` of a conversation's record proposes (``by`` whom), and marks it set.
+# Keeps the schedule that ``row`` of a conversation's record proposes (``by`` whom), and marks it set;
+#   ``confirmed``: what the person read on its card and confirmed by their press ({entry: its words}).
+#   When its entries ask something else now, the card stays, with those words.
 # Returns: "", or why it was not kept, in the person's language.
-def _set(row: dict, by: str) -> str:
+def _set(row: dict, by: str, confirmed: dict | None = None) -> str:
     from harness.ui import workflow_schedules
 
     code, out = workflow_schedules.keep({
         **{k: row[k] for k in ("workflow", "inputs", "project", "model", "max_usd")},
-        "when": row["rule"]}, row["project"], row["model"])
+        "when": row["rule"], "confirmed": confirmed}, row["project"], row["model"])
+    if out.get("confirm"):
+        row.update(confirm=out["confirm"], changed=True)
+        return ""
     if code != 200:
         return str(out.get("error") or "")
     row.update(state="set", by=by, schedule=out["row"]["id"])
     return ""
 
 
-# The person's answer to the card of schedule ``sid`` in conversation ``cid``: ``yes`` keeps it.
+# The person's answer to the card of schedule ``sid`` in conversation ``cid``: ``yes`` keeps it;
+#   ``confirmed``: what the card had them read and confirm with it ({entry: its words}).
 # Errors: AgentError when it was answered already, or cannot be kept (its card then stays).
-def answer(cid: str, sid: str, yes: bool, *, root: Path | None = None) -> None:
+def answer(cid: str, sid: str, yes: bool, confirmed: dict | None = None, *,
+           root: Path | None = None) -> None:
     from harness.haskap_agents import planner
     from harness.haskap_agents.conversation import AgentError, load
     from harness.ui.words import tr
@@ -139,7 +155,7 @@ def answer(cid: str, sid: str, yes: bool, *, root: Path | None = None) -> None:
             raise AgentError(tr("That was answered already."))
         if not yes:
             row["state"] = "refused"
-        elif why := _set(row, "person"):
+        elif why := _set(row, "person", confirmed):
             raise AgentError(why)
     conv.save()
 

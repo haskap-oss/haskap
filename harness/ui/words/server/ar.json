@@ -3052,5 +3052,7 @@
  "It cannot be a custom entry: nothing here runs without a model.": "لا يمكن أن يكون عنصرًا مخصصًا: لا شيء هنا يعمل دون نموذج.",
  "It cannot be a workflow: there are no steps here to repeat.": "لا يمكن أن يكون سير عمل: لا توجد هنا خطوات لتكرارها.",
  "It cannot be an agent: there are no instructions here for one to follow.": "لا يمكن أن يكون وكيلًا: لا توجد هنا تعليمات ليتبعها.",
- "There is nothing to save here any more.": "لم يعد هنا ما يُحفظ."
+ "There is nothing to save here any more.": "لم يعد هنا ما يُحفظ.",
+ "What it asks you to confirm has changed. Read it, then try again.": "تغيّر ما يُطلب منك تأكيده. اقرأه ثم حاول مرة أخرى.",
+ "The file that starts Haskap at login could not be changed: {error}.": "تعذّر تغيير الملف الذي يبدأ Haskap عند تسجيل الدخول: {error}."
 }

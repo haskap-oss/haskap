@@ -2,7 +2,8 @@
 // Purpose: The saved workflows that run by themselves at set times (harness.ui.workflow_schedules). On
 //   the Workflows tab: a workflow's ⋯ "Run at set times…"; the line on its card with each schedule's
 //   times and its next one; the pop-up that lists its schedules, each with its next time, its last runs,
-//   what keeps it from running, Run now, Pause, Change and Delete (with Undo); and the pop-up that sets
+//   what keeps it from running, what to confirm for it (once, for all its runs: wfsAsks), Run now, Pause,
+//   Change and Delete (with Undo); and the pop-up that sets
 //   one: how often, the workflow's inputs, the project, the model, the spending limit, whether a missed
 //   time runs once Haskap is back, and that Haskap has to be running for it. A schedule whose workflow
 //   was deleted is listed above the cards. wfsRuleWords also says the times on the chat's card
@@ -14,6 +15,8 @@ const WORKFLOW_TIMES_CSS = `
 .aw-card [data-part=workflow-schedules]{display:grid;gap:4px;justify-items:start}
 .aw-card [data-part=workflow-schedules] button{font-size:12.5px;text-align:start;white-space:normal;overflow-wrap:anywhere}
 .aw-card [data-part=workflow-schedules] .problem{margin:0;font-size:12.5px}
+.wfs-asks{display:grid;gap:6px;min-width:0}
+.wfs-asks > *{margin:0;overflow-wrap:anywhere}
 .wfs-gone{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);padding:12px 16px}
 .wfs-gone p{margin:0;flex:1 1 260px;font-size:13.5px;overflow-wrap:anywhere}
 .wfs-row{display:grid;gap:6px;border:1px solid var(--line);border-radius:min(12px,var(--r-cap));padding:12px 14px;min-width:0}
@@ -91,19 +94,44 @@ function wfsPast(h){
 // Returns: what stops schedule s, as a line to act on ('' when nothing does).
 function wfsTrouble(s){
   const t = s.trouble; if (!t) return '';
-  if (t.kind === 'confirm') return T('It needs your confirmation before it runs.');
+  if (t.kind === 'confirm') return t.again ? T('Confirm it again before it runs: the schedule, its workflow or the text you confirmed has changed.')
+    : T('It needs your confirmation before it runs.');
   if (t.kind === 'blocked') return T('It could not run at its last time: {why}', {why: sentence(t.why)});
   return t.why ? T('Its last run did not finish: {why}', {why: sentence(t.why)}) : T('Its last run did not finish.');
 }
 
-// Returns: whether Haskap keeps running for it, in words: in the desktop app, whether its window may be
-//   closed; in a browser, that this page may.
+// Returns: what the person confirms for all runs of a schedule, xs ([{entry, name, text}]), in each entry's
+//   own words, with what their press does; null when there is nothing to confirm.
+function wfsAsks(xs){
+  if (!(xs || []).length) return null;
+  const box = el('div', 'wfs-asks'); box.dataset.part = 'schedule-confirms';
+  box.append(...xs.map(c => { const q = el('p'); q.append(el('b', null, c.name + ': '), c.text); return q; }),
+    el('p', 'dim', T('You confirm this once, for all runs of this schedule. Haskap asks again when the schedule, its workflow or this text changes.')));
+  return box;
+}
+
+// Returns: xs of wfsAsks as a press sends them: {entry: the words shown}.
+const wfsRead = xs => Object.fromEntries((xs || []).map(c => [c.entry, c.text]));
+
+// Returns: whether Haskap keeps running for it, in words: whether the desktop app's window or this page may be
+//   closed (on Linux Haskap goes on without the app's window; on a Mac and Windows it ends with the app),
+//   and whether it starts again after the computer does.
 function wfsRunningWords(){
-  const desk = typeof notifDesk === 'function' && notifDesk();
+  const desk = typeof notifDesk === 'function' && notifDesk(), login = typeof notifLogin === 'function' && notifLogin();
   const tray = !!((typeof NOTIF !== 'undefined' && NOTIF.settings) || {}).tray;
-  if (desk && tray) return T('Haskap has to be running at these times. It keeps running with its window closed, until you quit it or turn the computer off.');
-  if (desk) return T('Haskap has to be running at these times. Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.');
-  return T('Haskap has to be running at these times. It keeps running after you close this page, until you stop it or turn the computer off.');
+  return [T('Haskap has to be running at these times.'),
+    desk && tray ? T('It keeps running with its window closed, until you quit it.')
+      : desk && /Linux/.test(navigator.userAgent) ? T('It keeps running after you close its window, until you stop it.')
+      : desk ? T('Closing its window quits it, unless you turn on **Keep running in the tray when the window is closed** in Settings, Notifications.')
+      : T('It keeps running after you close this page, until you stop it.'),
+    login && login.on ? T('After the computer restarts, it starts by itself when you log in.')
+      : login && login.can ? T('After the computer restarts, start Haskap again, or turn on **Start Haskap when I log in** in Settings, Notifications.')
+      : T('After the computer restarts, start Haskap again.')].join(' ');
+}
+
+// Returns: wfsRunningWords as a tag element, its controls' names in bold.
+function wfsRunning(tag){
+  const box = el(tag, 'dim'); box.append(...wfsRunningWords().split('**').map((x, i) => i % 2 ? el('b', null, x) : x)); return box;
 }
 
 // ------------------------------------------------------------------ on the Workflows tab
@@ -196,17 +224,19 @@ function wfsRow(w, s, zone, close, again){
     for (const b of box.querySelectorAll('button')) b.disabled = true;
     const r = await post('/api/workflow-schedules', {id: s.id, press: what, ...more}).catch(e => reachError(e));
     for (const b of box.querySelectorAll('button')) b.disabled = false;
-    if (r && (r.confirm || []).length) { confirmIt(r.confirm); return null; }
+    if (r && (r.confirm || []).length) { confirmIt(r.confirm, what); why.textContent = more && more.confirmed ? sentence(r.error) : ''; return null; }
     if (!r || !r.ok) { why.textContent = sentence((r && r.error) || T('Not saved: try again.')); return null; }
     why.textContent = ''; return r;
   };
-  // (A dual-use entry: the person confirms it for each run, in the words it asks with.)
-  const confirmIt = xs => {
-    asks.replaceChildren(...xs.map(c => { const q = el('p', 'dim'); q.append(el('b', null, c.name + ': '), c.text); return q; }),
-      rcButton(T('Confirm and run it'), 'primary small', () => run(xs.map(c => c.entry)), {part: 'schedule-confirm'}));
-    asks.querySelector('button').focus();
+  // (A dual-use entry: the person confirms it once for the schedule, in the words it asks with; what is
+  // 'run' when they pressed Run now.)
+  const confirmIt = (xs, what) => {
+    asks.replaceChildren(wfsAsks(xs), what === 'run' ? rcButton(T('Confirm and run it'), 'primary small', () => run(wfsRead(xs)), {part: 'schedule-confirm'})
+      : rcButton(T('Confirm it'), 'primary small', () => confirm(wfsRead(xs)), {part: 'schedule-confirm'}));
+    if (what) asks.querySelector('button').focus();
   };
-  const run = async confirmed => { if (await press('run', {confirmed: confirmed || []})) { asks.replaceChildren(); notifySaved(T('“{name}” is running.', {name: s.name}), {part: 'schedule-toast'}); again(); } };
+  const run = async confirmed => { if (await press('run', confirmed ? {confirmed} : null)) { asks.replaceChildren(); notifySaved(T('“{name}” is running.', {name: s.name}), {part: 'schedule-toast'}); again(); } };
+  const confirm = async confirmed => { if (await press('confirm', {confirmed})) { notifySaved(T('Confirmed. It runs by itself at its times.'), {part: 'schedule-toast'}); again(); wfsRedraw(); } };
   if (s.trouble && s.trouble.kind === 'confirm') confirmIt(s.trouble.confirm);
   const go = rcButton(T('Run now'), 'ghost small', () => run(), {part: 'schedule-run'}); go.disabled = !!s.going;
   acts.append(go,
@@ -317,9 +347,10 @@ async function wfsForm(w, s){
   const keys = (f.run_keys || []).length ? runKeysPick(f) : null;
   if (keys) { body.append(keys.node); for (const k of was.run_keys || []) { const b = keys.node.querySelector('[data-key="' + CSS.escape(k) + '"] input'); if (b) b.checked = true; } }
   const missed = tick('catch-up', T('Run a missed time once when Haskap is back'), was.catch_up !== false);
-  const running = el('p', 'dim'); running.dataset.part = 'schedule-running'; const said = wfsRunningWords().split('**');
-  running.append(...said.map((x, i) => i % 2 ? el('b', null, x) : x)); body.append(running);
-  for (const c of f.confirm || []) { const p = el('p', 'dim', T('You confirm {name} before each run: a run waits for you until you do.', {name: c.name})); p.dataset.part = 'schedule-confirms'; body.append(p); }
+  const running = wfsRunning('p'); running.dataset.part = 'schedule-running'; body.append(running);
+  // (What saving it confirms, first in the form so that it is read; as the server says it is now, by the
+  // reason it was not saved.)
+  let asked = f.confirm, asks = wfsAsks(asked); if (asks) body.prepend(asks);
   if (f.why) { const p = el('p', 'warn-note', T('It could not run now: {why}', {why: sentence(f.why)})); p.dataset.part = 'schedule-now'; body.append(p); }
   const why = el('p', 'problem'); why.id = 'schedule-form-why'; why.setAttribute('role', 'alert'); body.append(why);
   const save = el('button', 'primary', T('Save')); save.type = 'button'; save.id = 'schedule-save'; foot.append(save);
@@ -327,8 +358,9 @@ async function wfsForm(w, s){
     save.disabled = true;
     const r = await post('/api/workflow-schedules', {id: was.id || '', workflow: w.id, when: chosen(), inputs: Object.fromEntries(boxes.map(b => [b.dataset.name, b.value])),
       ...(project ? {project: project.value} : {}), ...(model ? {model: model.value, spread: spread.checked, max_usd: usd.value} : {}),
-      run_keys: keys ? keys.chosen() : [], catch_up: missed.checked}).catch(e => reachError(e));
+      run_keys: keys ? keys.chosen() : [], catch_up: missed.checked, confirmed: wfsRead(asked)}).catch(e => reachError(e));
     save.disabled = false;
+    if (r && (r.confirm || []).length) { asked = r.confirm; if (asks) asks.remove(); asks = wfsAsks(asked); why.before(asks); }
     if (!r || !r.ok) { why.textContent = sentence((r && r.error) || T('Not saved: try again.')); why.scrollIntoView({block: 'nearest'}); return; }
     close(); notifySaved(wfsRuleWords(r.schedule.rule) + ' · ' + wfsNext(r.schedule, f.zone), {part: 'schedule-toast'});
     wfsRedraw(); wfsList(w);

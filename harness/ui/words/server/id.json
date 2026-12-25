@@ -3034,5 +3034,7 @@
  "It cannot be a custom entry: nothing here runs without a model.": "Ini tidak bisa menjadi entri kustom: tidak ada yang berjalan tanpa model di sini.",
  "It cannot be a workflow: there are no steps here to repeat.": "Ini tidak bisa menjadi alur kerja: tidak ada langkah untuk diulang di sini.",
  "It cannot be an agent: there are no instructions here for one to follow.": "Ini tidak bisa menjadi agen: tidak ada instruksi untuk diikuti di sini.",
- "There is nothing to save here any more.": "Tidak ada lagi yang bisa disimpan di sini."
+ "There is nothing to save here any more.": "Tidak ada lagi yang bisa disimpan di sini.",
+ "What it asks you to confirm has changed. Read it, then try again.": "Yang harus Anda konfirmasi telah berubah. Bacalah, lalu coba lagi.",
+ "The file that starts Haskap at login could not be changed: {error}.": "File yang memulai Haskap saat masuk tidak dapat diubah: {error}."
 }

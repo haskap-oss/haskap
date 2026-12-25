@@ -4,7 +4,7 @@ const path=require('node:path'),fs=require('node:fs');
 // Keep existing profiles, sessions and backend data when the OS display name changes.
 const profile=app.getPath('userData');
 if(path.basename(profile)==='Haskap OSS')app.setPath('userData',path.join(path.dirname(profile),'Haskap'));
-const policy=require('./policy.cjs'),runtime=require('./runtime.cjs'),signin=require('./signin.cjs'),removal=require('./removal.cjs'),legacy=require('./legacy.cjs'),setupFlow=require('./setup_flow.cjs'),updater=require('./updater.cjs');
+const policy=require('./policy.cjs'),runtime=require('./runtime.cjs'),signin=require('./signin.cjs'),removal=require('./removal.cjs'),legacy=require('./legacy.cjs'),setupFlow=require('./setup_flow.cjs'),updater=require('./updater.cjs'),loginStart=require('./login_start.cjs');
 // The app's own words in the person's language (words.cjs): the one Haskap's server last named, remembered in the profile;
 // before it ever answered, the system's preferred language. t(English, values) is the text shown.
 // (Whether this start wrote the backend's language: the person may change it again before Start.)
@@ -20,6 +20,9 @@ let startup=null,workspace=null,busy=false,allowedOrigin=null,logTail='',current
 // Notifications (haskap://app/notify and /tray, policy.appAction): the tray choice the page last gave (Settings > Notifications, off by default),
 // the tray icon while the window is hidden to it, whether the app is quitting, and the notifications still shown.
 let keepInTray=false,tray=null,quitting=false;const shownNotes=new Set();
+// Start Haskap when I log in (login_start.cjs): login is what the system has of it; quietStart is true while a start
+// at login has opened no window. The person opening Haskap meanwhile ends it: the start goes on in its window.
+const login=loginStart.create({app,userData:app.getPath('userData'),platform:process.platform,env:process.env,execPath:process.execPath});let quietStart=false,quietSince=0;
 const docs={support:'https://github.com/haskap-oss/Haskap'};
 const source=app.isPackaged?path.join(process.resourcesPath,'Haskap'):path.join(__dirname,'staged','Haskap');
 let nativeRoot=null,backendStarted=false;
@@ -52,7 +55,7 @@ function refreshProgress(){if(!installSize)return;try{lastProgress=setupFlow.pro
 function watchProgress(){if(progressWatch||!installSize)return;const folder=path.dirname(setupFlow.progressFile(dataHome));if(!fs.existsSync(folder))return;
   try{progressWatch=fs.watch(folder,()=>{if(progressPending)return;progressPending=true;setTimeout(()=>{progressPending=false;refreshProgress();status(statusKey,{values:statusValues});},250);});}catch(_){progressWatch=null;}}
 function stopWatching(){if(progressWatch){try{progressWatch.close();}catch(_){}progressWatch=null;}}
-function showMain(){if(workspace&&!workspace.isDestroyed())return showWorkspace();if(startup&&!startup.isDestroyed()){startup.show();startup.focus();}else createStartup();}
+function showMain(){quietStart=false;if(workspace&&!workspace.isDestroyed())return showWorkspace();if(startup&&!startup.isDestroyed()){startup.show();startup.focus();}else createStartup();}
 // "Close the window" while installing: the window hides and installing carries on (a tray icon
 // brings it back where the desktop has one; opening Haskap again does everywhere).
 function hideWhileInstalling(){if(!startup||startup.isDestroyed())return;startup.hide();if(Tray&&!tray){ensureTray();installTray=true;}}
@@ -107,6 +110,19 @@ function notify(raw){const n=policy.notificationPayload(raw);if(!n||!Notificatio
   if(n.needs&&workspace&&!workspace.isDestroyed()&&!workspace.isFocused())workspace.flashFrame(true);return true;}
 // The tray choice: off removes the tray icon (closing the window quits again).
 function setTray(on){keepInTray=on===true;if(!keepInTray&&tray){tray.destroy();tray=null;}return keepInTray;}
+// Turns the start at login on or off (null: neither) and says on the page what the system has now.
+function setLogin(on){let failed=null;if(on!==null){try{login.set(on);}catch(error){failed=error;}}pushLoginState();if(failed)throw failed;return login.state().on;}
+function pushLoginState(){if(login.state().can&&workspace&&!workspace.isDestroyed()&&allowedOrigin&&policy.backendNavigation(workspace.webContents.getURL(),allowedOrigin))workspace.webContents.executeJavaScript(loginStart.pageScript(login.state()),false).catch(()=>{});}
+// A start at login: the backend starts and no window opens. With the tray on, Haskap waits in it, its page
+// loaded so that notifications come. Without: on Linux the backend goes on by itself, so the app ends here;
+// on a Mac and Windows the backend ends with the app, so its window waits minimised. What goes wrong is
+// said in the startup window, as at any start.
+async function startAtLogin(){
+  quietStart=true;quietSince=Date.now();if(loginStart.trayKept(dataHome)){keepInTray=true;ensureTray();}
+  await startBackend();
+  if(!quietStart||backendStarted)return;
+  quietStart=false;createStartup();
+}
 // The tray icon's menu (Open, Quit) in the language in force.
 function trayMenu(){return Menu.buildFromTemplate([{label:t('Open Haskap'),click:()=>showMain()},{type:'separator'},{label:t('Quit Haskap'),click:()=>{quitting=true;app.quit();}}]);}
 function ensureTray(){if(tray||!Tray)return;tray=new Tray(path.join(__dirname,'build','icon.png'));tray.setToolTip('Haskap OSS');tray.setContextMenu(trayMenu());tray.on('click',()=>showMain());}
@@ -135,6 +151,7 @@ async function runAppAction(action,from){
   if(action.name==='notify'||action.name==='tray'){return action.name==='notify'?notify(action.notification):setTray(action.on);}
   try{
     if(action.name==='open-browser')return await openWorkspaceInBrowser();
+    if(action.name==='login')return setLogin(action.on);
     if(action.name==='update')return await installUpdate();
     if(action.name==='update-check')return await checkForUpdates({manual:true});
     if(action.name==='remove')return void await beginRemoval(action.mode);
@@ -197,7 +214,7 @@ async function installUpdate(){
     try{if(localApi)await runtime.stopLocal();else if(backendStarted&&nativeRoot&&(backend!=='native'||fs.existsSync(path.join(nativeRoot,'.venv','bin','python'))))await runtime.launch(nativeRoot,'stop',{backend,dataHome});}catch(_){/* the new version stops or reuses it */}
     let result;try{result=await updater.apply(offer,file);}catch(error){busy=false;updateApplicationMenu();if(backendStarted||localApi)void startBackend();throw error;}
     quitting=true;
-    if(result.relaunch){app.relaunch(result.relaunch.execPath?{execPath:result.relaunch.execPath,args:process.argv.slice(1)}:undefined);app.exit(0);return;}
+    if(result.relaunch){app.relaunch(result.relaunch.execPath?{execPath:result.relaunch.execPath,args:process.argv.slice(1).filter(a=>a!==loginStart.FLAG)}:{args:process.argv.slice(1).filter(a=>a!==loginStart.FLAG)});app.exit(0);return;}
     app.quit();
   }catch(error){setUpdateState({...base,state:'failed',message:said(error)});}
   finally{updateInstalling=false;}
@@ -224,6 +241,7 @@ async function performRemoval(mode){
     if(localApi)await runtime.stopLocal();
     else if(backend!=='native'||fs.existsSync(path.join(root,'.venv','bin','python')))await runtime.launch(root,'stop',{backend,dataHome});
     await removal.launch(prepared);
+    try{login.remove();}catch(_){/* the desktop passes over an entry whose app is gone */}
     status('Removing Haskap. This window closes now; the receipt appears in your home folder afterwards.');
     setTimeout(()=>app.quit(),1500);
   }catch(error){busy=false;updateApplicationMenu();status('Removal could not start: {error}',{values:{error:said(error)}});
@@ -264,8 +282,9 @@ function createWorkspace(url){const parsed=policy.backendURL(url);if(!parsed)thr
   if(workspace&&!workspace.isDestroyed()){void workspace.loadURL(url);workspace.show();return;}
   workspace=new BrowserWindow({title:'Haskap OSS',width:1320,height:900,minWidth:720,minHeight:540,show:false,backgroundColor:'#f3f4f3',icon:path.join(__dirname,'build','icon.png'),webPreferences:{...policy.WORKSPACE_PREFERENCES,partition:'persist:haskap-workspace'}});
   // Kept in the tray when the person chose it: closing hides the window to its tray icon (Open, Quit) instead of quitting.
+  // (A start at login shows none: ready, it waits in the tray, or minimised where there is no tray.)
   workspace.on('close',event=>{if(keepInTray&&!quitting&&Tray){event.preventDefault();ensureTray();workspace.hide();}});workspace.on('focus',()=>{if(workspace&&!workspace.isDestroyed())workspace.flashFrame(false);});
-  guardWindow(workspace,workspace.webContents.session,allowedOrigin);workspace.once('ready-to-show',()=>{workspace.show();if(startup&&!startup.isDestroyed())startup.close();});workspace.on('closed',()=>{workspace=null;updateApplicationMenu();});workspace.webContents.on('did-finish-load',()=>{updateApplicationMenu();pushUpdateState();});workspace.webContents.on('did-fail-load',(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame&&code!==-3){createStartup();status('Haskap OSS stopped responding. Use Start Haskap to reconnect; your saved data is preserved.');}});void workspace.loadURL(url);
+  guardWindow(workspace,workspace.webContents.session,allowedOrigin);workspace.once('ready-to-show',()=>{if(quietStart){quietStart=false;if(!keepInTray)workspace.minimize();return;}workspace.show();if(startup&&!startup.isDestroyed())startup.close();});workspace.on('closed',()=>{workspace=null;updateApplicationMenu();});workspace.webContents.on('did-finish-load',()=>{updateApplicationMenu();pushUpdateState();pushLoginState();});workspace.on('focus',pushLoginState);workspace.webContents.on('did-fail-load',(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame&&code!==-3){createStartup();status('Haskap OSS stopped responding. Use Start Haskap to reconnect; your saved data is preserved.');}});void workspace.loadURL(url);
 }
 async function startBackend(action='run',{size=null,experiments=false}={}){
   if(busy)return;
@@ -273,11 +292,12 @@ async function startBackend(action='run',{size=null,experiments=false}={}){
   // window; a chosen size that did not finish installs again; later starts keep the size.
   if(action==='run'&&!size&&backend==='native'&&setupState){if(setupState.mode==='first'){createStartup();return;}if(setupState.mode==='resume')return startInstall(setupState.size,setupState.experiments===true);if(setupState.installed)size=setupState.installed;}
   const installing=Boolean(size&&installSize===size);
-  busy=true;updateApplicationMenu();createStartup();status(localApi?'Starting the local API. No VM is used.':installing?'Installing Haskap. You can close this window; installing carries on.':'Starting Haskap’s isolated backend. First setup can take several minutes.');
+  busy=true;updateApplicationMenu();if(!quietStart)createStartup();status(localApi?'Starting the local API. No VM is used.':installing?'Installing Haskap. You can close this window; installing carries on.':'Starting Haskap’s isolated backend. First setup can take several minutes.');
   let resultMessage='Backend action completed.',resultLog='';
   try{nativeRoot=runtime.prepareRoot(source,app.getPath('userData'),{backend});const output=await runtime.launch(nativeRoot,action,{backend,dataHome,...(size?{size,experiments}:{}),onOutput:text=>{if(installing){refreshProgress();watchProgress();}status(localApi?'Starting the local API…':installing?'Installing Haskap…':'Starting Haskap’s isolated backend…',{log:text});}});if(action==='run'||action==='link'||action==='recover-owner'){const url=policy.bootLink(output);if(!url)throw Error(t('Haskap OSS started but gave no address to open. See Startup details.'));backendStarted=true;if(backend==='native')void runtime.removeOldCopies(app.getPath('userData'),nativeRoot);
       const unseen=installing&&!(startup&&!startup.isDestroyed()&&startup.isVisible()&&startup.isFocused()),hadWorkspace=Boolean(workspace&&!workspace.isDestroyed());
       if(installing)finishInstall(size);
+      if(quietStart&&!localApi&&!keepInTray){quitting=true;app.quit();return;}
       createWorkspace(url);resultMessage='Haskap’s workspace is ready.';
       if(installing){if(unseen)notifyInstalled();if(hadWorkspace&&startup&&!startup.isDestroyed())startup.close();}}else{if(action==='stop')backendStarted=false;}}
   // The startup log says an error the app itself throws (local_backend.cjs windowsPythonFor's refusal) in the
@@ -301,7 +321,8 @@ async function confirmedRebuild(){
   busy=false;await startBackend();
 }
 if(!app.requestSingleInstanceLock())app.quit();else{
-  app.on('second-instance',()=>{const window=workspace||startup;if(window){window.show();window.focus();}});
+  // (A start at login while Haskap runs already opens nothing.)
+  app.on('second-instance',(_event,argv)=>{if([].concat(argv||[]).includes(loginStart.FLAG))return;const window=workspace||startup;if(window){quietStart=false;window.show();window.focus();}else showMain();});
   app.whenReady().then(()=>{
     protocol.handle('haskap',request=>{const type=policy.startupContentType(request.url);if(!type)return new Response('Not found',{status:404});const filename=new URL(request.url).pathname.slice(1);const body=fs.readFileSync(path.join(__dirname,'startup',filename));return new Response(body,{headers:{'Content-Type':type}});});
     ipcMain.handle('haskap:start',event=>{verifySender(event);return startBackend();});
@@ -322,13 +343,17 @@ if(!app.requestSingleInstanceLock())app.quit();else{
   ipcMain.handle('haskap:remove',(event,mode,phrase)=>{verifySender(event);if(event.senderFrame.url!==policy.REMOVE)throw Error('Removal requires the confirmation page.');if(mode!=='app'&&mode!=='all')throw Error('Unknown removal mode.');if(mode==='all'&&phrase!==removal.CONFIRM_ALL)throw Error(t('Type {phrase} to confirm.',{phrase:removal.CONFIRM_ALL}));return performRemoval(mode);});
    ipcMain.handle('haskap:remove-cancel',event=>{verifySender(event);if(busy)throw Error(t('Removal is already in progress.'));void startup.loadURL(policy.STARTUP);});
     if(backend==='native')setupState=setupFlow.mode(app.getPath('userData'),dataHome);
-    updateApplicationMenu();createStartup();
+    // A login start's entry that names a place the app is not at any more (it was moved or updated).
+    try{login.repair();}catch(_){/* the switch shows what the system has */}
+    // Started at login: quietly, once a size is installed; before that, the first start's window as usual.
+    const quiet=login.atLogin(process.argv||[])&&!(backend==='native'&&(!setupState||setupState.mode!=='installed'));
+    updateApplicationMenu();if(quiet)void startAtLogin();else createStartup();
     // Updates: what an earlier update left beside the Mac app goes; the first look is a little later.
     if(process.platform==='darwin'&&app.isPackaged)updater.cleanMacLeftovers();
     scheduleUpdateCheck(updater.FIRST_CHECK_MS);
     // A size chosen before that did not finish (the app was closed or restarted) carries on.
     if(setupState&&setupState.mode==='resume')void startInstall(setupState.size);
-    if(process.env.HASKAP_SKIP_LEGACY_CHECK!=='1')void legacy.offerRemoval({dialog,shell,owner:startup,profile:app.getPath('userData'),packaged:app.isPackaged,t}).catch(()=>{});
+    if(!quiet&&process.env.HASKAP_SKIP_LEGACY_CHECK!=='1')void legacy.offerRemoval({dialog,shell,owner:startup,profile:app.getPath('userData'),packaged:app.isPackaged,t}).catch(()=>{});
   });let localQuitPending=false;app.on('before-quit',()=>{quitting=true;});app.on('before-quit',event=>{if(localApi&&!localQuitPending){event.preventDefault();localQuitPending=true;runtime.stopLocal().finally(()=>app.quit());}});
 // A signal quits the normal way; if the app is still alive a few seconds later (a quit that waits on something that never answers, as when the screen is locked), the backend is stopped, bounded, and the app exits.
   let signalTimer=null;const onSignal=()=>{app.quit();armQuitWatchdog();};
@@ -336,5 +361,6 @@ if(!app.requestSingleInstanceLock())app.quit();else{
   app.on('before-quit',()=>{if(localApi)armQuitWatchdog();});
   function armQuitWatchdog(){if(signalTimer)return;const force=()=>app.exit(0);signalTimer=setTimeout(()=>{if(!localApi){force();return;}let stop;try{stop=Promise.race([Promise.resolve(runtime.stopLocal()),new Promise(resolve=>setTimeout(resolve,3000))]);}catch{force();return;}stop.then(force,force);},Number(process.env.HASKAP_QUIT_GRACE_MS)||5000);if(typeof signalTimer.unref==='function')signalTimer.unref();}
   if(typeof process.on==='function')for(const sig of ['SIGTERM','SIGINT','SIGHUP'])process.on(sig,onSignal);
-  app.on('activate',()=>{if(!workspace&&!startup)createStartup();else(workspace||startup).show();});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
+  // (macOS says activate as it opens an app at login too: that is not the person.)
+  app.on('activate',()=>{if(quietStart&&Date.now()-quietSince<5000)return;if(!workspace&&!startup)showMain();else{quietStart=false;(workspace||startup).show();}});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
 }

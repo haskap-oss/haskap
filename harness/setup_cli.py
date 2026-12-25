@@ -744,9 +744,10 @@ def _run(args: argparse.Namespace) -> int:
                                   f"is {here})"))
     else:
         # Its folder found again where the checkout is now (harness.runtime.root_move).
-        from harness.runtime import root_move
+        from harness.runtime import login_start, root_move
 
         root_move.note_location(_say)
+        login_start.repair()
         install.save_port(port)
         _say(f"Starting Haskap at http://127.0.0.1:{port} ...")
         try:

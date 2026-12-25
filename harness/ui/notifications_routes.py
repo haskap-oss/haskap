@@ -12,13 +12,16 @@
 #   owner's session and the same-site rule were checked; UIState's run-control loop calls scan
 #   every few seconds); harness/ui/page/notifications.js.
 #
-# GET  /api/notifications[?scan=1]       {items (newest first), needs, unread, rev, keep, settings}
+# GET  /api/notifications[?scan=1]       {items (newest first), needs, unread, rev, keep, settings,
+#                                         login (Start Haskap when I log in, for a Haskap run from its
+#                                         source: {can, on}, harness.runtime.login_start)}
 #                                         (scan=1 reads the sources first, now)
 # POST /api/notifications/read {ids} | {all: true}   marks them read (on every device)
 # POST /api/notifications/act {id}       the person acted on it: read, and a failure seen is done
 # POST /api/notifications/dismiss {id}   removes it from the list
 # POST /api/notifications/clear {}       clears the list but what still needs the person
 # POST /api/notifications/settings {...} Settings > Notifications (harness.runtime.notifications)
+# POST /api/notifications/login {on}     turns the start at login on or off
 #
 # The watcher only reads: runs' folders (harness.host.runs), conversations
 # (harness.haskap_agents) and services' notices; what it last saw is kept with the list, so a change is said once, also when it
@@ -515,9 +518,10 @@ def scan(state, force: bool = False) -> list[dict]:
 # ------------------------------------------------------------------ the API
 
 def _full(extra: dict | None = None) -> dict:
-    from harness.runtime import notifications
+    from harness.runtime import login_start, notifications
 
-    return {**notifications.view(), "settings": notifications.settings(), **(extra or {})}
+    return {**notifications.view(), "settings": notifications.settings(),
+            "login": login_start.state(), **(extra or {})}
 
 
 def get(handler, path: str, query: dict) -> bool:
@@ -578,6 +582,22 @@ def post(handler, path: str, body: dict) -> bool:
     if what == "settings":
         got = notifications.save_settings(body)
         handler._json(200 if got["ok"] else 400, got)
+        return True
+    if what == "login":
+        from harness.runtime import login_start
+
+        on = body.get("on") if isinstance(body, dict) else None
+        if not isinstance(on, bool):
+            handler._json(400, {"error": tr("A switch is either on or off.")})
+            return True
+        try:
+            login_start.turn(on)
+        except OSError as exc:
+            handler._json(409, {"error": tr("The file that starts Haskap at login could not be "
+                                            "changed: {error}.", error=exc.strerror or str(exc)),
+                                "login": login_start.state()})
+            return True
+        handler._json(200, _full({"ok": True}))
         return True
     handler._json(404, {"error": tr("There is no such notifications action.")})
     return True

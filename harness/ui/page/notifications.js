@@ -17,13 +17,14 @@
 //   on, the browser's notification (Web Notification API; one per event across tabs: its tag is
 //   the event's id, and a BroadcastChannel lets one tab alert) or, in the desktop app, the
 //   system's own (desktop/electron: Electron's Notification, asked for through the app's fixed
-//   haskap://app/notify and /tray actions, never a bridge; a click comes back as
+//   haskap://app/notify, /tray and /login actions, never a bridge; a click comes back as
 //   window.HaskapNotifications.open(id)), with a short sound for what needs you when chosen (never in
 //   quiet hours or a voice call; a browser plays it only after the page was used). What needs you
 //   rings while the page is in use too, even from the conversation open now (notifRingHere): an
 //   agent's @you is heard, as a chat's mention is. Several at
 //   once from one conversation are one notification ("3 updates in <conversation>"); clicking
-//   one shows Haskap and opens the item. And Settings > Notifications (drawNotificationSettings).
+//   one shows Haskap and opens the item. And Settings > Notifications (drawNotificationSettings), with
+//   the tray and Start Haskap when I log in (notifLogin, also read by page/workflow_schedules.js).
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html (the bell in the
 //   sidebar's foot, syncDocTitle, Settings' section list), page/trash.js,
 //   page/myagents.js, page/projects.js, page/projctx.js, index.html renamedToast and the
@@ -139,8 +140,23 @@ const NOTIF_DESK = /\bElectron\//.test(navigator.userAgent || '') ? Object.freez
   notify: n => { const q = new URLSearchParams({id: n.id, title: n.title, body: n.body || ''}); if (n.needs) q.set('needs', '1');
     (window.nativeOpen || window.open)('haskap://app/notify?' + q.toString()); },
   setTray: on => { (window.nativeOpen || window.open)('haskap://app/tray?on=' + (on ? '1' : '0')); },
+  setLogin: on => { (window.nativeOpen || window.open)('haskap://app/login?on=' + (on ? '1' : '0')); },
 }) : null;
 const notifDesk = () => NOTIF_DESK;
+// Start Haskap when I log in, as the computer has it: {can (it can be set here), on}; null when that is not
+// known. In the desktop app the app says it (window.HaskapLogin, as the page loads and at each change), else
+// Haskap's own answer does (harness.runtime.login_start).
+const notifLogin = () => (notifDesk() ? NOTIF.deskLogin : NOTIF.login) || null;
+// Turns it on or off. Returns: what the computer has then (notifLogin's), or null when nothing answered.
+async function notifSetLogin(on){
+  const desk = notifDesk();
+  if (!desk) { const d = await notifSend('login', {on}); return d && d.login ? {...d.login, error: d.error} : null; }
+  return new Promise(done => {
+    const late = setTimeout(() => { NOTIF.loginSaid = null; done(null); }, 5000);
+    NOTIF.loginSaid = s => { clearTimeout(late); NOTIF.loginSaid = null; done(s); };
+    desk.setLogin(on);
+  });
+}
 // Away: the tab is hidden or the window does not have focus.
 const notifAway = () => document.hidden || !document.hasFocus();
 // The count in the page's title while away: what needs you (0 otherwise).
@@ -195,6 +211,7 @@ function notifSeen(id){ if (id && !notifAway()) NOTIF.seen.set(id, Date.now()); 
 function notifTake(d, local){
   NOTIF.items = d.items; NOTIF.needs = d.needs || 0; NOTIF.unread = d.unread || 0;
   if (d.settings) { NOTIF.settings = d.settings; notifTray(); }
+  if (d.login) NOTIF.login = d.login;
   // A card whose item is gone, read (here or on another device) or done is closed.
   for (const [id, t] of NOTIF.cards) {
     const it = d.items.find(i => i.id === id);
@@ -566,7 +583,7 @@ addEventListener('focus', notifAwayChanged); addEventListener('blur', notifAwayC
 // ------------------------------------------------------------------ Settings > Notifications
 
 // Settings > Notifications: the browser's (or the system's, in the desktop app) notifications and
-// what sends one, the sound, quiet hours, the list, and in the desktop app the tray.
+// what sends one, the sound, quiet hours, the list, in the desktop app the tray, and the start at login.
 async function drawNotificationSettings(page){
   const d = await api('/api/notifications');
   if (d && Array.isArray(d.items)) notifTake(d, true);
@@ -698,9 +715,32 @@ async function drawNotificationSettings(page){
     const tsw = setSwitch(!!s.tray, label,
       async on => { const ok = await save({tray: on}, on ? kept : T('Closing the window quits Haskap.')); if (ok) traySays.say(on); return ok; }, 'notif-tray');
     app.append(setRow(label, traySays, tsw));
+    if ((notifLogin() || {}).can) app.append(notifLoginRow(said));
     page.append(app);
+  } else {
+    // Haskap in a browser: run from its source on Linux it sets this itself; else the desktop app does.
+    const start = setCard(T('Starting Haskap'), null, 'notif-start-card');
+    start.append((notifLogin() || {}).can ? notifLoginRow(said)
+      : setRow(T('Start Haskap when I log in'), T('This setting is for the Haskap desktop app: turn it on there, in Settings, Notifications.')));
+    page.append(start);
   }
   page.append(said);
+}
+
+// Returns: the row of Start Haskap when I log in; what became of a press is said in said. The switch is what the
+// computer has, also when that changes outside Haskap.
+function notifLoginRow(said){
+  const label = T('Start Haskap when I log in'), on = !!(notifLogin() || {}).on;
+  const says = setSays({true: T('Haskap starts by itself when you log in to the computer, without opening a window, so workflows with set times go on after a restart.'),
+    false: T('After a restart, workflows with set times go on once you start Haskap.')}, on);
+  const sw = setSwitch(on, label, async want => {
+    said.textContent = T('Saving…');
+    const got = await notifSetLogin(want).catch(() => null), ok = !!got && got.on === want;
+    said.textContent = !ok ? sentence((got && got.error) || T('Not saved.')) : want ? T('Haskap starts when you log in.') : T('Haskap does not start when you log in.');
+    if (ok) says.say(want); return ok;
+  }, 'notif-login');
+  NOTIF.loginShown = s => { if (!sw.isConnected || sw.disabled) return; sw.setAttribute('aria-checked', String(s.on)); says.say(s.on); };
+  return setRow(label, says, sw);
 }
 
 // ------------------------------------------------------------------ start
@@ -709,5 +749,8 @@ async function drawNotificationSettings(page){
   if (b) { b.onclick = e => { e.preventDefault(); e.stopPropagation(); notifPanelToggle(); }; } }
 // The desktop app's notification click: it shows the window and calls this with the item's id.
 window.HaskapNotifications = Object.freeze({open: id => notifOpenId(String(id || ''))});
+// The desktop app says whether it starts at login (desktop/electron/login_start.cjs pageScript).
+window.HaskapLogin = Object.freeze({set: s => { NOTIF.deskLogin = {can: !!(s && s.can), on: !!(s && s.on)};
+  if (NOTIF.loginSaid) NOTIF.loginSaid(NOTIF.deskLogin); if (NOTIF.loginShown) NOTIF.loginShown(NOTIF.deskLogin); }});
 // The first read waits for the page's sign-in (the app's start): a locked page asks nothing.
 function notifStart(){ if (NOTIF.started) return; NOTIF.started = true; notifPoll().finally(() => notifSchedule()); }

@@ -3034,5 +3034,7 @@
  "It cannot be a custom entry: nothing here runs without a model.": "它不能是自定义条目：这里没有不需要模型就能运行的东西。",
  "It cannot be a workflow: there are no steps here to repeat.": "它不能是工作流：这里没有可以重复的步骤。",
  "It cannot be an agent: there are no instructions here for one to follow.": "它不能是智能体：这里没有可供遵循的指示。",
- "There is nothing to save here any more.": "这里已经没有可保存的内容了。"
+ "There is nothing to save here any more.": "这里已经没有可保存的内容了。",
+ "What it asks you to confirm has changed. Read it, then try again.": "需要你确认的内容已更改。请阅读后重试。",
+ "The file that starts Haskap at login could not be changed: {error}.": "无法更改登录时启动 Haskap 的文件：{error}。"
 }

@@ -164,7 +164,8 @@ each project.
 
 **Run at set times…**, in the **⋯** on a workflow's card, has the workflow run by itself. The
 owner can also ask in a conversation ("run this every weekday at 8"): Haskap shows the schedule
-on a card, and **Schedule it** keeps it. In Full auto Haskap sets it itself and says so.
+on a card, and **Schedule it** keeps it. In Full auto Haskap sets it itself and says so, unless an
+entry of the workflow needs the owner's own confirmation: the card then waits for them.
 
 * **When.** Every day, on chosen days of the week, every month, every few hours or minutes,
   once on a date, or by a cron line. Times are in the computer's time zone and stay right when
@@ -180,17 +181,25 @@ on a card, and **Schedule it** keeps it. In Full auto Haskap sets it itself and 
 * **The list of schedules** opens from the line on the card. It shows each one's next time and
   last times, with **Run now**, **Pause**, **Change** and **Delete** (with **Undo**). Deleting
   the workflow keeps its schedules, which do not run until it is restored.
-* **Haskap has to be running.** In a browser, Haskap goes on after the page is closed. The
-  desktop app quits with its window unless **Keep running in the tray when the window is
-  closed** is on ([desktop app](../install/desktop-app.md)). When Haskap was not running, or the
-  computer was off or asleep, a missed time runs once when it is back, however many were
-  missed, and Haskap says so. **Run a missed time once when Haskap is back** turns that off.
+* **Haskap has to be running.** In a browser, Haskap goes on after the page is closed; on Linux
+  it also goes on after the desktop app's window is. The Mac and Windows apps end it with
+  their window unless **Keep running in the tray when the window is closed** is on. **Start
+  Haskap when I log in** (**Settings > Notifications**, off by default) starts it again after
+  the computer restarts ([desktop app](../install/desktop-app.md#start-at-login)). When Haskap
+  was not running, or the computer was off or asleep, a missed time runs once when it is back,
+  however many were missed, and Haskap says so. **Run a missed time once when Haskap is back**
+  turns that off.
 * **Never two at once.** A time that comes while the schedule's last run is still going, or
   waits for the owner, is skipped, and the list says so.
 * **When it cannot run**, because the workflow, the project's folder, an entry or the model's
   sign-in is not there, it says what to fix, on the card and in the notifications, and tries
-  again at its next time. It notifies again only when the reason changes. An entry the owner
-  must confirm for each run waits for **Confirm and run it**.
+  again at its next time. It notifies again only when the reason changes.
+* **What an entry has the owner confirm** is confirmed once for the schedule: saving it on the
+  form, or **Schedule it** on the card, confirms the words shown there, and its runs then start
+  by themselves. When the schedule, the workflow's steps or an entry's words change, the
+  schedule waits and asks again, on the card and in the notifications; **Confirm it** confirms
+  it for all its runs. Only the owner's own press does, also in Full auto. Each run's record
+  keeps what was confirmed and when.
 
 ### Import and export
 

@@ -251,7 +251,9 @@ def test_settings_notifications(ui, tmp_path):  # noqa: F811
         for words in ("Browser notifications", "What sends one", "Turn on browser notifications to choose these.",
                       "Keep the last 50", "Clear the list", "through no outside service"):
             assert words in got["text"], words
-        assert " I " not in got["text"] and not got["text"].startswith("I "), "third person, never I"
+        # (The one "I" is the person's own, in the name of the switch.)
+        words = got["text"].replace("Start Haskap when I log in", "")
+        assert " I " not in words and not words.startswith("I "), "third person, never I"
         _shot(page, "settings-desktop")
         # Turned on: the browser is asked first (allowed here); the table can be used; saved by Haskap.
         page.js("""Object.defineProperty(window, 'Notification', {configurable: true, value: class { static get permission() { return window.perm || 'default'; }

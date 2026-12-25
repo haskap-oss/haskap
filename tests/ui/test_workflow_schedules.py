@@ -4,7 +4,8 @@
 #   starts at its time, once, on the schedule's own inputs, project, model, spending limit and keys; a
 #   time missed while Haskap was not running runs once when it is back, or is only noted; one that comes
 #   while the last run is still going is skipped; what it needs that is gone is said, and it goes on
-#   trying; its notices, once per reason; Run now, Pause, Delete and Undo; what a schedule can be given;
+#   trying; what an entry has the person confirm is confirmed once for the schedule, until the schedule,
+#   the workflow's steps or the words change; its notices, once per reason; Run now, Pause, Delete and Undo; what a schedule can be given;
 #   its routes; and that a round started again stays the schedule's.
 # Used by: pytest (scripts/run_tests.py collects it).
 
@@ -274,26 +275,134 @@ def test_what_is_missing_is_said_and_the_schedule_goes_on(w):
     assert _say(w) == []
 
 
-# A dual-use entry asks the person before each run, in its own words.
-def test_an_entry_the_person_confirms_waits_for_them(w, monkeypatch):
+# Has the workflow's entries ask the person to confirm ``words`` ({entry: text}; the test may change it).
+def _asking(monkeypatch, words: dict) -> None:
     from harness.ui import before_merge
 
-    can = before_merge._can_start
-    monkeypatch.setattr(before_merge, "_can_start", lambda *a, **k: {
-        **can(*a, **k), "confirm": [{"entry": "gitleaks", "name": "gitleaks", "text": "Only yours."}]})
-    row = w.save()
+    monkeypatch.setattr(before_merge, "to_confirm", lambda steps: [
+        {"entry": k, "name": k, "text": v} for k, v in words.items()])
+
+
+# A schedule nobody confirmed waits, and says so before its first time; one press confirms it for all
+# its runs, each of which keeps what was confirmed and when.
+def test_what_an_entry_asks_is_confirmed_once_for_the_schedule(w, monkeypatch):
+    words = {"gitleaks": "Only yours."}
+    _asking(monkeypatch, words)
+    row = w.save(now=at("2026-12-23 20:00"))
     _say(w)
+    got = ws.trouble(w.state, store.get(row["id"]))
+    assert (got["kind"], got["again"]) == ("confirm", False), "said before its first time"
     w.tick("2026-12-24 08:00")
-    assert not w.seen and ws.trouble(w.state, store.get(row["id"]))["kind"] == "confirm"
-    said = _say(w)
-    assert said[0]["title"].endswith("needs your confirmation before it runs")
-    assert said[0]["words"] == "Only yours." and said[0]["open"]["schedule"] == row["id"]
-    code, out = ws.press(w.state, row["id"], "run")
-    assert code == 409 and out["confirm"][0]["text"] == "Only yours."
-    code, out = ws.press(w.state, row["id"], "run", ["gitleaks"])
-    assert code == 202
-    started = host_runs._read(host_runs._ui_dir(w.state, out["run_id"]) / "started.json")
-    assert started["confirmed"] == {"gitleaks": "Only yours."}
+    assert not w.seen and _past(row["id"]) == [("blocked", 1)]
+    # Neither without the words nor with others; and only the words are the confirmation.
+    for given in (None, {}, ["gitleaks"], {"gitleaks": "Anyone's."}):
+        for what in ("run", "confirm"):
+            code, out = ws.press(w.state, row["id"], what, given)
+            assert code == 409 and out["confirm"][0]["text"] == "Only yours.", given
+    assert "confirmed" not in store.get(row["id"])
+    assert ws.press(w.state, row["id"], "confirm", dict(words)) == (200, {"ok": True})
+    assert ws.trouble(w.state, store.get(row["id"])) is None and not w.seen
+    # Its runs start by themselves from then on.
+    when = store.get(row["id"])["confirmed"]["at"]
+    for day in (25, 26):
+        w.tick(f"2026-12-{day} 08:00")
+        rid = _flag(w.seen[-1], "--run-id")
+        started = host_runs._read(host_runs._ui_dir(w.state, rid) / "started.json")
+        assert started["confirmed"] == words and started["schedule"]["confirmed_at"] == when
+        w.end(**DONE)
+    assert len(w.seen) == 2
+    # Paused, renamed and gone on again, it holds: none of that is what they confirmed.
+    ws.press(w.state, row["id"], "pause")
+    ws.press(w.state, row["id"], "resume")
+    saved_workflows.rename(w.rec["id"], "Mind my dependencies")
+    assert ws.trouble(w.state, store.get(row["id"])) is None
+
+
+# Run now confirms it for the schedule too.
+def test_confirm_and_run_it_confirms_it_for_every_run(w, monkeypatch):
+    words = {"gitleaks": "Only yours."}
+    _asking(monkeypatch, words)
+    row = w.save()
+    assert ws.press(w.state, row["id"], "run", dict(words))[0] == 202
+    w.end(**DONE)
+    w.tick("2026-12-24 08:00")
+    assert len(w.seen) == 2
+
+
+# Each change of what was confirmed: the words, a setting of the schedule, the workflow's steps.
+def _words_changed(w, row, words):
+    words["gitleaks"] = "Only yours, and only once."
+
+
+def _one_more_asks(w, row, words):
+    words["nuclei"] = "Only your own sites."
+
+
+def _schedule_changed(w, row, words):
+    store._change(row["id"], lambda r: r.update(model=OTHER))
+
+
+def _steps_changed(w, row, words):
+    path = saved_workflows._dir() / f"{w.rec['id']}.json"
+    rec = json.loads(path.read_text(encoding="utf-8"))
+    rec["steps"][0]["does"] = "deletes the dependencies"
+    path.write_text(json.dumps(rec), encoding="utf-8")
+
+
+@pytest.mark.parametrize("change", [_words_changed, _one_more_asks, _schedule_changed, _steps_changed])
+def test_it_asks_again_when_what_was_confirmed_changes(w, monkeypatch, change):
+    words = {"gitleaks": "Only yours."}
+    _asking(monkeypatch, words)
+    row = w.save(words=dict(words))
+    _say(w)
+    assert ws.trouble(w.state, store.get(row["id"])) is None
+    change(w, row, words)
+    got = ws.trouble(w.state, store.get(row["id"]))
+    assert (got["kind"], got["again"]) == ("confirm", True)
+    (said,) = _say(w)
+    assert said["title"].endswith("needs your confirmation before it runs")
+    assert said["words"] == " ".join(words.values()) and said["open"]["schedule"] == row["id"]
+    assert _say(w) == [], "said once"
+    w.tick("2026-12-24 08:00")
+    assert not w.seen
+    assert ws.press(w.state, row["id"], "confirm", dict(words))[0] == 200
+    w.tick("2026-12-25 08:00")
+    assert len(w.seen) == 1
+
+
+# Saving it on the form confirms what the form showed, and only that; a change saved without it asks.
+def test_saving_the_form_confirms_what_it_showed(w, monkeypatch):
+    words = {"gitleaks": "Only yours."}
+    _asking(monkeypatch, words)
+    now = at("2026-12-23 20:00")
+    shown = ws.form(w.state, w.rec["id"])[1]["confirm"]
+    assert shown == [{"entry": "gitleaks", "name": "gitleaks", "text": "Only yours."}]
+    body = {"workflow": w.rec["id"], "when": {"every": "day", "at": "08:00"},
+            "inputs": {"Package": "numpy"}, "model": MODEL}
+    assert ws.save(w.state, body, now)[0] == 409 and store.every() == []
+    words["gitleaks"] = "Newer words."
+    code, out = ws.save(w.state, {**body, "confirmed": {"gitleaks": "Only yours."}}, now)
+    assert code == 409 and out["confirm"][0]["text"] == "Newer words." and store.every() == []
+    code, out = ws.save(w.state, {**body, "confirmed": dict(words)}, now)
+    assert code == 200 and out["schedule"]["trouble"] is None
+    row = store.get(out["schedule"]["id"])
+    assert row["confirmed"]["at"] == now and row["confirmed"]["words"] == words
+    code, _out = ws.save(w.state, {**body, "id": row["id"], "max_usd": 9}, now)
+    assert code == 409 and store.get(row["id"]) == row, "nothing changed"
+    code, out = ws.save(w.state, {**body, "id": row["id"], "max_usd": 9, "confirmed": dict(words)}, now)
+    assert code == 200 and out["schedule"]["trouble"] is None
+
+
+# The words are the entry's own, of the catalog as it is.
+def test_the_words_are_the_entrys_own():
+    from harness.ui import before_merge, entries_routes
+
+    good, _bad = entries_routes._entries()
+    asks = next(e.manifest for e in good.values() if e.manifest.risk.confirm)
+    got = before_merge.to_confirm([{"entry": asks.id}, {"entry": "superpowers"}, {"entry": asks.id},
+                                   {"does": "a saved agent's step"}])
+    assert got == [{"entry": asks.id, "name": asks.name,
+                    "text": " ".join(asks.risk.confirm.split())}]
 
 
 # Run now runs it while it is paused too; a paused one keeps still, and goes on from then.
