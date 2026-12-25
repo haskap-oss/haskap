@@ -34,7 +34,7 @@
 //   a quieter second line while it speaks; "The tests failed" in the failed colour for FAIL_MS;
 //   "Waiting for you · <what>" in the warning colour, with the tile's border, while it waits for
 //   the person's yes (the Yes and No above answer it). The Chat panel shows each turn's Timeline,
-//   compact (npTimeline's o.compact), live at the poll's rate.
+//   with its own folds (npTimeline's o.compact), live at the poll's rate.
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/composer.js starts it from
 //   the composer's voice controls (window.HaskapCall.start(conversation id)). Talks to
 //   /api/voice/call (harness.voice.call_route) and reads the conversation (/api/agents/c/<id>)

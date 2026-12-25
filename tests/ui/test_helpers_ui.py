@@ -1,8 +1,9 @@
 # tests/ui/test_helpers_ui.py
 # Purpose: The helpers an agent of the chat asked, on the real page (harness.haskap_agents.helpers,
 #   page/new_planner.js npHelpers): while they work, a line each under the agent's working line, with
-#   what each does now and its timer; once done, a folded line in the agent's message, each with what it found, opening
-#   to its question, its evidence, what stays uncertain and the pages it used. At 1280 and 390 wide,
+#   what each does now and its timer; once done, in the agent's one line on its message, which opens to
+#   them, each with what it found, opening to its question, its evidence, what stays uncertain and the
+#   pages it used. At 1280 and 390 wide,
 #   light and dark, and mirrored for Arabic, with no sideways scroll (HASKAP_TEST_SHOTS, helpers).
 # Used by: pytest browser runs; no model or provider is contacted (the planner stand-in:
 #   tests/support/planner_standin.py).
@@ -70,9 +71,9 @@ def test_helpers_show_while_they_work_and_stay_in_the_agents_steps(chat, tmp_pat
                       [("text", "I will propose a darker button.")]]
         page.js("const r = await post('/api/agents/c/" + cid + "/say', {text: '@critic is the button fine?'});"
                 " if (!r.accepted) throw new Error(JSON.stringify(r)); if (typeof npRefresh === 'function') npRefresh();"
-                " await until(() => document.querySelectorAll('.np-agent-helped [data-part=np-helper][data-state=running]').length === 2, 30000);"
-                " await until(() => /Thinking/.test(document.querySelector('.np-agent-helped [data-part=np-helper]').innerText), 20000); return 1", timeout=60)
-        live = page.js(LINES % ".np-agent-helped")
+                " await until(() => document.querySelectorAll('[data-part=np-agent-working] [data-part=np-helper][data-state=running]').length === 2, 30000);"
+                " await until(() => /Thinking/.test(document.querySelector('[data-part=np-agent-working] [data-part=np-helper]').innerText), 20000); return 1", timeout=60)
+        live = page.js(LINES % "[data-part=np-agent-working]")
         assert live["said"].startswith("Asking 2 helpers") and not live["side"], live
         assert [r["words"].split(" Thinking")[0] for r in live["rows"]] == [
             "Accessibility specialist", "First-time user"], live
@@ -82,14 +83,14 @@ def test_helpers_show_while_they_work_and_stay_in_the_agents_steps(chat, tmp_pat
         _shots(page, "live", width)
         page.js("document.getElementById('no-plan').remove(); return 1")
         ctl.gate("report").set()
-        # Done: in the Critic's steps.
+        # Done: on the Critic's message, in its one line; opened, the helpers are a line each.
         folded = page.js("await until(async () => !(await api('/api/agents/c/" + cid + "')).speaking, 30000);"
                          " if (typeof npRefresh === 'function') npRefresh();"
-                         " const l = await until(() => document.querySelector('.np-msg[data-who=guest] [data-part=np-helped] .np-step-line'), 20000);"
-                         " l.scrollIntoView({block: 'center'}); const said = l.innerText.replace(/\\s+/g, ' ').trim(), open = l.getAttribute('aria-expanded');"
+                         " const l = await until(() => document.querySelector('.np-msg[data-who=guest] [data-part=np-tl-head]'), 20000);"
+                         " l.scrollIntoView({block: 'center'}); const said = l.innerText.replace(/\\s+/g, ' ').replace(/for .*? ·/, 'for a while ·').trim(), open = l.getAttribute('aria-expanded');"
                          " l.click(); await until(() => document.querySelectorAll('.np-msg[data-who=guest] [data-part=np-helper]').length === 2, 10000);"
                          " return [said, open]", timeout=60)
-        assert folded == ["Asked 2 helpers Accessibility specialist, First-time user", "false"], folded
+        assert folded == ["Worked for a while · 2 actions · 2 helpers", "false"], folded
         done = page.js(LINES % ".np-msg[data-who=guest]")
         assert [r["state"] for r in done["rows"]] == ["done", "done"] and not done["side"], done
         assert "1 action" in done["rows"][0]["words"] and "3.1 to 1" in done["rows"][0]["words"], done

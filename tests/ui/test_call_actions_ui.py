@@ -8,9 +8,9 @@
 #   border too, while the call's own Yes and No box waits (No answers it); "Speaking" stays the
 #   tile's state with the step as a quieter second line; a guest's tile shows its own step; in
 #   Sharing the strip's tiles keep the step, cut short. The call's Chat panel shows each turn's
-#   Timeline, compact: "Working 0:16 · 4 actions" folded to the step running now, its chevron
+#   Timeline, one line of what it does now ("Running the tests 0:16 · 4 actions"), its chevron
 #   opening the whole rail with the edit's diff; "Worked for 9 s · 5 actions" once done; the step
-#   waiting for the person ("Waiting for your yes: ..."). The chat's own Timeline is unchanged.
+#   waiting for the person ("Waiting for your yes: ..."). The chat's own Timeline says the same.
 #   Screenshots of each state, light and dark (HASKAP_TEST_SHOTS, call-actions).
 # Used by: pytest browser runs, one file at a time. No model or provider is contacted: the turns'
 #   steps are recorded straight into the conversation's activity (as Haskap's MCP server records
@@ -143,7 +143,7 @@ def _end_calls():
 
 
 # Haskap works on a call: its tile says each step (search, read, the tests) in place of
-# "Thinking…" and the Chat panel's compact Timeline folds the live turn to the step running now;
+# "Thinking…" and the Chat panel's Timeline of the live turn is one line saying the same;
 # its chevron opens the whole rail with the edit's diff; the tests fail ("The tests failed" for a
 # few seconds, then the next step; the failed step kept in view with its output); speaking keeps
 # "Speaking" with the step as a quieter line; the turn ends (the tile goes back, the Timeline
@@ -168,10 +168,10 @@ def test_the_tile_says_what_haskap_does_and_the_chat_panel_shows_its_timeline(
         got = _tile(page, "haskap", "Searching for “veil”")
         assert got["arcs"] and got["tone"] == "run" and got["pill"] == "" and got["name"].startswith("Haskap"), got
         assert got["label"].startswith("Haskap, searching for “veil”"), got
-        live = _panel(page, t["id"], "r.attn.length === 1")
+        live = _panel(page, t["id"], "/Searching/.test(r.head)")
         assert live["compact"] and live["button"] and live["expanded"] == "false", live
-        assert live["head"].startswith("Working ") and live["head"].endswith("· 1 action"), live
-        assert live["attn"][0].startswith("running:Searching for “veil”"), live
+        assert live["head"].startswith("Searching for “veil” ") and live["head"].endswith("· 1 action"), live
+        assert live["attn"] == [], live
         _shot(page, "1-working-search")
         rec.finish(a1, "32 matching lines", False)
         a2 = rec.start("workspace_read", {"path": "@workspace/" + AMB})
@@ -182,12 +182,12 @@ def test_the_tile_says_what_haskap_does_and_the_chat_panel_shows_its_timeline(
         activity.note(files=[{"path": AMB, "change": "changed"}], meta="1 place")
         rec.finish(a3, "Edited " + AMB, False)
 
-        # The tests run: in plain words on the tile; folded to the running step (closed) in the
+        # The tests run: in plain words on the tile; one line in the
         # panel, whose chevron opens the whole rail with the edit's diff.
         a4 = rec.start("workspace_run", {"command": TESTS})
         assert _tile(page, "haskap", "Running the tests")["arcs"]
         live = _panel(page, t["id"], "r.head.endsWith('· 4 actions')")
-        assert len(live["attn"]) == 1 and live["attn"][0].startswith("running:Running " + TESTS), live
+        assert live["attn"] == [] and live["head"].startswith("Running " + TESTS), live
         assert live["bodies"] == 0, live
         _shot(page, "1-working-tests")
         _toggle(page, t["id"])
@@ -252,13 +252,12 @@ def test_the_tile_says_what_haskap_does_and_the_chat_panel_shows_its_timeline(
         _toggle(page, t["id"])
         _panel(page, t["id"], "r.expanded === 'false'")
 
-        # The chat's own Timeline of the same turn is as it always was: not compact, its head
-        # says what it did.
+        # The chat's own Timeline of the same turn says the same, with folds of its own.
         chat_tl = page.js("const v = await api('/api/agents/c/" + cid + "'); const t = v.activity.turns.find(x => x.id === '" + t["id"] + "');"
                           " const tl = npTimeline('" + cid + "', t); return {compact: tl.hasAttribute('data-compact'),"
                           " head: tl.querySelector('[data-part=np-tl-head]').innerText.replace(/\\s+/g, ' ').trim()}")
         assert not chat_tl["compact"], chat_tl
-        assert chat_tl["head"].endswith("· Searched once, read 2 files, edited 1 file, ran 1 command · 1 failed"), chat_tl
+        assert chat_tl["head"] == done["head"], chat_tl
 
         # A question waits for the person's yes (Haskap's ask_to_do, as its tool asks it): the tile
         # says so in the warning colour, its border too; the Yes and No box shows; the step waits.
@@ -317,9 +316,9 @@ def test_a_guests_tile_shows_its_own_step_and_the_strip_keeps_it(chat, tmp_path,
         critic = _tile(page, "critic", "Reading ui/test_background_frame.py")
         assert critic["arcs"] and critic["pill"] == "" and critic["label"].startswith("Critic, reading"), critic
         assert _tile(page, "haskap")["act"] == ""
-        own = _panel(page, t["id"], "r.attn.length === 1")
-        assert own["who"] == "Critic" and own["head"].endswith("· 2 actions"), own
-        assert own["attn"][0].startswith("running:Reading tests/ui/test_background_frame.py"), own
+        own = _panel(page, t["id"], "/Reading/.test(r.head)")
+        assert own["who"] == "Critic" and own["head"].endswith("· 2 actions") and own["attn"] == [], own
+        assert own["head"].startswith("Reading tests/ui/test_background_frame.py"), own
         assert not critic["side"] and not own["wide"], (critic, own)
         _shot(page, "8-group")
 

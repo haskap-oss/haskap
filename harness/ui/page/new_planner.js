@@ -24,10 +24,11 @@
 //   npStartWorkflow; both open with Haskap's own first message, npOpeningInto, and may come with a
 //   skill pack chosen in the Catalog; Ask Haskap to use it: npAskToUse); what Haskap and each
 //   guest did in a turn, as a Timeline inside the message it led to (npTimeline, from the view's
-//   activity: live while it works, "Working 0:24 · 11 actions" with each step in present-tense
-//   words, like steps grouped with their names in view, a running command's tail and an edit's
-//   diff; folded to one line when the turn ends, its failures, refusals and changed files staying
-//   in view); and Haskap's own workspace, with its Workspace button and panel (Activity, Files,
+//   activity: "Worked for 34 s · 9 actions", its failures, refusals and changed files staying in view,
+//   opening to each step, like steps grouped with their names in view, a running command's tail and
+//   an edit's diff); while an agent works, Haskap or another, the one same line at the end of the
+//   chat (npWorkLine: its mark, its name, what it does now, its timer), pressed to see its steps;
+//   and Haskap's own workspace, with its Workspace button and panel (Activity, Files,
 //   Changes, Terminal), its work there said as quiet lines among the messages where a turn has no
 //   Timeline (page/workspace_panel.js wsDraw, wsNote).
 // Used by: index.html (render: renderNewPlanner; the conversation box opens a conversation here
@@ -35,7 +36,7 @@
 //   /api/agents (harness.ui.agents_routes, harness.ui.plan_runs). A turn runs on the server in
 //   the background; this page follows it by reading the conversation again every NP_POLL_MS while
 //   "speaking" is true, every NP_DRAFT_POLL_MS while a reply is being written ("drafts": each
-//   reply so far, drawn as it is written: npDraftBubble, npDraftText).
+//   reply so far, drawn as it is written: npDraftBubble).
 
 const NEWPLAN_CSS = `
 .np-page{display:grid;gap:16px;width:100%}.np-lead{color:var(--dim);margin:0}
@@ -66,16 +67,24 @@ const NEWPLAN_CSS = `
 /* A problem in the chat: what happened, in the failed colour, and the one thing to do about it. */
 .np-problem-line{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 10px;margin:4px 0;text-align:center;color:var(--st-failed);font-size:13px}
 .np-problem-line > .dim{color:var(--dim)}
-/* An agent writing now: one line, its mark, its name and what it does (Haskap's is its bubble). */
-.np-agent-working{display:flex;align-items:center;gap:8px;margin:0;color:var(--dim);font-size:12.5px;min-width:0}
-.np-agent-working > .np-aw-mark{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;flex:none;box-sizing:border-box;
-  border:1.5px solid var(--agent-color,var(--st-warning));color:var(--agent-color,var(--st-warning));background:var(--panel);font-size:10px;font-weight:700}
-.np-agent-working > .np-aw-mark[data-avatar]{color:transparent;background:var(--agent-avatar) center/cover no-repeat,var(--panel)}
-.np-agent-working > b{color:var(--ink);font-weight:600}
-.np-agent-working > .ui-twin-mini{width:12px;height:12px;flex:none}.np-agent-working > .ui-twin-mini .ui-arc-a{width:12px;height:12px}.np-agent-working > .ui-twin-mini .ui-arc-b{width:8px;height:8px}
+/* The agents working now, Haskap or another, a line each at the end of the chat (npWorkLine): its mark
+   where a message's is, its name, what it does and for how long; pressed, its steps below it. */
+.np-work{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}
+.np-work-one{min-width:0}
+.np-work-line{display:flex;align-items:center;justify-content:flex-start;gap:8px;width:max-content;max-width:100%;min-height:34px;height:auto;margin:0;padding-block:2px;padding-inline:0 8px;border:0;border-radius:min(8px,var(--r-cap));background:transparent;color:var(--dim);font:inherit;font-size:13px;font-weight:400;line-height:1.4;text-align:start;min-width:0}
+button.np-work-line{cursor:pointer}button.np-work-line:hover{background:var(--accent-soft)}
+.np-work-line > .np-here-mark{width:22px;height:22px;margin-inline:4px 6px}
+.np-work-line > b{flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:600}
+.np-work-line > .np-line{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.np-work-line > :is(.np-tl-timer,.np-tl-attn,.ui-chev,.st-ic,.ui-twin-mini){flex:none}
+.np-work-line > .ui-chev{width:12px;height:12px}
+:is(.np-work-line,.np-tl-head,.np-who) > .ui-twin-mini{width:14px;height:14px}:is(.np-work-line,.np-tl-head,.np-who) > .ui-twin-mini .ui-arc-a{width:14px;height:14px}:is(.np-work-line,.np-tl-head,.np-who) > .ui-twin-mini .ui-arc-b{width:9px;height:9px}
+.np-who > .ui-twin-mini{margin-inline:6px 4px}
+.np-work-steps{margin-inline-start:40px;min-width:0}.np-work-steps .np-step > .np-mk{background:var(--bg)}
+.np-work-soon{margin-block:0;margin-inline:40px 0;min-height:34px;align-items:center}
+@media (max-width:640px){.np-work-line{min-height:44px}.np-work-steps{margin-inline-start:10px}.np-work-soon{margin-inline-start:4px}}
 /* The helpers an agent asked: a line each under what it says it does, opening to what it found. */
 .np-helpers{list-style:none;margin:4px 0 2px;padding:0;display:grid;gap:2px;min-width:0}
-.np-agent-helped{display:grid;gap:2px;min-width:0}.np-agent-helped > .np-helpers{margin-inline-start:28px;padding-inline-start:10px;border-inline-start:1px solid var(--line)}
 .np-helper{min-width:0;font-size:12.5px}
 .np-helper-line{display:flex;align-items:center;justify-content:flex-start;gap:7px;width:100%;min-height:28px;padding:2px 4px;border:0;border-radius:min(6px,var(--r-cap));background:transparent;color:var(--ink);font:inherit;text-align:start}
 .np-helper-line:hover{background:var(--accent-soft)}
@@ -88,8 +97,7 @@ const NEWPLAN_CSS = `
 .np-helper-body p,.np-helper-body ul,.np-helper-body ol{margin:0}.np-helper-body .md > :first-child{margin-top:0}.np-helper-body .md > :last-child{margin-bottom:0}
 .np-helper-ev{padding-inline-start:18px;display:grid;gap:2px}.np-helper-limits{color:var(--dim)}
 .np-helper-src{display:flex;flex-wrap:wrap;gap:4px 14px}.np-helper-steps{padding-inline-start:18px;color:var(--dim);font-size:12px}
-@media (max-width:640px){.np-helper-line{min-height:44px}.np-agent-helped > .np-helpers{margin-inline-start:8px}}
-.np-agent-working .np-line{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:640px){.np-helper-line{min-height:44px}}
 .np-agent{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
 .np-agent h3{margin:0;font-size:15px}.np-agent dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0}
 .np-agent dt{color:var(--dim)}.np-agent dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
@@ -192,9 +200,8 @@ const NEWPLAN_CSS = `
 .empty[data-opening]{padding-top:12px}
 .np-msgs.np-opening{margin:0}
 .np-opening .np-opening-text{color:var(--ink)}
-/* What Haskap and its guests did in a turn (the Timeline): a rail of its steps inside its message,
-   live while it works, folded to one line when it ends; failures, refusals and changed files stay
-   in view under the fold. */
+/* What an agent did in a turn (the Timeline), one line at the top of its message, opening to a rail of
+   its steps; failures, refusals and changed files stay in view under the line. */
 .np-tl{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin:0 0 6px;min-width:0}
 .np-tl-head{display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;flex-wrap:nowrap;min-height:30px;height:auto;padding-block:5px;padding-inline:4px 8px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:13px;font-weight:400;line-height:1.4;border-radius:min(8px,var(--r-cap));text-align:start;justify-self:start;max-width:100%;min-width:0}
 .np-tl-head > .ui-chev,.np-tl-head > .st-ic,.np-tl-head > .ui-twin-mini{flex:none;margin-top:2px}
@@ -845,7 +852,8 @@ const npTlChev = () => typeof uiChevron === 'function' ? uiChevron() : el('span'
 
 // One step's line: what it does or did, to what, then a few words of its result (or its timer).
 // A step waiting for the person's yes (a voice call's question) says so: "Waiting for your yes: ...".
-function npTlLine(a){
+// bare: a running step without its timer (npTlNowSaid's line has the turn's).
+function npTlLine(a, bare){
   // (Who its helpers were, once they answered.)
   if (a.kind === 'ask_helpers') a = {...a, target: npHelperCount(a), meta: a.state === 'running' ? '' : (a.helpers || []).map(h => h.name).join(', ')};
   const p = el('span', 'np-line'); p.dataset.state = a.state;
@@ -858,7 +866,7 @@ function npTlLine(a){
   const target = has ? (a.code ? el('code', null, a.target) : el('span', 'np-tl-t', a.target)) : null;
   for (const x of npTlParts(said, target)) p.append(typeof x === 'string' ? document.createTextNode(x) : x);
   // (A running step's few words: how far an install it waits for is, "40%".)
-  if (a.state === 'running') { if (a.meta) p.append(' ', el('span', 'np-tl-m', a.meta)); p.append(' ', npTimer(a.t0)); }
+  if (a.state === 'running') { if (a.meta) p.append(' ', el('span', 'np-tl-m', a.meta)); if (!bare) p.append(' ', npTimer(a.t0)); }
   else if (a.state !== 'waiting') {
     const d = a.diff;
     if (d && a.kind === 'edit' && (d.added || d.removed)) {
@@ -869,8 +877,9 @@ function npTlLine(a){
   }
   return p;
 }
-// Whether a step opens by itself: a command while it runs, an edit's diff, a failure or a refusal.
-const npTlOpensItself = a => (a.kind === 'run' && a.state === 'running') || (a.kind === 'ask_helpers' && a.state === 'running') || (a.kind === 'edit' && a.state === 'done' && a.diff) || a.state === 'failed' || a.state === 'refused';
+// Whether a step opens by itself: a command while it runs, the helpers asked (a line each), an edit's
+// diff, a failure or a refusal.
+const npTlOpensItself = a => (a.kind === 'run' && a.state === 'running') || a.kind === 'ask_helpers' || (a.kind === 'edit' && a.state === 'done' && a.diff) || a.state === 'failed' || a.state === 'refused';
 
 // A command's terminal: its command, its exit, its output's tail (live while it runs), and where the
 // whole of it is kept. cid: the conversation (Open in Workspace opens its Terminal tab).
@@ -981,8 +990,8 @@ function npHelper(h){
 }
 
 // One step on the rail. opts: {cid, key (where its open state is kept), who (the agent's name, shown
-// in the panel), fold (a compact Timeline's folded live turn: a running command stays closed until
-// opened)}. Returns the list item.
+// in the panel), calm (a few steps under a working line: none opens by itself but one that failed or
+// was refused)}. Returns the list item.
 function npTlStep(a, opts){
   const li = el('li', 'np-step'); li.dataset.state = a.state; li.dataset.part = 'np-step'; li.dataset.kind = a.kind;
   if (a.preparing) li.dataset.preparing = '';
@@ -993,7 +1002,7 @@ function npTlStep(a, opts){
   const key = (opts.key || '') + a.id;
   const dt = npTlDetail(opts.cid, a);
   if (dt) {
-    const open = npTlOpen.has(key) ? npTlOpen.get(key) : (opts.fold && a.state === 'running' ? false : npTlOpensItself(a));
+    const open = npTlOpen.has(key) ? npTlOpen.get(key) : npTlOpensItself(a) && (!opts.calm || a.state === 'failed' || a.state === 'refused');
     b.setAttribute('aria-expanded', String(open)); b.prepend(npTlChev());
     b.onclick = () => { npTlOpen.set(key, !open); li.replaceWith(npTlStep(a, opts)); };
     li.append(b); if (open) li.append(dt);
@@ -1054,11 +1063,6 @@ function npTlSummary(actions){
 // The steps whose result is the message itself (a guest's verdict): a done turn that only did
 // these shows no Timeline, which would only repeat the message.
 const NP_TL_SELF = new Set(['give_verdict']);
-// A turn's Timeline (t: a turn of v.activity), for the top of its message; null when it did nothing.
-// o.compact (a voice call's Chat panel, page/voice_call.js): the head counts the actions ("Worked for
-// 40 s · 6 actions") instead of saying what they were, and a live turn folds too ("Working 0:16 ·
-// 5 actions", or "Waiting for you" while a step waits for the person's yes) to the step running now,
-// with anything waiting or failed kept in view; its chevron opens the whole rail.
 // The step a running turn's model is writing now (t.preparing: activity.preparing, a call whose
 // arguments it writes, a whole plan taking a minute), as a running step on its rail; none when its
 // runtime cannot tell, or when the turn is not running.
@@ -1073,52 +1077,56 @@ function npTlActs(t){
   const k = acts.map(a => a.kind === 'propose_task' && a.state === 'done').lastIndexOf(true);
   return k < 0 ? acts : acts.map((a, i) => i === k ? {...a, state: 'running'} : a);
 }
+// The step running turn t is on: one that waits for the person, else the last one running; or null.
+const npTlNowOf = acts => acts.find(a => a.state === 'waiting') || acts.findLast(a => a.state === 'running') || null;
+// What a running turn does now (its steps acts), in words with no timer: its step, else idle (what
+// it does with no step running: "Thinking…", its dots stepping). Returns the element.
+function npTlNowSaid(acts, idle){
+  const now = npTlNowOf(acts); if (now) return npTlLine(now, true);
+  const w = uiWorkingLine('span', idle || T('Thinking…')); w.querySelector('[data-part=working-arcs]')?.remove();
+  const p = el('span', 'np-line'); p.append(...w.childNodes); return p;
+}
+// How many of the steps acts were refused and failed, as the words put after a turn's line.
+function npTlTrouble(acts){
+  const n = state => acts.filter(a => a.state === state).length, out = [];
+  if (n('refused')) { const r = el('span', 'np-tl-attn', ' · ' + T('{n} refused', {n: n('refused')})); r.dataset.part = 'np-tl-refused-count'; out.push(r); }
+  if (n('failed')) { const f = el('span', 'np-tl-attn', ' · ' + T('{n} failed', {n: n('failed')})); f.dataset.tone = 'bad'; f.dataset.part = 'np-tl-failed-count'; out.push(f); }
+  return out;
+}
+// A turn's Timeline (t: a turn of v.activity, whoever's), for the top of its message; null when it did
+// nothing. One line: "Worked for 34 s · 9 actions" with what was refused or failed, or while it still
+// runs (its reply is being written, or in a voice call's Chat panel, page/voice_call.js) what it does
+// now, its timer and its actions; it opens to every step. What failed, was refused or waits for the
+// person, and the files it changed, stay in view under it. o.compact: the voice call's copy, which
+// keeps its own folds; o.idle: what a running turn with no step running does.
 function npTimeline(cid, t, o){
-  const compact = !!(o && o.compact);
-  const prep = npTlPreparing(t);
+  const compact = !!(o && o.compact), live = t.state === 'working';
   const acts = npTlActs(t);
-  const live = t.state === 'working';
   if (!live && acts.every(a => NP_TL_SELF.has(a.kind) && a.state === 'done')) return null;
   const box = el('div', 'np-tl'); box.dataset.part = 'np-timeline'; box.dataset.turn = t.id; box.dataset.state = live ? 'working' : 'done';
   if (compact) box.dataset.compact = '';
-  const key = cid + (compact ? ':tlc:' : ':tl:') + t.id;
-  const refused = acts.filter(a => a.state === 'refused'), failed = acts.filter(a => a.state === 'failed');
-  const waiting = acts.filter(a => a.state === 'waiting');
-  const open = (live && !compact) || (npTlOpen.has(key) ? npTlOpen.get(key) : false);
-  const count = npActions(acts.length - (prep ? 1 : 0));
-  let head;
-  if (live && !compact) {
-    head = el('div', 'np-tl-head'); head.setAttribute('role', 'status');
-    const words = el('span', 'np-tl-words'); words.append(el('span', 'np-tl-t', T('Working')), ' ', npTimer(t.t0));
-    if (acts.length > (prep ? 1 : 0)) words.append(' · ' + count);
-    head.append(uiWorkingArcs(), words);
-  } else {
-    head = el('button', 'np-tl-head'); head.type = 'button'; head.setAttribute('aria-expanded', String(open));
-    const stopped = t.state === 'stopped' || t.state === 'failed';
-    const words = el('span', 'np-tl-words');
-    let mark;
-    if (compact && waiting.length) { words.append(el('span', 'np-tl-t', T('Waiting for you')), ' · ' + count); mark = npTlMark('waiting'); }
-    else if (live) { words.append(el('span', 'np-tl-t', T('Working')), ' ', npTimer(t.t0)); if (acts.length > (prep ? 1 : 0)) words.append(' · ' + count); mark = uiWorkingArcs(); }
-    else { const time = npDur((t.t1 || t.t0) - t.t0);
-      words.append((stopped ? T('Stopped after {time}', {time}) : T('Worked for {time}', {time})) + ' · ' + (compact ? count : npTlSummary(acts))); mark = npTlTurnMark(t.state, failed.length); }
-    if (!live) {
-      if (refused.length) { const r = el('span', 'np-tl-attn', ' · ' + T('{n} refused', {n: refused.length})); r.dataset.part = 'np-tl-refused-count'; words.append(r); }
-      if (failed.length) { const f = el('span', 'np-tl-attn', ' · ' + T('{n} failed', {n: failed.length})); f.dataset.tone = 'bad'; f.dataset.part = 'np-tl-failed-count'; words.append(f); }
-    }
-    head.append(npTlChev(), mark, words);
-    head.onclick = () => { npTlOpen.set(key, !open); const nb = npTimeline(cid, t, o); if (nb) box.replaceWith(nb); };
-  }
-  head.dataset.part = 'np-tl-head';
+  const key = cid + (compact ? ':tlc:' : ':tl:') + t.id, open = !!npTlOpen.get(key);
+  const helped = npHelperCount({helpers: acts.flatMap(a => a.helpers || [])}), n = acts.filter(a => !a.preparing).length;
+  const head = el('button', 'np-tl-head'); head.type = 'button'; head.setAttribute('aria-expanded', String(open)); head.dataset.part = 'np-tl-head';
+  const words = el('span', 'np-tl-words'), count = [n ? npActions(n) : '', helped].filter(Boolean).map(x => ' · ' + x).join('');
+  let mark;
+  // (What it waits for is said under it, in view.)
+  if (acts.some(a => a.state === 'waiting')) { words.append(el('span', 'np-tl-t', T('Waiting for you')), count); mark = npTlMark('waiting'); }
+  else if (live) { words.append(...npTlNowSaid(acts, (o && o.idle) || T('Working')).childNodes, ' ', npTimer(t.t0), count); mark = uiWorkingArcs(); }
+  else { const time = npDur((t.t1 || t.t0) - t.t0), stopped = t.state === 'stopped' || t.state === 'failed';
+    words.append((stopped ? T('Stopped after {time}', {time}) : T('Worked for {time}', {time})) + count);
+    mark = npTlTurnMark(t.state, acts.filter(a => a.state === 'failed').length); }
+  words.append(...npTlTrouble(acts));
+  head.append(npTlChev(), mark, words);
+  head.onclick = () => { npTlOpen.set(key, !open); const nb = npTimeline(cid, t, o); if (nb) box.replaceWith(nb); };
   box.append(head);
   const opts = {cid, key: cid + (compact ? ':c:' : ':')};
   if (open) box.append(npTlRail(acts, opts));
   else {
-    // Folded: what went wrong, and what waits for the person, stays in view (a compact live turn
-    // keeps the step running now too).
-    const keep = acts.filter(x => ['refused', 'failed', 'waiting'].includes(x.state) || (live && x.state === 'running'));
+    const keep = acts.filter(x => ['refused', 'failed', 'waiting'].includes(x.state));
     if (keep.length) {
       const ol = el('ol', 'np-rail np-rail-attn'); ol.dataset.part = 'np-tl-attention';
-      for (const a of keep) ol.append(npTlStep(a, live ? {...opts, fold: true} : opts));
+      for (const a of keep) ol.append(npTlStep(a, opts));
       box.append(ol);
     }
   }
@@ -1141,8 +1149,6 @@ function npTimeline(cid, t, o){
   }
   return box;
 }
-// A bubble of its own for a turn whose message is not in the chat (yet): the turn running now, or
-// one that ended without a message it could sit in. Returns the element.
 // Gives element node agent ``id``'s color (v.here.colors: harness.haskap_agents.colors), for its
 // mark and its message's edge. Haskap keeps its own look.
 // Its picture too (v.here.avatars: its version), drawn in its mark in place of its letter.
@@ -1154,26 +1160,35 @@ function npTint(node, id, v){
   if (ver && typeof agentAvatarOn === 'function') agentAvatarOn(node, id, ver);
 }
 
-// An agent writing now (not Haskap): one quiet line, its mark, its name and what it does now (its
-// step running, else Thinking), with its timer; its whole turn is in the Workspace's activity.
-function npAgentWorking(t, v){
-  const d = el('p', 'np-agent-working'); d.setAttribute('role', 'status'); d.dataset.part = 'np-agent-working'; d.dataset.agent = t.who;
-  const mark = el('span', 'np-aw-mark', (t.name || '?')[0].toUpperCase()); mark.setAttribute('aria-hidden', 'true');
-  npTint(mark, t.who, v);
-  const now = [...(t.actions || [])].reverse().find(a => a.state === 'running' || a.state === 'waiting') || npTlPreparing(t);
-  // (The app's working motion: the small arcs, and "Thinking" stepping its dots as Working does.)
-  let doing = now ? npTlLine(now) : null;
-  if (!doing) {
-    const w = uiWorkingLine('span', T('Thinking…')); w.querySelector('[data-part=working-arcs]')?.remove();
-    doing = el('span', 'np-line'); doing.append(...w.childNodes, ' ', npTimer(t.t0));
-  }
+// How many of its latest finished steps an agent that works alone shows under its line.
+const NP_WORK_STEPS = 3;
+// An agent working now (t: a running turn of view v, Haskap's or another's, all alike): one line, its
+// mark, its name, what it does now and the turn's timer; pressed, every step of it. o.recent: its latest
+// few steps are under it until then, with the helpers it asked, a line each. Returns the list item.
+function npWorkLine(cid, t, v, o = {}){
+  const li = el('li', 'np-work-one'), acts = npTlActs(t), now = npTlNowOf(acts), key = cid + ':tl:' + t.id;
+  const open = acts.length > 0 && !!npTlOpen.get(key);
+  li.dataset.part = 'np-agent-working'; li.dataset.agent = t.who; li.dataset.turn = t.id; li.dataset.state = now && now.state === 'waiting' ? 'waiting' : 'working';
+  const b = el(acts.length ? 'button' : 'div', 'np-work-line'), said = npTlNowSaid(acts);
+  b.dataset.part = 'np-work-line';
   // (A long step, a question asked of an engine, is cut to the line; the whole of it on hover.)
-  doing.title = doing.textContent.trim();
-  d.append(mark, el('b', null, t.name || ''), uiWorkingArcs(), doing);
-  if (!now || !(now.helpers || []).length) return d;
-  // (The helpers it asked, each a line of its own while they work.)
-  const box = el('div', 'np-agent-helped'); box.append(d, npHelpers(now));
-  return box;
+  said.title = said.textContent.trim();
+  b.append(npHereMark({id: t.who, name: t.name}, v), el('b', null, t.name || 'Haskap'), li.dataset.state === 'waiting' ? npTlMark('waiting') : uiWorkingArcs(),
+    said, npTimer(t.t0), ...npTlTrouble(acts));
+  li.append(b);
+  if (!acts.length) { b.setAttribute('role', 'status'); return li; }
+  b.type = 'button'; b.setAttribute('aria-expanded', String(open)); b.append(npTlChev());
+  b.onclick = () => { npTlOpen.set(key, !open); li.replaceWith(npWorkLine(cid, t, v, o)); };
+  const steps = el('div', 'np-work-steps'), opts = {cid, key: cid + ':'};
+  if (open) steps.append(npTlRail(acts, opts));
+  else if (o.recent) {
+    const ol = el('ol', 'np-rail'); ol.dataset.part = 'np-work-recent'; ol.setAttribute('aria-label', T('What it did'));
+    for (const x of npTlGroups(acts.filter(a => a !== now)).slice(-NP_WORK_STEPS)) ol.append(x.g ? npTlGroup(x, opts) : npTlStep(x.a, {...opts, calm: true}));
+    if (ol.childElementCount) steps.append(ol);
+    if (now && (now.helpers || []).length) steps.append(npHelpers(now));
+  }
+  if (steps.childElementCount) li.append(steps);
+  return li;
 }
 
 // A reply being written comes in a burst with each read (every NP_DRAFT_POLL_MS): its new words
@@ -1210,27 +1225,23 @@ function npDraftTick(){
   if (more) npDraftTimer = setTimeout(npDraftTick, 50);
 }
 
-// An agent's reply while it is written (text: its draft, plain text; key: its draft key, for
-// npDraftPace): drawn as its finished message is (npMessage: its mark, its name, md's text-only
-// rendering, never HTML) and tinted with its colour, so the message takes its place without a
-// jump. Returns the element.
-function npDraftBubble(t, text, v, key){
-  const d = npMessage({who: 'guest', guest: t.who, name: t.name || '', text: npDraftPace(key, text)});
+// An agent's reply while it is written (t: its running turn; text: its draft, plain text; key: its draft
+// key, for npDraftPace), Haskap's or another's: drawn as its finished message is (npMessage: its mark,
+// its name, md's text-only rendering, never HTML), tinted with its colour, with what it did so far on
+// the line where the finished message says it, so the message takes its place without a jump; one that
+// did nothing but write has its arcs and timer beside its name. Returns the element.
+function npDraftBubble(cid, t, text, v, key){
+  const d = npMessage({who: t.who === 'haskap' ? 'planner' : 'guest', guest: t.who, name: t.name || '', text: npDraftPace(key, text)});
   npTint(d, t.who, v);
   d.dataset.part = 'np-draft'; d.dataset.agent = t.who; d.setAttribute('aria-busy', 'true');
-  const words = d.querySelector(':scope > .md'); if (words) words.dataset.draftKey = key;
+  const words = d.querySelector(':scope > .md'), by = d.querySelector(':scope > .np-who'); if (words) words.dataset.draftKey = key;
+  if (npTlActs(t).some(a => !NP_TL_SELF.has(a.kind))) by.after(npTimeline(cid, t, {idle: T('Writing its reply…')}));
+  else by.append(uiWorkingArcs(), npTimer(t.t0));
   return d;
 }
 
-// Haskap's reply while it is written (text: its draft, plain text; key: its draft key), for its
-// Working bubble under its steps, rendered as its finished message is (md: text only). Returns
-// the element.
-function npDraftText(text, key){
-  const d = md(npDraftPace(key, text)); d.dataset.part = 'np-draft'; d.setAttribute('aria-busy', 'true');
-  d.dataset.draftKey = key;
-  return d;
-}
-
+// A bubble of its own for a turn of Haskap's that ended without a message it could sit in (nothing of it
+// is left unsaid). Returns the element.
 function npTurnBubble(cid, t){
   const d = el('div', 'np-msg'); d.dataset.who = t.who === 'haskap' ? 'planner' : 'guest'; d.dataset.part = 'np-turn';
   if (t.who === 'haskap') { d.dataset.mark = ''; d.dataset.logo = ''; } else d.dataset.mark = (t.name || '?')[0].toUpperCase();
@@ -1784,19 +1795,8 @@ async function renderAgentConversation(cid){
     const withTimeline = (d, m) => {
       const t = m.turn && turns.get(m.turn);
       if (!t || placed.has(t.id) || !['planner', 'guest', 'sources', 'haskap', 'card'].includes(m.who)) return;
-      // (Only Haskap's turns say their steps in the chat; every agent's are in the Workspace's
-      //  activity. An agent's turn still working keeps its one line below: npAgentWorking.)
-      if (t.who !== 'haskap') {
-        if (t.state === 'working') return;
-        placed.add(t.id);
-        // (But the helpers an agent asked are said in its message, folded to a line: what it says
-        //  rests on them.)
-        const asked = (t.actions || []).filter(a => (a.helpers || []).length); if (!asked.length) return;
-        const ol = el('ol', 'np-rail np-helped'); ol.dataset.part = 'np-helped'; ol.setAttribute('aria-label', T('Helpers'));
-        for (const a of asked) ol.append(npTlStep(a, {cid, key: cid + ':helped:'}));
-        const by = d.querySelector(':scope > .np-who'); if (by) by.after(ol); else d.prepend(ol);
-        return;
-      }
+      // (One still working has its line at the end of the chat until then: npWorkLine.)
+      if (t.state === 'working') return;
       const tl = npTimeline(cid, t); if (!tl) return;
       placed.add(t.id);
       const who = d.querySelector(':scope > .np-who'); if (who) who.after(tl); else d.prepend(tl);
@@ -1839,25 +1839,25 @@ async function renderAgentConversation(cid){
     for (const t of turns.values()) {
       if (placed.has(t.id)) continue;
       if (t.state === 'working') { running.push(t); continue; }
+      // (Another agent that had nothing to say in the end says nothing: what it did is in the
+      //  Workspace's Activity.)
       if (t.who !== 'haskap' || !(t.actions || []).length || !npTimeline(cid, t)) continue;
       const b = npTurnBubble(cid, t); npTint(b, t.who, v);
       const after = [...msgs.children].find(k => Number(k.dataset.at) > Number(t.t1 || t.t0));
       if (after) msgs.insertBefore(b, after); else msgs.append(b);
     }
-    // Each running turn is its agent's own bubble from its start (its mark, its name, and Working
-    // with its timer), never a line with no one's name; agents writing at once each have theirs.
-    // A reply being written (v.drafts, by who writes it: the server's process-local drafts, for
-    // this page only) is shown as it is written: an agent's as its own message bubble in place of
-    // its working line, Haskap's under its steps. No draft (nothing written yet, or a connection
-    // that gives no partial text): the one-line status and the Working bubble, as before. The
-    // finished message then takes the draft's place.
-    const drafts = v.drafts || {};
+    // The agents working now, Haskap and any other alike, in the order they began: one that writes its
+    // reply (v.drafts, by who writes it: the server's process-local drafts, for this page only) as the
+    // message it will be, which the finished one then replaces; each other one a line at the end of the
+    // chat, with its latest few steps when it is the only one.
+    const drafts = v.drafts || {}, writing = [], lines = el('ul', 'np-work'); lines.dataset.part = 'np-work'; lines.setAttribute('aria-label', T('Working now'));
+    running.sort((a, b) => Number(a.t0 || 0) - Number(b.t0 || 0));
     for (const t of running) {
-      if (t.who !== 'haskap') { msgs.append(drafts[t.who] ? npDraftBubble(t, drafts[t.who], v, cid + ':' + t.who) : npAgentWorking(t, v)); continue; }
-      const rb = npTurnBubble(cid, t); npTint(rb, t.who, v);
-      if (drafts.haskap) rb.append(npDraftText(drafts.haskap, cid + ':haskap'));
-      msgs.append(rb);
+      if (drafts[t.who]) writing.push(npDraftBubble(cid, t, drafts[t.who], v, cid + ':' + t.who));
+      else lines.append(npWorkLine(cid, t, v, {recent: running.length === 1}));
     }
+    const working = [...writing, ...(lines.childElementCount ? [lines] : [])];
+    msgs.append(...working);
     body.append(msgs);
     // Haskap's task and plan: the Proposed plan card (page/plan.js) with the workflow that runs
     // it, to start on the host, where it was proposed; each earlier version's, read only, where it
@@ -1874,8 +1874,8 @@ async function renderAgentConversation(cid){
           if (!r.accepted) body.append(el('p', 'np-problem', r.error || T('Not sent.'))); setTimeout(refresh, 200); }});
       planLast = hostPlanPlace(v, planRows, msgs);
     }
-    // Working, before its turn has begun (the running turn's own bubble says it after).
-    if (v.speaking && !running.length) { const w = uiWorkingLine('p', T('Working…')); w.dataset.part = 'np-working'; body.append(w); }
+    // Working, before its turn has begun (the running turn's own line says it after).
+    if (v.speaking && !running.length) { const w = uiWorkingLine('p', T('Working…'), 'np-work-soon'); w.dataset.part = 'np-working'; body.append(w); }
     // A turn that did not finish (a plan's limit, the request allowance, your Stop, a failure):
     // said plainly where the reply would have been, with what to do and a retry of the saved message.
     if (v.stop && !v.speaking) body.append(npStop(cid, v, refresh));
@@ -1900,6 +1900,8 @@ async function renderAgentConversation(cid){
     if (typeof crDraw === 'function') crDraw(cid, v, page, msgs);
     // The one card about a custom entry, when there is something to say (page/custom_entries.js).
     if (typeof ceChat === 'function') ceChat(cid, v, msgs, refresh);
+    // (What works now stays the last thing in the chat, below what was put in since.)
+    msgs.append(...working);
     if (plans) {
       const first = planDrawn === null;
       planDrawn = version;

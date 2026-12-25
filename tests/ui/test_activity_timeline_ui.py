@@ -1,11 +1,11 @@
 # tests/ui/test_activity_timeline_ui.py
 # Purpose: Checks what Haskap did, shown in its message as a Timeline, in a real Chrome at 1280
 #   and 390, light and dark (page/new_planner.js npTimeline, page/workspace_panel.js): while the
-#   turn works, "Working 0:07 · 9 actions" with its timer, each step in present-tense words while
-#   it runs and past tense once done, like steps in a row as one ("Read 3 files") with their names
-#   in view, a running command's live tail and an edit's diff shown without a click, and the
-#   Workspace button saying "working"; when the turn ends it folds to one line ("Worked for 9 s ·
-#   ... · 1 refused · 1 failed", its mark never the check once a step failed) with the failure and
+#   turn works, one line of what it does now with its timer and its latest three steps; pressed, each
+#   step in present-tense words while it runs and past tense once done, like steps in a row as one
+#   ("Read 3 files") with their names in view, a running command's live tail and an edit's diff, and
+#   the Workspace button saying "working"; when the turn ends one line on its message ("Worked for 9 s ·
+#   10 actions · 1 refused · 1 failed", its mark never the check once a step failed) with the failure and
 #   the refusal open under it and the changed
 #   files as chips that open the Workspace panel's Changes tab; the panel's Activity, Files (by
 #   folder, marked New or Changed), Changes and Terminal (the refusal included) tabs.
@@ -94,11 +94,12 @@ TURN = [
              "notes/findings.md.")),
 ]
 
-LIVE = """const tl = document.querySelector('[data-part=np-timeline][data-state=working]');
+LIVE = """const tl = document.querySelector('[data-part=np-agent-working][data-agent=haskap]');
   if (!tl) return null;
   const run = tl.querySelector('[data-part=np-step][data-state=running]');
-  return {head: tl.querySelector('[data-part=np-tl-head]').innerText.replace(/\\s+/g, ' ').trim(),
-          timer: (tl.querySelector('[data-part=np-tl-head] [data-part=np-tl-timer]') || {}).innerText,
+  return {head: tl.querySelector('[data-part=np-work-line]').innerText.replace(/\\s+/g, ' ').trim(),
+          timer: (tl.querySelector('[data-part=np-work-line] [data-part=np-tl-timer]') || {}).innerText,
+          recent: [...tl.querySelectorAll('[data-part=np-work-recent] > li')].map(s => s.querySelector('.np-step-line').innerText.replace(/\\s+/g, ' ').trim()),
           group: [...tl.querySelectorAll('[data-part=np-step-group]')].map(g => g.innerText.replace(/\\s+/g, ' ').trim()),
           run: run ? run.querySelector('.np-step-line').innerText.replace(/\\s+/g, ' ').trim() : '',
           tail: run && run.querySelector('[data-part=np-term-body]') ? run.querySelector('[data-part=np-term-body]').innerText : '',
@@ -131,9 +132,10 @@ PANEL = """const s = document.querySelector('[data-part=ws-side]');
           box: s.getBoundingClientRect().toJSON(), iw: innerWidth, sw: document.documentElement.scrollWidth}"""
 
 
-# Haskap works: the Timeline is live (timer, present-tense words, the reads grouped with their
-# names, the edit's diff, the command's tail), then folds when the turn ends, keeping the failure,
-# the refusal and the changed files in view; the Workspace panel's four tabs; at both widths, light
+# Haskap works: one line of what it does now with its timer and its latest few steps; pressed, every
+# step (present-tense words, the reads grouped with their names, the edit's diff, the command's tail);
+# then one line on its message when the turn ends, keeping the failure, the refusal and the changed
+# files in view; the Workspace panel's four tabs; at both widths, light
 # and dark.
 def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw, tmp_path):
     page = Page(tmp_path / "chrome", width=1280, height=860)
@@ -145,10 +147,17 @@ def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw
               connection: '{planner_standin.CONNECTION}', request_id: 'rq-' + Date.now()}});
             if (!r.id) throw new Error(JSON.stringify(r)); return r.id""", timeout=60)
         page.js(f"location.hash = '#planner/{cid}'; return 1")
-        # While the command runs: its tail, live.
-        live = page.js("await until(() => { const t = document.querySelector('[data-part=np-timeline][data-state=working] [data-part=np-step][data-state=running] [data-part=np-term-body]');"
+        # While the command runs: one line of what it does now, and its latest three steps under it.
+        live = page.js("await until(() => /Running for i in/.test((document.querySelector('[data-part=np-agent-working]') || {}).innerText || ''), 60000);" + LIVE, timeout=90)
+        assert live["head"].startswith("Haskap Running for i in 1 2 3"), live
+        assert [" ".join(s.split()[:2]) for s in live["recent"]] == ["Wrote frames/desktop.csv", "Read 3", "Edited notes/findings.md"], live
+        assert not live["tail"] and not live["diff"], live
+        _shot(page, "live-line-1280-light.png")
+        # Pressed: every step, the command's tail live.
+        live = page.js("document.querySelector('[data-part=np-work-line]').click();"
+                       " await until(() => { const t = document.querySelector('[data-part=np-agent-working] [data-part=np-step][data-state=running] [data-part=np-term-body]');"
                        " return t && /frame 3 /.test(t.innerText); }, 60000);" + LIVE, timeout=90)
-        assert live["head"].startswith("Working ") and " · 8 actions" in live["head"], live
+        assert live["head"].startswith("Haskap Running for i in 1 2 3") and not live["recent"], live
         assert live["timer"] and ":" in live["timer"], live
         assert live["run"].startswith("Running for i in 1 2 3"), live
         assert "frame 1 33.3 ms" in live["tail"] and live["exit"] == "running", live
@@ -172,18 +181,19 @@ def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw
         _media(page, "light")
         page.size(1280, 860)
         # The failure and the refusal, still while it works.
-        page.js("await until(() => document.querySelectorAll('[data-part=np-timeline][data-state=working] [data-part=np-step][data-state=refused]').length === 1, 60000); return 1",
+        page.js("await until(() => document.querySelectorAll('[data-part=np-agent-working] [data-part=np-step][data-state=refused]').length === 1, 60000); return 1",
                 timeout=90)
         live = page.js(LIVE)
         assert any(s.startswith("failed:Failed: echo") for s in live["steps"]), live
         assert any(s.startswith("refused:Refused: pip install matplotlib") for s in live["steps"]), live
         assert "blocked" in live["marks"] and "failed" in live["marks"], live
+        assert "1 refused" in live["head"] and "1 failed" in live["head"], live
+        page.js("document.querySelector('[data-part=np-work-line]').click(); return 1")
         tw["standin"].gate("end").set()
         # The turn ends: one line, the failure and refusal open under it, the changed files as chips.
         done = page.js("await until(() => document.querySelector('[data-part=np-timeline][data-state=done]'), 30000);" + DONE)
         assert done["head"].startswith("Worked for "), done
-        assert "Wrote 3 files, read 3 files, edited 1 file, ran 2 commands" in done["head"], done
-        assert done["head"].endswith("· 1 refused · 1 failed"), done
+        assert done["head"].endswith("· 10 actions · 1 refused · 1 failed"), done
         # A step failed though the turn went on to its end: a warning, not the check.
         assert done["mark"] == "warning", done
         assert done["expanded"] == "false" and done["chev"] and not done["rail"], done
@@ -269,14 +279,13 @@ def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw
 
 
 GUEST = """const m = await until(() => document.querySelector('.np-msg[data-who=guest]'), 20000);
-  return {who: m.querySelector('.np-who').innerText, timeline: !!m.querySelector('[data-part=np-timeline]'),
+  return {who: m.querySelector('.np-who').innerText, head: m.querySelector('[data-part=np-tl-head]').innerText.replace(/\\s+/g, ' ').trim(),
           sw: document.documentElement.scrollWidth, iw: innerWidth}"""
 
 
-# A guest's turn shows no Timeline in the chat, only its reply (only Haskap's turns say their steps
-# there); the Workspace panel's Activity tab lists its calls under its name; light and dark, both
-# widths.
-def test_a_guests_turn_is_in_the_activity_tab_not_the_chat(journey, tmp_path, monkeypatch):
+# A guest's turn is said on its message as Haskap's is, in one line; the Workspace panel's Activity tab
+# lists its calls under its name; light and dark, both widths.
+def test_a_guests_turn_is_said_on_its_message_and_in_the_activity_tab(journey, tmp_path, monkeypatch):
     from harness.haskap_agents import groupchat, planner, research
     from tests.haskap_agents.test_haskap_agents import CLAUDE, opener
 
@@ -296,7 +305,7 @@ def test_a_guests_turn_is_in_the_activity_tab_not_the_chat(journey, tmp_path, mo
     try:
         signin.open_signed_in(page, journey, f"/#planner/{v['id']}")
         g = page.js(GUEST)
-        assert g["who"].startswith("Critic") and not g["timeline"], g
+        assert g["who"].startswith("Critic") and g["head"].startswith("Worked for ") and g["head"].endswith("· 2 actions"), g
         act = page.js("""document.querySelector('[data-part=ws-open]').click();
             (await until(() => document.querySelector('[data-part=ws-tab][data-tab=activity]'), 10000)).click();
             const s = await until(() => document.querySelector('[data-part=ws-activity]'), 5000);
@@ -337,17 +346,17 @@ def test_a_turn_with_a_failure_never_shows_the_check(tw, tmp_path):
         page.close()
     assert got["ok"][:2] == ["completed", "Done"] and got["ok"][3] == got["completed"], got
     assert got["step"] == ["warning", "Done, but 1 step failed",
-                           "Worked for 9 s · Ran 1 command, proposed a plan · 1 failed", got["warning"]], got
+                           "Worked for 9 s · 2 actions · 1 failed", got["warning"]], got
     assert got["two"][:2] == ["warning", "Done, but 2 steps failed"], got
     assert got["turn"][0] == "failed" and got["turn"][3] == got["failed"], got
     assert got["stopped"][0] == "stopped", got
 
 
-# "Ran N commands" counts the calls to the command tool: three calls are three, one call whose
-# command does three things is one (its step says all of it), a refused one did not run.
+# The line counts the calls: three are three, one call whose command does three things is one (its step
+# says all of it). "Ran N commands", in the Workspace panel's words for a turn, leaves out one refused.
 def test_the_command_count_is_the_calls_that_ran(tw, tmp_path):
     page = Page(tmp_path / "chrome", width=1280, height=860)
-    heads, steps = [], []
+    heads, steps, ran = [], [], []
     try:
         signin.open_signed_in(page, tw, "/")
         page.js("await until(() => document.getElementById('attach'), 30000); return 1")
@@ -362,12 +371,14 @@ def test_the_command_count_is_the_calls_that_ran(tw, tmp_path):
                 return r.id""", timeout=90)
             page.js(f"location.hash = '#planner/{cid}'; await until(() => view.id === '{cid}' && document.querySelector('[data-part=np-timeline][data-state=done]'), 30000); return 1")
             heads.append(page.js("return document.querySelector('[data-part=np-tl-head]').innerText.replace(/\\s+/g, ' ').trim()"))
+            ran.append(page.js(f"return npTlSummary((await api('/api/agents/c/{cid}')).activity.turns.pop().actions)"))
             steps.append(page.js("document.querySelector('[data-part=np-tl-head]').click(); const r = await until(() => document.querySelector('[data-part=np-rail]:not([data-part=np-tl-attention])'), 5000);"
                                  " return [...r.children].map(s => s.querySelector('.np-step-line').innerText.replace(/\\s+/g, ' ').trim())"))
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert heads[0].endswith("· Ran 3 commands") and len(steps[0]) == 3, (heads, steps)
-    assert heads[1].endswith("· Ran 1 command") and len(steps[1]) == 1, (heads, steps)
+    assert heads[0].endswith("· 3 actions") and len(steps[0]) == 3, (heads, steps)
+    assert heads[1].endswith("· 1 action") and len(steps[1]) == 1, (heads, steps)
     assert "echo one && echo two && echo three" in steps[1][0], steps
-    assert heads[2].endswith("· Ran 2 commands · 1 refused · 1 failed") and len(steps[2]) == 3, (heads, steps)
+    assert heads[2].endswith("· 3 actions · 1 refused · 1 failed") and len(steps[2]) == 3, (heads, steps)
+    assert ran == ["Ran 3 commands", "Ran 1 command", "Ran 2 commands"], ran

@@ -114,7 +114,7 @@ def test_haskap_extracts_a_zip_and_the_workspace_panel_lists_opens_and_deletes(w
                 " await until(() => document.querySelector('[data-part=np-timeline][data-state=done]'), 30000); return 1")
         head = page.js("return document.querySelector('[data-part=np-tl-head]').innerText.replace(/\\s+/g, ' ').trim()")
         assert head.startswith("Worked for ") and head.endswith(
-            "· Copied in 1 file, extracted 1 archive, wrote 1 file"), head
+            "· 3 actions"), head
         steps = page.js(STEPS)
         assert steps[0].startswith("Copied budget.zip from your Library into the workspace · "), steps
         assert steps[1].startswith("Extracted budget.zip 3 files · "), steps

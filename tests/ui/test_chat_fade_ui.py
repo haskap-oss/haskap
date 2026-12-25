@@ -370,7 +370,7 @@ def test_a_growing_chat_never_flickers(pw, tmp_path):  # noqa: F811
         end(page)
         pw["standin"].queue.append([*(("call", "workspace_write", {"path": f"n{k}.md", "text": "x"}) for k in range(3)), ("wait", "go"),
                                     ("call", "workspace_write", {"path": "last.md", "text": "x"}), ("wait", "stop"), ("text", "Done.")])
-        page.js(f"await post('/api/agents/c/{cid}/say', {{text: 'Write notes'}}); npRefresh(); await until(() => document.querySelector('[data-part=np-timeline][data-state=working]'), 20000); return 1")
+        page.js(f"await post('/api/agents/c/{cid}/say', {{text: 'Write notes'}}); npRefresh(); await until(() => document.querySelector('[data-part=np-agent-working]'), 20000); return 1")
         streaming = settled(page)
         shot(page, "streaming-desktop-light.png")
         end(page)

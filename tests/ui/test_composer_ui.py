@@ -532,20 +532,20 @@ def test_the_conversation_chip_the_working_arcs_and_the_loader(world, tmp_path, 
         page.size(1440, 900)
         page.js("const r = await post('/api/agents/planner', {request: 'Check for secrets', connection: '"
                 + planner_standin.CONNECTION + "'}); location.hash = '#planner/' + r.id;"
-                " await until(() => document.querySelector('[data-part=np-turn] [data-part=np-tl-head]'), 30000); return 1")
-        working = page.js("""const b = document.querySelector('[data-part=np-turn]'), w = b.querySelector('[data-part=np-tl-head]'), a = w.querySelector('[data-part=working-arcs]');
+                " await until(() => document.querySelector('[data-part=np-agent-working] [data-part=np-work-line]'), 30000); return 1")
+        working = page.js("""const b = document.querySelector('[data-part=np-agent-working]'), w = b.querySelector('[data-part=np-work-line]'), a = w.querySelector('[data-part=working-arcs]');
             const arcs = [...a.querySelectorAll('.ui-arc')].map(x => { const s = getComputedStyle(x);
               return {w: x.offsetWidth, anim: s.animationName, dur: s.animationDuration, bg: s.backgroundImage}; });
-            return {text: w.innerText, who: b.querySelector('.np-who').innerText, role: w.getAttribute('role'), arcs, logo: !!a.querySelector('img'), hidden: a.getAttribute('aria-hidden'),
+            return {text: w.innerText, who: b.querySelector('b').innerText, role: w.getAttribute('role'), arcs, logo: !!a.querySelector('img'), hidden: a.getAttribute('aria-hidden'),
               line: !!document.querySelector('[data-part=np-working]'),
               chip: !!document.querySelector('#box [data-part=composer-approval]:not([hidden])')}""")
-        # The running turn is Haskap's own bubble from its start: its name, then Working with its
-        # timer and the working arcs (no line without a name).
-        assert working["who"] == "Haskap" and working["text"].startswith("Working") and working["role"] == "status", working
+        # The running turn is Haskap's own line from its start: its name, the working arcs, what it does
+        # and its timer (no line without a name).
+        assert working["who"] == "Haskap" and "Thinking" in working["text"] and working["role"] == "status", working
         assert not working["line"], working
         assert not working["logo"] and working["hidden"] == "true", working
         assert [(a["w"], a["anim"], a["dur"]) for a in working["arcs"]] == [
-            (20, "ui-arc-spin", "1.3s"), (14, "ui-arc-back", "1.9s")], working
+            (14, "ui-arc-spin", "1.3s"), (9, "ui-arc-back", "1.9s")], working
         assert working["chip"]
         # The page loader: the two arcs (no logo), then "Loading" with three stepping dots.
         page.js("""const p = document.createElement('div'); p.id = 'loader-shot'; document.getElementById('thread').prepend(p);
@@ -573,7 +573,7 @@ def test_the_conversation_chip_the_working_arcs_and_the_loader(world, tmp_path, 
                 page.press("Escape")
         # Reduced motion: both arcs still, both shown.
         _media(page, prefers_color_scheme="light", prefers_reduced_motion="reduce")
-        still = page.js("""return [...document.querySelectorAll('#loader-shot .ui-arc, [data-part=np-turn] [data-part=np-tl-head] .ui-arc')]
+        still = page.js("""return [...document.querySelectorAll('#loader-shot .ui-arc, [data-part=np-work-line] .ui-arc')]
             .map(x => [getComputedStyle(x).animationName, x.offsetWidth > 0])""")
         assert len(still) == 4 and all(x == ["none", True] for x in still), still
         page.js("document.getElementById('loader-shot').remove(); return 1")

@@ -5150,6 +5150,7 @@
  "This plan is running now. Its progress is in Workspace, at the top.": "התוכנית הזו רצה עכשיו. ההתקדמות שלה נמצאת בסביבת העבודה, למעלה.",
  "Tool": "כלי",
  "Working now": "עובד עכשיו",
+ "Writing its reply…": "כותב את התשובה שלו…",
  "no file changed": "אף קובץ לא השתנה",
  "{n} of {of}": "{n} מתוך {of}",
  "{n} so far": "{n} עד עכשיו",

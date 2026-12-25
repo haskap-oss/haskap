@@ -5141,6 +5141,7 @@
  "This plan is running now. Its progress is in Workspace, at the top.": "このプランは現在実行中です。進捗は上部のワークスペースにあります。",
  "Tool": "ツール",
  "Working now": "作業中",
+ "Writing its reply…": "返信を書いています…",
  "no file changed": "変更されたファイルはありません",
  "{n} of {of}": "{n}/{of}",
  "{n} so far": "これまでに {n} 件",

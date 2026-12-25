@@ -5141,6 +5141,7 @@
  "This plan is running now. Its progress is in Workspace, at the top.": "此计划正在运行。它的进度在顶部的“工作区”中。",
  "Tool": "工具",
  "Working now": "正在处理",
+ "Writing its reply…": "正在撰写回复…",
  "no file changed": "没有更改文件",
  "{n} of {of}": "{n}/{of}",
  "{n} so far": "目前 {n} 个",

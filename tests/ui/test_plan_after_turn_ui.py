@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
 SHOTS = shots_folder("plan-after-turn")
 # What the page shows while Haskap still works: its steps' words, each card, the panel's versions.
-NOW = """const say = [...document.querySelectorAll('[data-part=np-turn] [data-part=np-step][data-state=running]')].map(s => s.innerText.replace(/\\s+/g, ' ').trim());
+NOW = """const say = [...document.querySelectorAll('[data-part=np-agent-working][data-agent=haskap] .np-line')].slice(0, 1).map(s => s.innerText.replace(/\\s+/g, ' ').trim());
   const c = [...document.querySelectorAll('.plan-card[data-flow=host]')], go = document.querySelector('.plan-card #plan-start');
   return {say, cards: c.map(x => [Number(x.dataset.version), x.dataset.collapsed !== 'true']), start: go && !go.disabled,
     panel: [...document.querySelectorAll('[data-part=ws-plan] li[data-version]')].map(x => Number(x.dataset.version)),
@@ -41,7 +41,7 @@ def propose(page, w, cid: str, n: int, gate: str, end: tuple = ()) -> None:
             " if (!r.accepted) throw new Error(JSON.stringify(r)); npRefresh(); return 1")
     # (The version is on the record already, though its turn is not over.)
     page.js(f"await until(async () => ((await api('/api/agents/c/{cid}')).task || {{}}).version === {n}, 20000);"
-            " await until(() => document.querySelector('[data-part=np-turn] [data-part=np-step]'), 20000);"
+            " await until(() => document.querySelector('[data-part=np-agent-working] .np-line'), 20000);"
             " await new Promise(r => setTimeout(r, 2600)); return 1")
 
 
