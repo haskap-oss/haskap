@@ -89,6 +89,9 @@ def recorder(record, *, ticket_id: str, state: str, entry: str, run_dir: Path):
                 choice=e.get("choice") if isinstance(e.get("choice"), int) else None,
                 by=str(e.get("by") or ""), why=str(e.get("why") or ""),
                 grant_id=str(e.get("grant_id") or "")))
+        elif kind == "adapter_cannot":
+            record(events.AdapterCannot(**common, entry_id=entry, **{
+                k: str(e.get(k) or "") for k in ("reason", "why", "done", "left")}))
         elif kind == "adapter_grant_revoked":
             record(events.AdapterGrantRevoked(**common, **{
                 k: e[k] for k in ("entry_id", "grant_id", "grant_role", "use", "requests",
@@ -146,6 +149,15 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
     on_event = recorder(record, ticket_id=ticket_id, state=state, entry=entry,
                         run_dir=run_dir)
 
+    # (Which host agent ran a skill pack: its record of events is read for what it did.)
+    host: list[str] = []
+
+    # Notes the host as it starts, and passes each event of the run on.
+    def seen(e: dict) -> None:
+        if e.get("event") == "adapter_started":
+            host.append(str(e.get("host") or e.get("entry_id") or ""))
+        on_event(e)
+
     # Its safety checks' grants are recorded with the entry's own (adapter_grant_revoked).
     _on_run_connection(checker, proxy, route, model, call_id, entry, on_event)
 
@@ -160,7 +172,7 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
             inputs={"task": task, **named, **notes_input},
             connection=support.connection_of(route), model=model,
             checker=checker, broker_path=broker_path, goal=goal, controls=controls,
-            call_id=call_id, on_event=on_event,
+            call_id=call_id, on_event=seen,
             **({"runner": runner} if runner is not None else {}),
             **({"machine": machine} if machine else {}),
             **({"second": (second_model.split("/", 1)[0], second_model)}
@@ -180,11 +192,15 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
             ledger.settle(call_id, cost=0.0, tokens=0, outcome="entry")
     return {"status": outcome.status, "detail": outcome.detail,
             # The call its requests were made under (the run's proxy and ledger name it).
-            "call_id": call_id,
+            "call_id": call_id, "host": host[-1] if host else "",
             "outputs": [{"name": o.name, "kind": o.kind, "sha256": o.sha256,
                          "path": _relative(str(o.path), run_dir)} for o in outcome.outputs],
             "outputs_dir": _relative(str(outputs_dir), run_dir),
-            "problems": list(outcome.problems)}
+            "problems": list(outcome.problems),
+            # The agent's final words, and what it said of not doing the work (its tool
+            # cannot_do_this): both its own words, read by harness.host.subcycle as data.
+            **({"said": outcome.said} if outcome.said else {}),
+            **({"cannot": dict(outcome.cannot)} if outcome.cannot else {})}
 
 
 # Project notes from Haskap's memory (harness.memory.notes_for) for ``entry``, given in the form

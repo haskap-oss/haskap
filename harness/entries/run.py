@@ -1308,6 +1308,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             from dataclasses import replace as _replace_said
 
             outcome = _replace_said(outcome, problems=(*outcome.problems, *said))
+        if asking.reported:
+            from dataclasses import replace as _replace_cannot
+
+            outcome = _replace_cannot(outcome, cannot=dict(asking.reported))
     except BaseException:
         account_slots.release(places)
         with contextlib.suppress(Exception):

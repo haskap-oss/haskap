@@ -414,7 +414,8 @@ class AdapterGrantRevoked(AuditEvent):
     entry whose run held it, the role the proxy records its requests under
     (``grant_role``: "entry:<id>", or the safety check's), and what it was for (``use``: the
     entry's model requests, its second connection's, one safety check of a command it ran,
-    its web searches through Haskap's search service (harness.entries.search_service), or
+    its web searches through Haskap's search service (harness.entries.search_service), one
+    small request reading a step's final answer (harness.host.answer_reader), or
     one request of a result's review by another model family, harness.checks.review, whose ``entry_id`` names the check node); how many requests the proxy carried on it (requests
     refused because it had already ended are not counted); and why it ended: the entry
     finished, was stopped or failed (for a safety check: finished when its request was
@@ -428,7 +429,7 @@ class AdapterGrantRevoked(AuditEvent):
     grant_id: str
     grant_role: str
     use: Literal["model", "second_connection", "tool_route", "safety_check", "review", "search",
-                 "explanation"]
+                 "explanation", "answer_check"]
     requests: int
     reason: Literal["finished", "stopped", "failed", "expired"]
 
@@ -504,7 +505,24 @@ class AdapterQuestion(AuditEvent):
     grant_id: str = ""
 
 
-EVENTS.update({cls.EVENT: cls for cls in (AdapterStarted, AdapterControl, AdapterFinished, AdapterGrantRevoked, AdapterSignal, AdapterSteering, AdapterQuestion)})
+class AdapterCannot(AuditEvent):
+    """A running entry's agent said, with its tool cannot_do_this (harness.entries.ask_person),
+    that it cannot or will not do the work: ``reason`` (project: it will not use the project it
+    was told to use; work; missing: a tool, access or a sign-in; safety; other), and in its own
+    words, which are untrusted data, ``why``, what is ``done`` and what is ``left``. What Haskap
+    then does is recorded as host_step_moved."""
+
+    EVENT = "adapter_cannot"
+    ticket_id: str
+    state: str
+    entry_id: str
+    reason: Literal["project", "work", "missing", "safety", "other"]
+    why: str = ""
+    done: str = ""
+    left: str = ""
+
+
+EVENTS.update({cls.EVENT: cls for cls in (AdapterStarted, AdapterControl, AdapterFinished, AdapterGrantRevoked, AdapterSignal, AdapterSteering, AdapterQuestion, AdapterCannot)})
 
 
 # ------------------------------------------------------------------ the LangGraph host
@@ -724,12 +742,14 @@ class HostModifiers(AuditEvent):
 
 
 class HostStepMoved(AuditEvent):
-    """Host node ``node`` (its ``visit``, entry ``entry``) was declined by its model under the
-    model's own safety rules (harness.host.refusals): ``from_model`` declined it, ``to_model``
-    is the connected provider of another model family it was moved to for this one step ("" when
-    none was connected and the step stopped); ``how`` it was seen (stop_reason, policy or
-    words), ``reason`` in plain words, and ``words``, what Haskap said in the run's Chat. The
-    run's later steps keep their own model."""
+    """Host node ``node`` (its ``visit``, entry ``entry``) was not done by its model
+    (harness.host.subcycle): ``from_model`` did not do it, ``to_model`` is the one it was given to
+    for this one step ("" when the person was asked or the step ended); ``kind`` why (project, work,
+    missing, safety, other or limit), ``how`` it was seen (stop_reason, policy, words, agent, read,
+    records, provider, start or person), ``reason`` in plain words; ``act`` what was done (moved,
+    asked, fixed, another_way, skipped or stopped); ``words`` what Haskap said in the run's Chat, and
+    ``say`` the same as its saying; ``kept`` the run's folder with what the first model had changed.
+    The run's later steps keep their own model."""
 
     EVENT = "host_step_moved"
     node: str
@@ -740,9 +760,27 @@ class HostStepMoved(AuditEvent):
     reason: str = ""
     how: str = ""
     words: str = ""
+    say: dict | None = None
+    kind: str = "safety"
+    act: str = ""
+    kept: str = ""
 
 
-EVENTS.update({cls.EVENT: cls for cls in (HostStarted, HostStep, HostPaused, HostEnded, HostWentBack, HostApplied, HostExtracted, HostSkillsOffered, HostResultCheck, HostExplained, HostModifiers, HostStepMoved, HostRoute)})
+class HostAnswerRead(AuditEvent):
+    """The final answer of host node ``node`` was read by a small model, because the run's records
+    left it unclear whether the step was done (harness.host.answer_reader): ``model`` read it, given
+    the ``facts``, and chose ``answer`` of its closed list ("" for no reading, and ``why``)."""
+
+    EVENT = "host_answer_read"
+    node: str
+    visit: int
+    model: str = ""
+    answer: str = ""
+    facts: str = ""
+    why: str = ""
+
+
+EVENTS.update({cls.EVENT: cls for cls in (HostStarted, HostStep, HostPaused, HostEnded, HostWentBack, HostApplied, HostExtracted, HostSkillsOffered, HostResultCheck, HostExplained, HostModifiers, HostStepMoved, HostAnswerRead, HostRoute)})
 
 
 class HostPublished(AuditEvent):

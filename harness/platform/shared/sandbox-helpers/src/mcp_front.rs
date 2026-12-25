@@ -29,7 +29,7 @@ fn server(name: &str, args: &[Vec<u8>]) -> (&'static str, String) {
         let more = if searches { format!(", {}", tools::SEARCH) } else { String::new() };
         ("haskap-web", format!("[{}{more}]", tools::FETCH))
     } else if args.is_empty() {
-        ("haskap-ask", format!("[{}]", tools::ASK))
+        ("haskap-ask", format!("[{}, {}]", tools::ASK, tools::CANNOT))
     } else {
         ("haskap-team", tools::TEAM.to_string())
     }

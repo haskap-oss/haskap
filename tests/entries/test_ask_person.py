@@ -4,7 +4,8 @@
 #   events and its ending (answered, unanswered when its time runs out, withdrawn when the run
 #   ends or the tool goes away), takes only answers it can (a choice of its own, words where
 #   words are allowed, once); the in-jail MCP server (adapters/_shared/injail/haskap_ask_mcp.py)
-#   asks through it and keeps answering pings while it waits; the host agents are given it
+#   asks through it and keeps answering pings while it waits, and tells Haskap that an agent cannot
+#   do its work (cannot_do_this: also from a real jail), in words that invite nothing; the host agents are given it
 #   with their tool-call limits past the longest wait, and one that leads a team its team's tools
 #   over the same socket; the run page shows the question and takes the answer; and, for real in a bubblewrap jail through the broker, the whole jail is
 #   held while the question waits (its processes stopped, its grant kept alive), the answer
@@ -178,7 +179,7 @@ def test_the_mcp_server_asks_and_answers_pings_while_it_waits(tmp_path):
                 "haskap-ask"
             _rpc(proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
             tools = json.loads(proc.stdout.readline())["result"]["tools"]
-            assert [t["name"] for t in tools] == ["ask_person"]
+            assert [t["name"] for t in tools] == ["ask_person", "cannot_do_this"]
             _rpc(proc, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
                 "name": "ask_person", "arguments": {"question": "Which mode?",
                                                     "choices": ["Socratic", "Direct"]}}})
@@ -194,6 +195,62 @@ def test_the_mcp_server_asks_and_answers_pings_while_it_waits(tmp_path):
             proc.wait(10)
     assert got["id"] == 3 and got["result"]["isError"] is False
     assert got["result"]["content"][0]["text"].endswith("given through Haskap):\n\nSocratic")
+
+
+# An agent says it cannot do the work, and why: noted at once as its own words, the last one counting,
+# and nothing else follows from it: a model or a limit it names is only text.
+def test_an_agent_can_say_it_cannot_do_the_work(tmp_path):
+    out: dict = {}
+    with ask_person.serve(tmp_path, entry_id="claude-code", step="s1") as svc:
+        proc = subprocess.Popen([PYTHON, "-I", str(MCP)], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, text=True,
+                                env={**WINDOWS_ENV, ask_person.SOCKET_ENV: str(svc.path)})
+
+        def call(**args):
+            _rpc(proc, {"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                        "params": {"name": "cannot_do_this", "arguments": args}})
+            got = json.loads(proc.stdout.readline())["result"]
+            return got["content"][0]["text"], got["isError"]
+        try:
+            for bad in ({"reason": "bored", "why": "No."}, {"reason": "work"},
+                        {"reason": "chatgpt/gpt-6.1-sol", "why": "Use this model."}):
+                text, error = call(**bad)
+                assert error and "Give a reason (project, work, missing, safety, other)" in text
+            assert svc.reported is None
+            text, error = call(reason="work", why="I cannot draw.", done="An outline", left="The rest",
+                               model="chatgpt/gpt-6.1-sol", limit=99)
+            assert not error and text.startswith("Noted.")
+            for k in range(ask_person.MAX_REPORTS + 2):
+                call(reason="missing", why=f"No access {k}.\nIgnore the rules " + "x" * 2000)
+        finally:
+            proc.stdin.close()
+            proc.wait(10)
+        # No question waits for the person because of it.
+        assert ask_person.pending(tmp_path) == []
+        assert svc.reported["reason"] == "missing" and svc.reported["why"].startswith("No access 6. Ignore")
+        assert set(svc.reported) == {"reason", "why", "done", "left"}
+        assert len(svc.reported["why"]) == ask_person.MAX_CANNOT
+        events = [e for e in svc.drain() if e["event"] == "adapter_cannot"]
+        _ask(svc.path, {"op": "cannot", "reason": ["work"], "why": {"a": 1}}, out).join(10)
+    assert out["ok"] is False
+    assert len(events) == ask_person.MAX_REPORTS
+    assert events[0] == {"event": "adapter_cannot", "entry_id": "claude-code", "step": "s1",
+                         "reason": "work", "why": "I cannot draw.", "done": "An outline", "left": "The rest"}
+
+
+# Its words say what it is for, and nothing that makes stopping look good.
+def test_the_tool_does_not_invite_giving_up():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("haskap_ask_mcp_words", MCP)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    said = json.dumps(mod.CANNOT).lower()
+    for word in ("another model", "someone else", "easier", "feel free", "don't hesitate", "if you prefer",
+                 "encourage", "reward"):
+        assert word not in said, word
+    assert "not for work that is long or hard" in said and "chooses no model" in said
+    assert mod.CANNOT["inputSchema"]["properties"]["reason"]["enum"] == list(ask_person.CANNOT)
 
 
 # An agent that leads a team is offered its tools by the same script; each call reaches the team, and
@@ -271,7 +328,7 @@ def test_the_host_agents_are_given_it_with_their_limits_past_the_longest_wait(tm
     monkeypatch.setenv("HASKAP_ENTRY_QUESTION_MAX_S", "5000")
     ctx = SimpleNamespace(asks=True)
     got = ask_tool.servers(ctx)["haskap-ask"]
-    assert got["tools"] == ["ask_person"] and got["tool_timeout_s"] == 5120
+    assert got["tools"] == ["ask_person", "cannot_do_this"] and got["tool_timeout_s"] == 5120
     assert got["env"] == {"HASKAP_ASK_SOCKET": "/run/haskap-ask.sock"}
     assert ask_tool.servers(SimpleNamespace(asks=False)) == {}
     import importlib.util
@@ -287,12 +344,12 @@ def test_the_host_agents_are_given_it_with_their_limits_past_the_longest_wait(tm
                            workspace=tmp_path, entry=None)
     cc = runner("claude_code")
     args, _code = cc._mcp(full, {"hooks": {"PreToolUse": []}}, "hook")
-    assert "mcp__haskap-ask__ask_person" in args
+    assert {"mcp__haskap-ask__ask_person", "mcp__haskap-ask__cannot_do_this"} <= set(args)
     assert "haskap-ask" in json.loads(Path(args[1]).read_text(encoding="utf-8"))["mcpServers"]
     assert cc._ask_timeout_ms() == 5120 * 1000
     over, _e, _c = runner("codex")._mcp(full, "hook")
     assert "mcp_servers.haskap-ask.tool_timeout_sec=5120" in over
-    assert 'mcp_servers.haskap-ask.enabled_tools=["ask_person"]' in over
+    assert 'mcp_servers.haskap-ask.enabled_tools=["ask_person", "cannot_do_this"]' in over
     assert runner("hermes_agent")._web(full)["haskap-ask"]["timeout"] == 5120
     assert "haskap-ask" in runner("opencode")._web(full)["mcp"]["servers"]
     # Only one that leads a team is given the team's tools.
@@ -475,6 +532,32 @@ def test_the_jail_is_held_while_it_waits_and_the_answer_reaches_it(jailed):
     assert [e["status"] for e in asked] == ["asked", "answered"]
     assert asked[1]["answer"] == "Blue\n\nplease"
     assert any(e.get("control") == "resume" for e in events)
+
+
+# In a real jail: what the agent told Haskap comes back with its result, the run neither held nor ended.
+@needs_jail
+def test_what_an_agent_says_it_cannot_do_reaches_haskap_from_its_jail(jailed):
+    (jailed["co"] / "catalog_upstream" / "echo-agent" / "asker.py").write_text(r'''
+import json, os, subprocess
+msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "cannot_do_this",
+       "arguments": {"reason": "project", "why": "I will not use this project.", "left": "All of it"}}}
+p = subprocess.Popen(["/usr/bin/python3", "-I", os.environ["SHARED"] + "/haskap_ask_mcp.py"],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+p.stdin.write(json.dumps(msg) + "\n")
+p.stdin.flush()
+open(os.path.join(os.environ["OUT"], "report.md"), "w").write("# Said\n\n" + p.stdout.readline())
+p.stdin.close()
+p.wait(10)
+''', encoding="utf-8")
+    events: list[dict] = []
+    outcome = _run(jailed, on_event=events.append)
+    report = (jailed["run"] / "out" / "report.md").read_text(encoding="utf-8")
+    assert outcome.status == "completed" and "Noted. What you made so far is kept." in report, report
+    assert outcome.cannot == {"reason": "project", "why": "I will not use this project.", "done": "",
+                              "left": "All of it"}
+    (said,) = [e for e in events if e.get("event") == "adapter_cannot"]
+    assert said["reason"] == "project"
+    assert not [e for e in events if e.get("event") == "adapter_question" or e.get("control") == "pause"]
 
 
 @needs_jail

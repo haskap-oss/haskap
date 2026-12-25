@@ -32,6 +32,11 @@
 #   says what it would send. An agent that leads a team (harness.host.lead) asks for it as
 #   {"op": "team", "do", ...}, answered with {"ok": bool, "text": what to tell the tool}; the run
 #   goes on meanwhile, unless one of its members needs the person: that is asked as above.
+#   An agent that cannot or will not do the work says so as {"op": "cannot", "reason" (one of
+#   CANNOT), "why", "done", "left"}, answered at once with {"ok": bool, "text"}. It is recorded
+#   (adapter_cannot) and kept as ``reported``, as the agent's own words: untrusted data that
+#   Haskap weighs against the run's records (harness.host.subcycle). It changes nothing by
+#   itself, and a model, limit or setting named in it is only words.
 #
 # What it does in each case:
 #   * Answered: the answer (the choice's label, with the person's note after it, or the words
@@ -74,6 +79,13 @@ MAX_ANSWER = 4000
 # The most questions of one run that may wait at once (its sub-agents may each ask one).
 MAX_WAITING = 4
 MAX_REQUEST = 64 * 1024
+# Why an agent says it cannot do its work (the tool cannot_do_this): it will not use the project it
+# was told to use; it cannot do this kind of work; a tool, access or sign-in is missing; safety; or
+# something else.
+CANNOT = ("project", "work", "missing", "safety", "other")
+MAX_CANNOT = 600
+# The most reports of one run that are recorded (the last one counts).
+MAX_REPORTS = 5
 STATUSES = ("asked", "answered", "unanswered", "withdrawn")
 _POLL = 0.25
 
@@ -138,11 +150,13 @@ def _choices(raw) -> list[dict]:
 
 # Records that the run in ``run_dir`` asks the person ``question`` (with ``choices``, and
 # whether they may write an answer of their own: ``other``), for entry ``entry_id`` at step
-# ``step``, waiting at most ``max_s`` seconds.
+# ``step``, waiting at most ``max_s`` seconds. ``say``, for a question of Haskap's own, is the same as
+# sayings (harness.ui.words.saying), shown in the person's language: {"question": [a line], "choices":
+# [[label, detail or None]]}.
 # Returns: The question as recorded (see the module header).
 # Errors: ValueError for an empty or too long question, or choices it cannot take.
 def ask(run_dir: Path, question: str, choices=None, other: bool = True, *, entry_id: str = "",
-        step: str = "", max_s: int | None = None) -> dict:
+        step: str = "", max_s: int | None = None, say: dict | None = None) -> dict:
     question = str(question or "").strip()
     if not question:
         raise ValueError("a question needs some words")
@@ -152,7 +166,8 @@ def ask(run_dir: Path, question: str, choices=None, other: bool = True, *, entry
     doc = {"id": "q-" + secrets.token_hex(6), "question": question, "choices": got,
            "other": bool(other) or not got, "entry_id": str(entry_id)[:80],
            "step": str(step)[:60], "asked_at": _now(),
-           "max_s": int(max_s if max_s is not None else question_max_s())}
+           "max_s": int(max_s if max_s is not None else question_max_s()),
+           **({"say": say} if say else {})}
     _write(Path(run_dir) / FOLDER / PENDING / f"{doc['id']}.json", doc)
     return doc
 
@@ -271,6 +286,9 @@ class AskService:
         self._lock = threading.Lock()
         self._waiting: set[str] = set()
         self._events: list[dict] = []
+        # What its agent last said of not doing the work ({"reason", "why", "done", "left"}), or None.
+        self.reported: dict | None = None
+        self._reports = 0
         self._srv: socket.socket | None = None
         self._closed = threading.Event()
         self._threads: list[threading.Thread] = []
@@ -363,10 +381,32 @@ class AskService:
             return self._send(req, conn)
         if isinstance(req, dict) and req.get("op") == "team":
             return self._team(req, conn)
+        if isinstance(req, dict) and req.get("op") == "cannot":
+            return self._cannot(req)
         if not isinstance(req, dict) or req.get("op") != "ask":
             return {"answered": False, "why": "Haskap could not read that question"}
         return self._ask(str(req.get("question") or ""), req.get("choices"),
                          bool(req.get("other", True)), conn)
+
+    # Notes that the run's agent says it cannot or will not do the work (``req``: see the protocol).
+    # Returns: {"ok", "text"}: what the tool is told.
+    def _cannot(self, req: dict) -> dict:
+        reason = str(req.get("reason") or "").strip().lower()
+        said = {k: " ".join(str(req.get(k) or "").split())[:MAX_CANNOT]
+                for k in ("why", "done", "left")}
+        if reason not in CANNOT or not said["why"]:
+            return {"ok": False, "text": "Give a reason (" + ", ".join(CANNOT) + ") and a "
+                                         "sentence saying why."}
+        if self._closed.is_set():
+            return {"ok": False, "text": "This run is ending."}
+        with self._lock:
+            self.reported = {"reason": reason, **said}
+            self._reports += 1
+            if self._reports <= MAX_REPORTS:
+                self._events.append({"event": "adapter_cannot", "entry_id": self.entry_id,
+                                     "step": self.step, "reason": reason, **said})
+        return {"ok": True, "text": "Noted. What you made so far is kept. End your turn now, "
+                                    "saying in your answer what is done and what is left."}
 
     # Returns: {"sent", "text"} from the sender ``req`` names (harness.entries.senders), given
     #   this service's way to ask the person; {"sent": false, "text"} for one the run has not.

@@ -1,9 +1,12 @@
 # adapters/_shared/injail/haskap_ask_mcp.py
 # Purpose: Asking the person a question from inside an entry's jail, and waiting for the
-#   answer: an MCP server (stdio) whose one tool, `ask_person`, posts the question (and its
+#   answer: an MCP server (stdio) whose tool `ask_person` posts the question (and its
 #   choices, if any) to the run's ask socket (HASKAP_ASK_SOCKET, bound in by the broker:
 #   harness.entries.ask_person) and returns when the person has answered on the run page, the
-#   question's time ran out, or the run is ending. Run with `--ask` it is the same as a
+#   question's time ran out, or the run is ending. Its other tool, `cannot_do_this`, tells Haskap
+#   over the same socket that the work cannot or will not be done by this agent, and why: noted
+#   as what the agent said, answered at once; what happens next is Haskap's to decide
+#   (harness.host.subcycle). Run with `--ask` it is the question as a
 #   command, for an entry's own program with no MCP client: the answer on standard output.
 #   Run with `--team` it is the MCP server "haskap-team" of an agent that leads a team in its run
 #   (harness.host.lead): its tools ask Haskap, over the same socket, to start the members, say where
@@ -58,6 +61,35 @@ ASK = {"name": "ask_person", "title": "Ask the person (Haskap)",
                            "allow_other": {"type": "boolean", "description": (
                                "With choices: whether they may also write an answer of their "
                                "own (default true).")}}}}
+
+
+# Telling Haskap that this agent cannot, or will not, do the work. Its words say what it is for and
+# no more: nothing in them suggests giving up, or that anything is gained by it.
+CANNOT = {"name": "cannot_do_this", "title": "Say this work cannot be done here (Haskap)",
+          "description": (
+              "Records that you cannot, or will not, do the work you were given, with the reason. "
+              "It is for when that is settled: you tried what your tools allow, or it is something "
+              "you do not do. It is not for work that is long or hard, for a result you are unsure "
+              "of (say so in your answer), or for a question only the person can answer (use "
+              "ask_person). It is a record only: it changes no setting, chooses no model and "
+              "raises no limit. Nothing is lost by it: what you made so far is kept. Afterwards, "
+              "end your turn."),
+          "inputSchema": {"type": "object", "required": ["reason", "why"],
+                          "additionalProperties": False,
+                          "properties": {
+                              "reason": {"type": "string",
+                                         "enum": ["project", "work", "missing", "safety", "other"],
+                                         "description": (
+                                  "project: you will not use the project or skill you were told to "
+                                  "use. work: you cannot do this kind of work. missing: a tool, "
+                                  "access or a sign-in is missing. safety: you decline it as "
+                                  "unsafe or not allowed. other: anything else.")},
+                              "why": {"type": "string", "description": (
+                                  "One sentence: what exactly stands in the way.")},
+                              "done": {"type": "string", "description": (
+                                  "What is done so far, if anything.")},
+                              "left": {"type": "string", "description": (
+                                  "What is left to do.")}}}}
 
 
 _MEMBER = {"type": "string", "description": "The member's name or id, as `team` lists it."}
@@ -133,6 +165,10 @@ def call(name: str, args: dict) -> tuple[str, bool]:
         got = request({"op": "team", "do": name, "member": str(args.get("member") or ""),
                        "task": str(args.get("task") or "")})
         return str(got.get("text") or got.get("why") or "No answer came."), not got.get("ok")
+    if name == "cannot_do_this":
+        got = request({"op": "cannot", **{k: str(args.get(k) or "")
+                                          for k in ("reason", "why", "done", "left")}})
+        return str(got.get("text") or got.get("why") or "No answer came."), not got.get("ok")
     if name != "ask_person":
         return f"There is no tool {name!r}.", True
     question = str(args.get("question") or "").strip()
@@ -160,7 +196,7 @@ def answer(msg: dict):
                   "serverInfo": {"name": "haskap-team" if "--team" in sys.argv[1:]
                                  else "haskap-ask", "version": "1"}}
     elif method == "tools/list":
-        result = {"tools": TEAM if "--team" in sys.argv[1:] else [ASK]}
+        result = {"tools": TEAM if "--team" in sys.argv[1:] else [ASK, CANNOT]}
     elif method == "tools/call":
         params = msg.get("params") or {}
         args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}

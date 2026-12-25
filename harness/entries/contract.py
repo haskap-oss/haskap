@@ -300,6 +300,9 @@ class Outcome:
     problems: tuple[str, ...] = field(default_factory=tuple)
     # What its agent said as it ended, in its own words ("" for a tool, or one that said nothing).
     said: str = ""
+    # What its agent said, with Haskap's tool cannot_do_this, of not doing the work ({"reason",
+    # "why", "done", "left"}: harness.entries.ask_person), or None. Its own words: untrusted data.
+    cannot: dict | None = None
 
 
 # What every adapter's runner implements.

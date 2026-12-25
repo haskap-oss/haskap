@@ -1,14 +1,15 @@
 # adapters/_shared/ask_tool.py
 # Purpose: Haskap's tool for asking the person a question while an entry runs, offered to a
 #   host agent as an MCP server (haskap_ask_mcp.py, run inside the host's jail), the same for
-#   every run that can ask (RunContext.asks: harness.entries.ask_person). Its one tool,
-#   `ask_person`, waits for the person's answer with the whole run held; so the host's own
+#   every run that can ask (RunContext.asks: harness.entries.ask_person). Its tool
+#   `ask_person` waits for the person's answer with the whole run held; so the host's own
 #   limit on one MCP tool call is set past the longest a question waits (``tool_timeout_s``).
+#   Its tool `cannot_do_this` tells Haskap that the agent cannot or will not do the work, and why.
 #   A host agent that leads a team in its run (RunContext.team: harness.host.lead) is offered the
 #   tools for it as a second server of the same script, over the same socket.
-# Used by: adapters/claude_code_adapter/runner.py, adapters/codex_adapter/runner.py,
-#   adapters/opencode_adapter/runner.py and adapters/hermes_agent_adapter/runner.py (their MCP
-#   servers, beside Haskap's web tools and a pack's).
+# Used by: the runners of the agents that take MCP servers (claude_code, codex, opencode,
+#   gemini_cli, qwen_code, kimi_cli, copilot_cli, goose, roo_cli, jcode, openhands and
+#   hermes_agent: their MCP servers, beside Haskap's web tools and a pack's).
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from harness.entries.contract import RunContext
 
 NAME = "haskap-ask"
 TOOL = "ask_person"
+CANNOT = "cannot_do_this"
 TEAM = "haskap-team"
 TEAM_TOOLS = ("team", "start_work", "wait_for_work", "bring_in", "stop_work")
 SCRIPT = Path(__file__).resolve().parent / "injail" / "haskap_ask_mcp.py"
@@ -48,5 +50,5 @@ def servers(ctx: RunContext) -> dict[str, dict]:
                 "env": {ask_person.SOCKET_ENV: ask_person.SOCKET_INSIDE},
                 "tools": tools, "code_tools": {}, "tool_timeout_s": tool_timeout_s()}
 
-    return {NAME: server([TOOL]),
+    return {NAME: server([TOOL, CANNOT]),
             **({TEAM: server(list(TEAM_TOOLS), "--team")} if getattr(ctx, "team", False) else {})}
