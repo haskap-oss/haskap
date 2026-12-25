@@ -235,6 +235,8 @@ def open_in_file_manager(slug: str = "") -> Path:
     import subprocess
     import sys
 
+    from harness.runtime.run_env import subprocess_env
+
     where = of(slug) if slug else root()
     if not slug:
         where.mkdir(parents=True, exist_ok=True)
@@ -248,7 +250,7 @@ def open_in_file_manager(slug: str = "") -> Path:
     try:
         subprocess.Popen([program, str(where)], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
+                         env=subprocess_env(harness_tools=False), start_new_session=True)
     except OSError as exc:
         raise CustomRefused("This computer has no file manager Haskap can open. The folder is "
                             "{path}.", path=str(where)) from exc

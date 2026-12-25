@@ -38,13 +38,25 @@ def run_with(jail, monkeypatch, new: str, old: str = PLAN, rel: str = RUNNER):
     return jail.run("custom-word-count", "count", inputs={"task": task})
 
 
-# Returns: Files and folders of the home folder of whoever runs the tests, but for the way to this
-#   computer's Python (a sandbox shows the empty folders on the way to what it is given).
+# Returns: Files and folders of the home folder of whoever runs the tests. A sandbox shows the empty
+#   folders on the way to what it is given (this computer's Python, the checkout's helper), so for each
+#   of those it is everything else in it.
 def _in_home() -> list[str]:
     import sys
 
-    base = Path(sys.base_prefix).resolve()
-    return [str(p) for p in Path.home().iterdir() if p != base and p not in base.parents][:200]
+    from harness.paths import harness_root
+
+    given = [Path(sys.base_prefix).resolve(), harness_root().resolve()]
+    out, look = [], [Path.home().resolve()]
+    while look:
+        for p in look.pop().iterdir():
+            if p in given:
+                continue
+            if any(p in g.parents for g in given):
+                look.append(p)
+            else:
+                out.append(str(p))
+    return out[:400]
 
 
 # ------------------------------------------------------------------ the runner itself
