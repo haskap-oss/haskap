@@ -39,7 +39,10 @@ def _refused(detail: str, cause: str, say: dict | None = None) -> dict:
 # pairs a host agent is offered as a skill pack's are.
 # ``capabilities``, when given, are a person's saved agent's (harness.host.saved_agents): the
 # host agent's tools narrowed to them (harness.entries.run.run_entry).
-# ``team``, when given, answers a host agent that leads one (harness.host.lead.Team.handle).
+# ``team``, when given, answers a host agent that leads one (harness.host.lead.Team.handle), and
+# ``tools`` are the custom entries a saved agent was given (harness.host.given_tools.Given); one
+# of them, called while its agent works, runs ``within`` the agent's own admitted call (its id):
+# what it uses is on that call, which already holds its share of the allowance.
 # Returns: The record described at run_state (without its step); refused, naming why,
 #   when an input is not one the entry point declares or is missing.
 # Returns: The on_event a step gives its entry's run: each adapter_* event recorded with
@@ -109,7 +112,8 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
            workspace_skills: tuple = (), notes: str = "", timeout_s: int | None = None,
            cap: dict | None = None, stops: tuple[str, ...] = (),
            capabilities: frozenset[str] | None = None, as_check: bool = False,
-           key_hosts: tuple[str, ...] = (), team=None) -> dict:
+           key_hosts: tuple[str, ...] = (), team=None, tools=None,
+           within: str = "") -> dict:
     from harness.runtime import proxy as proxy_mod
 
     named = {**{str(k): Path(v) for k, v in (inputs or {}).items()},
@@ -139,7 +143,11 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
     from harness.record.budget import BudgetExceeded
 
     ledger = getattr(proxy.state, "ledger", None)
-    call_id = f"entry-{entry}-{uuid.uuid4().hex[:12]}" if ledger is not None else ""
+    call_id = within or (f"entry-{entry}-{uuid.uuid4().hex[:12]}" if ledger is not None else "")
+    if within:
+        ledger = None                   # (Held and settled by the agent's own step.)
+    if tools is not None:
+        tools.call_id = call_id
     if ledger is not None:
         try:
             ledger.admit(call_id=call_id, stage=stage, role="builder", model=model,
@@ -183,6 +191,7 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
             # The services of the keys for runs given to the run (harness.runtime.run_keys).
             **({"key_hosts": tuple(key_hosts)} if key_hosts else {}),
             **({"team": team} if team is not None else {}),
+            **({"tools": tools} if tools is not None else {}),
             steering=mailbox, timeout_s=timeout_s, cap=cap, stops=tuple(stops))
     except entry_run.EntryRefused as exc:
         # Its English for the run's record and models; its saying for the run page.

@@ -167,10 +167,10 @@ def _shown_event(ev: dict) -> dict:
 
 # Returns: Every installed entry's services: [(entry, entry point)].
 def services() -> list[tuple]:
-    from harness.entries import registry, setup
+    from harness.entries import setup
 
     out = []
-    for e in registry.entries().values():
+    for e in setup.every_entry():
         points = [p for p in e.manifest.entry_points if getattr(p, "service", False)]
         if points and setup._installed(e):
             out += [(e, p) for p in points]
@@ -180,10 +180,10 @@ def services() -> list[tuple]:
 # Returns: Every installed entry's entry points that run in the background on their own and
 #   keep a record here: its services and its scheduled entry point: [(entry, entry point)].
 def background() -> list[tuple]:
-    from harness.entries import registry, setup
+    from harness.entries import setup
 
     out = []
-    for e in registry.entries().values():
+    for e in setup.every_entry():
         points = [p for p in e.manifest.entry_points
                   if getattr(p, "service", False) or getattr(p, "scheduled", False)]
         if points and setup._installed(e):

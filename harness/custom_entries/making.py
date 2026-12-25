@@ -19,34 +19,61 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
-from harness.custom_entries import checking, folder, kit, manifest, registry, store
+from harness.custom_entries import checking, folder, kit, registry, store
 from harness.custom_entries.refusals import CustomRefused
 from harness.ui.words import said_error_text, tr
 
 REPAIRS = 3
-CHECK_USD = 1.0
+# How long after the last change of a file an edited entry is checked again by itself.
+SETTLE_S = 5.0
 MAX_ABOUT = 4000
 FETCH_S = 180
 GITHUB = "https://github.com/"
 _REPO = re.compile(r"^(?:(?:https://)?(?:www\.)?github\.com/)?([A-Za-z0-9][A-Za-z0-9-]{0,38})/"
                    r"([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$")
-# The endings of a program an entry's sandbox can start, and what shows that it takes something
-# in: options, arguments or its standard input.
-_TAKES = {
-    ".py": re.compile(r"argparse|sys\.argv|sys\.stdin|\bclick\b|\btyper\b|fileinput|\binput\("),
-    ".sh": re.compile(r"\$[1-9@*#]|\$\{[1-9@*#]|getopts|\bread\b"),
+# What shows, by a file's ending, that it is a program that can be started, and that it takes
+# something in: options, arguments, its standard input, or requests (a server, an MCP server).
+_ARGS_JS = r"process\.(argv|stdin)|Deno\.args|Bun\.argv|commander|yargs|parseArgs|McpServer|" \
+           r"@modelcontextprotocol|createServer|\.listen\("
+_JS = (re.compile(r"\A#!.*\b(node|deno|bun|tsx)\b|" + _ARGS_JS), re.compile(_ARGS_JS))
+_SHEBANG = re.compile(r"\A#!")
+_PROGRAMS = {
+    ".py": (re.compile(r"^if __name__ == ['\"]__main__['\"]:|^#!.*python", re.MULTILINE),
+            re.compile(r"argparse|sys\.argv|sys\.stdin|\bclick\b|\btyper\b|fileinput|\binput\(|"
+                       r"FastMCP|mcp\.server|\.serve_forever\(|uvicorn|app\.run\(")),
+    ".sh": (re.compile(r"\A#!.*\b(ba|da|z)?sh\b"),
+            re.compile(r"\$[1-9@*#]|\$\{[1-9@*#]|getopts|\bread\b")),
+    **dict.fromkeys((".js", ".mjs", ".cjs", ".ts", ".mts"), _JS),
+    ".go": (re.compile(r"^package main\b", re.MULTILINE),
+            re.compile(r"os\.(Args|Stdin)|\bflag\.|cobra|ListenAndServe|mcp")),
+    ".rs": (re.compile(r"^\s*(pub )?(async )?fn main\(", re.MULTILINE),
+            re.compile(r"env::args|\bclap\b|stdin\(|TcpListener|axum|actix|rmcp")),
+    ".rb": (re.compile(r"\A#!.*ruby|\bARGV\b"), re.compile(r"\bARGV\b|OptionParser|\bgets\b|STDIN")),
+    ".pl": (_SHEBANG, re.compile(r"@ARGV|\bshift\b|<STDIN>|Getopt")),
+    ".php": (re.compile(r"\A#!.*php|\$argv\b"), re.compile(r"\$argv\b|getopt\(|STDIN")),
+    ".c": (re.compile(r"\bint\s+main\s*\("), re.compile(r"\bargv\b|\bstdin\b")),
+    ".cpp": (re.compile(r"\bint\s+main\s*\("), re.compile(r"\bargv\b|\bcin\b")),
+    ".zig": (re.compile(r"pub fn main\("), re.compile(r"process\.args|getStdIn")),
+    ".java": (re.compile(r"static void main\("), re.compile(r"\bargs\b")),
+    ".kt": (re.compile(r"\bfun main\("), re.compile(r"\bargs\b|readLine\(")),
+    ".swift": (re.compile(r"CommandLine\.arguments|@main"),
+               re.compile(r"CommandLine\.arguments|ArgumentParser|readLine\(")),
+    ".lua": (_SHEBANG, re.compile(r"\barg\[|io\.read")),
+    # (A script with no ending says itself what starts it.)
+    "": (_SHEBANG, re.compile(r"argv|ARGV|\$[1-9@*#]|\$\{[1-9@*#]|getopts|stdin|argparse")),
 }
-_STARTS = {".py": re.compile(r"^if __name__ == ['\"]__main__['\"]:|^#!.*python", re.MULTILINE),
-           ".sh": re.compile(r"\A#!.*\b(ba|da|z)?sh\b")}
 # A name that says nothing of what the program does.
 _PLAIN_NAMES = frozenset({"main", "app", "cli", "index", "run", "script", "tool", "init",
                           "program", "convert", "start"})
 # What a program may change beside its own files without being an edit of the project.
 _BESIDE = re.compile(r"(^|/)(readme[^/]*|changelog[^/]*|license[^/]*|\.gitignore|pyproject\.toml|"
-                     r"requirements[^/]*\.txt|setup\.(py|cfg)|uv\.lock|[^/]+\.md)$", re.IGNORECASE)
+                     r"requirements[^/]*\.txt|setup\.(py|cfg)|uv\.lock|package(-lock)?\.json|"
+                     r"pnpm-lock\.yaml|yarn\.lock|bun\.lock|go\.(mod|sum)|cargo\.(toml|lock)|"
+                     r"makefile|dockerfile|gemfile(\.lock)?|[^/]+\.md)$", re.IGNORECASE)
 
 
 # ------------------------------------------------------------------ whether to offer it
@@ -65,7 +92,8 @@ def program_in(copy: Path, change: dict) -> dict | None:
     for rel in added:
         kind = Path(rel).suffix.lower()
         parts = rel.split("/")
-        if kind not in _TAKES or re.match(r"test_|conftest|setup\.py", parts[-1]) \
+        if kind not in _PROGRAMS or re.search(r"^test_|^conftest|^setup\.py|[._]test\.|[._]spec\.",
+                                              parts[-1]) \
                 or "tests" in parts or any(p in folder.IGNORED for p in parts):
             continue
         p = Path(copy) / rel
@@ -75,7 +103,8 @@ def program_in(copy: Path, change: dict) -> dict | None:
             text = p.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if _STARTS[kind].search(text) and _TAKES[kind].search(text):
+        starts, takes = _PROGRAMS[kind]
+        if starts.search(text) and takes.search(text):
             found.append(rel)
     if not found:
         return None
@@ -322,19 +351,20 @@ def workflow(slug: str, name: str, who: dict, was: str = "") -> dict:
                       {"from": "check", "to": "not-passed"}]}
 
 
-# Returns: The host workflow that checks entry ``slug`` as it was approved, and does nothing else.
-def check_workflow(slug: str, name: str) -> dict:
+# Returns: The host workflow that checks version ``digest`` of entry ``slug`` ("" for the approved
+#   one), and does nothing else.
+def check_workflow(slug: str, name: str, digest: str = "") -> dict:
     from harness.host import workflow as hw
 
     return {"format": hw.FORMAT, "name": f"Check {name}", "start": "check", "description": "",
-            "max_steps": 3, "nodes": [_check_node(slug, False), _not_passed()],
+            "max_steps": 3, "nodes": [_check_node(slug, False, digest=digest), _not_passed()],
             "edges": [{"from": "check", "to": "end", "when": ["passed"]},
                       {"from": "check", "to": "not-passed"}]}
 
 
-def _check_node(slug: str, made: bool, was: str = "") -> dict:
+def _check_node(slug: str, made: bool, was: str = "", digest: str = "") -> dict:
     return {"id": "check", "type": "check", "label": "Haskap's checks", "of": [],
-            "custom_entry": {"slug": slug, "made": made, "was": was}}
+            "custom_entry": {"slug": slug, "made": made, "was": was, "digest": digest}}
 
 
 def _not_passed() -> dict:
@@ -366,7 +396,7 @@ def start(state, body: dict) -> tuple[int, dict]:
     model = str(body.get("model") or "") or chosen["model"]
     if model not in refs:
         return 400, {"error": tr("Choose one of your connections.")}
-    usd, why = host_runs._usd(body.get("max_usd"))
+    usd, why = host_runs._usd(body.get("max_usd") or usual_usd(state))
     if usd is None:
         return host_runs._both(400, why)
     run_id = host_runs.new_run_id()
@@ -405,15 +435,34 @@ def start(state, body: dict) -> tuple[int, dict]:
                                  error=type(exc).__name__)}
 
 
-# Starts the run that checks approved entry ``slug`` (one received, put there by hand or changed
-#   there): the last thing before it can be used.
+# Returns: The spending limit of a run that makes or checks an entry: as any run of the person's,
+#   that of the last one they started here, else what every run starts with.
+def usual_usd(state) -> float:
+    from harness.host import runs
+    from harness.ui import host_runs
+
+    root = host_runs.root_of(state)
+    for r in runs.list_runs(root)[:20]:
+        got = host_runs._read(root / host_runs.UI_DIR / r["run_id"] / "started.json")
+        usd = got.get("max_usd") if isinstance(got, dict) and not got.get("purpose") else None
+        if isinstance(usd, (int, float)) and 0 < usd <= host_runs.MAX_USD:
+            return float(usd)
+    return host_runs.DEFAULT_USD
+
+
+# Starts the run that checks entry ``slug``: its approved version (one received or put there by
+#   hand: the last thing before it can be used), or the folder as it is now of one the person
+#   made here and edited, whose approved version goes on working meanwhile.
 # Returns: (202, {"run_id"}), or (status, {"error"}) with nothing started.
 def check(state, slug: str, body: dict | None = None) -> tuple[int, dict]:
     from harness.ui import host_runs
 
-    e = registry.get(manifest.PREFIX + slug)
-    if e is None:
+    v = store.view(slug)
+    digest = store.keep_edited(slug) if v.state == "edited" \
+        else str(v.record.get("approved") or "")
+    if not digest:
         return 409, {"error": tr("Approve it first.")}
+    e = registry.made(slug, digest, store.version_dir(slug, digest))
     if live_run(state, slug):
         return 202, {"run_id": live_run(state, slug), "repeated": True}
     calls = e.manifest.models.protocol != "none"
@@ -426,13 +475,67 @@ def check(state, slug: str, body: dict | None = None) -> tuple[int, dict]:
             return 409, {"error": tr("It calls a model, and none of your connections can run it. "
                                      "Connect one in Settings, Models.")}
     run_id = host_runs.new_run_id()
-    return _launch(state, run_id, check_workflow(slug, e.manifest.name), e.id, slug,
-                   e.manifest.name, model=model, usd=CHECK_USD, repo="", body=body or {})
+    return _launch(state, run_id, check_workflow(slug, e.manifest.name, digest), e.id, slug,
+                   e.manifest.name, model=model, usd=usual_usd(state), repo="", body=body or {},
+                   digest=digest)
+
+
+# One of these at a time (keep_current).
+_KEEPING = threading.Lock()
+
+
+# Checks by itself every entry the person made here whose folder they edited, once its files are
+#   left alone for SETTLE_S and that version was not checked yet, and every one with a sample
+#   that could not be tried when an account was not connected, once it is.
+# Returns: The slugs of those a check was started for.
+def keep_current(state) -> list[str]:
+    out = []
+    if not _KEEPING.acquire(blocking=False):
+        return out
+    try:
+        for v in store.views():
+            if v.state not in ("edited", "ready") or live_run(state, v.slug) \
+                    or not _due(v, store.run_of(v.slug)):
+                continue
+            status, _out = check(state, v.slug)
+            if status == 202:
+                out.append(v.slug)
+    except (CustomRefused, OSError):
+        pass                    # (A folder that changes meanwhile: the next time.)
+    finally:
+        _KEEPING.release()
+    return out
+
+
+# Returns: Whether entry ``v`` is to be checked by itself now; ``ran``: its last run.
+def _due(v, ran: dict) -> bool:
+    from harness.entries import accounts
+
+    got = (v.record.get("checks") or {}).get(v.digest)
+    if v.state == "edited":
+        # (A check of it that was stopped is not started again by itself.)
+        return not got and ran.get("digest") != v.digest \
+            and time.time() - folder.touched(folder.of(v.slug)) >= SETTLE_S
+    e = registry.get(v.id) if (got or {}).get("untried") else None
+    uses = accounts.uses(e.manifest) if e is not None else []
+    times = [a for a in uses if a["required"]]
+    return bool(times) and all(a["connected"] for a in times) \
+        and float(ran.get("at") or 0) < _connected_at()
+
+
+# Returns: When the person's accounts were last changed (0.0 when they never were).
+def _connected_at() -> float:
+    from harness.entries import accounts
+
+    try:
+        return accounts.store_path().stat().st_mtime
+    except OSError:
+        return 0.0
 
 
 # Writes run ``run_id``'s record and workflow ``wf`` and starts it.
 def _launch(state, run_id: str, wf: dict, entry: str, slug: str, name: str, *, model: str,
-            usd: float, repo: str, body: dict) -> tuple[int, dict]:
+            usd: float, repo: str, body: dict, digest: str = "") -> tuple[int, dict]:
     from harness.host import workflow as hw
     from harness.ui import host_runs
 
@@ -448,7 +551,7 @@ def _launch(state, run_id: str, wf: dict, entry: str, slug: str, name: str, *, m
                                  usd=usd, goal=wf["name"], repo=repo, search=bool(repo))
     if code == 202:
         store.making(slug, run_id, name, str(body.get("conversation") or "")[:80],
-                     str(body.get("offer") or "")[:200], checks=not repo)
+                     str(body.get("offer") or "")[:200], checks=not repo, digest=digest)
         out = {**out, "slug": slug}
     return code, out
 

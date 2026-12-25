@@ -935,11 +935,12 @@ class Broker:
     #   beside the run's /tmp that stop() removes; ([], {}) when none were chosen or they cannot
     #   be read now.
     def _browser_signins(self, pack, home: Path) -> tuple[list[tuple[str, ...]], dict[str, str]]:
-        import importlib
         import secrets
         import sqlite3
 
-        mod = importlib.import_module(f"adapters.{pack.adapter_dir.name}.browser_signins")
+        from harness.entries import setup
+
+        mod = setup.signins_module(pack)
         if mod.chosen(pack.id) is None:
             return [], {}
         out = self.private_tmp.with_name(
@@ -1077,12 +1078,22 @@ class Broker:
         entry = registry.get(str(req.get("entry") or ""), self.base)
         if entry is None:
             raise Refused(f"no catalog entry {req.get('entry')!r}")
-        if getattr(entry, "custom", False) and (remote or req.get("pack") or entry.source_refusal()):
+        for one in (entry, registry.get(str(req["pack"]), self.base) if req.get("pack") else None):
             # One of the person's custom entries: only as they approved it, checked here too
-            # whatever the run says, and on this computer only.
-            raise Refused(entry.source_refusal() or f"{entry.manifest.name} is a custom entry, "
-                          "which runs on this computer only")
+            # whatever the run says.
+            if getattr(one, "custom", False) and (why := one.source_refusal()):
+                raise Refused(why)
+        # Its adapter's own code in a sandbox (harness.custom_entries.confined): none of the
+        # network, accounts and needs its runs have.
+        helper = bool(req.get("helper") and req.get("sender") and getattr(entry, "custom", False))
+        if helper:
+            from harness.custom_entries import confined
+
+            entry = confined.helper_entry(entry)
         installed = install.installed(entry)
+        if installed is None and helper:
+            # (Installed in this computer's Linux VM: only its adapter's code is asked here.)
+            installed = entry.adapter_dir
         if installed is None:
             raise Refused(install.not_installed(entry))
         plan = req.get("plan") or {}
@@ -1098,6 +1109,14 @@ class Broker:
                     *self.writable]
         if entry.source_dir is not None:
             readable.append(entry.source_dir.resolve())
+        if helper:
+            readable += confined.helper_reads(entry)
+        if getattr(entry, "custom", False):
+            # (Haskap's pinned Node, for one that brings none of its own.)
+            from harness.custom_entries import confined
+
+            node = confined.shared_node(installed)
+            readable += [node] if node is not None else []
         if (entry.adapter_dir / "extraction").is_dir():
             # What its extracted agent readies images with (harness.host.extracted): Haskap's own
             # Pillow and interpreter, read-only.
@@ -1229,6 +1248,11 @@ class Broker:
                    # each through the way out the run gives, by its rules.)
                    and getattr(getattr(entry.manifest, "network", None), "target",
                                "none") != "app"
+                   # (Nor one that names servers on this computer, or hosts its inputs, its
+                   # accounts or a look-up give: the way out holds it to exactly those.)
+                   and not any(getattr(getattr(entry.manifest, "network", None), way, None)
+                               for way in ("local_ports", "input_hosts", "on_request",
+                                           "account_ports", "whois", "mail"))
                    and not any(getattr(p, "web", "") == "public"
                                for p in getattr(entry.manifest, "entry_points", ()) or ()))
         # (A run that names no socket gives it none: an entry point that calls no model,
@@ -2405,7 +2429,9 @@ class Broker:
             win.plan["msys_names"] = True
 
     # Returns: (whether execs are refused, the record's path or None) for ``got``: refused
-    #   for an entry whose risky_commands delivery is execve-audit, and for a host running a
+    #   for an entry whose risky_commands delivery is execve-audit, for an agent a custom entry
+    #   starts in a jail of its own ("exec_check": its adapter wrote that agent's flags, so its
+    #   hooks are not counted on), and for a host running a
     #   skill pack that asks for the exec check over its host's jail (manifest
     #   pack.exec_check), named from the pack's manifest, never by the run.
     # Errors: Refused for a record outside the writable places, an unknown pack, or an
@@ -2415,7 +2441,7 @@ class Broker:
         # Haskap made and the person said yes to, never the model's: its entry's exec check is
         # for the model's commands in the entry's own runs.)
         enforce = got.entry.manifest.controls["risky_commands"] == "execve-audit" \
-            and not req.get("sender")
+            and not req.get("sender") or bool(req.get("exec_check"))
         if req.get("pack"):
             pack = registry.get(str(req["pack"]), self.base)
             if pack is None:

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.custom_entries import folder, manifest, store
@@ -27,12 +27,21 @@ class CustomEntry(Entry):
     digest: str = ""
     # Whether it is the one its own checks are trying out (trial), before it may be used.
     trying: bool = False
+    # The accounts of its own it declares, by their short names (harness.custom_entries.accounts).
+    own_accounts: dict = field(default_factory=dict, compare=False)
+    # The commands of its own tests (manifest.Authored.tests).
+    tests: tuple = ()
 
     custom = True
 
     # Returns: Why it may not be installed or run now, or "".
     def source_refusal(self) -> str:
         return str(why_not(self) or "")
+
+    # Returns: Where its part ``name`` under another licence (nonfree_parts) is: a folder of its
+    #   own tool.
+    def part_dir(self, name: str) -> Path:
+        return self.source_dir / name
 
 
 # The entries whose checks run in this process now, by id (trial).
@@ -49,18 +58,22 @@ def is_custom(entry_id: str) -> bool:
 # Errors: CustomRefused when it is no usable entry.
 def made(slug: str, digest: str, where: Path, trying: bool = False) -> CustomEntry:
     a = manifest.authored(where)
+    tool = where / folder.TOOL
     return CustomEntry(manifest=manifest.completed(a, slug, digest),
-                       adapter_dir=where / folder.ADAPTER, source_dir=where / folder.TOOL,
-                       slug=slug, digest=digest, trying=trying)
+                       adapter_dir=where / folder.ADAPTER,
+                       # (None for one whose program is all in what it installs.)
+                       source_dir=tool if tool.is_dir() else None,
+                       slug=slug, digest=digest, trying=trying, own_accounts=a.own,
+                       tests=a.tests)
 
 
 # Entries as last read, by (slug, version): Haskap's copy of a version never changes.
 _READ: dict[tuple[str, str], CustomEntry] = {}
 
 
-# Returns: The custom entry ``entry_id`` as the person approved it, or None when there is none
-#   (also for one that is only in its folder: it is not an entry before it is approved). It may
-#   not be usable now: why_not says.
+# Returns: The custom entry ``entry_id`` as the version that runs (store.working: the one the person
+#   approved), or None when there is none (also for one that is only in its folder: it is not an
+#   entry before it is approved). It may not be usable now: why_not says.
 def get(entry_id: str) -> CustomEntry | None:
     with _TRIALS_LOCK:
         trial = _TRIALS.get(entry_id)
@@ -69,7 +82,7 @@ def get(entry_id: str) -> CustomEntry | None:
     slug = str(entry_id or "").removeprefix(manifest.PREFIX)
     if not is_custom(entry_id) or not folder.SLUG.match(slug):
         return None
-    approved = str(store.record(slug).get("approved") or "")
+    approved = store.working(store.record(slug))
     if not approved:
         return None
     key = (slug, approved)
@@ -116,8 +129,9 @@ def named(e: CustomEntry) -> str:
 
 
 # Returns: Why ``e`` may not be used now (a CustomRefused), or None: its folder is not as it was
-#   approved, its checks have not passed, or Haskap's copy is not whole. ``quick``: without
-#   reading Haskap's copy again (a list; a run always reads it).
+#   approved (for one somebody else made: one made here goes on as its last good version while
+#   its folder is edited), its checks have not passed, or Haskap's copy is not whole. ``quick``:
+#   without reading Haskap's copy again (a list; a run always reads it).
 def why_not(e: CustomEntry, quick: bool = False) -> CustomRefused | None:
     if e.trying:
         with _TRIALS_LOCK:
@@ -133,12 +147,13 @@ def why_not(e: CustomEntry, quick: bool = False) -> CustomRefused | None:
         v = store.view(e.slug)
     except CustomRefused as exc:
         return exc
-    if v.state == "broken":
+    mine = v.record.get("origin") == "made" and v.works == e.digest
+    if v.state == "broken" and not mine:
         return v.problem
-    if v.digest != e.digest or v.state in ("new", "changed"):
+    if not mine and (v.digest != e.digest or v.state in ("new", "changed")):
         return CustomRefused("The files of “{name}” changed since you approved it. Look at what "
                              "changed in the Catalog and approve it again.", name=name)
-    if v.state != "ready":
+    if not (v.record.get("checks") or {}).get(e.digest, {}).get("ok"):
         return CustomRefused("“{name}” has not passed Haskap's checks, so it cannot run yet.",
                              name=name)
     if not quick:
@@ -165,6 +180,14 @@ def add_to(good: dict, bad: dict, ids) -> None:
             bad[i] = said_error_text(why)
         else:
             good[i] = e
+
+
+# Makes ``e`` the entry this process finds by its id: in the sandbox of its own adapter
+#   (adapters/_shared/injail/custom_runner.py) and on a machine's Haskap, which have none of
+#   the person's records.
+def known_here(e: CustomEntry) -> None:
+    with _TRIALS_LOCK:
+        _TRIALS[e.id] = e
 
 
 # Makes the entry in ``where`` (version ``digest`` of ``slug``) usable in this process alone

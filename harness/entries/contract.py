@@ -67,6 +67,9 @@ class RunContext:
     # Whether its host agent leads a team in this run (harness.host.lead): offered the tools that
     # start its members, wait for them and bring their work in, over the same socket.
     team: bool = False
+    # The names of the custom entries' tools a saved agent was given (harness.host.given_tools),
+    # offered to it over the same socket: () for every other run.
+    entry_tools: tuple[str, ...] = ()
     # A person's saved agent's capabilities (harness.catalog.enforcement.CAPABILITIES_SELECTABLE
     # ids) when one does this turn of a host agent (harness.host.saved_agents): its runner gives
     # it only the tools they name (a runner that cannot is never given one: harness.entries.run

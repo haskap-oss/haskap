@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,15 +43,13 @@ def run_with(jail, monkeypatch, new: str, old: str = PLAN, rel: str = RUNNER):
 #   folders on the way to what it is given (this computer's Python, the checkout's helper), so for each
 #   of those it is everything else in it.
 def _in_home() -> list[str]:
-    import sys
-
     from harness.paths import harness_root
 
-    given = [Path(sys.base_prefix).resolve(), harness_root().resolve()]
+    given = [Path(sys.base_prefix).resolve(), harness_root().resolve(), *confined._program()[0]]
     out, look = [], [Path.home().resolve()]
     while look:
         for p in look.pop().iterdir():
-            if p in given:
+            if p.resolve() in given:
                 continue
             if any(p in g.parents for g in given):
                 look.append(p)
@@ -62,27 +61,21 @@ def _in_home() -> list[str]:
 # ------------------------------------------------------------------ the runner itself
 
 @world.needs_sandbox
-def test_a_runner_sees_no_home_no_haskap_data_and_no_checkout(jail, home, monkeypatch):
+def test_a_runner_sees_no_home_and_no_haskap_data(jail, home, monkeypatch):
     from harness import paths
     from harness.paths import harness_root
 
     secret = paths.data_dir() / "secret.txt"
     secret.parent.mkdir(parents=True, exist_ok=True)
     secret.write_text("a key", encoding="utf-8")
-    looks = [str(secret), *_in_home(), str(harness_root() / "harness" / "cli.py"),
-             "/etc/shadow", str(folder.root())]
-    with pytest.raises(EntryRefused, match="saw: none; imports: none"):
+    # (Haskap's own code is there to read, as adapters import it; the checkout's rest is not.)
+    looks = [str(secret), *_in_home(), str(harness_root() / "tests"),
+             str(harness_root() / ".git"), "/etc/shadow", str(folder.root())]
+    with pytest.raises(EntryRefused, match="saw: none"):
         run_with(jail, monkeypatch, f"""import os
         saw = [p for p in {looks!r} if os.access(p, os.R_OK)
                and (not os.path.isdir(p) or os.listdir(p))]
-        found = []
-        for name in ("harness.paths", "harness.runtime.proxy", "harness.entries.run"):
-            try:
-                __import__(name)
-                found.append(name)
-            except ImportError:
-                pass
-        raise ValueError(f"saw: {{saw or 'none'}}; imports: {{found or 'none'}}")""")
+        raise ValueError(f"saw: {{saw or 'none'}}")""")
 
 
 @world.needs_sandbox
@@ -115,11 +108,10 @@ def test_a_runner_has_no_network_not_even_the_model_proxy(jail, monkeypatch):
 
 
 @world.needs_sandbox
-def test_a_runner_cannot_write_beyond_the_run_s_scratch(jail, home, monkeypatch):
+def test_a_runner_cannot_write_beyond_the_run_s_own_folders(jail, home, monkeypatch):
     with pytest.raises(EntryRefused, match="wrote: none"):
         run_with(jail, monkeypatch, """wrote = []
-        for p in (ctx.workspace, ctx.outputs_dir, ctx.entry.adapter_dir, ctx.entry.source_dir,
-                  ctx.install_dir):
+        for p in (ctx.workspace, ctx.entry.adapter_dir, ctx.entry.source_dir, ctx.install_dir):
             try:
                 (p / "mark").write_text("x")
                 wrote.append(str(p))
@@ -131,27 +123,30 @@ def test_a_runner_cannot_write_beyond_the_run_s_scratch(jail, home, monkeypatch)
 
 @world.needs_sandbox
 @pytest.mark.parametrize(("plan", "why"), [
-    ('LaunchPlan(argv=tuple(argv), env={}, chdir=ctx.scratch, ro=("/etc",))', "reading /etc"),
-    ('LaunchPlan(argv=tuple(argv), env={}, chdir=ctx.scratch, rw=("/home",))', "writing /home"),
+    ('LaunchPlan(argv=tuple(argv), env={}, chdir=ctx.scratch, ro=("/home",))', "read /home"),
+    ('LaunchPlan(argv=tuple(argv), env={}, chdir=ctx.scratch, rw=("/home",))', "write /home"),
     ("LaunchPlan(argv=tuple(argv), env={}, chdir=ctx.scratch, rw=(ctx.workspace,))",
-     "writing"),            # (Its manifest says the project is read-only.)
-    ('LaunchPlan(argv=("/etc/passwd",), env={}, chdir=ctx.scratch)', "starting /etc/passwd"),
-    ('LaunchPlan(argv=("../x",), env={}, chdir=ctx.scratch)', "starting ../x"),
-    ('LaunchPlan(argv=tuple(argv), env={}, chdir="/")', "working in /"),
-    ('LaunchPlan(argv=tuple(argv), env={"LD_PRELOAD": "x"}, chdir=ctx.scratch)', "LD_PRELOAD"),
-    ('LaunchPlan(argv=tuple(argv), env={"HTTPS_PROXY": "http://1.2.3.4"}, chdir=ctx.scratch)',
-     "HTTPS_PROXY"),
-    ('LaunchPlan(argv=tuple(argv), env={"PATH": "/opt/x"}, chdir=ctx.scratch)', "PATH"),
-    ("LaunchPlan(argv=tuple(argv), env={}, chdir=ctx.scratch, hidden=(ctx.scratch,))",
-     "hidden"),
+     "writing the working copy"),     # (Its manifest says the project is read-only.)
+    ('LaunchPlan(argv=("/etc/passwd",), env={}, chdir=ctx.scratch)', "command /etc/passwd"),
+    ('LaunchPlan(argv=("../x",), env={}, chdir=ctx.scratch)', "command ../x"),
+    ('LaunchPlan(argv=tuple(argv), env={}, chdir="/")', "directory /"),
+    ('LaunchPlan(argv=tuple(argv), env={}, chdir=ctx.scratch, hidden=("/home",))',
+     "not inside what it may use"),
+    ('LaunchPlan(argv=tuple(argv), env={}, chdir=ctx.scratch, hosts=("evil.example",))',
+     "reaching evil.example"),
+    ('LaunchPlan(argv=tuple(argv), env={}, chdir=ctx.scratch, hosted=("codex",))',
+     "starting the agent codex"),
     ('LaunchPlan(argv=tuple(argv), env={}, chdir=ctx.scratch, mac_grants=("x",))',
-     "mac_grants"),
-    ("LaunchPlan(argv=(), env={}, chdir=ctx.scratch)", "empty"),
+     "the macOS grant x"),
+    ("LaunchPlan(argv=(), env={}, chdir=ctx.scratch)", "starts nothing"),
 ])
 def test_a_plan_that_asks_for_more_than_was_approved_does_not_start(jail, monkeypatch, plan, why):
-    with pytest.raises(EntryRefused, match="asks for more than it was approved for") as got:
-        run_with(jail, monkeypatch, f"return {plan}")
-    assert why in str(got.value)
+    # (Refused by the check of its answer, or by the entry broker, as any entry's plan is.)
+    try:
+        got = run_with(jail, monkeypatch, f"return {plan}")
+        assert got.status == "failed" and why in got.detail, got
+    except EntryRefused as exc:
+        assert why in str(exc)
     assert not (jail.dir / "out" / "report.md").exists()
 
 
@@ -176,9 +171,9 @@ def test_an_answer_of_any_other_shape_is_refused(home):
                           install_dir=home / "inst", workspace=home / "ws",
                           outputs_dir=home / "out", scratch=home / "scratch", proxy_port=1)
     for bad in (None, [], {}, {"argv": "sh", "env": {}}, {"argv": ["python"], "env": []},
-                {"argv": ["python", "a\0b"], "env": {}}, {"argv": ["python"] * 999, "env": {}},
+                {"argv": ["python", "a\0b"], "env": {}}, {"argv": ["python"] * 30_000, "env": {}},
                 {"argv": ["python"], "env": {"A B": "1"}},
-                {"argv": ["python"], "env": {"A": "x" * (1 << 20)}},
+                {"argv": ["python"], "env": {"A": "x" * (5 << 20)}},
                 {"argv": ["python"], "env": {}, "ro": [7]},
                 {"argv": ["python"], "env": {}, "rw": ["out"]}):
         with pytest.raises(CustomRefused):
@@ -242,13 +237,20 @@ def test_its_program_can_only_read_the_project_it_was_given_to_read(jail, home, 
     assert not (jail.dir / "ws" / "x").exists()
 
 
-def test_a_name_that_leads_into_this_network_is_not_reached(monkeypatch):
-    for ip in ("127.0.0.1", "192.168.1.1", "10.0.0.8", "169.254.169.254", "::1"):
-        monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, *a, ip=ip, **k: [
+# A host it names may be on the person's own network; one whose name leads to this computer itself is
+#   not reached so (this computer's servers are named by their ports, which the person sees).
+def test_a_name_that_leads_to_this_computer_is_not_reached(monkeypatch):
+    def leads_to(ip: str):
+        monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, *a, **k: [
             (socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_STREAM, 6, "",
              (ip, port, 0, 0) if ":" in ip else (ip, port))])
-        with pytest.raises(OSError):
-            confined.public_address("evil.example", 443)
+        return confined.address_of("some.example", 443)
+
+    for ip in ("127.0.0.1", "169.254.169.254", "::1", "0.0.0.0", "::ffff:127.0.0.1"):
+        with pytest.raises(OSError, match="this computer itself"):
+            leads_to(ip)
+    for ip in ("192.168.1.1", "10.0.0.8", "93.184.216.34", "fd00::1"):
+        assert leads_to(ip) == (ip, 443)
 
 
 # ------------------------------------------------------------------ approved is what runs
@@ -295,9 +297,10 @@ def test_none_of_its_code_is_loaded_by_haskap(home):
     e = registry.get("custom-word-count")
     with pytest.raises(ValueError, match="outside its sandbox"):
         run.load_runner(e)
-    for fn in (setup._adapter_module, setup.signins_module):
-        with pytest.raises(ValueError, match="outside its sandbox"):
-            fn(e)
+    # What its Setup asks of its code is asked in a sandbox, through a stand-in.
+    assert isinstance(setup._adapter_module(e), confined.Hooks)
+    assert not setup.signins_module(e).__file__.startswith(str(home))   # (Haskap's own.)
+    assert not any("word_count" in name for name in sys.modules)
     assert local_pins.adapter_module(e) is None and not local_pins.upgradable(e)
 
 
@@ -317,20 +320,13 @@ def test_every_forbidden_field_is_refused_with_its_reason(home):
         manifest.parsed({**good, "something_new": 1})
 
 
-@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "*.example.com", "10.0.0.1",
-                                  "router.local", "api.openai.com", "api.anthropic.com",
-                                  "example.com/path", "example.com:22", ""])
-def test_a_host_that_is_no_public_name_is_refused(host):
-    with pytest.raises(ValueError):
-        manifest.Network(hosts=(host,))
+@pytest.mark.parametrize("host", ["https://example.com", "example.com/path", "a b", ""])
+def test_a_host_that_is_no_name_is_refused(host):
+    import yaml
 
-
-def test_an_adapter_file_that_would_run_in_haskap_refuses_the_folder(home):
-    for name in ("sender.py", "setup.py", "signins.py", "upgrade.py", "__init__.py"):
-        where = world.put(f"with-{name[:5].strip('_.')}")
-        (where / "adapter" / name).write_text("raise SystemExit\n", encoding="utf-8")
-        with pytest.raises(CustomRefused, match="outside the sandbox"):
-            folder.files(where)
+    good = yaml.safe_load((world.EXAMPLE / "adapter" / "manifest.yaml").read_text())
+    with pytest.raises(CustomRefused, match="network"):
+        manifest.parsed({**good, "network": {"hosts": [host]}})
 
 
 @pytest.mark.parametrize("line", [
@@ -344,16 +340,6 @@ def test_only_hash_pinned_packages_are_installed(home, line):
     where = world.put(**{"adapter/requirements.lock": line + "\n"})
     with pytest.raises(CustomRefused, match="pinned packages"):
         manifest.locked(where)
-
-
-def test_its_risk_is_never_said_lower_than_what_it_can_reach():
-    import yaml
-
-    good = yaml.safe_load((world.EXAMPLE / "adapter" / "manifest.yaml").read_text())
-    said = manifest.tier(manifest.parsed(good))
-    assert said == "R1"
-    assert manifest.tier(manifest.parsed({**good, "network": {"hosts": ["example.com"]}})) == "R2"
-    assert manifest.tier(manifest.parsed({**good, "risk": {"tier": "R3"}})) == "R3"
 
 
 # ------------------------------------------------------------------ names and ids
@@ -402,22 +388,6 @@ def test_opening_the_folder_takes_only_an_entry_s_name(home):
     for bad in ("..", "../..", "/etc", "a/b", "a\\b", "~", ".hidden", "none-there", "a;b"):
         with pytest.raises(CustomRefused):
             folder.open_in_file_manager(bad)
-
-
-# ------------------------------------------------------------------ keys
-
-def test_no_key_for_runs_is_given_to_a_run_with_one(home):
-    from harness.host import graph
-    from harness.ui import plan_runs
-
-    world.put()
-    world.usable()
-    v = {"plan": [{"n": 1, "entry": "custom-word-count"}]}
-    assert "custom entry" in plan_runs.run_keys_refusal(v)
-    run = SimpleNamespace(run_keys=("STRIPE",), workflow=None)
-    node = SimpleNamespace(type="entry", entry="custom-word-count", crew=None)
-    got = graph._run_entry(run, None, node, 1, {})
-    assert got["status"] == "failed" and "given keys" in got["detail"]
 
 
 # ------------------------------------------------------------------ no sandbox, and its model

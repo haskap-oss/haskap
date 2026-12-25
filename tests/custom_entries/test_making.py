@@ -13,6 +13,7 @@ import pytest
 
 from harness.custom_entries import folder, kit, making, manifest, registry, store
 from harness.custom_entries.refusals import CustomRefused
+from harness.entries import manifest as built_in
 from tests.support import custom_entries_world as world
 
 WHO = {"id": "claude-code", "name": "Claude Code", "saved": False}
@@ -38,12 +39,18 @@ def docs(home):
 
 
 def test_the_kit_says_every_field_rule_and_contract_the_checks_use(docs):
-    how = (docs / "HOW.md").read_text(encoding="utf-8")
-    for name in manifest.Authored.model_json_schema(by_alias=True)["properties"]:
-        assert f"\n- {name}: " in how, name
+    how, fields = ((docs / f).read_text(encoding="utf-8") for f in ("HOW.md", "FIELDS.md"))
+    # (Every field a catalog entry's manifest has is there, but for what Haskap writes itself.)
+    for name, f in built_in.EntryManifest.model_fields.items():
+        name = f.alias or name
+        assert name in manifest.FORBIDDEN or f"\n- {name}: " in fields or name == "schema", name
     for name, why in manifest.FORBIDDEN.items():
-        assert f"- {name}: {why}" in how
-    assert "class Outcome" in how and "def prepare" in how and "def interpret" in how
+        assert f"- {name}: {why}" in fields
+    assert "- github: GitHub" in fields and "accounts[].hosts" in fields
+    contract = (docs / "reference" / "contract.py").read_text(encoding="utf-8")
+    assert "class Outcome" in contract and "def prepare" in contract
+    assert {p.name for p in (docs / "reference" / "entries").iterdir()} == set(kit.SHOWN)
+    assert "Node: `install: {method: npm-ci}`" in how and "Go, Rust, C" in how
     assert (docs / "source" / "count.py").is_file() and (docs / "entry").is_dir()
     assert folder.digest(docs / "example") == folder.digest(world.EXAMPLE)
 
@@ -77,16 +84,16 @@ def test_it_ends_plainly_after_the_last_repair_and_puts_nothing_in_the_folder(
         home, docs, monkeypatch, capsys):
     world.with_uv(monkeypatch)
 
-    def asks_for_a_key(entry):
+    def names_itself(entry):
         with (entry / "adapter" / "manifest.yaml").open("a", encoding="utf-8") as f:
-            f.write("accounts:\n  - github\n")
+            f.write("id: claude-code\n")
 
-    seen = world.scripted_agent(monkeypatch, *[writes(asks_for_a_key)] * 9)
+    seen = world.scripted_agent(monkeypatch, *[writes(names_itself)] * 9)
     code, run = world.host_run(home, making.workflow("word-count", "Word count", WHO), docs)
     status = json.loads((run / "host" / "status.json").read_text(encoding="utf-8"))
     assert code == 1 and status["outcome"] == "target_unmet"
     assert len(seen) == 1 + making.REPAIRS
-    assert "asks for “accounts”" in seen[-1] and not folder.of("word-count").exists()
+    assert "says “id”, which Haskap writes itself" in seen[-1] and not folder.of("word-count").exists()
 
 
 @world.needs_sandbox
@@ -146,6 +153,13 @@ TOOL = "import argparse\n\nif __name__ == '__main__':\n    argparse.ArgumentPars
     ({"csv_to_ical.py": TOOL}, [], "csv_to_ical.py"),
     ({"tools/convert.py": TOOL, "tools/lib/x.py": TOOL}, ["README.md"], "tools/convert.py"),
     ({"go.sh": "#!/bin/sh\necho $1\n"}, [], "go.sh"),
+    ({"cli.mjs": "console.log(process.argv[2])\n", "package.json": "{}"}, [], "cli.mjs"),
+    ({"main.go": "package main\nfunc main() { println(os.Args[1]) }\n", "go.mod": "x"}, [],
+     "main.go"),
+    ({"src/main.rs": "fn main() { let a = std::env::args(); }\n", "Cargo.toml": "x"}, [],
+     "src/main.rs"),
+    ({"server.py": "from mcp.server.fastmcp import FastMCP\n"
+                   "if __name__ == '__main__':\n    FastMCP('x').run()\n"}, [], "server.py"),
     ({"csv_to_ical.py": TOOL}, ["src/app.py"], None),           # an edit to the project
     ({"notes.md": "text"}, [], None),                           # nothing to start
     ({"lib.py": "def f():\n    return 1\n"}, [], None),         # a library: nothing starts it

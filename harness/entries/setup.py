@@ -92,13 +92,15 @@ def home_path(entry) -> Path | None:
 _MODULES: dict[str, object] = {}
 
 
-# Returns: The entry's adapter runner module (adapters/<id>_adapter/runner.py), loaded once.
+# Returns: The entry's adapter runner module (adapters/<id>_adapter/runner.py), loaded once; for
+#   one of the person's custom entries, its hooks, each called in a sandbox of its own.
 def _adapter_module(entry):
     import importlib.util
 
     if entry.custom:
-        raise SetupRefused("{name} is a custom entry: none of its code runs outside its sandbox",
-                           name=entry.manifest.name)
+        from harness.custom_entries import confined
+
+        return confined.Hooks(entry)
     if entry.id not in _MODULES:
         path = entry.adapter_dir / "runner.py"
         spec = importlib.util.spec_from_file_location(
@@ -145,13 +147,13 @@ def _version(entry) -> dict:
 
 # The sign-ins of sites the person chose from a browser on this computer for a pack that reads
 #   them (manifest pack.browser_signins; its adapter folder's browser_signins.py).
-# Returns: The module of entry's adapter that keeps them.
+# Returns: The module of entry's adapter that keeps them (for a custom entry, whose code never
+#   runs here, Haskap's own for the same: gstack's, which keeps each entry's choice by its id).
 def signins_module(entry):
     import importlib
 
     if entry.custom:
-        raise SetupRefused("{name} is a custom entry: none of its code runs outside its sandbox",
-                           name=entry.manifest.name)
+        return importlib.import_module("adapters.gstack_adapter.browser_signins")
     return importlib.import_module(f"adapters.{entry.adapter_dir.name}.browser_signins")
 
 
@@ -259,6 +261,14 @@ def accept_licence(entry, sha256: str) -> dict:
     return licence_accept.status(entry)
 
 
+# Returns: The catalog's entries, then the person's own custom ones that can be used now.
+def every_entry() -> list:
+    from harness.custom_entries import registry as custom
+    from harness.entries import registry
+
+    return [*registry.entries().values(), *custom.entries(usable=True).values()]
+
+
 # Returns: The installed entries with something to set up, in the catalog's order: [{"id",
 #   "name", "parts": [what: "accounts", "services", "memory", "schedules", "packages",
 #   "cache"],
@@ -266,10 +276,8 @@ def accept_licence(entry, sha256: str) -> dict:
 #   optional one, a billed extra or a service's], "optional": [names of the others not
 #   connected, for one quiet line]}]; [] when there is none.
 def installed_with_setup() -> list[dict]:
-    from harness.entries import registry
-
     out = []
-    for e in registry.entries().values():
+    for e in every_entry():
         s = setup_of(e)
         if s is None or not s.get("installed"):
             continue
@@ -298,10 +306,8 @@ def installed_with_setup() -> list[dict]:
 # Returns: The installed entries whose home holds something, for Settings > Memory, each as
 #   kept() gives it.
 def memories() -> list[dict]:
-    from harness.entries import registry
-
     out = []
-    for e in registry.entries().values():
+    for e in every_entry():
         if not e.manifest.sandbox.home or not _installed(e):
             continue
         k = kept(e)

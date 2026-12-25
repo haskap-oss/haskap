@@ -839,6 +839,12 @@ class Install(_Strict):
         every = {p: given.get(p, data.get("method")) for p in PLATFORMS}
         return dict(data, platform_method=every, method=every[_platform_key()])
 
+    # Returns: The platforms it is a release on: those of its downloads, or of its builds when it
+    #   downloads nothing (a program built on Haskap's own pinned tools alone).
+    @property
+    def release_platforms(self) -> tuple[str, ...]:
+        return tuple(self.release or self.builds)
+
     # Returns: Its method on platform ``plat`` (``platform_method``'s, else ``method``).
     def method_on(self, plat: str) -> str:
         return self.platform_method.get(plat, self.method)
@@ -908,26 +914,26 @@ class Install(_Strict):
         # The platforms it is a release on (its method there; every platform for a release).
         releasing = {p for p in PLATFORMS if self.method_on(p) == "release"}
         if self.method == "release" or releasing:
-            if not self.release:
+            if not self.release_platforms:
                 raise ValueError("install.method release needs a download for a platform")
             unknown = [p for p in self.release if p in PLATFORMS and p not in releasing]
             if unknown:
                 raise ValueError(f"install.release names platforms not installed as a release "
                                  f"there (install.platform_method): {unknown}")
-            unknown = [p for p in self.release if p not in PLATFORMS]
+            unknown = [p for p in self.release_platforms if p not in PLATFORMS]
             if unknown:
                 raise ValueError(f"unknown release platforms {unknown} (known: "
                                  f"{', '.join(PLATFORMS)})")
             _inside(self.program, "install.program")
-            unknown = [p for p in self.programs if p not in self.release]
+            unknown = [p for p in self.programs if p not in self.release_platforms]
             if unknown:
                 raise ValueError(f"install.programs names platforms with no release: {unknown}")
             for p in self.programs.values():
                 _inside(p, "install.programs")
-            unknown = [p for p in self.extra if p not in self.release]
+            unknown = [p for p in self.extra if p not in self.release_platforms]
             if unknown:
                 raise ValueError(f"install.extra names platforms with no release: {unknown}")
-            unknown = [p for p in self.builds if p not in self.release]
+            unknown = [p for p in self.builds if p not in self.release_platforms]
             if unknown:
                 raise ValueError(f"install.builds names platforms with no release: {unknown}")
         elif self.release or self.program or self.programs or self.node_lockfile or self.builds \
@@ -3202,7 +3208,7 @@ class EntryManifest(_Strict):
                 raise ValueError(f"entry point {p.id!r}: max_connections narrows its entry's "
                                  f"({most}), so it is less")
         if self.compute.platforms:
-            extra = [p for p in self.compute.platforms if p not in self.install.release
+            extra = [p for p in self.compute.platforms if p not in self.install.release_platforms
                      and self.install.method_on(p) == "release"]
             if extra:
                 raise ValueError(f"compute.platforms {extra} have no release build")
@@ -3215,7 +3221,7 @@ class EntryManifest(_Strict):
         if self.compute.platforms:
             return self.compute.platforms
         if self.install.method == "release":
-            return tuple(p for p in PLATFORMS if p in self.install.release)
+            return tuple(p for p in PLATFORMS if p in self.install.release_platforms)
         if self.install.extra:
             return tuple(p for p in PLATFORMS if p in self.install.extra)
         return DEFAULT_PLATFORMS

@@ -276,8 +276,8 @@ class Controls:
 
 # Takes a place for a run of ``name`` on the account of each plan among ``connections``, waiting
 #   while as many steps as the person allows work on it (harness.subscription.account_slots);
-#   the wait, and its end, are emitted. An agent that ``leads`` a team offers its places to its
-#   members.
+#   the wait, and its end, are emitted. An agent that ``leads`` a team, or has tools of its own,
+#   offers its places to them.
 # Returns: The places ({} when none is a plan); None when the person stopped it meanwhile.
 def _plan_places(name: str, connections: list[str], controls: Controls, emit,
                  leads: bool = False) -> dict | None:
@@ -370,7 +370,8 @@ SAID_MAX = 12_000
 #   when given, are a person's saved agent's (harness.host.saved_agents): a host agent whose
 #   runner narrows its tools to them (its narrows_to_capabilities) is given only those, and no
 #   web grant without Web access; any other entry or runner is refused; team answers a host agent
-#   that leads one (harness.host.lead.Team.handle), whose tools it is then offered.
+#   that leads one (harness.host.lead.Team.handle), whose tools it is then offered; tools are the
+#   custom entries a saved agent was given (harness.host.given_tools.Given), offered to it alike.
 # Returns: The Outcome (a refused start is a "failed" Outcome with the reason).
 # Errors: EntryRefused when the entry is not listed, not supported on the connection, or
 #   its adapter cannot prepare the run, or a second connection is given to an entry that
@@ -387,7 +388,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               steering=None, timeout_s: int | None = None, cap: dict | None = None,
               stops: tuple[str, ...] = (), watch_files: bool = True,
               capabilities: frozenset[str] | None = None, as_check: bool = False,
-              key_hosts: tuple[str, ...] = (), team=None, _vm=None) -> Outcome:
+              key_hosts: tuple[str, ...] = (), team=None, tools=None, _vm=None) -> Outcome:
     if team is not None and (machine or _vm is not None):
         # Its members' work is merged into its working copy while it works, which is here.
         raise EntryRefused("{name} leads a team, so it has to run on this computer itself",
@@ -414,15 +415,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         raise EntryRefused("no catalog entry “{id}”", id=entry_id)
     m = entry.manifest
     if entry.custom:
-        # One of the person's custom entries: only as they approved it, checked again now; its
-        # runner is called in a sandbox of its own (harness.custom_entries.confined).
-        from harness.custom_entries import confined
+        # One of the person's custom entries: only as they approved it, checked again now.
         from harness.custom_entries import registry as custom_registry
 
         why = custom_registry.why_not(entry)
         if why is not None:
             raise refused_as(why)
-        runner = confined.ConfinedRunner(entry, broker_path, tmp)
     if capabilities is not None and m.kind != "host-agent":
         # A saved agent's capabilities narrow a host agent's own tools, and nothing else's.
         raise EntryRefused("{name} is not a host agent, so a saved agent cannot run on it",
@@ -541,6 +539,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         installed = install.installed(entry)
     if installed is None:
         raise refused_as(install.not_installed(entry))
+    if runner is None and entry.custom:
+        # Its runner is called in a sandbox of its own (harness.custom_entries.confined). (One
+        # whose entry point runs on a host agent has that host's runner.)
+        from harness.custom_entries import confined
+
+        runner = confined.ConfinedRunner(entry, broker_path)
     runner = runner or load_runner(entry)
     if capabilities is not None and not getattr(runner, "narrows_to_capabilities", False):
         # Its tools cannot be narrowed to the agent's capabilities: it never runs one.
@@ -575,7 +579,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     # A place on each plan it works on (harness.subscription.account_slots): held until it ends,
     # waited for while as many steps as the person allows work on that plan.
     places = _plan_places(m.name, [c for c in (connection, second_connection) if calls_model and c],
-                          controls, emit, leads=team is not None)
+                          controls, emit, leads=team is not None or tools is not None)
     if places is None:
         return Outcome(status="stopped", detail="stopped by the person")
     token, grant_id = (_model_grant(m, proxy_state, entry.id, provider, connection, call_id,
@@ -700,7 +704,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             search_token=search_token, search_refusal=search_refusal,
             # Every run can ask the person a question and wait for the answer
             # (harness.entries.ask_person, its socket bound in by the broker).
-            asks=True, team=team is not None, capabilities=capabilities, request_limit=limit.value,
+            asks=True, team=team is not None,
+            entry_tools=tuple(tools.names) if tools is not None else (), capabilities=capabilities, request_limit=limit.value,
             # (In this Mac's Linux VM it runs as on a machine: away from the plan's sign-in,
             # its places shipped there and back.)
             compute="machine" if machine or _vm is not None else "local", as_check=as_check)
@@ -727,7 +732,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # provider as its key (the tool's own documented variables), unless set already.
             plan = with_routes(m.name, plan, routes_of, tool_tokens,
                                client_env=getattr(runner, "client_env", None)
-                               or getattr(load_runner(entry), "client_env", ()))
+                               or (() if entry.custom
+                                   else getattr(load_runner(entry), "client_env", ())))
         if pack is not None and pack.manifest.pack is not None \
                 and "codex" in pack.manifest.pack.clients:
             # Its scripts' nested Codex (pack.clients codex, harness.entries.broker): how the
@@ -1039,7 +1045,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     folder=scratch / "senders",
                     emit=lambda e: emit({**e, "grant_id": grant_id}),
                     record=(Path(checker.run_dir) / way_out_record()
-                            if getattr(checker, "run_dir", None) else None)), team=team))
+                            if getattr(checker, "run_dir", None) else None)), team=team,
+                tools=tools.handle if tools is not None else None))
             # On a machine, its live preview (manifest sandbox.preview, its own or its pack's):
             # the connections its jail's bridge there keeps open home through a tunnel (the
             # broker's preview_socket), joined here to each one the person's browser opens, and
@@ -1070,7 +1077,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                     f"computer from the machine: {exc}"})
             agents = (_agent_jails(stack, plan.agent_jails, grant_of, tmp, emit, proxy_port,
                                    broker_path, risk if risky else None, exec_record, base,
-                                   gates, meter)
+                                   gates, meter, checked=entry.custom)
                       if plan.agent_jails else None)
             # Where it works, as its jail names it: a plan's own client that answers its requests
             # (harness.entries.rehost) tells the model this directory, not its own private one.
@@ -1756,7 +1763,7 @@ def _grants_ended(revoked: list[tuple[dict, str]], entry_id: str, why: str, emit
 # Errors: EntryRefused when an agent is not a catalog entry.
 def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
                  broker_path: str, risk, exec_record: str, base: Path | None = None,
-                 gates: list | None = None, meter=None):
+                 gates: list | None = None, meter=None, checked: bool = False):
     from harness.entries import agent_jails
 
     launches: dict[str, dict] = {}
@@ -1773,6 +1780,7 @@ def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
                                   "signin": gated,
                                   "risk_socket": _as_tmp(risk, tmp) if risk else "",
                                   "exec_record": exec_record,
+                                  **({"exec_check": True} if checked else {}),
                                   # A plan's own client's requests are counted by its sessions;
                                   # any other's at the proxy, and not twice.
                                   **({"meter_socket": _as_tmp(meter.path, tmp)}
@@ -2261,10 +2269,11 @@ def _way_out(m, connection: str, gated: bool, tmp: Path, emit, grant_id: str,
     from harness.subscription import zai_gate
 
     if getattr(m, "custom", False):
-        # A custom entry's hosts, at public addresses only.
+        # A custom entry's hosts, wherever they are but this computer itself, whose servers its
+        # manifest names by their ports (network.local_ports).
         from harness.custom_entries import confined
 
-        web = {**web, "resolve": confined.public_address}
+        web = {**web, "resolve": confined.address_of}
     if not gated:
         hg = way_out.HostsGate(hosts, relay_port=proxy_port, parent=tmp, record=record,
                                entry_id=m.id, target=target, **web)

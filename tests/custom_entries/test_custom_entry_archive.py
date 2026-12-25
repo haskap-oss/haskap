@@ -49,8 +49,7 @@ REG, LINK, DEVICE, DIR = (stat.S_IFREG | 0o644, stat.S_IFLNK | 0o777, stat.S_IFC
     ("tool/link", b"/etc/passwd", LINK), ("tool/device", b"", DEVICE), ("tool/", b"", DIR),
     ("tool/CON.py", b"x", REG), ("tool/a\u202eb.py", b"x", REG), ("tool/a\nb", b"x", REG),
     ("tool/__pycache__/x.pyc", b"x", REG), (".git/config", b"x", REG),
-    ("adapter/sender.py", b"x", REG), ("setup.py", b"x", REG),
-    ("/".join(["tool", *"abcdefghijklmn", "x.py"]), b"x", REG),
+    ("setup.py", b"x", REG), ("/".join(["tool", *"abcdefghijklmnopqrstuvwxyz", "x.py"]), b"x", REG),
 ])
 def test_a_file_that_may_not_be_there_refuses_the_whole_archive(tmp_path, row):
     with pytest.raises(CustomRefused):

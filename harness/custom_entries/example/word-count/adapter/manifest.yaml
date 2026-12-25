@@ -29,6 +29,6 @@ compute:
 install:
   python: "3.12"
 risk:
-  tier: R1
+  # (Haskap works the tier out itself, by the rules every entry of its catalog keeps.)
   reasons:
     - Reads the project read-only and writes only its report.

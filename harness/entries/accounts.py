@@ -1494,6 +1494,37 @@ ACCOUNTS.update({a.id: a for a in (
 )})
 
 
+# The account kinds by id, as above, where the account of its own a custom entry declares is found
+# by its id too (custom-<folder>.<name>: harness.custom_entries.accounts). What goes through every
+# kind (its values, its length) meets only the ones above.
+class _Kinds(dict):
+    def __missing__(self, key):
+        a = self._own(key)
+        if a is None:
+            raise KeyError(key)
+        return a
+
+    def __contains__(self, key) -> bool:
+        return dict.__contains__(self, key) or self._own(key) is not None
+
+    def get(self, key, default=None):
+        a = dict.get(self, key)
+        a = self._own(key) if a is None else a
+        return default if a is None else a
+
+    # Returns: The custom entry's own account ``key``, or None.
+    @staticmethod
+    def _own(key):
+        if not isinstance(key, str) or not key.startswith("custom-"):
+            return None
+        from harness.custom_entries import accounts as own
+
+        return own.account(key)
+
+
+ACCOUNTS = _Kinds(ACCOUNTS)
+
+
 # Returns: The file the accounts are kept in (hidden from every sandbox).
 def store_path() -> Path:
     if _STORE:
@@ -1604,6 +1635,20 @@ def disconnect(account_id: str) -> bool:
         if had:
             _write(data)
     return had
+
+
+# Removes everything saved for the accounts whose id starts with ``prefix`` (a removed custom
+#   entry's own ones).
+def forget_all(prefix: str) -> None:
+    if not prefix or not store_path().is_file():
+        return
+    with _locked():
+        data = _read()
+        gone = [k for k in data if k.startswith(prefix)]
+        for k in gone:
+            data.pop(k)
+        if gone:
+            _write(data)
 
 
 # ---- A database server's certificate trusted by its fingerprint
@@ -1718,7 +1763,9 @@ def status(ids=None) -> list[dict]:
     saved = _read()
     users = _users()
     out = []
-    for a in ACCOUNTS.values():
+    # (The custom entries' own accounts after the kinds Haskap knows.)
+    own = [i for i in (users if ids is None else ids) if i.startswith("custom-")]
+    for a in [*ACCOUNTS.values(), *(x for x in map(ACCOUNTS.get, own) if x is not None)]:
         if ids is not None and a.id not in ids:
             continue
         mine = saved.get(a.id, {})
@@ -1762,13 +1809,15 @@ def _float(v) -> float:
         return 0.0
 
 
-# Returns: {account id: [names of the listed entries that declare it]}.
+# Returns: {account id: [names of the listed entries, and of the person's custom ones, that
+#   declare it]}.
 def _users() -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     try:
+        from harness.custom_entries import registry as custom
         from harness.entries import registry
 
-        for e in registry.entries().values():
+        for e in (*registry.entries().values(), *custom.entries().values()):
             for i in e.manifest.accounts:
                 out.setdefault(i, []).append(e.manifest.name)
     except ValueError:

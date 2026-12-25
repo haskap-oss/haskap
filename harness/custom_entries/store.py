@@ -15,7 +15,11 @@
 #   id, "added_at", "approved": hash, "approved_at", "checks": {hash: {"ok", "problems", "at", "run"}},
 #   "versions": [{"hash", "at"}]}.
 # A version is approved by the hash the person was shown, so a folder that changed between the
-# card and the click is refused; and it is used only while the folder still has that hash.
+# card and the click is refused.
+# One somebody else made is used only while the folder still has that hash. One the person made
+# here goes on working while they edit it: Haskap's copy of the last version that passed is what
+# runs (working), and a new version takes its place by itself once its checks pass (checked),
+# unless it can access more than the approved one: then the person is asked.
 
 from __future__ import annotations
 
@@ -38,9 +42,11 @@ MAX_PROBLEMS = 12
 
 
 # One custom entry as it is now. ``state``: "new" (its folder is there, never approved),
-# "changed" (not as it was approved), "unchecked" (approved, its checks have not run), "failed"
-# (approved, its checks found problems), "ready" (usable) or "broken" (its folder cannot be read
-# as an entry: ``problem`` says why).
+# "changed" (not as it was approved: the person is asked), "edited" (made here, not as it was
+# approved, and nothing more that it can access: Haskap checks it by itself), "unchecked"
+# (approved, its checks have not run), "failed" (approved, its checks found problems), "ready"
+# (usable) or "broken" (its folder cannot be read as an entry: ``problem`` says why).
+# ``works``: the hash of the version that runs meanwhile ("" for none).
 @dataclass(frozen=True)
 class View:
     slug: str
@@ -50,6 +56,7 @@ class View:
     packages: tuple = ()
     problem: Exception | None = None
     record: dict = field(default_factory=dict)
+    works: str = ""
 
     @property
     def id(self) -> str:
@@ -89,6 +96,20 @@ def _write(doc: dict) -> None:
 # Returns: Entry ``slug``'s record ({} for one Haskap has none of).
 def record(slug: str) -> dict:
     return _read()["entries"].get(slug) or {}
+
+
+# Returns: The hash of the version of record ``rec`` that runs: the approved one, or for an entry
+#   made here whose approved version has not passed its checks, the last one that did.
+def working(rec: dict) -> str:
+    approved, checks = str(rec.get("approved") or ""), rec.get("checks") or {}
+
+    def ok(h: str) -> bool:
+        return bool((checks.get(h) or {}).get("ok"))
+
+    if not approved or ok(approved) or rec.get("origin") != "made":
+        return approved
+    return next((r["hash"] for r in reversed(rec.get("versions") or [])
+                 if isinstance(r, dict) and ok(str(r.get("hash")))), approved)
 
 
 # Returns: Where Haskap keeps version ``digest`` of entry ``slug``.
@@ -158,11 +179,11 @@ def examined(where: Path) -> tuple[str, manifest.Authored | None, tuple, CustomR
         a = manifest.authored(where)
         packages = tuple(manifest.locked(where))
         rows = {i.rel for i in folder.files(where)}
-        for need in (folder.README, f"{folder.ADAPTER}/{folder.RUNNER}"):
+        # (An entry point an agent does is started by no runner.py.)
+        starts = any(not p.uses and not manifest.is_call(a.full, p) for p in a.entry_points)
+        for need in (folder.README, *([f"{folder.ADAPTER}/{folder.RUNNER}"] if starts else [])):
             if need not in rows:
                 raise CustomRefused("Its folder has no {file}.", file=need)
-        if not any(r.startswith(folder.TOOL + "/") for r in rows):
-            raise CustomRefused("Its folder has no {file}.", file=folder.TOOL)
         manifest.completed(a, "entry", digest)
         return digest, a, packages, None
     except CustomRefused as exc:
@@ -206,16 +227,30 @@ def view(slug: str) -> View:
     digest, a, packages, why = examined(where)
     if why is None:
         why = name_refusal(a.name, slug)
+    works = working(rec)
     if why is not None:
-        return View(slug, "broken", digest, a, packages, why, rec)
+        return View(slug, "broken", digest, a, packages, why, rec, works)
     if not rec.get("approved"):
         state = "new"
     elif rec["approved"] != digest:
-        state = "changed"
+        state = "changed" if rec.get("origin") != "made" \
+            or _more(slug, rec["approved"], a, packages) else "edited"
     else:
         got = (rec.get("checks") or {}).get(digest)
         state = "unchecked" if not got else "ready" if got.get("ok") else "failed"
-    return View(slug, state, digest, a, packages, None, rec)
+    return View(slug, state, digest, a, packages, None, rec, works)
+
+
+# Returns: What the version ``a`` (with ``packages``) of entry ``slug`` can access that its
+#   approved version ``approved`` cannot (manifest.grew's names); one that cannot be told counts
+#   as more.
+def _more(slug: str, approved: str, a: manifest.Authored, packages) -> list[str]:
+    try:
+        old = version_dir(slug, approved)
+        return manifest.grew(manifest.access(manifest.authored(old), manifest.locked(old)),
+                             manifest.access(a, list(packages)))
+    except CustomRefused:
+        return ["files"]
 
 
 # Returns: Every custom entry whose folder is there, by name.
@@ -242,8 +277,8 @@ def difference(v: View) -> dict:
         if v.authored is not None:
             was = manifest.access(manifest.authored(old), manifest.locked(old))
             now = manifest.access(v.authored, list(v.packages))
-            out["access"] = [k for k in ("files", "hosts", "model", "packages", "risk",
-                                         "memory_mb", "minutes") if was[k] != now[k]]
+            out["access"] = [k for k in now if k not in ("points", "reasons", "confirm",
+                                                         "requests") and was[k] != now[k]]
     except CustomRefused:
         out["changed"] = out["changed"] or [folder.ADAPTER + "/" + folder.MANIFEST]
     return out
@@ -320,43 +355,89 @@ def approve(slug: str, seen: str) -> View:
         raise CustomRefused("Its folder changed since you looked at it. Look at it again before "
                             "you approve it.")
 
-    def change(rec: dict) -> None:
-        rec.setdefault("origin", "folder")
-        rec["approved"], rec["approved_at"] = digest, time.time()
-        rows = [r for r in rec.get("versions") or [] if r.get("hash") != digest]
-        rec["versions"] = [*rows, {"hash": digest, "at": rec["approved_at"]}][-KEEP_VERSIONS:]
-        rec["checks"] = {h: c for h, c in (rec.get("checks") or {}).items()
-                         if h == digest or any(r["hash"] == h for r in rec["versions"])}
-
-    kept = {r["hash"] for r in _update(slug, change)["versions"]}
-    for old in (place() / "versions" / slug).iterdir():
-        if old.name not in kept and not old.name.startswith(".new-"):
-            file_lock.rmtree(old, ignore_errors=True)
+    _tidy(slug, _update(slug, lambda rec: _approved(rec, digest)))
     return view(slug)
 
 
+# Copies entry ``slug``'s folder as it is now into Haskap's versions, to check it, in place of any
+#   earlier copy that was only checked. Returns: its hash. Errors: CustomRefused.
+def keep_edited(slug: str) -> str:
+    digest = keep_version(slug, folder.of(slug))
+    _tidy(slug, record(slug), digest)
+    return digest
+
+
+# Makes ``digest`` the approved version of record ``rec``.
+def _approved(rec: dict, digest: str) -> None:
+    rec.setdefault("origin", "folder")
+    works = working(rec)
+    rec["approved"], rec["approved_at"] = digest, time.time()
+    rows = [r for r in rec.get("versions") or [] if r.get("hash") != digest]
+    # (The one that runs until this one has passed is kept, however old it is.)
+    held = [r for r in rows[:-(KEEP_VERSIONS - 1)] if r.get("hash") == works]
+    rec["versions"] = [*held, *rows[-(KEEP_VERSIONS - 1):],
+                       {"hash": digest, "at": rec["approved_at"]}]
+    rec["checks"] = {h: c for h, c in (rec.get("checks") or {}).items()
+                     if h == digest or any(r["hash"] == h for r in rec["versions"])}
+
+
+# Removes Haskap's copies of versions of entry ``slug`` that its record ``rec`` keeps no more, but
+#   for version ``also``.
+def _tidy(slug: str, rec: dict, also: str = "") -> None:
+    kept = {also, *(r["hash"] for r in rec.get("versions") or [])}
+    base = place() / "versions" / slug
+    for old in base.iterdir() if base.is_dir() else ():
+        if old.name not in kept and not old.name.startswith(".new-"):
+            file_lock.rmtree(old, ignore_errors=True)
+
+
 # Saves what the checks of version ``digest`` of entry ``slug`` said (``problems``: sayings or
-#   texts; none when it passed), from run ``run``.
-def checked(slug: str, digest: str, problems: list, run: str = "") -> None:
+#   texts; none when it passed), what of it could not be tried here (``untried``) and what its MCP
+#   tools say of themselves (``tools``), from run ``run``. A new version of an entry made here that passed,
+#   and can access nothing more than the approved one, is approved with that: its maker is the
+#   person, who saw what it can access.
+def checked(slug: str, digest: str, problems: list, run: str = "", untried: list = (),
+            tools: list = ()) -> None:
+    rec = record(slug)
+    approved = str(rec.get("approved") or "")
+    takes = False
+    if not problems and rec.get("origin") == "made" and approved and approved != digest:
+        try:
+            new = version_dir(slug, digest)
+            a = manifest.authored(new)
+            takes = folder.digest(new) == digest \
+                and not _more(slug, approved, a, manifest.locked(new, a))
+        except CustomRefused:
+            takes = False
+
     def change(rec: dict) -> None:
         rows = dict(rec.get("checks") or {})
         rows[digest] = {"ok": not problems, "problems": list(problems)[:MAX_PROBLEMS],
-                        "at": time.time(), "run": run}
-        rec["checks"] = dict(list(rows.items())[-KEEP_VERSIONS:])
+                        "at": time.time(), "run": run,
+                        **({"untried": list(untried)[:MAX_PROBLEMS]} if untried else {}),
+                        **({"tools": list(tools)[:200]} if tools else {})}
+        kept = {r.get("hash") for r in rec.get("versions") or []}
+        rec["checks"] = {h: c for n, (h, c) in enumerate(rows.items())
+                         if h in kept or n >= len(rows) - KEEP_VERSIONS}
+        if takes and rec.get("approved") == approved:
+            _approved(rec, digest)
 
-    _update(slug, change)
+    rec = _update(slug, change)
+    if takes and rec.get("approved") == digest:
+        _tidy(slug, rec)
 
 
 # Says that run ``run_id`` makes or checks entry ``slug``, called ``name``, for conversation
-#   ``cid`` and offer ``offer`` ("" for none); ``checks``: it only checks one that is there.
+#   ``cid`` and offer ``offer`` ("" for none); ``checks``: it only checks one that is there, in its
+#   version ``digest``.
 def making(slug: str, run_id: str, name: str, cid: str = "", offer: str = "",
-           checks: bool = False) -> None:
+           checks: bool = False, digest: str = "") -> None:
     with private_json.locked(LOCK):
         doc = _read()
         doc["runs"].pop(slug, None)
         doc["runs"] = dict(list({**doc["runs"], slug: {
             "run_id": run_id, "name": name, "conversation": cid, "offer": offer,
-            "checks": checks, "at": time.time()}}.items())[-200:])
+            "checks": checks, "digest": digest, "at": time.time()}}.items())[-200:])
         _write(doc)
 
 
@@ -442,6 +523,7 @@ def remove(slug: str, keep_folder: bool = False) -> dict:
         _write(doc)
     file_lock.rmtree(place() / "versions" / slug, ignore_errors=True)
     _uninstall(slug)
+    _sign_out(slug)
     return {"slug": slug, "name": name, "kept": bool(keep_folder)}
 
 
@@ -459,6 +541,16 @@ def _uninstall(slug: str) -> None:
     root = install.toolchains.install_root() / "entries" / (manifest.PREFIX + slug)
     if root.is_dir() and not root.is_symlink():
         file_lock.rmtree(root, ignore_errors=True)
+
+
+# Forgets the accounts of its own that entry ``slug`` was connected with, and the sites' sign-ins
+#   chosen for it: with the entry gone nothing else may use them.
+def _sign_out(slug: str) -> None:
+    from adapters.gstack_adapter import browser_signins
+    from harness.custom_entries import accounts
+
+    accounts.forget(slug)
+    browser_signins.forget(manifest.PREFIX + slug)
 
 
 # Returns: The removed entries in Trash, newest first: [{"slug", "name", "trashed_at"}].

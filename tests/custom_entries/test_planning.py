@@ -181,5 +181,8 @@ def test_a_saved_workflow_uses_one(home, monkeypatch):
     assert "custom-word-count" in json.dumps(rec["workflow"])
     assert "Word count (custom, made by you)" in json.dumps(agents_page.card_of(rec, "you"))
     (folder.root() / "word-count" / "README.md").write_text("changed", encoding="utf-8")
+    # One the person made goes on as it was while they edit it; one they were sent asks first.
+    assert catalog_view.check_plan(recipe["steps"], "anthropic")[1] == []
+    store.came_from("word-count", "file", "Sam")
     _steps, why = catalog_view.check_plan(recipe["steps"], "anthropic")
     assert any("changed since you approved it" in w for w in why), why

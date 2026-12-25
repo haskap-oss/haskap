@@ -57,6 +57,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path, PurePosixPath
 
 from harness.entries import file_lock as entry_lock
@@ -414,19 +415,31 @@ def program(entry: Entry, installed_dir: Path) -> Path:
     return Path(installed_dir) / i.programs.get(platform_key(), i.program)
 
 
+# Returns: The commit ``entry``'s installation is pinned to: its source's; for a custom entry, whose
+#   pin is its whole folder, that only when something of its folder is built into it, so an edit
+#   of its code or its readme installs the same packages no second time.
+def _pin_commit(entry: Entry) -> str:
+    m = entry.manifest.install
+    if getattr(entry, "custom", False) and not (
+            m.build or m.builds or m.node_builds or m.bun_builds or m.record_source
+            or m.node_lockfile or m.source_use == "package"):
+        return "0" * 40
+    return entry.manifest.upstream.commit
+
+
 # Returns: The folder this pin of ``entry`` installs into.
 def install_dir(entry: Entry) -> Path:
     lock = lock_sha256(entry)
     # A vendor terms source (no commit) is named by its terms' date.
     up = entry.manifest.upstream
-    name = (up.commit[:12] or f"terms{up.tag.replace('-', '')}") + (
+    name = (_pin_commit(entry)[:12] or f"terms{up.tag.replace('-', '')}") + (
         f"-{lock[:12]}" if lock else "")
     return toolchains.install_root() / "entries" / entry.id / name
 
 
 # Returns: What the marker of an installation of ``entry`` must say.
 def _marker(entry: Entry) -> dict:
-    out = {"id": entry.id, "commit": entry.manifest.upstream.commit,
+    out = {"id": entry.id, "commit": _pin_commit(entry),
            "method": entry.manifest.install.method, "lockfile_sha256": lock_sha256(entry)}
     if entry.manifest.install.method == "release":
         out["platform"] = platform_key()
@@ -647,7 +660,7 @@ def own_installed(entry: Entry) -> Path | None:
         if found and not companions_here(m.toolchain):
             return None
         return Path(found["home"]) if found else None
-    if m.method == "release" and platform_key() not in m.release:
+    if m.method == "release" and platform_key() not in m.release_platforms:
         return None
     dest = install_dir(entry)
     try:
@@ -1074,6 +1087,26 @@ def _uv_network_env() -> dict[str, str]:
     return env
 
 
+# Returns: ``argv`` as it is started for ``entry``: as it is for one of the catalog's, and in a
+#   sandbox of its own for a custom entry, whose code never runs outside one
+#   (harness.custom_entries.steps).
+# Errors: InstallError where this computer has no such sandbox.
+def _confined(entry: Entry, argv: list, *, cwd: Path, writable, tmp: Path, readable=(),
+              online: bool = False) -> list[str]:
+    if not getattr(entry, "custom", False):
+        return [str(a) for a in argv]
+    from harness.custom_entries import steps
+
+    return steps.confined(argv, cwd=cwd, writable=writable, tmp=tmp, readable=readable,
+                          online=online)
+
+
+# Returns: The option that compiles what is installed for ``entry`` (compile_bytecode): none for a
+#   custom entry's, as compiling runs its environment's Python here.
+def _compiled(entry: Entry) -> list[str]:
+    return [] if getattr(entry, "custom", False) else compile_bytecode()
+
+
 # Builds ``entry``'s Python environment at ``work``/venv with the pinned ``uv``: its
 # lockfile's wheels only, each checked against its hash, then (source_use "package") the
 # upstream source built from a copy. ``tmp`` holds uv's cache and that copy.
@@ -1087,8 +1120,13 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
             "UV_CACHE_DIR": str(tmp / "uv-cache"),
             "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never", **_uv_network_env()}
 
-    def uv_run(*args: str) -> None:
-        proc = subprocess.run([str(uv), *args],
+    # (``confined``: it builds the entry's own source, which a custom entry's does in a sandbox.)
+    def uv_run(*args: str, confined: bool = False) -> None:
+        argv = [str(uv), *args]
+        if confined:
+            argv = _confined(entry, argv, cwd=tmp, writable=(work, tmp), tmp=tmp,
+                             readable=(Path(uv).resolve().parent, _venv_home(work / "venv")))
+        proc = subprocess.run(argv,
                               env=subprocess_env(base, harness_tools=False),
                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800, check=False)
         if proc.returncode != 0:
@@ -1105,16 +1143,15 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
     index = ["--index-url", index_url] if index_url else []
     uv_run("pip", "install", "--quiet", "--python", py, "--require-hashes", "--no-deps",
            "--only-binary", ":all:",
-           # (Compiling runs the environment's Python here: never for a custom entry's packages.)
-           *([] if getattr(entry, "custom", False) else compile_bytecode()),
-           *index, "-r", str(lock))
+           *_compiled(entry), *index, "-r", str(lock))
     if m.source_use == "package":
         # Built from a copy: a build writes into the tree it builds (build/,
         # *.egg-info), and the upstream copy must stay byte for byte as imported.
         built = tmp / "source"
         shutil.copytree(entry.source_dir, built, symlinks=True)
         uv_run("pip", "install", "--quiet", "--python", py, "--no-deps",
-               "--no-build-isolation", "--no-index", *compile_bytecode(), str(built))
+               "--no-build-isolation", "--no-index", *_compiled(entry), str(built),
+               confined=True)
         if entry.source_refusal():
             _refuse(f"refused: installing changed {entry.source_dir}")
     elif m.source_use == "path" and m.record_source:
@@ -1141,8 +1178,13 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
             "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never", **_uv_network_env()}
     index = ["--index-url", index_url] if index_url else []
 
-    def uv_run(name: str, *args: str) -> None:
-        proc = subprocess.run([str(uv), *args],
+    # (``confined``: into an environment that holds packages already, whose Python uv starts.)
+    def uv_run(name: str, *args: str, confined: Path | None = None) -> None:
+        argv = [str(uv), *args]
+        if confined is not None:
+            argv = _confined(entry, argv, cwd=tmp, writable=(work, tmp), tmp=tmp,
+                             readable=(Path(uv).resolve().parent, _venv_home(confined)))
+        proc = subprocess.run(argv,
                               env=subprocess_env(base, harness_tools=False),
                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600, check=False)
         if proc.returncode != 0:
@@ -1154,10 +1196,12 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
         jail_hook(where)
         if layered:
             _layer_over(where, work / "venv")
-        for lock in locks:
+        # (A custom entry's in one step: a second one would start the environment's Python with the
+        # first one's packages in it.)
+        for some in ([locks] if getattr(entry, "custom", False) else [[k] for k in locks]):
             uv_run(name, "pip", "install", "--quiet", "--python", str(venv_python(where)),
                    "--require-hashes", "--no-deps", "--only-binary", ":all:",
-                   *compile_bytecode(), *index, "-r", str(lock))
+                   *_compiled(entry), *index, *(x for k in some for x in ("-r", str(k))))
 
     # Its main environment's own source builds (install.source_builds) first, into the main
     # environment already made; then each other environment, made here.
@@ -1236,11 +1280,17 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
             wheels = py_source_build.build_into(
                 builder, archives, sources, uv=Path(uv), interpreter=interpreter, tmp=tmp,
                 say=_say, readable=(work / "venv",) if env.layered else (),
-                install=work, build_path=build_path, cuda=cuda)
+                install=work, build_path=build_path, cuda=cuda,
+                **({"confined": partial(
+                    _confined, entry, writable=(tmp,), tmp=tmp,
+                    readable=(Path(uv).resolve().parent, interpreter,
+                              *((work / "venv",) if env.layered else ())))}
+                   if getattr(entry, "custom", False) else {}))
         except (py_source_build.BuildError, OSError, subprocess.TimeoutExpired) as exc:
             _refuse(f"refused: {entry.manifest.name}'s {name} environment: {exc}")
         uv_run(name, "pip", "install", "--quiet", "--python", str(venv_python(dest)),
-               "--no-deps", "--no-index", "--offline", *compile_bytecode(), *map(str, wheels))
+               "--no-deps", "--no-index", "--offline", *_compiled(entry), *map(str, wheels),
+               confined=dest)
         _future_safe_scripts(dest)
 
 
@@ -1530,7 +1580,8 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     with _staging(entry, dest.parent) as tmp:
         work = Path(tmp) / "env"
         fetched: dict[str, str] = {}
-        if m.build:
+        # (A custom entry's own program is beside its packages, where Node looks for them.)
+        if m.build or (getattr(entry, "custom", False) and entry.source_dir is not None):
             # Its data files (the pinned Node it builds and runs on among them) are placed
             # first, so the build runs on them.
             _npm_build_into(entry, work, Path(tmp), Path(node["bin"]), data_url, fetched)
@@ -1551,6 +1602,15 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     return (f"{entry.manifest.name} installed at {dest} (every package checked against the "
             "lockfile's integrity hashes" + (", every data file against its sha256"
                                              if m.data else "") + built + ")")
+
+
+# Returns: What makes npm's command to build ``entry`` in ``work`` one of a sandbox's (_confined),
+#   with the Node at ``node_bin``; None for an entry of the catalog.
+def _npm_wrap(entry: Entry, work: Path, node_bin: Path, tmp: Path):
+    if not getattr(entry, "custom", False):
+        return None
+    return lambda argv: _confined(entry, argv, cwd=work, writable=(work, tmp), tmp=tmp,
+                                  readable=(node_bin, toolchains.node_home()))
 
 
 # Where an npm-ci build entry's own pinned Node lands in its installation (an install.data
@@ -1578,7 +1638,7 @@ def _npm_build_into(entry: Entry, work: Path, tmp: Path, toolchain_bin: Path,
     # The upstream record is not copied, so the build's output in the copy is never mistaken
     # for a change to the pinned tree (the record pins catalog_upstream/, not this copy).
     shutil.copytree(entry.source_dir, work, symlinks=True,
-                    ignore=shutil.ignore_patterns(".haskap-upstream.json"))
+                    ignore=shutil.ignore_patterns(".haskap-upstream.json", *_settings_of(entry)))
     # The adapter's hash-locked lockfile is the pin; the source's own copy is overwritten
     # with it so npm ci installs exactly the pinned dependency tree.
     lock = entry.adapter_dir / m.lockfile
@@ -1587,16 +1647,25 @@ def _npm_build_into(entry: Entry, work: Path, tmp: Path, toolchain_bin: Path,
     _fetch_data(entry, work, tmp, data_url, fetched)
     node_bin = _build_node_bin(entry, work, tmp, toolchain_bin)
     _say(N_("Installing its Node packages"))
-    proc = npm_ci(work, node_bin, tmp, optional=True)
+    # (A custom entry's packages are fetched by Haskap's Node: its own only runs in a sandbox.)
+    proc = npm_ci(work, toolchain_bin if getattr(entry, "custom", False) else node_bin, tmp,
+                  optional=True)
     if proc.returncode != 0:
         _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
                 + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
     _say(N_("Building it"))
     for script in m.build:
-        proc = npm_run(work, node_bin, tmp, script)
+        proc = npm_run(work, node_bin, tmp, script, wrap=_npm_wrap(entry, work, node_bin, tmp))
         if proc.returncode != 0:
             _refuse(f"refused: building {entry.manifest.name} (npm run {script}) failed: "
                     + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+
+
+# Returns: The files of ``entry``'s source that say how packages are fetched, which are left out
+#   of the copy its packages are installed in: npm's and Bun's own settings of a custom entry (a
+#   setting could start a program while they are fetched, outside a sandbox).
+def _settings_of(entry: Entry) -> tuple[str, ...]:
+    return (".npmrc", "bunfig.toml", ".bunfig.toml") if getattr(entry, "custom", False) else ()
 
 
 # Returns: The folder of programs (node, npm) an npm-ci build runs with: the toolchain's,
@@ -1611,7 +1680,8 @@ def _build_node_bin(entry: Entry, work: Path, tmp: Path, toolchain_bin: Path) ->
     if not pinned.is_file():
         return toolchain_bin
     want = f"v{entry.manifest.install.node}"
-    got = subprocess.run([str(pinned), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+    got = subprocess.run(_confined(entry, [str(pinned), "--version"], cwd=work, writable=(),
+                                   tmp=tmp, readable=(work,)), capture_output=True, text=True, encoding="utf-8", errors="replace",
                          env=subprocess_env({"PATH": "/usr/bin:/bin"}, harness_tools=False),
                          timeout=60, check=False).stdout.strip()
     if got != want:
@@ -3057,10 +3127,10 @@ def _tar_filter(strip: int, only: tuple[str, ...] = (), skip: tuple[str, ...] = 
 def _release(entry: Entry, *, index_url: str = "") -> str:
     m = entry.manifest.install
     here = platform_key()
-    if here not in m.release:
+    if here not in m.release_platforms:
         _refuse(f"refused: {entry.manifest.name} {entry.manifest.upstream.tag} is not "
                 f"published for this computer ({here}; pinned for "
-                f"{', '.join(sorted(m.release))})")
+                f"{', '.join(sorted(m.release_platforms))})")
     dest = install_dir(entry)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
@@ -3076,6 +3146,12 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
                 gots[d.sha256] = fetched / str(n)
                 sources[d.sha256] = _fetch(d.url, d.sha256, gots[d.sha256], index_url, d.size)
             _place(d, gots[d.sha256], work, Path(tmp) / "unpacked")
+        if getattr(entry, "custom", False) and m.builds and entry.source_dir is not None:
+            # A custom entry's own source is its tool folder, built as "tool" of the installation.
+            if (work / "tool").exists():
+                _refuse(f"refused: {entry.manifest.name}'s downloads hold a folder named tool, "
+                        "which is its own source's")
+            shutil.copytree(entry.source_dir, work / "tool", symlinks=True)
         # What it builds from its pinned source here (install.builds), each in a sandbox of
         # its own with no network, on pinned tools only (harness.entries.source_build).
         for b in m.builds.get(here, ()):
@@ -3253,7 +3329,8 @@ def _node_builds(entry: Entry, work: Path, tmp: Path) -> None:
             _refuse(f"refused: {entry.manifest.name}'s source has no folder {b.source}")
         dest = work / b.to
         shutil.copytree(src, dest, symlinks=True,
-                        ignore=shutil.ignore_patterns("node_modules", "dist"))
+                        ignore=shutil.ignore_patterns("node_modules", "dist",
+                                                      *_settings_of(entry)))
         lock = entry.adapter_dir / b.lockfile
         shutil.copyfile(lock.with_name("package.json"), dest / "package.json")
         shutil.copyfile(lock, dest / "package-lock.json")
@@ -3262,7 +3339,8 @@ def _node_builds(entry: Entry, work: Path, tmp: Path) -> None:
             _refuse(f"refused: npm ci did not install {b.source}'s packages: "
                     + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
         for script in b.run:
-            proc = npm_run(dest, Path(node["bin"]), tmp, script)
+            proc = npm_run(dest, Path(node["bin"]), tmp, script,
+                           wrap=_npm_wrap(entry, dest, Path(node["bin"]), tmp))
             if proc.returncode != 0:
                 _refuse(f"refused: building {b.source} (npm run {script}) failed: "
                         + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
@@ -3330,6 +3408,19 @@ def _exe_here(path: Path) -> Path:
     return path
 
 
+# Refuses the Bun that build ``b`` of custom entry ``entry`` fetches its packages with (the one
+#   step of its install that has a network) unless it is one of the catalog's own downloads.
+# Errors: InstallError.
+def _known_bun(entry: Entry, b) -> None:
+    from harness.custom_entries import steps
+
+    top = Path(b.bun).parts[0]
+    if not any(d.to.strip("/").split("/")[0] in (top, "", ".") and steps.known_download(d.sha256)
+               for d in _downloads(entry)):
+        _refuse(f"refused: {entry.manifest.name} fetches its packages with a Bun that no entry "
+                "of the catalog pins; name the download of one that does")
+
+
 # Builds ``entry``'s Bun projects (install.bun_builds) into ``work``, the installation being
 # made (its downloads placed, its pinned Bun among them): each folder of its pinned source
 # (checked unchanged first) copied to its ``to`` (without .git or node_modules); its packages
@@ -3360,11 +3451,16 @@ def _bun_builds(entry: Entry, work: Path, tmp: Path) -> None:
             if not src.is_dir() or not (src == root or src.is_relative_to(root)):
                 _refuse(f"refused: {entry.manifest.name}'s source has no folder {b.source}")
             shutil.copytree(src, dest, symlinks=True,
-                            ignore=shutil.ignore_patterns(".git", "node_modules"))
+                            ignore=shutil.ignore_patterns(".git", "node_modules",
+                                                          *_settings_of(entry)))
         scratch = tmp / ("bun-" + re.sub(r"[^a-z0-9]+", "-", b.to.lower()).strip("-"))
         _say(N_("Installing its Node packages"))
-        proc = subprocess.run([str(bun), "install", "--frozen-lockfile", "--ignore-scripts",
-                               "--production", "--no-progress"],
+        if getattr(entry, "custom", False):
+            _known_bun(entry, b)
+        proc = subprocess.run(_confined(entry, [bun, "install", "--frozen-lockfile",
+                                                "--ignore-scripts", "--production",
+                                                "--no-progress"], cwd=dest, tmp=tmp, online=True,
+                                        writable=(dest, scratch), readable=(bun.parent,)),
                               cwd=dest, env=subprocess_env(_bun_vars(bun, scratch, online=True),
                                                     harness_tools=False),
                               capture_output=True, text=True, encoding="utf-8",
@@ -3382,6 +3478,8 @@ def _bun_builds(entry: Entry, work: Path, tmp: Path) -> None:
             if sys.platform == "win32":
                 # Windows finds a program by this process's PATH, not the step's: by its own.
                 args[0] = shutil.which(args[0], path=offline["PATH"]) or args[0]
+            args = _confined(entry, args, cwd=dest, writable=(work, scratch), tmp=tmp,
+                             readable=(entry.adapter_dir,))
             proc = subprocess.run(args, cwd=dest, env=offline, capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", timeout=1800, check=False)
             if proc.returncode != 0:
@@ -3802,12 +3900,12 @@ def uninstall(entry: Entry) -> Path | None:
 # Returns: The vendor programs ``entry`` needs that uninstalling it removes: those here that no
 #   other installed entry needs.
 def requirements_freed(entry: Entry) -> tuple[Entry, ...]:
-    from harness.entries import registry
+    from harness.entries import setup
 
     mine = requirements(entry)
     if not mine:
         return ()
-    kept = {r.id for e in registry.entries().values()
+    kept = {r.id for e in setup.every_entry()
             if e.id != entry.id and e.manifest.pack is not None and e.manifest.pack.requires
             and own_installed(e) is not None for r in requirements(e)}
     return tuple(r for r in mine if r.id not in kept and install_dir(r).parent.exists())

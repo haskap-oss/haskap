@@ -21,7 +21,7 @@ const CE_CSS = `
 .ce-card h4{margin:0;font-size:15px;overflow-wrap:anywhere}.ce-card p{margin:0;font-size:13.5px;overflow-wrap:anywhere}
 .ce-card.ce-quiet{padding:8px 12px;border-color:var(--line-soft);background:transparent}
 .ce-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:2px}
-.ce-form{display:grid;gap:12px;min-width:0}.ce-form label{display:grid;gap:4px;font-size:13.5px;min-width:0}
+.ce-form{display:grid;gap:12px;min-width:0}.ce-form label{display:grid;gap:4px;font-size:13.5px;min-width:0}.ce-form label[hidden]{display:none}
 .ce-form input,.ce-form select,.ce-form textarea{width:100%;max-width:100%;box-sizing:border-box;font:inherit}
 .ce-form textarea{min-height:84px;resize:vertical}
 .ce-check{display:flex;gap:8px;align-items:baseline;font-size:14px}
@@ -56,21 +56,28 @@ function ceMadeBy(by){
   return by && by.name ? T('Custom entry, made by {name}', {name: by.name}) : T('Custom entry, maker not known');
 }
 
-// What entry x (harness.custom_entries.shown) can access, in plain words, as a list of facts; and what each
-// of its ways to run does, in its maker's words.
+// What entry x can access, as a list of facts in Haskap's words (harness.custom_entries.shown.can), and
+// what each of its ways to run does, in its maker's.
 function ceAccess(x){
-  const a = x.access || {}, dl = el('dl', 'cat-facts'); dl.dataset.part = 'ce-access';
-  catalogFact(dl, T('Your project'), a.files === 'rw' ? T('Reads and changes the copy a run works on') : a.files === 'ro' ? T('Reads the copy a run works on') : T('Not at all: only what a run gives it'));
-  catalogFact(dl, T('Internet'), (a.hosts || []).length ? T('Only {hosts}', {hosts: a.hosts.join(', ')}) : T('None'));
-  catalogFact(dl, T('Model'), a.model ? T('Calls the run’s model, within its spending limit') : T('Calls none'));
-  catalogFact(dl, T('Accounts and keys'), T('None: a custom entry is never given any'));
-  catalogFact(dl, T('Runs'), T('Its own program, always in the sandbox, for at most {n} minutes', {n: a.minutes || 1}));
-  if ((a.packages || []).length) catalogFact(dl, T('Python packages'), a.packages.join(', '));
-  catalogFact(dl, T('Risk'), a.risk_name || '');
-  if (x.licence) catalogFact(dl, T('Licence'), x.licence);
-  const ways = el('ul', 'ce-list'); for (const p of a.points || []) ways.append(ceTold('li', p.summary));
-  catalogFact(dl, T('What it does, its maker says'), ways);
+  const dl = el('dl', 'cat-facts'); dl.dataset.part = 'ce-access';
+  for (const r of x.access || []) {
+    if (r.says.length === 1) { catalogFact(dl, r.what, r.told ? ceTold('span', r.says[0]) : r.says[0]); continue; }
+    const ul = el('ul', 'ce-list'); for (const t of r.says) ul.append(r.told ? ceTold('li', t) : el('li', null, t));
+    catalogFact(dl, r.what, ul);
+  }
   return dl;
+}
+
+// The pop-up with entry x's own Setup, the one every entry has (page/entry_setup.js drawEntrySetup): its
+// accounts, services, licences and what it keeps. again runs once it closes.
+async function ceSetup(x, again){
+  const s = sheet(T('Set up {name}', {name: x.name}), 'cat-pop'); s.wrap.dataset.part = 'ce-setup-dialog';
+  const box = el('div'), out = ceProblem(); s.body.append(box, out);
+  s.foot.append(ceButton(T('Close'), 'ce-setup-close', s.close, 'ghost'));
+  const r = await api('/api/catalog/' + encodeURIComponent(x.id)).catch(e => reachError(e));
+  if (r.error) ceSay(out, r.error); else drawEntrySetup(box, r);
+  // (However it is closed: what was missing may be connected now.)
+  const gone = setInterval(() => { if (!s.wrap.isConnected) { clearInterval(gone); again(); } }, 500);
 }
 
 // Opens the folder of entry slug ('' the one that holds them all) on this computer.
@@ -104,7 +111,7 @@ async function ceFill(sec, count){
   const again = () => ceFill(sec, count), rows = [...r.received, ...r.entries], held = sec.contains(document.activeElement);
   count.textContent = '(' + rows.length + ')';
   sec.textContent = '';
-  sec.append(el('h4', 'cat-group', T('Custom entries')), el('p', 'cat-blurb', T('Tools you made or were sent, connected to Haskap. Each has a folder of its own, apart from the built-in entries, and runs only once you approved it.')));
+  sec.append(el('h4', 'cat-group', T('Custom entries')), el('p', 'cat-blurb', T('Programs you made or were sent, connected to Haskap. Each has a folder of its own, apart from the built-in entries, and does what they can: a step of a plan, or a tool an agent uses.')));
   const top = el('div', 'ce-top'); top.dataset.part = 'ce-top';
   top.append(ceButton(T('Make a custom entry'), 'ce-make', () => ceMake({}, again), 'small'), ceButton(T('Import a file'), 'ce-import', () => ceImport(again)));
   if (r.local) top.append(ceButton(T('Open folder'), 'ce-open-all', () => ceOpenFolder('')));
@@ -112,14 +119,14 @@ async function ceFill(sec, count){
   if (rows.length) { const grid = el('div', 'cat-grid'); for (const x of rows) grid.append(ceEntry(x, again)); sec.append(grid); }
   else { const none = el('p', 'dim', T('None yet. After a run made a tool that nothing in the Catalog does, Haskap offers to keep it here.')); none.dataset.part = 'ce-none'; sec.append(none); }
   if (held) { const b = top.querySelector('button'); if (b) b.focus(); }
-  if (rows.some(x => x.state === 'running')) setTimeout(() => { if (sec.isConnected && !document.querySelector('.modal')) again(); else if (sec.isConnected) setTimeout(again, 4000); }, 4000);
+  if (rows.some(x => x.state === 'running' || x.state === 'edited' && !x.problems.length)) setTimeout(() => { if (sec.isConnected && !document.querySelector('.modal')) again(); else if (sec.isConnected) setTimeout(again, 4000); }, 4000);
 }
 
 // The words of a state that waits for the person or for Haskap ('' for an entry that can be used).
 function ceStateWords(x){
   return {received: T('Not approved yet'), new: x.passed ? T('Ready to add') : T('Not approved yet'),
     changed: x.updating ? T('New version ready') : T('Changed since you approved it'),
-    unchecked: T('Not checked yet'), failed: T('Did not pass Haskap’s checks'), running: T('Haskap is working on it…'),
+    unchecked: T('Not checked yet'), edited: x.problems && x.problems.length ? T('Your change did not pass Haskap’s checks') : T('You changed it: Haskap checks it next'), failed: T('Did not pass Haskap’s checks'), running: T('Haskap is working on it…'),
     broken: T('Cannot be used')}[x.state] || '';
 }
 
@@ -134,18 +141,22 @@ function ceEntry(x, again){
   if (x.summary) c.append(ceTold('p', x.summary));
   if (x.problem) c.append(el('p', 'problem', x.problem));
   if ((x.problems || []).length) { const ul = el('ul', 'ce-list'); for (const p of x.problems) ul.append(el('li', null, p)); c.append(ul); }
+  if (x.works && ['changed', 'edited', 'running', 'failed', 'broken'].includes(x.state)) c.append(el('p', 'dim', T('The version from before works meanwhile.')));
+  if ((x.missing || []).length) c.append(el('p', 'cat-need', T('Connect {accounts} in its Setup first.', {accounts: x.missing.join(', ')})));
+  if ((x.untried || []).length) { const ul = el('ul', 'ce-list'); ul.dataset.part = 'ce-untried'; for (const p of x.untried) ul.append(el('li', null, p)); c.append(el('p', 'dim', T('Not tried yet:')), ul); }
   if (x.access && x.state === 'ready') { const d = el('details', 'ce-more'); d.append(el('summary', null, T('What it can access')), ceAccess(x)); c.append(d); }
   const acts = el('div', 'cat-card-acts'), out = ceProblem(), add = (...b) => acts.append(...b);
   const look = words => ceButton(words, 'ce-look', () => ceLook(x, again), 'small');
   if (x.state === 'received') add(look(T('Look at it')), ceButton(T('Not now'), 'ce-discard', async b => { b.disabled = true; await cePost('/received/' + x.received + '/discard'); again(); }));
   else if (x.state === 'new') add(look(T('Look at it')));
   else if (x.state === 'changed') add(look(T('See what changed')));
-  else if (x.state === 'unchecked' || x.state === 'failed') add(ceButton(T('Check again'), 'ce-check', async b => {
+  else if (x.state === 'unchecked' || x.state === 'failed' || x.state === 'edited' && x.problems.length) add(ceButton(T('Check again'), 'ce-check', async b => {
     b.disabled = true; const r = await cePost(ceOf(x.slug, 'check')); if (r.error) { b.disabled = false; ceSay(out, r.error); } else again(); }, 'small'));
   if (x.run_id && (x.state === 'running' || x.state === 'failed')) add(ceRunLink(x.run_id));
+  if (x.setup) add(ceButton(T('Setup'), 'ce-setup', () => ceSetup(x, again), (x.missing || []).length ? 'small' : ''));
   if (x.slug) {
     if (ceData.local) add(ceButton(T('Open folder'), 'ce-open', () => ceOpenFolder(x.slug)));
-    if (x.state === 'ready') add(ceButton(T('Share'), 'ce-share', () => ceShare(x)));
+    if (['ready', 'edited'].includes(x.state)) add(ceButton(T('Share'), 'ce-share', () => ceShare(x)));
     if (x.approved && x.state !== 'running' && x.state !== 'broken') add(ceButton(T('Update'), 'ce-update', () => ceMake({from: {kind: 'entry', slug: x.slug}, name: x.name}, again)));
     if (x.state !== 'running') add(ceButton(T('Remove'), 'ce-remove', () => ceRemove(x, again)));
   }
@@ -225,9 +236,12 @@ async function ceMake(o, done){
   const agent = field(T('Agent'), pick(agents.map(a => [a.id, a.name]), usual && usual.id)); agent.dataset.part = 'ce-agent';
   const model = field(T('Model'), el('select')); model.dataset.part = 'ce-model';
   const models = () => { const a = agents.find(y => y.id === agent.value); model.textContent = '';
-    for (const m of a ? a.models : []) { const op = el('option', null, m.model + ' · ' + m.route_name); op.value = m.ref; model.append(op); }
-    if (a && a.models.some(m => m.ref === o.model)) model.value = o.model; };
-  agent.onchange = models; models();
+    for (const m of a ? a.models : []) { const op = el('option', null, m.model + ' · ' + m.route_name); op.value = m.ref; op.dataset.spends = m.spends ? '1' : ''; model.append(op); }
+    if (a && a.models.some(m => m.ref === o.model)) model.value = o.model; limit(); };
+  // (A limit is asked for only on a model that spends money: a plan's or a local one has its own.)
+  const usd = field(T('Spending limit') + ' ($)', el('input')); usd.type = 'number'; usd.min = '0.1'; usd.step = 'any'; usd.dir = 'ltr'; usd.value = who.max_usd || ''; usd.dataset.part = 'ce-usd';
+  const limit = () => { const op = model.selectedOptions[0]; usd.parentNode.hidden = !(op && op.dataset.spends); };
+  agent.onchange = models; model.onchange = limit; models();
   if (!who.error && !agents.length) ceSay(out, T('No agent here can make it: install Claude Code or Codex and connect a model first.'));
   s.foot.append(ceButton(T('Cancel'), 'ce-make-cancel', s.close, 'ghost'), ceButton(T('Start'), 'ce-make-start', async b => {
     b.disabled = true; ceSay(out, '');
@@ -236,7 +250,6 @@ async function ceMake(o, done){
       offer: o.offer || '', conversation: o.conversation || '', request_id: rid});
     if (r.error || !r.run_id) { b.disabled = false; ceSay(out, r.error || T('It could not be started.')); return; }
     s.close(); if (done) done(r); }, 'primary'));
-  const usd = field(T('Spending limit') + ' ($)', el('input')); usd.type = 'number'; usd.min = '0.1'; usd.step = 'any'; usd.dir = 'ltr'; usd.value = who.max_usd || ''; usd.dataset.part = 'ce-usd';
   const rid = requestId();
   (at || name || about).focus();
 }
@@ -378,6 +391,7 @@ function ceCard(cid, x, again){
     say(k.passed ? T('It passed Haskap’s checks. This is what it can access.') : ceStateWords(k));
     if (k.access) d.append(ceAccess(k));
     if (['new', 'changed'].includes(k.state)) acts.append(k.passed ? approve() : ceButton(T('See what changed'), 'ce-look', () => ceLook(k, again), 'small primary'));
+    if (k.setup) acts.append(ceButton(T('Setup'), 'ce-setup', () => ceSetup(k, again)));
     if (x.local) acts.append(ceButton(T('Open folder'), 'ce-open', () => ceOpenFolder(k.slug)));
     if (k.offer) acts.append(no(['/not-now', {offer: k.offer}]));
   } else if (k.kind === 'received') {
@@ -386,7 +400,9 @@ function ceCard(cid, x, again){
     if (!k.problem) acts.append(approve());
     acts.append(no(['/received/' + k.received + '/discard']));
   } else {
-    d.classList.add('ce-quiet'); h.replaceWith(el('p', null, T('“{name}” is a custom entry: later plans can use it.', {name: k.name})));
+    d.classList.add('ce-quiet'); h.replaceWith(el('p', null, T('“{name}” is a custom entry: plans and agents can use it now.', {name: k.name})));
+    if ((k.missing || []).length) { say(T('Connect {accounts} in its Setup first.', {accounts: k.missing.join(', ')})); }
+    if (k.setup) acts.append(ceButton(T('Setup'), 'ce-setup', () => ceSetup(k, again)));
     d.removeAttribute('aria-labelledby'); d.setAttribute('aria-label', T('Custom entries'));
     const a = el('a', 'small', T('See it in the Catalog')); a.href = '#catalog'; a.dataset.part = 'ce-in-catalog'; a.onclick = () => { catalogShelf = 'custom'; }; acts.append(a);
   }

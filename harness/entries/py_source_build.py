@@ -356,7 +356,7 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
                interpreter: Path | None, tmp: Path, say=None,
                readable: tuple[Path, ...] = (),
                install: Path | None = None, build_path: tuple[Path, ...] = (),
-               cuda: Path | None = None) -> list[Path]:
+               cuda: Path | None = None, confined=None) -> list[Path]:
     from harness.runtime import sandbox
     from harness.runtime.run_env import subprocess_env
 
@@ -397,7 +397,7 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
         if a.is_wheel:
             wheel = out / a.filename
             shutil.copyfile(sources / a.filename, wheel)
-            _install(uv, py, wheel, build, a)
+            _install(uv, py, wheel, build, a, confined)
             built.append(wheel)
             continue
         if say is not None:
@@ -452,7 +452,7 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
             tail = (proc.stderr or proc.stdout or "no detail").strip().splitlines()[-6:]
             raise BuildError(f"building {a.filename} from source failed: " + " | ".join(tail)[-900:])
         wheel = out / made[0]
-        _install(uv, py, wheel, build, a)
+        _install(uv, py, wheel, build, a, confined)
         built.append(wheel)
     return built
 
@@ -585,9 +585,10 @@ def _with_extras(a: Archive, sources: Path, dest: Path) -> Path:
 
 
 # Installs ``wheel`` (built from, or being, archive ``a``) into the environment of ``py`` with
-# the pinned ``uv``, from the file alone (no index, no dependencies).
+# the pinned ``uv``, from the file alone (no index, no dependencies); ``confined(argv, cwd=)``
+# is its command in a sandbox, for an environment whose own Python may not run here.
 # Errors: BuildError when uv refuses it.
-def _install(uv: Path, py: Path, wheel: Path, build: Path, a: Archive) -> None:
+def _install(uv: Path, py: Path, wheel: Path, build: Path, a: Archive, confined=None) -> None:
     env = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
            "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
            "UV_PYTHON_DOWNLOADS": "never"}
@@ -596,8 +597,9 @@ def _install(uv: Path, py: Path, wheel: Path, build: Path, a: Archive) -> None:
         from harness.runtime.run_env import subprocess_env
 
         env = subprocess_env(env, harness_tools=False)
-    proc = subprocess.run([str(uv), "pip", "install", "--quiet", "--python", str(py),
-                           "--no-deps", "--no-index", "--offline", str(wheel)],
+    argv = [str(uv), "pip", "install", "--quiet", "--python", str(py),
+            "--no-deps", "--no-index", "--offline", str(wheel)]
+    proc = subprocess.run(confined(argv, cwd=build) if confined is not None else argv,
                           env=env,
                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, check=False)
     if proc.returncode != 0:

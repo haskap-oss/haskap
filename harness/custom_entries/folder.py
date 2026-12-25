@@ -27,14 +27,13 @@ from harness.ui.words import saying
 NAME = "haskap-custom-entries"
 README, TOOL, ADAPTER, TESTS = "README.md", "tool", "adapter", "tests"
 MANIFEST, RUNNER, LOCK = "manifest.yaml", "runner.py", "requirements.lock"
-# The files an adapter folder may hold. A built-in adapter's other files (sender.py, setup code,
-# browser sign-ins) run in Haskap's own process, so a custom entry has none of them.
-ADAPTER_FILES = frozenset({MANIFEST, RUNNER, LOCK})
 TOP = frozenset({README, TOOL, ADAPTER, TESTS, "LICENSE", "LICENSE.txt", "LICENSE.md"})
 # Files a system or a tool leaves behind: never hashed, copied, shared or run.
 IGNORED = frozenset({"__pycache__", ".git", ".DS_Store", "Thumbs.db", "desktop.ini",
                      ".pytest_cache", ".ruff_cache", ".venv", "node_modules"})
-MAX_FILES, MAX_BYTES, MAX_FILE, MAX_DEPTH = 1000, 32 << 20, 16 << 20, 12
+# (So an archive somebody sent cannot fill the disk; a program's own files are far below this.
+# What it installs, its packages and downloads, is not counted: none of it is in the folder.)
+MAX_FILES, MAX_BYTES, MAX_FILE, MAX_DEPTH = 10_000, 256 << 20, 128 << 20, 24
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,47}$")
 # Names Windows reads as a device whatever their ending.
 _DEVICES = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
@@ -95,8 +94,6 @@ def _why(reason: str) -> dict:
         "name": saying("not every computer allows its name"),
         "link": saying("it is a link or a special file"),
         "layout": saying("only README.md, tool, adapter, tests and LICENSE may be there"),
-        "adapter": saying("its adapter may only be manifest.yaml, runner.py and "
-                          "requirements.lock, as other files would run outside the sandbox"),
         "size": saying("the entry is too large or has too many files"),
     }[reason]
 
@@ -137,8 +134,6 @@ def files(where: Path, *, layout: bool = True) -> list[Item]:
             st = x.stat(follow_symlinks=False)
             if layout and depth == 0 and x.name not in TOP:
                 raise refused(path, "layout")
-            if layout and rel == ADAPTER + "/" and x.name not in ADAPTER_FILES:
-                raise refused(path, "adapter")
             if stat.S_ISDIR(st.st_mode):
                 walk(Path(x.path), path + "/", depth + 1)
                 continue
@@ -157,6 +152,13 @@ def files(where: Path, *, layout: bool = True) -> list[Item]:
         raise CustomRefused("Its folder is not there.")
     walk(where, "", 0)
     return sorted(out, key=lambda i: i.rel)
+
+
+# Returns: When a file of the entry in ``where`` was last written (0.0 for an empty folder).
+# Errors: CustomRefused, as files().
+def touched(where: Path) -> float:
+    return max((max(st.st_mtime, st.st_ctime) for i in files(where)
+                for st in [(Path(where) / i.rel).lstat()]), default=0.0)
 
 
 # Returns: The bytes of the file at ``rel`` in ``where``, opened without following a link.

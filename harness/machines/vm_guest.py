@@ -17,6 +17,9 @@
 #   * ``broker``: Haskap's own entry broker (harness.entries.broker, unchanged) for one run,
 #     listening on the socket named on standard input until standard input closes: it checks
 #     every launch and builds its bubblewrap jail exactly as on a Linux PC.
+#   Each takes ``--custom SLUG HASH FOLDER`` for a run of a custom entry, whose version of that hash
+#   the session shipped there: this Haskap has none of the person's records, and checks the folder
+#   against the hash before anything of it is used (harness.custom_entries.registry.why_not).
 #   Nothing here holds a provider key or a sign-in: the run's services (its model proxy relay,
 #   the command check, the person's answers) stay on the Mac and are reached through the Unix
 #   sockets the SSH session forwards. The run's connected accounts are read from the run's own store the session sent (``accounts_store``: each key a
@@ -32,6 +35,16 @@ import dataclasses
 import json
 import sys
 from pathlib import Path
+
+
+# Makes the custom entry at ``where`` (version ``digest`` of ``slug``) the one this process finds.
+# Errors: SystemExit when what is there is not that version.
+def _custom(slug: str, digest: str, where: str) -> None:
+    from harness.custom_entries import folder, registry
+
+    if folder.digest(Path(where)) != digest:
+        raise SystemExit("what is there is not the version of the custom entry that was sent")
+    registry.known_here(registry.made(slug, digest, Path(where), trying=True))
 
 
 def _entry(entry_id: str):
@@ -97,20 +110,23 @@ def context_data(ctx) -> dict:
             "skills": [[n, str(p)] for n, p in ctx.skills], "pack": ctx.pack,
             "more": [[c.connection, c.model, c.proxy_token] for c in ctx.more],
             "search_token": ctx.search_token, "search_refusal": ctx.search_refusal,
-            "asks": ctx.asks, "request_limit": ctx.request_limit,
+            "asks": ctx.asks, "team": bool(getattr(ctx, "team", False)),
+            "entry_tools": list(getattr(ctx, "entry_tools", ())),
+            "request_limit": ctx.request_limit,
             "compute": getattr(ctx, "compute", "local"),
             "as_check": bool(getattr(ctx, "as_check", False)),
             "capabilities": sorted(ctx.capabilities) if ctx.capabilities is not None else None}
 
 
-# Returns: The RunContext ``data`` describes, for the entry as installed on this computer.
+# Returns: The RunContext ``data`` describes, for the entry as installed on this computer (or for
+#   ``entry`` as installed in ``installed``: a custom entry's, in its adapter's sandbox).
 # Errors: SystemExit when the entry is not listed or not installed here.
-def context_from(data: dict):
+def context_from(data: dict, entry=None, installed: Path | None = None):
     from harness.entries import install
     from harness.entries.contract import Connection, RunContext
 
-    entry = _entry(str(data["entry"]))
-    installed = install.installed(entry)
+    entry = entry if entry is not None else _entry(str(data["entry"]))
+    installed = installed or install.installed(entry)
     if installed is None:
         raise SystemExit(f"{entry.manifest.name} is not installed in the Linux VM")
     point = next((p for p in entry.manifest.entry_points if p.id == data["entry_point"]), None)
@@ -133,6 +149,7 @@ def context_from(data: dict):
                    for c, m, t in data.get("more") or ()),
         search_token=data.get("search_token") or "",
         search_refusal=data.get("search_refusal") or "", asks=bool(data.get("asks")),
+        team=bool(data.get("team")), entry_tools=tuple(data.get("entry_tools") or ()),
         capabilities=frozenset(caps) if caps is not None else None,
         request_limit=data.get("request_limit") or "recommended",
         compute=data.get("compute") or "local", as_check=bool(data.get("as_check")))
@@ -224,6 +241,15 @@ def _use_accounts(store: str) -> None:
         accounts.use_store(Path(store))
 
 
+# Returns: The plan of a custom entry's runner for ``ctx``, asked in its own sandbox here.
+def _custom_plan(ctx):
+    from harness.custom_entries import confined
+
+    places = [p for p in (ctx.workspace, ctx.outputs_dir, ctx.scratch) if p]
+    with confined._own_broker(places) as (sock, _scratch):
+        return confined.ConfinedRunner(ctx.entry, sock).prepare(ctx)
+
+
 def _prepare() -> int:
     from harness.entries import install
     from harness.entries.run import load_runner
@@ -234,7 +260,8 @@ def _prepare() -> int:
     _use_accounts(data.pop("accounts_store", ""))
     ctx = context_from(data)
     try:
-        plan = load_runner(ctx.entry).prepare(ctx)
+        plan = _custom_plan(ctx) if ctx.entry.custom and not ctx.pack \
+            else load_runner(ctx.entry).prepare(ctx)
     except (ValueError, install.InstallError) as exc:
         print(json.dumps({"refused": str(exc)}))
         return 0
@@ -264,6 +291,10 @@ def _broker() -> int:
 
 
 def main(argv: list[str]) -> int:
+    if "--custom" in argv:
+        at = argv.index("--custom")
+        _custom(*argv[at + 1:at + 4])
+        argv = [*argv[:at], *argv[at + 4:]]
     if argv[:1] == ["installed"] and len(argv) >= 2:
         return _installed(argv[1], "--install" in argv[2:])
     if argv == ["accept"]:

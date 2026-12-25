@@ -218,7 +218,7 @@ def page(entry_id: str, base: Path | None = None) -> dict | None:
 
         if planning.refusal(entry_id):
             return None
-        return {"note": planning.NOTE, **planning.marked(e, _page(e, base))}
+        return {"note": planning.NOTE, **planning.marked(e, _page(e, base), whole=True)}
     return _page(e, base)
 
 
@@ -312,7 +312,10 @@ def check_refusal(entry_id: str, entry_point: str, base: Path | None = None) -> 
         if e is not None else None
     if point is None or point.check is not None:
         return ""
-    can = [f"{x.id} {p.id}" for x in registry.entries(base).values()
+    from harness.custom_entries import planning
+
+    listed = {**registry.entries(base), **planning.usable()}
+    can = [f"{x.id} {p.id}" for x in listed.values()
            for p in x.manifest.entry_points if p.check is not None]
     return (f"{e.manifest.name}'s {entry_point} cannot act as a check (entry points that can: "
             f"{', '.join(can) or 'none'})")

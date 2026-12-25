@@ -29,6 +29,7 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+import threading
 
 from harness.ui.words import said_error_text, tr
 
@@ -80,14 +81,16 @@ def _read(handler, parts: list[str]) -> tuple[int, dict]:
 
     state = handler.state
     if parts == [""]:
+        _keep_current(state)
         return 200, {"entries": shown.rows(state), "received": shown.all_received(),
                      "place": str(folder.root()), "local": handler._is_local()}
     if parts == ["who"]:
         from harness.ui import host_runs
 
         agents = making.agents()
-        return 200, {"agents": [{**a, "models": making.models_for(a["id"])} for a in agents],
-                     "usual": making.usual(""), "max_usd": host_runs.DEFAULT_USD}
+        return 200, {"agents": [{**a, "models": [
+            {**m, "spends": host_runs.may_spend([m["ref"]])} for m in making.models_for(a["id"])]}
+            for a in agents], "usual": making.usual(""), "max_usd": making.usual_usd(state)}
     if parts == ["trash"]:
         return 200, {"items": store.trashed()}
     if len(parts) == 2 and parts[0] == "chat":
@@ -99,6 +102,7 @@ def _read(handler, parts: list[str]) -> tuple[int, dict]:
             v = planner.get(parts[1])
         except conversation.AgentError:
             return 404, {"error": tr("There is no such conversation with Haskap.")}
+        _keep_current(state)
         got = shown.card(state, v)
         if got is not None and got["kind"] == "offer":
             # (On the conversation's own model, unless they choose another.)
@@ -110,6 +114,16 @@ def _read(handler, parts: list[str]) -> tuple[int, dict]:
     if len(parts) == 3 and parts[0] == "e" and parts[2] == "outgoing":
         return 200, {**sharing.outgoing(parts[1]), "crews": _crews()}
     return 404, {"error": "no such endpoint"}
+
+
+# Has every entry the person edited or whose accounts were connected since checked by itself
+#   (making.keep_current), beside the answer.
+def _keep_current(state) -> None:
+    from harness.custom_entries import folder, making
+
+    if folder.slugs():
+        threading.Thread(target=making.keep_current, args=(state,), daemon=True,
+                         name="custom-entries-current").start()
 
 
 # Returns: The open crews this Haskap is in with someone else: [{"id", "name", "people"}].

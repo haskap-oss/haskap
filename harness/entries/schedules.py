@@ -71,11 +71,11 @@ def _when(value) -> float | None:
 # Returns: [(entry, its scheduled entry point id, [the due jobs])] for every installed entry with
 #   a scheduled entry point whose home holds an enabled job due at ``now``.
 def due(now: float | None = None) -> list[tuple]:
-    from harness.entries import registry, setup
+    from harness.entries import setup
 
     now = time.time() if now is None else now
     out = []
-    for e in registry.entries().values():
+    for e in setup.every_entry():
         point = next((p.id for p in e.manifest.entry_points if getattr(p, "scheduled", False)),
                      None)
         if point is None or not e.manifest.sandbox.home:

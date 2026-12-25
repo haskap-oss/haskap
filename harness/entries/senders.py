@@ -111,7 +111,18 @@ def for_run(entries, *, broker_path: str, tmp: Path, folder: Path, emit=None,
             record: Path | None = None) -> dict[str, Callable]:
     out: dict[str, Callable] = {}
     for entry in entries:
-        if entry is None or entry.custom:       # (A custom entry has no code outside its jail.)
+        if entry is None:
+            continue
+        if entry.custom:
+            # (A custom entry's sender runs in a sandbox too: harness.custom_entries.confined.)
+            from harness.custom_entries import confined
+
+            def context_of(ask, _entry=entry) -> Context:
+                return Context(_entry, ask=ask, broker_path=broker_path, tmp=tmp, folder=folder,
+                               emit=emit, record=record)
+
+            for name, handler in confined.senders(entry, context_of).items():
+                out.setdefault(name, handler)
             continue
         path = Path(entry.adapter_dir) / FILE
         if not path.is_file():

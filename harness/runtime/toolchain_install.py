@@ -829,9 +829,10 @@ def _npm_home(node_bin: Path, scratch: Path) -> dict[str, str]:
 # ``legacy_peer_deps``, --legacy-peer-deps (a project whose own install passes it: viser's
 # web client, whose lock holds peers its packages' ranges do not name). An hour at most: a
 # lock of a few thousand packages (Slidev's) on a slow connection takes longer than 15 minutes.
+# With ``lock_only`` nothing is installed: package-lock.json is written for its package.json.
 # Returns: The CompletedProcess (not checked). Network access.
 def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 3600,
-           optional: bool = False, legacy_peer_deps: bool = False
+           optional: bool = False, legacy_peer_deps: bool = False, lock_only: bool = False
            ) -> subprocess.CompletedProcess:
     empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
     empty.write_text("", encoding="utf-8")
@@ -847,7 +848,8 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 3600,
     # Optional packages are left out unless asked for (``optional``: a lock whose native
     # builds are this platform's optional packages, as some bundlers' are); npm takes
     # only those for this platform, each checked against the lock like any other.
-    return subprocess.run([*toolchains.npm_argv(node_bin), "ci", "--ignore-scripts",
+    verb = ["install", "--package-lock-only"] if lock_only else ["ci"]
+    return subprocess.run([*toolchains.npm_argv(node_bin), *verb, "--ignore-scripts",
                            *([] if optional else ["--omit=optional"]),
                            *(["--legacy-peer-deps"] if legacy_peer_deps else []),
                            "--no-audit", "--no-fund", f"--registry={REGISTRY}"],
@@ -860,10 +862,11 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 3600,
 # installed its devDependencies there. Unlike npm ci, the project's script does run — this
 # is the project's documented build (e.g. a TypeScript compile to dist/), from a copy of its
 # pinned source, so its output can be what the entry runs. The caller checks the result and
-# that the build wrote what it expected.
+# that the build wrote what it expected. ``wrap(argv)`` is the command in a sandbox, for a project
+# whose scripts may not run here (a custom entry's).
 # Returns: The completed process (its returncode and captured output).
 def npm_run(work: Path, node_bin: Path, scratch: Path, script: str, *,
-            timeout: float = 1800) -> subprocess.CompletedProcess:
+            timeout: float = 1800, wrap=None) -> subprocess.CompletedProcess:
     empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
     empty.write_text("", encoding="utf-8")
     empty_global.write_text("", encoding="utf-8")
@@ -875,8 +878,8 @@ def npm_run(work: Path, node_bin: Path, scratch: Path, script: str, *,
            "npm_config_offline": "true", "DO_NOT_TRACK": "1", "TURBO_TELEMETRY_DISABLED": "1",
            "NO_UPDATE_NOTIFIER": "1", "HUSKY": "0", "CI": "1",
            "LANG": os.environ.get("LANG", "C.UTF-8")}
-    return subprocess.run([*toolchains.npm_argv(node_bin), "run", script, "--offline", "--no-audit",
-                           "--no-fund"],
+    argv = [*toolchains.npm_argv(node_bin), "run", script, "--offline", "--no-audit", "--no-fund"]
+    return subprocess.run(wrap(argv) if wrap is not None else argv,
                           cwd=work, env=subprocess_env(env, harness_tools=False),
                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
 

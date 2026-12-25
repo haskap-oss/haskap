@@ -74,7 +74,10 @@ def test_the_section_lists_what_is_there_and_approves_what_was_shown(home, check
     status, out = ask("")
     row = out["entries"][0]
     assert status == 200 and (row["state"], row["name"]) == ("new", "Word count")
-    assert row["access"]["files"] == "ro" and row["access"]["risk_name"] == "Medium"
+    says = {r["what"]: r["says"] for r in row["access"]}
+    assert says["Your project"] == ["Reads the copy a run works on"]
+    assert says["Internet and network"] == says["Accounts and keys"] == ["None"]
+    assert says["Risk"] == ["Low"] and says["Model"] == ["Calls none"]
     assert row["made_by"]["who"] != "you"
     world.change(where, "README.md", "Counts", "Tallies")
     status, out = ask("/e/word-count/approve", {"seen": row["digest"]})
@@ -133,6 +136,51 @@ def test_what_is_shared_is_shown_first_with_what_stops_it(home, checks):
     assert out["stops"][0]["said"].startswith("It cannot be sent: README.md names a folder")
     status, said = ask("/e/word-count/file")
     assert status == 409 and "README.md" in said["error"]
+
+
+# What a person is told before adding one that can do much: each thing it can access, in plain words.
+def test_everything_it_can_access_is_said(home):
+    world.write("wide", {
+        "summary": "Syncs contacts.", "sandbox": {"workspace": "rw", "needs": ["display"], "home": True},
+        "network": {"hosts": ["api.crm.example"], "web": "public", "search": "haskap",
+                    "local_ports": [5432]},
+        "models": {"protocol": "openai-chat", "env": {"key": "TOOL_KEY"}},
+        "accounts": ["github", {"id": "my-crm", "name": "My CRM", "what": "Reads its contacts.",
+                                "fields": [{"env": "CRM_TOKEN", "label": "API token"}],
+                                "hosts": ["api.crm.example"]}],
+        "account_use": {"my-crm": {"required": True, "why": "to read contacts"}},
+        "compute": {"gpu": "optional", "memory_mb": 65536}}, '["/bin/true"]')
+    (row,) = ask("")[1]["entries"]
+    says = {r["what"]: " | ".join(r["says"]) for r in row["access"]}
+    assert says["Your project"] == "Reads and changes the copy a run works on"
+    assert says["Internet and network"] == ("Every public website | Searches the web through Haskap | "
+                                            "Programs on this computer, on ports 5432")
+    assert says["Model"].startswith("Calls the run’s model")
+    assert "GitHub (optional): " in says["Accounts and keys"]
+    assert "My CRM (needed): to read contacts. It is given CRM_TOKEN, sent only to api.crm.example." \
+        in says["Accounts and keys"]
+    for x in ("a screen of its own", "your graphics card", "a folder it keeps between runs"):
+        assert x in says["How it runs"]
+    # (It acts with an account of the person's, so its risk is what a catalog entry's would be.)
+    assert says["Risk"] == "High"
+
+
+# One the person made and is changing goes on working; one that needs an account says so.
+def test_an_edited_entry_and_a_missing_account_are_said(home, checks, monkeypatch):
+    where = world.write("crm", {"accounts": [{"id": "my-crm", "name": "My CRM", "what": "Contacts.",
+                                              "fields": [{"env": "CRM_TOKEN", "label": "Token"}]}],
+                                "account_use": {"my-crm": {"required": True, "why": "to read"}}},
+                        '["/bin/true"]')
+    monkeypatch.setattr(making, "keep_current", lambda state: None)
+    world.usable("crm", origin="made")
+    (row,) = ask("")[1]["entries"]
+    assert (row["state"], row["setup"], row["missing"]) == ("ready", True, ["My CRM"])
+    (where / "README.md").write_text("Other words.\n", encoding="utf-8")
+    (row,) = ask("")[1]["entries"]
+    assert (row["state"], row["works"]) == ("edited", True)
+    store.came_from("crm", "file", "Sam")
+    (row,) = ask("")[1]["entries"]
+    assert row["state"] == "changed"
 
 
 # The one card of a chat: the offer, its making, what failed, what waits to be added, and that it

@@ -1,7 +1,7 @@
 # harness/custom_entries/shown.py
 # Purpose: Custom entries as the page shows them: each one's row in the Catalog's own section, one
 #   somebody sent, and the one card of a conversation (the offer to make an entry, how its making
-#   goes, what it can access before Add).
+#   goes, what it can access before Add), and what it can access in plain words (can).
 # Used by: harness.ui.custom_entries_routes, tests/custom_entries.
 #
 # What a card says an entry can access is read from its checked manifest (manifest.access), never
@@ -13,33 +13,122 @@ import time
 
 from harness.custom_entries import folder, making, manifest, sharing, store
 from harness.custom_entries.refusals import CustomRefused
-from harness.ui.words import said_error_text, saying_text
+from harness.ui.words import N_, said_error_text, saying_text, tr, tr_known
 
 # How long a chat goes on saying that an entry was added, or did not pass, with nothing more to
 #   offer there: the Catalog has it.
 SAID_S = 3600
 
+# What else its sandbox has, or it keeps, by manifest.access's "needs".
+NEEDS = {"display": N_("a screen of its own"), "container": N_("a container"),
+         "container-engine": N_("containers"), "container-daemon": N_("containers"),
+         "service-stack": N_("services of its own in containers"), "gpu": N_("your graphics card"),
+         "browser": N_("a browser you connect"), "machine-appliance": N_("a machine kept for it"),
+         "home": N_("a folder it keeps between runs"), "cache": N_("the models it downloaded, kept"),
+         "preview": N_("pages it serves, shown to you")}
+# What it reaches beyond websites, by manifest.access's "network"; {value} is its ports or hosts.
+WAYS = {"local_ports": N_("Programs on this computer, on ports {value}"),
+        "on_request": N_("With an account connected, also {value}"),
+        "account_ports": N_("The servers your accounts name: {value}"),
+        "target": N_("The address of your own app that you give it"),
+        "inbound": N_("Your services can call it, on this computer’s ports {value}"),
+        "input_hosts": N_("The servers its task names"),
+        "whois": N_("Looks up who a domain belongs to"),
+        "mail": N_("Asks mail servers whether an address exists")}
+# What it has made or read by models of the person's beside the run's own.
+MAKES = {"images": N_("pictures"), "gemini": N_("Gemini"), "speech": N_("speech"),
+         "transcription": N_("speech to text"), "embeddings": N_("embeddings"),
+         "hosted_search": N_("the model’s own web search")}
+
+
+# Returns: What an entry that can do ``a`` (manifest.access) can access, in the person's language:
+#   [{"what", "says": [sentences], "told" (its maker's words)}], each kind of thing said, with that
+#   it cannot where it cannot, so the person never has to guess.
+def can(a: dict, licence: str = "") -> list[dict]:
+    from harness.entries import registry, tiers
+
+    out: list[dict] = []
+
+    def row(what: str, *says: str, told: bool = False) -> None:
+        kept = [s for s in says if s]
+        if kept:
+            out.append({"what": what, "says": kept, "told": told})
+
+    # Returns: The names of catalog entries ``ids``.
+    def names(ids) -> str:
+        found = [registry.get(i) for i in ids]
+        return ", ".join(e.manifest.name if e is not None else i
+                         for i, e in zip(ids, found, strict=True))
+
+    row(tr("Your project"),
+        tr("Reads and changes the copy a run works on") if a["files"] == "rw" else
+        tr("Reads the copy a run works on") if a["files"] == "ro" else
+        tr("Not at all: only what a run gives it"))
+    ways = [tr_known(WAYS[w["what"]], value=", ".join(w["value"]))
+            for w in a["network"] if w["what"] in WAYS]
+    net = [tr("Every public website") if a["web"] else
+           tr("Only {hosts}", hosts=", ".join(a["hosts"])) if a["hosts"] else "",
+           tr("Searches the web through Haskap") if a["search"] else
+           tr("Reads web pages through Haskap") if a["fetch"] else "", *ways]
+    row(tr("Internet and network"), *(net if any(net) else [tr("None")]))
+    made = [tr_known(MAKES[w["what"]]) for w in a["network"] if w["what"] in MAKES]
+    row(tr("Model"), tr("Calls the run’s model, within its spending limit") if a["model"]
+        else tr("Calls none"),
+        tr("Also uses, within that limit: {what}", what=", ".join(made)) if made else "")
+    row(tr("Accounts and keys"), *([_account(x) for x in a["accounts"]] or [tr("None")]))
+    row(tr("How it runs"), tr("Its own program, in the sandbox, for at most {n} minutes",
+                       n=max(1, a["minutes"])),
+        tr("Also has: {what}", what=", ".join(dict.fromkeys(
+            tr_known(NEEDS[n]) for n in a["needs"] if n in NEEDS))) if a["needs"] else "",
+        tr("Starts {agents}, each in a sandbox of its own", agents=names(a["agents"]))
+        if a["agents"] else "",
+        tr("Gives {agents} these tools: {tools}", agents=names(a["hosts_of_pack"]),
+           tools=", ".join(a["programs"] or a["skills"]))
+        if a["hosts_of_pack"] and (a["programs"] or a["skills"]) else "",
+        "" if a["machine"] else tr("On this computer only"))
+    row(tr("Installs"), ", ".join(a["packages"]))
+    row(tr("Risk"), tiers.risk_name_shown(a["risk"]))
+    row(tr("Asks you before each run"), a["confirm"], told=True)
+    row(tr("Licence"), licence, told=True)
+    row(tr("What it does, its maker says"), *(p["summary"] for p in a["points"]), told=True)
+    return out
+
+
+# Returns: Account ``x`` (one of manifest.access's) in one line: its name, whether the entry needs it,
+#   what it is for, and for one of its own which variables it is given and where they may be sent.
+def _account(x: dict) -> str:
+    said = tr("{name} (needed): {why}", name=x["name"], why=x["what"]) if x["required"] else \
+        tr("{name} (optional): {why}", name=x["name"], why=x["what"])
+    if not x["own"]:
+        return said
+    given = ", ".join(x["fields"])
+    said += " " if said.endswith((".", "!", "?", "。")) else ". "
+    return said + (tr("It is given {variables}, sent only to {hosts}.", variables=given,
+                      hosts=", ".join(x["hosts"])) if x["hosts"] else
+                   tr("It is given {variables}.", variables=given))
+
 
 # Returns: What the page shows of an entry read as ``a`` (its authored manifest) with ``packages``:
-#   {"name", "summary", "licence", "access"}.
+#   {"name", "summary", "licence", "access"} (``can``'s rows).
 def _of(a: manifest.Authored, packages) -> dict:
-    from harness.entries import tiers
-
-    can = manifest.access(a, list(packages))
     return {"name": a.name, "summary": a.summary, "licence": a.licence,
-            "access": {**can, "risk_name": tiers.risk_name_shown(can["risk"])}}
+            "access": can(manifest.access(a, list(packages)), a.licence)}
 
 
 # Returns: Entry ``v`` (store.View) as the Catalog's section shows it: {"slug", "id", "name",
 #   "state" (View's, "running" while it is made or checked), "digest", "version", "made_by",
 #   "summary", "licence", "access", "problem", "problems", "run_id", "changes", "updating" (a new
-#   version of an approved one, made and checked, waits for the person)}.
+#   version of an approved one, made and checked, waits for the person), "works" (an earlier
+#   version goes on working meanwhile), "untried" (what of it could not be tried here yet), "setup"
+#   (it has accounts, services or licences to set up) and "missing" (the accounts it needs that are
+#   not connected, by name)}.
 def row(state, v: store.View) -> dict:
     out = {"slug": v.slug, "id": v.id, "name": v.slug, "state": v.state, "digest": v.digest,
            "version": v.digest[:8], "problem": "", "problems": [], "run_id": "", "changes": None,
            "origin": str(v.record.get("origin") or "folder"), "passed": v.passed,
            "made_by": store.maker(v.record, v.authored.made_by if v.authored else ""),
-           "approved": bool(v.record.get("approved"))}
+           "approved": bool(v.record.get("approved")), "untried": [], "missing": [],
+           "works": bool(v.works) and v.works != v.digest, "setup": False}
     if v.authored is not None:
         out.update(_of(v.authored, v.packages))
     if v.problem is not None:
@@ -49,19 +138,36 @@ def row(state, v: store.View) -> dict:
         out["run_id"] = stands["run_id"]
         if stands["state"] == "running":
             out["state"] = "running"
-    if v.state == "failed":
-        said = (v.record.get("checks") or {}).get(v.digest) or {}
+    said = (v.record.get("checks") or {}).get(v.digest) or {}
+    if v.state in ("failed", "edited"):
         out["problems"] = [saying_text(p) for p in said.get("problems") or [] if p]
+    if v.state == "ready":
+        out["untried"] = [saying_text(p) for p in said.get("untried") or [] if p]
+    if v.works or v.state == "ready":
+        out.update(_set_up(v))
     if v.state == "changed":
         out["changes"] = store.difference(v)
         out["updating"] = v.passed
     return out
 
 
+# Returns: What approved entry ``v`` has to set up: {"setup", "missing"} as row gives them.
+def _set_up(v: store.View) -> dict:
+    from harness.entries import accounts, registry
+
+    e = registry.get(v.id)
+    if e is None:
+        return {}
+    uses = accounts.uses(e.manifest)
+    return {"setup": bool(uses or e.manifest.install.accept is not None or any(
+                p.service or p.scheduled for p in e.manifest.entry_points)),
+            "missing": [a["name"] for a in uses if a["required"] and not a["connected"]]}
+
+
 # Returns: Every custom entry whose folder is there, for the Catalog's section, those that wait for
 #   the person first.
 def rows(state) -> list[dict]:
-    waiting = {"changed": 0, "new": 0, "failed": 1, "unchecked": 1, "broken": 1}
+    waiting = {"changed": 0, "new": 0, "failed": 1, "unchecked": 1, "broken": 1, "edited": 1}
     out = [row(state, v) for v in store.views()]
     return sorted(out, key=lambda r: waiting.get(r["state"], 2))
 
@@ -156,4 +262,4 @@ def _of_run(state, slug: str, ran: dict, offered: bool) -> dict | None:
     return {**base, **got, "kind": "added" if got["state"] == "ready" else "ready"}
 
 
-__all__ = ("all_received", "card", "received", "row", "rows")
+__all__ = ("all_received", "can", "card", "received", "row", "rows")

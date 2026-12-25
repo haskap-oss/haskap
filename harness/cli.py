@@ -366,11 +366,18 @@ def cmd_entries(args: argparse.Namespace) -> int:
         print(f"the catalog cannot be read: {exc}", file=sys.stderr)
         return 1
     if args.action == "list":
-        for e in entries.values():
+        from harness.custom_entries import registry as own
+
+        for e in (*entries.values(), *own.entries(usable=True).values()):
             m = e.manifest
-            print(f"{m.id}: {m.name} -- {m.outcome}")
-            print(f"  from {m.upstream.repo} {m.upstream.tag or m.upstream.commit[:12]} "
-                  f"({areas.licence_line(m)})")
+            if e.custom:
+                # One of the person's custom entries, always said to be.
+                print(f"{m.id}: {own.named(e)} -- {m.outcome}")
+                print(f"  version {m.upstream.tag} ({areas.licence_line(m)})")
+            else:
+                print(f"{m.id}: {m.name} -- {m.outcome}")
+                print(f"  from {m.upstream.repo} {m.upstream.tag or m.upstream.commit[:12]} "
+                      f"({areas.licence_line(m)})")
             # Its area, by Debian's model (harness.entries.areas): main, contrib or non-free.
             print(f"  area: {areas.area(m)}")
             print("  installed: " + ("yes" if install.installed(e) else
@@ -422,7 +429,7 @@ def cmd_entries(args: argparse.Namespace) -> int:
             return 2 if status == 404 else 1
         print(f"removed what {args.entry} left installed")
         return 0
-    e = entries.get(args.entry)
+    e = entries.get(args.entry) or registry.get(args.entry)
     if e is None:
         print(f"no catalog entry {args.entry!r}", file=sys.stderr)
         return 2

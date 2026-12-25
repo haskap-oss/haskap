@@ -1,54 +1,69 @@
 # harness/custom_entries/confined.py
-# Purpose: A custom entry's runner, called in a sandboxed helper, with everything it answers
-#   checked before Haskap uses it.
-# Used by: harness.entries.run (load_runner's stand-in for a custom entry), harness
-#   .custom_entries.checking.
+# Purpose: The adapter code of a custom entry (its runner, the hooks of its Setup, its senders),
+#   called in a sandboxed helper, with everything it answers checked before Haskap uses it.
+# Used by: harness.entries.run (load_runner's stand-in for a custom entry), harness.entries
+#   .setup and .senders, harness.custom_entries.checking, harness.machines.vm_guest.
 #
-# A runner says how its program is started (LaunchPlan) and how its run ended (Outcome). For a
-# custom entry that is somebody else's word, so:
-# * it is called in a jail of its own by the run's own entry broker, with no network at all, its
-#   own folder, its installation and the run's places read-only, and only the run's scratch
-#   writable (adapters/_shared/injail/custom_runner.py);
-# * it says which program is started, with which arguments and variables. What the program may
-#   read and write is Haskap's own list, from the manifest the person approved: a plan that
-#   names any other place, network, socket or option is refused, never trimmed;
-# * its outputs are the ones Haskap collected and checked itself.
+# An adapter says how its program is started (LaunchPlan) and how its run ended (Outcome), with
+# everything a built-in one may say. For a custom entry that is somebody else's word, so:
+# * it is called in a jail of its own by an entry broker, with no network at all: its own folder,
+#   its installation and Haskap's own code read-only, and only the run's places writable
+#   (adapters/_shared/injail/custom_runner.py). Of the person's accounts it is given those the
+#   entry declared and the person connected, and nothing else of theirs;
+# * what it answers is checked here for its form, and against what the approved manifest gives:
+#   the working copy as the entry point has it, the agents it names, the hosts the run's own
+#   inputs name. The rest (which places, sockets and needs its program gets) is the broker's
+#   check, as for every entry: a plan is refused there, never trimmed;
+# * its outputs are the ones Haskap collected and checked itself, and every program its jail
+#   starts is checked before it runs, whatever its plan says.
 # When the helper cannot be started in its sandbox, the run does not start.
 
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
 import re
+import secrets
 import socket
+import sys
+import tempfile
 import threading
 import unicodedata
 from functools import cache
 from pathlib import Path
 
-from harness.custom_entries.manifest import env_refused
+from harness.custom_entries.manifest import is_call
 from harness.custom_entries.refusals import CustomRefused
-from harness.entries.contract import LaunchPlan, Outcome, RunContext
+from harness.entries.contract import AgentJail, LaunchPlan, Outcome, RunContext
 
 # How long one call may take, and the most it may answer.
-CALL_S = 60
-MAX_ANSWER = 1 << 20
-MAX_ARGS, MAX_ARG, MAX_ENV, MAX_ENV_BYTES = 256, 32 << 10, 64, 64 << 10
-_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+CALL_S = 300
+MAX_ANSWER = 8 << 20
+MAX_ENV_BYTES = 4 << 20
+_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.()-]{0,199}$")
 # What stands for the entry's own Python in a plan's command.
 PYTHON = ("python", "python3")
-
-
-# Returns: The sources of the modules a runner may import, as they are in this Haskap.
-@cache
-def _sources() -> dict[str, str]:
-    from harness.entries import contract
-    from harness.paths import harness_root
-
-    return {"contract": Path(contract.__file__).read_text(encoding="utf-8"),
-            "model_env": (harness_root() / "adapters" / "_shared" / "model_env.py").read_text(
-                encoding="utf-8")}
+# The kind of each field of a LaunchPlan, and of an AgentJail, as the helper's answer holds it.
+_PLAN = {
+    "argv": "texts", "env": "env", "chdir": "path", "ro": "paths", "rw": "paths",
+    "agents": "names", "hidden": "paths", "sealed": "paths", "swapped": "pairs",
+    "system_build_tools": "flag", "mac_grants": "texts", "agent_jails": "jails",
+    "model_names": "names", "role_models": "names", "browser_uploads": "paths",
+    "browser_profile": "path?", "offered_skills": "path?", "meter_bound": "number",
+    "meter_grace_s": "number", "login_shell": "path?", "exec_check_marked": "flag",
+    "preview_exclude": "numbers", "local_port": "number", "exposed_port": "number",
+    "gemini_client": "flag", "plan_rehosted": "flag", "hosted": "texts", "hosts": "texts",
+    "http_hosts": "texts", "host_patterns": "texts",
+}
+_JAIL = {
+    "host": "text", "command": "text", "connection": "text", "binary": "path", "flags": "texts",
+    "env": "env", "ro": "paths", "rw": "paths", "hidden": "paths", "sealed": "paths",
+    "workdirs": "paths", "exec_check_marked": "flag", "prefix": "texts",
+}
+# The macOS grants any entry's plan may name (harness.platform.macos.macos_seatbelt).
+_MAC_GRANTS = ("tls-trust",)
 
 
 # Returns: ``path`` as it is, whatever links are on the way.
@@ -68,105 +83,189 @@ def plain(s, n: int) -> str:
         "Cc", "Cf", "Co", "Cs"))[:n]
 
 
-# The places of one run of a custom entry: what its program may read and write, from its approved
-# manifest alone.
+# The places a run's program is given when its plan names none: what its approved manifest says
+# its entry point has of the working copy, its inputs, its installation and its own folders.
 class Places:
     def __init__(self, ctx: RunContext) -> None:
-        from harness.entries import install
+        from harness.entries import homes, install
         from harness.entries.manifest import workspace_of
 
-        mode = workspace_of(ctx.entry.manifest, ctx.entry_point)
+        self.mode = mode = workspace_of(ctx.entry.manifest, ctx.entry_point)
         interpreter = install.interpreter_root(ctx.install_dir)
-        self.ro = [ctx.entry.source_dir, ctx.entry.adapter_dir, ctx.install_dir,
+        node = shared_node(ctx.install_dir)
+        self.ro = [*([ctx.entry.source_dir] if ctx.entry.source_dir is not None else []),
+                   ctx.entry.adapter_dir, ctx.install_dir,
                    *([interpreter] if interpreter is not None else []),
+                   *([node] if node is not None else []),
                    *(Path(p) for p in ctx.inputs.values() if p is not None),
                    *([ctx.workspace] if mode == "ro" else [])]
-        self.rw = [ctx.outputs_dir, ctx.scratch, *([ctx.workspace] if mode == "rw" else [])]
+        self.home = [homes.home(ctx.entry.id)] if ctx.entry.manifest.sandbox.home else []
+        self.rw = [ctx.outputs_dir, ctx.scratch, *self.home,
+                   *([ctx.workspace] if mode == "rw" else [])]
         self.start = ctx.workspace if mode != "none" else ctx.scratch
 
 
-# A custom entry's runner, as harness.entries.run uses any runner. ``broker_path`` and ``tmp``
-# are the run's entry broker's socket and private folder.
-class ConfinedRunner:
-    def __init__(self, entry, broker_path: str, tmp: Path) -> None:
-        self.entry, self.broker_path, self.tmp = entry, str(broker_path), Path(tmp)
+# ------------------------------------------------------------------ the helper
 
-    # Returns: The checked plan for ``ctx``: the runner's command and variables, with the places
-    #   its manifest gives it.
-    # Errors: CustomRefused when the helper could not run it, or its answer asks for more than
-    #   the manifest gives.
-    def prepare(self, ctx: RunContext) -> LaunchPlan:
-        got = self._call("prepare", ctx, {})
-        return checked_plan(got.get("plan"), ctx)
+# Returns: The folders of Haskap's own code and libraries the helper reads, and the command that
+#   starts it: this Haskap's Python, told where they are.
+@cache
+def _program() -> tuple[tuple[Path, ...], tuple[str, ...]]:
+    import importlib.util
 
-    # Returns: How the run ended by the runner's reading of its exit code: its outputs are those
-    #   Haskap collected, and a run with a problem never counts as completed.
-    def interpret(self, ctx: RunContext, returncode: int, outputs: tuple, problems: tuple
-                  ) -> Outcome:
-        try:
-            got = self._call("interpret", ctx, {
-                "returncode": int(returncode), "problems": [str(p) for p in problems],
-                "outputs": [{"name": o.name, "kind": o.kind, "path": str(o.path),
-                             "sha256": o.sha256} for o in outputs]})
-            return checked_outcome(got.get("outcome"), outputs, problems)
-        except CustomRefused as exc:
-            return Outcome(status="failed", outputs=outputs, detail=str(exc),
-                           problems=tuple(problems))
+    from harness.paths import harness_root
 
-    # Calls ``op`` of the runner in the helper. Returns: its answer (a mapping).
-    # Errors: CustomRefused.
-    def _call(self, op: str, ctx: RunContext, more: dict) -> dict:
-        from harness.entries import broker
-        from harness.paths import harness_root
+    root = harness_root()
+    sites = []
+    for name in ("pydantic", "yaml", "cryptography"):
+        found = importlib.util.find_spec(name)
+        if found is not None and found.origin:
+            sites.append(Path(found.origin).resolve().parent.parent)
+    sites = list(dict.fromkeys(sites))
+    base = Path(sys.base_prefix).resolve()
+    reads = [root / "harness", root / "adapters", root / "config", *sites,
+             *([] if base.is_relative_to("/usr") else [base])]
+    helper = root / "adapters" / "_shared" / "injail" / "custom_runner.py"
+    return (tuple(p.resolve() for p in reads if p.is_dir()),
+            (str(Path(sys.executable).resolve()), "-I", "-B", str(helper), str(root),
+             *map(str, sites)))
 
-        helper = harness_root() / "adapters" / "_shared" / "injail" / "custom_runner.py"
-        places = Places(ctx)
-        readable = [helper.parent, *places.ro]
-        if op == "prepare":
-            writable = [ctx.scratch]
-            readable += [ctx.workspace] if ctx.workspace in places.rw else []
-        else:
-            writable = []
-            readable += places.rw
-        request = {"op": op, "sources": _sources(), "runner": str(ctx.entry.adapter_dir
-                                                                  / "runner.py"),
-                   "ctx": _plain_context(ctx), **more}
+
+# Returns: What the broker lets the helper of ``entry`` read beside what every launch of an entry
+#   may (harness.entries.broker._launch).
+def helper_reads(entry) -> list[Path]:
+    return [*_program()[0], entry.adapter_dir.resolve().parent]
+
+
+# Returns: Entry ``entry`` as the broker starts its helper: its folders, installation and home,
+#   and none of its network, accounts, needs or controls of a run.
+def helper_entry(entry):
+    from dataclasses import replace
+
+    from harness.entries.manifest import Compute, Network, Sandbox
+
+    m = entry.manifest
+    none = m.models.model_copy(update={"protocol": "none", "tool_routes": (), "intercept": ()}) \
+        if m.models is not None else None
+    points = tuple(p.model_copy(update={"web": ""}) for p in m.entry_points)
+    return replace(entry, manifest=m.model_copy(update={
+        "network": Network(), "sandbox": Sandbox(home=m.sandbox.home), "compute": Compute(),
+        "accounts": (), "account_use": {}, "models": none, "pack": None, "cache": None,
+        "entry_points": points}))
+
+
+# Returns: Haskap's own places, as the helper's code finds them (harness.paths): their paths
+#   alone, since none of them is in its sandbox but its entry's home and the installations.
+def _environment(scratch: Path) -> dict[str, str]:
+    from harness import paths
+    from harness.runtime import toolchains
+
+    return {"PATH": "/usr/bin:/bin", "HOME": str(scratch), "TMPDIR": str(scratch),
+            "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8", "HASKAP_SANDBOX": "1",
+            "HASKAP_HOME": str(paths.haskap_home()), "HASKAP_DATA_HOME": str(paths.data_dir()),
+            "HASKAP_TOOLCHAINS": str(toolchains.install_root()), "HASKAP_REAL_DATA": "1",
+            **({"HASKAP_TEST_MODE": "1"} if paths.test_mode() else {})}
+
+
+# Writes the accounts entry ``entry`` declared and the person connected into a private file in
+#   ``folder``, as harness.entries.accounts keeps them, for its helper alone.
+# Returns: The file, or None when there is none.
+def _accounts_file(entry, folder: Path) -> Path | None:
+    from harness.entries import accounts
+
+    if not entry.manifest.accounts:
+        return None
+    accounts.env_for(entry.manifest)        # (A signed-in one's token is made fresh by this.)
+    saved = accounts._read()
+    given = {i: {k: v for k, v in saved.get(i, {}).items()
+                 if not k.startswith("_") or k == "_oauth_expires"}
+             for i in entry.manifest.accounts if accounts.connected(i)}
+    if not given:
+        return None
+    path = folder / f".accounts-{secrets.token_hex(8)}.json"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"accounts": given}, f)
+    return path
+
+
+# Calls the adapter of ``entry`` in the helper with ``request``, through the entry broker at
+#   ``broker_path``: ``ro`` and ``rw`` are what it sees beside its own folder and installation,
+#   ``scratch`` a writable folder of the run's. ``on_ask`` answers a sender's questions.
+# Returns: its answer (a mapping).
+# Errors: CustomRefused when its sandbox did not start, or what it says it refuses.
+def called(entry, broker_path: str, request: dict, *, scratch: Path, ro=(), rw=(),
+           seconds: int = CALL_S, on_ask=None) -> dict:
+    from harness.entries import homes, install
+
+    reads, argv = _program()
+    scratch.mkdir(parents=True, exist_ok=True)
+    installed = install.installed(entry)
+    folders = [scratch, *([homes.home(entry.id)] if entry.manifest.sandbox.home else []), *rw]
+    readable = [*reads, entry.adapter_dir.parent, *ro]
+    for one in (installed, *_agents_folders(entry)):
+        if one is not None:
+            python = install.interpreter_root(one)
+            readable += [one, *([python] if python is not None else [])]
+    given = _accounts_file(entry, scratch)
+    try:
         out, err, code = run_jailed(
-            self.entry, self.broker_path, [broker._system_python(), "-I", "-B", str(helper)],
-            env={"PATH": "/usr/bin:/bin", "HOME": str(ctx.scratch), "LANG": "C.UTF-8",
-                 "PYTHONIOENCODING": "utf-8"},
-            ro=readable, rw=writable, chdir=ctx.entry.adapter_dir,
-            given=json.dumps(request).encode())
-        name = self.entry.manifest.name
-        try:
-            got = json.loads(out)
-        except (ValueError, RecursionError):
-            got = None
-        if code != 0 or not isinstance(got, dict):
-            raise CustomRefused("{name} could not be run in its sandbox: {why}",
-                                name=name, why=plain(err.strip()[-400:] or f"exit {code}", 400))
-        for key in ("refused", "broken"):
-            if key in got:
-                raise CustomRefused("{name}'s runner.py says: {why}", name=name,
-                                    why=plain(got[key], 600))
-        return got
+            entry, broker_path, list(argv), env=_environment(scratch), ro=readable, rw=folders,
+            chdir=entry.adapter_dir, helper=True, seconds=seconds, on_ask=on_ask,
+            given=json.dumps({"slug": entry.slug, "digest": entry.digest,
+                              "where": str(entry.adapter_dir.parent),
+                              "install_dir": str(installed or ""),
+                              "accounts": str(given or ""), **request}).encode() + b"\n")
+    finally:
+        if given is not None:
+            given.unlink(missing_ok=True)
+    name = entry.manifest.name
+    try:
+        got = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, RecursionError, IndexError):
+        got = None
+    if code != 0 or not isinstance(got, dict):
+        raise CustomRefused("{name} could not be run in its sandbox: {why}",
+                            name=name, why=plain(err.strip()[-400:] or f"exit {code}", 400))
+    for key in ("refused", "broken"):
+        if key in got:
+            raise CustomRefused("{name}'s adapter says: {why}", name=name,
+                                why=plain(got[key], 1000))
+    return got
 
 
-# Runs ``argv`` in a jail of entry ``entry``'s through the run's entry broker, with no network at
-#   all: ``ro`` and ``rw`` are what it sees, ``given`` its stdin.
-# Returns: (its stdout, the end of its stderr, its exit code).
+# Returns: The installations of the coding agents ``entry`` starts (its manifest's agents) that
+#   are here, which its adapter reads to start them.
+def _agents_folders(entry) -> list[Path]:
+    from harness.entries import install, registry
+
+    out = []
+    for host in entry.manifest.agents:
+        e = registry.get(host)
+        if e is not None and (found := install.installed(e)) is not None:
+            out.append(found)
+    return out
+
+
+# Runs ``argv`` in a jail of entry ``entry``'s through the entry broker, with no network at all:
+#   ``ro`` and ``rw`` are what it sees, ``given`` its stdin. ``helper``: it is the entry's
+#   adapter helper, which also reads Haskap's own code. With ``on_ask``, a line of its stdout
+#   that is {"ask": ...} is answered on its stdin by on_ask(line). With ``on_line``, each line of
+#   its stdout is given to on_line, which returns the messages to send next, or None once it has
+#   all it wants: the jail is ended then.
+# Returns: (its stdout without those lines, the end of its stderr, its exit code).
 # Errors: CustomRefused when its jail did not start, or it wrote too much or took too long.
 def run_jailed(entry, broker_path: str, argv: list[str], *, env: dict[str, str], ro: list,
-               rw: list, chdir: Path, given: bytes = b"", seconds: int = CALL_S
-               ) -> tuple[str, str, int]:
+               rw: list, chdir: Path, given: bytes = b"", seconds: int = CALL_S,
+               helper: bool = False, on_ask=None, on_line=None) -> tuple[str, str, int]:
     from harness.runtime import winsock_unix
 
     launch = {"op": "launch", "entry": entry.id, "sender": True, "no_way_out": True,
-              "stream": True, "proxy_socket": "",
+              "stream": True, "proxy_socket": "", **({"helper": True} if helper else {}),
               "plan": {"argv": [str(a) for a in argv], "env": env, "chdir": str(chdir),
                        "ro": list(dict.fromkeys(str(p) for p in ro if Path(p).exists())),
                        "rw": [str(p) for p in rw], "hidden": [], "sealed": []}}
-    out, err = bytearray(), bytearray()
+    out, err, line_ = bytearray(), bytearray(), bytearray()
     why = "the entry broker did not answer"
     try:
         with winsock_unix.unix_connect(broker_path) as s:
@@ -179,6 +278,11 @@ def run_jailed(entry, broker_path: str, argv: list[str], *, env: dict[str, str],
                 def send(obj: dict) -> None:
                     f.write(json.dumps(obj).encode() + b"\n")
 
+                def feed(data: bytes) -> None:
+                    for i in range(0, len(data), 1 << 16):
+                        send({"op": "stdin", "data": base64.b64encode(
+                            data[i:i + (1 << 16)]).decode("ascii")})
+
                 send(launch)
                 for line in iter(f.readline, b""):
                     msg = json.loads(line)
@@ -187,17 +291,31 @@ def run_jailed(entry, broker_path: str, argv: list[str], *, env: dict[str, str],
                         why = str(msg.get("reason") or "")
                         break
                     if event == "started":
-                        for i in range(0, len(given), 1 << 16):
-                            send({"op": "stdin", "data": base64.b64encode(
-                                given[i:i + (1 << 16)]).decode("ascii")})
-                        send({"op": "stdin_eof"})
+                        feed(given)
+                        if on_ask is None and on_line is None:
+                            send({"op": "stdin_eof"})
                     elif event == "out":
                         got = base64.b64decode(str(msg.get("data") or ""))
-                        if msg.get("fd") == 1:
+                        if msg.get("fd") != 1:
+                            err = (err + got)[-4000:]
+                        elif on_ask is None and on_line is None:
                             out += got
                         else:
-                            err = (err + got)[-4000:]
-                        if len(out) > MAX_ANSWER:
+                            line_ += got
+                            while b"\n" in line_:
+                                one, _, rest = bytes(line_).partition(b"\n")
+                                line_ = bytearray(rest)
+                                if on_line is not None:
+                                    said = on_line(one)
+                                    if said is None:
+                                        return "", err.decode("utf-8", "replace"), 0
+                                    for m in said:
+                                        feed(json.dumps(m).encode() + b"\n")
+                                elif one.startswith(b'{"ask"'):
+                                    feed(json.dumps(on_ask(json.loads(one))).encode() + b"\n")
+                                else:
+                                    out += one + b"\n"
+                        if len(out) + len(line_) > MAX_ANSWER:
                             why = "it answered far too much"
                             break
                     elif event == "exited":
@@ -211,7 +329,7 @@ def run_jailed(entry, broker_path: str, argv: list[str], *, env: dict[str, str],
         why = f"it did not answer within {seconds} seconds" if isinstance(exc, OSError) \
             else "its answer could not be read"
     raise CustomRefused("{name} could not be run in its sandbox: {why}",
-                        name=entry.manifest.name, why=plain(why, 400))
+                        name=entry.manifest.name, why=plain(why, 600))
 
 
 # Ends connection ``s`` (which ends the jail at its other end).
@@ -222,118 +340,452 @@ def _hang_up(s) -> None:
         pass
 
 
-# Returns: ``ctx`` as plain data for the helper: no path beyond the run's own places, and of its
-#   entry only what its manifest says.
-def _plain_context(ctx: RunContext) -> dict:
-    m = ctx.entry.manifest
-    return {
-        "entry": {"id": ctx.entry.id, "adapter_dir": str(ctx.entry.adapter_dir),
-                  "source_dir": str(ctx.entry.source_dir),
-                  "manifest": m.model_dump(mode="json", include={
-                      "id", "name", "models", "network", "sandbox", "compute", "limits"})},
-        "entry_point": ctx.entry_point.model_dump(mode="json"),
-        "install_dir": str(ctx.install_dir), "workspace": str(ctx.workspace),
-        "outputs_dir": str(ctx.outputs_dir), "scratch": str(ctx.scratch),
-        "inputs": {k: str(v) for k, v in ctx.inputs.items() if v is not None},
-        "connection": ctx.connection, "model": ctx.model, "proxy_port": ctx.proxy_port,
-        "proxy_token": ctx.proxy_token, "request_limit": ctx.request_limit,
-        "as_check": bool(ctx.as_check)}
+# ------------------------------------------------------------------ a run
+
+# A custom entry's runner, as harness.entries.run uses any runner. ``broker_path`` is the run's
+# entry broker's socket.
+class ConfinedRunner:
+    def __init__(self, entry, broker_path: str) -> None:
+        self.entry, self.broker_path = entry, str(broker_path)
+        # What its runner says of itself (harness.entries.contract), once it was asked for a plan.
+        self.client_env: tuple[str, ...] = ()
+        self._ends = False
+
+    # Returns: The checked plan for ``ctx``.
+    # Errors: CustomRefused when the helper could not run it, or its answer asks for more than
+    #   the manifest gives.
+    def prepare(self, ctx: RunContext) -> LaunchPlan:
+        if is_call(self.entry.manifest, ctx.entry_point):
+            plan = _call_plan(ctx)
+        else:
+            got = self._call("prepare", ctx, {})
+            self._ends = got.get("ended") is True
+            self.client_env = tuple(x for x in got.get("client_env") or () if isinstance(x, str))
+            plan = checked_plan(got.get("plan"), ctx)
+        # Its accounts' variables, when its runner gave none of them itself.
+        from dataclasses import replace
+
+        from harness.entries import accounts
+
+        mine = accounts.env_for(self.entry.manifest) if self.entry.manifest.accounts else {}
+        return plan if not mine or set(mine) & set(plan.env) else replace(
+            plan, env={**mine, **plan.env})
+
+    # Returns: How the run ended by the runner's reading of its exit code: its outputs are those
+    #   Haskap collected, and a run with a problem never counts as completed.
+    def interpret(self, ctx: RunContext, returncode: int, outputs: tuple, problems: tuple
+                  ) -> Outcome:
+        if is_call(self.entry.manifest, ctx.entry_point):
+            why = "" if returncode == 0 else _said_in(ctx.scratch / CALL_WHY) \
+                or f"its MCP server ended with {int(returncode)}"
+            return Outcome(status="failed" if why or problems else "completed", outputs=outputs,
+                           detail=why, problems=tuple(problems))
+        try:
+            got = self._call("interpret", ctx, {
+                "returncode": int(returncode), "problems": [str(p) for p in problems],
+                "outputs": [{"name": o.name, "kind": o.kind, "path": str(o.path),
+                             "sha256": o.sha256} for o in outputs]})
+            return checked_outcome(got.get("outcome"), outputs, problems)
+        except CustomRefused as exc:
+            return Outcome(status="failed", outputs=outputs, detail=str(exc),
+                           problems=tuple(problems))
+
+    # Its runner's own clean-up once the run is over, when it has one.
+    def ended(self, ctx: RunContext) -> None:
+        if self._ends:
+            self._call("ended", ctx, {})
+
+    # Calls ``op`` of the runner in the helper. Returns: its answer. Errors: CustomRefused.
+    def _call(self, op: str, ctx: RunContext, more: dict) -> dict:
+        from harness.machines import vm_guest
+
+        places = Places(ctx)
+        # (The outputs are Haskap's as it checked them once the program ended.)
+        rw = places.rw if op == "prepare" else [p for p in places.rw if p == ctx.scratch
+                                                or p in places.home]
+        ro = [*places.ro, *(p for p in places.rw if p not in rw),
+              *(p for _n, p in ctx.skills)]
+        return called(self.entry, self.broker_path,
+                      {"op": op, "ctx": vm_guest.context_data(ctx), **more},
+                      scratch=ctx.scratch, ro=ro, rw=[p for p in rw if p != ctx.scratch])
 
 
-# Returns: The LaunchPlan Haskap starts for the runner's answer ``plan``: its command and
-#   variables, each checked, with exactly the places the approved manifest gives.
-# Errors: CustomRefused for anything beyond them.
-def checked_plan(plan, ctx: RunContext) -> LaunchPlan:
+# Where the way of working "call" (manifest.CALL) reads its call and says what went wrong, in the
+# run's scratch.
+CALL_FILE, CALL_WHY = "call.json", "call-why.txt"
+
+
+# Returns: The plan that calls the tool the run's task names (its JSON) of one of the entry's MCP
+#   servers, with no agent: Haskap's own (adapters/_shared/injail/mcp_call.py), in the entry's jail.
+# Errors: CustomRefused when the task names no tool the manifest gives.
+def _call_plan(ctx: RunContext) -> LaunchPlan:
+    from dataclasses import replace
+
+    from adapters._shared.injail import mcp_call
+    from harness.entries import packs
+
     name = ctx.entry.manifest.name
+    try:
+        got = _call_in(Path(ctx.inputs["task"]).read_text(encoding="utf-8"))
+        tool, given = str(got["tool"]), got.get("arguments") or {}
+        if not isinstance(given, dict):
+            raise TypeError("arguments")
+    except (KeyError, TypeError, ValueError, OSError, RecursionError) as exc:
+        raise CustomRefused("The task of “{name}” is not JSON with a tool and its arguments.",
+                            name=name) from exc
+    try:
+        servers = packs.mcp_servers(ctx.entry)
+    except ValueError as exc:
+        raise CustomRefused("Its MCP server does not start: {why}", why=str(exc)) from exc
+    s = next((s for n, s in servers.items() if tool in s["tools"]
+              and got.get("server") in (None, "", n)), None)
+    if s is None:
+        raise CustomRefused("“{name}” has no tool “{tool}”. It has: {tools}", name=name,
+                            tool=tool[:80],
+                            tools=", ".join(t for s in servers.values() for t in s["tools"])[:600])
+    ctx.scratch.mkdir(parents=True, exist_ok=True)
+    call = ctx.scratch / CALL_FILE
+    call.write_text(json.dumps({"command": [s["command"], *s["args"]], "env": s["env"],
+                                "tool": tool, "arguments": given,
+                                "seconds": ctx.entry_point.timeout_s}), encoding="utf-8")
+    script = Path(mcp_call.__file__).resolve()
+    plan = checked_plan({"argv": ["/usr/bin/python3", "-I", str(script), str(call),
+                                  str(ctx.outputs_dir), str(ctx.scratch / CALL_WHY)],
+                         "env": {}}, ctx)
+    return replace(plan, ro=(*plan.ro, script.parent))
+
+
+# Returns: The call that step text ``text`` holds: the first JSON object in it that names a tool (a
+#   plan's step has the goal and what the step does around it).
+# Errors: ValueError when it holds none.
+def _call_in(text: str) -> dict:
+    reads, at = json.JSONDecoder(), text.find("{")
+    for _ in range(1000):
+        if at < 0:
+            break
+        try:
+            got, _end = reads.raw_decode(text, at)
+        except (ValueError, RecursionError):
+            got = None
+        if isinstance(got, dict) and isinstance(got.get("tool"), str):
+            return got
+        at = text.find("{", at + 1)
+    raise ValueError("no call")
+
+
+# Returns: The text a run's program left in its file ``path``, as plain words ("" for none).
+def _said_in(path: Path) -> str:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return ""
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return plain(fh.read(4000), 4000).strip()
+    except OSError:
+        return ""
+
+
+# Returns: ``v`` (from the helper's answer) as a value of kind ``kind`` (_PLAN).
+# Errors: ValueError for one that is not.
+def _typed(v, kind: str):
+    if kind.endswith("?"):
+        return None if v is None else _typed(v, kind[:-1])
+    if kind in ("text", "path"):
+        if not isinstance(v, str) or "\0" in v or len(v) > 1 << 20:
+            raise ValueError("a text is not one")
+        if kind == "path" and not os.path.isabs(v):
+            raise ValueError(f"“{v[:80]}” is not a full path")
+        return Path(v) if kind == "path" else v
+    if kind == "flag" and isinstance(v, bool):
+        return v
+    if kind == "number" and isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 1 << 40:
+        return v
+    if kind == "env" and isinstance(v, dict):
+        rows = {str(k): _typed(str(x), "text") for k, x in v.items()}
+        bad = next((k for k in rows if not _ENV_NAME.match(k)), "")
+        if bad or sum(len(k) + len(x) for k, x in rows.items()) > MAX_ENV_BYTES:
+            raise ValueError(f"its environment has “{bad[:60]}”" if bad
+                             else "its environment is far too large")
+        return rows
+    if kind == "names" and isinstance(v, dict) and len(v) <= 1000:
+        return {_typed(k, "text"): _typed(x, "text") for k, x in v.items()}
+    if isinstance(v, list) and len(v) <= 20_000:
+        if kind in ("texts", "paths", "numbers"):
+            return tuple(_typed(x, kind[:-1]) for x in v)
+        if kind == "pairs" and all(isinstance(x, list) and len(x) == 2 for x in v):
+            return tuple((_typed(a, "path"), _typed(b, "path")) for a, b in v)
+        if kind == "jails" and all(isinstance(x, dict) for x in v):
+            return tuple(AgentJail(**_fields(x, _JAIL)) for x in v)
+    raise ValueError(f"a value is not {kind}")
+
+
+# Returns: ``data`` with each of its fields as its kind in ``kinds``. Errors: ValueError.
+def _fields(data: dict, kinds: dict[str, str]) -> dict:
+    stray = [k for k in data if k not in kinds]
+    if stray:
+        raise ValueError(f"it has a field “{str(stray[0])[:60]}”")
+    out = {}
+    for k, v in data.items():
+        try:
+            out[k] = _typed(v, kinds[k])
+        except ValueError as exc:
+            raise ValueError(f"{k}: {exc}") from exc
+    return out
+
+
+# Returns: The LaunchPlan Haskap starts for the runner's answer ``data``.
+# Errors: CustomRefused for one that is not a plan, or asks for more than the approved manifest
+#   gives. (What it may read, write and start is checked again by the broker.)
+def checked_plan(data, ctx: RunContext) -> LaunchPlan:
+    m = ctx.entry.manifest
 
     def refuse(why: str):
-        raise CustomRefused("{name}'s runner.py asks for more than it was approved for: {why}",
-                            name=name, why=plain(why, 300))
+        raise CustomRefused("{name}'s adapter asks for more than it was approved for: {why}",
+                            name=m.name, why=plain(why, 400))
 
-    if not isinstance(plan, dict) or not isinstance(plan.get("argv"), list) \
-            or not isinstance(plan.get("env"), dict):
-        refuse("its plan is not one")
-    if plan.get("extra"):
-        refuse("its plan sets " + ", ".join(str(x)[:40] for x in plan["extra"][:8]))
+    try:
+        got = _fields(data if isinstance(data, dict) else {}, _PLAN)
+        if not got.get("argv") or "env" not in got:
+            raise ValueError("it starts nothing")
+    except (ValueError, TypeError) as exc:
+        refuse(f"its plan is not one ({exc})")
     places = Places(ctx)
-    given = [*places.ro, *places.rw]
-    for key, allowed in (("ro", given), ("rw", places.rw)):
-        for p in plan.get(key) or []:
-            if not isinstance(p, str) or not os.path.isabs(p) or not _inside(p, allowed):
-                refuse(f"{'reading' if key == 'ro' else 'writing'} {p}")
-    argv = [str(a) for a in plan["argv"]]
-    if not argv or len(argv) > MAX_ARGS or any("\0" in a or len(a) > MAX_ARG for a in argv):
-        refuse("its command is empty or far too long")
-    if argv[0] in PYTHON:
-        from harness.entries import install
-
-        argv[0] = str(install.venv_python(ctx.install_dir / "venv"))
-    elif not os.path.isabs(argv[0]) or not (
-            _inside(Path(argv[0]).parent, given) or _system_program(argv[0])):
-        refuse(f"starting {argv[0]}")
-    chdir = str(plan.get("chdir") or places.start)
-    if not os.path.isabs(chdir) or not _inside(chdir, given):
-        refuse(f"working in {chdir}")
-    return LaunchPlan(argv=tuple(argv), env=_checked_env(plan["env"], ctx, given, refuse),
-                      chdir=Path(chdir), ro=tuple(dict.fromkeys(places.ro)),
-                      rw=tuple(dict.fromkeys(places.rw)))
-
-
-# Returns: Whether ``program`` is one of the system's own programs (/usr/bin, /bin).
-def _system_program(program: str) -> bool:
-    from harness.entries import broker
-
-    return Path(program).parent in broker.SYSTEM_BIN
-
-
-# Returns: The environment of the entry's program: the runner's variables ``env``, each allowed,
-#   with Haskap's own for its home and its one way out.
-def _checked_env(env: dict, ctx: RunContext, given: list, refuse) -> dict[str, str]:
-    rows = {str(k): str(v) for k, v in env.items()}
-    if len(rows) > MAX_ENV or sum(len(k) + len(v) for k, v in rows.items()) > MAX_ENV_BYTES:
-        refuse("its environment is far too large")
-    for k, v in rows.items():
-        if not _ENV_NAME.match(k) or env_refused(k) or "\0" in v:
-            refuse(f"setting the variable {k}")
-        if k in ("PATH", "PYTHONPATH") and any(
-                p and not (_inside(p, given) or _system_program(p + "/x"))
-                for p in v.split(os.pathsep)):
-            refuse(f"{k} with a folder it was not given")
-        if k in ("HOME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME") \
-                and not _inside(v, given):
-            refuse(f"{k} in a folder it was not given")
-    out = {"HOME": str(ctx.scratch), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8",
-           "PYTHONDONTWRITEBYTECODE": "1", **rows}
-    if ctx.entry.manifest.network.hosts:
-        # Its declared hosts, through the run's one way out, which lets no other through.
+    if not got.get("ro") and not got.get("rw"):
+        got["ro"], got["rw"] = tuple(places.ro), tuple(places.rw)
+        got["env"] = {"HOME": str(ctx.scratch), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8",
+                      "PYTHONDONTWRITEBYTECODE": "1", **got["env"]}
+    if str(got.get("chdir") or ".") == ".":
+        got["chdir"] = places.start
+    got["argv"] = (program_of(got["argv"][0], ctx.install_dir), *got["argv"][1:])
+    if not got.get("local_port") and len(m.network.local_ports) == 1:
+        got["local_port"] = m.network.local_ports[0]
+    if (m.network.hosts or m.network.web == "public" or got.get("local_port")
+            or m.network.target != "none") \
+            and not any(k.upper() == "HTTPS_PROXY" for k in got["env"]):
+        # What it may reach, through the run's one way out, which lets nothing else through; a
+        # server on this computer too, where it names one.
         way = f"http://127.0.0.1:{ctx.proxy_port}"
-        out |= {"HTTPS_PROXY": way, "https_proxy": way, "NO_PROXY": "127.0.0.1,localhost",
-                "no_proxy": "127.0.0.1,localhost"}
-    return out
+        near = "" if got.get("local_port") or m.network.target != "none" \
+            else "127.0.0.1,localhost"
+        got["env"] = {"HTTPS_PROXY": way, "https_proxy": way, "HTTP_PROXY": way,
+                      "http_proxy": way, "NO_PROXY": near, "no_proxy": near, **got["env"]}
+
+    # The working copy, only as its entry point has it.
+    def holds_copy(p: Path) -> bool:
+        return _inside(p, [ctx.workspace]) or _inside(ctx.workspace, [p])
+
+    apart = [f for own in (ctx.outputs_dir, ctx.scratch) for f in [_real(own)]
+             if _inside(own, [ctx.workspace])]
+    jails = got.get("agent_jails") or ()
+    writes = [*got["rw"], *(p for j in jails for p in j.rw)]
+    reads = [*got["ro"], got["chdir"], *(got.get("browser_uploads") or ()),
+             *(p for pair in got.get("swapped") or () for p in pair),
+             *(p for j in jails for p in (*j.ro, *j.workdirs))]
+    for mode_ok, paths, doing in ((places.mode == "rw", writes, "writing"),
+                                  (places.mode != "none", reads, "reading")):
+        bad = [] if mode_ok else [p for p in paths if holds_copy(p) and not _inside(p, apart)]
+        if bad:
+            refuse(f"{doing} the working copy ({bad[0]})")
+    stray = [a for a in (*(got.get("hosted") or ()), *(j.host for j in jails))
+             if a not in m.agents]
+    if stray:
+        refuse(f"starting the agent {stray[0]}")
+    stray = [g for g in got.get("mac_grants") or () if g not in _MAC_GRANTS]
+    if stray:
+        refuse(f"the macOS grant {stray[0]}")
+    if got.get("offered_skills") and not _inside(got["offered_skills"], [ctx.scratch]):
+        refuse("skills offered outside its own folder")
+    named = _named_in(ctx) if got.get("hosts") else ""
+    stray = [h for h in got.get("hosts") or () if h.strip().lower() not in named]
+    if stray:
+        refuse(f"reaching {stray[0]}, which nothing it was given names")
+    # (Every program its jail starts is checked, so none is marked to be.)
+    got["exec_check_marked"] = False
+    return LaunchPlan(**got)
+
+
+# Returns: The program that ``name`` ("python" or "node") stands for in what installation
+#   ``installed`` starts: its own Python or its own Node (install.PINNED_NODE), else Haskap's
+#   pinned Node; any other name as it is.
+def program_of(name: str, installed: Path) -> str:
+    from harness.entries import install
+    from harness.runtime import toolchains
+
+    if name in PYTHON and (installed / "venv").is_dir():
+        return str(install.venv_python(installed / "venv"))
+    if name == "node":
+        home = shared_node(installed)
+        return str(home / toolchains.NODE_PROGRAM if home is not None
+                   else installed / install.PINNED_NODE)
+    return name
+
+
+# Returns: The folder of Haskap's pinned Node, which a custom entry that installed Node packages
+#   and no Node of its own (install.PINNED_NODE) runs on; None for one with its own, or where it
+#   is not installed.
+def shared_node(installed: Path) -> Path | None:
+    from harness.entries import install
+    from harness.runtime import toolchains
+
+    if (installed / install.PINNED_NODE).is_file():
+        return None
+    found = toolchains.node()
+    return Path(found["home"]).resolve() if found is not None else None
+
+
+# Returns: The text of the run's inputs, lower case, for the hosts they name.
+def _named_in(ctx: RunContext) -> str:
+    out = []
+    for p in ctx.inputs.values():
+        files = [p] if Path(p).is_file() else sorted(Path(p).rglob("*"))[:200] \
+            if Path(p).is_dir() else []
+        for f in files:
+            with contextlib.suppress(OSError):
+                if f.is_file() and not f.is_symlink():
+                    with open(f, encoding="utf-8", errors="replace") as fh:
+                        out.append(fh.read(1 << 20))
+    return "\n".join(out).lower()
 
 
 # Returns: The Outcome of a run for the runner's answer ``got``, with ``outputs`` and
 #   ``problems`` as Haskap found them.
 def checked_outcome(got, outputs: tuple, problems: tuple) -> Outcome:
-    if not isinstance(got, dict) or got.get("status") not in ("completed", "failed"):
+    if not isinstance(got, dict) or got.get("status") not in ("completed", "failed", "stopped"):
         return Outcome(status="failed", outputs=outputs, problems=tuple(problems),
                        detail="its runner.py did not say how it ended")
-    said = tuple(plain(p, 300) for p in (got.get("problems") or [])[:10] if str(p).strip())
+    rows = got.get("problems") if isinstance(got.get("problems"), list) else []
+    said = tuple(plain(p, 300) for p in rows[:20] if str(p).strip())
     every = tuple(dict.fromkeys((*problems, *said)))
-    return Outcome(status="failed" if every else got["status"], outputs=outputs,
-                   detail=plain(got.get("detail") or "", 2000), problems=every,
-                   said=plain(got.get("said") or "", 20_000))
+    status = "failed" if every and got["status"] == "completed" else got["status"]
+    cannot = got.get("cannot")
+    return Outcome(status=status, outputs=outputs,
+                   detail=plain(got.get("detail") or "", 4000), problems=every,
+                   said=plain(got.get("said") or "", 100_000),
+                   cannot={str(k)[:40]: plain(v, 4000) for k, v in list(cannot.items())[:8]}
+                   if isinstance(cannot, dict) else None)
 
 
-# Returns: The address a custom entry's declared host ``host`` is reached at: a public one only,
-#   so a name whose owner points it at this computer or its network leads nowhere.
-# Errors: OSError when it has none.
-def public_address(host: str, port: int) -> tuple[str, int]:
-    from harness.paths import local_only
-    from harness.runtime import browser_gate
+# Returns: The (address, port) a custom entry's declared host ``host`` is reached at, public or on
+#   the person's own network. A name that leads to this computer itself is refused: what the
+#   person was shown is a host's name, and this computer's own servers are declared by their
+#   ports (network.local_ports).
+# Errors: OSError when it has no such address.
+def address_of(host: str, port: int) -> tuple[str, int]:
+    import ipaddress
 
-    found, why = browser_gate.vetted(host, port, local=local_only())
-    if not found:
-        raise OSError(why or "no public address")
-    return found[0][1][0], port
+    for *_x, at in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
+        ip = ipaddress.ip_address(at[0].partition("%")[0])
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if not (ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast):
+            return at[0], port
+    raise OSError(f"{host} leads to this computer itself, whose servers an entry names by "
+                  "their ports (network.local_ports)")
 
+
+# ------------------------------------------------------------------ outside a run
+
+# An entry broker of its own for a call outside any run (its Setup), in a private folder that is
+#   gone afterwards. Yields (its socket, a scratch folder).
+@contextlib.contextmanager
+def _own_broker(more=()):
+    from harness.entries import broker
+
+    with tempfile.TemporaryDirectory(prefix="hx-custom-") as d:
+        base = Path(d)
+        tmp, scratch = base / "tmp", base / "scratch"
+        for p in (tmp, scratch):
+            p.mkdir(mode=0o700)
+        b = broker.Broker(base / "b.sock", private_tmp=tmp, writable=[scratch, *more]).start()
+        try:
+            yield str(base / "b.sock"), scratch
+        finally:
+            b.stop()
+
+
+# The runner module of a custom entry as harness.entries.setup reads one: each hook it defines
+# (custom_runner.HOOKS), called in the helper with a broker of its own.
+class Hooks:
+    def __init__(self, entry) -> None:
+        self._entry = entry
+
+    def __getattr__(self, name: str):
+        from adapters._shared.injail.custom_runner import HOOKS
+
+        if name not in HOOKS or not self._defines(name):
+            raise AttributeError(name)
+
+        def call(*args):
+            with _own_broker() as (sock, scratch):
+                got = called(self._entry, sock, {"op": "hook", "name": name,
+                                                 "args": [self._sent(a) for a in args]},
+                             scratch=scratch)
+            value = got.get("value")
+            if name == "accounts_needed" and isinstance(value, list):
+                # (An account of its own by the name its manifest has for it.)
+                own = self._entry.own_accounts
+                value = [[f"{self._entry.id}.{r[0]}" if r[0] in own else r[0], str(r[1])[:200]]
+                         for r in value if isinstance(r, list) and len(r) == 2]
+            return value
+
+        return call
+
+    # Returns: Whether its runner.py defines function ``name`` (read, never run).
+    def _defines(self, name: str) -> bool:
+        try:
+            text = (self._entry.adapter_dir / "runner.py").read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return False
+        return re.search(rf"^def {name}\(", text, re.MULTILINE) is not None
+
+    # Returns: Argument ``v`` as the helper reads it back.
+    def _sent(self, v):
+        if isinstance(v, Path):
+            return {"$path": str(v)}
+        if v is self._entry:
+            return {"$entry": 1}
+        if isinstance(v, dict):
+            return {str(k): self._sent(x) for k, x in v.items()}
+        return [self._sent(x) for x in v] if isinstance(v, (list, tuple)) else v
+
+
+# Returns: {name: handler(request, ask)} of the senders of custom entry ``entry`` (its
+#   sender.py), as harness.entries.senders.for_run gives a built-in one's: each runs in the
+#   helper, asks the person through ``context_of(ask)``, and sends only to hosts its approved
+#   manifest names, from a jail of its own.
+def senders(entry, context_of) -> dict:
+    path = entry.adapter_dir / "sender.py"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    held = re.search(r"^SENDERS\s*=\s*\{(.*?)\}", text, re.MULTILINE | re.DOTALL)
+    names = re.findall(r"[\"']([A-Za-z0-9_.-]{1,80})[\"']\s*:", held[1]) if held else []
+
+    def handler_of(name: str):
+        def handler(req: dict, ask) -> dict:
+            ctx = context_of(ask)
+            hosts = set(entry.manifest.network.hosts)
+
+            def on_ask(q: dict) -> dict:
+                if q.get("ask") == "person":
+                    return ctx.ask(plain(q.get("question") or "", 8000),
+                                   [plain(c, 200) if isinstance(c, str) else c
+                                    for c in (q.get("choices") or [])[:8]])
+                asked = [str(h) for h in q.get("hosts") or ()]
+                if q.get("ask") != "jailed" or not set(asked) <= hosts:
+                    return {"last": {"event": "refused", "reason": "its manifest does not name "
+                                     + ", ".join(sorted(set(asked) - hosts))}, "reached": []}
+                last, reached = ctx.jailed(
+                    [str(a) for a in q["argv"]], env=_typed(q["env"], "env"),
+                    ro=[Path(p) for p in q["ro"]], rw=[Path(p) for p in q["rw"]],
+                    chdir=Path(q["chdir"]), hosts=tuple(asked),
+                    timeout_s=max(1, min(int(q.get("timeout_s") or 120), 3600)))
+                return {"last": last, "reached": reached}
+
+            got = called(entry, ctx.broker_path, {
+                "op": "send", "name": name, "request": req, "folder": str(ctx.folder)},
+                scratch=ctx.folder, seconds=24 * 3600, on_ask=on_ask).get("value")
+            return got if isinstance(got, dict) else {"sent": False, "text": ""}
+
+        return handler
+
+    return {n: handler_of(n) for n in dict.fromkeys(names)}

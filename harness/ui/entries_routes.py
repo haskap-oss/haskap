@@ -831,7 +831,10 @@ def graph_of(m) -> list[dict]:
 #   takes and makes), its controls in words, its graph, where it can run (compute_of), what
 #   its adapter's tests cover, and its sandbox's needs. 404 for an entry not in the catalog.
 def entry_page(entry_id: str) -> tuple[int, dict]:
+    from harness.custom_entries import registry as custom_registry
+
     good, bad = _entries()
+    custom_registry.add_to(good, bad, [entry_id])
     if entry_id in bad:
         return 422, {"error": tr("This entry could not be read: {why}",
                                  why=bad[entry_id][:300])}
@@ -881,7 +884,11 @@ def _save_request_limit(handler, body) -> tuple[int, dict]:
         return 400, {"ok": False, "error": tr("Send the limit as an object with its value.")}
     eid = body.get("entry") or ""
     if eid:
-        e = _entries()[0].get(eid) if isinstance(eid, str) else None
+        from harness.custom_entries import registry as custom_registry
+
+        good = dict(_entries()[0])
+        custom_registry.add_to(good, {}, [eid] if isinstance(eid, str) else [])
+        e = good.get(eid) if isinstance(eid, str) else None
         if e is None:
             return 404, {"ok": False, "error": tr("There is no such entry in the catalog.")}
         if request_limit_of(e.manifest) is None:

@@ -17,7 +17,7 @@ import re
 import secrets
 import time
 
-from harness.custom_entries import making, manifest, registry, store
+from harness.custom_entries import making, manifest, registry, store, tools
 from harness.custom_entries.refusals import CustomRefused
 from harness.ui.words import in_english, said_error_text
 
@@ -44,15 +44,24 @@ def _told(e) -> dict:
            "summary": m.summary, "outcome": m.outcome,
            "entry_points": {p.id: p.summary for p in m.entry_points},
            "licence": "" if m.upstream.licence == manifest.NO_LICENCE else m.upstream.licence}
+    calls = _calls(e)
+    if calls:
+        out["mcp_tools"] = {t.mcp[1]: t.description[:300] for t in calls}
     if m.choose is not None:
         out["best_at"] = m.choose.best_at
         out["choose_another"] = {x.entry: x.when for x in m.choose.instead}
     return out
 
 
+# Returns: The tools of entry ``e``'s MCP servers, which a step calls with no agent (its entry point
+#   manifest.CALL).
+def _calls(e) -> list:
+    return [t for t in tools.of(e) if t.mcp[1]]
+
+
 # Returns: ``row`` (what the catalog's own code says of entry ``e``) with its maker's text taken out
-#   of Haskap's fields and told apart.
-def marked(e, row: dict) -> dict:
+#   of Haskap's fields and told apart; with what its MCP servers' tools take when it is its ``whole`` page.
+def marked(e, row: dict, whole: bool = False) -> dict:
     kept = {k: v for k, v in row.items() if k not in (
         "name", "summary", "outcome", "best_at", "choose_another", "risk_reasons", "licence",
         "licence_line")}
@@ -61,8 +70,11 @@ def marked(e, row: dict) -> dict:
     if isinstance(kept.get("entry_points"), list):
         kept["entry_points"] = [{k: v for k, v in p.items() if k != "summary"}
                                 for p in kept["entry_points"]]
-    return {"id": e.id, "custom": True, "made_by": made_by(e), **kept,
-            "told_by_its_maker": _told(e)}
+    told = _told(e)
+    calls = _calls(e) if whole else []
+    if calls:
+        told["mcp_tools_take"] = {t.mcp[1]: t.schema.get("properties") or {} for t in calls[:40]}
+    return {"id": e.id, "custom": True, "made_by": made_by(e), **kept, "told_by_its_maker": told}
 
 
 # Returns: The custom entries a plan may use now, by id.

@@ -32,6 +32,9 @@
 #   says what it would send. An agent that leads a team (harness.host.lead) asks for it as
 #   {"op": "team", "do", ...}, answered with {"ok": bool, "text": what to tell the tool}; the run
 #   goes on meanwhile, unless one of its members needs the person: that is asked as above.
+#   A saved agent given custom entries as its tools (harness.host.given_tools) has them listed and
+#   run as {"op": "tools", "do": "list" | "call", "name", "arguments"}, answered with {"ok", "text"}
+#   (and "tools", the list); the agent's time does not run while one works.
 #   An agent that cannot or will not do the work says so as {"op": "cannot", "reason" (one of
 #   CANNOT), "why", "done", "left"}, answered at once with {"ok": bool, "text"}. It is recorded
 #   (adapter_cannot) and kept as ``reported``, as the agent's own words: untrusted data that
@@ -270,7 +273,8 @@ def finish(run_dir: Path, qid: str, status: str, *, got: dict | None = None,
 class AskService:
 
     def __init__(self, path: Path, run_dir: Path, *, entry_id: str = "", step: str = "",
-                 max_s: int | None = None, senders: dict | None = None, team=None) -> None:
+                 max_s: int | None = None, senders: dict | None = None, team=None,
+                 tools=None) -> None:
         self.path = Path(path)
         self.run_dir = Path(run_dir)
         # The run's senders by name ({name: handler(request, ask) -> {"sent", "text"}}, ask
@@ -279,6 +283,9 @@ class AskService:
         # What answers an agent that leads a team (harness.host.lead.Team.handle: (request, ask,
         # gone) -> {"ok", "text"}, gone saying whether the tool still waits); None: it leads none.
         self.team = team
+        # What runs a tool a saved agent was given (harness.host.given_tools.Given.handle:
+        # (request, gone) -> {"ok", "text"}); None: it was given none.
+        self.tools = tools
         # How many of its calls wait for the team now, and since when that was last counted.
         self._idle, self._idle_from = 0, 0.0
         self.entry_id, self.step = entry_id, step
@@ -381,6 +388,8 @@ class AskService:
             return self._send(req, conn)
         if isinstance(req, dict) and req.get("op") == "team":
             return self._team(req, conn)
+        if isinstance(req, dict) and req.get("op") == "tools":
+            return self._tools(req, conn)
         if isinstance(req, dict) and req.get("op") == "cannot":
             return self._cannot(req)
         if not isinstance(req, dict) or req.get("op") != "ask":
@@ -430,20 +439,33 @@ class AskService:
         if self.team is None or self._closed.is_set():
             return {"ok": False, "text": "This run is ending." if self.team is not None
                     else "This run has no team."}
-        waits = req.get("do") == "wait_for_work"
+        return self._answered(req.get("do") == "wait_for_work", lambda gone: self.team(
+            req, lambda question, choices: self._ask(question, choices, False, conn), gone), conn)
+
+    # Returns: {"ok", "text"} (with "tools" for their list) from the tools this run's agent was given,
+    #   for its request ``req``.
+    def _tools(self, req: dict, conn: socket.socket | None) -> dict:
+        if self.tools is None or self._closed.is_set():
+            return {"ok": False, "text": "This run is ending." if self.tools is not None
+                    else "This run has no tools of its own."}
+        return self._answered(req.get("do") == "call", lambda gone: self.tools(req, gone), conn)
+
+    # Returns: What ``answer(gone)`` says, ``gone`` telling whether the tool at the other end of
+    #   ``conn`` still waits. ``waits``: the agent only waits meanwhile (waited).
+    def _answered(self, waits: bool, answer, conn: socket.socket | None) -> dict:
         with self._lock:
             if waits and not self._idle:
                 self._idle_from = time.monotonic()
             self._idle += waits
         try:
-            got = self.team(req, lambda question, choices: self._ask(question, choices, False, conn),
-                            lambda: self._closed.is_set() or (conn is not None and _gone(conn)))
+            got = answer(lambda: self._closed.is_set() or (conn is not None and _gone(conn)))
         except Exception as exc:  # noqa: BLE001 - the agent is told, and may go on by itself
             return {"ok": False, "text": f"Haskap could not do that ({type(exc).__name__}: {exc})."}
         finally:
             with self._lock:
                 self._idle -= waits
-        return {"ok": bool(got.get("ok")), "text": str(got.get("text") or "")}
+        return {"ok": bool(got.get("ok")), "text": str(got.get("text") or ""),
+                **({"tools": got["tools"]} if isinstance(got.get("tools"), list) else {})}
 
     # Returns: The answer to ``question`` (with ``choices``; ``other``: whether the person may
     #   write their own), once it has ended (see the protocol); ``conn`` is watched so a tool
@@ -510,14 +532,14 @@ def _gone(conn: socket.socket) -> bool:
 @contextlib.contextmanager
 def serve(run_dir: Path, *, entry_id: str = "", step: str = "",
           parent: Path | None = None, senders: dict | None = None,
-          team=None) -> Iterator[AskService]:
+          team=None, tools=None) -> Iterator[AskService]:
     from harness.runtime import socket_path
 
     socket_path.check_mac_in(parent, "ha-", "ask.sock")
     d = tempfile.mkdtemp(prefix="ha-", dir=parent)
     os.chmod(d, 0o700)
     svc = AskService(Path(d) / "ask.sock", run_dir, entry_id=entry_id, step=step,
-                     senders=senders, team=team).start()
+                     senders=senders, team=team, tools=tools).start()
     try:
         yield svc
     finally:

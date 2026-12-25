@@ -562,6 +562,36 @@ SERVICES: dict[str, Service] = {
     "snowflake": _S(url_fields=("SNOWFLAKE_MCP_URL",)),
     "databricks": _S(url_fields=("DATABRICKS_MCP_URL",)),
 }
+
+
+# The services by account id, as above, where the service of a custom entry's own account is found by
+# that account's id too (harness.custom_entries.accounts).
+class _Services(dict):
+    def __missing__(self, key):
+        svc = self._own(key)
+        if svc is None:
+            raise KeyError(key)
+        return svc
+
+    def __contains__(self, key) -> bool:
+        return dict.__contains__(self, key) or self._own(key) is not None
+
+    def get(self, key, default=None):
+        svc = dict.get(self, key)
+        svc = self._own(key) if svc is None else svc
+        return default if svc is None else svc
+
+    # Returns: The service of the custom entry's own account ``key``, or None.
+    @staticmethod
+    def _own(key):
+        if not isinstance(key, str) or not key.startswith("custom-"):
+            return None
+        from harness.custom_entries import accounts as own
+
+        return own.service(key)
+
+
+SERVICES = _Services(SERVICES)
 del _S
 
 # The request headers whose value may carry a credential (Authorization, x-api-key, xi-api-key,

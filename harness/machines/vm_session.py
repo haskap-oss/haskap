@@ -248,6 +248,8 @@ class Session:
         self._made: list[str] = []
         self._local_sock: Path | None = None
         self._record: str = ""
+        # What tells the guest of the run's custom entry (installed; vm_guest --custom).
+        self._custom: tuple[str, ...] = ()
         # The run's accounts as they go to the guest (use_keys): its KeyPlan, the folder here
         # of its store of placeholders, its KeyGate here and the gate's authority's folder.
         self.keys = None
@@ -340,7 +342,7 @@ class Session:
     # Returns: Its JSON answer. Errors: VmRefused when it did not answer or refused.
     def _guest(self, *args: str, input: bytes | None = None,
                timeout: float = remote.COMMAND_TIMEOUT) -> dict:
-        cmd = f"{self.guest} -m harness.machines.vm_guest {shlex.join(args)}"
+        cmd = f"{self.guest} -m harness.machines.vm_guest {shlex.join([*args, *self._custom])}"
         try:
             p = self.t.run(cmd, stdin=input, timeout=timeout)
         except (MachineError, subprocess.TimeoutExpired, OSError) as exc:
@@ -360,6 +362,11 @@ class Session:
     # Errors: VmRefused when it cannot be installed there.
     #   A licence the person accepted for it (harness.entries.licence_accept) is taken there.
     def installed(self, entry, said=None) -> Path:
+        if entry.custom:
+            # One of the person's custom entries: the version that runs, sent there as it is.
+            where = entry.adapter_dir.parent
+            self.push([where])
+            self._custom = ("--custom", entry.slug, entry.digest, self.there(where))
         got = self._guest("installed", entry.id).get("installed")
         self._accept(entry)
         if not got:
@@ -401,7 +408,8 @@ class Session:
             if other is None or (other is not pack and (
                     install.installed(other) is None or not licence_accept.accepted(other))):
                 continue
-            if other.source_dir is not None or other.manifest.install.method != "none":
+            if other.custom or other.source_dir is not None \
+                    or other.manifest.install.method != "none":
                 self.installed(other, said)
 
     # Has the guest make what installed skill pack ``pack`` gives its host for this run's entry
@@ -549,7 +557,7 @@ class Session:
             # (The launch goes to the broker there as it is now: with the guest's paths.)
             request.update(guest_data(dict(request), self.backend))
         argv = self.b.ssh_argv(
-            f"{self.guest} -m harness.machines.vm_guest broker",
+            f"{self.guest} -m harness.machines.vm_guest {shlex.join(['broker', *self._custom])}",
             local=((sock_name, conf["socket"]),), reverse=tuple((self.there(s), s) for s in socks))
         self._ssh = self.popen(argv)
         self._ssh.stdin.write(json.dumps(conf).encode() + b"\n")

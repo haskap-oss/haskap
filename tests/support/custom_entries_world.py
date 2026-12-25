@@ -83,9 +83,10 @@ def with_uv(monkeypatch) -> bool:
 
 
 # Replaces the coding agent's turns by ``turns`` (functions of the working copy and the step's
-#   task, called in order): no model is asked. Every other entry really runs.
+#   task, called in order, or with ``whole`` of everything its run is given): no model is asked. Every
+#   other entry really runs.
 # Returns: The tasks the agent was given.
-def scripted_agent(monkeypatch, *turns) -> list[str]:
+def scripted_agent(monkeypatch, *turns, whole: bool = False) -> list[str]:
     from harness.entries import run as entry_run
     from harness.entries.contract import Outcome
 
@@ -96,7 +97,10 @@ def scripted_agent(monkeypatch, *turns) -> list[str]:
             return real(entry_id, point, **kw)
         task = Path(kw["inputs"]["task"]).read_text(encoding="utf-8")
         seen.append(task)
-        left.pop(0)(Path(kw["workspace"]), task)
+        if whole:
+            left.pop(0)(kw)
+        else:
+            left.pop(0)(Path(kw["workspace"]), task)
         for event in ({"event": "adapter_started", "commit": "abc", "connection": "api_key",
                        "model": kw["model"]},
                       {"event": "adapter_finished", "status": "completed", "detail": "",
@@ -123,3 +127,54 @@ def host_run(base: Path, wf: dict, repo="", run_id: str = "host-20260101-000000-
                  "--runs-root", str(base / "runs"), "--run-id", run_id, "--max-usd", "1",
                  "--no-search", *(["--repo", str(repo)] if repo else [])])
     return code, base / "runs" / run_id
+
+
+# A runner that starts ``argv`` (Python text for a list, with ctx in scope).
+RUNNER = '''from harness.entries.contract import LaunchPlan, Outcome
+
+
+class Runner:
+    def prepare(self, ctx):
+        return LaunchPlan(argv=tuple(str(a) for a in {argv}), env={env}, chdir=ctx.scratch)
+
+    def interpret(self, ctx, returncode, outputs, problems):
+        done = returncode == 0 and not problems
+        return Outcome(status="completed" if done else "failed", outputs=outputs,
+                       problems=problems, detail=f"ended with {{returncode}}")
+
+
+RUNNER = Runner()
+'''
+
+
+# Writes entry ``slug`` into the person's folder: ``manifest`` (its fields over a plain one with the
+#   entry point "go" that takes a task and makes out.txt), ``argv`` its runner starts, and
+#   ``files`` ({path: text or bytes}; a path that starts with "+" may be run).
+# Returns: Its folder.
+def write(slug: str, manifest: dict | None = None, argv: str = "", files: dict | None = None,
+          env: str = "{}") -> Path:
+    import yaml
+
+    where = folder.root() / slug
+    doc = {"schema": 1, "name": slug.replace("-", " ").capitalize(),
+           "summary": "Does one thing for a test and writes what it saw.",
+           "outcome": "See what a tool can do",
+           "entry_points": [{"id": "go", "summary": "Writes out.txt.", "argv": ["go"],
+                             "inputs": [{"name": "task", "kind": "task", "required": False}],
+                             "outputs": [{"name": "said", "kind": "document", "glob": "out.txt"}],
+                             "timeout_s": 120}],
+           "models": {"protocol": "none"}, "risk": {"reasons": ["A test's own tool."]},
+           **(manifest or {})}
+    every = {"README.md": "# A test's tool\n", "adapter/manifest.yaml": yaml.safe_dump(doc),
+             "tests/go/task.md": "Go.\n", **(files or {})}
+    if argv:
+        every["adapter/runner.py"] = RUNNER.format(argv=argv, env=env)
+    if (doc.get("install") or {}).get("method", "pip-venv") == "pip-venv" \
+            and "adapter/requirements.lock" not in every:
+        every["adapter/requirements.lock"] = "# none\n"
+    for rel, data in every.items():
+        path = where / rel.removeprefix("+")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data.encode() if isinstance(data, str) else data)
+        path.chmod(0o755 if rel.startswith("+") else 0o644)
+    return where

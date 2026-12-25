@@ -48,7 +48,8 @@ import struct
 
 from harness.ui.words import tr
 
-_ONE = re.compile(r"^/api/entry-accounts/([a-z0-9][a-z0-9-]{0,40})"
+# (A custom entry's own account is custom-<its folder>.<its name>.)
+_ONE = re.compile(r"^/api/entry-accounts/([a-z0-9][a-z0-9-]{0,40}|custom-[a-z0-9.-]{3,110})"
                   r"(/disconnect|/oauth|/certificate|/trust|/forget)?$")
 CALLBACK = "/api/entry-accounts/oauth/callback"
 
