@@ -5151,6 +5151,8 @@
  "Tool": "כלי",
  "Working now": "עובד עכשיו",
  "Writing its reply…": "כותב את התשובה שלו…",
+ "{n} agent working": "סוכן {n} עובד",
+ "{n} agents working": "{n} סוכנים עובדים",
  "no file changed": "אף קובץ לא השתנה",
  "{n} of {of}": "{n} מתוך {of}",
  "{n} so far": "{n} עד עכשיו",

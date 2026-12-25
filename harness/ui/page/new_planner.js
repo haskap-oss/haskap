@@ -38,6 +38,11 @@
 //   "speaking" is true, every NP_DRAFT_POLL_MS while a reply is being written ("drafts": each
 //   reply so far, drawn as it is written: npDraftBubble).
 
+// How the agents working at once are drawn; how many may work is not limited. An agent that works alone
+// shows its latest NP_WORK_STEPS finished steps under its line; from NP_WORK_FOLD agents on they are one
+// line together, each a press away; replies written at the same time show their latest NP_DRAFT_LINES
+// lines each until they are done.
+const NP_WORK_STEPS = 3, NP_WORK_FOLD = 4, NP_DRAFT_LINES = 4;
 const NEWPLAN_CSS = `
 .np-page{display:grid;gap:16px;width:100%}.np-lead{color:var(--dim);margin:0}
 .np-form{display:grid;gap:8px}.np-form textarea{min-height:70px;width:100%}.np-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -81,6 +86,11 @@ button.np-work-line{cursor:pointer}button.np-work-line:hover{background:var(--ac
 :is(.np-work-line,.np-tl-head,.np-who) > .ui-twin-mini{width:14px;height:14px}:is(.np-work-line,.np-tl-head,.np-who) > .ui-twin-mini .ui-arc-a{width:14px;height:14px}:is(.np-work-line,.np-tl-head,.np-who) > .ui-twin-mini .ui-arc-b{width:9px;height:9px}
 .np-who > .ui-twin-mini{margin-inline:6px 4px}
 .np-work-steps{margin-inline-start:40px;min-width:0}.np-work-steps .np-step > .np-mk{background:var(--bg)}
+/* From NP_WORK_FOLD agents on, one line for all of them, their marks overlapping as in the top bar. */
+.np-work-marks{display:inline-flex;align-items:center;flex:none;margin-inline:4px 6px}.np-work-marks > *{box-shadow:0 0 0 1.5px var(--bg)}.np-work-marks > * + *{margin-inline-start:-5px}
+/* Replies written at once each keep one height, showing their latest lines, so nothing jumps. */
+.np-draft-steady{overflow:hidden;min-height:calc(${NP_DRAFT_LINES} * 1lh)}.np-draft-steady[data-over]{-webkit-mask-image:linear-gradient(transparent,#000 1.4lh);mask-image:linear-gradient(transparent,#000 1.4lh)}
+.np-msgs > .np-msg[data-part=np-draft]:has(> .np-draft-steady){width:100%}
 .np-work-soon{margin-block:0;margin-inline:40px 0;min-height:34px;align-items:center}
 @media (max-width:640px){.np-work-line{min-height:44px}.np-work-steps{margin-inline-start:10px}.np-work-soon{margin-inline-start:4px}}
 /* The helpers an agent asked: a line each under what it says it does, opening to what it found. */
@@ -1160,11 +1170,10 @@ function npTint(node, id, v){
   if (ver && typeof agentAvatarOn === 'function') agentAvatarOn(node, id, ver);
 }
 
-// How many of its latest finished steps an agent that works alone shows under its line.
-const NP_WORK_STEPS = 3;
 // An agent working now (t: a running turn of view v, Haskap's or another's, all alike): one line, its
-// mark, its name, what it does now and the turn's timer; pressed, every step of it. o.recent: its latest
-// few steps are under it until then, with the helpers it asked, a line each. Returns the list item.
+// mark, its name, what it does now and the turn's timer; pressed, every step of it. o.recent (it works
+// alone): its latest few steps are under it until then, with the helpers it asked, a line each. Returns
+// the list item.
 function npWorkLine(cid, t, v, o = {}){
   const li = el('li', 'np-work-one'), acts = npTlActs(t), now = npTlNowOf(acts), key = cid + ':tl:' + t.id;
   const open = acts.length > 0 && !!npTlOpen.get(key);
@@ -1190,6 +1199,27 @@ function npWorkLine(cid, t, v, o = {}){
   if (steps.childElementCount) li.append(steps);
   return li;
 }
+
+// The lines of the agents working now (turns: running turns of view v, in the order they began), alone:
+// whether it is the only one at work. With fold, one line for all of them, "5 agents working" with their
+// marks, which opens to each one's; an agent that waits for the person, or whose last step failed, keeps
+// its own line in view. Returns the list, or null when there is none.
+function npWorkLines(cid, turns, v, {alone, fold}){
+  if (!turns.length) return null;
+  const ul = el('ul', 'np-work'); ul.dataset.part = 'np-work'; ul.dataset.turn = 'work'; ul.setAttribute('aria-label', T('Working now'));
+  const line = t => npWorkLine(cid, t, v, {recent: alone});
+  if (!fold) { ul.append(...turns.map(line)); return ul; }
+  const key = cid + ':work', open = !!npTlOpen.get(key), li = el('li', 'np-work-one'), b = el('button', 'np-work-line');
+  li.dataset.part = 'np-work-all'; b.type = 'button'; b.dataset.part = 'np-work-all-line'; b.setAttribute('aria-expanded', String(open));
+  const marks = el('span', 'np-work-marks'); marks.setAttribute('aria-hidden', 'true'); marks.append(...npHereMarks(turns.map(t => ({id: t.who, name: t.name})), v));
+  b.append(marks, uiWorkingArcs(), el('span', 'np-line', plural(turns.length, T('{n} agent working', {n: turns.length}), T('{n} agents working', {n: turns.length}))), npTlChev());
+  b.onclick = () => { npTlOpen.set(key, !open); ul.replaceWith(npWorkLines(cid, turns, v, {alone, fold})); };
+  li.append(b); ul.append(li, ...turns.filter(t => open || npWorkNeeds(npTlActs(t))).map(line));
+  return ul;
+}
+// Whether a working agent's steps acts ask for a look: one waits for the person, or the last one failed
+// or was refused.
+const npWorkNeeds = acts => acts.some(a => a.state === 'waiting') || ['failed', 'refused'].includes((acts[acts.length - 1] || {}).state);
 
 // A reply being written comes in a burst with each read (every NP_DRAFT_POLL_MS): its new words
 // are let out evenly until the next read is due, so they flow in rather than jump a few lines at a
@@ -1219,7 +1249,7 @@ function npDraftTick(){
   for (const node of document.querySelectorAll('[data-draft-key]')) {
     const p = npDraftPaced.get(node.dataset.draftKey); if (!p) continue;
     const before = Math.floor(p.shown); npDraftStep(p, now);
-    if (Math.floor(p.shown) !== before) node.replaceChildren(...md(p.full.slice(0, Math.floor(p.shown))).childNodes);
+    if (Math.floor(p.shown) !== before) { node.replaceChildren(...md(p.full.slice(0, Math.floor(p.shown))).childNodes); npDraftLatest(node); }
     if (p.shown < p.full.length) more = true;
   }
   if (more) npDraftTimer = setTimeout(npDraftTick, 50);
@@ -1229,15 +1259,24 @@ function npDraftTick(){
 // key, for npDraftPace), Haskap's or another's: drawn as its finished message is (npMessage: its mark,
 // its name, md's text-only rendering, never HTML), tinted with its colour, with what it did so far on
 // the line where the finished message says it, so the message takes its place without a jump; one that
-// did nothing but write has its arcs and timer beside its name. Returns the element.
-function npDraftBubble(cid, t, text, v, key){
+// did nothing but write has its arcs and timer beside its name. high: others write too, so it keeps one
+// height, this many pixels (0: NP_DRAFT_LINES lines), showing its latest lines. Returns the element.
+function npDraftBubble(cid, t, text, v, key, high){
   const d = npMessage({who: t.who === 'haskap' ? 'planner' : 'guest', guest: t.who, name: t.name || '', text: npDraftPace(key, text)});
   npTint(d, t.who, v);
   d.dataset.part = 'np-draft'; d.dataset.agent = t.who; d.setAttribute('aria-busy', 'true');
   const words = d.querySelector(':scope > .md'), by = d.querySelector(':scope > .np-who'); if (words) words.dataset.draftKey = key;
+  if (words && high != null) { words.classList.add('np-draft-steady'); words.style.height = high ? high + 'px' : 'calc(' + NP_DRAFT_LINES + ' * 1lh)'; }
+  d.dataset.hold = 'turn:' + t.id;
   if (npTlActs(t).some(a => !NP_TL_SELF.has(a.kind))) by.after(npTimeline(cid, t, {idle: T('Writing its reply…')}));
   else by.append(uiWorkingArcs(), npTimer(t.t0));
   return d;
+}
+
+// Brings a draft's words node that keeps one height to its latest lines.
+function npDraftLatest(node){
+  if (!node.classList.contains('np-draft-steady')) return;
+  node.toggleAttribute('data-over', node.scrollHeight > node.clientHeight + 1); node.scrollTop = node.scrollHeight;
 }
 
 // A bubble of its own for a turn of Haskap's that ended without a message it could sit in (nothing of it
@@ -1563,6 +1602,14 @@ function npHereMark(a, v){
   npTint(m, a.id, v); return m;
 }
 
+// The marks of agents of view v, overlapping where they are put: at most NP_HERE_MARKS, the last "+2" for
+// those left out. Returns the elements.
+function npHereMarks(agents, v){
+  const left = agents.length - NP_HERE_MARKS, marks = (left > 0 ? agents.slice(0, NP_HERE_MARKS - 1) : agents).map(a => npHereMark(a, v));
+  if (left > 0) { const m = el('span', 'np-here-mark', '+' + (left + 1)); m.dataset.more = ''; m.setAttribute('aria-hidden', 'true'); marks.push(m); }
+  return marks;
+}
+
 // Brings the button up to conversation cid's view v ('' or a view not read yet: the button goes). In every
 // conversation; quiet, with Haskap's mark alone, while no other agent is there. Pressed, it lists who is
 // here, who may join and Spread models (npHereList).
@@ -1585,10 +1632,8 @@ function npHere(cid, v){
   w.cid = cid; w.v = v;
   if (w.sig === sig) return;
   w.sig = sig;
-  const left = agents.length - NP_HERE_MARKS, shown = agents.length ? agents : [{id: 'haskap', name: 'Haskap'}];
   w.b.toggleAttribute('data-alone', !agents.length);
-  w.marks.replaceChildren(...(left > 0 ? shown.slice(0, NP_HERE_MARKS - 1) : shown).map(a => npHereMark(a, v)));
-  if (left > 0) { const m = el('span', 'np-here-mark', '+' + (left + 1)); m.dataset.more = ''; m.setAttribute('aria-hidden', 'true'); w.marks.append(m); }
+  w.marks.replaceChildren(...npHereMarks(agents.length ? agents : [{id: 'haskap', name: 'Haskap'}], v));
   w.words.textContent = agents.length ? plural(agents.length, T('{n} agent', {n: agents.length}), T('{n} agents', {n: agents.length})) : T('In this chat');
   w.b.setAttribute('aria-label', T('In this chat') + ': ' + (agents.length ? w.words.textContent : 'Haskap'));
   if (w.pop && w.pop.body.isConnected) npHereList(w);
@@ -1698,6 +1743,22 @@ document.addEventListener('input', e => {
   if (v.speaking && ((v.floor && v.floor.busy) || v.crew_info) && typeof updateComposer === 'function') updateComposer();
 });
 
+// Whether the pointer is down on the page now, and how soon a conversation waiting for that is drawn (ms).
+let npPressed = false;
+const NP_PRESS_MS = 150;
+addEventListener('pointerdown', () => { npPressed = true; }, true);
+for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, () => { npPressed = false; }, true);
+
+// The button that has the focus in a turn's line or steps inside box, before box is drawn again: returns
+// what to call after, which gives the focus to the same button.
+function npFocusHeld(box){
+  const was = document.activeElement, turn = was && was.tagName === 'BUTTON' && box.contains(was) && was.closest('[data-turn]');
+  if (!turn) return () => {};
+  const i = [...turn.querySelectorAll('button')].indexOf(was);
+  return () => { const now = box.querySelector('[data-turn="' + CSS.escape(turn.dataset.turn) + '"]'), b = now && now.querySelectorAll('button')[i];
+    if (b && b.className === was.className && (!document.activeElement || document.activeElement === document.body)) b.focus({preventScroll: true}); };
+}
+
 // #planner/<id>: one conversation, drawn from GET /api/agents/c/<id>, read again while a turn runs.
 async function renderAgentConversation(cid){
   const mine = renderSeq;
@@ -1727,6 +1788,8 @@ async function renderAgentConversation(cid){
     // (The server's clock, v.activity.now, changes every read: only the timers use it.)
     if (v.activity && v.activity.now) npTlSkew = v.activity.now - Date.now() / 1000;
     const key = JSON.stringify(v, (k, x) => k === 'now' ? undefined : x);
+    // (Never redrawn under a press: what is pressed would be gone before it is let go.)
+    if (key !== last && npPressed) { follow(NP_PRESS_MS); return; }
     if (key !== last) { last = key; draw(v); }
     agentViews.set(cid, v); if (typeof updateComposer === 'function') updateComposer();
     // (Faster while a reply is being written, so its words come in as they are written.)
@@ -1768,6 +1831,8 @@ async function renderAgentConversation(cid){
     const aside = plans ? hostPlanAside(cid, page) : null;
     // (Not scrolled by the browser after a control in one of them while they are moved.)
     if (seen) requestAnimationFrame(hostPlanNoAnchor(seen.chat));
+    // (The focus on a turn's line, and how high each reply being written is.)
+    const refocus = npFocusHeld(body), high = new Map([...body.querySelectorAll('[data-draft-key]')].map(n => [n.dataset.draftKey, n.offsetHeight]));
     body.textContent = '';
     if (v.error && !v.messages) { if (aside) aside.remove(); body.append(el('div', 'problem', v.error)); return; }
     // (No lines about which client it runs on or which project: the sidebar says the project.)
@@ -1791,7 +1856,7 @@ async function renderAgentConversation(cid){
     // What each turn did (v.activity), drawn in the message it led to (npTimeline): the first
     // message of Haskap or a guest that carries the turn's id; a turn with none gets its own bubble.
     const turns = new Map(((v.activity || {}).turns || []).map(t => [t.id, t]));
-    const placed = new Set();
+    const placed = new Set(), held = new Set();
     const withTimeline = (d, m) => {
       const t = m.turn && turns.get(m.turn);
       if (!t || placed.has(t.id) || !['planner', 'guest', 'sources', 'haskap', 'card'].includes(m.who)) return;
@@ -1823,6 +1888,8 @@ async function renderAgentConversation(cid){
         : m.who === 'system' && m.new_chat ? npNewChat(cid, m, v, refresh)
         : m.who === 'system' && m.schedule ? npSchedule(cid, m, v, refresh) : npMessage(m, v);
       withTimeline(d, m); if (m.who === 'guest' || m.who === 'sources') npTint(d, m.guest, v);
+      // (The message its turn wrote: it stands where its draft was, page/plan.js hostPlanSeen.)
+      if (m.turn && (m.who === 'planner' || m.who === 'guest') && !held.has(m.turn) && (turns.get(m.turn) || {}).state !== 'working') { held.add(m.turn); d.dataset.hold = 'turn:' + m.turn; }
       // What Haskap showed of its run (a deliverable in its viewer) and proposed (a change to the
       // running plan, as a card), beneath its reply (page/conversation_run.js).
       if (m.who === 'planner' && typeof crShown === 'function') d.append(...crShown(cid, m), ...crProposals(cid, m));
@@ -1846,17 +1913,16 @@ async function renderAgentConversation(cid){
       const after = [...msgs.children].find(k => Number(k.dataset.at) > Number(t.t1 || t.t0));
       if (after) msgs.insertBefore(b, after); else msgs.append(b);
     }
-    // The agents working now, Haskap and any other alike, in the order they began: one that writes its
-    // reply (v.drafts, by who writes it: the server's process-local drafts, for this page only) as the
-    // message it will be, which the finished one then replaces; each other one a line at the end of the
-    // chat, with its latest few steps when it is the only one.
-    const drafts = v.drafts || {}, writing = [], lines = el('ul', 'np-work'); lines.dataset.part = 'np-work'; lines.setAttribute('aria-label', T('Working now'));
+    // The agents working now, Haskap and any other alike, in the order they began and never in another:
+    // one that writes its reply (v.drafts, by who writes it: the server's process-local drafts, for this
+    // page only) as the message it will be, which the finished one then replaces, its words flowing in, or
+    // with others writing too, at one height; the others as lines at the end of the chat (npWorkLines).
+    const drafts = v.drafts || {};
     running.sort((a, b) => Number(a.t0 || 0) - Number(b.t0 || 0));
-    for (const t of running) {
-      if (drafts[t.who]) writing.push(npDraftBubble(cid, t, drafts[t.who], v, cid + ':' + t.who));
-      else lines.append(npWorkLine(cid, t, v, {recent: running.length === 1}));
-    }
-    const working = [...writing, ...(lines.childElementCount ? [lines] : [])];
+    const writers = running.filter(t => drafts[t.who]), rest = running.filter(t => !drafts[t.who]);
+    const lines = npWorkLines(cid, rest, v, {alone: running.length === 1, fold: running.length >= NP_WORK_FOLD && rest.length > 1});
+    const working = writers.map(t => { const key = cid + ':' + t.who; return npDraftBubble(cid, t, drafts[t.who], v, key, writers.length > 1 ? high.get(key) || 0 : null); });
+    if (lines) working.push(lines);
     msgs.append(...working);
     body.append(msgs);
     // Haskap's task and plan: the Proposed plan card (page/plan.js) with the workflow that runs
@@ -1902,6 +1968,8 @@ async function renderAgentConversation(cid){
     if (typeof ceChat === 'function') ceChat(cid, v, msgs, refresh);
     // (What works now stays the last thing in the chat, below what was put in since.)
     msgs.append(...working);
+    for (const d of msgs.querySelectorAll('.np-draft-steady')) npDraftLatest(d);
+    refocus();
     if (plans) {
       const first = planDrawn === null;
       planDrawn = version;

@@ -5142,6 +5142,8 @@
  "Tool": "도구",
  "Working now": "작업 중",
  "Writing its reply…": "답변을 작성하는 중…",
+ "{n} agent working": "에이전트 {n}개 작업 중",
+ "{n} agents working": "에이전트 {n}개 작업 중",
  "no file changed": "변경된 파일 없음",
  "{n} of {of}": "{n}/{of}",
  "{n} so far": "지금까지 {n}개",

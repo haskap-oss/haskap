@@ -5142,6 +5142,8 @@
  "Tool": "工具",
  "Working now": "正在处理",
  "Writing its reply…": "正在撰写回复…",
+ "{n} agent working": "{n} 个智能体正在工作",
+ "{n} agents working": "{n} 个智能体正在工作",
  "no file changed": "没有更改文件",
  "{n} of {of}": "{n}/{of}",
  "{n} so far": "目前 {n} 个",

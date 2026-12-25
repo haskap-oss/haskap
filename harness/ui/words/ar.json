@@ -5151,6 +5151,8 @@
  "Tool": "أداة",
  "Working now": "يعمل الآن",
  "Writing its reply…": "يكتب ردّه…",
+ "{n} agent working": "{n} وكيل يعمل",
+ "{n} agents working": "{n} من الوكلاء يعملون",
  "no file changed": "لم يتغيّر أي ملف",
  "{n} of {of}": "{n} من {of}",
  "{n} so far": "{n} حتى الآن",

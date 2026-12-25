@@ -468,31 +468,38 @@ function hostPlanPlace(v, rows, msgs){
   return last;
 }
 
+// Where the chat was scrolled to when the person was last near its bottom: they still are while they have not
+// scrolled since, however much came below it.
+let hostPlanEndAt = -1;
 // What the person has in view in the conversation, read before it is drawn again: {chat, at (its scroll), end (near
 // its bottom), kids (its messages' places), cards (each card's)}; given to hostPlanView after.
 function hostPlanSeen(page){
   const chat = document.getElementById('chat');
   if (!chat || !page.isConnected) return null;
   const top = chat.getBoundingClientRect().top, msgs = page.querySelector('[data-part=np-messages]');
-  const at = k => k.getBoundingClientRect(), kept = msgs ? [...msgs.children].filter(k => k.plan || k.dataset.at) : [];
-  return {chat, at: chat.scrollTop, end: chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120,
-    kids: kept.map(k => ({node: k, key: k.plan ? null : hostPlanKey(k), top: at(k).top - top, bottom: at(k).bottom - top}))};
+  const at = k => k.getBoundingClientRect(), kept = msgs ? [...msgs.children].filter(k => k.plan || k.dataset.at || k.dataset.hold) : [];
+  // (nth: which of those with the same key it is, as several can come in one second.)
+  const nth = new Map(), of = k => { const key = k.plan ? null : hostPlanKey(k), n = nth.get(key) || 0; nth.set(key, n + 1); return {node: k, key, nth: n}; };
+  if (chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120) hostPlanEndAt = chat.scrollTop;
+  return {chat, at: chat.scrollTop, end: Math.abs(chat.scrollTop - hostPlanEndAt) < 2,
+    kids: kept.map(k => ({...of(k), top: at(k).top - top, bottom: at(k).bottom - top}))};
 }
 
-// What tells a message apart across redraws.
-const hostPlanKey = k => [k.dataset.at, k.dataset.part, k.dataset.who].join('|');
+// What tells a message apart across redraws (a reply being written and the message it becomes are one).
+const hostPlanKey = k => k.dataset.hold || [k.dataset.at, k.dataset.part, k.dataset.who].join('|');
 
 // The message or card on the page now that was at k (hostPlanSeen) before the redraw, or null.
 function hostPlanSame(page, k){
   if (k.node.isConnected) return k.node;
   const msgs = page.querySelector('[data-part=np-messages]');
-  return msgs && k.key ? [...msgs.children].find(x => !x.plan && hostPlanKey(x) === k.key) || null : null;
+  return msgs && k.key ? [...msgs.children].filter(x => !x.plan && hostPlanKey(x) === k.key)[k.nth] || null : null;
 }
 
 // After a redraw (seen: hostPlanSeen before it). A version that came now: near the bottom, it is
 // brought into view; further up, what the person reads stays where it is on the screen while the
 // card above it collapses (when that card itself fills the view, its header stays in view). A card
-// that moved because its run started is kept where it was on the screen.
+// that moved because its run started is kept where it was on the screen; and with neither, what the
+// person reads stays where it is whatever others did above it.
 function hostPlanView(page, rows, seen, moved){
   if (!seen) return;
   // (A card moved with the focus in it makes the browser lay the half-drawn page out, which is shorter.)
@@ -503,7 +510,12 @@ function hostPlanView(page, rows, seen, moved){
     if (k && k.bottom > 0 && k.top < high) chat.scrollTop += moved.node.getBoundingClientRect().top - chat.getBoundingClientRect().top - k.top;
     return;
   }
-  if (!fresh) return;
+  if (!fresh) {
+    if (hostPlanFollowing) return;
+    const k = seen.kids.find(x => x.bottom > 0 && x.top < high && hostPlanSame(page, x)), node = k && hostPlanSame(page, k);
+    if (node) chat.scrollTop += node.getBoundingClientRect().top - chat.getBoundingClientRect().top - k.top;
+    return;
+  }
   if (seen.end) {
     // With the reply that proposed it above it, as much of it as there is room for.
     const prev = fresh.node.previousElementSibling, above = prev && !prev.plan ? prev.getBoundingClientRect().height + 26 : 16;

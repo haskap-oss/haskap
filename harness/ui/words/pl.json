@@ -6362,6 +6362,18 @@
  "Tool": "Narzędzie",
  "Working now": "Pracuje teraz",
  "Writing its reply…": "Pisze odpowiedź…",
+ "{n} agent working": {
+  "one": "{n} agent pracuje",
+  "few": "{n} agentów pracuje",
+  "many": "{n} agentów pracuje",
+  "other": "{n} agenta pracuje"
+ },
+ "{n} agents working": {
+  "one": "{n} agent pracuje",
+  "few": "{n} agentów pracuje",
+  "many": "{n} agentów pracuje",
+  "other": "{n} agenta pracuje"
+ },
  "no file changed": "żaden plik się nie zmienił",
  "{n} of {of}": "{n} z {of}",
  "{n} so far": "{n} do tej pory",

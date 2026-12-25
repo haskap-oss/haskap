@@ -5142,6 +5142,8 @@
  "Tool": "ツール",
  "Working now": "作業中",
  "Writing its reply…": "返信を書いています…",
+ "{n} agent working": "{n} 個のエージェントが作業中",
+ "{n} agents working": "{n} 個のエージェントが作業中",
  "no file changed": "変更されたファイルはありません",
  "{n} of {of}": "{n}/{of}",
  "{n} so far": "これまでに {n} 件",

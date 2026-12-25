@@ -5142,6 +5142,8 @@
  "Tool": "टूल",
  "Working now": "अभी काम कर रहा है",
  "Writing its reply…": "अपना जवाब लिख रहा है…",
+ "{n} agent working": "{n} एजेंट काम कर रहा है",
+ "{n} agents working": "{n} एजेंट काम कर रहे हैं",
  "no file changed": "कोई फ़ाइल नहीं बदली",
  "{n} of {of}": "{of} में से {n}",
  "{n} so far": "अब तक {n}",

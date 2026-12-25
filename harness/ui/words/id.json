@@ -5142,6 +5142,8 @@
  "Tool": "Alat",
  "Working now": "Sedang bekerja",
  "Writing its reply…": "Menulis balasannya…",
+ "{n} agent working": "{n} agen bekerja",
+ "{n} agents working": "{n} agen bekerja",
  "no file changed": "tidak ada file yang berubah",
  "{n} of {of}": "{n} dari {of}",
  "{n} so far": "{n} sejauh ini",

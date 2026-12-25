@@ -5142,6 +5142,8 @@
  "Tool": "Araç",
  "Working now": "Şu anda çalışıyor",
  "Writing its reply…": "Yanıtını yazıyor…",
+ "{n} agent working": "{n} ajan çalışıyor",
+ "{n} agents working": "{n} ajan çalışıyor",
  "no file changed": "hiçbir dosya değişmedi",
  "{n} of {of}": "{n}/{of}",
  "{n} so far": "şimdiye kadar {n}",

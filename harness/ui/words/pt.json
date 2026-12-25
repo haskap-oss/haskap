@@ -5151,6 +5151,8 @@
  "Tool": "Ferramenta",
  "Working now": "Trabalhando agora",
  "Writing its reply…": "Escrevendo a resposta…",
+ "{n} agent working": "{n} agente trabalhando",
+ "{n} agents working": "{n} agentes trabalhando",
  "no file changed": "nenhum arquivo alterado",
  "{n} of {of}": "{n} de {of}",
  "{n} so far": "{n} até agora",
