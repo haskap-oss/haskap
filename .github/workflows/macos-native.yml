@@ -5,6 +5,8 @@ name: macOS native tests (Apple silicon and Intel)
 # desktop-build.yml for the packaged Mac app and its DMG smoke test.
 on:
   workflow_dispatch:
+  # Once a week, and by hand with the others: other-systems-weekly.yml.
+  workflow_call:
   pull_request:
     paths:
       - 'harness/**'
@@ -23,8 +25,9 @@ on:
       - '.github/workflows/macos-native.yml'
 permissions:
   contents: read
+# (Its own group when other-systems-weekly.yml calls it: neither cancels the other.)
 concurrency:
-  group: macos-native-${{ github.ref }}
+  group: macos-native-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   native:

@@ -2673,6 +2673,11 @@ moves, each platform left behind states the `version` it stays on in its own blo
 `tests/installation/test_pin_versions.py` fails until it does. `tests/platform/test_every_system.py`
 checks on Linux, for every entry, that each system runs it, runs it in the VM, or says why not.
 
+On real Macs and Windows PCs, GitHub checks once a week that the apps build and start and that the
+Linux VM works (`.github/workflows/other-systems-weekly.yml`, once it is on the default branch; it
+can also be started by hand there). Linux work never waits for it. Its last job sums up which
+system failed and at which step.
+
 ### Its shelf
 
 Shelves are chosen by hand, never guessed from an entry's words, outputs or risk tier

@@ -11,6 +11,8 @@ name: Haskap's Linux VM on macOS and Windows
 #   only a change of the VM's own files starts it.
 on:
   workflow_dispatch:
+  # Once a week, and by hand with the others: other-systems-weekly.yml.
+  workflow_call:
   pull_request:
     paths:
       - 'harness/machines/vm_hold.py'
@@ -30,8 +32,9 @@ on:
       - '.github/workflows/linux-vm-desktops.yml'
 permissions:
   contents: read
+# (Its own group when other-systems-weekly.yml calls it: neither cancels the other.)
 concurrency:
-  group: linux-vm-desktops-${{ github.ref }}
+  group: linux-vm-desktops-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   check:

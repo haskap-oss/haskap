@@ -1,0 +1,58 @@
+name: Mac and Windows, once a week
+# Haskap is developed on Linux. This checks once a week, and when started by hand, that the Mac and
+# Windows apps still build and start and that Haskap's Linux VM still works there, so that Linux
+# work never waits for it and a break is found within days. It copies nothing: it calls the
+# workflows that check the same things on a pull request.
+# * packages: desktop-build.yml, every desktop app built, installed and started (none is kept).
+# * mac: macos-native.yml, the native Mac runtime on Apple silicon and Intel.
+# * vm: linux-vm-desktops.yml, the Linux VM on Macs and on Windows (WSL 2 and QEMU).
+# * summary: one page that says which system failed, in what and at which step, with a link
+#   (scripts/other_systems_weekly.py). It fails when any of them did not pass, so the run is red
+#   and GitHub tells whoever last changed the schedule.
+#
+# GitHub runs a schedule only from the repository's default branch, and turns it off after 60 days
+# without activity in a public repository (the Actions page turns it on again): until this file is
+# on that branch, neither the schedule nor its button exists. It publishes nothing, is given no
+# secret, and reads only.
+on:
+  schedule:
+    # Mondays at 04:23 UTC (not on the hour, when GitHub's schedules are held up).
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: other-systems-weekly-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  packages:
+    name: Desktop apps
+    uses: ./.github/workflows/desktop-build.yml
+    with:
+      check_only: true
+  mac:
+    name: Native Mac runtime
+    uses: ./.github/workflows/macos-native.yml
+  vm:
+    name: Linux VM
+    uses: ./.github/workflows/linux-vm-desktops.yml
+  summary:
+    name: What passed and what did not
+    needs: [packages, mac, vm]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Only to read this run's own jobs, for the system and step each failed at.
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: One summary, by system
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          gh api --paginate --slurp "$RUN?per_page=100" > "$RUNNER_TEMP/jobs.json" || echo '[]' > "$RUNNER_TEMP/jobs.json"
+          python3 -I scripts/other_systems_weekly.py "$RUNNER_TEMP/jobs.json"

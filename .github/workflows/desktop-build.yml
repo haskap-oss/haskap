@@ -1,6 +1,13 @@
 name: Build desktop packages (no backend startup)
 on:
   workflow_dispatch:
+  # Once a week, and by hand with the others: other-systems-weekly.yml.
+  workflow_call:
+    inputs:
+      check_only:
+        description: Build and test the packages, and keep none of them.
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -35,8 +42,9 @@ on:
 permissions:
   contents: read
 # A newer push to the same branch makes an older run's packages moot: it is cancelled.
+# (Its own group when other-systems-weekly.yml calls it: neither cancels the other.)
 concurrency:
-  group: desktop-build-${{ github.ref }}
+  group: desktop-build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   desktop:
@@ -219,6 +227,7 @@ jobs:
       # keep them only briefly, and let a full quota warn instead of failing a job
       # whose build and tests already passed. Packages are already compressed.
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: ${{ !inputs.check_only }}
         continue-on-error: true
         with:
           retention-days: 2
@@ -242,6 +251,7 @@ jobs:
       - name: Build optional developer archive
         run: python dev/build_package.py --out /tmp/haskap-developer-package
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: ${{ !inputs.check_only }}
         continue-on-error: true
         with:
           retention-days: 2
