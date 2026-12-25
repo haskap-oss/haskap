@@ -3637,6 +3637,7 @@
  "Closing the window hides Haskap to an icon in the menu bar, with Open and Quit, so notifications keep coming.": "Pencereyi kapatmak Haskap'ı, Aç ve Çık seçenekleri olan menü çubuğundaki bir simgeye gizler; böylece bildirimler gelmeye devam eder.",
  "Closing the window hides Haskap to an icon in the tray, with Open and Quit, so notifications keep coming.": "Pencereyi kapatmak Haskap'ı, Aç ve Çık seçenekleri olan tepsideki bir simgeye gizler; böylece bildirimler gelmeye devam eder.",
  "Closing the window quits Haskap.": "Pencereyi kapatmak Haskap'tan çıkar.",
+ "Closing the window closes the app. Haskap goes on in the background.": "Pencereyi kapatmak uygulamayı kapatır. Haskap arka planda çalışmaya devam eder.",
  "Plain GNOME shows no tray icons without the AppIndicator extension; without it, open Haskap again from the app launcher.": "Düz GNOME, AppIndicator uzantısı olmadan tepsi simgesi göstermez; uzantı yoksa Haskap'ı uygulama başlatıcısından yeniden açın.",
  "Closing the window keeps Haskap running in the menu bar.": "Pencereyi kapatmak Haskap'ı menü çubuğunda çalışır halde tutar.",
  "Closing the window keeps Haskap running in the tray.": "Pencereyi kapatmak Haskap'ı tepside çalışır halde tutar.",

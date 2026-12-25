@@ -3607,6 +3607,7 @@
  "Closing the window hides Haskap to an icon in the menu bar, with Open and Quit, so notifications keep coming.": "Cerrar la ventana oculta Haskap en un icono de la barra de menús, con Abrir y Salir, para que las notificaciones sigan llegando.",
  "Closing the window hides Haskap to an icon in the tray, with Open and Quit, so notifications keep coming.": "Cerrar la ventana oculta Haskap en un icono de la bandeja, con Abrir y Salir, para que las notificaciones sigan llegando.",
  "Closing the window quits Haskap.": "Cerrar la ventana cierra Haskap.",
+ "Closing the window closes the app. Haskap goes on in the background.": "Cerrar la ventana cierra la aplicación. Haskap sigue en segundo plano.",
  "Plain GNOME shows no tray icons without the AppIndicator extension; without it, open Haskap again from the app launcher.": "GNOME estándar no muestra iconos en la bandeja sin la extensión AppIndicator; sin ella, vuelve a abrir Haskap desde el lanzador de aplicaciones.",
  "Closing the window keeps Haskap running in the menu bar.": "Cerrar la ventana mantiene Haskap en ejecución en la barra de menús.",
  "Closing the window keeps Haskap running in the tray.": "Cerrar la ventana mantiene Haskap en ejecución en la bandeja.",

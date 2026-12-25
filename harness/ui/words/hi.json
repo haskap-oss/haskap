@@ -3607,6 +3607,7 @@
  "Closing the window hides Haskap to an icon in the menu bar, with Open and Quit, so notifications keep coming.": "विंडो बंद करने पर Haskap मेनू बार में एक आइकन में छिप जाता है, Open और Quit के साथ, ताकि सूचनाएँ आती रहें।",
  "Closing the window hides Haskap to an icon in the tray, with Open and Quit, so notifications keep coming.": "विंडो बंद करने पर Haskap ट्रे में एक आइकन में छिप जाता है, Open और Quit के साथ, ताकि सूचनाएँ आती रहें।",
  "Closing the window quits Haskap.": "विंडो बंद करने से Haskap बंद हो जाता है।",
+ "Closing the window closes the app. Haskap goes on in the background.": "विंडो बंद करने से ऐप बंद हो जाता है। Haskap बैकग्राउंड में चलता रहता है।",
  "Plain GNOME shows no tray icons without the AppIndicator extension; without it, open Haskap again from the app launcher.": "सादा GNOME, AppIndicator extension के बिना ट्रे आइकन नहीं दिखाता; इसके बिना, Haskap को ऐप लॉन्चर से फिर से खोलें।",
  "Closing the window keeps Haskap running in the menu bar.": "विंडो बंद करने पर Haskap मेनू बार में चलता रहता है।",
  "Closing the window keeps Haskap running in the tray.": "विंडो बंद करने पर Haskap ट्रे में चलता रहता है।",

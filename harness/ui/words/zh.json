@@ -3607,6 +3607,7 @@
  "Closing the window hides Haskap to an icon in the menu bar, with Open and Quit, so notifications keep coming.": "关闭窗口会把 Haskap 隐藏为菜单栏中的一个图标，带有“打开”和“退出”，这样通知会继续到来。",
  "Closing the window hides Haskap to an icon in the tray, with Open and Quit, so notifications keep coming.": "关闭窗口会把 Haskap 隐藏为托盘中的一个图标，带有“打开”和“退出”，这样通知会继续到来。",
  "Closing the window quits Haskap.": "关闭窗口会退出 Haskap。",
+ "Closing the window closes the app. Haskap goes on in the background.": "关闭窗口会关闭应用。Haskap 会继续在后台运行。",
  "Plain GNOME shows no tray icons without the AppIndicator extension; without it, open Haskap again from the app launcher.": "原版 GNOME 在没有 AppIndicator 扩展时不显示托盘图标；没有该扩展时，请从应用启动器重新打开 Haskap。",
  "Closing the window keeps Haskap running in the menu bar.": "关闭窗口后，Haskap 会在菜单栏中保持运行。",
  "Closing the window keeps Haskap running in the tray.": "关闭窗口后，Haskap 会在托盘中保持运行。",

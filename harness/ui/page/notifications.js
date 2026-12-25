@@ -707,13 +707,16 @@ async function drawNotificationSettings(page){
     // Each label whole, as Help names it (Help's check finds a control by its words).
     const label = mac ? T('Keep running in the menu bar when the window is closed')
       : T('Keep running in the tray when the window is closed');
+    // (On Linux the backend is a program of its own, which the app leaves running.)
+    const quits = /Linux/.test(navigator.userAgent) ? T('Closing the window closes the app. Haskap goes on in the background.')
+      : T('Closing the window quits Haskap.');
     const traySays = setSays({true: mac ? T('Closing the window hides Haskap to an icon in the menu bar, with Open and Quit, so notifications keep coming.')
       : T('Closing the window hides Haskap to an icon in the tray, with Open and Quit, so notifications keep coming.'),
-      false: T('Closing the window quits Haskap.')}, !!s.tray,
+      false: quits}, !!s.tray,
       mac ? '' : T('Plain GNOME shows no tray icons without the AppIndicator extension; without it, open Haskap again from the app launcher.'));
     const kept = mac ? T('Closing the window keeps Haskap running in the menu bar.') : T('Closing the window keeps Haskap running in the tray.');
     const tsw = setSwitch(!!s.tray, label,
-      async on => { const ok = await save({tray: on}, on ? kept : T('Closing the window quits Haskap.')); if (ok) traySays.say(on); return ok; }, 'notif-tray');
+      async on => { const ok = await save({tray: on}, on ? kept : quits); if (ok) traySays.say(on); return ok; }, 'notif-tray');
     app.append(setRow(label, traySays, tsw));
     if ((notifLogin() || {}).can) app.append(notifLoginRow(said));
     page.append(app);

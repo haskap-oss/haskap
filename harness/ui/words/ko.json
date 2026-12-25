@@ -3607,6 +3607,7 @@
  "Closing the window hides Haskap to an icon in the menu bar, with Open and Quit, so notifications keep coming.": "창을 닫으면 Haskap이 열기와 종료가 있는 메뉴 막대 아이콘으로 숨겨지므로 알림을 계속 받습니다.",
  "Closing the window hides Haskap to an icon in the tray, with Open and Quit, so notifications keep coming.": "창을 닫으면 Haskap이 열기와 종료가 있는 트레이 아이콘으로 숨겨지므로 알림을 계속 받습니다.",
  "Closing the window quits Haskap.": "창을 닫으면 Haskap이 종료됩니다.",
+ "Closing the window closes the app. Haskap goes on in the background.": "창을 닫으면 앱이 종료됩니다. Haskap은 백그라운드에서 계속 실행됩니다.",
  "Plain GNOME shows no tray icons without the AppIndicator extension; without it, open Haskap again from the app launcher.": "기본 GNOME은 AppIndicator 확장 없이는 트레이 아이콘을 표시하지 않습니다. 확장이 없으면 앱 실행기에서 Haskap을 다시 여세요.",
  "Closing the window keeps Haskap running in the menu bar.": "창을 닫아도 Haskap이 메뉴 막대에서 계속 실행됩니다.",
  "Closing the window keeps Haskap running in the tray.": "창을 닫아도 Haskap이 트레이에서 계속 실행됩니다.",

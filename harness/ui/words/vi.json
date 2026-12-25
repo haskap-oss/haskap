@@ -3630,6 +3630,7 @@
  "Closing the window hides Haskap to an icon in the menu bar, with Open and Quit, so notifications keep coming.": "Đóng cửa sổ sẽ thu Haskap thành một biểu tượng trên thanh menu, với Mở và Thoát, để thông báo vẫn tiếp tục đến.",
  "Closing the window hides Haskap to an icon in the tray, with Open and Quit, so notifications keep coming.": "Đóng cửa sổ sẽ thu Haskap thành một biểu tượng trong khay hệ thống, với Mở và Thoát, để thông báo vẫn tiếp tục đến.",
  "Closing the window quits Haskap.": "Đóng cửa sổ sẽ thoát Haskap.",
+ "Closing the window closes the app. Haskap goes on in the background.": "Đóng cửa sổ sẽ đóng ứng dụng. Haskap vẫn tiếp tục chạy ở chế độ nền.",
  "Plain GNOME shows no tray icons without the AppIndicator extension; without it, open Haskap again from the app launcher.": "GNOME thuần không hiện biểu tượng trong khay nếu không có extension AppIndicator; nếu không có nó, hãy mở lại Haskap từ trình khởi chạy ứng dụng.",
  "Closing the window keeps Haskap running in the menu bar.": "Đóng cửa sổ sẽ giữ Haskap chạy trên thanh menu.",
  "Closing the window keeps Haskap running in the tray.": "Đóng cửa sổ sẽ giữ Haskap chạy trong khay hệ thống.",
