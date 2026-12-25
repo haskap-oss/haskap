@@ -134,14 +134,16 @@ Setiap proses yang dikurung Haskap sendiri mendapat satu izin dari kumpulan teta
 
 * **none**: tidak ada socket internet sama sekali (tanpa TCP, UDP, atau raw), dan socket Unix hanya di tempat-tempatnya sendiri.
 * **registries**: registry paket, berdasarkan nama, melalui proxy allow-list Haskap (`terminal_net.AllowListProxy`): PyPI dan `files.pythonhosted.org`, registry npm, dan indeks yang disebut `HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX`, `HASKAP_NPM_UPSTREAM`, dan `UV_DEFAULT_INDEX`. Indeks yang dikonfigurasi di loopback dijangkau secara langsung, dan di loopback proses menjangkau apa yang didengarkannya sendiri. Tanpa UDP dan tanpa DNS sendiri: proxy yang me-resolve nama registry.
-* **loopback**: hanya port loopback yang didengarkan pohon prosesnya sendiri; tanpa alamat internet, tanpa alamat LAN, tanpa layanan lain di komputer ini. Hanya server model dari model lokal yang dijalankan Haskap yang mendapatkannya (`harness/local_llm/server.py`). Proxy model Haskap adalah satu-satunya kliennya: setiap permintaan tetap melalui batas dan pencatatan proxy.
+* **loopback**: hanya port loopback yang didengarkan pohon prosesnya sendiri; tanpa alamat internet, tanpa alamat LAN, tanpa layanan lain di komputer ini. Yang mendapatkannya adalah pengujian kode Rust dalam sebuah perubahan (`harness/runtime/rust_tests.py`; di macOS registries) dan server model dari model lokal yang dijalankan Haskap (`harness/local_llm/server.py`). Proxy model Haskap adalah satu-satunya klien server itu: setiap permintaan tetap melalui batas dan pencatatan proxy.
 
 | Apa yang berjalan | Izin |
 |---|---|
 | Rangkaian pengujian perubahan, dan eksekusi ulangnya oleh Haskap (revert-and-rerun, fail-to-pass) | registries |
+| Pengambilan crate yang disebut kode Rust dalam sebuah perubahan, tanpa menjalankan isinya | registries (hanya crates.io) |
 | Instalasi paket Python yang dideklarasikan proyek untuk sebuah entri | registries |
 | `--version` dari runner, membaca lampiran, alat dokumen, perintah ruang kerja | none |
 | git di salinan kerja (dan filter apa pun yang disebutnya), pembaca arsip | none |
+| Pengujian kode Rust dalam sebuah perubahan | loopback |
 | Server model dari model lokal | loopback |
 
 Tidak ada allow-list yang berisi penyedia model atau penyedia penelusuran, dan tidak satu pun dari proses ini yang menerima kunci penyedia atau rahasia sesi. Alamat metadata cloud (`169.254.169.254`, `169.254.170.2`, `fd00:ec2::254`, `100.100.100.200`) ditolak di setiap mode. Proses yang dimulai tanpa menyebut jaringan, atau jenis proses yang tidak dikenal Haskap, ditolak sebelum apa pun berjalan.

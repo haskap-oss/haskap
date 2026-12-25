@@ -2880,5 +2880,9 @@
  "• Done so far: {words}": "• المنجز حتى الآن: {words}",
  "• Still to do: {words}": "• المتبقي: {words}",
  "• {what}.": "• {what}.",
- "• {what}: “{words}”": "• {what}: “{words}”"
+ "• {what}: “{words}”": "• {what}: “{words}”",
+ "the project's tests": "اختبارات المشروع",
+ "the {language} tests": "اختبارات {language}",
+ "no test ran": "لم يعمل أي اختبار",
+ "Haskap runs the tests of Rust code with the Rust that Rust Anything installs, and it is not installed on this computer. Install Rust Anything from the catalog, then run this again.": "يشغّل Haskap اختبارات شيفرة Rust بنسخة Rust التي يثبّتها Rust Anything، وهو غير مثبّت على هذا الكمبيوتر. ثبّت Rust Anything من الفهرس، ثم شغّل هذا من جديد."
 }

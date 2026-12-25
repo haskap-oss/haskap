@@ -5,7 +5,7 @@
 #
 # The invariant, for each kind in untrusted.NETWORK (the target's tests and
 # Haskap's re-runs, installs, making the run's environment, probes,
-# documentation examples, attachments) and for confined git (a filter the
+# documentation examples, attachments, a Rust change's crates and its offline tests) and for confined git (a filter the
 # repository names): whatever it tries,
 # - nothing on the "internet", a private, link-local or cloud metadata address,
 #   a fake paid model API or search host, a service on this computer it did not
@@ -14,6 +14,7 @@
 #   proxy, or with curl, wget, git or Node;
 # - no provider key or session secret is in its environment;
 # - what its kind authorizes still works: its own listener on loopback; for the
+#   offline tests that and nothing else; for the
 #   registry-only kinds a real `uv pip install` from a configured registry
 #   through the proxy, and a configured index on loopback.
 # The stand-ins live in a network namespace of the test's own (a user namespace
@@ -456,18 +457,18 @@ def test_nothing_was_served_to_any_check_but_its_registry(reached):
 
 
 # Each kind gets the network it is named for: registry-only kinds have the
-# proxy in their environment and reach their own listener, the others do neither; refused connections are explained on
-# the check's own output.
+# proxy in their environment and reach their own listener, tests run offline reach their own
+# listener alone, the others do neither; refused connections are explained on the check's own output.
 @pytest.mark.parametrize("kind", KINDS)
 def test_each_kind_gets_the_network_it_is_given_and_says_so(reached, kind):
     r = reached[kind]
-    registries = kind in ("tests", "installs")
+    registries = kind in ("tests", "installs", "crates")
     if kind in untrusted.NETWORK:
         assert (untrusted.NETWORK[kind] == confine.REGISTRIES) == registries
     # Registry-only: the proxy, named to its clients; none: no proxy at all.
     assert bool(r["proxy_env"]) == registries, (kind, r["proxy_env"])
     # What it starts itself it reaches (a test's server).
-    expected = "own" if registries else "refused 13"
+    expected = "own" if registries or kind == "offline tests" else "refused 13"
     assert r["own_listener"] == expected, (kind, r["own_listener"])
     if registries:
         # A refused connection is said on the check's own output, with why.

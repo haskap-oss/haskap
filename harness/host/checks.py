@@ -3,7 +3,8 @@
 #   the checks the loop engine's judge gives a candidate, by the same functions, which moved
 #   out of the loop engine to harness.checks. The change is committed and frozen into a
 #   repository Haskap owns (harness.runtime.git_ops); the test command runs on its exported
-#   tree in the sandbox (harness.runtime.testing); the revert-and-rerun check
+#   tree in the sandbox (harness.runtime.testing), and beside it the tests of code the command
+#   does not run (Rust kept beside a Python project: harness.checks.beside); the revert-and-rerun check
 #   (harness.checks.efficacy) and the tests the task names as fail-to-pass (failing on the
 #   run's base, passing on the change) show what the change does; the secrets scan, the tests
 #   check and the dependency view are harness.checks.candidate.automated_checks and
@@ -237,6 +238,65 @@ def tests_of_change(tree: Path) -> str:
                 return "node --test"
     return ""
 
+# Runs the tests of candidate ``cand`` (its changed ``files``) and the revert-and-rerun check: with
+#   the project's test ``command`` and, for a part of the change that is code in a language the
+#   command does not run (Rust beside a Python project: harness.checks.beside), with that
+#   language's own suite, on an export of its own. A command that may run that code itself (a
+#   script or make whose files name its tools) decides alone, as for any change, unless only the
+#   revert-and-rerun check fails: then the part is shown by its own suite. ``docs`` as
+#   harness.checks.efficacy.check's documentation.
+# Returns: ([(language, "" for the project's command; its SuiteResults)], the project's first; the
+#   EfficacyResult; [(language, EfficacyResult)] of each part told apart, [] for one answer).
+# Side effects: runs the tests in the sandbox; removes what the other suites built.
+def run_suites(cand: dict, files: tuple[str, ...], command: str, docs: str) -> tuple[list, object, list]:
+    from harness.checks import beside
+    from harness.checks import efficacy as eff_mod
+    from harness.runtime import file_lock, git_ops, host_git, testing
+
+    frozen, tree, folder = Path(cand["frozen"]), Path(cand["files"]), Path(cand["folder"])
+    same = {"base_ref": cand["base"], "timeout": TEST_TIMEOUT, "git_dir": frozen}
+
+    # Returns: The text of file ``path`` before the change, "" when there was none.
+    def before(path: str) -> str:
+        got = host_git.run(frozen, "show", f"{cand['base']}:{path}")
+        return got.stdout if got.returncode == 0 else ""
+
+    # Returns: The revert-and-rerun answer of the project's command for changed ``part``.
+    def project(part) -> object:
+        return eff_mod.check(worktree=tree, files=part, test_command=command, documentation=docs, **same)
+
+    # (Told apart before anything of the change runs.)
+    rest, parts = list(files), []
+    may = False
+    for language in beside.LANGUAGES:
+        runs = beside.runs(command, language, before)
+        left, part = beside.split(rest, tree, language)
+        if part is not None and runs is not True:
+            rest, may = left, may or runs is None
+            parts.append(part)
+    ran = [(beside.PROJECT, testing.run_tests(command=command, cwd=tree, timeout=TEST_TIMEOUT))]
+    if not parts or may:
+        whole = project(files)
+        if not parts or whole.outcome != "unverified":
+            return ran, whole, []
+    shown = []
+    if any(eff_mod.partition(rest)) and (eff_mod.partition(rest)[0] or not any(
+            eff_mod.partition(p.files)[0] for p in parts)):
+        shown.append((beside.PROJECT, project(rest)))
+    for part in parts:
+        name = part.language.name
+        work = folder / name.lower()
+        try:
+            suite = beside.suite_of(part, git_ops.export_tree(frozen, cand["commit"], work / "tree"), work)
+            ran.append((name, suite.results(TEST_TIMEOUT)))
+            if eff_mod.partition(part.files)[0]:
+                shown.append((name, eff_mod.check(worktree=suite.tree, files=part.files, suite=suite,
+                                                  test_command=suite.command, **same)))
+        finally:
+            file_lock.rmtree(work, ignore_errors=True)
+    return ran, beside.efficacy(shown) if shown else project(files), shown
+
+
 # Returns: Why the host agent that reviews on ``model`` (its route's own client, as
 #   graph.host_agent_for picks it) cannot run on this computer ("" when it can, or when that
 #   cannot be told).
@@ -271,7 +331,7 @@ def _reviewer_refusal(model: str) -> str:
 def run_checks(run, node, visit: int, results: dict,
                review: Callable[[str, str, str, dict], tuple[dict | None, str]],
                run_entry: Callable[[str, str, dict], tuple[dict, Path]], *, fixed_first: bool = False) -> dict:
-    from harness.checks import candidate, gate
+    from harness.checks import beside, candidate, gate
     from harness.checks import efficacy as eff_mod
     from harness.checks import packages as package_rules
     from harness.host import graph, packages
@@ -284,7 +344,7 @@ def run_checks(run, node, visit: int, results: dict,
         independence_problem,
         model_family,
     )
-    from harness.runtime import git_ops, testing
+    from harness.runtime import git_ops
 
     try:
         cand = make_candidate(run, visit)
@@ -298,15 +358,15 @@ def run_checks(run, node, visit: int, results: dict,
     command = node.tests or run.tests or tests_of_change(tree)
     by = authors(results)
     builder = next(iter(by.values()), run.model)
+    ran, answered, by_part = [], None, []
     if command:
-        suite = testing.run_tests(command=command, cwd=tree, timeout=TEST_TIMEOUT)
         # A task limited to documentation (the check's documentation, from the plan) whose
         # change is only documentation has no source change for a test to catch.
         docs = eff_mod.documentation_task(
             SimpleNamespace(expected_files=tuple(getattr(node, "documentation", ()) or ())))
-        eff = eff_mod.check(worktree=tree, base_ref=cand["base"], files=diff.files,
-                            test_command=command, timeout=TEST_TIMEOUT, git_dir=frozen,
-                            documentation=docs)
+        ran, eff, by_part = run_suites(cand, diff.files, command, docs)
+        suite = beside.together(ran) if len(ran) > 1 else ran[0][1]
+        answered = beside.tests_check(ran) if len(ran) > 1 else None
     else:
         why = ("no test command was given (the check's tests, or the run's --test-command), "
                "so the change's tests were not run")
@@ -319,7 +379,7 @@ def run_checks(run, node, visit: int, results: dict,
         commit_sha=cand["commit"], efficacy_outcome=eff.outcome, efficacy_detail=eff.reason,
         efficacy_already_failing=tuple(eff.already_failing),
         base_has_no_suite=eff.base_has_no_suite)
-    checks = candidate.automated_checks(build, gate_cfg, ())
+    checks = candidate.automated_checks(build, gate_cfg, (), tests=answered)
     ticket = SimpleNamespace(id=run.run_id)
     audit = SimpleNamespace(record=run.record, dir=Path(run.run_dir))
     candidate.dependency_check(build, ticket, checks, audit, visit, assess=lambda changes, read: (
@@ -333,8 +393,17 @@ def run_checks(run, node, visit: int, results: dict,
         required["fail_to_pass"] = (ok, words)
         if ok and not checks.get("efficacy"):
             # As the judge does: the named tests failing on the base and passing on the
-            # candidate stand for revert-and-rerun, said so in the finding.
-            checks["efficacy"], checks["_details"]["efficacy"] = True, words
+            # candidate stand for revert-and-rerun, said so in the finding. They are the
+            # project's command's: a part another suite covers has to be shown by that suite.
+            others = [x for x in by_part if x[0] != beside.PROJECT]
+            met, why = True, words
+            if others:
+                e = beside.efficacy(others)
+                met, why = candidate.efficacy_check_result(build.model_copy(update={
+                    "efficacy_outcome": e.outcome, "efficacy_detail": e.reason,
+                    "efficacy_already_failing": tuple(e.already_failing),
+                    "base_has_no_suite": e.base_has_no_suite}), gate_cfg)
+            checks["efficacy"], checks["_details"]["efficacy"] = met, words if met else why
     # Independent reviews: each named reviewer of a family no author of the change is.
     reviewable, withheld = blind.diff_for_review(diff, gate_cfg.denylist_paths)
     tokens = sorted({t for m in by.values() for t in (m, m.split("/", 1)[-1])}
@@ -464,6 +533,8 @@ def run_checks(run, node, visit: int, results: dict,
                     graph.snapshot(run.workspace), sort_keys=True).encode()).hexdigest())
     record = {**cand, "findings": [f.model_dump() for f in result.findings],
               "tests": suite.model_dump(mode="json"),
+              # Each suite's own results, when more than the project's ran (harness.checks.beside).
+              "suites": [{"language": n, **r.model_dump(mode="json")} for n, r in ran] if len(ran) > 1 else [],
               "efficacy": {"outcome": eff.outcome, "reason": eff.reason},
               "fail_to_pass": f2p, "reviews": reviews, "protected": protected,
               "person_notes_shown": [n["id"] for n in told],
@@ -472,5 +543,7 @@ def run_checks(run, node, visit: int, results: dict,
     graph.write_json(Path(run.host_dir) / LATEST, cand)
     if not_reviewed:
         words["review"] = "not reviewed"
+    if len(ran) > 1:
+        words.update({beside.named(n): "passed" if r.passed and not r.collected_nothing else "failed" for n, r in ran})
     return {"passed": passed and not problems_before, "problems": problems,
             "candidate": cand, "checks": words, "not_reviewed": not_reviewed}

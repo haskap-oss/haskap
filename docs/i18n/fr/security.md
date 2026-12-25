@@ -457,17 +457,21 @@ donne rien de plus.
   de DNS propre : le proxy résout les noms des registres.
 * **loopback** : uniquement les ports loopback sur lesquels écoute sa propre
   arborescence de processus ; aucune adresse internet, aucune adresse du réseau
-  local, aucun autre service de cet ordinateur. Seul le serveur de modèle d'un
-  modèle local que Haskap exécute la reçoit (`harness/local_llm/server.py`). Le
-  proxy de modèles de Haskap est son seul client : chaque requête passe
+  local, aucun autre service de cet ordinateur. La reçoivent les tests du
+  code Rust d'une modification (`harness/runtime/rust_tests.py` ; sur macOS,
+  registries) et le serveur de modèle d'un modèle local que Haskap exécute
+  (`harness/local_llm/server.py`). Le proxy de modèles de Haskap est le seul
+  client de ce serveur : chaque requête passe
   toujours par les limites et les enregistrements du proxy.
 
 | Ce qui s'exécute | Permission |
 |---|---|
 | La suite de tests d'une modification, et ses ré-exécutions par Haskap (annulation et ré-exécution, fail-to-pass) | registries |
+| Le téléchargement des crates que nomme le code Rust d'une modification, sans rien en exécuter | registries (crates.io uniquement) |
 | Les installations des paquets Python déclarés d'un projet pour une entrée | registries |
 | Le `--version` d'un runner, la lecture d'une pièce jointe, les outils de documents, les commandes de l'espace de travail | none |
 | git dans une copie de travail (et tout filtre qu'il nomme), le lecteur d'archives | none |
+| Les tests du code Rust d'une modification | loopback |
 | Le serveur de modèle d'un modèle local | loopback |
 
 Aucune liste d'autorisation ne contient un fournisseur de modèles ou un

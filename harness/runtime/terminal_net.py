@@ -1,7 +1,7 @@
 # harness/runtime/terminal_net.py
 # Purpose: The package-registry allow-list and its proxy: a process limited to the package
 #   registries (and configured indexes) reaches them through this process's AllowListProxy.
-# Used by: harness.runtime.untrusted (proxy, loopback_indexes).
+# Used by: harness.runtime.untrusted (proxy, crates_proxy, loopback_indexes).
 # Connection time is bounded; a resolved address that is not
 # public is refused unless it is a configured private index. Model API egress and
 # subscription runtimes do not pass through this module.
@@ -21,6 +21,8 @@ from urllib.parse import urlsplit
 
 # The public registries, by host and port.
 PUBLIC = (("pypi.org", 443), ("files.pythonhosted.org", 443), ("registry.npmjs.org", 443))
+# crates.io, for Cargo fetching a change's crates alone (untrusted.CRATES): its index and its files.
+CRATES = (("index.crates.io", 443), ("static.crates.io", 443))
 # Bound abandoned or endless connections; the previous idle-only timeout did not bound a busy one.
 CONNECTION_SECONDS = 900
 
@@ -639,6 +641,19 @@ def proxy() -> AllowListProxy:
         if _PROXY is None:
             _PROXY = AllowListProxy()
         return _PROXY
+
+
+_CRATES_PROXY: AllowListProxy | None = None
+
+
+# Returns: This process's AllowListProxy to CRATES and nothing else, started on first use.
+# Side effects: As proxy().
+def crates_proxy() -> AllowListProxy:
+    global _CRATES_PROXY
+    with _PROXY_LOCK:
+        if _CRATES_PROXY is None:
+            _CRATES_PROXY = AllowListProxy(allow=frozenset(CRATES), private_ok=frozenset())
+        return _CRATES_PROXY
 
 
 # Returns: The configured indexes on this computer's loopback (a loopback address

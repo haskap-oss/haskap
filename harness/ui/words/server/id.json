@@ -2865,5 +2865,9 @@
  "• Done so far: {words}": "• Sudah selesai: {words}",
  "• Still to do: {words}": "• Masih harus dikerjakan: {words}",
  "• {what}.": "• {what}.",
- "• {what}: “{words}”": "• {what}: “{words}”"
+ "• {what}: “{words}”": "• {what}: “{words}”",
+ "the project's tests": "pengujian proyek",
+ "the {language} tests": "pengujian {language}",
+ "no test ran": "tidak ada pengujian yang berjalan",
+ "Haskap runs the tests of Rust code with the Rust that Rust Anything installs, and it is not installed on this computer. Install Rust Anything from the catalog, then run this again.": "Haskap menjalankan pengujian kode Rust dengan Rust yang diinstal oleh Rust Anything, dan itu tidak terinstal di komputer ini. Instal Rust Anything dari katalog, lalu jalankan ini lagi."
 }

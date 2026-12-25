@@ -204,7 +204,9 @@ def _goal(n: int, title: str, files: list[str], again: bool) -> str:
         "and turns it down unless its tests are in test files of their own (for Rust, in the "
         "crate's tests/ folder, not inside its source files) and it adds no dependency lockfile "
         "(Cargo.lock, uv.lock and such): have .gitignore leave those out. A package it adds must be "
-        "a public one from its registry, in a release with no known vulnerability.")
+        "a public one from its registry, in a release with no known vulnerability. Haskap runs the "
+        "project's tests and, for each Rust crate the change touches, that crate's own (cargo test); "
+        "with your change taken out, a test of each must fail.")
     if files:
         more = len(files) - MAX_FILES
         said += ("\n\nThis workflow already ran on an earlier version of the pull request, and "

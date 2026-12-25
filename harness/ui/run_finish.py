@@ -355,6 +355,7 @@ def summary(folder: Path, v: dict) -> dict:
 
 def _summary(folder: Path, v: dict) -> dict:
     from harness.host import deliverables, needs_you
+    from harness.host.needs_you import suite_name
 
     changed, made = None, []
     with contextlib.suppress(Exception):    # a change that cannot be read is not said
@@ -372,7 +373,11 @@ def _summary(folder: Path, v: dict) -> dict:
     for f in record.get("findings") or ():
         if not isinstance(f, dict) or f.get("check") in ("human_approval", "reviewer_consensus"):
             continue
-        (ok if f.get("passed") else bad).append(_check_name(str(f.get("check"))))
+        suites = record.get("suites") if f.get("check") == "required_check:tests" else None
+        for s in suites or ():      # each by name, when more than the project's own ran
+            (ok if s.get("passed") and not s.get("collected_nothing") else bad).append(suite_name(s))
+        if not suites:
+            (ok if f.get("passed") else bad).append(_check_name(str(f.get("check"))))
     review, review_bad = "", False
     latest: dict[tuple, dict] = {}
     for r in _audit(folder):

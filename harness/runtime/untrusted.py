@@ -13,7 +13,9 @@
 # search setting: TESTS and INSTALLS reach only the allow-listing proxy
 # (terminal_net.AllowListProxy: package registries and configured indexes, matched by
 # host name, with the TLS SNI checked) plus, on loopback, configured indexes and their
-# own listeners; every other kind has no network. A kind not in NETWORK is refused,
+# own listeners; CRATES (Cargo fetching the crates a change names, which runs none of its
+# code) the same way crates.io alone; OFFLINE_TESTS (a suite whose packages Haskap fetched
+# before) only its own listeners on loopback; every other kind has no network. A kind not in NETWORK is refused,
 # and nothing starts where confinement is unavailable (fail closed).
 # Reads are limited too (read_scope): no kind reads Haskap's own folders (data, settings,
 # state, cache: other runs, conversations, sign-ins) beyond its own working folder and the
@@ -61,11 +63,15 @@ MAX_OUTPUT = 4_000_000
 
 # What Haskap runs here, by kind: the target's test suite and Haskap's re-runs of it
 # (efficacy, remeasure); Haskap's installs of what a tree declares; a runner's
-# ``--version``; reading an attachment (pdftoppm, tesseract).
+# ``--version``; reading an attachment (pdftoppm, tesseract); fetching a Rust change's crates;
+# running its tests, which need no registry then.
 TESTS, INSTALLS, PROBES, ATTACHMENTS = "tests", "installs", "probes", "attachments"
+CRATES, OFFLINE_TESTS = "crates", "offline tests"
 # Each kind's network (``confine``): fixed, whatever the run's search says.
 NETWORK = {TESTS: confine.REGISTRIES, INSTALLS: confine.REGISTRIES, PROBES: confine.NONE,
-           ATTACHMENTS: confine.NONE}
+           ATTACHMENTS: confine.NONE, CRATES: confine.REGISTRIES,
+           # (Seatbelt has no loopback-only process yet: there as the project's own tests.)
+           OFFLINE_TESTS: confine.REGISTRIES if sys.platform == "darwin" else confine.LOOPBACK}
 
 
 # Returns: The argv that runs the person's command line ``command`` in this computer's shell:
@@ -108,7 +114,8 @@ def _program_and_arguments(command: str) -> list[str]:
 
 # Runs command confined in cwd with the fixed network of its kind.
 # Inputs: command is a shell string (run by /bin/sh -c) or an argv; kind must be a key
-#   of NETWORK; writable adds writable paths; cwd_writable=False leaves cwd read-only;
+#   of NETWORK; writable adds writable paths, readable read-only ones where Haskap's own
+#   folders are otherwise hidden; cwd_writable=False leaves cwd read-only;
 #   timeout is in seconds (None: no limit). cancel, when set from another thread, stops
 #   the command and everything it started (Cancelled). max_output bounds what is
 #   kept of stdout and of stderr (the first quarter and the last three quarters,
@@ -132,7 +139,8 @@ def _program_and_arguments(command: str) -> list[str]:
 #   confine.command the command and what it started end when this process ends.
 def run(command: str | Sequence[str], *, kind: str, cwd: Path,
         writable: Sequence[Path] = (), timeout: float | None = None,
-        cwd_writable: bool = True, cancel: threading.Event | None = None,
+        cwd_writable: bool = True, readable: Sequence[Path] = (),
+        cancel: threading.Event | None = None,
         max_output: int | None = None) -> subprocess.CompletedProcess:
     argv = shell_argv(command) if isinstance(command, str) else list(command)
     from harness.runtime import confine_check, terminal_net
@@ -153,8 +161,10 @@ def run(command: str | Sequence[str], *, kind: str, cwd: Path,
         registries = net == confine.REGISTRIES
         hidden, keep = read_scope(kind, cwd)
         proc = subprocess.Popen(
-            confine.command(argv, allowed, net=net, hidden=hidden, readable=keep,
-                            proxy=terminal_net.proxy().url if registries else "",
+            confine.command(argv, allowed, net=net, hidden=hidden,
+                            readable=[*keep, *map(str, readable)],
+                            proxy=(terminal_net.crates_proxy() if kind == CRATES
+                                   else terminal_net.proxy()).url if registries else "",
                             indexes=terminal_net.loopback_indexes() if registries else (),
                             # Gone with this process too, killed outright: a
                             # UI's or a run's check outlives neither.

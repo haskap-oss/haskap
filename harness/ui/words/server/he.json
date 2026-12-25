@@ -2868,5 +2868,9 @@
  "• Done so far: {words}": "• בוצע עד כה: {words}",
  "• Still to do: {words}": "• נותר לעשות: {words}",
  "• {what}.": "• {what}.",
- "• {what}: “{words}”": "• {what}: “{words}”"
+ "• {what}: “{words}”": "• {what}: “{words}”",
+ "the project's tests": "בדיקות הפרויקט",
+ "the {language} tests": "בדיקות {language}",
+ "no test ran": "שום בדיקה לא רצה",
+ "Haskap runs the tests of Rust code with the Rust that Rust Anything installs, and it is not installed on this computer. Install Rust Anything from the catalog, then run this again.": "Haskap מריץ את הבדיקות של קוד Rust עם ה-Rust ש-Rust Anything מתקין, והוא אינו מותקן במחשב הזה. התקינו את Rust Anything מהקטלוג ואז הריצו את זה שוב."
 }

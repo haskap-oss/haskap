@@ -6,7 +6,9 @@
 #   "merge it when it's green" wait for it; what it makes goes to the same pull request, which is then
 #   merged; a round with nothing to change lets the merge go ahead; one that fails or is turned down
 #   holds it, with Run it again and Skip it this time; a fix of what it pushed is a round of the
-#   work's own workflow, and it runs again on that; the person's own pull requests; the choice, its
+#   work's own workflow, and it runs again on that; Rust it keeps beside a Python project, whose own
+#   tests Haskap runs too (with the pinned Rust, else skipped), made on the first round and brought up
+#   to date on a later one, or turned down; the person's own pull requests; the choice, its
 #   routes; and what starting needs (a dual-use entry's confirmation).
 # Used by: pytest (scripts/run_tests.py collects it).
 
@@ -28,6 +30,7 @@ from harness.ui import before_merge, host_runs, notifications_routes, run_finish
 from tests.host.host_world import act
 from tests.host.test_host_checks import SETTINGS
 from tests.support.github_world import FULL
+from tests.support.rust_world import needs_rust
 from tests.ui.test_run_finish import CID, _git, _open, _view, _waiting, needs_sandbox
 
 GREEN = [{"name": "ci", "status": "completed", "conclusion": "success"}]
@@ -434,6 +437,65 @@ def test_what_the_person_pushes_meanwhile_ends_the_round_and_it_runs_again(tmp_p
     assert _view(g, r3.run_id)["finish"]["fix_run"] == r4.run_id
     before_merge.look_at_pushes(g["state"])
     assert _rounds(g) == 4
+
+
+# The Rust a workflow keeps beside the project: the first round makes it, a later one brings it up to
+# date for what the person pushed; each passes because Haskap ran the crate's own tests and one fails
+# without the change. One whose tests do not catch it, or fail, is turned down with why.
+@needs_rust()
+def test_rust_kept_beside_the_project_is_tested_and_brought_up_to_date(tmp_path, monkeypatch, chosen):
+    from harness.runtime import rust_tests
+
+    home = rust_tests.toolchain()
+    w, g, _head = _pushed(tmp_path, monkeypatch, chosen)
+    monkeypatch.setattr(rust_tests, "toolchain", lambda: home)     # (the world's catalog has no Rust Anything)
+    before_merge.look_at_pushes(g["state"])
+
+    # The crate whose greet says ``said``, with tests that expect ``tested``.
+    def crate(said, tested):
+        return {"rust/src/lib.rs": f'pub fn greet() -> &\'static str {{\n    "{said}"\n}}\n',
+                "rust/tests/greet.rs": f'#[test]\nfn greets() {{\n    assert!({tested});\n}}\n'}
+
+    # Runs a round that makes ``files``. Returns: it, and its checks.json.
+    def round_(files):
+        r = _drive(w, g, g["seen"][-1], act(workspace=files))
+        cand = json.loads((r.run_dir / "host" / "candidate.json").read_text("utf-8"))
+        with open(f"{cand['folder']}/checks.json", encoding="utf-8") as f:
+            return r, json.load(f)
+
+    r, rec = round_({**crate("hello, world", 'greet::greet() == "hello, world"'), "rust/Cargo.toml":
+                     '[package]\nname = "greet"\nversion = "0.1.0"\nedition = "2021"\n\n[workspace]\n',
+                     "rust/.gitignore": "target\nCargo.lock\n"})
+    assert r.status["status"] == "waiting", r.status
+    assert [(s["language"], s["passed"], s["counts"]["passed"]) for s in rec["suites"]] == [
+        ("", True, 1), ("Rust", True, 1)] and rec["efficacy"]["outcome"] == "new_code"
+    f = _view(g, r.run_id)["finish"]
+    assert "The project's tests, the Rust tests and" in f["checks"] and "passed." in f["checks"], f["checks"]
+    assert "cargo test" in r.wf["nodes"][0]["task"], "the step is told what Haskap runs"
+    run_finish.approve(g["state"], r.run_id)
+    run_finish.advance(g["state"], r.run_id)
+    g["fake"].check_runs[_git(g["bare"], "rev-parse", "refs/heads/mine")] = GREEN
+    before_merge.look_at_pushes(g["state"])
+    # They change what greet says; the workflow runs again and brings the Rust up to date.
+    head = _push(w, {"app.py": "def greet():\n    return 'hello, world'.upper().lower()  # !\n"}, message="Louder")
+    g["fake"].check_runs[head] = GREEN
+    before_merge.look_at_pushes(g["state"])
+    # First with a test that passes without the change too: turned down, as for Python.
+    r2, rec = round_(crate("hello, world!", 'greet::greet().starts_with("hello")'))
+    assert r2.status["status"] == "ended" and rec["efficacy"]["outcome"] == "unverified", (r2.status, rec["efficacy"])
+    before_merge.look_at_pushes(g["state"])
+    # Then with Rust that fails its test: the reason names the suite and the test.
+    assert run_finish.act(g["state"], r2.run_id, {"action": "rerun"})[0] == 202
+    r3, rec = round_(crate("hello", 'greet::greet() == "hello, world!"'))
+    assert r3.status["status"] == "ended"
+    f = _view(g, r3.run_id)
+    assert "the Rust tests: 1 of 1 tests fail after the change (greets)" in json.dumps(f), f
+    before_merge.look_at_pushes(g["state"])
+    # Then right.
+    assert run_finish.act(g["state"], r3.run_id, {"action": "rerun"})[0] == 202
+    r4, rec = round_(crate("hello, world!", 'greet::greet() == "hello, world!"'))
+    assert r4.status["status"] == "waiting" and rec["efficacy"]["outcome"] == "verified", (r4.status, rec["efficacy"])
+    assert "rust/tests/greet.rs::greets" in json.dumps(rec), rec["efficacy"]
 
 
 # A round under way ends with its pull request (closed, merged by hand, a check that failed after all)

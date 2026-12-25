@@ -2865,5 +2865,9 @@
  "• Done so far: {words}": "• Đã làm đến nay: {words}",
  "• Still to do: {words}": "• Còn phải làm: {words}",
  "• {what}.": "• {what}.",
- "• {what}: “{words}”": "• {what}: “{words}”"
+ "• {what}: “{words}”": "• {what}: “{words}”",
+ "the project's tests": "các bài kiểm thử của dự án",
+ "the {language} tests": "các bài kiểm thử {language}",
+ "no test ran": "không có bài kiểm thử nào chạy",
+ "Haskap runs the tests of Rust code with the Rust that Rust Anything installs, and it is not installed on this computer. Install Rust Anything from the catalog, then run this again.": "Haskap chạy các bài kiểm thử của mã Rust bằng bản Rust mà Rust Anything cài đặt, và nó chưa được cài trên máy tính này. Hãy cài Rust Anything từ danh mục, rồi chạy lại."
 }

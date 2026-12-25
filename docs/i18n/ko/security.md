@@ -137,14 +137,16 @@ Haskap이 직접 격리하는 모든 프로세스는 고정된 집합에서 권�
 
 * **none**: 인터넷 소켓이 전혀 없음(TCP, UDP, raw 모두 없음). Unix 소켓은 자기 위치에서만.
 * **registries**: Haskap의 허용 목록 프록시(`terminal_net.AllowListProxy`)를 거쳐 이름으로 지정된 패키지 레지스트리: PyPI와 `files.pythonhosted.org`, npm 레지스트리, 그리고 `HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX`, `HASKAP_NPM_UPSTREAM`, `UV_DEFAULT_INDEX`가 지정하는 인덱스. 루프백에 설정된 인덱스는 직접 접속하며, 루프백에서는 프로세스가 스스로 listen하는 것에 접속할 수 있습니다. UDP도, 자체 DNS도 없습니다: 레지스트리의 이름은 프록시가 해석합니다.
-* **loopback**: 자기 프로세스 트리가 listen하는 루프백 포트만. 인터넷 주소, LAN 주소, 이 컴퓨터의 다른 서비스에는 접속하지 못합니다. Haskap이 실행하는 로컬 모델의 모델 서버만 이를 받습니다(`harness/local_llm/server.py`). Haskap의 모델 프록시가 유일한 클라이언트입니다: 모든 요청은 여전히 프록시의 한도와 기록을 거칩니다.
+* **loopback**: 자기 프로세스 트리가 listen하는 루프백 포트만. 인터넷 주소, LAN 주소, 이 컴퓨터의 다른 서비스에는 접속하지 못합니다. 변경에 있는 Rust 코드의 테스트(`harness/runtime/rust_tests.py`, macOS에서는 registries)와 Haskap이 실행하는 로컬 모델의 모델 서버(`harness/local_llm/server.py`)가 이를 받습니다. 이 서버의 클라이언트는 Haskap의 모델 프록시뿐입니다: 모든 요청은 여전히 프록시의 한도와 기록을 거칩니다.
 
 | 실행되는 것 | 권한 |
 |---|---|
 | 변경의 테스트 스위트와 그에 대한 Haskap의 재실행(되돌린 뒤 다시 실행, fail-to-pass) | registries |
+| 변경의 Rust 코드가 지정한 크레이트 가져오기(그 안의 코드는 실행하지 않음) | registries (crates.io만) |
 | 항목을 위한 프로젝트 선언 Python 패키지 설치 | registries |
 | 러너의 `--version`, 첨부 파일 읽기, 문서 도구, 워크스페이스 명령 | none |
 | 작업 사본 안의 git(및 git이 지정하는 모든 필터), 아카이브 리더 | none |
+| 변경에 있는 Rust 코드의 테스트 | loopback |
 | 로컬 모델의 모델 서버 | loopback |
 
 어떤 허용 목록에도 모델 제공자나 검색 제공자는 없으며, 이 프로세스들 중 어느 것도 제공자 키나 세션 비밀을 받지 않습니다. 클라우드 메타데이터 주소(`169.254.169.254`, `169.254.170.2`, `fd00:ec2::254`, `100.100.100.200`)는 모든 모드에서 거부됩니다. 네트워크를 지정하지 않은 시작, 또는 Haskap의 목록에 없는 종류의 프로세스는 무엇이든 실행되기 전에 거부됩니다.

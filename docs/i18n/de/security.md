@@ -134,14 +134,16 @@ Jeder Prozess, den Haskap selbst einschränkt, bekommt eine Berechtigung aus ein
 
 * **none**: überhaupt kein Internet-Socket (kein TCP, UDP oder Raw), und Unix-Sockets nur an seinen eigenen Orten.
 * **registries**: die Paket-Registries, per Name, über Haskaps Allow-List-Proxy (`terminal_net.AllowListProxy`): PyPI und `files.pythonhosted.org`, die npm-Registry und die Indizes, die `HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX`, `HASKAP_NPM_UPSTREAM` und `UV_DEFAULT_INDEX` nennen. Ein konfigurierter Index auf Loopback wird direkt erreicht, und auf Loopback erreicht der Prozess, worauf er selbst lauscht. Kein UDP und kein eigenes DNS: Der Proxy löst die Namen der Registries auf.
-* **loopback**: nur die Loopback-Ports, auf denen sein eigener Prozessbaum lauscht; keine Internet-Adresse, keine LAN-Adresse, kein anderer Dienst dieses Rechners. Nur der Modellserver eines lokalen Modells, das Haskap ausführt, bekommt sie (`harness/local_llm/server.py`). Haskaps Modell-Proxy ist sein einziger Client: Jede Anfrage durchläuft weiterhin die Limits und Aufzeichnungen des Proxys.
+* **loopback**: nur die Loopback-Ports, auf denen sein eigener Prozessbaum lauscht; keine Internet-Adresse, keine LAN-Adresse, kein anderer Dienst dieses Rechners. Sie bekommen die Tests des Rust-Codes einer Änderung (`harness/runtime/rust_tests.py`; auf macOS registries) und der Modellserver eines lokalen Modells, das Haskap ausführt (`harness/local_llm/server.py`). Haskaps Modell-Proxy ist der einzige Client dieses Servers: Jede Anfrage durchläuft weiterhin die Limits und Aufzeichnungen des Proxys.
 
 | Was läuft | Berechtigung |
 |---|---|
 | Die Testsuite einer Änderung und Haskaps Wiederholungen davon (Zurücknehmen und erneut ausführen, Fail-to-Pass) | registries |
+| Das Laden der Crates, die der Rust-Code einer Änderung nennt; davon wird nichts ausgeführt | registries (nur crates.io) |
 | Installationen der deklarierten Python-Pakete eines Projekts für einen Eintrag | registries |
 | `--version` eines Runners, Lesen eines Anhangs, die Dokumentwerkzeuge, Workspace-Befehle | none |
 | git in einer Arbeitskopie (und jeder Filter, den es nennt), der Archivleser | none |
+| Die Tests des Rust-Codes einer Änderung | loopback |
 | Der Modellserver eines lokalen Modells | loopback |
 
 Keine Allow-List enthält einen Modell-Provider oder einen Such-Provider, und keiner dieser Prozesse erhält einen Provider-Schlüssel oder ein Sitzungs-Secret. Eine Cloud-Metadaten-Adresse (`169.254.169.254`, `169.254.170.2`, `fd00:ec2::254`, `100.100.100.200`) wird in jedem Modus verweigert. Ein Start, der kein Netzwerk nennt, oder eine Prozessart, für die Haskap keinen Eintrag hat, wird verweigert, bevor irgendetwas läuft.

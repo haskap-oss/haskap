@@ -2865,5 +2865,9 @@
  "• Done so far: {words}": "• Şimdiye kadar yapılan: {words}",
  "• Still to do: {words}": "• Yapılacak: {words}",
  "• {what}.": "• {what}.",
- "• {what}: “{words}”": "• {what}: “{words}”"
+ "• {what}: “{words}”": "• {what}: “{words}”",
+ "the project's tests": "projenin testleri",
+ "the {language} tests": "{language} testleri",
+ "no test ran": "hiçbir test çalışmadı",
+ "Haskap runs the tests of Rust code with the Rust that Rust Anything installs, and it is not installed on this computer. Install Rust Anything from the catalog, then run this again.": "Haskap, Rust kodunun testlerini Rust Anything'in yüklediği Rust ile çalıştırır ve bu, bu bilgisayarda yüklü değil. Katalogdan Rust Anything'i yükleyin, sonra bunu yeniden çalıştırın."
 }

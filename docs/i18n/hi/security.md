@@ -367,17 +367,20 @@ Haskap जिस भी process को ख़ुद confine करता है,
   और loopback पर process उस तक पहुँचती है जिस पर वह ख़ुद listen करती है। अपना कोई UDP और कोई
   DNS नहीं: registries के नाम proxy resolve करता है।
 * **loopback**: सिर्फ़ वे loopback ports जिन पर उसका अपना process tree listen करता है; कोई
-  internet address नहीं, कोई LAN address नहीं, इस कंप्यूटर की कोई दूसरी service नहीं। यह सिर्फ़
-  Haskap के चलाए local model के model server को मिलता है (`harness/local_llm/server.py`)। Haskap
-  का model proxy इसका अकेला client है: हर request फिर भी proxy की सीमाओं और रिकॉर्ड से होकर
+  internet address नहीं, कोई LAN address नहीं, इस कंप्यूटर की कोई दूसरी service नहीं। यह बदलाव के
+  Rust code के tests को (`harness/runtime/rust_tests.py`; macOS पर registries) और Haskap के चलाए
+  local model के model server को मिलता है (`harness/local_llm/server.py`)। Haskap
+  का model proxy उस server का अकेला client है: हर request फिर भी proxy की सीमाओं और रिकॉर्ड से होकर
   जाती है।
 
 | क्या चलता है | अनुमति |
 |---|---|
 | बदलाव का test suite, और उसके Haskap re-runs (revert-and-rerun, fail-to-pass) | registries |
+| बदलाव के Rust code के बताए crates लाना, उनमें से कुछ भी चलाए बिना | registries (सिर्फ़ crates.io) |
 | किसी entry के लिए project के घोषित Python packages के installs | registries |
 | Runner का `--version`, attachment पढ़ना, document tools, workspace commands | none |
 | Working copy में git (और जिस भी filter का वह नाम ले), archive reader | none |
+| बदलाव के Rust code के tests | loopback |
 | Local model का model server | loopback |
 
 किसी allow-list में कोई model provider या search provider नहीं है, और इनमें से किसी process को

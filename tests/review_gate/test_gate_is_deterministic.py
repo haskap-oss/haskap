@@ -20,7 +20,7 @@ DETERMINISTIC = {
     "record/run_dirs.py": "a run's folders are read from disk and must not call a model",
     "ui/troubleshooting.py": "a conversation's report reads its record and must not call a model",
     **{f"checks/{m}.py": "a check decided by code"
-       for m in ("gate", "efficacy", "exit_codes", "failed_tests", "runner_end", "requirement_changes",
+       for m in ("gate", "efficacy", "beside", "exit_codes", "failed_tests", "runner_end", "requirement_changes",
                  "test_changes", "deps", "secrets", "dependency_status")},
     "checks/candidate.py": "the candidate checks: decided by code",
     "documents/attachments.py": "what is attached is decided by code",

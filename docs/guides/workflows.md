@@ -134,8 +134,8 @@ each project.
 * **What it makes is checked** as any change is. Its tests go in test files of their
   own (for Rust, the crate's `tests/` folder), and dependency lockfiles such as
   `Cargo.lock` stay out; Haskap tells each step so. Haskap runs the project's own test
-  command. The tests of what was made are run by the step that made them. A package it adds
-  or updates is [looked up first](#packages-a-change-adds).
+  command, and [the tests of Rust code](#rust-beside-a-project) that command does not run.
+  A package it adds or updates is [looked up first](#packages-a-change-adds).
 * **The merge waits.** Haskap's **Merge**, and a standing "merge it when it's green",
   wait until the workflow finished on the newest commit. When it fails or cannot
   start, the card says why, with **Run it again** and **Skip it this time**. The merge
@@ -490,6 +490,29 @@ what the agents in your chats do on their own ([Who joins and who speaks](agents
 | Low, Medium, High | asks | kept if checks pass | kept |
 | Very high (posts, pays or cannot be undone) | asks | asks | asks |
 | Pushing to GitHub | asks | asks | asks |
+
+### Rust beside a project
+
+A project's test command, such as `pytest`, does not run Rust kept beside the project. When a change
+touches the code of a Rust crate, Haskap also runs that crate's own tests (`cargo test`), in the
+same sandbox and with the same time limit. Both have to pass, and each part of the change is held to
+its own tests: with the change to the Rust taken out, a Rust test has to fail, and with the change to
+the project taken out, one of the project's has to. A new crate has nothing to take out; its tests
+have to run and pass. The result names both, for example "The project's tests and the Rust tests
+passed."
+
+* **Only crates the change touches** are built. Rust elsewhere in the repository, or kept as test
+  data, decides nothing. When the project's own command already runs Rust (`cargo test`,
+  `maturin develop && pytest`), that command stays the only one. When it is a script or `make`
+  whose files name such a tool, it decides first, and the crate's tests are run where it shows no
+  test that catches the change.
+* **The Rust is Haskap's own**, the pinned one that Rust Anything installs, never one on your
+  computer. Without it the check does not pass, and says to install Rust Anything.
+* **Crates it needs** are fetched from crates.io first, each checked by its hash. The build and the
+  tests then run without a network. One that cannot be fetched is named, and the check does not pass.
+* **Settings in the change are not used**: a `.cargo/config.toml`, a test runner of the crate's own
+  (`harness = false`) and ignored tests count for nothing, and each test file in a crate's `tests/`
+  folder that the change adds or edits needs a test that ran and passed.
 
 ### Packages a change adds
 

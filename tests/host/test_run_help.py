@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.host import estimate, needs_you
-from harness.runtime import run_help_settings
+from harness.runtime import run_help_settings, rust_tests
 
 MODEL = "claude-code/claude-haiku-5-5"
 API = "anthropic/claude-haiku-5-5"
@@ -208,6 +208,20 @@ def test_failing_tests_and_disagreeing_reviewers_are_named(tmp_path):
     assert any(w.startswith("secrets scan: a key in app.py") for w in c["why"])
     # A required check's detail names it once: never "efficacy: efficacy: failed".
     assert "efficacy: failed \u2014 the efficacy check could not run" in c["why"], c["why"]
+
+
+# With more suites than the project's own, each that did not pass is named, with why and what to do.
+@pytest.mark.parametrize("rust, says", [
+    ({"counts": {"passed": 1, "failed": 1}, "failing_tests": ["rust/tests/slug.rs::dashes"]},
+     "the Rust tests: 1 of 2 tests fail after the change (dashes)"),
+    ({"passed": True, "collected_nothing": True}, "the Rust tests: no test ran"),
+    ({"runner_error": rust_tests.MISSING}, f"the Rust tests: the tests could not run: {rust_tests.MISSING}"),
+])
+def test_each_suite_that_did_not_pass_is_named(tmp_path, rust, says):
+    checks = {"tests": {"passed": False}, "suites": [
+        {"language": "", "passed": True, "counts": {"passed": 3}}, {"language": "Rust", "passed": False, **rust}]}
+    c = needs_you.card(_run(tmp_path, {"status": "ended", "outcome": "external_blocker", "detail": ""}, checks=checks))
+    assert c["title"] == f"Stopped: {says}", c["title"]
 
 
 def test_a_limit_a_failed_step_and_a_finished_run(tmp_path):

@@ -2868,5 +2868,9 @@
  "• Done so far: {words}": "• अब तक किया गया: {words}",
  "• Still to do: {words}": "• अभी बाकी: {words}",
  "• {what}.": "• {what}।",
- "• {what}: “{words}”": "• {what}: “{words}”"
+ "• {what}: “{words}”": "• {what}: “{words}”",
+ "the project's tests": "प्रोजेक्ट के टेस्ट",
+ "the {language} tests": "{language} के टेस्ट",
+ "no test ran": "कोई टेस्ट नहीं चला",
+ "Haskap runs the tests of Rust code with the Rust that Rust Anything installs, and it is not installed on this computer. Install Rust Anything from the catalog, then run this again.": "Haskap, Rust कोड के टेस्ट उस Rust से चलाता है जिसे Rust Anything इंस्टॉल करता है, और वह इस कंप्यूटर पर इंस्टॉल नहीं है। कैटलॉग से Rust Anything इंस्टॉल करें, फिर इसे दोबारा चलाएँ।"
 }

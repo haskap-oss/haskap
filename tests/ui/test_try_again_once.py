@@ -112,3 +112,22 @@ def test_fix_request_does_not_answer_an_open_question(tmp_path):
     assert conv.doc["questions"][-1]["answer"] is None
     conv.person_says("Option A")
     assert conv.doc["questions"][-1]["answer"] == "Option A"
+
+
+def test_rust_tests_that_could_not_run_or_failed_are_named():
+    from harness.checks import beside
+    from harness.models import SuiteResults
+    from harness.runtime.rust_tests import MISSING
+    from harness.ui import fix_hints
+
+    # Returns: The hints for a check whose Rust tests came out as ``kw`` while the project's passed.
+    def hints(**kw):
+        ran = [(beside.PROJECT, SuiteResults(passed=True, command="pytest", summary="")),
+               ("Rust", SuiteResults(command="cargo test in rust", summary="", **kw))]
+        return fix_hints.hints({"reason": "", "detail": "required_check:tests: " + beside.tests_check(ran)[1]})
+
+    (got,) = hints(passed=False, runner_error=MISSING)
+    assert "install Rust Anything" in got
+    (got,) = hints(passed=False, failing_tests=("rust/tests/a.rs::b",))
+    assert "tests of its Rust code did not pass" in got
+    assert not hints(passed=True)

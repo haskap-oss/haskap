@@ -301,15 +301,18 @@ Haskap 自行约束的每个进程，都会从一个固定集合中获得一项�
   `UV_DEFAULT_INDEX` 所指定的索引。配置在回环地址上的索引直接访问；在回环地址上，进程也可以访问
   它自己监听的端口。没有 UDP，也没有自己的 DNS：仓库的名称由代理解析。
 * **loopback**：只能访问它自己的进程树所监听的回环端口；不能访问互联网地址、局域网地址或这台计算机上
-  的其他服务。只有 Haskap 运行的本地模型的模型服务器才获得这种权限（`harness/local_llm/server.py`）。
-  Haskap 的模型代理是它唯一的客户端：每个请求仍然要经过代理的限制和记录。
+  的其他服务。获得这种权限的有变更中 Rust 代码的测试（`harness/runtime/rust_tests.py`；在 macOS 上为 registries），
+  以及 Haskap 运行的本地模型的模型服务器（`harness/local_llm/server.py`）。
+  Haskap 的模型代理是该服务器唯一的客户端：每个请求仍然要经过代理的限制和记录。
 
 | 运行的是什么 | 权限 |
 |---|---|
 | 变更的测试套件，以及 Haskap 对它的重新运行（撤销后重新运行、fail-to-pass） | registries |
+| 获取变更中 Rust 代码所指定的 crate，不运行其中任何内容 | registries (仅 crates.io) |
 | 为某个条目安装项目所声明的 Python 包 | registries |
 | 运行器的 `--version`、读取附件、文档工具、工作区命令 | none |
 | 工作副本中的 git（以及它指定的任何过滤器）、归档读取器 | none |
+| 变更中 Rust 代码的测试 | loopback |
 | 本地模型的模型服务器 | loopback |
 
 没有任何允许列表包含模型提供商或搜索提供商，这些进程也都不会收到提供商密钥或会话机密。

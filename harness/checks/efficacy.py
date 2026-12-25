@@ -1,6 +1,7 @@
 # harness/checks/efficacy.py
 # Purpose: The revert-and-rerun check: does the candidate's own test fail when its source change is reverted.
-# Used by: harness.checks.candidate, harness.haskap_agents.planner, harness.host.checks.
+# Used by: harness.checks.candidate, harness.checks.beside, harness.haskap_agents.planner,
+#   harness.host.checks, harness.runtime.rust_tests.
 # Revert the source change, keep the candidate's tests, run the suite, and compare with a
 # baseline rather than with "did the suite fail": a test already failing at the base (a red
 # regression test for the very bug) would otherwise make every candidate look verified. So
@@ -12,7 +13,9 @@
 # (documentation_task: by the agent that makes the change, the files the task names or a
 # criterion limiting the change to documentation) whose candidate changes only
 # documentation, and tests, has no source change for a test to catch: outcome
-# "documentation", run nothing. No model
+# "documentation", run nothing. A suite that is not the project's own command (a Rust crate's
+# tests beside a Python project: harness.checks.beside) is checked by the same steps, run and
+# read by a Suite of its own. No model
 # calls (held to the deterministic modules' import rule,
 # tests/review_gate/test_gate_is_deterministic.py). It runs the candidate's test command
 # confined (harness.runtime.untrusted, kind TESTS) and rewrites files in the candidate's
@@ -134,12 +137,13 @@ def documentation_task(ticket, *, docs_agent: str = "") -> str:
 
 # Returns: True when the base commit contains a test-shaped file (is_test_file over
 #   `git ls-tree -r`), so a scoped command that collected nothing is not read as "no suite".
-#   Fails closed: True when the tree cannot be listed.
-def base_has_tests(worktree: Path, base_ref: str, *, git_dir: Path | None = None) -> bool:
+#   Fails closed: True when the tree cannot be listed. is_test says what a test of the suite is.
+def base_has_tests(worktree: Path, base_ref: str, *, git_dir: Path | None = None,
+                   is_test=is_test_file) -> bool:
     proc = _git(git_dir or worktree, "ls-tree", "-r", "--name-only", base_ref)
     if proc.returncode != 0:
         return True
-    return any(is_test_file(line.strip())
+    return any(is_test(line.strip())
                for line in proc.stdout.splitlines() if line.strip())
 
 
@@ -387,6 +391,42 @@ def _write_base(worktree: Path, paths: list[str], base_ref: str,
             anchored.write_bytes(worktree, rel, blob.stdout)
 
 
+# A suite as check runs and reads it: here the project's test command. Another kind of suite
+# (harness.runtime.rust_tests.Tests) answers the same questions in its own way, with the
+# exit codes of this module's rules: 0 passed, 1 a test failed, 5 no test ran, below 0 out of
+# time, anything else did not run.
+class Suite:
+
+    def __init__(self, command: str) -> None:
+        self.command = command
+
+    # Runs it in ``worktree``. Returns: (its exit code, its output).
+    def run(self, worktree: Path, timeout: int) -> tuple[int, str]:
+        return _run_suite(self.command, worktree, timeout)
+
+    # Returns: Whether the run that ended with ``code`` and ``output`` ran no test at all.
+    def nothing(self, code: int, output: str) -> bool:
+        return collected_nothing(code, output)
+
+    # Returns: The ids of the tests that ``output`` says failed.
+    def failing(self, output: str) -> frozenset[str]:
+        return _failing_ids(output)
+
+    # Returns: Why ``code`` means it could not run, else ``other``.
+    def cannot_run(self, code: int, other: str) -> str:
+        return _cannot_run(code, self.command, other)
+
+    # Returns: Whether file ``path`` of the project is one of its tests.
+    def is_test(self, path: str) -> bool:
+        return is_test_file(path)
+
+    # Returns: [(test file, sentence)] when the reverted run could not build or collect the tests
+    #   only because they use names the change adds, else None
+    #   (_collection_errors_on_added_names, whose arguments it takes).
+    def added_names(self, **ran) -> list[tuple[str, str]] | None:
+        return _collection_errors_on_added_names(**ran)
+
+
 # The version of the rule check decides by. Raise it whenever check can decide differently for
 # the same candidate and inputs (a documentation task's outcome was added at 2; ES module
 # tests, *.test.mjs, were counted as tests at 3; failing subtests and unittest's own report
@@ -437,7 +477,8 @@ def without_running(files: tuple[str, ...] | list[str], *, test_command: str,
 # Inputs: files are the candidate's changed files; test_command runs (baseline, then
 #   reverted source, and once more on the candidate in the collection-error case) under
 #   harness.runtime.untrusted with `timeout` seconds each; git_dir is where the base commit is
-#   read from when the worktree is an export without .git.
+#   read from when the worktree is an export without .git; suite runs and reads the tests (the
+#   project's test_command unless given).
 #   documentation, when set, is why the task is documentation-only (documentation_task).
 # Returns: documentation without running anything when the task is documentation-only and the
 #   candidate changes documentation and no source; unverified without running anything when
@@ -459,7 +500,9 @@ def check(
     timeout: int = 1800,
     git_dir: Path | None = None,
     documentation: str = "",
+    suite: Suite | None = None,
 ) -> EfficacyResult:
+    suite = suite or Suite(test_command)
     decided = without_running(files, test_command=test_command, documentation=documentation)
     if decided is not None:
         return decided
@@ -498,15 +541,15 @@ def check(
     try:
         # 1. Baseline: everything at base. Which tests were already red?
         _write_base(worktree, [*source, *tests], base_ref, git_dir)
-        base_code, base_output = _run_suite(test_command, worktree, timeout)
+        base_code, base_output = suite.run(worktree, timeout)
         if base_code < 0:
             return EfficacyResult(
                 outcome="could_not_run",
                 reason=f"could not establish a baseline: {base_output}",
                 reverted_files=tuple(f for f in source if f not in new_source),
             )
-        if collected_nothing(base_code, base_output):
-            if base_has_tests(worktree, base_ref, git_dir=git_dir):
+        if suite.nothing(base_code, base_output):
+            if base_has_tests(worktree, base_ref, git_dir=git_dir, is_test=suite.is_test):
                 # The command selected nothing, but the base commit has a
                 # suite. That is a scoping problem (a command pointed at a
                 # subdirectory the tests are not in, or are not in yet), and
@@ -533,18 +576,18 @@ def check(
                 base_has_no_suite=True,
             )
         if base_code != 0 and base_code not in _GENUINE_FAILURE_CODES:
-            detail = _cannot_run(base_code, test_command, f"exited {base_code}")
+            detail = suite.cannot_run(base_code, f"exited {base_code}")
             return EfficacyResult(
                 outcome="could_not_run",
                 reason=f"could not establish a baseline: {detail}",
                 reverted_files=tuple(f for f in source if f not in new_source),
             )
-        baseline_failures = _failing_ids(base_output)
+        baseline_failures = suite.failing(base_output)
 
         # 2. Base source, candidate tests, and the candidate's new files.
         # What newly fails?
         _restore(worktree, {t: saved[t] for t in (*tests, *new_source)})
-        code, output = _run_suite(test_command, worktree, timeout)
+        code, output = suite.run(worktree, timeout)
     except anchored.UnsafePath as exc:
         # Candidate code replaced a directory on a path the check writes with a
         # link or special file. Refused, and the candidate's doing.
@@ -578,7 +621,7 @@ def check(
             reverted_files=tuple(f for f in source if f not in new_source), output=tail,
         )
     reverted = [f for f in source if f not in new_source]
-    added_names = _collection_errors_on_added_names(
+    added_names = suite.added_names(
         code=code, output=output, worktree=worktree, base_ref=base_ref, git_dir=git_dir,
         tests=tests, reverted=reverted, saved=saved)
     if added_names is not None:
@@ -590,9 +633,9 @@ def check(
                          for rel, content in saved.items() if content is not None)
         except (anchored.UnsafePath, OSError):
             intact = False
-        cand_code, cand_output = ((_run_suite(test_command, worktree, timeout)) if intact
+        cand_code, cand_output = (suite.run(worktree, timeout) if intact
                                   else (-1, "the candidate's tree could not be restored"))
-        if cand_code == 0 and not collected_nothing(cand_code, cand_output):
+        if cand_code == 0 and not suite.nothing(cand_code, cand_output):
             return EfficacyResult(
                 outcome="verified",
                 reason=("with the source reverted, the candidate's tests cannot be "
@@ -610,17 +653,17 @@ def check(
                     "did not pass on the candidate ("
                     + ("its tests failed" if cand_code in _GENUINE_FAILURE_CODES
                        else cand_output if cand_code < 0
-                       else _cannot_run(cand_code, test_command, f"exited {cand_code}")) + ")"),
+                       else suite.cannot_run(cand_code, f"exited {cand_code}")) + ")"),
             reverted_files=tuple(reverted), output=tail,
         )
     if code not in _GENUINE_FAILURE_CODES:
-        detail = _cannot_run(code, test_command, f"the test command exited {code}")
+        detail = suite.cannot_run(code, f"the test command exited {code}")
         return EfficacyResult(
             outcome="could_not_run", reason=f"could not verify: {detail}",
             reverted_files=tuple(f for f in source if f not in new_source), output=tail,
         )
 
-    new_failures = _failing_ids(output) - baseline_failures
+    new_failures = suite.failing(output) - baseline_failures
     if not new_failures:
         return EfficacyResult(
             outcome="unverified",

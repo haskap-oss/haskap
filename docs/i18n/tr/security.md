@@ -134,14 +134,16 @@ Haskap'ın kendisinin kısıtladığı her süreç, sürecin ne olduğuna göre 
 
 * **none**: hiç internet soketi yok (TCP, UDP veya ham soket yok) ve Unix soketleri yalnızca kendi yerlerinde.
 * **registries**: paket kayıt depoları, adlarıyla, Haskap'ın izin listesi proxy'si üzerinden (`terminal_net.AllowListProxy`): PyPI ve `files.pythonhosted.org`, npm kayıt deposu ve `HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX`, `HASKAP_NPM_UPSTREAM` ve `UV_DEFAULT_INDEX` değişkenlerinin belirttiği dizinler. Loopback üzerinde yapılandırılmış bir dizine doğrudan ulaşılır ve loopback üzerinde süreç kendisinin dinlediğine ulaşır. Kendine ait UDP ve DNS yok: kayıt depolarının adlarını proxy çözümler.
-* **loopback**: yalnızca kendi süreç ağacının dinlediği loopback portları; internet adresi yok, yerel ağ adresi yok, bu bilgisayarın başka bir hizmeti yok. Bunu yalnızca Haskap'ın çalıştırdığı yerel bir modelin model sunucusu alır (`harness/local_llm/server.py`). Tek istemcisi Haskap'ın model proxy'sidir: her istek yine proxy'nin sınırlarından ve kayıtlarından geçer.
+* **loopback**: yalnızca kendi süreç ağacının dinlediği loopback portları; internet adresi yok, yerel ağ adresi yok, bu bilgisayarın başka bir hizmeti yok. Bunu bir değişiklikteki Rust kodunun testleri (`harness/runtime/rust_tests.py`; macOS'ta registries) ve Haskap'ın çalıştırdığı yerel bir modelin model sunucusu alır (`harness/local_llm/server.py`). Bu sunucunun tek istemcisi Haskap'ın model proxy'sidir: her istek yine proxy'nin sınırlarından ve kayıtlarından geçer.
 
 | Ne çalışır | İzin |
 |---|---|
 | Bir değişikliğin test paketi ve Haskap'ın onu yeniden çalıştırmaları (geri al ve yeniden çalıştır, başarısızdan geçene) | registries |
+| Bir değişiklikteki Rust kodunun adını verdiği crate'lerin, hiçbiri çalıştırılmadan indirilmesi | registries (yalnızca crates.io) |
 | Bir öğe için bir projenin bildirdiği Python paketlerinin yüklenmesi | registries |
 | Bir çalıştırıcının `--version` çıktısı, bir eki okuma, belge araçları, çalışma alanı komutları | none |
 | Bir çalışma kopyasındaki git (ve belirttiği her filtre), arşiv okuyucu | none |
+| Bir değişiklikteki Rust kodunun testleri | loopback |
 | Yerel bir modelin model sunucusu | loopback |
 
 Hiçbir izin listesi bir model sağlayıcısı veya arama sağlayıcısı içermez ve bu süreçlerin hiçbiri bir sağlayıcı anahtarı veya oturum gizli bilgisi almaz. Bir bulut meta veri adresi (`169.254.169.254`, `169.254.170.2`, `fd00:ec2::254`, `100.100.100.200`) her modda reddedilir. Ağ belirtmeyen bir başlatma veya Haskap'ın karşılığı olmayan bir süreç türü, herhangi bir şey çalışmadan reddedilir.

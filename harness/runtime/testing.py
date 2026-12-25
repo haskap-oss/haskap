@@ -1,6 +1,6 @@
 # harness/runtime/testing.py
 # Purpose: Runs the target project's test suite in a worktree, confined, with one rerun of a red result.
-# Used by: harness.host.checks.
+# Used by: harness.host.checks; harness.runtime.rust_tests (Ran, and the rerun of a red result).
 # Runs the project's test suite against a worktree, confined as untrusted.TESTS.
 # Flaky-test policy: a red result is rerun once; a green rerun is recorded as
 # flaky_suspected and reran_after_failure, because "it passed the second time" is a claim
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,9 +39,9 @@ def failing_test_ids(output: str) -> tuple[str, ...]:
                                 *(m.group(1) for m in _ERROR_LINE.finditer(output))]))
 
 
-# One run of the command: what _run_once returns.
+# One run of a suite: what _run_once returns.
 @dataclass(frozen=True)
-class _Ran:
+class Ran:
     passed: bool
     summary: str
     failing: tuple[str, ...]
@@ -48,23 +49,25 @@ class _Ran:
     error: str
     exit_code: int | None = None
     output: str = ""
+    # The counts, for a runner whose summary check_provenance does not read.
+    counted: dict | None = None
 
     # Returns: the counts the runner's own closing summary reported (check_provenance).
     @property
     def counts(self) -> dict:
         from harness.record.check_provenance import counts_from_output
 
-        return counts_from_output(self.output)
+        return counts_from_output(self.output) if self.counted is None else self.counted
 
 
 # Runs the command once, confined as untrusted.TESTS in cwd.
-# Returns: a _Ran: passed, last SUMMARY_LINES lines of stdout+stderr, failing test ids from the
+# Returns: a Ran: passed, last SUMMARY_LINES lines of stdout+stderr, failing test ids from the
 # whole output, collected nothing, runner error reason or "", the exit status and the whole
 # output bounded (check_provenance.LOG_CHARS). A timeout returns a failed run whose runner
 # error is the timeout reason and whose exit status is None, not an exception.
 # Errors: ValueError and ConfinementRefused through untrusted.run.
 # Side effects: Starts the target's test command (and everything it starts) as a confined process.
-def _run_once(command: str, cwd: Path, timeout: int) -> _Ran:
+def _run_once(command: str, cwd: Path, timeout: int) -> Ran:
     from harness.checks.runner_end import bounded
     from harness.record.check_provenance import LOG_CHARS
 
@@ -75,12 +78,12 @@ def _run_once(command: str, cwd: Path, timeout: int) -> _Ran:
     except subprocess.TimeoutExpired as exc:
         said = "".join(x if isinstance(x, str) else (x or b"").decode("utf-8", "replace")
                        for x in (exc.stdout, exc.stderr))
-        return _Ran(False, f"test command timed out after {timeout}s", (), False,
+        return Ran(False, f"test command timed out after {timeout}s", (), False,
                     f"the suite did not finish within {timeout}s",
                     output=bounded(said, LOG_CHARS)[0])
     full = proc.stdout + proc.stderr
     tail = full.strip().splitlines()[-SUMMARY_LINES:]
-    return _Ran(proc.returncode == 0, "\n".join(tail), failing_test_ids(full),
+    return Ran(proc.returncode == 0, "\n".join(tail), failing_test_ids(full),
                 collected_nothing(proc.returncode, full), runner_error(proc.returncode, command) or "",
                 exit_code=proc.returncode, output=bounded(full, LOG_CHARS)[0])
 
@@ -92,12 +95,14 @@ def _run_once(command: str, cwd: Path, timeout: int) -> _Ran:
 # rerun. Red: rerun once; a green rerun is passed with flaky_suspected, reran_after_failure,
 # both outputs in the summary and the first run's failing ids; a red rerun is failed with the
 # rerun's output and failing ids.
+# once(command, cwd, timeout) runs the suite once (Ran), when it is not the command alone.
 # Errors: Through untrusted.run (ValueError, ConfinementRefused).
 # Side effects: Runs the confined test command once or twice.
 def run_tests(
-    *, command: str, cwd: Path, timeout: int = 1800
+    *, command: str, cwd: Path, timeout: int = 1800, once: Callable[..., Ran] | None = None
 ) -> SuiteResults:
-    first = _run_once(command, cwd, timeout)
+    once = once or _run_once
+    first = once(command, cwd, timeout)
     ran = {"exit_code": first.exit_code, "counts": first.counts, "output": first.output}
     if first.passed:
         return SuiteResults(passed=True, command=command, summary=first.summary,
@@ -112,7 +117,7 @@ def run_tests(
         return SuiteResults(passed=False, command=command, summary=first.summary,
                             collected_nothing=True, **ran)
 
-    again = _run_once(command, cwd, timeout)
+    again = once(command, cwd, timeout)
     ran = {"exit_code": again.exit_code, "counts": again.counts, "attempts": 2,
            "output": f"{first.output}\n---\nRerun:\n{again.output}"}
     if again.passed:

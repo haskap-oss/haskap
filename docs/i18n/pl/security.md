@@ -134,14 +134,16 @@ Każdy proces, który Haskap sam ogranicza, dostaje jedno uprawnienie ze stałeg
 
 * **none**: żadnego gniazda internetowego (ani TCP, ani UDP, ani raw), a gniazda uniksowe tylko we własnych miejscach.
 * **registries**: rejestry pakietów, po nazwie, przez proxy Haskapa z allow-listą (`terminal_net.AllowListProxy`): PyPI i `files.pythonhosted.org`, rejestr npm oraz indeksy wskazane przez `HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX`, `HASKAP_NPM_UPSTREAM` i `UV_DEFAULT_INDEX`. Ze skonfigurowanym indeksem na loopbacku łączy się bezpośrednio, a na loopbacku proces sięga do tego, na czym sam nasłuchuje. Bez UDP i bez własnego DNS: nazwy rejestrów rozwiązuje proxy.
-* **loopback**: tylko porty loopback, na których nasłuchuje jego własne drzewo procesów; żadnego adresu internetowego, żadnego adresu w sieci LAN, żadnej innej usługi tego komputera. Dostaje je tylko serwer modelu lokalnego modelu uruchamianego przez Haskapa (`harness/local_llm/server.py`). Proxy modeli Haskapa jest jego jedynym klientem: każde żądanie nadal przechodzi przez limity i zapisy proxy.
+* **loopback**: tylko porty loopback, na których nasłuchuje jego własne drzewo procesów; żadnego adresu internetowego, żadnego adresu w sieci LAN, żadnej innej usługi tego komputera. Dostają je testy kodu Rust ze zmiany (`harness/runtime/rust_tests.py`; na macOS registries) oraz serwer modelu lokalnego modelu uruchamianego przez Haskapa (`harness/local_llm/server.py`). Proxy modeli Haskapa jest jedynym klientem tego serwera: każde żądanie nadal przechodzi przez limity i zapisy proxy.
 
 | Co działa | Uprawnienie |
 |---|---|
 | Zestaw testów zmiany i jego ponowne uruchomienia przez Haskapa (revert-and-rerun, fail-to-pass) | registries |
+| Pobieranie crate'ów, które wymienia kod Rust ze zmiany, bez uruchamiania czegokolwiek z nich | registries (tylko crates.io) |
 | Instalacje zadeklarowanych przez projekt pakietów Pythona dla wpisu | registries |
 | `--version` runnera, odczyt załącznika, narzędzia do dokumentów, polecenia przestrzeni roboczej | none |
 | git w kopii roboczej (i każdy filtr, który wskazuje), czytnik archiwów | none |
+| Testy kodu Rust ze zmiany | loopback |
 | Serwer modelu lokalnego modelu | loopback |
 
 Żadna allow-lista nie zawiera dostawcy modeli ani dostawcy wyszukiwania i żaden z tych procesów nie dostaje klucza dostawcy ani sekretu sesji. Adres metadanych chmury (`169.254.169.254`, `169.254.170.2`, `fd00:ec2::254`, `100.100.100.200`) jest odrzucany w każdym trybie. Start, który nie wskazuje sieci, albo rodzaj procesu, dla którego Haskap nie ma wpisu, jest odrzucany, zanim cokolwiek się uruchomi.

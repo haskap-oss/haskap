@@ -1,6 +1,7 @@
 # harness/checks/environment.py
-# Purpose: Finds the likely test command of a repository from what is in it.
-# Used by: harness.host.checks, harness.ui.host_runs.
+# Purpose: Finds the likely test command of a repository from what is in it, and says which
+#   languages a test command runs the tests of.
+# Used by: harness.host.checks, harness.checks.beside, harness.ui.host_runs.
 # Found by the harness rather than asked of the person. Bounded: a file walk capped by
 # count and a few small files read. No model calls, nothing written, nothing run from the
 # repository.
@@ -67,6 +68,27 @@ def _read(p: Path, cap: int = 200_000) -> str:
         return p.read_text(errors="replace", encoding="utf-8")[:cap]
     except OSError:
         return ""
+
+
+# The languages each test runner runs the tests of.
+_RUNS = {"pytest": {"Python"}, "unittest": {"Python"}, "go": {"Go"}, "cargo": {"Rust"},
+         **{x: {"JavaScript", "TypeScript"}
+            for x in ("npm", "pnpm", "yarn", "bun", "node", "vitest", "jest")}}
+
+
+# Returns: The programming language of file ``path`` by its name, "" for any other file.
+def language_of(path: str) -> str:
+    said = _LANG.get(os.path.splitext(path)[1].lower(), "")
+    return "" if said in ("HTML", "CSS") else said
+
+
+# Returns: The languages test command ``command`` runs the tests of; an empty set when it does not
+#   say (a script, make, several commands in one).
+def languages_run(command: str) -> set[str]:
+    if any(x in command for x in ("&", ";", "|", "$", "`", "\n")):
+        return set()
+    found = [_RUNS[w] for w in (os.path.basename(x) for x in command.split()) if w in _RUNS]
+    return set(found[0]) if len(found) == 1 else set()
 
 
 # Finds the test command this repository's contents support, checking pytest evidence first,

@@ -65,7 +65,13 @@ def _common(f: dict) -> list[str]:
         out.append("The review check needs a second connected model from another provider "
                    "than the one that made the change: connect one (for example Claude with "
                    "ChatGPT), or choose a plan without that review.")
-    if re.search(r"no test command was given", t):
+    if "Install Rust Anything" in t:
+        out.append("The change holds Rust code, whose tests Haskap runs with the Rust that Rust Anything "
+                   "installs: install Rust Anything from the Catalog, then try again.")
+    elif re.search(r"the Rust tests \(cargo test[^)]*\): (?!passed)", t):
+        out.append("The project's tests ran, and the tests of its Rust code did not pass: fix the Rust, or "
+                   "its tests in the crate's tests/ folder; the project's code stays the source.")
+    elif re.search(r"no test command was given", t):
         out.append("No test command was given, so the change's tests were not run: give the "
                    "plan the project's test command (for example npm test, node --test or "
                    "pytest -q), adding a small test suite first when the project has none.")

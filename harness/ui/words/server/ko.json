@@ -2865,5 +2865,9 @@
  "• Done so far: {words}": "• 지금까지 한 일: {words}",
  "• Still to do: {words}": "• 남은 일: {words}",
  "• {what}.": "• {what}.",
- "• {what}: “{words}”": "• {what}: “{words}”"
+ "• {what}: “{words}”": "• {what}: “{words}”",
+ "the project's tests": "프로젝트의 테스트",
+ "the {language} tests": "{language} 테스트",
+ "no test ran": "실행된 테스트가 없습니다",
+ "Haskap runs the tests of Rust code with the Rust that Rust Anything installs, and it is not installed on this computer. Install Rust Anything from the catalog, then run this again.": "Haskap은 Rust Anything이 설치하는 Rust로 Rust 코드의 테스트를 실행하는데, 이 컴퓨터에 설치되어 있지 않습니다. 카탈로그에서 Rust Anything을 설치한 다음 다시 실행하세요."
 }

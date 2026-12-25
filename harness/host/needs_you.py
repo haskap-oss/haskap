@@ -119,18 +119,40 @@ def _candidate(folder: Path) -> dict:
     return got if isinstance(got, dict) else {}
 
 
+# Returns: What a suite of a change's record (checks.json, "suites") is called in a sentence.
+def suite_name(suite: dict) -> str:
+    language = str(suite.get("language") or "")
+    return tr("the {language} tests", language=language) if language else tr("the project's tests")
+
+
 # Returns: Why the candidate's tests are what stopped it, in words, or "": how many of how
-#   many fail after the change, and which.
+#   many fail after the change, and which; for each of its suites that did not pass, by name, when
+#   more than the project's own ran.
 def _tests(record: dict) -> str:
-    t = record.get("tests") if isinstance(record.get("tests"), dict) else {}
-    if not t or t.get("passed"):
+    suites = [s for s in record.get("suites") or () if isinstance(s, dict)]
+    if suites:
+        said = [(suite_name(s), _suite(s)) for s in suites]
+        return "; ".join(f"{name}: {why}" for name, why in said if why)
+    return _suite(record.get("tests") if isinstance(record.get("tests"), dict) else {})
+
+
+# Returns: Why the tests with results ``t`` (a SuiteResults dump) did not pass, in words, or "".
+def _suite(t: dict) -> str:
+    if not t or (t.get("passed") and not (t.get("language") and t.get("collected_nothing"))):
         return ""
     counts = t.get("counts") if isinstance(t.get("counts"), dict) else {}
     failing = [str(x).split("::")[-1] for x in t.get("failing_tests") or ()]
     bad = int(counts.get("failed") or 0) + int(counts.get("errors") or 0) or len(failing)
     total = bad + int(counts.get("passed") or 0)
     if t.get("runner_error"):
-        return tr("the tests could not run: {error}", error=_first(t["runner_error"]))
+        from harness.runtime.rust_tests import MISSING
+        from harness.ui.words import tr_known
+
+        error = str(t["runner_error"])
+        return tr("the tests could not run: {error}", error=_first(error) if error != MISSING
+                  else MISSING if _ENGLISH.get() else tr_known(MISSING))
+    if t.get("language") and t.get("collected_nothing"):
+        return tr("no test ran")
     if not failing:
         return (tr("{bad} of {total} tests fail after the change", bad=bad, total=total)
                 if total and bad else tr("the tests fail after the change"))

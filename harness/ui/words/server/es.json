@@ -2868,5 +2868,9 @@
  "• Done so far: {words}": "• Hecho hasta ahora: {words}",
  "• Still to do: {words}": "• Queda por hacer: {words}",
  "• {what}.": "• {what}.",
- "• {what}: “{words}”": "• {what}: “{words}”"
+ "• {what}: “{words}”": "• {what}: “{words}”",
+ "the project's tests": "las pruebas del proyecto",
+ "the {language} tests": "las pruebas de {language}",
+ "no test ran": "no se ejecutó ninguna prueba",
+ "Haskap runs the tests of Rust code with the Rust that Rust Anything installs, and it is not installed on this computer. Install Rust Anything from the catalog, then run this again.": "Haskap ejecuta las pruebas del código Rust con el Rust que instala Rust Anything, y no está instalado en este ordenador. Instala Rust Anything desde el catálogo y vuelve a ejecutar esto."
 }

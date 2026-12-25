@@ -301,7 +301,7 @@ platform beside the verified one.
 Haskap confines the processes it starts itself on code it does not trust, outside
 any jail, with Landlock and a seccomp filter (`harness/runtime/confine.py`):
 the test suite of a change and its re-runs (`harness/runtime/testing.py`,
-`harness/checks/efficacy.py`), the installs of a project's declared Python
+`harness/checks/efficacy.py`), the tests of its Rust code (`harness/runtime/rust_tests.py`), the installs of a project's declared Python
 packages for an entry (`adapters/_shared/project_deps.py`), the attachment
 reader, the document tools, archive readers, commands in Haskap's workspace,
 git in a working copy and the model server of a local model.
@@ -428,17 +428,20 @@ Where it runs gives it nothing more.
   and on loopback the process reaches what it listens on itself. No UDP and no
   DNS of its own: the proxy resolves the registries' names.
 * **loopback**: only the loopback ports its own process tree listens on; no
-  internet address, no LAN address, no other service of this computer. Only the
-  model server of a local model Haskap runs gets it
-  (`harness/local_llm/server.py`). Haskap's model proxy is its only client:
+  internet address, no LAN address, no other service of this computer. The tests
+  of a change's Rust code get it (`harness/runtime/rust_tests.py`; on macOS,
+  registries), and the model server of a local model Haskap runs
+  (`harness/local_llm/server.py`). Haskap's model proxy is that server's only client:
   every request still goes through the proxy's limits and records.
 
 | What runs | Permission |
 |---|---|
 | The test suite of a change, and Haskap's re-runs of it (revert-and-rerun, fail-to-pass) | registries |
+| Fetching the crates a change's Rust code names, running none of them | registries (crates.io alone) |
 | Installs of a project's declared Python packages for an entry | registries |
 | A runner's `--version`, reading an attachment, the document tools, workspace commands | none |
 | git in a working copy (and any filter it names), the archive reader | none |
+| The tests of a change's Rust code | loopback |
 | The model server of a local model | loopback |
 
 No allow-list contains a model provider or a search provider, and none of these

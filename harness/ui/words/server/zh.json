@@ -2865,5 +2865,9 @@
  "• Done so far: {words}": "• 目前已完成：{words}",
  "• Still to do: {words}": "• 尚待完成：{words}",
  "• {what}.": "• {what}。",
- "• {what}: “{words}”": "• {what}：“{words}”"
+ "• {what}: “{words}”": "• {what}：“{words}”",
+ "the project's tests": "项目的测试",
+ "the {language} tests": "{language} 测试",
+ "no test ran": "没有运行任何测试",
+ "Haskap runs the tests of Rust code with the Rust that Rust Anything installs, and it is not installed on this computer. Install Rust Anything from the catalog, then run this again.": "Haskap 用 Rust Anything 安装的 Rust 运行 Rust 代码的测试，而这台电脑上没有安装它。请从目录中安装 Rust Anything，然后重新运行。"
 }

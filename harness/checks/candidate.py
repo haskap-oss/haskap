@@ -4,9 +4,8 @@
 #   the dependency check, and the verdict and consensus events.
 # Used by: harness.checks.dependency_status, harness.host.checks.
 #
-# The tests check of a suite that ran no test, as the task's criteria decide it, is passed in
-# as no_suite. No model, network or
-# SDK imports.
+# The tests check of a change with more suites than the project's own (harness.checks.beside) is
+# passed in as tests. No model, network or SDK imports.
 
 from __future__ import annotations
 
@@ -177,15 +176,14 @@ TESTS_ONLY = (
 # Runs the deterministic checks on what would ship (gate_diff), whatever the
 # pipeline state: tests (passed and collected something), the secret scan,
 # efficacy, and the dependency view of manifest changes.
-# Inputs: no_suite, when given, is the tests check of a candidate whose suite ran no test,
-#   as a task's criteria would decide it; a host run's change (harness.host.checks, the one
-#   caller) has no task criteria, so it gives none.
+# Inputs: tests, when given, is the tests check's answer (passed, why) where more than the
+#   project's own suite ran (harness.host.checks); else build.test_results decides it.
 # Returns: {check: bool} for tests, secrets_scan, efficacy and dependency_scan
 #   (True here; dependency_check decides when manifests change), plus
 #   underscore keys with findings and details for the gate.
 def automated_checks(build: BuildResult, gate: GateConfig,
                      changes: Sequence[RequirementChange] = (), *,
-                     no_suite: tuple[bool, str] | None = None) -> dict[str, bool]:
+                     tests: tuple[bool, str] | None = None) -> dict[str, bool]:
     # Against what would ship, not against this round's delta. A secret or a
     # dependency change introduced in an earlier round and carried forward is
     # still in the change being judged, and scanning only the delta would stop
@@ -202,7 +200,7 @@ def automated_checks(build: BuildResult, gate: GateConfig,
         # code: pytest exits 5 for it (so `passed` was already False), but
         # `go test`, `cargo test` and older unittest exit 0 having run nothing,
         # and "tests: passed" then stood for a suite that tested nothing.
-        "tests": no_suite[0] if no_suite is not None else (
+        "tests": tests[0] if tests is not None else (
             build.test_results.passed and not build.test_results.collected_nothing),
         "secrets_scan": not secrets,
         "efficacy": efficacy_ok,
@@ -217,7 +215,7 @@ def automated_checks(build: BuildResult, gate: GateConfig,
         # for its findings; the underscore keys never reach it.
         "_details": {  # type: ignore[dict-item]
             "efficacy": efficacy_why,
-            "tests": no_suite[1] if no_suite is not None else _tests_detail(build.test_results),
+            "tests": tests[1] if tests is not None else tests_detail(build.test_results),
             "secrets_scan": (_secrets_detail(secrets) if secrets
                              else "no secret-shaped strings in the diff"),
             # Inapplicable, said so: never an approval.
@@ -239,7 +237,7 @@ def _secrets_detail(secrets) -> str:
 
 # Returns: Why the tests check says what it says: collected nothing, passed,
 #   how many failed, did not start (the runner's error), or failed.
-def _tests_detail(results) -> str:
+def tests_detail(results) -> str:
     if results.collected_nothing:
         return ("the command collected no tests in the candidate's tree, so "
                 "nothing was run against it")

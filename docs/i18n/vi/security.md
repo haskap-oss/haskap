@@ -402,17 +402,20 @@ Nơi nó chạy không cho nó thêm gì.
   và trên loopback tiến trình kết nối được tới những gì chính nó đang lắng nghe. Không có UDP và không có
   DNS riêng: proxy phân giải tên của các registry.
 * **loopback**: chỉ các cổng loopback mà cây tiến trình của chính nó lắng nghe; không có
-  địa chỉ internet, không có địa chỉ LAN, không có dịch vụ nào khác của máy tính này. Chỉ
-  máy chủ model của một model cục bộ do Haskap chạy mới nhận quyền này
-  (`harness/local_llm/server.py`). Model proxy của Haskap là client duy nhất của nó:
+  địa chỉ internet, không có địa chỉ LAN, không có dịch vụ nào khác của máy tính này. Các
+  bài kiểm thử mã Rust của một thay đổi (`harness/runtime/rust_tests.py`; trên macOS là
+  registries) và máy chủ model của một model cục bộ do Haskap chạy nhận quyền này
+  (`harness/local_llm/server.py`). Model proxy của Haskap là client duy nhất của máy chủ đó:
   mọi yêu cầu vẫn đi qua các giới hạn và bản ghi của proxy.
 
 | Thứ chạy | Quyền |
 |---|---|
 | Bộ test của một thay đổi, và các lần Haskap chạy lại nó (revert-and-rerun, fail-to-pass) | registries |
+| Việc tải các crate mà mã Rust của một thay đổi nêu tên, không chạy gì trong đó | registries (chỉ crates.io) |
 | Việc cài các gói Python mà dự án khai báo cho một mục | registries |
 | `--version` của một runner, đọc tệp đính kèm, các công cụ tài liệu, lệnh trong không gian làm việc | none |
 | git trong bản sao làm việc (và mọi filter nó nêu tên), trình đọc tệp nén | none |
+| Các bài kiểm thử mã Rust của một thay đổi | loopback |
 | Máy chủ model của một model cục bộ | loopback |
 
 Không danh sách cho phép nào chứa nhà cung cấp model hay nhà cung cấp tìm kiếm, và không tiến trình
