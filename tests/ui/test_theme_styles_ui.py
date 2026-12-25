@@ -527,7 +527,7 @@ def test_sliders_come_from_the_shaders_tags(served, tmp_path):
         _shot(page, "background-edit-code")
         page.click("#tw-save")
         _wait_closed(page)
-        used = page.js("await new Promise(r => setTimeout(r, 300)); const b = HaskapBackdrop.get(), y = await HaskapBackdrop.yours.get(b.item); return {effect: b.effect, values: b.values, fps: b.fps, source: y.source.includes('0.40, 0.045'), origin: y.origin, renderer: document.querySelector('.haskap-backdrop').dataset.renderer}")
+        used = page.js("await until(() => document.querySelector('.haskap-backdrop').dataset.renderer === 'shader', 20000); const b = HaskapBackdrop.get(), y = await HaskapBackdrop.yours.get(b.item); return {effect: b.effect, values: b.values, fps: b.fps, source: y.source.includes('0.40, 0.045'), origin: y.origin, renderer: document.querySelector('.haskap-backdrop').dataset.renderer}")
         assert page.errors == [], page.errors
     finally:
         page.close()
