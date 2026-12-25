@@ -61,6 +61,7 @@ import hashlib
 import json
 import os
 import secrets
+import subprocess
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -323,7 +324,9 @@ def snapshot(root: Path) -> dict[str, str]:
 
 
 # Returns: What changed in the run's working copy since its baseline: added, changed and
-#   removed paths and their count; {} when the run has no working copy.
+#   removed paths and their count; {} when the run has no working copy. A round that may change
+#   nothing and left only what no commit takes (a __pycache__, files the project ignores)
+#   changed nothing.
 def changes(run: HostRun) -> dict:
     if run.workspace is None:
         return {}
@@ -332,8 +335,25 @@ def changes(run: HostRun) -> dict:
     added = sorted(set(after) - set(before))
     removed = sorted(set(before) - set(after))
     changed = sorted(k for k in set(after) & set(before) if after[k] != before[k])
+    if run.may_change_nothing and (added or removed or changed) and not _to_commit(run):
+        added, removed, changed = [], [], []
     return {"added": added, "changed": changed, "removed": removed,
             "count": len(added) + len(changed) + len(removed)}
+
+
+# Returns: Whether the run's copy holds something a commit of its change would take; True also
+#   when that cannot be read (the checks then say why).
+def _to_commit(run: HostRun) -> bool:
+    from harness.runtime import git_ops
+
+    if not run.base:
+        return True
+    try:
+        return git_ops.something_to_commit(git_ops.Worktree(
+            path=Path(run.workspace), branch="", base_ref=run.base,
+            git_dir=git_ops.copy_git_dir(run.workspace)))
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return True
 
 
 # Returns: The addresses of the services of the keys for runs given to ``run``, each once; ()

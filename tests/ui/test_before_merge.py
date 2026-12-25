@@ -157,11 +157,14 @@ def test_it_runs_once_the_pull_request_is_green_and_the_merge_waits(tmp_path, mo
     assert len(g["seen"]) == seen and g["fake"].merges[0]["head"] == new
 
 
+# Leftovers of running the project (a __pycache__ it does not ignore) are not a change either.
 @needs_sandbox
-def test_with_nothing_to_change_the_merge_goes_ahead(tmp_path, monkeypatch, chosen):
+@pytest.mark.parametrize("left", [{}, {"__pycache__/app.cpython-312.pyc": "compiled"}],
+                         ids=["nothing", "pycache"])
+def test_with_nothing_to_change_the_merge_goes_ahead(tmp_path, monkeypatch, chosen, left):
     w, g = _waiting(tmp_path, monkeypatch)
     _head, watch = _green(w, g)
-    r = _drive(w, g, g["seen"][-1], act())
+    r = _drive(w, g, g["seen"][-1], act(workspace=left) if left else act())
     assert r.status["status"] == "waiting", r.status
     assert run_finish.approve(g["state"], r.run_id)[0] == 202
     # The watch sees the round end without waiting for its next read.

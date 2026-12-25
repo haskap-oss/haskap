@@ -39,6 +39,7 @@ def test_a_builders_commit_is_taken_despite_a_left_out_pycache(tmp_path):
     own = _git(wt.path, "rev-parse", "HEAD")
     (wt.path / "__pycache__").mkdir()
     (wt.path / "__pycache__" / "a.cpython-312.pyc").write_bytes(b"\0")
+    assert git_ops.something_to_commit(wt)
     assert git_ops.commit_all(worktree=wt, message="candidate") == own
 
 
@@ -56,5 +57,12 @@ def test_only_a_left_out_artifact_is_still_nothing_to_commit(tmp_path):
     wt = git_ops.Worktree(path=copy, branch="", base_ref=base, git_dir=git_ops.copy_git_dir(copy))
     (wt.path / "__pycache__").mkdir()
     (wt.path / "__pycache__" / "a.cpython-312.pyc").write_bytes(b"\0")
+    assert not git_ops.something_to_commit(wt)
     with pytest.raises(git_ops.GitError, match="nothing to commit"):
         git_ops.commit_all(worktree=wt, message="candidate")
+    # Anything else in the copy, new or changed, is something to commit.
+    (wt.path / "new.py").write_text("y = 1\n", encoding="utf-8")
+    assert git_ops.something_to_commit(wt)
+    (wt.path / "new.py").unlink()
+    (wt.path / "a.py").write_text("x = 2\n", encoding="utf-8")
+    assert git_ops.something_to_commit(wt)
