@@ -517,14 +517,18 @@ def _no_such_model(why: str) -> bool:
 class Conversation:
 
     # Inputs: ``connection`` a key of PLANS; ``model`` the plan model's id (bare);
-    #   ``open_session`` makes a session (broker.session's signature; tests give a fake).
-    def __init__(self, connection: str, model: str, open_session=None):
+    #   ``open_session`` makes a session (broker.session's signature; tests give a fake);
+    #   ``workspace`` the directory the entry works in ("" when not known): a plan's runtime
+    #   that tells the model its working directory names this one. Told its own private folder,
+    #   a model goes there, and what it makes is not in the project.
+    def __init__(self, connection: str, model: str, open_session=None, workspace: str = ""):
         if connection not in PLANS:
             raise RehostError(f"re-hosting is not available on {connection}", 400)
         # The plan's own id: a client may name it as a reference ("anthropic/claude-sonnet-5-5",
         # the model a Claude plan's runs are listed by), which the plan's runtime does not know.
         self.connection, self.model = connection, bare_model(model)
         self._open = open_session
+        self.workspace = workspace
         self._session = None
         self._tools = None
         self._events: queue.Queue = queue.Queue()
@@ -552,7 +556,8 @@ class Conversation:
         _route, provider = PLANS[self.connection]
         self._session, _opened = opener(
             provider=provider, model=self.model, instructions=req.instructions,
-            tools_socket=self._tools.path if self._tools is not None else None)
+            tools_socket=self._tools.path if self._tools is not None else None,
+            workspace=self.workspace or None)
 
     def _running(self) -> bool:
         return self._turn is not None and self._turn.is_alive()

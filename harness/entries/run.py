@@ -1058,6 +1058,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                    broker_path, risk if risky else None, exec_record, base,
                                    gates, meter)
                       if plan.agent_jails else None)
+            # Where it works, as its jail names it: a plan's own client that answers its requests
+            # (harness.entries.rehost) tells the model this directory, not its own private one.
+            # (Agents in jails of their own each work somewhere else, on one grant.)
+            if grant_id and not plan.agent_jails:
+                at = _vm.there(plan.chdir) if _vm is not None else str(plan.chdir)
+                for g in (grant_id, *second_grants):
+                    getattr(proxy_state, "set_workdir", lambda _g, _p: False)(g, at)
             request = {
                 "op": "launch", "entry": entry.id,
                 "plan": {"argv": list(plan.argv), "env": dict(plan.env),

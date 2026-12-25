@@ -219,6 +219,8 @@ def test_an_entry_runs_jailed_through_the_proxy_relay_and_risk_service(world):
     grant = world["state"].grant_for(token)
     assert grant is not None and grant.entry_id == "echo-agent"
     assert world["state"].refusal_of(grant) == "grant revoked"
+    # A plan's own client that answers for it tells the model this folder, where it works.
+    assert grant.workdir == str((world["run"] / "ws").resolve())
     kinds = [e["event"] for e in events]
     assert kinds[0] == "adapter_started" and kinds[-1] == "adapter_finished"
     assert events[-1]["outputs"][0]["kind"] == "report"

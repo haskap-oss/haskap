@@ -316,6 +316,30 @@ def test_the_proxy_answers_a_rehosted_grant_and_ends_its_session(monkeypatch):
         assert made and made[0].closed
 
 
+# A plan's client that tells the model its working directory names the entry's, not its own private
+# folder (seen live 2026-12-24: Haiku built a whole project in that folder, and the run failed with
+# nothing in the project).
+def test_the_plan_is_told_where_the_entry_works(monkeypatch):
+    from harness.subscription import broker
+
+    given: list[dict] = []
+
+    def opener(**kw):
+        given.append(kw)
+        return FakeSession([("text", "hi")], kw["tools_socket"]), {}
+
+    monkeypatch.setattr(broker, "session", opener)
+    s = proxy.ProxyState({}, generations={})
+    token, gid = s.mint(role="entry:mini", entry_id="mini", ttl=60, adapter="claude-code",
+                        rehost="claude_sub")
+    assert s.set_workdir(gid, "/runs/r1/workspace") and not s.set_workdir("other", "/x")
+    req = _req(SYSTEM, TASK)
+    s.conversation(s.grant_for(token), req).answer(req)
+    assert given[0]["workspace"] == "/runs/r1/workspace"
+    s.revoke(grant_id=gid)
+    assert not s.set_workdir(gid, "/x")
+
+
 def test_a_rehost_flag_outside_an_entry_is_ignored():
     s = proxy.ProxyState({}, generations={})
     token, _ = s.mint(role="builder", adapter="claude-code", rehost="claude_sub")

@@ -361,6 +361,10 @@ class Grant:
     # kind ("claude_sub", "chatgpt_sub"), whose own runtime answers each request in a
     # turn; "" otherwise.
     rehost: str = ""
+    # The directory its entry works in, as the entry's jail names it (ProxyState.set_workdir):
+    # what a plan's runtime tells the model it works in, instead of its own private folder.
+    # "" when it is not known.
+    workdir: str = ""
     # Whether its entry is paused (ProxyState.hold): a new request on it waits, unsent,
     # until the entry goes on (or the grant ends). Only entry grants are held.
     held: bool = False
@@ -912,6 +916,16 @@ class ProxyState:
                     return True
         return False
 
+    # Notes ``path`` as the directory the entry of the live grant named ``grant_id`` works in
+    #   (Grant.workdir), known once its launch is planned. Returns: whether a live grant took it.
+    def set_workdir(self, grant_id: str, path: str) -> bool:
+        with self._lock:
+            for g in self._grants.values():
+                if g.grant_id == grant_id and not g.revoked and g.entry_id:
+                    g.workdir = str(path)
+                    return True
+        return False
+
     # Marks the live entry grant named ``grant_id`` as relayed to its plan (Grant.relay): the
     #   pinned Claude Code on a machine on the Claude plan. Returns: whether one was marked.
     def set_relay(self, grant_id: str) -> bool:
@@ -1022,7 +1036,8 @@ class ProxyState:
             convs = self.rehosted.setdefault(grant.grant_id, {})
             conv = convs.get(req.key)
             if conv is None:
-                conv = convs[req.key] = rehost.Conversation(grant.rehost, req.model)
+                conv = convs[req.key] = rehost.Conversation(grant.rehost, req.model,
+                                                               workspace=grant.workdir)
                 if len(convs) > rehost.MAX_CONVERSATIONS:
                     ended = convs.pop(next(iter(convs)))
         if ended is not None:
