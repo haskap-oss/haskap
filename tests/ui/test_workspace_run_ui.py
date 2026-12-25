@@ -8,7 +8,7 @@
 #   with what can be done; Deliverables in the plan's order, each the thing itself with what its step said it
 #   made, then the steps still to come and, once the run is over, those that made nothing; Activity as one story, oldest first, a line each that
 #   opens, with its filters and its search, a later round apart from the one before; Changes file by file
-#   with who changed each; Terminal with what ran and what was refused. Desktop and phone width, light
+#   with who changed each; Activity's Commands with what ran and what was refused. Desktop and phone width, light
 #   and dark, and right to left.
 # Used by: pytest (scripts/run_tests.py collects it). HASKAP_TEST_SHOTS names a directory for
 #   screenshots.
@@ -192,6 +192,9 @@ LINES = """return [...document.querySelectorAll('[data-part=activity-line]')].ma
 
 # Presses tab ``k`` of the panel.
 def _tab(page, k: str) -> None:
+    if k == "commands":
+        page.js("document.querySelector('[data-part=ws-tab][data-tab=activity]').click(); (await until(() => document.querySelector('[data-part=activity-filters] [data-filter=commands]'), 5000)).click(); await new Promise(r => setTimeout(r, 400)); return 1")
+        return
     page.js(f"document.querySelector('[data-part=ws-tab][data-tab={k}]').click(); await new Promise(r => setTimeout(r, 400)); return 1")
 
 
@@ -235,7 +238,7 @@ def test_the_panel_while_a_run_goes_and_after_it_failed(journey, tmp_path):
         page.click("[data-part=ws-open]")
         page.js("await until(() => document.querySelectorAll('[data-part=run-step]').length === 3 && document.querySelector('[data-part=run-step-made]'), 15000); return 1")
         tabs = page.js("return [...document.querySelectorAll('[data-part=ws-tab]')].map(t => t.innerText)")
-        assert tabs == ["Workflow", "Deliverables", "Activity", "Changes", "Terminal"], tabs
+        assert tabs == ["Workflow", "Deliverables", "Activity", "Changes"], tabs
         steps = page.js(STEPS)
         # Each by what it is for: its short name, else the first sentence of its instructions.
         # Haskap's checks and your decision are no steps before they are reached.
@@ -319,14 +322,19 @@ def test_the_panel_while_a_run_goes_and_after_it_failed(journey, tmp_path):
         # (Read again, a file whose lines are the same stays as it was opened.)
         page.js("await new Promise(r => setTimeout(r, 4500)); return 1")
         assert page.js("return document.querySelectorAll('[data-path=\"docs/long.md\"] .er-diff-lines > div').length") > 100
-        # Terminal: what ran, and what was refused with why.
-        _tab(page, "terminal")
-        cmds = page.js("""return {note: document.querySelector('[data-part=ws-terminal] .ws-facts').innerText, groups: [...document.querySelectorAll('[data-part=terminal-group]')].map(g => g.dataset.group),
+        # Activity's Commands: what ran, and what was refused with why; the search narrows them.
+        _tab(page, "commands")
+        cmds = page.js("""return {note: document.querySelector('[data-part=activity-commands] .ws-facts').innerText, groups: [...document.querySelectorAll('[data-part=command-group]')].map(g => g.dataset.group),
             cmds: [...document.querySelectorAll('[data-part=run-command]')].map(c => [c.innerText.replace(/\\s+/g, ' ').trim(), c.dataset.refused || ''])}""")
         assert cmds["groups"] == ["step:shop"] and "without what they printed" in cmds["note"], cmds
         assert cmds["cmds"][0] == ["$ npm install embla-carousel", ""], cmds
         assert cmds["cmds"][1][1] == "1" and "Runs a script from the network" in cmds["cmds"][1][0], cmds
-        _looks(page, "terminal-running")
+        assert page.js("return document.querySelector('[data-part=activity-list]').hidden")
+        _looks(page, "commands-running")
+        page.js("document.querySelector('[data-part=activity-find]').click(); const q = document.querySelector('[data-part=activity-search]'); q.value = 'embla'; q.dispatchEvent(new Event('input')); return 1")
+        assert page.js("return document.querySelectorAll('[data-part=run-command]').length") == 1
+        page.click("[data-part=activity-find]")
+        page.click("[data-part=activity-filters] [data-filter=all]")
         # Activity: one story, oldest first, a line each, that opens; filters; search.
         _tab(page, "activity")
         lines = page.js(LINES)
@@ -335,7 +343,7 @@ def test_the_panel_while_a_run_goes_and_after_it_failed(journey, tmp_path):
         assert "1 model request · 8 files · 59 s" in lines[1][1] and "1 model request · 2 commands · 1 file · 1 problem" in lines[2][1], lines
         assert page.js("return document.querySelectorAll('[data-part=activity-list] .pa-rows').length") == 0
         chips = page.js("return [...document.querySelectorAll('[data-part=activity-filters] [data-filter]')].map(c => c.innerText)")
-        assert chips == ["Everything", "Model requests 2", "Problems 1"], chips
+        assert chips == ["Everything", "Commands 2", "Model requests 2", "Problems 1"], chips
         _looks(page, "activity-running")
         page.click("[data-line='step:home'] [data-part=activity-open]")
         rows = page.js("return [...document.querySelectorAll('[data-line=\"step:home\"] .pa-rows li')].map(l => l.innerText.replace(/\\s+/g, ' '))")
@@ -467,17 +475,17 @@ def test_a_long_run_floods_no_tab(journey, tmp_path):
         shut = page.js("""const f = document.querySelector('[data-path="src/05.ts"]'), r = f.getBoundingClientRect(), s = document.querySelector('.cr-side-body').getBoundingClientRect();
             return [f.dataset.open, r.top >= s.top && r.bottom <= s.bottom, document.querySelector('[data-path="src/06.ts"]').dataset.open]""")
         assert shut == ["false", True, "true"], shut
-        # Terminal: the step before says how many commands it ran; the latest shows its last ones.
-        _tab(page, "terminal")
-        look = """return [...document.querySelectorAll('[data-part=terminal-group]')].map(g => [g.dataset.group, g.querySelector('[data-part=fold]').getAttribute('aria-expanded'), g.querySelector('.ws-fold-n').innerText, g.querySelectorAll('[data-part=run-command]').length])"""
+        # Commands: the step before says how many it ran; the latest shows its last ones.
+        _tab(page, "commands")
+        look = """return [...document.querySelectorAll('[data-part=command-group]')].map(g => [g.dataset.group, g.querySelector('[data-part=fold]').getAttribute('aria-expanded'), g.querySelector('.ws-fold-n').innerText, g.querySelectorAll('[data-part=run-command]').length])"""
         assert page.js(look) == [["step:home", "false", "20 commands", 0], ["step:shop", "true", "40 commands", 30]]
-        _looks(page, "long-terminal")
-        page.click("[data-part=ws-terminal] [data-part=fold-all]")
+        _looks(page, "long-commands")
+        page.click("[data-part=activity-filters] [data-part=fold-all]")
         assert [g[3] for g in page.js(look)] == [20, 30]
         page.click("[data-group='step:shop'] [data-part=fold]")
         assert [g[3] for g in page.js(look)] == [20, 0]
         # Activity opens and folds every line at once.
-        _tab(page, "activity")
+        page.click("[data-part=activity-filters] [data-filter=all]")
         page.click("[data-part=activity-filters] [data-part=fold-all]")
         assert page.js("return [document.querySelectorAll('[data-part=ws-activity] .pa-rows').length, document.activeElement.innerText]") == [2, "Collapse all"]
         _looks(page, "long-activity-open")
@@ -489,7 +497,7 @@ def test_a_long_run_floods_no_tab(journey, tmp_path):
         assert seen == [60, "90 earlier", 120, True], seen
         # A turn of many commands: what they printed shows for the last and for one that failed.
         turn = """const run = (i, code) => ({id: 'x' + i, kind: 'run', state: 'done', target: 'ls ' + i, t0: 1.7e9 + i, out: {code, lines: ['out ' + i]}});
-            const on = {cid: 'c', run: null, v: {messages: [], activity: {turns: [{id: 't', who: 'haskap', t0: 1.7e9, actions: [0, 1, 2, 3, 4, 5].map(i => run(i, i === 2 ? 1 : 0))}]}}}; chTerminal(box, on)"""
+            const on = {cid: 'c', run: null, v: {messages: [], activity: {turns: [{id: 't', who: 'haskap', t0: 1.7e9, actions: [0, 1, 2, 3, 4, 5].map(i => run(i, i === 2 ? 1 : 0))}]}}}; chCommands(box, on, paLines(on))"""
         seen = _drawn(page, turn, "const out = () => [...box.querySelectorAll('.np-term-body')].map(x => x.innerText.trim()), a = out(); box.querySelector('[data-action=x0] [data-part=term-fold]').click(); return [a, out()]")
         assert seen == [["out 2", "out 5"], ["out 0", "out 2", "out 5"]], seen
         # Many deliverables: the latest are open, the others by name, with a search and Expand all.

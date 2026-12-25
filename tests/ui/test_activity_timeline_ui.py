@@ -8,7 +8,7 @@
 #   10 actions · 1 refused · 1 failed", its mark never the check once a step failed) with the failure and
 #   the refusal open under it and the changed
 #   files as chips that open the Workspace panel's Changes tab; the panel's Activity, Files (by
-#   folder, marked New or Changed), Changes and Terminal (the refusal included) tabs.
+#   folder, marked New or Changed), Changes, and Activity's Commands (the refusal included).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Haskap's turns are the stand-in planner's (tests/support/planner_standin.py), calling Haskap's
@@ -228,7 +228,7 @@ def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw
             document.querySelector('[data-part=np-tl-file][data-tone=changed]').click();
             await until(() => document.querySelector('[data-part=ws-change][data-picked=true]'), 10000); return 1""")
         p = page.js(PANEL)
-        assert p["tabs"] == ["Activity", "Changes*", "Terminal", "Haskap’s notes"], p
+        assert p["tabs"] == ["Activity", "Changes*", "Haskap’s notes"], p
         picked = page.js("""const c = document.querySelector('[data-part=ws-change][data-picked=true]');
             return [c.querySelector('.ws-change-when').innerText, c.querySelector('.er-diff-path').innerText,
                     document.querySelectorAll('[data-part=ws-change]').length]""")
@@ -243,7 +243,7 @@ def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw
                     steps: [...s.querySelectorAll('[data-part=np-step]')].map(x => x.dataset.kind + ':' + x.dataset.state)}""")
         assert [x[0] for x in act["lines"]] == ["you", "turn"] and act["few"] == 0, act
         assert act["lines"][1][1].startswith("Haskap") and "2 problems" in act["lines"][1][1], act
-        assert act["chips"] == ["Everything", "Problems 2"], act
+        assert act["chips"] == ["Everything", "Commands 3", "Problems 2"], act
         assert [s.split(":")[0] for s in act["steps"]] == ["write", "write", "write", "read", "read", "read",
                                                            "edit", "run", "run", "run"], act
         # Haskap's notes: by folder, newest first, marked New.
@@ -254,9 +254,9 @@ def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw
         assert sorted(files["folders"]) == ["frames/", "notes/"], files
         assert sorted(files["rows"]) == ["frames/desktop.csv:New", "frames/laptop.csv:New",
                                          "notes/findings.md:New"], files
-        # Terminal: every command with its output, oldest first, the refusal included.
-        term = page.js("""document.querySelector('[data-part=ws-tab][data-tab=terminal]').click();
-            const s = document.querySelector('[data-part=ws-terminal]');
+        # Commands: every command with its output, oldest first, the refusal included.
+        term = page.js("""document.querySelector('[data-part=ws-tab][data-tab=activity]').click(); document.querySelector('[data-part=activity-filters] [data-filter=commands]').click();
+            const s = document.querySelector('[data-part=activity-commands]');
             return {refused: [...s.querySelectorAll('[data-part=ws-refused]')].map(r => r.innerText.replace(/\\s+/g, ' ').trim()),
                     exits: [...s.querySelectorAll('[data-part=np-exit]')].map(e => e.innerText),
                     tail: s.querySelector('[data-part=np-term-body]') ? s.querySelectorAll('[data-part=np-term-body]')[0].innerText : ''}""")
@@ -267,7 +267,7 @@ def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw
             _media(page, scheme)
             for w, h in SIZES:
                 page.size(w, h)
-                for tab in ("activity", "changes", "terminal", "deliverables"):
+                for tab in ("activity", "changes", "deliverables"):
                     page.js(f"document.querySelector('[data-part=ws-tab][data-tab={tab}]').click(); await new Promise(r => setTimeout(r, 250)); return 1")
                     got = page.js(PANEL)
                     assert got["box"]["left"] >= 0 and got["box"]["right"] <= got["iw"] + 1, (w, tab, got)

@@ -189,7 +189,7 @@ function rcBody(v, ctx){
   if (v.failure) return set('failure', ...rcFailure(v, v.failure, ctx));
   // A run never starts again from its own card: Haskap starts runs from the conversation
   // (ask it there to try again).
-  if (v.state === 'not_started') return set('not-started', el('p', 'problem', T('It did not start. What it printed is in Terminal.')));
+  if (v.state === 'not_started') return set('not-started', el('p', 'problem', T('It did not start. What it printed is in Activity, under Commands.')));
   if (v.state === 'ended') {
     const row = el('div', 'rc-acts');
     row.append(rcButton(T('Look at what it made'), 'primary small', () => ctx.select('deliverables'), {part: 'entry-run-look'}));

@@ -694,8 +694,8 @@ function crPlaceAll(c, v){
   crPlace(c.msgs, rows);
 }
 
-// Opens the Workspace panel of conversation cid on tab name (workflow, deliverables, activity, changes
-// or terminal), about its run (rid: an earlier run's, when given; dv: a deliverable to show); asked before the run is
+// Opens the Workspace panel of conversation cid on tab name (workflow, deliverables, activity
+// or changes), about its run (rid: an earlier run's, when given; dv: a deliverable to show); asked before the run is
 // read, it opens once it is.
 function crOpenPanel(cid, name, rid, dv){
   const c = crConvs.get(cid);

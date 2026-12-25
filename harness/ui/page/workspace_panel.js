@@ -16,8 +16,8 @@
 //   With a plan and no run yet, Plan: the plan's versions, newest first, each with what it changed and
 //   Open in chat, which opens its card there; once a run is there they are at the end of Workflow.
 //   With no run that tab is Haskap's notes alone. Activity: what happened, from the first message through
-//   the run (page/activity_panel.js). Changes: what changed in the code. Terminal: what was run (both:
-//   page/changes_panel.js). Haskap's work in its workspace is also a quiet one-line note among the
+//   the run, with the commands that were run as one of its filters (page/activity_panel.js). Changes: what
+//   changed in the code (page/changes_panel.js). Haskap's work in its workspace is also a quiet one-line note among the
 //   messages ("Extracted budget.zip · 14 files") where a turn has no Timeline.
 // Used by: index.html (render: wsHeader, wsLeave); page/new_planner.js (npMessage: wsNote;
 //   renderAgentConversation's draw: wsDraw; the Timeline's chips and terminals: wsOpen);
@@ -121,12 +121,12 @@ let wsPanel = null;
 let wsTab = '';
 // Whether Haskap's notes are open under a run's deliverables, as the person left them.
 let wsNotes = false;
-const WS_TABS = [['workflow', T('Workflow')], ['deliverables', T('Deliverables')], ['activity', T('Activity')], ['changes', T('Changes')], ['terminal', T('Terminal')]];
+const WS_TABS = [['workflow', T('Workflow')], ['deliverables', T('Deliverables')], ['activity', T('Activity')], ['changes', T('Changes')]];
 // How many rows (deliverables, notes, commands) a tab shows whole; with more, only what is newest or under way
 // opens by itself.
 const WS_LONG = 12;
 // The tabs with no run.
-const WS_TABS_CHAT = [['activity', T('Activity')], ['changes', T('Changes')], ['terminal', T('Terminal')], ['deliverables', T('Haskap’s notes')]];
+const WS_TABS_CHAT = [['activity', T('Activity')], ['changes', T('Changes')], ['deliverables', T('Haskap’s notes')]];
 
 // Whether the conversation has a proposed plan; and the tabs with one and no run.
 const wsHasPlan = () => !!(((wsNow.v || {}).plan || []).length && hostPlanRows(wsNow.v).length);
@@ -279,11 +279,13 @@ const wsRunShown = () => wsNow.earlier || wsNow.run;
 // Whether the page has a run, read or not yet.
 const wsHasRun = () => !!wsRunShown() || ((wsNow.v || {}).runs || []).some(r => r && r.run_id);
 
-// Opens the panel beside the chat on tab (workflow, deliverables, activity, changes or terminal; by default
-// the last one chosen). o: {dv (a deliverable to show), pick (an action of the chat's whose change or
-// command is shown first), node and name (one step of the run, its activity shown alone)}.
+// Opens the panel beside the chat on tab (workflow, deliverables, activity or changes; by default the last
+// one chosen; terminal, as an address kept from before may say, is Activity's Commands). o: {dv (a deliverable to show), pick (an action of the chat's whose change or
+// command is shown first), commands (Activity shows only what was run), node and name (one step of the run,
+// its activity shown alone)}.
 function wsOpen(tab, o = {}){
   const has = wsHasRun() || wsHasPlan();
+  if (tab === 'terminal') { tab = 'activity'; o = {...o, commands: true}; }
   tab = tab || wsTab || (has ? 'workflow' : 'activity');
   if (tab === 'workflow' && !has) tab = 'activity';
   wsTab = tab;
@@ -303,7 +305,7 @@ function wsOpen(tab, o = {}){
   const run = wsRunShown();
   if (o.dv && run) run.pick = o.dv;
   if (tab === 'activity') paAsk(o);
-  if (o.pick) { wsSetOpen('a:' + o.pick, true); wsPanel.parts.terminal.chHit = ''; }
+  if (o.pick) { wsSetOpen('a:' + o.pick, true); const pa = wsPanel.parts.activity.pa; if (pa) pa.cmds.chHit = ''; }
   if (wsPanel.tab !== tab) { for (const k of wsAuto) wsFolds.delete(k); wsAuto.clear(); }
   if (o.pick || wsPanel.tab !== tab) { wsPanel.pick = o.pick || ''; wsPanel.sought = false; }
   if (wsPanel.tab !== tab) { wsPanel.body.scrollTop = 0; wsPanel.end = !o.node && !o.pick; }
@@ -430,7 +432,7 @@ function wsPlanOpen(cid, version){
 
 // The tabs that read from the first thing to the last, as the chat does: they open at their end, and stay
 // there as more comes while the person is there.
-const WS_ENDS = ['activity', 'terminal'];
+const WS_ENDS = ['activity'];
 
 // Draws the open tab.
 function wsShow(){
@@ -441,7 +443,6 @@ function wsShow(){
   const run = wsRunShown(), box = p.parts[p.tab], on = {cid: wsNow.cid, v: wsNow.v || {}, run, pick: p.pick || ''};
   if (p.tab === 'activity') paDraw(box, on);
   else if (p.tab === 'changes') chChanges(box, on);
-  else if (p.tab === 'terminal') chTerminal(box, on);
   else {
     // (A run keeps its own elements, so its graph and what is open in them stay across tabs and runs.)
     const mine = run && {workflow: run.workflow, deliverables: run.made}[p.tab];

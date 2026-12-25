@@ -6,12 +6,12 @@
 //   steps, round by round. Each is one line: its mark, who, what they did in a few words ("2 model requests ·
 //   3 commands · 8 files") and when; pressed, it opens everything in it: a turn's steps as in the chat's
 //   Timeline, or a step's model requests, tool calls, commands, files, Haskap checks and notes (its live
-//   signals, harness.entries.signals). A step that failed says why. Filters: Searches (with their results, what
-//   they cost, and the pages a browser opened), Model requests and Problems, each with how many, and a
-//   search; one step of the run can be shown alone. (The code's changes and the commands have tabs of their
-//   own: page/changes_panel.js.)
+//   signals, harness.entries.signals). A step that failed says why. Filters: Commands (what was run, whole,
+//   with what it printed, and what was refused and why: page/changes_panel.js chCommands), Searches (with
+//   their results, what they cost, and the pages a browser opened), Model requests and Problems, each with
+//   how many, and a search; one step of the run can be shown alone.
 // Used by: page/workspace_panel.js (paDraw, paAsk), page/conversation_run.js (paReader: a run's live
-//   signals, GET /api/entry-runs/<id>/live; paWords), page/changes_panel.js (paRounds, paTime); the chat's
+//   signals, GET /api/entry-runs/<id>/live; paWords), page/changes_panel.js (paTime); the chat's
 //   steps are drawn by page/new_planner.js (npTlStep, npTlSummary), searches and pages by page/entry_run.js
 //   (erSearches, erPages).
 
@@ -28,7 +28,7 @@ const PA_CSS = `
 .pa-bar input[type=search]{flex:1 1 100%;min-width:0}.pa-bar input[hidden]{display:none}
 .pa-only{margin:0;font-size:13px}.pa-only[hidden]{display:none}
 /* One line after another on one rail, from the first message through the run. */
-.pa-list{display:grid;gap:14px;min-width:0}
+.pa-list{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}.pa-list[hidden]{display:none}
 .pa-story{list-style:none;margin:0;padding:0;min-width:0}
 .pa-line{display:grid;grid-template-columns:22px minmax(0,1fr);gap:0 11px;position:relative;padding-bottom:12px;min-width:0}
 .pa-line:not(:last-child)::before{content:"";position:absolute;inset-inline-start:10.5px;top:25px;bottom:1px;width:1px;background:var(--line)}
@@ -58,16 +58,19 @@ button.pa-head{cursor:pointer}button.pa-head:hover{background:none}button.pa-hea
 const PA_ROWS = 20, PA_MORE = 100;
 // How many lines the story shows, the latest, and how many more each press of "N earlier" shows.
 const PA_LINES = 60;
-// What is shown: {filter (all, searches, model or problems), q (the search), find (whether its box shows),
+// What is shown: {filter (all, commands, searches, model or problems), q (the search), find (whether its box shows),
 // node and name (one step of the run alone), open (line key -> whether it is open, as the person left it), more
-// (line key -> rows shown)}; whose it is in paOf.
-let paSt = {filter: 'all', q: '', find: false, node: '', name: '', open: {}, more: {}}, paOf = '';
-const PA_FILTERS = [['all', T('Everything')], ['searches', T('Searches')], ['model', T('Model requests')], ['problems', T('Problems')]];
+// (line key -> rows shown)}; whose it is in paOf; the filter asked for before it was drawn in
+// paWant.
+let paSt = {filter: 'all', q: '', find: false, node: '', name: '', open: {}, more: {}}, paOf = '', paWant = '';
+const PA_FILTERS = [['all', T('Everything')], ['commands', T('Commands')], ['searches', T('Searches')], ['model', T('Model requests')], ['problems', T('Problems')]];
 // A run's row by its signal's kind.
 const PA_KIND = {model: T('Model'), tool: T('Tool'), command: T('Command'), file: T('File'), check: T('Check'), note: T('Note')};
 
-// Sets what Activity shows as it is opened (o: {node, name}: one step alone; without, everything).
+// Sets what Activity shows as it is opened (o: {node, name}: one step alone; commands: only what was run;
+// without, everything).
 function paAsk(o){
+  if (o.commands) paWant = 'commands';
   if (o.node || paSt.node) paSt = {...paSt, filter: 'all', q: '', find: false, node: o.node || '', name: o.name || ''};
 }
 
@@ -185,6 +188,7 @@ function paDraw(box, on){
   const of = (on.cid || '') + '|' + (on.run ? on.run.rid : '');
   if (paOf.split('|')[0] !== on.cid) paSt = {filter: 'all', q: '', find: false, node: paSt.node, name: paSt.name, open: {}, more: {}};
   paOf = of;
+  if (paWant) { paSt = {...paSt, filter: paWant, q: '', find: false, node: '', name: ''}; paWant = ''; }
   if (!box.pa) {
     const bar = el('div', 'pa-bar'); bar.dataset.part = 'activity-filters';
     const chips = el('span'); chips.style.display = 'contents';
@@ -193,19 +197,20 @@ function paDraw(box, on){
     const q = el('input'); q.type = 'search'; q.placeholder = T('Search activity'); q.setAttribute('aria-label', T('Search activity')); q.dataset.part = 'activity-search';
     const only = el('p', 'pa-only'); only.dataset.part = 'activity-only';
     const est = el('p', 'dim er-totals'); est.dataset.part = 'estimate-actual'; est.hidden = true;
-    const list = el('div', 'pa-list'); list.dataset.part = 'activity-list';
-    bar.append(chips, find, q); box.append(bar, only, est, list);
-    box.pa = {bar, chips, find, q, only, est, list, sig: ''};
+    const list = el('div', 'pa-list'), cmds = el('div', 'pa-list'); list.dataset.part = 'activity-list'; cmds.dataset.part = 'activity-commands';
+    bar.append(chips, find, q); box.append(bar, only, est, list, cmds);
+    box.pa = {bar, chips, find, q, only, est, list, cmds, sig: ''};
   }
   const b = box.pa, st = paSt, rv = on.run && on.run.v;
   const again = () => { b.sig = ''; paDraw(box, on); };
-  const lines = paLines(on), n = {all: 0, searches: 0, model: 0, problems: 0};
+  const lines = paLines(on), n = {all: 0, commands: chCount(on, lines), searches: 0, model: 0, problems: 0}, text = st.q.trim().toLowerCase();
   for (const g of lines) { n.all += g.rows.length || 1; for (const k of ['searches', 'model', 'problems']) n[k] += g.rows.filter(r => paUnder(k, r, !!g.turn)).length + (g.text && paUnder(k, g) ? 1 : 0); if (g.why && !g.rows.some(paBad)) n.problems += 1; }
   // (The run's searches and pages are listed with what they found.)
   if (rv) n.searches += (rv.searches || []).length + (rv.browser || []).length - on.run.act.all.filter(e => e.web).length;
   const sig = JSON.stringify([of, st, lines.map(g => [g.key, g.state, g.rows.length, g.ended, g.why, g.turn]), n, rv && [rv.searches, rv.browser, rv.estimate, rv.state]]);
-  if (b.sig === sig) return;
-  b.sig = sig;
+  const only = st.filter === 'commands', commands = () => chCommands(b.cmds, on, lines, {text, node: st.node, bar: b.chips});
+  if (b.sig === sig) { if (only) commands(); return; }
+  b.sig = sig; b.list.hidden = only; b.cmds.hidden = !only;
   b.find.hidden = !lines.length; b.find.setAttribute('aria-expanded', String(st.find)); b.q.hidden = !st.find; if (b.q.value !== st.q) b.q.value = st.q;
   b.find.onclick = () => { st.find = !st.find; st.q = ''; again(); if (st.find) b.q.focus(); };
   b.q.oninput = () => { st.q = b.q.value; again(); };
@@ -214,7 +219,8 @@ function paDraw(box, on){
   b.chips.textContent = '';
   if (kinds.length > 1) for (const [k, words] of kinds) {
     const c = el('button', 'pa-chip', k === 'all' ? words : words + ' ' + n[k]); c.type = 'button'; c.dataset.filter = k; c.dataset.key = 'f:' + k; c.setAttribute('aria-pressed', String(st.filter === k));
-    c.onclick = () => { st.filter = k; again(); }; b.chips.append(c);
+    // (Commands read as a terminal does: from its end.)
+    c.onclick = () => { st.filter = k; again(); if (k === 'commands' && wsPanel) wsPanel.body.scrollTop = wsPanel.body.scrollHeight; }; b.chips.append(c);
   }
   b.bar.hidden = b.find.hidden && !b.chips.childElementCount;
   b.only.textContent = ''; b.only.hidden = !st.node;
@@ -222,8 +228,10 @@ function paDraw(box, on){
     b.only.append((st.name ? T('Showing {name} only.', {name: st.name}) : T('Showing one step only.')) + ' ', all); }
   if (rv) entryRunEstimate(b.est, rv); else b.est.hidden = true;
   b.list.textContent = '';
-  const text = st.q.trim().toLowerCase(), story = el('ol', 'pa-story');
+  const story = el('ol', 'pa-story');
   if (st.filter === 'searches' && rv && !st.node) for (const x of [erSearches(rv), erPages(rv)]) if (x && (!text || x.textContent.toLowerCase().includes(text))) b.list.append(x);
+  const refocus = () => { const f = focus && [...box.querySelectorAll('[data-key]')].find(x => x.dataset.key === focus); if (f) f.focus({preventScroll: true}); };
+  if (only) { b.cmds.chSig = ''; commands(); refocus(); return; }
   // (Found from the latest back, so a long story is drawn only as far as it is shown.)
   const most = st.filter !== 'all' || text ? Infinity : st.more.story || PA_LINES, under = lines.filter(g => !(st.node && g.node !== st.node) && !(st.filter === 'searches' && !g.turn && !st.node));
   let i = under.length;
@@ -236,7 +244,7 @@ function paDraw(box, on){
     a.type = 'button'; a.dataset.part = 'fold-all'; a.dataset.key = 'fold-all'; a.onclick = () => { for (const g of opens) st.open[g.key] = !every; again(); }; b.chips.append(a); }
   if (story.childElementCount) b.list.append(story);
   if (!b.list.childElementCount) b.list.append(el('p', 'ws-facts', lines.length ? T('Nothing here matches.') : T('Nothing yet. Each call Haskap or a guest makes is listed here as it runs.')));
-  if (focus) { const f = [...box.querySelectorAll('[data-key]')].find(x => x.dataset.key === focus); if (f) f.focus({preventScroll: true}); }
+  refocus();
 }
 
 // Returns: line g of on as it is shown under the filter and the search text, or null when none of it is;

@@ -535,7 +535,7 @@ def test_the_panel_lists_the_plans_versions(pw, tmp_path, width):
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert one["tabs"] == ["workflow*", "activity", "changes", "terminal", "deliverables"], one
+    assert one["tabs"] == ["workflow*", "activity", "changes", "deliverables"], one
     assert one["rows"] == [["1", [], 1]] and not one["wide"], one
     assert [r[0] for r in two["rows"]] == ["2", "1"] and two["rows"][0][2] == 2, two
     assert two["rows"][0][1] == ["Add “gitleaks”"] and two["rows"][1][1] == ["As it was first proposed"], two

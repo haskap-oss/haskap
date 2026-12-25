@@ -113,7 +113,7 @@ def test_a_plan_started_in_a_conversation_stays_in_it(journey, tmp_path, monkeyp
         prog = page.js("""const p = document.querySelector('[data-part=ws-workflow]');
             return {tabs: [...document.querySelectorAll('[data-part=ws-tab]')].map(t => t.innerText), status: p.querySelector('[data-part=run-status]').innerText,
               steps: [...p.querySelectorAll('[data-part=run-step]')].map(s => [s.querySelector('.cr-step-name').innerText, s.dataset.state])}""")
-        assert prog["tabs"] == ["Workflow", "Deliverables", "Activity", "Changes", "Terminal"], prog
+        assert prog["tabs"] == ["Workflow", "Deliverables", "Activity", "Changes"], prog
         assert prog["status"].startswith("Waiting for your decision") and "$" not in prog["status"], prog
         assert prog["steps"] == [["gitleaks", "completed"], ["Haskap’s checks", "completed"],
                                  ["Your decision", "waiting"]], prog

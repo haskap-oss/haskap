@@ -1,16 +1,16 @@
 // harness/ui/page/changes_panel.js
-// Purpose: Two tabs of the Workspace panel (page/workspace_panel.js). Changes: what changed in the code, the run's
+// Purpose: Two views of the Workspace panel (page/workspace_panel.js). The Changes tab: what changed in the code, the run's
 //   change so far file by file (harness.host.deliverables.change_of), each file with who changed it and its first
 //   lines, the rest a press away; then what Haskap wrote, changed and deleted in its own workspace, newest
-//   first (harness.haskap_agents.activity). Terminal: what was run, oldest first as a terminal reads: each
+//   first (harness.haskap_agents.activity). Activity's Commands: what was run, oldest first as a terminal reads: each
 //   step of the run's commands, the ones Haskap's safety check refused with why, and the chat's commands
 //   with what they printed; last, what an interrupted run printed. A run's commands are recorded without
 //   their output, and it says so. Neither floods the panel: a change of more than a few files is the list
 //   of its files, with a search, and of many commands only the latest are open; each opens by a press and
 //   everything by Expand all (page/workspace_panel.js wsFolds).
-// Used by: page/workspace_panel.js (chChanges, chTerminal). A file's lines are drawn by page/entry_run.js
+// Used by: page/workspace_panel.js (chChanges), page/activity_panel.js (chCommands, chCount). A file's lines are drawn by page/entry_run.js
 //   (erDiffFile, erTouched), the chat's commands and diffs by page/new_planner.js (npTerm, npTlDiff), the
-//   run's steps come from page/activity_panel.js (paRounds).
+//   run's steps come from page/activity_panel.js (paLines).
 
 const CH_CSS = `
 .ch-sum .add{color:var(--st-completed)}.ch-sum .del{color:var(--st-failed)}
@@ -109,31 +109,40 @@ function chChange(cid, a, pick, fold){
   return box;
 }
 
-// Draws Terminal in box for on ({cid, v, run, pick}), again only when what it shows changed.
-function chTerminal(box, on){
-  const rv = on.run && on.run.v, groups = [];
-  // (A step whose commands Haskap checked lists those; any other the programs it started.)
-  if (rv) for (const g of paRounds(on.run).steps) {
-    const checked = g.rows.filter(r => r.kind === 'command'), rows = checked.length ? checked : g.rows.filter(r => r.kind === 'tool' && r.command);
-    if (rows.length) groups.push({...g, rows});
-  }
-  for (const t of (on.v.activity || {}).turns || []) { const rows = (t.actions || []).filter(a => a.kind === 'run'); if (rows.length) groups.push({key: 'turn:' + (t.id || t.t0), turn: t, at: Number(rows[0].t0 || t.t0 || 0), rows}); }
-  groups.sort((a, b) => a.at - b.at);
+// Returns: the turns and steps of Activity's lines (page/activity_panel.js paLines) that ran a command, each
+// with only those, in the order they came. A step whose commands Haskap checked lists those; any other the
+// programs it started.
+function chRan(lines){
+  return lines.map(g => {
+    if (g.turn) return {...g, rows: (g.turn.actions || []).filter(a => a.kind === 'run')};
+    const checked = g.node ? g.rows.filter(r => r.kind === 'command') : [];
+    return {...g, rows: checked.length || !g.node ? checked : g.rows.filter(r => r.kind === 'tool' && r.command)};
+  }).filter(g => g.rows.length);
+}
+// How many commands on's lines hold, what an interrupted run printed counting as one.
+const chCount = (on, lines) => chRan(lines).reduce((n, g) => n + g.rows.length, 0) + (((on.run && on.run.v) || {}).output ? 1 : 0);
+
+// Draws Activity's Commands in box for on ({cid, v, run, pick}) from its lines, again only when what it shows
+// changed. o: {text (only what has it in it), node (one step of the run alone), bar (where Expand all goes)}.
+function chCommands(box, on, lines, o){
+  const rv = on.run && on.run.v, text = (o && o.text) || '', node = (o && o.node) || '', bar = o && o.bar;
+  const has = (g, r) => !text || [g.turn ? g.turn.name || 'Haskap' : g.name, g.label, r.target, r.command, r.text, r.why, r.reason, ((r.out || {}).tail || '')].join(' ').toLowerCase().includes(text);
+  const groups = chRan(lines).filter(g => !node || g.node === node).map(g => text ? {...g, rows: g.rows.filter(r => has(g, r))} : g).filter(g => g.rows.length);
   // (With many commands, what runs now and the latest are open; the others say how many they hold.)
   const gkey = g => 't:' + (g.node ? on.run.rid : on.cid) + ':' + g.key, long = groups.reduce((n, g) => n + g.rows.length, 0) > WS_LONG, keys = [];
   groups.forEach((g, i) => { const hit = !!on.pick && g.rows.some(r => r.id === on.pick); if (hit && !box.chHit) wsSetOpen(gkey(g), true); if (hit) box.chHit = on.pick; keys.push(gkey(g)); wsIsOpen(gkey(g), !long || i === groups.length - 1 || g.state === 'running'); });
   if (box.chHit && box.chHit !== on.pick) box.chHit = '';
   for (const g of groups) if (g.turn) g.rows.forEach((a, i) => { if (a.state !== 'refused') { const o = a.out || {}; keys.push('a:' + a.id); wsIsOpen('a:' + a.id, g.rows.length <= CH_OUTPUTS || i === g.rows.length - 1 || a.state !== 'done' || !!o.timed_out || (o.code != null && o.code !== 0)); } });
-  const out = (rv && rv.output) || '', sig = JSON.stringify([on.run && on.run.rid, groups.map(g => [g.key, g.state, g.turn ? g.rows : g.rows.length]), out, on.pick, [...chAll], keys.map(k => wsFolds.get(k))]);
+  const said = (rv && !node && rv.output) || '', out = !text || said.toLowerCase().includes(text) ? said : '', sig = JSON.stringify([text, node, on.run && on.run.rid, groups.map(g => [g.key, g.state, g.turn ? g.rows : g.rows.length]), out, on.pick, [...chAll], keys.map(k => wsFolds.get(k))]);
   if (box.chSig === sig) return;
   box.chSig = sig;
-  const had = document.activeElement, focus = had && box.contains(had) ? had.dataset.key || '' : '', again = () => { box.chSig = ''; chTerminal(box, on); };
-  box.textContent = '';
-  const every = wsFoldAll(box, keys, again); if (every) { const bar = el('div', 'ws-bar'); bar.append(every); box.append(bar); }
-  box.append(el('p', 'ws-facts', !groups.length && !out ? T('No command yet.') : groups.some(g => g.node) ? T('Every command runs in a sandbox, after Haskap’s safety check. A run’s commands are listed without what they printed.')
+  const top = bar || box, had = document.activeElement, focus = had && (box.contains(had) || top.contains(had)) ? had.dataset.key || '' : '', again = () => { box.chSig = ''; chCommands(box, on, lines, o); };
+  box.textContent = ''; const was = top.querySelector('.ws-fold-all'); if (was) was.remove();
+  const every = wsFoldAll(top, keys, again); if (every) { every.dataset.key = 'fold-all'; top.append(every); }
+  box.append(el('p', 'ws-facts', !groups.length && !out ? text || node ? T('Nothing here matches.') : T('No command yet.') : groups.some(g => g.node) ? T('Every command runs in a sandbox, after Haskap’s safety check. A run’s commands are listed without what they printed.')
     : groups.length ? T('Every command Haskap ran here: confined, no network, writing only the workspace, after the safety check.') : T('What the run printed before it ended.')));
   for (const g of groups) {
-    const sec = el('section', 'ch-group'), h = el('h3', 'ws-h ch-head'), t = el('time', null, paTime(g.at)); sec.dataset.part = 'terminal-group'; sec.dataset.group = g.key;
+    const sec = el('section', 'ch-group'), h = el('h3', 'ws-h ch-head'), t = el('time', null, paTime(g.at)); sec.dataset.part = 'command-group'; sec.dataset.group = g.key;
     const name = g.turn ? g.turn.name || 'Haskap' : g.name;
     h.append(g.turn ? npHereMark({id: g.turn.who || 'haskap', name}, on.v) : window.HaskapStatus.icon(g.state), el('b', null, name)); if (g.label) h.append(el('span', null, g.label));
     const refused = g.rows.filter(r => g.turn ? r.state === 'refused' : r.allowed === false).length;
@@ -141,12 +150,12 @@ function chTerminal(box, on){
     h.append(t); sec.append(h); wsFoldHead(box, h, gkey(g), again);
     if (!wsFolds.get(gkey(g))) { box.append(sec); continue; }
     const left = chAll.has(g.key) ? 0 : Math.max(0, g.rows.length - CH_CMDS);
-    if (left) { const b = el('button', 'link small', T('{n} earlier', {n: left})); b.type = 'button'; b.style.justifySelf = 'start'; b.dataset.part = 'terminal-more'; b.onclick = () => wsMoreAbove(() => { chAll.add(g.key); chTerminal(box, on); }); sec.append(b); }
+    if (left) { const b = el('button', 'link small', T('{n} earlier', {n: left})); b.type = 'button'; b.style.justifySelf = 'start'; b.dataset.part = 'commands-more'; b.onclick = () => wsMoreAbove(() => { chAll.add(g.key); chCommands(box, on, lines, o); }); sec.append(b); }
     for (const r of g.rows.slice(left)) sec.append(g.turn ? chTurnCommand(on, r, () => { wsSetOpen('a:' + r.id, !wsFolds.get('a:' + r.id)); again(); wsFocusKey(box, 'a:' + r.id); }) : chRunCommand(r));
     box.append(sec);
   }
   if (out) { const sec = el('section', 'ch-group'); sec.dataset.part = 'entry-run-output'; sec.append(wsHead(T('What it printed')), el('pre', 'er-output', out)); box.append(sec); }
-  if (focus) { const n = [...box.querySelectorAll('[data-key]')].find(x => x.dataset.key === focus); if (n) n.focus({preventScroll: true}); }
+  if (focus) { const n = [...top.querySelectorAll('[data-key]'), ...box.querySelectorAll('[data-key]')].find(x => x.dataset.key === focus); if (n) n.focus({preventScroll: true}); }
 }
 
 // A command of the chat's (action a of on's conversation) with its output, which toggle() opens and folds, or that

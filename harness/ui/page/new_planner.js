@@ -29,7 +29,7 @@
 //   an edit's diff); while an agent works, Haskap or another, the one same line at the end of the
 //   chat (npWorkLine: its mark, its name, what it does now, its timer), pressed to see its steps;
 //   and Haskap's own workspace, with its Workspace button and panel (Activity, Files,
-//   Changes, Terminal), its work there said as quiet lines among the messages where a turn has no
+//   Changes), its work there said as quiet lines among the messages where a turn has no
 //   Timeline (page/workspace_panel.js wsDraw, wsNote).
 // Used by: index.html (render: renderNewPlanner; the conversation box opens a conversation here
 //   after its first message, when Haskap's model is on a plan); reads and writes
@@ -892,7 +892,7 @@ function npTlLine(a, bare){
 const npTlOpensItself = a => (a.kind === 'run' && a.state === 'running') || a.kind === 'ask_helpers' || (a.kind === 'edit' && a.state === 'done' && a.diff) || a.state === 'failed' || a.state === 'refused';
 
 // A command's terminal: its command, its exit, its output's tail (live while it runs), and where the
-// whole of it is kept. cid: the conversation (Open in Workspace opens its Terminal tab).
+// whole of it is kept. cid: the conversation (Open in Workspace opens Activity's Commands).
 // (fold: {open, key, toggle()}: its line is a button that opens and folds what it printed.)
 function npTerm(cid, a, fold){
   const box = el('div', 'np-term'); box.dataset.part = 'np-term';
@@ -915,7 +915,7 @@ function npTerm(cid, a, fold){
   else {
     if (o.saved) foot.append(T('The whole output ({n} lines) is kept in {path}.', {n: (o.total || lines.length).toLocaleString(viewerLocale()), path: o.saved}));
     else if (a.meta) foot.append(a.meta);
-    if (cid && typeof wsOpen === 'function') { const b = el('button', 'link small', T('Open in Workspace')); b.type = 'button'; b.dataset.part = 'np-term-open'; b.onclick = () => wsOpen('terminal', {pick: a.id}); foot.append(b); }
+    if (cid && typeof wsOpen === 'function') { const b = el('button', 'link small', T('Open in Workspace')); b.type = 'button'; b.dataset.part = 'np-term-open'; b.onclick = () => wsOpen('activity', {pick: a.id, commands: true}); foot.append(b); }
   }
   box.append(foot);
   requestAnimationFrame(() => { body.scrollTop = body.scrollHeight; });

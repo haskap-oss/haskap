@@ -74,8 +74,8 @@ earlier versions.
 
 **Workspace.** **Workspace**, in the bar at the top of a conversation with
 Haskap, opens one panel beside the chat: **Activity**, what the owner, Haskap and
-its guests did; **Changes** and **Terminal**, what Haskap changed in its own notes
-and the commands it ran; and **Haskap's notes**, the files it keeps for itself
+its guests did, where **Commands** shows only what was run and what it printed;
+**Changes**, what Haskap changed in its own notes; and **Haskap's notes**, the files it keeps for itself
 (never part of the project). Once Haskap has proposed a plan, **Plan** comes first:
 the plan's versions, newest first, each with when it was proposed, the steps it added,
 changed or left out, and **Open in chat**, which opens its card
@@ -271,13 +271,12 @@ limit: "Workspace · Running 2 of 4 · $1.84 of $5.00", with **Stop** beside it,
   it keeps for itself.
 * **Activity**: everything that happened, oldest first as the chat reads, from the
   owner's first message through the run. Each turn and each step is one line
-  that opens to show everything in it. It filters to searches, model requests
-  and problems, and has a search.
+  that opens to show everything in it. It filters to commands, searches, model
+  requests and problems, and has a search. **Commands** shows what each step ran,
+  and what Haskap refused, with why; and the commands run in the chat, with what they
+  printed. A run's commands are recorded without their output.
 * **Changes**: what changed in the code so far, file by file, with the step that
   changed each; then what Haskap changed in its own notes.
-* **Terminal**: the commands each step ran, and those Haskap refused, with why;
-  and the commands run in the chat, with what they printed. A run's commands are
-  recorded without their output.
 
 Nothing long opens by itself. A change of more than three files starts as the list
 of its files, with a search once there are more than eight; with many deliverables or

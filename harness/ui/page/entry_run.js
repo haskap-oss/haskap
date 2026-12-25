@@ -111,7 +111,7 @@ function entryRunStateWords(state, outcome){
 // #entryrun/<id>. A run lives in the conversation it was started from: a plan's run opens that
 // conversation with the run's Workflow beside the chat (page/conversation_run.js). A run started from
 // an entry's page has no conversation, so its page is made of the same parts: its title, the Workspace
-// button in the top bar with the run's panel (Workflow, Deliverables, Activity, Changes, Terminal), its quiet notes and Haskap's
+// button in the top bar with the run's panel (Workflow, Deliverables, Activity, Changes), its quiet notes and Haskap's
 // card for where it is and what you can do, your notes to a step and Haskap's proposals (from the chat
 // box: a note goes to the step working now, an @mention proposes putting that agent in), and the
 // question panel above the chat box.
