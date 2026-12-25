@@ -19,6 +19,8 @@ const HELP_CHAT_CSS = `
 .help-fab svg{width:20px;height:20px;display:block;flex:none}
 .help-fab:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(0,0,0,.18)}
 .help-fab[hidden]{display:none}
+/* On a phone the @ list and the approval pop-up, in the chat box's own layer, reach the button's corner. */
+@media (max-width:760px){body:has(.cmp-mention,[data-part=composer-approval-menu]) .help-fab{visibility:hidden}}
 .help-fab[aria-expanded=true]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 .help-fab:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .help-chat{position:fixed;right:22px;bottom:calc(78px + var(--help-fab-up, 0px));z-index:29;
