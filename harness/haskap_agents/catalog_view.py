@@ -78,7 +78,7 @@ def credit(entry) -> dict:
            "commit": m.upstream.commit, "licence": m.upstream.licence,
            "area": lic["area"], "licence_line": lic["licence_line"], "allows": lic["allows"],
            "licence_short": short, "pinned_url": pinned_url(m.upstream)}
-    if entry.custom:
+    if getattr(entry, "custom", False):
         # One of the person's custom entries: no repository, and always said to be custom, with
         # who made it.
         from harness.custom_entries import registry as custom_registry
