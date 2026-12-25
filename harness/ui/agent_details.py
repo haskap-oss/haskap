@@ -232,12 +232,18 @@ def _own(fields: dict, *, home: str, kind: str) -> dict:
     step = [tr("{tool}: {what}", tool=caps[c].label, what=_lower_first(caps[c].summary))
             for c in chosen]
     touch = [tr("In a conversation: only Haskap's tools, for the catalog, helpers and, with Web "
-                "access, the web; no files or commands there.")]
+                "access, the web, and the custom entries you gave it; no files or commands of its "
+                "own there.")]
     if step:
         touch.append(tr("In a workflow step, in its own sandbox: {what}", what=" ".join(
             s if s.endswith(".") else s + "." for s in step)))
     else:
         touch.append(tr("In a workflow step: no tools of its own."))
+    given = custom.entry_tools(fields.get("tools") or ())
+    if given:
+        touch.append(tr("What it was given of yours to use, in a chat and in a step: {tools}. Each "
+                        "runs in a sandbox of its own, with only the accounts and websites you were "
+                        "shown for it.", tools=", ".join(t["label"] for t in given)))
     if "web_access" in chosen:
         touch.append(tr("The web only through Haskap's own search and fetch tools."))
     if "run_commands" in chosen:
@@ -246,9 +252,12 @@ def _own(fields: dict, *, home: str, kind: str) -> dict:
     return {
         "name": str(fields.get("name") or ""), "kind": kind,
         "does": str(fields.get("purpose") or fields.get("description") or ""),
-        "tools": [caps[c].label for c in chosen],
+        "tools": [caps[c].label for c in chosen] + [
+            tr("{name}: {why}", name=t["label"], why=t["problem"]) if t["problem"]
+            else t["label"] for t in given],
         "tools_note": tr("In a conversation it uses only Haskap's tools: the catalog, helpers and, "
-                         "with Web access, the web. Its other tools work when a workflow uses it "
+                         "with Web access, the web, and the custom entries you gave it. Its other tools "
+                         "work when a workflow uses it "
                          "for a step."),
         "skills": _packs(fields.get("skills") or []),
         "skills_note": tr("Each skill is given to it whole, as written, every time it is used."),

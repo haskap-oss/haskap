@@ -103,7 +103,7 @@ def test_editing_raises_the_version_keeps_history_and_rename_keeps_the_id():
     if os.name != "nt":  # Windows has no permission bits: its access lists decide
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["schema"] == 2 and "base" not in saved and "tools" not in saved
+    assert saved["schema"] == 2 and "base" not in saved and saved["tools"] == []
     assert a.project_context and a.template == ""
     assert ap.BY_ID[a.id].name == "Computational Experimenter"
 

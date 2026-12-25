@@ -515,10 +515,6 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         return _failed(f"there is no catalog entry {entry_id!r}" if entry_id not in leftovers.RETIRED
                        else leftovers.gone(entry_id))
     m = e.manifest
-    if run.run_keys and getattr(e, "custom", False):
-        # (The run's keys are in its working folder, which this step could read.)
-        return _failed(f"{m.name} is a custom entry, and no custom entry runs in a run that was "
-                       "given keys")
     if node.type == "agent" and m.kind != "host-agent":
         return _failed(f"{m.name} is not a host agent (its kind is {m.kind})")
     mine = None
@@ -671,6 +667,27 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
     given = _library_inputs(run, node, folder)
     if isinstance(given, dict) and given.get("status") == "failed":
         return given
+    if getattr(node, "given", None):
+        from harness.host import given_tools as gt
+
+        try:
+            kept = library_source(run).parent / "files"
+            given = {**given, **{k: gt.taken(
+                *((kept, v[7:]) if v.startswith("@files/") else (workspace, v)),
+                folder / "inputs-given" / k) for k, v in node.given.items()}}
+        except (OSError, ValueError) as exc:
+            return _failed(f"{node.id} was not given what it works on: {exc}")
+    given_tools, giving = None, contextlib.nullcontext()
+    if mine is not None and mine.tools:
+        # The custom entries it was given as its tools, each run in this step when it calls one.
+        from harness.host import given_tools as gt
+
+        try:
+            given_tools = gt.Given(run, node, folder, workspace, mine.tools, route=route,
+                                   model=model, away=bool(where))
+        except ValueError as exc:
+            return _failed(f"{mine.name} cannot use its tool: {exc}")
+        giving = gt.places()
     if not _moved:
         journal.start(oid, "entry", node=node.id, entry=entry_id)
     # (What it is put back to is known before the person is asked: "Try another model" starts clean.)
@@ -702,8 +719,10 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         token = proxy_mod._PROXY.set(run.proxy)
         try:
             # (On a machine, once the steps beside it leave it the room it needs.)
-            with beside.turn(where, m, lambda: run.waits(where)) if where \
+            with giving, beside.turn(where, m, lambda: run.waits(where)) if where \
                     else contextlib.nullcontext():
+                if given_tools is not None:
+                    given_tools.open()
                 rec = entry_step.run_in(
                     run_dir=Path(run.run_dir), folder=folder, entry=entry_id,
                     entry_point=point.id, workspace=workspace, task_text=words,
@@ -734,7 +753,8 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                     # a step that works in it (harness.runtime.run_keys).
                     **({"key_hosts": tuple(_key_hosts(run))}
                        if run.run_keys and shared else {}),
-                    **({"team": team.handle} if team is not None else {}))
+                    **({"team": team.handle} if team is not None else {}),
+                    **({"tools": given_tools} if given_tools is not None else {}))
         finally:
             proxy_mod._PROXY.reset(token)
             watching.set()

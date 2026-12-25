@@ -5,9 +5,11 @@
 #
 # A custom agent is a person's own agent: a name, a purpose, instructions, the skills it
 # carries from installed skill packs (skills: [{entry, skill}], only skills a pack's manifest
-# offers, harness.haskap_agents.catalog_view.skill_problem; given to it when it runs as a
-# guest's skill is, and as a host workflow's step,
-# harness.host.saved_agents, which pins its version from history) and the capabilities it may use (harness.catalog.enforcement.CAPABILITIES_SELECTABLE: read
+# offers, harness.haskap_agents.catalog_view.skill_problem), the person's custom entries it has as
+# tools (tools: their ids; harness.custom_entries.tools), and the capabilities it may use (its skills are given to
+# it when it runs as a guest's skill is, and as a host workflow's step,
+# harness.host.saved_agents, which pins its version from history;
+# harness.catalog.enforcement.CAPABILITIES_SELECTABLE: read
 # files, edit files, run commands, web access, project context, run records, see images, use the
 # app in a browser, and the like). As a workflow step it runs as a host agent's turn, whose
 # runner narrows the host agent's own tools to its capabilities (harness.host.saved_agents,
@@ -73,9 +75,12 @@ LENGTHS = {"name": (2, 60), "description": (0, 160), "purpose": (0, 600),
 # The fields a person sets; everything else in a record is Haskap's (needs are derived
 # from the capabilities).
 EDITABLE = ("name", "description", "purpose", "template", "instructions", "capabilities",
-            "inputs", "inputs_note", "outputs", "outputs_note", "work_kind", "limits", "skills")
-# The most skills an agent carries, and the fields of one (SkillRef).
+            "inputs", "inputs_note", "outputs", "outputs_note", "work_kind", "limits", "skills",
+            "tools")
+# The most skills an agent carries, and the fields of one (SkillRef); and the most custom entries
+# it is given as tools.
 MAX_SKILLS = 12
+MAX_TOOLS = 12
 SKILL_KEYS = ("entry", "skill")
 # What an export carries (EDITABLE): no ids, versions, history, times, enabled state,
 # model chain, Web search, Context management or authorization. An import never gains
@@ -165,6 +170,8 @@ class CustomAgent(BaseModel):
     work_kind: str
     limits: AgentLimits = Field(default_factory=AgentLimits)
     skills: tuple[SkillRef, ...] = ()
+    # The ids of the custom entries it may call as tools (harness.custom_entries.tools).
+    tools: tuple[str, ...] = ()
     created: float = 0.0
     saved_at: float = 0.0
     history: tuple[HistoryEntry, ...] = ()
@@ -331,6 +338,39 @@ def _skills_problem(v) -> str:
     return ""
 
 
+# Returns: A problem sentence for the custom entries an agent has as tools, "" when they are sound:
+#   a list of at most MAX_TOOLS ids, each once, each an entry that can be used now.
+def _tools_problem(v) -> str:
+    from harness.custom_entries import tools
+
+    if not isinstance(v, list | tuple) or not all(isinstance(x, str) for x in v):
+        return "Must be a list of custom entries."
+    if len(v) > MAX_TOOLS:
+        return f"An agent has at most {MAX_TOOLS} custom entries as tools."
+    if len(set(v)) != len(v):
+        return "A custom entry is listed twice."
+    for i in v:
+        _e, why = tools.usable(i)
+        if why is not None:
+            return f"{i}: {why}"
+    return ""
+
+
+# Returns: The custom entries ``ids`` an agent has as tools, as the person is shown them: [{"id",
+#   "label" (its name, that it is custom and who made it), "problem" (why it cannot be used now)}].
+def entry_tools(ids) -> list[dict]:
+    from harness.custom_entries import registry, tools
+    from harness.ui.words import said_error_text
+
+    out = []
+    for i in ids or ():
+        e = registry.get(str(i)) if registry.is_custom(str(i)) else None
+        _e, why = tools.usable(str(i))
+        out.append({"id": str(i), "label": registry.named(e) if e is not None else str(i),
+                    "problem": said_error_text(why) if why is not None else ""})
+    return out
+
+
 # Checks the fields of a custom agent against the library cat (a harness.catalog.Catalog).
 # Inputs: data holds the EDITABLE fields (missing ones read as empty); names are the other
 #   custom agents' names, lower case (the agent being saved left out); check_names False
@@ -395,6 +435,9 @@ def problems(data: dict, cat, *, names: frozenset[str] = frozenset(),
     why = _skills_problem(data.get("skills", ()))
     if why:
         bad("skills", why)
+    why = _tools_problem(data.get("tools", ()))
+    if why:
+        bad("tools", why)
     if not isinstance(data.get("work_kind"), str) or data["work_kind"] not in WORK_KINDS:
         bad("work_kind", f"Choose one of: {', '.join(WORK_KINDS)}.")
     lim = data.get("limits", {})
@@ -569,7 +612,7 @@ def _clean(fields: dict) -> dict:
     for f in LENGTHS:
         if isinstance(out.get(f), str):
             out[f] = out[f].strip()
-    for f in ("inputs", "outputs", "capabilities", "skills"):
+    for f in ("inputs", "outputs", "capabilities", "skills", "tools"):
         if isinstance(out.get(f), tuple):
             out[f] = list(out[f])
     for f in ("inputs", "outputs", "skills"):
@@ -1028,6 +1071,16 @@ def agent_from_export(fields: Any, *, names: frozenset[str] = frozenset(),
         data["skills"], gone = importable_skills(data["skills"])
         if left_out is not None:
             left_out.extend(gone)
+    if isinstance(data.get("tools"), list):
+        # (A custom entry is its owner's: it comes only as one they share, approved here.)
+        from harness.custom_entries import tools
+
+        for i in [x for x in data["tools"] if isinstance(x, str)]:
+            _e, why = tools.usable(i)
+            if why is not None:
+                data["tools"].remove(i)
+                if left_out is not None:
+                    left_out.append(f"Left out the custom entry {i}: {why}")
     return data, problems(data, _library(), names=names)
 
 
@@ -1125,7 +1178,8 @@ FIELD_WORDS = {"name": "Name", "description": "Short description", "purpose": "P
                "template": "Start from", "instructions": "Instructions", "capabilities": "Tools",
                "inputs": "Expected inputs", "inputs_note": "About its inputs",
                "outputs": "Expected outputs", "outputs_note": "About its outputs",
-               "work_kind": "Kind of work", "limits": "Limits", "skills": "Skills"}
+               "work_kind": "Kind of work", "limits": "Limits", "skills": "Skills",
+               "tools": "Custom entries"}
 
 
 # Returns: Import problem p ({"field", "message"}) with a message that names its field: an import

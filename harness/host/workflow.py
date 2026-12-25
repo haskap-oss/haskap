@@ -158,6 +158,10 @@ class EntryNode(_Strict):
     # read-only into the step's inputs folder from the run's own copies (harness.host.graph).
     # None (left out of the file) for none.
     library: list[LibraryInput] | None = None
+    # {input of its entry point: a file or folder of the run's working copy} it is given under that
+    # input's name, as a copy; "." is all of it, and "@files/<path>" is one of the files the window
+    # that started the run kept for it. None (left out of the file) for none.
+    given: dict[StrictStr, StrictStr] | None = None
 
 
 # A person's saved agent (harness.catalog.custom) that does an agent node's turn: its id and the
@@ -301,11 +305,13 @@ class Measure(_Strict):
 # A custom entry whose checks a check node runs (harness.custom_entries.checking): the entry in the
 # folder entry/ of the run's working copy, as ``slug``; ``made``: written in this run, so one that
 # passes is put into the person's folder, waiting for them to add it; ``was``: the hash of the
-# folder it is a new version of ("" for a new entry), so what the person changed meanwhile is kept.
+# folder it is a new version of ("" for a new entry), so what the person changed meanwhile is kept;
+# ``digest``: the version of Haskap's own copies to check ("" for the approved one).
 class CustomCheck(_Strict):
     slug: Annotated[StrictStr, Field(pattern=r"^[a-z0-9][a-z0-9-]{1,47}$")]
     made: StrictBool = False
     was: Annotated[StrictStr, Field(pattern=r"^([0-9a-f]{64})?$")] = ""
+    digest: Annotated[StrictStr, Field(pattern=r"^([0-9a-f]{64})?$")] = ""
 
 
 # Haskap's checks of what earlier nodes produced: each output is what its kind says

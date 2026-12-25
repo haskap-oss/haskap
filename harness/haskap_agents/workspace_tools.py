@@ -30,10 +30,8 @@ LIST_SHOWN = 200
 # How much of a long command output the answer carries: its start and its end.
 HEAD_CHARS, TAIL_CHARS = 3500, 1500
 
-LIST_SCHEMA = _obj({"path": {**_STR, "description": "A folder (or file) in your workspace; "
-                             "empty for all of it"}})
-READ_SCHEMA = _obj({"path": {**_STR, "description": "A text file in your workspace, such as "
-                             "notes/totals.md"},
+LIST_SCHEMA = _obj({"path": {**_STR, "description": "Empty for all of it"}})
+READ_SCHEMA = _obj({"path": {**_STR, "description": "Such as notes/totals.md"},
                     "offset": {"type": "integer", "minimum": 0,
                                "description": "Start at this character (to read on)"},
                     # (At most what one tool answer may hold on every connection: tools.READ_CHARS.)
@@ -47,38 +45,34 @@ SEARCH_SCHEMA = _obj({"text": {**_STR, "description": "The words to find (case d
                                 "expression"},
                       "max_results": {"type": "integer", "minimum": 1, "maximum": 500}},
                      ["text"])
-WRITE_SCHEMA = _obj({"path": {**_STR, "description": "The file to write, such as "
-                              "notes/totals.md (its folders are made)"},
-                     "text": {**_STR, "description": "What it holds (all of it, or what to add "
-                              "with append)"},
+WRITE_SCHEMA = _obj({"path": {**_STR, "description": "Its folders are made"},
+                     "text": {**_STR, "description": "All of it, or what to add"},
                      "append": {"type": "boolean", "description": "Add to its end instead of "
                                 "replacing it"},
-                     "about": {**_STR, "description": "What it holds, in a few words, for your "
-                               "ledger (\"totals by month\")"}}, ["path", "text"])
+                     "about": {**_STR, "description": "What it holds, for your ledger "
+                               "(\"totals by month\")"}}, ["path", "text"])
 EDIT_SCHEMA = _obj({"path": _STR,
                     "find": {**_STR, "description": "The exact text to change"},
                     "replace": {**_STR, "description": "What it becomes"},
                     "all": {"type": "boolean", "description": "Change every one, not just one"}},
                    ["path", "find", "replace"])
-DELETE_SCHEMA = _obj({"path": {**_STR, "description": "A file or folder in your workspace"}},
-                     ["path"])
+DELETE_SCHEMA = _obj({"path": _STR}, ["path"])
 COPY_SCHEMA = _obj({
     "item": {**_STR, "description": "A Library item's id (from find_library)"},
     "attachment": {**_STR, "description": "As @attachments/<id>/<name>"},
-    "into": {**_STR, "description": "A folder in your workspace to put it in (default: the top)"},
-    "about": {**_STR, "description": "What it is, in a few words, for your ledger"}})
+    "into": {**_STR, "description": "The folder to put it in (default: the top)"},
+    "about": {**_STR, "description": "What it is, for your ledger"}})
 EXTRACT_SCHEMA = _obj({
     "path": {**_STR, "description": "The archive (.zip, .tar, .tar.gz, .tar.xz, .tar.bz2)"},
     "into": {**_STR, "description": "The folder to extract into (default: beside it, by its name)"},
-    "about": {**_STR, "description": "What it holds, in a few words, for your ledger"}},
+    "about": {**_STR, "description": "What it holds, for your ledger"}},
     ["path"])
 RUN_SCHEMA = _obj({
     "command": {**_STR, "description": "One shell command (sh)"},
     "seconds": {"type": "integer", "minimum": 1, "maximum": ws_mod.COMMAND_MAX,
                 "description": f"Its time limit (default {ws_mod.COMMAND_SECONDS})"}},
     ["command"])
-GIVE_SCHEMA = _obj({"paths": {"type": "array", "minItems": 1, "maxItems": 10, "items": _STR,
-                              "description": "Files in your workspace to give the next run"}},
+GIVE_SCHEMA = _obj({"paths": {"type": "array", "minItems": 1, "maxItems": 10, "items": _STR}},
                    ["paths"])
 
 

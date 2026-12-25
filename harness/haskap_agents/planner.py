@@ -650,6 +650,10 @@ class Planner(Conversation):
         from harness.custom_entries import planning as custom_planning
 
         out += custom_planning.specs(self)
+        # Having one of them do something now (harness.haskap_agents.entry_tools).
+        from harness.haskap_agents import entry_tools
+
+        out += entry_tools.specs(self, lambda: str(self.doc["connection"]), stop=self.stopping)
         if self.uses_memory():
             out.append(tools.remember_tool(self.remember))
         # The person's standing requests, and the archive of the conversation
@@ -1347,12 +1351,17 @@ class Planner(Conversation):
                   # agents' module as a save is: offered by the pack, installed here).
                   "skills": [{"entry": str(s.get("entry") or ""), "skill": str(s.get("skill") or "")}
                              for s in a.get("skills") or [] if isinstance(s, dict)]
-                  if isinstance(a.get("skills"), list) else []}
+                  if isinstance(a.get("skills"), list) else [],
+                  # The person's custom entries it calls as its tools.
+                  "tools": [str(t) for t in a.get("tools") or []]
+                  if isinstance(a.get("tools"), list) else []}
         # Edit with Haskap: the changes of an agent of the person's (its own name allowed). An
-        # edit that does not name skills keeps the ones the agent carries.
+        # edit that does not name skills, or tools, keeps the ones the agent has.
         edits = self.doc.get("edits_agent") if isinstance(self.doc.get("edits_agent"), dict) else None
         if edits and "skills" not in a:
             fields["skills"] = [dict(s) for s in (edits.get("fields") or {}).get("skills") or []]
+        if edits and "tools" not in a:
+            fields["tools"] = [str(t) for t in (edits.get("fields") or {}).get("tools") or []]
         problems = custom.check_edit(edits["id"], fields) if edits else custom.check_new(fields)
         if problems:
             return ("Not recorded: " + "; ".join(f"{p['field']}: {p['message']}"
@@ -1363,7 +1372,7 @@ class Planner(Conversation):
             self.doc["agent"] = {
                 "version": version, "fields": fields, "saved": None, "at": _now(),
                 "tools": [{"id": c, "label": caps[c].label} for c in fields["capabilities"]
-                          if c in caps],
+                          if c in caps] + custom.entry_tools(fields["tools"]),
                 # Each skill as the person is shown it: its pack, licence and risk.
                 "skills": [catalog_view.skill_facts(s["entry"], s["skill"])
                            for s in fields["skills"]],
@@ -1554,7 +1563,8 @@ def agent_words(edits: dict) -> str:
                         ("name", "description", "purpose", "instructions"))
             + "\nTools: " + (", ".join(f.get("capabilities") or []) or "none")
             + "\nSkills: " + (", ".join(f"{s.get('skill')} from {s.get('entry')}"
-                                        for s in f.get("skills") or []) or "none"))
+                                        for s in f.get("skills") or []) or "none")
+            + "\nCustom entries as tools: " + (", ".join(f.get("tools") or []) or "none"))
 
 
 # Returns: The skill pack the person chose in the Catalog (its "Make an agent with it" or "Add
@@ -1683,7 +1693,7 @@ def create(request: str, connection: str, *, spoken: bool = False,
         extra["edits_agent"] = {"id": a.id, "version": a.version, "fields": {
             "name": a.name, "description": a.description, "purpose": a.purpose,
             "instructions": a.instructions, "capabilities": list(a.capabilities),
-            "skills": [s.model_dump() for s in a.skills]}}
+            "skills": [s.model_dump() for s in a.skills], "tools": list(a.tools)}}
     if effort:
         # The reasoning effort chosen in the composer's model picker (the client's own setting).
         extra["effort"] = str(effort)

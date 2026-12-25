@@ -13,8 +13,7 @@ from harness.haskap_agents import tools
 from harness.record import before_merge as store
 
 SCHEMA = tools._obj({
-    "asked": {**tools._STR, "description": "The person's own words asking for it, exactly as in one "
-                                           "of their messages"},
+    "asked": {**tools._STR, "description": "The person's own words asking for it, exactly"},
     "workflow": {**tools._STR, "description": "The saved workflow's id or name (left out with off)"},
     "inputs": {"type": "object", "additionalProperties": {"type": "string"},
                "description": "Its inputs by name, used every time"},

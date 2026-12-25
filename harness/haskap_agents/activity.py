@@ -122,6 +122,8 @@ KINDS = {
     "set_places": ("set_places", ""),
     # Making a tool of the person's a custom entry (harness.custom_entries.planning).
     "propose_entry": ("propose_entry", ""),
+    # Having one of the person's custom entries do something (harness.haskap_agents.entry_tools).
+    "use_custom_entry": ("custom_entry", ""),
     # A voice call's: asking the person to approve an action, or to confirm one (Yes or No).
     "ask_person": ("ask_yes", ""), "ask_to_do": ("ask_yes", ""),
     # Haskap's own, not a tool: its turn waiting for an install the person chose (planner).
@@ -148,7 +150,7 @@ _SAFE = {
     "web_search": ("query",), "read_page": ("url",), "research_report": ("question",),
     "invite_guest": ("guest",),
     "give_verdict": ("verdict",), "propose_task": ("title",), "propose_agent": ("name",),
-    "propose_entry": ("name",),
+    "propose_entry": ("name",), "use_custom_entry": ("tool",),
     "wait_install": ("entry", "name"), "model_switch": ("from", "to", "why"),
     "ask_helpers": (), "report": (),
 }
@@ -555,6 +557,8 @@ def _target(tool: str, a: dict) -> str:
     if tool == "model_switch":
         return f"{a.get('from') or ''} → {a.get('to') or ''}" + (
             f" · {a['why']}" if a.get("why") else "")
+    if tool == "use_custom_entry":
+        return str(a.get("tool") or "")
     if tool == "check_fit":
         return f"{a.get('entry') or ''} on {a.get('machine') or ''}".strip()
     if tool == "list_entries":

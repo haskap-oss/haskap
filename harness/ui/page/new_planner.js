@@ -717,6 +717,8 @@ const NP_TL_WORDS = {
   wait_install: [T('Waiting for {what} to install'), T('Installed {what}'), T('Could not install {what}'), T('Waiting for an install'), T('Installed'), T('Could not install'), T('wait for {what} to install'), T('wait for an install')],
   // Helpers it asked (harness.haskap_agents.helpers): each is drawn under the step (npHelpers).
   ask_helpers: [T('Asking {what}'), T('Asked {what}'), T('Could not ask {what}'), T('Asking helpers'), T('Asked helpers'), T('Could not ask helpers'), T('ask {what}'), T('ask helpers')],
+  // One of the person's custom entries it had do something (harness.haskap_agents.entry_tools).
+  custom_entry: [T('Using {tool}', {tool: '{what}'}), T('Used {tool}', {tool: '{what}'}), T('Could not use {tool}', {tool: '{what}'}), T('Looking at your custom entries'), T('Looked at your custom entries'), T('Could not look at your custom entries'), T('use {tool}', {tool: '{what}'}), T('look at your custom entries')],
   // Its model failed, so it moved to the next on its list (harness.haskap_agents.groupchat.on_backups).
   model_switch: [T('Moving to another model: {what}'), T('Moved to another model: {what}'), T('Could not move to another model: {what}'), T('Moving to another model'), T('Moved to another model'), T('Could not move to another model'), T('move to another model: {what}'), T('move to another model')],
   ask_yes: [T('Asking for your yes: {what}'), T('Asked for your yes: {what}'), T('Could not ask for your yes: {what}'), T('Asking for your yes:'), T('Asked for your yes:'), T('Could not ask for your yes:'), T('ask for your yes: {what}'), T('ask for your yes:')]};
@@ -762,7 +764,7 @@ const NP_TL_OWN = {ask_questions: T('asked you questions'), propose_task: T('pro
   remember: T('remembered what you asked'), give_verdict: T('gave its verdict'),
   deep_research: T('started research'), standing: T('updated your standing requests'),
   show_deliverable: T('showed a deliverable'), propose_change: T('proposed a change'), tell_step: T('passed on your note'),
-  ask_yes: T('asked for your yes'), wait_install: T('waited for an install')};
+  custom_entry: T('used a custom entry'), ask_yes: T('asked for your yes'), wait_install: T('waited for an install')};
 const NP_TL_LOOK = new Set(['list_entries', 'read_entry', 'search_tools', 'list_agents', 'list_machines', 'check_fit']);
 
 // Which steps and turns are open (by key), as the person left them; a key not here takes its default.

@@ -178,9 +178,11 @@ def _guest_runs(g) -> list[dict]:
 # Returns: What custom agent ``a`` runs: its own instructions, with the tools its capabilities
 #   give it in words ("with Read files, Edit files").
 def _custom_runs(a) -> list[dict]:
+    from harness.catalog import custom
     from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
 
-    names = [caps[c].label if c in caps else str(c) for c in a.capabilities]
+    names = [caps[c].label if c in caps else str(c) for c in a.capabilities] + [
+        t["label"] for t in custom.entry_tools(a.tools)]
     return [{"text": tr("Its own instructions"),
              "detail": tr("with {tools}", tools=", ".join(names)) if names
              else tr("with no tools")}]

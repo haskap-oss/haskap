@@ -701,6 +701,11 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
 
         web = helpers.may_search(rec) if agent else True
         specs += helpers.specs(conv, g.id, g.name, connection, opener=opener, stop=stop, web=web)
+        # The person's custom entries, for it to use; a saved agent those it was given.
+        from harness.haskap_agents import entry_tools
+
+        specs += entry_tools.specs(conv, connection, stop=stop,
+                                   only=(rec.tools if rec is not None else ()) if agent else None)
         # (On a voice call a guest only speaks: no tools of the call; harness.voice.)
         server = tools.Server(specs, recorder=activity.Recorder(conv.id, conv.root, g.id, g.name))
         session = None

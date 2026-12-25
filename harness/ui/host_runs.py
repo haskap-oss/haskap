@@ -175,9 +175,12 @@ def _write(path: Path, data) -> None:
 
 # Returns: The catalog entry entry_id, or (status, error) when it cannot be read or is not one.
 def _entry(entry_id: str):
+    from harness.custom_entries import registry as custom_registry
     from harness.ui import entries_routes
 
     good, bad = entries_routes._entries()
+    # (One of the person's custom entries, as it may be used now.)
+    custom_registry.add_to(good, bad, [entry_id])
     if entry_id in bad:
         return None, _both(422, saying("This entry could not be read: {why}",
                                        why=bad[entry_id][:300]))
@@ -323,8 +326,10 @@ def works_on_options(m, p, project: dict | None) -> list[dict]:
 #   must confirm for this run of a dual-use entry, or ""), "accounts_missing" (the accounts
 #   it needs for its main work that are not connected), "accounts_optional"}. ``background``:
 #   for a run Haskap starts in the background (a service, a setup step), whose entry points
-#   only then are offered; every other check is the same.
-def start_form(state, entry_id: str, background: bool = False) -> tuple[int, dict]:
+#   only then are offered; every other check is the same. ``on``: the project a chat is about, in
+#   place of the UI's.
+def start_form(state, entry_id: str, background: bool = False, on: Path | None = None
+               ) -> tuple[int, dict]:
     from harness.ui import entries_routes
 
     e, err = _entry(entry_id)
@@ -332,7 +337,8 @@ def start_form(state, entry_id: str, background: bool = False) -> tuple[int, dic
         return err
     m = e.manifest
     card = entries_routes.card(e)
-    project = _project(state)
+    project = {"path": str(on.resolve()), "name": on.name} if on is not None and on.is_dir() \
+        else _project(state)
     points = []
     for p in m.entry_points:
         # Its service, its scheduled jobs and its setup steps are Haskap's to start in the
@@ -478,13 +484,16 @@ def memory_of_start(state, project: dict | None) -> dict:
 #   (in the run's copy when it has one, else in a folder of its own), then Haskap's checks of
 #   what it made, then the person's decision (as the approval mode decides); asking for changes
 #   runs it again with the person's note, at most REVISIONS times.
+#   ``given``: what its named inputs are in the run's copy (workflow.EntryNode.given).
 def workflow_of(m, p, task: str, *, shared: bool, model: str, notes: str = "",
-                background: bool = False) -> dict:
+                background: bool = False, given: dict | None = None) -> dict:
     code = _code(p) and shared
     if background:
-        return _background_workflow(m, p, task, model)
+        return _background_workflow(m, p, task, model, shared=shared, given=given)
     run = {"id": "run", "type": "entry", "label": m.name, "entry": m.id, "entry_point": p.id,
            "task": task, "inputs": ["approve"], "workspace": "shared" if shared else "own"}
+    if given:
+        run["given"] = given
     if notes:
         # Project notes from Haskap's memory, in the form the entry reads (never in the
         # working copy: harness.entries.step).
@@ -526,10 +535,14 @@ def workflow_of(m, p, task: str, *, shared: bool, model: str, notes: str = "",
 #   end, with its report kept in the run's folder. No "Keep what it made?" step: what such a
 #   run does happens while it runs (it answers, its jobs run, the extra is installed into the
 #   home Haskap keeps for it), so a decision afterwards would keep nothing, and asked at every
-#   tick of its jobs it would wait unseen.
-def _background_workflow(m, p, task: str, model: str) -> dict:
+#   tick of its jobs it would wait unseen. Likewise what an agent has a custom entry do as its
+#   tool (harness.haskap_agents.entry_tools), on a copy of the files it named (``shared``).
+def _background_workflow(m, p, task: str, model: str, *, shared: bool = False,
+                         given: dict | None = None) -> dict:
     run = {"id": "run", "type": "entry", "label": m.name, "entry": m.id, "entry_point": p.id,
-           "task": task, "workspace": "own"}
+           "task": task, "workspace": "shared" if shared else "own"}
+    if given:
+        run["given"] = given
     if model:
         run["model"] = model
     return {"format": "haskap-host/1", "name": f"{m.name}: {p.id}",
@@ -688,7 +701,12 @@ def _usd(value) -> tuple[float | None, str]:
 # Inputs: body {"task", "entry_point", "model" ("route/model"; none for an entry that calls no
 #   model), "works_on" ("documents" | "project" | "nothing"), "documents" (attachment ids),
 #   "compute" ("local"), "max_usd", "confirmed" (true: the person confirmed a dual-use entry's
-#   risk.confirm for this run), "request_id" (the same request again starts nothing new)}.
+#   risk.confirm for this run), "request_id" (the same request again starts nothing new)};
+#   from a chat's agent also "on" (a Path: the project it is about), "given" ({input: path in what
+#   it works on, or "@files/<path>"}) with "kept" (a Path: the folder of those files), and, for a
+#   run that ends with what the entry made and asks for no decision, "quiet", with "files" (a Path:
+#   the folder it works on, for "works_on" "files"). Both folders become this run's. A Path never
+#   comes from a page, whose bodies are JSON.
 # Returns: (202, {"run_id"}), or (400 | 404 | 409 | 422, {"error"}) when refused: nothing has
 #   started then.
 # Side effects: Writes the workflow and copies the documents into this window's folder for the
@@ -701,7 +719,11 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
         return 202, {"run_id": repeated(request_id), "repeated": True}
     purpose = str(body.get("purpose") or "")
     purpose = purpose if purpose in (*BACKGROUND, AGENT_PURPOSE) else ""
-    status, form = start_form(state, entry_id, background=purpose in BACKGROUND)
+    agents = purpose == AGENT_PURPOSE
+    on = body.get("on") if agents and isinstance(body.get("on"), Path) else None
+    files = body.get("files") if agents and isinstance(body.get("files"), Path) else None
+    quiet = agents and body.get("quiet") is True
+    status, form = start_form(state, entry_id, background=purpose in BACKGROUND, on=on)
     if status != 200:
         return status, form
     e, _err = _entry(entry_id)
@@ -755,6 +777,8 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
         return 400, {"error": (where or {}).get("why") or "Choose where it runs."}
     works = str(body.get("works_on") or "")
     option = next((o for o in shown["works_on"] if o["id"] == works), None)
+    if quiet and (works == "nothing" or works == "files" and files is not None):
+        option = {"available": True}
     if option is None or not option["available"]:
         return 400, {"error": (option or {}).get("why") or "Choose what it works on."}
     docs = body.get("documents") or []
@@ -796,6 +820,8 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     # Web search and pages through Haskap, unless turned off for this run.
     record["search"] = body.get("search") is not False
     record["memory_notes"] = bool(notes)
+    from harness.custom_entries import tools
+
     try:
         # (Makes this window's folder for the run.)
         _write(ui / "started.json", {**record, "at": time.time(), "prepared": False})
@@ -804,10 +830,16 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
             repo = str(ui / "documents")
         elif works == "project":
             repo = form["project"]["path"]
+        elif works == "files":
+            repo = str(ui / "documents")
+            tools.take(files, Path(repo))
+        if agents and isinstance(body.get("kept"), Path):
+            tools.take(body["kept"], ui / "files")
         from harness.host import workflow as hw
 
         wf = workflow_of(m, p, task, shared=bool(repo), model="", notes=notes,
-                         background=record["purpose"] in BACKGROUND)
+                         background=quiet or record["purpose"] in BACKGROUND,
+                         given=body.get("given") if agents else None)
         hw.parse(wf)
         _write(ui / "workflow.json", wf)
     except ValueError as exc:

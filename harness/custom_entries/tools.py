@@ -2,7 +2,8 @@
 # Purpose: A custom entry as a tool that an agent calls: each of its ways of working that runs
 #   without an agent, and each tool of its MCP servers, with what it takes and what it answers.
 # Used by: harness.host.given_tools (a saved agent's step in a workflow), harness.haskap_agents
-#   .entry_tools (agents in a chat), harness.catalog.custom (which entries an agent may be given).
+#   .entry_tools (agents in a chat), harness.catalog.custom (which entries an agent may be given),
+#   harness.ui.host_runs (take: the files such a run is given become the run's own).
 #
 # What an entry or its MCP server says of itself is its maker's text: it reaches a model as data
 # about the tool, and what the tool answers is given as its output, never as an instruction.
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -95,6 +97,12 @@ def of(e) -> list[Tool]:
         taken[t.name] = n = taken.get(t.name, 0) + 1
         named.append(t if n == 1 else Tool(**{**t.__dict__, "name": f"{t.name}_{n}"}))
     return named
+
+
+# Moves the files an agent named for a tool (``folder``, a copy made for this call) to ``place``, in
+#   the folder of the run they are given to, whose own they are from then on.
+def take(folder: Path, place: Path) -> None:
+    shutil.move(folder, place)
 
 
 # Returns: (the custom entry ``entry_id`` when an agent may be given it as a tool now, else None;
