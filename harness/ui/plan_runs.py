@@ -252,6 +252,25 @@ def _spread_of(s: dict) -> dict:
             "model_why": str(s.get("model_why") or "") if on else ""}
 
 
+# Returns: What the plan card says of the two agents that try step ``s`` of conversation view ``v`` at the
+#   same time (harness.host.race): {"names" (each, with its model as far as is known now), "entry" (the
+#   second's, "" for the step's own agent)}; plan_form adds "second" for another entry: {"entry", "name",
+#   "installed", "size", "install"}.
+def race_of_step(s: dict, v: dict) -> dict:
+    from harness.haskap_agents import planner
+    from harness.ui import race_view
+
+    names: list[str] = []
+    try:
+        wf = planner.plan_to_workflow({"goal": ""}, [{**s, "uses": [], "route": "", "led_by": None}])
+        node = next(n for n in wf["nodes"] if n.get("race") is not None)
+        names = [x["name"] for x in race_view.planned(
+            {**node, **({"model": str(s["model"])} if s.get("model") else {})}, str(v.get("connection") or ""))]
+    except Exception:  # noqa: BLE001 - names that cannot be told are left out; the step is still said to race
+        names = []
+    return {"names": names, "entry": str((s.get("race") or {}).get("entry") or "")}
+
+
 # Returns: (status, GET /api/agents/c/<id>/plan): {"conversation", "task_version", "title",
 #   "goal", "steps": [{"n", "entry", "entry_point", "agent", "name", "does", "credit",
 #   "installed", "install_command", "size" (its size once installed, harness.entries.sizes),
@@ -259,7 +278,7 @@ def _spread_of(s: dict) -> dict:
 #   harness.entries.install_queue), "needs_model", "code", "documents", "machine",
 #   "machine_label", "needs", "needs_words", "asked" ([{"text", "said"}]: the standing requests
 #   it follows), "route"? ({"name", "with" (the routes that run at the same time), "lead"? (the agent
-#   whose team it is on)}), "leads"? (its agent leads the steps after it), "spread",
+#   whose team it is on)}), "leads"? (its agent leads the steps after it), "race"? (race_of_step), "spread",
 #   "model_name", "model_why", "time" (how long it should take:
 #   harness.host.step_time.expected, or null), "whole" (why a long one is not split), "places"? (on the first
 #   step of a route, and on each other step: where it can run, harness.machines.beside.choices),
@@ -327,6 +346,29 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
               for route in part for s in route}
     leads = {s["led_by"] for s in plan if s.get("led_by")}
     crew_me = _crew_me(v)               # in a crew: this Haskap's person's id
+
+    # What Start waits for of an agent of the plan: its install, its sign-in, what the person confirms
+    #   and a connection it works on.
+    def ask_of(e, m, card: dict) -> None:
+        if not card["installed"] and m.id not in installing:
+            # Never a silent failure: Start waits, and the step offers its install (the
+            # Catalog's: harness.entries.install_queue), with its progress or its error.
+            installing[m.id] = len(blockers)
+            blockers.append(install_blocker(m.name, card["install"], card["size"]))
+        why_signin = vendor_signins.blocker(e)
+        if why_signin and m.id not in signing:
+            # A required sign-in with its vendor (Impeccable): Start waits, and the card offers
+            # Sign in with its steps (harness.entries.vendor_signin_session).
+            signing[m.id] = len(blockers)
+            blockers.append(why_signin)
+            signins.append({"entry": m.id, "name": m.name, **(card["signin"] or {})})
+        if m.risk.confirm and m.id not in {c["entry"] for c in confirms}:
+            # A dual-use entry: the person ticks this for the run; Start sends it.
+            confirms.append({"entry": m.id, "name": m.name,
+                             "text": " ".join(m.risk.confirm.split())})
+        if card["needs_model"]:
+            models.append((m, host_runs.connections_for(m)))
+
     for s in plan:
         e = good.get(s["entry"])
         if e is None and s.get("elsewhere"):
@@ -357,6 +399,12 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                               "workspace": "none", "asked": [], "spread": False})
             continue
         m = e.manifest
+        # The second agent that tries it at the same time, when it is another one.
+        other = str((s.get("race") or {}).get("entry") or "")
+        second = good.get(other) if other and other != s["entry"] else None
+        if other and other not in good:
+            blockers.append(tr("Step {n} names {entry}, which cannot be used: {why}", n=s["n"], entry=other,
+                               why=bad.get(other, tr("it is not in the catalog"))[:300]))
         # A crew's step its owner's Haskap runs (harness.crews.planning): their Haskap installs,
         # signs in, connects and confirms it, so none of that waits here.
         owned = s.get("owner") if isinstance(s.get("owner"), dict) else None
@@ -407,6 +455,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                       **_spread_of(s),
                       **({"route": beside[s["n"]]} if s["n"] in beside else {}),
                       **({"leads": True} if s["n"] in leads else {}),
+                      **({"race": race_of_step(s, v)} if s.get("race") is not None else {}),
                       **({"owner": {"id": str(owned.get("id") or ""),
                                     "name": str(owned.get("name") or "")}} if owned else {})})
         # In a crew, an entry like it used in place of the one their Haskap doesn't have
@@ -432,23 +481,13 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             if owned.get("id") and owned.get("id") == crew_me:
                 steps[-1]["owner"]["you"] = True
             continue
-        if not card["installed"] and m.id not in installing:
-            # Never a silent failure: Start waits, and the step offers its install (the
-            # Catalog's: harness.entries.install_queue), with its progress or its error.
-            installing[m.id] = len(blockers)
-            blockers.append(install_blocker(m.name, card["install"], card["size"]))
-        why_signin = vendor_signins.blocker(e)
-        if why_signin and m.id not in signing:
-            # A required sign-in with its vendor (Impeccable): Start waits, and            # the card offers Sign in with its steps (harness.entries.vendor_signin_session).
-            signing[m.id] = len(blockers)
-            blockers.append(why_signin)
-            signins.append({"entry": m.id, "name": m.name, **(card["signin"] or {})})
-        if m.risk.confirm and m.id not in {c["entry"] for c in confirms}:
-            # A dual-use entry: the person ticks this for the run; Start sends it.
-            confirms.append({"entry": m.id, "name": m.name,
-                             "text": " ".join(m.risk.confirm.split())})
-        if card["needs_model"]:
-            models.append((m, host_runs.connections_for(m)))
+        ask_of(e, m, card)
+        if second is not None:
+            its = entries_routes.card(second)
+            steps[-1]["race"]["second"] = {"entry": second.manifest.id, "name": second.manifest.name,
+                                           **{k: its[k] for k in ("installed", "size", "install")}}
+            ask_of(second, second.manifest, its)
+            manifests.append(second.manifest)
     needs_model = bool(models)
     connections = shared_connections(models)
     working = [c["ref"] for c in connections if c["works"]]
@@ -522,7 +561,8 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     if own is not None:
         from harness.haskap_agents import planner as planner_mod
 
-        missing = sorted(planner_mod.entries_of(own) - {s["entry"] for s in steps})
+        missing = sorted(planner_mod.entries_of(own) - {s["entry"] for s in steps}
+                         - {s["race"]["entry"] for s in steps if s.get("race")})
         turns = any(n.get("type") == "agent" for n in own.get("nodes") or [])
         why = (tr("Made for an earlier version of the plan: ask Haskap to make it again.")
                if v.get("workflow_task_version") != version else
@@ -567,7 +607,9 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     # The accounts its steps need that are not connected: an entry's required ones, and those
     # a step's own task needs (GPT Researcher's "images: modelslab"): Start waits, each with
     # Connect in place. The optional ones are listed on one quiet line.
-    needed = accounts_missing(s["entry"] for s in steps if not s.get("owner"))
+    agents = [x for s in steps if not s.get("owner")
+              for x in dict.fromkeys((s["entry"], (s.get("race") or {}).get("entry") or s["entry"]))]
+    needed = accounts_missing(agents)
     for n in needed:
         blockers.append(tr("Connect {accounts} first: {name} needs it.",
                            accounts=", ".join(a["name"] for a in n["accounts"]),
@@ -586,8 +628,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                            "for": x["for"]})
     taken = {a["id"] for n in needed for a in n["accounts"]}
     optional = [{**o, "accounts": [a for a in o["accounts"] if a["id"] not in taken]}
-                for o in accounts_missing((s["entry"] for s in steps if not s.get("owner")),
-                                          required=False)]
+                for o in accounts_missing(agents, required=False)]
     optional = [o for o in optional if o["accounts"]]
     # How long each step and the whole should take (harness.host.step_time).
     from harness.host import step_time
@@ -605,7 +646,8 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
         try:
             w["graph"] = plan_graph.of_workflow(
                 w["workflow"], seconds={k: x["seconds"] for k, x in ((w["time"] or {}).get("steps") or {}).items()},
-                modifiers=planner.modifiers_of(v) if w.get("current") else None)
+                modifiers=planner.modifiers_of(v) if w.get("current") else None,
+                model=str(v.get("connection") or ""))
         except Exception:  # noqa: BLE001 - the card says it could not be drawn, with the download
             w["graph"] = None
     each = (workflows[-1]["time"] or {}).get("steps") or {}

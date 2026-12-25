@@ -116,6 +116,7 @@ function crModel(ref){ return String(ref || '').split('/').pop(); }
 // Returns: The name a run's step (node id) is said by: its entry or agent, Haskap's own check by
 // what it is.
 function crStepName(v, node){
+  const at = raceAttempt(v, node); if (at) return at.name; node = raceStepOf(v, node);
   const f = (v.flow || []).find(s => s.id === node) || (v.steps || []).find(s => s.id === node);
   if (f) return f.type === 'person' ? T('Your decision') : (f.entry || f.name || f.label || node);
   if (/^check-/.test(node || '')) return T('Haskap’s {name}', {name: node.slice(6).replace(/-\d+$/, '').replace(/-/g, ' ')});
@@ -409,7 +410,7 @@ function crSteps(list, me){
   if (me.why && list.contains(me.why)) me.whyAt.after(me.why);
   list.textContent = '';
   const did = new Set(), now = {};
-  for (const e of act.all) if (e.node && !['step', 'control'].includes(e.kind)) { did.add(e.node); if (e.kind !== 'note') now[e.node] = paWords(e).map(w => w[0]).join(' '); }
+  for (const x of act.all) if (x.node && !['step', 'control'].includes(x.kind)) { const e = {...x, node: raceStepOf(v, x.node)}; did.add(e.node); if (e.kind !== 'note') now[e.node] = paWords(e).map(w => w[0]).join(' '); }
   // (Haskap's checks and your decision are what follows the work: a line says so, and each is a step of its own
   // only once it is reached.)
   const ahead = s => ['check', 'person'].includes(s.type) && ['planned', 'not_reached', 'skipped'].includes(s.state);
@@ -427,7 +428,7 @@ function crSteps(list, me){
     else if (s.began && s.ended) when.textContent = crDur(crSecs(s.ended) - crSecs(s.began));
     row.append(window.HaskapStatus.icon(s.state), el('span', 'cr-step-name', name), when); if (asked) row.append(uiChevron());
     if (s.route) li.dataset.route = s.route;
-    const model = [who, crStageModel(v, s, act)].filter(Boolean).join(' · ');
+    const model = (s.race ? [T('Two agents try it')] : [who, crStageModel(v, s, act)]).filter(Boolean).join(' · ');
     if (model) { const m = el('span', 'cr-step-model', model); m.dataset.part = 'run-step-model'; row.append(m); }
     // (Why the run failed is on the step that failed, with what can be done.)
     const why = wfView() === 'text' && me.why && !me.why.hidden && v.failure && v.failure.node === s.id ? me.why : null;
@@ -437,6 +438,7 @@ function crSteps(list, me){
     if (s.moved) { const m = el('span', 'cr-step-what cr-step-moved', s.moved); m.dataset.part = 'run-step-moved'; row.append(m); }
     li.append(row);
     if (why) li.append(why);
+    if (s.race && s.race.state !== 'planned') li.append(raceBox(me, s));
     if (open) { const b = el('div', 'cr-step-asked'); b.dataset.part = 'run-step-asked'; b.append(md(asked));
       if (did.has(s.id)) { const x = el('button', 'link small', T('Show what it did')); x.type = 'button'; x.dataset.part = 'run-step-did'; x.dataset.key = 'did:' + s.id; x.onclick = shows; b.append(x); }
       if (gbCan(v, s.id)) b.append(gbButton(me.rid, s.id, '', () => me.again()));
@@ -564,6 +566,7 @@ function crRun(rid, hooks){
   // (phone width).
   const graphHooks = {
     goBack: node => gbOpen(rid, node, 0, () => me.again()),
+    seeAttempt: a => raceSee(rid, a), takeAttempt: a => raceTake(rid, a, () => me.again()),
     watchStep: s => wsOpen('activity', {node: s.node, name: s.name}),
     askAbout: s => {
       if (matchMedia('(max-width:860px)').matches) wsClose(true);

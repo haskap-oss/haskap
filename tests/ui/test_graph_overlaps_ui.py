@@ -47,10 +47,12 @@ def _entry_graphs() -> list[tuple[str, dict]]:
 
 
 # Returns: [(name, graph object)] for workflows of catalog entries: a plan's own (its steps in order), one
-#   with a loop back and a host agent's turn, routes, routes in a route, and a team.
+#   with a loop back and a host agent's turn, routes, routes in a route, a team, and a step two agents try
+#   (once picked too, and with a team for each).
 def _workflow_graphs() -> list[tuple[str, dict]]:
     from harness.haskap_agents import planner
     from harness.ui import plan_graph
+    from tests.ui import test_race_ui as races
     from tests.ui import test_routes_ui as routes
     from tests.ui import test_teams_ui as teams
 
@@ -59,6 +61,8 @@ def _workflow_graphs() -> list[tuple[str, dict]]:
         "routes-first": routes.wf(routes.PLAN[1:5]),
         "routes-nested": routes.nested(),
         "team": teams.wf(),
+        "race": races.raced(),
+        "race-of-teams": races.led(),
         "plan": planner.plan_to_workflow(
             {"title": "Fix the login bug", "goal": "Users can log in", "kill_criteria": ["k"]},
             [{"n": 1, "entry": "superpowers", "entry_point": "plan-and-build", "does": "build"},
@@ -81,7 +85,8 @@ def _workflow_graphs() -> list[tuple[str, dict]]:
                           {"from": "approve", "to": "end", "when": ["accept"]},
                           {"from": "approve", "to": "build", "when": ["revise"], "max": 3}]},
     }
-    return [(name, plan_graph.of_workflow(wf)) for name, wf in plans.items()]
+    return [*((name, plan_graph.of_workflow(wf)) for name, wf in plans.items()),
+            ("race-picked", races.picked())]
 
 
 # Returns: [(name, graph object)] for a run page's live graph

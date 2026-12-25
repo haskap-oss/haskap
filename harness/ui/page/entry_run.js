@@ -249,7 +249,7 @@ function erNoteCard(step, text, where){
 // Workflow as a graph (its requests with erGraphHeaders): the run's workflow as a live graph (page/graph.js, GET .../graph, read again
 // while it runs); a step clicked shows in the graph's details panel what it is doing now, with
 // Watch its output and Ask Haskap about it, and, once it finished, Go back to here (hooks.watchStep,
-// hooks.askAbout, hooks.goBack: the page's).
+// hooks.askAbout, hooks.goBack; hooks.seeAttempt, hooks.takeAttempt for a step two agents tried: the page's).
 const erGraphHeaders = () => Object.assign({'X-Haskap-Session': SESSION}, VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {});
 function erGraph(panel, id, hooks){
   if (panel.dataset.mounted === '1' || !window.HaskapGraph) return;
@@ -258,7 +258,7 @@ function erGraph(panel, id, hooks){
   const box = el('div', 'er-graph'); box.dataset.part = 'entry-run-graph'; panel.append(box);
   const g = window.HaskapGraph.mountGraph(box, '/api/entry-runs/' + encodeURIComponent(id) + '/graph',
     {key: 'entry-run-graph-' + id, preview: false, poll: true, fill: true,
-     watchStep: hooks && hooks.watchStep, askAbout: hooks && hooks.askAbout, goBack: hooks && hooks.goBack,
+     watchStep: hooks && hooks.watchStep, askAbout: hooks && hooks.askAbout, goBack: hooks && hooks.goBack, seeAttempt: hooks && hooks.seeAttempt, takeAttempt: hooks && hooks.takeAttempt,
      headers: erGraphHeaders});
   requestAnimationFrame(() => setTimeout(() => { if (document.contains(g.host)) g.fit(); }, 300));
 }
@@ -299,7 +299,9 @@ const erReady = d => !d.pending && !d.in_progress && d.items.length > 0;
 function erTouched(me){
   const out = new Map();
   for (const e of me.act.all) if (e.kind === 'file' && e.node && /^workspace\//.test(e.path || '')) {
-    const p = e.path.slice(10); if (!out.has(p)) out.set(p, []); if (!out.get(p).includes(e.node)) out.get(p).push(e.node); }
+    // (Of two attempts at a step, what the one whose work did not go on touched is not in the change.)
+    const at = raceIn(me.v, e.node); if (at && at.stage.race.winner && !at.attempt.won) continue;
+    const p = e.path.slice(10), node = at ? at.step : e.node; if (!out.has(p)) out.set(p, []); if (!out.get(p).includes(node)) out.get(p).push(node); }
   return out;
 }
 // Returns: step node's part of run me's code change: {files (the change's files it touched; null: which ones is
@@ -420,13 +422,15 @@ function erDiffFile(f, {fold = ER_DIFF_FOLD, by = '', open = true, toggle = null
 
 // Opens run id's code change d ({name, version, only (the paths of the step's files; null: all the run changed),
 // shared (another step changed some of them too)}, made by g's entry_name) in a centred pop-up: its diff from
-// what the run recorded (GET .../change), one section per file; Escape or a click outside closes it.
+// what the run recorded (GET .../change; with attempt, that attempt's at a step two agents tried: page/race.js),
+// one section per file; Escape or a click outside closes it.
 async function erOpenDiff(id, d, g){
   const s = erPop(d.name, 'er-pop er-diff-pop');
   const meta = el('p', 'er-pop-meta er-diff-sum'); meta.dataset.part = 'entry-run-diff-summary'; s.head.after(meta);
   meta.append(el('span', null, g.entry_name + (d.version ? ' · ' + T('Version {n}', {n: d.version}) : '')));
   let out;
-  try { out = await api('/api/entry-runs/' + encodeURIComponent(id) + '/change'); }
+  const at = d.attempt, q = at ? '?step=' + encodeURIComponent(at.step) + '&attempt=' + encodeURIComponent(at.id) + '&visit=' + (at.visit || 0) : '';
+  try { out = await api('/api/entry-runs/' + encodeURIComponent(id) + '/change' + q); }
   catch (e) { s.body.append(el('p', 'problem', String(e.message || e))); return; }
   const files = (out.files || []).filter(f => !d.only || d.only.includes(f.path)), sum = k => files.reduce((a, f) => a + (f[k] || 0), 0);
   if (files.length) meta.append(el('span', null, plural(files.length, T('{n} file', {n: files.length}), T('{n} files', {n: files.length}))), el('span', 'add', '+' + sum('added')), el('span', 'del', '−' + sum('removed')));

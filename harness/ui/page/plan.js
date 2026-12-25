@@ -839,6 +839,12 @@ function hostPlanStep(v, f, st, {read = false, picture = false, shown: installsS
     installsShown.add(st.entry);
     must(hostPlanInstall(st, job => hostPlanInstallSaid(f, st, job, why), refill));
   }
+  if (st.race) must(racePlanLine(st));
+  const other = st.race && st.race.second;
+  if (other && !read && !other.installed && !st.owner && !installsShown.has(other.entry)) {
+    installsShown.add(other.entry);
+    must(hostPlanInstall(other, job => hostPlanInstallSaid(f, other, job, why), refill));
+  }
   const [bad, said] = hostPlanStepSaid((v.plan || []).find(s => s.n === st.n)); if (bad) must(bad); if (said) li.append(said);
   return {li, st, must: needs};
 }

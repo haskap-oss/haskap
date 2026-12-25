@@ -12,7 +12,8 @@
 // The graphs it draws are made by harness/entries/entry_graph.py (an entry's own steps with
 // Haskap's ring around them: rows of stages, rounds as a loop box, a step that repeats as a box
 // round its card, revisions as lanes back; layout and drawSteps) and harness/ui/plan_graph.py (a
-// workflow, a card each step: down is time, side by side is at the same time, inside is work a step leads;
+// workflow, a card each step: down is time, side by side is at the same time, inside is work a step leads, or the two
+// attempts at a step two agents try;
 // drawFlow; a live run's states and step details from harness/ui/host_runs.py and
 // harness/ui/step_details.py). Pan, zoom, fit, keyboard and touch. Read-only: nothing
 // here dispatches work, edits a workflow or reaches a provider.
@@ -424,6 +425,10 @@ body.g-full-open{overflow:hidden}
 .g-live .g-node.g-lead:not(.s-working) .g-card{fill:color-mix(in srgb,var(--accent) 7%,var(--bg))}
 .g-flow .g-tag rect{fill:var(--ink)} .g-flow .g-tag text{fill:var(--bg);font-size:11px;font-weight:650}
 .g-flow .g-round rect{fill:var(--bg);stroke:var(--accent);stroke-width:1.4} .g-flow .g-round text{fill:var(--ink)}
+/* Two attempts at a step, once one's work went on: that one stands out, the other is quiet. */
+.g-flow .g-node.g-won.g-won:not(.g-lead) .g-card{fill:var(--raised);stroke:var(--accent);stroke-width:2.2} .g-flow .g-won .g-did rect{fill:var(--accent);stroke:none} .g-flow .g-won .g-did text{fill:var(--on-accent)}
+.g-flow .g-inside.g-won.g-won{stroke:var(--accent);stroke-width:2.4} .g-flow .g-inside.g-kept.g-kept{stroke:var(--line);stroke-width:1.4}
+.g-flow .g-node.g-kept.g-kept .g-title{fill:var(--dim);font-weight:600} .g-flow .g-did rect{stroke:var(--line)} .g-flow .g-did text{fill:var(--dim)} .g-flow .g-kept .g-glyph{opacity:.55}
 .g-panel .g-own{list-style:none;margin:0;padding:0;display:grid;gap:4px} .g-panel .g-own li{display:grid;grid-template-columns:16px 1fr;gap:6px;align-items:start}
 @media (forced-colors:active){.g-fline,.g-same.g-inner rect,.g-inside{stroke:CanvasText}.g-same rect,.g-tag rect{fill:CanvasText}.g-same text,.g-tag text{fill:Canvas}
   .g-same.g-inner rect,.g-round rect,.g-inside{fill:Canvas}.g-same.g-inner text,.g-round text{fill:CanvasText}}`;
@@ -700,14 +705,14 @@ body.g-full-open{overflow:hidden}
   // Minutes in words, as a step's expected time is said ("20 min", "1 h 10 min"); at least one.
   const minWords = sec => durWords(Math.max(1, Math.round(sec / 60)) * 60);
   // What the card of node n says, in as few words as it can: {name, who, machine, now (what it does this
-  //   moment), time: {text, since}, tag (what needs a person, or went wrong), round, only (when it runs)}.
+  //   moment), time: {text, since}, tag (what needs a person, or went wrong), mark (how one of two attempts at a step did), round, only (when it runs)}.
   function wordsOf(F, n) {
     const word = STATE_WORD[n.state] || n.state, began = !F.still && BUSY.includes(n.state) && n.start && !n.end ? Date.parse(n.start) : NaN;
     const time = !isNaN(began) ? {text: durWords((Date.now() - began) / 1000), since: n.start}
       : n.state === 'completed' ? {text: n.elapsed_s != null ? T('took {time}', {time: n.elapsed_s < 60 ? durWords(n.elapsed_s) : minWords(n.elapsed_s)}) : ''}
       : ['skipped', 'not_reached', 'stopped', 'paused'].includes(n.state) ? {text: word}
       : {text: n.state === 'planned' && n.seconds ? minWords(n.seconds) : ''};
-    return {name: n.label, who: n.who || '', machine: n.machine || '', now: F.still || n.state !== 'working' ? '' : n.now || '', time,
+    return {name: n.label, mark: n.mark || '', who: n.who || '', machine: n.machine || '', now: F.still || n.state !== 'working' ? '' : n.now || '', time,
       tag: n.state === 'waiting' ? T('Waiting for you') : ['failed', 'blocked', 'refused', 'interrupted', 'warning'].includes(n.state) ? word : '',
       round: n.round > 1 ? T('Round {n}', {n: n.round}) : '', only: n.only || ''};
   }
@@ -747,7 +752,7 @@ body.g-full-open{overflow:hidden}
     const w = io ? Math.min(W, Math.max(...name.map(l => textW(l, 13, 600))) + 36) : W;
     // The marks, side by side while they fit: [{lines, w, h, x, y, cls}].
     const marks = []; let mx = 0, my = 0;
-    for (const [text, cls] of [[t.tag, 'g-tag'], [t.round, 'g-tag g-round']]) {
+    for (const [text, cls] of [[t.tag, 'g-tag'], [t.mark, 'g-tag g-round g-did'], [t.round, 'g-tag g-round']]) {
       if (!text) continue;
       const lines = linesOf(F, text, 11, 650, W - 2 * inset - 14), mw = Math.max(...lines.map(l => textW(l, 11, 650))) + 14, mh = 6 + lines.length * 13;
       if (mx && mx + mw > W - 20) { mx = 0; my += 23; }
@@ -761,8 +766,8 @@ body.g-full-open{overflow:hidden}
       st.pos.set(n.id, {x, y, w, h});
       const word = STATE_WORD[n.state] || n.state;
       const g = s('g', {class: `g-node k-${n.kind} s-${n.state}` + (st.sel === n.id ? ' g-sel' : '') + (n.kind === 'check' ? ' g-haskap' : '') + (t.only ? ' g-cond' : '')
-        + (o.head ? ' g-lead' : ''), id: domId(st, n.id), tabindex: '0', role: 'button', 'data-node': n.id, 'data-state': n.state,
-        'data-kind': n.kind, 'aria-label': [t.name, word, o.part, t.who, t.machine, t.now, t.time.text === word ? '' : t.time.text, t.round, t.only].filter(Boolean).join(', '),
+        + (n.won == null ? '' : n.won ? ' g-won' : ' g-kept') + (o.head ? ' g-lead' : ''), id: domId(st, n.id), tabindex: '0', role: 'button', 'data-node': n.id, 'data-state': n.state,
+        'data-kind': n.kind, 'aria-label': [t.name, word, o.part, t.who, t.machine, t.now, t.time.text === word ? '' : t.time.text, t.mark, t.round, t.only].filter(Boolean).join(', '),
         'aria-haspopup': 'dialog', transform: `translate(${x},${y})`}, st.layers.nodes);
       if (n.saved_agent) { g.dataset.savedAgent = n.saved_agent.id || ''; if (n.saved_agent.missing) g.dataset.missing = 'true'; }
       const round = io ? 15 : 10;
@@ -910,13 +915,13 @@ body.g-full-open{overflow:hidden}
     }};
   }
   // Work inside a step: a box whose title is the card of the step that leads it ({lead: its node, parts}), with the
-  // parts in it, side by side or, with no room for that, one under another: an agent's team, and any other step
-  // with work of its own inside.
+  // parts in it, side by side or, with no room for that, one under another: an agent's team, the two attempts at
+  // a step two agents try, and any other step with work of its own inside.
   function insideBlock(F, it, W, o) {
     const st = F.st, tall = o.depth >= F.deep, pad = tall || W < 130 ? 9 : 14, S = tall ? stacked(F, it.parts, W - 2 * pad, o) : sideBySide(F, it.parts, W, o);
     const w = Math.max(S.w + 2 * pad, W), head = cardBlock(F, it.lead, w, {head: true, part: o.part}), up = tall ? 12 : S.up ? S.up + 18 : 14, h = head.h + up + S.h + pad;
     return {w, h, cx: w / 2, in: head.in, out: [0, w, h - 18], draw(x, y) {
-      s('rect', {class: 'g-inside s-' + it.lead.state, 'data-lead': it.lead.id, x, y, width: w, height: h, rx: 14}, st.layers.regions);
+      s('rect', {class: 'g-inside s-' + it.lead.state + (it.lead.won == null ? '' : it.lead.won ? ' g-won' : ' g-kept'), 'data-lead': it.lead.id, x, y, width: w, height: h, rx: 14}, st.layers.regions);
       head.draw(x, y);
       const foot = y + head.h + up;
       if (tall) { for (const b of S.bs) { partName(F, b, x + w / 2, foot + b.y - 4); b.draw(x + w / 2 - b.cx, foot + b.y); } return; }
@@ -2753,7 +2758,7 @@ body.g-full-open{overflow:hidden}
     p.append(close, h3);
     const word = STATE_WORD[n.state] || n.state;
     const flow = isFlow(st.data);
-    p.append(h('div', 'g-sub', [word, flow && n.round > 1 ? T('Round {n}', {n: n.round}) : '', flow ? n.who : n.sub].filter(Boolean).join(' · ')));
+    p.append(h('div', 'g-sub', [word, flow && n.round > 1 ? T('Round {n}', {n: n.round}) : '', flow ? n.who : n.sub, n.mark].filter(Boolean).join(' · ')));
     if (flow && n.line && n.line !== n.who) p.append(h('div', 'g-sub', n.line));
     if (n.detail && n.detail !== n.assignment) { const tone = ['failed', 'blocked'].includes(n.state) ? 't-err' : ['paused', 'waiting', 'stopped', 'queued', 'interrupted', 'refused'].includes(n.state) ? 't-warn' : '';
       const d = h('div', 'g-note ' + tone, n.detail); d.dataset.part = 'graph-detail-note'; p.append(d); }
@@ -2763,7 +2768,8 @@ body.g-full-open{overflow:hidden}
       if (part) dd.dataset.part = part; dl.append(h('dt', null, k), dd); return dd; };
     // Who runs this step: an agent card's own name, when its details name none (an entry is named above, with
     // its credit below).
-    const runsWho = n.kind === 'agent' && !n.credit ? (flow && n.who) || n.label : '';
+    // (An attempt's agent is its card's name; a step two agents try has none of its own.)
+    const at = n.attempt, runsWho = n.race ? '' : at ? n.label : n.kind === 'agent' && !n.credit ? (flow && n.who) || n.label : '';
     // A run's step (harness/ui/step_details.py): Now, Runs on, Agent, Model, Spent, Using, Takes and
     // Makes first, read again on every poll; the facts below that would repeat one are left out.
     const s = n.details;
@@ -2773,6 +2779,14 @@ body.g-full-open{overflow:hidden}
     // A planned task's decision: its reasons to stop, one a line (harness/ui/plan_graph.py stops).
     if ((n.stops || []).length) { const ul = h('ul', 'g-stops'); for (const k of n.stops) ul.append(h('li', null, k)); fact(T('Stop if'), ul, 'graph-stops'); }
     if (!s && (n.takes || []).length) fact(T('Takes'), n.takes.join('; '), 'graph-takes');
+    // One of two attempts at a step (harness/ui/race_view.py): what the checks said of it and the files it changed;
+    // and on their step, why one's work went on.
+    if (n.race && n.race.words) fact(T('Why'), n.race.words, 'graph-attempt-why');
+    if (at) {
+      const ul = (rows, line) => { const e = h('ul', 'g-stops'); for (const r of rows) e.append(h('li', null, line(r))); return e; };
+      if ((at.checks || []).length) fact(T('Haskap’s checks'), ul(at.checks, c => c.name + ': ' + c.words), 'graph-attempt-checks');
+      if ((at.files || []).length) fact(T('Files it changed'), ul([...at.files, ...(at.more_files ? [T('and {n} more', {n: at.more_files})] : [])], f => f), 'graph-attempt-files');
+    }
     if (n.result) fact(T('Result'), n.result, 'graph-result');
     // Completion apart from outcome: a step that finished and blocked, or whose result is no pass.
     if (n.state === 'blocked') fact(T('Outcome'), T('Finished; its verdict blocked the candidate'), 'graph-outcome');
@@ -2789,10 +2803,12 @@ body.g-full-open{overflow:hidden}
     // A run's step: watch what it does in Activity, or ask Haskap about it (the page's own
     // handlers, opts.watchStep and opts.askAbout: the question is put in its chat box, not sent).
     // One that finished, on a run that is not at work, can be gone back to (n.back: the step; opts.goBack).
-    if (s && (st.opts.watchStep || st.opts.askAbout) || n.back && st.opts.goBack) {
+    if (s && (st.opts.watchStep || st.opts.askAbout) || n.back && st.opts.goBack || at && at.patch && st.opts.seeAttempt) {
       const acts = h('div', 'g-step-acts'); acts.dataset.part = 'graph-step-actions';
       const about = s ? {node: s.node, name: s.name, card: id} : {node: n.back, name: n.label, card: id};
       for (const [k, words, fn] of [['watch', T('Watch its output'), s && st.opts.watchStep],
+        ['take', T('Take this one instead'), at && at.take && st.opts.takeAttempt && (() => st.opts.takeAttempt(at))],
+        ['changes', T('See what it changed'), at && at.patch && st.opts.seeAttempt && (() => st.opts.seeAttempt(at))],
         ['ask', T('Ask Haskap about it'), s && st.opts.askAbout], ['back', T('Go back to here'), n.back && st.opts.goBack && (() => st.opts.goBack(n.back))]]) {
         if (typeof fn !== 'function') continue;
         const b = h('button', 'ghost small', words); b.type = 'button'; b.id = st.pfx + 'graph-step-' + k; b.dataset.part = 'graph-step-' + k;

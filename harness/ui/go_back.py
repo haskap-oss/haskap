@@ -6,12 +6,13 @@
 # Used by: harness.ui.host_runs (its view, its graph and its paths below), harness.ui.run_finish (a pull
 #   request a gone-back round pushed to), page/go_back.js, tests/ui/test_go_back_server.py.
 #
-# GET  /api/entry-runs/<id>/back?step=&visit=   what it would do: {"step": {"id", "name"}, "visit",
+# GET  /api/entry-runs/<id>/back?step=&visit=&take=   what it would do: {"step": {"id", "name"}, "visit",
 #        "visits": [{"n", "at"}], "kept": [name], "again": [name], "good" ([sentence]: its spending, its
 #        pull request, its plan, its machine, what starts empty), "wider": [{"step", "name", "words"}] (the
 #        routes or the team it is in, to go back to as a whole), "note" and "model" (whether it takes
-#        them), "model_now", "models": [{"ref", "name", "on"}]}, or (409, {"error"}) with why it cannot
-# POST /api/entry-runs/<id>/back {step, visit, note, model, request_id}   starts it: (202, {"run_id"})
+#        them), "take"? (with take, one of the two attempts at a step two agents tried: {"name", "other"}, whose work
+#        would go on instead of whose), "model_now", "models": [{"ref", "name", "on"}]}, or (409, {"error"}) with why it cannot
+# POST /api/entry-runs/<id>/back {step, visit, note, model, take, request_id}   starts it: (202, {"run_id"})
 #
 # Kept in the window's folder of the old run: attempts.json, [{"run_id", "step", "name", "visit", "note",
 #   "model", "at", "request_id"}], oldest first; in the new one's started.json: "went_back", the same of
@@ -59,13 +60,17 @@ def _names(wf: dict) -> dict[str, str]:
 
 
 # Returns: The steps of a run that finished, with each time they did: {step: [visit]}, from its records
-#   ``rows``; {} while the run, now in ``state``, is at work.
-def offered(rows: list[dict], state: str) -> dict[str, list[int]]:
+#   ``rows``; {} while the run, now in ``state``, is at work. An attempt at a step two agents try (of its
+#   workflow ``wf``) is no step of its own.
+def offered(rows: list[dict], state: str, wf: dict | None = None) -> dict[str, list[int]]:
+    from harness.host import workflow as hw
+
     out: dict[str, list[int]] = {}
+    tries = hw.attempts(wf or {})
     if state not in STILL:
         return out
     for r in rows:
-        if r.get("event") == "host_step" and r.get("node_type") != "end":
+        if r.get("event") == "host_step" and r.get("node_type") != "end" and r.get("node") not in tries:
             seen = out.setdefault(str(r.get("node")), [])
             if int(r.get("visit") or 0) not in seen:
                 seen.append(int(r.get("visit") or 0))
@@ -86,19 +91,21 @@ def view_part(state, rid: str, folder: Path, now: str) -> dict:
         rows = []
     ui = host_runs._ui_dir(state, rid)
     started = host_runs._read(ui / "started.json") or {}
+    wf = host_runs._read(Path(folder) / "host" / "workflow.json") or {}
     back = started.get("went_back")
     settings = graph.read_json(Path(folder) / graph.HOST_DIR / cli.RUN_FILE)
     mine = settings.get("went_back") if isinstance(settings, dict) else None
     if not isinstance(back, dict) and isinstance(mine, dict):
         # (Gone back in with `harness host back`.)
-        wf = host_runs._read(Path(folder) / "host" / "workflow.json") or {}
         back = {**mine, "name": _names(wf).get(str(mine.get("step")), str(mine.get("step")))}
-    return {"steps": offered(rows, now),
+    return {"steps": offered(rows, now, wf),
             "from": {**{k: back.get(k) for k in ("run_id", "step", "name", "visit", "note", "model", "at")},
+                     **({"take": back["take"]} if back.get("take") else {}),
                      # (When it took over: what its records say before that was the old run's.)
                      "at": (mine or {}).get("at") or back.get("at"),
                      "left_out": list((mine or {}).get("left_out") or [])} if isinstance(back, dict) else None,
-            "attempts": [{k: a.get(k) for k in ("run_id", "name", "note", "at")} for a in _attempts(ui)]}
+            "attempts": [{**{k: a.get(k) for k in ("run_id", "name", "note", "at")},
+                          **({"take": a["take"]} if a.get("take") else {})} for a in _attempts(ui)]}
 
 
 def _attempts(ui: Path) -> list[dict]:
@@ -118,7 +125,7 @@ def _said(steps, names: dict[str, str], too=()) -> list[str]:
 
 
 # Returns: (status, GET /api/entry-runs/<id>/back) (see the header).
-def look(state, rid: str, step: str, visit: int = 0) -> tuple[int, dict]:
+def look(state, rid: str, step: str, visit: int = 0, take: str = "") -> tuple[int, dict]:
     from harness.haskap_agents import hosting
     from harness.host import go_back
     from harness.ui import host_runs, step_details
@@ -129,11 +136,11 @@ def look(state, rid: str, step: str, visit: int = 0) -> tuple[int, dict]:
     if _running(state, rid, folder):
         return 409, {"error": tr("This run is still working. Pause or stop it, then go back to a step.")}
     try:
-        back = go_back.Back(folder, step, visit)
+        back = go_back.Back(folder, step, visit, take)
         left = back.left_out()
     except go_back.GoBackError as exc:
         return 409, {"error": said_error_text(exc), "kind": exc.kind}
-    wf = back.plan.dump()
+    wf, step = back.plan.dump(), back.node
     names, (kept, again) = _names(wf), back.steps()
     ends = {(str(r.get("node")), int(r.get("visit") or 0)): str(r.get("ts") or "") for r in back.rows
             if r.get("event") == "host_step"}
@@ -151,6 +158,7 @@ def look(state, rid: str, step: str, visit: int = 0) -> tuple[int, dict]:
                    "words": tr("Go back to “{name}”, with its whole team", name=names[w["node"]]) if w["member"]
                    else tr("Go back to before {routes}, and do all of them again", routes=names[w["node"]])}
                   for w, _s in reversed(back.levels) if (w["node"], int(w["visit"])) in ends],
+        **({"take": {"name": back.taken[0], "other": back.taken[1]}} if take else {}),
         "note": note, "model": bool(calls), "model_now": step_details.model_name(now) if calls and now else "",
         "models": [{"ref": r, "name": step_details.model_name(r),
                     "on": step_details.connection_name(r.split("/", 1)[0])} for r in refs]}
@@ -296,6 +304,7 @@ def start(state, rid: str, body) -> tuple[int, dict]:
     body = body if isinstance(body, dict) else {}
     step, note = str(body.get("step") or ""), str(body.get("note") or "").strip()
     model, asked = str(body.get("model") or ""), str(body.get("request_id") or "")[:80]
+    take = str(body.get("take") or "")
     try:
         visit = int(body.get("visit") or 0)
     except (TypeError, ValueError):
@@ -313,7 +322,8 @@ def start(state, rid: str, body) -> tuple[int, dict]:
         if model and (why := run_changes.model_refusal(model)):
             return host_runs._both(400, why)
         try:
-            back = go_back.Back(folder, step, visit)
+            back = go_back.Back(folder, step, visit, take)
+            step = back.node
             back.check(note, model)
             back.left_out()
         except go_back.GoBackError as exc:
@@ -321,11 +331,12 @@ def start(state, rid: str, body) -> tuple[int, dict]:
                                                                      "kind": exc.kind}
         wf = back.changed(note, model)
         name = _names(wf)[step]
+        taken = back.taken[0]
         new = host_runs.new_run_id()
         rec = host_runs._read(old / "started.json")
         rec = rec if isinstance(rec, dict) else {}
         went = {"run_id": rid, "step": step, "name": name, "visit": back.visit, "note": note, "model": model,
-                "at": time.time()}
+                **({"take": taken} if take else {}), "at": time.time()}
         record = {**{k: v for k, v in rec.items() if k not in (
             "at", "pid", "prepared", "failed", "request_id", "went_back", "again_of", "run_id")},
             "run_id": new, "request_id": "", "again_of": rid, "went_back": went}
@@ -341,7 +352,7 @@ def start(state, rid: str, body) -> tuple[int, dict]:
             host_runs._write(ui / "workflow.json", wf)
             proc = host_runs._spawn(state, new, host_runs._host_argv(
                 state, "back", rid, "--step", step, "--visit", str(back.visit), f"--note={note}",
-                *(["--model", model] if model else []), "--run-id", new), "start")
+                *(["--model", model] if model else []), *(["--take", take] if take else []), "--run-id", new), "start")
         except OSError as exc:
             run_finish._failed_start(ui)
             return 500, {"error": tr("The run could not be started: {error}", error=str(exc))}
@@ -357,6 +368,9 @@ def start(state, rid: str, body) -> tuple[int, dict]:
 
         workflow_schedules.again(rid, new)
     _record(state, rid, new, record, back.settings, name)
+    if take:
+        return 202, {"run_id": new, "words": tr("“{step}” goes on with {name}'s work in a new attempt.",
+                                                step=name, name=taken)}
     return 202, {"run_id": new, "words": tr("Going back to “{step}” in a new attempt.", step=name)}
 
 

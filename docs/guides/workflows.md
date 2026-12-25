@@ -373,6 +373,42 @@ they still fail, the run goes on, and says so; the checks at the end judge the r
 before it shows you the plan. One that cannot be split says why on its line. A step of a workflow
 you saved is left as you made it.
 
+### Two agents on one hard step
+
+A step can be tried by **two agents at the same time**, and Haskap's checks help pick the winner
+(`harness/host/race.py`). Ask for it in the chat ("have two agents try the login fix"), or let Haskap
+propose it for a step that is really hard. The plan card says who the two are and that the step costs
+about twice as much. To turn it off, tell Haskap to use one agent for that step.
+
+* **Who tries it.** The step's own agent, and by default the same agent on a model of another family
+  that Haskap picks from those you have connected. You can name another catalog project, one of your own
+  agents, or a model.
+* **The same start.** Each works on a copy of the project of its own, made from the same point, and sees
+  nothing of the other. A note you give the step reaches both.
+* **How the winner is picked.** An attempt that did not finish loses. Then Haskap runs the step's checks
+  and the project's own tests on each: one that fails never beats one that passes. When both pass and
+  their changes differ, a reviewer of another model family compares them. It is not told who made which,
+  and it gives its reasons. If no model can compare them, the step's own agent's work goes on.
+* **Who decides.** In **Ask** you see both, with what the checks said and which one Haskap would take,
+  and you pick. In **Checks pass** you are asked only when the better one did not pass its checks. In
+  **Full auto** Haskap picks and says why.
+* **The other one is kept.** The run's page and its graph show both attempts inside the step. **See what
+  it changed** opens the change, and **Take this one instead** goes on with it in a new attempt: neither
+  agent tries again, and the steps after it are done again. The run as it was stays.
+* **In the graph** it is one step, its box saying that two agents try it, with the two attempts side by
+  side inside it (one below the other where the place is narrow). Once one is picked, the box says whose
+  work went on; the other is quiet and marked **Kept, not used**.
+* **If one fails**, the other's work goes on. If both fail, the step has failed, with both reasons.
+* **What it costs.** Both attempts count against the run's spending limit. A limit you set on the step
+  itself is split in half, one half for each. An attempt already done is not run again when you stop
+  and continue the run.
+
+It works inside a route, on another machine, for an agent that leads a team (each attempt then leads a
+team of its own), and in saved workflows and their schedules, which keep the choice. What either agent asks
+you to confirm is confirmed once for the schedule, as for any step. A step that acts outside the project,
+such as one that sends or publishes something, is better done once: both agents would do it. A step that is
+a check cannot be raced, since it makes nothing to pick from.
+
 ### An agent leads a team
 
 A step's agent can **lead a team**: Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Qwen Code,

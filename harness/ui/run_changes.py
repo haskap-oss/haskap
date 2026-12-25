@@ -117,6 +117,8 @@ def ran(folder: Path) -> set[str]:
                 done.add(str(r.get("node") or ""))
             elif r.get("event") == "adapter_started":
                 done.add(str(r.get("state") or r.get("node") or ""))
+            elif r.get("event") == "host_route" and r.get("race"):      # (Two agents try it.)
+                done.add(str(r.get("node") or ""))
     except (OSError, ValueError):
         pass
     return done

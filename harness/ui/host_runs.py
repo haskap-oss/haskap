@@ -1186,6 +1186,10 @@ def event_words(r: dict, calls_model: bool = True) -> str:
                     outcome=_code_words(r.get("outcome")))
     if ev == "host_route":
         return _route_words(r)
+    if ev == "host_race":
+        # (With neither done, the step's own ending says so.)
+        return " ".join(filter(None, (saying_text(x) for x in r.get("say") or ())))[:900] \
+            if r.get("winner") else ""
     if ev == "host_step_moved":
         # A step its model did not do: given to another, or asked about (harness.host.subcycle).
         return ((saying_text(r["say"]) if isinstance(r.get("say"), dict) else "")
@@ -1248,6 +1252,8 @@ def event_words(r: dict, calls_model: bool = True) -> str:
 #   sentence.
 def _route_words(r: dict) -> str:
     status, name = str(r.get("status") or ""), str(r.get("title") or r.get("route") or "")
+    if r.get("race"):
+        return _attempt_words(r, status, name)
     detail = str(r.get("detail") or "").rstrip(". ")[:400]
     lead = str(r.get("lead") or "")
     if lead and status == "started":
@@ -1293,6 +1299,30 @@ def _route_words(r: dict) -> str:
                   "which {agent} settles.", member=name, agent=lead, files=more)
     return tr("{route} changed the same places as another route in {files}.", route=name,
               files=more)
+
+
+# Returns: What happened to one of the two attempts at a step (a host_route record of a race), in one
+#   sentence; "" for what the race's own words say (harness.record.events.HostRace).
+def _attempt_words(r: dict, status: str, name: str) -> str:
+    detail = str(r.get("detail") or "").rstrip(". ")[:400]
+    if status == "started":
+        return tr("{name} started its attempt, on a copy of its own.", name=name)
+    if status == "waiting":
+        return tr("{name} waits for room on {machine}: other steps are using it.", name=name,
+                  machine=_machine_name(str(r.get("machine") or "")))
+    if status == "share":
+        return tr("{name} has used its share of the spending limit. It goes on with what the other leaves.",
+                  name=name)
+    if status == "completed":
+        return tr("{name} finished its attempt.", name=name)
+    if status == "failed":
+        return tr("{name} did not finish: {detail}.", name=name, detail=detail) if detail \
+            else tr("{name} did not finish.", name=name)
+    if status == "merged":
+        n = len(r.get("files") or [])
+        return tr_n(n, "{name}'s work was brought in: {n} file changed.",
+                    "{name}'s work was brought in: {n} files changed.", name=name)
+    return ""
 
 
 # Returns: An adapter_control record (Haskap's control of a running entry) in words.
@@ -1471,8 +1501,10 @@ def browser_approval_of(folder: Path) -> dict | None:
 #   (harness.entries.ask_person).
 def asking_of(folder: Path) -> list[dict]:
     from harness.entries import ask_person
+    from harness.host import workflow as hw
 
     wf = _read(folder / "host" / "workflow.json")
+    tries = hw.attempts(wf if isinstance(wf, dict) else {})
     steps = [n for n in ((wf or {}).get("nodes") or []) if isinstance(n, dict)
              and n.get("type") in ("entry", "agent", "extracted")] if isinstance(wf, dict) else []
     out = []
@@ -1481,7 +1513,8 @@ def asking_of(folder: Path) -> list[dict]:
         if ask_person.take(folder, str(q.get("id") or "")) is not None:
             continue
         entry = str(q.get("entry_id") or "")
-        node = str(q.get("step") or "")
+        # (One of two attempts at a step asks for its step.)
+        node = hw.step_of(tries, str(q.get("step") or ""))
         n = next((k for k, s in enumerate(steps, 1) if s.get("id") == node), 0) or next(
             (k for k, s in enumerate(steps, 1) if entry and s.get("entry") == entry), 0)
         s = steps[n - 1] if n else {}
@@ -1511,7 +1544,10 @@ def asking_of(folder: Path) -> list[dict]:
 # Returns: The run's events in words, oldest first: [{"at", "event", "text", "node" (the
 #   step it is about, "" for the run's own)}], at most MAX_EVENTS (the latest).
 def events_of(folder: Path, calls_model: bool = True) -> list[dict]:
+    from harness.host import workflow as hw
     from harness.record.jsonl import read_jsonl
+
+    tries = hw.attempts(_read(Path(folder) / "host" / "workflow.json") or {})
 
     try:
         raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
@@ -1519,6 +1555,8 @@ def events_of(folder: Path, calls_model: bool = True) -> list[dict]:
         return []
     out = []
     for r in raw:
+        if r.get("event") == "host_step" and r.get("node") in tries:
+            continue            # (An attempt at a step ends as its race says.)
         text = event_words(r, calls_model)
         if text:
             out.append({"at": str(r.get("ts") or ""), "event": str(r.get("event")), "text": text,
@@ -1993,21 +2031,33 @@ def _step_calls(n: dict) -> bool:
 # Returns: Every step of run ``folder`` (its workflow's data ``wf``, the run now in ``state``) as
 #   its Workflow lists them, Haskap's checks included, in order: [{"id", "type", "label",
 #   "entry", "model" (its own, "" for the run's), "model_now" (the one it was last given to, which a
-#   move changes: harness.host.refusals.models_now; "" before it starts), "calls_model",
-#   "route" and "lead" (flow_of's), "in" (the routes and teams it runs in: _parts_in), "state" (planned | running |
+#   move changes: harness.host.refusals.models_now; "" before it starts), "race"? (of a step two agents try
+#   at the same time: harness.ui.race_view.of_run's, or {"state": "planned", "attempts": its planned()}
+#   before it starts), "calls_model", "route" and "lead" (flow_of's), "in" (the routes and teams it runs
+#   in: _parts_in), "state" (planned | running |
 #   waiting | paused | stopped | interrupted | completed | warning | failed | skipped |
 #   not_reached: page/status.js), "began", "ended" (ISO times, "" when not known), "detail" (why
 #   it failed, "" else)}]. Only the round under way counts: the records after the last time the
 #   person asked for changes.
 def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
     from harness.host import refusals
+    from harness.host import workflow as hw
     from harness.record.jsonl import read_jsonl
+    from harness.ui import race_view
 
     try:
         raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         raw = []
     routes, leads, parts = _route_names(wf), _leads(wf), _parts_in(wf)
+    tries = hw.attempts(wf if isinstance(wf, dict) else {})
+    races = {}
+    if tries:
+        model = str((_read(Path(folder) / "host" / "run.json") or {}).get("model") or "")
+        races = {str(n["id"]): {"state": "planned", "attempts": race_view.planned(n, model)}
+                 for n in wf["nodes"] if n.get("race") is not None}
+        races.update(race_view.of_run(Path(folder), wf, _this_round(raw, routes), state == "running", model))
+        raw = race_view.folded(raw, wf)
     began, ended, states, why, moved = {}, {}, {}, {}, {}
     raw = _this_round(raw, routes)
     on = refusals.models_now(raw)
@@ -2031,7 +2081,7 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
             moved[nid] = event_words(r)
             states[nid] = "waiting" if r.get("act") == "asked" else "running"
             ended.pop(nid, None)
-    waits = str((_read(Path(folder) / "host" / "status.json") or {}).get("node") or "")
+    waits = hw.step_of(tries, (_read(Path(folder) / "host" / "status.json") or {}).get("node"))
     out = []
     for n in _in_order(wf):
         if n.get("type") not in ("entry", "agent", "extracted", "check", "person"):
@@ -2039,6 +2089,10 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
         nid = str(n.get("id"))
         now = states.get(nid, "")
         if state == "waiting" and nid == waits:
+            now = "waiting"
+        elif now == "running" and state == "running" and nid in races \
+                and race_view.step_state(races[nid]) == "waiting":
+            # (Both attempts are done and the person picks, or all that is left of them waits.)
             now = "waiting"
         elif now in ("running", "waiting") and state != "running":
             # (Under way when the run left it: said as the run itself is.)
@@ -2054,7 +2108,7 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
                     "state": now, "began": began.get(nid, ""),
                     "ended": ended.get(nid, "") if now != "running" else "",
                     "detail": why.get(nid, "") if now in ("failed", "warning") else "",
-                    "moved": moved.get(nid, "")})
+                    "moved": moved.get(nid, ""), **({"race": races[nid]} if nid in races else {})})
     # (A check says only when it ends, and an entry's sandbox takes a moment to start: while the
     # run goes on and no step says it is working, the next one is.)
     # (While routes' work is brought together, no step is.)
@@ -2064,7 +2118,7 @@ def stages_of(folder: Path, wf, state: str, outcome: str = "") -> list[dict]:
             joining = str(r.get("node"))
         elif r.get("event") == "host_step" and r.get("node") == joining:
             joining = ""
-    if state == "running" and not joining and not any(x["state"] == "running" for x in out):
+    if state == "running" and not joining and not any(x["state"] in ("running", "waiting") for x in out):
         nxt = next((x for x in out if x["state"] == "planned"), None)
         if nxt is not None:
             nxt["state"] = "running"
@@ -2210,7 +2264,9 @@ def listing(state) -> dict:
 # Returns: Where run ``folder`` (its workflow's data ``wf``) is among the steps the person
 #   counts (flow_of): {"n" (the step it is on, from 1), "of"}; n is 0 before any started.
 def progress_of(folder: Path, wf) -> dict:
+    from harness.host import workflow as hw
     from harness.record.jsonl import read_jsonl
+    from harness.ui import race_view
 
     flow = flow_of(wf)
     ids = [s["id"] for s in flow]
@@ -2218,11 +2274,12 @@ def progress_of(folder: Path, wf) -> dict:
         raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         raw = []
-    raw = _this_round(raw, {s["id"]: s["route"] for s in flow if s["route"]})
+    raw = race_view.folded(_this_round(raw, {s["id"]: s["route"] for s in flow if s["route"]}), wf)
     done = {str(r.get("node") or "") for r in raw if r.get("event") == "host_step"} | {
         str(r.get("state") or "") for r in raw if r.get("event") == "adapter_finished"}
     began = {str(r.get("state") or "") for r in raw if r.get("event") == "adapter_started"}
-    waits = str((_read(Path(folder) / "host" / "status.json") or {}).get("node") or "")
+    waits = hw.step_of(hw.attempts(wf if isinstance(wf, dict) else {}),
+                       (_read(Path(folder) / "host" / "status.json") or {}).get("node"))
     if waits in ids and waits not in done:
         return {"n": ids.index(waits) + 1, "of": len(ids)}
     finished = sum(1 for i in ids if i in done)
@@ -2619,6 +2676,8 @@ def _doing_line(x: dict) -> str:
 def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict]:
     from harness.entries import signals
     from harness.host import deliverables as dv
+    from harness.host import step_time
+    from harness.host import workflow as hw
     from harness.record.jsonl import read_jsonl
     from harness.ui import plan_graph
 
@@ -2634,13 +2693,17 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
         was = run_changes.workflow_of(folder, version)
         return (200, plan_graph.of_workflow(was)) if was is not None \
             else (404, {"error": tr("That version of the plan is not kept.")})
+    from harness.ui import race_view
+
     live = signals.collect(folder)
     states: dict[str, str] = {}
     try:
         rows = [r for r in read_jsonl(folder / "audit.jsonl") if isinstance(r, dict)]
     except (OSError, ValueError):
         rows = []
-    back, again = plan_graph.sent_back(wf, rows)
+    tries = hw.attempts(wf)
+    back, again = plan_graph.sent_back(wf, race_view.folded(rows, wf))
+    again |= {a for a in tries if hw.step_of(tries, a) in again}
     # (What is done again and has not begun again yet stands ahead, not finished.)
     for r in rows:
         if r.get("event") == "host_step" and str(r.get("node")) not in again:
@@ -2659,7 +2722,14 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
         states[str(status["node"])] = "waiting"
     if not states:
         states = {str(wf.get("start") or ""): "planned"}
+    # (A step two agents try is at work while they are, and until one is picked.)
     on = (_describe(folder) or {}).get("state") == "running"
+    races = race_view.of_run(folder, wf, rows, on, (_describe(folder) or {}).get("model", ""))
+    races = {nid: race for nid, race in races.items() if nid not in again}
+    for nid, race in races.items():
+        if states.get(nid) != "waiting":
+            states[nid] = race_view.step_state(race) or states.get(nid, "")
+    states.update(race_view.states(races))
     # (A route's work is merged, or its conflict settled, before its routes node has ended.)
     for r in rows:
         if r.get("event") == "host_route" and r.get("status") in ("merged", "conflict") and on \
@@ -2667,7 +2737,8 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
             states.setdefault(str(r.get("node")), "working")
     settings = _read(folder / "host" / "run.json")
     g = plan_graph.of_workflow(wf, states, _route_states([r for r in rows if str(r.get("node")) not in again], on),
-                               modifiers=(settings if isinstance(settings, dict) else {}).get("modifiers"))
+                               modifiers=(settings if isinstance(settings, dict) else {}).get("modifiers"),
+                               races=races, model=(_describe(folder) or {}).get("model", ""))
     g["sent_back"] = [{k: "wf:" + x for k, x in b.items()} for b in back]
     dgroups = dv.of_run(folder)["groups"]
     made = {d["node"]: d for grp in dgroups for d in grp["deliverables"]}
@@ -2689,7 +2760,7 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
         if n["state"] == "working":
             own = next((x["label"] for x in n.get("own") or [] if x["id"] == step.get("current")), "")
             n["now"] = own or (lines[-1] if lines else "")
-        n["round"] = times.get(node, 0) + (1 if n["state"] in ("working", "waiting") else 0)
+        n["round"] = 0 if n.get("attempt") else times.get(node, 0) + (1 if n["state"] in ("working", "waiting") else 0)
         d = made.get(node)
         if d and d["items"]:
             n["result"] = (tr("{n} {kind} so far", n=len(d["items"]), kind=d["kind_name"].lower()) if d["set"]
@@ -2698,18 +2769,30 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
     # the details of the step working now follow it.
     from harness.ui import step_details
 
-    step_details.add(g, folder=folder, wf=wf, audit=rows, live=live, states=states,
+    step_details.add(g, folder=folder, wf=hw.with_attempts(wf), audit=rows, live=live, states=states,
                      groups=dgroups, root=root_of(state),
                      cid=(_plan_of(_read(_ui_dir(state, run_id) / "started.json"))
                           or {}).get("conversation", ""))
+    # (What a step two agents try took is from the first attempt's start to the end of the race.)
+    for nid, race in races.items():
+        card = next((n for n in g["nodes"] if n["id"] == "wf:" + nid), {})
+        card.pop("details", None)
+        began = min((n["start"] for n in g["nodes"] if n.get("start") and n["id"][3:] in {
+            a["node"] for a in race["attempts"]}), default="")
+        ended = max((str(r.get("ts") or "") for r in rows if r.get("event") == "host_step"
+                     and r.get("node") == nid), default="") if race["state"] == "decided" else ""
+        a, b = step_time.epoch(began), step_time.epoch(ended)
+        card.update(start=began, end=ended, elapsed_s=round(b - a, 1) if a is not None and b is not None else None)
     st = (_describe(folder) or {}).get("state", "")
     # The cards of steps that finished offer going back to them (their "back": the step).
     from harness.ui import go_back
 
-    can = go_back.offered(rows, "running" if _busy(run_id) else st)
+    can = go_back.offered(rows, "running" if _busy(run_id) else st, wf)
     for n in g["nodes"]:
         if n["id"][3:] in can:
             n["back"] = n["id"][3:]
+        if n.get("attempt") and n["attempt"]["step"] not in can:
+            n["attempt"]["take"] = False
     done = st == "ended" and status.get("outcome") == "completed"
     if done:
         g["nodes"][-1]["state"] = "completed"       # (Its Deliverables.)
@@ -2919,12 +3002,17 @@ def site(handler, run_id: str, body: dict) -> tuple[int, dict]:
 
 # Returns: (status, GET /api/entry-runs/<id>/change): its code change as a diff
 #   (harness.host.deliverables.change_of), or 404.
-def change(state, run_id: str) -> tuple[int, dict]:
+def change(state, run_id: str, step: str = "", attempt: str = "", visit: int = 0) -> tuple[int, dict]:
     from harness.host import deliverables as dv
 
     folder = run_dir(state, run_id)
     if folder is None:
         return 404, {"error": tr("There is no such run.")}
+    if attempt:
+        from harness.ui import race_view
+
+        got = race_view.change(folder, step, attempt, visit)
+        return (200, got) if got is not None else (404, {"error": tr("That attempt changed no file.")})
     return 200, dv.change_of(folder)
 
 
@@ -2959,7 +3047,13 @@ def steer_folder(folder: Path, text: str, step: str = "", *,
     wf = _read(folder / "host" / "workflow.json") or {}
     steps = [str(n.get("id")) for n in wf.get("nodes") or []
              if n.get("type") in ("entry", "agent", "extracted")]
-    working = [k for k, s in signals.collect(folder)["steps"].items() if s["state"] == "working"]
+    from harness.host import workflow as hw
+
+    # (An attempt at a step two agents try works for its step: a note to the step is given to both.)
+    tries = hw.attempts(wf)
+    working = [hw.step_of(tries, k) for k, s in signals.collect(folder)["steps"].items()
+               if s["state"] == "working"]
+    steps += [k for k in tries if k == step]
     trail = set(((_describe(folder) or {}).get("status") or {}).get("trail") or [])
     try:
         from harness.record.jsonl import read_jsonl
@@ -3042,7 +3136,11 @@ def get(handler, path: str, query: dict) -> bool:
         handler._json(*_cleaned(handler, *deliverables(handler.state, m.group(1))))
         return True
     if m and m.group(2) == "change":
-        handler._json(*_cleaned(handler, *change(handler.state, m.group(1))))
+        q = query if isinstance(query, dict) else {}
+        step, attempt, n = (str((x[0] if isinstance(x, list) and x else x) or "")
+                            for x in (q.get("step"), q.get("attempt"), q.get("visit")))
+        handler._json(*_cleaned(handler, *change(handler.state, m.group(1), step, attempt,
+                                                 int(n) if re.fullmatch(r"\d{1,4}", n) else 0)))
         return True
     if m and m.group(2) == "graph":
         got = query.get("version") if isinstance(query, dict) else ""
@@ -3054,9 +3152,10 @@ def get(handler, path: str, query: dict) -> bool:
         from harness.ui import go_back
 
         q = query if isinstance(query, dict) else {}
-        step, n = (str((x[0] if isinstance(x, list) and x else x) or "") for x in (q.get("step"), q.get("visit")))
+        step, n, take = (str((x[0] if isinstance(x, list) and x else x) or "")
+                         for x in (q.get("step"), q.get("visit"), q.get("take")))
         handler._json(*_cleaned(handler, *go_back.look(handler.state, m.group(1), step,
-                                                       int(n) if re.fullmatch(r"\d{1,4}", n) else 0)))
+                                                       int(n) if re.fullmatch(r"\d{1,4}", n) else 0, take)))
         return True
     if m and m.group(2) in ("propose", "proposal"):
         folder = run_dir(handler.state, m.group(1))

@@ -673,7 +673,11 @@ def failure_of(folder: Path, v: dict) -> dict | None:
         return None
     if _last_decision(folder) == "reject":
         return None
-    steps = [r for r in _audit(folder) if r.get("event") == "host_step"
+    from harness.host import workflow as hw
+
+    # (One of two attempts at a step that did not finish is no failure of the run: its step's is.)
+    tries = hw.attempts(_read(Path(folder) / "host" / "workflow.json") or {})
+    steps = [r for r in _audit(folder) if r.get("event") == "host_step" and r.get("node") not in tries
              and r.get("node_type") in ("entry", "agent", "extracted", "check")]
     bad = next((r for r in reversed(steps) if r.get("outcome") in ("failed", "stopped",
                                                                     "blocked")), None)

@@ -135,14 +135,16 @@ function paRounds(run){
   }
   for (const x of v.events || []) {
     const r = {...x, event: x.event || 'run'}, at = crSecs(x.at);
-    if (x.node && stages.some(s => s.id === x.node)) { if (failed.has(x.node + at)) r.bad = true; of(x.node, at).rows.push(r); } else loose.push(r);
+    if (x.node && stages.some(s => s.id === raceStepOf(v, x.node))) { if (failed.has(x.node + at)) r.bad = true; of(x.node, at).rows.push(r); } else loose.push(r);
   }
   // (A step that failed before it did anything is said all the same.)
   for (const s of stages) if (s.state === 'failed' && ![...by.values()].some(g => g.node === s.id && g.now)) of(s.id, crSecs(s.ended) || crSecs(s.began) || Date.now() / 1000);
   for (const g of by.values()) {
     const s = stages.find(x => x.id === g.node) || {}, fl = v.failure && v.failure.node === g.node ? v.failure : null;
     g.rows.sort((a, b) => crSecs(a.at) - crSecs(b.at));
-    [g.name, g.label] = s.id ? crStageHead(v, s) : [crStepName(v, g.node), ''];
+    // (One of two attempts at a step: its agent, and the step it tries.)
+    const at = raceAttempt(v, g.node);
+    [g.name, g.label] = s.id ? crStageHead(v, s) : at ? [at.name, crStageHead(v, at.stage)[0]] : [crStepName(v, g.node), ''];
     if (g.now && s.state) { g.state = s.state; g.ended = g.ended || crSecs(s.ended); }
     g.state = {working: 'running', blocked: 'failed'}[g.state] || g.state || 'completed';
     g.why = g.now && s.state === 'failed' ? sentence((fl && fl.reason) || s.detail) : '';
@@ -233,7 +235,7 @@ function paDraw(box, on){
   const refocus = () => { const f = focus && [...box.querySelectorAll('[data-key]')].find(x => x.dataset.key === focus); if (f) f.focus({preventScroll: true}); };
   if (only) { b.cmds.chSig = ''; commands(); refocus(); return; }
   // (Found from the latest back, so a long story is drawn only as far as it is shown.)
-  const most = st.filter !== 'all' || text ? Infinity : st.more.story || PA_LINES, under = lines.filter(g => !(st.node && g.node !== st.node) && !(st.filter === 'searches' && !g.turn && !st.node));
+  const most = st.filter !== 'all' || text ? Infinity : st.more.story || PA_LINES, under = lines.filter(g => !(st.node && g.node !== st.node && !(rv && raceStepOf(rv, g.node) === st.node)) && !(st.filter === 'searches' && !g.turn && !st.node));
   let i = under.length;
   while (i > 0 && story.childElementCount < most) { const x = paLine(under[--i], on, text, again); if (x) story.prepend(x); }
   if (i > 0) { const e = el('button', 'link small pa-more', T('{n} earlier', {n: i})); e.type = 'button'; e.dataset.part = 'activity-earlier'; e.dataset.key = 'm:story';

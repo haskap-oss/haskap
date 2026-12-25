@@ -7,6 +7,9 @@
 #   Library names each in its Takes ("report.pdf from your Library"; harness.record.library_inputs).
 #   A step done by one of the person's saved agents names it; one deleted, turned off or without the
 #   version it pins says "Your agent · missing", blocked, with why (harness.host.saved_agents.problem).
+#   A step two agents try at the same time (harness.host.race) is a step with work inside it: its card says
+#   that two agents try it, its two attempts stand side by side in it, each with its agent and model (and
+#   the team it leads), and in a run whose work went on and which is kept ("races": harness.ui.race_view).
 #   In a run, what was sent back, and in which round each step is.
 # Used by: harness.ui.plan_runs, harness.ui.agents_page, harness.ui.saved_workflow_routes (a
 #   workflow's "graph"), harness.ui.host_runs (a run's, live; routes_of, its routes),
@@ -18,7 +21,10 @@
 #     "state", "seconds" (expected; None unknown), "machine" (its name when it is not this PC or its
 #     route's), "round" (2 and on: this step works again), "line" (more on what it is, in its panel),
 #     "assignment", "credit", "own" ([{"id", "label", "line", "state"}], the entry's own steps),
-#     "takes", "stops", "goes_back" ([{"to", "words"}]), "only" (when it runs, for a step that does not always), "saved_agent"}.
+#     "takes", "stops", "goes_back" ([{"to", "words"}]), "only" (when it runs, for a step that does not always), "saved_agent",
+#     "race" (of a step two agents try: {"words" (why one's work went on)}), "attempt" (of one of its two
+#     attempts: harness.ui.race_view.of_run's, with "step", "visit" and "decided"), "mark" (a short word on
+#     how it did), "won" (once one went on: whether this one did)}.
 #   The flow is a list of: {"card": node id}; {"fork": node id, "parts", "join" (whether its card says
 #     something: the routes' work is being brought together, or could not be)}; {"lead": node id, "parts"}
 #     (a card with work inside it). A part: {"id", "label", "machine", "state", "flow"}.
@@ -223,6 +229,47 @@ def _card_of(wf: dict, n: dict, state: str) -> dict:
     return out
 
 
+# Returns: The card fields of step ``n`` that two agents try at the same time, in ``state``, by what came of
+#   its race in a run (``race``: harness.ui.race_view.of_run's; None before it starts).
+def _raced_card(wf: dict, n: dict, state: str, race: dict | None) -> dict:
+    from harness.ui import go_back
+
+    out = _card_of(wf, n, state)
+    return {**{k: out[k] for k in ("assignment", "takes") if k in out}, "kind": "agent",
+            "label": go_back.name_of(n, wf), "state": state,
+            "who": race["said"] if race else tr("Two agents try it"), "race": {"words": (race or {}).get("words", "")}}
+
+
+# Returns: The card fields of the two attempts at step ``n``, tried on ``model``, by its ``race`` as _raced_card
+#   has it: {node id: fields}, over those its node ``nodes`` gives it. ``put`` is the machine the step is on.
+def _attempt_cards(n: dict, race: dict | None, model: str, put: str, nodes: dict[str, dict]) -> dict[str, dict]:
+    from harness.host import workflow as hw
+    from harness.ui import race_view, step_details
+
+    nid, out = str(n["id"]), {}
+    tries = (race or {}).get("attempts") or [
+        {**x, "id": t, "node": hw.attempt_id(nid, t), "state": "planned"}
+        for t, x in zip(hw.TRIES, race_view.planned(n, model), strict=True)]
+    decided = bool(race) and race["state"] == "decided"
+    # (The same agent twice on the same model: numbered, as their names are; on a model not known yet: said.)
+    same = len({a["name"] for a in tries}) == 1
+    twins = not same and len({(a["agent"], a.get("model")) for a in tries}) == 1
+    for k, a in enumerate(tries):
+        who = a.get("model") or (a["name"] if a["name"] != a["agent"] else tr("Another model") if same and k else "")
+        team = (nodes.get(a["node"]) or {}).get("team")
+        if team:
+            who = tr("{agent} leads a team of {n}", n=len(team), agent=who or a["agent"])
+        own = str((nodes.get(a["node"]) or {}).get("machine") or "")
+        out[a["node"]] = {
+            "label": f"{a['agent']} {k + 1}" if twins else a["agent"], "who": who, "state": a["state"], "detail": a.get("detail") or "",
+            **({"machine": step_details.machine_name(own)} if own and own != put and n["race"].get("machine") else {}),
+            **({"mark": a["line"]} if a.get("line") and a["state"] in ("completed", "skipped") else {}),
+            **({"won": a["won"]} if decided and race["winner"] else {}),
+            "attempt": {**{x: a.get(x) for x in ("id", "name", "take", "patch", "checks", "files", "more_files")},
+                        "step": nid, "visit": (race or {}).get("visit") or 0, "decided": decided}}
+    return out
+
+
 # Returns: {node id: its place} in the order the steps of workflow ``wf`` run; a routes node's is just
 #   before its routes' first step, which a move to it goes to.
 def _places(wf: dict, routes: list[dict]) -> dict[str, float]:
@@ -269,9 +316,13 @@ def sent_back(wf: dict, rows: list[dict]) -> tuple[list[dict], set[str]]:
 #   planned; ``states`` ({node id: state}, a live run's) are its steps', ``route_states`` ({(routes
 #   node id, route id): state}) its routes', and ``seconds`` ({node id: seconds}) how long each step should
 #   take, by default what Haskap knows of them without your past runs; ``modifiers`` (the plan's or the
-#   run's: [{"kind", "step", "settings"}]) put a step on a machine.
+#   run's: [{"kind", "step", "settings"}]) put a step on a machine; ``races`` (harness.ui.race_view.of_run)
+#   is what came of its steps two agents try, and ``model`` the model steps with none of their own run on.
 def of_workflow(wf: dict, states: dict | None = None, route_states: dict | None = None,
-                seconds: dict | None = None, modifiers: list[dict] | None = None) -> dict:
+                seconds: dict | None = None, modifiers: list[dict] | None = None,
+                races: dict | None = None, model: str = "") -> dict:
+    from harness.host import workflow as hw
+
     states = states or {}
     put = {m.get("step"): str((m.get("settings") or {}).get("machine") or "")
            for m in modifiers or [] if m.get("kind") == "machine"}
@@ -280,12 +331,17 @@ def of_workflow(wf: dict, states: dict | None = None, route_states: dict | None 
 
         known = step_time.of_workflow(wf, None) or {}
         seconds = {k: v["seconds"] for k, v in (known.get("steps") or {}).items()}
+    # (Each step two agents try with its two attempts inside it.)
+    wf, raced = hw.opened(wf)
     routes = routes_of(wf)
     # The innermost route each step is in ("" for the workflow's own flow), and its machine.
     home = {n: r["id"] for r in routes for n in r["nodes"]}
     machine = {n: r["machine"] for r in routes for n in r["nodes"] if r["machine"]}
     byid = {n["id"]: n for n in wf.get("nodes") or []}
     ordered = _order(wf)
+    tries: dict[str, dict] = {}
+    for nid, n in raced.items():
+        tries |= _attempt_cards(n, (races or {}).get(nid), model, put.get(nid) or str(n.get("machine") or ""), byid)
     nodes = [{"id": "wf:uses", "kind": "io", "label": tr("Your request"), "line": tr("From your conversation"),
               "state": "completed" if states else "planned"}]
     into: dict[str, list[dict]] = {}
@@ -293,9 +349,14 @@ def of_workflow(wf: dict, states: dict | None = None, route_states: dict | None 
         into.setdefault(str(e.get("to")), []).append(e)
     back = _back_moves(wf, routes)
     for nid in ordered:
-        n = byid[nid]
-        card = {"id": "wf:" + nid, "seconds": seconds.get(nid), **_card_of(wf, n, states.get(nid, "planned"))}
-        mine = put.get(nid) or str(n.get("machine") or "")
+        n, state = raced.get(nid) or byid[nid], states.get(nid, "planned")
+        card = {"id": "wf:" + nid, "seconds": seconds.get(nid),
+                **(_raced_card(wf, n, state, (races or {}).get(nid)) if nid in raced else _card_of(wf, n, state))}
+        if nid in tries:
+            # (Its saved agent's own words stay when it cannot be used.)
+            gone = {k: card[k] for k in ("who", "state", "detail")} if (card.get("saved_agent") or {}).get("missing") else {}
+            card |= tries[nid] | gone
+        mine = "" if nid in tries else put.get(nid) or str(n.get("machine") or "")
         if mine and mine != machine.get(nid, ""):
             card["machine"] = _machine_label(mine)
         goes = [{"to": "wf:" + str(e["to"]), "words": _words(e)} for e in back if e["from"] == nid]
@@ -314,12 +375,12 @@ def of_workflow(wf: dict, states: dict | None = None, route_states: dict | None 
         for nid in ordered:
             if home.get(nid, "") != rid:
                 continue
-            parts = [{"id": r["id"], "label": r["label"], "machine": _machine_label(r["machine"]),
+            parts = [{"id": r["id"], "label": "" if nid in raced else r["label"], "machine": _machine_label(r["machine"]),
                       "state": (route_states or {}).get((nid, r["route"])) or _route_state(r, states),
                       "flow": flow(r["id"])} for r in routes if r["node"] == nid]
             if not parts:
                 out.append({"card": "wf:" + nid})
-            elif byid[nid].get("type") == "routes":
+            elif byid[nid].get("type") == "routes" and nid not in raced:
                 out.append({"fork": "wf:" + nid, "parts": parts,
                             "join": states.get(nid, "planned") not in ("planned", "completed", "skipped")})
             else:

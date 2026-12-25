@@ -127,7 +127,7 @@ const chCount = (on, lines) => chRan(lines).reduce((n, g) => n + g.rows.length, 
 function chCommands(box, on, lines, o){
   const rv = on.run && on.run.v, text = (o && o.text) || '', node = (o && o.node) || '', bar = o && o.bar;
   const has = (g, r) => !text || [g.turn ? g.turn.name || 'Haskap' : g.name, g.label, r.target, r.command, r.text, r.why, r.reason, ((r.out || {}).tail || '')].join(' ').toLowerCase().includes(text);
-  const groups = chRan(lines).filter(g => !node || g.node === node).map(g => text ? {...g, rows: g.rows.filter(r => has(g, r))} : g).filter(g => g.rows.length);
+  const groups = chRan(lines).filter(g => !node || g.node === node || !!rv && raceStepOf(rv, g.node) === node).map(g => text ? {...g, rows: g.rows.filter(r => has(g, r))} : g).filter(g => g.rows.length);
   // (With many commands, what runs now and the latest are open; the others say how many they hold.)
   const gkey = g => 't:' + (g.node ? on.run.rid : on.cid) + ':' + g.key, long = groups.reduce((n, g) => n + g.rows.length, 0) > WS_LONG, keys = [];
   groups.forEach((g, i) => { const hit = !!on.pick && g.rows.some(r => r.id === on.pick); if (hit && !box.chHit) wsSetOpen(gkey(g), true); if (hit) box.chHit = on.pick; keys.push(gkey(g)); wsIsOpen(gkey(g), !long || i === groups.length - 1 || g.state === 'running'); });

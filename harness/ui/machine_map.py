@@ -82,6 +82,7 @@ def at_work(state) -> dict[str, list[dict]]:
     from harness.entries import registry as entries
     from harness.host import runs as host_runs_list
     from harness.host import step_time
+    from harness.host import workflow as hw
     from harness.machines import registry
     from harness.ui import host_runs
 
@@ -94,6 +95,7 @@ def at_work(state) -> dict[str, list[dict]]:
         wf = host_runs._read(folder / "host" / "workflow.json") or {}
         plan = host_runs.plan_of(state, r["run_id"]) or {}
         steps = {s["id"]: s for s in host_runs.flow_of(wf)}
+        tries = hw.attempts(wf)
         nodes = {str(n.get("id")): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
         for nid, times in step_time.runs_by_node(step_time.estimate._jsonl(folder / "audit.jsonl")).items():
             last = times[-1] if times else {}
@@ -103,12 +105,14 @@ def at_work(state) -> dict[str, list[dict]]:
             found = None
             with contextlib.suppress(ValueError):
                 found = entries.get(entry)
-            s, n = steps.get(nid) or {}, nodes.get(nid) or {}
+            # (One of two attempts at a step is said by its step.)
+            home = hw.step_of(tries, nid)
+            s, n = steps.get(home) or {}, nodes.get(home) or {}
             key = str(last.get("machine") or "") or "local"
             out.setdefault("local" if key == registry.LOCAL_ID else key, []).append({
                 "run_id": r["run_id"], "goal": str(r.get("goal") or "")[:200],
                 "conversation": str(plan.get("conversation") or ""), "step": nid,
-                "label": str(n.get("title") or s.get("label") or nid)[:200],
+                "label": str(n.get("title") or s.get("label") or home)[:200],
                 "entry": found.manifest.name if found is not None else entry,
                 "route": str(s.get("route") or ""), "lead": str(s.get("lead") or ""), "began": str(last["start"]),
                 "memory_mb": int(found.manifest.compute.memory_mb) if found is not None else None})
