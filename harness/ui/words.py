@@ -592,10 +592,10 @@ def saying_text(s, english: bool = False, _depth: int = 0) -> str:
 
 # The crews refusals that keep their words as a saying (harness.crews.store), and an entry's
 #   Setup's (harness.entries.setup.SetupRefused), and the machines' (harness.machines.registry
-#   .MachineError).
+#   .MachineError), and going back to a step's (harness.host.go_back.GoBackError).
 _SAYS_ERRORS = frozenset({"CrewsError", "CrewRefused", "CrewWrong", "NeedsInstall", "Blocked",
                           "ChangeRefused", "NoteRefused", "SetupRefused", "MachineError",
-                          "NotAccepted", "EntryRefused", "Busy"})
+                          "NotAccepted", "EntryRefused", "Busy", "GoBackError"})
 
 
 # Returns: (keys, problems): every English text the server gives tr(...), tr_n(...), N_(...)

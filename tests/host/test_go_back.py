@@ -3,7 +3,8 @@
 #   did as that step began, its working copy, results, visits, records and spending, does the step again
 #   as the person says and goes on, and the old run is left as it was. In a step inside routes, a routes
 #   node, a member of a team and the agent that leads it, a step that ran more than once, a run whose
-#   plan changed, one waiting for the person, and one that kept too little (refused, with why).
+#   plan changed, one waiting for the person, one with keys for runs (never kept), and one that kept too
+#   little (refused, with why).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import copy
 import json
 import shutil
+import zlib
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,7 @@ from harness.host import workflow as hw
 from harness.record import events
 from harness.record.audit import AuditLog
 from harness.record.budget import Ledger
+from harness.runtime import run_keys
 from tests.host.host_world import (
     CATALOG,
     FIXED,
@@ -409,6 +412,28 @@ def test_the_plan_is_the_one_the_run_had_then(world):
     assert go_back.look(world.run_dir, "two")["changed_plan"]
     w = world.back("two")
     assert w.resume()["outcome"] == "completed" and w.did() == ["two", "three"]
+
+
+# The keys for runs are in its .env while its steps work: they are never kept, and the new run gets them itself.
+def test_the_keys_for_runs_are_not_kept(world):
+    secret, seen = "sk-test-0123456789abcdefXYZ", []
+    run_keys.save("STRIPE_SECRET_KEY", secret, "api.stripe.com")
+
+    def reads(n):
+        seen.append((world.calls[-1]["workspace"] / ".env").read_text())
+        return world.writes(n)
+
+    world.script = dict.fromkeys(("left", "right", "third", "coder"), reads)
+    try:
+        assert world.go(LINE, run_keys=["STRIPE_SECRET_KEY"])["outcome"] == "completed"
+        w = world.back("two")
+        kept = [zlib.decompress(p.read_bytes()) for d in (world.run_dir, w.run_dir)
+                for p in (d / "host" / "steps" / "files" / "objects").rglob("*") if p.is_file()]
+        assert kept and not any(secret.encode() in x for x in kept)
+        assert w.resume()["outcome"] == "completed"
+        assert len(seen) == 5 and all(secret in x for x in seen) and not (w.workspace / ".env").exists()
+    finally:
+        run_keys.remove("STRIPE_SECRET_KEY")
 
 
 def test_what_cannot_be_gone_back_to_says_why(world, monkeypatch):

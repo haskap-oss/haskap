@@ -4,13 +4,13 @@
 #   (harness.host.go_back does the work, in the new run's own process). The old run is left as it is, and
 #   each says where the other is.
 # Used by: harness.ui.host_runs (its view, its graph and its paths below), harness.ui.run_finish (a pull
-#   request a gone-back round pushed to), page/go_back.js, tests/ui/test_go_back.py.
+#   request a gone-back round pushed to), page/go_back.js, tests/ui/test_go_back_server.py.
 #
 # GET  /api/entry-runs/<id>/back?step=&visit=   what it would do: {"step": {"id", "name"}, "visit",
 #        "visits": [{"n", "at"}], "kept": [name], "again": [name], "good" ([sentence]: its spending, its
 #        pull request, its plan, its machine, what starts empty), "wider": [{"step", "name", "words"}] (the
 #        routes or the team it is in, to go back to as a whole), "note" and "model" (whether it takes
-#        them), "model_now", "models": [{"ref", "name"}]}, or (409, {"error"}) with why it cannot
+#        them), "model_now", "models": [{"ref", "name", "on"}]}, or (409, {"error"}) with why it cannot
 # POST /api/entry-runs/<id>/back {step, visit, note, model, request_id}   starts it: (202, {"run_id"})
 #
 # Kept in the window's folder of the old run: attempts.json, [{"run_id", "step", "name", "visit", "note",
@@ -108,9 +108,10 @@ def _attempts(ui: Path) -> list[dict]:
     return [a for a in got if isinstance(a, dict) and a.get("run_id")] if isinstance(got, list) else []
 
 
-# Returns: "Write the API" or "Write the API (the 2nd time)" for each of ``steps`` [(step, visit)].
-def _said(steps, names: dict[str, str]) -> list[str]:
-    often = {n for n, v in steps if v > 1}
+# Returns: "Write the API", or "Write the API, time 2" for one that ran more than once or is among ``too``,
+#   for each of ``steps`` [(step, visit)].
+def _said(steps, names: dict[str, str], too=()) -> list[str]:
+    often = {n for n, v in steps if v > 1} | set(too)
     return list(dict.fromkeys(
         tr("{step}, time {n}", step=names.get(n, n), n=v) if n in often else names.get(n, n)
         for n, v in steps))
@@ -144,16 +145,15 @@ def look(state, rid: str, step: str, visit: int = 0) -> tuple[int, dict]:
     return 200, {
         "step": {"id": step, "name": names[step]}, "visit": back.visit,
         "visits": [{"n": v, "at": ends.get((step, v), "")} for v in back.visits],
-        "kept": _said(kept, names), "again": _said([(n, 1) for n in again], names),
+        "kept": _said(kept, names, again), "again": _said([(n, 1) for n in again], names),
         "good": _good(state, rid, folder, back, left, names),
         "wider": [{"step": w["node"], "visit": int(w["visit"]), "name": names[w["node"]],
                    "words": tr("Go back to “{name}”, with its whole team", name=names[w["node"]]) if w["member"]
                    else tr("Go back to before {routes}, and do all of them again", routes=names[w["node"]])}
                   for w, _s in reversed(back.levels) if (w["node"], int(w["visit"])) in ends],
         "note": note, "model": bool(calls), "model_now": step_details.model_name(now) if calls and now else "",
-        "models": [{"ref": r, "name": tr("{model} on {name}", model=step_details.model_name(r),
-                                         name=step_details.connection_name(r.split("/", 1)[0]))}
-                   for r in refs]}
+        "models": [{"ref": r, "name": step_details.model_name(r),
+                    "on": step_details.connection_name(r.split("/", 1)[0])} for r in refs]}
 
 
 def _running(state, rid: str, folder: Path) -> bool:
@@ -181,9 +181,12 @@ def _good(state, rid: str, folder: Path, back, left: list[str], names: dict[str,
     # Its spending: said when it can spend any.
     limit, spent = back.settings.get("max_usd"), float(back.spent().get("usd") or 0)
     if limit and (started.get("spends") is not False or spent):
-        before = f"${spent:.2f}"
+        most = f"${float(limit):.2f}"
         out.append(tr("It keeps this run’s spending limit of {limit}. {spent} of it was spent before this step, "
-                      "and counts. What was spent after it does not.", limit=f"${float(limit):.2f}", spent=before))
+                      "and counts. What was spent after it does not.", limit=most, spent=f"${spent:.2f}")
+                   if round(spent, 2) else
+                   tr("It keeps this run’s spending limit of {limit}. What this run spent from this step on does "
+                      "not count.", limit=most))
         if spent >= float(limit):
             out.append(tr("That limit is used up already, so it pauses at once and asks you for a higher one."))
     # What goes on beside it.

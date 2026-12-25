@@ -1,5 +1,5 @@
 # harness/host/forker.py
-# Purpose: Starts host runs (`harness host run|resume ...`) from one process that has loaded Haskap
+# Purpose: Starts host runs (`harness host run|resume|back ...`) from one process that has loaded Haskap
 #   already, so runs side by side share that memory and start at once: each is forked from it. Run on
 #   its own, every run loaded LangGraph and Haskap again, about 90 MB each.
 # Used by: harness.ui.host_runs (spawn, for every run this window starts), itself (`python -m

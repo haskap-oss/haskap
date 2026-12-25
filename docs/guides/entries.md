@@ -1927,7 +1927,8 @@ The run keeps a checkpoint in its folder, so it resumes where it stopped after a
 * a decision (`harness host resume <id> --decision approve|revise|reject`);
 * a crash.
 
-Finished steps are not run again.
+Finished steps are not run again. `harness host back <id> --step ID` goes back to one of them, in a new
+run that keeps what was done before it ([workflows.md](workflows.md#going-back-to-a-step)).
 
 **Checks.** A check of a code change runs Haskap's candidate checks (`harness/host/checks.py`):
 

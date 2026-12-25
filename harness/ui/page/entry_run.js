@@ -248,7 +248,8 @@ function erNoteCard(step, text, where){
 
 // Workflow as a graph (its requests with erGraphHeaders): the run's workflow as a live graph (page/graph.js, GET .../graph, read again
 // while it runs); a step clicked shows in the graph's details panel what it is doing now, with
-// Watch its output and Ask Haskap about it (hooks.watchStep, hooks.askAbout: the page's).
+// Watch its output and Ask Haskap about it, and, once it finished, Go back to here (hooks.watchStep,
+// hooks.askAbout, hooks.goBack: the page's).
 const erGraphHeaders = () => Object.assign({'X-Haskap-Session': SESSION}, VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {});
 function erGraph(panel, id, hooks){
   if (panel.dataset.mounted === '1' || !window.HaskapGraph) return;
@@ -257,7 +258,7 @@ function erGraph(panel, id, hooks){
   const box = el('div', 'er-graph'); box.dataset.part = 'entry-run-graph'; panel.append(box);
   const g = window.HaskapGraph.mountGraph(box, '/api/entry-runs/' + encodeURIComponent(id) + '/graph',
     {key: 'entry-run-graph-' + id, preview: false, poll: true, fill: true,
-     watchStep: hooks && hooks.watchStep, askAbout: hooks && hooks.askAbout,
+     watchStep: hooks && hooks.watchStep, askAbout: hooks && hooks.askAbout, goBack: hooks && hooks.goBack,
      headers: erGraphHeaders});
   requestAnimationFrame(() => setTimeout(() => { if (document.contains(g.host)) g.fit(); }, 300));
 }

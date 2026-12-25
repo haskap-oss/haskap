@@ -315,10 +315,11 @@ function rcPlanLimit(v, p, ctx){
 
 // A new round started from a card (Fix it, Fix it and try again, Finish it on another
 // connection): a run with no conversation opens its own page; in a conversation it is the next
-// round there.
+// round there, and the conversation is read again to show it.
 function rcFollow(out){
   if (!out || !out.run_id) return;
   if (!(typeof view !== 'undefined' && view.kind === 'planner')) open('entryrun', out.run_id);
+  else if (typeof npRefresh === 'function' && npRefresh) npRefresh();
 }
 
 // What it needs connected: "ppt-master needs your ElevenLabs account." with Connect <it>; once
@@ -673,7 +674,8 @@ function crFinishParts(v, f, ctx){
       const show = rcButton(T('Show me'), 'ghost small', () => window.nativeOpen(url || '#', '_blank', 'noopener,noreferrer'), {part: 'rc-show-me', url: url || ''});
       return [lead, row(fix, show), foot(T('“Fix it” runs a small round 2 and pushes to the same pull request.'))];
     }
-    case 'fixing': if ((f.before || {}).state === 'handed') return [head(T('“{name}” pushed what it made to {pr}.', {name: f.before.name, pr: n})), text(T('Its round goes on from here.')),
+    case 'fixing': if (f.went_on) return [head(T('Another attempt pushed to {pr}, on top of this one.', {pr: n})), text(T('That attempt’s card follows the pull request from here.')), row(rcButton(T('Open the new attempt'), 'ghost small', () => gbShow(f.fix_run), {part: 'rc-open-round'}), gh())];
+      if ((f.before || {}).state === 'handed') return [head(T('“{name}” pushed what it made to {pr}.', {name: f.before.name, pr: n})), text(T('Its round goes on from here.')),
       row(typeof view !== 'undefined' && view.kind === 'planner' ? null : rcButton(T('Open the round'), 'ghost small', () => open('entryrun', f.fix_run), {part: 'rc-open-round'}), gh())];
       return [head(T('Fixing {pr} in a new round.', {pr: n})), text(T('It pushes to the same pull request once you approve the fix.')),
       f.fix_run && !(typeof view !== 'undefined' && view.kind === 'planner') ? row(rcButton(T('Open the round'), 'ghost small', () => open('entryrun', f.fix_run), {part: 'rc-open-round'})) : null];

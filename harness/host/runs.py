@@ -16,6 +16,7 @@
 #   host/ledger.json       its spend against its allowance
 #   host/checkpoint.json   LangGraph's checkpoint (resume reads it)
 #   host/loop/journal.jsonl  the steps that finished (a crashed run takes them up)
+#   host/steps/            the project as each step began (harness.host.step_starts)
 #   host/workspace/        its copy of the repository, where code changes are made
 #   host/nodes/<node>-<visit>/  each step's folders (outputs, scratch, inputs, workspace)
 #   host/candidates/<id>/  each checked change (harness.host.checks); candidate.json the latest

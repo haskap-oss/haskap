@@ -418,6 +418,44 @@ stopped offers to run that step again. A run paused at a plan's usage limit is
 described in
 [Plan-limit pauses](../models/billing-and-limits.md#plan-limit-pauses).
 
+### Going back to a step
+
+When a run is not at work (it finished, failed, was stopped or paused, or waits for you), each step it
+finished offers **Go back to here**: in **Steps** (press the step to open it) and in the graph's step
+details. It says what is kept and what is done again, and takes two things you may leave empty: what to
+do differently ("use SQLite instead") and another model for that step. **Start from here** starts it.
+
+It starts a new attempt, a run of its own, and changes nothing in the one you went back in: that run,
+its result, its branch and a decision it still waits for stay as they were. Each names the other in its
+Workflow panel, and in a conversation the new attempt is the next round. The project is exactly as it
+was when the step began, uncommitted and ignored files too, and nothing done before that step is run or
+paid for again.
+
+| The step | What happens |
+| --- | --- |
+| In a route that ran beside others | Only that route goes back. The others stay as they ended; one that failed or was not done goes on from where it was |
+| The routes themselves | All of them are done again |
+| In a team led by an agent | What the team did before that step is kept. The leader starts its turn again, told where its team stands |
+| The agent that leads a team | The whole team works again |
+| Ran more than once | You choose which time |
+| On another machine | It runs there again; when that machine cannot be reached, the attempt waits and you can choose another |
+| Before Haskap changed the plan | The attempt follows the plan as it was at that step. It never moves to a newer version of your plan |
+
+**Spending.** The attempt keeps the run's limit. What was spent before the step counts against it, and
+what was spent after it does not.
+
+**Pull requests.** Haskap never rewrites a branch it pushed. An open pull request stays as it is and the
+attempt opens one of its own; so it does when the first one was merged, and the two may then conflict.
+A round that fixes a pull request is different: what the attempt changes goes to that same pull request,
+as one more commit when the round had pushed already.
+
+**When it cannot.** To go back, Haskap keeps the project's changed files as each step begins, each
+version of a file once, in the run's folder; deleting the run deletes them. A run from before
+Haskap did this, or one whose disk was full, has nothing to go back to, and says so. A large ignored
+folder, such as `node_modules`, is not copied: when it has changed since, it starts empty and the page names it.
+
+From a terminal: `harness host back <run id> --step ID [--visit N] [--note TEXT] [--model route/model]`.
+
 ## Review and approval
 
 When a run that changed code finishes, Haskap's last card says whether

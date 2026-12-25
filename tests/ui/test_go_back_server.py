@@ -1,4 +1,4 @@
-# tests/ui/test_go_back.py
+# tests/ui/test_go_back_server.py
 # Purpose: Checks "Go back to here" as the run page's server answers it (harness.ui.go_back), against real
 #   host runs: `harness host` itself runs in this process, around stand-in entries (tests/host/host_world.py)
 #   and the local GitHub stand-in (tests/support/github_world). What is offered, what going back would keep
@@ -6,7 +6,7 @@
 #   old one as it was; one started once, however often it is pressed; what a run whose change is on a pull
 #   request already does with it (open, merged, and a round that fixes one: never a pushed branch rewritten);
 #   and every refusal.
-# Used by: pytest (scripts/run_tests.py collects it).
+# Used by: pytest (scripts/run_tests.py collects it); tests/ui/test_go_back_ui.py uses its Page.
 
 from __future__ import annotations
 
@@ -147,6 +147,18 @@ class Page(World):
         assert not run_finish._intent(self.state, rid).get("error"), run_finish._intent(self.state, rid)
         return self.view(rid)
 
+    # Opens a pull request for host-one and starts host-two, the round that fixes it. Returns: the commit it had.
+    def fixing(self) -> str:
+        self.begin()
+        self.approve("host-one")
+        head = self.fake.pulls[0]["head"]["sha"]
+        commit = json.loads((self.runs / "host-one" / "host" / "applied.json").read_text())["commit"]
+        follow = {"run_id": "host-one", "repo": FULL, "branch": "haskap/host-one", "number": 1,
+                  "url": "https://github.test/acme/widgets/pull/1", "head_sha": head, "base_branch": "main"}
+        self.begin("host-two", follow_up=follow, start_ref=commit, fixes={"number": 1, "kind": "check", "name": "lint"},
+                   extra=("--start-ref", commit, "--follow-up", json.dumps(follow)))
+        return head
+
     def app(self, rid: str) -> str:
         return (self.runs / rid / "host" / "workspace" / "app.py").read_text()
 
@@ -218,7 +230,7 @@ def test_a_decision_is_told_to_haskap_once(page):
     page.decide("host-one", "revise")
     assert page.view("host-one")["back"]["steps"] == {"code": [1, 2], "docs": [1, 2], "ask": [1]}
     _code, out = go_back.look(page.state, "host-one", "code", 2)
-    assert out["kept"] == ["Fix the greeting", "Write what changed in the README", "Your decision"], out
+    assert out["kept"] == ["Fix the greeting, time 1", "Write what changed in the README, time 1", "Your decision"], out
     new = page.back("host-one", "code", visit=2)
     assert len(ledger.run_event(page.runs / "host-one")["decisions"]) == 1
     assert ledger.run_event(page.runs / new)["decisions"] == []
@@ -280,14 +292,7 @@ def test_a_run_whose_pull_request_is_merged(page):
 @needs_sandbox
 @pytest.mark.parametrize("pushed", [False, True])
 def test_a_round_that_fixes_a_pull_request(page, pushed):
-    page.begin()
-    page.approve("host-one")
-    head = page.fake.pulls[0]["head"]["sha"]
-    commit = json.loads((page.runs / "host-one" / "host" / "applied.json").read_text())["commit"]
-    follow = {"run_id": "host-one", "repo": FULL, "branch": "haskap/host-one", "number": 1,
-              "url": "https://github.test/acme/widgets/pull/1", "head_sha": head, "base_branch": "main"}
-    page.begin("host-two", follow_up=follow, start_ref=commit, fixes={"number": 1, "kind": "check", "name": "lint"},
-               extra=("--start-ref", commit, "--follow-up", json.dumps(follow)))
+    head = page.fixing()
     if pushed:
         page.approve("host-two")
     now = page.git(page.bare, "rev-parse", "refs/heads/haskap/host-one")
@@ -304,3 +309,54 @@ def test_a_round_that_fixes_a_pull_request(page, pushed):
     f = page.view("host-two")["finish"]
     if pushed:
         assert (f["stage"], f["fix_run"], f["went_on"]) == ("fixing", new, True)
+
+
+# A plan changed since, a newer version of it in the conversation and a machine that is away are each said.
+def test_it_says_which_plan_it_follows_and_where_it_runs(page, monkeypatch):
+    from harness.haskap_agents import plan_versions, planner
+    from harness.host import cli
+
+    page.begin(wf=plan(checked=False), cid="planner-0123456789abcdef")
+    host = page.runs / "host-one" / "host"
+    now = json.loads((host / "workflow.json").read_text())
+    now["nodes"][1]["task"] = "Say it in the changelog."
+    (host / "workflow.json").write_text(json.dumps(now))
+    monkeypatch.setattr(planner, "_load", lambda *a, **kw: SimpleNamespace(doc={}))
+    monkeypatch.setattr(plan_versions, "version_of", lambda doc: 3)
+    settings = json.loads((host / cli.RUN_FILE).read_text())
+    (host / cli.RUN_FILE).write_text(json.dumps({**settings, "machine": "ssh-attic"}))
+    monkeypatch.setattr(cli, "machine_refusal", lambda mid: "it is off")
+    good = go_back.look(page.state, "host-one", "docs")[1]["good"]
+    assert any("the plan as it was then" in x for x in good), good
+    assert any("follows version 1 of the plan" in x and "version 3" in x for x in good), good
+    assert any("cannot take its steps now. The new attempt waits" in x for x in good), good
+    monkeypatch.setattr(cli, "machine_refusal", lambda mid: "")
+    assert any("Its steps run on" in x for x in go_back.look(page.state, "host-one", "docs")[1]["good"])
+
+
+# What it says, and why it refuses, come in the person's language.
+def test_it_speaks_the_persons_language(page, monkeypatch):
+    from harness.runtime import language
+
+    page.begin(wf=plan(checked=False))
+    monkeypatch.setattr(language, "current", lambda: "de")
+    assert any("Ausgabenlimit" in x for x in go_back.look(page.state, "host-one", "docs")[1]["good"])
+    assert "nicht fertig geworden" in go_back.look(page.state, "host-one", "ask")[1]["error"]
+
+
+# Started as the window starts it, in a process of its own with nothing stood in: a decision gone back to waits
+# for the person again.
+def test_it_starts_in_a_process_of_its_own(page, monkeypatch):
+    import time
+
+    page.begin(wf=plan(checked=False))
+    page.decide("host-one", "reject")
+    monkeypatch.setattr(page.state, "host_spawn", None)
+    page.state.popen = subprocess.Popen
+    new = page.back("host-one", "ask")
+    deadline = time.monotonic() + 90
+    while host_runs.working(new) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    v = page.view(new)
+    assert v["state"] == "waiting" and v["can"]["decide"], (v, (page.runs / "ui" / new / "output.log"))
+    assert page.app(new) == page.app("host-one") and page.view("host-one")["outcome"] != v.get("outcome")

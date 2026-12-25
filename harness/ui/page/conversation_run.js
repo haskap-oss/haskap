@@ -36,7 +36,7 @@ const CONV_RUN_CSS = `
 .cr-live-acts{display:flex;flex-wrap:wrap;gap:6px}
 /* Why it failed. */
 .cr-why{display:grid;gap:8px;padding:12px;border:1px solid color-mix(in srgb,var(--st-failed) 50%,var(--line));border-radius:min(12px,var(--r-cap));background:color-mix(in srgb,var(--st-failed) 10%,var(--raised))}
-.cr-why[hidden]{display:none}
+.cr-why[hidden]{display:none}.cr-why[data-past="1"]{border-color:var(--line);background:var(--raised)}
 /* On the step that failed: its reason and what can be done, beside a bar in its colour. */
 .cr-steps .cr-why{margin:0 2px 14px 32px;padding:2px 0 2px 14px;border:0;border-inline-start:3px solid var(--st-failed);border-radius:0;background:none}[dir=rtl] .cr-steps .cr-why{margin:0 32px 14px 2px;padding:2px 14px 2px 0}
 .cr-steps .cr-why [data-part=needs-you] > b{display:none}.cr-steps .cr-why .rc-acts{gap:6px 14px}.cr-steps .cr-why .rc-acts > .ghost{border:0;background:none;padding:0;color:var(--link);font-weight:400}.cr-steps .cr-why .rc-acts > .ghost:hover{text-decoration:underline;text-underline-offset:3px}.cr-why p{margin:0;overflow-wrap:anywhere}
@@ -181,7 +181,10 @@ function crNotes(v, events, proposals, live){
   const out = [], began = {};
   const note = (at, text, tone) => { const p = el('p', 'cr-note', text); p.dataset.part = 'run-note';
     if (tone) p.dataset.tone = tone; out.push({at: crSecs(at), el: p}); };
+  // (What a run took over from the attempt it went back in is that one's to say.)
+  const since = v.back && v.back.from ? Number(v.back.from.at) || 0 : 0;
   for (const e of events || []) {
+    if (since && crSecs(e.at) < since) continue;
     if (e.kind === 'step' && e.state === 'working') { began[e.node] = e.at; continue; }
     if (e.kind === 'step') {
       const took = began[e.node] ? ' · ' + crDur(crSecs(e.at) - crSecs(began[e.node])) : '';
@@ -308,7 +311,8 @@ function crShowAsk(){
 // Draws where run v is in box (its live signals activity): its state's mark and words, how long, its
 // spend of its limit, then Pause, Stop or Resume as the run allows, Show in the chat while it waits for
 // you, and what it serves now (crLive). ctl: {said (the status line), again() (read the run again), brief
-// (a voice call's stage: with the step it is on and who works, as no list of steps is below it)}.
+// (a voice call's stage: with the step it is on and who works, as no list of steps is below it), past (an
+// earlier attempt, whose card is in the panel and not in the chat)}.
 function crStatus(box, v, activity, ctl){
   box.textContent = '';
   box.className = 'cr-status'; box.dataset.part = 'run-status'; box.dataset.run = v.run_id; box.dataset.state = v.state;
@@ -324,7 +328,7 @@ function crStatus(box, v, activity, ctl){
   what.append(mark, b);
   const step = live && pr.n ? flow[pr.n - 1] : null;
   const evs = (activity && activity.all) || [];
-  const first = (evs[0] || {}).at || v.started;
+  const first = v.back && v.back.from ? v.started : (evs[0] || {}).at || v.started;
   const last = v.state === 'running' ? new Date().toISOString() : ((evs[evs.length - 1] || {}).at || first);
   const mins = first ? Math.max(0, Math.round((new Date(last) - new Date(first)) / 60000)) : null;
   const model = v.calls_model === false ? '' : crModel((step && step.model) || v.model);
@@ -336,7 +340,7 @@ function crStatus(box, v, activity, ctl){
   if (facts.length) { const f = el('span', 'cr-facts', facts.join(' · ')); f.dataset.part = 'run-status-facts'; what.append(f); }
   const acts = el('div', 'cr-acts'); acts.dataset.part = 'run-status-acts';
   const say = ctl.said;
-  if (waits && !ctl.brief) { const x = el('button', 'primary small', T('Show it in the chat')); x.type = 'button'; x.dataset.part = 'run-show-ask'; x.onclick = crShowAsk; acts.append(x); }
+  if (waits && !ctl.brief && !ctl.past) { const x = el('button', 'primary small', T('Show it in the chat')); x.type = 'button'; x.dataset.part = 'run-show-ask'; x.onclick = crShowAsk; acts.append(x); }
   if (v.can && v.can.pause) { const x = el('button', 'ghost small', T('Pause')); x.type = 'button'; x.dataset.control = 'pause';
     x.title = v.pause_asked ? T('It pauses when the step running now ends.') : T('Pauses it when the step running now ends.');
     x.disabled = !!v.pause_asked; x.onclick = () => { x.disabled = true; entryRunAct(v, 'pause', {}, say, ctl.again); }; acts.append(x); }
@@ -423,7 +427,10 @@ function crSteps(list, me){
     if (why) li.append(why);
     if (open) { const b = el('div', 'cr-step-asked'); b.dataset.part = 'run-step-asked'; b.append(md(asked));
       if (did.has(s.id)) { const x = el('button', 'link small', T('Show what it did')); x.type = 'button'; x.dataset.part = 'run-step-did'; x.dataset.key = 'did:' + s.id; x.onclick = shows; b.append(x); }
+      if (gbCan(v, s.id)) b.append(gbButton(me.rid, s.id, '', () => me.again()));
       li.append(b); }
+    // (A step that opens nothing here has it under its line.)
+    else if (!asked && gbCan(v, s.id)) { const b = el('div', 'cr-step-back'); b.append(gbButton(me.rid, s.id, '', () => me.again())); li.append(b); }
     const g = ((me.dv || {}).groups || []).find(x => x.node === s.id), made = g ? g.deliverables.filter(erReady) : [];
     if (made.length) {
       const box = el('div', 'cr-step-made');
@@ -488,7 +495,7 @@ let crView = 'steps';
 // One run, read while it is under way: its view (GET /api/entry-runs/<id>), its live signals,
 // its proposals and its deliverables, with what the panel beside the chat shows of it
 // (page/workspace_panel.js). hooks: {changed() (after each read that changed something),
-// stateInto(el or null) (Haskap's card: where it is and what you can do), poll (false: read once),
+// stateInto(el or null) (Haskap's card: where it is and what you can do; without it, an earlier run, whose card is in the panel),
 // alive() (false once its page is gone), ask(text) (puts text in its own page's composer, not
 // sent; without it, the conversation's)}. Returns {rid, v, act (its signals: page/activity_panel.js
 // paReader), proposals, workflow and made (the elements of its Workflow and Deliverables), shown() (Workflow
@@ -522,7 +529,9 @@ function crRun(rid, hooks){
     if (me.was) { steps.hidden = graph.hidden = true; for (const b of views.children) if (b.dataset.view) b.setAttribute('aria-pressed', 'false'); return; }
     if (crView === 'graph') erGraph(graph, rid, graphHooks);
   };
-  me.why = why; me.whyAt = status; flow.append(status, why, vers, views, steps, graph, was);
+  // Which attempt it goes on from, and which went on from it (page/go_back.js).
+  const lines = el('div', 'gb-lines'); lines.dataset.part = 'go-back-lines'; lines.hidden = true;
+  me.why = why; me.whyAt = lines; flow.append(status, lines, why, vers, views, steps, graph, was);
   // What a press in Workflow did, and what one in its failure did.
   const psaid = el('span', 'cr-said'), wsaid = el('span', 'cr-said');
   for (const x of [psaid, wsaid]) { x.setAttribute('role', 'status'); x.dataset.part = 'run-status-said'; }
@@ -537,6 +546,7 @@ function crRun(rid, hooks){
   // run's own page's composer; else the conversation's), the panel closed where it covers the chat
   // (phone width).
   const graphHooks = {
+    goBack: node => gbOpen(rid, node, 0, () => me.again()),
     watchStep: s => wsOpen('activity', {node: s.node, name: s.name}),
     askAbout: s => {
       if (matchMedia('(max-width:860px)').matches) wsClose(true);
@@ -568,7 +578,7 @@ function crRun(rid, hooks){
       (v.browser || []).length, v.browser_approval, (v.asking || []).map(q => q.id).join(','), (v.checks || []).map(c => c.check + c.status), v.needs_you,
       (v.explanations || []).length, (v.estimate || {}).actual, (v.connect || []).map(n => n.id || n.account.id), v.progress, v.rounds,
       me.proposals.map(p => p.id + p.status), v.finish, v.decision, v.budget, v.plan_limit, v.failure, v.left, v.scheduled, (v.retries || []).length]);
-    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && (live.notes || []).map(n => n.id), v.progress, (v.stages || []).map(x => x.state), v.time_left && hostPlanTime(v.time_left.seconds),
+    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && (live.notes || []).map(n => n.id), v.progress, (v.stages || []).map(x => x.state), v.time_left && hostPlanTime(v.time_left.seconds), v.back,
       (v.previews || []).map(p => p.step + ':' + p.port), (v.exposed || []).map(x => x.address)]);
     if (key !== lastKey) {
       lastKey = key;
@@ -576,6 +586,10 @@ function crRun(rid, hooks){
       // Why it failed or did not start, with what can be done, as Haskap's card has it.
       const bad = ['failed', 'interrupted'].includes(crState(v)) && !v.left;
       why.textContent = ''; why.hidden = !bad;
+      // (An earlier attempt has no card in the chat: what it still waits for, or its pull request, is here.)
+      const past = !hooks.stateInto && !bad && (crWaits(v) || v.finish);
+      if (past) { why.hidden = false; const card = crCard(v, {say: wsaid, again: me.again, select, getNote: () => note, setNote: n => { note = n; }}); if (card) why.append(card); }
+      why.dataset.past = past ? '1' : '';
       if (bad) { const card = rcBody(v, {say: wsaid, again: me.again, select, getNote: () => note, setNote: n => { note = n; }}); if (card) why.append(...card.childNodes); why.append(wsaid); }
       // Haskap's last card: one per scenario (page/run_cards.js).
       if (hooks.stateInto) hooks.stateInto(crCard(v, {say: me.said, again: me.again, select, getNote: () => note, setNote: n => { note = n; }}));
@@ -585,13 +599,13 @@ function crRun(rid, hooks){
     if (dk !== dvKey) { dvKey = dk; erFilesRead(me).then(got => { if (got && !me.stopped) { me.dv = got; me.drawFiles(); } }); }
     if (key + lk !== liveKey) {
       liveKey = key + lk;
-      crStatus(status, v, me.act, {said: psaid, again: me.again}); crVersions(vers, me); crSteps(steps, me);
+      crStatus(status, v, me.act, {said: psaid, again: me.again, past: !hooks.stateInto}); gbLines(lines, v); crVersions(vers, me); crSteps(steps, me);
       wsRunRead(me); if (hooks.changed) hooks.changed(me);
     }
     const soon = going() || v.busy || (v.connect || []).length;
     // Its pull request, watched by Haskap, changes the finish card in place: read less often.
     const watching = (v.finish && CR_WATCHED.includes(v.finish.stage)) || v.scheduled;
-    if (hooks.poll !== false && (soon || watching)) setTimeout(tick, soon ? CR_POLL : CR_POLL_PR);
+    if (soon || watching) setTimeout(tick, soon ? CR_POLL : CR_POLL_PR);
   };
   me.tick = tick;
   tick();
@@ -677,8 +691,8 @@ function crPlaceAll(c, v){
 function crOpenPanel(cid, name, rid, dv){
   const c = crConvs.get(cid);
   if (!c || !c.live) { const k = c || {}; k.want = {panel: name, run: rid, dv}; if (!c) crConvs.set(cid, k); return; }
-  // An earlier run: shown in the panel in place of the latest's, read once, until it is closed.
-  if (rid && rid !== c.live.rid) { if (!wsNow.earlier || wsNow.earlier.rid !== rid) wsEarlier(crRun(rid, {poll: false, alive: () => c.page.isConnected})); }
+  // An earlier run: shown in the panel in place of the latest's, until it is closed.
+  if (rid && rid !== c.live.rid) { if (!wsNow.earlier || wsNow.earlier.rid !== rid) wsEarlier(crRun(rid, {alive: () => c.page.isConnected})); }
   else wsEarlier(null);
   wsOpen(name, {dv});
 }

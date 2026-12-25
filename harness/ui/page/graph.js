@@ -2710,11 +2710,12 @@ body.g-full-open{overflow:hidden}
     p.append(dl);
     // A run's step: watch what it does in Activity, or ask Haskap about it (the page's own
     // handlers, opts.watchStep and opts.askAbout: the question is put in its chat box, not sent).
-    if (s && (st.opts.watchStep || st.opts.askAbout)) {
+    // One that finished, on a run that is not at work, can be gone back to (n.back: the step; opts.goBack).
+    if (s && (st.opts.watchStep || st.opts.askAbout) || n.back && st.opts.goBack) {
       const acts = h('div', 'g-step-acts'); acts.dataset.part = 'graph-step-actions';
-      const about = {node: s.node, name: s.name, card: id};
-      for (const [k, words, fn] of [['watch', T('Watch its output'), st.opts.watchStep],
-        ['ask', T('Ask Haskap about it'), st.opts.askAbout]]) {
+      const about = s ? {node: s.node, name: s.name, card: id} : {node: n.back, name: n.label, card: id};
+      for (const [k, words, fn] of [['watch', T('Watch its output'), s && st.opts.watchStep],
+        ['ask', T('Ask Haskap about it'), s && st.opts.askAbout], ['back', T('Go back to here'), n.back && st.opts.goBack && (() => st.opts.goBack(n.back))]]) {
         if (typeof fn !== 'function') continue;
         const b = h('button', 'ghost small', words); b.type = 'button'; b.id = st.pfx + 'graph-step-' + k; b.dataset.part = 'graph-step-' + k;
         b.onclick = () => fn(k === 'ask' ? Object.assign({text: T('Tell me about the {name} step', {name: s.name})}, about) : about);
