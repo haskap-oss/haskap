@@ -19,7 +19,9 @@
 #     question to the person (ask_tool.py), as MCP servers of its own; the tools in TOOLS_OFF are
 #     off, each for the reason beside it;
 #   * its browser tool on the browser Haskap runs for the run, behind its relay, in place of the
-#     extension in the person's own browser it drives upstream (``write_browser``);
+#     extension in the person's own browser it drives upstream (``write_browser``); with a
+#     "browser: mine" line (or "browser: mine firefox"), in the person's own, through the bridge
+#     they set up there, each change asked of them (sender.py);
 #   * the project's own MCP servers (.jcode/mcp.json, .mcp.json, .claude/mcp.json), each started
 #     through Haskap's checked server: it reads Haskap's copy of each file in place of the file
 #     (LaunchPlan.swapped). "mcp:" lines name the person's remote servers, each reached through
@@ -73,14 +75,16 @@ TOOLS_OFF = (
     # Moves the pointer and types on the person's own Mac.
     "macos_computer_use",
 )
+# The browsers its bridge works in (crates/jcode-base/src/browser.rs, BrowserKind).
+BROWSERS = ("firefox", "chrome", "chromium", "edge", "brave", "safari")
 # The project's files that name MCP servers, in the order it reads them (each over the last).
 PROJECT_MCP = (Path(".jcode") / "mcp.json", Path(".mcp.json"), Path(".claude") / "mcp.json")
-_LINE = re.compile(r"^\s*(resume|effort|video|mcp)\s*:\s*(.*?)\s*$", re.IGNORECASE)
+_LINE = re.compile(r"^\s*(resume|effort|video|mcp|browser)\s*:\s*(.*?)\s*$", re.IGNORECASE)
 _SESSION = re.compile(r"^session_[A-Za-z0-9_-]{1,200}$")
 _EFFORT = re.compile(r"^[A-Za-z]{1,20}$")
 
 
-# Returns: The task's lines this adapter reads (resume, effort, video, mcp) and the rest of its
+# Returns: The task's lines this adapter reads (resume, effort, video, mcp, browser) and the rest of its
 #   words: ({key: [values]}, text).
 def read_task(text: str) -> tuple[dict[str, list[str]], str]:
     found: dict[str, list[str]] = {}
@@ -176,10 +180,11 @@ def node(install_dir: Path) -> str:
 
 # Writes the folder ``home``/browser its browser tool looks in: the `browser` command it runs
 # for each action, which works on the browser Haskap runs for the run (shim/
-# haskap_jcode_browser.mjs, on the pinned Node and Browser Agent Bridge's own pinned scripts), set
-# up as far as jcode asks (crates/jcode-base/src/browser.rs, is_setup_complete).
+# haskap_jcode_browser.mjs, on the pinned Node and Browser Agent Bridge's own pinned scripts), or,
+# with ``mine``, asks Haskap for it in the person's own; set up as far as jcode asks
+# (crates/jcode-base/src/browser.rs, is_setup_complete).
 # Returns: The folder, which the run may never change: jcode starts that command itself.
-def write_browser(home: Path, install_dir: Path) -> Path:
+def write_browser(home: Path, install_dir: Path, mine: bool = False) -> Path:
     from adapters._shared import host_agents
 
     folder, installed = Path(home) / "browser", Path(install_dir)
@@ -188,6 +193,7 @@ def write_browser(home: Path, install_dir: Path) -> Path:
         "#!/bin/sh", said,
         f"unset {GRANT_ENV}",
         f"export HASKAP_BRIDGE_DIR={shlex.quote(str(installed / 'bridge'))}",
+        *(["export HASKAP_BROWSER_MINE=1"] if mine else []),
         f'exec {shlex.join([node(installed), str(SHIM / "haskap_jcode_browser.mjs")])} "$@"',
     ]) + "\n")
     # (Upstream's program between its command and its extension: here part of the command.)
@@ -195,6 +201,19 @@ def write_browser(home: Path, install_dir: Path) -> Path:
                                    f"#!/bin/sh\n{said}\nexit 0\n")
     (folder / ".setup-complete").write_text("Haskap\n", encoding="utf-8")
     return folder
+
+
+# Returns: (whether the task's browser: lines ask for the person's own browser, its name: "" for
+#   whichever they connected).
+# Errors: ValueError for a line that says neither "mine" nor one of BROWSERS after it.
+def own_browser(lines: list[str]) -> tuple[bool, str]:
+    if not lines:
+        return False, ""
+    words = lines[-1].lower().split()
+    if words[0] != "mine" or len(words) > 2 or (words[1:] and words[1] not in BROWSERS):
+        raise ValueError('a browser: line says "mine" (your own browser, once connected), or '
+                         f'"mine" and one of {", ".join(BROWSERS)}')
+    return True, words[1] if words[1:] else ""
 
 
 # Returns: ({name: its entry} of the person's remote MCP servers the task's mcp: lines name,
@@ -356,6 +375,7 @@ class _Runner:
         from adapters._shared import ask_tool, web_tool
         from adapters._shared.injail import project_config
         from adapters.claude_code_adapter import runner as claude
+        from adapters.jcode_adapter import person_browser
         from adapters.roo_cli_adapter import runner as roo
         from harness.entries import install
 
@@ -387,8 +407,12 @@ class _Runner:
                       "env": {**dict(s["env"]), GRANT_ENV: ""}} for name, s in own.items()},
             **remote}}, indent=2) + "\n", encoding="utf-8")
 
-        browser = write_browser(home, ctx.install_dir)
         tools = ctx.scratch / TOOLS_DIR
+        tools.mkdir(parents=True, exist_ok=True)
+        mine, theirs = own_browser(found.get("browser", []))
+        if mine:
+            (ctx.scratch / person_browser.CHOSEN).write_text(theirs + "\n", encoding="utf-8")
+        browser = write_browser(home, ctx.install_dir, mine)
         shell = write_shell(tools / "bin")
         roo.write_git(tools / "bin", SHARED)
         server = roo.write_checked_server(tools / "server", SHARED)
@@ -422,7 +446,7 @@ class _Runner:
             "JCODE_DISABLE_CLAUDE_MCP": "1", "JCODE_DISABLE_POWER_INHIBIT": "1",
             # Its browser tool on the run's own browser: named, never looked for, started or
             # updated by it.
-            "JCODE_BROWSER": "chrome", "FAB_BROWSER": "chrome",
+            "JCODE_BROWSER": theirs or "chrome", "FAB_BROWSER": theirs or "chrome",
             "JCODE_BROWSER_AUTOLAUNCH": "0", "JCODE_BROWSER_AUTO_UPDATE": "0",
             "HASKAP_STREAM": str(ctx.scratch / EVENTS),
             # The grant token, read by it alone and kept out of every command it runs

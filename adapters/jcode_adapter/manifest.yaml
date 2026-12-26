@@ -136,7 +136,8 @@ entry_points:
     inputs:
       # Optional lines: "effort: high" (or "effort: swarm": it splits the work among agents of its
       # own), "resume: last" (or a session's id) continues a kept session, "video: clip.mp4" gives
-      # it a clip, "mcp: https://..." a remote MCP server of the person's.
+      # it a clip, "mcp: https://..." a remote MCP server of the person's, "browser: mine" their own
+      # browser, once they connected it to jcode.
       - {name: task, kind: task}
       # Files from the person's Library, read-only, outside the working copy
       # (harness.record.library_inputs; harness.entries.run binds them and names
@@ -192,6 +193,7 @@ risk:
     - It runs shell commands and edits files in the working copy; each program it starts is checked before it runs, and it reaches only Haskap's proxy and the servers you name.
     - "The agents it starts itself run in the same sandbox, on the same model and within the same limits; its usage statistics, update checks and sharing are off."
     - "Its browser tool works in a browser of its own for the run, behind Haskap's relay: each page is checked, counted and recorded, and a login, a payment or a purchase waits for your approval."
+    - "With a 'browser: mine' line it works in your own browser instead, once you connected that to jcode yourself: Haskap asks before each thing it opens, clicks, types, runs or sends there and shows you what."
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 # The model requests recommended for one run (harness.runtime.request_limit): the person may
 # choose another number, or no limit. Its own agents' requests count too.

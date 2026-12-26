@@ -474,6 +474,13 @@ run on every connection, the plans re-hosted:
     own two scripts, pinned and unchanged, run on Haskap's browser, so each action (open, read,
     click, type, fill in, upload, picture, frames, forks, parallel tabs, scouting, batches) answers
     as upstream's does. What it downloads it can read during the run.
+  * **Your own browser**, with a `browser: mine` line (or `browser: mine firefox`): its browser tool
+    then works in the browser you connected to jcode yourself, once, with its own `jcode browser
+    setup` (its extension and its small program, on this computer). The sandbox never reaches that
+    browser: Haskap does each action for it. It asks you once a run whether jcode may use your
+    browser and read its pages, and then before each thing that opens, clicks, types, fills in,
+    runs or uploads, with every word of it; you can allow everything on one site for the run.
+    There its login filling from your Bitwarden vault works as upstream's.
   * **Not offered:** its web tools (Haskap's take their place); its mail and calendar
     tools, which act in your own Google account; rebuilding jcode from its own source;
     its scheduler, voice mode and terminal screen, which need a server or a person there. Its

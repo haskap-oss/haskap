@@ -9,6 +9,9 @@
 //   line, a window of its own for each jcode session, files read for an upload, screenshots saved).
 //   So every action and its result are the bridge's own: pages read as annotated text, clicks,
 //   forms, forks, parallel tabs, scouting, batches.
+//   For a task that asks for the person's own browser (HASKAP_BROWSER_MINE), each action goes to
+//   Haskap's sender on this computer instead (person_browser.py), which asks the person and does it
+//   through the bridge they set up themselves; the sessions stay here.
 // Used by: jcode, as $JCODE_HOME/browser/browser (runner.write_browser);
 //   tests/entries/test_jcode_browser.py.
 //
@@ -26,10 +29,13 @@ import process from 'node:process';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
 
+import {send} from './haskap_send.mjs';
+
 const RUNTIME = process.env.XDG_RUNTIME_DIR || '/tmp';
 const BRIDGE = path.join(RUNTIME, 'haskap-jcode-browser.sock');
 // The bridge's own scripts (HASKAP_BRIDGE_DIR: the pinned installation's folder).
 const SOURCE = process.env.HASKAP_BRIDGE_DIR || '';
+const MINE = Boolean(process.env.HASKAP_BROWSER_MINE);
 const WORLD = 'browser-agent-bridge';
 // How long one action may take (the bridge's own host: FAB_REQUEST_TIMEOUT_MS), and how long a
 // navigation is waited for before the action's own wait for the page begins.
@@ -587,8 +593,17 @@ function withFiles(action, params) {
   return params;
 }
 
-// Runs the extension's background script and answers the actions sent to it over BRIDGE.
-async function bridge() {
+// Returns: What does an action in the person's own browser ({ask}), as ``ownExtension`` does one here.
+function personsBrowser() {
+  return {downloads: null, ask: async (action, params) => {
+    const got = await send('jcode-browser', {action, params});
+    try { return JSON.parse(got.text); } catch { return {ok: false, error: got.text || 'nothing was done'}; }
+  }};
+}
+
+// Runs the extension's background script on Haskap's browser.
+// Returns: {ask (action, params, profile -> the extension's answer), downloads (the browser's)}.
+async function ownExtension() {
   const cdp = await Cdp.open();
   const browser = new Browser(cdp, fs.readFileSync(path.join(SOURCE, 'content.js'), 'utf8'));
   await browser.start();
@@ -616,6 +631,12 @@ async function bridge() {
     waiting.set(id, (m) => { clearTimeout(timer); const {id: _id, ...rest} = m; done(rest); });
     toExtension.fire({id, action, params, ...(profile ? {profile} : {})});
   });
+  return {ask, downloads: browser.downloads};
+}
+
+// Answers the actions sent to it over BRIDGE, for as long as the run lasts.
+async function bridge() {
+  const {ask, downloads} = MINE ? personsBrowser() : await ownExtension();
 
   // Returns: The answer to one request of ``session``, its tab and window put in as the bridge's
   // host does, and kept for its next one.
@@ -624,7 +645,7 @@ async function bridge() {
     let params = request.params && typeof request.params === 'object' ? {...request.params} : {};
     if (typeof action !== 'string') return {ok: false, error: 'Missing action'};
     if (action === 'configureAuth') return {ok: false, error: 'configureAuth is not supported by this host build.'};
-    if (action === 'autoLogin' || action === 'vaultStatus' || action === 'vaultSync') return {ok: false, error: NO_VAULT};
+    if (!MINE && (action === 'autoLogin' || action === 'vaultStatus' || action === 'vaultSync')) return {ok: false, error: NO_VAULT};
     if (ON_TAB.has(action) && !Number.isInteger(params.tabId)) {
       if (session.tab) params.tabId = session.tab;
       else if (session.window) params.windowId = session.window;
@@ -642,8 +663,8 @@ async function bridge() {
       if (Number.isInteger(r.tabId)) session.tab = r.tabId;
       if (Number.isInteger(r.windowId)) session.window = r.windowId;
     }
-    if (r && action === 'listDownloads') {
-      const names = new Map([...browser.downloads.values()].map((d) => [d.id, d.name]));
+    if (r && downloads && action === 'listDownloads') {
+      const names = new Map([...downloads.values()].map((d) => [d.id, d.name]));
       for (const d of r.downloads) d.name = names.get(d.id);
     }
     if (r && action === 'fork') for (const f of r.forks || []) session.forks.set(f.name, f.tabId);
@@ -720,7 +741,7 @@ async function toBridge() {
   } finally {
     if (mine) fs.rmSync(lock, {recursive: true, force: true});
   }
-  throw new Error('Haskap\'s browser did not start for this run');
+  throw new Error('The browser did not start for this run');
 }
 
 // Returns: The answer to one request on ``conn``.
@@ -804,7 +825,7 @@ async function act(action, raw) {
   if (got.result !== undefined) console.log(JSON.stringify(got.result, null, 2));
 }
 
-const HELP = `Browser Agent Bridge commands, on the browser Haskap runs for this run.
+const HELP = `Browser Agent Bridge commands, on ${MINE ? 'the person\'s own browser' : 'the browser Haskap runs for this run'}.
   browser <action> [json | @file]
   browser session start <name> [--bind-window]
   browser session stop <name>
