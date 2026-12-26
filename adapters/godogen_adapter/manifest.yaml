@@ -550,13 +550,14 @@ install:
            unpack: tar.gz, to: godogen_assets/motion/kimodo-practical, strip: 1}
     # Blender 4.5.14 LTS (GPL-2.0-or-later), the headless Blender godogen_assets' mia-rig,
     # lipsync and asset-blender run (its setup.sh blender: deps/blender), the Blender
-    # Foundation's Linux build, by the sha256 in its blender-4.5.14.sha256.
+    # Foundation's Linux build, by the sha256 in its blender-4.5.14.sha256, from one of Blender's
+    # download mirrors (download.blender.org answers a program with a check for browsers).
     blender:
       why: "Blender 4.5.14 LTS, the headless Blender godogen_assets' mia-rig, lipsync and asset-blender run."
       first_use: true
       platforms: [linux-x64]
       files:
-        - {url: https://download.blender.org/release/Blender4.5/blender-4.5.14-linux-x64.tar.xz,
+        - {url: https://mirror.clarkson.edu/blender/release/Blender4.5/blender-4.5.14-linux-x64.tar.xz,
            sha256: 9ba871ff2ecd36526b77432745980b7e6664ecd0c7ca11c48849073dcfe06da3, size: 378045212,
            unpack: tar.xz, to: blender, strip: 1}
     # What godogen_assets' lipsync/setup.sh downloads into lipsync/: Rhubarb Lip Sync 1.14.0
