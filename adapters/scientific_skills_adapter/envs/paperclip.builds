@@ -1,9 +1,10 @@
 # adapters/scientific_skills_adapter/envs/paperclip.builds
-# Purpose: paperclip's client (gxl-paperclip 0.8.27), which its vendor publishes as a wheel at
-#   an unversioned address outside PyPI: the sha256 its own version.json reported on 2026-12-02
-#   (the vendor replaced 0.8.26 there by then, so the pinned file could no longer be fetched;
+# Purpose: paperclip's client (gxl-paperclip 0.9.18), which its vendor publishes as a wheel at
+#   an unversioned address outside PyPI: the sha256 its own version.json reported on 2026-12-26
+#   (the vendor replaced 0.8.27 there by then, so the pinned file could no longer be fetched;
 #   its requirements unchanged, still 0.8.23's, paperclip.in), installed as it is. When the
 #   vendor moves the address on, Haskap's mirror serves this one by its sha256, where a mirror
-#   is set (config/mirror.yaml); else the pin is moved, checked the same way.
+#   is set (config/mirror.yaml); else the entry is installed without it (the manifest's
+#   ``moving``) until the pin is moved, checked the same way.
 # Used by: adapters/scientific_skills_adapter/manifest.yaml (install.environments paperclip).
-https://paperclip.gxl.ai/paperclip.whl#gxl_paperclip-0.8.27-py3-none-any.whl --hash=sha256:2e48f3ab30ca3d625e1cfa33f41af04a47b6e337d39e8f30f633e3d564b01fd9
+https://paperclip.gxl.ai/paperclip.whl#gxl_paperclip-0.9.18-py3-none-any.whl --hash=sha256:a19b34010f5bfea91f9443d130d6c64dfb70b037d6cc9bb4f4846859c04eb320

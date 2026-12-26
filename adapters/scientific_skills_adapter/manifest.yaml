@@ -846,7 +846,8 @@ install:
     hypogenic: {lockfile: envs/hypogenic.lock}
     lamindb: {lockfile: envs/lamindb.lock}
     modal: {lockfile: envs/modal.lock}
-    paperclip: {lockfile: envs/paperclip.lock, builds: envs/paperclip.builds}
+    # (Its publisher keeps only the newest file at its address.)
+    paperclip: {lockfile: envs/paperclip.lock, builds: envs/paperclip.builds, moving: true}
     pennylane: {lockfile: envs/pennylane.lock}
     pyzotero: {lockfile: envs/pyzotero.lock}
     scholarly: {lockfile: envs/scholarly.lock}

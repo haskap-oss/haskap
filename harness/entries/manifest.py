@@ -496,6 +496,10 @@ class PyEnvironment(_Strict):
     #   into envs/<name>, marked when whole, as a GPU environment is (with ``gpu`` too, only
     #   where both are). "" for one installed with the entry.
     with_data: str = ""
+    # Whether its publisher serves only its newest file at the address ``builds`` pins
+    #   (paperclip.gxl.ai/paperclip.whl): once that is no longer the pinned file, the entry is
+    #   installed without this environment, and says so, rather than not at all.
+    moving: bool = False
 
     @model_validator(mode="after")
     def _files(self) -> PyEnvironment:
@@ -508,6 +512,10 @@ class PyEnvironment(_Strict):
                         ("build_requirements", self.build_requirements)):
             if v:
                 _inside(v, f"an environment's {what}")
+        if self.moving and not (self.builds and not self.layered and not self.gpu
+                                and not self.with_data):
+            raise ValueError("an environment whose file moves on (moving) is one of its own with "
+                             "builds")
         if self.build_requirements and not self.builds:
             raise ValueError("an environment's build_requirements are for its builds")
         if self.build_path and not self.builds:

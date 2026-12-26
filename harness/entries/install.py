@@ -182,6 +182,11 @@ def _refuse(message: str):
     raise InstallError(message)
 
 
+# A download that arrived whole and is not the pinned file: its publisher serves another now.
+class _NotAsPinned(InstallError):
+    pass
+
+
 # A download failure that may pass on another try (a 408, 429 or 5xx answer, a reset or
 # timed-out connection, a body that stops early): _fetch_one tries again, continuing from
 # the bytes already kept. ``retry_after`` is the server's Retry-After, in seconds, if it
@@ -891,6 +896,11 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
         elif gpu_environment_ready(entry, install_dir(entry), name) is None:
             install_gpu_environment(entry, install_dir(entry), name, index_url, data_url)
             done += f"\nits {name} environment installed"
+    # Those its publisher has replaced since they were pinned (PyEnvironment.moving).
+    for name, env in sorted(m.environments.items()):
+        if env.moving and _moved_mark(install_dir(entry), name).is_file():
+            done += (f"\nits {name} program is not installed: its publisher has replaced the version "
+                     "Haskap checked (a newer Haskap brings the new one)")
     if source_from == "mirror":
         done += (f"\n{entry.manifest.name}'s pinned source came from Haskap's mirror (its "
                  "repository could not serve it), checked against its tree hash")
@@ -1158,6 +1168,28 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
         _record_source(entry, work / "venv")
 
 
+# Returns: The file that says environment ``name`` of the installation at ``root`` was left out, its
+#   publisher having replaced the pinned file (PyEnvironment.moving).
+def _moved_mark(root: Path, name: str) -> Path:
+    return root / ENVS / f".{name}.moved"
+
+
+# Returns: Whether every file ``env``'s builds pin is still what its address (or Haskap's mirror)
+#   serves. Errors: InstallError when one cannot be fetched at all.
+def _still_served(entry: Entry, env, tmp: Path, downloads_url: str) -> bool:
+    from harness.entries import py_source_build
+
+    with tempfile.TemporaryDirectory(dir=tmp) as there:
+        try:
+            for a in py_source_build.read_builds(entry.adapter_dir / env.builds):
+                _fetch(a.url, a.sha256, Path(there) / a.filename, downloads_url)
+        except py_source_build.BuildError as exc:
+            _refuse(f"refused: {exc}")
+        except _NotAsPinned:
+            return False
+    return True
+
+
 # Builds ``entry``'s other Python environments (install.environments) at ``work``/envs/<name>
 # with the pinned ``uv``: each from its lockfile's wheels only, each checked against its hash;
 # then, for one with ``builds``, each source archive fetched (from ``downloads_url`` at the
@@ -1223,6 +1255,11 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
         jobs += [(name, env, work / ENVS / name) for name, env in sorted(m.environments.items())
                  if for_here(env) and not env.gpu and not env.with_data]
     for n, (name, env, dest) in enumerate(jobs):
+        if env.moving and not _still_served(entry, env, tmp, downloads_url):
+            # Its publisher serves a newer file: the rest of the entry goes on without it.
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            _moved_mark(work, name).write_text("", encoding="utf-8")
+            continue
         python = python_for(env.python or m.python)
         if dest != work / "venv":
             _say(said_kept(saying("Installing its {name} environment", name=name)), n, len(jobs))
@@ -1786,8 +1823,8 @@ def _fetch_locked(url: str, sha256: str, dest: Path, index_url: str,
         try:
             _fetch_one(alt, sha256, cache, size_pin)
         except InstallError as second:
-            _refuse(f"{first}; and Haskap's mirror could not serve it either: "
-                    f"{str(second).removeprefix('refused: ')}")
+            raise type(first)(f"{first}; and Haskap's mirror could not serve it either: "
+                              f"{str(second).removeprefix('refused: ')}") from second
         which = "mirror"
     _give(cache, dest)
     return which
@@ -2077,7 +2114,8 @@ def _fetch_one_once(url: str, sha256: str, dest: Path, size_pin: int = 0) -> Non
         _refuse(f"refused: {url} is {size} bytes, not the pinned {size_pin}")
     if hasher.hexdigest() != sha256:
         part.unlink(missing_ok=True)
-        _refuse(f"refused: {url} has sha256 {hasher.hexdigest()}, not the pinned {sha256}")
+        raise _NotAsPinned(
+            f"refused: {url} has sha256 {hasher.hexdigest()}, not the pinned {sha256}")
     part.replace(dest)
 
 
