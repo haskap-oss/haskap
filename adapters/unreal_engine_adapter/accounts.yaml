@@ -1,0 +1,17 @@
+# adapters/unreal_engine_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  - id: unreal-engine-folder
+    name: Unreal Engine folder
+    what: >-
+      Your own Unreal Engine installation is given read-only to its runs, with UnrealEditor-Cmd
+      and RunUAT on their PATH.
+    fields:
+      - {env: UNREAL_ENGINE_FOLDER, label: "Your Unreal Engine folder (the one holding Engine/, such as /home/you/UnrealEngine)", secret: false}
+    url: https://dev.epicgames.com/documentation/en-us/unreal-engine/linux-development-quickstart-for-unreal-engine
+    steps:
+      - "Build Unreal Engine for Linux from Epic's source (after linking your Epic Games account to GitHub), or unpack Epic's Linux build."
+      - "Enter the engine's folder: the one holding Engine/ (Engine/Binaries/Linux/UnrealEditor-Cmd in it)."

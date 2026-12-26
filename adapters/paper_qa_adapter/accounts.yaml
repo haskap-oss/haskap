@@ -1,0 +1,54 @@
+# adapters/paper_qa_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # PaperQA's nemotron reader (catalog_upstream/paper-qa/packages/paper-qa-nemotron: its api.py
+  # reads NVIDIA_API_KEY; on SageMaker, aiobotocore reads the AWS variables).
+  - id: nvidia
+    name: NVIDIA API
+    what: >-
+      PaperQA reads PDFs with Nvidia's nemotron-parse with your key (NVIDIA's API, DGX Cloud
+      Lepton or a NIM of your own).
+    fields:
+      - {env: NVIDIA_API_KEY, label: "NVIDIA API key"}
+    url: https://build.nvidia.com/nvidia/nemotron-parse
+    hosts: [integrate.api.nvidia.com, ai.api.nvidia.com]
+  # Keys its client signs each request with (harness.entries.key_sign).
+  - id: aws-sagemaker
+    name: AWS SageMaker
+    what: PaperQA reads PDFs with nemotron-parse on your own SageMaker endpoint.
+    fields:
+      - {env: AWS_ACCESS_KEY_ID, label: "AWS access key ID", secret: false}
+      - {env: AWS_SECRET_ACCESS_KEY, label: "AWS secret access key"}
+      - {env: AWS_SESSION_TOKEN, label: "AWS session token (temporary credentials only)", required: false}
+    url: https://aws.amazon.com/marketplace/pp/prodview-ny2ngku2i4ge6
+    billed: true
+    hosts: ["*.amazonaws.com"]
+    sign: "sigv4"
+  - id: nemotron-server
+    name: nemotron-parse server
+    what: >-
+      PaperQA reads PDFs with nemotron-parse on your own server (a NIM on this computer or your
+      network).
+    fields:
+      - {env: NEMOTRON_PARSE_URL, label: "Its OpenAI-compatible API address (http://localhost:8000/v1)", secret: false}
+      - {env: NEMOTRON_PARSE_API_KEY, label: "Its API key, when it asks for one", required: false}
+    url: https://build.nvidia.com/nvidia/nemotron-parse/deploy
+    steps:
+      - "Run nemotron-parse's NIM (or another OpenAI-compatible server of it)."
+      - "Enter its API address here, with /v1."
+    url_fields: [NEMOTRON_PARSE_URL]
+  - id: zotero-desktop
+    name: Zotero desktop
+    what: >-
+      PaperQA reads the papers of the Zotero library on this computer, through Zotero desktop's
+      local API.
+    fields:
+      - {env: ZOTERO_LOCAL_URL, label: "Its local API's address (http://localhost:23119)", secret: false}
+      - {env: ZOTERO_DATA_DIR, label: "Your Zotero data folder, which holds storage/ (/home/you/Zotero)", secret: false}
+    url: https://www.zotero.org/support/dev/web_api/v3/basics
+    steps:
+      - "In Zotero 7, open Settings, Advanced, and turn on \"Allow other applications on this computer to communicate with Zotero\"."
+      - "Enter its address and your Zotero data folder (Settings, Advanced, Files and Folders) here."

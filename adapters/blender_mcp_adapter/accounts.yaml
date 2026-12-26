@@ -1,0 +1,66 @@
+# adapters/blender_mcp_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # 3D model libraries and generators on the person's own account, each field under the service's
+  # own common variable name so one connected key serves every entry that uses the service
+  # (Blender MCP's shim gives each to its add-on as BLENDERMCP_<SERVICE>_API_KEY).
+  - id: sketchfab
+    name: Sketchfab
+    what: Blender MCP searches and imports downloadable models from Sketchfab with your account.
+    fields:
+      - {env: SKETCHFAB_API_KEY, label: "Sketchfab API token"}
+    url: https://sketchfab.com/settings/password
+    hosts: [api.sketchfab.com, sketchfab.com]
+  - id: poly-pizza
+    name: Poly Pizza
+    what: Blender MCP searches and imports low-poly models from Poly Pizza with your key.
+    fields:
+      - {env: POLYPIZZA_API_KEY, label: "Poly Pizza API key"}
+    url: https://poly.pizza/settings/api
+    hosts: [api.poly.pizza]
+  - id: hyper3d
+    name: Hyper3D Rodin
+    what: >-
+      Blender MCP generates 3D models with Hyper3D Rodin on your hyper3d.ai account (or on your
+      fal.ai account, when that is the one connected).
+    fields:
+      - {env: HYPER3D_API_KEY, label: "Hyper3D API key"}
+    url: https://hyper3d.ai/api-dashboard
+    billed: true
+    hosts: [hyperhuman.deemos.com, api.hyper3d.com]
+  - id: hunyuan3d
+    name: Hunyuan3D (Tencent Cloud)
+    what: Blender MCP generates 3D models with Tencent's Hunyuan3D on your Tencent Cloud account.
+    fields:
+      - {env: TENCENTCLOUD_SECRET_ID, label: "SecretId", secret: false}
+      - {env: TENCENTCLOUD_SECRET_KEY, label: "SecretKey"}
+      - {env: TENCENTCLOUD_INTL, label: "International account (yes or no)", secret: false, required: false}
+    url: https://console.cloud.tencent.com/cam/capi
+    billed: true
+    hosts: ["*.tencentcloudapi.com"]
+    sign: "tc3"
+  # The add-on's Tripo domain: "ai" (international) or "com" (China).
+  - id: worldlabs
+    name: World Labs
+    what: Blender MCP generates explorable 3D worlds with World Labs on your account.
+    fields:
+      - {env: WORLDLABS_API_KEY, label: "World Labs API key"}
+    url: https://platform.worldlabs.ai/api-keys
+    billed: true
+    hosts: [api.worldlabs.ai]
+  # Blender MCP's Premium (addon.py PREMIUM_API_URL_DEFAULT: Bearer, and /activate's body).
+  - id: blender-mcp-premium
+    name: MCP for Blender Premium
+    what: >-
+      Blender MCP generates 3D models and worlds through your MCP for Blender Premium subscription
+      instead of separate keys.
+    fields:
+      - {env: BLENDERMCP_PREMIUM_LICENSE_KEY, label: "Premium licence key"}
+      - {env: BLENDERMCP_PREMIUM_INSTANCE_ID, label: "Premium instance id", secret: false}
+    url: https://mcp-for-blender.com/account
+    billed: true
+    hosts: [dbunjhuejdwwcafedslw.supabase.co]
+    body: [license_key]

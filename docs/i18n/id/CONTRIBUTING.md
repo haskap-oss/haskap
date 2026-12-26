@@ -147,7 +147,7 @@ langkah yang sama:
    telemetri dimatikan.
 4. **Buat setiap fitur berfungsi.** Pasang apa yang dibutuhkan setiap fitur. Setiap layanan yang
    bisa dipakainya (login GitHub, Sentry, Notion, penyedia gambar atau suara) mendapat akun di
-   `harness/entries/accounts.py`, dicantumkan di bawah `accounts:` pada manifes beserta
+   `adapters/<id>_adapter/accounts.yaml`, dicantumkan di bawah `accounts:` pada manifes beserta
    kegunaannya. Orang itu menghubungkannya sekali di Penyiapan entri, dan eksekusi memakainya sejak
    itu. Konektor yang di-hosting dideklarasikan di `pack.remote_mcp`, dengan OAuth di browser orang
    itu kalau layanannya memakai OAuth. Hermes Agent dan Knowledge Work Data adalah contoh yang

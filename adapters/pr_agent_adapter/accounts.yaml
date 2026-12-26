@@ -1,0 +1,52 @@
+# adapters/pr_agent_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # pr-agent's Jira Cloud ticket context (adapters/pr_agent_adapter): its own [jira] settings,
+  # each under the variable its settings read it from (jira__jira_site and the rest). Only Jira
+  # Cloud: its requests go to https://<site>.atlassian.net, or with a scoped token's cloud ID to
+  # Atlassian's API gateway (api.atlassian.com).
+  - id: jira
+    name: Jira Cloud
+    what: "pr-agent reads the Jira tickets your pull requests name, as its ticket context."
+    fields:
+      - {env: JIRA__JIRA_SITE, label: "Your Jira Cloud site (the <site> in https://<site>.atlassian.net)", secret: false}
+      - {env: JIRA__JIRA_API_EMAIL, label: "Your Atlassian account's email", secret: false}
+      - {env: JIRA__JIRA_API_TOKEN, label: "Atlassian API token"}
+      - {env: JIRA__CLOUD_ID, label: "Cloud ID, for a scoped token (optional)", secret: false, required: false}
+      - {env: JIRA__PROJECT_KEYS, label: "Project keys to look up, when not all (PROJ,OPS)", secret: false, required: false}
+      - {env: JIRA__JIRA_REQUIREMENTS_FIELD, label: "Custom field holding acceptance criteria (customfield_10127), optional", secret: false, required: false}
+    url: https://id.atlassian.com/manage-profile/security/api-tokens
+    steps:
+      - "Create an API token for your Atlassian account (read access to Jira is enough)."
+      - "Enter your site's name, your account's email and the token here."
+    url_fields: [JIRA__JIRA_SITE]
+  # pr-agent's similar_issue on Pinecone (its [pinecone] api_key, cloud and region; its index
+  # codium-ai-pr-agent-issues made in the person's project as upstream makes it) and its Asana
+  # ticket context (its asana.api_token): adapters/pr_agent_adapter. The index's own host, which
+  # Pinecone gives it once made, is the one more host its data is reached on.
+  - id: pinecone
+    name: Pinecone
+    what: >-
+      pr-agent keeps its index of your repository's issues in your Pinecone project, for its
+      similar_issue tool.
+    fields:
+      - {env: PINECONE_API_KEY, label: "Pinecone API key"}
+      - {env: PINECONE_CLOUD, label: "Cloud of the index it makes (aws, gcp or azure), when not aws", secret: false, required: false}
+      - {env: PINECONE_REGION, label: "Its region, when not us-east-1", secret: false, required: false}
+      - {env: PINECONE_INDEX_HOST, label: "Its index's host, once Pinecone has made it (codium-ai-pr-agent-issues-<id>.svc.<region>.pinecone.io)", secret: false, required: false}
+    url: https://app.pinecone.io
+    steps:
+      - "In Pinecone, open API keys and create a key for your project; paste it here."
+      - "Its first similar_issue run makes the index codium-ai-pr-agent-issues and names its host (also shown on the index's page in Pinecone): enter it here, then run it again."
+  - id: asana
+    name: Asana
+    what: "pr-agent reads the Asana tasks your pull requests link, as its ticket context."
+    fields:
+      - {env: ASANA_ACCESS_TOKEN, label: "Asana personal access token", also: [ASANA__API_TOKEN]}
+    url: https://app.asana.com/0/my-apps
+    steps:
+      - "In Asana, open My apps (Developer console) and create a personal access token."
+      - "Paste it here."

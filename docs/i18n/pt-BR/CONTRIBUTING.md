@@ -147,7 +147,7 @@ etapas:
    desligadas.
 4. **Faça cada recurso funcionar.** Instale o que cada recurso precisa. Cada serviço que ele pode
    usar (um login do GitHub, Sentry, Notion, um provedor de imagem ou de voz) ganha uma conta em
-   `harness/entries/accounts.py`, listada no `accounts:` do manifesto com a finalidade dela. A
+   `adapters/<id>_adapter/accounts.yaml`, listada no `accounts:` do manifesto com a finalidade dela. A
    pessoa conecta a conta uma vez na Configuração da entrada, e as execuções passam a usá-la daí em
    diante. Conectores hospedados são declarados em `pack.remote_mcp`, com OAuth no navegador da
    pessoa quando o serviço usa isso. Hermes Agent e Knowledge Work Data são bons exemplos. Nunca

@@ -141,7 +141,7 @@ Thêm một dự án mã nguồn mở, hay chuyển nó lên một bản phát h
    cũng được ghim bằng hash, với tính năng tự cập nhật và telemetry bị tắt.
 4. **Làm cho mọi tính năng chạy được.** Cài những gì mỗi tính năng cần. Mỗi dịch vụ nó có thể dùng
    (đăng nhập GitHub, Sentry, Notion, một nhà cung cấp hình ảnh hay giọng nói) có một tài khoản
-   trong `harness/entries/accounts.py`, được liệt kê dưới `accounts:` của manifest kèm mục đích
+   trong `adapters/<id>_adapter/accounts.yaml`, được liệt kê dưới `accounts:` của manifest kèm mục đích
    dùng. Người dùng kết nối nó một lần trong phần Thiết lập của mục, và các lượt chạy dùng nó từ đó
    về sau. Các connector được host sẵn được khai báo trong `pack.remote_mcp`, với OAuth trong trình
    duyệt của người dùng nếu dịch vụ dùng OAuth. Hermes Agent và Knowledge Work Data là những ví dụ

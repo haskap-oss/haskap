@@ -146,7 +146,7 @@ Adding an open-source project, or moving one to a newer release, goes through th
    Everything it installs is pinned by hash too, with self-updates and telemetry turned off.
 4. **Make every feature work.** Install what each feature needs. Every service it can use (a
    GitHub sign-in, Sentry, Notion, an image or speech provider) gets an account in
-   `harness/entries/accounts.py`, listed under the manifest's `accounts:` with what it is for.
+   `adapters/<id>_adapter/accounts.yaml`, listed under the manifest's `accounts:` with what it is for.
    The person connects it once in the entry's Setup, and runs use it from then on. Hosted
    connectors are declared in `pack.remote_mcp`, with OAuth in the person's browser where the
    service uses it. Hermes Agent and Knowledge Work Data are good examples. Never mark a feature

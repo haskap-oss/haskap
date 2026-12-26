@@ -1,0 +1,28 @@
+# adapters/spec_kit_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # Its server's own certificate authority, when its certificate is not from a public one (a
+  # private CA): a run is given it as a file (its variable naming it), its tools trusting it
+  # beside this computer's authorities, and the way out trusting it for this server alone
+  # (harness.entries.intercept Service.ca_field). The person's Bitbucket (Cloud or Data Center)
+  # access token, which Spec Kit writes into its ~/.specify/auth.json so its catalogue downloads
+  # from the person's Bitbucket host carry it (catalog_upstream/spec-kit
+  # authentication/bitbucket.py: a Bearer access token, or Basic with the Atlassian account email
+  # for a Bitbucket Cloud API token). Its host is reached on 443 through the entry's
+  # network.account_ports (BITBUCKET_HOST).
+  - id: bitbucket
+    name: Bitbucket
+    what: >-
+      Spec Kit downloads an extension, preset or integration from your private Bitbucket
+      repositories with your access token.
+    fields:
+      - {env: BITBUCKET_TOKEN, label: "Bitbucket access token"}
+      - {env: BITBUCKET_HOST, label: "Your Bitbucket host (bitbucket.org for Bitbucket Cloud, or your Data Center server's host)", secret: false}
+      - {env: BITBUCKET_USERNAME, label: "Your Atlassian account email (only for a Bitbucket Cloud API token, which signs in with Basic auth)", secret: false, required: false}
+    url: https://support.atlassian.com/bitbucket-cloud/docs/create-an-access-token/
+    steps:
+      - "In Bitbucket, create a repository, project or workspace access token (Bitbucket Cloud) or an HTTP access token (Data Center) with read access."
+      - "Enter your Bitbucket host and paste the token here. For a Bitbucket Cloud API token, also enter the Atlassian account email it belongs to."

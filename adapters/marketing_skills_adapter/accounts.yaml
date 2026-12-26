@@ -1,0 +1,487 @@
+# adapters/marketing_skills_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # Marketing Skills' own CLIs (catalog_upstream/marketing-skills/tools/clis), one account per
+  # service, each field the variable its CLI reads (process.env.*), its first secret required; and
+  # the services its video skill and its AIsa and Composio connections use.
+  - id: activecampaign
+    name: ActiveCampaign
+    what: >-
+      Marketing Skills' ActiveCampaign tool (activecampaign.js) works with your ActiveCampaign
+      account.
+    fields:
+      - {env: ACTIVECAMPAIGN_API_KEY, label: "Activecampaign Api Key"}
+      - {env: ACTIVECAMPAIGN_API_URL, label: "Activecampaign Api Url", secret: false, required: false}
+    url_fields: [ACTIVECAMPAIGN_API_URL]
+  - id: adobe-analytics
+    name: Adobe Analytics
+    what: >-
+      Marketing Skills' Adobe Analytics tool (adobe-analytics.js) works with your Adobe Analytics
+      account.
+    fields:
+      - {env: ADOBE_ACCESS_TOKEN, label: "Adobe Access Token"}
+      - {env: ADOBE_CLIENT_ID, label: "Adobe Client Id", secret: false, required: false}
+      - {env: ADOBE_COMPANY_ID, label: "Adobe Company Id", secret: false, required: false}
+    hosts: [analytics.adobe.io]
+  - id: ahrefs
+    name: Ahrefs
+    what: Marketing Skills' Ahrefs tool (ahrefs.js) works with your Ahrefs account.
+    fields:
+      - {env: AHREFS_API_KEY, label: "Ahrefs Api Key"}
+    billed: true
+    hosts: [api.ahrefs.com]
+  - id: airops
+    name: AirOps
+    what: Marketing Skills' AirOps tool (airops.js) works with your AirOps account.
+    fields:
+      - {env: AIROPS_API_KEY, label: "Airops Api Key"}
+    billed: true
+    hosts: [api.airops.com]
+  - id: amplitude-api
+    name: Amplitude
+    what: Marketing Skills' Amplitude tool (amplitude.js) works with your Amplitude account.
+    fields:
+      - {env: AMPLITUDE_API_KEY, label: "Amplitude Api Key"}
+      - {env: AMPLITUDE_SECRET_KEY, label: "Amplitude Secret Key", required: false}
+    hosts: [amplitude.com, analytics.eu.amplitude.com, api2.amplitude.com, api.eu.amplitude.com]
+    body: [api_key]
+  - id: apollo
+    name: Apollo
+    what: Marketing Skills' Apollo tool (apollo.js) works with your Apollo account.
+    fields:
+      - {env: APOLLO_API_KEY, label: "Apollo Api Key"}
+    billed: true
+    hosts: [api.apollo.io]
+  - id: beehiiv
+    name: beehiiv
+    what: Marketing Skills' beehiiv tool (beehiiv.js) works with your beehiiv account.
+    fields:
+      - {env: BEEHIIV_API_KEY, label: "Beehiiv Api Key"}
+    hosts: [api.beehiiv.com]
+  - id: brevo
+    name: Brevo
+    what: Marketing Skills' Brevo tool (brevo.js) works with your Brevo account.
+    fields:
+      - {env: BREVO_API_KEY, label: "Brevo Api Key"}
+    hosts: [api.brevo.com, api.sendinblue.com]
+  - id: buffer
+    name: Buffer
+    what: Marketing Skills' Buffer tool (buffer.js) works with your Buffer account.
+    fields:
+      - {env: BUFFER_API_KEY, label: "Buffer Api Key"}
+    hosts: [api.bufferapp.com]
+  - id: calendly
+    name: Calendly
+    what: Marketing Skills' Calendly tool (calendly.js) works with your Calendly account.
+    fields:
+      - {env: CALENDLY_API_KEY, label: "Calendly Api Key"}
+    hosts: [api.calendly.com]
+  - id: clay
+    name: Clay
+    what: Marketing Skills' Clay tool (clay.js) works with your Clay account.
+    fields:
+      - {env: CLAY_API_KEY, label: "Clay Api Key"}
+    billed: true
+    hosts: [api.clay.com]
+  - id: clearbit
+    name: Clearbit
+    what: Marketing Skills' Clearbit tool (clearbit.js) works with your Clearbit account.
+    fields:
+      - {env: CLEARBIT_API_KEY, label: "Clearbit Api Key"}
+    hosts: ["*.clearbit.com"]
+  - id: cloro
+    name: Cloro
+    what: Marketing Skills' Cloro tool (cloro.js) works with your Cloro account.
+    fields:
+      - {env: CLORO_API_KEY, label: "Cloro Api Key"}
+    billed: true
+    hosts: [api.cloro.dev]
+  - id: close
+    name: Close
+    what: Marketing Skills' Close tool (close.js) works with your Close account.
+    fields:
+      - {env: CLOSE_API_KEY, label: "Close Api Key"}
+    hosts: [api.close.com]
+  - id: coupler
+    name: Coupler.io
+    what: Marketing Skills' Coupler.io tool (coupler.js) works with your Coupler.io account.
+    fields:
+      - {env: COUPLER_API_KEY, label: "Coupler Api Key"}
+    billed: true
+    hosts: [api.coupler.io]
+  - id: crossbeam
+    name: Crossbeam
+    what: Marketing Skills' Crossbeam tool (crossbeam.js) works with your Crossbeam account.
+    fields:
+      - {env: CROSSBEAM_API_KEY, label: "Crossbeam Api Key"}
+    hosts: [api.crossbeam.com]
+  - id: customer-io
+    name: Customer.io
+    what: Marketing Skills' Customer.io tool (customer-io.js) works with your Customer.io account.
+    fields:
+      - {env: CUSTOMERIO_API_KEY, label: "Customerio Api Key"}
+      - {env: CUSTOMERIO_APP_KEY, label: "Customerio App Key", required: false}
+      - {env: CUSTOMERIO_REGION, label: "Customerio Region", secret: false, required: false}
+      - {env: CUSTOMERIO_SITE_ID, label: "Customerio Site Id", secret: false, required: false}
+    hosts: [track.customer.io, api.customer.io, track-eu.customer.io, api-eu.customer.io]
+  - id: demio
+    name: Demio
+    what: Marketing Skills' Demio tool (demio.js) works with your Demio account.
+    fields:
+      - {env: DEMIO_API_KEY, label: "Demio Api Key"}
+      - {env: DEMIO_API_SECRET, label: "Demio Api Secret", required: false}
+    hosts: [my.demio.com]
+  - id: dub
+    name: Dub
+    what: Marketing Skills' Dub tool (dub.js) works with your Dub account.
+    fields:
+      - {env: DUB_API_KEY, label: "Dub Api Key"}
+    hosts: [api.dub.co]
+  - id: g2
+    name: G2
+    what: Marketing Skills' G2 tool (g2.js) works with your G2 account.
+    fields:
+      - {env: G2_API_TOKEN, label: "G2 Api Token"}
+    hosts: [data.g2.com]
+  - id: ga4
+    name: Google Analytics 4
+    what: >-
+      Marketing Skills' Google Analytics 4 tool (ga4.js) works with your Google Analytics 4
+      account.
+    fields:
+      - {env: GA4_ACCESS_TOKEN, label: "Ga4 Access Token"}
+    hosts: [analyticsdata.googleapis.com, analyticsadmin.googleapis.com]
+  - id: google-ads
+    name: Google Ads
+    what: Marketing Skills' Google Ads tool (google-ads.js) works with your Google Ads account.
+    fields:
+      - {env: GOOGLE_ADS_CUSTOMER_ID, label: "Google Ads Customer Id", secret: false, required: false}
+      - {env: GOOGLE_ADS_DEVELOPER_TOKEN, label: "Google Ads Developer Token", required: false}
+      - {env: GOOGLE_ADS_LOGIN_CUSTOMER_ID, label: "Google Ads Login Customer Id", secret: false, required: false}
+      - {env: GOOGLE_ADS_TOKEN, label: "Google Ads Token"}
+    hosts: [googleads.googleapis.com]
+  - id: google-search-console
+    name: Google Search Console
+    what: >-
+      Marketing Skills' Google Search Console tool (google-search-console.js) works with your
+      Google Search Console account.
+    fields:
+      - {env: GSC_ACCESS_TOKEN, label: "Gsc Access Token"}
+    hosts: [searchconsole.googleapis.com, www.googleapis.com]
+  - id: hotjar
+    name: Hotjar
+    what: Marketing Skills' Hotjar tool (hotjar.js) works with your Hotjar account.
+    fields:
+      - {env: HOTJAR_CLIENT_ID, label: "Hotjar Client Id", secret: false, required: false}
+      - {env: HOTJAR_CLIENT_SECRET, label: "Hotjar Client Secret"}
+    hosts: [api.hotjar.io]
+    body: [client_secret]
+  - id: hunter
+    name: Hunter
+    what: Marketing Skills' Hunter tool (hunter.js) works with your Hunter account.
+    fields:
+      - {env: HUNTER_API_KEY, label: "Hunter Api Key"}
+    billed: true
+    hosts: [api.hunter.io]
+    query: [api_key]
+  - id: instantly
+    name: Instantly
+    what: Marketing Skills' Instantly tool (instantly.js) works with your Instantly account.
+    fields:
+      - {env: INSTANTLY_API_KEY, label: "Instantly Api Key"}
+    hosts: [api.instantly.ai]
+  - id: intercom
+    name: Intercom
+    what: Marketing Skills' Intercom tool (intercom.js) works with your Intercom account.
+    fields:
+      - {env: INTERCOM_API_KEY, label: "Intercom Api Key"}
+    hosts: [api.intercom.io]
+  - id: kit
+    name: Kit
+    what: Marketing Skills' Kit tool (kit.js) works with your Kit account.
+    fields:
+      - {env: KIT_API_KEY, label: "Kit Api Key"}
+      - {env: KIT_API_SECRET, label: "Kit Api Secret", required: false}
+    hosts: [api.convertkit.com, api.kit.com]
+    query: [api_secret, api_key]
+    body: [api_secret, api_key]
+  - id: klaviyo
+    name: Klaviyo
+    what: Marketing Skills' Klaviyo tool (klaviyo.js) works with your Klaviyo account.
+    fields:
+      - {env: KLAVIYO_API_KEY, label: "Klaviyo Api Key"}
+    hosts: [a.klaviyo.com]
+  - id: lemlist
+    name: lemlist
+    what: Marketing Skills' lemlist tool (lemlist.js) works with your lemlist account.
+    fields:
+      - {env: LEMLIST_API_KEY, label: "Lemlist Api Key"}
+    hosts: [api.lemlist.com]
+  - id: linkedin-ads
+    name: LinkedIn Ads
+    what: >-
+      Marketing Skills' LinkedIn Ads tool (linkedin-ads.js) works with your LinkedIn Ads account.
+    fields:
+      - {env: LINKEDIN_ACCESS_TOKEN, label: "Linkedin Access Token"}
+      - {env: LINKEDIN_API_VERSION, label: "Linkedin Api Version", secret: false, required: false}
+    hosts: [api.linkedin.com]
+  - id: livestorm
+    name: Livestorm
+    what: Marketing Skills' Livestorm tool (livestorm.js) works with your Livestorm account.
+    fields:
+      - {env: LIVESTORM_API_TOKEN, label: "Livestorm Api Token"}
+    hosts: [api.livestorm.co]
+  - id: mailchimp
+    name: Mailchimp
+    what: Marketing Skills' Mailchimp tool (mailchimp.js) works with your Mailchimp account.
+    fields:
+      - {env: MAILCHIMP_API_KEY, label: "Mailchimp Api Key"}
+    hosts: ["*.api.mailchimp.com"]
+  - id: mention-me
+    name: Mention Me
+    what: Marketing Skills' Mention Me tool (mention-me.js) works with your Mention Me account.
+    fields:
+      - {env: MENTIONME_API_KEY, label: "Mentionme Api Key"}
+    hosts: [api.mention-me.com]
+  - id: meta-ads
+    name: Meta Ads
+    what: Marketing Skills' Meta Ads tool (meta-ads.js) works with your Meta Ads account.
+    fields:
+      - {env: META_ACCESS_TOKEN, label: "Meta Access Token"}
+      - {env: META_AD_ACCOUNT_ID, label: "Meta Ad Account Id", secret: false, required: false}
+    hosts: [graph.facebook.com]
+    query: [access_token]
+  - id: mixpanel
+    name: Mixpanel
+    what: Marketing Skills' Mixpanel tool (mixpanel.js) works with your Mixpanel account.
+    fields:
+      - {env: MIXPANEL_API_KEY, label: "Mixpanel Api Key"}
+      - {env: MIXPANEL_PROJECT_SECRET, label: "Mixpanel Project Secret", required: false}
+      - {env: MIXPANEL_REGION, label: "Mixpanel Region", secret: false, required: false}
+      - {env: MIXPANEL_SECRET, label: "Mixpanel Secret", required: false}
+      - {env: MIXPANEL_TOKEN, label: "Mixpanel Token", required: false}
+    hosts:
+      - "mixpanel.com"
+      - "api.mixpanel.com"
+      - "data.mixpanel.com"
+      - "eu.mixpanel.com"
+      - "api-eu.mixpanel.com"
+      - "data-eu.mixpanel.com"
+      - "in.mixpanel.com"
+      - "api-in.mixpanel.com"
+      - "data-in.mixpanel.com"
+    body: [token]
+  - id: onesignal
+    name: OneSignal
+    what: Marketing Skills' OneSignal tool (onesignal.js) works with your OneSignal account.
+    fields:
+      - {env: ONESIGNAL_APP_ID, label: "Onesignal App Id", secret: false, required: false}
+      - {env: ONESIGNAL_REST_API_KEY, label: "Onesignal Rest Api Key"}
+    hosts: [api.onesignal.com, onesignal.com]
+  - id: optimizely
+    name: Optimizely
+    what: Marketing Skills' Optimizely tool (optimizely.js) works with your Optimizely account.
+    fields:
+      - {env: OPTIMIZELY_API_KEY, label: "Optimizely Api Key"}
+    hosts: [api.optimizely.com]
+  - id: outreach
+    name: Outreach
+    what: Marketing Skills' Outreach tool (outreach.js) works with your Outreach account.
+    fields:
+      - {env: OUTREACH_ACCESS_TOKEN, label: "Outreach Access Token"}
+    hosts: [api.outreach.io]
+  - id: paddle
+    name: Paddle
+    what: Marketing Skills' Paddle tool (paddle.js) works with your Paddle account.
+    fields:
+      - {env: PADDLE_API_KEY, label: "Paddle Api Key"}
+      - {env: PADDLE_SANDBOX, label: "Paddle Sandbox", secret: false, required: false}
+    hosts: [api.paddle.com, sandbox-api.paddle.com]
+  - id: partnerstack
+    name: PartnerStack
+    what: >-
+      Marketing Skills' PartnerStack tool (partnerstack.js) works with your PartnerStack account.
+    fields:
+      - {env: PARTNERSTACK_PUBLIC_KEY, label: "Partnerstack Public Key", secret: false, required: false}
+      - {env: PARTNERSTACK_SECRET_KEY, label: "Partnerstack Secret Key"}
+    hosts: [api.partnerstack.com]
+  - id: pendo
+    name: Pendo
+    what: Marketing Skills' Pendo tool (pendo.js) works with your Pendo account.
+    fields:
+      - {env: PENDO_INTEGRATION_KEY, label: "Pendo Integration Key"}
+    hosts: [app.pendo.io]
+  - id: plausible
+    name: Plausible
+    what: Marketing Skills' Plausible tool (plausible.js) works with your Plausible account.
+    fields:
+      - {env: PLAUSIBLE_API_KEY, label: "Plausible Api Key"}
+      - {env: PLAUSIBLE_BASE_URL, label: "Plausible Base Url", secret: false, required: false}
+    hosts: [plausible.io]
+    url_fields: [PLAUSIBLE_BASE_URL]
+  - id: postmark
+    name: Postmark
+    what: Marketing Skills' Postmark tool (postmark.js) works with your Postmark account.
+    fields:
+      - {env: POSTMARK_API_KEY, label: "Postmark Api Key"}
+    hosts: [api.postmarkapp.com]
+  - id: rankparse
+    name: RankParse
+    what: Marketing Skills' RankParse tool (rankparse.js) works with your RankParse account.
+    fields:
+      - {env: RANKPARSE_API_KEY, label: "Rankparse Api Key"}
+    billed: true
+    hosts: [api.rankparse.com]
+  - id: resend
+    name: Resend
+    what: Marketing Skills' Resend tool (resend.js) works with your Resend account.
+    fields:
+      - {env: RESEND_API_KEY, label: "Resend Api Key"}
+    hosts: [api.resend.com]
+  - id: rewardful
+    name: Rewardful
+    what: Marketing Skills' Rewardful tool (rewardful.js) works with your Rewardful account.
+    fields:
+      - {env: REWARDFUL_API_KEY, label: "Rewardful Api Key"}
+    hosts: [api.getrewardful.com]
+  - id: savvycal
+    name: SavvyCal
+    what: Marketing Skills' SavvyCal tool (savvycal.js) works with your SavvyCal account.
+    fields:
+      - {env: SAVVYCAL_API_KEY, label: "Savvycal Api Key"}
+    hosts: [api.savvycal.com]
+  - id: segment
+    name: Segment
+    what: Marketing Skills' Segment tool (segment.js) works with your Segment account.
+    fields:
+      - {env: SEGMENT_ACCESS_TOKEN, label: "Segment Access Token"}
+      - {env: SEGMENT_WRITE_KEY, label: "Segment Write Key", required: false}
+    hosts: [api.segmentapis.com, api.segment.io, profiles.segment.com]
+  - id: semrush
+    name: Semrush
+    what: Marketing Skills' Semrush tool (semrush.js) works with your Semrush account.
+    fields:
+      - {env: SEMRUSH_API_KEY, label: "Semrush Api Key"}
+    billed: true
+    hosts: [api.semrush.com]
+    query: [key]
+  - id: sendgrid
+    name: SendGrid
+    what: Marketing Skills' SendGrid tool (sendgrid.js) works with your SendGrid account.
+    fields:
+      - {env: SENDGRID_API_KEY, label: "Sendgrid Api Key"}
+    hosts: [api.sendgrid.com]
+  - id: similarweb
+    name: Similarweb
+    what: Marketing Skills' Similarweb tool (similarweb.js) works with your Similarweb account.
+    fields:
+      - {env: SIMILARWEB_API_KEY, label: "Similarweb Api Key"}
+    billed: true
+    hosts: [api.similarweb.com]
+    query: [api_key]
+  - id: snov
+    name: Snov.io
+    what: Marketing Skills' Snov.io tool (snov.js) works with your Snov.io account.
+    fields:
+      - {env: SNOV_CLIENT_ID, label: "Snov Client Id", secret: false, required: false}
+      - {env: SNOV_CLIENT_SECRET, label: "Snov Client Secret"}
+    billed: true
+    hosts: [api.snov.io]
+    body: [client_secret]
+  - id: supermetrics
+    name: Supermetrics
+    what: >-
+      Marketing Skills' Supermetrics tool (supermetrics.js) works with your Supermetrics account.
+    fields:
+      - {env: SUPERMETRICS_API_KEY, label: "Supermetrics Api Key"}
+    billed: true
+    hosts: [api.supermetrics.com]
+  - id: tiktok-ads
+    name: TikTok Ads
+    what: Marketing Skills' TikTok Ads tool (tiktok-ads.js) works with your TikTok Ads account.
+    fields:
+      - {env: TIKTOK_ACCESS_TOKEN, label: "Tiktok Access Token"}
+      - {env: TIKTOK_ADVERTISER_ID, label: "Tiktok Advertiser Id", secret: false, required: false}
+    hosts: [business-api.tiktok.com]
+  # (v1, as Marketing Skills' tolt.js calls it, and v2's platform.tolt.com: the same key.)
+  - id: tolt
+    name: Tolt
+    what: Marketing Skills' Tolt tool (tolt.js) works with your Tolt account.
+    fields:
+      - {env: TOLT_API_KEY, label: "Tolt Api Key"}
+    hosts: [api.tolt.com, platform.tolt.com]
+  - id: truelist
+    name: Truelist
+    what: Marketing Skills' Truelist tool (truelist.js) works with your Truelist account.
+    fields:
+      - {env: TRUELIST_API_KEY, label: "Truelist Api Key"}
+    hosts: [api.truelist.io]
+  - id: trustpilot
+    name: Trustpilot
+    what: Marketing Skills' Trustpilot tool (trustpilot.js) works with your Trustpilot account.
+    fields:
+      - {env: TRUSTPILOT_API_KEY, label: "Trustpilot Api Key"}
+      - {env: TRUSTPILOT_API_SECRET, label: "Trustpilot Api Secret", required: false}
+      - {env: TRUSTPILOT_BUSINESS_UNIT_ID, label: "Trustpilot Business Unit Id", secret: false, required: false}
+    hosts: [api.trustpilot.com, invitations-api.trustpilot.com]
+  - id: typeform
+    name: Typeform
+    what: Marketing Skills' Typeform tool (typeform.js) works with your Typeform account.
+    fields:
+      - {env: TYPEFORM_API_KEY, label: "Typeform Api Key"}
+    hosts: [api.typeform.com]
+  - id: wistia
+    name: Wistia
+    what: Marketing Skills' Wistia tool (wistia.js) works with your Wistia account.
+    fields:
+      - {env: WISTIA_API_KEY, label: "Wistia Api Key"}
+    hosts: [api.wistia.com]
+  # Its password in /authenticate's body, or a JWT its private key signs (signed again here).
+  - id: zoominfo
+    name: ZoomInfo
+    what: Marketing Skills' ZoomInfo tool (zoominfo.js) works with your ZoomInfo account.
+    fields:
+      - {env: ZOOMINFO_ACCESS_TOKEN, label: "Zoominfo Access Token"}
+      - {env: ZOOMINFO_CLIENT_ID, label: "Zoominfo Client Id", secret: false, required: false}
+      - {env: ZOOMINFO_PASSWORD, label: "Zoominfo Password", required: false}
+      - {env: ZOOMINFO_PRIVATE_KEY, label: "Zoominfo Private Key", required: false}
+      - {env: ZOOMINFO_USERNAME, label: "Zoominfo Username", secret: false, required: false}
+    billed: true
+    hosts: [api.zoominfo.com]
+    body: [password]
+  - id: synthesia
+    name: Synthesia
+    what: An agent makes AI avatar videos on your Synthesia account.
+    fields:
+      - {env: SYNTHESIA_API_KEY, label: "Synthesia API key"}
+    url: https://docs.synthesia.io/reference/introduction
+    billed: true
+    hosts: [api.synthesia.io]
+  - id: runway
+    name: Runway
+    what: An agent generates video with Runway on your account.
+    fields:
+      - {env: RUNWAYML_API_SECRET, label: "Runway API secret"}
+    url: https://dev.runwayml.com/
+    billed: true
+    hosts: [api.dev.runwayml.com]
+  - id: kling
+    name: Kling
+    what: An agent generates video with Kling on your account.
+    fields:
+      - {env: KLING_ACCESS_KEY, label: "Access key", secret: false}
+      - {env: KLING_SECRET_KEY, label: "Secret key"}
+    url: https://app.klingai.com/global/dev
+    billed: true
+    hosts: [api.klingai.com, api-singapore.klingai.com, api-beijing.klingai.com]
+    sign: "jwt"
+  - id: aisa
+    name: AIsa
+    what: "An agent uses AIsa's SEO, search, social and company data."
+    fields:
+      - {env: AISA_API_KEY, label: "AIsa API key"}
+    url: https://aisa.one/docs/agent-quickstart
+    billed: true

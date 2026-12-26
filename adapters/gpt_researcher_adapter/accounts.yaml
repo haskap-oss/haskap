@@ -1,0 +1,17 @@
+# adapters/gpt_researcher_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  - id: modelslab
+    name: ModelsLab
+    what: GPT Researcher makes its report's pictures with ModelsLab's image models.
+    fields:
+      - {env: MODELSLAB_API_KEY, label: "ModelsLab API key"}
+    url: https://modelslab.com/account/api-key
+    steps:
+      - "Create an API key in your ModelsLab account and paste it here."
+    billed: true
+    hosts: [modelslab.com]
+    body: [key]

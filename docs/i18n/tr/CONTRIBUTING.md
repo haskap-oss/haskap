@@ -145,7 +145,7 @@ geçer:
    içe aktarın (varsa bir sürüm etiketinde). Yalnızca ağacın hash'iyle birlikte kaydı commit
    edilir. Kurduğu her şey de hash ile sabitlenir; kendi kendini güncelleme ve telemetri kapatılır.
 4. **Her özelliği çalıştırın.** Her özelliğin ihtiyaç duyduğunu kurun. Kullanabildiği her hizmet
-   (bir GitHub girişi, Sentry, Notion, bir görüntü ya da ses sağlayıcısı) `harness/entries/accounts.py`
+   (bir GitHub girişi, Sentry, Notion, bir görüntü ya da ses sağlayıcısı) `adapters/<id>_adapter/accounts.yaml`
    içinde bir hesap alır ve manifestin `accounts:` bölümünde ne için olduğuyla birlikte listelenir.
    Kişi onu öğenin Kurulum'unda bir kez bağlar ve çalıştırmalar o andan itibaren onu kullanır.
    Barındırılan bağlayıcılar `pack.remote_mcp` içinde bildirilir; hizmet OAuth kullanıyorsa OAuth

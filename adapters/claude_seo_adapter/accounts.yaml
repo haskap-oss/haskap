@@ -1,0 +1,61 @@
+# adapters/claude_seo_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # The same key under the names other entries' tools read it by (Field.also): claude-seo reads
+  # DataForSEO's login as DATAFORSEO_USERNAME and Keywords Everywhere's key without its "_".
+  # Hermes Agent reads Brave's key as BRAVE_SEARCH_API_KEY. claude-seo's own services
+  # (catalog_upstream/claude-seo/scripts), each read from its documented variables; Google's
+  # service account as the JSON file its scripts load.
+  - id: moz
+    name: Moz
+    what: claude-seo reads link and authority data from Moz with your key.
+    fields:
+      - {env: MOZ_API_KEY, label: "Moz API key"}
+    url: https://moz.com/api
+    hosts: [api.moz.com, lsapi.seomoz.com]
+  - id: bing-webmaster
+    name: Bing Webmaster Tools
+    what: claude-seo reads your sites' Bing search data with your key.
+    fields:
+      - {env: BING_WEBMASTER_API_KEY, label: "Bing Webmaster API key"}
+    url: https://www.bing.com/webmasters
+    hosts: [ssl.bing.com]
+    query: [apikey]
+  - id: matomo
+    name: Matomo
+    what: claude-seo reads your Matomo analytics.
+    fields:
+      - {env: MATOMO_URL, label: "Your Matomo address", secret: false}
+      - {env: MATOMO_TOKEN, label: "Auth token", also: [MATOMO_API_TOKEN]}
+      - {env: MATOMO_SITE_ID, label: "Site ID", secret: false, required: false, also: [MATOMO_IDSITE]}
+    url: https://matomo.org/faq/general/faq_114/
+    query: [token_auth]
+    body: [token_auth]
+    url_fields: [MATOMO_URL]
+  - id: indexnow
+    name: IndexNow
+    what: claude-seo submits your changed pages with IndexNow.
+    fields:
+      - {env: INDEXNOW_KEY, label: "IndexNow key"}
+      - {env: INDEXNOW_KEY_LOCATION, label: "Where your key file is (URL)", secret: false, required: false}
+    url: https://www.indexnow.org/documentation
+    hosts:
+      - "api.indexnow.org"
+      - "www.bing.com"
+      - "yandex.com"
+      - "search.seznam.cz"
+      - "searchadvisor.naver.com"
+      - "indexnow.yep.com"
+    query: [key]
+    body: [key]
+  - id: google-api-key
+    name: Google API key
+    what: claude-seo reads PageSpeed Insights and the Chrome UX Report with your Google API key.
+    fields:
+      - {env: GOOGLE_API_KEY, label: "Google API key"}
+    url: https://console.cloud.google.com/apis/credentials
+    hosts: ["*.googleapis.com"]
+    query: [key]

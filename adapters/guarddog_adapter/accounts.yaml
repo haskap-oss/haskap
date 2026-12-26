@@ -1,0 +1,23 @@
+# adapters/guarddog_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # The person's AWS account, which GuardDog's scan of an S3 path (package: <ecosystem>
+  # s3://bucket/key) downloads the objects with, as its CLI does on boto3's own variables
+  # (adapters/guarddog_adapter): the bucket's S3 hosts and STS in its region, for that run alone.
+  - id: aws
+    name: AWS (S3)
+    what: "GuardDog scans the packages in your S3 bucket (s3://) on your AWS credentials."
+    fields:
+      - {env: AWS_ACCESS_KEY_ID, label: "AWS access key ID", secret: false}
+      - {env: AWS_SECRET_ACCESS_KEY, label: "AWS secret access key"}
+      - {env: AWS_SESSION_TOKEN, label: "AWS session token (temporary credentials only)", required: false}
+      - {env: AWS_REGION, label: "The bucket's region, when not us-east-1", secret: false, required: false, also: [AWS_DEFAULT_REGION]}
+      - {env: AWS_ENDPOINT_URL, label: "An S3-compatible server's address, when not AWS (MinIO, Cloudflare R2: https://host[:port])", secret: false, required: false}
+    url: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html
+    steps:
+      - "Create an access key for an IAM user or role that may read the bucket (s3:GetObject, s3:ListBucket)."
+      - "Enter it here, with the bucket's region when it is not us-east-1, or your S3-compatible server's address, its own access key and its region (MinIO: us-east-1; Cloudflare R2: auto)."
+    billed: true

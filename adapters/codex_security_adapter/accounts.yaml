@@ -1,0 +1,21 @@
+# adapters/codex_security_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # A SonarQube Cloud organization's user token (the SonarQube CLI's own variables, which it reads
+  # in place of its `sonar auth login`; Codex Security's `import sonar` runs it).
+  - id: sonar
+    name: SonarQube Cloud
+    what: Codex Security imports your SonarQube Cloud project's security issues.
+    fields:
+      - {env: SONARQUBE_CLI_TOKEN, label: "SonarQube Cloud user token"}
+      - {env: SONARQUBE_CLI_ORG, label: "Organization key", secret: false}
+      - {env: SONARQUBE_CLI_SERVER, label: "Region (https://sonarqube.us for the US; empty for the EU)", secret: false, required: false}
+    url: https://sonarcloud.io/account/security
+    steps:
+      - "In SonarQube Cloud, open My Account, Security, and generate a user token."
+      - "Paste it here with your organization's key."
+    hosts: [sonarcloud.io, api.sonarcloud.io]
+    url_fields: [SONARQUBE_CLI_SERVER]

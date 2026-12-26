@@ -1,0 +1,70 @@
+# adapters/syft_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # The password of the person's own cosign key (cosign generate-key-pair), which syft's attest
+  # signs with (its attest.password, SYFT_ATTEST_PASSWORD; syft gives it to cosign as
+  # COSIGN_PASSWORD). The key itself is a file of their Library (adapters/syft_adapter).
+  - id: cosign-key
+    name: Cosign signing key
+    what: >-
+      Syft signs the SBOM it attaches to your container image with your own cosign key (from your
+      Library), after you say yes.
+    fields:
+      - {env: SYFT_ATTEST_PASSWORD, label: "The key's password"}
+    url: https://docs.sigstore.dev/cosign/key_management/signing_with_self-managed_keys/
+    steps:
+      - "Make a key pair with `cosign generate-key-pair` (or use yours) and add cosign.key to your Library."
+      - "Enter the password you gave it here (a key made without one needs no account)."
+  # The person's keys in a key management service, which syft's attest signs with through cosign
+  # (its --key awskms://..., azurekms://..., hashivault://...: cosign's own KMS providers, each
+  # reading its SDK's own variables; adapters/syft_adapter). Google Cloud KMS keys (gcpkms://...)
+  # sign on the google-service-account account's JSON (GOOGLE_APPLICATION_CREDENTIALS). The key
+  # itself never leaves the service.
+  - id: aws-kms
+    name: AWS KMS
+    what: >-
+      Syft signs the SBOM it attaches to your container image with your key in AWS KMS
+      (awskms://), after you say yes.
+    fields:
+      - {env: AWS_ACCESS_KEY_ID, label: "AWS access key ID", secret: false}
+      - {env: AWS_SECRET_ACCESS_KEY, label: "AWS secret access key"}
+      - {env: AWS_SESSION_TOKEN, label: "AWS session token (temporary credentials only)", required: false}
+      - {env: AWS_REGION, label: "Region (us-east-1), when the key's ARN does not name it", secret: false, required: false}
+    url: https://docs.sigstore.dev/cosign/key_management/overview/
+    steps:
+      - "Create an access key for an IAM user or role that may use the key (kms:Sign, kms:GetPublicKey, kms:DescribeKey)."
+      - "Enter it here, and give the key as syft: --key awskms:///<its ARN or alias>."
+    billed: true
+  - id: azure-key-vault
+    name: Azure Key Vault
+    what: >-
+      Syft signs the SBOM it attaches to your container image with your key in Azure Key Vault
+      (azurekms://), after you say yes.
+    fields:
+      - {env: AZURE_TENANT_ID, label: "Tenant (directory) ID", secret: false}
+      - {env: AZURE_CLIENT_ID, label: "Application (client) ID", secret: false}
+      - {env: AZURE_CLIENT_SECRET, label: "Client secret"}
+    url: https://docs.sigstore.dev/cosign/key_management/overview/
+    steps:
+      - "Register an application (a service principal) and give it the Key Vault Crypto User role on the vault."
+      - "Enter its tenant ID, client ID and a client secret here, and give the key as syft: --key azurekms://<vault>.vault.azure.net/<key>."
+    billed: true
+  # Its address is reached on its own port (8200, Vault's, unless it names another) through syft's
+  # network.account_ports, even on a private address of the person's network.
+  - id: hashicorp-vault
+    name: HashiCorp Vault
+    what: >-
+      Syft signs the SBOM it attaches to your container image with your key in your Vault's (or
+      OpenBao's) transit engine (hashivault://), after you say yes.
+    fields:
+      - {env: VAULT_ADDR, label: "Vault's address (https://vault.example.com:8200)", secret: false}
+      - {env: VAULT_TOKEN, label: "A token that may sign with the key"}
+      - {env: VAULT_NAMESPACE, label: "Its namespace (Vault Enterprise), when it has one", secret: false, required: false}
+      - {env: TRANSIT_SECRET_ENGINE_PATH, label: "The transit engine's path, when not transit", secret: false, required: false}
+    url: https://docs.sigstore.dev/cosign/key_management/overview/
+    steps:
+      - "Make a signing key in the transit engine (vault write -f transit/keys/<name> type=ecdsa-p256) and a token whose policy may read it and sign with it."
+      - "Enter Vault's address and the token here, and give the key as syft: --key hashivault://<name>."

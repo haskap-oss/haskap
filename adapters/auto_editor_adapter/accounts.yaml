@@ -1,0 +1,14 @@
+# adapters/auto_editor_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  - id: auto-editor-license
+    name: auto-editor licence
+    what: "auto-editor's paid features, with your own licence key (checked by auto-editor itself)."
+    fields:
+      - {env: AE_PRIVATE_LK, label: "Licence key"}
+    url: https://app.auto-editor.com/buy
+    steps:
+      - "Create an API key in your auto-editor licence account and paste it here."

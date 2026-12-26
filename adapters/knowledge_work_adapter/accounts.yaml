@@ -1,0 +1,954 @@
+# adapters/knowledge_work_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # Remote MCP servers of data and work tools, on the person's own accounts: each server's address
+  # (a plain setting, where each account has its own) and the token the host sends as its Bearer
+  # token (manifest pack.remote_mcp).
+  - id: snowflake
+    name: Snowflake
+    what: An agent queries your Snowflake account through its managed MCP server.
+    fields:
+      - {env: SNOWFLAKE_MCP_URL, label: "MCP server URL (https://<account>.snowflakecomputing.com/api/v2/databases/<db>/schemas/<schema>/mcp-servers/<name>)", secret: false}
+      - {env: SNOWFLAKE_PAT, label: "Programmatic access token"}
+    url: https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-agents-mcp
+    url_fields: [SNOWFLAKE_MCP_URL]
+  - id: databricks
+    name: Databricks
+    what: An agent queries your Databricks workspace through its managed MCP servers.
+    fields:
+      - {env: DATABRICKS_MCP_URL, label: "MCP server URL (https://<workspace>/api/2.0/mcp/...)", secret: false}
+      - {env: DATABRICKS_TOKEN, label: "Personal access token"}
+    url: https://docs.databricks.com/aws/en/generative-ai/mcp/managed-mcp
+    url_fields: [DATABRICKS_MCP_URL]
+  - id: definite
+    name: Definite
+    what: An agent queries your Definite data platform through its MCP server.
+    fields:
+      - {env: DEFINITE_API_KEY, label: "Definite API key"}
+    url: https://www.definite.app/
+  # Remote MCP servers that sign in with OAuth (Sign in on the entry's Setup: the person's own
+  # sign-in in their browser, harness.entries.mcp_oauth), at the addresses the pack names.
+  - id: atlassian
+    name: "Atlassian (Jira, Confluence)"
+    what: An agent reads and updates your Jira issues and Confluence pages.
+    fields:
+      - {env: ATLASSIAN_MCP_TOKEN, label: "Signed in"}
+    url: https://www.atlassian.com/platform/remote-mcp-server
+    sign_in:
+      resource: "https://mcp.atlassian.com/v1/mcp"
+      token_env: "ATLASSIAN_MCP_TOKEN"
+  - id: amplitude
+    name: Amplitude
+    what: An agent queries your Amplitude product analytics (US data centre).
+    fields:
+      - {env: AMPLITUDE_MCP_TOKEN, label: "Signed in"}
+    url: https://amplitude.com/docs/amplitude-ai/amplitude-mcp
+    sign_in:
+      resource: "https://mcp.amplitude.com/mcp"
+      token_env: "AMPLITUDE_MCP_TOKEN"
+  - id: amplitude-eu
+    name: Amplitude (EU)
+    what: An agent queries your Amplitude product analytics (EU data centre).
+    fields:
+      - {env: AMPLITUDE_EU_MCP_TOKEN, label: "Signed in"}
+    url: https://amplitude.com/docs/amplitude-ai/amplitude-mcp
+    sign_in:
+      resource: "https://mcp.eu.amplitude.com/mcp"
+      token_env: "AMPLITUDE_EU_MCP_TOKEN"
+  - id: hex
+    name: Hex
+    what: An agent works with your Hex notebooks and projects.
+    fields:
+      - {env: HEX_MCP_TOKEN, label: "Signed in"}
+    url: https://learn.hex.tech/docs/administration/mcp
+    sign_in:
+      resource: "https://app.hex.tech/mcp"
+      token_env: "HEX_MCP_TOKEN"
+  - id: bigquery
+    name: Google BigQuery
+    what: An agent queries your BigQuery datasets with your Google account.
+    fields:
+      - {env: BIGQUERY_OAUTH_CLIENT_ID, label: "Your OAuth client ID (Google Cloud, web app, with Haskap's page as its redirect)", secret: false}
+      - {env: BIGQUERY_OAUTH_CLIENT_SECRET, label: "Its client secret"}
+      - {env: BIGQUERY_MCP_TOKEN, label: "Signed in"}
+    url: https://cloud.google.com/bigquery/docs/use-bigquery-mcp
+    sign_in:
+      resource: "https://bigquery.googleapis.com/mcp"
+      token_env: "BIGQUERY_MCP_TOKEN"
+      scope: "https://www.googleapis.com/auth/bigquery"
+      client_id_env: "BIGQUERY_OAUTH_CLIENT_ID"
+      client_secret_env: "BIGQUERY_OAUTH_CLIENT_SECRET"
+  # A remote MCP server the person names (its own address).
+  - id: remote-mcp
+    name: Your own MCP server
+    what: >-
+      An agent uses any remote MCP server you name (a warehouse, a notebook, an analytics or
+      project tool), with your token.
+    fields:
+      - {env: REMOTE_MCP_URL, label: "MCP server URL (https://...)", secret: false}
+      - {env: REMOTE_MCP_TOKEN, label: "Bearer token"}
+    url: https://modelcontextprotocol.io/
+    url_fields: [REMOTE_MCP_URL]
+  # The connectors of the knowledge-work plugins (anthropics/knowledge-work-plugins: each plugin's
+  # .mcp.json) and of Sentry Skills (Sentry's, Linear's and Notion's MCP servers), each the
+  # service's own remote MCP server at the address its plugin names, connected once on the entry's
+  # Setup and given to its run (manifest pack.remote_mcp). Checked 2026-12-12 against each
+  # server's OAuth metadata (RFC 9728 and RFC 8414): those that register a client on the spot sign
+  # in in the person's browser as they are (harness.entries.mcp_oauth); those that register none
+  # (no registration endpoint) take the person's own OAuth app, its client ID and secret filled in
+  # first; Google's take the person's own Google OAuth client, as BigQuery's does; the public ones
+  # (their MCP servers answer with no sign-in) are given on every run, a token added only where
+  # the person's organisation gives one; Benchling's is the person's tenant's own address and
+  # token.
+  - id: ahrefs-mcp
+    name: Ahrefs
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: AHREFS_MCP_TOKEN, label: "Signed in"}
+    url: https://ahrefs.com
+    sign_in:
+      resource: "https://api.ahrefs.com/mcp/mcp"
+      token_env: "AHREFS_MCP_TOKEN"
+  - id: airwallex
+    name: Airwallex
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: AIRWALLEX_MCP_TOKEN, label: "Signed in"}
+    url: https://www.airwallex.com
+    sign_in:
+      resource: "https://mcp.airwallex.com/mcp"
+      token_env: "AIRWALLEX_MCP_TOKEN"
+  - id: apollo-mcp
+    name: Apollo
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: APOLLO_MCP_TOKEN, label: "Signed in"}
+    url: https://www.apollo.io
+    sign_in:
+      resource: "https://mcp.apollo.io/mcp"
+      token_env: "APOLLO_MCP_TOKEN"
+  - id: biorender
+    name: BioRender
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: BIORENDER_MCP_TOKEN, label: "Signed in"}
+    url: https://www.biorender.com
+    sign_in:
+      resource: "https://mcp.services.biorender.com/mcp"
+      token_env: "BIORENDER_MCP_TOKEN"
+  - id: calendly-mcp
+    name: Calendly
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: CALENDLY_MCP_TOKEN, label: "Signed in"}
+    url: https://calendly.com
+    sign_in:
+      resource: "https://mcp.calendly.com/"
+      token_env: "CALENDLY_MCP_TOKEN"
+  - id: canva
+    name: Canva
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: CANVA_MCP_TOKEN, label: "Signed in"}
+    url: https://www.canva.com
+    sign_in:
+      resource: "https://mcp.canva.com/mcp"
+      token_env: "CANVA_MCP_TOKEN"
+  - id: clay-mcp
+    name: Clay
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: CLAY_MCP_TOKEN, label: "Signed in"}
+    url: https://www.clay.com
+    sign_in:
+      resource: "https://api.clay.com/v3/mcp"
+      token_env: "CLAY_MCP_TOKEN"
+  - id: clickup
+    name: ClickUp
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: CLICKUP_MCP_TOKEN, label: "Signed in"}
+    url: https://clickup.com
+    sign_in:
+      resource: "https://mcp.clickup.com/mcp"
+      token_env: "CLICKUP_MCP_TOKEN"
+  - id: close-mcp
+    name: Close
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: CLOSE_MCP_TOKEN, label: "Signed in"}
+    url: https://www.close.com
+    sign_in:
+      resource: "https://mcp.close.com/mcp"
+      token_env: "CLOSE_MCP_TOKEN"
+  - id: common-room
+    name: Common Room
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: COMMON_ROOM_MCP_TOKEN, label: "Signed in"}
+    url: https://www.commonroom.io
+    sign_in:
+      resource: "https://mcp.commonroom.io/mcp"
+      token_env: "COMMON_ROOM_MCP_TOKEN"
+  - id: consensus
+    name: Consensus
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: CONSENSUS_MCP_TOKEN, label: "Signed in"}
+    url: https://consensus.app
+    sign_in:
+      resource: "https://mcp.consensus.app/mcp"
+      token_env: "CONSENSUS_MCP_TOKEN"
+  - id: datadog
+    name: Datadog
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: DATADOG_MCP_TOKEN, label: "Signed in"}
+    url: https://www.datadoghq.com
+    sign_in:
+      resource: "https://mcp.datadoghq.com/api/unstable/mcp-server/mcp"
+      token_env: "DATADOG_MCP_TOKEN"
+  - id: egnyte
+    name: Egnyte
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: EGNYTE_MCP_TOKEN, label: "Signed in"}
+    url: https://www.egnyte.com
+    sign_in:
+      resource: "https://mcp-server.egnyte.com/mcp"
+      token_env: "EGNYTE_MCP_TOKEN"
+  - id: emergent
+    name: Emergent
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: EMERGENT_MCP_TOKEN, label: "Signed in"}
+    url: https://emergent.sh
+    sign_in:
+      resource: "https://mcp.emergent.sh"
+      token_env: "EMERGENT_MCP_TOKEN"
+  - id: expensify
+    name: Expensify
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: EXPENSIFY_MCP_TOKEN, label: "Signed in"}
+    url: https://www.expensify.com
+    sign_in:
+      resource: "https://www.expensify.com/mcp"
+      token_env: "EXPENSIFY_MCP_TOKEN"
+  - id: fireflies
+    name: Fireflies.ai
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: FIREFLIES_MCP_TOKEN, label: "Signed in"}
+    url: https://fireflies.ai
+    sign_in:
+      resource: "https://api.fireflies.ai/mcp"
+      token_env: "FIREFLIES_MCP_TOKEN"
+  - id: gong
+    name: Gong
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: GONG_MCP_TOKEN, label: "Signed in"}
+    url: https://www.gong.io
+    sign_in:
+      resource: "https://mcp.gong.io/mcp"
+      token_env: "GONG_MCP_TOKEN"
+  - id: granola
+    name: Granola
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: GRANOLA_MCP_TOKEN, label: "Signed in"}
+    url: https://www.granola.ai
+    sign_in:
+      resource: "https://mcp.granola.ai/mcp"
+      token_env: "GRANOLA_MCP_TOKEN"
+  - id: guru
+    name: Guru
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: GURU_MCP_TOKEN, label: "Signed in"}
+    url: https://www.getguru.com
+    sign_in:
+      resource: "https://mcp.api.getguru.com/mcp"
+      token_env: "GURU_MCP_TOKEN"
+  - id: gusto
+    name: Gusto
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: GUSTO_MCP_TOKEN, label: "Signed in"}
+    url: https://gusto.com
+    sign_in:
+      resource: "https://mcp.api.gusto.com/anthropic"
+      token_env: "GUSTO_MCP_TOKEN"
+  - id: intercom-mcp
+    name: Intercom
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: INTERCOM_MCP_TOKEN, label: "Signed in"}
+    url: https://www.intercom.com
+    sign_in:
+      resource: "https://mcp.intercom.com/mcp"
+      token_env: "INTERCOM_MCP_TOKEN"
+  - id: mailchimp-mcp
+    name: Mailchimp
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: MAILCHIMP_MCP_TOKEN, label: "Signed in"}
+    url: https://mailchimp.com
+    sign_in:
+      resource: "https://ai-inc.mailchimp.com/claude/mcp/v2"
+      token_env: "MAILCHIMP_MCP_TOKEN"
+  - id: klaviyo-mcp
+    name: Klaviyo
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: KLAVIYO_MCP_TOKEN, label: "Signed in"}
+    url: https://www.klaviyo.com
+    sign_in:
+      resource: "https://mcp.klaviyo.com/mcp"
+      token_env: "KLAVIYO_MCP_TOKEN"
+  - id: lusha
+    name: Lusha
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: LUSHA_MCP_TOKEN, label: "Signed in"}
+    url: https://www.lusha.com
+    sign_in:
+      resource: "https://mcp.lusha.com/mcp/claude"
+      token_env: "LUSHA_MCP_TOKEN"
+  - id: microsoft-365
+    name: Microsoft 365
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: MICROSOFT_365_MCP_TOKEN, label: "Signed in"}
+    url: https://www.microsoft.com/microsoft-365
+    sign_in:
+      resource: "https://microsoft365.mcp.claude.com/mcp"
+      token_env: "MICROSOFT_365_MCP_TOKEN"
+  - id: monday
+    name: monday.com
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: MONDAY_MCP_TOKEN, label: "Signed in"}
+    url: https://monday.com
+    sign_in:
+      resource: "https://mcp.monday.com/mcp"
+      token_env: "MONDAY_MCP_TOKEN"
+  - id: otter
+    name: Otter.ai
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: OTTER_MCP_TOKEN, label: "Signed in"}
+    url: https://otter.ai
+    sign_in:
+      resource: "https://mcp.otter.ai/mcp"
+      token_env: "OTTER_MCP_TOKEN"
+  - id: outreach-mcp
+    name: Outreach
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: OUTREACH_MCP_TOKEN, label: "Signed in"}
+    url: https://www.outreach.io
+    sign_in:
+      resource: "https://api.outreach.io/mcp/"
+      token_env: "OUTREACH_MCP_TOKEN"
+  - id: paypal
+    name: PayPal
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: PAYPAL_MCP_TOKEN, label: "Signed in"}
+    url: https://developer.paypal.com
+    sign_in:
+      resource: "https://mcp.paypal.com/mcp"
+      token_env: "PAYPAL_MCP_TOKEN"
+  - id: pendo-mcp
+    name: Pendo
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: PENDO_MCP_TOKEN, label: "Signed in"}
+    url: https://www.pendo.io
+    sign_in:
+      resource: "https://app.pendo.io/mcp/v0/shttp"
+      token_env: "PENDO_MCP_TOKEN"
+  - id: ramp
+    name: Ramp
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: RAMP_MCP_TOKEN, label: "Signed in"}
+    url: https://ramp.com
+    sign_in:
+      resource: "https://mcp.ramp.com/mcp"
+      token_env: "RAMP_MCP_TOKEN"
+  - id: ringcentral
+    name: RingCentral
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: RINGCENTRAL_MCP_TOKEN, label: "Signed in"}
+    url: https://www.ringcentral.com
+    sign_in:
+      resource: "https://mcp.labs.ringcentral.com/ringex/v1.1.0/team-chat"
+      token_env: "RINGCENTRAL_MCP_TOKEN"
+  - id: salesforce
+    name: Salesforce
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: SALESFORCE_MCP_TOKEN, label: "Signed in"}
+    url: https://www.salesforce.com
+    sign_in:
+      resource: "https://api.salesforce.com/platform/mcp/v1/platform/headless-360"
+      token_env: "SALESFORCE_MCP_TOKEN"
+  - id: similarweb-mcp
+    name: Similarweb
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: SIMILARWEB_MCP_TOKEN, label: "Signed in"}
+    url: https://www.similarweb.com
+    sign_in:
+      resource: "https://mcp.similarweb.com/mcp"
+      token_env: "SIMILARWEB_MCP_TOKEN"
+  - id: square
+    name: Square
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: SQUARE_MCP_TOKEN, label: "Signed in"}
+    url: https://developer.squareup.com
+    sign_in:
+      resource: "https://mcp.squareup.com/mcp"
+      token_env: "SQUARE_MCP_TOKEN"
+  - id: stripe
+    name: Stripe
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: STRIPE_MCP_TOKEN, label: "Signed in"}
+    url: https://docs.stripe.com/mcp
+    sign_in:
+      resource: "https://mcp.stripe.com"
+      token_env: "STRIPE_MCP_TOKEN"
+  - id: supermetrics-mcp
+    name: Supermetrics
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: SUPERMETRICS_MCP_TOKEN, label: "Signed in"}
+    url: https://supermetrics.com
+    sign_in:
+      resource: "https://mcp.supermetrics.com/mcp"
+      token_env: "SUPERMETRICS_MCP_TOKEN"
+  - id: synapse
+    name: Synapse
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: SYNAPSE_MCP_TOKEN, label: "Signed in"}
+    url: https://www.synapse.org
+    sign_in:
+      resource: "https://mcp.synapse.org/mcp"
+      token_env: "SYNAPSE_MCP_TOKEN"
+  - id: tiktok-ads-mcp
+    name: TikTok Ads
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: TIKTOK_ADS_MCP_TOKEN, label: "Signed in"}
+    url: https://ads.tiktok.com
+    sign_in:
+      resource: "https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer-anthropic"
+      token_env: "TIKTOK_ADS_MCP_TOKEN"
+  - id: trello
+    name: Trello
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: TRELLO_MCP_TOKEN, label: "Signed in"}
+    url: https://trello.com
+    sign_in:
+      resource: "https://mcp.trello.com/v1"
+      token_env: "TRELLO_MCP_TOKEN"
+  - id: wiley
+    name: Wiley Scholar Gateway
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: WILEY_MCP_TOKEN, label: "Signed in"}
+    url: https://www.wiley.com
+    sign_in:
+      resource: "https://connector.scholargateway.ai/mcp"
+      token_env: "WILEY_MCP_TOKEN"
+  - id: wix
+    name: Wix
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: WIX_MCP_TOKEN, label: "Signed in"}
+    url: https://www.wix.com
+    sign_in:
+      resource: "https://mcp.wix.com/mcp"
+      token_env: "WIX_MCP_TOKEN"
+  - id: zapier-mcp
+    name: Zapier
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: ZAPIER_MCP_TOKEN, label: "Signed in"}
+    url: https://zapier.com/mcp
+    sign_in:
+      resource: "https://mcp.zapier.com/api/v1/connect"
+      token_env: "ZAPIER_MCP_TOKEN"
+  - id: zoho-books
+    name: Zoho Books
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: ZOHO_BOOKS_MCP_TOKEN, label: "Signed in"}
+    url: https://www.zoho.com/books/
+    sign_in:
+      resource: "https://claude-zohobooks.zohomcp.com/mcp/message"
+      token_env: "ZOHO_BOOKS_MCP_TOKEN"
+  - id: zoho-crm
+    name: Zoho CRM
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: ZOHO_CRM_MCP_TOKEN, label: "Signed in"}
+    url: https://www.zoho.com/crm/
+    sign_in:
+      resource: "https://claude-zohocrm.zohomcp.com/mcp/message"
+      token_env: "ZOHO_CRM_MCP_TOKEN"
+  - id: zoho-desk
+    name: Zoho Desk
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: ZOHO_DESK_MCP_TOKEN, label: "Signed in"}
+    url: https://www.zoho.com/desk/
+    sign_in:
+      resource: "https://claude-zohodesk.zohomcp.com/mcp/message"
+      token_env: "ZOHO_DESK_MCP_TOKEN"
+  - id: zoho-projects
+    name: Zoho Projects
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: ZOHO_PROJECTS_MCP_TOKEN, label: "Signed in"}
+    url: https://www.zoho.com/projects/
+    sign_in:
+      resource: "https://claude-zohoprojects.zohomcp.com/mcp/message"
+      token_env: "ZOHO_PROJECTS_MCP_TOKEN"
+  - id: zoominfo-mcp
+    name: ZoomInfo
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: ZOOMINFO_MCP_TOKEN, label: "Signed in"}
+    url: https://www.zoominfo.com
+    sign_in:
+      resource: "https://mcp.zoominfo.com/mcp"
+      token_env: "ZOOMINFO_MCP_TOKEN"
+  - id: asana-mcp
+    name: Asana
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: ASANA_MCP_CLIENT_ID, label: "Your OAuth client ID (an app you register with the service, with Haskap's page as its redirect)", secret: false}
+      - {env: ASANA_MCP_CLIENT_SECRET, label: "Its client secret"}
+      - {env: ASANA_MCP_TOKEN, label: "Signed in"}
+    url: https://developers.asana.com
+    steps:
+      - "Register an OAuth app in the service's developer settings, with Haskap's page as its redirect."
+      - "Enter its client ID and secret here, then press Sign in."
+    sign_in:
+      resource: "https://mcp.asana.com/v2/mcp"
+      token_env: "ASANA_MCP_TOKEN"
+      client_id_env: "ASANA_MCP_CLIENT_ID"
+      client_secret_env: "ASANA_MCP_CLIENT_SECRET"
+  - id: box
+    name: Box
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: BOX_MCP_CLIENT_ID, label: "Your OAuth client ID (an app you register with the service, with Haskap's page as its redirect)", secret: false}
+      - {env: BOX_MCP_CLIENT_SECRET, label: "Its client secret"}
+      - {env: BOX_MCP_TOKEN, label: "Signed in"}
+    url: https://developer.box.com
+    steps:
+      - "Register an OAuth app in the service's developer settings, with Haskap's page as its redirect."
+      - "Enter its client ID and secret here, then press Sign in."
+    sign_in:
+      resource: "https://mcp.box.com"
+      token_env: "BOX_MCP_TOKEN"
+      client_id_env: "BOX_MCP_CLIENT_ID"
+      client_secret_env: "BOX_MCP_CLIENT_SECRET"
+  - id: crunchbase
+    name: Crunchbase
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: CRUNCHBASE_MCP_CLIENT_ID, label: "Your OAuth client ID (an app you register with the service, with Haskap's page as its redirect)", secret: false}
+      - {env: CRUNCHBASE_MCP_CLIENT_SECRET, label: "Its client secret"}
+      - {env: CRUNCHBASE_MCP_TOKEN, label: "Signed in"}
+    url: https://www.crunchbase.com
+    steps:
+      - "Register an OAuth app in the service's developer settings, with Haskap's page as its redirect."
+      - "Enter its client ID and secret here, then press Sign in."
+    sign_in:
+      resource: "https://mcp.crunchbase.com/"
+      token_env: "CRUNCHBASE_MCP_TOKEN"
+      client_id_env: "CRUNCHBASE_MCP_CLIENT_ID"
+      client_secret_env: "CRUNCHBASE_MCP_CLIENT_SECRET"
+  - id: docusign
+    name: Docusign
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: DOCUSIGN_MCP_CLIENT_ID, label: "Your OAuth client ID (an app you register with the service, with Haskap's page as its redirect)", secret: false}
+      - {env: DOCUSIGN_MCP_CLIENT_SECRET, label: "Its client secret"}
+      - {env: DOCUSIGN_MCP_TOKEN, label: "Signed in"}
+    url: https://developers.docusign.com
+    steps:
+      - "Register an OAuth app in the service's developer settings, with Haskap's page as its redirect."
+      - "Enter its client ID and secret here, then press Sign in."
+    sign_in:
+      resource: "https://mcp.docusign.com/mcp"
+      token_env: "DOCUSIGN_MCP_TOKEN"
+      client_id_env: "DOCUSIGN_MCP_CLIENT_ID"
+      client_secret_env: "DOCUSIGN_MCP_CLIENT_SECRET"
+  - id: hubspot
+    name: HubSpot
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: HUBSPOT_MCP_CLIENT_ID, label: "Your OAuth client ID (an app you register with the service, with Haskap's page as its redirect)", secret: false}
+      - {env: HUBSPOT_MCP_CLIENT_SECRET, label: "Its client secret"}
+      - {env: HUBSPOT_MCP_TOKEN, label: "Signed in"}
+    url: https://developers.hubspot.com
+    steps:
+      - "Register an OAuth app in the service's developer settings, with Haskap's page as its redirect."
+      - "Enter its client ID and secret here, then press Sign in."
+    sign_in:
+      resource: "https://mcp.hubspot.com/anthropic"
+      token_env: "HUBSPOT_MCP_TOKEN"
+      client_id_env: "HUBSPOT_MCP_CLIENT_ID"
+      client_secret_env: "HUBSPOT_MCP_CLIENT_SECRET"
+  - id: quickbooks
+    name: QuickBooks
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: QUICKBOOKS_MCP_CLIENT_ID, label: "Your OAuth client ID (an app you register with the service, with Haskap's page as its redirect)", secret: false}
+      - {env: QUICKBOOKS_MCP_CLIENT_SECRET, label: "Its client secret"}
+      - {env: QUICKBOOKS_MCP_TOKEN, label: "Signed in"}
+    url: https://developer.intuit.com
+    steps:
+      - "Register an OAuth app in the service's developer settings, with Haskap's page as its redirect."
+      - "Enter its client ID and secret here, then press Sign in."
+    sign_in:
+      resource: "https://ai-inc.quickbooks.intuit.com/v1/mcp"
+      token_env: "QUICKBOOKS_MCP_TOKEN"
+      client_id_env: "QUICKBOOKS_MCP_CLIENT_ID"
+      client_secret_env: "QUICKBOOKS_MCP_CLIENT_SECRET"
+  - id: myob
+    name: MYOB
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: MYOB_MCP_CLIENT_ID, label: "Your OAuth client ID (an app you register with the service, with Haskap's page as its redirect)", secret: false}
+      - {env: MYOB_MCP_CLIENT_SECRET, label: "Its client secret"}
+      - {env: MYOB_MCP_TOKEN, label: "Signed in"}
+    url: https://developer.myob.com
+    steps:
+      - "Register an OAuth app in the service's developer settings, with Haskap's page as its redirect."
+      - "Enter its client ID and secret here, then press Sign in."
+    sign_in:
+      resource: "https://mcp.myob.com/mcp"
+      token_env: "MYOB_MCP_TOKEN"
+      client_id_env: "MYOB_MCP_CLIENT_ID"
+      client_secret_env: "MYOB_MCP_CLIENT_SECRET"
+  - id: owkin
+    name: Owkin
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: OWKIN_MCP_CLIENT_ID, label: "Your OAuth client ID (an app you register with the service, with Haskap's page as its redirect)", secret: false}
+      - {env: OWKIN_MCP_CLIENT_SECRET, label: "Its client secret"}
+      - {env: OWKIN_MCP_TOKEN, label: "Signed in"}
+    url: https://www.owkin.com
+    steps:
+      - "Register an OAuth app in the service's developer settings, with Haskap's page as its redirect."
+      - "Enter its client ID and secret here, then press Sign in."
+    sign_in:
+      resource: "https://mcp.k.owkin.com/mcp"
+      token_env: "OWKIN_MCP_TOKEN"
+      client_id_env: "OWKIN_MCP_CLIENT_ID"
+      client_secret_env: "OWKIN_MCP_CLIENT_SECRET"
+  - id: pagerduty
+    name: PagerDuty
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: PAGERDUTY_MCP_CLIENT_ID, label: "Your OAuth client ID (an app you register with the service, with Haskap's page as its redirect)", secret: false}
+      - {env: PAGERDUTY_MCP_CLIENT_SECRET, label: "Its client secret"}
+      - {env: PAGERDUTY_MCP_TOKEN, label: "Signed in"}
+    url: https://developer.pagerduty.com
+    steps:
+      - "Register an OAuth app in the service's developer settings, with Haskap's page as its redirect."
+      - "Enter its client ID and secret here, then press Sign in."
+    sign_in:
+      resource: "https://mcp.pagerduty.com/mcp"
+      token_env: "PAGERDUTY_MCP_TOKEN"
+      client_id_env: "PAGERDUTY_MCP_CLIENT_ID"
+      client_secret_env: "PAGERDUTY_MCP_CLIENT_SECRET"
+  - id: slack-mcp
+    name: Slack
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: SLACK_MCP_CLIENT_ID, label: "Your OAuth client ID (an app you register with the service, with Haskap's page as its redirect)", secret: false}
+      - {env: SLACK_MCP_CLIENT_SECRET, label: "Its client secret"}
+      - {env: SLACK_MCP_TOKEN, label: "Signed in"}
+    url: https://api.slack.com/apps
+    steps:
+      - "Register an OAuth app in the service's developer settings, with Haskap's page as its redirect."
+      - "Enter its client ID and secret here, then press Sign in."
+    sign_in:
+      resource: "https://mcp.slack.com/mcp"
+      token_env: "SLACK_MCP_TOKEN"
+      client_id_env: "SLACK_MCP_CLIENT_ID"
+      client_secret_env: "SLACK_MCP_CLIENT_SECRET"
+  - id: xero
+    name: Xero
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: XERO_MCP_CLIENT_ID, label: "Your OAuth client ID (an app you register with the service, with Haskap's page as its redirect)", secret: false}
+      - {env: XERO_MCP_CLIENT_SECRET, label: "Its client secret"}
+      - {env: XERO_MCP_TOKEN, label: "Signed in"}
+    url: https://developer.xero.com
+    steps:
+      - "Register an OAuth app in the service's developer settings, with Haskap's page as its redirect."
+      - "Enter its client ID and secret here, then press Sign in."
+    sign_in:
+      resource: "https://mcp.xero.com/mcp"
+      token_env: "XERO_MCP_TOKEN"
+      client_id_env: "XERO_MCP_CLIENT_ID"
+      client_secret_env: "XERO_MCP_CLIENT_SECRET"
+  - id: zoom
+    name: Zoom
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: ZOOM_MCP_CLIENT_ID, label: "Your OAuth client ID (an app you register with the service, with Haskap's page as its redirect)", secret: false}
+      - {env: ZOOM_MCP_CLIENT_SECRET, label: "Its client secret"}
+      - {env: ZOOM_MCP_TOKEN, label: "Signed in"}
+    url: https://marketplace.zoom.us
+    steps:
+      - "Register an OAuth app in the service's developer settings, with Haskap's page as its redirect."
+      - "Enter its client ID and secret here, then press Sign in."
+    sign_in:
+      resource: "https://mcp.zoom.us/mcp/zoom/streamable"
+      token_env: "ZOOM_MCP_TOKEN"
+      client_id_env: "ZOOM_MCP_CLIENT_ID"
+      client_secret_env: "ZOOM_MCP_CLIENT_SECRET"
+  - id: gmail
+    name: Gmail
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: GMAIL_MCP_OAUTH_CLIENT_ID, label: "Your OAuth client ID (Google Cloud, web app, with Haskap's page as its redirect)", secret: false}
+      - {env: GMAIL_MCP_OAUTH_CLIENT_SECRET, label: "Its client secret"}
+      - {env: GMAIL_MCP_TOKEN, label: "Signed in"}
+    url: https://developers.google.com/workspace/gmail
+    sign_in:
+      resource: "https://gmailmcp.googleapis.com/mcp/v1"
+      token_env: "GMAIL_MCP_TOKEN"
+      scope: "https://www.googleapis.com/auth/gmail.modify"
+      client_id_env: "GMAIL_MCP_OAUTH_CLIENT_ID"
+      client_secret_env: "GMAIL_MCP_OAUTH_CLIENT_SECRET"
+  - id: google-calendar
+    name: Google Calendar
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: GOOGLE_CALENDAR_MCP_OAUTH_CLIENT_ID, label: "Your OAuth client ID (Google Cloud, web app, with Haskap's page as its redirect)", secret: false}
+      - {env: GOOGLE_CALENDAR_MCP_OAUTH_CLIENT_SECRET, label: "Its client secret"}
+      - {env: GOOGLE_CALENDAR_MCP_TOKEN, label: "Signed in"}
+    url: https://developers.google.com/workspace/calendar
+    sign_in:
+      resource: "https://calendarmcp.googleapis.com/mcp/v1"
+      token_env: "GOOGLE_CALENDAR_MCP_TOKEN"
+      scope: "https://www.googleapis.com/auth/calendar"
+      client_id_env: "GOOGLE_CALENDAR_MCP_OAUTH_CLIENT_ID"
+      client_secret_env: "GOOGLE_CALENDAR_MCP_OAUTH_CLIENT_SECRET"
+  - id: google-drive
+    name: Google Drive
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: GOOGLE_DRIVE_MCP_OAUTH_CLIENT_ID, label: "Your OAuth client ID (Google Cloud, web app, with Haskap's page as its redirect)", secret: false}
+      - {env: GOOGLE_DRIVE_MCP_OAUTH_CLIENT_SECRET, label: "Its client secret"}
+      - {env: GOOGLE_DRIVE_MCP_TOKEN, label: "Signed in"}
+    url: https://developers.google.com/workspace/drive
+    sign_in:
+      resource: "https://drivemcp.googleapis.com/mcp/v1"
+      token_env: "GOOGLE_DRIVE_MCP_TOKEN"
+      scope: "https://www.googleapis.com/auth/drive"
+      client_id_env: "GOOGLE_DRIVE_MCP_OAUTH_CLIENT_ID"
+      client_secret_env: "GOOGLE_DRIVE_MCP_OAUTH_CLIENT_SECRET"
+  - id: biorxiv
+    name: bioRxiv
+    what: >-
+      An agent searches this public MCP server on every run; connect it only if your organisation
+      gives you a token for it.
+    fields:
+      - {env: BIORXIV_MCP_TOKEN, label: "Its access token, only if your organisation gives one"}
+    url: https://www.biorxiv.org
+  - id: chembl
+    name: ChEMBL
+    what: >-
+      An agent searches this public MCP server on every run; connect it only if your organisation
+      gives you a token for it.
+    fields:
+      - {env: CHEMBL_MCP_TOKEN, label: "Its access token, only if your organisation gives one"}
+    url: https://www.ebi.ac.uk/chembl/
+  - id: clinical-trials
+    name: ClinicalTrials.gov
+    what: >-
+      An agent searches this public MCP server on every run; connect it only if your organisation
+      gives you a token for it.
+    fields:
+      - {env: CLINICAL_TRIALS_MCP_TOKEN, label: "Its access token, only if your organisation gives one"}
+    url: https://clinicaltrials.gov
+  - id: pubmed
+    name: PubMed
+    what: >-
+      An agent searches this public MCP server on every run; connect it only if your organisation
+      gives you a token for it.
+    fields:
+      - {env: PUBMED_MCP_TOKEN, label: "Its access token, only if your organisation gives one"}
+    url: https://pubmed.ncbi.nlm.nih.gov
+  - id: open-targets
+    name: Open Targets
+    what: >-
+      An agent searches this public MCP server on every run; connect it only if your organisation
+      gives you a token for it.
+    fields:
+      - {env: OPEN_TARGETS_MCP_TOKEN, label: "Its access token, only if your organisation gives one"}
+    url: https://platform.opentargets.org
+  - id: shopify
+    name: Shopify
+    what: >-
+      An agent searches this public MCP server on every run; connect it only if your organisation
+      gives you a token for it.
+    fields:
+      - {env: SHOPIFY_MCP_TOKEN, label: "Its access token, only if your organisation gives one"}
+    url: https://www.shopify.com
+  # Returns: The token field of MCP account ``i``'s (its variable: BOX_MCP_TOKEN for box).
+  # Benchling's MCP server is the person's own tenant's.
+  - id: benchling-mcp
+    name: Benchling
+    what: An agent works with your account through the service's own MCP server.
+    fields:
+      - {env: BENCHLING_MCP_URL, label: "MCP server URL (https://...)", secret: false}
+      - {env: BENCHLING_MCP_TOKEN, label: "Bearer token"}
+    url: https://www.benchling.com

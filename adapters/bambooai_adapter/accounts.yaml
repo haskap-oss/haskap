@@ -1,0 +1,24 @@
+# adapters/bambooai_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # Its region: SonarQube Cloud's EU one (https://sonarcloud.io) when not given. The person's own
+  # SweatStack OAuth application (its client id and secret, the person's own registration with
+  # SweatStack): it turns BambooAI's SweatStack data source on and lets the person sign in to
+  # SweatStack in its web app to load their training data (catalog_upstream/ bambooai
+  # web_app/integrations/sweatstack.py: SWEATSTACK_CLIENT_ID and SWEATSTACK_CLIENT_SECRET gate the
+  # integration and sign the person in at app.sweatstack.no).
+  - id: sweatstack
+    name: SweatStack
+    what: >-
+      BambooAI loads your training data from SweatStack, which you sign in to in its web app with
+      your own SweatStack OAuth application.
+    fields:
+      - {env: SWEATSTACK_CLIENT_ID, label: "SweatStack OAuth client ID", secret: false}
+      - {env: SWEATSTACK_CLIENT_SECRET, label: "SweatStack OAuth client secret"}
+    url: https://app.sweatstack.no
+    steps:
+      - "Register an OAuth application in your SweatStack account, with its redirect URL set to BambooAI's web app address and its /sweatstack/oauth-callback path."
+      - "Paste the application's client ID and client secret here."

@@ -1,0 +1,20 @@
+# adapters/motherduck_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # MotherDuck's access token, as its DuckDB extension reads it (motherduck_token, or
+  # MOTHERDUCK_TOKEN); its use is billed to the person's MotherDuck plan.
+  - id: motherduck
+    name: MotherDuck
+    what: DuckDB works with your MotherDuck databases on your MotherDuck account.
+    fields:
+      - {env: motherduck_token, label: "MotherDuck access token", also: [MOTHERDUCK_TOKEN]}
+    url: https://app.motherduck.com/settings/tokens
+    steps:
+      - "In MotherDuck, open Settings, Access Tokens, and create a token."
+      - "Paste it here; in DuckDB's SQL, ATTACH 'md:' then attaches your databases."
+    billed: true
+    hosts: [api.motherduck.com]
+    h2: true

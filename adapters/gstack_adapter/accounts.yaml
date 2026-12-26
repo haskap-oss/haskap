@@ -1,0 +1,70 @@
+# adapters/gstack_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # Ubicloud, for gstack's ubicloud skill (its runner, scripts/ubicloud/ubi-runner.sh, reads
+  # UBICLOUD_API_KEY and sends it as a Bearer token to api.ubicloud.com; Ubicloud's API overview,
+  # checked 2026-12-13: a personal access token made on the project's Tokens page). The virtual
+  # machines it makes are billed to the person's project.
+  - id: ubicloud
+    name: Ubicloud
+    what: >-
+      A skill pack makes, lists and removes virtual machines in your Ubicloud project with
+      Ubicloud's API.
+    fields:
+      - {env: UBICLOUD_API_KEY, label: "Ubicloud personal access token"}
+    url: https://console.ubicloud.com
+    steps:
+      - "Open your project in the Ubicloud console and go to its Tokens page."
+      - "Choose Create Token, copy the token and paste it here."
+    billed: true
+  # gstack's setup-gbrain: a gbrain brain on the person's Supabase. Its Management API
+  # (api.supabase.com) takes a personal access token as a Bearer token, with which the skill lists
+  # projects and makes a new one (bin/gstack-gbrain-supabase-provision reads
+  # SUPABASE_ACCESS_TOKEN); an existing project is reached by its Session pooler URL, the Postgres
+  # connection string gbrain keeps (setup-gbrain's GBRAIN_POOLER_URL).
+  - id: supabase
+    name: Supabase
+    what: >-
+      A skill pack keeps its knowledge base in a Postgres database of your Supabase project, or
+      makes a new project for it.
+    fields:
+      - {env: SUPABASE_ACCESS_TOKEN, label: "Supabase personal access token"}
+      - {env: GBRAIN_POOLER_URL, label: "Your project's Session pooler connection string, when it already has one", required: false}
+    url: https://supabase.com/dashboard/account/tokens
+    steps:
+      - "Create a personal access token in your Supabase account's Access Tokens page and paste it here."
+      - "For a project you already have, also paste its Session pooler connection string (Connect, then Session pooler)."
+    billed: true
+  # gstack's pair-agent: its remote pairing's tunnel, made by ngrok's own agent library
+  # (@ngrok/ngrok in gstack's bun.lock), which reads NGROK_AUTHTOKEN.
+  - id: ngrok
+    name: ngrok
+    what: >-
+      A skill pack opens an ngrok tunnel on your ngrok account so an agent on another machine can
+      reach what the run shares.
+    fields:
+      - {env: NGROK_AUTHTOKEN, label: "ngrok authtoken"}
+    url: https://dashboard.ngrok.com/get-started/your-authtoken
+    steps:
+      - "Sign in to ngrok and open Your Authtoken."
+      - "Copy it and paste it here."
+  # gstack's captain and runaway-stopper: Capy's public API (api.capy.ai/api/v1, docs.capy.ai's
+  # API reference, read 2026-12-13) takes an organization API key as a Bearer token, minted only
+  # in Capy under Settings, API (capy_ and 43 characters, shown once), acting as the person or a
+  # service user of theirs; Haskap's bridge (adapters/gstack_adapter/shim/capy.ts) reads it as
+  # CAPY_API_KEY. The threads a crew starts bill the organization's Capy credits.
+  - id: capy
+    name: Capy
+    what: >-
+      A skill pack starts, briefs, reads and archives Capy cloud agent threads in your Capy
+      organization with Capy's API.
+    fields:
+      - {env: CAPY_API_KEY, label: "Capy API key"}
+    url: https://capy.ai
+    steps:
+      - "In Capy, open Settings, then API, and create an API key (a service user's key with read and write access to the project is the safest choice)."
+      - "Copy the key, which Capy shows only once, and paste it here."
+    billed: true

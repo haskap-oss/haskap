@@ -1,0 +1,20 @@
+# adapters/unity_cli_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # Programs the person installed themselves that Haskap cannot ship, which an entry's runs use
+  # from where they are (manifest pack.own_programs, harness.entries.own_programs): the folder, a
+  # plain setting (never a secret), checked before each run and bound read-only at its own path.
+  - id: unity-editors
+    name: Unity editors folder
+    what: >-
+      Your own Unity editors, installed with Unity Hub or the Unity CLI, are given read-only to
+      its runs, which drive them only through the Unity CLI.
+    fields:
+      - {env: UNITY_EDITORS_FOLDER, label: "Your Unity editors folder (Unity Hub's Editor folder, such as /home/you/Unity/Hub/Editor)", secret: false}
+    url: https://docs.unity.com/en-us/unity-cli/use-unity-cli
+    steps:
+      - "Install the Unity editor version your project uses with Unity Hub (or `unity install`), with the build support modules you need."
+      - "Enter the folder the editors are installed in: Unity Hub's install location (a folder holding one folder per version, such as 6000.3.7f1)."

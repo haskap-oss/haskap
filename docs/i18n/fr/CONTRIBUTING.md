@@ -152,7 +152,7 @@ Ajouter un projet open source, ou le passer à une version plus récente, suit t
    avec les mises à jour automatiques et la télémétrie désactivées.
 4. **Faire marcher chaque fonctionnalité.** Installez ce dont chaque fonctionnalité a besoin. Chaque
    service qu'il peut utiliser (une connexion GitHub, Sentry, Notion, un fournisseur d'images ou de
-   voix) a un compte dans `harness/entries/accounts.py`, listé sous `accounts:` dans le manifeste
+   voix) a un compte dans `adapters/<id>_adapter/accounts.yaml`, listé sous `accounts:` dans le manifeste
    avec ce à quoi il sert. La personne le connecte une fois dans la Configuration de l'entrée, et
    les exécutions l'utilisent ensuite. Les connecteurs hébergés sont déclarés dans
    `pack.remote_mcp`, avec OAuth dans le navigateur de la personne quand le service l'utilise.

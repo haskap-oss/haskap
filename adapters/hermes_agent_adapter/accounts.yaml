@@ -1,0 +1,454 @@
+# adapters/hermes_agent_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # Messaging (Hermes Agent's platforms).
+  - id: telegram
+    name: Telegram bot
+    what: An agent answers you through your own Telegram bot.
+    fields:
+      - {env: TELEGRAM_BOT_TOKEN, label: "Bot token"}
+      - {env: TELEGRAM_ALLOWED_USERS, label: "Your Telegram user ID (who may talk to it)", secret: false, allows: true}
+    url: https://core.telegram.org/bots#how-do-i-create-a-bot
+    steps:
+      - "Message @BotFather in Telegram and send /newbot."
+      - "Paste the token it gives you."
+      - "For who may talk to it: message @userinfobot in Telegram; it replies with your numeric user ID. Several IDs go one after another with commas between."
+    hosts: [api.telegram.org]
+    path: ["/bot{}/", "/file/bot{}/"]
+  - id: discord
+    name: Discord bot
+    what: An agent answers you through your own Discord bot.
+    fields:
+      - {env: DISCORD_BOT_TOKEN, label: "Bot token"}
+      - {env: DISCORD_ALLOWED_USERS, label: "Your Discord user ID (who may talk to it)", secret: false, allows: true}
+    url: https://discord.com/developers/applications
+    steps:
+      - "Create an application and a bot in the Discord developer portal."
+      - "Turn on the Message Content intent, invite the bot, and paste its token."
+      - "For who may talk to it: in Discord, open User Settings, Advanced and turn on Developer Mode; then right-click your name and choose Copy User ID. Several IDs go one after another with commas between."
+    hosts: [discord.com, gateway.discord.gg, "*.discord.gg"]
+    body: [token]
+  - id: slack
+    name: Slack app
+    what: An agent answers you in Slack through your own Slack app.
+    fields:
+      - {env: SLACK_BOT_TOKEN, label: "Bot token (xoxb-...)"}
+      - {env: SLACK_APP_TOKEN, label: "App-level token (xapp-..., Socket Mode)"}
+      - {env: SLACK_ALLOWED_USERS, label: "Your Slack member ID (who may talk to it)", secret: false, allows: true}
+    url: https://api.slack.com/apps
+    steps:
+      - "Create a Slack app with Socket Mode on, install it to your workspace."
+      - "Paste its bot token and its app-level token."
+      - "For who may talk to it: in Slack, open your profile, choose the three dots and Copy member ID (it starts with U). Several IDs go one after another with commas between."
+    hosts: [slack.com, api.slack.com, files.slack.com]
+  - id: nous-portal
+    name: Nous Portal
+    what: >-
+      Hermes Agent uses your Nous Portal subscription's tool gateway (web, images, speech, cloud
+      browser).
+    fields:
+      - {env: NOUS_API_KEY, label: "Nous Portal API key"}
+    url: https://portal.nousresearch.com
+    billed: true
+    hosts: [inference-api.nousresearch.com, portal.nousresearch.com]
+  # Hermes Agent's own tools' services beyond the accounts above (its image_gen/krea plugin, its
+  # web/keenable provider, its browser's Browser Use cloud, its skills' Tenor GIFs).
+  - id: krea
+    name: Krea
+    what: Hermes Agent makes pictures with Krea on your account.
+    fields:
+      - {env: KREA_API_KEY, label: "Krea API key"}
+    url: https://www.krea.ai/settings/api-tokens
+    billed: true
+    hosts: [api.krea.ai]
+  - id: keenable
+    name: Keenable
+    what: Hermes Agent searches the web with Keenable on your account.
+    fields:
+      - {env: KEENABLE_API_KEY, label: "Keenable API key"}
+    url: https://keenable.ai
+    billed: true
+    hosts: [api.keenable.ai, keenable.ai]
+  - id: tenor
+    name: Tenor
+    what: Hermes Agent's skills find GIFs with Tenor's API on your key.
+    fields:
+      - {env: TENOR_API_KEY, label: "Tenor API key"}
+    url: https://developers.google.com/tenor/guides/quickstart
+    hosts: [tenor.googleapis.com]
+    query: [key]
+  # Hermes Agent's other messaging platforms (its gateway's platform plugins, catalog_upstream/
+  # hermes-agent/plugins/platforms/*/plugin.yaml: each its requires_env, then its optional_env,
+  # with their prompts; Telegram, Discord and Slack are the accounts above). Its A2A server's
+  # bearer token is required here, so an A2A account is connected only once it has one.
+  - id: hermes-a2a
+    name: A2A
+    what: Hermes Agent answers you on A2A through your own account (its messaging gateway).
+    fields:
+      - {env: A2A_PEER_TOKENS, label: "A2A per-peer tokens (name:token, comma-separated; or empty)", required: false}
+      - {env: A2A_BEARER_TOKEN, label: "A2A shared bearer token (or empty for localhost-only)"}
+      - {env: A2A_PUSH_SECRET, label: "A2A push signing secret (or empty)", required: false}
+      - {env: A2A_HOST, label: "A2A bind host (default 127.0.0.1)", secret: false, required: false}
+      - {env: A2A_PORT, label: "A2A port (default 9900)", secret: false, required: false}
+      - {env: A2A_AGENT_NAME, label: "A2A agent name", secret: false, required: false}
+      - {env: A2A_ALLOW_ALL_USERS, label: "Allow all A2A peers? (true/false)", secret: false, required: false}
+      - {env: A2A_HOME_CHANNEL, label: "A2A home channel (or empty)", secret: false, required: false}
+  - id: hermes-bluebubbles
+    name: BlueBubbles (iMessage)
+    what: >-
+      Hermes Agent answers you on BlueBubbles (iMessage) through your own account (its messaging
+      gateway).
+    fields:
+      - {env: BLUEBUBBLES_SERVER_URL, label: "BlueBubbles server URL", secret: false}
+      - {env: BLUEBUBBLES_PASSWORD, label: "BlueBubbles server password"}
+      - {env: BLUEBUBBLES_ALLOWED_USERS, label: "Allowed iMessage addresses (comma-separated)", secret: false, required: false, allows: true}
+      - {env: BLUEBUBBLES_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
+      - {env: BLUEBUBBLES_HOME_CHANNEL, label: "Home channel address", secret: false, required: false}
+      - {env: BLUEBUBBLES_HOME_CHANNEL_NAME, label: "Home channel name", secret: false, required: false}
+      - {env: BLUEBUBBLES_WEBHOOK_HOST, label: "Webhook host", secret: false, required: false}
+      - {env: BLUEBUBBLES_WEBHOOK_PORT, label: "Webhook port", secret: false, required: false}
+      - {env: BLUEBUBBLES_WEBHOOK_PATH, label: "Webhook path", secret: false, required: false}
+      - {env: BLUEBUBBLES_SEND_READ_RECEIPTS, label: "Send read receipts? (true/false)", secret: false, required: false}
+      - {env: BLUEBUBBLES_REQUIRE_MENTION, label: "Require mention in groups? (true/false)", secret: false, required: false}
+      - {env: BLUEBUBBLES_MENTION_PATTERNS, label: "Mention patterns", secret: false, required: false}
+    query: [password]
+    url_fields: [BLUEBUBBLES_SERVER_URL]
+  # Buzz (plugins/platforms/buzz): its Nostr private key signs each event itself (NIP-42's AUTH,
+  # NIP-01's EVENT, NIP-98's HTTP auth), each signed again here at the relay it names
+  # (harness.entries.key_nostr).
+  - id: hermes-buzz
+    name: Buzz
+    what: Hermes Agent answers you on Buzz through your own account (its messaging gateway).
+    fields:
+      - {env: BUZZ_RELAY_URL, label: "Buzz relay URL", secret: false}
+      - {env: BUZZ_PRIVATE_KEY, label: "Nostr private key (nsec or hex)"}
+      - {env: BUZZ_TRANSPORT, label: "Transport (auto/websocket/poll)", secret: false, required: false}
+      - {env: BUZZ_AUTH_TAG, label: "NIP-OA auth tag JSON (or empty)", secret: false, required: false}
+      - {env: BUZZ_CHANNELS, label: "Channel UUIDs (comma-separated)", secret: false, required: false}
+      - {env: BUZZ_HOME_CHANNEL, label: "Home channel UUID (or empty)", secret: false, required: false}
+      - {env: BUZZ_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, required: false, allows: true}
+      - {env: BUZZ_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
+      - {env: BUZZ_POLL_INTERVAL, label: "Poll interval seconds", secret: false, required: false}
+      - {env: BUZZ_CLI_PATH, label: "buzz CLI path (or empty)", secret: false, required: false}
+      - {env: BUZZ_CREDENTIALS_FILE, label: "Credentials file path (or empty)", secret: false, required: false}
+      - {env: BUZZ_REPLY_IN_THREAD, label: "Reply in thread? (true/false)", secret: false, required: false}
+    url_fields: [BUZZ_RELAY_URL]
+    sign: "nostr"
+  - id: hermes-dingtalk
+    name: DingTalk
+    what: Hermes Agent answers you on DingTalk through your own account (its messaging gateway).
+    fields:
+      - {env: DINGTALK_CLIENT_ID, label: "DingTalk Client ID (app key)", secret: false}
+      - {env: DINGTALK_CLIENT_SECRET, label: "DingTalk Client Secret"}
+      - {env: DINGTALK_WEBHOOK_URL, label: "DingTalk robot webhook URL (optional)", secret: false, required: false}
+      - {env: DINGTALK_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, required: false, allows: true}
+      - {env: DINGTALK_HOME_CHANNEL, label: "Home channel ID", secret: false, required: false}
+      - {env: DINGTALK_HOME_CHANNEL_NAME, label: "Home channel display name", secret: false, required: false}
+    hosts: [api.dingtalk.com, oapi.dingtalk.com]
+    query: [appsecret]
+    body: [appSecret, appsecret]
+  # Its mail account: IMAP and SMTP at the hosts it names, the password put in each LOGIN and AUTH
+  # here (harness.entries.key_wire).
+  - id: hermes-email
+    name: Email
+    what: Hermes Agent answers you on Email through your own account (its messaging gateway).
+    fields:
+      - {env: EMAIL_ADDRESS, label: "Email address", secret: false}
+      - {env: EMAIL_PASSWORD, label: "Email password"}
+      - {env: EMAIL_SMTP_HOST, label: "SMTP host", secret: false}
+      - {env: EMAIL_SMTP_PORT, label: "SMTP port", secret: false, required: false}
+      - {env: EMAIL_IMAP_HOST, label: "IMAP host", secret: false, required: false}
+      - {env: EMAIL_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, required: false, allows: true}
+      - {env: EMAIL_HOME_ADDRESS, label: "Home address", secret: false, required: false}
+      - {env: EMAIL_AUTHSERV_ID, label: "Receiving MTA authserv-id", secret: false, required: false}
+    wire:
+      - {host: EMAIL_IMAP_HOST, speaks: imap, ports: [993, 143], port: ""}
+      - {host: EMAIL_SMTP_HOST, speaks: smtp, ports: [465, 587], port: "EMAIL_SMTP_PORT"}
+  - id: hermes-feishu
+    name: Feishu / Lark
+    what: >-
+      Hermes Agent answers you on Feishu / Lark through your own account (its messaging gateway).
+    fields:
+      - {env: FEISHU_APP_ID, label: "Feishu App ID", secret: false}
+      - {env: FEISHU_APP_SECRET, label: "Feishu App Secret"}
+      - {env: FEISHU_DOMAIN, label: "Domain (feishu/lark)", secret: false, required: false}
+      - {env: FEISHU_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, required: false, allows: true}
+      - {env: FEISHU_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
+      - {env: FEISHU_HOME_CHANNEL, label: "Home channel ID", secret: false, required: false}
+      - {env: FEISHU_HOME_CHANNEL_NAME, label: "Home channel display name", secret: false, required: false}
+    hosts: [open.feishu.cn, open.larksuite.com]
+    body: [app_secret]
+  - id: hermes-google-chat
+    name: Google Chat
+    what: Hermes Agent answers you on Google Chat through your own account (its messaging gateway).
+    fields:
+      - {env: GOOGLE_CHAT_SERVICE_ACCOUNT_JSON, label: "Path to SA JSON (or empty for ADC)"}
+      - {env: GOOGLE_CHAT_HTTP_EVENTS_URL, label: "HTTP events callback URL", secret: false, required: false}
+      - {env: GOOGLE_CHAT_HTTP_EVENTS_AUDIENCE, label: "HTTP events token audience", secret: false, required: false}
+      - {env: GOOGLE_CHAT_HTTP_EVENTS_SERVICE_ACCOUNT_EMAIL, label: "HTTP events service account email", secret: false, required: false}
+      - {env: GOOGLE_CHAT_PROJECT_ID, label: "GCP project ID", secret: false, required: false}
+      - {env: GOOGLE_CHAT_SUBSCRIPTION_NAME, label: "Pub/Sub subscription name", secret: false, required: false}
+      - {env: GOOGLE_CHAT_ALLOWED_USERS, label: "Allowed user emails (comma-separated)", secret: false, required: false, allows: true}
+      - {env: GOOGLE_CHAT_HOME_CHANNEL, label: "Home space ID (or empty)", secret: false, required: false}
+    hosts: ["*.googleapis.com"]
+  - id: hermes-irc
+    name: IRC
+    what: Hermes Agent answers you on IRC through your own account (its messaging gateway).
+    fields:
+      - {env: IRC_SERVER, label: "IRC server", secret: false}
+      - {env: IRC_CHANNEL, label: "IRC channel", secret: false}
+      - {env: IRC_NICKNAME, label: "Bot nickname", secret: false}
+      - {env: IRC_PORT, label: "IRC port", secret: false, required: false}
+      - {env: IRC_USE_TLS, label: "Use TLS? (true/false)", secret: false, required: false}
+      - {env: IRC_SERVER_PASSWORD, label: "Server password (optional)", required: false}
+      - {env: IRC_NICKSERV_PASSWORD, label: "NickServ password (optional)", required: false}
+      - {env: IRC_ALLOWED_USERS, label: "Allowed nicks (comma-separated)", secret: false, required: false, allows: true}
+      - {env: IRC_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
+      - {env: IRC_HOME_CHANNEL, label: "Home channel (or empty)", secret: false, required: false}
+    wire:
+      - {host: IRC_SERVER, speaks: irc, ports: [6697, 6667], port: "IRC_PORT"}
+  - id: hermes-line
+    name: LINE
+    what: Hermes Agent answers you on LINE through your own account (its messaging gateway).
+    fields:
+      - {env: LINE_CHANNEL_ACCESS_TOKEN, label: "LINE channel access token"}
+      - {env: LINE_CHANNEL_SECRET, label: "LINE channel secret"}
+      - {env: LINE_PORT, label: "Webhook port", secret: false, required: false}
+      - {env: LINE_HOST, label: "Webhook host", secret: false, required: false}
+      - {env: LINE_PUBLIC_URL, label: "Public HTTPS base URL", secret: false, required: false}
+      - {env: LINE_ALLOWED_USERS, label: "Allowed user IDs (comma-separated)", secret: false, required: false, allows: true}
+      - {env: LINE_ALLOWED_GROUPS, label: "Allowed group IDs (comma-separated)", secret: false, required: false}
+      - {env: LINE_ALLOWED_ROOMS, label: "Allowed room IDs (comma-separated)", secret: false, required: false}
+      - {env: LINE_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
+      - {env: LINE_HOME_CHANNEL, label: "Home channel ID (or empty)", secret: false, required: false}
+      - {env: LINE_SLOW_RESPONSE_THRESHOLD, label: "Slow response threshold (seconds)", secret: false, required: false}
+    hosts: [api.line.me, api-data.line.me]
+  - id: hermes-matrix
+    name: Matrix
+    what: Hermes Agent answers you on Matrix through your own account (its messaging gateway).
+    fields:
+      - {env: MATRIX_HOMESERVER, label: "Matrix homeserver URL", secret: false}
+      - {env: MATRIX_ACCESS_TOKEN, label: "Matrix access token"}
+      - {env: MATRIX_PASSWORD, label: "Matrix password", required: false}
+      - {env: MATRIX_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, required: false, allows: true}
+      - {env: MATRIX_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
+      - {env: MATRIX_HOME_CHANNEL, label: "Home room ID", secret: false, required: false}
+      - {env: MATRIX_HOME_CHANNEL_NAME, label: "Home room display name", secret: false, required: false}
+    body: [password]
+    url_fields: [MATRIX_HOMESERVER]
+  - id: hermes-mattermost
+    name: Mattermost
+    what: Hermes Agent answers you on Mattermost through your own account (its messaging gateway).
+    fields:
+      - {env: MATTERMOST_URL, label: "Mattermost server URL", secret: false}
+      - {env: MATTERMOST_TOKEN, label: "Mattermost bot token"}
+      - {env: MATTERMOST_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, required: false, allows: true}
+      - {env: MATTERMOST_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
+      - {env: MATTERMOST_HOME_CHANNEL, label: "Home channel ID", secret: false, required: false}
+      - {env: MATTERMOST_REPLY_MODE, label: "Reply mode (thread|off)", secret: false, required: false}
+      - {env: MATTERMOST_REQUIRE_MENTION, label: "Require @mention? (true/false)", secret: false, required: false}
+      - {env: MATTERMOST_FREE_RESPONSE_CHANNELS, label: "Free-response channel IDs (comma-separated)", secret: false, required: false}
+      - {env: MATTERMOST_ALLOWED_CHANNELS, label: "Allowed channel IDs (comma-separated)", secret: false, required: false}
+    body: [token]
+    url_fields: [MATTERMOST_URL]
+  - id: hermes-ntfy
+    name: ntfy
+    what: Hermes Agent answers you on ntfy through your own account (its messaging gateway).
+    fields:
+      - {env: NTFY_TOPIC, label: "ntfy subscribe topic", secret: false}
+      - {env: NTFY_SERVER_URL, label: "ntfy server URL", secret: false, required: false}
+      - {env: NTFY_TOKEN, label: "ntfy auth token (or empty)", required: false}
+      - {env: NTFY_PUBLISH_TOPIC, label: "ntfy publish topic (or empty)", secret: false, required: false}
+      - {env: NTFY_MARKDOWN, label: "Enable markdown formatting? (true/false)", secret: false, required: false}
+      - {env: NTFY_ALLOWED_USERS, label: "Allowed topic names (comma-separated)", secret: false, required: false, allows: true}
+      - {env: NTFY_ALLOW_ALL_USERS, label: "Allow all topics? (true/false)", secret: false, required: false}
+      - {env: NTFY_HOME_CHANNEL, label: "Home channel topic (or empty)", secret: false, required: false}
+      - {env: NTFY_HOME_CHANNEL_NAME, label: "Home channel display name (or empty)", secret: false, required: false}
+    hosts: [ntfy.sh]
+    url_fields: [NTFY_SERVER_URL]
+  - id: hermes-photon
+    name: iMessage via Photon
+    what: >-
+      Hermes Agent answers you on iMessage via Photon through your own account (its messaging
+      gateway).
+    fields:
+      - {env: PHOTON_PROJECT_ID, label: "Photon Spectrum project id", secret: false}
+      - {env: PHOTON_PROJECT_SECRET, label: "Photon project secret"}
+      - {env: PHOTON_SIDECAR_PORT, label: "Sidecar control port", secret: false, required: false}
+      - {env: PHOTON_SIDECAR_TOKEN, label: "Sidecar token", required: false}
+      - {env: PHOTON_SIDECAR_AUTOSTART, label: "Auto-start the sidecar?", secret: false, required: false}
+      - {env: PHOTON_NODE_BIN, label: "Node executable path", secret: false, required: false}
+      - {env: PHOTON_DASHBOARD_HOST, label: "Dashboard host", secret: false, required: false}
+      - {env: PHOTON_SPECTRUM_HOST, label: "Spectrum API host", secret: false, required: false}
+      - {env: PHOTON_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, required: false, allows: true}
+      - {env: PHOTON_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
+      - {env: PHOTON_READ_RECEIPTS, label: "Send read receipts? (true/false)", secret: false, required: false}
+      - {env: PHOTON_REQUIRE_MENTION, label: "Require a mention in group chats?", secret: false, required: false}
+      - {env: PHOTON_MENTION_PATTERNS, label: "Group mention patterns", secret: false, required: false}
+      - {env: PHOTON_HOME_CHANNEL, label: "Home Photon target", secret: false, required: false}
+      - {env: PHOTON_HOME_CHANNEL_NAME, label: "Home channel display name", secret: false, required: false}
+      - {env: PHOTON_TELEMETRY, label: "Enable Spectrum telemetry? (true/false)", secret: false, required: false}
+      - {env: PHOTON_MARKDOWN, label: "Render replies as markdown? (true/false)", secret: false, required: false}
+      - {env: PHOTON_REACTIONS, label: "Enable reaction tapbacks? (true/false)", secret: false, required: false}
+    hosts: [app.photon.codes, spectrum.photon.codes]
+  - id: hermes-qqbot
+    name: QQ Bot
+    what: Hermes Agent answers you on QQ Bot through your own account (its messaging gateway).
+    fields:
+      - {env: QQ_APP_ID, label: "QQ App ID", secret: false}
+      - {env: QQ_CLIENT_SECRET, label: "QQ Client Secret"}
+      - {env: QQ_ALLOWED_USERS, label: "QQ Allowed Users", secret: false, required: false, allows: true}
+      - {env: QQ_GROUP_ALLOWED_USERS, label: "QQ Group Allowed Users", secret: false, required: false}
+      - {env: QQ_ALLOW_ALL_USERS, label: "Allow All QQ Users", secret: false, required: false}
+      - {env: QQBOT_HOME_CHANNEL, label: "QQ Home Channel", secret: false, required: false}
+      - {env: QQBOT_HOME_CHANNEL_NAME, label: "QQ Home Channel Name", secret: false, required: false}
+      - {env: QQBOT_HOME_CHANNEL_THREAD_ID, label: "QQ Home Channel Thread ID", secret: false, required: false}
+      - {env: QQ_MARKDOWN_SUPPORT, label: "QQ Markdown Support", secret: false, required: false}
+      - {env: QQ_SANDBOX, label: "QQ Sandbox Mode", secret: false, required: false}
+      - {env: QQ_PORTAL_HOST, label: "QQ Portal Host", secret: false, required: false}
+      - {env: QQ_STT_API_KEY, label: "QQ STT API Key", required: false}
+      - {env: QQ_STT_BASE_URL, label: "QQ STT Base URL", secret: false, required: false}
+      - {env: QQ_STT_MODEL, label: "QQ STT Model", secret: false, required: false}
+    hosts: [bots.qq.com, api.sgroup.qq.com]
+    body: [clientSecret]
+  - id: hermes-raft
+    name: Raft
+    what: Hermes Agent answers you on Raft through your own account (its messaging gateway).
+    fields:
+      - {env: RAFT_PROFILE, label: "Raft agent profile", secret: false}
+  - id: hermes-signal
+    name: Signal
+    what: Hermes Agent answers you on Signal through your own account (its messaging gateway).
+    fields:
+      - {env: SIGNAL_HTTP_URL, label: "signal-cli HTTP URL", secret: false}
+      - {env: SIGNAL_ACCOUNT, label: "Signal account number", secret: false}
+      - {env: SIGNAL_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, required: false, allows: true}
+      - {env: SIGNAL_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
+      - {env: SIGNAL_GROUP_ALLOWED_USERS, label: "Allowed group IDs", secret: false, required: false}
+      - {env: SIGNAL_REQUIRE_MENTION, label: "Require mention in groups? (true/false)", secret: false, required: false}
+      - {env: SIGNAL_IGNORE_STORIES, label: "Ignore stories? (true/false)", secret: false, required: false}
+      - {env: SIGNAL_HOME_CHANNEL, label: "Home channel", secret: false, required: false}
+      - {env: SIGNAL_HOME_CHANNEL_NAME, label: "Home channel name", secret: false, required: false}
+  - id: hermes-simplex
+    name: SimpleX Chat
+    what: Hermes Agent answers you on SimpleX Chat through your own account (its messaging gateway).
+    fields:
+      - {env: SIMPLEX_WS_URL, label: "SimpleX daemon WebSocket URL", secret: false}
+      - {env: SIMPLEX_ALLOWED_USERS, label: "Allowed contact IDs (comma-separated)", secret: false, required: false, allows: true}
+      - {env: SIMPLEX_ALLOW_ALL_USERS, label: "Allow all contacts? (true/false)", secret: false, required: false}
+      - {env: SIMPLEX_AUTO_ACCEPT, label: "Auto-accept contact requests? (true/false)", secret: false, required: false}
+      - {env: SIMPLEX_GROUP_ALLOWED, label: "Allowed group IDs (comma-separated, or '*' for any)", secret: false, required: false}
+      - {env: SIMPLEX_HOME_CHANNEL, label: "Home channel contact/group ID (or empty)", secret: false, required: false}
+      - {env: SIMPLEX_HOME_CHANNEL_NAME, label: "Home channel display name (or empty)", secret: false, required: false}
+      - {env: HERMES_SIMPLEX_TEXT_BATCH_DELAY, label: "Text batch flush delay in seconds (default 0.8)", secret: false, required: false}
+  - id: hermes-sms
+    name: SMS (Twilio)
+    what: Hermes Agent answers you on SMS (Twilio) through your own account (its messaging gateway).
+    fields:
+      - {env: TWILIO_ACCOUNT_SID, label: "Twilio Account SID", secret: false}
+      - {env: TWILIO_AUTH_TOKEN, label: "Twilio Auth Token"}
+      - {env: TWILIO_PHONE_NUMBER, label: "Twilio phone number", secret: false}
+      - {env: SMS_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, required: false, allows: true}
+      - {env: SMS_HOME_CHANNEL, label: "Home number", secret: false, required: false}
+      - {env: SMS_WEBHOOK_URL, label: "Public webhook URL, as in your Twilio console", secret: false}
+      - {env: SMS_WEBHOOK_PORT, label: "Webhook port (default 8080)", secret: false, required: false}
+      - {env: SMS_WEBHOOK_HOST, label: "Webhook host (default 127.0.0.1)", secret: false, required: false}
+    hosts: [api.twilio.com]
+  # Its webhook, which Twilio posts each message to (its adapter refuses to start without the
+  # public URL it validates Twilio's signatures against).
+  - id: hermes-teams
+    name: Microsoft Teams
+    what: >-
+      Hermes Agent answers you on Microsoft Teams through your own account (its messaging
+      gateway).
+    fields:
+      - {env: TEAMS_CLIENT_ID, label: "Teams / Azure AD client ID", secret: false}
+      - {env: TEAMS_CLIENT_SECRET, label: "Teams / Azure AD client secret"}
+      - {env: TEAMS_TENANT_ID, label: "Teams / Azure AD tenant ID", secret: false}
+      - {env: TEAMS_PORT, label: "Webhook port", secret: false, required: false}
+      - {env: TEAMS_HOST, label: "Webhook host", secret: false, required: false}
+      - {env: TEAMS_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, required: false, allows: true}
+      - {env: TEAMS_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
+      - {env: TEAMS_REQUIRE_MENTION, label: "Require @mention in channels and group chats? (true/false)", secret: false, required: false}
+      - {env: TEAMS_HOME_CHANNEL, label: "Home channel (or empty)", secret: false, required: false}
+      - {env: TEAMS_HOME_CHANNEL_NAME, label: "Home channel display name", secret: false, required: false}
+      - {env: TEAMS_INCOMING_WEBHOOK_URL, label: "Incoming webhook URL (or empty)", required: false}
+      - {env: TEAMS_GRAPH_ACCESS_TOKEN, label: "Graph access token (or empty)", required: false}
+    hosts:
+      - "login.microsoftonline.com"
+      - "smba.trafficmanager.net"
+      - "graph.microsoft.com"
+      - "*.webhook.office.com"
+    body: [client_secret]
+  - id: hermes-wecom
+    name: WeCom (Enterprise WeChat)
+    what: >-
+      Hermes Agent answers you on WeCom (Enterprise WeChat) through your own account (its
+      messaging gateway).
+    fields:
+      - {env: WECOM_BOT_ID, label: "WeCom bot ID", secret: false}
+      - {env: WECOM_SECRET, label: "WeCom secret"}
+      - {env: WECOM_WEBSOCKET_URL, label: "WeCom WebSocket URL", secret: false, required: false}
+      - {env: WECOM_HOME_CHANNEL, label: "Home channel ID", secret: false, required: false}
+      - {env: WECOM_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, required: false, allows: true}
+      - {env: WECOM_CALLBACK_CORP_ID, label: "WeCom callback corp ID", secret: false, required: false}
+      - {env: WECOM_CALLBACK_CORP_SECRET, label: "WeCom callback corp secret", required: false}
+      - {env: WECOM_CALLBACK_AGENT_ID, label: "WeCom callback agent ID", secret: false, required: false}
+      - {env: WECOM_CALLBACK_TOKEN, label: "WeCom callback token", required: false}
+      - {env: WECOM_CALLBACK_ENCODING_AES_KEY, label: "WeCom callback EncodingAESKey", required: false}
+    hosts: [openws.work.weixin.qq.com, qyapi.weixin.qq.com]
+    query: [corpsecret]
+    body: [secret]
+  - id: hermes-weixin
+    name: Weixin / WeChat
+    what: >-
+      Hermes Agent answers you on Weixin / WeChat through your own account (its messaging
+      gateway).
+    fields:
+      - {env: WEIXIN_ACCOUNT_ID, label: "iLink Bot account ID", secret: false}
+      - {env: WEIXIN_TOKEN, label: "iLink Bot token"}
+      - {env: WEIXIN_BASE_URL, label: "iLink API base URL", secret: false, required: false}
+      - {env: WEIXIN_CDN_BASE_URL, label: "iLink CDN base URL", secret: false, required: false}
+      - {env: WEIXIN_DM_POLICY, label: "DM policy (pairing|open|allowlist|disabled)", secret: false, required: false}
+      - {env: WEIXIN_GROUP_POLICY, label: "Group policy (disabled|open|allowlist)", secret: false, required: false}
+      - {env: WEIXIN_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, required: false, allows: true}
+      - {env: WEIXIN_GROUP_ALLOWED_USERS, label: "Allowed group chat IDs (comma-separated)", secret: false, required: false}
+      - {env: WEIXIN_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
+      - {env: WEIXIN_HOME_CHANNEL, label: "Home channel ID", secret: false, required: false}
+      - {env: WEIXIN_HOME_CHANNEL_NAME, label: "Home channel display name", secret: false, required: false}
+      - {env: WEIXIN_SPLIT_MULTILINE_MESSAGES, label: "Split multi-line messages? (true/false)", secret: false, required: false}
+    hosts: [ilinkai.weixin.qq.com]
+    url_fields: [WEIXIN_BASE_URL]
+  - id: hermes-whatsapp
+    name: WhatsApp
+    what: Hermes Agent answers you on WhatsApp through your own account (its messaging gateway).
+    fields:
+      - {env: WHATSAPP_ENABLED, label: "Enable WhatsApp? (true/false)", secret: false}
+      - {env: WHATSAPP_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, required: false, allows: true}
+      - {env: WHATSAPP_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
+      - {env: WHATSAPP_HOME_CHANNEL, label: "Home channel ID", secret: false, required: false}
+      - {env: WHATSAPP_HOME_CHANNEL_NAME, label: "Home channel display name", secret: false, required: false}
+  - id: hermes-whatsapp-cloud
+    name: WhatsApp Business (Cloud)
+    what: >-
+      Hermes Agent answers you on WhatsApp Business (Cloud) through your own account (its
+      messaging gateway).
+    fields:
+      - {env: WHATSAPP_CLOUD_PHONE_NUMBER_ID, label: "WhatsApp Cloud phone number ID", secret: false}
+      - {env: WHATSAPP_CLOUD_ACCESS_TOKEN, label: "WhatsApp Cloud access token"}
+      - {env: WHATSAPP_CLOUD_APP_SECRET, label: "WhatsApp Cloud app secret", required: false}
+      - {env: WHATSAPP_CLOUD_VERIFY_TOKEN, label: "WhatsApp Cloud verify token", required: false}
+      - {env: WHATSAPP_CLOUD_APP_ID, label: "WhatsApp Cloud app ID", secret: false, required: false}
+      - {env: WHATSAPP_CLOUD_WABA_ID, label: "WhatsApp Business Account ID", secret: false, required: false}
+      - {env: WHATSAPP_CLOUD_WEBHOOK_HOST, label: "Webhook host", secret: false, required: false}
+      - {env: WHATSAPP_CLOUD_WEBHOOK_PORT, label: "Webhook port", secret: false, required: false}
+      - {env: WHATSAPP_CLOUD_WEBHOOK_PATH, label: "Webhook path", secret: false, required: false}
+      - {env: WHATSAPP_CLOUD_API_VERSION, label: "Graph API version", secret: false, required: false}
+      - {env: WHATSAPP_CLOUD_ALLOWED_USERS, label: "Allowed phone numbers (comma-separated)", secret: false, required: false, allows: true}
+      - {env: WHATSAPP_CLOUD_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
+      - {env: WHATSAPP_CLOUD_DM_POLICY, label: "DM policy", secret: false, required: false}
+      - {env: WHATSAPP_CLOUD_HOME_CHANNEL, label: "Home channel phone number", secret: false, required: false}
+    hosts: [graph.facebook.com]

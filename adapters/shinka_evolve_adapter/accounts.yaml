@@ -1,0 +1,15 @@
+# adapters/shinka_evolve_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  - id: wandb
+    name: "Weights & Biases"
+    what: >-
+      ShinkaEvolve logs its evolution run (its generations, scores and best programs) to your
+      Weights & Biases account.
+    fields:
+      - {env: WANDB_API_KEY, label: "W&B API key"}
+      - {env: WANDB_ENTITY, label: "W&B entity (your team or username), when not your default", secret: false, required: false}
+    url: https://wandb.ai/authorize

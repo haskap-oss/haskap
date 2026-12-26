@@ -1,0 +1,78 @@
+# adapters/promptfoo_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  - id: promptfoo-cloud
+    name: promptfoo Cloud
+    what: >-
+      promptfoo shares its evals to your promptfoo Cloud account, and its red team uses
+      promptfoo's remote generation for its probes.
+    fields:
+      - {env: PROMPTFOO_API_KEY, label: "promptfoo Cloud API key"}
+    url: https://www.promptfoo.app/welcome
+    hosts: [api.promptfoo.app, www.promptfoo.app]
+  # The person's Microsoft accounts promptfoo reads test cases from (adapters/promptfoo_adapter:
+  # its testCaseReader's sharepoint.com and az:// sources), each under the variables promptfoo
+  # reads: SharePoint as their Microsoft Entra app, signed in with its certificate
+  # (src/microsoftSharepoint.ts: MSAL's client credentials at login.microsoftonline.com, then the
+  # site's REST API); Azure Blob Storage on its connection string (src/util/azureBlob.ts:
+  # BlobServiceClient.fromConnectionString), or as an Entra app with a client secret (its
+  # DefaultAzureCredential's EnvironmentCredential). Each one's hosts for that run alone.
+  # promptfoo's Microsoft sources (src/microsoftSharepoint.ts, src/util/azureBlob.ts). An Entra
+  # app's certificate (SharePoint): its PEM file there holds the real certificate (it is public,
+  # and its thumbprint is the x5t#S256 Entra matches) beside a private key made for the run;
+  # MSAL's client_assertion (PS256) to the token endpoint signed again here.
+  - id: sharepoint
+    name: SharePoint (an Entra app's certificate)
+    what: >-
+      promptfoo loads test cases from CSV files on your SharePoint site, signed in as your
+      Microsoft Entra app with its certificate.
+    fields:
+      - {env: SHAREPOINT_BASE_URL, label: "Your SharePoint site's address (https://yourcompany.sharepoint.com)", secret: false}
+      - {env: SHAREPOINT_TENANT_ID, label: "Tenant (directory) ID", secret: false}
+      - {env: SHAREPOINT_CLIENT_ID, label: "Application (client) ID", secret: false}
+      - {env: SHAREPOINT_CERT_PATH, label: "The app's certificate with its private key (one PEM file: -----BEGIN PRIVATE KEY----- and -----BEGIN CERTIFICATE-----)", file: true}
+    url: https://learn.microsoft.com/en-us/sharepoint/dev/solution-guidance/security-apponly-azuread
+    steps:
+      - "Register an app in Microsoft Entra ID, give it SharePoint's Sites.Read.All application permission (admin consent), and upload its certificate."
+      - "Enter your site's address, the tenant and client IDs, and paste the PEM file with the certificate and its private key."
+    hosts: [login.microsoftonline.com]
+  # Azure Blob Storage's connection string: its AccountKey a placeholder of its shape, each
+  # request's SharedKey signature made again here; or its SharedAccessSignature's sig, put in each
+  # request's query here. A custom endpoint it names (BlobEndpoint=https://...: a custom domain, a
+  # private endpoint) is one of its hosts too, on its own port.
+  - id: azure-storage
+    name: Azure Blob Storage
+    what: >-
+      promptfoo loads test cases from blobs in your Azure Storage account
+      (az://<account>/<container>/<blob>) on its connection string.
+    fields:
+      - {env: AZURE_STORAGE_CONNECTION_STRING, label: "Its connection string (with the account key, or a shared access signature)"}
+    url: https://learn.microsoft.com/en-us/azure/storage/common/storage-configure-connection-string
+    steps:
+      - "In the Azure portal, open the storage account's Access keys (or make a shared access signature with read access) and copy its connection string."
+      - "Paste it here."
+    hosts:
+      - "*.blob.core.windows.net"
+      - "*.blob.core.chinacloudapi.cn"
+      - "*.blob.core.usgovcloudapi.net"
+    query: [sig]
+    sign: "sharedkey"
+    conn_fields: [AZURE_STORAGE_CONNECTION_STRING]
+  # An Entra app's client secret, in the client credentials grant's form (azure-identity's
+  # EnvironmentCredential, through MSAL).
+  - id: azure-app
+    name: Microsoft Entra app (client secret)
+    what: promptfoo loads test cases from Azure Blob Storage as your Microsoft Entra app.
+    fields:
+      - {env: AZURE_TENANT_ID, label: "Tenant (directory) ID", secret: false}
+      - {env: AZURE_CLIENT_ID, label: "Application (client) ID", secret: false}
+      - {env: AZURE_CLIENT_SECRET, label: "Client secret"}
+    url: https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app
+    steps:
+      - "Register an app in Microsoft Entra ID, give it the Storage Blob Data Reader role on the storage account, and make a client secret."
+      - "Enter its tenant ID, client ID and the secret here."
+    hosts: [login.microsoftonline.com]
+    body: [client_secret]

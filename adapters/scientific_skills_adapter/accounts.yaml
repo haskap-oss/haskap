@@ -1,0 +1,222 @@
+# adapters/scientific_skills_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # The services Scientific Skills' skills work with, each on the person's own account, under the
+  # variable its skill reads.
+  - id: benchling
+    name: Benchling
+    what: "A science pack reads and writes your Benchling registry, notebook and inventory."
+    fields:
+      - {env: BENCHLING_TENANT_URL, label: "Your Benchling address (https://<name>.benchling.com)", secret: false}
+      - {env: BENCHLING_API_KEY, label: "Benchling API key"}
+    url: https://docs.benchling.com/docs/getting-started-1
+    steps:
+      - "Create an API key in your Benchling account and paste it here."
+    url_fields: [BENCHLING_TENANT_URL]
+  - id: dnanexus
+    name: DNAnexus
+    what: "A science pack runs and manages your DNAnexus projects, apps and workflows."
+    fields:
+      - {env: DX_SECURITY_CONTEXT, label: "Security context: {\"auth_token_type\": \"Bearer\", \"auth_token\": \"<token>\"}"}
+    url: https://documentation.dnanexus.com/user/login-and-logout
+    steps:
+      - "Create an API key in your DNAnexus account and paste it here."
+    billed: true
+    hosts: [api.dnanexus.com, "*.dnanexus.com"]
+  - id: genomic-intelligence
+    name: Genomic Intelligence
+    what: A science pack asks the Genomic Intelligence API about variants and genes.
+    fields:
+      - {env: GI_API_KEY, label: "Genomic Intelligence API key"}
+    steps:
+      - "Create an API key in your Genomic Intelligence account and paste it here."
+    hosts: [api.genomicintelligence.ai, mcp.genomicintelligence.ai]
+  - id: labarchives
+    name: LabArchives
+    what: A science pack reads and writes your LabArchives notebooks and inventory.
+    fields:
+      - {env: LABARCHIVES_ELN_API_URL, label: "Your LabArchives API address", secret: false}
+      - {env: LABARCHIVES_ACCESS_KEY_ID, label: "Access key ID", secret: false}
+      - {env: LABARCHIVES_ACCESS_PASSWORD, label: "Access password"}
+      - {env: LABARCHIVES_USER_ID, label: "Your user ID", secret: false, required: false}
+      - {env: LABARCHIVES_INVENTORY_LAB_ID, label: "Inventory lab ID", secret: false, required: false}
+    url: https://www.labarchives.com/labarchives-knowledge-base/
+    steps:
+      - "Create an API key in your LabArchives account and paste it here."
+    url_fields: [LABARCHIVES_ELN_API_URL]
+  - id: lamin
+    name: LaminDB
+    what: A science pack keeps and queries your datasets in your LaminDB instance.
+    fields:
+      - {env: LAMIN_API_KEY, label: "Lamin API key"}
+    url: https://lamin.ai/settings
+    steps:
+      - "Create an API key in your LaminDB account and paste it here."
+    hosts: [hub.lamin.ai]
+    body: [api_key]
+  - id: paperclip
+    name: Paperclip
+    what: A science pack searches and reads papers through your Paperclip account.
+    fields:
+      - {env: PAPERCLIP_API_KEY, label: "Paperclip API key"}
+    steps:
+      - "Create an API key in your Paperclip account and paste it here."
+    hosts: [paperclip.gxl.ai]
+  - id: tamarind
+    name: Tamarind Bio
+    what: A science pack runs protein and molecule tools on Tamarind Bio with your account.
+    fields:
+      - {env: TAMARIND_API_KEY, label: "Tamarind Bio API key"}
+    url: https://app.tamarind.bio
+    steps:
+      - "Create an API key in your Tamarind Bio account and paste it here."
+    billed: true
+    hosts: [app.tamarind.bio]
+  - id: protocols-io
+    name: protocols.io
+    what: A science pack reads and writes your protocols on protocols.io.
+    fields:
+      - {env: PROTOCOLS_IO_ACCESS_TOKEN, label: "protocols.io access token"}
+    url: https://www.protocols.io/developers
+    steps:
+      - "Create an API key in your protocols.io account and paste it here."
+    hosts: [www.protocols.io, protocols.io]
+  - id: alphagenome
+    name: AlphaGenome
+    what: A science pack predicts genomic tracks with Google DeepMind's AlphaGenome API.
+    fields:
+      - {env: ALPHAGENOME_API_KEY, label: "AlphaGenome API key"}
+    url: https://deepmind.google.com/science/alphagenome
+    steps:
+      - "Create an API key in your AlphaGenome account and paste it here."
+    hosts: [gdmscience.googleapis.com]
+    h2: true
+  - id: adaptyv
+    name: Adaptyv Bio
+    what: >-
+      A science pack orders protein experiments from the Adaptyv Bio Foundry with your account
+      (each order is paid).
+    fields:
+      - {env: ADAPTYV_API_KEY, label: "Adaptyv Bio API key"}
+    url: https://foundry.adaptyvbio.com
+    steps:
+      - "Create an API key in your Adaptyv Bio account and paste it here."
+    billed: true
+    hosts: [foundry.adaptyvbio.com, devs.adaptyvbio.com]
+  - id: esm-forge
+    name: EvolutionaryScale Forge
+    what: A science pack runs ESM protein models on EvolutionaryScale's Forge with your account.
+    fields:
+      - {env: ESM_API_KEY, label: "Forge API token"}
+    url: https://forge.evolutionaryscale.ai
+    steps:
+      - "Create an API key in your EvolutionaryScale Forge account and paste it here."
+    billed: true
+    hosts: [forge.evolutionaryscale.ai]
+  # Scientific Skills' rowan part (its nonfree_parts): its skill's rowan-python reads it.
+  # Science.
+  - id: rowan
+    name: Rowan
+    what: >-
+      Rowan runs molecular modelling workflows on Rowan's hosted service with your account,
+      spending its credits.
+    fields:
+      - {env: ROWAN_API_KEY, label: "Rowan API key"}
+    url: https://labs.rowansci.com/account/settings
+    steps:
+      - "Create an API key in your Rowan account and paste it here."
+    billed: true
+    hosts: [api.rowansci.com]
+  # Scientific Skills' omero-integration: the names its scripts/omero_common.py reads.
+  # OMERO (Scientific Skills' omero-integration, omero-py): ZeroC Ice to its Glacier2 router at
+  # the host it names (4064 by default), the password or session key put in its createSession here
+  # (harness.entries.key_wire).
+  - id: omero
+    name: OMERO
+    what: A science pack reads and writes your own OMERO.server through omero-py.
+    fields:
+      - {env: OMERO_HOST, label: "Your OMERO server (its hostname, or its wss:// address)", secret: false}
+      - {env: OMERO_PORT, label: "Its port (4064 by default)", secret: false, required: false}
+      - {env: OMERO_USER, label: "Username", secret: false, required: false}
+      - {env: OMERO_PASSWORD, label: "Password", required: false}
+      - {env: OMERO_SESSION_KEY, label: "Session key (instead of username and password)", required: false}
+      - {env: OMERO_SECURE, label: "Secure transport (true)", secret: false, required: false}
+    url: https://omero.readthedocs.io/en/stable/developers/Python.html
+    steps:
+      - "Create an API key in your OMERO account and paste it here."
+    wire:
+      - {host: OMERO_HOST, speaks: ice, ports: [4064], port: "OMERO_PORT"}
+  - id: tiledb-cloud
+    name: TileDB Cloud
+    what: A science pack queries and ingests variant cohorts on TileDB Cloud with your account.
+    fields:
+      - {env: TILEDB_REST_TOKEN, label: "TileDB Cloud API token"}
+      - {env: TILEDB_REST_HOST, label: "Its address, for a deployment of your own", secret: false, required: false}
+    url: https://cloud.tiledb.com/settings
+    steps:
+      - "Create an API key in your TileDB Cloud account and paste it here."
+    billed: true
+    hosts: [api.tiledb.com]
+    url_fields: [TILEDB_REST_HOST]
+  # latch reads its token only from ~/.latch/token: given as a file, linked there.
+  # Latch's SDK (latch_sdk_config: nucleus and vacuole.latch.bio, "Latch-SDK-Token" in
+  # Authorization), its token a file there holding the placeholder.
+  - id: latch
+    name: Latch
+    what: "A science pack builds, registers and runs workflows on your Latch workspace."
+    fields:
+      - {env: LATCH_TOKEN_FILE, label: "Personal API Token (Latch console, Settings, Developer)", file: true}
+    url: https://console.latch.bio/settings/developer
+    steps:
+      - "Create an API key in your Latch account and paste it here."
+    billed: true
+    hosts: [nucleus.latch.bio, vacuole.latch.bio]
+  - id: seqera
+    name: Seqera Platform
+    what: Nextflow reports its runs to your Seqera Platform workspace and builds images with Wave.
+    fields:
+      - {env: TOWER_ACCESS_TOKEN, label: "Access token"}
+      - {env: TOWER_WORKSPACE_ID, label: "Workspace ID", secret: false, required: false}
+    url: https://cloud.seqera.io/tokens
+    steps:
+      - "Create an API key in your Seqera Platform account and paste it here."
+    hosts: [api.cloud.seqera.io]
+  - id: open-notebook
+    name: Open Notebook
+    what: A science pack organises your research in your own Open Notebook.
+    fields:
+      - {env: OPEN_NOTEBOOK_URL, label: "Its API address (https://..., not the web page's)", secret: false}
+      - {env: OPEN_NOTEBOOK_PASSWORD, label: "Its password, when it has one", required: false}
+    url: https://github.com/lfnovo/open-notebook
+    steps:
+      - "Create an API key in your Open Notebook account and paste it here."
+    url_fields: [OPEN_NOTEBOOK_URL]
+  # Scientific Skills' autoskill: the bearer tokens its scripts read for the person's own
+  # Screenpipe recorder and LM Studio server on this computer.
+  - id: screenpipe
+    name: Screenpipe
+    what: A science pack's autoskill reads your own Screenpipe history on this computer.
+    fields:
+      - {env: SCREENPIPE_TOKEN, label: "Its local API's token (screenpipe auth token)"}
+    url: https://github.com/screenpipe/screenpipe
+    steps:
+      - "Create an API key in your Screenpipe account and paste it here."
+  - id: lm-studio
+    name: LM Studio
+    what: A science pack's autoskill drafts skills on your own LM Studio server.
+    fields:
+      - {env: LM_API_TOKEN, label: "Its server's API token, when authentication is on"}
+    url: https://lmstudio.ai/docs/developer
+    steps:
+      - "Create an API key in your LM Studio account and paste it here."
+  - id: bgpt
+    name: BGPT
+    what: >-
+      Scientific Skills' paper search uses BGPT's paid access with your key (its free access needs
+      none).
+    fields:
+      - {env: BGPT_API_KEY, label: "BGPT API key"}
+    url: https://bgpt.pro/mcp/

@@ -2585,8 +2585,14 @@ adapters/<id>_adapter/
   runner.py                the command to start and how to read its exit (two methods)
   shim/                    what runs inside its jail (a hook, an environment class)
   requirements.lock        its dependencies, every one hash-pinned
-adapters/_shared/          what many adapters use
+  accounts.yaml            the services only it uses: what the person fills in, where the key goes
+adapters/_shared/          what many adapters use (accounts.yaml: the services several of them use)
 ```
+
+Everything about one project is in those two folders. Haskap's own code holds only what is the same
+for every entry: the sandbox, the limits, stopping and passing notes on, and drawing its graph. The one
+exception is a coding agent other entries run on (Claude Code, Codex, OpenCode and the like): Haskap
+starts those itself, so its code names them.
 
 **Moving a pin.** An entry moves to a newer upstream release only as a new pin, in a Haskap
 release: `catalog_upstream/<id>/` is fetched at the new commit and its tree hash recorded, its
@@ -2670,8 +2676,15 @@ voice does not use it) is kept only where it is used.
 3. Write `runner.py`: `prepare` returns the command, environment, working directory and what
    it reads and writes; `interpret` says how it ended. Set everything through the project's
    documented options and environment; never patch it.
-4. List it in `adapters/index.yaml`, install it with `harness entries install <id>`, and
-   verify it for real in its jail with `scripts/verify_entry.py <id>`.
+4. A service it uses that no other entry does goes in its `accounts.yaml`
+   (`harness/entries/adapter_accounts.py` says what each line means); the manifest's `accounts:`
+   names it. Say how each step of its graph is seen (`signals:`) and where Haskap can hold it between
+   two of them (`injection.between`): [Live signals](#stepping-in-live-signals-deliverables-and-modifiers).
+5. Run `.venv/bin/python scripts/join_catalog.py <id>`. It lists the entry in `adapters/index.yaml` and
+   writes everything else outside its folder that names it: the counts in the README and this guide,
+   its row above, its third-party notice, its skills for tool search, its size and its stars. Then it
+   says what is left for you. Install it with `harness entries install <id>` first, so its size is
+   measured, and verify it for real in its jail with `scripts/verify_entry.py <id>`.
 
 ### Its parts on other systems
 

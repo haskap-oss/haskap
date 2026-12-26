@@ -1,0 +1,51 @@
+# adapters/videolingo_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # VideoLingo's dubbing voices and speech recognition on the person's own accounts, each under
+  # the name its adapter gives its config.yaml (adapters/videolingo_adapter/runner.py).
+  - id: fish-audio
+    name: Fish Audio
+    what: "VideoLingo dubs with Fish Audio's voices, or a clone of the video's own voice."
+    fields:
+      - {env: FISH_AUDIO_API_KEY, label: "Fish Audio API key"}
+    url: https://fish.audio/app/api-keys
+    billed: true
+    hosts: [api.fish.audio]
+  - id: 302ai
+    name: "302.ai"
+    what: "VideoLingo dubs with F5-TTS on 302.ai, in a clone of the video's own voice."
+    fields:
+      - {env: AI302_API_KEY, label: "302.ai API key"}
+    url: https://302.ai/
+    billed: true
+    hosts: [api.302.ai]
+  - id: azure-speech
+    name: Azure Speech
+    what: VideoLingo recognises speech with MAI-Transcribe on your Azure Speech resource.
+    fields:
+      - {env: AZURE_SPEECH_KEY, label: "Azure Speech key"}
+      - {env: AZURE_SPEECH_REGION, label: "Its region (such as eastus) or resource endpoint; empty to find it from the key", secret: false, required: false}
+    url: https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices
+    billed: true
+    hosts:
+      - "*.tts.speech.microsoft.com"
+      - "*.stt.speech.microsoft.com"
+      - "*.api.cognitive.microsoft.com"
+  # Servers of the person's own that VideoLingo and PaperQA reach at the address their account
+  # gives (each entry's network.account_ports reaches that URL's host on its port; one on this
+  # computer's loopback is listened for in the jail): VideoLingo's audio.cpp engine
+  # (whisper.audiocpp_url), PaperQA's nemotron-parse server (its reader's api_base), Qdrant server
+  # (its QdrantVectorStore's client) and Zotero desktop's local API (pyzotero's local mode, which
+  # reads each attachment from the Zotero data folder the API names).
+  - id: audio-cpp
+    name: audio.cpp server
+    what: VideoLingo recognises speech with Qwen3-ASR on your own audio.cpp server.
+    fields:
+      - {env: AUDIOCPP_URL, label: "Server address (http://127.0.0.1:8080)", secret: false}
+    url: https://github.com/0xShug0/audio.cpp
+    steps:
+      - "Start audiocpp_server with the Qwen3-ASR and Qwen3-ForcedAligner GGUF models under the ids VideoLingo's start guide names (Qwen3-ASR-1.7B or -0.6B, Qwen3-ForcedAligner-0.6B)."
+      - "Enter its address here."

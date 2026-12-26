@@ -1,0 +1,42 @@
+# adapters/pdf_math_translate_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  - id: deepl
+    name: DeepL
+    what: PDFMathTranslate translates with DeepL's API on your account.
+    fields:
+      - {env: DEEPL_AUTH_KEY, label: "DeepL API key"}
+    url: https://www.deepl.com/your-account/keys
+    steps:
+      - "Create an API key in your DeepL account and paste it here."
+    billed: true
+    hosts: [api.deepl.com, api-free.deepl.com]
+    query: [auth_key]
+    body: [auth_key]
+  - id: azure-translator
+    name: Azure AI Translator
+    what: PDFMathTranslate translates with Azure's Translator on your account.
+    fields:
+      - {env: AZURE_API_KEY, label: "Translator key"}
+      - {env: AZURE_ENDPOINT, label: "Its endpoint (https://api.cognitive.microsofttranslator.com)", secret: false, required: false}
+    url: https://portal.azure.com/#create/Microsoft.CognitiveServicesTextTranslation
+    steps:
+      - "Create an API key in your Azure AI Translator account and paste it here."
+    billed: true
+    hosts: [api.cognitive.microsofttranslator.com, api.translator.azure.cn]
+    url_fields: [AZURE_ENDPOINT]
+  - id: tencent-tmt
+    name: Tencent Machine Translation
+    what: PDFMathTranslate translates with Tencent Cloud's Machine Translation on your account.
+    fields:
+      - {env: TENCENTCLOUD_SECRET_ID, label: "SecretId", secret: false}
+      - {env: TENCENTCLOUD_SECRET_KEY, label: "SecretKey"}
+    url: https://console.cloud.tencent.com/cam/capi
+    steps:
+      - "Create an API key in your Tencent Machine Translation account and paste it here."
+    billed: true
+    hosts: ["*.tencentcloudapi.com"]
+    sign: "tc3"

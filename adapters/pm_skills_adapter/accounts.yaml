@@ -1,0 +1,17 @@
+# adapters/pm_skills_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  - id: askone
+    name: AskOne
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: ASKONE_MCP_TOKEN, label: "Signed in"}
+    url: https://askone.org
+    sign_in:
+      resource: "https://askone.org/api/mcp"
+      token_env: "ASKONE_MCP_TOKEN"

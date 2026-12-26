@@ -1,0 +1,62 @@
+# adapters/ppt_master_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # Free stock-picture libraries a slide maker's picture search uses with the person's own key
+  # (ppt-master's image_sources).
+  - id: pexels
+    name: Pexels
+    what: An entry searches Pexels' free stock photos with your key.
+    fields:
+      - {env: PEXELS_API_KEY, label: "Pexels API key"}
+    url: https://www.pexels.com/api/
+    hosts: [api.pexels.com]
+  - id: pixabay
+    name: Pixabay
+    what: An entry searches Pixabay's free stock pictures with your key.
+    fields:
+      - {env: PIXABAY_API_KEY, label: "Pixabay API key"}
+    url: https://pixabay.com/api/docs/
+    hosts: [pixabay.com]
+    query: [key]
+  - id: minimax
+    name: MiniMax
+    what: An entry makes pictures and reads its script aloud on your MiniMax account.
+    fields:
+      - {env: MINIMAX_API_KEY, label: "MiniMax API key"}
+    url: https://platform.minimax.io/
+    billed: true
+    hosts: [api.minimax.io, api.minimaxi.com, api.minimax.chat]
+  - id: tencent
+    name: Tencent Cloud TokenHub
+    what: An entry makes pictures with Hunyuan or Seedream on your Tencent Cloud TokenHub account.
+    fields:
+      - {env: TENCENT_API_KEY, label: "TokenHub API key"}
+    steps:
+      - "Create an API key in Tencent Cloud's TokenHub console."
+      - "Paste it here."
+    billed: true
+    hosts: [api.hunyuan.cloud.tencent.com, tokenhub.tencentmaas.com, tokenhub-intl.tencentmaas.com]
+  - id: volcengine
+    name: Volcengine
+    what: An entry makes pictures with Seedream on your Volcengine account.
+    fields:
+      - {env: VOLCENGINE_API_KEY, label: "Volcengine API key"}
+    steps:
+      - "Create an API key in your Volcengine console for its image generation service."
+      - "Paste it here."
+    billed: true
+    hosts:
+      - "ark.cn-beijing.volces.com"
+      - "ark.ap-southeast.bytepluses.com"
+      - "operator.las.cn-beijing.volces.com"
+  - id: modelscope
+    name: ModelScope
+    what: An entry makes pictures with models on your ModelScope account.
+    fields:
+      - {env: MODELSCOPE_API_KEY, label: "ModelScope access token"}
+    url: https://modelscope.cn/my/myaccesstoken
+    billed: true
+    hosts: [api-inference.modelscope.cn, modelscope.cn, www.modelscope.cn]

@@ -1,0 +1,151 @@
+# adapters/crewai_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  - id: serpapi
+    name: SerpApi
+    what: >-
+      crewAI's SerpApiGoogleSearchTool and SerpApiGoogleShoppingTool works with your SerpApi
+      account, for your own crew.
+    fields:
+      - {env: SERPAPI_API_KEY, label: "Serpapi Api Key"}
+    url: https://serpapi.com/manage-api-key
+    billed: true
+    hosts: [serpapi.com]
+    query: [api_key]
+  - id: serply
+    name: Serply
+    what: "crewAI's the Serply search tools works with your Serply account, for your own crew."
+    fields:
+      - {env: SERPLY_API_KEY, label: "Serply Api Key"}
+    url: https://serply.io
+    billed: true
+    hosts: [api.serply.io]
+  - id: linkup
+    name: Linkup
+    what: "crewAI's LinkupSearchTool works with your Linkup account, for your own crew."
+    fields:
+      - {env: LINKUP_API_KEY, label: "Linkup Api Key"}
+    url: https://app.linkup.so
+    billed: true
+    hosts: [api.linkup.so]
+  # (Re-read 2026-11-27 from each one's API reference and SDK: spider-client's AI Studio,
+  # scrapfly-sdk's cloud browser at browser.scrapfly.io (api_key, key), scrapegraph-py 2's v2 API
+  # beside 1.x's, hyperbrowser's sessions' CDP host.)
+  - id: spider
+    name: Spider
+    what: "crewAI's SpiderTool works with your Spider account, for your own crew."
+    fields:
+      - {env: SPIDER_API_KEY, label: "Spider Api Key"}
+    url: https://spider.cloud/api-keys
+    billed: true
+    hosts: [api.spider.cloud, aistudio.spider.cloud]
+  - id: scrapfly
+    name: Scrapfly
+    what: "crewAI's ScrapflyScrapeWebsiteTool works with your Scrapfly account, for your own crew."
+    fields:
+      - {env: SCRAPFLY_API_KEY, label: "Scrapfly Api Key"}
+    url: https://scrapfly.io/dashboard
+    billed: true
+    hosts: [api.scrapfly.io, browser.scrapfly.io]
+    query: [key, api_key]
+  - id: scrapegraph
+    name: ScrapeGraphAI
+    what: "crewAI's ScrapegraphScrapeTool works with your ScrapeGraphAI account, for your own crew."
+    fields:
+      - {env: SCRAPEGRAPH_API_KEY, label: "Scrapegraph Api Key"}
+    url: https://dashboard.scrapegraphai.com
+    billed: true
+    hosts: [api.scrapegraphai.com, v2-api.scrapegraphai.com]
+  - id: hyperbrowser
+    name: Hyperbrowser
+    what: "crewAI's HyperbrowserLoadTool works with your Hyperbrowser account, for your own crew."
+    fields:
+      - {env: HYPERBROWSER_API_KEY, label: "Hyperbrowser Api Key"}
+    url: https://app.hyperbrowser.ai
+    billed: true
+    hosts: [api.hyperbrowser.ai, connect.hyperbrowser.ai]
+    query: [apiKey]
+  - id: apify
+    name: Apify
+    what: "crewAI's ApifyActorsTool works with your Apify account, for your own crew."
+    fields:
+      - {env: APIFY_API_TOKEN, label: "Apify Api Token"}
+    url: https://console.apify.com/settings/integrations
+    billed: true
+    hosts: [api.apify.com]
+    query: [token]
+  - id: bright-data
+    name: Bright Data
+    what: "crewAI's the Bright Data tools works with your Bright Data account, for your own crew."
+    fields:
+      - {env: BRIGHT_DATA_API_KEY, label: "Bright Data Api Key"}
+      - {env: BRIGHT_DATA_ZONE, label: "Bright Data Zone", secret: false, required: false}
+    url: https://brightdata.com/cp/setting/users
+    billed: true
+    hosts: [api.brightdata.com]
+  - id: oxylabs
+    name: Oxylabs
+    what: "crewAI's the Oxylabs scraper tools works with your Oxylabs account, for your own crew."
+    fields:
+      - {env: OXYLABS_USERNAME, label: "Oxylabs Username", secret: false}
+      - {env: OXYLABS_PASSWORD, label: "Oxylabs Password"}
+    url: https://dashboard.oxylabs.io
+    billed: true
+    hosts: [realtime.oxylabs.io, data.oxylabs.io]
+  - id: multion
+    name: MultiOn
+    what: "crewAI's MultiOnTool works with your MultiOn account, for your own crew."
+    fields:
+      - {env: MULTION_API_KEY, label: "Multion Api Key"}
+    url: https://app.multion.ai
+    billed: true
+    hosts: [api.multion.ai]
+  - id: patronus
+    name: Patronus AI
+    what: >-
+      crewAI's the Patronus evaluation tools works with your Patronus AI account, for your own
+      crew.
+    fields:
+      - {env: PATRONUS_API_KEY, label: "Patronus Api Key"}
+    url: https://app.patronus.ai
+    billed: true
+    hosts: [api.patronus.ai]
+  - id: e2b
+    name: E2B
+    what: "crewAI's the E2B code sandbox tools works with your E2B account, for your own crew."
+    fields:
+      - {env: E2B_API_KEY, label: "E2B Api Key"}
+    url: https://e2b.dev/dashboard
+    billed: true
+    hosts: [api.e2b.dev, api.e2b.app]
+  - id: minds
+    name: MindsDB Minds
+    what: "crewAI's AIMindTool works with your MindsDB Minds account, for your own crew."
+    fields:
+      - {env: MINDS_API_KEY, label: "Minds Api Key"}
+    url: https://mdb.ai
+    billed: true
+    hosts: [mdb.ai, llm.mdb.ai]
+  # crewAI's hosted platform, CrewAI AMP (app.crewai.com), for a person's own crew: its enterprise
+  # tools, its connected integrations and its automations (crewai_tools' CrewaiEnterpriseTools,
+  # CrewaiPlatformTools and its automation generator). One Enterprise Action Auth token (PK_...)
+  # drives the tools and integrations under every variable they read it by (also:
+  # CREWAI_ENTERPRISE_ACTION_AUTH_TOKEN, CREWAI_PLATFORM_INTEGRATION_TOKEN); the Personal Access
+  # Token reaches the AMP API; a self-hosted AMP deployment is named by its URL (CREWAI_PLUS_URL).
+  - id: crewai-amp
+    name: CrewAI AMP
+    what: >-
+      Your own crew uses crewAI's hosted platform (CrewAI AMP): its enterprise tools, your
+      connected integrations and its automations, on your CrewAI AMP account.
+    fields:
+      - {env: CREWAI_ENTERPRISE_TOOLS_TOKEN, label: "Enterprise Action Auth token (starts with PK_)", also: [CREWAI_ENTERPRISE_ACTION_AUTH_TOKEN, CREWAI_PLATFORM_INTEGRATION_TOKEN]}
+      - {env: CREWAI_PERSONAL_ACCESS_TOKEN, label: "Personal Access Token (for the AMP API)", required: false}
+      - {env: CREWAI_PLUS_URL, label: "Your AMP address, for a self-hosted deployment (https://app.crewai.com by default)", secret: false, required: false}
+    url: https://app.crewai.com
+    steps:
+      - "In CrewAI AMP, open Tools & Integrations and create an Enterprise Action Auth token."
+      - "Paste it here; for the AMP API, also add a Personal Access Token from your account settings."
+    billed: true

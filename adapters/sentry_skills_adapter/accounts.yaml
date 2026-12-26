@@ -1,0 +1,17 @@
+# adapters/sentry_skills_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  - id: sentry
+    name: Sentry
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: SENTRY_MCP_TOKEN, label: "Signed in"}
+    url: https://docs.sentry.io/product/sentry-mcp/
+    sign_in:
+      resource: "https://mcp.sentry.dev/mcp"
+      token_env: "SENTRY_MCP_TOKEN"

@@ -149,7 +149,7 @@ Schritten:
    mit abgeschalteten Selbstaktualisierungen und abgeschalteter Telemetrie.
 4. **Bring jedes Feature zum Laufen.** Installier, was jedes Feature braucht. Jeder Dienst, den es
    nutzen kann (eine GitHub-Anmeldung, Sentry, Notion, ein Bild- oder Sprachanbieter), bekommt ein
-   Konto in `harness/entries/accounts.py`, aufgeführt unter `accounts:` im Manifest, mit dem, wofür
+   Konto in `adapters/<id>_adapter/accounts.yaml`, aufgeführt unter `accounts:` im Manifest, mit dem, wofür
    es da ist. Die Person verbindet es einmal in der Einrichtung des Eintrags, und Läufe nutzen es
    von da an. Gehostete Konnektoren werden in `pack.remote_mcp` deklariert, mit OAuth im Browser
    der Person, wo der Dienst das nutzt. Hermes Agent und Knowledge Work Data sind gute Beispiele.

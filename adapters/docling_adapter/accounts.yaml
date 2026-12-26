@@ -1,0 +1,28 @@
+# adapters/docling_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # A KServe v2 inference server of the person's own (NVIDIA Triton, KServe) serving an OCR model,
+  # which Docling's KServe v2 OCR engine calls (KserveV2OcrOptions: url, transport, model_name,
+  # model_version, headers or grpc_metadata): its address as a URL (network.account_ports reaches
+  # its host on its port; one on this computer's loopback is listened for in the jail), its
+  # transport, its model and what authenticates to it (adapters/docling_adapter/runner.py).
+  - id: kserve-ocr
+    name: KServe OCR server
+    what: >-
+      Docling reads scanned pages with the OCR model on your own KServe v2 inference server
+      (Triton, KServe).
+    fields:
+      - {env: KSERVE_OCR_URL, label: "Server address (http://localhost:8001 for gRPC, http://localhost:8000 for HTTP; https:// for TLS)", secret: false}
+      - {env: KSERVE_OCR_TRANSPORT, label: "Its protocol: grpc (the default) or http", secret: false, required: false}
+      - {env: KSERVE_OCR_MODEL, label: "Its OCR model's name, when not ocr", secret: false, required: false}
+      - {env: KSERVE_OCR_MODEL_VERSION, label: "Its model's version, when not the server's default", secret: false, required: false}
+      - {env: KSERVE_OCR_TOKEN, label: "A bearer token, when the server asks for one (sent as Authorization: Bearer)", required: false}
+      - {env: KSERVE_OCR_HEADERS, label: "Other headers it needs (Name:value, comma-separated)", required: false}
+    url: https://kserve.github.io/website/docs/concepts/architecture/data-plane/v2-protocol
+    steps:
+      - "Serve an OCR model on your KServe v2 server (Triton or KServe) that takes the inputs image (UINT8, [1, H, W, 3]) and lang_type (BYTES) and returns boxes, txts and scores, as Docling's KServe v2 OCR engine calls it."
+      - "Enter the server's address, its protocol and the model's name here."
+    url_fields: [KSERVE_OCR_URL]

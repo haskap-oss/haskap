@@ -1,0 +1,39 @@
+# adapters/lighthouse_ci_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # A Lighthouse CI server of the person's own (lhci upload's serverBaseUrl, token and basicAuth
+  # options, read from their LHCI_ variables).
+  - id: lhci-server
+    name: Lighthouse CI server
+    what: Lighthouse CI uploads its results to your own Lighthouse CI server.
+    fields:
+      - {env: LHCI_SERVER_BASE_URL, label: "Your server's address (https://lhci.example.org)", secret: false}
+      - {env: LHCI_TOKEN, label: "Your project's build token"}
+      - {env: LHCI_BASIC_AUTH__USERNAME, label: "Basic auth username (if your server has one)", secret: false, required: false}
+      - {env: LHCI_BASIC_AUTH__PASSWORD, label: "Basic auth password", required: false}
+    url: https://github.com/GoogleChrome/lighthouse-ci/blob/main/docs/server.md
+    steps:
+      - "Run `lhci wizard` against your server to create a project; it prints the project's build token."
+      - "Enter your server's address and that token here."
+    url_fields: [LHCI_SERVER_BASE_URL]
+  # The token the Lighthouse CI GitHub App (github.com/apps/lighthouse-ci) gives on its
+  # authorization page, which `lhci upload` sends with its status checks to the app's own service
+  # (LHCI_GITHUB_APP_TOKEN; adapters/lighthouse_ci_adapter).
+  # Lighthouse CI's GitHub App status check (upload.js GITHUB_APP_STATUS_CHECK_URL: its body's
+  # token).
+  - id: lhci-github-app
+    name: Lighthouse CI GitHub App
+    what: >-
+      Lighthouse CI posts its results as GitHub status checks through its GitHub App, after you
+      say yes to what it would post.
+    fields:
+      - {env: LHCI_GITHUB_APP_TOKEN, label: "The app's token"}
+    url: https://github.com/apps/lighthouse-ci
+    steps:
+      - "Install and authorize the Lighthouse CI app for the repository's owner (an organization may need to approve it)."
+      - "Copy the token its confirmation page shows and paste it here."
+    hosts: [us-central1-lighthouse-infrastructure.cloudfunctions.net]
+    body: [token]

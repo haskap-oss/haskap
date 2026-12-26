@@ -1,0 +1,527 @@
+# adapters/_shared/accounts.yaml
+# Purpose: The accounts more than one adapter uses (a service's key or sign-in the person connects once
+#   in an entry's Setup), each with where its service takes its key. One that a single adapter uses is in
+#   that adapter's own accounts.yaml, in this same form.
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # Pictures, voices, video, 3D.
+  - id: fal
+    name: fal.ai
+    what: An agent generates images with your fal.ai account.
+    fields:
+      - {env: FAL_KEY, label: "fal.ai API key"}
+    url: https://fal.ai/dashboard/keys
+    billed: true
+    hosts: [fal.run, queue.fal.run, rest.alpha.fal.ai, rest.fal.ai, api.fal.ai, ws.fal.run]
+  # The accounts whose services bill the person's own account for what an entry uses with them
+  # (pictures, voices, cloud compute, paid searches, lab orders), outside Haskap's spending limit.
+  - id: elevenlabs
+    name: ElevenLabs
+    what: >-
+      An entry reads its script aloud with your ElevenLabs voices, or recognises speech with
+      ElevenLabs.
+    fields:
+      - {env: ELEVENLABS_API_KEY, label: "ElevenLabs API key"}
+    url: https://elevenlabs.io/app/settings/api-keys
+    billed: true
+    hosts: [api.elevenlabs.io, api.us.elevenlabs.io]
+    body: [xi_api_key]
+  # The add-on's "International (Pro)" setting: a key from tencentcloud.com.
+  - id: meshy
+    name: Meshy
+    what: Blender MCP generates 3D models with Meshy on your Meshy account (a paid plan).
+    fields:
+      - {env: MESHY_API_KEY, label: "Meshy API key"}
+    url: https://www.meshy.ai/developers/keys
+    billed: true
+    hosts: [api.meshy.ai]
+  - id: tripo
+    name: Tripo
+    what: Blender MCP generates 3D models with Tripo on your Tripo account.
+    fields:
+      - {env: TRIPO_API_KEY, label: "Tripo API key"}
+      - {env: TRIPO_DOMAIN, label: "Tripo domain (ai or com)", secret: false, required: false}
+    url: https://developers.tripo3d.ai/en/keys
+    billed: true
+    hosts: [openapi.tripo3d.ai, openapi.tripo3d.com]
+  - id: xai
+    name: xAI
+    what: An entry generates pictures and video with Grok on your xAI account.
+    fields:
+      - {env: XAI_API_KEY, label: "xAI API key"}
+    url: https://console.x.ai
+    billed: true
+    hosts: [api.x.ai]
+  # Picture and voice services a slide maker's own backends use with the person's own key
+  # (ppt-master's image_backends and tts_backends: each billed to that account by its service).
+  - id: bfl
+    name: Black Forest Labs
+    what: An entry makes pictures with FLUX on your Black Forest Labs account.
+    fields:
+      - {env: BFL_API_KEY, label: "Black Forest Labs API key"}
+    url: https://dashboard.bfl.ai/
+    billed: true
+    hosts: [api.bfl.ai, api.bfl.ml, api.us1.bfl.ai, api.eu1.bfl.ai, api.us.bfl.ai, api.eu.bfl.ai]
+  - id: ideogram
+    name: Ideogram
+    what: An entry makes pictures on your Ideogram account.
+    fields:
+      - {env: IDEOGRAM_API_KEY, label: "Ideogram API key"}
+    url: https://ideogram.ai/manage-api
+    billed: true
+    hosts: [api.ideogram.ai]
+  - id: stability
+    name: Stability AI
+    what: An entry makes pictures with Stable Diffusion on your Stability AI account.
+    fields:
+      - {env: STABILITY_API_KEY, label: "Stability AI API key"}
+    url: https://platform.stability.ai/account/keys
+    billed: true
+    hosts: [api.stability.ai]
+  - id: replicate
+    name: Replicate
+    what: An entry makes pictures with models on your Replicate account.
+    fields:
+      - {env: REPLICATE_API_TOKEN, label: "Replicate API token"}
+    url: https://replicate.com/account/api-tokens
+    billed: true
+    hosts: [api.replicate.com]
+  - id: siliconflow
+    name: SiliconFlow
+    what: "An entry makes pictures or speech (FishSpeech, CosyVoice) on your SiliconFlow account."
+    fields:
+      - {env: SILICONFLOW_API_KEY, label: "SiliconFlow API key"}
+    url: https://cloud.siliconflow.cn/account/ak
+    billed: true
+    hosts: [api.siliconflow.cn, api.siliconflow.com]
+  # butler, itch.io's upload tool, reads its key from BUTLER_API_KEY (its documented way for a
+  # computer where `butler login` is not run).
+  - id: itch-io
+    name: itch.io
+    what: >-
+      Claude Code Game Studios uploads your game's build to your own itch.io page with butler,
+      after you say yes to each upload.
+    fields:
+      - {env: BUTLER_API_KEY, label: "itch.io API key"}
+    url: https://itch.io/user/settings/api-keys
+    hosts: [itch.io, api.itch.io]
+  # Code, issues, translation.
+  - id: github
+    name: GitHub
+    what: >-
+      A security pack's skills read, label and comment on your repositories' issues and pull
+      requests with GitHub's own gh.
+    fields:
+      - {env: GH_TOKEN, label: "GitHub token"}
+    url: https://github.com/settings/personal-access-tokens/new
+    steps:
+      - "Create a fine-grained token for the repositories you want it to work on."
+      - "Give it only the access the work needs (for example Issues and Pull requests), then paste it here."
+    hosts:
+      - "api.github.com"
+      - "github.com"
+      - "uploads.github.com"
+      - "codeload.github.com"
+      - "raw.githubusercontent.com"
+  # A container registry's login (Syft's own variable names; Trivy's run is given it as a Docker
+  # config.json for that registry alone: adapters/trivy_adapter/runner.py).
+  # A registry's own host, and Docker Hub's token service, by Basic credentials.
+  - id: container-registry
+    name: Container registry
+    what: Trivy and Syft pull your private container images from your registry on your login.
+    fields:
+      - {env: SYFT_REGISTRY_AUTH_AUTHORITY, label: "Registry (docker.io, ghcr.io, registry.example.com)", secret: false}
+      - {env: SYFT_REGISTRY_AUTH_USERNAME, label: "Username", secret: false}
+      - {env: SYFT_REGISTRY_AUTH_PASSWORD, label: "Password or access token"}
+    url: https://docs.docker.com/security/access-tokens/
+    steps:
+      - "Create a read-only access token in your registry's settings (Docker Hub: Account settings, Personal access tokens)."
+      - "Enter the registry's name, your username and the token here."
+    hosts: [auth.docker.io, registry-1.docker.io]
+    url_fields: [SYFT_REGISTRY_AUTH_AUTHORITY]
+  # Codex Security's Linear publication (its own variable: sdk/typescript/src/linear.ts).
+  - id: linear
+    name: Linear
+    what: >-
+      Codex Security publishes its findings as issues in your Linear team, and patches the Linear
+      issues you name.
+    fields:
+      - {env: CODEX_SECURITY_LINEAR_API_KEY, label: "Linear personal API key"}
+    url: https://linear.app/settings/account/security
+    steps:
+      - "In Linear, open Settings, Security & access, and create a personal API key."
+      - "Paste it here."
+    hosts: [api.linear.app]
+  # gRPC clients, their keys in metadata (headers): Modal's x-modal-token-secret
+  # (modal/client.py), AlphaGenome's x-goog-api-key (dna_client.py), MotherDuck's token.
+  - id: modal
+    name: Modal
+    what: "A science pack runs your code on Modal's cloud, billed to your Modal account."
+    fields:
+      - {env: MODAL_TOKEN_ID, label: "Token ID", secret: false}
+      - {env: MODAL_TOKEN_SECRET, label: "Token secret"}
+    url: https://modal.com/settings/tokens
+    steps:
+      - "Create an API key in your Modal account and paste it here."
+    billed: true
+    hosts: [api.modal.com, api.modal2.com]
+    h2: true
+  - id: parallel
+    name: Parallel
+    what: A science pack searches the web and runs research tasks with your Parallel account.
+    fields:
+      - {env: PARALLEL_API_KEY, label: "Parallel API key"}
+    url: https://platform.parallel.ai
+    steps:
+      - "Create an API key in your Parallel account and paste it here."
+    billed: true
+    hosts: [api.parallel.ai, search.parallel.ai]
+  - id: zotero
+    name: Zotero
+    what: A science pack reads and organises your Zotero library.
+    fields:
+      - {env: ZOTERO_API_KEY, label: "Zotero API key"}
+      - {env: ZOTERO_LIBRARY_ID, label: "Your library ID", secret: false}
+      - {env: ZOTERO_LIBRARY_TYPE, label: "Library type (user or group)", secret: false, required: false}
+    url: https://www.zotero.org/settings/keys
+    steps:
+      - "Create an API key in your Zotero account and paste it here."
+    hosts: [api.zotero.org]
+    query: [key]
+  - id: exa
+    name: Exa
+    what: A science pack (or Strix's web search) searches the web with your Exa account.
+    fields:
+      - {env: EXA_API_KEY, label: "Exa API key"}
+    url: https://dashboard.exa.ai/api-keys
+    steps:
+      - "Create an API key in your Exa account and paste it here."
+    billed: true
+    hosts: [api.exa.ai]
+  - id: perplexity
+    name: Perplexity
+    what: Strix's web search asks Perplexity's API with your account.
+    fields:
+      - {env: PERPLEXITY_API_KEY, label: "Perplexity API key"}
+    url: https://www.perplexity.ai/account/api/keys
+    steps:
+      - "Create an API key in your Perplexity account and paste it here."
+    billed: true
+    hosts: [api.perplexity.ai]
+  - id: huggingface
+    name: Hugging Face
+    what: >-
+      A science pack downloads models and datasets from Hugging Face, including gated ones your
+      account may use.
+    fields:
+      - {env: HF_TOKEN, label: "Hugging Face access token"}
+    url: https://huggingface.co/settings/tokens
+    steps:
+      - "Create an API key in your Hugging Face account and paste it here."
+    hosts:
+      - "huggingface.co"
+      - "router.huggingface.co"
+      - "api-inference.huggingface.co"
+      - "cas-server.xethub.hf.co"
+  # Search engines' and analytics' own APIs (claude-seo, Marketing Skills).
+  - id: dataforseo
+    name: DataForSEO
+    what: Marketing Skills' DataForSEO tool (dataforseo.js) works with your DataForSEO account.
+    fields:
+      - {env: DATAFORSEO_LOGIN, label: "Dataforseo Login", secret: false, required: false, also: [DATAFORSEO_USERNAME]}
+      - {env: DATAFORSEO_PASSWORD, label: "Dataforseo Password"}
+    billed: true
+    hosts: [api.dataforseo.com, sandbox.dataforseo.com]
+  - id: firecrawl
+    name: Firecrawl
+    what: Marketing Skills' Firecrawl tool (firecrawl.js) works with your Firecrawl account.
+    fields:
+      - {env: FIRECRAWL_API_KEY, label: "Firecrawl Api Key"}
+    billed: true
+    hosts: [api.firecrawl.dev]
+  - id: github-api
+    name: GitHub
+    what: Marketing Skills' GitHub tool (github-prospects.js) works with your GitHub account.
+    fields:
+      - {env: GITHUB_TOKEN, label: "Github Token"}
+    hosts:
+      - "api.github.com"
+      - "github.com"
+      - "uploads.github.com"
+      - "codeload.github.com"
+      - "raw.githubusercontent.com"
+  - id: keywords-everywhere
+    name: Keywords Everywhere
+    what: >-
+      Marketing Skills' Keywords Everywhere tool (keywords-everywhere.js) works with your Keywords
+      Everywhere account.
+    fields:
+      - {env: KEYWORDS_EVERYWHERE_API_KEY, label: "Keywords Everywhere Api Key", also: [KEYWORDSEVERYWHERE_API_KEY]}
+    billed: true
+    hosts: [api.keywordseverywhere.com]
+  - id: zapier
+    name: Zapier
+    what: Marketing Skills' Zapier tool (zapier.js) works with your Zapier account.
+    fields:
+      - {env: ZAPIER_API_KEY, label: "Zapier Api Key"}
+    hosts: [api.zapier.com, actions.zapier.com, nla.zapier.com]
+  - id: browser-use-cloud
+    name: Browser Use Cloud
+    what: Hermes Agent drives Browser Use's cloud browsers on your account.
+    fields:
+      - {env: BROWSER_USE_API_KEY, label: "Browser Use API key"}
+    url: https://cloud.browser-use.com/settings
+    billed: true
+    hosts: [api.browser-use.com]
+  # crewAI's own tools' services (crewai_tools, for a person's own crew: adapters/crewai_adapter),
+  # one account each, each field the variable its tool reads; its search, scraping, browser and
+  # sandbox services. (Exa, Firecrawl, Composio, Parallel and Zapier are accounts above.)
+  # Search, crawling, browsers in the cloud.
+  - id: tavily
+    name: Tavily
+    what: >-
+      crewAI's TavilySearchTool and TavilyExtractorTool works with your Tavily account, for your
+      own crew.
+    fields:
+      - {env: TAVILY_API_KEY, label: "Tavily Api Key"}
+    url: https://app.tavily.com
+    billed: true
+    hosts: [api.tavily.com]
+    body: [api_key]
+  - id: brave-search
+    name: Brave Search API
+    what: "crewAI's BraveSearchTool works with your Brave Search API account, for your own crew."
+    fields:
+      - {env: BRAVE_API_KEY, label: "Brave Api Key", also: [BRAVE_SEARCH_API_KEY]}
+    url: https://api-dashboard.search.brave.com/app/keys
+    billed: true
+    hosts: [api.search.brave.com]
+  - id: browserbase
+    name: Browserbase
+    what: >-
+      crewAI's BrowserbaseLoadTool and StagehandTool works with your Browserbase account, for your
+      own crew.
+    fields:
+      - {env: BROWSERBASE_API_KEY, label: "Browserbase Api Key"}
+      - {env: BROWSERBASE_PROJECT_ID, label: "Browserbase Project Id", secret: false}
+    url: https://www.browserbase.com/settings
+    billed: true
+    hosts: [api.browserbase.com, connect.browserbase.com]
+    query: [apiKey]
+  - id: daytona
+    name: Daytona
+    what: "crewAI's the Daytona sandbox tools works with your Daytona account, for your own crew."
+    fields:
+      - {env: DAYTONA_API_KEY, label: "Daytona Api Key"}
+    url: https://app.daytona.io
+    billed: true
+    hosts: [app.daytona.io]
+  # Key files and JSON-shaped keys: a value of the same shape there, its keys placeholders (a
+  # service account's private key one made for the run, whose signatures are made again here with
+  # the real one).
+  - id: google-service-account
+    name: Google service account
+    what: >-
+      claude-seo reads your Search Console and Google Analytics 4 data with a service account you
+      added to them.
+    fields:
+      - {env: GOOGLE_APPLICATION_CREDENTIALS, label: "Service account key (its JSON)", file: true}
+      - {env: GA4_PROPERTY_ID, label: "GA4 property ID", secret: false, required: false}
+      - {env: GSC_PROPERTY, label: "Search Console property", secret: false, required: false}
+    url: https://cloud.google.com/iam/docs/keys-create-delete
+    hosts: ["*.googleapis.com"]
+  # (upload.heygen.com: v1's asset upload; api2.heygen.com: HyperFrames' publish.)
+  - id: heygen
+    name: HeyGen
+    what: An agent makes AI avatar videos on your HeyGen account.
+    fields:
+      - {env: HEYGEN_API_KEY, label: "HeyGen API key"}
+    url: https://app.heygen.com/settings
+    billed: true
+    hosts: [api.heygen.com, upload.heygen.com, api2.heygen.com]
+  - id: composio
+    name: Composio
+    what: "An agent uses the SaaS accounts you connected in Composio, through its MCP server."
+    fields:
+      - {env: COMPOSIO_MCP_URL, label: "Your Composio MCP server URL", secret: false}
+      - {env: COMPOSIO_API_KEY, label: "Composio API key"}
+    url: https://app.composio.dev/
+    billed: true
+    hosts: [backend.composio.dev]
+    url_fields: [COMPOSIO_MCP_URL]
+  # A Qdrant server's API key (qdrant-client's api_key; PaperQA's QdrantVectorStore).
+  - id: qdrant
+    name: Qdrant
+    what: PaperQA keeps its passages' vectors in your Qdrant Cloud cluster or Qdrant server.
+    fields:
+      - {env: QDRANT_API_KEY, label: "Qdrant API key"}
+    url: https://cloud.qdrant.io
+    steps:
+      - "In Qdrant Cloud, open your cluster's API Keys and create a key that may read and write."
+      - "Paste it here."
+    hosts: ["*.cloud.qdrant.io"]
+  - id: atlassian-v2
+    name: Atlassian (Rovo)
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: ATLASSIAN_V2_MCP_TOKEN, label: "Signed in"}
+    url: https://www.atlassian.com/platform/remote-mcp-server
+    sign_in:
+      resource: "https://mcp.atlassian.com/v2/mcp"
+      token_env: "ATLASSIAN_V2_MCP_TOKEN"
+  - id: figma
+    name: Figma
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: FIGMA_MCP_TOKEN, label: "Signed in"}
+    url: https://www.figma.com
+    sign_in:
+      resource: "https://mcp.figma.com/mcp"
+      token_env: "FIGMA_MCP_TOKEN"
+  - id: linear-mcp
+    name: Linear
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: LINEAR_MCP_TOKEN, label: "Signed in"}
+    url: https://linear.app/docs/mcp
+    sign_in:
+      resource: "https://mcp.linear.app/mcp"
+      token_env: "LINEAR_MCP_TOKEN"
+  - id: notion
+    name: Notion
+    what: >-
+      An agent works with your account through the service's own MCP server, after you sign in in
+      your browser.
+    fields:
+      - {env: NOTION_MCP_TOKEN, label: "Signed in"}
+    url: https://developers.notion.com/docs/mcp
+    sign_in:
+      resource: "https://mcp.notion.com/mcp"
+      token_env: "NOTION_MCP_TOKEN"
+  # The services skill packs' once left-out features use, each on the person's own account, under
+  # the variable its tool reads: GitLab for Matt Pocock Skills' issue tracker (glab, which reads
+  # GITLAB_TOKEN and GITLAB_HOST), and AskOne's remote MCP server for PM Skills' live polls (its
+  # OAuth metadata, checked 2026-12-12, registers a client on the spot: signed in in the person's
+  # browser, harness.entries.mcp_oauth; manifest pack.remote_mcp).
+  - id: gitlab
+    name: GitLab
+    what: >-
+      A skill pack reads, files and labels issues in your GitLab projects with GitLab's own glab.
+    fields:
+      - {env: GITLAB_TOKEN, label: "GitLab personal access token"}
+      - {env: GITLAB_HOST, label: "Your GitLab's host name, when it is not gitlab.com", secret: false, required: false}
+    url: https://gitlab.com/-/user_settings/personal_access_tokens
+    steps:
+      - "Create a personal access token with the api scope (or read_api to only read)."
+      - "Paste it here, with your GitLab's host name if it is your own server."
+  # DuckDB's and MotherDuck's accounts (adapters/duckdb_adapter, adapters/motherduck_adapter): the
+  # person's own database servers, each field the variable the client library reads, and their
+  # MotherDuck token. A server's host and port are what the run's way out reaches (manifest
+  # network.account_ports: PG_HOST on 5432, MYSQL_HOST on 3306, and the port the account names,
+  # which harness.entries.run reads as <prefix>_PORT beside a <prefix>_HOST: libpq's PGHOST and
+  # PGPORT are given again as PG_HOST and PG_PORT, MYSQL_TCP_PORT as MYSQL_PORT, for that alone).
+  # libpq's own variables, which DuckDB's postgres extension honours (ATTACH '' AS pg (TYPE
+  # postgres), or a connection string naming only what differs).
+  # Its databases: PostgreSQL's and MySQL's own protocols at the host it names, the password given
+  # to the server here (harness.entries.key_wire).
+  - id: postgres
+    name: PostgreSQL server
+    what: DuckDB reads and writes your own PostgreSQL database on your login.
+    fields:
+      - {env: PGHOST, label: "Server's host name or address (db.example.org, 192.168.1.20; 127.0.0.1 for this computer)", secret: false, also: [PG_HOST]}
+      - {env: PGPORT, label: "Port, when not 5432", secret: false, required: false, also: [PG_PORT]}
+      - {env: PGDATABASE, label: "Database, when not your user name", secret: false, required: false}
+      - {env: PGUSER, label: "User name", secret: false}
+      - {env: PGPASSWORD, label: "Password", required: false}
+      - {env: PGSSLMODE, label: "SSL mode, when not prefer (require, verify-full...)", secret: false, required: false}
+    url: https://www.postgresql.org/docs/current/libpq-envars.html
+    steps:
+      - "Enter your server's host and your login here."
+      - "In DuckDB's SQL: ATTACH '' AS pg (TYPE postgres); then SELECT * FROM pg.public.<table>;"
+    wire:
+      - {host: PGHOST, speaks: postgres, ports: [5432], port: "PGPORT"}
+  # The variables DuckDB's mysql extension reads when its ATTACH names no such option.
+  - id: mysql
+    name: MySQL server
+    what: DuckDB reads and writes your own MySQL or MariaDB database on your login.
+    fields:
+      - {env: MYSQL_HOST, label: "Server's host name or address (db.example.org, 192.168.1.20; 127.0.0.1 for this computer)", secret: false}
+      - {env: MYSQL_TCP_PORT, label: "Port, when not 3306", secret: false, required: false, also: [MYSQL_PORT]}
+      - {env: MYSQL_DATABASE, label: "Database", secret: false, required: false}
+      - {env: MYSQL_USER, label: "User name", secret: false}
+      - {env: MYSQL_PWD, label: "Password", required: false}
+    url: https://duckdb.org/docs/stable/core_extensions/mysql
+    steps:
+      - "Enter your server's host and your login here."
+      - "In DuckDB's SQL: ATTACH '' AS my (TYPE mysql); then SELECT * FROM my.<table>;"
+    wire:
+      - {host: MYSQL_HOST, speaks: mysql, ports: [3306], port: "MYSQL_TCP_PORT"}
+  - id: qdrant-server
+    name: Qdrant server
+    what: PaperQA keeps its passages' vectors in your own Qdrant server.
+    fields:
+      - {env: QDRANT_SERVER_URL, label: "Server address (http://localhost:6333)", secret: false}
+      - {env: QDRANT_SERVER_API_KEY, label: "Its API key, when it has one", required: false}
+    url: https://qdrant.tech/documentation/quickstart/
+    steps:
+      - "Start your Qdrant server (its REST API is on port 6333)."
+      - "Enter its address here, and its API key if you set one."
+    url_fields: [QDRANT_SERVER_URL]
+  # The person's GitHub Enterprise Server (its host and a personal access token on it), which
+  # pr-agent, Codex Security and Lighthouse CI reach in place of github.com: gh's own variables
+  # (GH_HOST, GH_ENTERPRISE_TOKEN); each adapter gives its tool the API address it reads
+  # (https://<host>/api/v3: pr-agent's github.base_url, Lighthouse CI's LHCI_GITHUB_API_HOST). Its
+  # host is reached on 443 (or GH_PORT) through each entry's network.account_ports.
+  - id: github-enterprise
+    name: GitHub Enterprise Server
+    what: >-
+      pr-agent, Codex Security and Lighthouse CI work with your repositories on your own GitHub
+      Enterprise Server instead of github.com.
+    fields:
+      - {env: GH_HOST, label: "Your server's host name (github.example.com)", secret: false}
+      - {env: GH_ENTERPRISE_TOKEN, label: "Personal access token on that server", also: [GITHUB_ENTERPRISE_TOKEN]}
+      - {env: GH_PORT, label: "Its HTTPS port, when not 443", secret: false, required: false}
+      - {env: GH_ENTERPRISE_CA_FILE, label: "Its certificate authority's certificate (PEM), when the server's certificate is from your own CA", required: false, file: true}
+    url: https://docs.github.com/en/enterprise-server@latest/authentication
+    steps:
+      - "On your GitHub Enterprise Server, open Settings, Developer settings, Personal access tokens, and create a token for the repositories you want it to work on."
+      - "Enter the server's host name and paste the token here. If its certificate is from your organisation's own certificate authority, paste that authority's certificate (PEM) too."
+    url_fields: [GH_HOST]
+    ca_field: "GH_ENTERPRISE_CA_FILE"
+  # The person's Semantic Scholar API key (adapters/paper_qa_adapter): PaperQA's metadata lookups
+  # send it to api.semanticscholar.org as its x-api-key header when SEMANTIC_SCHOLAR_API_KEY is
+  # set (paperqa/clients/semantic_scholar.py), at the key's own rate limit instead of the one
+  # every caller without a key shares.
+  - id: semantic-scholar
+    name: Semantic Scholar
+    what: PaperQA looks its papers' details up on Semantic Scholar's API with your own key.
+    fields:
+      - {env: SEMANTIC_SCHOLAR_API_KEY, label: "Semantic Scholar API key"}
+    url: https://www.semanticscholar.org/product/api#api-key-form
+    steps:
+      - "Request an API key on Semantic Scholar's API page; it is sent to you by email."
+      - "Paste it here."
+    hosts: [api.semanticscholar.org]
+  # Google's Custom Search JSON API on the person's own key and search engine, which Paper2All's
+  # poster (Paper2Poster's logo search, --use_google_search) reads from its own variables
+  # (adapters/paper2all_adapter); without it, it searches DuckDuckGo's images.
+  - id: google-custom-search
+    name: Google Custom Search
+    what: >-
+      Paper2All's poster finds institution and conference logos with Google's Custom Search on
+      your key.
+    fields:
+      - {env: GOOGLE_SEARCH_API_KEY, label: "Custom Search API key"}
+      - {env: GOOGLE_SEARCH_ENGINE_ID, label: "Search engine ID (cx)", secret: false}
+    url: https://developers.google.com/custom-search/v1/overview
+    steps:
+      - "Create an API key with the Custom Search API enabled, and a Programmable Search Engine that searches the whole web, with image search on."
+      - "Enter the key and the search engine's ID (cx) here."
+    billed: true

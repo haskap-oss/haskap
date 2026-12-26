@@ -147,7 +147,7 @@ kroki:
    samoaktualizacjami i telemetrią.
 4. **Spraw, żeby działała każda funkcja.** Zainstaluj to, czego potrzebuje każda funkcja. Każda
    usługa, z której może korzystać (logowanie przez GitHub, Sentry, Notion, dostawca obrazów albo
-   mowy), dostaje konto w `harness/entries/accounts.py`, wymienione pod `accounts:` w manifeście
+   mowy), dostaje konto w `adapters/<id>_adapter/accounts.yaml`, wymienione pod `accounts:` w manifeście
    razem z tym, do czego służy. Osoba łączy je raz w Konfiguracji wpisu, a przebiegi korzystają z
    niego od tej pory. Hostowane konektory deklaruje się w `pack.remote_mcp`, z OAuth w przeglądarce
    tej osoby, jeśli usługa go używa. Hermes Agent i Knowledge Work Data to dobre przykłady. Nigdy

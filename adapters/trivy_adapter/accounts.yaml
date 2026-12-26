@@ -1,0 +1,25 @@
+# adapters/trivy_adapter/accounts.yaml
+# Purpose: The accounts only this adapter uses (a service's key or sign-in the person connects once in its
+#   Setup), each with where its service takes its key. Its manifest names those it uses (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # A Trivy server of the person's own (`trivy server`), which Trivy's scans use in its client
+  # mode: its address as a URL (network.account_ports reaches its host on its port; one on this
+  # computer's loopback is listened for in the jail), given to Trivy as TRIVY_SERVER, and the rest
+  # under Trivy's own variables (adapters/trivy_adapter/runner.py).
+  - id: trivy-server
+    name: Trivy server
+    what: >-
+      Trivy scans in client mode against your own Trivy server: its vulnerability database is the
+      server's, never downloaded for the run.
+    fields:
+      - {env: TRIVY_SERVER_URL, label: "Server address (http://localhost:4954, https://trivy.example.com)", secret: false}
+      - {env: TRIVY_TOKEN, label: "Its token (the server's --token), when it has one", required: false}
+      - {env: TRIVY_TOKEN_HEADER, label: "The token's header, when not Trivy-Token", secret: false, required: false}
+      - {env: TRIVY_CUSTOM_HEADERS, label: "Other headers it needs (Name:value, comma-separated)", required: false}
+    url: https://trivy.dev/docs/v0.76/guide/references/modes/client-server/
+    steps:
+      - "Start your server: trivy server --listen 0.0.0.0:4954 --token <a token of your own> (or localhost:4954 for this computer alone)."
+      - "Enter its address (with http:// or https://) and its token here."
+    url_fields: [TRIVY_SERVER_URL]

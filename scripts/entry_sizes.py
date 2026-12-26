@@ -4,7 +4,7 @@
 #   entry's card ("Not installed · about 2.1 GB") and Haskap when it asks to install one.
 # Used by: a person or a release step, by hand, on a computer with the entries installed:
 #   `python scripts/entry_sizes.py` (`--keep` keeps an earlier estimate of an entry not installed
-#   here). Read by harness.entries.sizes.
+#   here; `--ids` measures only those named); scripts/join_catalog.py. Read by harness.entries.sizes.
 #
 # An installed entry is measured as harness.entries.sizes.measure counts it: its installation,
 # its pinned source and its pinned container images, a file shared between them counted once. An
@@ -125,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--keep", action="store_true",
                     help="keep the earlier estimate of an entry not installed here")
+    ap.add_argument("--ids", nargs="+", default=None,
+                    help="measure only these entries; every other row stays as it is")
     ap.add_argument("--out", type=Path, default=sizes.DATA)
     args = ap.parse_args(argv)
     before = (sizes.data(args.out).get("entries") or {}) if args.keep else {}
@@ -132,6 +134,10 @@ def main(argv: list[str] | None = None) -> int:
     rows: dict[str, dict] = {}
     vendors = [registry.requirement(i) for i in registry.required()]
     for e in [*registry.entries().values(), *vendors]:
+        old = (sizes.data(args.out).get("entries") or {}).get(e.id)
+        if args.ids is not None and e.id not in args.ids and old:
+            rows[e.id] = old
+            continue
         r = row(e)
         if install.gpu_environments(e) and "gpu" not in r \
                 and (sizes.data(args.out).get("entries") or {}).get(e.id, {}).get("gpu"):

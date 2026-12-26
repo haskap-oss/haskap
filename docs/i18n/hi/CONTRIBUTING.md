@@ -138,7 +138,7 @@ Haskap की अपनी कोई नई feature [प्रयोग](../../g
    जो कुछ install करता है, वह भी hash से pinned होता है, और self-updates और telemetry बंद रहते हैं।
 4. **हर feature को काम करवाइए।** हर feature को जो चाहिए, वह install कीजिए। हर service जिसे वह
    इस्तेमाल कर सकता है (GitHub sign-in, Sentry, Notion, कोई image या speech provider) को
-   `harness/entries/accounts.py` में एक account मिलता है, जो manifest के `accounts:` में इस बात के साथ
+   `adapters/<id>_adapter/accounts.yaml` में एक account मिलता है, जो manifest के `accounts:` में इस बात के साथ
    लिखा जाता है कि वह किस लिए है। व्यक्ति उसे entry के सेटअप में एक बार connect करता है, और उसके बाद
    से रन उसे इस्तेमाल करते हैं। Hosted connectors `pack.remote_mcp` में declare किए जाते हैं, और जहाँ
    service OAuth इस्तेमाल करती है, वहाँ OAuth व्यक्ति के browser में होता है। Hermes Agent और

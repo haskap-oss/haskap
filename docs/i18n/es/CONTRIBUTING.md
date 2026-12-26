@@ -144,7 +144,7 @@ pasos:
    desactivadas.
 4. **Haz que funcione cada función.** Instala lo que necesita cada función. Cada servicio que puede
    usar (un inicio de sesión de GitHub, Sentry, Notion, un proveedor de imagen o de voz) tiene una
-   cuenta en `harness/entries/accounts.py`, listada en el `accounts:` del manifiesto con para qué
+   cuenta en `adapters/<id>_adapter/accounts.yaml`, listada en el `accounts:` del manifiesto con para qué
    sirve. La persona la conecta una vez en la Configuración de la entrada, y las ejecuciones la usan
    a partir de entonces. Los conectores alojados se declaran en `pack.remote_mcp`, con OAuth en el
    navegador de la persona cuando el servicio lo usa. Hermes Agent y Knowledge Work Data son buenos
