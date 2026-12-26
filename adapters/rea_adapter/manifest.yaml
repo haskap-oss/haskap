@@ -411,8 +411,8 @@ graph:
 # REA's server, which the host starts, by its command.
 signals:
   rules:
-    - {step: server, command: '\brea\.mjs mcp$'}
-    - {step: agent, told: "as you start, and each time you decide from REA's results what to do next"}
+    - {step: server, command: '\brea\.mjs mcp$', told: "as you start, when you first look at which of REA's tools you have"}
+    - {step: agent, told: "when you decide what to look into, and each time you decide from REA's results what to do next"}
     - {step: identify, told: "when you call REA's tools that say what the file is (its format, strings and imports)"}
     - {step: analysers, told: "when you call REA's tools for that kind of file"}
 
