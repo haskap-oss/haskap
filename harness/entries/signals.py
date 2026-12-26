@@ -227,6 +227,12 @@ class StepMap:
         self.rounds = dict.fromkeys(self.order, 0)
         self._told = False
         self._after = {s: self._reach(s) for s in self.order}
+        # Where what is seen before any rule matched goes: its first agent, else its first step when
+        # nothing says how that one is seen ("": to no step, as what shows it has not been seen).
+        self.first = first_step(flow)
+        kinds = {s.id: s.kind for r in flow.rows for s in r.steps}
+        self._opens = self.first if kinds.get(self.first) == "agent" or all(
+            r.step != self.first for r in self.rules) else ""
 
     # Returns: The steps that come after ``step`` in its graph (its moves back left out).
     def _reach(self, step: str) -> set[str]:
@@ -258,14 +264,16 @@ class StepMap:
         self.states[step] = "working"
         self.current = step
 
-    # Returns: The step signal ``ev`` goes to (and moves the map there).
+    # Returns: The step signal ``ev`` goes to (and moves the map there); "" before the first is seen.
     def take(self, ev: dict) -> str:
         self._told = self._told or ev.get("kind") == "told"
         rule = next((r for r in self.rules if matches(r, ev) and (
             not r.after or self.states.get(r.after, "planned") != "planned")), None)
         step = rule.step if rule is not None else ""
         if not step or step not in self.states:
-            step = self.current or first_step(self.flow)
+            step = self.current or self._opens
+        if not step:
+            return ""
         if step != self.current or self.states[step] != "working":
             self._begin(step, rule is not None and bool(rule.told or rule.asks))
         return step
@@ -277,6 +285,9 @@ class StepMap:
 
     # The entry ended with ``status`` (completed, failed or stopped).
     def end(self, status: str) -> None:
+        if not self.current and status != "completed":
+            # (It ended before anything showed a step: at its first.)
+            self.states[self.first] = "working"
         for s, st in self.states.items():
             if st == "working":
                 self.states[s] = ("completed" if status == "completed"

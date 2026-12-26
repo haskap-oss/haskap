@@ -150,10 +150,14 @@ def test_a_scanner_that_calls_no_model_by_its_log_lines_and_findings(tmp_path):
 def test_an_orchestrator_with_two_connections(tmp_path):
     r = _Run(tmp_path)
     r.start("review", "ralph-orchestrator", "review", grant="g1", second="g2")
-    r.model("g1")
-    r.model("g1")
-    r.model("g2")
-    r.model("g1")
+    # (Its loop's own line as each hat begins: its reviewers may well share one connection, and on a
+    # plan its agents' requests are not Haskap's to see.)
+    for n, (hat, grant) in enumerate((("reviewer_correctness", "g1"), ("reviewer_safety", "g2"),
+                                      ("coordinator", "g1")), 1):
+        r.log("review", "ralph-orchestrator", f"ITERATION {n} | ? {hat} | 0s elapsed | {n}/5")
+        r.model(grant)
+        if n == 1:
+            r.model(grant)
     r.file("review", "ralph-orchestrator", "outputs/report.md", added=40)
     live = signals.collect(tmp_path)
     models = [e for e in live["events"] if e["kind"] == "model"]
@@ -318,3 +322,25 @@ def test_the_last_lines_of_a_program_are_seen(tmp_path):
         shutil.rmtree(short, ignore_errors=True)
     assert exited["returncode"] == 0
     assert seen == ["Haskap: parsed", "Haskap: wrote"]
+
+
+# A first step a rule shows is not done just because something else was seen (Docling's web pages, when
+# it was given only files); an entry that failed before anything was seen failed at its first step.
+def test_a_first_step_is_lit_only_by_what_shows_it():
+    m = registry.get("docling").manifest
+    flow, rules = m.graph.flow("convert"), m.signals.for_point("convert")
+    line = {"kind": "log", "text": "nothing any rule knows"}
+    first = signals.first_step(flow)
+    sm = signals.StepMap(flow, rules)
+    assert sm.take(line) == "" and set(sm.states.values()) == {"planned"}
+    sm.end("completed")
+    assert sm.states[first] == "not_reached"
+    sm = signals.StepMap(flow, rules)
+    sm.take(line)
+    sm.end("failed")
+    assert sm.states[first] == "failed"
+    # (An agent's first turn is seen by its model requests alone.)
+    m = registry.get("mini-swe-agent").manifest
+    point = m.entry_points[0].id
+    sm = signals.StepMap(m.graph.flow(point), m.signals.for_point(point))
+    assert sm.take({"kind": "model"}) == signals.first_step(m.graph.flow(point))

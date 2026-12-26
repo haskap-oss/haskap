@@ -2194,17 +2194,16 @@ injection:
       step: builder
       label: Before its agent's next command
       carries: [note]
-# How each step is seen while it runs: in review, its reviewers' model requests in their order and
-# the files its coordinator writes; in build, Ralph's own line as each iteration begins, which
-# names its hat (crates/ralph-cli/src/display.rs), passed on by shim/haskap_ralph_build.py.
+# How each step is seen while it runs: Ralph's own line as each iteration begins, which names its hat
+# (crates/ralph-cli/src/display.rs), passed on by its programs (shim/).
 signals:
   entry_points:
     review:
       - {step: coordinator, output: "report.md"}
       - {step: coordinator, output: "verdict.json"}
-      - {step: safety, model: true, second: true}
-      - {step: coordinator, model: true, after: safety}
-      - {step: correctness, model: true}
+      - {step: correctness, log: '^ITERATION \d+ \| \S+ reviewer_correctness \|'}
+      - {step: safety, log: '^ITERATION \d+ \| \S+ reviewer_safety \|'}
+      - {step: coordinator, log: '^ITERATION \d+ \| \S+ coordinator \|'}
     build:
       - {step: planner, log: '^ITERATION \d+ \| \S+ planner \|'}
       - {step: builder, log: '^ITERATION \d+ \| \S+ builder \|'}

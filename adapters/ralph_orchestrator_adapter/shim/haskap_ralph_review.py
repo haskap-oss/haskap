@@ -31,11 +31,14 @@ import re
 import struct
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
-# Haskap's in-jail helpers, beside every adapter's own.
-sys.path.append(str(Path(__file__).resolve().parents[2] / "_shared" / "injail"))
+# Haskap's in-jail helpers, beside every adapter's own; and this folder's own.
+sys.path += [str(Path(__file__).resolve().parents[2] / "_shared" / "injail"),
+             str(Path(__file__).resolve().parent)]
 import limit_watch
+from haskap_ralph_build import say_iterations
 
 VERDICTS = ("accept", "revise", "reject")
 SEVERITIES = ("critical", "major", "minor")
@@ -288,10 +291,17 @@ def main(argv: list[str] | None = None) -> int:
             f"({args.workspace}), which is read-only.\n", encoding="utf-8")
         log = args.record.with_name("ralph.log")
         with open(log, "wb") as out:
-            record["exit"], limited = limit_watch.run(
-                [args.ralph, "run", "-c", str(args.config), "-a", "--skip-preflight",
-                 "-P", str(prompt)], args.meter, args.timeout, cwd=review,
-                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+            ended = threading.Event()
+            teller = threading.Thread(target=say_iterations, args=(log, ended), daemon=True)
+            teller.start()
+            try:
+                record["exit"], limited = limit_watch.run(
+                    [args.ralph, "run", "-c", str(args.config), "-a", "--skip-preflight",
+                     "-P", str(prompt)], args.meter, args.timeout, cwd=review,
+                    stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+            finally:
+                ended.set()
+                teller.join(timeout=5)
         ralph_dir = review / ".ralph"
         record["iterations"] = iterations(ralph_dir)
         reviewers = []
