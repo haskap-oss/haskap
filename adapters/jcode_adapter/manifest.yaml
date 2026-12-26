@@ -75,6 +75,60 @@ install:
     linux-arm64: jcode-linux-aarch64
     darwin-arm64: jcode-macos-aarch64
     darwin-x64: jcode-macos-x86_64
+  data:
+    # Browser Agent Bridge v0.10.1 (1jehuang/firefox-agent-bridge, MIT), the project's own bridge
+    # its browser tool works through: its extension's two scripts, unchanged, run on the browser
+    # Haskap gives the run (shim/haskap_jcode_browser.mjs).
+    - url: https://raw.githubusercontent.com/1jehuang/firefox-agent-bridge/b8b0c146bae4e547b227cca3862df511b43ceabe/extension/background.js
+      sha256: 69081a6efa2586855b92c1f7d38f9ee8536df05dc488ef591ad0f4160785a70d
+      size: 46767
+      unpack: file
+      to: bridge/background.js
+    - url: https://raw.githubusercontent.com/1jehuang/firefox-agent-bridge/b8b0c146bae4e547b227cca3862df511b43ceabe/extension/content.js
+      sha256: d98377dadb0d4d2b0e39df4793b5bd10751494ffc992b826acec274b08f0f4fc
+      size: 66783
+      unpack: file
+      to: bridge/content.js
+    - url: https://raw.githubusercontent.com/1jehuang/firefox-agent-bridge/b8b0c146bae4e547b227cca3862df511b43ceabe/extension/manifest.json
+      sha256: a83b47bffc362dcbb2b30591c59364720ed9e4f6354ee7fe8001f006478a6c55
+      size: 1216
+      unpack: file
+      to: bridge/manifest.json
+    - url: https://raw.githubusercontent.com/1jehuang/firefox-agent-bridge/b8b0c146bae4e547b227cca3862df511b43ceabe/extension/LICENSE
+      sha256: 13b11c298c5cb80693461a3e19637228c1bd5c09fe7d47faa68c88bc27c739d7
+      size: 1065
+      unpack: file
+      to: bridge/LICENSE
+  extra:
+    # Node.js, which runs them (the same pins as Gemini CLI's).
+    linux-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+    linux-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
+    darwin-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
+        sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-darwin-x64/bin/node, node-v24.21.0-darwin-x64/LICENSE]
+    darwin-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+        sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
 entry_points:
   - id: change
     summary: Makes the change the task asks for in the working copy.
@@ -113,6 +167,8 @@ network:
   input_hosts: true
 sandbox:
   workspace: rw
+  # Its browser tool's browser, in a jail of its own behind Haskap's relay.
+  needs: [browser]
   # Its sessions and its memory, kept across runs (a task's "resume:" line continues one).
   home: true
 compute:
@@ -135,6 +191,7 @@ risk:
   reasons:
     - It runs shell commands and edits files in the working copy; each program it starts is checked before it runs, and it reaches only Haskap's proxy and the servers you name.
     - "The agents it starts itself run in the same sandbox, on the same model and within the same limits; its usage statistics, update checks and sharing are off."
+    - "Its browser tool works in a browser of its own for the run, behind Haskap's relay: each page is checked, counted and recorded, and a login, a payment or a purchase waits for your approval."
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 # The model requests recommended for one run (harness.runtime.request_limit): the person may
 # choose another number, or no limit. Its own agents' requests count too.
@@ -172,6 +229,13 @@ graph:
           label: Files
           note: Read, search, edit
           does: Reads and searches files, edits part of one, applies a patch or writes a whole one.
+        - id: browser
+          kind: tool
+          label: Browser
+          note: Opens and works web pages
+          does: >-
+            Opens a page in the browser Haskap runs for the run, reads it, clicks, fills in forms,
+            uploads files and takes pictures; a login, a payment or a purchase waits for you.
         - id: swarm
           kind: agent
           label: Its own agents
@@ -182,9 +246,10 @@ graph:
   loops:
     - {id: turns, rows: [think, act], label: Turns until nothing is left to do}
   edges:
-    - {from: agent, to: [shell, files, swarm]}
+    - {from: agent, to: [shell, files, browser, swarm]}
     - {from: shell, to: agent, back: true, label: "The results: its next turn"}
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
+    - {from: browser, to: agent, back: true, label: "The page: its next turn"}
     - {from: swarm, to: agent, back: true, label: "Their reports: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
 injection:
@@ -197,6 +262,8 @@ injection:
 signals:
   rules:
     - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -l?c '}
+    # (Its browser tool's own command, for each action.)
+    - {step: browser, command: 'jcode/browser/browser '}
     - {step: files, output: 'workspace/*'}
     - {step: agent, model: true}
     - {step: swarm, unseen: 'Its own agents ask the model just as it does itself, and nothing in a request tells them apart.'}

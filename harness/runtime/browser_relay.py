@@ -109,6 +109,9 @@ CDP_INSIDE = "/run/haskap-browser.sock"
 FORWARD_INSIDE = "/run/haskap-browser-forward.py"
 CDP_PORT = 9222
 CDP_ENV = "HASKAP_BROWSER_CDP"
+# Where the entry reads what the browser downloaded (its downloads folder, read-only, each file
+# under its download's guid), on this computer.
+DOWNLOADS_ENV = "HASKAP_BROWSER_DOWNLOADS"
 # The pages one run may visit unless it sets its own limit, and the most it may set.
 PAGE_LIMIT = 20
 MAX_PAGE_LIMIT = 200

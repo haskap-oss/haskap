@@ -76,6 +76,10 @@ licence.
   Huang. MIT License; the full text is in
   [`catalog_upstream/jcode/LICENSE`](catalog_upstream/jcode/LICENSE). Every crate its Cargo.lock names
   declares an open-source licence in its own manifest (`adapters/jcode_adapter/crate-licences.jsonl`).
+- **Browser Agent Bridge** v0.10.1 (1jehuang/firefox-agent-bridge, commit
+  b8b0c146bae4e547b227cca3862df511b43ceabe): its extension's scripts, downloaded at install for
+  jcode's browser tool, each checked by its sha256. Licensed under the MIT License; its LICENSE is
+  installed beside them.
 - **Hermes Agent** v0.23.3, in `catalog_upstream/hermes-agent/` (everything but its tests, its
   desktop app, its website and its contributors' list). Copyright (c) 2025 Nous Research. MIT
   License; the full text is in

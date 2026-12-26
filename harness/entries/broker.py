@@ -2435,6 +2435,14 @@ class Broker:
                 return None
             raise Refused(f"the exec check cannot run here: {exc}") from exc
         guard.trust(got.argv)
+        # And what each of Haskap's own programs before the entry's starts in turn (its browser's
+        # forwarder, its preview's bridge: "... -- <the rest>"), down to the entry's own command.
+        own = [str(a) for a in (req.get("plan") or {}).get("argv") or []]
+        first = len(got.argv) - len(own)
+        if first > 0 and list(got.argv[first:]) == own:
+            for i in range(1, first + 1):
+                if got.argv[i - 1] == "--":
+                    guard.trust(got.argv[i:])
         # And what the jail starts it behind (the forwarder, or env_exec), exactly.
         if jail.started(got.layout, got.argv) != list(got.argv):
             guard.trust(jail.started(got.layout, got.argv))

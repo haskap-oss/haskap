@@ -977,6 +977,16 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                        if getattr(checker, "run_dir", None) else "")
         browser = _browser_of(m, pack, checker, scratch, plan, proxy_state, emit,
                               (pack or entry).id, workspace=workspace)
+        if browser is not None and not machine and _vm is None:
+            # What its browser downloads, read by it as each file ends: at the very path the
+            # run's safety check knows as downloaded this run, never changed or started unasked.
+            from dataclasses import replace as _replace_downloads
+
+            from harness.runtime import browser_relay
+
+            got_at = Path(browser.request["downloads"])
+            plan = _replace_downloads(plan, ro=(*plan.ro, got_at), env={
+                **dict(plan.env), browser_relay.DOWNLOADS_ENV: str(got_at)})
         # Its step's notes and spending cap on its grants, at the proxy; on a connection whose
         # requests do not pass the proxy, its notes are given by its inside point's hook.
         from harness.entries import injection

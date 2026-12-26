@@ -18,6 +18,8 @@
 #   * its web search and page reading are Haskap's (adapters/_shared/web_tool.py), beside its
 #     question to the person (ask_tool.py), as MCP servers of its own; the tools in TOOLS_OFF are
 #     off, each for the reason beside it;
+#   * its browser tool on the browser Haskap runs for the run, behind its relay, in place of the
+#     extension in the person's own browser it drives upstream (``write_browser``);
 #   * the project's own MCP servers (.jcode/mcp.json, .mcp.json, .claude/mcp.json), each started
 #     through Haskap's checked server: it reads Haskap's copy of each file in place of the file
 #     (LaunchPlan.swapped). "mcp:" lines name the person's remote servers, each reached through
@@ -34,6 +36,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import stat
 import sys
 import tempfile
@@ -43,6 +46,7 @@ from adapters._shared import model_env
 from harness.entries.contract import LaunchPlan, Outcome
 
 SHARED = Path(__file__).resolve().parent.parent / "_shared" / "injail"
+SHIM = Path(__file__).resolve().parent / "shim"
 # Its events (one JSON object a line), kept in its scratch for ``interpret``.
 EVENTS = "jcode-events.jsonl"
 HOME_DIR = "jcode"
@@ -60,9 +64,8 @@ KEPT = ("sessions", "memory")
 TOOLS_OFF = (
     # Haskap's search and page reading take their place.
     "websearch", "webfetch",
-    # Drive the person's own browser through an extension in it, and read their mail and
-    # calendar on a Google sign-in of its own: none of them is in its sandbox.
-    "browser", "gmail", "calendar",
+    # Read the person's mail and calendar on a Google sign-in of its own: none is in its sandbox.
+    "gmail", "calendar",
     # Rebuild jcode itself from its source: Haskap runs the pinned build.
     "selfdev", "desktop_selfdev",
     # Work for a server that goes on after the run, and a message to jcode's makers.
@@ -164,6 +167,34 @@ def write_shell(folder: Path) -> Path:
         '  exit "$status"',
         "fi",
         f'exec {confined} "$@"']) + "\n")
+
+
+# Returns: The pinned Node of its installation, which runs Haskap's programs for it.
+def node(install_dir: Path) -> str:
+    return str(Path(install_dir) / "node" / "bin" / "node")
+
+
+# Writes the folder ``home``/browser its browser tool looks in: the `browser` command it runs
+# for each action, which works on the browser Haskap runs for the run (shim/
+# haskap_jcode_browser.mjs, on the pinned Node and Browser Agent Bridge's own pinned scripts), set
+# up as far as jcode asks (crates/jcode-base/src/browser.rs, is_setup_complete).
+# Returns: The folder, which the run may never change: jcode starts that command itself.
+def write_browser(home: Path, install_dir: Path) -> Path:
+    from adapters._shared import host_agents
+
+    folder, installed = Path(home) / "browser", Path(install_dir)
+    said = "# Written by Haskap (adapters/jcode_adapter/runner.py)."
+    host_agents.safe_write_program(folder / "browser", "\n".join([
+        "#!/bin/sh", said,
+        f"unset {GRANT_ENV}",
+        f"export HASKAP_BRIDGE_DIR={shlex.quote(str(installed / 'bridge'))}",
+        f'exec {shlex.join([node(installed), str(SHIM / "haskap_jcode_browser.mjs")])} "$@"',
+    ]) + "\n")
+    # (Upstream's program between its command and its extension: here part of the command.)
+    host_agents.safe_write_program(folder / "firefox-agent-bridge-host",
+                                   f"#!/bin/sh\n{said}\nexit 0\n")
+    (folder / ".setup-complete").write_text("Haskap\n", encoding="utf-8")
+    return folder
 
 
 # Returns: ({name: its entry} of the person's remote MCP servers the task's mcp: lines name,
@@ -356,6 +387,7 @@ class _Runner:
                       "env": {**dict(s["env"]), GRANT_ENV: ""}} for name, s in own.items()},
             **remote}}, indent=2) + "\n", encoding="utf-8")
 
+        browser = write_browser(home, ctx.install_dir)
         tools = ctx.scratch / TOOLS_DIR
         shell = write_shell(tools / "bin")
         roo.write_git(tools / "bin", SHARED)
@@ -388,6 +420,10 @@ class _Runner:
             else "/tmp/jcode",
             "JCODE_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1",
             "JCODE_DISABLE_CLAUDE_MCP": "1", "JCODE_DISABLE_POWER_INHIBIT": "1",
+            # Its browser tool on the run's own browser: named, never looked for, started or
+            # updated by it.
+            "JCODE_BROWSER": "chrome", "FAB_BROWSER": "chrome",
+            "JCODE_BROWSER_AUTOLAUNCH": "0", "JCODE_BROWSER_AUTO_UPDATE": "0",
             "HASKAP_STREAM": str(ctx.scratch / EVENTS),
             # The grant token, read by it alone and kept out of every command it runs
             # (HASKAP_CLIENT_ONLY), never written into a file.
@@ -399,11 +435,12 @@ class _Runner:
             if d.is_relative_to(ctx.scratch):
                 d.mkdir(parents=True, exist_ok=True)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir, SHARED),
+                          ro=(ctx.install_dir, SHARED, SHIM),
+                          browser_uploads=(ctx.workspace,),
                           # (Each kept folder by itself: neither can be put in another place.)
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
                               *(kept / d for d in KEPT)),
-                          sealed=(tools,), swapped=tuple(swapped), hosts=hosts)
+                          sealed=(tools, browser), swapped=tuple(swapped), hosts=hosts)
 
     # Returns: completed when its last event says it is done; failed otherwise, saying what it
     #   reported. Its session's id is named for a later "resume:" line.

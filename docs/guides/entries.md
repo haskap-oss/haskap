@@ -468,8 +468,14 @@ run on every connection, the plans re-hosted:
     from the working copy or your Library, and an `mcp:` line a remote MCP server of yours. The
     project's own servers (`.jcode/mcp.json`, `.mcp.json`, `.claude/mcp.json`) start through
     Haskap's checked server.
-  * **Not offered:** its web tools (Haskap's take their place); its browser, mail and calendar
-    tools, which act in your own browser and Google account; rebuilding jcode from its own source;
+  * **Its browser tool** works in the browser Haskap runs for the run (its relay: every page
+    checked, counted and recorded; a login, a payment or a purchase waits for you). Upstream it
+    drives your own browser through an extension, Browser Agent Bridge: here the same extension's
+    own two scripts, pinned and unchanged, run on Haskap's browser, so each action (open, read,
+    click, type, fill in, upload, picture, frames, forks, parallel tabs, scouting, batches) answers
+    as upstream's does. What it downloads it can read during the run.
+  * **Not offered:** its web tools (Haskap's take their place); its mail and calendar
+    tools, which act in your own Google account; rebuilding jcode from its own source;
     its scheduler, voice mode and terminal screen, which need a server or a person there. Its
     telemetry, update checks and transcript sharing are off. On Windows it is not offered: it
     starts commands through cmd.exe itself, where Haskap has no shell of its own to put.
