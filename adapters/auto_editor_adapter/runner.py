@@ -54,8 +54,18 @@ SETTINGS = {
 }
 
 
+# Returns: Whether a line of the task is words, not a setting: a sentence, or what an earlier
+#   step noted. "speed: 2" and "margin 0.2s" are not: each reads as a setting written wrong.
+def _words(line: str) -> bool:
+    name, sep, value = line.partition(":")
+    if not sep:
+        return line.split()[0].lower() not in SETTINGS or len(line.split()) > 2
+    return name.strip().lower() not in SETTINGS and (
+        re.fullmatch(r"[a-z-]+", name.strip()) is None or len(value.split()) != 1)
+
+
 # Returns: [(option, value), ...] from the task's settings lines ("name: value"), in the
-#   order given.
+#   order given; its other words are passed over.
 # Errors: ValueError naming a setting it does not take, or a value of the wrong form.
 def settings(text: str) -> list[tuple[str, str]]:
     out = []
@@ -66,6 +76,8 @@ def settings(text: str) -> list[tuple[str, str]]:
         name, sep, value = line.partition(":")
         name, value = name.strip().lower(), value.strip()
         if sep and name in ("export", "auto-editor", "output"):
+            continue
+        if _words(line):
             continue
         if not sep or name not in SETTINGS:
             raise ValueError(f"auto-editor takes the settings {', '.join(SETTINGS)}, export: "

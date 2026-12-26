@@ -66,6 +66,14 @@ def test_the_settings_are_values_never_options():
             r.settings(bad)
 
 
+# A step's sentence, or what an earlier step noted, sits beside the settings and is no error.
+def test_words_beside_the_settings_are_passed_over():
+    r = _runner()
+    assert r.settings("Cut the silence from the talk.\nmargin: 0.3sec\n\n## What step draft "
+                      "handed on\n\nIts note: the talk is 4 minutes long\n\nSummary: cut it "
+                      "tight\n- video (video), kept by Haskap\n") == [("--margin", "0.3sec")]
+
+
 def test_it_edits_exactly_one_video(tmp_path):
     r = _runner()
     ws = tmp_path / "ws"

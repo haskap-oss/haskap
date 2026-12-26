@@ -117,7 +117,7 @@ def run(run, journal, node, visit: int, results: dict) -> dict:
                "name": crew.name, "run_id": run.run_id, "goal": (run.goal or "")[:500],
                "node": node.id, "visit": visit, "type": node.type, "entry": entry_id,
                "entry_point": point.id, "agent": getattr(node, "agent", "")
-               if node.type == "extracted" else "", "task": task or m.summary,
+               if node.type == "extracted" else "", "task": task or graph._said_for(m, point),
                "label": node.label or "", "shared": shared, "base_files": files,
                "made": time.time()}
         # (request.json last: the UI server offers a step once its copy is whole.)

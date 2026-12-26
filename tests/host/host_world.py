@@ -61,9 +61,9 @@ def git_repo(path: Path, files: dict[str, str]) -> Path:
 
 
 def _point(pid: str, *outs: tuple[str, str, bool, str], findings: str = ""):
-    return SimpleNamespace(id=pid, outputs=[SimpleNamespace(name=n, kind=k, required=r,
-                                                            glob=g)
-                                            for n, k, r, g in outs],
+    return SimpleNamespace(id=pid, inputs=(), outputs=[SimpleNamespace(name=n, kind=k, required=r,
+                                                                       glob=g)
+                                                       for n, k, r, g in outs],
                            check=SimpleNamespace(findings=findings) if findings else None)
 
 

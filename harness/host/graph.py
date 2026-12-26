@@ -400,6 +400,14 @@ def _handoff(run: HostRun, node, results: dict) -> str:
     return "\n\n".join(parts)
 
 
+# Returns: What an entry point is told when its step says nothing: its entry's summary where it
+#   needs a task, nothing where its task is optional (its settings are read from it, and a
+#   summary is none).
+def _said_for(m, point) -> str:
+    optional = any(p.kind == "task" and not p.required for p in point.inputs)
+    return "" if optional else m.summary
+
+
 # Reads and removes a reviewing turn's verdict file from its working copy.
 # Returns: (verdict, note); ("cannot_verify", why) when there is no readable verdict.
 def _verdict(workspace: Path, name: str) -> tuple[str, str]:
@@ -713,7 +721,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         controls, watching = _held_while_paused(
             Path(run.run_dir), node.id, run.stopped if team is None else
             lambda: run.stopped() or team.needs is not None)
-        words = task or m.summary
+        words = task or _said_for(m, point)
         if team is not None:
             team.open(workspace)
             words = f"{words}\n\n{team.brief()}"

@@ -315,3 +315,14 @@ def test_a_failed_step_the_flow_goes_on_from_unconditionally_ends_the_run_failed
     w2.script = {"claude-code": lambda n: act(status="failed")}
     data = _wf([{**CODE, "inputs": []}], [{"from": "code", "to": "end", "when": ["failed"]}])
     assert w2.host(data).start()["outcome"] == "completed"
+
+
+# A step that says nothing hands its entry's summary on only where the entry needs a task: a
+# program that reads its settings from the task (auto-editor) refused the summary as one.
+def test_a_step_with_no_words_gives_no_summary_where_the_task_is_optional():
+    from harness.entries import registry
+
+    m = registry.get("auto-editor").manifest
+    assert graph._said_for(m, m.entry_points[0]) == ""
+    m = registry.get("claude-code").manifest
+    assert graph._said_for(m, m.entry_points[0]) == m.summary
