@@ -2,7 +2,7 @@
 # adapters/_shared/injail/docker_user.sh
 # Purpose: The `docker` a jail with Haskap's container daemon runs (harness.runtime.podman_engine:
 #   rootless Podman, in which this account is the one id mapped, as root), in front of the pinned
-#   Docker CLI ($HASKAP_DOCKER_CLI). Two things are given as a Docker host would have them:
+#   Docker CLI ($HASKAP_DOCKER_CLI). Three things are given as a Docker host would have them:
 #   * a container started as this account (`--user "$(id -u):$(id -g)"`, as AI-Scientist-v3
 #     starts its agents) would ask the runtime for an id the daemon does not have (crun:
 #     setresgid: Invalid argument); there, root is this account, so that --user is given as 0:0
@@ -10,7 +10,13 @@
 #   * a build (`docker build`, `docker image build`, `docker builder build`) is given the run's
 #     way out as its proxy, by Docker's own predefined build arguments (HTTP_PROXY, HTTPS_PROXY,
 #     their lower-case forms, NO_PROXY: $HASKAP_CONTAINER_PROXY), so its RUN steps reach what
-#     the run may reach as its containers do; one the caller gives itself is kept.
+#     the run may reach as its containers do; one the caller gives itself is kept;
+#   * a --tmpfs starts empty (notmpcopyup), as Docker's does: Podman copies what the image or a
+#     mount has at that place into it, which fills a small one that is there to hide a folder
+#     (crun: write: No space left on device). Its options Podman does not know are left out (it
+#     refuses the whole container: unknown mount option): uid= and gid=, since every file there
+#     is this account's whatever they say (its mode= is kept), and nr_inodes=, whose place its
+#     size= and the container's memory limit take.
 #   Every other argument, and every other user, is passed unchanged.
 #   Run by the name `kind` (linked as `kind` too), it is in front of the pinned kind
 #   ($HASKAP_KIND_CLI) instead: `kind create cluster` is given the way out as containers reach it
@@ -76,6 +82,22 @@ mapped() {
   esac
 }
 
+# Returns (prints): the --tmpfs value $1 (path[:options]) to start empty, without the options
+#   Podman refuses.
+tmpfs() {
+  case "$1" in *:*) left="${1#*:}," ;; *) left="" ;; esac
+  kept=""
+  while [ -n "$left" ]; do
+    one="${left%%,*}"; left="${left#*,}"
+    case "$one" in nr_inodes=*|uid=*|gid=*|"") ;; *) kept="$kept${kept:+,}$one" ;; esac
+  done
+  case ",$kept," in
+    *,notmpcopyup,*|*,tmpcopyup,*) ;;
+    *) kept="$kept${kept:+,}notmpcopyup" ;;
+  esac
+  printf '%s\n' "${1%%:*}:$kept"
+}
+
 # Returns: 0 when the arguments (all of them) give build argument $1 themselves.
 gives() {
   want="$1"; shift
@@ -126,8 +148,15 @@ for a do
     take=0
     continue
   fi
+  if [ "$take" = 2 ]; then
+    set -- "$@" "$(tmpfs "$a")"
+    take=0
+    continue
+  fi
   case "$a" in
     -u|--user) set -- "$@" "$a"; take=1 ;;
+    --tmpfs) set -- "$@" "$a"; take=2 ;;
+    --tmpfs=*) set -- "$@" "--tmpfs=$(tmpfs "${a#--tmpfs=}")" ;;
     --user=*) set -- "$@" "--user=$(mapped "${a#--user=}")" ;;
     -u?*) set -- "$@" "-u$(mapped "${a#-u}")" ;;
     *)

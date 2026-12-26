@@ -100,6 +100,17 @@ def test_only_the_agent_image_on_a_network_is_changed(tmp_path, monkeypatch):
     # Without --user, as the daemon's root (its image's agent user is no id there).
     assert w.rewrite("docker", cfg, ["--network=none", "agent:1", "python", "-V"]) == [
         "--user", "0:0", "--network=none", "agent:1", "python", "-V"]
+    # Its evaluator's runner is started through Haskap's step, bound read-only; a command that
+    # only names that file is not.
+    ran = ["/usr/local/bin/python3", "-I", "-S", "/h/src/variants_pipeline/sandbox_runner.py",
+           "--evaluator", "/e.py"]
+    here = ADAPTER / "shim" / "haskap_evaluator.py"
+    assert w.rewrite("docker", cfg, ["--network", "none", "--user", "0:0", "agent:1", *ran]) == [
+        "--network", "none", "--user", "0:0", "--mount",
+        f"type=bind,src={here},dst={w.EVALUATOR},readonly", "agent:1", *ran[:3], w.EVALUATOR,
+        *ran[3:]]
+    cat = ["--network", "none", "--user", "0:0", "agent:1", "cat", "x", ran[3]]
+    assert w.rewrite("docker", cfg, cat) == cat
     other = ["-d", "other:1", "sleep", "infinity"]
     assert w.rewrite("docker", cfg, other) == other
     got = w.rewrite("docker", cfg, ["-d", "--network", "bridge", "sha256:aa", "sleep",

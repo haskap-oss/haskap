@@ -53,6 +53,17 @@ def test_this_accounts_own_user_is_the_daemons_root(tmp_path):
         "run", "--user", "4242:4242", "-v", "/a:/b", "img"]
 
 
+# A --tmpfs starts empty, as Docker's does, and is given without the options Podman refuses.
+def test_a_tmpfs_is_given_as_docker_makes_one(tmp_path):
+    assert _through(tmp_path, "create", "--tmpfs",
+                    "/results:rw,size=144m,nr_inodes=20000,uid=1000,gid=1000,mode=0777",
+                    "--tmpfs=/a/.venv:ro,noexec,size=64k,nr_inodes=16", "--tmpfs", "/tmp",
+                    "--tmpfs", "/b:uid=5", "--tmpfs", "/c:tmpcopyup", "img", "true") == [
+        "create", "--tmpfs", "/results:rw,size=144m,mode=0777,notmpcopyup",
+        "--tmpfs=/a/.venv:ro,noexec,size=64k,notmpcopyup", "--tmpfs", "/tmp:notmpcopyup",
+        "--tmpfs", "/b:notmpcopyup", "--tmpfs", "/c:tmpcopyup", "img", "true"]
+
+
 # A build is given the way out as Docker's predefined proxy build arguments, after its
 # subcommand; one the caller gives is kept, and nothing else is changed.
 def test_a_build_is_given_the_way_out_as_its_proxy(tmp_path):

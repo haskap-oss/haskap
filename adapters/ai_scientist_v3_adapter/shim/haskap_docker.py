@@ -24,7 +24,11 @@
 #     serves that port itself.
 #   A container of that image started without --user is started as the daemon's root (this
 #   account: its image's own user is an id the daemon does not have). Its evaluators' containers
-#   (--network none) get nothing else added, and every other image nothing at all.
+#   (--network none) get nothing else added, except that the one whose command is its evaluator
+#   runner (src/variants_pipeline/sandbox_runner.py), which becomes this account's user before it
+#   runs a variant's code, is started through haskap_evaluator.py beside this file (bound
+#   read-only at EVALUATOR), since that user is no id the daemon has either. Every other image
+#   gets nothing at all.
 #   Standard library only (run with -I).
 # Used by: the program `docker` the runner writes (exec <python> -I haskap_docker.py "$@"),
 #   tests/entries/test_ai_scientist_containers.py.
@@ -150,6 +154,24 @@ def given(cfg: dict, image_path: str) -> list[str]:
     return out
 
 
+# Where haskap_evaluator.py is bound in an evaluator's container.
+EVALUATOR = "/haskap-evaluator.py"
+# The end of the path of its evaluator runner, as its command names it.
+SANDBOX_RUNNER = "/variants_pipeline/sandbox_runner.py"
+
+
+# Returns: The arguments ``args`` of an evaluator's container, its image at ``at``, with its
+#   evaluator runner started through haskap_evaluator.py; unchanged for any other command.
+def evaluated(args: list[str], at: int) -> list[str]:
+    runner = next((i for i in range(at + 1, len(args)) if args[i].endswith(SANDBOX_RUNNER)), -1)
+    # Its own form only: the image's Python and that Python's options before the runner.
+    if runner < at + 2 or not all(a.startswith("-") for a in args[at + 2:runner]):
+        return args
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "haskap_evaluator.py")
+    return [*args[:at], *_bind(here, EVALUATOR, True), *args[at:runner], EVALUATOR,
+            *args[runner:]]
+
+
 # Returns: The arguments ``args`` (after `run` / `create`) with what an agent container of the
 #   run is given (``given``) and its way out's relay first, when the image is the run's agent
 #   image on a network; else unchanged.
@@ -169,7 +191,7 @@ def rewrite(real: str, cfg: dict, args: list[str]) -> list[str]:
         at, seen = parse(args)
     network = (seen.get("--network") or seen.get("--net") or [(0, "")])[-1][1]
     if network == "none":
-        return args
+        return evaluated(args, at)
     image_path = next((e.split("=", 1)[1] for e in theirs.get("Env") or ()
                        if e.startswith("PATH=")), "/usr/local/bin:/usr/bin:/bin")
     opts, image, command = args[:at], args[at], args[at + 1:]
