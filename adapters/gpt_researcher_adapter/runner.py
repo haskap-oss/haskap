@@ -420,8 +420,10 @@ def _env(ctx) -> dict[str, str]:
         "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
         "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONUNBUFFERED": "1", "XDG_CACHE_HOME": str(cache),
-        # Its retriever plugin (shim/) first, then its own source.
-        "PYTHONPATH": os.pathsep.join([str(HERE / "shim"), str(ctx.entry.source_dir)]),
+        # Its retriever plugin (shim/) first, then its own source, then the language model its
+        # document reader needs (manifest.yaml install.data).
+        "PYTHONPATH": os.pathsep.join([str(HERE / "shim"), str(ctx.entry.source_dir),
+                                       str(ctx.install_dir / "language")]),
         **search_env.for_run(ctx),
         **({"HASKAP_SEARCH_NOTES": str(ctx.scratch / SEARCH_NOTES)} if ctx.search_token else {}),
         "FAST_LLM": llm, "SMART_LLM": llm, "STRATEGIC_LLM": llm,
@@ -582,7 +584,8 @@ class _Runner:
                "RETRIEVER": "haskap" if ctx.search_token else "haskap_none",
                "CONTEXT_FILTER": "keyword", "MCP_STRATEGY": "disabled",
                "PYTHONPATH": os.pathsep.join([str(HERE / "shim"), str(ctx.entry.source_dir),
-                                              str(ctx.entry.source_dir / "backend")])}
+                                              str(ctx.entry.source_dir / "backend"),
+                                              str(ctx.install_dir / "language")])}
         python = _python(ctx)
         interpreter = install.interpreter_root(ctx.install_dir)
         return grant_env.guard_python(LaunchPlan(

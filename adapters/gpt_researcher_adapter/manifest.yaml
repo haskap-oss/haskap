@@ -71,6 +71,16 @@ install:
   # of the wheel lock): built in the install's jail with no network on the pinned Zig.
   source_builds: source-builds.txt
   source_build_requirements: build-requirements.lock
+  # What its document reader (unstructured) splits Markdown, Word and PowerPoint files into
+  # sentences with: spaCy's small English model (MIT), the one release unstructured itself pins
+  # (unstructured/nlp/tokenize.py, the same sha256) and would download at the first such file, where
+  # a run has no network for it. Read from language/ on the program's Python path (runner.py).
+  data:
+    - url: https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+      sha256: 1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85
+      size: 12806118
+      unpack: zip
+      to: language
   # On Windows x64 WeasyPrint (its PDF copy, through md2pdf) loads Pango, HarfBuzz, Fontconfig
   # and GObject, which no wheel carries: MSYS2's UCRT64 packages of them and of every DLL they
   # import down to Windows' own (GLib, FreeType, FriBidi, libthai, graphite2, libpng, brotli,
