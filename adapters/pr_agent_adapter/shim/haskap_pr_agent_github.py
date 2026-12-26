@@ -208,6 +208,7 @@ def ask_person(question: str, choices: list) -> dict:
         import haskap_ask_mcp
     except ImportError:
         return {"answered": False, "why": "this run has no way to ask the person"}
+    print("Asking you before it posts", flush=True)
     return haskap_ask_mcp.ask(question, choices, False)
 
 
@@ -360,6 +361,18 @@ def install_ca(scratch: Path) -> None:
         os.environ[name] = str(bundle)
 
 
+# Has pr-agent say as each of its steps begins (shim/haskap_pr_agent_steps.py, loaded by its path:
+#   this program runs isolated).
+def say_steps() -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "haskap_pr_agent_steps", Path(__file__).resolve().parent / "haskap_pr_agent_steps.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.say_steps()
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     out = Path(args.pop(0))
@@ -393,6 +406,8 @@ def main(argv: list[str] | None = None) -> int:
     install_progress(gate)
     install_accounts(out)
     gate.save()
+    say_steps()
+    print("Reading it from GitHub", flush=True)
     sys.argv = ["pr-agent", *args]
     try:
         runpy.run_module("pr_agent.cli", run_name="__main__", alter_sys=True)

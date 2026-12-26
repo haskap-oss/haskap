@@ -43,7 +43,9 @@ def main(argv: list[str]) -> int:
                                    "pdf2zh.backend:celery_app", "worker", "--pool", "solo"],
                                   cwd=queue)
     else:
-        worker = subprocess.Popen([*own, "--celery", "worker"], cwd=queue)
+        # (Its worker translates: it says each of its steps as it begins.)
+        steps = str(Path(__file__).resolve().with_name("haskap_pdf2zh_steps.py"))
+        worker = subprocess.Popen([sys.executable, steps, "--celery", "worker"], cwd=queue)
     api = subprocess.Popen([*own, "--flask"], cwd=queue)
     signalled = []
 

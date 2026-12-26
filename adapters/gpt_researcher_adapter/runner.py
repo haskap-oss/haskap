@@ -586,8 +586,9 @@ class _Runner:
         python = _python(ctx)
         interpreter = install.interpreter_root(ctx.install_dir)
         return grant_env.guard_python(LaunchPlan(
-            argv=(str(python), "-m", "uvicorn", "backend.server.app:app", "--host", "127.0.0.1",
-                  "--port", str(APP_PORT)), env=env, chdir=work,
+            argv=(str(python), str(HERE / "shim" / "haskap_gptr_main.py"), "uvicorn",
+                  "backend.server.app:app", "--host", "127.0.0.1", "--port", str(APP_PORT)),
+            env=env, chdir=work,
             ro=(ctx.install_dir, ctx.entry.source_dir, HERE / "shim", ctx.workspace,
                 *((interpreter,) if interpreter else ())),
             rw=(ctx.outputs_dir, ctx.scratch)))

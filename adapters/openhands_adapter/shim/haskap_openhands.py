@@ -13,6 +13,8 @@
 #   contract: exit 2 blocks), run with the system Python. Its other presets (gemini, gpt5,
 #   planning: HASKAP_OH_PRESET) and the tools the task adds (HASKAP_OH_TOOLS), as its SDK
 #   wires them: its Oracle the run's model in its LLM registry, its plan at HASKAP_OH_PLAN.
+#   It says on its output as each of its steps begins (Steps, on the conversation's own events),
+#   one plain line each, which Haskap's live graph reads (manifest.yaml signals).
 #   Nothing of OpenHands is changed.
 # Used by: adapters/openhands_adapter/runner.py (run inside the entry's jail with its own
 #   Python: python haskap_openhands.py TASK_FILE).
@@ -59,6 +61,37 @@ TOOL_MODULES = {
     "planning_file_editor": "openhands.tools.planning_file_editor",
     "ask_oracle": "openhands.tools.ask_oracle", "tom_consult": "openhands.tools.tom_consult",
     "sleeptime_compute": "openhands.tools.tom_consult"}
+
+
+# What each tool's step is said as, by the tool's name (another tool's use begins no step).
+TOOL_LINES = {"terminal": "Running a command", "task_tracker": "Updating its plan",
+              **dict.fromkeys(("file_editor", "apply_patch", "read_file", "write_file", "edit",
+                               "planning_file_editor"), "Working on a file")}
+
+
+# Says as each of the agent's steps begins, from its conversation's own events (its documented
+# callbacks): the tool it chose, then its next choice once the tool has answered.
+class Steps:
+    CHOOSING = "Choosing its next step"
+
+    def __init__(self) -> None:
+        self.last = ""
+
+    # Says ``line`` at once, unless it said the same line last.
+    def say(self, line: str) -> None:
+        if line and line != self.last:
+            self.last = line
+            print(line, flush=True)
+
+    # Takes one event of the conversation.
+    def __call__(self, event) -> None:
+        from openhands.sdk.event import ActionEvent
+        from openhands.sdk.event.llm_convertible.observation import ObservationBaseEvent
+
+        if isinstance(event, ActionEvent):
+            self.say(TOOL_LINES.get(event.tool_name, ""))
+        elif isinstance(event, ObservationBaseEvent):
+            self.say(self.CHOOSING)
 
 
 # Returns: The agent of its preset ``name`` (openhands.tools.preset), on ``llm``.
@@ -144,8 +177,9 @@ def main(argv: list[str]) -> int:
             if t.name == BrowserToolSet.name else t for t in agent.tools]})
     hooks = HookConfig(pre_tool_use=[HookMatcher(matcher="terminal", hooks=[
         HookDefinition(command=os.environ["HASKAP_OH_HOOK"], timeout=120)])])
+    steps = Steps()
     conversation = Conversation(
-        agent=agent, workspace=os.getcwd(), hook_config=hooks,
+        agent=agent, workspace=os.getcwd(), hook_config=hooks, callbacks=[steps],
         persistence_dir=os.environ.get("HASKAP_OH_STATE"),
         max_iteration_per_run=int(os.environ.get("HASKAP_OH_MAX_ITERATIONS", "60")))
     if "ask_oracle" in json.loads(os.environ.get("HASKAP_OH_TOOLS") or "[]"):
@@ -158,6 +192,7 @@ def main(argv: list[str]) -> int:
         conversation.llm_registry.add(llm.model_copy(update={
             "usage_id": f"{ORACLE_USAGE_PREFIX}:{ORACLE_PROFILE_NAME}"}))
     conversation.send_message(task)
+    steps.say(steps.CHOOSING)
     conversation.run()
     print("OpenHands finished its task.")
     return 0

@@ -548,3 +548,36 @@ graph:
     - {from: evidence, to: agent, back: true, label: "The result: its next step"}
     - {from: answer, to: agent, back: true, label: "The result: its next step"}
     - {from: agent, to: end, label: When it calls complete}
+  # Its search alone (pqa search): no agent and no answer.
+  entry_points:
+    search:
+      rows:
+        - id: search
+          label: Search
+          steps:
+            - id: search
+              kind: tool
+              label: Paper search
+              does: >-
+                Searches your papers for the task's words, as its own pqa search does: their index
+                (built once and kept, brought up to date with the folder) lists the papers that
+                match.
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: webpapers}
+    - {after: index}
+    - {after: agent}
+    - {after: search}
+    - {after: evidence}
+# How each step is seen while it runs. Each step from the line its shim prints as that step begins
+# (shim/haskap_pqa_ask.py); its own output does not say them.
+signals:
+  entry_points:
+    answer:
+      - {step: webpapers, log: '^Searching the web for papers$'}
+      - {step: index, log: '^Reading the papers into its index$'}
+      - {step: agent, log: '^Choosing its next tool$'}
+      - {step: search, log: '^Searching the papers$'}
+      - {step: evidence, log: '^Gathering evidence$'}
+      - {step: answer, log: '^Writing an answer$'}

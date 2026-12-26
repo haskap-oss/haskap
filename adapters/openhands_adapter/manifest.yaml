@@ -198,3 +198,16 @@ graph:
     - {from: editor, to: agent, back: true, label: "The results: its next step"}
     - {from: tracker, to: agent, back: true, label: "The results: its next step"}
     - {from: agent, to: end, label: When it calls finish}
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: agent}
+    - {after: terminal}
+# How each step is seen while it runs: the lines its shim (shim/haskap_openhands.py) prints from
+# its SDK's own events as each begins.
+signals:
+  rules:
+    - {step: agent, log: '^Choosing its next step$'}
+    - {step: terminal, log: '^Running a command$'}
+    - {step: editor, log: '^Working on a file$'}
+    - {step: tracker, log: '^Updating its plan$'}

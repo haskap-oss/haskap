@@ -13,6 +13,8 @@
 #   from the file HASKAP_GPTR_ACCOUNTS names (written by the runner in the run's scratch, mode
 #   0600) into this process's own environment, where GPT Researcher reads them; they are never
 #   in the jail's environment.
+#   It has GPT Researcher say as each of its steps begins (haskap_gptr_steps). Given "uvicorn" in
+#   place of cli.py it runs its web app's server the same way (the "app" entry point).
 # Used by: adapters/gpt_researcher_adapter/runner.py (its argv, this folder on PYTHONPATH).
 
 from __future__ import annotations
@@ -102,7 +104,17 @@ def main(argv: list[str]) -> int:
     servers = checked(configs())
     if servers:
         give(servers)
+    import haskap_gptr_steps
+
+    haskap_gptr_steps.say_steps()
     sys.argv = [cli, *argv[1:]]
+    if cli == "uvicorn":
+        # As `python -m uvicorn`, from the folder it runs in.
+        sys.path.insert(0, os.getcwd())
+        haskap_gptr_steps.say_copies("utils")
+        runpy.run_module(cli, run_name="__main__", alter_sys=True)
+        return 0
+    haskap_gptr_steps.say_copies("backend.utils")
     runpy.run_path(cli, run_name="__main__")
     return 0
 

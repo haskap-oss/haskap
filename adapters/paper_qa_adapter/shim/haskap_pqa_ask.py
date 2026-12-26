@@ -26,6 +26,8 @@
 #   answers through its Docs API instead (docs.aadd each paper, then docs.aquery, as its
 #   README's examples do): the papers of the person's Zotero library added under their
 #   citation keys, the passages kept in and read back from the Qdrant collection.
+#   It says on its output as each of PaperQA's steps begins (say_steps), one plain line each,
+#   which Haskap's live graph reads (manifest.yaml signals).
 # Used by: adapters/paper_qa_adapter/runner.py (this folder is on PYTHONPATH inside the
 #   jail; run as ``python -m haskap_pqa_ask``). Runs under the entry's own Python.
 #
@@ -71,6 +73,70 @@ ACCOUNT_KEYS = ("NVIDIA_API_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
                 "AWS_SESSION_TOKEN", "ZOTERO_API_KEY", "ZOTERO_LIBRARY_ID",
                 "ZOTERO_LIBRARY_TYPE", "QDRANT_API_KEY", "QDRANT_SERVER_URL",
                 "QDRANT_SERVER_API_KEY", "ZOTERO_LOCAL_URL", "SEMANTIC_SCHOLAR_API_KEY")
+
+
+# Says ``line`` on its output, at once: which of its steps begins.
+def say(line: str) -> None:
+    print(line, flush=True)
+
+
+# What each tool of its agent is said as.
+TOOL_LINES = {"paper_search": "Searching the papers", "gather_evidence": "Gathering evidence",
+              "gen_answer": "Writing an answer"}
+INDEXING = "Reading the papers into its index"
+CHOOSING = "Choosing its next tool"
+
+
+# Has PaperQA's agent say as each of its steps begins, in this process: its index, each choice of
+#   its next tool and each tool it chose.
+def say_steps() -> None:
+    from paperqa.agents import main as agents
+    from paperqa.agents.env import PaperQAEnvironment
+
+    index, reset, step = (agents.get_directory_index, PaperQAEnvironment.reset,
+                          PaperQAEnvironment.step)
+
+    # Before its papers are indexed.
+    async def get_directory_index(*args, **kwargs):
+        say(INDEXING)
+        return await index(*args, **kwargs)
+
+    # Before its agent's first choice.
+    async def begin(self, *args, **kwargs):
+        got = await reset(self, *args, **kwargs)
+        say(CHOOSING)
+        return got
+
+    # Before each tool, and before the next choice after it.
+    async def go(self, action):
+        for call in getattr(action, "tool_calls", None) or ():
+            line = TOOL_LINES.get(call.function.name)
+            if line:
+                say(line)
+        got = await step(self, action)
+        if not got[2]:
+            say(CHOOSING)
+        return got
+
+    agents.get_directory_index = get_directory_index
+    PaperQAEnvironment.reset, PaperQAEnvironment.step = begin, go
+
+
+# Has its Docs API say, in this process, when an answer's evidence is gathered and when the answer
+#   is written from it (its aquery does the one, then the other).
+def _say_docs_steps() -> None:
+    from paperqa import Docs
+
+    gather = Docs.aget_evidence
+
+    # Around its gathering of evidence.
+    async def aget_evidence(self, *args, **kwargs):
+        say(TOOL_LINES["gather_evidence"])
+        got = await gather(self, *args, **kwargs)
+        say(TOOL_LINES["gen_answer"])
+        return got
+
+    Docs.aget_evidence = aget_evidence
 
 
 # Puts the account keys of the file HASKAP_PQA_ACCOUNTS names (the runner's, in the run's
@@ -384,6 +450,7 @@ async def zotero_papers(docs, options: dict, storage: str, settings) -> dict[str
 async def docs_answer(question: str, args, settings):
     from paperqa.utils import md5sum
 
+    say(INDEXING)
     docs = await starting_docs(json.loads(args.qdrant) if args.qdrant else None)
     for p in sorted(Path(args.papers).rglob("*")):
         if p.is_file() and p.suffix.lower() in PAPER_TYPES and md5sum(p) not in docs.docs:
@@ -392,6 +459,7 @@ async def docs_answer(question: str, args, settings):
               if args.zotero else {})
     if not docs.docs:
         return None, zotero, docs
+    _say_docs_steps()
     session = await docs.aquery(question, settings=settings)
     return session, zotero, docs
 
@@ -437,6 +505,8 @@ def main(argv: list[str] | None = None) -> int:
     question = args.question.strip()
     if args.search:
         return search(question, args)
+    if args.web:
+        say("Searching the web for papers")
     web = web_papers(question, Path(args.papers)) if args.web else {}
     if args.web:
         print(f"Web pages added as papers: {len(web)}")
@@ -470,6 +540,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         from paperqa import ask
 
+        say_steps()
         response = ask(question, settings=settings)
         session, status = response.session, str(response.status)
     parse_pdf = settings.parsing.parse_pdf

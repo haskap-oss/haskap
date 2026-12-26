@@ -51,6 +51,8 @@ APP_PORT = 7860
 API = "api"
 API_PORT = 11008
 API_SHIM = HERE / "shim" / "haskap_pdf2zh_api.py"
+# Its own command line, which says each of its steps as it begins.
+STEPS_SHIM = HERE / "shim" / "haskap_pdf2zh_steps.py"
 # What it writes for each PDF <name>.pdf.
 SUFFIXES = ("-mono.pdf", "-dual.pdf")
 # Language names a task may use, by the code pdf2zh is given (its -li and -lo).
@@ -307,7 +309,7 @@ class _Runner:
         options = resolve_prompt(options, ctx.workspace)
         # Argos Translate: its pinned package for the pair, fetched now if it is not here yet.
         argos = [argos_set(ctx, source, target)] if service == "argos" else []
-        argv = (str(python), "-m", "pdf2zh.pdf2zh", *(str(p) for p in pdfs),
+        argv = (str(python), str(STEPS_SHIM), *(str(p) for p in pdfs),
                 "--lang-in", source, "--lang-out", target, "--service", service, *options,
                 "--output", str(out), "--onnx", str(here / LAYOUT),
                 # A re-hosted plan answers one request at a time.
@@ -330,7 +332,7 @@ class _Runner:
             env.update(argos_env(ctx, argos, ctx.scratch / "cache", ctx.scratch / "data"))
             env["PYTHONPATH"] += f"{os.pathsep}{ARGOS_SHIM}"
         interpreter = install.interpreter_root(ctx.install_dir)
-        ro = [ctx.install_dir, ctx.entry.source_dir, ctx.workspace, *argos,
+        ro = [ctx.install_dir, ctx.entry.source_dir, ctx.workspace, STEPS_SHIM.parent, *argos,
               *((ARGOS_SHIM,) if argos else ()), *((interpreter,) if interpreter else ())]
         given = ctx.inputs.get("documents")
         if given is not None:
@@ -387,7 +389,7 @@ class _Runner:
         queue = ctx.scratch / "celery"
         argv = ((str(python), str(API_SHIM), str(queue), str(ctx.outputs_dir / "translations"))
                 if api else
-                (str(python), "-m", "pdf2zh.pdf2zh", "--onnx", str(here / LAYOUT),
+                (str(python), str(STEPS_SHIM), "--onnx", str(here / LAYOUT),
                  "--interactive", "--serverport", str(APP_PORT)))
         env = {
             "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
@@ -409,7 +411,7 @@ class _Runner:
             (queue / "results").mkdir(parents=True, exist_ok=True)
         interpreter = install.interpreter_root(ctx.install_dir)
         ro = [ctx.install_dir, ctx.entry.source_dir, ARGOS_SHIM, *argos,
-              *((API_SHIM.parent,) if api else ()), *((interpreter,) if interpreter else ())]
+              API_SHIM.parent, *((interpreter,) if interpreter else ())]
         return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch if api else ctx.outputs_dir,
                           ro=tuple(ro), rw=(ctx.outputs_dir, ctx.scratch))
 

@@ -761,7 +761,6 @@ graph:
         - {from: model, to: [assertions, rubric]}
         - {from: assertions, to: results}
         - {from: rubric, to: results}
-  entry_points:
     test:
       rows:
         - id: start
@@ -817,3 +816,139 @@ graph:
         - {from: generate, to: agent, back: true, label: "The result: its next turn"}
         - {from: results, to: agent, back: true, label: "The result: its next turn"}
         - {from: agent, to: end, label: When it writes report.md}
+    redteam:
+      rows:
+        - id: probes
+          label: Generate
+          steps:
+            - id: probes
+              kind: agent
+              label: Generate
+              does: >-
+                Has the red-team provider write the attack probes your plugins and strategies
+                name.
+        - id: run
+          label: Run
+          steps:
+            - id: scan
+              kind: tool
+              label: Evaluate
+              does: >-
+                Sends each probe to your targets and has the grader judge each answer.
+        - id: report
+          label: Report
+          steps:
+            - id: results
+              kind: tool
+              label: Results
+              note: Report and findings
+              does: >-
+                Writes how many tests passed, the results, and each failure as a finding.
+      edges:
+        - {from: probes, to: scan}
+        - {from: scan, to: results}
+    dataset:
+      rows:
+        - id: writer
+          label: Write
+          steps:
+            - id: writer
+              kind: agent
+              label: Test writer
+              does: >-
+                Writes new test cases for your promptfooconfig.yaml (its own `generate dataset`:
+                personas and inputs for its prompts) with its grading provider on your own
+                connection, or the run's model with a "providers: run" line; the task's words are
+                its instructions.
+    assertions:
+      rows:
+        - id: writer
+          label: Write
+          steps:
+            - id: writer
+              kind: agent
+              label: Assertions
+              does: >-
+                Writes new assertions for your promptfooconfig.yaml's prompts (its own `generate
+                assertions`: pi, g-eval or llm-rubric, by a "type:" line; how many by an
+                "assertions:" line) with its grading provider on your own connection, or the run's
+                model with a "providers: run" line; the task's other words are its instructions.
+    view:
+      rows:
+        - id: viewer
+          label: Run
+          steps:
+            - id: viewer
+              kind: tool
+              label: Opens the page
+              does: >-
+                Opens promptfoo's own web viewer in your browser while it runs: every eval it has
+                run for you, side by side, and evals you make there, each on its providers' own
+                connections.
+    scan-model:
+      rows:
+        - id: scan
+          label: Check
+          steps:
+            - id: scan
+              kind: check
+              label: Check
+              does: >-
+                Scans model files for security risks with its own scan-model (ModelAudit): unsafe
+                pickles and code in PyTorch, Keras, ONNX, SafeTensors, GGUF, joblib and other
+                formats, the files you give and Hugging Face models a "model:" line names; each
+                issue reported, and the scan saved for its viewer.
+    command:
+      rows:
+        - id: command
+          label: Run
+          steps:
+            - id: command
+              kind: tool
+              label: Commands
+              does: >-
+                Runs another of its own commands on the evals it keeps for you: list, show, export
+                (to a file of your outputs), import, delete, cache clear, validate a config,
+                optimize one of a config's prompts against a configured provider (on your own
+                connections), retry an eval's errors, logs, debug; share an eval on your promptfoo
+                Cloud account.
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: files}
+    - {after: grader}
+    - {after: config}
+    - {after: model}
+    - {after: rubric}
+    - {after: probes}
+    - {after: scan}
+    - {after: agent}
+    - {after: validate}
+    - {after: evaluate}
+    - {after: generate}
+# How each step is seen while it runs: the lines its shim (shim/haskap_promptfoo.py) prints as
+# each begins; in eval, a grading request by promptfoo's own rubric prompt; with your coding agent
+# as its driver, the agent's own word.
+signals:
+  entry_points:
+    judge:
+      - {step: files, log: '^Reading your files$'}
+      - {step: grader, log: '^Grading your files$'}
+      - {step: results, log: '^Writing the results$'}
+    eval:
+      - {step: config, log: '^Reading your config$'}
+      - {step: results, log: '^Writing the results$'}
+      - {step: rubric, asks: 'You are grading output according to a user-specified rubric'}
+      - {step: model, model: true}
+      - {step: assertions, unseen: 'promptfoo checks the answers inside its own process and does not say when.'}
+    redteam:
+      - {step: probes, log: '^Writing the attack probes$'}
+      - {step: scan, log: '^Running the probes on your target$'}
+      - {step: results, log: '^Writing the results$'}
+    test:
+      - {step: server, told: 'when you begin, before the first promptfoo tool'}
+      - {step: agent, told: 'when you decide which promptfoo tool to call next'}
+      - {step: validate, told: 'when you call validate_promptfoo_config on a config'}
+      - {step: evaluate, told: 'when you run an evaluation, an assertion or a provider test'}
+      - {step: generate, told: 'when you generate a dataset, test cases or red-team probes'}
+      - {step: results, told: 'when you list the evaluations or read one''s details or logs'}

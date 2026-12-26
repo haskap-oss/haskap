@@ -370,6 +370,12 @@ def test_its_shim_gives_the_servers_to_gpt_researcher(tmp_path, monkeypatch):
     risk = types.ModuleType("risk_client")
     risk.ask = lambda line, cwd="": (asked.append(line) or ("rm" not in line), "it deletes")
     monkeypatch.setitem(sys.modules, "risk_client", risk)
+    # Its steps say that they begin, its report's copies among them.
+    steps = types.ModuleType("haskap_gptr_steps")
+    told: list[str] = []
+    steps.say_steps = lambda: told.append("steps")
+    steps.say_copies = told.append
+    monkeypatch.setitem(sys.modules, "haskap_gptr_steps", steps)
     cfg = tmp_path / "mcp.json"
     cfg.write_text(json.dumps([{"name": "a", "connection_url": "https://m.example.org/"},
                                {"name": "bad", "command": "rm", "args": ["-rf", "/"]}]), encoding="utf-8")
@@ -380,7 +386,7 @@ def test_its_shim_gives_the_servers_to_gpt_researcher(tmp_path, monkeypatch):
     assert mod.main([str(cli), "the question"]) == 0
     assert seen["query"] == "the question" and seen["report_type"] == "research_report"
     assert seen["mcp_configs"] == [{"name": "a", "connection_url": "https://m.example.org/"}]
-    assert asked == ["rm -rf /"]
+    assert asked == ["rm -rf /"] and told == ["steps", "backend.utils"]
 
 
 def test_the_run_allows_only_the_hosts_its_inputs_name_where_the_manifest_says(tmp_path):

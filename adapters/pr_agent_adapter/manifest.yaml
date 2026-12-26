@@ -413,3 +413,178 @@ graph:
       edges:
         - {from: changes, to: fit}
         - {from: fit, to: answerer}
+    changelog:
+      rows:
+        - id: diff
+          label: The diff
+          steps:
+            - id: changes
+              kind: tool
+              label: Your changes
+              does: >-
+                Takes what the working copy's branch changes against its base.
+            - id: fit
+              kind: tool
+              label: Fits the diff
+              note: "32,000 tokens"
+              does: >-
+                Adds a few lines of context around each change when it fits, else prunes the diff
+                and lists the files left out.
+        - id: write
+          label: Write
+          steps:
+            - id: changelog
+              kind: agent
+              label: Writer
+              note: One request
+              does: >-
+                Writes the changelog entry for the working copy's branch against its base with
+                pr-agent's own update_changelog, as Markdown (nothing committed).
+      edges:
+        - {from: changes, to: fit}
+        - {from: fit, to: changelog}
+    docs:
+      rows:
+        - id: diff
+          label: The diff
+          steps:
+            - id: changes
+              kind: tool
+              label: Your changes
+              does: >-
+                Takes what the working copy's branch changes against its base.
+            - id: fit
+              kind: tool
+              label: Fits the diff
+              note: "32,000 tokens"
+              does: >-
+                Adds a few lines of context around each change when it fits, else prunes the diff
+                and lists the files left out.
+        - id: write
+          label: Write
+          steps:
+            - id: docs
+              kind: agent
+              label: Writer
+              note: One request
+              does: >-
+                Writes documentation for the code the working copy's branch changes against its
+                base with pr-agent's own add_docs: each a docstring or comment suggested where it
+                goes.
+      edges:
+        - {from: changes, to: fit}
+        - {from: fit, to: docs}
+    labels:
+      rows:
+        - id: diff
+          label: The diff
+          steps:
+            - id: changes
+              kind: tool
+              label: Your changes
+              does: >-
+                Takes what the working copy's branch changes against its base.
+            - id: fit
+              kind: tool
+              label: Fits the diff
+              note: "32,000 tokens"
+              does: >-
+                Adds a few lines of context around each change when it fits, else prunes the diff
+                and lists the files left out.
+        - id: write
+          label: Suggest
+          steps:
+            - id: labels
+              kind: agent
+              label: Suggestions
+              note: One request
+              does: >-
+                Suggests labels for the working copy's branch against its base with pr-agent's own
+                generate_labels (its own labels, or the custom ones the repository's
+                .pr_agent.toml gives).
+      edges:
+        - {from: changes, to: fit}
+        - {from: fit, to: labels}
+    github:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: pull
+              kind: tool
+              label: Fetch the page
+              does: >-
+                Reads the pull request or issue you name, with its diff and comments, from GitHub.
+        - id: review
+          label: Review
+          steps:
+            - id: agent
+              kind: agent
+              label: Reviewer
+              does: >-
+                Runs pr-agent on your GitHub pull request or issue as its own CLI does (pr-agent
+                --pr_url <url> review, describe, improve, ask, update_changelog...; --issue_url
+                <url> similar_issue), on your GitHub account: each comment, description, label or
+                suggestion it would post is shown to you first and goes out only when you say yes.
+        - id: ask
+          label: Ask
+          steps:
+            - id: you
+              kind: check
+              label: Asks you
+              does: >-
+                Shows you each comment, label or description before it posts it; it goes out on
+                your yes.
+      edges:
+        - {from: pull, to: agent}
+        - {from: agent, to: you}
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: reviewer}
+    - {after: describer}
+    - {after: chunks}
+    - {after: suggester}
+    - {after: reflection}
+    - {after: answerer}
+    - {after: agent}
+# How each step is seen while it runs. Each step from the line its shim prints as that step begins
+# (shim/haskap_pr_agent_steps.py); its own output does not say them.
+signals:
+  entry_points:
+    review:
+      - {step: changes, log: '^Taking your change$'}
+      - {step: fit, log: '^Fitting the diff into one request$'}
+      - {step: reviewer, log: '^Reviewing the change$'}
+    describe:
+      - {step: changes, log: '^Taking your change$'}
+      - {step: fit, log: '^Fitting the diff into one request$'}
+      - {step: describer, log: '^Describing the change$'}
+      - {step: chunks, log: '^Describing a part of the files$'}
+      - {step: head, log: '^Writing the title and summary$'}
+    improve:
+      - {step: changes, log: '^Taking your change$'}
+      - {step: split, log: '^Splitting the diff into parts$'}
+      - {step: suggester, log: '^Looking for improvements$'}
+      - {step: reflection, log: '^Scoring the suggestions$'}
+      - {step: keep, log: '^Keeping the scored suggestions$'}
+    ask:
+      - {step: changes, log: '^Taking your change$'}
+      - {step: fit, log: '^Fitting the diff into one request$'}
+      - {step: answerer, log: '^Answering your question$'}
+    changelog:
+      - {step: changes, log: '^Taking your change$'}
+      - {step: fit, log: '^Fitting the diff into one request$'}
+      - {step: changelog, log: '^Writing the changelog entry$'}
+    docs:
+      - {step: changes, log: '^Taking your change$'}
+      - {step: fit, log: '^Fitting the diff into one request$'}
+      - {step: docs, log: '^Writing the documentation$'}
+    labels:
+      - {step: changes, log: '^Taking your change$'}
+      - {step: fit, log: '^Fitting the diff into one request$'}
+      - {step: labels, log: '^Choosing labels$'}
+    github:
+      - {step: pull, log: '^Reading it from GitHub$'}
+      - {step: agent, log: '^pr-agent asks its model$'}
+      - {step: you, log: '^Asking you before it posts$'}

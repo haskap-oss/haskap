@@ -7,7 +7,8 @@
 #   its last commit, read with git under settings that run nothing of the reviewed
 #   repository's own (its filter drivers, external diff and text conversion commands, file
 #   system monitor are off). pr-agent runs in the working copy (read-only), so it reads each
-#   changed file whole, as its plain-diff mode does.
+#   changed file whole, as its plain-diff mode does. Its command line is started through
+#   haskap_pr_agent_steps.py, which says on its output as each of its steps begins.
 # Used by: adapters/pr_agent_adapter/runner.py (run inside the entry's jail with its own
 #   Python: python -I haskap_pr_agent.py TOOL WORKSPACE OUT SCRATCH [--diff D] [--task T]).
 #
@@ -32,6 +33,8 @@ MAX_DIFF = 2_000_000
 # The git it runs: by name, or on Windows (where the jail's PATH holds none) the one its runner
 # names (HASKAP_GIT).
 GIT = os.environ.get("HASKAP_GIT") or "git"
+# Its command line, saying as each of its steps begins.
+CLI = (sys.executable, str(Path(__file__).resolve().parent / "haskap_pr_agent_steps.py"))
 # Its output files, by tool.
 OUTPUTS = {"review": ("review.md", "review.json"),
            "describe": ("description.md", "description.json"),
@@ -180,7 +183,7 @@ def run_local(tool: str, a, text: str) -> int:
            f"LOCAL__{path_key.upper()}": str(a.out / name),
            # A tool's failure ends the run with an error rather than an empty file.
            "CONFIG__PROPAGATE_TOOL_ERRORS": "true"}
-    cmd = [sys.executable, "-m", "pr_agent.cli", f"--pr_url={base}", command, *a.setting]
+    cmd = [*CLI, f"--pr_url={base}", command, *a.setting]
     if text:
         cmd.append(f"--{section}.extra_instructions={text[:4000]}")
     return subprocess.run(cmd, cwd=repo, env=env, check=False).returncode
@@ -214,6 +217,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--base", default="")
     ap.add_argument("--setting", action="append", default=[])
     a = ap.parse_args(argv)
+    print("Taking your change", flush=True)
     if a.tool in LOCAL_TOOLS:
         return run_local(a.tool, a, task_words(a.task))
     change = given_change(a.diff) if a.diff else (
@@ -225,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
     diff = a.scratch / "change.diff"
     diff.write_text(change[:MAX_DIFF], encoding="utf-8")
     md, js = OUTPUTS[a.tool]
-    cmd = [sys.executable, "-m", "pr_agent.cli", "--diff-file", str(diff),
+    cmd = [*CLI, "--diff-file", str(diff),
            "--output", str(a.out / md), *(("--json-output", str(a.out / js)) if js else ()),
            a.tool, *a.setting]
     text = task_words(a.task)

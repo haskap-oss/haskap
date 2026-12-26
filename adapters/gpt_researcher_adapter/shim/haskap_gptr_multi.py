@@ -5,7 +5,7 @@
 #   and the task's settings in place of its own, its model the run's (as its own STRATEGIC_LLM
 #   override sets it), then ChiefEditorAgent(task).run_research_task(). Its publisher writes its
 #   report (Markdown, and PDF and Word when asked) under outputs/ where it runs; the report's
-#   text is written as report.md too.
+#   text is written as report.md too. Each agent says as it begins (haskap_gptr_steps).
 # Used by: adapters/gpt_researcher_adapter/runner.py (the multi-agent entry point).
 #
 #   python haskap_gptr_multi.py SOURCE TASK.json OUT
@@ -23,8 +23,10 @@ from pathlib import Path
 def main(argv: list[str]) -> int:
     source, given, out = Path(argv[0]), json.loads(Path(argv[1]).read_text()), Path(argv[2])
     sys.path.insert(0, str(source))
+    import haskap_gptr_steps
     from multi_agents.agents import ChiefEditorAgent
 
+    haskap_gptr_steps.say_agents()
     task = json.loads((source / "multi_agents" / "task.json").read_text(encoding="utf-8"))
     task.update(given)
     llm = os.environ.get("STRATEGIC_LLM", "")

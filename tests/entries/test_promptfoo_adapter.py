@@ -332,6 +332,7 @@ def test_its_red_team_runs_its_own_redteam_run_and_reports_each_failed_probe(tmp
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(shim.subprocess, "run", fake)
+    monkeypatch.setattr(shim, "heard", lambda cmd, _cwd, _timeout: fake(cmd))
     code = shim.main(["--node", "node", "--promptfoo", "pf.js", "--mode", "redteam",
                       "--root", str(tmp_path), "--config", str(config), "--provider", "x",
                       "--work", str(tmp_path / "w"), "--out", str(tmp_path / "out")])

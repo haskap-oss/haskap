@@ -1060,3 +1060,35 @@ graph:
         - {from: agent, to: translate}
         - {from: translate, to: agent, back: true, label: "Where the copies are: its next turn"}
         - {from: agent, to: end, label: When every PDF is translated}
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: translator}
+    - {after: agent}
+    - {after: translate}
+# How each step is seen while it runs: the lines its shim (shim/haskap_pdf2zh_steps.py) prints
+# page by page as each begins; with your coding agent as its driver, the agent's own word.
+signals:
+  entry_points:
+    translate:
+      - {step: yolo, log: '^Finding a page''s layout$'}
+      - {step: paragraphs, log: '^Grouping a page''s text$'}
+      - {step: translator, log: '^Translating a page''s paragraphs$'}
+      - {step: setter, log: '^Setting a page''s translation in place$'}
+      - {step: pdfs, log: '^Writing the translated and bilingual PDFs$'}
+    app:
+      - {step: yolo, log: '^Finding a page''s layout$'}
+      - {step: paragraphs, log: '^Grouping a page''s text$'}
+      - {step: translator, log: '^Translating a page''s paragraphs$'}
+      - {step: setter, log: '^Setting a page''s translation in place$'}
+      - {step: pdfs, log: '^Writing the translated and bilingual PDFs$'}
+    api:
+      - {step: yolo, log: '^Finding a page''s layout$'}
+      - {step: paragraphs, log: '^Grouping a page''s text$'}
+      - {step: translator, log: '^Translating a page''s paragraphs$'}
+      - {step: setter, log: '^Setting a page''s translation in place$'}
+      - {step: pdfs, log: '^Writing the translated and bilingual PDFs$'}
+    agent:
+      - {step: server, told: 'when you begin, before the first PDF'}
+      - {step: agent, told: 'when you copy a PDF into the outputs folder and choose its languages'}
+      - {step: translate, told: 'when you call translate_pdf on a PDF'}

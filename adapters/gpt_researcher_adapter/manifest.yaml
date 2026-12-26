@@ -595,3 +595,146 @@ graph:
         - {from: planner, to: web}
         - {from: web, to: rank}
         - {from: rank, to: writer}
+    # Its team of agents (multi_agents/agents/orchestrator.py; editor.py, each section's own
+    # rounds; its task has no person check the plan).
+    multi-agent:
+      rows:
+        - id: plan
+          label: Plan
+          steps:
+            - id: first
+              kind: tool
+              label: First search
+              note: The question itself
+              does: >-
+                Searches the web for the question through Haskap's search and reads the pages.
+            - id: planner
+              kind: agent
+              label: Editor
+              does: >-
+                Plans the report's sections from what the first search found.
+        - id: research
+          label: Research
+          steps:
+            - id: researcher
+              kind: agent
+              label: Research
+              does: >-
+                Researches one section on the web and writes its draft; the sections are
+                researched side by side.
+            - id: reviewer
+              kind: agent
+              label: Reviewer
+              does: >-
+                Reads a section's draft against the task's guidelines: accepts it, or says what to
+                change.
+            - id: reviser
+              kind: agent
+              label: Revise
+              when: When the reviewer asks for changes.
+              when_tag: If it has findings
+              does: >-
+                Rewrites the draft by the reviewer's notes.
+        - id: write
+          label: Write
+          steps:
+            - id: writer
+              kind: agent
+              label: Writer
+              does: >-
+                Writes the introduction, the conclusion and the list of sources around the
+                sections.
+            - id: facts
+              kind: agent
+              label: Fact checker
+              does: >-
+                Checks the report's claims against its sources and sends it back to the writer
+                when one is wrong.
+        - id: publish
+          label: Finish
+          steps:
+            - id: charts
+              kind: agent
+              label: Charts
+              does: >-
+                Adds charts where the report's figures call for one.
+            - id: publisher
+              kind: tool
+              label: Publisher
+              does: >-
+                Puts the report together and writes its files.
+      loops:
+        - {id: drafts, rows: [research], label: Until a fresh review is clean}
+        - {id: facts, rows: [write], label: Until the checks pass}
+      edges:
+        - {from: first, to: planner}
+        - {from: planner, to: researcher}
+        - {from: researcher, to: reviewer}
+        - {from: reviewer, to: reviser}
+        - {from: reviser, to: reviewer, back: true, label: Re-review}
+        - {from: reviewer, to: writer}
+        - {from: writer, to: facts}
+        - {from: facts, to: writer, back: true, label: "A check fails: fix it"}
+        - {from: facts, to: charts}
+        - {from: charts, to: publisher}
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: chooser}
+    - {after: first}
+    - {after: planner}
+    - {after: web}
+    - {after: docs}
+    - {after: arxiv}
+    - {after: mcp}
+    - {after: writer}
+    - {after: pictures}
+    - {after: researcher}
+    - {after: reviewer}
+    - {after: reviser}
+    - {after: facts}
+    - {after: charts}
+# How each step is seen while it runs. Each step from the line its shim prints as that step begins
+# (shim/haskap_gptr_steps.py); its own output does not say them.
+signals:
+  entry_points:
+    research:
+      - {step: chooser, log: '^Picking its role$'}
+      - {step: first, log: '^Searching the web for the question itself$'}
+      - {step: planner, log: '^Planning its sub-queries$'}
+      - {step: docs, log: '^Searching your documents for a sub-query$'}
+      - {step: web, log: '^Searching the web for a sub-query$'}
+      - {step: mcp, log: '^Asking your MCP servers$'}
+      - {step: arxiv, log: '^Searching arXiv$'}
+      - {step: rank, log: '^Picking the passages that fit$'}
+      - {step: writer, log: '^Writing the report$'}
+      - {step: pictures, log: '^Drawing the report''s pictures$'}
+      - {step: copies, log: '^Writing the report''s PDF and Word copies$'}
+    app:
+      - {step: chooser, log: '^Picking its role$'}
+      - {step: first, log: '^Searching the web for the question itself$'}
+      - {step: planner, log: '^Planning its sub-queries$'}
+      - {step: docs, log: '^Searching your documents for a sub-query$'}
+      - {step: web, log: '^Searching the web for a sub-query$'}
+      - {step: mcp, log: '^Asking your MCP servers$'}
+      - {step: arxiv, log: '^Searching arXiv$'}
+      - {step: rank, log: '^Picking the passages that fit$'}
+      - {step: writer, log: '^Writing the report$'}
+      - {step: pictures, log: '^Drawing the report''s pictures$'}
+      - {step: copies, log: '^Writing the report''s PDF and Word copies$'}
+    quick:
+      - {step: first, log: '^Searching the web for the question itself$'}
+      - {step: planner, log: '^Planning its sub-queries$'}
+      - {step: web, log: '^Searching the web for a sub-query$'}
+      - {step: rank, log: '^Picking the passages that fit$'}
+      - {step: writer, log: '^Writing the report$'}
+    multi-agent:
+      - {step: first, log: '^First research on the question$'}
+      - {step: planner, log: '^Planning the report''s sections$'}
+      - {step: researcher, log: '^Researching a section$'}
+      - {step: reviewer, log: '^Reviewing a section''s draft$'}
+      - {step: reviser, log: '^Revising a section''s draft$'}
+      - {step: writer, log: '^Writing the introduction and conclusion$'}
+      - {step: facts, log: '^Checking the report''s facts$'}
+      - {step: charts, log: '^Adding charts$'}
+      - {step: publisher, log: '^Publishing the report$'}

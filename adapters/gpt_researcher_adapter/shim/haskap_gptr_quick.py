@@ -222,9 +222,11 @@ def document(question: str, text: str, order: list[str], snippets: dict[int, str
 # Errors: RuntimeError when every search failed or it gave no answer.
 async def answer(question: str) -> dict:
     import haskap_gptr_retriever as searches
+    import haskap_gptr_steps
     from gpt_researcher import GPTResearcher
     from gpt_researcher.utils.enum import Tone
 
+    haskap_gptr_steps.say_steps()
     r = GPTResearcher(query=question, report_type="research_report", report_source="web",
                       tone=Tone.Objective, agent=ROLE[0], role=ROLE[1], verbose=False)
     await r.conduct_research()
