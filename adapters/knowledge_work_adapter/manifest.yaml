@@ -1014,3 +1014,29 @@ graph:
         - {from: charts, to: validate}
         - {from: validate, to: query, back: true, label: "A number does not hold: query again"}
         - {from: validate, to: end, label: When every number holds}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the skill or tool it comes to.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: agent, told: "as you start, before you open a skill"}
+    - {step: connectors, told: "when you first call a tool of a service the person connected"}
+    - {step: write, told: "when you begin writing the result"}
+  entry_points:
+    analyse:
+      - {step: analyst, told: "as you start, when you read the question and look at the data"}
+      - {step: query, told: "when you begin writing and running the queries (write-query, statistical-analysis)"}
+      - {step: charts, told: "when you open create-viz or build-dashboard/SKILL.md"}
+      - {step: validate, told: "when you open validate-data/SKILL.md"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: agent}
+    - {after: connectors}
+    - {after: analyst}
+    - {after: query}
+    - {after: charts}
+    - {after: validate}

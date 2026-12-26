@@ -456,3 +456,40 @@ graph:
             - {id: design, kind: agent, label: Module design, note: improve-codebase-architecture, when: When it reviews the codebase's design., when_tag: If the design, does: Finds modules to deepen and writes them as an HTML report.}
       edges:
         - {from: reader, to: [standards, spec, design]}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the skill, or the phase of one, it comes to.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: reader, told: "as you start, when you read the project"}
+    - {step: grill, told: "when you open grilling/SKILL.md, before your first question"}
+    - {step: spec, told: "when you open to-spec/SKILL.md"}
+    - {step: tickets, told: "when you open to-tickets/SKILL.md"}
+  entry_points:
+    build:
+      - {step: reader, told: "as you start, when you open implement/SKILL.md (or implement-spec)"}
+      - {step: red, told: "when you begin the next failing test (tdd), and again for each slice"}
+      - {step: green, told: "when you begin the code that makes it pass"}
+      - {step: standards, told: "when you start code-review's Standards sub-agent"}
+      - {step: spec, told: "when you start code-review's Spec sub-agent"}
+    diagnose:
+      - {step: red, told: "as you start, when you begin the check that goes red (Phase 1 of diagnosing-bugs)"}
+      - {step: cause, told: "when you begin ranking the causes (Phase 3 of diagnosing-bugs)"}
+      - {step: fix, told: "when you begin the regression test and the fix (Phase 5 of diagnosing-bugs)"}
+    review:
+      - {step: reader, told: "as you start, when you read the change or the codebase"}
+      - {step: standards, told: "when you start code-review's Standards sub-agent"}
+      - {step: spec, told: "when you start code-review's Spec sub-agent"}
+      - {step: design, told: "when you open improve-codebase-architecture/SKILL.md"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: reader}
+    - {after: grill}
+    - {after: spec}
+    - {after: red}
+    - {after: green}
+    - {after: cause}

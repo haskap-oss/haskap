@@ -238,3 +238,22 @@ graph:
     - {from: png, to: judge}
     - {from: judge, to: writer, back: true, label: "Something is wrong: fix it and convert again"}
     - {from: judge, to: end, label: When the slides look right}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the file or command it comes to.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: writer, told: "when you begin writing slides.md, and again each time you change it"}
+    - {step: pdf, told: "when you run marp for slides.pdf"}
+    - {step: pptx, told: "when you run marp for slides.pptx"}
+    - {step: html, told: "when you run marp for slides.html"}
+    - {step: png, told: "when you run marp for the pictures of the slides"}
+    - {step: judge, told: "when you look at those pictures"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: writer}
+    - {after: judge}

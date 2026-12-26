@@ -403,3 +403,26 @@ graph:
     - {from: sweeps, to: lines}
     - {from: lines, to: writer, back: true, label: "A line fails: sharpen it or rewrite it from the facts"}
     - {from: lines, to: end, label: When every line passes}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the skill, script or part of a skill it comes to.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: marketer, told: "as you start, before you open a skill"}
+    - {step: web, told: "when you search the web or read a page for facts"}
+    - {step: teardown, told: "when you run teardown.mjs"}
+    - {step: writer, told: "when you begin drafting the copy, and again when a line does not pass"}
+    - {step: sweeps, told: "when you begin Sweep 1 of copy-editing"}
+    - {step: lines, told: "when you begin the check of every line and the AI tells"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: marketer}
+    - {after: web}
+    - {after: teardown}
+    - {after: writer}
+    - {after: sweeps}
+    - {after: lines}

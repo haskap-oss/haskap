@@ -266,3 +266,23 @@ graph:
     - {from: still, to: judge}
     - {from: judge, to: editor, back: true, label: "Something is wrong: fix it and render again"}
     - {from: judge, to: end, label: When it looks right}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the file or command it comes to.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: probe, told: "as you start, when you run ffprobe on the footage"}
+    - {step: editor, told: "when you begin writing edit.mlt, and again each time you change it"}
+    - {step: melt, told: "when you run melt on edit.mlt"}
+    - {step: duration, told: "when you check the length of edit.mp4"}
+    - {step: still, told: "when you save still.png"}
+    - {step: judge, told: "when you look at still.png"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: editor}
+    - {after: melt}
+    - {after: judge}
