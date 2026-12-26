@@ -429,6 +429,22 @@ def busybox_posix() -> Path | None:
     return exe.parent / POSIX_FOLDER if exe is not None else None
 
 
+# Returns the folder of the pinned ttyd (Linux: a terminal served as a web page).
+def ttyd_home_dir(decl: dict | None = None) -> Path:
+    decl = decl if decl is not None else declared_one("ttyd")
+    return install_root() / f"ttyd-{decl.get('version', '')}-{platform_tag()}"
+
+
+# Returns the pinned ttyd's program when it is installed and its marker is the pinned sha256, else
+# None (always None where it is not pinned: macOS and Windows).
+def ttyd() -> Path | None:
+    decl = declared_one("ttyd")
+    if not decl.get("version") or unavailable(decl):
+        return None
+    exe = ttyd_home_dir(decl) / "ttyd"
+    return exe if exe.is_file() and _marker(exe.parent) == decl.get("sha256", "") else None
+
+
 # Returns the folder of the pinned Windows launcher (config/toolchains.yaml windows_launcher).
 def windows_launcher_home_dir(decl: dict | None = None) -> Path:
     decl = decl if decl is not None else (declared().get("windows_launcher") or {})

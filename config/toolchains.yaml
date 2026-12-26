@@ -106,6 +106,23 @@ windows_launcher:
     binary_sha256: ebc4c06b7d95e74e315419ee7e88e1d0f71e9e9477538c00a93a9ff8c66a6cfc
     binary_size: 182784
     unavailable: ""
+# ttyd (Shuanglei Tao, MIT): a terminal served as a web page, which an entry point that opens its
+# project's own terminal program (goose's chat, Codex's own terminal) is shown in from the run's
+# live preview (adapters/_shared/terminal.py). The project's own static Linux builds, by the sha256
+# its release's SHA256SUMS gives; downloaded from its GitHub release the first time such an entry
+# point runs, never carried by Haskap, and run unmodified in the run's sandbox.
+ttyd:
+  version: "1.7.7"
+  licence: MIT
+  source: https://github.com/tsl0922/ttyd
+  url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
+  sha256: 8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
+  size: 1362040
+  checked: "2026-12-26"          # its release's SHA256SUMS
+  aarch64:
+    url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.aarch64
+    sha256: b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
+    size: 1370112
 # PowerShell 7 (MIT): the shell GitHub Copilot CLI (the copilot-cli entry) runs its commands and
 # hooks in on Windows, as its README asks there ("PowerShell v6 or higher"; without one it falls
 # back to Windows PowerShell 5.1). PowerShell's own portable zip from its GitHub release, by the

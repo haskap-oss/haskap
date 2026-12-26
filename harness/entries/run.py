@@ -543,6 +543,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         installed = install.installed(entry)
     if installed is None:
         raise refused_as(install.not_installed(entry))
+    if point.terminal and _vm is None:
+        # The page its terminal is shown in, fetched by the first run that opens one.
+        from adapters._shared import terminal
+
+        try:
+            terminal.ready(emit)
+        except ValueError as exc:
+            raise refused_as(exc) from exc
     if runner is None and entry.custom:
         # Its runner is called in a sandbox of its own (harness.custom_entries.confined). (One
         # whose entry point runs on a host agent has that host's runner.)

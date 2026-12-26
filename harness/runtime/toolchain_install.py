@@ -288,6 +288,42 @@ def install_busybox() -> str:
     return f"BusyBox {decl['version']} installed at {dest} (sha256 checked)"
 
 
+# Installs the pinned ttyd (Linux: the page an entry's own terminal program is shown in) unless
+# toolchains.ttyd() already reports it: its one program, checked against its pinned sha256.
+# Returns: A line for the person.
+# Errors: InstallError where it is not pinned (macOS and Windows) or the download is not the pinned
+#   file (nothing installed); network and OSError errors propagate.
+def install_ttyd() -> str:
+    decl = toolchains.declared_one("ttyd")
+    _require_pin("ttyd", decl)
+    dest = toolchains.ttyd_home_dir(decl)
+    if toolchains.ttyd() is not None:
+        return f"ttyd {decl['version']} is installed at {dest}"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        home = Path(tmp) / "home"
+        home.mkdir()
+        exe = home / "ttyd"
+
+        # Downloads it from ``url`` and checks it against its pin.
+        def attempt(url: str) -> None:
+            with urllib.request.urlopen(url, timeout=300) as resp, open(exe, "wb") as fh:
+                shutil.copyfileobj(resp, fh)
+            with exe.open("rb") as source:
+                got = hashlib.file_digest(source, "sha256").hexdigest()
+            if got != decl["sha256"]:
+                _refuse(f"refused: {Path(decl['url']).name} has sha256 {got}, not the pinned "
+                        f"{decl['sha256']}")
+
+        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
+        exe.chmod(0o755)
+        (home / toolchains.MARKER).write_text(decl["sha256"] + "\n", encoding="utf-8")
+        _note_fetched(home, decl["url"], came)
+        file_lock.rmtree(dest, ignore_errors=True)
+        home.rename(dest)
+    return f"ttyd {decl['version']} installed at {dest} (sha256 checked)"
+
+
 # Installs the pinned Windows launcher (distlib's t64.exe, config/toolchains.yaml windows_launcher)
 # unless toolchains.windows_launcher() already reports it: pip's own copy in Haskap's environment
 # when it is the pinned file (pip vendors distlib), else the pinned wheel, checked against its
@@ -1795,4 +1831,4 @@ INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "k
               "tool-search": install_tool_search, "copilot": install_copilot,
               "antigravity": install_antigravity, "machine-map": install_machine_map,
               "experiments": install_experiments, "busybox": install_busybox,
-              "pwsh": install_pwsh}
+              "pwsh": install_pwsh, "ttyd": install_ttyd}
