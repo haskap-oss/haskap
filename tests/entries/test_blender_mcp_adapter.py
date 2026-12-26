@@ -77,13 +77,13 @@ def test_its_blender_is_the_projects_own_524_build():
     i = _entry().manifest.install
     b = i.release["linux-x64"]
     # Checked against Blender's published blender-5.2.4.sha256 when pinned.
-    assert b.url == ("https://mirror.clarkson.edu/blender/release/Blender5.2/"
+    assert b.url == ("https://mirrors.ocf.berkeley.edu/blender/release/Blender5.2/"
                      "blender-5.2.4-linux-x64.tar.xz")
     assert b.sha256 == "2fd14c50987426897ba60237ee996edf2b4151f4b1a72a460ca20be58c1d2d86"
     assert (b.unpack, b.to, b.strip) == ("tar.xz", "blender", 1)
     w = i.release["windows-x64"]
     # Checked against Blender's published blender-5.2.4.sha256 when pinned.
-    assert w.url == ("https://mirror.clarkson.edu/blender/release/Blender5.2/"
+    assert w.url == ("https://mirrors.ocf.berkeley.edu/blender/release/Blender5.2/"
                      "blender-5.2.4-windows-x64.zip")
     assert w.sha256 == "bbd78f8931dc940444da4ff2983374930f9f5c092ae0e330588e9760bb9d967c"
     assert (w.unpack, w.to, w.strip) == ("zip", "blender", 1)
