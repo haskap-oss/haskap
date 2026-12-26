@@ -129,19 +129,16 @@
     if (document.getElementById('graph-style')) return;
     const st = document.createElement('style'); st.id = 'graph-style';
     st.textContent = `
-/* Graph-only neutral, loop and state colours derive from the active workspace palette.
+/* Graph-only neutral and loop colours derive from the active workspace palette.
    CSS references keep an already-mounted graph live during custom colour edits;
-   they never capture the page's initial light/dark tokens. States keep their
-   distinct glyphs, words and line patterns; the graph does not import fixed
-   red/blue status frames from the app's separate operational palette. */
+   they never capture the page's initial light/dark tokens. A state has the colour
+   it has everywhere in the app (index.html's --st-*, readable on every built-in
+   theme: tests/ui_refresh/check_appearance.js), beside its glyph and word. */
 .g-host{position:relative;display:flex;flex-direction:column;gap:8px;margin-top:6px;
   --pend:color-mix(in srgb,var(--dim) 26%,var(--bg));--skip:var(--dim);
   --round:var(--accent);--round-bg:color-mix(in srgb,var(--accent) 8%,var(--bg));
   --line-soft:color-mix(in srgb,var(--line) 50%,var(--bg));
-  --st-running:var(--accent);--st-retrying:var(--accent);--st-warning:var(--accent);
-  --st-waiting:var(--dim);--st-paused:var(--dim);--st-interrupted:var(--dim);
-  --st-failed:var(--ink);--st-blocked:var(--ink);--st-completed:var(--dim);
-  --st-planned:var(--dim);--st-not-reached:var(--dim);--st-skipped:var(--dim);--st-on:var(--bg);
+  --st-retrying:var(--accent);
   --gw:max(100%,min(1240px,calc(100vw - 344px)));width:var(--gw);margin-inline-start:calc((100% - var(--gw)) / 2)}
 @media (max-width:860px){.g-host{width:100%;margin-inline-start:0}}
 .g-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
@@ -229,6 +226,7 @@
 .g-panel{position:absolute;top:10px;inset-inline-end:10px;bottom:10px;width:340px;max-width:calc(100% - 20px);overflow:auto;background:var(--raised);
   border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--shadow-lg);padding:14px 16px;font-size:13.5px;z-index:3}
 .g-panel[hidden]{display:none}
+@media (min-width:641px){.g-panel.g-under{top:auto;inset-inline:10px;width:auto;max-width:none;max-height:44%}}
 .g-panel h3{margin:0;font-size:16px;display:flex;align-items:center;gap:8px;padding-inline-end:34px}
 .g-panel .g-close{position:absolute;top:8px;inset-inline-end:8px;width:32px;min-height:32px;padding:0;font-size:18px;line-height:1}
 .g-panel dl{display:grid;grid-template-columns:96px 1fr;gap:6px 10px;margin:12px 0 0}
@@ -394,7 +392,8 @@ body.g-full-open{overflow:hidden}
 .g-node:is(.s-not_reached,.s-skipped) :is(.g-title,.g-model){fill:var(--dim)}
 .g-node .g-line{font-size:11.5px}
 /* A workflow (drawFlow): its cards quiet until they work; the line down; what runs at the same time;
-   what is inside a step. States are told by mark and word first, then by line and fill. */
+   what is inside a step. States are told by mark and word first, then by colour (--c: one that
+   needs a look), line and fill. */
 .g-host.g-flow.g-fill .g-canvas{flex-basis:var(--flow-h,320px);min-height:150px}
 .g-host.g-flow.g-full .g-canvas{flex-basis:auto}
 .g-host.g-flow:not(.g-full):not(.g-fill) .g-canvas{height:clamp(150px,var(--flow-h,420px),calc(100vh - 110px));min-height:0}
@@ -408,22 +407,25 @@ body.g-full-open{overflow:hidden}
 .g-same.g-inner rect{fill:var(--bg);stroke:color-mix(in srgb,var(--ink) 34%,var(--bg));stroke-width:1} .g-same.g-inner text{fill:var(--dim);font-size:11px}
 .g-pname{font-size:13px;font-weight:700;fill:var(--ink)}
 .g-inside{fill:color-mix(in srgb,var(--accent) 6%,var(--bg));stroke:var(--accent);stroke-width:2}
+.g-inside.s-working{stroke:var(--st-running)}
 .g-live .g-inside:not(.s-working){stroke:color-mix(in srgb,var(--ink) 34%,var(--bg));stroke-width:1.4}
-.g-inside:is(.s-waiting,.s-failed,.s-blocked,.s-refused,.s-interrupted){stroke:var(--ink)!important;stroke-width:2.2!important}
+.g-flow .s-waiting{--c:var(--st-waiting)} .g-flow .s-failed{--c:var(--st-failed)} .g-flow .s-blocked{--c:var(--st-blocked)}
+.g-flow :is(.s-refused,.s-warning){--c:var(--st-warning)} .g-flow .s-interrupted{--c:var(--st-interrupted)}
+.g-inside:is(.s-waiting,.s-failed,.s-blocked,.s-refused,.s-interrupted){stroke:var(--c)!important;stroke-width:2.2!important}
 .g-flow .g-node .g-card{stroke:color-mix(in srgb,var(--ink) 30%,var(--bg));filter:none;fill:var(--raised)}
 .g-flow .g-node .g-line{font-size:11.5px;font-weight:500;fill:var(--dim)}
 .g-flow .g-node.k-io .g-card{fill:var(--bg);stroke:var(--line)} .g-flow .g-node.k-io .g-title{font-weight:600;fill:var(--dim)}
 .g-flow .g-node:is(.k-human,.g-haskap) .g-card{fill:var(--bg)}
 .g-live .g-node:is(.s-planned,.s-completed,.s-skipped,.s-not_reached):not(.g-lead) .g-card{fill:var(--bg);stroke:var(--line)}
 .g-live .g-node:is(.s-planned,.s-skipped,.s-not_reached) .g-title{fill:var(--dim);font-weight:600}
-.g-flow .g-node.s-working:not(.g-lead) .g-card{fill:color-mix(in srgb,var(--accent) 13%,var(--raised));stroke:var(--accent);stroke-width:2.2}
-.g-flow .g-node.s-working .g-line{fill:var(--ink);font-weight:600}
-.g-flow .g-node:is(.s-waiting,.s-failed,.s-blocked,.s-refused,.s-interrupted):not(.g-lead) .g-card{fill:var(--raised);stroke:var(--ink);stroke-width:2.2;stroke-opacity:1}
-.g-flow .g-node:is(.s-waiting,.s-failed,.s-blocked,.s-refused,.s-interrupted) .g-glyph circle{fill:var(--ink)}
+.g-flow .g-node.s-working:not(.g-lead) .g-card{fill:color-mix(in srgb,var(--st-running) 13%,var(--raised));stroke:var(--st-running);stroke-width:2.2}
+.g-flow .g-node .g-line.g-now{fill:var(--ink);font-weight:600}
+.g-flow .g-node:is(.s-waiting,.s-failed,.s-blocked,.s-refused,.s-interrupted):not(.g-lead) .g-card{fill:color-mix(in srgb,var(--c) 9%,var(--raised));stroke:var(--c);stroke-width:2.2;stroke-opacity:1}
 .g-flow .g-node.g-lead .g-card{fill:color-mix(in srgb,var(--accent) 16%,var(--bg));stroke:none}
 .g-flow .g-node.g-lead .g-line{fill:var(--ink)}
+.g-flow .g-node.g-lead.s-working .g-card{fill:color-mix(in srgb,var(--st-running) 16%,var(--bg))}
 .g-live .g-node.g-lead:not(.s-working) .g-card{fill:color-mix(in srgb,var(--accent) 7%,var(--bg))}
-.g-flow .g-tag rect{fill:var(--ink)} .g-flow .g-tag text{fill:var(--bg);font-size:11px;font-weight:650}
+.g-flow .g-tag rect{fill:var(--c,var(--ink))} .g-flow .g-tag text{fill:var(--st-on);font-size:11px;font-weight:650}
 .g-flow .g-round rect{fill:var(--bg);stroke:var(--accent);stroke-width:1.4} .g-flow .g-round text{fill:var(--ink)}
 /* Two attempts at a step, once one's work went on: that one stands out, the other is quiet. */
 .g-flow .g-node.g-won.g-won:not(.g-lead) .g-card{fill:var(--raised);stroke:var(--accent);stroke-width:2.2} .g-flow .g-won .g-did rect{fill:var(--accent);stroke:none} .g-flow .g-won .g-did text{fill:var(--on-accent)}
@@ -712,24 +714,17 @@ body.g-full-open{overflow:hidden}
       : n.state === 'completed' ? {text: n.elapsed_s != null ? T('took {time}', {time: n.elapsed_s < 60 ? durWords(n.elapsed_s) : minWords(n.elapsed_s)}) : ''}
       : ['skipped', 'not_reached', 'stopped', 'paused'].includes(n.state) ? {text: word}
       : {text: n.state === 'planned' && n.seconds ? minWords(n.seconds) : ''};
-    return {name: n.label, mark: n.mark || '', who: n.who || '', machine: n.machine || '', now: F.still || n.state !== 'working' ? '' : n.now || '', time,
+    return {id: n.id, name: n.label, mark: n.mark || '', who: n.who || '', machine: n.machine || '', now: F.still || n.state !== 'working' ? '' : n.now || '', time,
       tag: n.state === 'waiting' ? T('Waiting for you') : ['failed', 'blocked', 'refused', 'interrupted', 'warning'].includes(n.state) ? word : '',
       round: n.round > 1 ? T('Round {n}', {n: n.round}) : '', only: n.only || ''};
   }
-  // The quiet lines under a card's name, each at most w wide: [[{text, since, whole}]]. What it does this moment is
-  // one line, cut to it; nothing else is cut.
+  // The quiet lines under a card's name, each at most w wide: [[{text, since, whole, now}]]. What it does this moment
+  // comes last, on lines of its own (now), two at most with the rest on hover; nothing else is cut.
   function quietLines(F, t, w) {
     const px = 11.5, wt = 600, sep = ' · ', out = [];
     // (A clock has a digit's room to grow in, so the card stands still while it counts.)
     const time = t.time.text ? {...t.time, w: textW(t.time.since ? t.time.text.replace(/\d+/g, d => '8'.repeat(d.length)) + '8' : t.time.text, px, wt)} : null;
     if (t.only) out.push(...linesOf(F, t.only, px, wt, w).map(text => [{text}]));
-    if (t.now) {
-      const room = w - (time ? time.w + textW(sep, px, wt) : 0), beside = room > 70, text = fit(t.now, px, wt, beside ? room : w);
-      const now = {text, whole: text === t.now ? '' : t.now};
-      out.push(beside && time ? [now, {text: sep}, time] : [now]);
-      if (!beside && time) out.push([time]);
-      return out;
-    }
     let line = null, at = 0;
     for (const x of [t.who && {text: t.who}, t.machine && {text: t.machine}, time].filter(Boolean)) {
       const ww = x.w || textW(x.text, px, wt), sw = textW(sep, px, wt);
@@ -737,6 +732,13 @@ body.g-full-open{overflow:hidden}
       const ls = x.since ? [x.text] : linesOf(F, x.text, px, wt, w);
       ls.slice(0, -1).forEach(text => out.push([{text}]));
       const text = ls[ls.length - 1] || ''; line = [x.since ? x : {text}]; at = x.since ? ww : textW(text, px, wt); out.push(line);
+    }
+    // (A card that took two lines keeps them, so it does not jump as the words change.)
+    if (t.now) {
+      const all = linesOf({last: true}, t.now, px, wt, w), had = F.st.nowLines || (F.st.nowLines = new Map()), key = t.id + ' ' + Math.round(w);
+      const n = Math.max(Math.min(2, all.length), had.get(key) || 1); had.set(key, n);
+      const two = all.length > 2 ? [all[0], fit(all.slice(1).join(''), px, wt, w)] : all;
+      for (let i = 0; i < n; i++) out.push([{text: two[i] || '', now: true, whole: i || all.length < 3 ? '' : t.now}]);
     }
     return out;
   }
@@ -787,7 +789,7 @@ body.g-full-open{overflow:hidden}
       if (io) { say('g-title', name.map(text => [{text}]), w / 2, 19.5, 16, 'middle'); return; }
       stateMark(g, n.state, X(slim ? 15 : 17), 18);
       say('g-title', name.map(text => [{text}]), X(slim ? 26 : 30), 22.5, 16, start);
-      quietly.forEach((l, i) => say('g-line', [l], X(inset), 23 + name.length * 16 + i * 14.5, 0, start));
+      quietly.forEach((l, i) => say('g-line' + (l[0].now ? ' g-now' : ''), [l], X(inset), 23 + name.length * 16 + i * 14.5, 0, start));
       for (const m of marks) {
         const e = s('g', {class: m.cls}, g), at = inset - 1 + m.x, yy = y1 + 6 + m.y;
         s('rect', {x: F.rtl ? w - at - m.w : at, y: yy, width: m.w, height: m.h, rx: Math.min(9.5, m.h / 2)}, e);
@@ -1129,7 +1131,7 @@ body.g-full-open{overflow:hidden}
     btn('graph-zoom-in', '+', T('Zoom in'), () => zoomBy(st, 1.25), 'g-icon');
     // A tool's words, and the mark that stands for them on a narrow host (path d in 24 x 24).
     const words = (b, text, d) => { b.replaceChildren(h('span', 'g-long', text)); s('path', {d}, s('svg', {class: 'g-short', viewBox: '0 0 24 24', 'aria-hidden': 'true'}, b)); return b; };
-    words(btn('graph-fit', '', T('Fit the graph in view at a readable size (a large one: its current workflow; the overview shows the rest)'), () => fitView(st, true)),
+    words(btn('graph-fit', '', T('Fit the graph in view at a readable size (a large one: its current workflow; the overview shows the rest)'), () => { fitView(st, true); if (!st.panel.hidden) makeRoom(st, st.sel); }),
       T('Fit'), 'M4 8.5V4h4.5M15.5 4H20v4.5M20 15.5V20h-4.5M8.5 20H4v-4.5M9 9h6v6H9z');
     // A graph Fit shows as a part, on a wide view: its overview beside it, or not (placeOverview).
     st.ovBtn = btn('graph-overview', T('Hide side panel'), T('Hide the side panel: the map and the steps'), () => setOverview(st, !overviewOn));
@@ -2489,12 +2491,50 @@ body.g-full-open{overflow:hidden}
   }
   // Zooms by factor around the middle of the view.
   function zoomBy(st, factor) { const {w, h: hh} = box(st); zoomAt(st, factor, w / 2, hh / 2); }
+  // What the open details cover of the canvas, at its left and at its right: [0, 0] while they are closed or
+  // a phone's sheet.
+  function covered(st) {
+    if (st.panel.hidden || window.innerWidth <= 640) return [0, 0];
+    const {r} = box(st), p = st.panel.getBoundingClientRect(), left = p.left + p.width / 2 < r.left + r.width / 2;
+    return left ? [Math.max(0, p.right - r.left + 10), 0] : [0, Math.max(0, r.right - p.left + 10)];
+  }
+  // The smallest zoom a graph is shown at to stand whole beside the details, and the canvas narrower than which
+  // the details of one that would be smaller stand along its foot (.g-under) instead of beside it.
+  const BESIDE_K = 0.68, UNDER_W = 900;
+  // Moves the drawing clear of the open details: whole beside them when that is readable, else only as far as
+  // shows card `id`. The view it had is kept in st.kept for closePanel, unless the person moves it since.
+  function makeRoom(st, id) {
+    st.panel.classList.remove('g-under');
+    const [l, r] = covered(st), {w, h: hh} = box(st), b = st.bounds, from = {...st.t};
+    if (!b || !l && !r) { ensureVisible(st, id); return; }
+    if (st.auto !== 'panel') st.kept = {t: from, auto: st.auto};
+    const free = w - l - r, bw = b.maxX - b.minX, bh = b.maxY - b.minY, k = Math.min(from.k, free / bw);
+    const clear = b.minX * from.k + from.x >= l - 1 && b.maxX * from.k + from.x <= w - r + 1;
+    if (!clear && k >= BESIDE_K) {
+      const mid = bh * k <= hh ? (b.minY + b.maxY) / 2 : (hh / 2 - from.y) / from.k;
+      st.t = {k, x: l + free / 2 - (b.minX + b.maxX) / 2 * k, y: hh / 2 - mid * k}; apply(st);
+    } else if (!clear && w < UNDER_W) st.panel.classList.add('g-under');
+    ensureVisible(st, id); st.auto = 'panel'; glide(st, from);
+  }
+  // Shows the view going from `from` to where it now is, in a moment; at once when the person wants less motion.
+  function glide(st, from) {
+    const to = {...st.t}, t0 = performance.now(), ms = 200;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || Math.abs(to.k - from.k) + Math.abs(to.x - from.x) + Math.abs(to.y - from.y) < 1) return;
+    let last = null;
+    const step = now => {
+      if (last && st.t !== last) return;   // moved by the person meanwhile
+      const p = Math.min(1, Math.max(0, (now - t0) / ms)), e = 1 - (1 - p) ** 3, at = v => from[v] + (to[v] - from[v]) * e;
+      st.t = p < 1 ? {k: at('k'), x: at('x'), y: at('y')} : to; apply(st); last = st.t;
+      if (p < 1) requestAnimationFrame(step);
+    };
+    step(t0);
+  }
   // Pans just enough to bring node `id` into view, clear of the open
-  // details panel (a sheet at the bottom on a phone).
+  // details panel (a sheet at the bottom on a phone, or along the foot of a narrow canvas).
   function ensureVisible(st, id) {
     const p = st.pos.get(id); if (!p) return;
     const {w, h: hh0, r} = box(st), k = st.t.k;
-    const open = !st.panel.hidden, sheet = open && window.innerWidth <= 640;
+    const open = !st.panel.hidden, sheet = open && (window.innerWidth <= 640 || st.panel.classList.contains('g-under'));
     // The details beside: what of the drawing they cover (the overview column under them), at its
     // right edge, or at its left on a right-to-left page (the panel is at the inline end).
     const pr = open && !sheet ? st.panel.getBoundingClientRect() : null;
@@ -2820,14 +2860,20 @@ body.g-full-open{overflow:hidden}
     p.hidden = false;
     p.scrollTop = scroll;
     showBack(st, id);
-    if (user) { ensureVisible(st, id); close.focus({preventScroll: true}); st.live.textContent = n.label + ': ' + word; }
+    if (user) { makeRoom(st, id); close.focus({preventScroll: true}); st.live.textContent = n.label + ': ' + word; }
   }
   // Hides the details panel; closed by the person (`user`), focus goes back
-  // to the node.
+  // to the node, and the view to what it was before they opened (makeRoom).
   function closePanel(st, user) {
     const id = st.sel;
     st.panel.hidden = true; st.sel = ''; showBack(st, '');
     for (const e of st.layers.nodes.querySelectorAll('.g-sel')) e.classList.remove('g-sel');
+    if (user && st.auto === 'panel' && st.kept) {
+      const from = {...st.t}, {t, auto} = st.kept; st.auto = auto;
+      if (auto === 'fit' || auto === 'whole') fitView(st, true, auto === 'whole'); else { st.t = t; apply(st); }
+      glide(st, from);
+    }
+    st.kept = null;
     if (user && id) { const e = document.getElementById(domId(st, id)); if (e) e.focus({preventScroll: true}); }
   }
   // Every second while the graph is visible: the running times on the cards and in the details panel, counted on.

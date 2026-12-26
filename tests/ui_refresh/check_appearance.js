@@ -110,4 +110,12 @@ const noModule=boot([api.storageKey,JSON.stringify({version:2,theme:'st-rain1234
 assert.equal(JSON.stringify(noModule.api.getPreferences().savedThemes.map(t=>t.background.effect)),JSON.stringify(['off','off','tide','off','fog','northern','off']));assert.equal(noModule.api.current(),'st-rain1234');
 assert.equal(noModule.api.backgroundName({effect:'shader',name:'Falling leaves'}),'Falling leaves');assert.equal(noModule.api.backgroundName({effect:'northern'}),'Northern lights');
 for(const gone of ['grid','bokeh','custom'])assert.equal(noModule.api.backgroundName({effect:gone,custom:{name:'Embers'}}),'None');checks++;
+// The state colours (index.html's --st-*: the graph's cards, the Activity rows) do not follow the theme, so each
+// reads on every built-in theme and variant, light and dark.
+{const css=fs.readFileSync(path.join(__dirname,'../../harness/ui/index.html'),'utf8'),studio=boot().api;
+ const tokens=start=>{const at=css.indexOf(start);assert(at>=0,start);return Object.fromEntries([...css.slice(at,css.indexOf('}',at)).matchAll(/(--st-[\w-]+):(#[0-9a-fA-F]{6})/g)].map(m=>[m[1],m[2]]));};
+ const of={light:tokens(':root,.light-theme-vars'),dark:tokens(':root[data-theme="dark"],[data-tone="dark"]{')};let seen=0;
+ for(const t of studio.themes().filter(t=>t.builtin))for(const v of t.variants)for(const scheme of ['light','dark']){const p=studio.paletteOf(studio.variantColors(t.id,v.id),scheme);
+  for(const s of ['running','waiting','paused','warning','failed','blocked','interrupted','completed'])for(const ground of ['background','panel']){const c=studio.contrast(of[scheme]['--st-'+s],p[ground]);assert(c>=4.5,[t.id,v.id,scheme,s,ground,c].join(' '));seen++;}}
+ assert(seen>=1000,'every theme is looked at: '+seen);checks++;}
 console.log(JSON.stringify({appearance_checks:checks,network_calls:0,browser:false}));

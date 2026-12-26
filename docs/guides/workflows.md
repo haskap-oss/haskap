@@ -338,6 +338,11 @@ The plan card names each route, and the graph draws them side by side under **At
 line parting before them and meeting again after (one below the other where the place is narrow). Up
 to eight run side by side, and a route can hold routes of its own.
 
+In a run, each card has its state's color, beside its mark and word: teal at work, amber waiting for
+you, red failed or blocked, a green mark once done. Under who does it, a card at work says what it is
+doing now. Press a card for its details; the graph moves over to make room for them, and back when you
+close them.
+
 Each step on the plan card says about how long it should take, and below the steps the plan says how
 long the whole should: routes at the same time take as long as the longest of them. A running plan
 says about how long is left. These come from Haskap's own estimate of each step, corrected by how

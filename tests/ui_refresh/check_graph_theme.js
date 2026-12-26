@@ -23,12 +23,24 @@ const host = /\.g-host\{([^}]+)\}/.exec(css)[1];
 const local = Object.fromEntries([...host.matchAll(/(--[\w-]+):([^;\n}]+)/g)].map(match => [match[1], match[2]]));
 let checks = 1;
 for (const token of ['--pend','--skip','--round','--round-bg','--line-soft',
-  '--st-running','--st-retrying','--st-warning','--st-waiting','--st-paused',
-  '--st-interrupted','--st-failed','--st-blocked','--st-completed',
-  '--st-planned','--st-not-reached','--st-skipped','--st-on']) {
+  '--st-retrying']) {
   assert(local[token], token + ' must be scoped to the active graph');
   assert(local[token].includes('var('), token + ' must derive from live palette variables');
   assert(!/#|rgba?\(|hsla?\(/.test(local[token]), token + ' must not retain a fixed theme colour');
+  checks++;
+}
+// A state's colour is the page's own (index.html), never one of the graph's: the same in the graph as in
+// the sidebar and the Activity rows. That each reads on every theme: check_appearance.js.
+const page = fs.readFileSync(path.join(root, 'harness/ui/index.html'), 'utf8');
+for (const token of ['--st-running','--st-warning','--st-waiting','--st-paused','--st-interrupted','--st-failed',
+  '--st-blocked','--st-completed','--st-planned','--st-not-reached','--st-skipped','--st-on']) {
+  assert(!local[token], token + ' must be the page\'s own');
+  assert(page.includes(token + ':#'), token + ' must be defined by the page');
+  assert(css.includes('var(' + token + ')'), token + ' must be used');
+  checks++;
+}
+for (const [state, token] of [['waiting', 'waiting'], ['failed', 'failed'], ['blocked', 'blocked'], ['interrupted', 'interrupted'], ['refused', 'warning'], ['warning', 'warning']]) {
+  assert(new RegExp('\\.g-flow (?::is\\([^)]*)?\\.s-' + state + '[^{]*\\{--c:var\\(--st-' + token + '\\)\\}').test(css), state + ' on a workflow\'s card');
   checks++;
 }
 const palettes = [
@@ -45,7 +57,7 @@ function resolve(token, base, depth = 0) {
   assert(expression, 'missing colour dependency ' + token);
   return expression.replace(/var\((--[\w-]+)\)/g, (_all, dependency) => resolve(dependency, base, depth + 1));
 }
-for (const token of ['--pend','--skip','--round','--round-bg','--line-soft', '--st-running', '--st-failed', '--st-completed']) {
+for (const token of ['--pend','--skip','--round','--round-bg','--line-soft']) {
   assert.equal(new Set(palettes.map(palette => resolve(token, palette))).size, palettes.length,
     token + ' must follow light, dark, preset and arbitrary custom palettes');
   checks++;

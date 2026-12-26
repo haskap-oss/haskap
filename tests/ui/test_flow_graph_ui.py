@@ -3,7 +3,8 @@
 #   graphs), planned and in a run: down is time, side by side is at the same time, inside is work a step
 #   leads; what each state says on its card (minutes planned, what it does now, waiting for you, failed,
 #   could not run, a second round, another machine); what was sent back, only once it was and only on the
-#   card in question; the keyboard and the panel; right to left; a run that goes on in the same drawing,
+#   card in question; each state's colour, the app's own; the keyboard and the panel, which the drawing makes
+#   room for; right to left; a run that goes on in the same drawing,
 #   with the view where the work is; and in a narrow place one column as wide as it, nothing cut at the
 #   sides, under a toolbar of one row.
 # Used by: pytest (scripts/run_tests.py collects it). HASKAP_TEST_SHOTS names a directory for screenshots.
@@ -124,7 +125,7 @@ def test_each_state_says_itself_on_its_card(page, monkeypatch):
     g = plan_graph.of_workflow(routes.wf(plan), states, modifiers=planner.modifiers_of({"plan": plan}))
     by = {n["id"][3:]: n for n in g["nodes"]}
     by["s1-superpowers"]["elapsed_s"] = 372
-    by[DOCS].update(start=(datetime.now(UTC) - timedelta(minutes=5)).isoformat(), now="Writing the page about signing in, with a picture of each of its forms", round=2)
+    by[DOCS].update(start=(datetime.now(UTC) - timedelta(minutes=5)).isoformat(), now="Writing the page about signing in, with a picture of each of its forms, on a wide screen and on a phone", round=2)
     by[SCAN].update(state="blocked")
     assert draw(page, g, key="states") == []
     at = cards(page)
@@ -132,13 +133,21 @@ def test_each_state_says_itself_on_its_card(page, monkeypatch):
     assert at["s1-superpowers"]["words"] == "Shape of the sign-in | Superpowers · took 6 min"
     assert at[API]["words"].endswith("| Failed") and at[FORM]["words"].endswith("| Waiting for you")
     assert at[SCAN]["words"].endswith("| Blocked")
-    # What it does now, cut to one line (whole on hover), its clock, and its round.
-    assert re.search(r"\| Writing the .*… · 5 min( \d+ s)? \| Round 2$", at[DOCS]["words"]), at[DOCS]
-    assert page.js(f"return document.querySelector('#flow-box [data-node=\"wf:{DOCS}\"] title').textContent").endswith("of its forms")
+    # Who does it and its clock; then what it does now, on two lines at most (whole on hover); and its round.
+    assert re.search(r"\| Superpowers · 5 min( \d+ s)? \| Writing the .* \| .*… \| Round 2$", at[DOCS]["words"]), at[DOCS]
+    assert page.js(f"return document.querySelector('#flow-box [data-node=\"wf:{DOCS}\"] title').textContent").endswith("on a phone")
     assert "Lab box" not in at[DOCS]["words"], "its route says it"
     assert at["s6-superpowers"]["words"] == "Everything joined up | Superpowers · Lab box · 10 min"
     assert page.js("return [...document.querySelectorAll('#flow-box .g-pname')].map(x => x.textContent)") == [
         "Sign-in API", "Sign-in page", "Docs · Lab box"]
+    # What needs a look or is at work has its state's colour, the one the rest of the app gives it.
+    tint = page.js("""const box = document.getElementById('flow-box'), probe = document.createElement('i'); box.append(probe);
+        const of = t => { probe.style.color = 'var(--st-' + t + ')'; return getComputedStyle(probe).color; };
+        const line = id => getComputedStyle(box.querySelector('[data-node="wf:' + id + '"] .g-card')).stroke;
+        const got = Object.fromEntries(Object.entries({'s2-superpowers': 'failed', 's3-gitleaks': 'blocked', 's4-superpowers': 'waiting', 's5-superpowers': 'running'}).map(([id, t]) => [t, [line(id), of(t)]]));
+        got.completed = [getComputedStyle(box.querySelector('[data-node="wf:s1-superpowers"] .g-glyph circle:last-of-type')).fill, of('completed')];
+        probe.remove(); return got;""")
+    assert all(a == b for a, b in tint.values()) and len({a for a, _b in tint.values()}) == 5, tint
     # Read aloud: its name, its state and its route.
     assert at[FORM]["said"].startswith("Sign-in form, Waiting, Sign-in page"), at[FORM]
 
@@ -178,6 +187,65 @@ def test_the_keyboard_moves_between_cards_and_opens_one(page):
     assert got[0] is False and "gitleaks" in got[1] + got[3] and got[2], got
     page.press("Escape")
     assert page.js("return document.querySelector('#flow-box [data-part=graph-details]').hidden") and page.js(on) == SCAN
+
+
+# How the drawing stands with a card's details open: their place, the cards they cover, whether card `id` is
+# whole in view and clear of them, and the view.
+def beside(page, node: str) -> dict:
+    page.js("await new Promise(r => setTimeout(r, 350)); return 1")
+    return page.js(f"""const h = document.querySelector('#flow-box .g-host'), p = h.querySelector('.g-panel'), c = h.querySelector('.g-canvas').getBoundingClientRect();
+        const r = p.getBoundingClientRect(), over = b => !p.hidden && b.right > r.left && b.left < r.right && b.bottom > r.top && b.top < r.bottom;
+        const all = [...h.querySelectorAll('[data-node] .g-card')].map(e => e.getBoundingClientRect()), b = h.querySelector('[data-node="wf:{node}"] .g-card').getBoundingClientRect();
+        return {{open: !p.hidden, foot: p.classList.contains('g-under'), covered: all.filter(over).length, out: all.filter(x => x.left < c.left || x.right > c.right).length,
+          shown: !over(b) && b.top >= c.top && b.bottom <= c.bottom, view: h.querySelector('.g-vp').getAttribute('transform')}};""")
+
+
+# A card's details cover no other card: the drawing moves over for them, and back when they close; where there is
+# no room for both they stand along the foot. A view the person moved meanwhile stays.
+@pytest.mark.parametrize("way", ["ltr", "rtl"])
+def test_the_graph_makes_room_for_an_opened_card(page, way):
+    at = lambda node: f"#flow-box [data-node='wf:{node}']"
+    draw(page, live(), w=1130, h=800, key="room-" + way, way=way)
+    was = beside(page, DOCS)["view"]
+    for node in (DOCS, API):        # (another card while they are open: the same room)
+        page.click(at(node))
+        got = beside(page, node)
+        assert got["open"] and not got["foot"] and got["covered"] == got["out"] == 0 and got["shown"], got
+        assert got["view"] != was, got
+    shot(page, "details-beside-" + way)
+    # A run that goes on meanwhile stays clear of them.
+    draw(page, live(**{SCAN: "completed"}), w=1130, h=800, key="room-" + way, way=way)
+    assert beside(page, API)["covered"] == 0
+    page.press("Escape")
+    got = beside(page, API)
+    assert not got["open"] and got["view"] == was, got
+    page.click(at(DOCS))
+    beside(page, DOCS)
+    page.js("[...document.querySelectorAll('#flow-box .g-tools button')].find(b => b.textContent === '+').click(); return 1")
+    moved = beside(page, DOCS)["view"]
+    page.click("#flow-box .g-close")
+    assert beside(page, DOCS)["view"] != was and moved.split("scale")[1] == beside(page, DOCS)["view"].split("scale")[1]
+    # A chat's width: along the foot, the drawing as large as it was.
+    draw(page, live(), w=720, h=700, key="foot-" + way, way=way)
+    was = beside(page, DOCS)["view"]
+    page.click(at(DOCS))
+    got = beside(page, DOCS)
+    shot(page, "details-foot-" + way)
+    assert got["foot"] and got["out"] == 0 and got["shown"], got
+    assert got["view"].split("scale")[1] == was.split("scale")[1], (was, got)
+    page.press("Escape")
+    assert beside(page, DOCS)["view"] == was
+
+
+# What a step does now changes all the time: its card grows once at most, and does not shrink again.
+def test_a_card_keeps_its_height_while_what_it_does_changes(page):
+    seen = []
+    for now in ("Reading", "Writing the page about signing in, with a picture of each of its forms", "Checking"):
+        g = live()
+        next(n for n in g["nodes"] if n["id"] == "wf:" + FORM)["now"] = now
+        assert draw(page, g, key="steady") == [], now
+        seen.append(cards(page)[FORM]["h"])
+    assert seen[0] < seen[1] == seen[2], seen
 
 
 # Right to left the first route is at the right, a card's words start at its right, and the order down is the same.
