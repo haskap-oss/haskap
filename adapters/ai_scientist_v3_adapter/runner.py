@@ -163,7 +163,7 @@ class _Runner:
         if point == "inspect":
             return self._prepare_inspect(ctx)
         task = ctx.inputs.get("task")
-        if point == "doctor" and task is None:
+        if point == "doctor" and (task is None or not Path(task).read_text(encoding="utf-8").strip()):
             # Its setup checked as a study would run: the run's own agent and container mode.
             task = ctx.scratch / "doctor-task.md"
             task.parent.mkdir(parents=True, exist_ok=True)
