@@ -5,7 +5,7 @@
 # work under the host's adapter and Haskap's controls.
 #
 # Imported whole (scripts/upstream_import.py, 2026-11-20): all 174 of its skills with a free
-# licence (three more are entries of their own, below), every one offered. generate-image, infographics and research-lookup ask OpenRouter
+# licence (three more are non-free parts of this entry, below), every one offered. generate-image, infographics and research-lookup ask OpenRouter
 # themselves (openrouter.ai written into their scripts): Haskap stands in for openrouter.ai in
 # the host's jail and gives OPENROUTER_API_KEY as a grant token of the run (pack.intercept,
 # pack.tool_routes), so their requests go through its proxy on the run's OpenRouter connection,

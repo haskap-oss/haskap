@@ -1,21 +1,26 @@
 # adapters/claude_seo_adapter/manifest.yaml
 # Purpose: claude-seo ("Review a page's SEO"): AgriciDaniel/claude-seo, unmodified at its
-#   v2.6.1 release in catalog_upstream/claude-seo (its scripts and its seo-page skill), run for a
-#   host agent (Claude Code or Codex).
+#   v2.6.1 release in catalog_upstream/claude-seo, run for a host agent (Claude Code, Codex or
+#   OpenCode).
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
 #   harness.entries.run, tests/entries/test_claude_seo_pack.py.
 #
-# claude-seo's scripts fetch pages themselves (requests, with their own DNS pinning) and
-# refuse any proxy that is not a public address, so they cannot be pointed at Haskap's fetch
-# without changing them. What runs here instead is its documented offline mode: the host
-# reads each page through Haskap's fetch, offered to it as a tool (network.fetch: haskap;
-# adapters/_shared/web_tool.py), which saves the page as served and its headers in the
-# working copy, and claude-seo's own checks (page_checks.py, parse_html.py) run on that
-# file with --file. So only its single-page review is offered (seo-page, the one skill with
-# a saved-page mode); its site audits, crawls, browser rendering and API extensions are not.
+# All 26 of its skills and its 19 specialist agents are offered. Two entry points:
+# * audit-page: its seo-page skill on one page. The host reads the page through Haskap's fetch,
+#   offered to it as a tool (network.fetch: haskap; adapters/_shared/web_tool.py), which saves it
+#   as served with its headers in the working copy, and claude-seo's own checks (page_checks.py,
+#   parse_html.py) run on that file, page_checks.py with its documented --file;
+# * audit-site: its seo-audit skill on a whole site. Its scripts fetch and crawl pages themselves
+#   (requests, with their own DNS pinning) through the public-web way out (network.web: public).
+#   They refuse a proxy that is not a public address, so they are run with no proxy set.
+# Its browser is the pinned Chrome Headless Shell (screenshots, rendering, visual checks). Its
+# services work on the person's own accounts (accounts below, each optional), DataForSEO's MCP
+# server among them, and its Gemini pictures through Haskap's Gemini route.
 # Its scripts' packages are a hash-locked Python environment on Haskap's Python 3.12 (its
 # own launcher would install them unpinned from the network), first on its host's PATH
 # (pack.python). It sends no telemetry (its PRIVACY.md).
+# Not given yet: its extensions for Ahrefs, Firecrawl, Profound, SE Ranking and Unlighthouse, and
+# its edit hooks (hooks/hooks.json).
 schema: 1
 id: claude-seo
 name: claude-seo
@@ -262,9 +267,8 @@ usage:
 # and its parse_html.py, as this adapter's brief says. A site: its seo-audit skill (skills/
 # seo-audit/SKILL.md: the home page, the business type, the crawl, the specialists inline, the
 # SEO Health Score by its weights, the audit folder and its action plan), with the crawl kept
-# to 20 pages and only the specialists that need no account or browser (brief.md;
-# pack.skills). One agent, on your host agent; what needs another service is skipped and
-# said.
+# to 20 pages unless the task says otherwise (brief.md). What needs an account that is not
+# connected is skipped and said.
 graph:
   rows:
     - id: read

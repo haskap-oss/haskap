@@ -1,6 +1,6 @@
 # adapters/hyperframes_adapter/manifest.yaml
 # Purpose: HyperFrames ("Make a video from HTML"): heygen-com/hyperframes at its release v0.9.85,
-#   given to a host agent (Claude Code or Codex), offline. The agent writes the video as an HTML
+#   given to a host agent (Claude Code, Codex or OpenCode). The agent writes the video as an HTML
 #   composition (a page whose elements have data-start and data-duration, animated with GSAP) and
 #   renders it with HyperFrames's own CLI, in the pinned Chrome Headless Shell and the pinned
 #   FFmpeg, to an MP4.

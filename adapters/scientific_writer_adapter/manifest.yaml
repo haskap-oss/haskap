@@ -1,7 +1,7 @@
 # adapters/scientific_writer_adapter/manifest.yaml
 # Scientific Writer: K-Dense's claude-scientific-writer skills for writing papers, grant
-# proposals and literature reviews (a part of the repository: the skills that work offline),
-# run on a host agent.
+# proposals and literature reviews (every one of its skills under a free licence), run on a host
+# agent.
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned release in
 # catalog_upstream/scientific-writer, are offered read-only to a host agent entry, which does the work
 # under the host's adapter and Haskap's controls. It installs nothing; its connections are its

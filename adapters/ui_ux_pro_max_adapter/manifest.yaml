@@ -1,7 +1,7 @@
 # adapters/ui_ux_pro_max_adapter/manifest.yaml
 # Purpose: UI/UX Pro Max ("Make my app look professional"): nextlevelbuilder/
-#   ui-ux-pro-max-skill, unmodified at its v2.15.0 release in catalog_upstream/ui-ux-pro-max (its
-#   ui-ux-pro-max skill only), run on a host agent.
+#   ui-ux-pro-max-skill, unmodified at its v2.15.0 release in catalog_upstream/ui-ux-pro-max (all
+#   7 of its skills), run on a host agent.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
 #   tests/entries/test_ui_ux_pro_max_pack.py.
 #
