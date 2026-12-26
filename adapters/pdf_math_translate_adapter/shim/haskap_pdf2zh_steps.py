@@ -13,9 +13,10 @@ import sys
 from types import SimpleNamespace
 
 
-# Writes ``line`` to this program's own output (a Celery worker's sys.stdout is its log).
+# Writes ``line`` to this program's own output (a Celery worker's sys.stdout is its log), on a line of
+# its own: pdf2zh's bar of pages leaves its line open.
 def say(line: str) -> None:
-    os.write(1, (line + "\n").encode())
+    os.write(1, ("\n" + line + "\n").encode())
 
 
 # Returns: ``call``, which says ``line`` each time it begins (and ``after`` once it is done).
