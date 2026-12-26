@@ -521,6 +521,9 @@ network:
   # addresses on ports 80 and 443, every connection checked, counted against the run's web
   # limit and recorded. Its containers have no other way out.
   web: public
+  # One study's paper alone took over 100 (a small one, on Claude Haiku 5.5: 66 to Semantic
+  # Scholar, 13 to OpenAlex, 8 each to doi.org and Crossref), more with each round of repairs.
+  web_connections: 1000
   # Its hosted agents' own folders' packages (pi's, OpenCode's: npm's registry, a git host) and
   # URL MCP servers: exactly their hosts, port 443, recorded with the run
   # (host_agents.Hosted.hosts), as Bernstein's.

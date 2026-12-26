@@ -90,7 +90,8 @@ def add_parser(sub) -> None:
                         "the run stops at the next one")
     r.add_argument("--max-web", type=int, default=0, metavar="N",
                    help="the most public-web connections each entry that reads web pages "
-                        "itself may make (default 100); the run stops at the next one")
+                        "itself may make (default 100, or what the entry says its runs "
+                        "need); the run stops at the next one")
     r.add_argument("--goal", default="", help="what the run is for, for its records")
     r.add_argument("--second-model", default="", metavar="ROUTE/MODEL",
                    help="a second connection's route/model, for the entry steps that take "
@@ -488,11 +489,10 @@ def services(run_dir: Path, run_id: str, root: Path, max_usd: float, max_searche
         p.state.page_limit = max(0, min(max_pages or browser_relay.PAGE_LIMIT,
                                         browser_relay.MAX_PAGE_LIMIT))
         # The public-web connections each entry that reads web pages itself may make
-        # (harness.entries.run.WEB_LIMIT unless set).
+        # (0: not set, so each entry's own number, harness.entries.run.run_entry).
         from harness.entries import run as entry_run
 
-        p.state.web_limit = max(0, min(max_web or entry_run.WEB_LIMIT,
-                                       entry_run.MAX_WEB_LIMIT))
+        p.state.web_limit = max(0, min(max_web, entry_run.MAX_WEB_LIMIT))
         b = broker.Broker(sock_dir / broker.SOCKET_NAME, private_tmp=Path(socket_path.SHORT_DIR),
                           writable=writable).start()
         old = os.environ.get(broker.SOCKET_ENV)

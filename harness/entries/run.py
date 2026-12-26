@@ -60,9 +60,10 @@ from harness.subscription import account_slots
 
 # How often the grant is kept alive while the entry runs.
 HEARTBEAT = 30.0
-# The public-web connections an entry run may make (manifest network.web: public) unless the
-# run sets its own limit (proxy_state.web_limit, `harness host run --max-web N`), and the most
-# it may set. The one past the limit is refused and the run stopped.
+# The public-web connections an entry run may make (manifest network.web: public) unless its
+# manifest says its runs need more (network.web_connections) or the run sets its own limit
+# (proxy_state.web_limit, `harness host run --max-web N`), and the most either may set. The one
+# past the limit is refused and the run stopped.
 WEB_LIMIT = 100
 MAX_WEB_LIMIT = 2000
 # The folder in a run's scratch where an entry's live preview bridge keeps its socket and the
@@ -665,9 +666,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         remote = [r["host"] for r in _packs.remote_mcp_servers(pack).values()]
         pack_hosts = tuple(dict.fromkeys((*pack_hosts,
                                           *(h for h in remote if h not in m.network.hosts))))
-    web_limit = (max(0, min(int(getattr(proxy_state, "web_limit", 0)
-                                or (MAX_WEB_LIMIT if point_web else WEB_LIMIT)),
-                            MAX_WEB_LIMIT)) if reads_web else None)
+    web_limit = (web_limit_for(getattr(proxy_state, "web_limit", 0), nets, point_web)
+                 if reads_web else None)
     searches = any(getattr(n, "search", "none") == "haskap" for n in nets)
     fetches = not searches and any(getattr(n, "fetch", "none") == "haskap" for n in nets)
     search_token, search_grant, search_refusal = "", "", ""
@@ -1822,10 +1822,15 @@ def _through_gate(m, connection: str) -> bool:
             and support.NATIVE_WAY.get(connection) == "gate")
 
 
-# Mints the model grant of entry ``entry_id`` (manifest ``m``) for connection ``connection``
-# on provider route ``provider``, on the admitted call ``call_id``: it expires unless kept
-# alive, and on a plan the entry is re-hosted on, it is re-hosted.
-# Returns: (token, grant id).
+# Returns: The public-web connections a run may make: the person's own number (``chosen``, 0 for
+#   none), else what the manifests' networks ``nets`` say its runs need, else the usual limit
+#   (the most there is for ``point_web``, an entry point through which a person browses).
+def web_limit_for(chosen: int, nets, point_web: bool = False) -> int:
+    needed = max((getattr(n, "web_connections", None) or 0 for n in nets), default=0)
+    n = int(chosen or 0) or needed or (MAX_WEB_LIMIT if point_web else WEB_LIMIT)
+    return max(0, min(n, MAX_WEB_LIMIT))
+
+
 # Returns: (its tools' routes, the model hosts its tools hard-code) from manifest ``m`` (its
 #   models block) and its skill pack's (its pack block).
 def _tool_routes(m, pack) -> tuple[tuple, tuple]:
@@ -1941,6 +1946,10 @@ def _intercept_dir(tmp: Path, hosts, tokens: dict) -> Path:
                              tokens)
 
 
+# Mints the model grant of entry ``entry_id`` (manifest ``m``) for connection ``connection``
+# on provider route ``provider``, on the admitted call ``call_id``: it expires unless kept
+# alive, and on a plan the entry is re-hosted on, it is re-hosted.
+# Returns: (token, grant id).
 def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
                  call_id: str, images: bool = False, gemini: bool = False,
                  search: bool = False, speech: bool = False, embeddings: bool = False,

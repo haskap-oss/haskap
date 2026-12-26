@@ -1362,8 +1362,10 @@ The gate (`harness.entries.way_out`) applies the rules of Haskap's fetch and the
   are refused, and a name that resolves to one is refused already at lookup;
 * ports 80 and 443 only;
 * each connection is checked on its own, so each redirect is too;
-* each connection counts against the run's web limit (`harness host run` with `--max-web N`, 100 by
-  default). The one past the limit is refused, and the run stops;
+* each connection counts against the run's web limit: 100, or the number the entry's manifest says
+  its runs need (`network.web_connections`: AI-Scientist-v3's paper looks up its references one by
+  one), or yours (`harness host run` with `--max-web N`). The one past the limit is refused, and
+  the run stops;
 * every connection, allowed or refused, is recorded in the run's `hosts.jsonl` with the name
   its client gave, and the run page lists the sites reached.
 

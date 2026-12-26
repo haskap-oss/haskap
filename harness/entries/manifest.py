@@ -1360,6 +1360,11 @@ class Network(_Strict):
     # redirect, checked on its own), within the run's web limit, every connection recorded
     # (harness.entries.way_out). "none" (the default): only its hosts.
     web: Literal["none", "public"] = "none"
+    # The public-web connections one of its runs needs, when more than Haskap's usual limit
+    # (harness.entries.run.WEB_LIMIT) would stop it before its work is done: AI-Scientist-v3
+    # looks up a paper's references one by one. The run's limit, unless the person set one
+    # (`--max-web`); at most harness.entries.run.MAX_WEB_LIMIT. None: the usual limit.
+    web_connections: int | None = Field(default=None, ge=1, le=2000)
     # Whether it looks domains up with WHOIS itself (a scanner's domain-age rules), through the
     # same single way out: TCP port 43 only, to the addresses of WHOIS servers' names (a name
     # with a "whois" label: whois.iana.org, com.whois-servers.net, a registrar's whois.<name>)

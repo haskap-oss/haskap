@@ -387,6 +387,22 @@ def test_lychee_checks_web_links_through_the_way_out(tmp_path, site):
     assert "web_reached" in controls and "web_limit" not in controls
 
 
+# A run's web limit: the person's own number, else what its manifest says its runs need, else the
+# usual one; never past the most there is.
+def test_a_run_gets_the_web_connections_its_entry_needs_unless_the_person_chose():
+    from harness.entries import registry
+    from harness.entries import run as entry_run
+
+    study = registry.load_one("ai-scientist-v3").manifest.network
+    links = registry.load_one("lychee").manifest.network
+    assert links.web_connections is None and study.web_connections > entry_run.WEB_LIMIT
+    assert entry_run.web_limit_for(0, [links]) == entry_run.WEB_LIMIT
+    assert entry_run.web_limit_for(0, [links, study]) == study.web_connections
+    assert entry_run.web_limit_for(5, [study]) == 5
+    assert entry_run.web_limit_for(0, [links], point_web=True) == entry_run.MAX_WEB_LIMIT
+    assert entry_run.web_limit_for(10**6, [study]) == entry_run.MAX_WEB_LIMIT
+
+
 # A page on the web the task names (url:) is checked instead of the working copy, with the
 # task's own options for lychee.
 @pytest.mark.skipif(not _lychee_ready(), reason="lychee is not installed here, or no sandbox")
