@@ -97,11 +97,13 @@ def start(w, title: str = "Snake game in pygame", said: str = "Here is a plan fo
     return v["id"]
 
 
-# The person asks for a change; the turn proposes version n (after the gate, when one is named).
+# The person asks for a change, once the turn before is over (its plan is on the page a moment earlier); the turn
+# proposes version n (after the gate, when one is named).
 def change(page, w, cid: str, n: int, gate: str = "", text: str = "Add a pause menu and save the high score.") -> None:
     w["standin"].queue.append([*([("wait", gate)] if gate else []), ("call", "propose_task", task(n)),
                                ("text", f"Done. Version {n} adds it.")])
-    page.js(f"const r = await post('/api/agents/c/{cid}/say', {{text: {json.dumps(text)}}});"
+    page.js(f"const r = await until(async () => {{ const r = await post('/api/agents/c/{cid}/say', {{text: {json.dumps(text)}}});"
+            " return r.kind !== 'busy' && r; }, 30000);"
             " if (!r.accepted) throw new Error(JSON.stringify(r)); npRefresh(); return 1")
 
 

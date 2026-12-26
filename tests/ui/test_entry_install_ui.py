@@ -182,7 +182,9 @@ def test_haskap_asks_to_install_and_waits_for_it_before_it_plans(world, tmp_path
         s.release("godogen")
         page.js("await until(() => document.querySelector('#plan-card [data-part=plan-workflow]'), 30000);"
                 " document.getElementById('plan-card').scrollIntoView({block: 'start'});"
-                " await new Promise(r => setTimeout(r, 500)); return 1", timeout=60)
+                # (Start waits for the turn to end, a moment after the plan is on the page.)
+                " await until(() => document.getElementById('plan-start').disabled === !document.getElementById('plan-blocked').hidden, 30000);"
+                " await new Promise(r => setTimeout(r, 500)); return 1", timeout=90)
         after = page.js(PLAN)
         assert not page.errors, page.errors
     finally:
