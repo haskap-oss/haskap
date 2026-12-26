@@ -10,7 +10,8 @@
 #   certificate is trusted only inside the run's jail (the variables CA_VARIABLES name, set
 #   to a bundle of the computer's own authorities and this one), never on the computer.
 # Used by: harness.entries.run (prepare, before the jail starts), harness.entries.broker
-#   (the folder's binding and the variables), tests/entries/test_tool_routes.py.
+#   (the folder's binding and the variables), adapters/jcode_adapter/runner.py (certificates: its
+#   own stand-in for the person's Google account), tests/entries/test_tool_routes.py.
 
 from __future__ import annotations
 
@@ -61,14 +62,9 @@ def prepare(where: Path, hosts, tokens: dict[str, str]) -> Path:
         from harness.entries.needs import MAC_NETWORK
 
         raise ValueError("this entry " + MAC_NETWORK["intercept"])
-    from cryptography.hazmat.primitives import serialization
-
     from harness.entries.manifest import INTERCEPT_HOSTS
 
     where = Path(where)
-    where.mkdir(parents=True, exist_ok=True)
-    os.chmod(where, 0o700)
-    ca_key, ca_name, ca = _authority()
     routes = {}
     for host in hosts:
         if host not in INTERCEPT_HOSTS:
@@ -76,16 +72,31 @@ def prepare(where: Path, hosts, tokens: dict[str, str]) -> Path:
         provider, strip = INTERCEPT_HOSTS[host]
         if not tokens.get(provider):
             raise ValueError(f"no grant of the run on {provider} for {host}")
-        _write(where / host_file(host), _leaf(ca_key, ca_name, host))
         routes[host] = {"provider": provider, "strip": strip, "token": tokens[provider]}
+    certificates(where, routes)
+    _write(where / ROUTES, json.dumps(routes).encode())
+    return where
+
+
+# Makes the certificates of a run that stands in for ``hosts``, in folder ``where``: an authority
+# of its own (its key kept only in memory here and dropped), each host's certificate and key signed
+# by it (host_file), the authority's certificate (CA_FILE) and a bundle with the computer's own
+# (BUNDLE).
+def certificates(where: Path, hosts) -> None:
+    from cryptography.hazmat.primitives import serialization
+
+    where = Path(where)
+    where.mkdir(parents=True, exist_ok=True)
+    os.chmod(where, 0o700)
+    ca_key, ca_name, ca = _authority()
+    for host in hosts:
+        _write(where / host_file(host), _leaf(ca_key, ca_name, host))
     del ca_key            # never written; nothing more is signed with it
     ca_pem = ca.public_bytes(serialization.Encoding.PEM)
     _write(where / CA_FILE, ca_pem)
     system = _system_bundle()
     _write(where / BUNDLE, system + (b"\n" if system and not system.endswith(b"\n") else b"")
            + ca_pem)
-    _write(where / ROUTES, json.dumps(routes).encode())
-    return where
 
 
 # Returns: (its private key, its name, its certificate) of a certificate authority made now for

@@ -14,6 +14,8 @@
 #     url: https://crm.example/keys  where the person gets it, and steps: [...] how
 #     billed: true                   its service bills the person's own account
 #     sign_in: {resource: https://mcp.crm.example/mcp, token_env: CRM_TOKEN}   in the browser instead
+#                                    (a service that is no MCP server: server, its authorization
+#                                    server's address, in place of resource)
 #     hosts: [api.crm.example]       where the key is sent, so a run on a machine is given a
 #                                    placeholder there, never the key; and query, body, path,
 #                                    url_fields, conn_fields, ca_field, sign, h2, and wire

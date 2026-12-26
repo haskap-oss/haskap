@@ -302,7 +302,7 @@ class Launch:
     proxy: Path | None = None          # the way out here (relay or gate), or None
     risk: Path | None = None           # the risk service here, or None
     gpu: str = "none"
-    guard: dict | None = None          # {"enforce", "agent", "record" (here), "marked"} or None
+    guard: dict | None = None          # {"enforce", "agent", "record" (here), "marked", "starts"} or None
     forbidden: list[Path] = field(default_factory=list)
     # Whether it needs a virtual display, and the pinned X server here (harness.runtime
     # .display.pinned(), shipped when the machine has no Xvfb of its own; None for none).
@@ -1223,9 +1223,11 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
         kit = m.tree(build_kit(Path(d)))
     guard = None
     if launch.guard and m.guard_ok():
-        # Its command, and what the jail starts it behind (the forwarder, or env_exec).
+        # Its command, what that starts in turn (broker._starts), and what the jail starts it
+        # behind (the forwarder, or env_exec).
         started = jail.started(spec, launch.argv)
-        trust = [launch.argv] + ([started] if started != list(launch.argv) else [])
+        trust = [launch.argv, *(launch.guard.get("starts") or [])] + (
+            [started] if started != list(launch.argv) else [])
         guard = {"enforce": bool(launch.guard.get("enforce")), "agent": launch.guard["agent"],
                  # Its marked processes checked at exec (execve_guard's marked), as here.
                  "marked": bool(launch.guard.get("marked")),

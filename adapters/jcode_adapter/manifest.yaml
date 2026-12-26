@@ -166,6 +166,10 @@ network:
   # The person's own remote MCP servers (mcp: lines): exactly their hosts, port 443, through
   # its one way out, recorded with the run.
   input_hosts: true
+# The person's Google account, for its mail and calendar tools (accounts.yaml).
+accounts: [jcode-google]
+account_use:
+  jcode-google: {why: "Its mail and calendar tools: it searches and reads them, and asks you before each email it sends and each change it makes."}
 sandbox:
   workspace: rw
   # Its browser tool's browser, in a jail of its own behind Haskap's relay.
@@ -194,6 +198,7 @@ risk:
     - "The agents it starts itself run in the same sandbox, on the same model and within the same limits; its usage statistics, update checks and sharing are off."
     - "Its browser tool works in a browser of its own for the run, behind Haskap's relay: each page is checked, counted and recorded, and a login, a payment or a purchase waits for your approval."
     - "With a 'browser: mine' line it works in your own browser instead, once you connected that to jcode yourself: Haskap asks before each thing it opens, clicks, types, runs or sends there and shows you what."
+    - "Once you connect your Google account it can search and read your mail and calendar in each run; Haskap does the requests outside its sandbox, shows you each email it would send and each change it would make, and does it only when you say yes."
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 # The model requests recommended for one run (harness.runtime.request_limit): the person may
 # choose another number, or no limit. Its own agents' requests count too.
@@ -238,6 +243,13 @@ graph:
           does: >-
             Opens a page in the browser Haskap runs for the run, reads it, clicks, fills in forms,
             uploads files and takes pictures; a login, a payment or a purchase waits for you.
+        - id: google
+          kind: tool
+          label: Mail and calendar
+          note: On your Google account, once connected
+          does: >-
+            Searches and reads your Gmail and Google Calendar; before it sends an email or changes
+            anything there you see exactly what, and say yes or no.
         - id: swarm
           kind: agent
           label: Its own agents
@@ -248,10 +260,11 @@ graph:
   loops:
     - {id: turns, rows: [think, act], label: Turns until nothing is left to do}
   edges:
-    - {from: agent, to: [shell, files, browser, swarm]}
+    - {from: agent, to: [shell, files, browser, google, swarm]}
     - {from: shell, to: agent, back: true, label: "The results: its next turn"}
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
     - {from: browser, to: agent, back: true, label: "The page: its next turn"}
+    - {from: google, to: agent, back: true, label: "What Google answered: its next turn"}
     - {from: swarm, to: agent, back: true, label: "Their reports: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
 injection:
@@ -266,6 +279,8 @@ signals:
     - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -l?c '}
     # (Its browser tool's own command, for each action.)
     - {step: browser, command: 'jcode/browser/browser '}
+    # (What its way to Google says of each request: shim/haskap_jcode_way.mjs.)
+    - {step: google, log: '^Google: '}
     - {step: files, output: 'workspace/*'}
     - {step: agent, model: true}
     - {step: swarm, unseen: 'Its own agents ask the model just as it does itself, and nothing in a request tells them apart.'}

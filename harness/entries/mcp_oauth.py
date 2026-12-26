@@ -12,6 +12,8 @@
 #   * the person's own sign-in in their browser: the authorization code flow with PKCE (S256),
 #     a one-time state, and the server as the resource (RFC 8707), back to Haskap's own page
 #     (/api/entry-accounts/oauth/callback), where the code is exchanged for tokens.
+#   An account whose service is no MCP server (jcode's Google account) names its authorization
+#   server itself (OAuth.server) and signs in the same way, with no resource.
 #   The access token is kept as the account's token field (what the run's host sends, read from
 #   its environment: manifest pack.remote_mcp); the refresh token and the client beside it, in
 #   the same private store, never shown and never given to a run. Before each run the access
@@ -40,7 +42,7 @@ PENDING_S = 900
 REFRESH_MARGIN_S = 300
 # The store's keys of an account's sign-in, beside its fields (never a field: never given out).
 _KEYS = ("_oauth_refresh", "_oauth_expires", "_oauth_client_id", "_oauth_client_secret",
-         "_oauth_token_endpoint", "_oauth_resource")
+         "_oauth_token_endpoint", "_oauth_resource", "_oauth_scope")
 # Sign-ins started and not yet back, by state: {state: {...}} (this process only).
 _PENDING: dict[str, dict] = {}
 _PENDING_LOCK = threading.Lock()
@@ -49,10 +51,15 @@ _PENDING_LOCK = threading.Lock()
 # How an account signs in with OAuth.
 @dataclass(frozen=True)
 class OAuth:
-    # The MCP server it signs in to (the resource).
-    resource: str
     # The field the access token is kept in (what pack.remote_mcp's token_env names).
     token_env: str
+    # The MCP server it signs in to (the resource); "" for a service that is none, which names
+    # its authorization server instead (its issuer: https://accounts.google.com).
+    resource: str = ""
+    server: str = ""
+    # More words of the sign-in page's address the service asks for (Google's
+    # "access_type=offline&prompt=consent": it gives a refresh token only then).
+    authorize: str = ""
     # The scopes asked for ("" for the server's own scopes_supported).
     scope: str = ""
     # Fields of the person's own OAuth client, where the service registers none (Google's).
@@ -148,7 +155,8 @@ def start(account_id: str, redirect_uri: str) -> str:
     if a is None or a.oauth is None:
         raise OAuthError("it does not sign in with OAuth")
     o = a.oauth
-    prm = _resource_metadata(_https(o.resource, "its MCP server"))
+    prm = {"authorization_servers": [o.server]} if o.server else \
+        _resource_metadata(_https(o.resource, "its MCP server"))
     meta = _server_metadata(prm["authorization_servers"][0])
     saved = accounts._read().get(account_id, {})
     if o.client_id_env:
@@ -183,7 +191,8 @@ def start(account_id: str, redirect_uri: str) -> str:
         _PENDING[state] = entry
     query = {"response_type": "code", "client_id": client_id, "redirect_uri": redirect_uri,
              "code_challenge": challenge, "code_challenge_method": "S256", "state": state,
-             "resource": o.resource, **({"scope": scope} if scope else {})}
+             **({"resource": o.resource} if o.resource else {}),
+             **({"scope": scope} if scope else {}), **dict(urllib.parse.parse_qsl(o.authorize))}
     auth = _https(meta["authorization_endpoint"], "its authorization endpoint")
     return auth + ("&" if "?" in auth else "?") + urllib.parse.urlencode(query)
 
@@ -199,7 +208,8 @@ def finish(state: str, code: str) -> str:
                          "again")
     tok = _post(p["token_endpoint"], {
         "grant_type": "authorization_code", "code": code, "redirect_uri": p["redirect_uri"],
-        "client_id": p["client_id"], "code_verifier": p["verifier"], "resource": p["resource"],
+        "client_id": p["client_id"], "code_verifier": p["verifier"],
+        **({"resource": p["resource"]} if p["resource"] else {}),
         **({"client_secret": p["client_secret"]} if p["client_secret"] else {})})
     _keep(p["account"], tok, p, signed_in=True)
     return p["account"]
@@ -227,10 +237,25 @@ def _keep(account_id: str, tok: dict, client: dict, *, signed_in: bool = False) 
             mine["_oauth_client_secret"] = client["client_secret"]
         mine["_oauth_token_endpoint"] = client["token_endpoint"]
         mine["_oauth_resource"] = client["resource"]
+        if tok.get("scope"):
+            mine["_oauth_scope"] = str(tok["scope"])
         if signed_in:
             mine["_oauth_signed_in"] = str(time.time())
         data[account_id] = mine
         accounts._write(data)
+
+
+# Returns: What ``account_id``'s sign-in may do, as its service said when it last gave a token
+#   (the person may leave some of it out on the service's own page): its scopes, or those asked
+#   for when it said none; () when it is not signed in.
+def granted(account_id: str) -> tuple[str, ...]:
+    from harness.entries import accounts
+
+    a = accounts.ACCOUNTS.get(account_id)
+    saved = accounts._read().get(account_id, {})
+    if a is None or a.oauth is None or not saved.get(a.oauth.token_env):
+        return ()
+    return tuple((saved.get("_oauth_scope") or a.oauth.scope).split())
 
 
 # Refreshes ``account_id``'s access token when little of it is left (its refresh token).
@@ -260,7 +285,8 @@ def fresh(account_id: str) -> bool:
     try:
         tok = _post(client["token_endpoint"], {
             "grant_type": "refresh_token", "refresh_token": saved["_oauth_refresh"],
-            "client_id": client["client_id"], "resource": client["resource"],
+            "client_id": client["client_id"],
+            **({"resource": client["resource"]} if client["resource"] else {}),
             **({"client_secret": client["client_secret"]} if client["client_secret"] else {})})
         if not tok.get("refresh_token"):
             tok = {**tok, "refresh_token": saved["_oauth_refresh"]}

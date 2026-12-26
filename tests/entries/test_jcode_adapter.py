@@ -94,7 +94,7 @@ def test_its_model_is_haskaps_proxy_and_the_grant_is_in_no_file(context):
     p = conf["providers"]["haskap"]
     assert p["base_url"] == "http://127.0.0.1:7" and p["api_key_env"] == runner.GRANT_ENV
     assert p["default_model"] == p["models"][0]["id"] == "gpt-4.1-mini"
-    assert set(runner.TOOLS_OFF) == set(conf["tools"]["disabled"])
+    assert {*runner.TOOLS_OFF, *runner.ON_GOOGLE} == set(conf["tools"]["disabled"])
     assert conf["features"]["check_updates"] is False
     argv = list(plan.argv)
     assert argv[-2:] == ["--", "Add a test."] and argv[argv.index("--effort") + 1] == "swarm"
@@ -273,7 +273,8 @@ def test_the_jail_runs_jcode_and_its_own_agents(tmp_path, monkeypatch):
     from adapters.jcode_adapter import runner
 
     for s in ScriptedModel.seen:
-        assert not {t["function"]["name"] for t in s["body"]["tools"]} & set(runner.TOOLS_OFF)
+        assert not {t["function"]["name"] for t in s["body"]["tools"]} & {
+            *runner.TOOLS_OFF, *runner.ON_GOOGLE}
     # Its session is kept, and named for a later "resume:" line.
     sid = re.search(r'"resume: (session_\S+)"', outcome.detail).group(1)
     assert (tmp_path / "home" / "jcode" / "jcode" / "sessions" / f"{sid}.json").is_file()

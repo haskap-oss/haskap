@@ -868,6 +868,24 @@ def stood_in_directly(env: dict, hosts, signin: bool) -> dict[str, str]:
 
 # Starts entries for one run. ``private_tmp`` is the host folder the run sees as /tmp;
 # ``writable`` are the run's writable places (its records, worktrees and scratch).
+# Returns: The commands launch ``got`` of ``req`` starts in turn after its first, each Haskap's
+#   own and exact: what each of Haskap's programs before the entry's starts (its browser's
+#   forwarder, its preview's bridge: "... -- <the rest>"), down to the entry's own command, and
+#   what that starts when it is a program of the entry's own adapter
+#   (adapters/<id>_adapter/shim/<name> -- <the rest>: jcode's way to the person's Google account).
+def _starts(got, req: dict) -> list[list[str]]:
+    argv = [str(a) for a in got.argv]
+    own = [str(a) for a in (req.get("plan") or {}).get("argv") or []]
+    first = len(argv) - len(own)
+    if first < 0 or argv[first:] != own:
+        return []
+    out = [argv[i:] for i in range(1, first + 1) if argv[i - 1] == "--"]
+    if len(own) > 3 and own[2] == "--" and Path(own[1]).parent == Path(
+            got.entry.adapter_dir) / "shim":
+        out.append(own[3:])
+    return out
+
+
 class Broker:
 
     # ``machines`` gives a stand-in machine's transport by its id, for tests (default: the
@@ -2435,14 +2453,8 @@ class Broker:
                 return None
             raise Refused(f"the exec check cannot run here: {exc}") from exc
         guard.trust(got.argv)
-        # And what each of Haskap's own programs before the entry's starts in turn (its browser's
-        # forwarder, its preview's bridge: "... -- <the rest>"), down to the entry's own command.
-        own = [str(a) for a in (req.get("plan") or {}).get("argv") or []]
-        first = len(got.argv) - len(own)
-        if first > 0 and list(got.argv[first:]) == own:
-            for i in range(1, first + 1):
-                if got.argv[i - 1] == "--":
-                    guard.trust(got.argv[i:])
+        for started in _starts(got, req):
+            guard.trust(started)
         # And what the jail starts it behind (the forwarder, or env_exec), exactly.
         if jail.started(got.layout, got.argv) != list(got.argv):
             guard.trust(jail.started(got.layout, got.argv))
@@ -3311,7 +3323,8 @@ class Broker:
                 writable=[*self.writable, *_homes(got.entry)], risk=got.risk, gpu=got.gpu,
                 proxy=got.layout.forward.socket if got.layout.forward else None,
                 guard=({"enforce": enforce, "agent": got.entry.id,
-                        "record": str(record) if record else "", "marked": marked}
+                        "record": str(record) if record else "", "marked": marked,
+                        "starts": _starts(got, req)}
                        if enforce or record or marked else None),
                 display="display" in _needs(got.entry.manifest) + _needs(
                     _pack_manifest(req, self.base)),

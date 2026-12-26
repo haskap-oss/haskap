@@ -481,8 +481,14 @@ run on every connection, the plans re-hosted:
     browser and read its pages, and then before each thing that opens, clicks, types, fills in,
     runs or uploads, with every word of it; you can allow everything on one site for the run.
     There its login filling from your Bitwarden vault works as upstream's.
-  * **Not offered:** its web tools (Haskap's take their place); its mail and calendar
-    tools, which act in your own Google account; rebuilding jcode from its own source;
+  * **Its mail and calendar tools** work once you connect your Google account on jcode's page (your
+    own OAuth client, as jcode's own sign-in uses; what you leave out on Google's page is not
+    offered). The sandbox never holds that sign-in: Haskap does each request outside it. Searching
+    and reading go straight through. Before each email it sends, each draft, deletion, label and
+    calendar change you see it whole (every recipient, the text, each attachment's name and size)
+    and say yes or no; label changes, drafts, moves to the trash and events that email nobody you
+    can also allow for the rest of the run. Until you connect it, the two tools are off.
+  * **Not offered:** its web tools (Haskap's take their place); rebuilding jcode from its own source;
     its scheduler, voice mode and terminal screen, which need a server or a person there. Its
     telemetry, update checks and transcript sharing are off. On Windows it is not offered: it
     starts commands through cmd.exe itself, where Haskap has no shell of its own to put.

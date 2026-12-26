@@ -50,9 +50,12 @@ class OwnField(_Strict):
 
 
 # Its sign-in in the browser, as harness.entries.mcp_oauth.OAuth: ``token_env`` is its first
-# field's when it is left out.
+# field's when it is left out; a ``resource`` (an MCP server) or a ``server`` (the service's own
+# authorization server) is named.
 class SignIn(_Strict):
-    resource: str = Field(pattern=r"^https://[^\s\"'<>]{4,400}$")
+    resource: str = Field(default="", pattern=r"^(https://[^\s\"'<>]{4,400})?$")
+    server: str = Field(default="", pattern=r"^(https://[^\s\"'<>]{4,400})?$")
+    authorize: str = Field(default="", max_length=400)
     token_env: str = Field(default="", pattern=r"^([A-Z][A-Z0-9_]{0,63})?$")
     scope: str = Field(default="", max_length=600)
     client_id_env: str = Field(default="", pattern=r"^([A-Z][A-Z0-9_]{0,63})?$")
@@ -98,6 +101,9 @@ class OwnAccount(_Strict):
                  self.sign_in.client_secret_env} if self.sign_in else set()
         if (given | set(self.url_fields)) - {"", *names}:
             raise ValueError("sign_in and url_fields name variables it does not have")
+        if self.sign_in and not (self.sign_in.resource or self.sign_in.server):
+            raise ValueError("sign_in names the MCP server (resource) or the authorization "
+                             "server (server) it signs in to")
         return self
 
 
@@ -138,7 +144,8 @@ def declared(rows) -> tuple[list[str], dict[str, Own]]:
             refuse(f"“{a.id}” is the name of another account")
         oauth = None
         if a.sign_in is not None:
-            oauth = OAuth(resource=a.sign_in.resource,
+            oauth = OAuth(resource=a.sign_in.resource, server=a.sign_in.server,
+                          authorize=a.sign_in.authorize,
                           token_env=a.sign_in.token_env or a.fields[0].env,
                           scope=a.sign_in.scope, client_id_env=a.sign_in.client_id_env,
                           client_secret_env=a.sign_in.client_secret_env)

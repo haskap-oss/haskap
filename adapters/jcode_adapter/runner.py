@@ -22,6 +22,9 @@
 #     extension in the person's own browser it drives upstream (``write_browser``); with a
 #     "browser: mine" line (or "browser: mine firefox"), in the person's own, through the bridge
 #     they set up there, each change asked of them (sender.py);
+#   * its mail and calendar tools, when the person connected their Google account on its page: a
+#     program of Haskap's starts it (``google_way``) and stands in for Google's two addresses in its
+#     jail, each request done outside it (google_account.py), so the sign-in is never in it;
 #   * the project's own MCP servers (.jcode/mcp.json, .mcp.json, .claude/mcp.json), each started
 #     through Haskap's checked server: it reads Haskap's copy of each file in place of the file
 #     (LaunchPlan.swapped). "mcp:" lines name the person's remote servers, each reached through
@@ -66,8 +69,6 @@ KEPT = ("sessions", "memory")
 TOOLS_OFF = (
     # Haskap's search and page reading take their place.
     "websearch", "webfetch",
-    # Read the person's mail and calendar on a Google sign-in of its own: none is in its sandbox.
-    "gmail", "calendar",
     # Rebuild jcode itself from its source: Haskap runs the pinned build.
     "selfdev", "desktop_selfdev",
     # Work for a server that goes on after the run, and a message to jcode's makers.
@@ -75,6 +76,8 @@ TOOLS_OFF = (
     # Moves the pointer and types on the person's own Mac.
     "macos_computer_use",
 )
+# Its tools on the person's Google account, off until they connect it (google_account.services).
+ON_GOOGLE = ("gmail", "calendar")
 # The browsers its bridge works in (crates/jcode-base/src/browser.rs, BrowserKind).
 BROWSERS = ("firefox", "chrome", "chromium", "edge", "brave", "safari")
 # The project's files that name MCP servers, in the order it reads them (each over the last).
@@ -109,8 +112,9 @@ def kept_root(ctx) -> Path:
     return homes.home(ctx.entry.id) / HOME_DIR
 
 
-# Returns: Its config.toml for the run.
-def config(ctx) -> str:
+# Returns: Its config.toml for the run; ``google``: which of its tools on the person's Google
+#   account it is given.
+def config(ctx, google: tuple[str, ...] = ()) -> str:
     from adapters._shared.injail.project_config import toml_list, toml_string
 
     context = model_env.context_window(ctx)
@@ -121,7 +125,7 @@ def config(ctx) -> str:
         "[tools]",
         # Each MCP tool in its tool list as any other: it need not look for Haskap's first.
         'mcp_tools = "eager"',
-        f"disabled = {toml_list(TOOLS_OFF)}",
+        f"disabled = {toml_list((*TOOLS_OFF, *(t for t in ON_GOOGLE if t not in google)))}",
         "[provider]",
         f"default_provider = {toml_string(PROFILE)}",
         f"default_model = {toml_string(_bare(ctx))}",
@@ -201,6 +205,20 @@ def write_browser(home: Path, install_dir: Path, mine: bool = False) -> Path:
                                    f"#!/bin/sh\n{said}\nexit 0\n")
     (folder / ".setup-complete").write_text("Haskap\n", encoding="utf-8")
     return folder
+
+
+# Makes what jcode needs for the person's Google account in ``home`` (its token file, without the
+# token) and ``tools`` (certificates for Google's two addresses, for this run alone).
+# Returns: (what starts jcode with them before its own command, the variables that takes).
+def google_way(home: Path, tools: Path, install_dir: Path) -> tuple[list[str], dict[str, str]]:
+    from adapters.jcode_adapter import google_account
+    from harness.entries import intercept
+
+    (Path(home) / "google_oauth.json").write_text(google_account.placeholder(), encoding="utf-8")
+    certs = Path(tools) / "google"
+    intercept.certificates(certs, google_account.HOSTS)
+    return ([node(install_dir), str(SHIM / "haskap_jcode_way.mjs"), "--"],
+            {"HASKAP_JCODE_CERTS": str(certs)})
 
 
 # Returns: (whether the task's browser: lines ask for the person's own browser, its name: "" for
@@ -375,7 +393,7 @@ class _Runner:
         from adapters._shared import ask_tool, web_tool
         from adapters._shared.injail import project_config
         from adapters.claude_code_adapter import runner as claude
-        from adapters.jcode_adapter import person_browser
+        from adapters.jcode_adapter import google_account, person_browser
         from adapters.roo_cli_adapter import runner as roo
         from harness.entries import install
 
@@ -399,7 +417,9 @@ class _Runner:
                 (home / d).symlink_to(kept / d, target_is_directory=True)
         which = (found.get("resume") or [""])[-1]
         session = ["--resume", resumed(ctx, which)] if which else []
-        (home / "config.toml").write_text(config(ctx), encoding="utf-8")
+        # (Each change to the account is asked of the person: only where they can be.)
+        google = google_account.services()[0] if ctx.asks else ()
+        (home / "config.toml").write_text(config(ctx, google), encoding="utf-8")
         own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
         # (The grant's variable emptied, so no server holds the grant token.)
         (home / "mcp.json").write_text(json.dumps({"mcpServers": {
@@ -426,7 +446,8 @@ class _Runner:
             copy.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
             swapped.append((copy, path))
 
-        argv = claude.streamed([
+        starter, way = google_way(home, tools, ctx.install_dir) if google else ([], {})
+        argv = starter + claude.streamed([
             str(program), "--quiet", "--no-update", "--no-selfdev",
             "--provider-profile", PROFILE, "-m", _bare(ctx), *session, "run", "--ndjson",
             *(["--effort", effort] if effort else []),
@@ -452,6 +473,7 @@ class _Runner:
             # The grant token, read by it alone and kept out of every command it runs
             # (HASKAP_CLIENT_ONLY), never written into a file.
             GRANT_ENV: ctx.proxy_token,
+            **way,
             "HASKAP_CLIENT_ONLY": GRANT_ENV,
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
         }
