@@ -139,3 +139,19 @@ graph:
     - {from: agent, to: reasons}
     - {from: reasons, to: investigators}
     - {from: investigators, to: synth}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: agent, told: "as you start, when you gather the plan's context"}
+    - {step: reasons, told: "when you set the frame that the plan has failed and begin listing why"}
+    - {step: investigators, told: "when you start the first investigator of a failure reason"}
+    - {step: synth, told: "when you begin the synthesis of what the investigators found"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones, which Haskap's own checks follow.
+injection:
+  between:
+    - {after: agent}
+    - {after: reasons}
+    - {after: investigators}

@@ -200,6 +200,8 @@ def test_a_pack_manifest_that_breaks_a_rule_is_refused(change, error):
     doc = _doc(**change)
     if doc.get("pack") is None:
         doc.pop("pack", None)
+        # Only a pack's host agent says which step it begins: refused too, before this is.
+        doc.pop("signals", None)
     if "entry_points" in change:
         # Its measured usage names the entry points the change replaces.
         doc.pop("usage", None)

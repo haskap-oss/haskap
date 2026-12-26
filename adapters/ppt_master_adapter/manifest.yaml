@@ -260,3 +260,25 @@ graph:
     - {from: charts, to: final}
     - {from: final, to: author, back: true, label: "A blocking error: fix it and check again"}
     - {from: final, to: export, label: When it passes}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: planner, told: "as you start, when you open workflows/routing.md"}
+    - {step: confirm, told: "when you put one of its confirmation stages to the person"}
+    - {step: author, told: "when you begin drawing pages into svg_output/, and again to repair them after a check"}
+    - {step: early, told: "when you run svg_quality_checker.py with --stage early"}
+    - {step: charts, told: "when you open workflows/stages/verify-charts.md"}
+    - {step: final, told: "when you run svg_quality_checker.py with --stage final"}
+    - {step: export, told: "when you begin its export (finalize_svg.py, then svg_to_pptx.py)"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones, which Haskap's own checks follow.
+injection:
+  between:
+    - {after: planner}
+    - {after: confirm}
+    - {after: author}
+    - {after: early}
+    - {after: charts}
+    - {after: final}

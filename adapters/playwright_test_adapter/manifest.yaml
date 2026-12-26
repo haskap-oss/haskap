@@ -246,3 +246,19 @@ graph:
     - {from: reader, to: writer, back: true, label: "A test itself is wrong: fix it"}
     - {from: reader, to: debug}
     - {from: reader, to: end, label: "Report and screenshots"}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: writer, told: "as you begin writing the tests in e2e/, and again to fix a test that is itself wrong"}
+    - {step: run, told: "when you run playwright test"}
+    - {step: reader, told: "when you begin reading the test report and its failures"}
+    - {step: debug, told: "when you run the tests once more with DEBUG=pw:browser"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones, which Haskap's own checks follow.
+injection:
+  between:
+    - {after: writer}
+    - {after: run}
+    - {after: reader}

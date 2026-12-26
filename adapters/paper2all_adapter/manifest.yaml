@@ -1038,3 +1038,24 @@ graph:
   edges:
     - {from: agent, to: [docling, video]}
     - {from: docling, to: [web, poster, pr]}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins;
+# and as one `paper2all` command runs several of its programs in turn, each is also seen by its command.
+signals:
+  rules:
+    - {step: agent, told: "as you start, before you run one of Paper2All's programs"}
+    - {step: docling, unseen: "Each of its programs reads the PDF inside itself, and starts nothing of its own to do it."}
+    - {step: web, told: "when you run Paper2Web (paper2all --model-choice 1, or its pipeline_v3.py)"}
+    - {step: poster, told: "when you run Paper2Poster (python -m PosterAgent.new_pipeline)"}
+    - {step: pr, told: "when you run AutoPR (paper2all --model-choice 3, or its pragent/run.py)"}
+    - {step: video, told: "when you run paper2video"}
+    - {step: web, command: '\bpython[\w.]*\s[^;&|]*\b(pipeline_v3|web_link_v3)\.py'}
+    - {step: poster, command: '\bpython[\w.]*\s[^;&|]*-m PosterAgent\.new_pipeline'}
+    - {step: pr, command: '\bpython[\w.]*\s[^;&|]*\bpragent/run\.py'}
+    - {step: video, command: '\bpython[\w.]*\s[^;&|]*\bpipeline_light\.py'}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: the choice of what to make, before the long work begins.
+injection:
+  between:
+    - {after: agent}

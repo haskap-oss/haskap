@@ -294,3 +294,16 @@ graph:
     - {from: agent, to: check}
     - {from: check, to: search, back: true, label: "Needs another pattern"}
     - {from: check, to: end, label: When it complies}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: search, told: "when you run modern-web-guidance's search (step 1 of its SKILL.md), and again for each other pattern"}
+    - {step: agent, told: "when you begin writing the code from the guides you retrieved, or open chrome-extensions/SKILL.md"}
+    - {step: check, told: "when you begin checking your code against the guides (step 3 of its SKILL.md)"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones and the tools that take a moment.
+injection:
+  between:
+    - {after: agent}

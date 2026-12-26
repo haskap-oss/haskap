@@ -231,3 +231,17 @@ graph:
   edges:
     - {from: pm, to: framework}
     - {from: framework, to: review}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: pm, told: "as you start, before you open a skill"}
+    - {step: framework, told: "when you begin the first step of the skill's framework, and again for each other skill"}
+    - {step: review, told: "when you begin checking the result against the skill's own checklist"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones, which Haskap's own checks follow.
+injection:
+  between:
+    - {after: pm}
+    - {after: framework}

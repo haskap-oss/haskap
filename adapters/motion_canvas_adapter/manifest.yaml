@@ -248,3 +248,18 @@ graph:
     - {from: still, to: judge}
     - {from: judge, to: animator, back: true, label: "Something is wrong: fix it and render again"}
     - {from: judge, to: end, label: When it looks right}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: animator, told: "as you begin the project in motion/, and again each time you go back to fix it"}
+    - {step: render, told: "when you run node render.mjs"}
+    - {step: still, told: "when you run ffmpeg to save still.png"}
+    - {step: judge, told: "when you open still.png to look at it"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones and the tools that take a moment.
+injection:
+  between:
+    - {after: animator}
+    - {after: render}

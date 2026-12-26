@@ -370,3 +370,24 @@ graph:
     - {from: designer, to: look}
     - {from: look, to: designer, back: true, label: "Something is off: fix it"}
     - {from: look, to: [png, svg, pdf, file], label: When every board looks right}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins;
+# the exports, made by Penpot's exporter once the agent has finished (shim/export.mjs), are seen by
+# the files they write.
+signals:
+  rules:
+    - {step: penpot, unseen: "Penpot is started before the agent's first turn, so it is already open when the work begins."}
+    - {step: overview, told: "when you call high_level_overview"}
+    - {step: designer, told: "when you begin building the boards with execute_code, and again each time you go back to fix one"}
+    - {step: look, told: "when you call export_shape to look at a board"}
+    - {step: png, output: 'outputs/designs/*.png'}
+    - {step: svg, output: 'outputs/designs/*.svg'}
+    - {step: pdf, output: 'outputs/designs/*.pdf'}
+    - {step: file, output: 'outputs/designs/*.penpot'}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: the design, before it is looked at (its exports are made after the agent
+# has finished).
+injection:
+  between:
+    - {after: designer}
