@@ -720,7 +720,8 @@ def test_an_own_clients_agent_mode_keeps_both_ways_and_its_hosts_controls():
     no_ctl = {**doc, "pack": {**doc["pack"], "controls": {}}}
     with pytest.raises(ValueError, match="pack.controls"):
         manifest.EntryManifest.model_validate(no_ctl)
-    only_host = {**{k: v for k, v in doc.items() if k != "signals"},
+    only_host = {**{k: v for k, v in doc.items()
+                    if k not in ("graph", "injection", "signals")},
                  "entry_points": [p for p in doc["entry_points"] if p.get("uses")]}
     with pytest.raises(ValueError, match="agent mode"):
         manifest.EntryManifest.model_validate(only_host)
