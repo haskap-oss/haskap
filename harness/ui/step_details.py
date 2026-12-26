@@ -238,7 +238,8 @@ def _progress(nid: str, step_live: dict, makes: list[dict], own_labels: dict[str
             return tr("{count} of {expected} {name} made", count=d["count"],
                       expected=d["expected"], name=d["name"])
     own = step_live.get("own") or {}
-    if own_labels:
+    # (Steps nothing could show are not counted: the number would be wrong.)
+    if own_labels and "not_seen" not in own.values():
         done = sum(1 for k in own_labels if own.get(k) == "completed")
         cur = step_live.get("current") or ""
         if working and cur in own_labels:

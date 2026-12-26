@@ -34,6 +34,7 @@ STATES = {"planned": N_("Planned"), "queued": N_("Queued"), "working": N_("Worki
           "completed": N_("Completed"), "blocked": N_("Finished: blocked"), "failed": N_("Failed"),
           "warning": N_("Finished: not a pass"), "interrupted": N_("Interrupted"),
           "stopped": N_("Stopped"), "skipped": N_("Skipped"), "not_reached": N_("Not reached"),
+          "not_seen": N_("Not seen"),
           "not_applicable": N_("Not applicable")}
 # The longest label of a step that repeats (drawn under its card, in its loop box).
 REPEAT_WORDS = 36

@@ -190,6 +190,41 @@ def for_reviewer(given: list[dict], scrub=None) -> str:
     return "\n".join(lines)
 
 
+# How much of a request's instructions is looked at for whose they are.
+INSTRUCTIONS_CHARS = 20_000
+
+
+# Returns: The instructions of a model request in ``protocol`` (``said``: its document, or its body) and
+#   its first message, as text, cut at INSTRUCTIONS_CHARS; "" for one that cannot be read.
+def instructions(protocol: str, said) -> str:
+    if isinstance(said, (bytes, bytearray)):
+        try:
+            said = json.loads(said or b"{}")
+        except (ValueError, RecursionError):
+            return ""
+    if not isinstance(said, dict):
+        return ""
+
+    # Every text in a message's content, whatever the protocol wraps it in.
+    def texts(x) -> list[str]:
+        if isinstance(x, str):
+            return [x]
+        if isinstance(x, list):
+            return [t for y in x for t in texts(y)]
+        if isinstance(x, dict):
+            return [t for k in ("text", "content", "parts") if k in x for t in texts(x[k])]
+        return []
+    turns = said.get("input" if protocol == "openai_responses" else
+                     "contents" if protocol == "gemini_generate" else "messages")
+    head = [said.get(k) for k in ("instructions", "system", "systemInstruction", "system_instruction")]
+    first: list = []
+    for t in [turns] if isinstance(turns, str) else turns or []:
+        first.append(t)
+        if not isinstance(t, dict) or t.get("role") in ("user", None):
+            break
+    return "\n".join(t for x in (*head, first) for t in texts(x))[:INSTRUCTIONS_CHARS]
+
+
 # The messages (or input items) of request ``doc`` in ``protocol``, as a list it can change,
 # with what a conversation's head is (its instructions and first message), or (None, "") for a
 # request this does not read.

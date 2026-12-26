@@ -443,7 +443,8 @@ class AdapterSignal(AuditEvent):
     ``change`` added | changed | removed, its ``size`` and, for text, the lines added and
     removed); one of the project's own log lines its manifest maps to a step (``signal``
     log: ``text``); or a tool call its adapter sees (``signal`` tool: ``tool`` and ``text``,
-    what it was called with, shortened). Model requests, command checks, searches and pages
+    what it was called with, shortened); or its host agent saying, with its tool starting_step,
+    that it begins one of its own steps (``signal`` step: ``step``). Model requests, command checks, searches and pages
     are in their own records (proxy.jsonl, risk-checks.jsonl, searches.jsonl,
     browser.jsonl), never copied here."""
 
@@ -451,7 +452,7 @@ class AdapterSignal(AuditEvent):
     ticket_id: str
     state: str
     entry_id: str
-    signal: Literal["file", "log", "tool"]
+    signal: Literal["file", "log", "tool", "step"]
     path: str = ""
     change: Literal["", "added", "changed", "removed"] = ""
     size: int = 0
@@ -459,6 +460,7 @@ class AdapterSignal(AuditEvent):
     lines_removed: int = 0
     text: str = ""
     tool: str = ""
+    step: str = ""
 
 
 class AdapterSteering(AuditEvent):

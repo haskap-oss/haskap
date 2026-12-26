@@ -31,6 +31,7 @@
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import importlib.util
 import json
@@ -473,6 +474,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 brief = packs.brief(pack, outputs_dir, workdir, point)
         except ValueError as exc:
             raise refused_as(exc) from exc
+        if inputs.get("task") is not None:
+            brief += _steps_brief(entry, pack, point)
         if brief and inputs.get("task") is not None:
             scratch.mkdir(parents=True, exist_ok=True)
             briefed = scratch / "pack-task.md"
@@ -704,7 +707,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             search_token=search_token, search_refusal=search_refusal,
             # Every run can ask the person a question and wait for the answer
             # (harness.entries.ask_person, its socket bound in by the broker).
-            asks=True, team=team is not None,
+            asks=True, steps=_told_steps(entry, pack, point), team=team is not None,
             entry_tools=tuple(tools.names) if tools is not None else (), capabilities=capabilities, request_limit=limit.value,
             # (In this Mac's Linux VM it runs as on a machine: away from the plan's sign-in,
             # its places shipped there and back.)
@@ -990,10 +993,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                             **({} if limit.source == "step" else {"what": "this run's limit"}))
         hook_notes = (steering, delivery.split(":", 1)[1], delivery.split(":", 1)[0]) \
             if steering is not None and delivery.startswith(("hook:", "session:")) else None
-        live = _Live(m, point, steering, emit, grant_id, proxy_state, model_grants, checker,
+        live = _Live((pack or entry).manifest, point, steering, emit, grant_id, proxy_state, model_grants, checker,
                      workspace if workspace_of(m, point) == "rw" else None, outputs_dir,
                      stops if steering is not None else (), watch_files)
         request_lines = list(live.patterns)
+        if live.asks and hasattr(proxy_state, "follow"):
+            proxy_state.follow(model_grants, live.asks)
         # A search of its that is billed to a key counts toward its step's cap too.
         if model_grants and steers and _search_bills(proxy_state, search_grant):
             proxy_state.cap_join(model_grants[0], search_grant)
@@ -1001,6 +1006,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             if steers:
                 stack.callback(proxy_state.steer, model_grants, None)
                 stack.callback(proxy_state.cap, model_grants)
+            if live.asks and hasattr(proxy_state, "follow"):
+                stack.callback(proxy_state.follow, model_grants, [])
             relay = stack.enter_context(way_out)
             risk = stack.enter_context(
                 risk_service.serve(checker, agent=entry.id, goal=goal, parent=tmp,
@@ -1046,7 +1053,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     emit=lambda e: emit({**e, "grant_id": grant_id}),
                     record=(Path(checker.run_dir) / way_out_record()
                             if getattr(checker, "run_dir", None) else None)), team=team,
-                tools=tools.handle if tools is not None else None))
+                tools=tools.handle if tools is not None else None,
+                steps=ctx.steps, on_step=live.told))
             # On a machine, its live preview (manifest sandbox.preview, its own or its pack's):
             # the connections its jail's bridge there keeps open home through a tunnel (the
             # broker's preview_socket), joined here to each one the person's browser opens, and
@@ -2521,6 +2529,25 @@ def _at_limit(outcome: Outcome, limit, manifest, made: int, where: str) -> Outco
                                     f"{outcome.detail}").strip())
 
 
+# Returns: The steps ``entry``'s run (or its ``pack``'s) has its host agent say it begins, as its
+#   manifest's signal rules have them (``told``); () when its host is not offered the tool for it.
+def _told_steps(entry, pack, point) -> tuple[str, ...]:
+    from adapters._shared import ask_tool
+    from harness.entries import signals
+
+    return tuple(signals.told((pack or entry).manifest, point.id)) if entry.id in ask_tool.HOSTS else ()
+
+
+# Returns: What the host agent is told of saying so (adapters/_shared/ask_tool.py steps_text), or "".
+def _steps_brief(entry, pack, point) -> str:
+    from adapters._shared import ask_tool
+    from harness.entries import signals
+
+    if not _told_steps(entry, pack, point):
+        return ""
+    return "\n" + ask_tool.steps_text(signals.told((pack or entry).manifest, point.id))
+
+
 # What a running entry's run sees of it as it works, for its live signals and its step's
 # modifiers (harness.entries.signals, harness.host.modifiers): each tick, the notes its step's
 # mailbox gave (adapter_steering), the files it wrote or changed (adapter_signal file, every
@@ -2545,6 +2572,10 @@ class _Live:
         rules = sig.for_point(point.id) if sig is not None else ()
         self.patterns = [r.log for r in rules if r.log]
         self._log = [__import__("re").compile(p) for p in self.patterns]
+        # Whose each model request is, by its instructions, for the proxy to note on it.
+        self.asks = [(r.step, re.compile(r.asks)) for r in rules if r.asks]
+        # The steps its host agent said it begins, until the next tick records them.
+        self._said: collections.deque[str] = collections.deque()
         self.stops = set(stops)
         self.map = (signals.StepMap(m.graph.flow(point.id), rules)
                     if self.stops and m.graph is not None else None)
@@ -2563,12 +2594,16 @@ class _Live:
     def _signal(self, **e) -> None:
         self.emit({"event": "adapter_signal", "grant_id": self.grant_id, **e})
 
+    # Its host agent says it begins its own step ``step`` (called on the ask service's thread).
+    def told(self, step: str) -> None:
+        self._said.append(step)
+
     def _step(self, ev: dict) -> None:
         if self.map is None:
             return
-        before = self.map.current
         self.map.take(ev)
-        if before and before != self.map.current and before in self.stops:
+        for before in [s for s in self.map.order if s in self.stops
+                       and self.map.states[s] == "completed"]:
             from harness.entries import steering
 
             self.stops.discard(before)
@@ -2587,6 +2622,10 @@ class _Live:
                            "request_id": d.get("request_id", ""),
                            "grant": d.get("grant_id", ""), "point": d.get("point", ""),
                            "grant_id": self.grant_id})
+        while self._said:
+            step = self._said.popleft()
+            self._signal(signal="step", step=step)
+            self._step({"kind": "told", "step": step})
         for a in lines:
             text = str(a.get("text") or "")[:300]
             if any(p.search(text) for p in self._log):
@@ -2596,7 +2635,8 @@ class _Live:
             calls = list(getattr(self.state, "calls", ()))
             for c in calls[self._calls:]:
                 if c.grant_id in self.grants:
-                    self._step({"kind": "model", "second": c.grant_id in self.second})
+                    self._step({"kind": "model", "second": c.grant_id in self.second,
+                                "asked": list(getattr(c, "own_steps", ()))})
             self._calls = len(calls)
             rows = list(getattr(self.checker, "records", ()) or ())
             for r in rows[self._risks:]:

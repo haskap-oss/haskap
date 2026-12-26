@@ -76,7 +76,7 @@ def recorder(record, *, ticket_id: str, state: str, entry: str, run_dir: Path):
         elif kind == "adapter_signal":
             record(events.AdapterSignal(**common, entry_id=entry, **{
                 k: e[k] for k in ("signal", "path", "change", "size", "lines_added",
-                                  "lines_removed", "text", "tool") if k in e}))
+                                  "lines_removed", "text", "tool", "step") if k in e}))
         elif kind == "adapter_steering":
             record(events.AdapterSteering(
                 **common, entry_id=entry, note_id=str(e["note_id"]), text=str(e["text"]),

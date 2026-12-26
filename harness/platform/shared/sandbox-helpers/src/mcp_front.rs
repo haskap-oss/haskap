@@ -6,7 +6,7 @@
 //   first (initialize, tools/list, ping) with the script's own answers (mcp_tools.rs). At the first
 //   message that is anything else it starts the Python script, hands it that message and everything
 //   after it, and ends as it ends: every tool's work is the script's. Linux only.
-// Used by: entry.rs, for `haskap-helper <injail>/haskap_web_mcp.py` and `haskap_ask_mcp.py [--team]`
+// Used by: entry.rs, for `haskap-helper <injail>/haskap_web_mcp.py` and `haskap_ask_mcp.py [--team | --steps]`
 //   with the script unchanged (chosen by adapters/_shared/injail/helper_bin.py).
 
 use crate::json::{self, Value};
@@ -19,7 +19,7 @@ const PROTOCOL: &str = "2025-06-18";
 // Returns: Whether this binary takes argument list ``args`` of script ``name`` itself. (`--ask`, a
 //   question from the command line, is the script's.)
 pub fn takes(name: &str, args: &[Vec<u8>]) -> bool {
-    args.is_empty() || (name == "haskap_ask_mcp.py" && args.len() == 1 && args[0] == b"--team")
+    args.is_empty() || (name == "haskap_ask_mcp.py" && args.len() == 1 && (args[0] == b"--team" || args[0] == b"--steps"))
 }
 
 // Returns: The server's name and the JSON of its tools, as script ``name`` lists them.
@@ -30,6 +30,8 @@ fn server(name: &str, args: &[Vec<u8>]) -> (&'static str, String) {
         ("haskap-web", format!("[{}{more}]", tools::FETCH))
     } else if args.is_empty() {
         ("haskap-ask", format!("[{}, {}]", tools::ASK, tools::CANNOT))
+    } else if args[0] == b"--steps" {
+        ("haskap-ask", format!("[{}, {}, {}]", tools::ASK, tools::CANNOT, tools::STEP))
     } else {
         ("haskap-team", tools::TEAM.to_string())
     }

@@ -30,6 +30,8 @@
     failed: ['--st-failed', T('Failed'), 'failed'],
     interrupted: ['--st-interrupted', T('Interrupted'), 'interrupted'],
     not_reached: ['--st-not-reached', T('Not reached'), 'not_reached', true],
+    // It ended, and nothing could show Haskap whether this step was done.
+    not_seen: ['--st-not-reached', T('Not seen'), 'not_seen', true],
     skipped: ['--st-skipped', T('Skipped'), 'skipped', true],
     not_applicable: ['--st-not-reached', T('Not applicable'), 'not_applicable', true],
     // A historical record: neutral, read-only; never a pass mark.
@@ -74,7 +76,7 @@
   const GDOT = [['p-running', 'running'], ['p-working', 'running'], ['p-completed', 'completed'],
     ['p-failed', 'failed'], ['p-paused', 'paused'], ['p-waiting', 'waiting'], ['p-ended', 'stopped'],
     ['p-stopped', 'stopped'], ['p-blocked', 'blocked'], ['p-interrupted', 'interrupted'],
-    ['p-not_reached', 'not_reached'], ['p-skipped', 'skipped']];
+    ['p-not_reached', 'not_reached'], ['p-not_seen', 'not_seen'], ['p-skipped', 'skipped']];
   // The CSS custom properties (--st-c colour, --st-m mask) for state k.
   const vars = k => `--st-c:var(${STATES[k][0]});--st-m:${maskUrl(k)}`;
   const MARKS = ':is(.dot,.g-dot,.st-ic)';

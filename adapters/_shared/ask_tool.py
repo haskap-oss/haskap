@@ -5,6 +5,9 @@
 #   `ask_person` waits for the person's answer with the whole run held; so the host's own
 #   limit on one MCP tool call is set past the longest a question waits (``tool_timeout_s``).
 #   Its tool `cannot_do_this` tells Haskap that the agent cannot or will not do the work, and why.
+#   Its tool `starting_step` is offered when the entry's adapter has the agent say which of its own
+#   steps it begins (RunContext.steps: the ``told`` rules of its manifest's signals); steps_text is
+#   what the agent is told of them.
 #   A host agent that leads a team in its run (RunContext.team: harness.host.lead) is offered the
 #   tools for it as a second server of the same script, over the same socket; so is a saved agent
 #   that was given custom entries as its tools (RunContext.entry_tools: harness.host.given_tools).
@@ -21,6 +24,10 @@ from harness.entries.contract import RunContext
 NAME = "haskap-ask"
 TOOL = "ask_person"
 CANNOT = "cannot_do_this"
+STEP = "starting_step"
+# The host agents whose runners offer these tools (tests/entries/test_told_steps.py holds it to them).
+HOSTS = ("claude-code", "codex", "opencode", "gemini-cli", "qwen-code", "kimi-cli", "copilot-cli",
+         "goose", "roo-cli", "jcode", "openhands", "hermes-agent")
 TEAM = "haskap-team"
 TEAM_TOOLS = ("team", "start_work", "wait_for_work", "bring_in", "stop_work")
 TOOLS = "haskap-tools"
@@ -54,7 +61,20 @@ def servers(ctx: RunContext) -> dict[str, dict]:
                 "env": {ask_person.SOCKET_ENV: ask_person.SOCKET_INSIDE},
                 "tools": tools, "code_tools": {}, "tool_timeout_s": tool_timeout_s()}
 
-    return {NAME: server([TOOL, CANNOT]),
+    told = [STEP] if getattr(ctx, "steps", ()) else []
+    return {NAME: server([TOOL, CANNOT, *told], *(["--steps"] if told else [])),
             **({TEAM: server(list(TEAM_TOOLS), "--team")} if getattr(ctx, "team", False) else {}),
             **({TOOLS: server(list(ctx.entry_tools), script=TOOLS_SCRIPT)}
                if getattr(ctx, "entry_tools", ()) else {})}
+
+
+# Returns: What the host agent is told of saying which step it begins: each of ``steps`` ({id: when it
+#   begins}, harness.entries.signals.told) with its id; "" for none.
+def steps_text(steps: dict[str, str]) -> str:
+    if not steps:
+        return ""
+    return ("## Saying which step you are at\n\n"
+            f"The person follows this work step by step. Call the tool `{STEP}` with a step's id as it "
+            "begins, before its work, and again each time you come back to it. Leave out a step you do "
+            "not do. It returns at once and changes nothing in how the work is done.\n\n"
+            + "\n".join(f"- `{s}`: {when}" for s, when in steps.items()) + "\n")

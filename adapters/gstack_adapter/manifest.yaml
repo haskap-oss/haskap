@@ -930,3 +930,85 @@ graph:
         - {from: test, to: report}
         - {from: fix, to: report}
         - {from: design, to: report}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the skill it opens.
+# (tests/entries/test_told_steps.py: every step says so.)
+signals:
+  rules:
+    - {step: reader, told: "as you start, before you open a skill"}
+    - {step: reviewer, told: "when you begin the first section of the skill the task names"}
+    - {step: report, told: "when you begin writing the findings to their file"}
+  entry_points:
+    review-change:
+      - {step: reader, told: "as you start, before you open a skill"}
+      - {step: checklist, told: "when you open review/SKILL.md"}
+      - {step: tests, told: "when you open test-audit/SKILL.md"}
+      - {step: checks, told: "when you open build-check/SKILL.md"}
+      - {step: outside, told: "when you open codex/SKILL.md"}
+      - {step: report, told: "when you begin writing the findings to their file"}
+    review-plan:
+      - {step: reader, told: "as you start, before you open a skill"}
+      - {step: eng, told: "when you open plan-eng-review/SKILL.md"}
+      - {step: ceo, told: "when you open plan-ceo-review/SKILL.md"}
+      - {step: design, told: "when you open plan-design-review/SKILL.md"}
+      - {step: devex, told: "when you open plan-devex-review/SKILL.md"}
+      - {step: all, told: "when you open autoplan/SKILL.md"}
+      - {step: office, told: "when you open office-hours/SKILL.md"}
+      - {step: spec, told: "when you open spec/SKILL.md"}
+      - {step: report, told: "when you begin writing the review or the spec to its file"}
+    test-and-fix:
+      - {step: reader, told: "as you start, before you open a skill"}
+      - {step: explore, told: "when you begin going through the flows (qa, qa-only or browse)"}
+      - {step: fixer, told: "when you begin on the first bug, and again for each one after it"}
+      - {step: report, told: "when you begin writing the report of the bugs"}
+    design:
+      - {step: reader, told: "as you start, before you open a skill"}
+      - {step: system, told: "when you open design-consultation/SKILL.md"}
+      - {step: variants, told: "when you open design-shotgun/SKILL.md"}
+      - {step: html, told: "when you open design-html/SKILL.md"}
+      - {step: audit, told: "when you open design-review/SKILL.md"}
+      - {step: docs, told: "when you open diagram/SKILL.md or make-pdf/SKILL.md"}
+      - {step: report, told: "when you begin writing what you made and what is left"}
+    update-docs:
+      - {step: reader, told: "as you start, before you open a skill"}
+      - {step: audit, told: "when you open document-release/SKILL.md"}
+      - {step: generate, told: "when you open document-generate/SKILL.md"}
+      - {step: update, told: "when you begin editing the docs"}
+    ship:
+      - {step: reader, told: "as you start, when you bring in the base branch"}
+      - {step: tests, told: "when you begin running the tests and reviewing the diff"}
+      - {step: commit, told: "when you begin the version and changelog"}
+    ios-device:
+      - {step: reader, told: "as you start, before you open a skill"}
+      - {step: bridge, told: "when you begin putting gstack's debug bridge into the app"}
+      - {step: test, told: "when you begin going through the app on the device"}
+      - {step: fix, told: "when you open ios-fix/SKILL.md"}
+      - {step: design, told: "when you open ios-design-review/SKILL.md"}
+      - {step: report, told: "when you begin writing the report"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones, which Haskap's own checks follow.
+injection:
+  between:
+    - {after: reader}
+    - {after: checklist}
+    - {after: tests}
+    - {after: checks}
+    - {after: outside}
+    - {after: eng}
+    - {after: ceo}
+    - {after: design}
+    - {after: devex}
+    - {after: all}
+    - {after: office}
+    - {after: spec}
+    - {after: explore}
+    - {after: system}
+    - {after: variants}
+    - {after: html}
+    - {after: audit}
+    - {after: docs}
+    - {after: bridge}
+    - {after: test}
+    - {after: fix}

@@ -35,6 +35,9 @@
 #   A saved agent given custom entries as its tools (harness.host.given_tools) has them listed and
 #   run as {"op": "tools", "do": "list" | "call", "name", "arguments"}, answered with {"ok", "text"}
 #   (and "tools", the list); the agent's time does not run while one works.
+#   A host agent whose adapter has it say where it is (a signal rule's ``told``: harness.entries.
+#   signals) says it begins a step of the entry's own graph as {"op": "step", "step"}, answered at
+#   once with {"ok", "text"}: handed to the run (``on_step``), which follows it and may hold there.
 #   An agent that cannot or will not do the work says so as {"op": "cannot", "reason" (one of
 #   CANNOT), "why", "done", "left"}, answered at once with {"ok": bool, "text"}. It is recorded
 #   (adapter_cannot) and kept as ``reported``, as the agent's own words: untrusted data that
@@ -274,7 +277,7 @@ class AskService:
 
     def __init__(self, path: Path, run_dir: Path, *, entry_id: str = "", step: str = "",
                  max_s: int | None = None, senders: dict | None = None, team=None,
-                 tools=None) -> None:
+                 tools=None, steps: tuple[str, ...] = (), on_step=None) -> None:
         self.path = Path(path)
         self.run_dir = Path(run_dir)
         # The run's senders by name ({name: handler(request, ask) -> {"sent", "text"}}, ask
@@ -286,6 +289,9 @@ class AskService:
         # What runs a tool a saved agent was given (harness.host.given_tools.Given.handle:
         # (request, gone) -> {"ok", "text"}); None: it was given none.
         self.tools = tools
+        # The steps its agent may say it begins, and what is told of each (called on this service's
+        # thread with the step's id); () and None: it says none.
+        self.steps, self.on_step = tuple(steps), on_step
         # How many of its calls wait for the team now, and since when that was last counted.
         self._idle, self._idle_from = 0, 0.0
         self.entry_id, self.step = entry_id, step
@@ -392,10 +398,23 @@ class AskService:
             return self._tools(req, conn)
         if isinstance(req, dict) and req.get("op") == "cannot":
             return self._cannot(req)
+        if isinstance(req, dict) and req.get("op") == "step":
+            return self._step(req)
         if not isinstance(req, dict) or req.get("op") != "ask":
             return {"answered": False, "why": "Haskap could not read that question"}
         return self._ask(str(req.get("question") or ""), req.get("choices"),
                          bool(req.get("other", True)), conn)
+
+    # Hands on the step the run's agent says it begins. Returns: {"ok", "text"}: what the tool is told.
+    def _step(self, req: dict) -> dict:
+        step = str(req.get("step") or "").strip()
+        if self._closed.is_set():
+            return {"ok": False, "text": "This run is ending."}
+        if step not in self.steps or self.on_step is None:
+            return {"ok": False, "text": "That is not one of this work's steps: "
+                                         + (", ".join(self.steps) or "it has none to say") + "."}
+        self.on_step(step)
+        return {"ok": True, "text": "Noted. Go on."}
 
     # Notes that the run's agent says it cannot or will not do the work (``req``: see the protocol).
     # Returns: {"ok", "text"}: what the tool is told.
@@ -532,14 +551,16 @@ def _gone(conn: socket.socket) -> bool:
 @contextlib.contextmanager
 def serve(run_dir: Path, *, entry_id: str = "", step: str = "",
           parent: Path | None = None, senders: dict | None = None,
-          team=None, tools=None) -> Iterator[AskService]:
+          team=None, tools=None, steps: tuple[str, ...] = (),
+          on_step=None) -> Iterator[AskService]:
     from harness.runtime import socket_path
 
     socket_path.check_mac_in(parent, "ha-", "ask.sock")
     d = tempfile.mkdtemp(prefix="ha-", dir=parent)
     os.chmod(d, 0o700)
     svc = AskService(Path(d) / "ask.sock", run_dir, entry_id=entry_id, step=step,
-                     senders=senders, team=team, tools=tools).start()
+                     senders=senders, team=team, tools=tools, steps=steps,
+                     on_step=on_step).start()
     try:
         yield svc
     finally:

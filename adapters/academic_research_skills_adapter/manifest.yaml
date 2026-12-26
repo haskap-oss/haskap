@@ -955,3 +955,131 @@ graph:
         - {from: merge, to: recheck}
         - {from: recheck, to: outputs}
         - {from: outputs, to: reporter}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the agent file, script or checkpoint of its skill it comes to.
+# (tests/entries/test_told_steps.py: every step says so.)
+signals:
+  rules:
+    - {step: researcher, told: "when the pipeline starts deep-research (stage 1)"}
+    - {step: go-research, told: "when you put stage 1's checkpoint to the person"}
+    - {step: writer, told: "when it starts academic-paper (stage 2)"}
+    - {step: go-write, told: "when you put stage 2's checkpoint to the person"}
+    - {step: integrity, told: "when it starts the integrity check before review (stage 2.5)"}
+    - {step: panel, told: "when it starts academic-paper-reviewer (stage 3)"}
+    - {step: decision, told: "when you put the review decision to the person"}
+    - {step: reviser, told: "when it starts the revision against the roadmap (stage 4)"}
+    - {step: go-revise, told: "when you put stage 4's checkpoint to the person"}
+    - {step: rereviewer, told: "when it starts the re-review (stage 3')"}
+    - {step: rereviser, told: "when it starts the second revision (stage 4')"}
+    - {step: final, told: "when it starts the final integrity check (stage 4.5)"}
+    - {step: go-final, told: "when you put the checkpoint before the final paper to the person"}
+    - {step: finalizer, told: "when it starts making the final paper (stage 5)"}
+  entry_points:
+    research:
+      - {step: question, told: "when you open deep-research/agents/research_question_agent.md (or its socratic mentor)"}
+      - {step: method, told: "when you open deep-research/agents/research_architect_agent.md"}
+      - {step: devil-1, told: "when deep-research/agents/devils_advocate_agent.md does checkpoint 1"}
+      - {step: go-scope, told: "when you ask the person to confirm the question and method"}
+      - {step: bibliography, told: "when you open deep-research/agents/bibliography_agent.md"}
+      - {step: verify, told: "when you open deep-research/agents/source_verification_agent.md"}
+      - {step: synthesis, told: "when you open deep-research/agents/synthesis_agent.md"}
+      - {step: devil-2, told: "when the devil's advocate does checkpoint 2"}
+      - {step: compiler, told: "when you open deep-research/agents/report_compiler_agent.md for the draft"}
+      - {step: editor, told: "when you open deep-research/agents/editor_in_chief_agent.md"}
+      - {step: ethics, told: "when you open deep-research/agents/ethics_review_agent.md"}
+      - {step: devil-3, told: "when the devil's advocate does checkpoint 3"}
+      - {step: final, told: "when the report compiler begins the final report from the review"}
+    write:
+      - {step: intake, told: "when you open academic-paper/agents/intake_agent.md (or its socratic mentor)"}
+      - {step: go-config, told: "when you ask the person to confirm the configuration"}
+      - {step: literature, told: "when you open academic-paper/agents/literature_strategist_agent.md"}
+      - {step: architect, told: "when you open academic-paper/agents/structure_architect_agent.md"}
+      - {step: go-outline, told: "when you ask the person to approve the outline"}
+      - {step: argument, told: "when you open academic-paper/agents/argument_builder_agent.md"}
+      - {step: drafter, told: "when you open academic-paper/agents/draft_writer_agent.md, and again for each revision of the draft"}
+      - {step: citations, told: "when you open academic-paper/agents/citation_compliance_agent.md"}
+      - {step: abstract, told: "when you open academic-paper/agents/abstract_bilingual_agent.md"}
+      - {step: reviewer, told: "when you open academic-paper/agents/peer_reviewer_agent.md, and again for each review"}
+      - {step: formatter, told: "when you open academic-paper/agents/formatter_agent.md"}
+    review:
+      - {step: analyst, told: "when you open academic-paper-reviewer/agents/field_analyst_agent.md"}
+      - {step: go-cards, told: "when you ask the person to confirm the reviewer cards"}
+      - {step: fit, told: "when you start the reviewer of academic-paper-reviewer/agents/eic_agent.md"}
+      - {step: method, told: "when you start the reviewer of academic-paper-reviewer/agents/methodology_reviewer_agent.md"}
+      - {step: domain, told: "when you start the reviewer of academic-paper-reviewer/agents/domain_reviewer_agent.md"}
+      - {step: perspective, told: "when you start the reviewer of academic-paper-reviewer/agents/perspective_reviewer_agent.md"}
+      - {step: devil, told: "when you start the reviewer of academic-paper-reviewer/agents/devils_advocate_reviewer_agent.md"}
+      - {step: conformance, told: "when you run check_phase_conformance.py on the reports"}
+      - {step: synthesizer, told: "when you open academic-paper-reviewer/agents/editorial_synthesizer_agent.md"}
+      - {step: synthesis-check, told: "when you run check_panel_synthesis.py on the decision"}
+    screen:
+      - {step: architect, told: "when you open sr-screener/agents/protocol_architect_agent.md"}
+      - {step: go-protocol, told: "when you ask the person to confirm the protocol"}
+      - {step: prepare, told: "when you run prepare_records.py"}
+      - {step: pilot, told: "when the first reviewer screens the pilot records"}
+      - {step: calibrate, told: "when you compare the pilot with the team's own labels"}
+      - {step: cost, told: "when you show the person the full run's cost estimate"}
+      - {step: reviewer-a, told: "when Reviewer A starts on the full set"}
+      - {step: reviewer-b, told: "when Reviewer B starts on the full set"}
+      - {step: adjudicator, told: "when the third reviewer starts on what the two disagree on"}
+      - {step: merge, told: "when you run merge_decisions.py"}
+      - {step: recheck, told: "when the senior reviewer starts the recheck"}
+      - {step: outputs, told: "when you run build_outputs.py"}
+      - {step: reporter, told: "when you open sr-screener/agents/reporter_agent.md"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones, which Haskap's own checks follow.
+injection:
+  between:
+    - {after: researcher}
+    - {after: go-research}
+    - {after: writer}
+    - {after: go-write}
+    - {after: integrity}
+    - {after: panel}
+    - {after: decision}
+    - {after: reviser}
+    - {after: go-revise}
+    - {after: rereviewer}
+    - {after: rereviser}
+    - {after: final}
+    - {after: question}
+    - {after: method}
+    - {after: devil-1}
+    - {after: go-scope}
+    - {after: bibliography}
+    - {after: verify}
+    - {after: synthesis}
+    - {after: devil-2}
+    - {after: compiler}
+    - {after: editor}
+    - {after: ethics}
+    - {after: devil-3}
+    - {after: intake}
+    - {after: go-config}
+    - {after: literature}
+    - {after: architect}
+    - {after: go-outline}
+    - {after: argument}
+    - {after: drafter}
+    - {after: citations}
+    - {after: abstract}
+    - {after: reviewer}
+    - {after: analyst}
+    - {after: go-cards}
+    - {after: fit}
+    - {after: domain}
+    - {after: perspective}
+    - {after: devil}
+    - {after: conformance}
+    - {after: go-protocol}
+    - {after: prepare}
+    - {after: pilot}
+    - {after: calibrate}
+    - {after: cost}
+    - {after: reviewer-a}
+    - {after: reviewer-b}
+    - {after: adjudicator}
+    - {after: merge}
+    - {after: recheck}

@@ -352,6 +352,7 @@
  "Stopped": "Остановлен",
  "Skipped": "Пропущен",
  "Not reached": "Не дошёл",
+ "Not seen": "Не отслежено",
  "Not applicable": "Не применимо",
  "Up to {n} time": {
   "one": "До {n} раза",

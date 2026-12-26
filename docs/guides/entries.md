@@ -2403,12 +2403,27 @@ signals:
     - {step: safety, model: true, second: true} # its second connection's model requests
     - {step: coordinator, model: true, after: safety}   # once that step has worked
     - {step: agent, model: true}                # its model requests
+    - {step: critic, asks: "You are the critic"} # a request whose instructions say this
+    - {step: writer, told: "when you open agents/writer.md"} # its host agent says so
+    - {step: tidy, unseen: "It prints nothing between writing and tidying."} # nothing shows it
   entry_points: {review: [...]}                 # rules of its own for an entry point
 ```
 
+Each adapter says in its own manifest how each step of its graph is seen; Haskap's core knows
+only the kinds of signal. A skill pack runs through a coding agent, so its steps are that
+agent's own work: `told` gives, in the pack's words, when each begins, Haskap adds the list to
+the pack's brief, and the agent says so with the tool `starting_step`
+(`adapters/_shared/ask_tool.py`, on every host that has Haskap's ask tools). A project whose
+agents have their own instructions is followed by `asks`, a pattern of a model request's
+instructions, read as it passes Haskap's proxy. A step nothing can show says why (`unseen`), and
+the graph shows it as **Not seen** once the run ends, not as not reached. Steps working at the
+same time are all shown working. `tests/entries/test_told_steps.py` holds the adapters that have
+been gone through to this: every step says how it is seen.
+
 What no rule names goes to the step working now (its first agent step to begin with). The
 cursor `after` gives only what is new. mini-swe-agent, gitleaks, Ralph
-Orchestrator's review and Claude Code declare theirs. Log lines are sent only on this
+Orchestrator's review, Claude Code, Codex, Academic Research Skills, gstack and AI Scientist v3
+declare theirs. Log lines are sent only on this
 computer so far.
 
 **Deliverables** (`harness/host/deliverables.py`, `GET /api/entry-runs/<id>/deliverables`).

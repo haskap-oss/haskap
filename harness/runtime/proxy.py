@@ -592,6 +592,8 @@ class CallRecord:
     # "again"} (again: a note an earlier request carried, put back where it was given); []
     # for most. And how long it took from its arrival to its record, in milliseconds.
     steering: list[dict] = field(default_factory=list)
+    # The entry's own steps whose agent made it, by its instructions (harness.entries.signals ``asks``).
+    own_steps: list[str] = field(default_factory=list)
     elapsed_ms: int = 0
     ts: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
@@ -676,6 +678,9 @@ class ProxyState:
         # its grant ids ({"max_usd", "max_requests", "grants"}): a request past it is refused
         # unsent (harness.host.modifiers, spending_cap).
         self.steering: dict[str, Any] = {}
+        # Which own step a running entry's request is of, by each of its grants: [(step, the pattern of
+        # its instructions)] (harness.entries.signals ``asks``).
+        self.step_asks: dict[str, list] = {}
         self.caps: dict[str, dict] = {}
         # What each paid search's grant is held at toward its step's cap (cap_join) until its
         # request is on record.
@@ -694,6 +699,16 @@ class ProxyState:
                     self.steering.pop(g, None)
                 else:
                     self.steering[g] = mailbox
+
+    # Has the requests of the grants ``grant_ids`` say which of the entry's own steps they are of, by
+    # ``asks`` ([(step, pattern)]; [] takes it away).
+    def follow(self, grant_ids, asks: list) -> None:
+        with self._lock:
+            for g in filter(None, grant_ids):
+                if asks:
+                    self.step_asks[g] = list(asks)
+                else:
+                    self.step_asks.pop(g, None)
 
     # Holds the grants ``grant_ids`` together to a spending cap: at most ``max_usd`` dollars
     # (at the run's pinned prices) and ``max_requests`` requests across them (None: no such
@@ -1771,6 +1786,7 @@ class _Handler(BaseHTTPRequestHandler):
     # Returns: Whether the request changed. The notes taken are held on this handler until it
     #   is sent (_steer_sent) or refused (_reject gives them back).
     def _steer_into(self, grant: Grant, call: CallRecord, protocol: str, doc: dict) -> bool:
+        self._follow(grant, call, protocol, doc)
         box = self.state.steering.get(grant.grant_id)
         if box is None:
             return False
@@ -1780,12 +1796,23 @@ class _Handler(BaseHTTPRequestHandler):
 
     # _steer_into, on a body not read yet. Returns: the body, changed when notes went in.
     def _steer_body(self, grant: Grant, call: CallRecord, protocol: str, body: bytes) -> bytes:
+        self._follow(grant, call, protocol, body)
         box = self.state.steering.get(grant.grant_id)
         if box is None:
             return body
         body, taken, again = box.apply(protocol, body)
         self._steered(box, taken, again, call)
         return body
+
+    # Notes on ``call`` which of its entry's own steps the request (``said``: read, or its body) is of.
+    def _follow(self, grant: Grant, call: CallRecord, protocol: str, said) -> None:
+        asks = self.state.step_asks.get(grant.grant_id)
+        if not asks:
+            return
+        from harness.entries import steering
+
+        text = steering.instructions(protocol, said)
+        call.own_steps = [step for step, pattern in asks if pattern.search(text)][:1]
 
     def _steered(self, box, taken: list, again: list, call: CallRecord) -> None:
         self._steer = (box, taken)

@@ -155,11 +155,11 @@ def own_commands(name: str) -> list[list[str]]:
     from adapters._shared import ask_tool, web_tool
     from adapters._shared.injail import helper_bin
 
-    own = {web_tool.NAME: [str(web_tool.SCRIPT)], ask_tool.NAME: [str(ask_tool.SCRIPT)],
-           ask_tool.TEAM: [str(ask_tool.SCRIPT), "--team"]}.get(name)
-    if own is None:
-        return []
-    return [[helper_bin.PYTHON, "-I", *own], *([b, *own] for b in helper_bin.candidates())]
+    owns = {web_tool.NAME: [[str(web_tool.SCRIPT)]],
+            ask_tool.NAME: [[str(ask_tool.SCRIPT)], [str(ask_tool.SCRIPT), "--steps"]],
+            ask_tool.TEAM: [[str(ask_tool.SCRIPT), "--team"]]}.get(name, [])
+    return [c for own in owns for c in ([helper_bin.PYTHON, "-I", *own],
+                                        *([b, *own] for b in helper_bin.candidates()))]
 
 
 # Returns: Its extensions the run gives that the resumed session does not already hold (goose

@@ -670,10 +670,35 @@ graph:
     - {from: compile, to: audit}
     - {from: audit, to: write, back: true, label: A repair}
     - {from: audit, to: end, label: When it passes}
+  # Its other commands do one thing each.
+  entry_points:
+    review:
+      rows:
+        - id: review
+          label: Review
+          steps:
+            - {id: reviewers, kind: agent, label: "Reviews the paper", note: "Five reviewers and an area chair", does: "Five reviewers read the paper one after another, and an area chair puts their reviews together."}
+    doctor:
+      rows:
+        - id: check
+          label: Check
+          steps:
+            - {id: checks, kind: check, label: "Checks its setup", note: "agsci doctor", does: "Checks its agent, its container daemon and image, its tools and its sign-ins as it runs here."}
+    inspect:
+      rows:
+        - id: serve
+          label: Serve
+          steps:
+            - {id: inspector, kind: tool, label: "Its run inspector", note: "In your browser", does: "Shows the ideas, programs and scores of the results you give, while it runs."}
 # Where a note reaches it while it runs: through Haskap's proxy with its agents' next model
 # request; on the Claude plan, where Claude Code's own sign-in passes no proxy, with the answer of
 # its next command's check (its PreToolUse hook gives the note to the model).
 injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: score}
+    - {after: variants}
+    - {after: analyses}
   inside:
     - id: before-command
       at: hook
@@ -682,5 +707,20 @@ injection:
       step: experiment
       label: Before its agent's next command
       carries: [note]
+# How each of its steps is seen as it works (harness.entries.signals): it prints a line as each of
+# its phases, cycles and paper gates starts (src/investigation/event_renderers.py). Its own name for
+# a paper gate is the one after its spinner; a gate that ends is no step's beginning.
+signals:
+  entry_points:
+    study:
+      - {step: snapshot, log: '^agsci run '}
+      - {step: ideas, log: '^\s*Generating idea'}
+      - {step: experiment, log: '^\s*Running experiment'}
+      - {step: score, log: '^\s*Experiment finished|^Final evaluation( · \d+/\d+)?$'}
+      - {step: variants, log: '^Ablations( · \d+/\d+)?$|^\s*Variant \d+/\d+ · '}
+      - {step: analyses, log: '^Post-hoc analysis( · \d+/\d+)?$|^\s*Analysis \d+/\d+ · '}
+      - {step: write, log: '^Paper( · \d+/\d+)?$|^\s*Generating paper|^\[PAPER\] \S+ (Preparation|Strategy|References|Draft|Figures|Repair)\b.* · started'}
+      - {step: compile, log: '^\[PAPER\] \S+ (Validation|Finalization) · started'}
+      - {step: audit, log: '^\[PAPER\] \S+ (Evidence Audit|Review) · started'}
 tests:
   offline: [tests/entries/test_ai_scientist_adapter.py]

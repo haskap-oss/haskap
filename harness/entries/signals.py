@@ -9,8 +9,13 @@
 #   mapped to a step of the entry's own graph (its manifest's ``graph:``) by the rules its
 #   manifest declares (``signals:``), so the live graph shows each step Planned, Working,
 #   Done. The adapter mostly declares: by tool name, by a pattern of a command or a log line,
-#   by a glob of the files it writes, or its model requests; what no rule names goes to the
-#   step working now (the entry's first agent step to begin with).
+#   by a glob of the files it writes, by its model requests, by what the instructions of a request
+#   say (``asks``: which of its agents makes it), or by its host agent's own word (``told``: when it
+#   says so with Haskap's tool starting_step, adapters/_shared/ask_tool.py); what no rule names goes
+#   to the step working now (the entry's first agent step to begin with). A step that nothing can
+#   show says so, with why (``unseen``). gaps() lists the steps a manifest says nothing of. When an
+#   entry ends, a step that would have been seen and was not is Not reached; one that could not be
+#   seen is Not seen, never Not reached.
 #   Also: FileWatch, which a running entry's run uses to see the files it writes (recorded as
 #   adapter_signal events).
 # Used by: harness.entries.manifest (EntryManifest.signals), harness.entries.run (FileWatch),
@@ -36,7 +41,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # What a live event is, as the run page's Activity names it.
-KINDS = ("model", "tool", "command", "file", "check", "note", "step", "control")
+KINDS = ("model", "tool", "command", "file", "check", "note", "step", "told", "control")
 # The sources a stream reads, by their name in an event's id and the cursor.
 SOURCES = {"audit": "audit.jsonl", "proxy": "proxy.jsonl", "risk": "risk-checks.jsonl",
            "exec": "execve-audit.jsonl", "search": "searches.jsonl",
@@ -69,13 +74,22 @@ class Rule(_Strict):
     output: str = ""
     log: str = ""
     web: bool = False
+    # Its host agent says so (starting_step): when, in the adapter's words ("when you open
+    # agents/writer.md"), which its instructions give it.
+    told: str = ""
+    # A pattern of the instructions (and first message) of the model request one of its agents makes.
+    asks: str = ""
+    # Nothing shows this step: why, in plain words.
+    unseen: str = ""
 
     @model_validator(mode="after")
     def _sound(self) -> Rule:
         if not (self.model or self.tool or self.command or self.output or self.log
-                or self.web):
+                or self.web or self.told or self.asks or self.unseen):
             raise ValueError(f"signal rule for {self.step!r} names no signal")
-        for what in ("command", "log"):
+        if self.unseen and len(self.unseen.split()) < 4:
+            raise ValueError(f"signal rule for {self.step!r}: unseen gives its reason in plain words")
+        for what in ("command", "log", "asks"):
             pat = getattr(self, what)
             if pat:
                 try:
@@ -115,11 +129,40 @@ def problems(m) -> list[str]:
     for p in m.entry_points:
         steps = set(m.graph.flow(p.id).step_ids())
         for r in sig.for_point(p.id):
+            if r.told and m.pack is None:
+                out.append(f"signal rule for {r.step!r}: only a skill pack's host agent is told to "
+                           "say which step begins")
             for name in (r.step, r.after):
                 if name and name not in steps:
                     out.append(f"signal rule names {name!r}, which is not a step of the graph "
                                f"of {p.id}")
     return sorted(set(out))
+
+
+# Returns: {entry point: its steps manifest ``m`` says nothing of} (neither how they are seen nor that
+#   they are not), entry points with none left out.
+def gaps(m) -> dict[str, list[str]]:
+    if m.graph is None:
+        return {}
+    sig, out = getattr(m, "signals", None), {}
+    for p in m.entry_points:
+        said = {r.step for r in (sig.for_point(p.id) if sig is not None else ())}
+        ids = list(m.graph.flow(p.id).step_ids())
+        left = [s for s in ids if s not in said]
+        # An entry point of one step: the run is that step.
+        if left and len(ids) > 1:
+            out[p.id] = left
+    return out
+
+
+# Returns: {step: when it begins} of the steps of manifest ``m``'s entry point ``point_id`` its host
+#   agent says it begins (the rules' ``told``), in the graph's order.
+def told(m, point_id: str) -> dict[str, str]:
+    sig = getattr(m, "signals", None)
+    if sig is None or m.graph is None:
+        return {}
+    by = {r.step: r.told for r in sig.for_point(point_id) if r.told}
+    return {s: by[s] for s in m.graph.flow(point_id).step_ids() if s in by}
 
 
 # ------------------------------------------------------------------ the mapping
@@ -135,6 +178,10 @@ def matches(r: Rule, ev: dict) -> bool:
     kind = ev.get("kind")
     tool = str(ev.get("tool") or "")
     text = str(ev.get("command") or ev.get("text") or "")
+    if kind == "told":
+        return bool(r.told) and ev.get("step") == r.step
+    if kind == "model" and r.asks:
+        return r.step in (ev.get("asked") or ())
     if kind == "model":
         return r.model and (not r.second or bool(ev.get("second")))
     if kind == "file":
@@ -184,38 +231,76 @@ class StepMap:
 
     def __init__(self, flow, rules: tuple[Rule, ...]) -> None:
         self.flow = flow
+        # Whether its manifest says how its steps are seen (else they are guessed: default_rules).
+        self.declared = bool(rules)
         self.rules = tuple(rules) or default_rules(flow)
         self.order = flow.step_ids()
         self.states = dict.fromkeys(self.order, "planned")
         self.current = ""
         self.rounds = dict.fromkeys(self.order, 0)
+        self._told = False
+        self._after = {s: self._reach(s) for s in self.order}
+
+    # Returns: The steps that come after ``step`` in its graph (its moves back left out).
+    def _reach(self, step: str) -> set[str]:
+        on: dict[str, list[str]] = {}
+        for e in self.flow.edges:
+            if not e.back:
+                on.setdefault(e.from_, []).extend(e.to)
+        if not on:
+            row = {s.id: i for i, r in enumerate(self.flow.rows) for s in r.steps}
+            return {s for s in self.order if row[s] > row[step]}
+        seen: set[str] = set()
+        todo = list(on.get(step, ()))
+        while todo:
+            x = todo.pop()
+            if x not in seen:
+                seen.add(x)
+                todo += on.get(x, [])
+        return seen
+
+    # Begins ``step``. Of the steps working, those it follows are done, and so are those it goes back
+    # before; one beside it (neither after the other) works on when ``beside``.
+    def _begin(self, step: str, beside: bool) -> None:
+        for s, st in self.states.items():
+            if st == "working" and s != step and not (
+                    beside and step not in self._after[s] and s not in self._after[step]):
+                self.states[s] = "completed"
+        if self.states[step] == "completed":
+            self.rounds[step] += 1
+        self.states[step] = "working"
+        self.current = step
 
     # Returns: The step signal ``ev`` goes to (and moves the map there).
     def take(self, ev: dict) -> str:
-        step = next((r.step for r in self.rules if matches(r, ev) and (
-            not r.after or self.states.get(r.after, "planned") != "planned")), "")
+        self._told = self._told or ev.get("kind") == "told"
+        rule = next((r for r in self.rules if matches(r, ev) and (
+            not r.after or self.states.get(r.after, "planned") != "planned")), None)
+        step = rule.step if rule is not None else ""
         if not step or step not in self.states:
             step = self.current or first_step(self.flow)
-        if step != self.current:
-            if self.current:
-                self.states[self.current] = "completed"
-            if self.states[step] == "completed":
-                self.rounds[step] += 1
-            self.states[step] = "working"
-            self.current = step
+        if step != self.current or self.states[step] != "working":
+            self._begin(step, rule is not None and bool(rule.told or rule.asks))
         return step
+
+    # Returns: The steps something would have shown: those with a rule its manifest declares, one its
+    #   host agent is to say only when it said any.
+    def _seen(self) -> set[str]:
+        if not self.declared:
+            return set()
+        return {r.step for r in self.rules if not r.unseen and (not r.told or self._told)}
 
     # The entry ended with ``status`` (completed, failed or stopped).
     def end(self, status: str) -> None:
-        if self.current:
-            self.states[self.current] = ("completed" if status == "completed"
-                                         else "failed" if status == "failed" else "stopped")
+        for s, st in self.states.items():
+            if st == "working":
+                self.states[s] = ("completed" if status == "completed"
+                                  else "failed" if status == "failed" else "stopped")
+        seen = self._seen()
         for s, st in self.states.items():
             if st == "planned":
-                self.states[s] = "not_reached"
+                self.states[s] = "not_reached" if s in seen else "not_seen"
 
-
-# ------------------------------------------------------------------ reading the records
 
 def _iso(v) -> str:
     if isinstance(v, int | float):
@@ -380,6 +465,9 @@ def collect(run_dir: Path) -> dict:
                     lines_added=int(r.get("lines_added") or 0),
                     lines_removed=int(r.get("lines_removed") or 0),
                     text=f"{words} {r.get('path')}{stat}")
+            elif sig == "step":
+                add("audit", i, run, at=at, kind="told", step=str(r.get("step") or ""),
+                    text=str(r.get("text") or ""))
             else:
                 add("audit", i, run, at=at, kind="tool", tool=str(r.get("tool") or ""),
                     log=sig == "log", text=str(r.get("text") or ""))
@@ -453,6 +541,7 @@ def collect(run_dir: Path) -> dict:
             request_id=str(r.get("request_id") or ""), safety=safety,
             second=str(r.get("grant_id") or "") in ((run or {}).get("second") or ()),
             steering=[s for s in r.get("steering") or [] if isinstance(s, dict)],
+            asked=[str(s) for s in r.get("own_steps") or []],
             text=(("Safety check · " if safety else "") + f"{_connection(r)} · "
                   f"{str(r.get('model') or '').split('/', 1)[-1]} · {tin:,} in / {tout:,} out"
                   + (f" · {secs} s" if secs else "")

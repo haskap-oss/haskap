@@ -27,18 +27,19 @@
   const SIZE = {agent: [220, 72], check: [156, 40], io: [252, 58], human: [156, 40]};
   const STATE_WORD = {planned: T('Planned'), queued: T('Queued'), working: T('Working'), waiting: T('Waiting'),
     paused: T('Paused'), completed: T('Completed'), failed: T('Failed'), stopped: T('Stopped'),
-    skipped: T('Skipped'), not_reached: T('Not reached'), superseded: T('Replaced'), blocked: T('Blocked'),
+    skipped: T('Skipped'), not_reached: T('Not reached'), not_seen: T('Not seen'), superseded: T('Replaced'), blocked: T('Blocked'),
     interrupted: T('Interrupted'), retrying: T('Retrying'), repeating: T('Repeating'), running: T('Running'),
     warning: T('Warning'), refused: T('Refused'), not_applicable: T('Not applicable')};
   // One glyph per state, so a state is never told by colour alone (the
   // Activity rows, dots and status words draw the same ones: page/status.js).
   // Working: a play mark; a retry or repetition: a circular arrow;
-  // interrupted: a break; skipped: passed over; not reached: a dash.
+  // interrupted: a break; skipped: passed over; not reached: a dash; not seen: an eye struck through.
   const GLYPH = {
     completed: 'M-3.2 0.2 L-1 2.5 L3.4 -2.3', failed: 'M-2.6 -2.6 L2.6 2.6 M2.6 -2.6 L-2.6 2.6',
     paused: 'M-1.6 -2.8 L-1.6 2.8 M1.6 -2.8 L1.6 2.8', stopped: 'M-2.4 -2.4 H2.4 V2.4 H-2.4 Z',
     waiting: 'M0 -3 V0 L2.2 1.6', queued: 'M-2.6 0 H-1.6 M-0.5 0 H0.5 M1.6 0 H2.6',
     skipped: 'M-2.9 -2.4 L-0.5 0 L-2.9 2.4 M0.3 -2.4 L2.7 0 L0.3 2.4', not_reached: 'M-2.8 0 H2.8',
+    not_seen: 'M-3.2 0 Q0 -3.4 3.2 0 Q0 3.4 -3.2 0 Z M-2.4 2.8 L2.4 -2.8',
     working: 'M-1.3 -2.7 L2.7 0 L-1.3 2.7 Z', planned: '',
     retrying: 'M2.7 1.2 A2.9 2.9 0 1 1 1.7 -2.4 M1.9 -4.3 L1.7 -2.3 L-0.3 -2.1',
     repeating: 'M2.7 1.2 A2.9 2.9 0 1 1 1.7 -2.4 M1.9 -4.3 L1.7 -2.3 L-0.3 -2.1',
@@ -278,7 +279,7 @@
 .g-mini .m-card{fill:var(--pend)} .g-mini .m-card.s-completed{fill:var(--st-completed)} .g-mini .m-card.s-working{fill:var(--st-running)}
 .g-mini .m-card.s-failed{fill:var(--st-failed)}
 .g-mini .m-card.s-paused,.g-mini .m-card.s-waiting,.g-mini .m-card.s-stopped,.g-mini .m-card.s-warning{fill:var(--st-warning)}
-.g-mini .m-card.s-planned,.g-mini .m-card.s-not_reached,.g-mini .m-card.s-skipped,.g-mini .m-card.s-queued{fill:var(--line)}
+.g-mini .m-card.s-planned,.g-mini .m-card:is(.s-not_reached,.s-not_seen),.g-mini .m-card.s-skipped,.g-mini .m-card.s-queued{fill:var(--line)}
 .g-mini .m-view{fill:color-mix(in srgb,var(--accent) 14%,transparent);stroke:var(--accent);stroke-width:1.6;vector-effect:non-scaling-stroke}
 .g-stages{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
 .g-stages button{display:grid;grid-template-columns:14px 1fr;column-gap:7px;align-items:start;width:100%;min-height:0;padding:5px 6px;text-align:start;
@@ -340,7 +341,7 @@ body.g-full-open{overflow:hidden}
     const st = document.createElement('style'); st.id = 'graph-exec-style';
     st.textContent = `
 .g-node.s-blocked .g-glyph circle,.g-node.s-blocked .g-bar-l{fill:var(--st-failed)}
-.g-dot.p-blocked{background:var(--st-blocked)} .g-dot.p-interrupted{background:var(--st-interrupted)} .g-dot.p-not_reached,.g-dot.p-skipped{background:var(--st-not-reached)}
+.g-dot.p-blocked{background:var(--st-blocked)} .g-dot.p-interrupted{background:var(--st-interrupted)} .g-dot.p-not_reached,.g-dot.p-not_seen,.g-dot.p-skipped{background:var(--st-not-reached)}
 .g-node.s-interrupted .g-glyph circle,.g-node.s-interrupted .g-bar-l{fill:var(--st-warning)}
 .g-node.s-interrupted .g-card{stroke:var(--st-warning);stroke-width:1.6}
 .g-node.s-skipped .g-glyph circle{fill:none;stroke:var(--skip);stroke-width:1.4}
@@ -712,7 +713,7 @@ body.g-full-open{overflow:hidden}
     const word = STATE_WORD[n.state] || n.state, began = !F.still && BUSY.includes(n.state) && n.start && !n.end ? Date.parse(n.start) : NaN;
     const time = !isNaN(began) ? {text: durWords((Date.now() - began) / 1000), since: n.start}
       : n.state === 'completed' ? {text: n.elapsed_s != null ? T('took {time}', {time: n.elapsed_s < 60 ? durWords(n.elapsed_s) : minWords(n.elapsed_s)}) : ''}
-      : ['skipped', 'not_reached', 'stopped', 'paused', 'queued', 'retrying', 'repeating'].includes(n.state) ? {text: word}
+      : ['skipped', 'not_reached', 'not_seen', 'stopped', 'paused', 'queued', 'retrying', 'repeating'].includes(n.state) ? {text: word}
       : {text: n.state === 'planned' && n.seconds ? minWords(n.seconds) : ''};
     return {id: n.id, name: n.label, mark: n.mark || '', who: n.who || '', machine: n.machine || '', now: F.still || n.state !== 'working' ? '' : n.now || '', time,
       tag: n.state === 'waiting' ? T('Waiting for you') : ['failed', 'blocked', 'refused', 'interrupted', 'warning'].includes(n.state) ? word : '',
@@ -815,7 +816,7 @@ body.g-full-open{overflow:hidden}
   }
   // Whether item it is under way, over, or ahead: the look of the line into it.
   const lookOf = it => { const x = it.card ? it.card.state : it.lead ? it.lead.state : PART_RANK.find(v => it.parts.some(p => p.state === v));
-    return ['working', 'waiting'].includes(x) ? 'on' : ['planned', 'queued', 'not_reached', 'skipped'].includes(x) ? 'ahead' : 'was'; };
+    return ['working', 'waiting'].includes(x) ? 'on' : ['planned', 'queued', 'not_reached', 'not_seen', 'skipped'].includes(x) ? 'ahead' : 'was'; };
   // A line through pts (arrow: with a head at its end).
   function flowLine(F, pts, look, arrow) {
     s('path', {class: 'g-fline l-' + look, d: rounded(pts, 9), 'marker-end': arrow ? `url(#${F.st.pfx}g-arrow-${{on: 'on', ahead: 'ahead', was: 'def'}[look]})` : null}, F.st.layers.edges);
@@ -1230,7 +1231,7 @@ body.g-full-open{overflow:hidden}
   // The key: the states its cards are in, in the order a run goes through
   // them, its kinds of line and its marks, each only when the graph draws it
   // (the page's key under the canvas and an export's own alike).
-  const KEY_STATES = ['working', 'waiting', 'queued', 'paused', 'completed', 'blocked', 'failed', 'interrupted', 'stopped', 'refused', 'skipped', 'not_reached', 'planned'];
+  const KEY_STATES = ['working', 'waiting', 'queued', 'paused', 'completed', 'blocked', 'failed', 'interrupted', 'stopped', 'refused', 'skipped', 'not_reached', 'not_seen', 'planned'];
   // How many cards are in a state, in the status line ("2 working").
   const STATE_COUNT = {working: n => T('{n} working', {n}), waiting: n => T('{n} waiting', {n}), queued: n => T('{n} queued', {n}),
     paused: n => T('{n} paused', {n}), failed: n => T('{n} failed', {n}), refused: n => T('{n} refused', {n})};
@@ -1843,7 +1844,7 @@ body.g-full-open{overflow:hidden}
   function drawNode(st, n, p) {
     const L = st.layers;
     const word = STATE_WORD[n.state] || n.state;
-    const g = s('g', {class: `g-node k-${n.kind} s-${n.state}` + (n.state === 'not_applicable' ? ' s-not_reached' : '') + (st.sel === n.id ? ' g-sel' : '')
+    const g = s('g', {class: `g-node k-${n.kind} s-${n.state}` + (['not_applicable', 'not_seen'].includes(n.state) ? ' s-not_reached' : '') + (st.sel === n.id ? ' g-sel' : '')
       + (n.haskap ? ' g-haskap' : '')
       // A step that runs only on a condition: its card dashed (never a line).
       + (n.conditional && n.kind !== 'io' ? ' g-cond' : ''), id: domId(st, n.id),
@@ -2127,7 +2128,7 @@ body.g-full-open{overflow:hidden}
   // A stage of several cards is completed only when all of them are (or were skipped): one
   // completed beside one not reached is not reached, never a green mark over steps that did not run.
   const STAGE_RANK = ['working', 'waiting', 'failed', 'blocked', 'interrupted', 'paused', 'stopped', 'warning', 'refused',
-    'queued', 'planned', 'not_reached', 'completed', 'skipped', 'not_applicable'];
+    'queued', 'planned', 'not_reached', 'not_seen', 'completed', 'skipped', 'not_applicable'];
   // Returns: the stages as drawn [{id, label, state, line, box, from}], in row order.
   function stagesOf(st) {
     const g = st.data, out = [], byRow = new Map();
@@ -2338,7 +2339,7 @@ body.g-full-open{overflow:hidden}
     if (busy) return {box: all, at: centre(st.pos.get(busy.id))};
     // The latest step that ran, in the order the work flows; else where the flow starts.
     const key = id => st.lay.colOf.get(id) || [99, 99];
-    const done = shown.filter(n => n.state && !['planned', 'not_reached', 'skipped', 'queued'].includes(n.state))
+    const done = shown.filter(n => n.state && !['planned', 'not_reached', 'not_seen', 'skipped', 'queued'].includes(n.state))
       .sort((p, q) => { const [a, c] = key(p.id), [d, e] = key(q.id); return a - d || c - e || st.pos.get(p.id).y - st.pos.get(q.id).y; });
     if (done.length) return {box: all, at: centre(st.pos.get(done[done.length - 1].id))};
     // Nothing ran (a plan): from its first agent's column, so a narrow view opens on the work
@@ -2694,7 +2695,7 @@ body.g-full-open{overflow:hidden}
   // ---------------------------------------------------------------- details
   // A run's step state as its details say it now.
   const NOW_WORD = {working: T('Running'), planned: T('Not started yet'), completed: T('Finished'), waiting: T('Waiting'),
-    not_reached: T('Not reached'), failed: T('Failed'), stopped: T('Stopped'), paused: T('Paused')};
+    not_reached: T('Not reached'), not_seen: T('Not seen'), failed: T('Failed'), stopped: T('Stopped'), paused: T('Paused')};
   // A usage window's name as the limit it is ("5-hour window" -> "5-hour limit", "Weekly window" ->
   // "weekly limit").
   const limitWords = w => { const t = String(w || 'usage').replace(/\bwindow\b/i, 'limit'); return /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t; };

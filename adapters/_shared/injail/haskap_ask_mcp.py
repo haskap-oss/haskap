@@ -6,7 +6,8 @@
 #   question's time ran out, or the run is ending. Its other tool, `cannot_do_this`, tells Haskap
 #   over the same socket that the work cannot or will not be done by this agent, and why: noted
 #   as what the agent said, answered at once; what happens next is Haskap's to decide
-#   (harness.host.subcycle). Run with `--ask` it is the question as a
+#   (harness.host.subcycle). Run with `--steps` it has a third, `starting_step`, for an entry whose
+#   adapter has its agent say which of its own steps it begins (harness.entries.signals). Run with `--ask` it is the question as a
 #   command, for an entry's own program with no MCP client: the answer on standard output.
 #   Run with `--team` it is the MCP server "haskap-team" of an agent that leads a team in its run
 #   (harness.host.lead): its tools ask Haskap, over the same socket, to start the members, say where
@@ -17,7 +18,7 @@
 #   as their MCP server "haskap-ask"), entries' shims that ask through it as a command.
 #   Standard library only, run with the system python and -I.
 #
-#   python3 -I haskap_ask_mcp.py [--team]                          # the MCP server (stdio)
+#   python3 -I haskap_ask_mcp.py [--team | --steps]                # the MCP server (stdio)
 #   python3 -I haskap_ask_mcp.py --ask "Which one?" [--choice A ...] [--choices-only]
 #       prints the answer; exit status 0 answered, 3 not answered (why on standard error)
 
@@ -90,6 +91,18 @@ CANNOT = {"name": "cannot_do_this", "title": "Say this work cannot be done here 
                                   "What is done so far, if anything.")},
                               "left": {"type": "string", "description": (
                                   "What is left to do.")}}}}
+
+
+# Saying which of the entry's own steps begins, for its live graph and for a hold between two of them.
+STEP = {"name": "starting_step", "title": "Say which step begins (Haskap)",
+        "description": (
+            "Says that you begin one of the steps listed for this work, so the person sees where the "
+            "work is. Call it as the step begins, before its work; for steps that go on at the same "
+            "time, once for each; and again when you come back to a step in a later round. Do not "
+            "call it for a step you leave out. It returns at once and changes nothing in the work."),
+        "inputSchema": {"type": "object", "required": ["step"], "additionalProperties": False,
+                        "properties": {"step": {"type": "string", "description": (
+                            "The step's id, as your instructions list it.")}}}}
 
 
 _MEMBER = {"type": "string", "description": "The member's name or id, as `team` lists it."}
@@ -169,6 +182,9 @@ def call(name: str, args: dict) -> tuple[str, bool]:
         got = request({"op": "cannot", **{k: str(args.get(k) or "")
                                           for k in ("reason", "why", "done", "left")}})
         return str(got.get("text") or got.get("why") or "No answer came."), not got.get("ok")
+    if name == "starting_step":
+        got = request({"op": "step", "step": str(args.get("step") or "")})
+        return str(got.get("text") or got.get("why") or "No answer came."), not got.get("ok")
     if name != "ask_person":
         return f"There is no tool {name!r}.", True
     question = str(args.get("question") or "").strip()
@@ -196,7 +212,8 @@ def answer(msg: dict):
                   "serverInfo": {"name": "haskap-team" if "--team" in sys.argv[1:]
                                  else "haskap-ask", "version": "1"}}
     elif method == "tools/list":
-        result = {"tools": TEAM if "--team" in sys.argv[1:] else [ASK, CANNOT]}
+        result = {"tools": TEAM if "--team" in sys.argv[1:]
+                  else [ASK, CANNOT, *([STEP] if "--steps" in sys.argv[1:] else [])]}
     elif method == "tools/call":
         params = msg.get("params") or {}
         args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}

@@ -64,6 +64,9 @@ class RunContext:
     # socket, bound in at harness.entries.ask_person.SOCKET_INSIDE): offered to its host agent
     # as an MCP tool (adapters/_shared/ask_tool.py).
     asks: bool = False
+    # The steps of the entry's own graph its host agent says it begins (its manifest's signal rules'
+    # ``told``), with the tool starting_step over the same socket: () for every other run.
+    steps: tuple[str, ...] = ()
     # Whether its host agent leads a team in this run (harness.host.lead): offered the tools that
     # start its members, wait for them and bring their work in, over the same socket.
     team: bool = False

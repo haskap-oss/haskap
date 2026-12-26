@@ -352,6 +352,7 @@
  "Stopped": "Zatrzymano",
  "Skipped": "Pominięto",
  "Not reached": "Nie osiągnięto",
+ "Not seen": "Nie widziano",
  "Not applicable": "Nie dotyczy",
  "Up to {n} time": {
   "one": "Najwyżej {n} raz",
