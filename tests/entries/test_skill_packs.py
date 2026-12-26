@@ -211,6 +211,9 @@ def test_a_pack_manifest_that_breaks_a_rule_is_refused(change, error):
 
 def test_only_a_pack_has_a_packs_parts():
     doc = registry.entries()["codex"].manifest.model_dump(by_alias=True, exclude_none=True)
+    # (Without what it says of its other entry points' own steps.)
+    for part in ("graph", "signals", "injection"):
+        doc.pop(part, None)
     point = dict(doc["entry_points"][0], argv=(), uses="change")
     for change in ({"pack": _doc()["pack"]}, {"entry_points": [point]},
                    {"install": {"method": "none"}}):
