@@ -152,6 +152,20 @@ def test_each_state_says_itself_on_its_card(page, monkeypatch):
     assert at[FORM]["said"].startswith("Sign-in form, Waiting, Sign-in page"), at[FORM]
 
 
+# A step that is queued, and one tried again, say so in a word beside a mark that can be seen.
+def test_a_queued_step_says_so(page):
+    g = plan_graph.of_workflow(routes.wf(), {"s1-superpowers": "completed", API: "queued", FORM: "retrying", DOCS: "working"})
+    assert draw(page, g, key="queued") == []
+    at = cards(page)
+    shot(page, "queued")
+    assert at[API]["words"] == "Accounts and sessions | Superpowers · Queued", at[API]
+    assert at[FORM]["words"] == "Sign-in form | Superpowers · Retrying", at[FORM]
+    fills = page.js("""const of = id => getComputedStyle(document.querySelector('#flow-box [data-node="wf:' + id + '"] .g-glyph circle:last-of-type')).fill;
+        const probe = document.createElement('i'); document.getElementById('flow-box').append(probe); probe.style.color = 'var(--st-retrying)';
+        const got = [of('s4-superpowers'), getComputedStyle(probe).color, of('s2-superpowers')]; probe.remove(); return got;""")
+    assert fills[0] == fills[1] != fills[2], fills
+
+
 # "Ask for changes" is on no card and no line of a plan; once a step was sent back the line shows with the
 # mouse, the keyboard's focus or a press on either end, and only then.
 def test_what_was_sent_back_shows_on_its_card_only(page):

@@ -138,7 +138,6 @@
   --pend:color-mix(in srgb,var(--dim) 26%,var(--bg));--skip:var(--dim);
   --round:var(--accent);--round-bg:color-mix(in srgb,var(--accent) 8%,var(--bg));
   --line-soft:color-mix(in srgb,var(--line) 50%,var(--bg));
-  --st-retrying:var(--accent);
   --gw:max(100%,min(1240px,calc(100vw - 344px)));width:var(--gw);margin-inline-start:calc((100% - var(--gw)) / 2)}
 @media (max-width:860px){.g-host{width:100%;margin-inline-start:0}}
 .g-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
@@ -193,7 +192,7 @@
 .g-node.s-working .g-meta{fill:var(--st-running);font-weight:650}
 .g-node .g-word{font-size:11px;font-weight:650;fill:var(--dim)}
 .g-node .g-glyph circle{fill:var(--pend)} .g-node .g-glyph path{fill:none;stroke:var(--st-on);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.g-node:is(.s-working,.s-running,.s-retrying,.s-repeating,.s-warning,.s-refused) .g-glyph path{stroke:var(--on-accent)}
+.g-node:is(.s-working,.s-running,.s-warning,.s-refused) .g-glyph path{stroke:var(--on-accent)}
 .g-node .g-ring{fill:none;stroke:var(--st-running);stroke-width:2;opacity:0}
 .g-node .g-focus{fill:none;stroke:var(--accent);stroke-width:2.4;opacity:0}
 .g-node:focus-visible .g-focus{opacity:1}
@@ -363,6 +362,7 @@ body.g-full-open{overflow:hidden}
 .g-node.s-interrupted :is(.g-glyph circle,.g-bar-l){fill:var(--st-interrupted)} .g-node.s-interrupted .g-card{stroke:var(--st-interrupted)}
 .g-node.s-warning :is(.g-glyph circle,.g-bar-l){fill:var(--st-warning)} .g-node.s-warning .g-card{stroke:var(--st-warning)} .g-node.s-warning .g-word{fill:var(--st-warning)}
 .g-node.s-queued .g-glyph circle{fill:var(--st-planned)}
+.g-node:is(.s-retrying,.s-repeating) .g-glyph circle{fill:var(--st-retrying)}
 .g-node.s-planned .g-glyph :is(circle,path){fill:none;stroke:var(--st-planned)}
 .g-node.s-not_reached .g-glyph :is(circle,path){fill:none;stroke:var(--st-not-reached)}
 .g-node.s-skipped .g-glyph :is(circle,path){fill:none;stroke:var(--st-skipped)}
@@ -370,7 +370,7 @@ body.g-full-open{overflow:hidden}
 .g-node.s-interrupted .g-word{fill:var(--st-interrupted)} .g-node.s-waiting .g-word{fill:var(--st-waiting)}
 .g-node:is(.s-paused,.s-stopped) .g-word{fill:var(--st-paused)}
 .g-node:is(.s-not_reached,.s-skipped){opacity:1}
-.g-edge.k-revision:not(.e-planned){stroke:var(--st-retrying)} .g-elabel.k-revision{fill:var(--st-retrying)}
+.g-edge.k-revision:not(.e-planned){stroke:var(--round)} .g-elabel.k-revision{fill:var(--round)}
 .g-xkey .g-xkw{font-size:11px;fill:var(--ink)} .g-xkey .g-xkt{font-size:11px;font-weight:700;fill:var(--dim)}`;
     document.head.appendChild(st);
   }
@@ -712,7 +712,7 @@ body.g-full-open{overflow:hidden}
     const word = STATE_WORD[n.state] || n.state, began = !F.still && BUSY.includes(n.state) && n.start && !n.end ? Date.parse(n.start) : NaN;
     const time = !isNaN(began) ? {text: durWords((Date.now() - began) / 1000), since: n.start}
       : n.state === 'completed' ? {text: n.elapsed_s != null ? T('took {time}', {time: n.elapsed_s < 60 ? durWords(n.elapsed_s) : minWords(n.elapsed_s)}) : ''}
-      : ['skipped', 'not_reached', 'stopped', 'paused'].includes(n.state) ? {text: word}
+      : ['skipped', 'not_reached', 'stopped', 'paused', 'queued', 'retrying', 'repeating'].includes(n.state) ? {text: word}
       : {text: n.state === 'planned' && n.seconds ? minWords(n.seconds) : ''};
     return {id: n.id, name: n.label, mark: n.mark || '', who: n.who || '', machine: n.machine || '', now: F.still || n.state !== 'working' ? '' : n.now || '', time,
       tag: n.state === 'waiting' ? T('Waiting for you') : ['failed', 'blocked', 'refused', 'interrupted', 'warning'].includes(n.state) ? word : '',

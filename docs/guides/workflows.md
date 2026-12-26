@@ -339,8 +339,9 @@ line parting before them and meeting again after (one below the other where the 
 to eight run side by side, and a route can hold routes of its own.
 
 In a run, each card has its state's color, beside its mark and word: teal at work, amber waiting for
-you, red failed or blocked, a green mark once done. Under who does it, a card at work says what it is
-doing now. Press a card for its details; the graph moves over to make room for them, and back when you
+you, red failed or blocked, a green mark once done. The next step of a route that waits for room on its
+machine, or for what another route leaves of the spending limit, says **Queued**, and its details say
+why. Under who does it, a card at work says what it is doing now. Press a card for its details; the graph moves over to make room for them, and back when you
 close them.
 
 Each step on the plan card says about how long it should take, and below the steps the plan says how

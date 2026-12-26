@@ -165,6 +165,32 @@ def test_a_live_run_says_where_each_route_stands(tmp_path):
         assert [stages[k]["state"] for k in ("s2-superpowers", "s3-gitleaks", "s4-superpowers", "s6-superpowers")
                 ] == ["completed", "running", "running", "planned"]
         assert stages["s3-gitleaks"]["route"] == "Sign-in API" and stages["s6-superpowers"]["route"] == ""
+        # A route that waits for room on its machine says so on the step it is to do next, with why, until
+        # that one starts.
+        def cards():
+            return {n["id"][3:]: n for n in host_runs.run_graph(state, d.name)[1]["nodes"]}
+
+        _add(d, {"ts": "2098-01-01T00:00:00Z", "event": "adapter_finished", "entry_id": "gitleaks", "entry_point": "scan",
+                 "state": "s3-gitleaks", "status": "completed", "detail": "done", "outputs": []},
+             {"ts": "2098-01-01T00:00:00Z", "event": "host_step", "node": "s3-gitleaks", "node_type": "entry",
+              "outcome": "completed"})
+        assert "queued" not in {n["state"] for n in cards().values()}
+        w = wf()
+        w["nodes"].append({**next(n for n in w["nodes"] if n["id"] == "s3-gitleaks"), "id": "s9-scan"})
+        for e in w["edges"]:
+            if e["from"] == "s3-gitleaks" and e["to"] == "join":
+                e["to"] = "s9-scan"
+        w["edges"].append({"from": "s9-scan", "to": "join"})
+        (d / "host" / "workflow.json").write_text(json.dumps(hw.parse(w).dump()), encoding="utf-8")
+        _add(d, route(9e4, "r1", "Sign-in API", "waiting", machine="lab"))
+        got = cards()
+        assert (got["s9-scan"]["state"], got["s4-superpowers"]["state"], got["s6-superpowers"]["state"]) == (
+            "queued", "working", "planned"), got["s9-scan"]
+        assert got["s9-scan"]["detail"].startswith("Sign-in API waits for room on "), got["s9-scan"]
+        _add(d, {"ts": "2098-01-02T00:00:00Z", "event": "adapter_started", "entry_id": "gitleaks",
+                 "entry_point": "scan", "state": "s9-scan", "grant_id": "s9-scan"})
+        assert "queued" not in {n["state"] for n in cards().values()}
+        (d / "host" / "workflow.json").write_text(json.dumps(wf()), encoding="utf-8")
         # While their work is brought together the next step is not said to work.
         done = [{"ts": "2099-01-01T00:00:00Z", "event": "host_step", "node": n, "node_type": "entry",
                  "outcome": "completed"} for n in ("s3-gitleaks", "s4-superpowers")]

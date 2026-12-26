@@ -22,8 +22,7 @@ const css = head.children.map(element => element.textContent).join('\n');
 const host = /\.g-host\{([^}]+)\}/.exec(css)[1];
 const local = Object.fromEntries([...host.matchAll(/(--[\w-]+):([^;\n}]+)/g)].map(match => [match[1], match[2]]));
 let checks = 1;
-for (const token of ['--pend','--skip','--round','--round-bg','--line-soft',
-  '--st-retrying']) {
+for (const token of ['--pend','--skip','--round','--round-bg','--line-soft']) {
   assert(local[token], token + ' must be scoped to the active graph');
   assert(local[token].includes('var('), token + ' must derive from live palette variables');
   assert(!/#|rgba?\(|hsla?\(/.test(local[token]), token + ' must not retain a fixed theme colour');
@@ -32,7 +31,7 @@ for (const token of ['--pend','--skip','--round','--round-bg','--line-soft',
 // A state's colour is the page's own (index.html), never one of the graph's: the same in the graph as in
 // the sidebar and the Activity rows. That each reads on every theme: check_appearance.js.
 const page = fs.readFileSync(path.join(root, 'harness/ui/index.html'), 'utf8');
-for (const token of ['--st-running','--st-warning','--st-waiting','--st-paused','--st-interrupted','--st-failed',
+for (const token of ['--st-running','--st-retrying','--st-warning','--st-waiting','--st-paused','--st-interrupted','--st-failed',
   '--st-blocked','--st-completed','--st-planned','--st-not-reached','--st-skipped','--st-on']) {
   assert(!local[token], token + ' must be the page\'s own');
   assert(page.includes(token + ':#'), token + ' must be defined by the page');

@@ -2735,6 +2735,8 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
         if r.get("event") == "host_route" and r.get("status") in ("merged", "conflict") and on \
                 and str(r.get("node")) not in again:
             states.setdefault(str(r.get("node")), "working")
+    held = _held_steps(wf, rows, states) if on else {}
+    states |= dict.fromkeys(held, "queued")
     settings = _read(folder / "host" / "run.json")
     g = plan_graph.of_workflow(wf, states, _route_states([r for r in rows if str(r.get("node")) not in again], on),
                                modifiers=(settings if isinstance(settings, dict) else {}).get("modifiers"),
@@ -2757,6 +2759,8 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
         lines = [_doing_line(x) for x in (recent.get(node) or recent.get(node + "-merge", []))[-5:]]
         if lines and n["state"] not in ("completed", "planned", "skipped"):
             n["detail"] = tr("What it is doing now:") + "\n" + "\n".join(lines)
+        if n["state"] == "queued":
+            n["detail"] = held.get(node, "")
         if n["state"] == "working":
             own = next((x["label"] for x in n.get("own") or [] if x["id"] == step.get("current")), "")
             n["now"] = own or (lines[-1] if lines else "")
@@ -2800,6 +2804,31 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
                 "phase": "completed" if done else st or "running",
                 "label": entryrun_words(st), "preview": False}
     return 200, g
+
+
+# Returns: {step id: why it waits, in words} of the steps of workflow ``wf`` that would work now but for the
+#   room other steps have on their machine, or for what another route leaves of the allowance: the next step
+#   of each route last said to wait (``rows``: the run's records; ``states``: its steps' states so far).
+def _held_steps(wf: dict, rows: list[dict], states: dict[str, str]) -> dict[str, str]:
+    from harness.host import workflow as hw
+    from harness.ui import plan_graph
+
+    out, order = {}, hw.in_order(wf)
+    for route in plan_graph.routes_of(wf):
+        mine, last = set(route["nodes"]), None
+        for r in rows:
+            if r.get("event") == "host_route" and (r.get("node"), r.get("route")) == (route["node"], route["route"]):
+                last = r
+            elif r.get("event") == "adapter_started" and r.get("state") in mine:
+                last = None
+        # (One that stopped in the middle of a step for more of the allowance is still at that step.)
+        if last is None or last.get("status") not in ("waiting", "share") \
+                or any(states.get(x) in ("working", "waiting") for x in mine):
+            continue
+        ahead = next((x for x in order if x in mine and states.get(x, "planned") == "planned"), "")
+        if ahead:
+            out[ahead] = event_words(last)
+    return out
 
 
 # Returns: {step id: how many times it finished} in a run with records ``rows``.
