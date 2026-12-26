@@ -211,7 +211,7 @@ graph:
               kind: tool
               label: Finds links
               note: In your files
-              does: Finds the links in your files, skipping hidden and git-ignored ones; web links are left out.
+              does: Finds the links in your files, skipping hidden and git-ignored files; web links are left out.
         - id: check
           label: Check
           steps:

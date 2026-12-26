@@ -1628,7 +1628,7 @@ graph:
               kind: tool
               label: Layout, text and tables
               note: Its own models
-              does: Finds each page's regions, reads the text a region has none for, and works out each table's cells.
+              does: Finds each page's regions, reads the text of regions that carry none of their own, and works out each table's cells.
         - id: assemble
           label: Assemble
           steps:

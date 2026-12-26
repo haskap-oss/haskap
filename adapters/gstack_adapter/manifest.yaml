@@ -810,7 +810,7 @@ graph:
         - id: review
           label: Review
           steps:
-            - {id: eng, kind: agent, label: "Engineering", note: "plan-eng-review", when: "When the task asks for it, or names none.", when_tag: "Default", does: "Locks in architecture, data flow, edge cases, tests and performance, one question at a time."}
+            - {id: eng, kind: agent, label: "Engineering", note: "plan-eng-review", when: "When the task asks for it, or names no review.", when_tag: "Default", does: "Locks in architecture, data flow, edge cases, tests and performance, one question at a time."}
             - {id: ceo, kind: agent, label: "Product and scope", note: "plan-ceo-review", when: "When the task asks for a product or strategy review.", when_tag: "If asked", does: "Challenges the premise and the scope and looks for the bigger version."}
             - {id: design, kind: agent, label: "Design", note: "plan-design-review", when: "When the task asks for a design review of the plan.", when_tag: "If asked", does: "Rates each design dimension and says what would make it a 10."}
             - {id: devex, kind: agent, label: "Developer experience", note: "plan-devex-review", when: "When the task asks for a developer experience review.", when_tag: "If asked", does: "Reviews the plan from a developer's first run to their daily use."}

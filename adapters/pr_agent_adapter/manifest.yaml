@@ -377,7 +377,7 @@ graph:
               kind: agent
               label: Suggestions
               note: A part each, side by side
-              does: Suggests code improvements for each part, with the code to change.
+              does: Suggests code improvements for each part, with the improved code.
         - id: reflect
           label: Reflect
           steps:

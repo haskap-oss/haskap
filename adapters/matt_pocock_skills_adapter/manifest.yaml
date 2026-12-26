@@ -447,7 +447,7 @@ graph:
         - id: read
           label: Read
           steps:
-            - {id: reader, kind: agent, label: Reads the code, note: Or the change, does: Reads the change since the point the task names or the codebase.}
+            - {id: reader, kind: agent, label: Reads the code, note: Or the change, does: "Reads the change since the point the task names, or the whole codebase."}
         - id: review
           label: Review
           steps:
