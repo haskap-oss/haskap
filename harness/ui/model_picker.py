@@ -186,9 +186,11 @@ def _short(row: dict) -> str:
 
 
 # Returns: A model's id as a name, where nothing better names it: "anthropic/claude-opus-5.5"
-#   is "Claude Opus 5.5", "gpt-6.1-mini" is "GPT 6.1 Mini", "...:batch" ends "(batch)".
+#   is "Claude Opus 5.5", "gpt-6.1-mini" is "GPT 6.1 Mini", "...:batch" ends "(batch)". A version
+#   written with a dash has its dot ("claude-haiku-5-5" is "Claude Haiku 5.5"); a date keeps its own.
 def pretty(mid: str) -> str:
     base, _, how = mid.rsplit("/", 1)[-1].partition(":")
+    base = re.sub(r"(?<!\d)(?<!\d{4}-)(\d{1,2})-(\d{1,2})(?=-|$)", r"\1.\2", base)
     words = [w for w in re.split(r"[-_ ]+", base) if w]
     up = {"gpt", "glm", "ai", "vl", "tts", "ocr", "r1", "qwq"}
     name = " ".join(w.upper() if w.lower() in up else (w[:1].upper() + w[1:]) for w in words)
