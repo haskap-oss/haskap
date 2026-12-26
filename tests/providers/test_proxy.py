@@ -153,7 +153,8 @@ def test_every_proxy_line_carries_the_shared_envelope(tmp_path):
                           "truncated", "billing", "answered_model", "family",
                           "hosted_tools", "sampling", "searches", "failure", "refusal",
                           "sent_mono", "in_flight_when_turned_off", "in_flight_when_disconnected",
-                          "steering", "elapsed_ms"}
+                          "steering", "elapsed_ms",
+                          "own_steps"}
     # A request no steering note went into carries none; its time is a whole count of ms.
     assert entry["steering"] == []
     assert isinstance(entry["elapsed_ms"], int) and entry["elapsed_ms"] >= 0
