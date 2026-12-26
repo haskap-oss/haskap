@@ -263,3 +263,20 @@ graph:
     - {from: designer, to: apply}
     - {from: apply, to: checklist}
     - {from: apply, to: end, label: Otherwise}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: designer, told: "as you start, when you read the task and the project"}
+    - {step: system, told: "when you run search.py with --design-system"}
+    - {step: domain, told: "when you run search.py with --domain"}
+    - {step: stack, told: "when you run search.py with --stack"}
+    - {step: apply, told: "when you begin changing the working copy"}
+    - {step: checklist, told: "when you go through its checklist, Before Delivering App UI"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones and the tools that take a moment.
+injection:
+  between:
+    - {after: designer}
+    - {after: apply}

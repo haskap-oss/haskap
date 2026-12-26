@@ -218,3 +218,17 @@ graph:
     - {from: pages, to: judge}
     - {from: judge, to: writer, back: true, label: "Something looks wrong: fix it"}
     - {from: judge, to: end, label: When it looks right}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: writer, told: "as you begin writing the .typ file, and again each time you go back to fix it"}
+    - {step: pdf, told: "when you run typst compile for the PDF"}
+    - {step: pages, told: "when you run typst compile for the PNG pages"}
+    - {step: judge, told: "when you open the pages' pictures to look at them"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones and the tools that take a moment.
+injection:
+  between:
+    - {after: writer}

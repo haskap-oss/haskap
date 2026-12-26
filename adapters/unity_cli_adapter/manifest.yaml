@@ -464,3 +464,17 @@ graph:
     - {from: dev, to: compile}
     - {from: compile, to: dev, back: true, label: "An error or a failed test: fix it"}
     - {from: compile, to: build, label: When it passes}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: dev, told: "as you begin on the project's scripts and assets, and again to fix an error or a failed test"}
+    - {step: compile, told: "when you run unity run or unity test"}
+    - {step: build, told: "when you run unity build"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones, which Haskap's own checks follow.
+injection:
+  between:
+    - {after: dev}
+    - {after: compile}

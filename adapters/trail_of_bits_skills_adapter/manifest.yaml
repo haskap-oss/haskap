@@ -1484,3 +1484,19 @@ graph:
     - {from: auditor, to: find}
     - {from: find, to: fp}
     - {from: fp, to: score}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: auditor, told: "as you start, before you look for bugs"}
+    - {step: find, told: "when you begin looking for bugs (differential-review, sharp-edges, variant-analysis or another skill)"}
+    - {step: fp, told: "when you open fp-check/SKILL.md, or begin proving a suspected bug true or false"}
+    - {step: score, told: "when you open cvss-scoring/SKILL.md or vulnerability-triage-brocards/SKILL.md"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones, which Haskap's own checks follow.
+injection:
+  between:
+    - {after: auditor}
+    - {after: find}
+    - {after: fp}

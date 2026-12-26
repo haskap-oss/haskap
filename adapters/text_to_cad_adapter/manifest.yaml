@@ -286,3 +286,23 @@ graph:
     - {from: checks, to: export, label: When it checks out}
     - {from: dfm, to: export, label: When no error remains}
     - {from: export, to: snapshot}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: doctor, told: "when you run cad doctor"}
+    - {step: designer, told: "when you begin writing the model's script, and again each time you go back to change it"}
+    - {step: run, told: "when you run cad run on the script"}
+    - {step: checks, told: "when you begin checking what changed (its bounds, cad model inspect, a review snapshot)"}
+    - {step: dfm, told: "when you run cad model dfm"}
+    - {step: export, told: "when you run cad model export into the outputs folder"}
+    - {step: snapshot, told: "when you run cad model snapshot for preview.png"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones and the tools that take a moment.
+injection:
+  between:
+    - {after: designer}
+    - {after: run}
+    - {after: checks}
+    - {after: dfm}
