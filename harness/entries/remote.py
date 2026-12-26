@@ -862,6 +862,11 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
 
             plan.mounts.append((op, f"{run_dir}/dsock/{PORTS_SOCKET}", *group[2:]))
             continue
+        if launch.daemon is not None and str(src) == launch.daemon.get("tmp"):
+            # The /tmp the jail there shares with its container daemon, made with the daemon's
+            # folders before the jail.
+            plan.mounts.append((op, f"{run_dir}/daemon/tmp", *group[2:]))
+            continue
         if launch.engine is not None and str(src) == launch.engine["socket"]:
             # Its container engine's socket there, made by the agent before the jail.
             plan.mounts.append((op, f"{run_dir}/esock/e.sock", *group[2:]))

@@ -69,6 +69,8 @@ def test_its_sandbox_keeps_its_state_at_short_places_and_may_divide_its_cgroup(t
     assert spec["env"]["XDG_RUNTIME_DIR"] == "/run/haskap" and spec["dirs"] == ["/run/haskap"]
     assert spec["env"]["TMPDIR"] == "/var/tmp"
     assert [str(tmp_path / "w" / "vartmp"), "/var/tmp"] in spec["at"]
+    # The /tmp the run's jail is given as its own.
+    assert [str(tmp_path / "w" / "tmp"), "/tmp"] in spec["at"]
     assert spec["libpod_db"] == {"path": str(tmp_path / "s" / "libpod" / "db.sql"),
                                  "TmpDir": "/run/haskap/libpod/tmp",
                                  "RunRoot": "/run/haskap/containers"}
@@ -350,11 +352,21 @@ def test_the_daemon_builds_and_runs_a_tiny_image_offline(tmp_path):
         r = _docker(eng, "run", "--rm", "haskap/tiny:1")
         assert r.returncode == 0, (r.stdout, r.stderr, eng.tail())
         assert "catatonit" in (r.stdout + r.stderr).lower()
+        # A folder the run's jail makes in its /tmp (the engine's ``tmp``) is that folder to a
+        # container given it, not a new empty one.
+        assert eng.tmp.stat().st_mode & 0o777 == 0o700
+        (eng.tmp / "mine").mkdir()
+        (eng.tmp / "mine" / "there.txt").write_text("x", encoding="utf-8")
+        c = _docker(eng, "create", "--name", "given", "-v", "/tmp/mine:/given", "haskap/tiny:1")
+        assert c.returncode == 0, (c.stdout, c.stderr, eng.tail())
+        no = _docker(eng, "create", "-v", "/tmp/mine/there.txt/none:/given", "haskap/tiny:1")
+        assert no.returncode != 0, "a path under the jail's own file was made up"
         # With no way out, a pull reaches nothing.
         p = _docker(eng, "pull", "busybox:1.37.0", timeout=120)
         assert p.returncode != 0
     finally:
         eng.close()
+    assert not eng.tmp.exists()
 
 
 # The suite is loopback-only (tests/conftest.py's egress guard); this check runs only when the

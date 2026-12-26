@@ -799,6 +799,8 @@ def _start_daemon(spec: dict, kit: str, limit) -> subprocess.Popen:
     work = Path(spec["work"])
     for d in ("config/containers", "networks", "libpod", "runroot", "home", "vartmp", "root"):
         (work / d).mkdir(parents=True, exist_ok=True)
+    # The /tmp the daemon and the run's jail share.
+    (work / "tmp").mkdir(mode=0o700, exist_ok=True)
     for name, text in spec["files"].items():
         (work / "config" / "containers" / name).write_text(text, encoding="utf-8")
     (work / "config" / "containers" / "crun").chmod(0o755)

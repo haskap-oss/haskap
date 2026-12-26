@@ -199,7 +199,8 @@ def configs(home: Path, work: Path, storage: Path, port: int = PROXY_PORT, *,
 
 
 # The container daemon for one run: started at construction, its socket at ``path`` (its
-# namespace's loopback ports at ``ports``), closed (with every container it started) by
+# namespace's loopback ports at ``ports``, its /tmp the folder ``tmp``, which the run's jail is
+# given as its own /tmp), closed (with every container it started) by
 # ``close``. ``work_root``: a folder for this run (its sockets,
 # runtime state and configuration, removed when it closes); ``storage``: the entry's image store,
 # kept between runs; ``way_out``: the run's way out's socket (on this computer), or None for no
@@ -243,6 +244,9 @@ class PodmanEngine:
         (cfg / "containers").mkdir(parents=True, exist_ok=True)
         for d in ("networks", "libpod", "runroot", "home", "vartmp", "root"):
             (self.work / d).mkdir(exist_ok=True)
+        # The /tmp its containers' folders are bound from, for the run's jail to have as its own.
+        self.tmp = self.work / "tmp"
+        self.tmp.mkdir(mode=0o700, exist_ok=True)
         files = configs(self.home, self.work, self.storage, images=kept)
         for name, text in files.items():
             (cfg / "containers" / name).write_text(text, encoding="utf-8")
@@ -342,6 +346,7 @@ class PodmanEngine:
         _rmtree(self.work / "runroot")
         _rmtree(self.work / "libpod")
         _rmtree(self.work / "store")
+        _rmtree(self.tmp)
         self._lock.close()
         file_lock.rmtree(self._dir, ignore_errors=True)
         self.emit({"event": "adapter_control", "control": "container_daemon_stopped"})
@@ -397,9 +402,12 @@ def sandbox_spec(home, work, storage, socket_path, *, way_out, readable_at=(), w
             "rw": [str(storage), str(work), str(Path(socket_path).parent),
                    *(a for a, b in rw if a == b)],
             # Its /var/tmp (where image copies and builds stage their layers) on disk, in its
-            # work folder, not in memory; a place at another path than its own (a machine's
+            # work folder, not in memory; the /tmp the run's jail has too, so a folder a program
+            # of the run makes there and gives to a container is that folder, as with any Docker
+            # on a computer, not an empty one; a place at another path than its own (a machine's
             # copy), and the run's sockets, where the run's programs name them.
-            "at": [[str(work / "vartmp"), "/var/tmp"], *([a, b] for a, b in rw if a != b),
+            "at": [[str(work / "vartmp"), "/var/tmp"], [str(work / "tmp"), "/tmp"],
+                   *([a, b] for a, b in rw if a != b),
                    *([str(a), str(b)] for a, b in sockets_at)],
             "at_ro": [[a, b] for a, b in ro if a != b],
             "env": env, "chdir": str(work), "proxy": proxy, "dirs": [RUNTIME_DIR],

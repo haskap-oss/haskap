@@ -1860,7 +1860,10 @@ class Broker:
                 ports_stand = stand.with_name(stand.stem + "-ports.sock")
                 daemon_req = {"socket": str(stand), "store": owner.id,
                               "memory_mb": int(owner.compute.memory_mb or 4096),
-                              "podman": str(podman), "ports": str(ports_stand)}
+                              "podman": str(podman), "ports": str(ports_stand),
+                              "tmp": str(stand.with_name(stand.stem + "-tmp"))}
+                # Its /tmp is the jail's (see below), a folder there.
+                mounts.insert(0, ("--bind", daemon_req["tmp"], "/tmp"))
                 mounts.append(("--bind", str(stand), DOCKER_INSIDE))
                 mounts.append(("--bind", str(ports_stand), DAEMON_PORTS_INSIDE))
                 env.setdefault("HASKAP_DAEMON_PORTS", DAEMON_PORTS_INSIDE)
@@ -1871,6 +1874,10 @@ class Broker:
                     if signin is not None and hasattr(signin, "close"):
                         signin.close()
                     raise
+                # One /tmp for the jail and the daemon, before every other place (some are in
+                # it): a program that makes a folder there and binds it into a container reads
+                # back what the container wrote.
+                mounts.insert(0, ("--bind", str(engine.tmp), "/tmp"))
                 mounts.append(("--bind", str(engine.path), DOCKER_INSIDE))
                 # Its containers' published ports (kind's API server), for the jail's kubectl.
                 if engine.ports.exists():

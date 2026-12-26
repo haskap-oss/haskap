@@ -581,6 +581,12 @@ out = os.environ["OUT"]
 r = subprocess.run(["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
                     "-v", f"{out}:{out}", "haskap/rbb:1", "sh", "-c",
                     f"echo from-a-container > {out}/c.txt"], capture_output=True, text=True)
+# A folder it makes in its own /tmp, given to a container: read back here.
+os.makedirs("/tmp/haskap-given", exist_ok=True)
+subprocess.run(["docker", "run", "--rm", "-v", "/tmp/haskap-given:/given", "haskap/rbb:1", "sh",
+                "-c", "echo from-its-tmp > /given/t.txt"], capture_output=True, text=True)
+if os.path.exists("/tmp/haskap-given/t.txt"):
+    shutil.copy2("/tmp/haskap-given/t.txt", os.path.join(out, "t.txt"))
 open(os.path.join(out, "docker.txt"), "w").write(
     f"build {b.returncode} {b.stderr[-400:]} {b.stdout[-800:]}\nrun {r.returncode} "
     f"{r.stderr[-400:]}\n")
@@ -612,6 +618,8 @@ def test_an_entry_that_needs_the_container_daemon_gets_one_of_its_own_there(tmp_
     assert outcome.status == "completed", (outcome, said)
     assert said.startswith("build 0") and "\nrun 0" in said, said
     assert (w["run"] / "out" / "c.txt").read_text(encoding="utf-8") == "from-a-container\n"
+    # A folder of the jail's own /tmp given to a container is the same folder to both.
+    assert (w["run"] / "out" / "t.txt").read_text(encoding="utf-8") == "from-its-tmp\n"
     # Its image store is the machine's own for this entry, kept there between its runs.
     assert stores == ["echo-agent"]
 
