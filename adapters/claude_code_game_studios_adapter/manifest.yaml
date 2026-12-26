@@ -401,6 +401,7 @@ risk:
     - "Where the SteamCMD entry is installed, its steamcmd runs Valve's own program (the Steam Subscriber Agreement), which updates itself from Valve's servers through the public-web way out; each connection is recorded and each command checked first."
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_game_studios_pack.py]
+  live: [claude_sub]
 # Its own steps, from its /prototype skill (catalog_upstream/claude-code-game-studios/.claude/skills/
 # prototype: One-shot 1 to 5 and their references; scripts/one-shot-check.sh, one-shot-run.sh and
 # page-shot.sh), and for the studio its team and review skills. Its questions to you are asked on

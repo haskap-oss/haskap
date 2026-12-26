@@ -142,7 +142,7 @@ limits:
   requests: 120
 tests:
   offline: [tests/entries/test_jcode_adapter.py]
-  live: []
+  live: [claude_sub]
 # Its own steps, from its agent loop (crates/jcode-app-core/src/agent/turn_loops.rs), its tools
 # (crates/jcode-app-core/src/tool/mod.rs) and its swarm (docs/SWARM_ARCHITECTURE.md), as this
 # adapter runs it (jcode run --ndjson): each turn is one model request, its tool calls run before

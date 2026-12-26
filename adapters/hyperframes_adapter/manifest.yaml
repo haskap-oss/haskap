@@ -312,6 +312,7 @@ risk:
     - "Its media, capture and registry commands reach public web addresses through the public-web way out, each connection recorded; HeyGen's media and renders are billed to your HeyGen account when you connect it."
 tests:
   offline: [tests/entries/test_hyperframes_pack.py]
+  live: [claude_sub]
 # Its own steps, from this adapter's brief (brief.md: write the composition; hyperframes lint and
 # check; snapshot, look at the frames; render) and HyperFrames's own commands (packages/cli/src/
 # commands: lint, check, snapshot, render; packages/engine: Chrome draws each frame and FFmpeg

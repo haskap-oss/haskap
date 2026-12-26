@@ -825,7 +825,7 @@ risk:
     - "The crates and packages a port needs come from the public web through Haskap's one way out, each connection recorded, and their build scripts run in the sandbox."
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_rust_anything_pack.py]
-  live: []
+  live: [claude_sub]
 # Its own loop, from its skill (catalog_upstream/rust-anything/skills/rust-anything/SKILL.md): plan
 # the units, then for each one bridge, record, port, diff until every case matches, and gate; a
 # whole app ends with `app lift` (whole-app.md).

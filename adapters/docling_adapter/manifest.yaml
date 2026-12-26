@@ -1466,6 +1466,7 @@ risk:
     - Its layout, table, OCR, enrichment, chunking, speech and speaker models and Tesseract run offline on the CPU from its pinned, read-only installation and Haskap's data store; a tokenizer that is not pinned is fetched from huggingface.co when a task names it.
 tests:
   offline: [tests/entries/test_docling_adapter.py]
+  live: [claude_sub]
 # Its own steps, from Docling's PDF pipeline (docling/pipeline/standard_pdf_pipeline.py:
 # _init_models, _create_run_ctx (a thread per stage, joined by queues: preprocess, layout,
 # OCR, layout postprocess, tables, assemble), _assemble_document, its enrichment_pipe

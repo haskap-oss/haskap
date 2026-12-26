@@ -192,6 +192,7 @@ risk:
     - Its containers reach only the target app plus the proxy for model requests.
 tests:
   offline: [tests/entries/test_strix_adapter.py]
+  live: [claude_sub]
 # Its own steps, from Strix (strix/interface/main.py and cli.py; strix/core/runner.py:
 # run_strix_scan; core/execution.py: run_agent_loop, _run_until_lifecycle, _start_child_runner
 # (each sub-agent its own task); agents/factory.py: build_strix_agent and its tools;

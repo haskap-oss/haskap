@@ -363,6 +363,7 @@ risk:
     - "Its TypeScript skills install packages into your project from npm's registry; each connection is recorded."
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_engineering_packs.py]
+  live: [claude_sub]
 # Its own steps, from its skills (catalog_upstream/matt-pocock-skills/skills/: ask-matt's main flow:
 # grill-with-docs, to-spec, to-tickets, implement with tdd at pre-agreed seams and code-review's
 # two parallel sub-agents; diagnosing-bugs' phases), on your coding agent as this pack's host.

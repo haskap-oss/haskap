@@ -380,6 +380,7 @@ risk:
     - "Its commits are in the working copy (git), which you can undo; pushing and deploying need your own sign-in, which a run does not have."
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_engineering_packs.py]
+  live: [claude_sub]
 # Its own steps, from its commands and skills (catalog_upstream/agent-skills: .claude/commands/build.md,
 # spec.md, plan.md, review.md and ship.md; skills/incremental-implementation, test-driven-development,
 # code-review-and-quality and shipping-and-launch; agents/), on your coding agent as this pack's host.

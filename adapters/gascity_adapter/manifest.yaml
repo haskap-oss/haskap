@@ -306,7 +306,7 @@ limits:
   requests: 250
 tests:
   offline: [tests/entries/test_gascity_adapter.py]
-  live: []
+  live: [claude_sub]
 # The cells it does not support, on purpose (tests/entries/test_contract.py): its Claude
 # Code agents on the Claude plan, as Claude Code's own; its Codex terminals on the ChatGPT
 # plan, whose checked shell is given only on this computer so far.

@@ -127,8 +127,8 @@ def test_it_is_a_sound_pack_of_its_five_skills():
         h = registry.get(host).manifest
         assert m.controls == h.controls and h.risk.tier <= m.risk.tier
     assert m.risk.tier == m.pack.tier == "R1"
-    # Not measured live: no connection is claimed as tested, no usage invented.
-    assert m.tests.live == () and m.usage == ()
+    # Run for real on the Claude plan (2026-12-26); no usage claimed, as none was measured.
+    assert m.tests.live == ("claude_sub",) and m.usage == ()
 
 
 def test_each_entry_point_starts_one_skill_with_its_outputs_of_the_right_kinds():

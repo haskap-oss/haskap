@@ -248,6 +248,7 @@ graph:
     - {from: triage, to: write, label: When a finding is confirmed}
 tests:
   offline: [tests/entries/test_skill_packs.py]
+  live: [claude_sub]
 
 # How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
 # the skill it opens.

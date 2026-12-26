@@ -292,6 +292,7 @@ risk:
       Linear key to create issues in your team (api.linear.app)."
 tests:
   offline: [tests/entries/test_codex_security_adapter.py]
+  live: [claude_sub]
 # Its own steps, from Codex Security's SDK (sdk/typescript/src/cli.ts: the scan command,
 # executeScan; src/api.ts: runScanEvents, collectResult, skillNameFor and its scan prompt;
 # docs/cli.md: a parent and up to 8 delegated workers), as this adapter runs it (runner.py: a

@@ -403,7 +403,7 @@ risk:
     - With your consent, its cross-model checks send parts of your manuscript, references or decisions to a second model at OpenAI or Google, through Haskap's proxy, paid by your key under the run's spending cap.
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_academic_research_skills_pack.py]
-  live: []
+  live: [claude_sub]
 # Its own steps, drawn from its own documents (nonfree_upstream/academic-research-skills/):
 # the pipeline's ten stages and its state machine (academic-pipeline/SKILL.md, "Pipeline
 # Stages", "Pipeline State Machine", "Adaptive Checkpoint System"); Deep Research's six phases

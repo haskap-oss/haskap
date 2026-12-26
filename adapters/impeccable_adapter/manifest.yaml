@@ -234,7 +234,7 @@ risk:
     - "Its host runs the engine and a headless Chrome in the sandbox, starts the project's own dev server or build to look at the result, and its hooks command writes hook settings into the working copy; every command is checked first."
 tests:
   offline: [tests/entries/test_impeccable_pack.py, tests/entries/test_skill_packs.py]
-  live: []
+  live: [claude_sub]
 # Its own steps, from its skill (catalog_upstream/impeccable/.agents/skills/impeccable/
 # SKILL.md: Setup steps 1-3 through its engine's `context`, Modes, Commands, Routing;
 # reference/new-work.md for a new surface or a redesign, with its finish review;

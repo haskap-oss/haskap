@@ -745,6 +745,7 @@ risk:
     - "With your Capy account connected, captain starts Capy threads billed to your Capy organization and merges their pull requests; each merge, push and workflow run waits for your yes on the run page."
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_gstack_pack.py]
+  live: [claude_sub]
 # Its own steps, from its skills: each run is one agent following the skill the task needs,
 # asking you where the skill asks (harness.entries.ask_person, brief.md), with the sub-agents
 # the skill starts.

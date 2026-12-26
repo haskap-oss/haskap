@@ -191,6 +191,7 @@ risk:
     - Its workflow's steps run your coding agent on the working copy, with that agent's own controls in Haskap (each of its commands checked first), and its review gates wait for your choice; a workflow's own shell steps run as spec-kit runs them, each program checked at the kernel first.
 tests:
   offline: [tests/entries/test_spec_kit_adapter.py]
+  live: [claude_sub]
 # Its own steps, from spec-kit's init command (src/specify_cli/command_init.py: its step
 # tracker: integration, shared infrastructure, constitution, bundled workflow), as this
 # adapter runs it (runner.py: specify init --here with the agent's integration, sh scripts,
