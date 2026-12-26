@@ -315,6 +315,64 @@ def _epoch(iso: str) -> float:
         return 0.0
 
 
+# Returns: When something recorded with ``ts`` (seconds, or an ISO time) happened, in seconds.
+def moment(ts) -> float:
+    return _epoch(_iso(ts))
+
+
+# Returns: The entry and the plan's step a row of the programs started names ("<entry>/<step>", as
+#   the broker writes it; a record made before that names only the entry).
+def _started_by(row: dict) -> tuple[str, str]:
+    entry, _, step = str(row.get("agent") or "").partition("/")
+    return entry, step
+
+
+# Returns: What a row of the programs started shows of the entry's work, as a rule reads it; None
+#   for its own launch and Haskap's own helpers.
+def _program_event(row: dict) -> dict | None:
+    ok = row.get("decision") == "allow"
+    if not row or row.get("via") == "launch" or (
+            ok and _own_helper(row.get("argv") or row.get("program"))):
+        return None
+    name, line = _program(row.get("argv") or row.get("program"))
+    return {"kind": "tool", "tool": name, "command": line} if ok else {
+        "kind": "command", "allowed": False, "tool": name, "command": line}
+
+
+# The programs the plan's step ``step`` starts, read from the record as it grows (from its end now:
+# what an earlier run of the step started stays out).
+class ProgramWatch:
+
+    def __init__(self, record: str, step: str) -> None:
+        self.record, self.step = Path(record), step
+        try:
+            self._at = self.record.stat().st_size
+        except OSError:
+            self._at = 0
+
+    # Returns: What it started since the last look: (when, the event a rule reads) each. A line
+    #   still being written waits for the next look.
+    def scan(self) -> list[tuple[object, dict]]:
+        try:
+            with open(self.record, "rb") as f:
+                f.seek(self._at)
+                data = f.read()
+        except OSError:
+            return []
+        data = data[:data.rfind(b"\n") + 1]
+        self._at += len(data)
+        got = []
+        for ln in data.splitlines():
+            try:
+                row = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and _started_by(row)[1] == self.step \
+                    and (ev := _program_event(row)) is not None:
+                got.append((row.get("ts"), ev))
+        return got
+
+
 def _lines(path: Path) -> list[dict]:
     out = []
     try:
@@ -429,11 +487,11 @@ def collect(run_dir: Path) -> dict:
             if run is not None:
                 run["end"], run["status"] = str(r.get("ts")), str(r.get("status") or "")
 
-    def running_at(at: str, entry: str = "") -> dict | None:
+    def running_at(at: str, entry: str = "", node: str = "") -> dict | None:
         t = _epoch(at)
-        hit = [x for x in runs if _epoch(x["start"]) <= t + 1
+        hit = [x for x in runs if (not node or x["node"] == node) and _epoch(x["start"]) <= t + 1
                and (not x["end"] or t <= _epoch(x["end"]) + 1)
-               and (not entry or entry in (x["entry"], x["host"]))]
+               and (node or not entry or entry in (x["entry"], x["host"]))]
         if hit:
             return hit[-1]
         return next((x for x in reversed(runs) if not entry or entry in (x["entry"], x["host"])),
@@ -558,17 +616,16 @@ def collect(run_dir: Path) -> dict:
             text=f"{'Allowed' if allowed else 'Refused'}: {_one_line(cmd)} "
                  f"({str(r.get('reason') or '')[:200]})")
     for i, r in enumerate(rows["exec"]):
-        if not r or r.get("via") == "launch" or (
-                r.get("decision") == "allow" and _own_helper(r.get("argv") or r.get("program"))):
+        did = _program_event(r)
+        if did is None:
             continue
         at = _iso(r.get("ts"))
-        run = running_at(at, str(r.get("agent") or ""))
-        name, line = _program(r.get("argv") or r.get("program"))
+        run = running_at(at, *_started_by(r))
+        line = did["command"]
         if r.get("decision") == "allow":
-            add("exec", i, run, at=at, kind="tool", tool=name, command=line,
-                text=f"Started {_one_line(line)}")
+            add("exec", i, run, at=at, **did, text=f"Started {_one_line(line)}")
         else:
-            add("exec", i, run, at=at, kind="command", allowed=False, tool=name, command=line,
+            add("exec", i, run, at=at, **did,
                 reason=str(r.get("reason") or "")[:500],
                 text=f"Refused at the kernel: {_one_line(line)} "
                      f"({str(r.get('reason') or '')[:200]})")

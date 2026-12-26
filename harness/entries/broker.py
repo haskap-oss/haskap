@@ -624,6 +624,13 @@ SIGKILL = getattr(signal, "SIGKILL", 9)
 _NEED_WORDS = {"display": "a virtual display", "container": "a container sandbox"}
 
 
+# Returns: Whose programs a launch's record of them says it started: its entry, and the plan's step it
+#   works for (harness.entries.signals reads it: two steps may run one entry at the same time).
+def _record_name(entry_id: str, req: dict) -> str:
+    step = str(req.get("step") or "")
+    return f"{entry_id}/{step}" if step else entry_id
+
+
 # One checked launch (Broker._launch): the entry, its jail as built for this computer
 # (``layout``), the command started in it, the environment asked for (credentials still to
 # be stripped), the grant tokens that pass, the risk service's socket here and how it
@@ -2389,12 +2396,12 @@ class Broker:
             win.plan["exec_check"] = {"enforce": enforce,
                                       "record": str(record) if record is not None else "",
                                       "risk": str(got.risk) if got.risk else "",
-                                      "agent": got.entry.id}
+                                      "agent": _record_name(got.entry.id, req)}
             return None
         try:
             guard = execve_guard.ExecGuard(
                 decide=execve_guard.service(str(got.risk)) if got.risk else None,
-                record=record, agent=got.entry.id, enforce=enforce, marked=marked)
+                record=record, agent=_record_name(got.entry.id, req), enforce=enforce, marked=marked)
         except execve_guard.Unavailable as exc:
             if not enforce and record is None:
                 return None

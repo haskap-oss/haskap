@@ -995,7 +995,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             if steering is not None and delivery.startswith(("hook:", "session:")) else None
         live = _Live((pack or entry).manifest, point, steering, emit, grant_id, proxy_state, model_grants, checker,
                      workspace if workspace_of(m, point) == "rw" else None, outputs_dir,
-                     stops if steering is not None else (), watch_files)
+                     stops if steering is not None else (), watch_files, exec_record)
         request_lines = list(live.patterns)
         if live.asks and hasattr(proxy_state, "follow"):
             proxy_state.follow(model_grants, live.asks)
@@ -1085,7 +1085,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                     f"computer from the machine: {exc}"})
             agents = (_agent_jails(stack, plan.agent_jails, grant_of, tmp, emit, proxy_port,
                                    broker_path, risk if risky else None, exec_record, base,
-                                   gates, meter, checked=entry.custom)
+                                   gates, meter, checked=entry.custom,
+                                   step=str(getattr(steering, "step", "") or ""))
                       if plan.agent_jails else None)
             # Where it works, as its jail names it: a plan's own client that answers its requests
             # (harness.entries.rehost) tells the model this directory, not its own private one.
@@ -1140,6 +1141,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # The kernel-level exec check's record (harness.runtime.execve_guard), in
                 # the run's folder when its checker has one.
                 "exec_record": exec_record,
+                # The plan's step it works for, which that record names.
+                "step": str(getattr(steering, "step", "") or ""),
                 # A machine to run it on ("" for this computer; and for the broker on a
                 # session's guest, which runs it there itself).
                 "machine": machine if _vm is None else "",
@@ -1771,7 +1774,7 @@ def _grants_ended(revoked: list[tuple[dict, str]], entry_id: str, why: str, emit
 # Errors: EntryRefused when an agent is not a catalog entry.
 def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
                  broker_path: str, risk, exec_record: str, base: Path | None = None,
-                 gates: list | None = None, meter=None, checked: bool = False):
+                 gates: list | None = None, meter=None, checked: bool = False, step: str = ""):
     from harness.entries import agent_jails
 
     launches: dict[str, dict] = {}
@@ -1787,7 +1790,7 @@ def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
         launches[spec.command] = {"proxy_socket": _as_tmp(relay, tmp) if relay else "",
                                   "signin": gated,
                                   "risk_socket": _as_tmp(risk, tmp) if risk else "",
-                                  "exec_record": exec_record,
+                                  "exec_record": exec_record, "step": step,
                                   **({"exec_check": True} if checked else {}),
                                   # A plan's own client's requests are counted by its sessions;
                                   # any other's at the proxy, and not twice.
@@ -2562,7 +2565,7 @@ class _Live:
 
     def __init__(self, m, point, mailbox, emit, grant_id: str, proxy_state, grants: list,
                  checker, workspace, outputs_dir: Path, stops: tuple[str, ...],
-                 watch_files: bool) -> None:
+                 watch_files: bool, exec_record: str = "") -> None:
         from harness.entries import signals
 
         self.m, self.mailbox, self.emit, self.grant_id = m, mailbox, emit, grant_id
@@ -2589,6 +2592,9 @@ class _Live:
         self._next_files = time.monotonic() + self.FILES_EVERY
         self._calls = 0
         self._risks = 0
+        # The programs it starts from now on, as its jail's guard records them.
+        self._programs = (signals.ProgramWatch(exec_record, getattr(mailbox, "step", "") or "")
+                          if exec_record and self.map is not None else None)
         self._capped = ""
 
     def _signal(self, **e) -> None:
@@ -2615,6 +2621,8 @@ class _Live:
                        "reason": f"{before}: {why}", "grant_id": self.grant_id})
 
     def tick(self, lines=(), final: bool = False) -> None:
+        from harness.entries import signals
+
         if self.mailbox is not None:
             for d in self.mailbox.drain():
                 self.emit({"event": "adapter_steering", "note_id": d["id"], "text": d["text"],
@@ -2639,11 +2647,17 @@ class _Live:
                                 "asked": list(getattr(c, "own_steps", ()))})
             self._calls = len(calls)
             rows = list(getattr(self.checker, "records", ()) or ())
+            did = []
             for r in rows[self._risks:]:
                 cmd = str((r.get("action") or {}).get("command") or "")
-                self._step({"kind": "command", "command": cmd,
-                            "tool": (cmd.split() or [""])[0].rsplit("/", 1)[-1]})
+                did.append((r.get("ts"), {"kind": "command", "command": cmd,
+                                          "tool": (cmd.split() or [""])[0].rsplit("/", 1)[-1]}))
             self._risks = len(rows)
+            if self._programs is not None:
+                did += self._programs.scan()
+            # The commands checked and the programs started, in the order they happened.
+            for _, ev in sorted(did, key=lambda x: signals.moment(x[0])):
+                self._step(ev)
         now = time.monotonic()
         if self.watch is not None and (final or now >= self._next_files):
             self._next_files = now + self.FILES_EVERY

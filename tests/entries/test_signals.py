@@ -240,3 +240,44 @@ def test_a_rule_must_name_a_step_of_its_graph():
     data["signals"] = {"rules": [{"step": "rules"}]}
     with pytest.raises(ValueError, match="names no signal"):
         manifest.EntryManifest.model_validate(data)
+
+
+# The programs a step starts show its own steps too, and a hold after one of them works; another
+# step's programs in the same record, and the ones Haskap or an earlier run started, do not count.
+def test_a_hold_after_a_step_seen_by_the_program_it_starts(tmp_path):
+    from types import SimpleNamespace
+
+    from harness.entries import manifest
+    from harness.entries import run as entry_run
+
+    data = registry.load_one("mini-swe-agent").manifest.model_dump(by_alias=True, exclude_none=True)
+    m = manifest.EntryManifest.model_validate(data)
+    first, then = m.graph.flow(m.entry_points[0].id).step_ids()[:2]
+    rules = (signals.Rule(step=first, tool=("ls",)),
+             signals.Rule(step=then, tool=("pytest",)))
+    record = tmp_path / "execve-audit.jsonl"
+
+    def started(program: str, step: str = "solve", **more) -> None:
+        with open(record, "a") as f:
+            f.write(json.dumps({"event": "exec", "ts": 1.0, "agent": f"mini-swe-agent/{step}",
+                                "decision": "allow", "argv": [program], **more}) + "\n")
+
+    started("pytest")                                    # An earlier run of the same step.
+    said: list[dict] = []
+    box = steering.Mailbox(tmp_path, step="solve")
+    live = entry_run._Live(m, m.entry_points[0], box, said.append, "g1", SimpleNamespace(calls=[]),
+                           ["g1"], SimpleNamespace(records=[]), None, tmp_path / "o", (first,),
+                           watch_files=False, exec_record=str(record))
+    live.map = signals.StepMap(m.graph.flow(m.entry_points[0].id), rules)
+    started("/usr/bin/ls")
+    started("pytest", step="other")
+    started("pytest", via="launch")
+    live.tick()
+    assert live.map.states[first] == "working" and steering.held(tmp_path, "solve") is None
+    with open(record, "a") as f:
+        f.write('{"event": "exec", "agent": "mini-swe-agent/solve", ')       # Half a line so far.
+    live.tick()
+    with open(record, "a") as f:
+        f.write('"decision": "allow", "argv": ["pytest", "-q"]}\n')
+    live.tick()
+    assert first in steering.held(tmp_path, "solve")["why"]
