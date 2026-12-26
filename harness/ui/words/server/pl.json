@@ -3105,6 +3105,7 @@
  "The project's tests pass again.": "Testy projektu znów przechodzą.",
  "The project's tests still fail since {route} was brought in: {detail}.": "Testy projektu nadal nie przechodzą, odkąd dołączono ścieżkę „{route}”: {detail}.",
  "The change brings in something Haskap could not clear. Allow it?": "Zmiana wprowadza coś, czego Haskap nie mógł uznać za bezpieczne. Zezwolić?",
+ "It opens {address}. Confirm that is your own app, or one you may test.": "Otwiera {address}. Potwierdź, że to Twoja własna aplikacja albo taka, którą wolno Ci testować.",
  "Allow it": "Zezwól",
  "For this run only.": "Tylko w tym uruchomieniu.",
  "Leave it out": "Pomiń",

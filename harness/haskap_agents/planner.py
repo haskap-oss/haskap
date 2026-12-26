@@ -142,11 +142,15 @@ def _side_by_side(plan: list[dict]) -> list[list]:
 #   step_text)}, added to that step's task. Not checked here: see ``checked``.
 def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code: bool = False,
                      memory: dict | None = None, revisions: int = REVISIONS) -> dict:
+    from harness.entries import target
     from harness.host import workflow as hw
 
     if not task or not plan:
         raise AgentError("the conversation has no task and plan yet")
     ids = {s["n"]: _nid(s) for s in plan}
+    # The person's own words, where a step's say nothing of the app of theirs it works on ("app": those
+    # words alone, for a task whose goal has another's in it, as a pull request's title).
+    words = str(task["app"]) if "app" in task else f"{task.get('goal') or ''}\n\n{_inputs_text(task)}"
     done = "; ".join(task.get("done_when") or [])
     nodes, edges = [], []
     # Where the run goes after each step when it went well, and the routes nodes on the way.
@@ -190,6 +194,9 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
             node["title"] = s["title"]
         if s.get("minutes"):
             node["minutes"] = s["minutes"]
+        app = target.of_step(s, words)
+        if app:
+            node["target"] = app
         if s.get("saved_agent"):
             # One of the person's saved agents, at the version the plan pinned: a turn of the
             # host agent that runs saved agents (harness.host.saved_agents).
@@ -1320,6 +1327,11 @@ class Planner(Conversation):
             return ("Not recorded: propose the task and its plan first (propose_task); the "
                     "workflow runs that plan."), True
         wf, sha, problems = checked(a.get("workflow"))
+        if wf is not None:
+            from harness.entries import target
+
+            wf, sha, problems = checked(target.fill(
+                wf, f"{task.get('goal') or ''}\n\n{_inputs_text(task)}"))
         if wf is None:
             return "Not recorded: " + "; ".join(problems) + ". Fix these and call again.", True
         planned = {s["entry"] for s in catalog_view.every_agent(self.doc.get("plan") or [])}

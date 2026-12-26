@@ -39,7 +39,7 @@ def _run_in(tmp_path, monkeypatch, entry="docling", point="convert", **kw):
         return Outcome(status="completed")
 
     monkeypatch.setattr(entry_run, "run_entry", run_entry)
-    monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir: object())
+    monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir, *_: object())
     monkeypatch.setenv(broker.SOCKET_ENV, "/tmp/x.sock")
     fake = SimpleNamespace(state=SimpleNamespace(ledger=None), base_url="http://127.0.0.1:4321")
     token = proxy_mod._PROXY.set(fake)
@@ -83,3 +83,14 @@ def test_an_input_it_does_not_take_is_refused_before_it_starts(tmp_path, monkeyp
                         inputs={k: tmp_path / v for k, v in inputs.items()})
     assert rec["status"] == "failed" and rec["blocker"] == "missing_context"
     assert why in rec["detail"] and seen == {}
+
+
+# The command that tests an attempt is an input a step can be given; its task and its target are not.
+def test_a_test_command_is_an_input_a_step_can_be_given(tmp_path):
+    from harness.entries import step
+
+    command = tmp_path / "tests"
+    command.write_text("pytest -q\n", encoding="utf-8")
+    for entry, point in (("bernstein", "compete"), ("gascity", "collaborate")):
+        assert step._inputs_problem(entry, point, {"tests": command}) == ""
+        assert "takes no input 'task'" in step._inputs_problem(entry, point, {"task": command})

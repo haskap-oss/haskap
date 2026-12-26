@@ -2735,6 +2735,7 @@
  "The project's tests pass again.": "프로젝트 테스트를 다시 통과합니다.",
  "The project's tests still fail since {route} was brought in: {detail}.": "{route} 경로를 합친 뒤로 프로젝트 테스트가 여전히 실패합니다: {detail}.",
  "The change brings in something Haskap could not clear. Allow it?": "이 변경에는 Haskap이 문제없다고 확인하지 못한 것이 들어 있습니다. 허용할까요?",
+ "It opens {address}. Confirm that is your own app, or one you may test.": "{address} 주소를 엽니다. 본인의 앱이거나 테스트해도 되는 앱인지 확인하세요.",
  "Allow it": "허용",
  "For this run only.": "이번 실행에만 적용됩니다.",
  "Leave it out": "제외",

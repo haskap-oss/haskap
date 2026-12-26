@@ -70,6 +70,7 @@ def _point(pid: str, *outs: tuple[str, str, bool, str], findings: str = ""):
 def _entry(eid: str, kind: str, *points):
     m = SimpleNamespace(id=eid, name=eid.title(), kind=kind, summary=f"{eid} does work",
                         entry_points=list(points), usage=(),
+                        network=SimpleNamespace(target="none"), pack=None,
                         models=SimpleNamespace(connections={"api_key": "proxy",
                                                             "claude_sub": "native"}))
     return SimpleNamespace(id=eid, manifest=m)
@@ -200,7 +201,7 @@ class World:
         monkeypatch.setattr(result_review, "connected", list)
         monkeypatch.setattr(registry, "get", lambda eid, base=None: CATALOG.get(eid))
         monkeypatch.setattr(entry_run, "run_entry", self._run_entry)
-        monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir: object())
+        monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir, *_: object())
         monkeypatch.setenv(broker.SOCKET_ENV, "/tmp/haskap-host-test.sock")
 
     # The stand-in for harness.checks.review.ask: records the request, answers it with

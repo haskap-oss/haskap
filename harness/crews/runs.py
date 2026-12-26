@@ -971,7 +971,7 @@ class Runs:
             # Haskap is told, so the crew sees what the step waits for.
             self._needs_install(off, doc)
             return
-        if self.mode_of(doc) != "ask" and not _confirm_of(off["entry"]):
+        if self.mode_of(doc) != "ask" and not _confirm_of(off):
             with contextlib.suppress(store.CrewsError):
                 self.accept(step, auto=True)
 
@@ -1242,6 +1242,9 @@ class Runs:
             host_runs._write(ui / "started.json", {**record, "at": time.time(),
                                                    "prepared": False})
             wf = host_runs.workflow_of(m, p, task, shared=bool(repo), model="")
+            if _app_of(off):
+                # (As this person confirmed it.)
+                wf["nodes"][0]["target"] = _app_of(off)
             if off["type"] == "extracted":
                 node = wf["nodes"][0]
                 node.update(type="extracted", agent=off["agent"])
@@ -1432,7 +1435,7 @@ class Runs:
             self._save_offer(fresh)
         threading.Thread(target=self.node.hello, args=(fresh["from"],), daemon=True,
                          name="crews-hello").start()
-        if fresh.get("accept_after") and not _confirm_of(fresh["entry"]):
+        if fresh.get("accept_after") and not _confirm_of(fresh):
             with contextlib.suppress(store.CrewsError):
                 self.accept(fresh["step"])
         elif not fresh.get("accept_after"):
@@ -1567,7 +1570,7 @@ class Runs:
                 "open": o.get("state") in OPEN,
                 # (A custom entry's version this Haskap does not have: it is shared, not installed.)
                 "lacks": _lacks(str(o.get("entry") or "")),
-                "confirm": _confirm_of(str(o.get("entry") or ""))})
+                "confirm": _confirm_of(o)})
         return out
 
 
@@ -1684,16 +1687,28 @@ def _step(req: dict) -> str:
     return str(req.get("label") or req.get("entry") or "?")[:120]
 
 
-# Returns: What entry ``eid``'s manifest asks the person to confirm before it runs ("" for
-#   nothing): such a step is never started for them by their Crew work mode.
-def _confirm_of(eid: str) -> str:
+# Returns: What the person confirms before the step of offer ``off`` runs ("" for nothing): its entry's
+#   own words, and the address of their app it opens; such a step is never started for them by their
+#   Crew work mode.
+def _confirm_of(off: dict) -> str:
     with contextlib.suppress(Exception):
         from harness.entries import registry
+        from harness.ui import before_merge
 
-        e = registry.get(capabilities.here(eid))
+        e = registry.get(capabilities.here(str(off.get("entry") or "")))
         if e is not None:
-            return " ".join(str(e.manifest.risk.confirm or "").split())
+            app = _app_of(off)
+            return before_merge.confirm_text(e.manifest, [app] if app else None)
     return ""
+
+
+# Returns: The address of this person's app the step of offer ``off`` works on, or "".
+def _app_of(off: dict) -> str:
+    from harness.entries import target
+
+    return target.of_step({"entry": capabilities.here(str(off.get("entry") or "")),
+                           "entry_point": off.get("entry_point"), "agent": off.get("agent"),
+                           "does": off.get("task")})
 
 
 # Writes what came back for the step in ``folder``: ``meta`` and, from ``body`` (a result tar),

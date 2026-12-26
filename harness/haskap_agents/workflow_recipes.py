@@ -499,6 +499,10 @@ def for_run(use: dict, task: dict, steps: list[dict]) -> tuple[dict | None, str,
         return None, "", []
     wf = copy.deepcopy(rec["workflow"])
     done = "; ".join(task.get("done_when") or [])
+    from harness.entries import target
+
+    target.fill(wf, str(task["app"]) if "app" in task else
+                f"{task.get('goal') or ''}\n\n{inputs_text(use['values'])}")
     lead = "\n\n".join(x for x in (task.get("goal") or "", inputs_text(use["values"])) if x)
     kill = [str(k) for k in task.get("kill_criteria") or []]
     for n in wf.get("nodes") or []:

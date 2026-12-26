@@ -157,16 +157,18 @@ def _goal(rec: dict) -> str:
 #   runs, as its entries ask now ([{"entry", "name", "text"}]; ``asks``: known already): nothing when
 #   they did, and the schedule, the workflow's steps and those words are as they were then.
 def _to_confirm(row: dict, rec: dict, asks: list[dict] | None = None) -> list[dict]:
-    asks = asks_of(rec) if asks is None else asks
+    asks = asks_of(rec, row.get("inputs")) if asks is None else asks
     return [] if not asks or store.confirmed(row, rec, _words(asks)) else asks
 
 
-# Returns: What the entries of workflow ``rec`` have the person confirm now (before_merge.to_confirm).
-def asks_of(rec: dict) -> list[dict]:
+# Returns: What the entries of workflow ``rec`` have the person confirm now with its inputs as ``inputs``
+#   says them (before_merge.to_confirm).
+def asks_of(rec: dict, inputs: dict | None = None) -> list[dict]:
     from harness.haskap_agents import workflow_recipes
     from harness.ui import before_merge
 
-    return before_merge.to_confirm(rec["steps"] or workflow_recipes.steps_of(rec["workflow"]))
+    steps = rec["steps"] or workflow_recipes.steps_of(rec["workflow"])
+    return before_merge.to_confirm(steps, before_merge.apps_of(rec, steps, store.filled(rec, inputs)[0]))
 
 
 # Returns: ``asks`` as {entry: its words}.
@@ -201,7 +203,8 @@ def _start(state, row: dict, *, due: float = 0, late: bool = False) -> dict:
         return blocked(tr("The project folder {path} is not there. Put it back, or choose another "
                           "project in the schedule.", path=path))
     model = str(row.get("model") or "")
-    can = before_merge._can_start(rec, path, model, "", "local", exact=True)
+    can = before_merge._can_start(rec, path, model, "", "local", exact=True,
+                                  inputs=row.get("inputs"))
     whys = [can["why"]] if can["why"] else []
     if can["needs_model"] and not can["model"]:
         whys.append(_model_why(model, can["connections"]))
@@ -519,7 +522,7 @@ def keep(body: dict, project: str, model: str, now: float | None = None) -> tupl
     body, why = filled_in(rec, body, project, model)
     if why:
         return 400, {"error": why}
-    rule, asks = body.get("when"), asks_of(rec)
+    rule, asks = body.get("when"), asks_of(rec, body.get("inputs"))
     if asks and body.get("confirmed") != _words(asks):
         return 409, {"error": tr("What it asks you to confirm has changed. Read it, then try again.")
                      if body.get("confirmed") else tr("Confirm it first."), "confirm": asks}

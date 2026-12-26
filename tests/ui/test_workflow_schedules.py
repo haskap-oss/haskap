@@ -279,7 +279,7 @@ def test_what_is_missing_is_said_and_the_schedule_goes_on(w):
 def _asking(monkeypatch, words: dict) -> None:
     from harness.ui import before_merge
 
-    monkeypatch.setattr(before_merge, "to_confirm", lambda steps: [
+    monkeypatch.setattr(before_merge, "to_confirm", lambda steps, apps=None: [
         {"entry": k, "name": k, "text": v} for k, v in words.items()])
 
 

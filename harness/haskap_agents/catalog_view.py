@@ -15,9 +15,12 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from harness.entries import areas, overlaps, registry, support, tiers
+from harness.entries import areas, overlaps, registry, support, target, tiers
 from harness.ui.words import in_english
 
+# What the input that takes the person's own app is said to be (harness.entries.target).
+_APP = ("target (the address of the person's own app, such as http://127.0.0.1:3000/, written out "
+        "in the step's \"does\" and confirmed by them before the run")
 
 # Returns: A port as "name (kind)", marking an optional one.
 def _port(p) -> str:
@@ -39,7 +42,9 @@ def plannable(m) -> list:
 # Returns: The entry points of manifest ``m`` a plan may use, as plain data.
 def _entry_points(m) -> list[dict]:
     return [{"id": ep.id, "summary": ep.summary,
-             "inputs": [_port(p) for p in ep.inputs],
+             "inputs": [_port(p) if p.name != target.INPUT or not target.takes(m, ep) else
+                        _APP + (")" if p.required else ", optional: on a line \"target: <address>\")")
+                        for p in ep.inputs],
              "outputs": [_port(p) for p in ep.outputs],
              "acts_as_check": ep.check is not None} for ep in plannable(m)]
 

@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import glob
+import re
 import shutil
 from pathlib import Path
 
@@ -175,7 +176,12 @@ class _Runner:
         python = ctx.install_dir / "venv" / "bin" / "python"
         source = ctx.entry.source_dir
         text = Path(target).read_text(encoding="utf-8").strip()
+        # The person's app, at the address they confirmed, on a line of its own before the task's words.
+        first, _, rest = text.partition("\n")
+        app = first.strip() if re.fullmatch(r"https?://\S+", first.strip(), re.IGNORECASE) else ""
+        text = rest.strip() if app and rest.strip() else text
         targets, instruction, mode = read_task(text, ctx.workspace)
+        targets = targets or ([app] if app and text != app else [])
         options, config = config_option(ctx, scanner.task_options(ctx, "strix", REFUSED))
         base = model_env.base_url(ctx)
         strix_model = model_env.litellm_model(ctx, "openai-chat")

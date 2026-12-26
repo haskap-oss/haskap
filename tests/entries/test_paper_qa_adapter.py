@@ -1226,9 +1226,9 @@ def test_its_steps_are_said_from_the_module_its_agent_runs_in(tmp_path):
         (tmp_path / name).write_text(text, encoding="utf-8")
     shim = registry.get("paper-qa").adapter_dir / "shim"
     got = subprocess.run(
-        [sys.executable, "-c",
-         f"import sys; sys.path[:0] = [{str(tmp_path)!r}, {str(shim)!r}]\n"
-         "import asyncio\nimport haskap_pqa_ask as h\nh.say_steps()\n"
-         "from paperqa.agents import run\nprint(asyncio.run(run()))\n"],
+        [sys.executable, "-c", (
+            f"import sys; sys.path[:0] = [{str(tmp_path)!r}, {str(shim)!r}]\n"
+            "import asyncio\nimport haskap_pqa_ask as h\nh.say_steps()\n"
+            "from paperqa.agents import run\nprint(asyncio.run(run()))\n")],
         capture_output=True, text=True, timeout=60, check=False)
     assert got.stdout.splitlines() == ["Reading the papers into its index", "index"], got.stderr

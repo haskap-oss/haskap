@@ -2744,6 +2744,7 @@
  "The project's tests pass again.": "تنجح اختبارات المشروع من جديد.",
  "The project's tests still fail since {route} was brought in: {detail}.": "ما زالت اختبارات المشروع تفشل منذ ضم {route}: {detail}.",
  "The change brings in something Haskap could not clear. Allow it?": "يُدخل هذا التغيير شيئًا لم يتمكن Haskap من التأكد من سلامته. هل تسمح به؟",
+ "It opens {address}. Confirm that is your own app, or one you may test.": "يفتح {address}. أكّد أن هذا تطبيقك أنت، أو تطبيق يحق لك اختباره.",
  "Allow it": "السماح به",
  "For this run only.": "لهذا التشغيل فقط.",
  "Leave it out": "استبعاده",

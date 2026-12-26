@@ -323,7 +323,8 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     task, plan = v.get("task"), v.get("plan") or []
     if not task or not plan:
         return 409, {"error": tr("Haskap has not proposed a plan yet.")}
-    from harness.entries import vendor_signins
+    from harness.entries import target, vendor_signins
+    from harness.ui import before_merge
 
     good, bad = entries_routes._entries()
     plan = _custom_here(v, plan)
@@ -337,6 +338,11 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     signing: dict[str, int] = {}        # entry -> its sign-in's place among the blockers
     signins: list[dict] = []            # the required sign-ins not done, with Sign in
     confirms: list[dict] = []           # what the person confirms for this run
+    # The addresses of the person's app its steps open, by entry, in either workflow it can run on.
+    opens: dict[str, list[str]] = {}
+    for wf in (own_workflow(v), workflow_of_plan(task, plan, shared=False, code=False)):
+        for entry, urls in target.opened(wf or {}).items():
+            opens[entry] = list(dict.fromkeys([*opens.get(entry, ()), *urls]))
     # The routes that run at the same time: each step's, and those beside it.
     leaders = {s["n"]: str((s.get("saved_agent") or {}).get("name") or (
         good[s["entry"]].manifest.name if s["entry"] in good else s["entry"])) for s in plan}
@@ -363,10 +369,11 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             signing[m.id] = len(blockers)
             blockers.append(why_signin)
             signins.append({"entry": m.id, "name": m.name, **(card["signin"] or {})})
-        if m.risk.confirm and m.id not in {c["entry"] for c in confirms}:
-            # A dual-use entry: the person ticks this for the run; Start sends it.
+        if (m.risk.confirm or m.id in opens) and m.id not in {c["entry"] for c in confirms}:
+            # A dual-use entry, or one that opens an app of the person's: they tick this for the
+            # run; Start sends it.
             confirms.append({"entry": m.id, "name": m.name,
-                             "text": " ".join(m.risk.confirm.split())})
+                             "text": before_merge.confirm_text(m, opens.get(m.id))})
         if card["needs_model"]:
             models.append((m, host_runs.connections_for(m)))
 

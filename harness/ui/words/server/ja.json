@@ -2735,6 +2735,7 @@
  "The project's tests pass again.": "プロジェクトのテストに再び合格しました。",
  "The project's tests still fail since {route} was brought in: {detail}.": "{route} を取り込んでから、プロジェクトのテストがまだ失敗しています: {detail}。",
  "The change brings in something Haskap could not clear. Allow it?": "この変更には、Haskap が問題なしと確認できなかったものが含まれています。許可しますか？",
+ "It opens {address}. Confirm that is your own app, or one you may test.": "{address} を開きます。ご自身のアプリ、またはテストを許可されているアプリであることを確認してください。",
  "Allow it": "許可する",
  "For this run only.": "この実行に限ります。",
  "Leave it out": "含めない",

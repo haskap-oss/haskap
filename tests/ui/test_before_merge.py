@@ -50,7 +50,7 @@ def chosen(monkeypatch):
     monkeypatch.setattr(before_merge, "ENDING_FOR", 0)     # (test_one_only_starting_... tries again)
     # (The world's catalog is a stand-in with no real manifests to check a workflow against.)
     monkeypatch.setattr(catalog_view, "workflow_problems", lambda wf: [])
-    monkeypatch.setattr(before_merge, "_can_start", lambda *a: {
+    monkeypatch.setattr(before_merge, "_can_start", lambda *a, **k: {
         "steps": [copy.deepcopy(STEP)], "model": "a/b", "second_model": "", "compute": "local",
         "why": "", "confirm": []})
     rec = saved_workflows.save(
@@ -572,7 +572,7 @@ def test_one_that_cannot_start_on_it_is_said_and_confirmed(tmp_path, monkeypatch
 
     can, why = before_merge._can_start, "Rust and audit is not installed."
     confirm = [{"entry": "claude-code", "name": "Claude Code", "text": "I may test this."}]
-    monkeypatch.setattr(before_merge, "_can_start", lambda *a: {**can(*a), "why": why})
+    monkeypatch.setattr(before_merge, "_can_start", lambda *a, **k: {**can(*a, **k), "why": why})
     _w, g, _head = _pushed(tmp_path, monkeypatch, chosen)
     monkeypatch.setattr(notifications_routes, "_planner", dict)
     said = lambda: [i for i in notifications.view()["items"] if "#1" in i["title"]]
@@ -586,7 +586,7 @@ def test_one_that_cannot_start_on_it_is_said_and_confirmed(tmp_path, monkeypatch
     assert one["title"] == "“Rust and audit” could not start on #1" and one["words"] == why, one
     assert one["open"] == {"kind": "profiles", "id": "workflows"} and not one["done"]
     # What was missing is there now, and the entry asks for the person's yes: nothing starts without it.
-    monkeypatch.setattr(before_merge, "_can_start", lambda *a: {**can(*a), "confirm": confirm})
+    monkeypatch.setattr(before_merge, "_can_start", lambda *a, **k: {**can(*a, **k), "confirm": confirm})
     before_merge.look_at_pushes(g["state"])
     assert _kept(g)["confirm"] == confirm and not _rounds(g), _kept(g)
     notifications_routes.scan(g["state"], force=True)
@@ -681,7 +681,7 @@ def test_its_round_runs_as_the_persons_last_run_there(tmp_path, monkeypatch, cho
         "model": "a/small", "second_model": None, "compute": "pc-2", "max_usd": 3}
     asked = []
     can = before_merge._can_start
-    monkeypatch.setattr(before_merge, "_can_start", lambda *a: asked.append(a[2:]) or can(*a))
+    monkeypatch.setattr(before_merge, "_can_start", lambda *a, **k: asked.append(a[2:]) or can(*a, **k))
     before_merge.look_at_pushes(g["state"])
     assert asked == [("a/small", "", "pc-2")]
     started = json.loads((host_runs._ui_dir(g["state"], _kept(g)["run_id"]) / "started.json")
@@ -740,7 +740,7 @@ def test_haskaps_own_pull_request_is_never_taken_for_the_persons(tmp_path, monke
 def test_an_entry_the_person_confirms_waits_for_their_tick(tmp_path, monkeypatch, chosen):
     confirm = [{"entry": "claude-code", "name": "Claude Code", "text": "I may test this."}]
     can = before_merge._can_start
-    monkeypatch.setattr(before_merge, "_can_start", lambda *a: {**can(*a), "confirm": confirm})
+    monkeypatch.setattr(before_merge, "_can_start", lambda *a, **k: {**can(*a, **k), "confirm": confirm})
     w, g = _waiting(tmp_path, monkeypatch)
     seen = len(g["seen"])
     _head, watch = _green(w, g)

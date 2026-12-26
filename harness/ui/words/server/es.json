@@ -2738,6 +2738,7 @@
  "The project's tests pass again.": "Las pruebas del proyecto vuelven a pasar.",
  "The project's tests still fail since {route} was brought in: {detail}.": "Las pruebas del proyecto siguen fallando desde que se incorporó {route}: {detail}.",
  "The change brings in something Haskap could not clear. Allow it?": "El cambio trae algo que Haskap no pudo dar por bueno. ¿Permitirlo?",
+ "It opens {address}. Confirm that is your own app, or one you may test.": "Abre {address}. Confirma que es tu propia aplicación o una que puedes probar.",
  "Allow it": "Permitirlo",
  "For this run only.": "Solo en esta ejecución.",
  "Leave it out": "Dejarlo fuera",

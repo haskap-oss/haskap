@@ -2735,6 +2735,7 @@
  "The project's tests pass again.": "Các bài kiểm thử của dự án đã đạt trở lại.",
  "The project's tests still fail since {route} was brought in: {detail}.": "Các bài kiểm thử của dự án vẫn không đạt kể từ khi gộp {route}: {detail}.",
  "The change brings in something Haskap could not clear. Allow it?": "Thay đổi này đưa vào thứ mà Haskap không thể xác nhận là ổn. Cho phép không?",
+ "It opens {address}. Confirm that is your own app, or one you may test.": "Nó mở {address}. Hãy xác nhận đó là ứng dụng của chính bạn, hoặc ứng dụng bạn được phép kiểm thử.",
  "Allow it": "Cho phép",
  "For this run only.": "Chỉ cho lần chạy này.",
  "Leave it out": "Bỏ ra",

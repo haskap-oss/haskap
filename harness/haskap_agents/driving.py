@@ -330,8 +330,9 @@ def _changes(conv, folder: Path, ask: dict, asked) -> tuple[list[dict], bool]:
                 why.append(f"{s['entry']} needs an account the person has not connected")
         if why:
             raise _Refused("; ".join(map(str, why)) + ". Name an entry that is ready, or do without")
-        return (planner.plan_to_workflow(doc.get("task") or {}, steps, shared=shared)["nodes"][0],
-                asks_always(steps[0]["entry"]))
+        node = planner.plan_to_workflow(doc.get("task") or {}, steps, shared=shared)["nodes"][0]
+        # (One that opens an app of the person's is asked about in every mode, like a dual-use entry.)
+        return node, asks_always(steps[0]["entry"]) or bool(node.get("target"))
 
     for c in asked if isinstance(asked, list) else []:
         c = c if isinstance(c, dict) else {}
@@ -357,8 +358,9 @@ def _changes(conv, folder: Path, ask: dict, asked) -> tuple[list[dict], bool]:
             node, risky = made(c)
             careful = careful or risky
             node["id"] = f"add-{node.get('entry') or node.get('agent')}"[:44]
+            opens = f" ({node['target']})" if node.get("target") else ""
             out.append({"kind": kind, "after": str(c.get("after") or ""), "node": node,
-                        "name": str(c.get("title") or c.get("does") or node.get("entry"))[:120]})
+                        "name": str(c.get("title") or c.get("does") or node.get("entry"))[:120] + opens})
         elif kind == "split":
             routes = []
             for r in c.get("routes") if isinstance(c.get("routes"), list) else []:

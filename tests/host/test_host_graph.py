@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -326,3 +327,16 @@ def test_a_step_with_no_words_gives_no_summary_where_the_task_is_optional():
     assert graph._said_for(m, m.entry_points[0]) == ""
     m = registry.get("claude-code").manifest
     assert graph._said_for(m, m.entry_points[0]) == m.summary
+
+
+# An entry that tests its own attempts before it keeps one (Bernstein, Gas City) is given the run's
+# test command; the others are not.
+def test_a_step_that_tests_its_attempts_is_given_the_runs_test_command(tmp_path):
+    run = SimpleNamespace(tests=TEST_COMMAND)
+    tests = SimpleNamespace(name="tests", kind="task", required=False)
+    task = SimpleNamespace(name="task", kind="task", required=True)
+    got = graph._tests_input(run, SimpleNamespace(inputs=(task, tests)), tmp_path)
+    assert got["tests"].read_text(encoding="utf-8").strip() == TEST_COMMAND
+    assert graph._tests_input(run, SimpleNamespace(inputs=(task,)), tmp_path) == {}
+    run.tests = ""
+    assert graph._tests_input(run, SimpleNamespace(inputs=(tests,)), tmp_path) == {}

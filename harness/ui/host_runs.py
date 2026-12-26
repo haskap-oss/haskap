@@ -840,6 +840,11 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
         wf = workflow_of(m, p, task, shared=bool(repo), model="", notes=notes,
                          background=quiet or record["purpose"] in BACKGROUND,
                          given=body.get("given") if agents else None)
+        if not agents and not quiet:
+            # (The person wrote the task here, the address of their app with it.)
+            from harness.entries import target
+
+            target.fill(wf)
         hw.parse(wf)
         _write(ui / "workflow.json", wf)
     except ValueError as exc:

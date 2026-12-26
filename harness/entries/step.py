@@ -113,7 +113,7 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
            cap: dict | None = None, stops: tuple[str, ...] = (),
            capabilities: frozenset[str] | None = None, as_check: bool = False,
            key_hosts: tuple[str, ...] = (), team=None, tools=None,
-           within: str = "") -> dict:
+           within: str = "", target: str = "") -> dict:
     from harness.runtime import proxy as proxy_mod
 
     named = {**{str(k): Path(v) for k, v in (inputs or {}).items()},
@@ -128,13 +128,14 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
     task = inputs_dir / "task.md"
     notes_input, task_text = _notes(entry, notes, inputs_dir, task_text)
     task.write_text(task_text, encoding="utf-8")
+    named = {**named, **_target(entry, entry_point, target, task_text, inputs_dir)}
     proxy = proxy_mod._PROXY.get()
     if proxy is None:
         return _refused("the run has no model proxy for the entry", "tool_defect")
     broker_path = os.environ.get(broker.SOCKET_ENV, "")
     if not broker_path:
         return _refused("the entry broker is not running for this run", "tool_defect")
-    checker = _risk_checker(run_dir)
+    checker = _risk_checker(run_dir, target)
     # Its model requests are a call on the run's budget like any agent's: admitted against
     # the stage's allowance before it starts, each request reserved and charged by the proxy
     # on the grant, the call settled at what the proxy recorded when it ends.
@@ -237,6 +238,22 @@ def _notes(entry: str, notes: str, inputs_dir: Path, task_text: str) -> tuple[di
     return {}, f"{notes}\n\n---\n\n{task_text}"
 
 
+# Returns: The "target" input of a run of ``entry_point`` of ``entry``, written in ``folder``: the
+#   person's own app at ``given``, as they confirmed it ({} for one that takes none:
+#   harness.entries.target.files).
+def _target(entry: str, entry_point: str, given: str, text: str, folder: Path) -> dict[str, Path]:
+    from harness.entries import registry
+    from harness.entries import target as targets
+
+    try:
+        found = registry.get(entry)
+    except ValueError:
+        return {}
+    point = next((p for p in found.manifest.entry_points if p.id == entry_point), None) \
+        if found is not None else None
+    return targets.files(found.manifest, point, given, text, folder) if point is not None else {}
+
+
 # Returns: Why the named inputs ``named`` cannot be given to ``entry_point`` of ``entry``
 #   ("" when they can): each must be an input it declares (never the task, which run_in
 #   writes) and must exist. An entry that is not listed is left to run_entry to refuse.
@@ -253,7 +270,8 @@ def _inputs_problem(entry: str, entry_point: str, named: dict[str, Path]) -> str
         if found is not None else None
     if point is None:
         return ""
-    declared = {p.name for p in point.inputs if p.kind != "task"}
+    # (Its task and the person's app are given as themselves: run_in's task_text and target.)
+    declared = {p.name for p in point.inputs if p.kind != "task" or p.name not in ("task", "target")}
     for name, path in named.items():
         if name not in declared:
             return (f"{found.manifest.name}'s {entry_point} takes no input {name!r} (it takes "
@@ -272,11 +290,13 @@ def _relative(path: str, run_dir: Path) -> str:
 
 # Returns: The run's RiskChecker: the same classifier every agent's commands go through,
 #   recording in the run's directory; its safety model is given later, on the run's own
-#   connection (_on_run_connection).
-def _risk_checker(run_dir: Path):
+#   connection (_on_run_connection). The address of the person's app they confirmed (``app``) is no
+#   new host to it.
+def _risk_checker(run_dir: Path, app: str = ""):
     from harness.runtime import risk_checker
 
-    return risk_checker.RiskChecker(Path(run_dir), model_caller=None)
+    return risk_checker.RiskChecker(Path(run_dir), model_caller=None,
+                                    known_hosts=(app,) if app else ())
 
 
 # Gives ``checker`` (the run's RiskChecker) its safety model when it has none (a run with no

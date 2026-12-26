@@ -686,6 +686,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                 folder / "inputs-given" / k) for k, v in node.given.items()}}
         except (OSError, ValueError) as exc:
             return _failed(f"{node.id} was not given what it works on: {exc}")
+    given = {**_tests_input(run, point, folder), **given}
     given_tools, giving = None, contextlib.nullcontext()
     if mine is not None and mine.tools:
         # The custom entries it was given as its tools, each run in this step when it calls one.
@@ -746,6 +747,8 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                     # Items from the person's Library, each a read-only copy under the input that
                     # takes its kind.
                     **({"inputs": given} if given else {}),
+                    # The person's own app, at the address they confirmed as the run started.
+                    **({"target": node.target} if getattr(node, "target", None) else {}),
                     # Project notes from Haskap's memory (and a saved agent's own words and
                     # skills): never in the working copy.
                     **({"notes": notes} if notes else {}),
@@ -981,6 +984,18 @@ def _library_inputs(run: HostRun, node, folder: Path):
                                     folder / "inputs-library")
     except (ValueError, OSError) as exc:
         return _failed(f"{node.id} was not given its items from your Library: {exc}")
+
+
+# Writes the run's test command into ``folder`` for an entry point ``point`` that tests its own
+#   attempts before it keeps one (an optional "tests" input of its manifest).
+# Returns: {"tests": the file}; {} for an entry point without that input, or a run with no command.
+def _tests_input(run: HostRun, point, folder: Path) -> dict[str, Path]:
+    if not run.tests or not any(p.name == "tests" and p.kind == "task" for p in point.inputs):
+        return {}
+    path = folder / "inputs-given" / "tests"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(run.tests + "\n", encoding="utf-8")
+    return {"tests": path}
 
 
 # Copies the skills an earlier step wrote into the run's working copy that agent node

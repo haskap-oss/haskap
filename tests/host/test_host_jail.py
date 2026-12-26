@@ -67,7 +67,7 @@ def test_an_entry_node_runs_in_its_own_jail_under_the_runs_controls(tmp_path, mo
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     real_get = registry.get
     monkeypatch.setattr(registry, "get", lambda i, base=None: real_get(i, base or co))
-    monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir: _Allow())
+    monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir, *_: _Allow())
 
     root = Path(tempfile.mkdtemp(prefix="hxh-", dir=tmp_path))
     run_dir = root / "host-jail"

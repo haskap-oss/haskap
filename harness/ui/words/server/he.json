@@ -2738,6 +2738,7 @@
  "The project's tests pass again.": "בדיקות הפרויקט שוב עוברות.",
  "The project's tests still fail since {route} was brought in: {detail}.": "בדיקות הפרויקט עדיין נכשלות מאז ש-{route} שולב: {detail}.",
  "The change brings in something Haskap could not clear. Allow it?": "השינוי מכניס משהו ש-Haskap לא הצליח לאשר שהוא תקין. לאפשר אותו?",
+ "It opens {address}. Confirm that is your own app, or one you may test.": "הוא פותח את {address}. יש לאשר שזו האפליקציה שלך, או אפליקציה שמותר לך לבדוק.",
  "Allow it": "לאפשר",
  "For this run only.": "להרצה הזאת בלבד.",
  "Leave it out": "להשאיר בחוץ",

@@ -155,8 +155,8 @@ class _Runner:
         mode = ctx.entry_point.id
         given = [ctx.inputs.get(k) for k in ("target", "task")]
         task = ctx.inputs.get("target")
-        if task is None and mode not in SERVERS:
-            raise ValueError("ZAP needs a target")
+        if task is None and mode in ("scan", "full"):
+            raise ValueError("ZAP needs the address of your app, such as http://127.0.0.1:3000/")
         from harness.entries import install
 
         python = install.venv_python(ctx.install_dir / "venv")

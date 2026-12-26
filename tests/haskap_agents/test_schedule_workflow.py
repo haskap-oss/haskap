@@ -108,7 +108,7 @@ def test_only_the_person_confirms_what_an_entry_asks(chat, full_auto, monkeypatc
 
     conv, _rec, call = chat
     words = {"superpowers": "Only yours."}
-    monkeypatch.setattr(before_merge, "to_confirm", lambda steps: [
+    monkeypatch.setattr(before_merge, "to_confirm", lambda steps, apps=None: [
         {"entry": k, "name": "Superpowers", "text": v} for k, v in words.items()])
     said, error = call()
     assert not error and said.startswith("Proposed:") and "which only they can give" in said, said

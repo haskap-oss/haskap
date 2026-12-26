@@ -2735,6 +2735,7 @@
  "The project's tests pass again.": "项目的测试再次通过。",
  "The project's tests still fail since {route} was brought in: {detail}.": "自从并入 {route} 后，项目的测试仍未通过：{detail}。",
  "The change brings in something Haskap could not clear. Allow it?": "此更改引入了 Haskap 无法确认没有问题的内容。要允许吗？",
+ "It opens {address}. Confirm that is your own app, or one you may test.": "它会打开 {address}。请确认这是您自己的应用，或您获准测试的应用。",
  "Allow it": "允许",
  "For this run only.": "仅限本次运行。",
  "Leave it out": "不要加入",

@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import itertools
 import os
 import sys
 from pathlib import Path
@@ -585,3 +586,22 @@ def test_its_scripts_name_only_signals_this_platform_has(script):
              and n.value.id == "signal" and n.attr.startswith("SIG") and n.attr.isupper()}
     assert all(hasattr(signal, s) for s in named), sorted(s for s in named
                                                           if not hasattr(signal, s))
+
+
+# The address the person confirmed, on a line of its own before the step's words, is its target; the
+# words are what to do. A "target: ." in them is the working copy, as before.
+@pytest.mark.parametrize(("words", "wants"), [
+    ("Look at the login.\nmode: quick", ["http://localhost:9090"]), ("target: .\nLook at app.py", None)])
+def test_its_words_say_what_to_do_with_the_address(tmp_path, words, wants):
+    from adapters.strix_adapter import runner
+
+    e, _ = _plan(tmp_path)
+    (tmp_path / "target.md").write_text(f"http://localhost:9090\n{words}\n", encoding="utf-8")
+    plan = runner.RUNNER.prepare(RunContext(
+        entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path / "inst",
+        workspace=tmp_path / "ws", outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
+        inputs={"target": tmp_path / "target.md"}, connection="api_key", model="openai/gpt-5.5",
+        proxy_port=broker.PROXY_PORT, proxy_token="hx-grant-token"))
+    argv = [str(a) for a in plan.argv]
+    assert [b for a, b in itertools.pairwise(argv) if a == "-t"] == (wants or [str(tmp_path / "ws")])
+    assert argv[argv.index("--instruction") + 1].startswith("Look at ")

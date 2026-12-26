@@ -166,6 +166,10 @@ class EntryNode(_Strict):
     # input's name, as a copy; "." is all of it, and "@files/<path>" is one of the files the window
     # that started the run kept for it. None (left out of the file) for none.
     given: dict[StrictStr, StrictStr] | None = None
+    # The address of the person's own app this step works on, the one address of theirs it may reach
+    # (harness.entries.target): set by whoever starts the run, from the person's own words, and
+    # confirmed by them. None (left out of the file) for none.
+    target: StrictStr | None = None
     # A second agent tries this step at the same time (Race). None (left out of the file): one does it.
     race: Race | None = None
 
@@ -725,7 +729,8 @@ def attempt_nodes(node) -> list:
     from harness.record import library_inputs
 
     return [first, EntryNode(type="entry", entry=r.entry, entry_point=r.entry_point,
-                             notes=getattr(node, "notes", None), library=library_inputs.for_entry(
+                             notes=getattr(node, "notes", None), target=getattr(node, "target", None),
+                             library=library_inputs.for_entry(
                                  getattr(node, "library", None), r.entry, r.entry_point),
                              **{**same, **also})]
 

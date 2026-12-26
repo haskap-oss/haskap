@@ -44,7 +44,7 @@ def _run(tmp_path, monkeypatch, ledger, outcome=None, raises=None):
         return outcome or Outcome(status="completed")
 
     monkeypatch.setattr(entry_run, "run_entry", run_entry)
-    monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir: object())
+    monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir, *_: object())
     monkeypatch.setenv(broker.SOCKET_ENV, "/tmp/x.sock")
     fake = SimpleNamespace(state=SimpleNamespace(ledger=ledger),
                            base_url="http://127.0.0.1:4321")

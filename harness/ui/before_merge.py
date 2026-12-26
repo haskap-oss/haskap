@@ -123,17 +123,44 @@ def _entries_of(steps: list[dict]) -> dict:
     return good
 
 
-# Returns: What the person confirms before the dual-use entries of ``steps`` run, those of a second agent
-#   that tries one of them included, in each entry's own words as they are now: [{"entry", "name", "text"}].
-def to_confirm(steps: list[dict]) -> list[dict]:
+# Returns: What the person confirms before the entries of ``steps`` run, those of a second agent that
+#   tries one of them included: a dual-use one's own words as they are now, and the addresses of the
+#   person's app each opens (``apps``: apps_of): [{"entry", "name", "text"}].
+def to_confirm(steps: list[dict], apps: dict[str, list[str]] | None = None) -> list[dict]:
     from harness.haskap_agents import catalog_view
 
     steps = catalog_view.every_agent(steps)
     good = _entries_of(steps)
     found = [good[i].manifest for i in dict.fromkeys(str(s.get("entry") or "") for s in steps)
              if i in good]
-    return [{"entry": m.id, "name": m.name, "text": " ".join(m.risk.confirm.split())}
-            for m in found if m.risk.confirm]
+    rows = [{"entry": m.id, "name": m.name, "text": confirm_text(m, (apps or {}).get(m.id))}
+            for m in found]
+    return [r for r in rows if r["text"]]
+
+
+# Returns: What the person confirms before the entry of manifest ``m`` runs, "" for nothing: its own
+#   words (risk.confirm), and the addresses of their app ``apps`` it opens (harness.entries.target).
+# Used by: to_confirm, harness.ui.plan_runs, harness.crews.runs.
+def confirm_text(m, apps: list[str] | None = None) -> str:
+    own = " ".join(m.risk.confirm.split())
+    opens = tr("It opens {address}. Confirm that is your own app, or one you may test.",
+               address=", ".join(apps)) if apps else ""
+    return " ".join(x for x in (own, opens) if x)
+
+
+# Returns: The addresses of the person's app the steps ``steps`` (checked) of saved workflow ``rec`` open
+#   with its inputs ``values`` ({entry: [address]}); {} when none of its entries takes one.
+def apps_of(rec: dict, steps: list[dict], values: list[dict]) -> dict[str, list[str]]:
+    from harness.entries import target
+    from harness.haskap_agents import catalog_view
+
+    good = _entries_of(catalog_view.every_agent(steps))
+    if not any(target.takes(e.manifest, p) for e in good.values() for p in e.manifest.entry_points
+               if any(s.get("entry") == e.id for s in catalog_view.every_agent(steps))):
+        return {}
+    if any("n" not in s for s in steps):
+        steps = catalog_view.check_plan(steps)[0]
+    return target.opened(_workflow_of(rec, "", values, steps)[0] or {})
 
 
 # Returns: What starting saved workflow ``rec`` on the project at ``path`` needs, on ``model`` and
@@ -144,7 +171,7 @@ def to_confirm(steps: list[dict]) -> list[dict]:
 #   code, and works on files at all), "bills" (its web search bills a key), "needs_model"}. ``exact``: on ``model``
 #   itself, never another; why it cannot be used is then left to the caller.
 def _can_start(rec: dict, path: str, model: str, second: str, compute: str, *,
-               exact: bool = False) -> dict:
+               exact: bool = False, inputs: dict | None = None) -> dict:
     from harness.entries import manifest as manifest_mod
     from harness.entries import setup, vendor_signins
     from harness.haskap_agents import catalog_view, planner, workflow_recipes
@@ -161,7 +188,7 @@ def _can_start(rec: dict, path: str, model: str, second: str, compute: str, *,
     if problems:
         return {**out, "why": "; ".join(problems)}
     out["steps"] = steps
-    out["confirm"] = to_confirm(steps)
+    out["confirm"] = to_confirm(steps, apps_of(rec, steps, store.filled(rec, inputs)[0]))
     # (Both agents of a step two try.)
     agents = catalog_view.every_agent(steps)
     good = _entries_of(agents)
@@ -265,8 +292,10 @@ def _workflow_of(rec: dict, goal: str, values: list[dict], steps: list[dict], *,
     from harness.haskap_agents import planner, workflow_recipes
     from harness.ui import host_runs
 
+    # (The goal can have a pull request's own words in it, which never say what a step may open.)
     task = {"title": rec["name"], "goal": goal, "done_when": list(rec.get("delivers") or []),
-            "kill_criteria": list(rec.get("checks") or []), "inputs": values}
+            "kill_criteria": list(rec.get("checks") or []), "inputs": values,
+            "app": workflow_recipes.inputs_text(values)}
     if rec.get("shape") == "own":
         wf, _sha, problems = workflow_recipes.for_run({"rec": rec, "values": values}, task, steps)
         if wf is None:
@@ -302,7 +331,7 @@ def _launch(state, setting: dict, follow: dict, *, path: str, start_ref: str, of
                                               "tab.", names=", ".join(missing))}
     can = _can_start(rec, path, str(source.get("model") or ""),
                      str(source.get("second_model") or ""),
-                     str(source.get("compute") or "local"))
+                     str(source.get("compute") or "local"), inputs=setting.get("inputs"))
     if can["why"]:
         return {"state": "blocked", "why": can["why"]}
     if any(c["entry"] not in confirmed for c in can["confirm"]):
