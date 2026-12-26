@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -841,3 +842,32 @@ def test_its_auxiliary_datasets_documents_prompts_and_memory(tmp_path, monkeypat
         "memory_pack.yaml"
     with pytest.raises(ValueError, match="not a file of the working copy"):
         plan("prompts: ../task.md\nMean of y?")
+
+
+# A picture whose Chromium never answers has it ended and is asked for once more; the second time it is
+# an error like any other, never a wait without end. (Kaleido's process as it is: a shell script that
+# starts the program that answers.)
+@pytest.mark.skipif(sys.platform == "win32", reason="its stand-in is a shell script")
+def test_a_picture_that_never_comes_does_not_hold_the_run(tmp_path):
+    shim = registry.get("bambooai").adapter_dir / "shim"
+    base = tmp_path / "kaleido" / "scopes" / "base.py"
+    base.parent.mkdir(parents=True)
+    (tmp_path / "kaleido" / "__init__.py").write_text("")
+    (base.parent / "__init__.py").write_text("")
+    base.write_text(
+        "import subprocess\n\n\nclass BaseScope:\n    _proc = None\n\n"
+        "    def _perform_transform(self, data, **kw):\n"
+        "        self._proc = subprocess.Popen(['/bin/sh', '-c', data.pop(0) + '; true'],\n"
+        "                                      stdout=subprocess.PIPE)\n"
+        "        got = self._proc.stdout.readline()\n        if not got:\n"
+        "            raise ValueError('Transform failed')\n        return got\n")
+    program = (f"import sys; sys.path[:0] = [{str(tmp_path)!r}, {str(shim)!r}]\n"
+               "import haskap_bamboo_export as e\nfrom kaleido.scopes.base import BaseScope\n"
+               "e.limit_exports(1)\nask = BaseScope()._perform_transform\n"
+               "print(ask(['sleep 60', 'echo drawn']))\n"
+               "for wants in (['sleep 60', 'sleep 60'], ['false', 'echo drawn']):\n"
+               "    try:\n        print(ask(wants))\n    except ValueError as x:\n        print(x)\n")
+    got = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, timeout=50,
+                         check=False)
+    assert got.stdout.splitlines() == ["b'drawn\\n'", "its picture was not drawn within 1 seconds",
+                                       "Transform failed"], got.stderr

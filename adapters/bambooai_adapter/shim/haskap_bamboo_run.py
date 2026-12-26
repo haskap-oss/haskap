@@ -185,9 +185,11 @@ def main(argv: list[str] | None = None) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     from bambooai.bambooai import BambooAI
+    from haskap_bamboo_export import limit_exports
     from haskap_bamboo_steps import LOADING, say, say_steps
 
     say_steps()
+    limit_exports()
     say(LOADING)
     df = load(Path(args.data))
     bamboo = BambooAI(df=df, webui=True, execution_mode="local", search_tool=args.web,

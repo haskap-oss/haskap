@@ -165,9 +165,11 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
 
     from bambooai import cli
+    from haskap_bamboo_export import limit_exports
     from haskap_bamboo_steps import say_steps
 
     say_steps()
+    limit_exports()
     try:
         cli.main(["serve", "--home", args.home, "--host", "127.0.0.1",
                   "--port", str(args.app_port), "--no-browser"])
