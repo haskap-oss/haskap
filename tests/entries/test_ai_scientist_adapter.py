@@ -157,6 +157,34 @@ def test_its_settings_and_npx_stand_in(tmp_path):
     assert other.returncode == 64 and "only for the Headless CLI" in other.stderr
 
 
+# How each phase ended comes from its own record of the run, and a paper it would not write says why
+# in its own words, not with the log's last line.
+def test_a_study_that_fell_short_says_which_part_and_why(tmp_path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "agsci_shim_ended", _entry().adapter_dir / "shim" / "haskap_agsci_run.py")
+    shim = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(shim)
+    run = tmp_path / "study" / "circpack" / "claude" / "haskap"
+    (run / "paper").mkdir(parents=True)
+
+    def end(name, label, status, **more):
+        return json.dumps({"event": "phase_end", "fields": {
+            "phase_name": name, "label": label, "status": status, **more}})
+    (run / "pipeline_events.jsonl").write_text("\n".join([
+        json.dumps({"event": "phase_start", "fields": {"phase_name": "investigation"}}),
+        end("investigation", "Investigation", "completed", outcome="winner"), "not json",
+        end("posthoc", "Post-hoc analysis", "degraded", reason="selected ablations did not succeed"),
+        end("paper", "Paper", "failed", return_code=1)]) + "\n", encoding="utf-8")
+    phases = {"investigation": "completed", "posthoc": "degraded", "paper": "failed"}
+    assert shim.ended_phases(tmp_path / "study") == (phases, "")
+    (run / "paper" / "strategy_validation_feedback.json").write_text(json.dumps(
+        {"ok": False, "hard_errors": ["paper strategy failed: no ablations"]}), encoding="utf-8")
+    assert shim.ended_phases(tmp_path / "study") == (phases, "paper strategy failed: no ablations")
+    assert shim.ended_phases(tmp_path / "none") == ({}, "")
+
+
 # Its set-up check gets a study's settings in the form its own command line takes: the phases,
 # a list with commas, quoted for Hydra (its `run` quotes them itself, its `doctor` does not), and
 # its report written with what it said.

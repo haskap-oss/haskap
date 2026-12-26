@@ -50,7 +50,34 @@ _OVERRIDE = re.compile(r"^\s*([+~]?[A-Za-z_][\w-]*(?:\.[\w-]+)*=\S.*?)\s*$")
 # container (Haskap's daemon and image), where it writes, and its run's id.
 OWNED = ("agent.name", "agent.model", "container.enabled", "container.image",
          "container.env_file", "container.auth_root", "paths.results_root", "run_id")
-_PHASE_END = re.compile(r"\bphase_end\b.*?\bphase_name=(\w+).*?\bstatus=(\w+)")
+
+
+# Returns: ({phase: how it ended}, why a phase of the study in ``study`` failed or "") from its
+#   own record of the run (pipeline_events.jsonl) and what its paper's checks say (the first of
+#   its strategy's hard errors).
+def ended_phases(study: Path) -> tuple[dict[str, str], str]:
+    ended: dict[str, str] = {}
+    why = ""
+    for events in sorted(study.rglob("pipeline_events.jsonl")):
+        for line in events.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            fields = event.get("fields") or {}
+            if event.get("event") != "phase_end" or not fields.get("phase_name"):
+                continue
+            ended[str(fields["phase_name"])] = str(fields.get("status") or "")
+            if fields.get("status") == "failed" and fields.get("reason"):
+                why = f"{fields.get('label') or fields['phase_name']}: {fields['reason']}"
+        checks = events.parent / "paper" / "strategy_validation_feedback.json"
+        if ended.get("paper") == "failed" and checks.is_file():
+            try:
+                said = json.loads(checks.read_text(encoding="utf-8")).get("hard_errors") or []
+            except (ValueError, AttributeError):
+                said = []
+            why = str(said[0]) if said else why
+    return ended, why[:1500]
 
 
 # Returns: (the task's words, its settings {name: value}, its Hydra overrides) from its text:
@@ -249,16 +276,17 @@ def main() -> int:
             sys.stdout.write(line)
         code = proc.wait()
     text = log.read_text(encoding="utf-8", errors="replace")
-    ended = {m.group(1): m.group(2) for m in _PHASE_END.finditer(text)}
+    ended, why = ended_phases(out / "study")
     pdfs = sorted(str(p.relative_to(out)) for p in (out / "study").rglob("paper.pdf"))
     record = {"returncode": code, "phases": ended, "paper": pdfs[0] if pdfs else "",
               "task": task.name, "settings": settings,
-              "error": "" if code == 0 else text.strip().splitlines()[-1][:500] if text.strip()
-              else f"exit {code}"}
+              "error": "" if code == 0 else why or (text.strip().splitlines() or
+                                                    [f"exit {code}"])[-1][:500]}
     (out / "run.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
     lines = [f"# AI-Scientist-v3 on {task.name}", "",
              *(f"- {k}: {v}" for k, v in ended.items()), "",
              f"Paper: {record['paper']}" if pdfs else "No paper was written.",
+             *(("", f"Why: {why}") if why else ()),
              "", "Its whole run folder is in the outputs, under study/."]
     (out / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     if code != 0:
