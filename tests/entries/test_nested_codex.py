@@ -635,3 +635,22 @@ def test_on_windows_only_a_caller_holding_haskaps_settings_is_read():
     got = subprocess.run([*between, *probe], capture_output=True, text=True, timeout=60,
                          check=True, env={**bare, "HASKAP_NESTED_CODEX": "from-the-caller"})
     assert json.loads(got.stdout).get("HASKAP_NESTED_CODEX") == "from-the-caller"
+
+
+# In a run of the app the entries share the computer's own /tmp: nothing may be made beside that, so
+# a pack whose scripts run Codex has its home made in a private folder there, gone when the run ends.
+def test_a_run_that_shares_the_computers_tmp_makes_its_folders_there(tmp_path, monkeypatch):
+    shared = tmp_path / "tmp"
+    shared.mkdir()
+    b = broker.Broker(shared / "x" / broker.SOCKET_NAME, private_tmp=shared, writable=[tmp_path])
+    beside = b._beside_tmp("nested-codex")
+    assert beside.parent == tmp_path and not beside.exists()
+    real = os.access
+    monkeypatch.setattr(broker.os, "access", lambda p, mode: Path(p) != tmp_path and real(p, mode))
+    place = b._beside_tmp("nested-codex")
+    assert shared in place.parents and not place.exists()
+    if os.name == "posix":
+        assert place.parent.stat().st_mode & 0o777 == 0o700
+    place.mkdir()
+    b.stop()
+    assert list(shared.iterdir()) == []

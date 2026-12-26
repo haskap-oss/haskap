@@ -937,12 +937,30 @@ class Broker:
         with contextlib.suppress(FileNotFoundError):
             self.path.unlink()
 
+    # Returns: A place, not yet made, for a folder of this run its entries must not find in their /tmp:
+    #   beside the run's own; where that is the computer's own /tmp (a broker serving runs that share
+    #   it: nothing may be made beside that), in a private folder there, which no jail shows. stop()
+    #   removes it.
+    def _beside_tmp(self, kind: str) -> Path:
+        import secrets
+        import tempfile
+
+        parent = self.private_tmp.parent
+        name = f"{self.private_tmp.name or 'tmp'}.{kind}-{secrets.token_hex(4)}"
+        if os.access(parent, os.W_OK):
+            out = made = parent / name
+        else:
+            made = Path(tempfile.mkdtemp(prefix=f"haskap-{kind}-", dir=self.private_tmp))
+            out = made / name
+        with self._lock:
+            self._scrub.append(made)
+        return out
+
     # Returns: (the jail arguments, the environment) giving pack ``pack`` the sign-ins the person
     #   chose for it (its adapter folder's browser_signins.prepare), made in a private folder
     #   beside the run's /tmp that stop() removes; ([], {}) when none were chosen or they cannot
     #   be read now.
     def _browser_signins(self, pack, home: Path) -> tuple[list[tuple[str, ...]], dict[str, str]]:
-        import secrets
         import sqlite3
 
         from harness.entries import setup
@@ -950,10 +968,7 @@ class Broker:
         mod = setup.signins_module(pack)
         if mod.chosen(pack.id) is None:
             return [], {}
-        out = self.private_tmp.with_name(
-            f"{self.private_tmp.name}.browser-signins-{secrets.token_hex(4)}")
-        with self._lock:
-            self._scrub.append(out)
+        out = self._beside_tmp("browser-signins")
         try:
             return mod.prepare(pack.id, out, home)
         except (OSError, ValueError, sqlite3.Error):
@@ -997,7 +1012,6 @@ class Broker:
     #   runs; and for the checked shell on a machine (given only on this computer so far).
     def _login_shell(self, name: str, login: str, shared: Path, plan: dict,
                      remote: bool) -> list[tuple[str, str, str]]:
-        import secrets
 
         from adapters._shared import host_agents
         from harness.runtime import host_view
@@ -1028,16 +1042,7 @@ class Broker:
                 return [("--ro-bind", str(helpers), str(helpers))]
             raise Refused(f"{name}'s interactive Codex needs Haskap's checked shell as its "
                           "login shell, which Haskap gives only on this computer so far")
-        # Beside the run's private /tmp; where that is the computer's own /tmp (a broker
-        # serving runs that share it), in a folder of its own there.
-        beside = self.private_tmp.parent
-        if not os.access(beside, os.W_OK):
-            import tempfile
-
-            beside = Path(tempfile.mkdtemp(prefix="haskap-login-"))
-        files = host_view.identity_files(
-            beside / f"{self.private_tmp.name or 'tmp'}.login-{secrets.token_hex(4)}",
-            shell=login)
+        files = host_view.identity_files(self._beside_tmp("login"), shell=login)
         return [("--ro-bind", str(helpers), str(helpers)),
                 ("--ro-bind", str(files["passwd"]), "/etc/passwd")]
 
@@ -1477,11 +1482,8 @@ class Broker:
             if remote:
                 raise Refused(f"{pack_m.name}'s scripts start a pinned host agent's client, "
                               "which Haskap gives only on this computer so far")
-            import secrets
-
-            home = self.private_tmp.with_name(
-                f"{self.private_tmp.name}.nested-codex-{secrets.token_hex(4)}")
-            more, client_env = _client_mounts(pack_entry, self.base, env=env, home=home)
+            more, client_env = _client_mounts(pack_entry, self.base, env=env,
+                                              home=self._beside_tmp("nested-codex"))
             if sys.platform == "win32":
                 # (Each a program of its name there, which runs its wrapper: Windows runs only
                 # an .exe by name.)
@@ -2257,7 +2259,6 @@ class Broker:
     #   pull.
     def _appliance_here(self, entry, proxy_sock, mounts: list, env: dict,
                         closers: list) -> None:
-        import tempfile
 
         from harness.entries import remote_agent
 
@@ -2273,8 +2274,8 @@ class Broker:
                 i.ref: i.digest for i in appliance_m.images}})
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
             raise Refused(f"{name} could not be made ready: {exc}") from None
-        home = Path(tempfile.mkdtemp(prefix="appliance-home-",
-                                     dir=Path(self.private_tmp).parent))
+        home = self._beside_tmp("appliance-home")
+        file_lock.mkdir_private(home)
         mounts.append(("--bind", str(home), str(home)))
         mounts.append(("--bind", docker, DOCKER_INSIDE))
         env.setdefault("DOCKER_HOST", f"unix://{DOCKER_INSIDE}")
