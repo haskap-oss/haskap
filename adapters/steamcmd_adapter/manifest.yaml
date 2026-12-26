@@ -349,3 +349,17 @@ graph:
     - {from: publisher, to: check}
     - {from: check, to: publisher, back: true, label: "A check fails: fix it"}
     - {from: check, to: steamcmd, label: When they pass}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: publisher, told: "as you start, when you open steam-publish/SKILL.md, and again to fix the build scripts"}
+    - {step: check, told: "when you run check_steam_build.py"}
+    - {step: steamcmd, told: "when you run steamcmd with +run_app_build, its Preview run included"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones, which Haskap's own checks follow.
+injection:
+  between:
+    - {after: publisher}
+    - {after: check}

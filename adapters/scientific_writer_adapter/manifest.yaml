@@ -488,3 +488,23 @@ graph:
     - {from: writer, to: checks}
     - {from: checks, to: writer, back: true, label: "A check fails: revise and check again"}
     - {from: checks, to: build, label: When they pass}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: planner, told: "as you start, before you search or write"}
+    - {step: search, told: "when you begin searching for papers (literature-review, citation-management or research-lookup)"}
+    - {step: cite, told: "when you run doi_to_bibtex.py, extract_metadata.py or format_bibtex.py"}
+    - {step: writer, told: "when you begin writing the sections, and again for each revision"}
+    - {step: checks, told: "when you run verify_citations.py, validate_citations.py or validate_format.py"}
+    - {step: build, told: "when you compile the paper to PDF"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones, which Haskap's own checks follow.
+injection:
+  between:
+    - {after: planner}
+    - {after: search}
+    - {after: cite}
+    - {after: writer}
+    - {after: checks}

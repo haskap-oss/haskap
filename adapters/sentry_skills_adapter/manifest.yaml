@@ -480,3 +480,58 @@ graph:
     - {from: reviewer, to: fixer}
     - {from: fixer, to: reviewer, back: true, label: Review again}
     - {from: reviewer, to: end, label: When the review is clean}
+  # `work` is not a review: any of the plugin's skills, followed as it is written (brief.md).
+  entry_points:
+    work:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: agent
+              kind: agent
+              label: Your coding agent
+              note: Picks the skills
+              does: Reads the task and your files, and picks the skills that fit it by their descriptions.
+        - id: work
+          label: Work
+          steps:
+            - id: worker
+              kind: agent
+              label: Does the work
+              note: The skill's own steps
+              does: >-
+                Follows the skill in the working copy, with GitHub, Sentry, Linear or Notion where it
+                needs them and you connected them.
+        - id: report
+          label: Report
+          steps:
+            - id: report
+              kind: agent
+              label: Writes the result
+              note: In the working copy
+              does: Writes what the skill makes, then sums up what it did, what it found and what is left.
+      edges:
+        - {from: agent, to: worker}
+        - {from: worker, to: report}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  entry_points:
+    review:
+      - {step: reader, told: "as you start, when you read the change or the code the task names"}
+      - {step: reviewer, told: "when you open code-review, find-bugs or security-review, and again for each new review"}
+      - {step: fixer, told: "when you begin fixing what a review found, and again in each round of review-loop"}
+    work:
+      - {step: agent, told: "as you start, before you open a skill"}
+      - {step: worker, told: "when you open the SKILL.md of the skill you picked, and again for each other skill"}
+      - {step: report, told: "when you begin writing the result and its summary"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step another one follows.
+injection:
+  between:
+    - {after: reader}
+    - {after: reviewer}
+    - {after: fixer}
+    - {after: agent}
+    - {after: worker}

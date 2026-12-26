@@ -237,3 +237,18 @@ graph:
     - {from: evaluate, to: wav}
     - {from: wav, to: composer, back: true, label: "A sound it cannot find: fix and render again"}
     - {from: wav, to: end, label: When it renders cleanly}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says when it writes and
+# when it renders; the render (render.mjs) is one command, whose end is seen by the WAV it writes.
+signals:
+  rules:
+    - {step: composer, told: "as you begin writing pattern.js, and again each time you go back to fix it"}
+    - {step: sounds, told: "when you run haskap-render.mjs"}
+    - {step: evaluate, unseen: "It happens inside the one render command, which starts and writes nothing for it."}
+    - {step: wav, output: 'music.wav'}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: the pattern, before it is rendered (the rest is one command).
+injection:
+  between:
+    - {after: composer}

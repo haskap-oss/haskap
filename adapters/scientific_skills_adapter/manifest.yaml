@@ -2025,3 +2025,35 @@ graph:
       edges:
         - {from: agent, to: model}
         - {from: model, to: check}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  entry_points:
+    research:
+      - {step: agent, told: "as you start, before you run a skill's script"}
+      - {step: scripts, told: "when you run the first of a skill's scripts or query a database"}
+      - {step: checks, told: "when you run a skill's own validator or linter"}
+      - {step: writeup, told: "when you begin writing the results into the working copy"}
+    chemistry:
+      - {step: agent, told: "as you start, when you open rowan/SKILL.md"}
+      - {step: rowan, told: "when you submit a workflow to Rowan"}
+      - {step: results, told: "when you begin reading the results of the finished workflows"}
+    scenarios:
+      - {step: agent, told: "as you start, when you open what-if-oracle/SKILL.md"}
+      - {step: scenarios, told: "when you begin its phase 2, the scenario branches"}
+      - {step: plan, told: "when you begin its phase 4, comparing the responses"}
+    predict:
+      - {step: agent, told: "as you start, when you open deepspot-m/SKILL.md"}
+      - {step: model, told: "when you load DeepSpot-M's weights to predict"}
+      - {step: check, told: "when you begin checking the predictions (genes, shape and tile order)"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones, which Haskap's own checks follow.
+injection:
+  between:
+    - {after: agent}
+    - {after: scripts}
+    - {after: checks}
+    - {after: rowan}
+    - {after: scenarios}
+    - {after: model}

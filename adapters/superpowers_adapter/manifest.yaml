@@ -198,3 +198,23 @@ graph:
     - {from: final, to: fixer}
     - {from: final, to: verify, label: No findings}
     - {from: fixer, to: verify}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: planner, told: "when you open writing-plans/SKILL.md"}
+    - {step: implementer, told: "when a task of the plan is begun (implementer-prompt.md), and again for each task and fix round"}
+    - {step: reviewer, told: "when you give a task's change to its reviewer (task-reviewer-prompt.md)"}
+    - {step: final, told: "when you begin the review of the whole branch (references/final-review.md)"}
+    - {step: fixer, told: "when you start the one fix of what the final review found"}
+    - {step: verify, told: "when you open verification-before-completion/SKILL.md"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones, which Haskap's own checks follow.
+injection:
+  between:
+    - {after: planner}
+    - {after: implementer}
+    - {after: reviewer}
+    - {after: final}
+    - {after: fixer}

@@ -243,3 +243,23 @@ graph:
     - {from: web, to: judge}
     - {from: judge, to: writer, back: true, label: "Something is wrong: fix it and run it again"}
     - {from: judge, to: end, label: When the slides look right}
+
+# How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
+signals:
+  rules:
+    - {step: writer, told: "as you begin writing slides.md, and again each time you go back to fix it"}
+    - {step: pdf, told: "when you run slidev export with --format pdf"}
+    - {step: pptx, told: "when you run slidev export with --format pptx"}
+    - {step: png, told: "when you run slidev export with --format png"}
+    - {step: web, told: "when you run slidev build"}
+    - {step: judge, told: "when you open the pictures of the slides to look at them"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: every step but the last ones, which Haskap's own checks follow.
+injection:
+  between:
+    - {after: writer}
+    - {after: pdf}
+    - {after: pptx}
+    - {after: png}
+    - {after: web}
