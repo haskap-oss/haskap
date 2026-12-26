@@ -90,9 +90,12 @@ CHOOSING = "Choosing its next tool"
 # Has PaperQA's agent say as each of its steps begins, in this process: its index, each choice of
 #   its next tool and each tool it chose.
 def say_steps() -> None:
-    from paperqa.agents import main as agents
+    import importlib
+
     from paperqa.agents.env import PaperQAEnvironment
 
+    # (By its full name: paperqa.agents has a function "main" too, which hides its module of that name.)
+    agents = importlib.import_module("paperqa.agents.main")
     index, reset, step = (agents.get_directory_index, PaperQAEnvironment.reset,
                           PaperQAEnvironment.step)
 

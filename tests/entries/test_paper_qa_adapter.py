@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -1207,3 +1208,27 @@ def test_its_metadata_lookups_send_the_persons_semantic_scholar_key(tmp_path, mo
     (tmp_path / "b" / "ws").mkdir(parents=True)
     scenario(tmp_path / "b", runner=Probe())
     assert "HASKAP_PQA_ACCOUNTS" not in plans[0].env
+
+
+# Its steps are watched in the package as PaperQA lays it out: paperqa.agents has a function "main"
+# besides its module of that name (its __init__.py), and it is the module that is watched.
+def test_its_steps_are_said_from_the_module_its_agent_runs_in(tmp_path):
+    files = {
+        "paperqa/__init__.py": "",
+        "paperqa/agents/__init__.py": "from .main import run\n\n\ndef main():\n    pass\n",
+        "paperqa/agents/main.py": "async def get_directory_index():\n    return 'index'\n\n\n"
+                                  "async def run():\n    return await get_directory_index()\n",
+        "paperqa/agents/env.py": "class PaperQAEnvironment:\n    async def reset(self):\n"
+                                 "        pass\n\n    async def step(self, action):\n"
+                                 "        return None, 0, True\n"}
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    shim = registry.get("paper-qa").adapter_dir / "shim"
+    got = subprocess.run(
+        [sys.executable, "-c",
+         f"import sys; sys.path[:0] = [{str(tmp_path)!r}, {str(shim)!r}]\n"
+         "import asyncio\nimport haskap_pqa_ask as h\nh.say_steps()\n"
+         "from paperqa.agents import run\nprint(asyncio.run(run()))\n"],
+        capture_output=True, text=True, timeout=60, check=False)
+    assert got.stdout.splitlines() == ["Reading the papers into its index", "index"], got.stderr
