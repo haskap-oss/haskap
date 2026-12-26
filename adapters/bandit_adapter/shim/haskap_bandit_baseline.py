@@ -85,6 +85,7 @@ def main(argv: list[str]) -> int:
                   "compares the last commit with its parent: commit or stash the changes)",
                   file=sys.stderr)
             return 2
+    print("Haskap: copying your last commit and its parent", flush=True)
     shutil.rmtree(dest, ignore_errors=True)
     if sys.platform == "win32":
         # Git for Windows lists a local repository's refs through git-upload-pack, which it
@@ -110,6 +111,7 @@ def main(argv: list[str]) -> int:
            "PATH": os.pathsep.join([got["bin"], os.path.dirname(git),
                                     os.environ.get("PATH", "/usr/bin:/bin")])}
     status = None
+    print("Haskap: Bandit scans the parent, then your last commit", flush=True)
     for fmt, path in reports:
         result = os.path.join(dest, f"bandit_baseline_result.{fmt}")
         code = subprocess.run([got["python"], *BASELINE, *args, "-f", fmt],
@@ -124,6 +126,7 @@ def main(argv: list[str]) -> int:
             print(f"haskap_bandit_baseline.py: its {fmt} report did not finish (status {code})",
                   file=sys.stderr)
             return code
+    print("Haskap: the new findings are kept", flush=True)
     code = subprocess.run([got["python"], "-m", "bandit", *args, "-f", "sarif",
                            "-o", got["sarif"]], cwd=dest, env=env, check=False).returncode
     if code not in RAN:

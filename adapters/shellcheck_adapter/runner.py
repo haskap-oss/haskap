@@ -29,7 +29,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from adapters._shared import lint, scanner
+from adapters._shared import lint, said, scanner
 from adapters.gitleaks_adapter.runner import SHIM, asked_formats, each_format
 
 RAW = "shellcheck.json"
@@ -51,6 +51,11 @@ MAX_BYTES = 4 * 1024 * 1024
 # Its own exit codes: 0 no findings, 1 findings (the check ran either way); 2 a file it could
 # not process; 3 a syntax error in the call; 4 an unsupported option.
 RAN = frozenset({0, 1})
+# What its jail says of its steps, for its graph (adapters/_shared/said.py; its manifest's
+# signals): ShellCheck itself says nothing of them.
+FINDS = "ShellCheck is given your scripts"
+CHECKED = ("ShellCheck parsed each script", "ShellCheck ran its checks on each script",
+           "ShellCheck wrote its findings")
 FAILED = {2: "a file could not be read", 3: "a bad call", 4: "an option it does not support"}
 LEVELS = {"error": "error", "warning": "warning", "info": "note", "style": "note"}
 NOOP = "#!/bin/sh\n:\n"
@@ -189,13 +194,15 @@ class _Runner:
                     files = [str(empty)]
                 argv = [lint.SYSTEM_PYTHON, "-I", "-c", FIX_PY, str(diff), git, *command,
                         *files]
-                return scanner.plan(ctx, argv, scanner.env(ctx), writes=True)
+                return said.plan(scanner.plan(ctx, argv, scanner.env(ctx), writes=True),
+                                 [FINDS], CHECKED[:2])
             argv = ["/bin/sh", "-c", script, str(diff), *command, *(files or ["/dev/null"])]
-            return scanner.plan(ctx, argv, scanner.env(ctx), writes=True)
+            return said.plan(scanner.plan(ctx, argv, scanner.env(ctx), writes=True), [FINDS],
+                             CHECKED[:2])
         if not asked:
             argv = lint.to_file(ctx.scratch / RAW, [scanner.program(ctx), *controls, *options,
                                                     "--format=json1", "--", *files])
-            return scanner.plan(ctx, argv, scanner.env(ctx))
+            return said.plan(scanner.plan(ctx, argv, scanner.env(ctx)), [FINDS], CHECKED, RAN)
         # Its other reports, as the task's formats: line asks, in reports/: each its own run,
         # the json1 findings first, every one written to its standard output (ShellCheck has
         # no output-file option), through the shim that runs a program once for each format.
@@ -205,7 +212,8 @@ class _Runner:
         runs = [("json1", str(ctx.scratch / RAW), []),
                 *((n, str(folder / f"shellcheck.{FORMATS[n]}"), []) for n in asked)]
         argv = each_format(command, runs, RAN, stdout=("json1", *asked))
-        return scanner.plan(ctx, argv, scanner.env(ctx), ro=(SHIM,))
+        return said.plan(scanner.plan(ctx, argv, scanner.env(ctx), ro=(SHIM,)), [FINDS],
+                         CHECKED, RAN)
 
     def interpret(self, ctx, returncode, outputs, problems):
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "fix":

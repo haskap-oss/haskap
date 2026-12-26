@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import shutil
 
-from adapters._shared import lint, scanner
+from adapters._shared import lint, said, scanner
 from adapters.gitleaks_adapter.runner import SHIM, asked_formats, each_format
 
 RAW = "typos.sarif.json"
@@ -34,6 +34,11 @@ FORMATS = {"json": "json", "brief": "brief.txt", "long": "long.txt"}
 DIFF = "typos.diff"
 # Its own exit codes: 0 no typos, 2 typos found (the check ran either way); 1 an error.
 RAN = frozenset({0, 2})
+# What its jail says of its steps, for its graph (adapters/_shared/said.py; its manifest's
+# signals): typos itself says nothing of them.
+FINDS = "typos finds your files"
+CHECKED = ("typos split their text into words", "typos looked each word up in its dictionary",
+           "typos wrote its findings")
 FAILED = {1: "it could not run (an error of its own)", 64: "a bad option or path"}
 # Its options the task may not give: the run's report; and, acting as a check, what would read
 # the project's configuration or leave files out.
@@ -76,13 +81,15 @@ class _Runner:
                 report.parent.mkdir(parents=True, exist_ok=True)
                 argv = lint.to_file(report, [scanner.program(ctx), *controls, "--diff",
                                              *options, "."])
-                return scanner.plan(ctx, argv, scanner.env(ctx))
+                return said.plan(scanner.plan(ctx, argv, scanner.env(ctx)), [FINDS],
+                                 CHECKED[:2], RAN)
             argv = [scanner.program(ctx), *controls, "--write-changes", *options, "."]
-            return scanner.plan(ctx, argv, scanner.env(ctx), writes=True)
+            return said.plan(scanner.plan(ctx, argv, scanner.env(ctx), writes=True), [FINDS],
+                             CHECKED[:2], RAN)
         if not asked:
             argv = lint.to_file(ctx.scratch / RAW, [scanner.program(ctx), *controls, *options,
                                                     "--format", "sarif", *scanner.targets(ctx)])
-            return scanner.plan(ctx, argv, scanner.env(ctx))
+            return said.plan(scanner.plan(ctx, argv, scanner.env(ctx)), [FINDS], CHECKED, RAN)
         # Its other reports, as the task's formats: line asks, in reports/: each its own run,
         # the SARIF findings first, every one written to its standard output (typos has no
         # output-file option), through the shim that runs a program once for each format.
@@ -93,7 +100,8 @@ class _Runner:
         runs = [("sarif", str(ctx.scratch / RAW), []),
                 *((n, str(folder / f"typos.{FORMATS[n]}"), []) for n in asked)]
         argv = each_format(command, runs, RAN, stdout=("sarif", *asked))
-        return scanner.plan(ctx, argv, scanner.env(ctx), ro=(SHIM,))
+        return said.plan(scanner.plan(ctx, argv, scanner.env(ctx), ro=(SHIM,)), [FINDS],
+                         CHECKED, RAN)
 
     def interpret(self, ctx, returncode, outputs, problems):
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "fix":

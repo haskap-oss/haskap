@@ -13,7 +13,7 @@ import subprocess
 import pytest
 
 from adapters._shared import outputs as collect_outputs
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from adapters.shellcheck_adapter import runner as mod
 from harness.entries import install, registry
 from harness.entries import run as entry_run
@@ -31,7 +31,7 @@ def _installed():
 def test_formats_builds_a_run_for_each_report(tmp_path):
     ctx = _ctx("shellcheck", tmp_path, task="formats: checkstyle, gcc, tty\n")
     (ctx.workspace / "a.sh").write_text("#!/bin/sh\necho $1\n")
-    a = list(mod.RUNNER.prepare(ctx).argv)
+    a = list(said.command(mod.RUNNER.prepare(ctx).argv))
     assert a[:3] == [mod.each_format.__globals__["PYTHON"], "-I", str(mod.SHIM)]
     each = [a[i + 1] for i, x in enumerate(a) if x == "--each"]
     assert each == [f"json1={ctx.scratch / mod.RAW}",
@@ -61,7 +61,7 @@ def test_bad_or_misplaced_formats_are_refused(tmp_path):
 def test_without_formats_the_run_is_the_plain_json1(tmp_path):
     ctx = _ctx("shellcheck", tmp_path)
     (ctx.workspace / "a.sh").write_text("#!/bin/sh\necho hi\n")
-    a = list(mod.RUNNER.prepare(ctx).argv)
+    a = list(said.command(mod.RUNNER.prepare(ctx).argv))
     assert "--format=json1" in a and "--each" not in a
 
 

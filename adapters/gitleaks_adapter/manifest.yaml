@@ -177,10 +177,48 @@ graph:
     - {from: walk, to: keywords}
     - {from: keywords, to: rules}
     - {from: rules, to: findings}
-# How its signals map to its graph's steps (harness.entries.signals): gitleaks's own log lines
-# (it reads the files, then reports what its rules found) and the findings file it writes.
+  # The entry points that do other work have their own.
+  entry_points:
+    history:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: walk
+              kind: tool
+              label: Reads the history
+              note: Every commit
+              does: Reads what each commit of your repository added, on every branch, with git log.
+        - id: match
+          label: Match
+          steps:
+            - id: keywords
+              kind: tool
+              label: Keyword filter
+              note: Which rules to try
+              does: Picks the rules whose keywords appear in each change, decoding base64 and hex text up to 5 levels.
+            - id: rules
+              kind: check
+              label: Its rules
+              note: 222 secret patterns
+              does: Matches each rule's pattern, then its entropy threshold and allowlists, so random looking keys count and placeholders do not.
+        - id: write
+          label: Write
+          steps:
+            - id: findings
+              kind: tool
+              label: Findings
+              note: Secrets redacted
+              does: Writes each secret found, redacted, with its commit, file and line.
+      edges:
+        - {from: walk, to: keywords}
+        - {from: keywords, to: rules}
+        - {from: rules, to: findings}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
 signals:
   rules:
-    - {step: rules, log: "scanned ~[0-9]+ bytes"}
-    - {step: rules, log: "leaks found|no leaks found"}
-    - {step: findings, output: "findings*"}
+    - {step: walk, log: '^Haskap: gitleaks reads '}
+    - {step: keywords, log: '^Haskap: gitleaks picked '}
+    - {step: rules, log: '^Haskap: gitleaks matched '}
+    - {step: findings, log: '^Haskap: gitleaks wrote its findings'}

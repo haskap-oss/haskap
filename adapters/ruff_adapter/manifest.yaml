@@ -198,3 +198,120 @@ graph:
     - {from: files, to: parse}
     - {from: parse, to: rules}
     - {from: rules, to: findings}
+  # The entry points that do other work have their own.
+  entry_points:
+    fix:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: files
+              kind: tool
+              label: Finds files
+              note: Python and notebooks
+              does: Walks the folder for Python files (.py, .pyi and notebooks), skipping its default excluded folders (virtual environments, node_modules, caches).
+        - id: check
+          label: Check
+          steps:
+            - id: parse
+              kind: tool
+              label: Parses each file
+              note: In parallel
+              does: Parses each file into a syntax tree, in parallel; a syntax error is itself a finding.
+            - id: rules
+              kind: check
+              label: Its rules
+              does: Runs the selected rules on each file's tree and tokens.
+        - id: fix
+          label: Fix
+          steps:
+            - id: fixes
+              kind: tool
+              label: Safe fixes
+              note: In your files
+              when: When a rule it broke has a safe fix.
+              when_tag: If it can be fixed
+              does: Changes the files where a rule has a safe fix.
+        - id: write
+          label: Write
+          steps:
+            - id: findings
+              kind: tool
+              label: Findings
+              note: What is left
+              does: Writes each violation that is left with its rule, file and line.
+      edges:
+        - {from: files, to: parse}
+        - {from: parse, to: rules}
+        - {from: rules, to: fixes}
+        - {from: fixes, to: findings}
+    format:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: files
+              kind: tool
+              label: Finds files
+              note: Python and notebooks
+              does: Walks the folder for Python files (.py, .pyi and notebooks), skipping its default excluded folders (virtual environments, node_modules, caches).
+        - id: write
+          label: Write
+          steps:
+            - id: format
+              kind: tool
+              label: Formats each file
+              note: In its style
+              does: "Rewrites each file in its style: line length, quotes, spacing and line breaks."
+      edges:
+        - {from: files, to: format}
+    graph:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: files
+              kind: tool
+              label: Finds files
+              note: Python and notebooks
+              does: Walks the folder for Python files (.py, .pyi and notebooks), skipping its default excluded folders (virtual environments, node_modules, caches).
+        - id: follow
+          label: Follow
+          steps:
+            - id: imports
+              kind: tool
+              label: Follows imports
+              does: Reads which files of yours each file imports.
+        - id: write
+          label: Write
+          steps:
+            - id: map
+              kind: tool
+              label: Import map
+              note: JSON
+              does: Writes each file with the files it imports as JSON.
+      edges:
+        - {from: files, to: imports}
+        - {from: imports, to: map}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
+signals:
+  entry_points:
+    check:
+      - {step: files, log: '^Haskap: ruff finds '}
+      - {step: parse, log: '^Haskap: ruff parsed '}
+      - {step: rules, log: '^Haskap: ruff ran its rules '}
+      - {step: findings, log: '^Haskap: ruff wrote its findings'}
+    fix:
+      - {step: files, log: '^Haskap: ruff finds '}
+      - {step: parse, log: '^Haskap: ruff parsed '}
+      - {step: rules, log: '^Haskap: ruff ran its rules '}
+      - {step: fixes, output: 'workspace/*'}
+      - {step: findings, log: '^Haskap: ruff wrote its findings'}
+    format:
+      - {step: files, log: '^Haskap: ruff finds '}
+      - {step: format, log: '^Haskap: ruff formatted '}
+    graph:
+      - {step: files, log: '^Haskap: ruff finds '}
+      - {step: imports, log: '^Haskap: ruff followed '}
+      - {step: map, log: '^Haskap: ruff wrote the map '}

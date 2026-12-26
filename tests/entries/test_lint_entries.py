@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from adapters._shared import lint, scanner
+from adapters._shared import lint, said, scanner
 from adapters._shared import outputs as collect_outputs
 from harness.entries import install, registry, shelves, support
 from harness.entries import run as entry_run
@@ -273,7 +273,7 @@ def test_ruff_is_started_isolated_with_haskaps_own_rules_and_noqa_ignored(tmp_pa
 
     ctx = _fake_ctx(tmp_path, monkeypatch)
     plan = RUNNER.prepare(ctx)
-    a = list(plan.argv)
+    a = list(said.command(plan.argv))
     assert a[:2] == [PROG, "check"] and a[-1] == "."
     for flag in ("--isolated", "--ignore-noqa", "--no-cache", "--no-fix"):
         assert flag in a
@@ -291,14 +291,14 @@ def test_typos_is_started_isolated_and_shellcheck_without_its_rc_file(tmp_path, 
 
     ctx = _fake_ctx(tmp_path, monkeypatch)
     (ctx.workspace / "x.sh").write_text("echo x\n", encoding="utf-8")
-    t = list(TYPOS.prepare(ctx).argv)
+    t = list(said.command(TYPOS.prepare(ctx).argv))
     assert t[:4] == TO_FILE
     assert t[5:] == [PROG, "--isolated", "--format", "sarif", "."]
-    s = list(SHELLCHECK.prepare(ctx).argv)
+    s = list(said.command(SHELLCHECK.prepare(ctx).argv))
     assert s[5:] == [PROG, "--norc", "--format=json1", "--", "x.sh"]
     # With no script at all it still runs, on a script with nothing to report.
     (ctx.workspace / "x.sh").unlink()
-    s = list(SHELLCHECK.prepare(ctx).argv)
+    s = list(said.command(SHELLCHECK.prepare(ctx).argv))
     assert s[-1] == str(ctx.scratch / "empty.sh")
     assert (ctx.scratch / "empty.sh").read_text(encoding="utf-8").startswith("#!/bin/sh")
 
@@ -348,7 +348,7 @@ def _check(mode: str, entry_id: str, workspace: Path, run_dir: Path, as_check: b
                      model="", proxy_port=0, proxy_token="", as_check=as_check)
     runner = entry_run.load_runner(entry)
     plan = runner.prepare(ctx)
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     if sys.platform == "win32" and argv and argv[0] == windows_jail.SYSTEM_PYTHON:
         # The system Python a jail's helper names is the jail's trusted interpreter on Windows
         # (windows_jail.SYSTEM_PYTHON), which runs it there: this one, run directly.

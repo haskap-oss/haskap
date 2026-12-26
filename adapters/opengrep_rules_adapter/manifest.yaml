@@ -252,3 +252,66 @@ graph:
     - {from: targets, to: parse}
     - {from: parse, to: rules}
     - {from: rules, to: findings}
+  # The entry points that do other work have their own.
+  entry_points:
+    fix:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: targets
+              kind: tool
+              label: Finds the files
+              note: Up to 1 MB each
+              does: Finds the files its rules have a language for; files over 1 MB are skipped.
+        - id: match
+          label: Match
+          steps:
+            - id: parse
+              kind: tool
+              label: Parses each file
+              note: Two at a time
+              does: Parses each file in its language.
+            - id: rules
+              kind: check
+              label: Its rules
+              does: Matches each rule's code pattern in the parsed file.
+        - id: fix
+          label: Fix
+          steps:
+            - id: fixes
+              kind: tool
+              label: Fixes
+              note: In your files
+              when: When a rule that matched has a fix.
+              when_tag: If it can be fixed
+              does: Changes the code where a rule that matched comes with its own fix.
+        - id: write
+          label: Write
+          steps:
+            - id: findings
+              kind: tool
+              label: Findings
+              note: SARIF
+              does: Writes each match with its rule, file and line.
+      edges:
+        - {from: targets, to: parse}
+        - {from: parse, to: rules}
+        - {from: rules, to: fixes}
+        - {from: fixes, to: findings}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
+# Beside them, opengrep prints how many files it scans once it knows them (scan_report.py).
+signals:
+  entry_points:
+    scan:
+      - {step: targets, log: '^Haskap: opengrep finds '}
+      - {step: parse, log: '^\s*Scanning \d+ files?\b|^Haskap: opengrep parsed '}
+      - {step: rules, log: '^Haskap: opengrep ran its rules '}
+      - {step: findings, log: '^Haskap: opengrep wrote its findings'}
+    fix:
+      - {step: targets, log: '^Haskap: opengrep finds '}
+      - {step: parse, log: '^\s*Scanning \d+ files?\b|^Haskap: opengrep parsed '}
+      - {step: rules, log: '^Haskap: opengrep ran its rules '}
+      - {step: fixes, output: 'workspace/*'}
+      - {step: findings, log: '^Haskap: opengrep wrote its findings'}

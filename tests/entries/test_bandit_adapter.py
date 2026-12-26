@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from adapters._shared import said
 from adapters.bandit_adapter import runner as mod
 from tests.entries.test_sbom_config_doc_entries import _ctx
 
@@ -22,7 +23,7 @@ from tests.entries.test_sbom_config_doc_entries import _ctx
 def _prepare(ctx):
     ctx.scratch.mkdir(parents=True, exist_ok=True)
     ctx.outputs_dir.mkdir(parents=True, exist_ok=True)
-    return list(mod.RUNNER.prepare(ctx).argv)
+    return list(said.command(mod.RUNNER.prepare(ctx).argv))
 
 
 # The person's -x, the project's .bandit exclude and Haskap's own are all in the one --exclude;

@@ -167,3 +167,57 @@ graph:
     - {from: files, to: words}
     - {from: words, to: dictionary}
     - {from: dictionary, to: findings}
+  # The entry points that do other work have their own.
+  entry_points:
+    fix:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: files
+              kind: tool
+              label: Finds files
+              note: Text files and names
+              does: Walks the folder for files and their names, skipping hidden and git-ignored ones and binary files.
+        - id: check
+          label: Check
+          steps:
+            - id: words
+              kind: tool
+              label: Splits words
+              note: Identifiers too
+              does: Splits the text into words, and identifiers into their parts (camelCase, snake_case).
+            - id: dictionary
+              kind: check
+              label: Its dictionary
+              note: Known misspellings only
+              does: Looks each word up in its dictionary of common misspellings.
+        - id: fix
+          label: Fix
+          steps:
+            - id: fixes
+              kind: tool
+              label: Corrects them
+              note: Where there is one
+              when: When it found a misspelling it can correct.
+              when_tag: If it can be fixed
+              does: Writes the correction in place of each misspelling that has only one, or keeps the changes as a diff when you ask for one.
+      edges:
+        - {from: files, to: words}
+        - {from: words, to: dictionary}
+        - {from: dictionary, to: fixes}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
+signals:
+  entry_points:
+    check:
+      - {step: files, log: '^Haskap: typos finds '}
+      - {step: words, log: '^Haskap: typos split '}
+      - {step: dictionary, log: '^Haskap: typos looked '}
+      - {step: findings, log: '^Haskap: typos wrote its findings'}
+    fix:
+      - {step: files, log: '^Haskap: typos finds '}
+      - {step: words, log: '^Haskap: typos split '}
+      - {step: dictionary, log: '^Haskap: typos looked '}
+      - {step: fixes, output: 'workspace/*'}
+      - {step: fixes, output: 'reports/*'}

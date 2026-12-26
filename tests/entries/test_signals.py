@@ -133,13 +133,16 @@ def test_haskaps_own_helpers_in_the_jail_are_not_tool_calls(tmp_path):
 def test_a_scanner_that_calls_no_model_by_its_log_lines_and_findings(tmp_path):
     r = _Run(tmp_path)
     r.start("scan", "gitleaks", "scan", grant="")
-    r.log("scan", "gitleaks", "10:00AM INF scanned ~4096 bytes (4 KB) in 30ms")
-    r.log("scan", "gitleaks", "10:00AM WRN leaks found: 2")
+    r.log("scan", "gitleaks", "Haskap: gitleaks reads your files")
+    r.log("scan", "gitleaks", "Haskap: gitleaks picked each file's rules by their keywords")
+    r.log("scan", "gitleaks", "Haskap: gitleaks matched its rules")
+    r.log("scan", "gitleaks", "Haskap: gitleaks wrote its findings")
     r.file("scan", "gitleaks", "outputs/findings.sarif.json")
     live = signals.collect(tmp_path)
-    assert _steps_of(live, "tool") == [("tool", "rules"), ("tool", "rules")]
+    assert _steps_of(live, "tool") == [
+        ("tool", s) for s in ("walk", "keywords", "rules", "findings")]
     assert _steps_of(live, "file") == [("file", "findings")]
-    assert _own(live, "scan") == {"walk": "planned", "keywords": "planned",
+    assert _own(live, "scan") == {"walk": "completed", "keywords": "completed",
                                   "rules": "completed", "findings": "working"}
     assert not [e for e in live["events"] if e["kind"] == "model"]
 

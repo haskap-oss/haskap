@@ -442,7 +442,7 @@ class _Runner:
             # The person's Library files too, beside the working copy's (library/).
             copy_markdown(Path(library), docs / "library")
         options = {"config": {"default": True}, "noInlineConfig": True, "gitignore": False,
-                   "noProgress": True,
+                   "noProgress": False,
                    "outputFormatters": [[str(inst / SARIF), {"name": findings}]]}
         (docs / ".markdownlint-cli2.jsonc").write_text(json.dumps(options, indent=1),
                                                       encoding="utf-8")

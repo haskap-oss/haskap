@@ -71,14 +71,20 @@ def main(argv: list[str]) -> int:
     if sync:
         # Its own sync, by the project's configuration (the folder's .vale.ini), each package
         # a line of its own.
+        print("Haskap: Vale syncs the packages your configuration names", flush=True)
         done = subprocess.run([command[0], "--no-global", "--plain-progress", "sync"],
                               stdout=sys.stderr, check=False)
         if done.returncode != 0:
             print(f"vale sync exited with status {done.returncode}", file=sys.stderr)
             return done.returncode
+    print("Haskap: Vale reads your text files", flush=True)
     before = _hashes(".", styles) if back else {}
     with open(out, "wb") as fh:
         status = subprocess.run(command, stdout=fh, check=False).returncode
+    if status == 0:
+        print("Haskap: Vale applied its styles", flush=True)
+        if not back:
+            print("Haskap: Vale wrote its findings", flush=True)
     if back:
         after = _hashes(".", styles)
         for rel, digest in sorted(after.items()):

@@ -119,7 +119,7 @@ try {
     "logMessage": console.log,
     "logError": console.error,
     "allowStdin": true,
-    "optionsOverride": { "fix": false, outputFormatters }
+    "optionsOverride": { "fix": false, "noProgress": false, outputFormatters }
   });
 } catch (error) {
   console.error(error);

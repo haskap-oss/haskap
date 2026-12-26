@@ -35,7 +35,7 @@ import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from adapters._shared.jail_path import jail_path
 from adapters.gitleaks_adapter.runner import asked_formats
 
@@ -80,6 +80,12 @@ FORMATS = {"json": ("--json-output", "json"), "text": ("--text-output", "txt"),
 FAILED = {2: "a fatal error", 3: "a file could not be parsed", 4: "an invalid rule pattern",
           5: "an unparsable rule file", 7: "an invalid rule set", 8: "an unknown language"}
 
+
+# What its jail says of its steps, for its graph (adapters/_shared/said.py; its manifest's
+# signals), beside the line opengrep prints once it knows its files.
+FINDS = "opengrep finds the files its rules cover"
+CHECKED = ("opengrep parsed each file", "opengrep ran its rules on each file",
+           "opengrep wrote its findings")
 
 # Its options the task may not give: the run's report; and, acting as a check, what would leave
 # code or findings out. (A --config rule set may be an https:// URL, whose host is added to
@@ -232,15 +238,20 @@ class _Runner:
         head = [str(scanner.program(ctx)), "scan", *rules,
                 "--sarif-output", str(ctx.outputs_dir / scanner.FINDINGS), *reports,
                 "--disable-version-check", *controls, *(["--autofix"] if fix else []),
-                "--jobs", "2", "--quiet", *options]
+                "--jobs", "2", *options]
+        # It prints the scan's size once its files are found, but not for a pattern of the
+        # task's own (its minimal output: scan_report.py print_scan_status).
+        pattern = any(a.split("=", 1)[0] in ("-e", "--pattern", "--quiet", "-q")
+                      for a in options)
+        told = CHECKED if pattern else CHECKED[1:]
         # --baseline-commit writes a git worktree, so it runs on a writable copy of the working
         # copy (with its .git) in the scratch; its SARIF paths, relative to that copy, are the
         # working copy's own.
         if own and any(a.split("=", 1)[0] == "--baseline-commit" for a in options):
-            return self._baseline_plan(ctx, head, ro, url_hosts)
+            return self._baseline_plan(ctx, head, ro, url_hosts, told)
         argv = [*head, *(scanner.targets(ctx)[:1] if fix else scanner.targets(ctx))]
-        return _with_hosts(scanner.plan(ctx, argv, scanner.env(ctx), ro=ro, writes=fix),
-                           url_hosts)
+        return _with_hosts(said.plan(scanner.plan(ctx, argv, scanner.env(ctx), ro=ro,
+                                                  writes=fix), [FINDS], told), url_hosts)
 
     # Returns: The launch plan of its "test" entry point: opengrep's own rule tests (--test, or
     #   --validate when the task's opengrep: line asks), on the working copy's rule folders
@@ -260,12 +271,15 @@ class _Runner:
                  *([] if validate else scanner.targets(ctx)[:1])]
         argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_OPENGREP_TEST"', "sh", *inner]
         env = scanner.env(ctx, HASKAP_OPENGREP_TEST=str(folder / TEST_REPORT))
-        return _with_hosts(scanner.plan(ctx, argv, env), url_hosts)
+        plan = said.plan(scanner.plan(ctx, argv, env), ["opengrep runs the rules on their tests"],
+                         ["opengrep compared the matches with what the tests expect"], (0, 1))
+        return _with_hosts(plan, url_hosts)
 
     # Returns: The launch plan of a scan with --baseline-commit: opengrep on a copy of the
     #   working copy (with its .git) in the scratch, with Haskap's git on its PATH, so its
     #   `git worktree add` writes there and not the read-only working copy.
-    def _baseline_plan(self, ctx, head: list[str], ro: tuple, url_hosts: list[str]):
+    def _baseline_plan(self, ctx, head: list[str], ro: tuple, url_hosts: list[str],
+                       told: tuple[str, ...]):
         from harness.runtime import host_git, own_git
 
         ws = Path(ctx.workspace)
@@ -278,7 +292,7 @@ class _Runner:
         argv = [*head, "."]
         plan = scanner.plan(ctx, argv, env,
                             ro=(*ro, *(Path(r) for r in own_git.read_roots())), chdir=copy)
-        return _with_hosts(plan, url_hosts)
+        return _with_hosts(said.plan(plan, [FINDS], told), url_hosts)
 
     def interpret(self, ctx, returncode, outputs, problems):
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "test":

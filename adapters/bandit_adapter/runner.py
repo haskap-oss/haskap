@@ -52,7 +52,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
 
-from adapters._shared import lint, scanner, source_metadata
+from adapters._shared import lint, said, scanner, source_metadata
 from adapters.gitleaks_adapter.runner import SHIM, asked_formats, each_format
 from harness.entries.contract import LaunchPlan
 
@@ -91,6 +91,11 @@ def excluded(workspace, *own) -> list[str]:
 
 # Bandit's own exit codes: 0 no findings, 1 findings (the scan ran either way); 2 an error.
 RAN = frozenset({0, 1})
+# What its jail says of its steps, for its graph (adapters/_shared/said.py; its manifest's
+# signals): Bandit itself says nothing of them.
+FINDS = "Bandit finds your .py files"
+CHECKED = ("Bandit parsed each file", "Bandit ran its tests on each file",
+           "Bandit wrote its findings")
 FAILED = {2: "it could not run (a bad option, target or configuration)"}
 # Its options the task may not give: the run's report; and, acting as a check, what would read
 # the project's configuration or leave tests, files or findings out.
@@ -392,10 +397,11 @@ class _Runner:
         root = install.interpreter_root(ctx.install_dir)
         # In a person's own run it starts in the working copy, where the files its options name
         # (a pyproject.toml, a baseline) are.
-        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace if own else ctx.scratch,
+        plan = LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace if own else ctx.scratch,
                           ro=(ctx.install_dir, ctx.workspace, source,
                               *((root,) if root else ()), *((SHIM,) if reports else ())),
                           rw=(ctx.outputs_dir, ctx.scratch))
+        return said.plan(plan, [FINDS], CHECKED, RAN)
 
     def interpret(self, ctx, returncode, outputs, problems):
         if getattr(getattr(ctx, "entry_point", None), "id", "scan") == "baseline":

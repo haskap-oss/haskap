@@ -163,3 +163,56 @@ graph:
     - {from: scripts, to: parse}
     - {from: parse, to: checks}
     - {from: checks, to: findings}
+  # The entry points that do other work have their own.
+  entry_points:
+    fix:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: scripts
+              kind: tool
+              label: Finds scripts
+              note: By name or shebang
+              does: Finds the shell scripts of the working copy, by a .sh, .bash, .bats, .dash or .ksh name or a shell shebang line (bats among them).
+        - id: check
+          label: Check
+          steps:
+            - id: parse
+              kind: tool
+              label: Parses each script
+              note: Its own parser
+              does: Parses each script with its own shell parser, for the shell its shebang or directive names.
+            - id: checks
+              kind: check
+              label: Its checks
+              note: Its fixes as a diff
+              does: Runs its analyses on each script's syntax tree and writes the fixes it is sure of as a diff.
+        - id: fix
+          label: Fix
+          steps:
+            - id: fixes
+              kind: tool
+              label: Applies the fixes
+              note: git apply
+              when: When it found something it can fix.
+              when_tag: If it can be fixed
+              does: Applies its diff to your scripts with git.
+      edges:
+        - {from: scripts, to: parse}
+        - {from: parse, to: checks}
+        - {from: checks, to: fixes}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
+signals:
+  entry_points:
+    check:
+      - {step: scripts, log: '^Haskap: ShellCheck is given '}
+      - {step: parse, log: '^Haskap: ShellCheck parsed '}
+      - {step: checks, log: '^Haskap: ShellCheck ran its checks '}
+      - {step: findings, log: '^Haskap: ShellCheck wrote its findings'}
+    fix:
+      - {step: scripts, log: '^Haskap: ShellCheck is given '}
+      - {step: parse, log: '^Haskap: ShellCheck parsed '}
+      - {step: checks, log: '^Haskap: ShellCheck ran its checks '}
+      - {step: fixes, output: 'workspace/*'}

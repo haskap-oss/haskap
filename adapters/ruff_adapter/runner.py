@@ -36,13 +36,17 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from adapters._shared import lint, scanner
+from adapters._shared import lint, said, scanner
 from adapters.gitleaks_adapter.runner import SHIM, asked_formats, each_format
 
 SELECT = "E4,E7,E9,F,B,PLE"
 IGNORE = "B008,B905"
 # Its own exit codes: 0 no violations, 1 violations (the check ran either way); 2 abnormal.
 RAN = frozenset({0, 1})
+# What its jail says of its steps, for its graph (adapters/_shared/said.py; its manifest's
+# signals): ruff itself says nothing of them.
+FINDS = "ruff finds your Python files"
+CHECKED = ("ruff parsed each file", "ruff ran its rules on each file", "ruff wrote its findings")
 FAILED = {2: "it could not run (a bad option or an error of its own)"}
 # Its options the task may not give: the run's output; and, acting as a check, anything that
 # would read the project's configuration or switch rules off or files out.
@@ -136,11 +140,13 @@ class _Runner:
             argv = lint.to_file(ctx.outputs_dir / GRAPH, [
                 scanner.program(ctx), "analyze", "graph", *([] if own else ["--isolated"]),
                 *options, *scanner.targets(ctx)])
-            return scanner.plan(ctx, argv, scanner.env(ctx))
+            return said.plan(scanner.plan(ctx, argv, scanner.env(ctx)), [FINDS],
+                             ["ruff followed their imports", "ruff wrote the map of imports"])
         if point == "format":
             argv = [scanner.program(ctx), "format", "--no-cache", *options,
                     *scanner.targets(ctx)[:1]]
-            return scanner.plan(ctx, argv, scanner.env(ctx), writes=True)
+            return said.plan(scanner.plan(ctx, argv, scanner.env(ctx), writes=True), [FINDS],
+                             ["ruff formatted the files"])
         if not own:
             # Acting as a check: Haskap's rule set in isolation (the project cannot loosen it),
             # at the newest target version.
@@ -166,7 +172,8 @@ class _Runner:
                 raise ValueError("ruff writes no reports (formats:) with --add-noqa")
             argv = [scanner.program(ctx), "check", "--no-cache", *rules, *options,
                     *scanner.targets(ctx)[:1]]
-            return scanner.plan(ctx, argv, scanner.env(ctx), writes=True)
+            return said.plan(scanner.plan(ctx, argv, scanner.env(ctx), writes=True), [FINDS],
+                             CHECKED[:2], RAN)
         fix = ["--fix"] if point == "fix" else ["--no-fix"]
         findings = str(ctx.outputs_dir / scanner.FINDINGS)
         argv = [scanner.program(ctx), "check", *controls, "--no-cache", *fix, *rules, *options,
@@ -174,14 +181,16 @@ class _Runner:
                 "--output-file", "{report}" if asked else findings,
                 *(scanner.targets(ctx)[:1] if point == "fix" else scanner.targets(ctx))]
         if not asked:
-            return scanner.plan(ctx, argv, scanner.env(ctx), writes=point == "fix")
+            return said.plan(scanner.plan(ctx, argv, scanner.env(ctx), writes=point == "fix"),
+                             [FINDS], CHECKED, RAN)
         # Its findings, then each report (its fix's first run makes the change; each later
         # one, given the same fixes, finds nothing left to fix and reports what remains).
         folder = ctx.outputs_dir / REPORTS
         folder.mkdir(parents=True, exist_ok=True)
         argv = each_format(argv, [("sarif", findings, []), *(
             (n, str(folder / f"ruff.{FORMATS[n]}"), []) for n in asked)], RAN)
-        return scanner.plan(ctx, argv, scanner.env(ctx), ro=(SHIM,), writes=point == "fix")
+        return said.plan(scanner.plan(ctx, argv, scanner.env(ctx), ro=(SHIM,),
+                                      writes=point == "fix"), [FINDS], CHECKED, RAN)
 
     def interpret(self, ctx, returncode, outputs, problems):
         point = getattr(getattr(ctx, "entry_point", None), "id", "")

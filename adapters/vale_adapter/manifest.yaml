@@ -957,3 +957,106 @@ graph:
     - {from: packages, to: files}
     - {from: files, to: styles}
     - {from: styles, to: findings}
+  # The entry points that do other work have their own.
+  entry_points:
+    fix:
+      rows:
+        - id: sync
+          label: Sync
+          steps:
+            - id: packages
+              kind: tool
+              label: Syncs packages
+              note: vale sync
+              when: When your .vale.ini names packages.
+              when_tag: If it names packages
+              does: Downloads the style packages your configuration names into a copy of the project.
+        - id: read
+          label: Read
+          steps:
+            - id: files
+              kind: tool
+              label: Your text files
+              note: Markup, text and code
+              does: Reads each file Vale reads (Markdown, reStructuredText, AsciiDoc, DITA, Typst, HTML, Org, text, code comments...), through its converter where it has one, and splits it into blocks of prose.
+        - id: check
+          label: Check
+          steps:
+            - id: styles
+              kind: check
+              label: Its styles
+              note: Yours, or Haskap's
+              does: "Applies each style's rules to the prose: wording, terms, spelling, readability."
+        - id: fix
+          label: Fix
+          steps:
+            - id: fixes
+              kind: tool
+              label: Fixes
+              note: In your files
+              when: When an alert has one clear fix.
+              when_tag: If it can be fixed
+              does: Corrects the text of each alert that has one clear fix.
+      edges:
+        - {from: packages, to: files}
+        - {from: files, to: styles}
+        - {from: styles, to: fixes}
+    metrics:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: files
+              kind: tool
+              label: Your text files
+              note: Markup, text and code
+              does: Reads each file Vale reads (Markdown, reStructuredText, AsciiDoc, DITA, Typst, HTML, Org, text, code comments...), through its converter where it has one, and splits it into blocks of prose.
+        - id: count
+          label: Count
+          steps:
+            - id: counts
+              kind: tool
+              label: Counts
+              note: Words and more
+              does: Counts each file's words, sentences, paragraphs and markup.
+      edges:
+        - {from: files, to: counts}
+    test:
+      rows:
+        - id: run
+          label: Run
+          steps:
+            - id: cases
+              kind: tool
+              label: Runs the test cases
+              note: Beside the styles
+              does: Runs each style's rules on the test cases kept beside them.
+        - id: compare
+          label: Compare
+          steps:
+            - id: compare
+              kind: check
+              label: Compares
+              does: Compares the alerts with the ones each case expects, and writes which passed.
+      edges:
+        - {from: cases, to: compare}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
+signals:
+  entry_points:
+    lint:
+      - {step: packages, log: '^Haskap: Vale syncs '}
+      - {step: files, log: '^Haskap: Vale reads '}
+      - {step: styles, log: '^Haskap: Vale applied '}
+      - {step: findings, log: '^Haskap: Vale wrote its findings'}
+    fix:
+      - {step: packages, log: '^Haskap: Vale syncs '}
+      - {step: files, log: '^Haskap: Vale reads '}
+      - {step: styles, log: '^Haskap: Vale applied '}
+      - {step: fixes, output: 'workspace/*'}
+    metrics:
+      - {step: files, log: '^Haskap: Vale reads '}
+      - {step: counts, log: '^Haskap: Vale counted '}
+    test:
+      - {step: cases, log: '^Haskap: Vale runs '}
+      - {step: compare, log: '^Haskap: Vale compared '}

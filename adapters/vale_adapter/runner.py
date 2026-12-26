@@ -50,8 +50,13 @@ import sys
 from pathlib import Path
 
 from adapters._shared import outputs as collect_outputs
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from harness.entries.contract import Outcome
+
+# What its jail says of its steps, for its graph (adapters/_shared/said.py; its manifest's
+# signals): Vale itself says nothing of them.
+READS = "Vale reads your text files"
+CHECKED = ("Vale applied its styles", "Vale wrote its findings")
 
 SHIM = Path(__file__).resolve().parent / "shim" / "haskap_vale_run.py"
 REPORT = "vale.json"
@@ -456,7 +461,9 @@ class _Runner:
             if where is not None and where.is_file():
                 where = where.parent
             argv = [*run, vale, *options, "ls-metrics", str(where) if where else "."]
-            return scanner.plan(ctx, argv, env, ro=[*more, *([where] if where else [])])
+            return said.plan(scanner.plan(ctx, argv, env,
+                                          ro=[*more, *([where] if where else [])]),
+                             [READS], ["Vale counted each file"])
         if point == "test":
             # Its `vale test`: the test cases kept beside a style's rules (its tests: list or a
             # .test.yml file) run and reported as JSON, with --coverage where the task asks.
@@ -467,8 +474,12 @@ class _Runner:
                 where = where.parent
             argv = [*run, vale, "--no-global", "--output", "JSON", *options, "test",
                     str(where) if where else "."]
-            return scanner.plan(ctx, argv, env, ro=[*more, *([where] if where else [])])
+            return said.plan(scanner.plan(ctx, argv, env,
+                                          ro=[*more, *([where] if where else [])]),
+                             ["Vale runs the styles' test cases"],
+                             ["Vale compared the alerts with what they expect"], (0, 1))
         writes = point == "fix"
+        checked = CHECKED[:1] if writes else CHECKED
         config = own_config or (project_config(ctx.workspace) if own else None)
         library = (getattr(ctx, "inputs", None) or {}).get("library")
         if config is not None:
@@ -480,9 +491,9 @@ class _Runner:
             if not names and not has_dita(ctx.workspace):
                 # The project's own configuration, in the working copy itself.
                 argv = [*run, *command(vale, point, flag, options, [".", *lib_target])]
-                return scanner.plan(ctx, argv, env, ro=(*more, *([Path(library)] if library
-                                                                 is not None else [])),
-                                    writes=writes)
+                return said.plan(scanner.plan(
+                    ctx, argv, env, ro=(*more, *([Path(library)] if library is not None else [])),
+                    writes=writes), [READS], checked)
             # Its packages, synced by Vale into its StylesPath in a copy of the project (the
             # working copy stays as it is), then its command there; a fix's change written
             # back to the working copy. A project with DITA files is checked in the copy too:
@@ -523,7 +534,8 @@ class _Runner:
             none.mkdir(parents=True, exist_ok=True)
             argv = [*run, *command(vale, point, mine, options,
                                    prose_files(ctx.workspace, read) or [str(none)])]
-            return scanner.plan(ctx, argv, env, ro=more, writes=True)
+            return said.plan(scanner.plan(ctx, argv, env, ro=more, writes=True), [READS],
+                             checked)
         prose = ctx.scratch / "prose"
         if prose.exists():
             shutil.rmtree(prose)
@@ -534,7 +546,7 @@ class _Runner:
             # The person's Library files too, beside the working copy's (library/).
             copy_prose(Path(library), prose / "library", inert=not own, read=read)
         argv = [*run, *command(vale, point, mine, options, ["."])]
-        return scanner.plan(ctx, argv, env, ro=more, chdir=prose)
+        return said.plan(scanner.plan(ctx, argv, env, ro=more, chdir=prose), [READS], checked)
 
     def interpret(self, ctx, returncode, outputs, problems):
         point = getattr(getattr(ctx, "entry_point", None), "id", "lint")

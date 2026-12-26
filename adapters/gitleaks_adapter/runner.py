@@ -26,7 +26,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 
 HERE = Path(__file__).resolve().parent
 # The shim that runs a scanner once for each report format (standard library only), and the
@@ -39,6 +39,11 @@ REPORTS = "reports"
 FORMATS = {"json": "json", "csv": "csv", "junit": "junit.xml"}
 # Its own report templates (the pinned source's report_templates/<name>.tmpl), each an HTML page.
 TEMPLATES = ("basic", "leet", "myspace", "w98", "wxp")
+
+# What its jail says of its steps, for its graph (adapters/_shared/said.py; its manifest's
+# signals): gitleaks itself says nothing of them.
+CHECKED = ("gitleaks picked each file's rules by their keywords", "gitleaks matched its rules",
+           "gitleaks wrote its findings")
 
 # Its options the task may not give: the run's report, its format and its exit status; and,
 # acting as a check, anything that would replace or loosen its rules.
@@ -165,7 +170,9 @@ class _Runner:
             # repository read-only.
             argv = wrap([scanner.program(ctx), "git", str(ctx.workspace), *common,
                          "--report-path", path], str(ctx.outputs_dir / scanner.FINDINGS), "")
-            return scanner.plan(ctx, argv, scanner.env(ctx), ro=(*ro, *((SHIM,) if each else ())))
+            return said.plan(scanner.plan(ctx, argv, scanner.env(ctx),
+                                          ro=(*ro, *((SHIM,) if each else ()))),
+                             ["gitleaks reads your git history"], CHECKED)
         # The working copy by its absolute path: gitleaks always reads a .gitleaksignore at
         # the top of what it scans, whose entries name findings by path, and a repository
         # cannot know the run's own folder to name its files by it.
@@ -174,8 +181,9 @@ class _Runner:
         argv, more = scanner.each_target(ctx, wrap([
             scanner.program(ctx), "dir", "{target}", *common, "--report-path", path], "{out}"),
             sarif=ctx.outputs_dir / scanner.FINDINGS)
-        return scanner.plan(ctx, argv, scanner.env(ctx),
-                            ro=(*ro, *more, *((SHIM,) if each else ())))
+        return said.plan(scanner.plan(ctx, argv, scanner.env(ctx),
+                                      ro=(*ro, *more, *((SHIM,) if each else ()))),
+                         ["gitleaks reads your files"], CHECKED)
 
     def interpret(self, ctx, returncode, outputs, problems):
         return scanner.interpret(ctx, returncode, outputs, problems, name="gitleaks",

@@ -15,7 +15,7 @@ import subprocess
 import pytest
 
 from adapters._shared import outputs as collect_outputs
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from adapters.typos_adapter import runner as mod
 from harness.entries import install, registry
 from harness.entries import run as entry_run
@@ -32,7 +32,7 @@ def _installed():
 # reports/, every run written to its standard output, the command carrying --format {format}.
 def test_formats_builds_a_run_for_each_report(tmp_path):
     ctx = _ctx("typos", tmp_path, task="formats: json, brief, long\n")
-    a = list(mod.RUNNER.prepare(ctx).argv)
+    a = list(said.command(mod.RUNNER.prepare(ctx).argv))
     assert a[:3] == [mod.each_format.__globals__["PYTHON"], "-I", str(mod.SHIM)]
     each = [a[i + 1] for i, x in enumerate(a) if x == "--each"]
     assert each == [f"sarif={ctx.scratch / mod.RAW}",
@@ -57,19 +57,19 @@ def test_bad_or_misplaced_formats_are_refused(tmp_path):
 def test_diff_on_fix_is_a_preview(tmp_path):
     ctx = _ctx("typos", tmp_path, point="fix", task="typos: --diff\n")
     plan = mod.RUNNER.prepare(ctx)
-    a = list(plan.argv)
+    a = list(said.command(plan.argv))
     assert "--diff" in a and "--write-changes" not in a
     assert ctx.workspace in plan.ro  # not written
     # A plain fix still writes changes.
     plain = _ctx("typos", tmp_path / "p", point="fix")
     pplan = plain.workspace and mod.RUNNER.prepare(plain)
-    assert "--write-changes" in list(pplan.argv) and plain.workspace in pplan.rw
+    assert "--write-changes" in list(said.command(pplan.argv)) and plain.workspace in pplan.rw
 
 
 # With no formats: line the plain SARIF run is unchanged.
 def test_without_formats_the_run_is_the_plain_sarif(tmp_path):
     ctx = _ctx("typos", tmp_path)
-    a = list(mod.RUNNER.prepare(ctx).argv)
+    a = list(said.command(mod.RUNNER.prepare(ctx).argv))
     assert a[-2:] == ["sarif", "."] and "--each" not in a
 
 

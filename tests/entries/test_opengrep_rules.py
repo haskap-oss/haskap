@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from adapters._shared import said
 from harness.entries import areas, install, licence_accept, registry, stars
 from harness.entries.contract import RunContext
 
@@ -203,7 +204,7 @@ def test_a_config_url_is_allowed_and_its_host_added_but_a_registry_pack_is_refus
 def test_the_test_entry_point_keeps_opengreps_rule_tests_as_a_report(tmp_path):
     mod = _runner("opengrep")
     plan = mod.RUNNER.prepare(_og_ctx(tmp_path, "opengrep: --config myrules\n", point="test"))
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     # It captures opengrep's own output (no SARIF findings file) to the report.
     report = str(tmp_path / "out" / "reports" / mod.TEST_REPORT)
     assert argv[:3] == ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_OPENGREP_TEST"']

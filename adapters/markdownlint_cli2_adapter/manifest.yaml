@@ -195,3 +195,48 @@ graph:
   edges:
     - {from: files, to: rules}
     - {from: rules, to: findings}
+  # The entry points that do other work have their own.
+  entry_points:
+    fix:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: files
+              kind: tool
+              label: Finds Markdown
+              note: .md, .markdown
+              does: Finds every Markdown file in the folder.
+        - id: check
+          label: Check
+          steps:
+            - id: rules
+              kind: check
+              label: Its rules
+              note: Your configuration, or the default set
+              does: Checks each file with markdownlint's rules, as your project configures them in each folder, its custom rules too.
+        - id: fix
+          label: Fix
+          steps:
+            - id: fixes
+              kind: tool
+              label: Fixes
+              note: In your files
+              when: When a rule it broke can fix it.
+              when_tag: If it can be fixed
+              does: "Corrects in place what a rule can fix by itself: spacing, list marks, blank lines."
+      edges:
+        - {from: files, to: rules}
+        - {from: rules, to: fixes}
+# How each of its steps is seen as it works (harness.entries.signals): its own progress lines
+# (markdownlint-cli2.mjs: Finding, Linting, Summary), and the files it corrects.
+signals:
+  entry_points:
+    lint:
+      - {step: files, log: '^Finding: '}
+      - {step: rules, log: '^Linting: \d+ file'}
+      - {step: findings, log: '^Summary: \d+ issue'}
+    fix:
+      - {step: files, log: '^Finding: '}
+      - {step: rules, log: '^Linting: \d+ file'}
+      - {step: fixes, output: 'workspace/*'}

@@ -160,3 +160,47 @@ graph:
     - {from: files, to: ast}
     - {from: ast, to: plugins}
     - {from: plugins, to: findings}
+  # The entry points that do other work have their own.
+  entry_points:
+    baseline:
+      rows:
+        - id: copy
+          label: Copy
+          steps:
+            - id: commits
+              kind: tool
+              label: Your last commit
+              note: And its parent
+              does: Makes a copy of your repository with its last commit and that commit's parent.
+        - id: scan
+          label: Scan
+          steps:
+            - id: scans
+              kind: check
+              label: Scans both
+              note: The parent first
+              does: Runs Bandit's tests on the parent commit, then on your last commit.
+        - id: write
+          label: Write
+          steps:
+            - id: findings
+              kind: tool
+              label: New findings
+              note: Since the parent
+              does: Keeps the issues that your last commit has and its parent did not.
+      edges:
+        - {from: commits, to: scans}
+        - {from: scans, to: findings}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
+signals:
+  entry_points:
+    scan:
+      - {step: files, log: '^Haskap: Bandit finds '}
+      - {step: ast, log: '^Haskap: Bandit parsed '}
+      - {step: plugins, log: '^Haskap: Bandit ran its tests '}
+      - {step: findings, log: '^Haskap: Bandit wrote its findings'}
+    baseline:
+      - {step: commits, log: '^Haskap: copying your last commit '}
+      - {step: scans, log: '^Haskap: Bandit scans the parent'}
+      - {step: findings, log: '^Haskap: the new findings are kept'}
