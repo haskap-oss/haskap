@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import shutil
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -545,3 +547,25 @@ def test_its_viewer_is_served_in_its_jail_until_stopped(tmp_path, monkeypatch):
         assert page.ports == [8000], page.ports
         got = page.get(8000, "/")
         assert got.startswith(b"HTTP/1.") and b" 200 " in got.split(b"\r\n", 1)[0], got[:200]
+
+
+# Its log's lines, as its own logger writes them (its time, module and level first, wrapped at the
+# terminal's width), are handed on as its steps' lines, and each one its manifest names lights a step.
+def test_the_lines_of_its_own_log_light_its_steps(tmp_path, capfd):
+    from adapters.shinka_evolve_adapter.shim import haskap_shinka_run as shim
+
+    said = ["Starting initial program evaluation: /home/someone/results/ffde4bf9335788ac/gen_0/main.py",
+            "Generating proposal for generation 1", "Generated patch type: diff",
+            "Applying patch with language: python",
+            "Proposal → Eval: gen 1 submitted for eval (cost: $0.0003). Running jobs: 1/4",
+            "💾 DB ADD: Adding program to database for ProcessWithLogging(PID: 85) (gen 1)..."]
+    log = "".join(f"2026-12-26 12:16:21 - shinka.core.async_runner - INFO - {x}\n"
+                  for x in ("Max API costs: $0.05", *said))
+    program = f"import sys; sys.stdout.reconfigure(encoding='utf-8'); print({log!r}, end='')"
+    assert shim.logged([sys.executable, "-c", program], tmp_path / "shinka.log", 60) == 0
+    assert (tmp_path / "shinka.log").read_text(encoding="utf-8") == log
+    printed = capfd.readouterr().out.splitlines()
+    assert printed == said
+    rules = registry.get("shinka-evolve").manifest.signals.for_point("evolve")
+    lit = {r.step for r in rules for x in printed if r.log and re.search(r.log, x)}
+    assert lit == {"first", "parent", "mutator", "apply", "evaluator", "archive"}

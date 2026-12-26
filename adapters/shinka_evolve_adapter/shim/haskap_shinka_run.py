@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -36,6 +37,13 @@ from pathlib import Path
 BEGINS = ("Starting initial program evaluation:", "Generating proposal for generation ",
           "Generated patch type:", "Generated FIX patch type:", "Applying patch with language:",
           "Proposal → Eval: gen ", "💾 DB ADD: Adding program to database")
+
+# What its log puts before each line (its time, module and level).
+PREFIX = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d - \S+ - [A-Z]+ - ")
+
+# How wide its log's lines are: it wraps them at the terminal's width (80 without one), which would
+# cut the words of BEGINS.
+WIDTH = "200"
 
 
 # Runs ``cmd`` for at most ``timeout`` seconds, its output kept in ``log`` and its steps' lines
@@ -50,7 +58,7 @@ def logged(cmd: list[str], log: Path, timeout: int, **how) -> int | str:
             for raw in proc.stdout:
                 kept.write(raw)
                 kept.flush()
-                line = raw.decode("utf-8", "replace").strip()
+                line = PREFIX.sub("", raw.decode("utf-8", "replace").strip())
                 if line.startswith(BEGINS):
                     print(line, flush=True)
 
@@ -181,7 +189,8 @@ def main(argv: list[str] | None = None) -> int:
            *[x for k, v in (j.split("=", 1) for j in args.jobs)
              for x in (JOBS_FLAGS[k], str(int(v)))],
            *[x for k, v in sets.items() for x in ("--set", f"{k}={v}")]]
-    env = {**os.environ, "PYTHONPATH": args.source, "SHINKA_PRICING_MODE": "offline"}
+    env = {**os.environ, "PYTHONPATH": args.source, "SHINKA_PRICING_MODE": "offline",
+           "COLUMNS": WIDTH}
     # Started in (its copy of) the task folder, so the evaluator it runs there reads its files
     # (its data) relative to where it runs, as Haskap's measure runs it from a copy of the result.
     code = logged(cmd, work / "shinka.log", args.timeout, cwd=task_dir, env=env, preexec_fn=again)
