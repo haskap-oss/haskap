@@ -300,7 +300,7 @@ def plugin_parts(ctx) -> dict:
     plugins = packs.role_sets(pack) if pack is not None else ()
     agents, commands = {}, {}
     for p in plugins:
-        for f in sorted(p.agents.glob("*.md")) if p.agents is not None else ():
+        for f in p.agent_files:
             fm = packs.frontmatter(f)
             if not fm.get("name") or not fm.get("description"):
                 continue

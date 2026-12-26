@@ -1,0 +1,6 @@
+#!/bin/sh
+# adapters/claude_seo_adapter/shim/exiftool
+# ExifTool for claude-seo's image labels (scripts/iptc_ai_label.py): the pinned ExifTool's Perl
+# program on this computer's own Perl. Self-locating: <install>/bin/exiftool -> <install>/exiftool.
+here=$(dirname "$(readlink -f "$0")")
+exec perl "$here/../exiftool/exiftool" "$@"

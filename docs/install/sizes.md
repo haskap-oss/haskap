@@ -110,7 +110,7 @@ Medium is every Light entry, and these 40:
 | Graphviz | 17 MB | |
 | Typst | 75 MB | |
 | Marketing Skills | 227 MB | |
-| claude-seo | 921 MB | |
+| claude-seo | 1.6 GB | |
 | Godot AI | 222 MB | |
 | Claude Code Game Studios | 540 MB | |
 | AI-Scientist-v3 | 1.2 GB | |

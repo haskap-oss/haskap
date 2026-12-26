@@ -456,6 +456,26 @@ def test_a_hooks_check_survives_a_folder_with_a_space(tmp_path, monkeypatch):
         "/usr/bin/python3", "-I", str(shared / "hook_check.py"), str(shared), "--", "echo 'it ran'"]
 
 
+# A hook in Claude Code's exec form (a program and its args, each given whole) is checked and run
+# as one line of the same words: the plugin's folder is filled in, and any other placeholder of it
+# reaches the program as written, never read by a shell.
+@pytest.mark.skipif(sys.platform == "win32", reason="the line /bin/sh runs")
+def test_a_hook_in_the_exec_form_is_one_checked_line(tmp_path):
+    hook = {"type": "command", "command": "printf", "args": [
+        "%s|", "${CLAUDE_PLUGIN_ROOT}/hooks/x.py", "${CLAUDE_PLUGIN_ROOT}/a b's",
+        "${tool_input.file_path}", "$(touch made)"], "timeout": 30}
+    doc = {"hooks": {"PostToolUse": [{"matcher": "Edit|Write", "hooks": [hook]}]}}
+    (got,) = packs.checked_hooks_of(tmp_path, tmp_path, doc)["hooks"]["PostToolUse"][0]["hooks"]
+    assert "args" not in got and got["timeout"] == 30
+    line = shlex.split(got["command"])[-1]
+    assert line == packs.hook_line(hook)
+    ran = subprocess.run(["/bin/sh", "-c", line], cwd=tmp_path, capture_output=True, text=True,
+                         env={"CLAUDE_PLUGIN_ROOT": "/p r"}, check=True)
+    assert ran.stdout == ("/p r/hooks/x.py|/p r/a b's|${tool_input.file_path}|$(touch made)|")
+    assert not (tmp_path / "made").exists()
+    assert packs.hook_line({"command": "sh -c 'x'"}) == "sh -c 'x'"
+
+
 # On Windows, through Windows PowerShell as Claude Code runs it, a hook's line holding double
 # quotes reaches BusyBox's sh as it was (PowerShell 5.1 passes a program an argument without its
 # double quotes), and the hook is given its plugin's folder as CLAUDE_PLUGIN_ROOT when Claude

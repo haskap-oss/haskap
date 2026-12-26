@@ -66,7 +66,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Godot AI](https://github.com/hi-godot/godot-ai) v4.4.1 (skill pack) | Build Godot scenes in a live Godot 4.7.2 editor: scenes, nodes, scripts, materials, UI, animation, screenshots | MIT (Godot MIT) | Yes |
 | [text-to-cad](https://github.com/earthtojake/text-to-cad) v0.11.10 (skill pack) | Design a part: a parametric build123d model built in its own CAD server, checked for machining, sheet metal, molding or printing when asked, exported as STEP, GLB and STL with a rendered view; and all eight of its skills: engineering drawings as PDFs, stress studies (netgen and CalculiX), KiCad boards (its headless kicad-cli, on Linux x86-64 and Apple silicon), slicing with the pinned OrcaSlicer (Linux), Blender renders (its module fetched from PyPI on first use), URDF, SRDF and MuJoCo robots, and SendCutSend preflight reports | MIT (build123d and OCP Apache-2.0, OpenCASCADE LGPL-2.1 with its exception; netgen LGPL-2.1, CalculiX GPL-2.0, KiCad GPL-3.0, OrcaSlicer AGPL-3.0, MuJoCo Apache-2.0, each run unmodified) | Yes |
 | [ppt-master](https://github.com/hugohe3/ppt-master) v6.9.0 (skill pack) | Make a slide deck: a native, editable PowerPoint deck designed slide by slide as SVG and turned into PowerPoint shapes, text, charts and tables by its own scripts; each slide shown on the run page | MIT | Yes |
-| [claude-seo](https://github.com/AgriciDaniel/claude-seo) v2.6.1 (skill pack) | Review a page's or a whole site's SEO with its 26 skills and 19 specialist agents: its own 47 on-page checks, its crawl, technical, content, schema, sitemap, AI-search, local and maps checks, its pinned headless Chrome for screenshots and rendering, and Google, DataForSEO, Moz, Bing, Keywords Everywhere, Matomo and IndexNow on your own accounts; a report with evidence and what was not checked | MIT | Yes |
+| [claude-seo](https://github.com/AgriciDaniel/claude-seo) v2.6.1 (skill pack) | Review a page's or a whole site's SEO with its 33 skills (its extensions' included) and 20 specialist agents: its own 47 on-page checks, its crawl, technical, content, schema, sitemap, AI-search, local and maps checks, its pinned headless Chrome for screenshots and rendering, Lighthouse on every page of a site (Unlighthouse), and Google, DataForSEO, Moz, Bing, Keywords Everywhere, Matomo, IndexNow, Ahrefs, Firecrawl, SE Ranking and Profound on your own accounts; a report with evidence and what was not checked | MIT | Yes |
 | [auto-editor](https://github.com/WyattBlue/auto-editor) 31.9.0 | Cut the silence out of a video: cuts the parts quieter than a threshold (or without motion), keeping some padding, and writes the edited MP4; no model | Unlicense (its builds link FFmpeg with x264 and x265, GPL, run unmodified) | Yes (Linux x86-64 and arm64) |
 | [AIDE](https://github.com/WecoAI/aideml) v0.2.2 | Build a model for my data: drafts, runs, debugs and improves solution scripts, keeps the best with its journal and report; or its own web UI | MIT | Yes (Linux x86-64 and arm64) |
 | [AI-Scientist-v3](https://github.com/SakanaAI/AI-Scientist-v3) (commit df831388) | Run an exploratory study: from your task folder (its brief, evaluator and seed program), its circpack example, or just your words (its task drafting writes the task), its agents (Claude Code, Codex, OpenCode or pi) propose and test ideas, run baselines, ablations, the sealed final evaluation and post-hoc analyses, and write the paper with its references and concept figures, every agent in its own container on Haskap's container daemon, as it runs by default; its run inspector opens in your browser on earlier runs' results | Apache-2.0 (needs Claude Code, Codex, OpenCode or pi) | Yes |
@@ -1836,11 +1836,13 @@ wheels: python-pptx, skia-pathops, uharfbuzz, edge-tts, flask and the rest).
 **claude-seo** reviews a page or audits a site:
 
 * **A page** (`audit-page`): its host reads the page with Haskap's fetch tool, which saves
-  it as served, and claude-seo's own checks run on the saved file in their offline mode.
+  it as served. claude-seo's own renderer then opens it in its browser when scripts write the
+  page's words, and its checks run on the page a visitor gets. The report says what is missing
+  from the page as served.
 * **A site** (`audit-site`): its seo-audit skill crawls the site with claude-seo's own
-  scripts, through the public-web way out. Its scripts refuse a proxy at a loopback address,
-  and need none there.
-* **Specialists:** each part of an audit goes to one of its 19 specialist agents (technical,
+  scripts, through the public-web way out, up to its own 500 pages. Its scripts refuse a proxy at
+  a loopback address, and need none there.
+* **Specialists:** each part of an audit goes to one of its 20 specialist agents (technical,
   content, schema, sitemap, AI search, search experience, hreflang, images, visual and the rest),
   given on every host.
 * **Its browser** is the pinned Chrome Headless Shell, for its screenshots, rendering and visual
@@ -1850,7 +1852,14 @@ wheels: python-pptx, skia-pathops, uharfbuzz, edge-tts, flask and the rest).
   (its MCP server too), Moz, Bing Webmaster, Keywords Everywhere, Matomo and IndexNow. Its Gemini
   pictures are paid by your Gemini API key, within the run's spending limit. Without one, each
   skill does what its free tier does.
-* **Not offered yet:** its Ahrefs, Firecrawl, Profound, SE Ranking and Unlighthouse extensions.
+* **Its extensions** are installed too. Unlighthouse runs Lighthouse on every page of a site and
+  needs no account. Ahrefs and Firecrawl (their MCP servers), SE Ranking and Profound work once
+  you connect your key in its Setup.
+* **Kept between runs:** its page snapshots, so its drift skill can compare a page with the last
+  time, and its own settings. A run on another machine starts without them.
+* **Its hook** checks the structured data (JSON-LD) in each file the agent edits, on Claude Code.
+* **Not offered:** Google Ads' Keyword Planner. Its script takes only a Google sign-in saved in a
+  file, which commands in the run could read.
 * **Known sites:** a host the run already read through Haskap's fetch counts as known to the
   run's safety check, for its first-seen-host rule only.
 
@@ -1984,7 +1993,7 @@ Install sizes:
 * godogen: 6.6 GB on disk with its five targets' toolchains.
 * Blender MCP: a 385 MB download; 1.3 GB on disk.
 * text-to-cad: 1.8 GB on disk.
-* ppt-master: 380 MB on disk; claude-seo, with its browser: 920 MB.
+* ppt-master: 380 MB on disk; claude-seo, with its browser and its extensions' programs: 1.6 GB.
 
 ## Workflows on the LangGraph host
 

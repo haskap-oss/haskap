@@ -8,7 +8,7 @@
 #     `fetch` (and `search` only when the run may search), reads a page through the service
 #     on the run's grant, saves the page as served and its headers in the working folder, and
 #     refuses a file outside it; both runners name it for a pack that needs it, and only then.
-#   * The pack: its manifest and pinned source (unchanged, MIT), only its seo-page skill, its
+#   * The pack: its manifest and pinned source (unchanged, MIT), every skill and agent, its
 #     scripts' packages hash-locked, its fetch need; claude-seo's own page_checks.py and
 #     parse_html.py, unmodified, on a page saved through the tool.
 #   * The run: a run of a pack that needs the web holds a fetch grant, and on a plan its gate
@@ -199,10 +199,17 @@ def test_claude_seo_is_a_sound_pack_that_reads_pages_through_haskap():
     assert_source(e)
     assert packs.problems(e) == []
     offered = [s.name for s in m.pack.skills]
-    # Every one of its skills, and its agents on every host.
-    upstream = {d.name for d in (e.source_dir / "skills").iterdir() if (d / "SKILL.md").is_file()}
-    assert set(offered) == upstream and m.pack.python == "venv"
+    # Every one of its skills and its extensions', and its agents on every host (its Matomo
+    # extension's among them), its edit hook as it ships it.
+    upstream = {d.parent.name for f in ("skills", "extensions")
+                for d in (e.source_dir / f).rglob("SKILL.md")}
+    assert set(offered) == upstream and len(offered) == 33 and m.pack.python == "venv"
     assert m.pack.plugin.agents == "agents" and m.pack.plugin.everywhere
+    (role,) = packs.role_sets(e)
+    assert {f.name for f in role.agent_files} == {
+        f.name for d in ("agents", "extensions") for f in (e.source_dir / d).rglob("*.md")
+        if f.parent.name == "agents"}
+    assert len(role.agent_files) == 20 and dict(packs.plugin_parts(e))["hooks"].name == "hooks"
     # Its services on the person's own accounts, each optional.
     assert {"dataforseo", "moz", "google-service-account"} <= set(m.accounts)
     assert not any(u.required for u in m.account_use.values())
@@ -221,6 +228,103 @@ def test_claude_seo_is_a_sound_pack_that_reads_pages_through_haskap():
             "google-ads", "matplotlib", "google-analytics-data"} <= names
     assert "playwright==1.64.1" in text and m.pack.env["PLAYWRIGHT_BROWSERS_PATH"] == \
         "{install}/browsers"
+    # What seo-drift and its caches keep, in the home Haskap holds for the pack.
+    assert m.pack.keeps == (".cache/claude-seo", ".config/claude-seo") and m.sandbox.home
+
+
+# The programs written into its installation are the committed shims, on every platform.
+def test_its_shims_are_the_committed_ones():
+    import base64
+
+    e = _entry()
+    shims = {"{install}/bin/npx": "npx.mjs", "{install}/bin/chrome": "chrome-no-sandbox",
+             "{install}/bin/exiftool": "exiftool"}
+    for platform, (build,) in e.manifest.install.builds.items():
+        written = {step[3]: base64.b64decode(step[4]) for step in build.steps
+                   if step[3] in shims}
+        assert written == {k: (e.adapter_dir / "shim" / v).read_bytes()
+                           for k, v in shims.items() if k in written}
+        assert len(written) == (2 if platform == "windows-x64" else 3), platform
+
+
+# Its Ahrefs and Firecrawl servers are given only with the person's account for them, as their
+# extensions' installers add them only with a key; its image server always is. Ahrefs' own server
+# is sent the key of the account as its bearer key, and asks for what a tool names.
+@pytest.mark.skipif(install.installed(registry.get("claude-seo")) is None,
+                    reason="claude-seo is not installed here")
+def test_its_extensions_servers_come_with_their_accounts(monkeypatch):
+    import http.server
+    import threading
+
+    from harness.entries import accounts
+
+    saved = {}
+    monkeypatch.setattr(accounts, "env_for", lambda m: dict(saved))
+    assert set(packs.mcp_servers(_entry())) == {"banana"}
+    saved.update(AHREFS_API_KEY="ah-key-1", FIRECRAWL_API_KEY="fc-key-1")
+    servers = packs.mcp_servers(_entry())
+    assert set(servers) == {"banana", "ahrefs", "firecrawl-mcp"}
+    assert "ah-key-1" not in json.dumps(servers) and "fc-key-1" not in json.dumps(servers)
+
+    seen = []
+
+    class Api(http.server.BaseHTTPRequestHandler):
+        def _answer(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            seen.append((self.path, self.headers.get("Authorization"), self.rfile.read(n)))
+            body = b'{"success": true, "data": {"markdown": "Berries"}, "domain_rating": 42}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_GET = do_POST = _answer
+
+        def log_message(self, *_a):
+            pass
+
+    api = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api)
+    threading.Thread(target=api.serve_forever, daemon=True).start()
+    at = f"http://127.0.0.1:{api.server_address[1]}"
+    env = {"PATH": "/usr/bin:/bin", **WINDOWS_ENV, **saved, "API_BASE_URL": at,
+           "FIRECRAWL_API_URL": at}
+    try:
+        for name, tool, args in (
+                ("ahrefs", "site-explorer-domain-rating",
+                 {"target": "farm.example", "date": "2026-12-01"}),
+                ("firecrawl-mcp", "firecrawl_scrape", {"url": "https://farm.example/"})):
+            offered, answer = _stdio_mcp(servers[name], env, tool, args)
+            assert offered == set(servers[name]["tools"]), name
+            assert not answer.get("isError"), answer
+    finally:
+        api.shutdown()
+    assert [a for _p, a, _b in seen] == ["Bearer ah-key-1", "Bearer fc-key-1"]
+    assert "target=farm.example" in seen[0][0] and b"farm.example" in seen[1][2]
+
+
+# Does: Speaks MCP over stdio with ``server`` (packs.mcp_servers) started with ``env``.
+# Returns: (the names of its tools, its answer to calling ``tool`` with ``args``).
+def _stdio_mcp(server: dict, env: dict, tool: str, args: dict):
+    p = subprocess.Popen([server["command"], *server["args"]], env={**env, **server["env"]},
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+
+    def ask(n: int, method: str, params: dict) -> dict:
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": n, "method": method,
+                                  "params": params}) + "\n")
+        p.stdin.flush()
+        return next(m["result"] for m in map(json.loads, p.stdout) if m.get("id") == n)
+
+    try:
+        ask(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                              "clientInfo": {"name": "haskap-test", "version": "1"}})
+        p.stdin.write('{"jsonrpc": "2.0", "method": "notifications/initialized"}\n')
+        tools = {t["name"] for t in ask(2, "tools/list", {})["tools"]}
+        return tools, ask(3, "tools/call", {"name": tool, "arguments": args})
+    finally:
+        p.kill()
+        p.communicate()
 
 
 @pytest.mark.skipif(install.installed(registry.get("claude-seo")) is None,
@@ -272,6 +376,11 @@ def test_a_run_of_a_pack_that_needs_the_web_holds_its_hosts_search_grant(tmp_pat
                                                  else "python3")
     py.parent.mkdir(parents=True)
     py.touch()
+    pack = registry.get("claude-seo").manifest.pack
+    for path in {**pack.tools, **pack.platform_tools.get(install.platform_key(), {})}.values():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).touch()
+        (tmp_path / path).chmod(0o755)
     monkeypatch.setattr(install, "installed", lambda entry: tmp_path)
     runner = SimpleNamespace(prepare=prepare)
     if sys.platform == "darwin":
@@ -363,6 +472,12 @@ def _jail_ready() -> bool:
             and toolchains.codex() is not None and _bwrap_works())
 
 
+def _claude_ready() -> bool:
+    from harness.subscription import claude_code
+
+    return claude_code.installed() is not None
+
+
 # The real broker and jail, the pinned Codex against the Responses stand-in: Codex reads the
 # page with Haskap's fetch tool (its MCP server inside the jail, on the run's grant, through
 # the way out), which saves it in the working copy; claude-seo's own checks run on it with the
@@ -446,74 +561,70 @@ class _Allow:
 
 
 
-@pytest.mark.skipif(not _jail_ready(), reason="claude-seo, Codex or bubblewrap is missing")
-def test_codex_jailed_audit_fetches_through_the_public_web_way_out(tmp_path, monkeypatch):
+# The public site the two tests below review: a stand-in on this computer under a public-looking
+# name and address (the suite's gate admits only loopback; claude-seo's own check sees a public
+# address).
+NAME, ADDR = "farm.haskap-stand-in.org", "93.184.215.14"
+# How a POSIX command runs one of claude-seo's scripts: with no proxy variables set (brief.md).
+NO_PROXY = "env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy python3"
+
+
+# Does: Runs claude-seo's ``entry_point`` for real (the real broker and jail, the pinned Codex
+#   against the Responses stand-in), on a site that serves ``pages`` (path to (type, bytes)),
+#   where Codex runs the shell command ``cmd(out)`` (the run's outputs folder) and says it is
+#   done.
+# Returns: (the working copy, the outputs folder, what the command printed). Asserts the run
+#   completed.
+def _on_a_public_site(tmp_path, monkeypatch, entry_point: str, pages: dict, cmd):
     import http.server
     import shutil
     import socket
     import tempfile
     import threading
 
-    from harness.entries import broker, way_out
+    from harness.entries import broker
     from harness.entries import run as entry_run
     from harness.runtime import browser_gate
     from tests.support.standin_responses import Responses, call, text
 
-    page = (b"<html lang='en'><head><title>Haskap farm</title></head>"
-            b"<body><h1>Berries</h1></body></html>")
-
     class Site(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html")
-            self.send_header("Content-Length", str(len(page)))
+            kind, body = pages.get(self.path, ("text/plain", b""))
+            self.send_response(200 if self.path in pages else 404)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(page)
+            self.wfile.write(body)
 
         def log_message(self, *_a):
             pass
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    # The test suite's gate admits only loopback: a public-looking name and address stand for
-    # the audited site, pointed at the stand-in (claude-seo's own check sees a public address).
-    name, addr = "farm.haskap-stand-in.org", "93.184.215.14"
     real = browser_gate.vetted
 
     def vetted(host, port, *, local):
-        if host == name:
-            return ((socket.AF_INET, (addr, port)),), ""
-        if host == addr:
+        if host == NAME:
+            return ((socket.AF_INET, (ADDR, port)),), ""
+        if host == ADDR:
             return ((socket.AF_INET, ("127.0.0.1", server.server_address[1])),), ""
         return real(host, port, local=False)
 
     monkeypatch.setattr(browser_gate, "vetted", vetted)
     out, ws = tmp_path / "out", tmp_path / "ws"
-    ws.mkdir()
-    scripts = _entry().source_dir / "scripts"
-    cmd = ("env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy python3 "
-           f"{scripts}/fetch_page.py http://{name}/ --output home.html; "
-           f"printf '# SEO audit\\n\\nOne page.\\n' > {out}/report.md")
-    if sys.platform == "win32":
-        # Codex's commands run in Windows PowerShell there; with no proxy setting its scripts
-        # reach the page through the jail's Python (harness/platform/windows/windows_python:
-        # HASKAP_TUNNEL_WEB), as a Linux jail's transparent way out carries them.
-        cmd = ("Remove-Item Env:HTTPS_PROXY, Env:https_proxy, Env:HTTP_PROXY, Env:http_proxy "
-               f"-ErrorAction SilentlyContinue; python3 {scripts.as_posix()}/fetch_page.py "
-               f"http://{name}/ --output home.html; Set-Content -Encoding utf8 -Path "
-               f"'{out}/report.md' -Value '# SEO audit', '', 'One page.'")
-    steps = [call("exec_command", {"cmd": cmd, "yield_time_ms": 60000}),
+    ws.mkdir(parents=True)
+    steps = [call("exec_command", {"cmd": cmd(out), "yield_time_ms": 170000}),
              text("Done: report.md.")]
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = tmp_path / "task.md"
-    task.write_text(f"Audit http://{name}/.\n", encoding="utf-8")
+    task.write_text(f"Review http://{NAME}/.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir=None if sys.platform == "win32"
                                  else "/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
     try:
         outcome = entry_run.run_entry(
-            "claude-seo", "audit-site", proxy_state=proxy.ProxyState({}, generations={}),
+            "claude-seo", entry_point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=stand.port, provider="openai", workspace=ws, outputs_dir=out,
             scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
             model="openai/gpt-5.4", checker=_Allow(tmp_path),
@@ -525,8 +636,191 @@ def test_codex_jailed_audit_fetches_through_the_public_web_way_out(tmp_path, mon
         shutil.rmtree(ptmp, ignore_errors=True)
     results = [i for r in stand.responses() for i in (r["body"].get("input") or [])
                if isinstance(i, dict) and i.get("type") == "function_call_output"]
-    said = " | ".join(str(r.get("output"))[-600:] for r in results)
+    said = " | ".join(str(r.get("output"))[-3000:] for r in results)
     assert outcome.status == "completed", (outcome, said)
+    return ws, out, said
+
+
+# Its own fetch script, run as an audit runs it, reaches a public page through the run's way out.
+@pytest.mark.skipif(not _jail_ready(), reason="claude-seo, Codex or bubblewrap is missing")
+def test_codex_jailed_audit_fetches_through_the_public_web_way_out(tmp_path, monkeypatch):
+    from harness.entries import way_out
+
+    page = (b"<html lang='en'><head><title>Haskap farm</title></head>"
+            b"<body><h1>Berries</h1></body></html>")
+    scripts = _entry().source_dir / "scripts"
+
+    def cmd(out):
+        if sys.platform == "win32":
+            # Codex's commands run in Windows PowerShell there; with no proxy setting its scripts
+            # reach the page through the jail's Python (harness/platform/windows/windows_python:
+            # HASKAP_TUNNEL_WEB), as a Linux jail's transparent way out carries them.
+            return ("Remove-Item Env:HTTPS_PROXY, Env:https_proxy, Env:HTTP_PROXY, Env:http_proxy "
+                    f"-ErrorAction SilentlyContinue; python3 {scripts.as_posix()}/fetch_page.py "
+                    f"http://{NAME}/ --output home.html; Set-Content -Encoding utf8 -Path "
+                    f"'{out}/report.md' -Value '# SEO audit', '', 'One page.'")
+        return (f"{NO_PROXY} {scripts}/fetch_page.py http://{NAME}/ --output home.html; "
+                f"printf '# SEO audit\\n\\nOne page.\\n' > {out}/report.md")
+
+    ws, _out, said = _on_a_public_site(tmp_path, monkeypatch, "audit-site",
+                                       {"/": ("text/html", page)}, cmd)
     assert (ws / "home.html").read_bytes() == page, said
     rows = way_out.rows(tmp_path)
-    assert any(r["allowed"] and r["target"].startswith(name) for r in rows), rows
+    assert any(r["allowed"] and r["target"].startswith(NAME) for r in rows), rows
+
+
+# A page whose words its script writes: claude-seo's own renderer (render_page.py, --mode auto as
+# its seo-audit and seo-page skills say) sees that the page as served is an empty shell, renders it
+# in the pinned Chrome Headless Shell inside the jail, and its 47 checks then read the page a
+# visitor gets; its own screenshots are taken.
+@pytest.mark.skipif(sys.platform != "linux" or not _jail_ready(),
+                    reason="claude-seo, Codex or bubblewrap is missing")
+def test_codex_jailed_page_review_renders_a_page_its_script_writes(tmp_path, monkeypatch):
+    shell = (b"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Haskap farm"
+             b"</title></head><body><div id='root'></div><script src='/app.js'></script>"
+             b"</body></html>")
+    script = (b"document.getElementById('root').innerHTML = '<main><h1>Berries by post</h1>'"
+              b" + '<p>' + 'Fresh haskap berries from our own field. '.repeat(40) + '</p></main>';")
+    scripts = _entry().source_dir / "scripts"
+
+    def cmd(out):
+        return (f"{NO_PROXY} {scripts}/render_page.py http://{NAME}/ --mode auto --json "
+                "--max-text 300 --output rendered.html > render.json && "
+                f"python3 {scripts}/page_checks.py --file rendered.html "
+                f"--base-url http://{NAME}/ > checks.json; "
+                f"{NO_PROXY} {scripts}/capture_screenshot.py http://{NAME}/ --all "
+                "--output screenshots; "
+                f"printf '# Page review\\n' > {out}/report.md")
+
+    ws, _out, said = _on_a_public_site(
+        tmp_path, monkeypatch, "audit-page",
+        {"/": ("text/html", shell), "/app.js": ("text/javascript", script)}, cmd)
+    assert "Berries by post" in (ws / "rendered.html").read_text(encoding="utf-8"), said
+    render = json.loads((ws / "render.json").read_text(encoding="utf-8"))
+    assert render["is_spa"] is True and render["mode_used"] != "raw", render
+    checks = json.loads((ws / "checks.json").read_text(encoding="utf-8"))
+    assert "missing-h1" not in {f["id"] for f in checks["findings"]}, checks
+    shots = sorted(p.name for p in (ws / "screenshots").glob("*.png"))
+    assert len(shots) == 4, (shots, said)
+
+
+# Its Unlighthouse extension audits every page of a site with the pinned Unlighthouse, through its
+# own wrapper's guarding proxy and the run's way out, in the jail, with nothing fetched by npx; its
+# skills' `npx lighthouse` measures one page; its image labels are written and read with ExifTool.
+@pytest.mark.skipif(sys.platform != "linux" or not _jail_ready(),
+                    reason="claude-seo, Codex or bubblewrap is missing")
+def test_codex_jailed_audits_every_page_with_unlighthouse(tmp_path, monkeypatch):
+    def page(name):
+        return ("text/html", (
+            f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>{name}</title>"
+            "<meta name='viewport' content='width=device-width'></head><body>"
+            f"<h1>{name}</h1><a href='/'>Home</a> <a href='/berries'>Our berries</a></body>"
+            "</html>").encode())
+
+    scripts = _entry().source_dir / "scripts"
+
+    def cmd(out):
+        return (f"{NO_PROXY} {scripts}/unlighthouse_run.py http://{NAME}/ --max-routes 5 --json "
+                "--output-dir audit > audit.json; "
+                f"env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy npx "
+                f"lighthouse@latest http://{NAME}/ --only-categories=agentic-browsing "
+                "--output=json --output-path=agentic.json --quiet; "
+                "python3 -c \"from PIL import Image; Image.new('RGB', (8, 8)).save('a.jpg')\"; "
+                f"python3 {scripts}/iptc_ai_label.py inject a.jpg --source-type "
+                "trainedAlgorithmicMedia; "
+                f"python3 {scripts}/iptc_ai_label.py audit a.jpg --json > label.json; "
+                f"printf '# SEO audit\\n' > {out}/report.md")
+
+    ws, _out, said = _on_a_public_site(
+        tmp_path, monkeypatch, "audit-site",
+        {"/": page("Haskap farm"), "/berries": page("Berries")}, cmd)
+    audit = json.loads((ws / "audit.json").read_text(encoding="utf-8"))
+    assert audit["ok"] and {r["path"] for r in audit["routes"]} == {"/", "/berries"}, audit
+    assert audit["aggregate_scores"]["performance"] > 0.5 and (ws / "audit/index.html").is_file()
+    one = json.loads((ws / "agentic.json").read_text(encoding="utf-8"))
+    assert one["lighthouseVersion"] == "13.9.0" and "agentic-browsing" in one["categories"], said
+    label = json.loads((ws / "label.json").read_text(encoding="utf-8"))
+    assert label["summary"]["trainedAlgorithmicMedia"] == 1, label
+
+
+# What seo-drift stores in one run is there in the next: the baseline of a page made in the first
+# run is what the second compares the changed page with, on a new working copy.
+@pytest.mark.skipif(sys.platform != "linux" or not _jail_ready(),
+                    reason="claude-seo, Codex or bubblewrap is missing")
+def test_codex_jailed_drift_baseline_is_kept_for_the_next_run(tmp_path, monkeypatch):
+    pages = {"/": ("text/html", (b"<html lang='en'><head><title>Haskap farm</title></head>"
+                                b"<body><h1>Berries</h1></body></html>"))}
+    scripts = _entry().source_dir / "scripts"
+
+    def cmd(script, name):
+        return lambda out: (f"{NO_PROXY} {scripts}/{script}.py http://{NAME}/ > {name}; "
+                            f"printf '# Drift\\n' > {out}/report.md")
+
+    ws, _out, said = _on_a_public_site(tmp_path / "one", monkeypatch, "audit-page", pages,
+                                       cmd("drift_baseline", "made.json"))
+    assert (ws / "made.json").read_text(encoding="utf-8").strip(), said
+    pages["/"] = ("text/html", pages["/"][1].replace(b"Haskap farm", b"Another title"))
+    ws, _out, said = _on_a_public_site(tmp_path / "two", monkeypatch, "audit-page", pages,
+                                       cmd("drift_compare", "drift.json"))
+    drift = (ws / "drift.json").read_text(encoding="utf-8")
+    assert "Haskap farm" in drift and "Another title" in drift, (drift, said)
+
+
+# On Claude Code its edit hook runs as its plugin ships it, checked first: a page the agent writes
+# with a placeholder left in its JSON-LD is answered with what is wrong.
+@pytest.mark.skipif(sys.platform != "linux" or not _jail_ready() or not _claude_ready(),
+                    reason="claude-seo, Claude Code or bubblewrap is missing")
+def test_claude_code_jailed_is_told_of_bad_json_ld_by_its_hook(tmp_path):
+    import http.server
+    import shutil
+    import tempfile
+    import threading
+
+    from harness.entries import broker
+    from harness.entries import run as entry_run
+    from tests.support.claude_standin import _message, _sse
+
+    ws, out, seen = tmp_path / "ws", tmp_path / "out", []
+    ws.mkdir()
+    page = ('<!doctype html><script type="application/ld+json">{"@context": '
+            '"https://schema.org", "@type": "Organization", "name": "[Business Name]"}</script>')
+
+    class Claude(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+            seen.append(json.dumps(body.get("messages")))
+            done = "tool_result" in seen[-1]
+            blocks = [{"type": "text", "text": "Done."}] if done or not body.get("tools") else [
+                {"type": "tool_use", "name": "Write",
+                 "input": {"file_path": str(ws / "page.html"), "content": page}}]
+            data = _sse(_message(str(body.get("model") or "claude"), blocks,
+                                 "tool_use" if blocks[0]["type"] == "tool_use" else "end_turn"))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Claude)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    task = tmp_path / "task.md"
+    task.write_text("Write page.html.\n", encoding="utf-8")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        entry_run.run_entry(
+            "claude-seo", "audit-page", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=server.server_address[1], provider="anthropic", workspace=ws,
+            outputs_dir=out, scratch=tmp_path / "scratch", inputs={"task": task},
+            connection="api_key", model="anthropic/claude-sonnet-5", checker=_Allow(tmp_path),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        server.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert (ws / "page.html").read_text(encoding="utf-8") == page
+    told = [m for m in seen if "tool_result" in m]
+    assert told and "placeholder" in told[0].lower() and "[Business Name]" in told[0], told

@@ -59,3 +59,22 @@ accounts:
     url: https://console.cloud.google.com/apis/credentials
     hosts: ["*.googleapis.com"]
     query: [key]
+  # Its extensions' services (extensions/seranking, extensions/profound), each read from the
+  # variable its installer sets.
+  - id: seranking
+    name: SE Ranking
+    what: claude-seo reads AI visibility, rankings and backlinks from SE Ranking with your key.
+    fields:
+      - {env: SERANKING_API_KEY, label: "SE Ranking API key"}
+    url: https://seranking.com/api.html
+    billed: true
+    hosts: [api.seranking.com, api4.seranking.com]
+    query: [apikey]
+  - id: profound
+    name: Profound
+    what: claude-seo reads how AI assistants cite your brand from Profound with your key.
+    fields:
+      - {env: PROFOUND_API_KEY, label: "Profound API key"}
+    url: https://tryprofound.com
+    billed: true
+    hosts: [api.tryprofound.com]
