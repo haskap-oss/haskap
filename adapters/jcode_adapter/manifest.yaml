@@ -196,7 +196,7 @@ injection:
 # and its model requests.
 signals:
   rules:
-    - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -c '}
+    - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -l?c '}
     - {step: files, output: 'workspace/*'}
     - {step: agent, model: true}
     - {step: swarm, unseen: 'Its own agents ask the model just as it does itself, and nothing in a request tells them apart.'}
