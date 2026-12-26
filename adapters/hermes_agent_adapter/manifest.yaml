@@ -498,47 +498,49 @@ injection:
 # How each step is seen while it runs: each command as its hook gives it to Haskap's check (a
 # program's full path is one of its own helpers starting), its searches and pages through Haskap,
 # the files it changes, and which agent makes a model request (its system prompt says).
+# (Its shell runs what its agent asks for in a script of its own that begins with its kept environment:
+# tools/environments/base_session_env.py. What Hermes starts for itself, as it starts, is no such script.)
 signals:
   entry_points:
     solve:
       - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
       - {step: web, web: true}
-      - {step: terminal, command: '^(?!/|git -c )\S'}
+      - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
       - {step: files, output: 'workspace/*'}
       - {step: agent, model: true}
       - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
     gateway:
       - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
       - {step: web, web: true}
-      - {step: terminal, command: '^(?!/|git -c )\S'}
+      - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
       - {step: files, output: 'workspace/*'}
       - {step: agent, model: true}
       - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
     cron:
       - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
       - {step: web, web: true}
-      - {step: terminal, command: '^(?!/|git -c )\S'}
+      - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
       - {step: files, output: 'workspace/*'}
       - {step: agent, model: true}
       - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
     acp:
       - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
       - {step: web, web: true}
-      - {step: terminal, command: '^(?!/|git -c )\S'}
+      - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
       - {step: files, output: 'workspace/*'}
       - {step: agent, model: true}
       - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
     dashboard:
       - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
       - {step: web, web: true}
-      - {step: terminal, command: '^(?!/|git -c )\S'}
+      - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
       - {step: files, output: 'workspace/*'}
       - {step: agent, model: true}
       - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
     webapp:
       - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
       - {step: web, web: true}
-      - {step: terminal, command: '^(?!/|git -c )\S'}
+      - {step: terminal, command: '^/\S*bash (-l )?-c (_HERMES_RUNTIME_PASSTHROUGH_|source /dev/fd/)'}
       - {step: files, output: 'workspace/*'}
       - {step: agent, model: true}
       - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}

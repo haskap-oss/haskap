@@ -1977,3 +1977,20 @@ def test_every_extra_it_declares_says_what_it_adds():
     m = registry.get("hermes-agent").manifest
     assert set(extras.FOR_ACCOUNT) <= set(m.accounts)
 
+
+
+# Its terminal lights up when its agent runs something in it, not for the checks Hermes makes as it
+# starts (both as a real run recorded them).
+def test_its_terminal_is_seen_in_its_own_shell_only():
+    from harness.entries import signals
+
+    m = registry.get("hermes-agent").manifest
+    for point in m.entry_points:
+        rules = [r for r in m.signals.for_point(point.id) if r.step == "terminal"]
+        lit = [any(signals.matches(r, {"kind": "tool", "tool": tool, "command": line})
+                   for r in rules) for tool, line in (
+            ("python3", "python3 -m pip --version"),
+            ("git", "git -C /work/copy status --porcelain=2 --branch"),
+            ("bash", "/work/confined-shell/bash -l -c for __hermes_p in /work/confined-shell"),
+            ("bash", "/work/confined-shell/bash -c _HERMES_RUNTIME_PASSTHROUGH_HASKAP_GRANT_PRESENT="))]
+        assert not rules or lit == [False, False, False, True], point.id
