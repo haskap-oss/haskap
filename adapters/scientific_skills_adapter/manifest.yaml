@@ -437,7 +437,7 @@ install:
         strip: 1
       # omero-integration: OMERO.java 5.6.18 (ice36), the importer's Java libraries `omero
       # import` loads (--clientdir), by the sha256 OME's own SHASUMS publishes.
-      - url: https://downloads.openmicroscopy.org/omero/5.6.18/artifacts/OMERO.java-5.6.18-ice36.zip
+      - url: https://github.com/ome/openmicroscopy/releases/download/v5.6.18/OMERO.java-5.6.18-ice36.zip
         sha256: 2df50eb9f23ab67f77452b0cdb490f219f0108c6e355d6017d79548a56a94de5
         size: 131839910
         unpack: zip

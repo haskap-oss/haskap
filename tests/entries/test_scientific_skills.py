@@ -524,7 +524,7 @@ def test_the_programs_its_later_skills_run_are_pinned():
                       ("pz", "https://github.com/paperzilla-ai/pz/releases/"),
                       ("node", "https://nodejs.org/dist/v24.21.0/"),
                       ("bcftools-src", "https://github.com/samtools/bcftools/releases/"),
-                      ("omero-java", "https://downloads.openmicroscopy.org/omero/5.6.18/"),
+                      ("omero-java", "https://github.com/ome/openmicroscopy/releases/download/v5.6.18/"),
                       ("make", "")):
         d = extra[to]
         if to == "make":
