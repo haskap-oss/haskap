@@ -23,7 +23,7 @@ from pathlib import Path
 
 # What a runner may define beside prepare, interpret and ended, called by its name.
 HOOKS = ("home_listing", "home_items", "home_item_text", "home_forget", "home_turn_job",
-         "check_extra", "accounts_needed")
+         "home_jobs", "check_extra", "accounts_needed")
 
 
 # Returns: ``v`` (from the request) with each {"$path": text} as a Path and {"$entry": 1} as the

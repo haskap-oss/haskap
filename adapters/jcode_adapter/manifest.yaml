@@ -146,6 +146,17 @@ entry_points:
     outputs:
       - {name: change, kind: files}
     timeout_s: 3600
+  # Its schedule tool's wake-ups, kept in its home (wakes.py): Haskap starts this at each one's
+  # time, on the project of the run that set it. The task names the wake-up ("wake: <id>").
+  - id: wake
+    summary: Does a task it scheduled itself, at its time (Haskap starts it).
+    argv: [jcode, run]
+    scheduled: true
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
 models:
   protocol: openai-chat
   connections:
@@ -199,6 +210,7 @@ risk:
     - "Its browser tool works in a browser of its own for the run, behind Haskap's relay: each page is checked, counted and recorded, and a login, a payment or a purchase waits for your approval."
     - "With a 'browser: mine' line it works in your own browser instead, once you connected that to jcode yourself: Haskap asks before each thing it opens, clicks, types, runs or sends there and shows you what."
     - "Once you connect your Google account it can search and read your mail and calendar in each run; Haskap does the requests outside its sandbox, shows you each email it would send and each change it would make, and does it only when you say yes."
+    - "It can set itself a wake-up: Haskap then starts a run of it at that time, on its scheduled jobs' own spending limit, and a change it makes to your project waits for your decision. Its Setup lists each one, with Turn off."
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 # The model requests recommended for one run (harness.runtime.request_limit): the person may
 # choose another number, or no limit. Its own agents' requests count too.
@@ -250,6 +262,13 @@ graph:
           does: >-
             Searches and reads your Gmail and Google Calendar; before it sends an email or changes
             anything there you see exactly what, and say yes or no.
+        - id: wake
+          kind: tool
+          label: Wake-ups
+          note: Schedules later work for itself
+          does: >-
+            Sets a task for itself at a later time, lists or cancels those it set; Haskap starts it
+            again at that time, in the same session, also when this run has ended.
         - id: swarm
           kind: agent
           label: Its own agents
@@ -260,11 +279,12 @@ graph:
   loops:
     - {id: turns, rows: [think, act], label: Turns until nothing is left to do}
   edges:
-    - {from: agent, to: [shell, files, browser, google, swarm]}
+    - {from: agent, to: [shell, files, browser, google, wake, swarm]}
     - {from: shell, to: agent, back: true, label: "The results: its next turn"}
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
     - {from: browser, to: agent, back: true, label: "The page: its next turn"}
     - {from: google, to: agent, back: true, label: "What Google answered: its next turn"}
+    - {from: wake, to: agent, back: true, label: "When it is set for: its next turn"}
     - {from: swarm, to: agent, back: true, label: "Their reports: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
 injection:
@@ -281,6 +301,7 @@ signals:
     - {step: browser, command: 'jcode/browser/browser '}
     # (What its way to Google says of each request: shim/haskap_jcode_way.mjs.)
     - {step: google, log: '^Google: '}
+    - {step: wake, unseen: 'It writes the time into a file of its own, which starts no program and asks no service.'}
     - {step: files, output: 'workspace/*'}
     - {step: agent, model: true}
     - {step: swarm, unseen: 'Its own agents ask the model just as it does itself, and nothing in a request tells them apart.'}

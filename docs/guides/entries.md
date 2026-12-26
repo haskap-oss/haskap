@@ -488,8 +488,15 @@ run on every connection, the plans re-hosted:
     calendar change you see it whole (every recipient, the text, each attachment's name and size)
     and say yes or no; label changes, drafts, moves to the trash and events that email nobody you
     can also allow for the rest of the run. Until you connect it, the two tools are off.
+  * **Its wake-ups** (its schedule tool) go on working after the run ends. Upstream a server of
+    jcode's stays running to fire them; here Haskap does, while it is open (one missed while it was
+    closed fires when it opens). At its time Haskap starts a run of jcode's `wake` entry point in the
+    same session (or a new one, as jcode set it), on a new copy of the project it was set in, and
+    what it changes waits for your decision. These runs have a spending limit of their own, on
+    jcode's Setup, which lists each wake-up with Turn off. A later run can list and cancel them.
   * **Not offered:** its web tools (Haskap's take their place); rebuilding jcode from its own source;
-    its scheduler, voice mode and terminal screen, which need a server or a person there. Its
+    its voice mode and terminal screen; its ambient mode (off in jcode itself until switched on: a
+    background agent that finds itself work). Its
     telemetry, update checks and transcript sharing are off. On Windows it is not offered: it
     starts commands through cmd.exe itself, where Haskap has no shell of its own to put.
 * **mini-swe-agent:** its own agent on the task, every command checked first by its

@@ -111,9 +111,10 @@ def _person(folder: Path, choose, asked: list, stop: threading.Event) -> None:
 
 # Runs the pinned jcode on ``task`` in its jail, against ScriptedModel (its scripts already set),
 # in ``folder``/ws. ``choose``: the person's answers (none is asked without it). Its questions are
-# in ``asked``, its record in ``folder``/record.
+# in ``asked``, its record in ``folder``/record. ``point``: the entry point it starts.
 # Returns: Its outcome.
-def run(folder: Path, task: str, *, choose=None, asked: list | None = None, **more):
+def run(folder: Path, task: str, *, choose=None, asked: list | None = None,
+        point: str = "change", **more):
     from harness.entries import run as entry_run
     from harness.runtime import proxy
 
@@ -134,7 +135,7 @@ def run(folder: Path, task: str, *, choose=None, asked: list | None = None, **mo
             folder / "record", choose, asked if asked is not None else [], stop)).start()
     try:
         return entry_run.run_entry(
-            "jcode", "change", proxy_state=proxy.ProxyState({}, generations={}),
+            "jcode", point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=model.server_address[1], provider="openai", workspace=folder / "ws",
             outputs_dir=folder / "out", scratch=folder / f"scratch{n}",
             inputs={"task": folder / f"task{n}.md"}, connection="api_key",

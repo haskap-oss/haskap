@@ -33,6 +33,8 @@
 #     system's through the same, so no command it runs holds the grant or can read it from its process. Every program
 #     its tree starts is checked at the kernel before it runs (execve-audit): its own pre_tool
 #     hook lets a call through when the hook fails, so it is not what Haskap relies on;
+#   * the wake-ups it sets itself (its schedule tool) kept by Haskap and fired at their time, each as
+#     a run of its entry point ``wake``, on the project it was set in (wakes.py);
 #   * its telemetry, update checks and transcript sharing off.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
@@ -63,6 +65,8 @@ PROFILE = "haskap"
 GRANT_ENV = "HASKAP_JCODE_GRANT"
 # The variable it hands a command to its shell in.
 DETACHED = "JCODE_RELOAD_DETACH_COMMAND"
+# The key of the folder its run keeps its wake-ups in (wakes.begin), in TOOLS_DIR.
+QUEUE_KEY = "queue"
 # Its folders kept across runs, in the home Haskap keeps for it.
 KEPT = ("sessions", "memory")
 # Its own tools that are off:
@@ -71,8 +75,8 @@ TOOLS_OFF = (
     "websearch", "webfetch",
     # Rebuild jcode itself from its source: Haskap runs the pinned build.
     "selfdev", "desktop_selfdev",
-    # Work for a server that goes on after the run, and a message to jcode's makers.
-    "schedule", "maintainer_feedback",
+    # A message to jcode's makers.
+    "maintainer_feedback",
     # Moves the pointer and types on the person's own Mac.
     "macos_computer_use",
 )
@@ -393,7 +397,7 @@ class _Runner:
         from adapters._shared import ask_tool, web_tool
         from adapters._shared.injail import project_config
         from adapters.claude_code_adapter import runner as claude
-        from adapters.jcode_adapter import google_account, person_browser
+        from adapters.jcode_adapter import google_account, person_browser, wakes
         from adapters.roo_cli_adapter import runner as roo
         from harness.entries import install
 
@@ -401,7 +405,14 @@ class _Runner:
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("jcode needs a task")
-        found, text = read_task(Path(task).read_text(encoding="utf-8"))
+        words, job = Path(task).read_text(encoding="utf-8"), None
+        kept = kept_root(ctx)
+        if ctx.entry_point.id == "wake":
+            jid, words = wakes.read_task(words)
+            job = wakes.take(kept, jid)
+        found, text = read_task(words)
+        if job is not None and not (job["again"] and text):
+            text = wakes.message(job["item"], ctx.workspace)
         if not text:
             raise ValueError("jcode needs a task")
         effort = (found.get("effort") or [""])[-1]
@@ -409,13 +420,17 @@ class _Runner:
             raise ValueError("an effort: line names one level, such as high")
         remote, hosts = remote_servers(found.get("mcp", []))
 
-        home, kept = ctx.scratch / HOME_DIR, kept_root(ctx)
+        home = ctx.scratch / HOME_DIR
         home.mkdir(parents=True, exist_ok=True)
         for d in KEPT:
             (kept / d).mkdir(parents=True, exist_ok=True)
             if not (home / d).is_symlink():
                 (home / d).symlink_to(kept / d, target_is_directory=True)
-        which = (found.get("resume") or [""])[-1]
+        queue = wakes.begin(kept, ctx.scratch)
+        (home / wakes.FOLDER).unlink(missing_ok=True)
+        (home / wakes.FOLDER).symlink_to(queue, target_is_directory=True)
+        which = wakes.session_of(kept, job) if job is not None \
+            else (found.get("resume") or [""])[-1]
         session = ["--resume", resumed(ctx, which)] if which else []
         # (Each change to the account is asked of the person: only where they can be.)
         google = google_account.services()[0] if ctx.asks else ()
@@ -429,6 +444,7 @@ class _Runner:
 
         tools = ctx.scratch / TOOLS_DIR
         tools.mkdir(parents=True, exist_ok=True)
+        (tools / QUEUE_KEY).write_text(queue.name + "\n", encoding="utf-8")
         mine, theirs = own_browser(found.get("browser", []))
         if mine:
             (ctx.scratch / person_browser.CHOSEN).write_text(theirs + "\n", encoding="utf-8")
@@ -485,7 +501,7 @@ class _Runner:
                           browser_uploads=(ctx.workspace,),
                           # (Each kept folder by itself: neither can be put in another place.)
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
-                              *(kept / d for d in KEPT)),
+                              *(kept / d for d in KEPT), queue),
                           sealed=(tools, browser), swapped=tuple(swapped), hosts=hosts)
 
     # Returns: completed when its last event says it is done; failed otherwise, saying what it
@@ -495,6 +511,7 @@ class _Runner:
         done = next((e for e in reversed(seen) if e.get("type") == "done"), None)
         sid = str((done or next((e for e in seen if e.get("type") == "start"), {}))
                   .get("session_id") or "")
+        settle(ctx, sid)
         said = (f' Its session is kept: a task\'s "resume: {sid}" line continues it.'
                 if _SESSION.match(sid) else "") + withheld_said(ctx.scratch)
         if returncode == 0 and done is not None and not problems:
@@ -505,6 +522,47 @@ class _Runner:
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"jcode exited with status {returncode}"
                               + (f": {why}." if why else ".") + said)
+
+
+# Reads back the wake-ups the run set or cancelled, and, for a wake-up's own run, keeps the session
+# ``sid`` it went on in.
+def settle(ctx, sid: str) -> None:
+    from adapters.jcode_adapter import wakes
+
+    kept = kept_root(ctx)
+    try:
+        key = (ctx.scratch / TOOLS_DIR / QUEUE_KEY).read_text(encoding="utf-8").strip()
+    except OSError:
+        return
+    wakes.end(kept, kept / wakes.FOLDER / "runs" / key)
+    if ctx.entry_point.id == "wake" and _SESSION.match(sid):
+        jid, _ = wakes.read_task(Path(ctx.inputs["task"]).read_text(encoding="utf-8"))
+        wakes.went_on_in(kept, jid, sid)
+
+
+# Returns: What its home holds, for its Setup (harness.entries.setup): its memory's Markdown files and the
+#   wake-ups it set.
+def home_listing(home: Path) -> dict:
+    from adapters.jcode_adapter import wakes
+
+    kept = Path(home) / HOME_DIR
+    return {"memory": sorted(p.relative_to(home).as_posix() for p in kept.rglob("*.md")
+                             if p.is_file() and not p.is_symlink())[:200],
+            "schedules": wakes.jobs(kept)}
+
+
+# Returns: The wake-ups it set, for its Setup's list (harness.entries.schedules.jobs_view).
+def home_jobs(home: Path) -> list[dict]:
+    from adapters.jcode_adapter import wakes
+
+    return wakes.jobs(Path(home) / HOME_DIR)
+
+
+# Turns one of its wake-ups off or on (harness.entries.schedules.turn_job).
+def home_turn_job(home: Path, job_id: str, on: bool) -> str:
+    from adapters.jcode_adapter import wakes
+
+    return wakes.turn(Path(home) / HOME_DIR, job_id, on)
 
 
 # Returns: Its events, in order ([] when unreadable).

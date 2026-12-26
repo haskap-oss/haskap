@@ -13,6 +13,10 @@
 #   job in words (jobs_view: its name, when it runs, its next time "tomorrow 09:00", who added it
 #   and during which run) with Turn off or on (turn_job, through its adapter, as its own pause
 #   and resume do).
+#   A job may go on from a run of the entry's (jcode's wake-ups, its adapter's listing gives it a
+#   "run": {"from": that run's id, "task"}): it is given a run of its own, with that task, on what
+#   that run worked on (``works_on``), and a change it makes waits for the person's decision as
+#   any run's does. One whose project is gone is said, and waits.
 # Used by: harness.ui.server (UIState's run-control loop, every TICK_SECONDS),
 #   harness.ui.entry_setup_routes (jobs_view, turn_job), tests/entries/test_entry_services.py,
 #   tests/entries/test_entry_setup.py.
@@ -23,6 +27,7 @@ import math
 import re
 import time
 from datetime import datetime
+from pathlib import Path
 
 from harness.entries.refusals import EntryRefused
 from harness.ui.words import saying
@@ -182,6 +187,54 @@ def _follow(state, e, point: str, doc: dict, now: float) -> None:
                 doc["limit_said"] = ""
 
 
+# Returns: What the run a job goes on from (``run_id``, a run of entry ``entry_id``) worked on: the
+#   project's folder, "" for none, or None when that folder is gone. Read from that run's own
+#   record: an adapter names a run, never a folder.
+def works_on(state, entry_id: str, run_id: str) -> Path | str | None:
+    from harness.host import runs
+    from harness.ui import host_runs
+
+    if not run_id or run_id != Path(run_id).name:
+        return ""
+    folder = host_runs.root_of(state) / run_id
+    nodes = (host_runs._read(folder / "host" / "workflow.json") or {}).get("nodes")
+    if not any(isinstance(n, dict) and n.get("entry") == entry_id for n in nodes or ()):
+        return ""
+    repo = str((runs.describe(folder) or {}).get("repo") or "")
+    return (Path(repo) if Path(repo).is_dir() else None) if repo else ""
+
+
+# Returns: (the due jobs one run does, soonest first: those that go on from no run together, one
+#   that does by itself; what that run's start is given for it). A job whose project is gone is
+#   passed over, said once.
+def _group(state, e, jobs: list, doc: dict, now: float) -> tuple[list, dict]:
+    from harness.entries import services
+
+    alone = [j for j in jobs if isinstance(j.get("run"), dict)]
+    rest = [j for j in jobs if j not in alone]
+    first = min(alone, key=_soonest) if alone else None
+    if first is None or (rest and _soonest(min(rest, key=_soonest)) <= _soonest(first)):
+        return rest, {}
+    where = works_on(state, e.id, str(first["run"].get("from") or ""))
+    if where is not None:
+        return [first], {"task": str(first["run"].get("task") or ""),
+                         **({"works_on": "project", "on": where} if where else {})}
+    said = doc.setdefault("gone", [])
+    if first.get("id") not in said:
+        doc["gone"] = [*said[-50:], first.get("id")]
+        services._event(doc, "skipped", saying(
+            "{name}'s scheduled job \u201c{job}\u201d did not start: the project it was set in is no "
+            "longer where it was.", name=services.short_name(e),
+            job=str(first.get("name") or first.get("id"))[:120]), "", now)
+    return _group(state, e, [j for j in jobs if j is not first], doc, now)
+
+
+# Returns: What sorts ``job`` by its next time.
+def _soonest(job: dict) -> tuple:
+    t = _when(job.get("next"))
+    return (float("inf") if t is None else t, str(job.get("next")))
+
+
 def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str, str, str]:
     from harness.entries import services
     from harness.ui import host_runs
@@ -192,11 +245,10 @@ def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str
            for r in doc["runs"][-5:]):
         return (e.id, "", "an earlier scheduled run is still going")
     name = services.short_name(e)
-    earliest = min(
-        jobs,
-        key=lambda j: (t if (t := _when(j.get("next"))) is not None else float("inf"),
-                       str(j.get("next"))),
-    )
+    jobs, given = _group(state, e, jobs, doc, now)
+    if not jobs:
+        return (e.id, "", "what its due jobs work on is gone")
+    earliest = min(jobs, key=_soonest)
     first_at = _when(earliest.get("next"))
     first = str(earliest.get("next"))
     at = plain_time(first_at, now).split(" ")[-1] or first
@@ -220,7 +272,8 @@ def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str
         return (e.id, "", "no connection it works on can run it now")
     status, got = host_runs.start(state, e.id, {
         "entry_point": point, "model": model, "works_on": "nothing", "purpose": "scheduled",
-        "max_usd": left, "request_id": f"schedule-{e.id}-{first}"[:128]})
+        "max_usd": left, **given, "request_id": (f"schedule-{e.id}-{first}" + (
+            f"-{earliest.get('id')}" if given else ""))[:128]})
     run = str(got.get("run_id") or "")
     if status in (200, 202) and run and not got.get("repeated"):
         doc["runs"].append(run)
@@ -243,7 +296,7 @@ def jobs_view(state, entry) -> dict:
     from harness.entries import services, setup
 
     home = setup.home_path(entry)
-    rows = _jobs(home) if home is not None else []
+    rows = _jobs(entry, home) if home is not None else []
     point = next((p for p in entry.manifest.entry_points if getattr(p, "scheduled", False)),
                  None)
     name = services.short_name(entry)
@@ -278,9 +331,16 @@ def jobs_view(state, entry) -> dict:
     return {"jobs": out, "limit": limit}
 
 
-def _jobs(home) -> list[dict]:
+# Returns: Entry ``entry``'s jobs in its home: its adapter's own list (home_jobs), else the jobs file
+#   Hermes Agent keeps.
+def _jobs(entry, home) -> list[dict]:
     import json
 
+    from harness.entries import setup
+
+    fn = getattr(setup._adapter_module(entry), "home_jobs", None)
+    if fn is not None:
+        return [j for j in fn(home) if isinstance(j, dict)]
     try:
         data = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -298,8 +358,6 @@ def _schedule_words(j: dict) -> str:
 
 # Returns: Entry ``entry_id``'s runs as windows: [{"run_id", "start", "end"}] (Unix times).
 def _entry_runs(state, entry_id: str) -> list[dict]:
-    from pathlib import Path
-
     from harness.host import runs
     from harness.ui import host_runs
 

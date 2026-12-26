@@ -702,8 +702,9 @@ def _usd(value) -> tuple[float | None, str]:
 #   model), "works_on" ("documents" | "project" | "nothing"), "documents" (attachment ids),
 #   "compute" ("local"), "max_usd", "confirmed" (true: the person confirmed a dual-use entry's
 #   risk.confirm for this run), "request_id" (the same request again starts nothing new)};
-#   from a chat's agent also "on" (a Path: the project it is about), "given" ({input: path in what
-#   it works on, or "@files/<path>"}) with "kept" (a Path: the folder of those files), and, for a
+#   from a chat's agent, or for a scheduled job, also "on" (a Path: the project it is about; what a
+#   job changes there waits for the person's decision, as any run's change); from a chat's agent
+#   "given" ({input: path in what it works on, or "@files/<path>"}) with "kept" (a Path: the folder of those files), and, for a
 #   run that ends with what the entry made and asks for no decision, "quiet", with "files" (a Path:
 #   the folder it works on, for "works_on" "files"). Both folders become this run's. A Path never
 #   comes from a page, whose bodies are JSON.
@@ -720,7 +721,9 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     purpose = str(body.get("purpose") or "")
     purpose = purpose if purpose in (*BACKGROUND, AGENT_PURPOSE) else ""
     agents = purpose == AGENT_PURPOSE
-    on = body.get("on") if agents and isinstance(body.get("on"), Path) else None
+    # (A job that goes on from a run works on that run's project: harness.entries.schedules.)
+    scheduled = purpose == "scheduled"
+    on = body.get("on") if (agents or scheduled) and isinstance(body.get("on"), Path) else None
     files = body.get("files") if agents and isinstance(body.get("files"), Path) else None
     quiet = agents and body.get("quiet") is True
     status, form = start_form(state, entry_id, background=purpose in BACKGROUND, on=on)
@@ -777,7 +780,8 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
         return 400, {"error": (where or {}).get("why") or "Choose where it runs."}
     works = str(body.get("works_on") or "")
     option = next((o for o in shown["works_on"] if o["id"] == works), None)
-    if quiet and (works == "nothing" or works == "files" and files is not None):
+    if works == "nothing" and (quiet or scheduled) \
+            or quiet and works == "files" and files is not None:
         option = {"available": True}
     if option is None or not option["available"]:
         return 400, {"error": (option or {}).get("why") or "Choose what it works on."}
@@ -838,7 +842,8 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
         from harness.host import workflow as hw
 
         wf = workflow_of(m, p, task, shared=bool(repo), model="", notes=notes,
-                         background=quiet or record["purpose"] in BACKGROUND,
+                         background=quiet or (record["purpose"] in BACKGROUND
+                                              and not (scheduled and works == "project")),
                          given=body.get("given") if agents else None)
         if not agents and not quiet:
             # (The person wrote the task here, the address of their app with it.)

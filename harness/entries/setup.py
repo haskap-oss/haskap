@@ -26,8 +26,10 @@
 #                                "extras": {"available": [extra names], "installed": [{"name",
 #                                           "version", "sha256", "for"}], "refused": [{"request",
 #                                           "why", "where", "when"}]}}
-#   (any key left out is empty); without it, the home's Markdown files are its memory. It may
-#   also define home_items(home) -> [{"kind", "id", "name", "detail", "size", "changed",
+#   (any key left out is empty; a schedule may also name the run it goes on from and its task,
+#   "run": {"from", "task"}: harness.entries.schedules, which also reads home_jobs(home), the
+#   jobs with "schedule", "next_run_at" and "created_at", where there is no cron/jobs.json);
+#   without it, the home's Markdown files are its memory. It may also define home_items(home) -> [{"kind", "id", "name", "detail", "size", "changed",
 #   "needs_idle"}], home_item_text(home, id) -> Markdown and home_forget(home, id) (kept). A
 #   runner that adds extras on demand also defines check_extra(entry, home, request) ->
 #   {"packages", "source"}, raising ValueError with the reason for a refusal, and an entry point
