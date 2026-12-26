@@ -413,3 +413,20 @@ def test_an_answer_that_never_matches_its_schema_fails_the_role_not_the_connecti
     f = cr.failure_of(out)
     assert (f.kind, f.code) == (classify.ROLE, "claude_structured_output"), (out.error, f)
     assert f.kind not in classify.PAUSES
+
+
+# Instructions longer than the system takes as one argument (Strix's, 150 KB with its findings) reach
+# the model whole, on a first turn and a resumed one, and the file they were given in is gone after.
+def test_long_instructions_are_given_in_a_file(world):
+    long = "One line of a long role.\n" * 7000 + "THE LAST LINE."
+    assert len(long) > 128 * 1024
+    for text in ("one", "two"):
+        world.queue({"text": text})
+    rt = cr.ClaudeRuntime(instructions=long)
+    rt.start()
+    sid = rt.start_thread(model="claude-sonnet-5", instructions=long)["id"]
+    outs = [rt.run_turn(sid, [{"type": "text", "text": "Go."}], output_schema=None) for _ in range(2)]
+    assert [(o.status, o.text) for o in outs] == [("completed", "one"), ("completed", "two")]
+    assert all("THE LAST LINE." in json.dumps(m) for m in world.messages[:2])
+    assert not list(cc.home().glob("instructions-*"))
+    _no_claude_left(rt)

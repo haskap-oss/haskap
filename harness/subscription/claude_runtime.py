@@ -34,6 +34,7 @@ import json
 import os
 import queue
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -128,6 +129,9 @@ GLM_SEARCH_KEY_ENV = "ZAI_CODING_API_KEY"
 # given up front (the search tool): Haskap, over the turn's stream-json
 # control channel, as Claude Code's Agent SDK does for its ``canUseTool``.
 PERMISSION_PROMPT = "stdio"
+# Instructions longer than this many bytes are given in a file: Linux takes at most 128 KiB in one
+# argument, and Windows 32,767 characters in the whole command line.
+MAX_ARGUMENT = 8_000 if sys.platform == "win32" else 100_000
 
 
 # The failure a ``WebSearch`` result of Claude Code 2.1.296 reports in place of
@@ -164,12 +168,13 @@ def glm_search_server(endpoint: str) -> dict:
 #   level in ``EFFORTS``); ``search`` the one search tool the session was granted
 #   (``SEARCH_TOOL`` or ``GLM_SEARCH_TOOL``, whose server is in ``mcp``), "" for none.
 #   A search tool is not approved up front: Claude Code asks Haskap before each call
-#   (``ClaudeRuntime._permission``); without one nothing asks (``dontAsk``).
+#   (``ClaudeRuntime._permission``); without one nothing asks (``dontAsk``);
+#   ``instructions_file`` a file that holds the instructions, for ones too long for an argument.
 # Returns: The argument list.
 def flags(*, model: str, instructions: str, mcp: dict | None, session: str, resume: bool,
           output_schema: dict | None, max_requests: int | None,
           debug_file: Path | None = None, effort: str | None = None,
-          search: str = "") -> list[str]:
+          search: str = "", instructions_file: Path | None = None) -> list[str]:
     builtin = SEARCH_TOOL if search == SEARCH_TOOL else ""
     gated = search in (SEARCH_TOOL, GLM_SEARCH_TOOL)
     # ``--include-partial-messages`` (documented: only with --print and
@@ -178,7 +183,9 @@ def flags(*, model: str, instructions: str, mcp: dict | None, session: str, resu
     # Code prints, nothing of what it sends.
     args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages",
-            "--model", model, "--system-prompt", instructions or "Follow the instructions in the message.",
+            "--model", model,
+            *(("--system-prompt-file", str(instructions_file)) if instructions_file is not None else
+              ("--system-prompt", instructions or "Follow the instructions in the message.")),
             "--tools", builtin, "--disallowedTools", "Agent",
             "--setting-sources", "", "--settings", json.dumps({"disableAllHooks": True}),
             "--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": mcp or {}}),
@@ -763,7 +770,26 @@ class ClaudeRuntime:
         from harness.subscription import shown_folder
 
         said = "" if self._shown() else shown_folder.note(self.workspace)
-        argv = flags(model=model, instructions=self.instructions + said, mcp=self._mcp(),
+        told = self.instructions + said
+        # (A project's own agent can have instructions longer than the system takes as one argument.)
+        kept = None
+        if len(told.encode()) > MAX_ARGUMENT:
+            kept = cc.home(self.profile) / f"instructions-{secrets.token_hex(8)}.md"
+            with os.fdopen(os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w",
+                           encoding="utf-8") as f:
+                f.write(told)
+        try:
+            return self._run_turn(thread_id, inputs, out, model, told, kept, debug, prior, output_schema,
+                                  effort, timeout, cancelled, max_requests, on_text)
+        finally:
+            if kept is not None:
+                kept.unlink(missing_ok=True)
+
+    # Runs the turn of ``run_turn`` with the instructions ``told``, in the file ``kept`` when that is not
+    # None. Returns: The TurnResult (``out``).
+    def _run_turn(self, thread_id, inputs, out, model, told, kept, debug, prior, output_schema, effort,
+                  timeout, cancelled, max_requests, on_text) -> TurnResult:
+        argv = flags(model=model, instructions=told, instructions_file=kept, mcp=self._mcp(),
                      session=thread_id,
                      resume=self.resumable or session_file(thread_id, self.profile) is not None,
                      output_schema=output_schema, max_requests=max_requests, debug_file=debug,
