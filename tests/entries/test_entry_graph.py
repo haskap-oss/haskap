@@ -7,7 +7,8 @@
 #   graph for one it does not have); then the converter: the same ring around every entry
 #   (what it uses, Haskap's checks by output kind, your decision, what it produces), the
 #   entry's own steps inside it, a step whose only move is back into its round (an agent's
-#   tool) led nowhere else, a step that repeats on its own, the coding agents' real loops, the
+#   tool) led nowhere else and drawn inside that agent, the order it is drawn in (what runs only
+#   sometimes beside the rest, rounds in a box), a step that repeats on its own, the coding agents' real loops, the
 #   real repeats (VideoLingo's chunks, lychee's and Lighthouse's tries),
 #   MLT's render rounds, godogen's real graph, and every listed entry drawn.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -45,6 +46,13 @@ GOOD = {
 
 def _with(graph) -> dict:
     return _m(graph=graph)
+
+
+# Returns: ``flow`` in short: a card its id, a box round steps that repeat ("loop", [...]), parts side by side
+#   ("fork" or the step they are inside, [[...], ...]).
+def _short(flow: list[dict]) -> list:
+    return [(it.get("lead") or "fork", [_short(p["flow"]) for p in it["parts"]]) if "parts" in it
+            else ("loop", _short(it["flow"])) if "loop" in it else it["card"] for it in flow]
 
 
 def _refused(graph, match: str) -> None:
@@ -133,7 +141,7 @@ def test_a_round_needs_a_way_out():
     del g["edges"][3]
     del g["edges"][2]
     out = entry_graph.graph_object(manifest.EntryManifest.model_validate(_with(g)))
-    assert any(e["from"] == "own:files" and e["to"] == "haskap:check-each"
+    assert any(e["from"] == "own:files" and e["to"] == "haskap:checks"
                for e in out["edges"])
 
 
@@ -141,21 +149,26 @@ def test_a_step_whose_only_move_is_back_leads_nowhere_else():
     g = entry_graph.graph_object(manifest.EntryManifest.model_validate(_with(LOOP)))
     edges = {(e["from"], e["to"]): e for e in g["edges"]}
     assert edges[("own:shell", "own:agent")]["kind"] == "revision"
-    # The same reason back to the same step is said once.
     assert edges[("own:shell", "own:agent")]["label"] == "Its output"
-    assert edges[("own:files", "own:agent")]["label"] == ""
-    assert edges[("own:agent", "haskap:check-each")]["label"] == (
+    # Its tools are inside it, no box of rounds round them; each says what it goes back for.
+    assert _short(g["flow"]) == ["haskap:uses", ("own:agent", [["own:shell"], ["own:files"]]),
+                                 "haskap:checks", "haskap:approve", "haskap:produces"]
+    nodes = {n["id"]: n for n in g["nodes"]}
+    assert nodes["own:files"]["goes_back"] == [{"to": "own:agent", "words": "Its output"}]
+    assert nodes["own:agent"]["goes_on"] == [
+        {"to": "haskap:checks", "words": "When it answers with no tool call"}]
+    assert edges[("own:agent", "haskap:checks")]["label"] == (
         "When it answers with no tool call")
-    assert ("own:shell", "haskap:check-each") not in edges
-    assert ("own:files", "haskap:check-each") not in edges
+    assert ("own:shell", "haskap:checks") not in edges
+    assert ("own:files", "haskap:checks") not in edges
     assert [b for a, b in edges if a == "haskap:uses"] == ["own:agent"]
-    # One move to several steps says its condition once.
+    # Each move of several says its condition.
     g2 = copy.deepcopy(LOOP)
     g2["edges"][0]["label"] = "When it acts"
     out = {(e["from"], e["to"]): e["label"] for e in entry_graph.graph_object(
         manifest.EntryManifest.model_validate(_with(g2)))["edges"]}
     assert out[("own:agent", "own:shell")] == "When it acts"
-    assert out[("own:agent", "own:files")] == ""
+    assert out[("own:agent", "own:files")] == "When it acts"
 
 
 # The single-loop coding agents: the agent decides, its tools run and go back to it, and only
@@ -166,8 +179,11 @@ def test_a_step_whose_only_move_is_back_leads_nowhere_else():
 def test_the_coding_agents_real_loops(eid, out):
     g = entry_graph.graph_object(registry.get(eid).manifest)
     own = [n["id"] for n in g["nodes"] if n["id"].startswith("own:")]
-    assert len(g["loops"]) == 1 and len(g["rows"]) == 2 + 3 + 1
-    to_checks = [e["from"] for e in g["edges"] if e["to"] == "haskap:check-each"]
+    # Its tools are drawn inside it; one that can also end the run stands after it, both in a box of rounds.
+    assert [k for it in g["flow"] for k in ("lead", "loop") if k in it] == ["lead" if out == "agent" else "loop"]
+    # They are its tools, not a team it leads.
+    assert all(it["how"] == "uses" for it in g["flow"] if "lead" in it)
+    to_checks = [e["from"] for e in g["edges"] if e["to"] == "haskap:checks"]
     assert to_checks == [f"own:{out}"]
     backs = {e["from"] for e in g["edges"] if e["kind"] == "revision"}
     assert backs == set(own) - {"own:agent"}
@@ -183,17 +199,15 @@ def test_a_step_that_repeats_on_its_own():
     out = entry_graph.graph_object(m)
     nodes = {n["id"]: n for n in out["nodes"]}
     assert nodes["own:figures"]["repeats"] == "Up to 3 times"
-    assert nodes["own:figures"]["row"] == "row:own-write"
     assert all(n["repeats"] == "" for i, n in nodes.items() if i != "own:figures")
-    # Not a loop box over rows: the rows and the loops graph.js boxes are as before.
-    assert [lp["id"] for lp in out["loops"]] == ["loop:rounds"]
-    assert {r["within"] for r in out["rows"]} == {"", "loop:rounds"}
+    # No box of its own: the only one is the rounds'.
+    assert [it["loop"] for it in out["flow"] if "loop" in it] == ["loop:rounds"]
     assert not any(e["from"] == e["to"] for e in out["edges"])
     # Until what, in its own words; on a graph with no other loop, and with no move back.
     g = {"rows": GOOD["rows"], "edges": [e for e in GOOD["edges"] if not e.get("back")],
          "loops": [{"id": "parts", "repeats": "writer", "label": "A part at a time"}]}
     out = entry_graph.graph_object(manifest.EntryManifest.model_validate(_with(g)))
-    assert out["loops"] == []
+    assert not any("loop" in it for it in out["flow"])
     assert {n["id"]: n["repeats"] for n in out["nodes"]}["own:writer"] == "A part at a time"
 
 
@@ -289,31 +303,31 @@ def test_the_converter_puts_haskaps_ring_around_its_own_steps():
     m = manifest.EntryManifest.model_validate(_with(GOOD))
     g = entry_graph.graph_object(m)
     assert g["run"]["preview"] is True and g["states"]["planned"] == "Planned"
-    assert [r["id"] for r in g["rows"]] == [
-        "row:uses", "row:own-plan", "row:own-write", "row:own-review", "row:checks",
-        "row:approve", "row:produces"]
-    assert [r["within"] for r in g["rows"]][2:4] == ["loop:rounds", "loop:rounds"]
-    assert g["loops"] == [{"id": "loop:rounds", "label": "Up to 3 rounds",
-                           "rows": ["row:own-write", "row:own-review"], "round": 0,
-                           "max_rounds": 3, "rounds": []}]
+    # What it may do beside the writing is one of the ways side by side; the rounds are a box round both and the review.
+    assert _short(g["flow"]) == [
+        "haskap:uses", "own:planner", ("loop", [("fork", [["own:writer"], ["own:figures"]]), "own:critic"]),
+        "haskap:checks", "haskap:approve", "haskap:produces"]
+    box = next(it for it in g["flow"] if "loop" in it)
+    assert (box["title"], box["why"]) == ("Up to 3 rounds", "Not good yet: write again")
+    assert box["flow"][0]["how"] == "some"
     nodes = {n["id"]: n for n in g["nodes"]}
     assert nodes["haskap:uses"]["kind"] == "io" and nodes["haskap:uses"]["label"] == "Checked task"
     assert nodes["own:planner"]["kind"] == "agent"
-    assert nodes["own:planner"]["sub"] == "Echo agent's own step"
+    assert nodes["own:planner"]["line"] == "Echo agent's own step"
     assert nodes["own:planner"]["assignment"] == "Plans it."
-    assert nodes["own:figures"]["kind"] == "check" and nodes["own:figures"]["conditional"]
+    assert nodes["own:figures"]["kind"] == "check" and nodes["own:figures"]["only"]
     assert nodes["own:figures"]["condition"]["tag"] == "If the plan asks for figures"
     # A report: checked, reviewed by another family, and its quotations looked up.
-    checks = [n["label"] for n in g["nodes"] if n["row"] == "row:checks"]
-    assert checks == ["Deliverables checked", "Second review", "Quotes checked"]
-    assert nodes["haskap:check-review"]["line"] == "Another model family"
+    checks = nodes["haskap:checks"]["own"]
+    assert [x["label"] for x in checks] == ["Deliverables checked", "Second review", "Quotes checked"]
+    assert all(x["line"] and x["state"] == "planned" for x in checks)
     assert nodes["haskap:approve"]["kind"] == "human"
     assert nodes["haskap:produces"]["label"] == "Sourced report"
     edges = {(e["from"], e["to"]): e for e in g["edges"]}
     assert ("haskap:uses", "own:planner") in edges
     assert edges[("own:critic", "own:writer")]["kind"] == "revision"
-    assert edges[("own:critic", "haskap:check-each")]["label"] == "When it is good"
-    assert edges[("haskap:check-quotes", "haskap:approve")]["label"] == "If the checks pass"
+    assert edges[("own:critic", "haskap:checks")]["label"] == "When it is good"
+    assert edges[("haskap:checks", "haskap:approve")]["label"] == "If the checks pass"
     assert ("haskap:approve", "haskap:produces") in edges
     # Every edge joins two nodes it has.
     assert all(e["from"] in nodes and e["to"] in nodes for e in g["edges"])
@@ -328,8 +342,24 @@ def test_a_change_gets_the_change_checks():
     data = _with(GOOD)
     data["entry_points"][0]["outputs"] = [{"name": "work", "kind": "files"}]
     g = entry_graph.graph_object(manifest.EntryManifest.model_validate(data))
-    assert [n["label"] for n in g["nodes"] if n["row"] == "row:checks"] == [
+    assert [x["label"] for n in g["nodes"] if n["id"] == "haskap:checks" for x in n["own"]] == [
         "Deliverables checked", "Change checked"]
+
+
+# Every entry point of every listed entry is drawn: each of its cards once, in the order it runs.
+def test_every_step_of_every_entry_is_drawn_once():
+    def ids(flow: list[dict]) -> list[str]:
+        out = []
+        for it in flow:
+            out += [it[k] for k in ("card", "lead") if k in it] + ids(it.get("flow", []))
+            out += [x for p in it.get("parts", ()) for x in ids(p["flow"])]
+        return out
+
+    for eid in registry.listed():
+        m = registry.get(eid).manifest
+        for p in m.entry_points:
+            g = entry_graph.graph_object(m, p.id)
+            assert sorted(ids(g["flow"])) == sorted(n["id"] for n in g["nodes"]), (eid, p.id)
 
 
 # Godogen's graph, drawn from its source: one agent following its runtime, a build check and a
@@ -341,10 +371,10 @@ def test_godogens_graph():
     assert nodes["own:publish"]["label"] == "Publish its runtime"
     assert nodes["own:gate"]["label"] == "Godot build check"
     assert nodes["haskap:produces"]["label"] == "Files and Playable build"
-    assert g["loops"][0]["label"] == "Rounds until it plays right"
+    assert [it["title"] for it in g["flow"] if "loop" in it] == ["Rounds until it plays right"]
     csharp = entry_graph.graph_object(m, "make-game-csharp")
     assert "own:export" not in {n["id"] for n in csharp["nodes"]}
-    assert any(e["from"] == "own:judge" and e["to"] == "haskap:check-each"
+    assert any(e["from"] == "own:judge" and e["to"] == "haskap:checks"
                for e in csharp["edges"])
     for p in m.entry_points:
         g = entry_graph.graph_object(m, p.id)
@@ -362,10 +392,10 @@ def test_mlt_render_rounds(eid, agent, steps, backs):
     m = registry.get(eid).manifest
     assert m.graph.step_ids() == steps
     g = entry_graph.graph_object(m)
-    assert [lp["label"] for lp in g["loops"]] == ["Renders until it looks right"]
+    assert [it["title"] for it in g["flow"] if "loop" in it] == ["Renders until it looks right"]
     revisions = [(e["from"], e["to"]) for e in g["edges"] if e["kind"] == "revision"]
     assert sorted(revisions) == sorted((f"own:{b}", f"own:{agent}") for b in backs)
-    assert [e["label"] for e in g["edges"] if e["to"] == "haskap:check-each"] == [
+    assert [e["label"] for e in g["edges"] if e["to"] == "haskap:checks"] == [
         "When it looks right"]
     nodes = {n["id"]: n for n in g["nodes"]}
     # MLT renders to whatever container the project asks for: its video, and its data, audio and

@@ -418,7 +418,7 @@ async function wsPlanFlow(box, v){
   wsFlow.gkey = ''; into.textContent = '';
   if (!w || !w.workflow) { into.append(el('p', 'dim', (f && f.error) || T('The plan could not be read.'))); return; }
   if (words) { into.append(hostPlanText(v, f, {read: true}).box); return; }
-  wsFlow.gkey = hostWorkflowGraphInto(into, w, {key: gkey, keep, steps: (f.steps || []).map(s => s.entry), file: v.id});
+  wsFlow.gkey = hostWorkflowGraphInto(into, w, {key: gkey, keep, add: last === (v.task || {}).version, steps: (f.steps || []).map(s => s.entry), file: v.id});
 }
 
 // Draws the versions of conversation view v's plan in box, newest first (again only when they changed):

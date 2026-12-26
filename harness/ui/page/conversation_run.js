@@ -306,6 +306,15 @@ function crFace(ctl){
   return {state, words, of, cost, tone: state === 'waiting' ? 'wait' : state === 'failed' || state === 'interrupted' ? 'bad' : ''};
 }
 
+// Puts text in the conversation's chat box, ready to finish or send, not sent; the panel closes where it covers the
+// chat (phone width).
+function crSayInChat(text){
+  if (matchMedia('(max-width:860px)').matches && typeof wsClose === 'function') wsClose(true);
+  const i = document.getElementById('input'); if (!i) return;
+  i.value = text; i.dispatchEvent(new Event('input', {bubbles: true}));
+  i.focus(); i.selectionStart = i.selectionEnd = text.length;
+}
+
 // Shows where the person's part of the run is: Haskap's card, or the question panel, in the chat (the
 // panel closes where it covers the chat).
 function crShowAsk(){
@@ -569,12 +578,11 @@ function crRun(rid, hooks){
     seeAttempt: a => raceSee(rid, a), takeAttempt: a => raceTake(rid, a, () => me.again()),
     watchStep: s => wsOpen('activity', {node: s.node, name: s.name}),
     askAbout: s => {
-      if (matchMedia('(max-width:860px)').matches) wsClose(true);
-      if (hooks.ask) { hooks.ask(s.text); return; }
-      const i = document.getElementById('input'); if (!i) return;
-      i.value = s.text; i.dispatchEvent(new Event('input', {bubbles: true}));
-      i.focus(); i.selectionStart = i.selectionEnd = s.text.length;
-    }};
+      if (hooks.ask) { if (matchMedia('(max-width:860px)').matches) wsClose(true); hooks.ask(s.text); return; }
+      crSayInChat(s.text);
+    },
+    // (A run's own page has no conversation with Haskap to change its steps in.)
+    addStep: hooks.ask ? null : s => crSayInChat(s.text)};
   // Whether the run can still make something.
   const going = () => ['running', 'starting', 'waiting', 'paused'].includes((me.v || {}).state);
   me.drawFiles = () => { if (!me.dv) return; me.dvReady = dlDraw(delivered, me, !going()); crSteps(steps, me); wsRunRead(me); };

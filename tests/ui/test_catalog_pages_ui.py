@@ -364,7 +364,7 @@ def test_view_graph_opens_the_entrys_graph_over_the_catalog(journey, tmp_path):
         # The graph takes the rest of the pop-up: the body has nothing to scroll, so nothing above
         # the graph is hidden.
         assert got["box"] >= 300 and got["body"]["top"] == 0 and got["body"]["over"] <= 1, got
-        for n in ("haskap:uses", "own:publish", "own:builder", "own:judge", "haskap:check-each",
+        for n in ("haskap:uses", "own:publish", "own:builder", "own:judge", "haskap:checks",
                   "haskap:approve", "haskap:produces"):
             assert n in got["nodes"], n
         # Fitted: every card in view, or (graph.js keeping its cards readable in the pop-up's

@@ -193,12 +193,13 @@ def test_an_entry_graph_is_its_own_steps_inside_haskaps_ring(ui, monkeypatch):
     assert call(ui, "GET", "/api/catalog/godogen/graph", session=False)[0] == 401
     status, g = call(ui, "GET", "/api/catalog/godogen/graph")
     assert status == 200 and g["run"]["preview"] is True and g["entry_point"] == "make-game"
-    rows = [r["id"] for r in g["rows"]]
-    assert rows[0] == "row:uses" and rows[-3:] == ["row:checks", "row:approve", "row:produces"]
+    cards = [it.get("card") for it in g["flow"]]
+    assert cards[0] == "haskap:uses" and cards[-3:] == ["haskap:checks", "haskap:approve", "haskap:produces"]
     nodes = {n["id"]: n for n in g["nodes"]}
     assert nodes["own:builder"]["kind"] == "agent" and nodes["own:export"]["label"] == "Web export"
-    assert nodes["haskap:approve"]["kind"] == "human" and nodes["haskap:approve"]["conditional"]
-    assert g["loops"][0]["rows"] == ["row:own-build", "row:own-gate", "row:own-look"]
+    assert nodes["haskap:approve"]["kind"] == "human" and nodes["haskap:approve"]["condition"]
+    box = next(it for it in g["flow"] if "loop" in it)
+    assert box["title"] and "own:builder" in str(box["flow"]) and "own:publish" not in str(box["flow"])
     assert any(e["kind"] == "revision" and e["to"] == "own:builder" and e["label"]
                for e in g["edges"])
     points = {p["id"]: p["own"] for p in g["entry_points"]}

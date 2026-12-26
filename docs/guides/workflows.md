@@ -334,9 +334,19 @@ printed** and **Stop here**.
 
 Parts of a plan that do not wait for each other run as **routes**, at the same time, each on a copy
 of the project of its own; Haskap then brings what they made together (`harness/host/routes.py`).
-The plan card names each route, and the graph draws them side by side under **At the same time**, the
-line parting before them and meeting again after (one below the other where the place is narrow). Up
-to eight run side by side, and a route can hold routes of its own.
+The plan card names each route, and the graph draws them in one coloured region, the line parting
+before them and meeting again after. Up to eight run side by side, and a route can hold routes of its own.
+
+**The graph** reads from left to right and goes on in the next row, or from top to bottom where the
+place is narrow (`harness/ui/page/graph.js`). A coloured region holds what belongs together: routes that
+run at the same time, the steps an agent leads (a team in a team is a region in a region), and rounds,
+with a dashed edge. The small map beside it says what each region is; it is hidden where there is no
+room, and **Hide side panel** puts it away. An arrow on a step's card opens the step's own steps in
+place. A line on the way to a step that has not started shows a small plus when you point at it or reach it with
+Tab, with only what can be done there: **Add a step here** in a plan, or in a run **Leave a note for
+the next step** and **Stop here and ask me**. When Haskap did something between two steps, such as
+passing a note on or sending work back, its mark stands on that line; a line with no mark means
+that it did nothing there.
 
 In a run, each card has its state's color, beside its mark and word: teal at work, amber waiting for
 you, red failed or blocked, a green mark once done. The next step of a route that waits for room on its
@@ -401,9 +411,8 @@ about twice as much. To turn it off, tell Haskap to use one agent for that step.
 * **The other one is kept.** The run's page and its graph show both attempts inside the step. **See what
   it changed** opens the change, and **Take this one instead** goes on with it in a new attempt: neither
   agent tries again, and the steps after it are done again. The run as it was stays.
-* **In the graph** it is one step, its box saying that two agents try it, with the two attempts side by
-  side inside it (one below the other where the place is narrow). Once one is picked, the box says whose
-  work went on; the other is quiet and marked **Kept, not used**.
+* **In the graph** it is one step, its card saying that two agents try it, with the two attempts beside
+  it in the same region. Once one is picked, the card says whose work went on; the other is quiet and marked **Kept, not used**.
 * **If one fails**, the other's work goes on. If both fail, the step has failed, with both reasons.
 * **What it costs.** Both attempts count against the run's spending limit. A limit you set on the step
   itself is split in half, one half for each. An attempt already done is not run again when you stop
@@ -425,7 +434,7 @@ again with what to do differently (`harness/host/lead.py`). Ask for it in the ch
 run these"), or let Haskap choose it when who has to do what only shows as the work goes. When the
 parts are known from the start, routes cost less, because nobody has to lead them.
 
-The plan card says who leads whom, and the graph draws the members inside a box of their leader's. A
+The plan card says who leads whom, and the graph draws the leader and its members in one region. A
 member works on a copy of the project as its leader's is when it starts it; what the leader does not
 bring in is left out. Where both changed the same place, the leader settles it. A team has up to eight
 members, and a leader starts them at most 24 times.

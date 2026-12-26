@@ -2803,7 +2803,75 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
     g["run"] = {**g["run"], "running": st == "running", "status": st or "running",
                 "phase": "completed" if done else st or "running",
                 "label": entryrun_words(st), "preview": False}
+    g["did"] = _did(folder, back, st)
+    _ways(folder, wf, g["nodes"], st, settings if isinstance(settings, dict) else {})
     return 200, g
+
+
+# Returns: What Haskap did between the steps of the run in ``folder`` (now in ``state``), from its own records,
+#   the oldest first, for the graph's lines: [{"kind" (note: it passed one on | yours: a note of the person's is
+#   on its way or given | plan: it changed the plan | stop: it stopped the run | hold: it waits for the person |
+#   back: work was sent back | now: it looks at it), "after" or "before" (the card the line leaves or leads
+#   to), "text" (the note, or why)}]. ``back`` is what was sent back (plan_graph.sent_back).
+def _did(folder: Path, back: list[dict], state: str) -> list[dict]:
+    from harness.entries import steering
+    from harness.host import live_driving, step_time
+    from harness.ui import run_changes
+
+    asked = {p.get("id"): p for p in run_changes.proposals_shown(folder)}
+    out: list[tuple[float, dict]] = []
+    for r in live_driving.rows(folder):
+        at, kind = "wf:" + str(r.get("at") or ""), r.get("kind")
+        if kind == "note":
+            # (To the step it looked at while that worked, else to the one after it.)
+            where = {"before": at} if r.get("to") == r.get("at") else {"after": at}
+            out.append((float(r.get("ts") or 0), {"kind": "note", **where, "text": str(r.get("note") or "")}))
+        elif kind in ("plan", "stop") and r.get("id") in asked:
+            p = asked[r["id"]]
+            now = kind if p.get("status") == "approved" else "hold" if p.get("status") == "open" else ""
+            if now:
+                out.append((float(r.get("ts") or 0), {"kind": now, "after": at, "text": str(p.get("why") or "")}))
+    for where in (steering.PENDING, steering.TAKEN, steering.DELIVERED):
+        out += [(step_time.epoch(n.get("posted")) or 0.0,
+                 {"kind": "yours", "before": "wf:" + str(n["step"]), "text": str(n.get("text") or "")})
+                for n in steering.notes(folder, where) if n.get("by") == "person" and n.get("step")]
+    out.sort(key=lambda x: x[0])
+    did = [x for _at, x in out]
+    # (Sent back: the latest of each, once.)
+    did += [{"kind": "back", "after": "wf:" + b["from"], "to": "wf:" + b["to"], "text": ""}
+            for i, b in enumerate(back) if b not in back[i + 1:]]
+    if state in ("running", "paused", "waiting"):
+        did += [{"kind": "hold", "before": "wf:" + step, "text": str(h.get("why") or "")}
+                for step, h in steering.holds(folder).items()]
+    if state == "running":
+        did += [{"kind": "now", "after": "wf:" + at, "text": ""} for at in live_driving.looks(folder) if at]
+    return did
+
+
+# Says on each card of ``nodes`` (the graph of the run in ``folder``, now in ``state``) what the person can do on
+#   the line into it ("can"): "note" (leave it one: steer_folder's rules, where one reaches it on its connection), "hold"
+#   (stop before it) while it has not started; "held", that it is held now; and "add", that a step can be put in
+#   after it. ``settings`` are the run's (its model).
+def _ways(folder: Path, wf: dict, nodes: list[dict], state: str, settings: dict) -> None:
+    from harness.entries import injection, registry, steering, support
+
+    if state not in ("running", "paused", "waiting"):
+        return
+    steps = {str(n.get("id")): n for n in wf.get("nodes") or () if n.get("type") in ("entry", "agent", "extracted")}
+    held = steering.holds(folder)
+    for n in nodes:
+        step = steps.get(n["id"][3:])
+        if step is None or n.get("attempt"):
+            continue
+        ahead = n["state"] in ("planned", "queued")
+        e = registry.get(str(step.get("entry") or step.get("agent") or ""))
+        ref = ((n.get("details") or {}).get("model") or {}).get("ref") or step.get("model") or settings.get("model")
+        route = str(ref or "").split("/", 1)[0]
+        note = ahead and (e is None or bool(injection.running_delivery(e.manifest, support.connection_of(route))[0]))
+        n["can"] = [*(["note"] if note else []), *(["hold"] if ahead and state == "running" else []),
+                    *(["add"] if n["state"] not in ("failed", "skipped") else [])]
+        if n["id"][3:] in held:
+            n["held"] = True
 
 
 # Returns: {step id: why it waits, in words} of the steps of workflow ``wf`` that would work now but for the

@@ -2764,7 +2764,7 @@ and is never written by hand:
 * **Uses**: the entry point's inputs (and a copy of your files, or your files read only, from
   `sandbox.workspace`);
 * the entry's own steps (yours);
-* **Haskap checks**: one pill per check by its outputs' kinds, as a run checks them (every
+* **Results checked**: one card for all the checks its outputs' kinds call for, listed in its details, as a run checks them (every
   result checked; a change to your files gets the change checks; anything else a second
   review by another model family, and a report's quotations checked against their sources);
 * **Your decision**: your approval, when the checks pass;
@@ -2784,10 +2784,10 @@ check), which is the ring's job.
 
 ```yaml
 graph:
-  rows:                       # stages, in order (drawn left to right, wrapping)
+  rows:                       # stages, in order
     - id: plan                # lower-case letters, digits and dashes
-      label: Plan             # the stage's name, above its steps
-      steps:                  # side by side in this stage
+      label: Plan             # the stage's name, for whoever reads the manifest
+      steps:                  # this stage's steps
         - id: planner
           kind: agent         # agent | tool | check
           label: Planner      # short: about 16 characters on a tool or check
@@ -2800,7 +2800,7 @@ graph:
         - id: figures
           kind: tool
           label: Figures
-          when: When the plan asks for figures.  # runs only on this condition (dashed)
+          when: When the plan asks for figures.  # runs only on this condition
           when_tag: If figures                    # optional short form on the card
     - id: review
       label: Review
@@ -2824,19 +2824,22 @@ graph:
 What each part means:
 
 * `kind`: `agent` is one of the project's agents (or its one agent at a stage of its work),
-  drawn as a card; `tool` is a program step of the project's own (a build, a render, an
+  `tool` is a program step of the project's own (a build, a render, an
   export, its publisher); `check` is the project's own check of its work (its build gate,
-  its tests). Tools and checks are drawn as pills; keep their labels short and put the rest
+  its tests). All are drawn as cards; keep their labels short and put the rest
   in `note`. An agent's `note` defaults to "<its name>'s own step".
-* Steps in one row are side by side (at the same time, or alternatives). A move within one
+* The moves say the order the steps are drawn in (`_ordered` in `harness/entries/entry_graph.py`):
+  steps of one row with no move between them stand side by side in a region (at the same time, or
+  alternatives: only those that apply, when each has a `when`). A move within one
   row is allowed (a screenshot, then the agent judges it).
 * A step no move reaches starts after **Uses**; a step with no move on leads to **Haskap
   checks**, as does a move `to: end` (give it a label when it says when).
 * `back: true` is a move back to an earlier step in a round: both steps in one loop's rows,
   never forward, and it must say why (`label`). Every loop has at least one.
 * A step whose only moves are back into its round leads nowhere else. That is how an agent's
-  own loop is drawn as it is: the agent decides, a tool runs, back to the agent, until it
-  answers (its tools move only `back:` to it, and it moves `to: end` with when it stops):
+  own loop is written: the agent decides, a tool runs, back to the agent, until it
+  answers (its tools move only `back:` to it, and it moves `to: end` with when it stops). It is
+  drawn as the agent with its tools in one region:
 
   ```yaml
   rows:
@@ -2856,10 +2859,10 @@ What each part means:
 * `rounds: N` when the project bounds its rounds; else `label:` in the project's own terms
   for when they end.
 * `repeats: <step>` is one step that repeats on its own: a part at a time (VideoLingo's translation, a chunk at a time), a try
-  again (lychee's and Lighthouse's retries). It is drawn as a loop box round that step's card
-  alone, with its words under the card, so the step can stay in its row beside others; it
+  again (lychee's and Lighthouse's retries). Its words are drawn as a mark on that step's card,
+  so the step can stay in its row beside others; it
   has no rows of its own and no move back. Say how many times (`rounds: N`, "Up to N
-  times") or until what (`label:`); its label is drawn under the card, so it is short (36
+  times") or until what (`label:`); its label is drawn on the card, so it is short (36
   characters at most), and the rest goes in the step's `does`. Do not leave a repeat in a
   note or in `does` alone.
 * `when:` is the step's rule in a sentence beginning "When"; the card shows "If ..." (or

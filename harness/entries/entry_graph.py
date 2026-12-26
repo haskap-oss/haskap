@@ -13,10 +13,14 @@
 # step that runs only on a condition. The ring is never written in a manifest: it is made
 # here from the entry point (its inputs and outputs), identical for every entry, as the
 # controls are. Authoring guide: docs/guides/entries.md, "How an entry is built".
+#
+# The graph object is drawn as a plan's workflow is (harness.ui.plan_graph's header): "flow" is the order
+# its steps stand in, made here from the moves between them (_ordered): one after another, side by side where
+# they part and meet again ({"fork", "how": "some" when only those that apply run, "parts"}), an agent's tools
+# inside it ({"lead", "how": "uses", "parts"}), and rounds as a box round their steps ({"loop", "title", "why", "flow"}).
 
 from __future__ import annotations
 
-import itertools
 import re
 from typing import Literal
 
@@ -295,17 +299,10 @@ class Graph(Flow):
 # ------------------------------------------------------------------ the graph object
 
 
+# A card of the graph, with what is given of it.
 def _node(**o) -> dict:
-    n = {"parent": None, "attached_to": None, "role": "", "agent": "", "step": "",
-         "state": "planned", "planned": False, "conditional": False, "model": {},
-         "connection": {}, "planned_model": {}, "planned_connection": {}, "history": [],
-         "progress": {"requests": None, "tool_calls": 0}, "start": "", "end": "",
-         "elapsed_s": None, "result": "", "result_tone": "", "assignment": "", "detail": "",
-         "links": [], "runs": [], "round": 0, "rounds": 0, "claim": {},
-         "model_recorded": False, "tools": [], "candidates": [], "sub": "", "line": "",
-         "repeats": ""}
-    n.update(o)
-    return n
+    return {"who": "", "state": "planned", "seconds": None, "assignment": "", "detail": "", "line": "", "repeats": "",
+            **o}
 
 
 # Returns: The graph's state names in the person's language.
@@ -363,31 +360,173 @@ def _kind_name(kid: str) -> str:
 
 
 # Returns: Haskap's checks of what entry point ``point`` makes, by output kind, as
-#   harness.host.graph._check runs them on a run of one entry: [(id, label, its line on the
-#   card, what it does)].
-def ring_checks(point) -> list[tuple[str, str, str, str]]:
+#   harness.host.graph._check runs them on a run of one entry: [(id, label, what it does)].
+def ring_checks(point) -> list[tuple[str, str, str]]:
     kinds_out = [o.kind for o in point.outputs]
     names = _words(sorted({_kind_name(k) for k in kinds_out}))
-    out = [("each", tr("Deliverables checked"), "",
+    out = [("each", tr("Deliverables checked"),
             tr("Haskap checks each deliverable is what it says it is ({names}), and unchanged "
                "since it was made.", names=names))]
     if any(k in CODE_KINDS for k in kinds_out):
-        out.append(("change", tr("Change checked"), tr("Tests, secrets, reviews"),
+        out.append(("change", tr("Change checked"),
                     tr("Haskap's checks of the change to your files: the tests in the sandbox, "
                        "secrets, dependencies and protected paths, and reviews by another model "
                        "family.")))
         return out
-    out.append(("review", tr("Second review"), tr("Another model family"),
+    out.append(("review", tr("Second review"),
                 tr("A model of another family than the one it ran on reviews what it made.")))
     if "report" in kinds_out:
-        out.append(("quotes", tr("Quotes checked"), tr("Against their sources"),
+        out.append(("quotes", tr("Quotes checked"),
                     tr("Each quotation in the report is looked up in the source it cites.")))
     return out
 
 
+# Returns: The steps of ``flow`` (a manifest's `graph:`) in the order they stand, as the graph's "flow" has it
+#   (see the header), each step as {"card": its id}; ``why`` ({step id: [reason]}) is why each goes back.
+def _ordered(flow: Flow, why: dict[str, list[str]]) -> list[dict]:
+    steps = {s.id: s for r in flow.rows for s in r.steps}
+    order = list(steps)
+    on: dict[str, list[str]] = {s: [] for s in order}
+    back: dict[str, list[str]] = {s: [] for s in order}
+    for e in flow.edges:
+        (back if e.back else on)[e.from_] += e.to
+    # (A step with no move on leads to the end; one whose only moves are back into its round, nowhere else.)
+    goes = {s: to or ([] if back[s] else [END]) for s, to in on.items()}
+
+    # An agent that uses tools in rounds: they are inside it.
+    tools: dict[str, list[str]] = {}
+    inner: set[str] = set()
+    for lp in flow.loops:
+        rows = [[s.id for s in r.steps] for r in flow.rows if r.id in lp.rows]
+        if len(rows) == 2 and len(rows[0]) == 1 and steps[rows[0][0]].kind == "agent" and all(
+                not on[x] and back[x] == rows[0] for x in rows[1]):
+            tools[rows[0][0]] = rows[1]
+            inner.add(lp.id)
+    skip = {x for mine in tools.values() for x in mine}
+    for a in tools:
+        goes[a] = [x for x in goes[a] if x not in skip] or [END]
+
+    def fork(parts: list[list[dict]]) -> dict:
+        some = any(steps[_ids(p)[0]].when for p in parts)
+        return {"fork": "fork:" + _ids(parts[0])[0], "how": "some" if some else "", "parts": parts}
+
+    # Everything ``sid`` can lead to, itself too.
+    def reach(sid: str) -> set[str]:
+        seen, todo = set(), [sid]
+        while todo:
+            x = todo.pop()
+            if x not in seen:
+                seen.add(x)
+                todo += goes.get(x, [])
+        return seen
+
+    # The steps from ``starts`` up to ``stop``. Errors: ValueError where the ways between them cross.
+    def between(starts: list[str], stop: str) -> list[dict]:
+        out: list[dict] = []
+        while True:
+            starts = list(dict.fromkeys(starts))
+            if len(starts) > 1:
+                starts = [s for s in starts if s != stop]
+            if starts in ([stop], []):
+                return out
+            if starts == [END]:
+                raise ValueError("one way goes past where they meet")
+            if len(starts) == 1:
+                out.append({"card": starts[0]})
+                starts = goes[starts[0]] or [stop]
+                continue
+            both = set.intersection(*(reach(s) for s in starts))
+            # (Where one of them leads into another, that one is where they meet.)
+            meet = min(both, key=lambda x: order.index(x) if x != END else len(order), default=stop)
+            parts = [p for s in starts if s != meet and (p := between([s], meet))]
+            every = [x for p in parts for x in _ids(p)]
+            if len(every) != len(set(every)):
+                raise ValueError("the ways cross")
+            out += parts[0] if len(parts) == 1 else [fork(parts)]
+            starts = [meet]
+
+    # The same by its rows: a row's steps one after another where one leads to the next, else side by side.
+    def by_rows() -> list[dict]:
+        out: list[dict] = []
+        for r in flow.rows:
+            chains: list[list[str]] = []
+            for s in r.steps:
+                if s.id in skip:
+                    continue
+                before = next((c for c in chains if s.id in goes[c[-1]]), None)
+                if before is None:
+                    chains.append([s.id])
+                else:
+                    before.append(s.id)
+            parts = [[{"card": x} for x in c] for c in chains]
+            out += [fork(parts)] if len(parts) > 1 else parts[0] if parts else []
+        return out
+
+    # ``items`` with the steps that repeat in a box each. Errors: ValueError where a round's steps do not stand
+    #   one after another.
+    def boxed(items: list[dict]) -> list[dict]:
+        if set(_ids(items)) != set(order) - skip:
+            raise ValueError("a step is left out")
+        for lp in flow.loops:
+            if lp.repeats or lp.id in inner:
+                continue
+            mine = {s.id for r in flow.rows if r.id in lp.rows for s in r.steps} - skip
+            at = [i for i, it in enumerate(items) if set(_ids([it])) & mine]
+            if set(_ids(items[at[0]:at[-1] + 1])) != mine:
+                raise ValueError(f"the steps of {lp.id} do not stand together")
+            said = list(dict.fromkeys(w for s in order if s in mine for w in why.get(s, []) if w))
+            items[at[0]:at[-1] + 1] = [{"loop": "loop:" + lp.id, "title": _loop_title(lp), "why": " · ".join(said),
+                                        "flow": items[at[0]:at[-1] + 1]}]
+        return items
+
+    led = {x for s in order if s not in skip for x in goes[s]}
+    try:
+        items = boxed(between([s for s in order if s not in skip and s not in led], END))
+    except ValueError:
+        items = boxed(by_rows())
+
+    # Each agent with its tools inside it.
+    def put(them: list[dict]) -> list[dict]:
+        out = []
+        for it in them:
+            if it.get("card") in tools:
+                out.append({"lead": it["card"], "how": "uses", "parts": [[{"card": x}] for x in tools[it["card"]]]})
+            elif "parts" in it:
+                out.append({**it, "parts": [put(p) for p in it["parts"]]})
+            else:
+                out.append({**it, "flow": put(it["flow"])} if "flow" in it else it)
+        return out
+
+    return put(items)
+
+
+# Returns: The ids of the steps in ``items`` (_ordered's), in the order they stand.
+def _ids(items: list[dict]) -> list[str]:
+    out = []
+    for it in items:
+        out += [it[k] for k in ("card", "lead") if k in it]
+        out += [x for p in it.get("parts", ()) for x in _ids(p)] + _ids(it.get("flow", []))
+    return out
+
+
+# Returns: ``items`` (_ordered's) as the graph object's flow has them: its steps' node ids, each part named.
+def _flow(items: list[dict]) -> list[dict]:
+    out = []
+    for it in items:
+        new = {**it, **{k: "own:" + it[k] for k in ("card", "lead") if k in it}}
+        if "parts" in it:
+            name = it.get("fork") or new["lead"]
+            new["parts"] = [{"id": f"{name}/{i}", "label": "", "machine": "", "state": "planned", "flow": _flow(p)}
+                            for i, p in enumerate(it["parts"])]
+        if "flow" in it:
+            new["flow"] = _flow(it["flow"])
+        out.append(new)
+    return out
+
+
 # Returns: The graph object of entry point ``point_id`` (its first when "") of manifest m, in
-#   graph.js's format: {run_id, schema, version, run (a preview), rows, loops, nodes, edges,
-#   states, available, standing}.
+#   graph.js's format: {run_id, schema, version, run (a preview), nodes, flow (see the header), edges (its
+#   moves), states, injection}.
 # Errors: LookupError when m has no graph; KeyError for an entry point it does not have.
 def graph_object(m, point_id: str = "") -> dict:
     if m.graph is None:
@@ -397,21 +536,9 @@ def graph_object(m, point_id: str = "") -> dict:
     if point is None:
         raise KeyError(point_id)
     flow = m.graph.flow(point.id)
-    loop_of = {r: lp for lp in flow.loops for r in lp.rows}
-    # A step repeated on its own: its loop drawn round its card (graph.js `repeats`).
     # (Every word is in the person's language: Haskap's own through tr, the entry's own, from
     # its manifest, and the kinds' names through the catalog's translations.)
     repeats = {lp.repeats: _loop_title(lp) for lp in flow.loops if lp.repeats}
-    rows = [{"id": "row:uses", "label": tr("Uses"), "within": ""}]
-    rows += [{"id": f"row:own-{r.id}", "label": catalog_text(r.label),
-              "within": f"loop:{loop_of[r.id].id}" if r.id in loop_of else ""}
-             for r in flow.rows]
-    rows += [{"id": "row:checks", "label": tr("Haskap checks"), "within": ""},
-             {"id": "row:approve", "label": tr("Your decision"), "within": ""},
-             {"id": "row:produces", "label": tr("Deliverables"), "within": ""}]
-    loops = [{"id": f"loop:{lp.id}", "label": _loop_title(lp),
-              "rows": [f"row:own-{r}" for r in lp.rows], "round": 0,
-              "max_rounds": lp.rounds or 0, "rounds": []} for lp in flow.loops if lp.rows]
     from harness.entries.manifest import workspace_of
 
     mode = workspace_of(m, point)
@@ -423,37 +550,34 @@ def graph_object(m, point_id: str = "") -> dict:
                  "none": ""}[mode]
     gives = ", ".join([*ins, *([workspace] if workspace else [])])
     nodes = [_node(id="haskap:uses", kind="io", label=_words(ins) if ins else tr("Your request"),
-                   line=uses_line, row="row:uses", order=1,
+                   line=uses_line,
                    assignment=tr("What Haskap gives it: {what}.",
                                  what=gives or tr("your request")))]
-    order = 10
-    for r in flow.rows:
-        for s in r.steps:
-            graph_kind = "agent" if s.kind == "agent" else "check"
-            note = catalog_text(s.note) if s.note else (
-                tr("{name}'s own step", name=m.name) if s.kind == "agent" else "")
-            cond = {}
-            if s.when:
-                rule, tag = catalog_text(s.when), catalog_text(tag_of(s))
-                cond = {"conditional": True,
-                        "condition": {"rule": rule, "short": tag, "tag": tag, "required": False,
-                                      "rounds": {"0": {"occurred": None,
-                                                       "reason": tr("Not decided yet.")}}}}
-            nodes.append(_node(id=f"own:{s.id}", kind=graph_kind, label=catalog_text(s.label),
-                               sub=note if graph_kind == "agent" else "",
-                               line=note if graph_kind == "check" else "",
-                               row=f"row:own-{r.id}", order=order,
-                               assignment=catalog_text(s.does),
-                               repeats=repeats.get(s.id, ""), **cond))
-            order += 1
-        order += 10 - order % 10
-    checks = ring_checks(point)
-    for i, (cid, label, line, does) in enumerate(checks):
-        nodes.append(_node(id=f"haskap:check-{cid}", kind="check", label=label, line=line,
-                           row="row:checks", order=100 + i, assignment=does))
+    # Why each step goes back to an earlier one, and on what condition it goes on.
+    moves: dict[tuple[str, bool], list[dict]] = {}
+    for e in flow.edges:
+        for t in e.to:
+            if e.label:
+                moves.setdefault((e.from_, e.back), []).append(
+                    {"to": "haskap:checks" if t == END else f"own:{t}", "words": catalog_text(e.label)})
+    for s in (s for r in flow.rows for s in r.steps):
+        cond = {}
+        if s.when:
+            rule, tag = catalog_text(s.when), catalog_text(tag_of(s))
+            cond = {"only": tag, "condition": {"rule": rule, "short": tag, "tag": tag, "required": False,
+                                               "rounds": {"0": {"occurred": None,
+                                                                "reason": tr("Not decided yet.")}}}}
+        nodes.append(_node(id=f"own:{s.id}", kind="agent" if s.kind == "agent" else "check",
+                           label=catalog_text(s.label), who=catalog_text(s.note) if s.note else "",
+                           line="" if s.note or s.kind != "agent" else tr("{name}'s own step", name=m.name),
+                           assignment=catalog_text(s.does), repeats=repeats.get(s.id, ""),
+                           goes_back=moves.get((s.id, True), []), goes_on=moves.get((s.id, False), []), **cond))
+    nodes.append(_node(id="haskap:checks", kind="check", label=tr("Results checked"),
+                       line=tr("Haskap's checks of what the steps made"),
+                       own=[{"id": cid, "label": label, "line": does, "state": "planned"}
+                            for cid, label, does in ring_checks(point)]))
     nodes.append(_node(
-        id="haskap:approve", kind="human", label=tr("Your approval"), row="row:approve",
-        order=200, conditional=True,
+        id="haskap:approve", kind="human", label=tr("Your decision"),
         assignment=tr("Your approval mode, chosen by the send button, decides whether you are "
                       "asked; real-world actions always ask."),
         condition={"rule": tr("When Haskap's checks pass."), "short": tr("If the checks pass"),
@@ -463,7 +587,7 @@ def graph_object(m, point_id: str = "") -> dict:
     optional = [k for k in dict.fromkeys(_kind_name(o.kind) for o in point.outputs if not o.required)
                 if k not in required]
     nodes.append(_node(id="haskap:produces", kind="io", label=_words(required) if required
-                       else _words(optional), row="row:produces", order=300,
+                       else _words(optional),
                        line=tr("To Deliverables") + (
                            " · " + tr("if made: {kinds}", kinds=_words(optional))
                            if required and optional else ""),
@@ -472,40 +596,23 @@ def graph_object(m, point_id: str = "") -> dict:
     reached = {t for e in flow.edges if not e.back for t in e.to}
     # A step with any move of its own (on, or back into its round) is not led to the end.
     onward = {e.from_ for e in flow.edges}
-    first_check = f"haskap:check-{checks[0][0]}"
-    for sid in flow.step_ids():
-        if sid not in reached:
-            edges.append(_edge("haskap:uses", f"own:{sid}"))
-    # Moves back to one step for one reason (each of an agent's tools, back to it) say it
-    # once, as does one move to several steps.
-    said: set[tuple[str, str]] = set()
+    edges += [_edge("haskap:uses", f"own:{sid}") for sid in flow.step_ids() if sid not in reached]
     for e in flow.edges:
-        for i, t in enumerate(e.to):
-            if e.back:
-                words = "" if (t, e.label) in said else catalog_text(e.label)
-                said.add((t, e.label))
-                edges.append(_edge(f"own:{e.from_}", f"own:{t}", "revision", words))
-            else:
-                edges.append(_edge(f"own:{e.from_}", first_check if t == END else f"own:{t}",
-                                   label="" if i else catalog_text(e.label)))
-    for sid in flow.step_ids():
-        if sid not in onward:
-            edges.append(_edge(f"own:{sid}", first_check))
-    for (a, *_x), (b, *_y) in itertools.pairwise(checks):
-        edges.append(_edge(f"haskap:check-{a}", f"haskap:check-{b}"))
-    edges.append(_edge(f"haskap:check-{checks[-1][0]}", "haskap:approve",
-                       label=tr("If the checks pass")))
+        edges += [_edge(f"own:{e.from_}", "haskap:checks" if t == END else f"own:{t}",
+                        "revision" if e.back else "handoff", catalog_text(e.label)) for t in e.to]
+    edges += [_edge(f"own:{sid}", "haskap:checks") for sid in flow.step_ids() if sid not in onward]
+    edges.append(_edge("haskap:checks", "haskap:approve", label=tr("If the checks pass")))
     edges.append(_edge("haskap:approve", "haskap:produces"))
     rid = f"catalog-{m.id}"
-    g = {"rows": rows, "loops": loops, "nodes": nodes, "edges": edges}
-    # Where Haskap or the person can step in: a small mark on each step and move it is at.
+    why = {s: [x["words"] for x in them] for (s, back), them in moves.items() if back}
+    g = {"nodes": nodes, "edges": edges,
+         "flow": [{"card": "haskap:uses"}, *_flow(_ordered(flow, why)),
+                  *({"card": f"haskap:{k}"} for k in ("checks", "approve", "produces"))]}
+    # Where Haskap or the person can step in: each step and move it is at.
     from harness.entries import injection
 
     injection.place_marks(m, point.id, g)
     return {"run_id": rid, "injection": g["injection"], "schema": 1, "version": f"{m.id}:{point.id}:{m.pin[:12]}",
             "run": {"id": rid, "status": "planned", "phase": "planned", "label": tr("Planned"),
-                    "running": False, "started": "", "ended": "", "working": 0, "team": True,
-                    "state": "planned", "current_round": 0, "fault": None, "incomplete": [],
-                    "preview": True},
-            "rows": rows, "loops": loops, "nodes": nodes, "edges": edges, "states": states(),
-            "available": [], "standing": None}
+                    "running": False, "started": "", "ended": "", "state": "planned", "preview": True},
+            "nodes": nodes, "flow": g["flow"], "edges": edges, "states": states()}

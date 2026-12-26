@@ -249,16 +249,21 @@ function erNoteCard(step, text, where){
 // Workflow as a graph (its requests with erGraphHeaders): the run's workflow as a live graph (page/graph.js, GET .../graph, read again
 // while it runs); a step clicked shows in the graph's details panel what it is doing now, with
 // Watch its output and Ask Haskap about it, and, once it finished, Go back to here (hooks.watchStep,
-// hooks.askAbout, hooks.goBack; hooks.seeAttempt, hooks.takeAttempt for a step two agents tried: the page's).
+// hooks.askAbout, hooks.goBack; hooks.seeAttempt, hooks.takeAttempt for a step two agents tried: the page's). On a line
+// before a step still to come, the person can leave that step a note (POST .../steer), have the run stop there and let
+// it go on (POST .../hold), send the work back (hooks.goBack) and have a step put in (hooks.addStep).
 const erGraphHeaders = () => Object.assign({'X-Haskap-Session': SESSION}, VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {});
 function erGraph(panel, id, hooks){
   if (panel.dataset.mounted === '1' || !window.HaskapGraph) return;
   panel.dataset.mounted = '1';
-  panel.append(el('p', 'dim', T('Click a step for its details and what it is making right now.')));
+  panel.append(el('p', 'dim', T('Click a step for its details, or the line before a step that has not started to see what you can do there.')));
   const box = el('div', 'er-graph'); box.dataset.part = 'entry-run-graph'; panel.append(box);
   const g = window.HaskapGraph.mountGraph(box, '/api/entry-runs/' + encodeURIComponent(id) + '/graph',
     {key: 'entry-run-graph-' + id, preview: false, poll: true, fill: true,
      watchStep: hooks && hooks.watchStep, askAbout: hooks && hooks.askAbout, goBack: hooks && hooks.goBack, seeAttempt: hooks && hooks.seeAttempt, takeAttempt: hooks && hooks.takeAttempt,
+     addStep: hooks && hooks.addStep,
+     steer: (step, text) => post('/api/entry-runs/' + encodeURIComponent(id) + '/steer', {text, step}),
+     hold: (step, on) => post('/api/entry-runs/' + encodeURIComponent(id) + '/hold', {step, on}),
      headers: erGraphHeaders});
   requestAnimationFrame(() => setTimeout(() => { if (document.contains(g.host)) g.fit(); }, 300));
 }

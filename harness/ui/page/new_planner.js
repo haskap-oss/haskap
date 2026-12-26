@@ -2040,7 +2040,7 @@ function npWorkflowPiece(cid, v, refresh){
   const draw = graph => {
     flow.textContent = '';
     const slug = String(r.name || 'workflow').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'workflow';
-    const key = hostWorkflowGraphInto(flow, {workflow: r.workflow, graph}, {key: 'np-workflow-graph-' + cid,
+    const key = hostWorkflowGraphInto(flow, {workflow: r.workflow, graph}, {key: 'np-workflow-graph-' + cid, add: !r.saved,
       steps: (r.steps || []).map(s => s.entry), file: slug});
     if (key) npPieceGraphs.set(cid, key);
   };

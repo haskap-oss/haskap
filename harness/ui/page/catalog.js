@@ -120,7 +120,7 @@ const CATALOG_CSS = `
    body has nothing to scroll (a scrolled body hid the choice's heading under the credit line);
    on a window too short for the graph's least height it still scrolls. */
 .modal.cat-pop.cat-pop-wide .sheet{height:min(86vh,860px);height:min(86dvh,860px)}
-.modal.cat-pop.cat-pop-wide .sheet>.body{display:flex;flex-direction:column}
+.modal.cat-pop.cat-pop-wide .sheet>.body{display:flex;flex-direction:column;flex:1 1 auto}
 .modal.cat-pop.cat-pop-wide .cat-pop-graph{flex:1 1 auto;height:auto;min-height:260px}
 .cat-graph-point{display:grid;gap:4px;font-size:13.5px}.cat-graph-point select{width:100%;max-width:100%;font:inherit}
 /* View workflow (the mockup's W2): the project as GitHub titles it, the description, the

@@ -624,8 +624,9 @@ function hostChoices(cid, version){
 // Preview, − and +, Fit, the side panel, Export PNG, Download workflow, Full screen, Key); one that
 // could not be drawn says so, with the download. key: the graph's key; steps: the plan's steps'
 // entries in order; file: the downloaded file's name, before "-workflow.json"; keep: the graph is
-// drawn already, and stays as the person left it. Returns the graph's key ('' when none is drawn).
-function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow', keep = false}){
+// drawn already, and stays as the person left it; add: a line of it offers to have a step put in, which asks Haskap in
+// the chat box. Returns the graph's key ('' when none is drawn).
+function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow', keep = false, add = false}){
   const download = {part: 'plan-workflow-download', title: T('The workflow as it would run (haskap-host/1). Run it on this computer with harness host run <the file>.'),
     run: () => { const url = URL.createObjectURL(new Blob([JSON.stringify(w.workflow, null, 1)], {type: 'application/json'})), a = el('a');
       a.href = url; a.download = file + '-workflow.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); }};
@@ -645,7 +646,7 @@ function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow', k
   gbox.dataset.graph = key;
   // It fills its box inside the card (fill), never wider than the card, fitted (fit): Fit's
   // view once the card has its size, and again whenever that changes.
-  window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, poll: false, fill: true, fit: true, keep, download});
+  window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, poll: false, fill: true, fit: true, keep, download, addStep: add ? s => crSayInChat(s.text) : null});
   return key;
 }
 
@@ -962,7 +963,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     if (earlier && w.id === 'haskap') shownFlow.append(el('p', null, w.name));
     if (w.text && (flows.length > 1 || earlier && w.id === 'haskap')) shownFlow.append(el('p', 'dim', w.text));
     const key = hostWorkflowGraphInto(shownFlow, w, {key: mine, keep,
-      steps: (f.steps || []).map(s => s.entry), file: earlier ? cid + '-version-' + f.task_version : cid});
+      add: !earlier && !scope, steps: (f.steps || []).map(s => s.entry), file: earlier ? cid + '-version-' + f.task_version : cid});
     if (key) hostPlanGraphs.set(place, key);
     // (With no graph to look at, its words.)
     if (!key) { wfBody.append(text.box); return; }

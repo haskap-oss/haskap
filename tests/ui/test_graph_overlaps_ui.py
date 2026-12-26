@@ -6,8 +6,8 @@
 #   run page's live graph (harness.ui.host_runs.run_graph), on a wide canvas and on a phone: no card
 #   over a card, no line through a card that is not its own end or through words, no words
 #   over words, a card or a border (tests/support/graph_overlaps.js: graphOverlaps); no words
-#   cut with "…"; and a workflow's drawing says what its flow does: later is below, at the same time
-#   is side by side (one under another where there is no room), what a step leads is in its box,
+#   cut with "…"; and each drawing says what its flow does: later is further on in the row or in a later
+#   row (below, in a narrow place), what goes together is in its region, regions nest and never cross,
 #   and nothing is wider than the canvas (graphOrder). In English and in German.
 # Used by: pytest (scripts/run_tests.py collects it).
 

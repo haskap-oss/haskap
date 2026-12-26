@@ -151,12 +151,17 @@ def waiting(run_dir: Path) -> dict | None:
     return None
 
 
+# Returns: The steps run ``run_dir`` waits at that Haskap is looking at now.
+def looks(run_dir: Path) -> list[str]:
+    d = _dir(run_dir)
+    return [str((_read(p) or {}).get("at") or "") for p in sorted(d.glob("[0-9]*.json"))
+            if not p.name.endswith(".answer.json") and (d / f"{p.stem}.claimed").exists()
+            and not (d / f"{p.stem}.asked").exists()] if d.is_dir() else []
+
+
 # Returns: Whether run ``run_dir`` waits at a step Haskap is looking at now.
 def looking(run_dir: Path) -> bool:
-    d = _dir(run_dir)
-    return d.is_dir() and any((d / f"{p.stem}.claimed").exists()
-                              and not (d / f"{p.stem}.asked").exists() for p in d.glob("[0-9]*.json")
-                              if not p.name.endswith(".answer.json"))
+    return bool(looks(run_dir))
 
 
 # Takes step ``n`` to look at. Returns: False when it was taken already.
@@ -209,4 +214,4 @@ def rows(run_dir: Path) -> list[dict]:
     return out
 
 
-__all__ = ("answer", "claim", "held", "log", "looking", "number", "reroute", "rows", "take_route", "wait", "waiting")
+__all__ = ("answer", "claim", "held", "log", "looking", "looks", "number", "reroute", "rows", "take_route", "wait", "waiting")

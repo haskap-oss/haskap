@@ -104,7 +104,7 @@ def test_the_graph_marks_each_point_on_its_step_or_move():
     g2 = entry_graph.graph_object(manifest.EntryManifest.model_validate(data))
     assert any(x["id"] == "after-agent" for n in g2["nodes"] if n["id"] == "own:agent"
                for x in n["inject"])
-    assert next(r for r in g2["rows"] if r["id"] == "row:produces")["label"] == "Deliverables"
+    assert g2["flow"][-1] == {"card": "haskap:produces"}
 
 
 def _workflow() -> dict:

@@ -1,7 +1,8 @@
 # harness/ui/plan_graph.py
 # Purpose: The graph a Haskap plan's workflow is drawn as (page/graph.js draws it): one card for each
 #   step (what it does, who does it and how long it should take), and "flow", the order they stand in:
-#   down is time, side by side is at the same time, inside is work a step leads. Everything else a
+#   one after another, at the same time, inside a step that leads the work, and an entry's own steps, for
+#   its card to be opened to in place. Everything else a
 #   step says is in the panel its card opens: the entry's version and licence, its own steps, what it
 #   takes, where it goes back to and how many times at most. A step given items from the person's
 #   Library names each in its Takes ("report.pdf from your Library"; harness.record.library_inputs).
@@ -20,14 +21,17 @@
 #   A node: {"id" ("wf:<step>"; wf:uses, wf:out), "kind" (agent | check | human | io), "label", "who",
 #     "state", "seconds" (expected; None unknown), "machine" (its name when it is not this PC or its
 #     route's), "round" (2 and on: this step works again), "line" (more on what it is, in its panel),
-#     "assignment", "credit", "own" ([{"id", "label", "line", "state"}], the entry's own steps),
+#     "assignment", "credit", "own" ([{"id", "label", "line", "state"}], the entry's own steps), "inside"
+#     ({"nodes", "flow"}: those steps as harness.entries.entry_graph draws them, for an entry with several;
+#     a node's id "own:<id of its own>", its state in "own"),
 #     "takes", "stops", "goes_back" ([{"to", "words"}]), "only" (when it runs, for a step that does not always), "saved_agent",
 #     "race" (of a step two agents try: {"words" (why one's work went on)}), "attempt" (of one of its two
 #     attempts: harness.ui.race_view.of_run's, with "step", "visit" and "decided"), "mark" (a short word on
 #     how it did), "won" (once one went on: whether this one did)}.
 #   The flow is a list of: {"card": node id}; {"fork": node id, "parts", "join" (whether its card says
 #     something: the routes' work is being brought together, or could not be)}; {"lead": node id, "parts"}
-#     (a card with work inside it). A part: {"id", "label", "machine", "state", "flow"}.
+#     (a card with work inside it; "how": "uses" where they are its tools, not a team it leads). A part:
+#     {"id", "label", "machine", "state", "flow"}.
 #   "sent_back": [{"from", "to"}] (node ids), what a run did go back, the latest last.
 
 from __future__ import annotations
@@ -184,11 +188,13 @@ def _entry_card(n: dict, state: str) -> dict:
             c.upstream.tag or c.upstream.commit[:12], areas.licence_line(c) if c.upstream.licence else "",
             tr("checks{#what the entry's step does}") if n.get("check") else tr("run unmodified")) if x)
     if g is not None:
-        rows = [r["id"] for r in g["rows"]]
-        own = sorted((x for x in g["nodes"] if not x["id"].startswith("haskap:")),
-                     key=lambda x: (rows.index(x["row"]), x.get("order", 0)))
-        out["own"] = [{"id": x["id"].removeprefix("own:"), "label": x["label"], "line": x.get("line") or "",
+        own = [x for x in g["nodes"] if not x["id"].startswith("haskap:")]
+        out["own"] = [{"id": x["id"].removeprefix("own:"), "label": x["label"], "line": x["who"] or x["line"],
                        "state": "completed" if state == "completed" else "planned"} for x in own]
+        if len(own) > 1:
+            keep = ("id", "kind", "label", "who", "line", "assignment", "repeats", "only", "condition", "goes_back")
+            out["inside"] = {"nodes": [{k: x[k] for k in keep if x.get(k)} for x in own],
+                             "flow": [it for it in g["flow"] if not str(it.get("card")).startswith("haskap:")]}
     return out
 
 

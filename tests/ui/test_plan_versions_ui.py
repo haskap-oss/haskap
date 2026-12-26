@@ -349,7 +349,7 @@ def test_folding_by_hand_is_kept_and_reduced_motion_moves_nothing(pw, tmp_path):
     assert caught == [0, False, True, ""], caught
     assert shut[0] == "true" and shut[1] == 0 and shut[2] < 70, shut
     assert [(c["open"], c["collapsed"]) for c in still_shut] == [(False, True)], still_shut
-    assert again["open"] == "true" and again["fit"] and again["w"] > 300 and again["h"] > 200, again
+    assert again["open"] == "true" and again["fit"] and again["w"] > 300 and again["h"] >= 150, again  # (150: a graph of one row)
     assert [(c["v"], c["open"]) for c in two] == [(1, False), (2, True)] and anims == [], (two, anims)
     assert opened[0]["open"] and not opened[0]["start"] and "Goal of version 1" in opened[0]["text"], opened
 
@@ -465,7 +465,7 @@ def test_the_versions_at_every_size_and_theme(pw, tmp_path, width, height):
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert half[1] == "true" and half[0] > 120, half
+    assert half[1] == "true" and half[0] > 80, half  # (a collapsed one is under 70)
     for scheme, g in got.items():
         assert g["h"] >= 44 and g["card"] <= 64 and g["lines"] <= 24 and g["ver"], (scheme, g)
         assert g["sw"] <= g["iw"] + 1 and g["color"] == g["ink"] and g["cut"] == "ellipsis", (scheme, g)
