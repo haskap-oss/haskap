@@ -47,6 +47,20 @@ MAX_CHOICES = 8
 MAX_LABEL = 200
 # What is kept of the terminal's output to read a gate from.
 TAIL = 256 * 1024
+# How specify says that a step of its workflow begins (specify_cli/workflows/command_run.py).
+STEP = "  \u25b8 ["
+
+
+# Returns: ``text`` with each step's line on a line of its own, for Haskap to see it: an agent's
+#   answer just before it need not end its line. ``fresh`` says whether a line begins at ``text``.
+def steps_on_lines(text: bytes, fresh: bool) -> bytes:
+    mark = STEP.encode()
+    first, *rest = text.split(mark)
+    out = first
+    for part in rest:
+        begins = out.endswith(b"\n") if out else fresh
+        out += (b"" if begins else b"\n") + mark + part
+    return out
 
 
 # Windows' sharing violation: another process (the virus scanner reading a file just written)
@@ -209,7 +223,7 @@ class Relay(threading.Thread):
 
     def run(self) -> None:
         decode = codecs.getincrementaldecoder("utf-8")("replace")
-        tail = ""
+        tail, fresh = "", True
         while True:
             try:
                 data = os.read(self.master, 65536)
@@ -217,7 +231,8 @@ class Relay(threading.Thread):
                 break
             if not data:
                 break
-            _write_all(self.out, data)
+            _write_all(self.out, steps_on_lines(data, fresh))
+            fresh = data.endswith(b"\n")
             tail = (tail + decode.decode(data))[-TAIL:]
             m = PROMPT.search(tail)
             if m:
@@ -227,6 +242,7 @@ class Relay(threading.Thread):
                 note = (f"\n[Haskap: you chose {record['choice']!r}]\n" if record["choice"]
                         else f"\n[Haskap: no choice came ({record['why']})]\n")
                 _write_all(self.out, note.encode())
+                fresh = True
                 try:
                     os.write(self.master, reply)
                 except OSError:
@@ -290,8 +306,11 @@ class _ConsoleOut:
         self._real, self._console = real, console
 
     def write(self, s):
+        fresh = not self._console.tail or self._console.tail.endswith("\n")
         self._console.tail = (self._console.tail + s)[-TAIL:]
-        return self._real.write(s)
+        self._real.write(steps_on_lines(s.encode("utf-8", "surrogatepass"), fresh).decode(
+            "utf-8", "surrogatepass"))
+        return len(s)
 
     def __getattr__(self, name):
         return getattr(self._real, name)

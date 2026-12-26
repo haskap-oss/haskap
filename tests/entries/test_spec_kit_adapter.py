@@ -486,6 +486,17 @@ def test_a_gate_is_read_from_its_terminal_and_the_persons_choice_typed_in():
     assert reply == b"opt7\n"
 
 
+# An agent's answer need not end its line: the line of the step after it is still one of its own, as
+# the graph's rules read it, and nothing else of the output changes.
+def test_each_step_begins_on_a_line_of_its_own():
+    shim = _shim_module()
+    step = "  ▸ [implement] speckit.implement …\n"
+    assert shim.steps_on_lines(("All done." + step).encode(), True).decode() == "All done.\n" + step
+    assert shim.steps_on_lines(step.encode(), False).decode() == "\n" + step
+    for text in (step, "All done.\n" + step, "a ▸ [b]", ""):
+        assert shim.steps_on_lines(text.encode(), True).decode() == text
+
+
 # Windows' stand-in for the terminal (its shim's Console): it says it is a terminal, so a gate
 # asks rather than pauses; input() at the gate's prompt reads the person's choice, asked as on
 # a terminal; with no choice it reads the end of input, on which the gate takes its reject.
