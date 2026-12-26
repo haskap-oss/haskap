@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from haskap_d2_render import d2_words, sources_in  # noqa: E402
+from haskap_d2_render import _say, d2_words, sources_in  # noqa: E402
 
 RECORD = "validate.json"
 
@@ -43,6 +43,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timeout", type=int, default=120)
     args = ap.parse_args(argv)
     found = sources_in(args.sources)
+    _say(f"D2 sources to check: {len(found)}")
+    if found:
+        _say("D2 compiles each one")
     rows = [check(args.d2, args.sources, rel, args.timeout) for rel in found]
     args.out.mkdir(parents=True, exist_ok=True)
     valid = sum(1 for r in rows if r["valid"])

@@ -258,3 +258,39 @@ graph:
     - {from: motion, to: tidy}
     - {from: tidy, to: cut}
     - {from: cut, to: render}
+  # The entry points that do other work have their own.
+  entry_points:
+    inspect:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: read
+              kind: tool
+              label: Reads your media
+              note: Nothing is edited
+              does: "Writes what auto-editor finds in the file: its streams, or the loudness, motion or subtitles of every frame."
+    transcribe:
+      rows:
+        - id: write
+          label: Write
+          steps:
+            - id: whisper
+              kind: tool
+              label: Whisper
+              note: Text or subtitles
+              does: Writes down what is said, with its times, on this computer.
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
+signals:
+  entry_points:
+    cut-silence:
+      - {step: loudness, log: '^Haskap: auto-editor measures the loudness'}
+      - {step: motion, log: '^Haskap: auto-editor measures the motion'}
+      - {step: tidy, log: '^Haskap: auto-editor kept a margin '}
+      - {step: cut, log: '^Haskap: auto-editor cut '}
+      - {step: render, log: '^Haskap: auto-editor wrote the edited file'}
+    inspect:
+      - {step: read, log: '^Haskap: auto-editor reads '}
+    transcribe:
+      - {step: whisper, log: '^Haskap: Whisper writes '}

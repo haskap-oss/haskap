@@ -1906,3 +1906,20 @@ graph:
     - {from: tesseract, to: layer}
     - {from: layer, to: post}
     - {from: post, to: valid}
+# Where Haskap can hold it between two of its own steps, once it has finished the one named.
+injection:
+  between:
+    - {after: info}
+    - {after: layer}
+    - {after: post}
+# How each of its steps is seen as it works (harness.entries.signals): the lines Haskap's plugin
+# of OCRmyPDF prints as each begins (shim/haskap_ocr_says.py).
+signals:
+  rules:
+    - {step: info, log: '^Haskap: reading the PDF'}
+    - {step: rotate, log: '^Haskap: page \d+ is the right way up'}
+    - {step: deskew, log: '^Haskap: page \d+ is straightened'}
+    - {step: tesseract, log: '^Haskap: reading the words of page \d+'}
+    - {step: layer, log: '^Haskap: laying the words on page \d+'}
+    - {step: post, log: '^Haskap: finishing the file'}
+    - {step: valid, log: '^Haskap: checking the new PDF'}

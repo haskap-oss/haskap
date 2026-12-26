@@ -401,6 +401,16 @@ def hebrew_g2p(model: str):
 #   or continuous speech on a model that reports no durations.
 # The ONNX Runtime providers the last speak's session ran on.
 PROVIDERS: list[str] = []
+# Returns: ``call``, which says ``words`` (_say) the first time it is called.
+def _first_says(call, words: str):
+    said = []
+
+    def told(*args, **kw):
+        if not said:
+            said.append(True)
+            _say(words)
+        return call(*args, **kw)
+    return told
 
 
 def speak(plan: Plan, model: str, voices: str, zh: tuple[str, str, str] | None = None,
@@ -461,7 +471,14 @@ def speak(plan: Plan, model: str, voices: str, zh: tuple[str, str, str] | None =
         return sum(kokoro.get_voice_style(v) * (w / total) for v, w in parts)
 
     parts, rows, at, rate = [], [], 0.0, 24000
+    infer = getattr(kokoro, "_infer", None)
     for n, line in enumerate(plan.lines):
+        where = f"line {n + 1} of {len(plan.lines)}"
+        if not plan.phonemes:
+            _say(f"turning {where} into phonemes")
+        if infer is not None:
+            # The model's first pass over the line says that it speaks now.
+            kokoro._infer = _first_says(infer, f"speaking {where}")
         text, given = line.text, plan.phonemes
         if g2p is not None:
             text = g2p(line.text)
@@ -493,6 +510,11 @@ def speak(plan: Plan, model: str, voices: str, zh: tuple[str, str, str] | None =
     return np.concatenate(parts), rate, rows
 
 
+# Says ``words`` of the step it is at, for the run's live graph (the manifest's signals).
+def _say(words: str) -> None:
+    print("Haskap: " + words, flush=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Read a text aloud with Kokoro.")
     ap.add_argument("--text-file", required=True)
@@ -521,6 +543,8 @@ def main(argv: list[str] | None = None) -> int:
     zh = (args.zh_model, args.zh_voices, args.zh_config) if args.zh_model else None
     try:
         plan = parse(Path(args.text_file).read_text(encoding="utf-8"))
+        _say("a script, a voice for each character" if any(
+            line.speaker is not None for line in plan.lines) else "a plain text, in one voice")
         samples, rate, rows = speak(plan, args.model, args.voices, zh, args.unidic or None,
                                     args.hebrew or None)
     except Refused as exc:

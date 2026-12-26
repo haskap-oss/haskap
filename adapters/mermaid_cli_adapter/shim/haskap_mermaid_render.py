@@ -36,6 +36,11 @@ FENCE = re.compile(r"^[ \t]*```[ \t]*mermaid[ \t]*\n(.*?)^[ \t]*```[ \t]*$",
 SOME, NONE, NOTHING = 2, 3, 4
 
 
+# Says ``words`` of the step it is at, for the run's live graph (the manifest's signals).
+def _say(words: str) -> None:
+    print("Haskap: " + words, flush=True)
+
+
 # Returns: The Mermaid sources under ``folder`` (no hidden folder, no link), relative,
 #   sorted.
 def sources_in(folder: Path) -> list[str]:
@@ -123,6 +128,8 @@ def draw(node: str, mmdc: str, puppeteer: str, root: Path, rel: str, name: str, 
         final = stem.with_name(stem.name + f".{fmt}")
         stage = out / f".stage-{fmt}" / final
         stage.parent.mkdir(parents=True, exist_ok=True)
+        if fmt == formats[0]:
+            _say(f"mmdc draws {rel}")
         code, text = run_group([node, mmdc, "--input", str(src), "--output", str(stage),
                                 "--puppeteerConfigFile", puppeteer, "--quiet", *options],
                                src.parent, timeout)
@@ -139,6 +146,7 @@ def draw(node: str, mmdc: str, puppeteer: str, root: Path, rel: str, name: str, 
             return {"source": rel, "status": "failed", "outputs": [],
                     "error": words or f"mmdc drew no {fmt}"}
         made.append(final.as_posix())
+        _say(f"mmdc saved {rel} as {fmt}")
     return {"source": rel, "status": "rendered", "outputs": made, "error": ""}
 
 
@@ -163,6 +171,7 @@ def draw_markdown(node: str, mmdc: str, puppeteer: str, root: Path, rel: str, ou
     dest = out / "markdown" / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
     before = {p for p in dest.parent.iterdir()}
+    _say(f"mmdc draws {rel}")
     code, text = run_group([node, mmdc, "--input", str(root / rel), "--output", str(dest),
                             "--outputFormat", fmt, "--puppeteerConfigFile", puppeteer,
                             "--quiet", *options], (root / rel).parent, timeout)
@@ -174,6 +183,7 @@ def draw_markdown(node: str, mmdc: str, puppeteer: str, root: Path, rel: str, ou
         return {"source": rel, "status": "failed", "outputs": [],
                 "error": f"mmdc did not finish within {timeout} s" if code is None
                 else mmdc_words(text, root) or "mmdc wrote no Markdown"}
+    _say(f"mmdc saved the diagrams of {rel} as {fmt}")
     return {"source": rel, "status": "rendered", "outputs": made, "error": ""}
 
 
@@ -202,15 +212,16 @@ def main(argv: list[str] | None = None) -> int:
     else:
         ap.error("give --sources, or --task with --work")
     formats = [f for f in args.formats.split(",") if f]
+    found = markdown_in(root) if args.markdown else sources_in(root)
+    _say(f"Mermaid sources to draw: {len(found)}")
     if args.markdown:
         fmt = next((f for f in formats if f in ("svg", "png")), "svg")
         rows = [draw_markdown(args.node, args.mmdc, args.puppeteer, root, rel, args.out, fmt,
-                              args.timeout, args.opt) for rel in markdown_in(root)]
+                              args.timeout, args.opt) for rel in found]
     else:
-        rels = sources_in(root)
-        names = names_for(rels)
+        names = names_for(found)
         rows = [draw(args.node, args.mmdc, args.puppeteer, root, rel, names[rel], args.out,
-                     formats, args.timeout, args.opt) for rel in rels]
+                     formats, args.timeout, args.opt) for rel in found]
     drawn = sum(r["status"] == "rendered" for r in rows)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / SUMMARY).write_text(json.dumps(

@@ -48,6 +48,11 @@ FENCE = re.compile(r"^[ \t]*```[ \t]*(?:dot|graphviz|gv)[ \t]*\n(.*?)^[ \t]*```[
 SOME, NONE, NOTHING = 2, 3, 4
 
 
+# Says ``words`` of the step it is at, for the run's live graph (the manifest's signals).
+def _say(words: str) -> None:
+    print("Haskap: " + words, flush=True)
+
+
 # Returns: The DOT sources under ``folder`` (no hidden folder, no link), relative, sorted.
 def sources_in(folder: Path) -> list[str]:
     out = []
@@ -153,6 +158,8 @@ def draw(dot: str, root: Path, rel: str, name: str, out: Path, formats: list[str
         final = stem.with_name(stem.name + f".{ext}")
         stage = out / f".stage-{ext}" / final
         stage.parent.mkdir(parents=True, exist_ok=True)
+        if fmt == formats[0]:
+            _say(f"dot lays out {rel}")
         try:
             done = subprocess.run([dot, *options, f"-T{fmt}", "-o", str(stage), str(src)],
                                   cwd=str(src.parent), capture_output=True, text=True,
@@ -176,6 +183,7 @@ def draw(dot: str, root: Path, rel: str, name: str, out: Path, formats: list[str
             return {"source": rel, "status": "failed", "outputs": [], "warnings": "",
                     "error": words or f"dot drew no {fmt}"}
         made.append(final.as_posix())
+        _say(f"dot drew {rel} as {ext}")
     return {"source": rel, "status": "rendered", "outputs": made,
             "warnings": "; ".join(warnings), "error": ""}
 
@@ -277,6 +285,7 @@ def main(argv: list[str] | None = None) -> int:
     formats = [f for f in args.formats.split(",") if f]
     rels = sources_in(root)
     names = names_for(rels)
+    _say(f"DOT sources to draw: {len(rels)}")
     env, setup = None, ""
     try:
         env = runtime_env(args.dot, args.libs, args.timeout, args.memory_mb) if rels else None

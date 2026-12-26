@@ -35,6 +35,9 @@ const PAGE_MS = 60000;
 
 const pages = JSON.parse(readFileSync(args.pages, "utf8"));
 if (!pages.length) exit(4);
+// Says the step it is at, for the run's live graph (the manifest's signals).
+const say = words => console.log(`Haskap: ${words}`);
+say(`pages to check: ${pages.length}`);
 // axe.run's own options and context (the task's): runOnly tags or rules, rules turned on or
 // off, include and exclude selectors, resultTypes, iframes; its locale; and the project's own
 // axe.configure() calls (configure: its rules and checks, a JSON object or a script).
@@ -78,6 +81,7 @@ try {
       }
       const address = /^https?:\/\//.test(rel) ? rel
         : SERVED + rel.split(sep).map(encodeURIComponent).join("/");
+      say(`opening ${rel}`);
       await page.goto(address, { waitUntil: "load", timeout: PAGE_MS });
       await page.addScriptTag({ path: args.axe });
       // The project's own rules and checks, in the order the task names them: an object
@@ -86,6 +90,7 @@ try {
         if (c.script) await page.addScriptTag({ path: c.script });
         else await page.evaluate((config) => window.axe.configure(config), c.config);
       }
+      say(`running axe's rules on ${rel}`);
       const got = await page.evaluate(async (o) => {
         if (o.locale) window.axe.configure({ locale: o.locale });
         return await window.axe.run(o.context || document, o.run || {});

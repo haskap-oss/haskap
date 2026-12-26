@@ -370,6 +370,68 @@ def web_name(url: str) -> str:
     return "/".join([WEB, *safe])
 
 
+# Says ``words`` of the step it is at, for the run's live graph (the manifest's signals).
+def _say(words: str) -> None:
+    print("Haskap: " + words, flush=True)
+
+
+# Has Docling's own stages say when each begins (tables: once it found one), once for each
+#   document; ``enriches`` when the run asks for its enrichment, ``media`` when it reads audio and
+#   video. What they do, and what they return, is their own.
+# Returns: What begins a new document.
+def tell_stages(enriches: bool, media: bool):
+    import contextlib
+    import functools
+    import importlib
+
+    said: set[str] = set()
+
+    # Wraps method ``name`` of class ``cls`` in docling's module ``module`` to say ``words`` the
+    # first time, as it begins (when ``goes`` is true of its object), or once ``found`` is true of
+    # what it gives.
+    def told(module: str, cls: str, name: str, words: str, found=None, goes=None) -> None:
+        # (A build without that stage is not followed there.)
+        with contextlib.suppress(ImportError, AttributeError):
+            owner = getattr(importlib.import_module("docling." + module), cls)
+            call = getattr(owner, name)
+
+            @functools.wraps(call)
+            def run(*args, **kw):
+                if found is None and words not in said and (goes is None or goes(args[0])):
+                    said.add(words)
+                    _say(words)
+                got = call(*args, **kw)
+                if found is not None and words not in said and found(got):
+                    said.add(words)
+                    _say(words)
+                return got
+            setattr(owner, name, run)
+
+    pdf = ("pipeline.standard_pdf_pipeline", "StandardPdfPipeline")
+    told(*pdf, "_build_document", "reading the pages")
+    told("pipeline.vlm_pipeline", "VlmPipeline", "_build_document", "reading the pages")
+    told("models.base_ocr_model", "BaseOcrModel", "get_ocr_rects", "reading text with OCR",
+         found=bool)
+    told("models.stages.layout.layout_object_detection_model", "LayoutObjectDetectionModel",
+         "predict_layout", "finding each page's regions")
+    told("models.stages.table_structure.table_structure_model", "TableStructureModel",
+         "predict_tables", "working out the tables",
+         found=lambda got: isinstance(got, list | tuple)
+         and any(getattr(p, "table_map", None) for p in got))
+    told(*pdf, "_assemble_document", "putting the document together")
+    if enriches:
+        told("pipeline.base_pipeline", "BasePipeline", "_enrich_document", "enriching the document",
+             goes=lambda pipe: any(getattr(m, "enabled", True)
+                                   for m in getattr(pipe, "enrichment_pipe", ())))
+    told("pipeline.simple_pipeline", "SimplePipeline", "_build_document",
+         "reading the document's own structure")
+    if media:
+        told("pipeline.asr_pipeline", "AsrPipeline", "_build_document", "writing down what is said")
+        told("pipeline.video_pipeline", "VideoPipeline", "_build_document",
+             "writing down what is said")
+    return said.clear
+
+
 # Converts each document under ``src`` (and each URL its options name) into
 # ``out``/documents/<its path>.md and .json (and the other outputs asked for) and writes
 # ``out``/conversion.json (each document: its path, status, pages, outputs, errors).
@@ -409,12 +471,17 @@ def convert(src: Path, out: Path) -> int:
             # is named as not chunked, with why.
             unchunked = f"chunks: {type(exc).__name__}: {exc}"[:500]
     pages = options.get("pages")
+    begin = tell_stages(bool(options.get("enrich") or os.environ.get("HASKAP_DOCLING_DESCRIBE")),
+                        media) if conv is not None else None
     for label, source, rel in found:
         row: dict = {"document": label, "status": "failure", "outputs": [], "errors": []}
         rows.append(row)
         if conv is None:
             row["errors"].append(unmade)
             continue
+        begin()
+        if isinstance(source, str):
+            _say(f"fetching {label}")
         try:
             res = conv.convert(source, raises_on_error=False,
                                **({"page_range": tuple(pages)} if pages else {}))
@@ -429,6 +496,8 @@ def convert(src: Path, out: Path) -> int:
         target = out / DOCUMENTS / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         made = []
+        if set(outputs) != {"chunks"}:
+            _say(f"saving {label}")
         for fmt in outputs:
             path_out = target.with_name(target.name + "." + OUTPUTS[fmt])
             doc = res.document
@@ -446,6 +515,7 @@ def convert(src: Path, out: Path) -> int:
                 if chunks is None:
                     row["errors"].append(unchunked)
                     continue
+                _say(f"splitting {label} into chunks")
                 save_chunks(chunks, doc, Path(rel).name, path_out)
             else:
                 path_out.write_text(doc.export_to_text(), encoding="utf-8")

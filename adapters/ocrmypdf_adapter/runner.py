@@ -406,7 +406,9 @@ class _Runner:
         # check_options_strip) or the task sets its own rotation or deskew.
         straighten = [] if mode == "strip" or any(
             a.split("=", 1)[0] in ("--rotate-pages", "--deskew") for a in options)             else ["--rotate-pages", "--deskew"]
-        common = ["--language", lang, *straighten, "--output-type", kind,
+        # (Its own plugin of Haskap's first: it only prints what OCRmyPDF is at, for its graph.)
+        common = ["--plugin", str(SHIM / "haskap_ocr_says.py"), "--language", lang,
+                  *straighten, "--output-type", kind,
                   *pdfa, "--jobs", "2", *(("--mode", mode) if mode else ()), *picks, *options]
         target = NO_PDF if kind == "none" else str(out / OUTPUT)
         if len(files) == 1:

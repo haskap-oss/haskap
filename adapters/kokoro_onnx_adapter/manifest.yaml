@@ -298,3 +298,12 @@ graph:
     - {from: plain, to: phonemes}
     - {from: phonemes, to: speak}
     - {from: speak, to: wav}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its shim prints
+# as each begins, and the files it writes.
+signals:
+  rules:
+    - {step: script, log: '^Haskap: a script, a voice for each'}
+    - {step: plain, log: '^Haskap: a plain text, in one voice'}
+    - {step: phonemes, log: '^Haskap: turning line '}
+    - {step: speak, log: '^Haskap: speaking line '}
+    - {step: wav, output: 'speech.wav'}

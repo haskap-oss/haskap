@@ -212,3 +212,71 @@ graph:
     - {from: compile, to: layout}
     - {from: layout, to: svg}
     - {from: svg, to: png}
+  # The entry points that do other work have their own.
+  entry_points:
+    fmt:
+      rows:
+        - id: sources
+          label: Sources
+          steps:
+            - id: sources
+              kind: tool
+              label: D2 sources
+              note: Every .d2 file
+              does: Finds the .d2 files of the folder.
+        - id: format
+          label: Format
+          steps:
+            - id: format
+              kind: tool
+              label: Formats each one
+              note: d2 fmt
+              does: Rewrites each source as D2's own formatter lays it out.
+      edges:
+        - {from: sources, to: format}
+    validate:
+      rows:
+        - id: sources
+          label: Sources
+          steps:
+            - id: sources
+              kind: tool
+              label: D2 sources
+              note: Every .d2 file
+              does: Finds the .d2 files of the folder.
+        - id: compile
+          label: Compile
+          steps:
+            - id: compile
+              kind: check
+              label: Compiles each one
+              note: d2 validate
+              does: Has D2 read each source, and keeps its own words about one it cannot read.
+        - id: write
+          label: Write
+          steps:
+            - id: record
+              kind: tool
+              label: The list
+              note: validate.json
+              does: Writes which sources are valid and what is wrong with the others.
+      edges:
+        - {from: sources, to: compile}
+        - {from: compile, to: record}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its shim prints
+# as each begins, and the files it writes.
+signals:
+  entry_points:
+    render:
+      - {step: sources, log: '^Haskap: D2 sources to draw'}
+      - {step: compile, log: '^Haskap: D2 compiles '}
+      - {step: layout, log: '^Haskap: D2 laid out '}
+      - {step: svg, log: '^Haskap: D2 drew .* as svg$'}
+      - {step: png, log: '^Haskap: D2 drew .* as png$'}
+    fmt:
+      - {step: sources, log: '^Haskap: D2 sources to format'}
+      - {step: format, log: '^Haskap: D2 formatted '}
+    validate:
+      - {step: sources, log: '^Haskap: D2 sources to check'}
+      - {step: compile, log: '^Haskap: D2 compiles '}
+      - {step: record, output: 'validate.json'}

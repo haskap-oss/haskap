@@ -1363,3 +1363,12 @@ graph:
   edges:
     - {from: sources, to: render}
     - {from: render, to: [svg, png, pdf]}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its shim prints
+# as each begins, and the files it writes.
+signals:
+  rules:
+    - {step: sources, log: '^Haskap: Mermaid sources to draw'}
+    - {step: render, log: '^Haskap: mmdc draws '}
+    - {step: svg, log: '^Haskap: mmdc saved .* as svg$'}
+    - {step: png, log: '^Haskap: mmdc saved .* as png$'}
+    - {step: pdf, log: '^Haskap: mmdc saved .* as pdf$'}

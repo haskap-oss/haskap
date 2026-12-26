@@ -21,7 +21,7 @@ import json
 import re
 from pathlib import Path
 
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from harness.entries.contract import Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -102,7 +102,8 @@ class _Runner:
         if not found:
             raise ValueError(f"there is nothing to format: no D2 file (*.d2) in {ctx.workspace}")
         argv = [scanner.program(ctx), "fmt", *found]
-        return scanner.plan(ctx, argv, scanner.env(ctx), writes=True)
+        return said.plan(scanner.plan(ctx, argv, scanner.env(ctx), writes=True),
+                         [f"D2 sources to format: {len(found)}"], ["D2 formatted each one"])
 
     # Returns: The launch of the validation shim over the sources folder (else the working
     #   copy's sources).

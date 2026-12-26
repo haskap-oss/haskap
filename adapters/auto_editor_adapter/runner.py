@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from harness.entries.contract import Outcome
 
 OUTPUT = "edited.mp4"
@@ -76,6 +76,24 @@ def settings(text: str) -> list[tuple[str, str]]:
             raise ValueError(f"{name}: {value[:80]!r} is not a value it takes")
         out.append((option, f"speed:{value}" if name == "silent-speed" else value))
     return out
+
+
+# Returns: (the lines its jail says as the edit starts, those it says once it ended well), for its
+#   graph (adapters/_shared/said.py; its manifest's signals): what its edit: setting measures
+#   (the audio's loudness unless it says otherwise), then what every edit goes through. An
+#   exported timeline (``src``) is only rendered: it was measured and cut before.
+def steps_said(src: Path, chosen: list[tuple[str, str]], more: list[str]) -> tuple[list, list]:
+    done = ["auto-editor wrote the edited file"]
+    if src.suffix.lower() in SCAN_TIMELINE:
+        return [], done
+    given = [v for o, v in chosen if o == "--edit"] + [
+        (a.split("=", 1)[1:] or more[i + 1:i + 2] or [""])[0] for i, a in enumerate(more)
+        if a.split("=", 1)[0] in ("--edit", "-e")]
+    edit = (given or ["audio"])[-1].lower()
+    return ([f"auto-editor measures {what}" for how, what in (
+        ("audio", "the loudness"), ("motion", "the motion")) if how in edit],
+        ["auto-editor kept a margin around each part that stays",
+         "auto-editor cut the quiet parts", *done])
 
 
 # Returns: The media to edit, in order: the media input (a file, or a folder's videos, else its
@@ -177,9 +195,11 @@ class _Runner:
                 *(("--export", export) if export else ()), "-o", str(out)]
         for option, value in chosen:
             argv += [option, value]
-        argv += scanner.task_options(ctx, "auto-editor", REFUSED)
+        more = scanner.task_options(ctx, "auto-editor", REFUSED)
+        argv += more
         ro = list(dict.fromkeys(p.parent for p in files if not p.is_relative_to(ctx.workspace)))
-        return scanner.plan(ctx, argv, _env(ctx), ro=ro, chdir=ctx.scratch)
+        return said.plan(scanner.plan(ctx, argv, _env(ctx), ro=ro, chdir=ctx.scratch),
+                         *steps_said(src, chosen, more))
 
     # Returns: The launch of one of its own commands (COMMANDS: "command: levels", info by
     #   default) on each of the media given, its output kept as <command>.txt (info.json).
@@ -198,7 +218,8 @@ class _Runner:
         argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_OUT"', "sh", *inner]
         env = {**_env(ctx), "HASKAP_OUT": str(out)}
         ro = list(dict.fromkeys(p.parent for p in files if not p.is_relative_to(ctx.workspace)))
-        return scanner.plan(ctx, argv, env, ro=ro, chdir=ctx.scratch)
+        return said.plan(scanner.plan(ctx, argv, env, ro=ro, chdir=ctx.scratch),
+                         ["auto-editor reads your media"])
 
     # Returns: The launch of its whisper on the media given (each in turn), with the ggml model
     #   a "model:" line names (base by default), fetched into Haskap's data store the first time
@@ -234,7 +255,8 @@ class _Runner:
         env = _env(ctx)
         ro = [folder, *dict.fromkeys(p.parent for p in files
                                      if not p.is_relative_to(ctx.workspace))]
-        return scanner.plan(ctx, argv, env, ro=ro, chdir=ctx.scratch)
+        return said.plan(scanner.plan(ctx, argv, env, ro=ro, chdir=ctx.scratch),
+                         ["Whisper writes down what is said"])
 
     def interpret(self, ctx, returncode, outputs, problems):
         point = getattr(getattr(ctx, "entry_point", None), "id", "cut-silence")

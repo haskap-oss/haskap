@@ -50,6 +50,39 @@ SECRETS = ("HASKAP_LHCI_GITHUB_TOKEN", "HASKAP_LHCI_GITHUB_APP_TOKEN", "LHCI_TOK
 MAX_QUESTION = 3800
 
 
+# Says ``words`` of the step it is at, for the run's live graph (the manifest's signals).
+def _say(words: str) -> None:
+    print("Haskap: " + words, flush=True)
+
+
+# Runs ``cmd`` as subprocess.run does with its output kept (``timeout`` in seconds, ``kw`` its other
+#   arguments), its standard output's lines passed on as it prints them, for the live graph.
+# Returns: Its subprocess.CompletedProcess.
+# Errors: subprocess.TimeoutExpired past ``timeout``.
+def run_told(cmd: list[str], timeout: int, **kw) -> subprocess.CompletedProcess:
+    import tempfile
+    import threading
+
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as err:
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err,
+                                text=True, encoding="utf-8", errors="replace", **kw)
+        late = threading.Event()
+        timer = threading.Timer(timeout, lambda: (late.set(), proc.kill()))
+        timer.start()
+        lines = []
+        try:
+            for line in proc.stdout:
+                lines.append(line)
+                print(line, end="", flush=True)
+            code = proc.wait()
+        finally:
+            timer.cancel()
+        if late.is_set():
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        err.seek(0)
+        return subprocess.CompletedProcess(cmd, code, "".join(lines), err.read())
+
+
 # Returns: This process's environment without the run's secrets (for collect, assert, its
 #   server and the browser they start).
 def quiet_env() -> dict[str, str]:
@@ -115,14 +148,15 @@ def check(args) -> int:
     common = [args.node, args.lhci]
     what = ([f"--url={u}" for u in args.url] if args.url else
             [f"--staticDistDir={args.site}", f"--maxAutodiscoverUrls={args.pages}"])
-    collect = subprocess.run(
+    if args.url:
+        _say(f"addresses to check: {len(args.url)}")
+    collect = run_told(
         [*common, "collect", *what, *(() if args.rc is not None or any(
             o.startswith("--numberOfRuns") for o in args.collect_opt) else ("--numberOfRuns=1",)),
          f"--chromePath={args.browser}",
          "--settings.chromeFlags=--no-sandbox --disable-gpu --no-first-run",
          *args.collect_opt],
-        cwd=args.work, env=quiet_env(), stdin=subprocess.DEVNULL, capture_output=True,
-        text=True, timeout=args.timeout, check=False)
+        timeout=args.timeout, cwd=args.work, env=quiet_env())
     (args.work / "collect.log").write_text(collect.stdout + collect.stderr, encoding="utf-8")
     lhci_dir = args.work / ".lighthouseci"
     found = scores(lhci_dir)
@@ -134,6 +168,7 @@ def check(args) -> int:
     preset = () if args.rc is not None or any(
         o.startswith(("--preset", "--assertions", "--budgetsFile", "--assertMatrix"))
         for o in args.assert_opt) else (f"--preset={PRESET}",)
+    _say("comparing the audits with its assertions")
     assert_run = subprocess.run(
         [*common, "assert", *preset, *args.assert_opt], cwd=args.work, env=quiet_env(),
         stdin=subprocess.DEVNULL,
@@ -428,9 +463,11 @@ def serve(args) -> int:
     if not _listening(args.port, 120):
         server.terminate()
         return server.wait() or 1
+    _say("its server is open")
     if args.check:
         code = check(args)
         if code == 0:
+            _say("uploading the build to its server")
             token = project_token(args.port, args.project, args.name)
             code = upload(args, ["--target=lhci", f"--serverBaseUrl=http://127.0.0.1:{args.port}",
                                  f"--token={token}"], made_up=True)

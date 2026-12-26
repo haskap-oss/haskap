@@ -29,6 +29,11 @@ FENCE = re.compile(r"^[ \t]*```[ \t]*d2[ \t]*\n(.*?)^[ \t]*```[ \t]*$", re.MULTI
 SOME, NONE, NOTHING = 2, 3, 4
 
 
+# Says ``words`` of the step it is at, for the run's live graph (the manifest's signals).
+def _say(words: str) -> None:
+    print("Haskap: " + words, flush=True)
+
+
 # Returns: The D2 sources under ``folder`` (no hidden folder, no link), relative, sorted.
 def sources_in(folder: Path) -> list[str]:
     out = []
@@ -89,6 +94,8 @@ def draw(d2: str, root: Path, rel: str, out: Path, formats: list[str], timeout: 
         stage = out / f".stage-{fmt}"
         target = stage / stem.with_suffix(f".{fmt}")
         target.parent.mkdir(parents=True, exist_ok=True)
+        if fmt == formats[0]:
+            _say(f"D2 compiles {rel}")
         try:
             done = subprocess.run([d2, f"--timeout={timeout}", *options, str(src),
                                    str(target)],
@@ -109,6 +116,9 @@ def draw(d2: str, root: Path, rel: str, out: Path, formats: list[str], timeout: 
             return {"source": rel, "status": "failed", "outputs": [],
                     "error": words or f"d2 drew no {fmt}"}
         made += drawn
+        if fmt == formats[0]:
+            _say(f"D2 laid out {rel}")
+        _say(f"D2 drew {rel} as {fmt}")
     return {"source": rel, "status": "rendered", "outputs": made, "error": ""}
 
 
@@ -133,8 +143,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         ap.error("give --sources, or --task with --work")
     formats = [f for f in args.formats.split(",") if f]
-    rows = [draw(args.d2, root, rel, args.out, formats, args.timeout, args.opt)
-            for rel in sources_in(root)]
+    rels = sources_in(root)
+    _say(f"D2 sources to draw: {len(rels)}")
+    rows = [draw(args.d2, root, rel, args.out, formats, args.timeout, args.opt) for rel in rels]
     drawn = sum(r["status"] == "rendered" for r in rows)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / SUMMARY).write_text(json.dumps(

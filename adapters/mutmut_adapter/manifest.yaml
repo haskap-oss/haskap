@@ -219,3 +219,48 @@ graph:
     - {from: clean, to: forced, label: When they pass}
     - {from: forced, to: mutants}
     - {from: mutants, to: score}
+  # The entry points that do other work have their own.
+  entry_points:
+    apply:
+      rows:
+        - id: apply
+          label: Apply
+          steps:
+            - id: apply
+              kind: tool
+              label: Applies the mutant
+              note: In your files
+              does: Writes the mutant you named into your working copy, so you can see it or write the test that catches it.
+    browse:
+      rows:
+        - id: browse
+          label: Browse
+          steps:
+            - id: browse
+              kind: tool
+              label: mutmut browse
+              note: In your browser
+              does: "Shows its last results in your browser: each file's mutants, their diffs and the tests for each."
+# Where Haskap can hold it between two of its own steps, once it has finished the one named.
+injection:
+  between:
+    - {after: mutate}
+    - {after: stats}
+    - {after: clean}
+    - {after: forced}
+# How each of its steps is seen as it works (harness.entries.signals): the title of each phase of
+# mutmut's run (__main__.py), which its shim prints on a line of its own as the phase starts.
+signals:
+  entry_points:
+    score:
+      - {step: mutate, log: '^Haskap: Generating mutants'}
+      - {step: typecheck, log: '^Haskap: Filtering mutations with type checker'}
+      - {step: stats, log: '^Haskap: (Running stats|Listing all tests)'}
+      - {step: clean, log: '^Haskap: Running clean tests'}
+      - {step: forced, log: '^Haskap: Running forced fail test'}
+      - {step: mutants, log: '^Running mutation testing'}
+      - {step: score, log: '^Haskap: working out the score'}
+    apply:
+      - {step: apply, log: '^Haskap: mutmut applies '}
+    browse:
+      - {step: browse, log: '^Haskap: mutmut browse opens'}

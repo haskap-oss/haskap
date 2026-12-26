@@ -368,3 +368,12 @@ graph:
   edges:
     - {from: sources, to: layout}
     - {from: layout, to: [svg, png, pdf]}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its shim prints
+# as each begins, and the files it writes.
+signals:
+  rules:
+    - {step: sources, log: '^Haskap: DOT sources to draw'}
+    - {step: layout, log: '^Haskap: dot lays out '}
+    - {step: svg, log: '^Haskap: dot drew .* as svg$'}
+    - {step: png, log: '^Haskap: dot drew .* as png$'}
+    - {step: pdf, log: '^Haskap: dot drew .* as pdf$'}

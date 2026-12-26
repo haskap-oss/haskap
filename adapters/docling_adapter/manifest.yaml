@@ -1588,3 +1588,191 @@ graph:
     - {from: speech, to: export}
     - {from: assembler, to: export}
     - {from: export, to: chunk}
+  # The entry points that do other work have their own.
+  entry_points:
+    describe:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: web
+              kind: tool
+              label: Fetch URLs
+              note: Its url lines
+              when: When the task names a web page or document by its URL.
+              when_tag: If a URL is given
+              does: Fetches each page or document itself, then reads it as its format says.
+            - id: pages
+              kind: tool
+              label: PDF pages
+              note: Their text cells
+              does: Reads each page of a PDF with its text.
+            - id: other
+              kind: tool
+              label: Other formats
+              note: Word, HTML and more
+              when: When the document is not a PDF, an image, audio or video.
+              when_tag: If not a PDF
+              does: Reads the document's own structure directly, with no model.
+            - id: speech
+              kind: tool
+              label: Transcribe
+              note: FFmpeg and Whisper
+              when: When the file is audio or video.
+              when_tag: If audio or video
+              does: Reads the sound with FFmpeg and writes what is said, with its times, by Whisper (or the ASR model asked for) on the CPU.
+        - id: layout
+          label: Layout
+          steps:
+            - id: layoutmodel
+              kind: tool
+              label: Layout, text and tables
+              note: Its own models
+              does: Finds each page's regions, reads the text a region has none for, and works out each table's cells.
+        - id: assemble
+          label: Assemble
+          steps:
+            - id: assembler
+              kind: tool
+              label: Assembles it
+              note: Reading order
+              does: Puts the regions in reading order with their headings into one document.
+        - id: describe
+          label: Describe
+          steps:
+            - id: describe
+              kind: agent
+              label: Describes pictures
+              note: The run's model
+              when: When the document has pictures.
+              when_tag: If it has pictures
+              does: Asks the run's model to say in words what each picture shows.
+        - id: save
+          label: Save
+          steps:
+            - id: export
+              kind: tool
+              label: Markdown and JSON
+              note: And its status
+              does: Saves each document as Markdown and as Docling's JSON (or the other formats asked for), with whether it converted fully, partly or not at all.
+            - id: chunk
+              kind: tool
+              label: Chunks
+              note: For retrieval
+              when: When the outputs line asks for chunks.
+              when_tag: If chunks are asked
+              does: Splits each document into chunks by its headings and a token limit, each with its headings and pages, one JSON line each.
+      edges:
+        - {from: web, to: pages}
+        - {from: web, to: other}
+        - {from: pages, to: layoutmodel}
+        - {from: layoutmodel, to: assembler}
+        - {from: assembler, to: describe}
+        - {from: other, to: describe}
+        - {from: speech, to: export}
+        - {from: describe, to: export}
+        - {from: export, to: chunk}
+    vlm:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: web
+              kind: tool
+              label: Fetch URLs
+              note: Its url lines
+              when: When the task names a web page or document by its URL.
+              when_tag: If a URL is given
+              does: Fetches each page or document itself, then reads it as its format says.
+            - id: pages
+              kind: tool
+              label: Page pictures
+              note: One a page
+              does: Makes a picture of each page of a PDF or image.
+            - id: other
+              kind: tool
+              label: Other formats
+              note: Word, HTML and more
+              when: When the document is not a PDF, an image, audio or video.
+              when_tag: If not a PDF
+              does: Reads the document's own structure directly, with no model.
+            - id: speech
+              kind: tool
+              label: Transcribe
+              note: FFmpeg and Whisper
+              when: When the file is audio or video.
+              when_tag: If audio or video
+              does: Reads the sound with FFmpeg and writes what is said, with its times, by Whisper (or the ASR model asked for) on the CPU.
+        - id: model
+          label: Read by the model
+          steps:
+            - id: reader
+              kind: agent
+              label: Reads each page
+              note: The run's model
+              when: When the document is a PDF or an image.
+              when_tag: If a PDF or image
+              does: Asks the run's model, which can see pictures, to write out what each page holds.
+        - id: save
+          label: Save
+          steps:
+            - id: export
+              kind: tool
+              label: Markdown and JSON
+              note: And its status
+              does: Saves each document as Markdown and as Docling's JSON (or the other formats asked for), with whether it converted fully, partly or not at all.
+            - id: chunk
+              kind: tool
+              label: Chunks
+              note: For retrieval
+              when: When the outputs line asks for chunks.
+              when_tag: If chunks are asked
+              does: Splits each document into chunks by its headings and a token limit, each with its headings and pages, one JSON line each.
+      edges:
+        - {from: web, to: pages}
+        - {from: web, to: other}
+        - {from: pages, to: reader}
+        - {from: reader, to: export}
+        - {from: other, to: export}
+        - {from: speech, to: export}
+        - {from: export, to: chunk}
+# Where Haskap can hold it between two of its own steps, once it has finished the one named.
+injection:
+  between:
+    - {after: assembler}
+    - {after: export}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its shim prints
+# as each of Docling's own stages begins, and the requests to the run's model.
+signals:
+  entry_points:
+    convert:
+      - {step: web, log: '^Haskap: fetching '}
+      - {step: pages, log: '^Haskap: reading the pages'}
+      - {step: other, log: '^Haskap: reading the document.s own structure'}
+      - {step: speech, log: '^Haskap: writing down what is said'}
+      - {step: layoutmodel, log: '^Haskap: finding each page.s regions'}
+      - {step: ocr, log: '^Haskap: reading text with OCR'}
+      - {step: tableformer, log: '^Haskap: working out the tables'}
+      - {step: assembler, log: '^Haskap: putting the document together'}
+      - {step: enrich, log: '^Haskap: enriching the document'}
+      - {step: export, log: '^Haskap: saving '}
+      - {step: chunk, log: '^Haskap: splitting .* into chunks$'}
+    describe:
+      - {step: web, log: '^Haskap: fetching '}
+      - {step: pages, log: '^Haskap: reading the pages'}
+      - {step: other, log: '^Haskap: reading the document.s own structure'}
+      - {step: speech, log: '^Haskap: writing down what is said'}
+      - {step: layoutmodel, log: '^Haskap: (finding each page.s regions|reading text with OCR|working out the tables)'}
+      - {step: assembler, log: '^Haskap: putting the document together'}
+      - {step: describe, log: '^Haskap: enriching the document'}
+      - {step: describe, model: true}
+      - {step: export, log: '^Haskap: saving '}
+      - {step: chunk, log: '^Haskap: splitting .* into chunks$'}
+    vlm:
+      - {step: web, log: '^Haskap: fetching '}
+      - {step: pages, log: '^Haskap: reading the pages'}
+      - {step: other, log: '^Haskap: reading the document.s own structure'}
+      - {step: speech, log: '^Haskap: writing down what is said'}
+      - {step: reader, model: true}
+      - {step: export, log: '^Haskap: saving '}
+      - {step: chunk, log: '^Haskap: splitting .* into chunks$'}

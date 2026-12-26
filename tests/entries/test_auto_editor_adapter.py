@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from adapters._shared import said
 from harness.entries import broker, install, registry, support
 from tests.support.sources import assert_source
 
@@ -205,11 +206,11 @@ def test_the_output_container_comes_from_the_task(tmp_path):
     r = _runner()
     for ext in ("mkv", "mov", "webm", "gif", "mp3", "wav"):
         plan = _prepare(r, tmp_path / ext, f"output: {ext}\n")
-        argv = list(plan.argv)
+        argv = list(said.command(plan.argv))
         assert Path(argv[argv.index("-o") + 1]).name == f"edited.{ext}", (ext, argv)
     # A bare video input with no output: line still writes edited.mp4, as before.
     plan = _prepare(r, tmp_path / "default", "margin: 0.1s\n")
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     assert Path(argv[argv.index("-o") + 1]).name == "edited.mp4"
     with pytest.raises(ValueError, match="names a container"):
         _prepare(r, tmp_path / "bad", "output: xyz\n")
@@ -317,7 +318,7 @@ def test_its_transcribe_runs_its_whisper_on_the_fetched_model(tmp_path, monkeypa
         entry=e, entry_point=point, install_dir=tmp_path / "inst", workspace=ws,
         outputs_dir=tmp_path / "out", scratch=tmp_path / "s", inputs={"task": task},
         connection="api_key", model="", proxy_port=0, proxy_token=""))
-    script = plan.argv[2]
+    script = said.command(plan.argv)[2]
     assert script.count(" whisper ") == 2 and str(models / "ggml-small.bin") in script
     assert "transcript-1.json" in script and "transcript-2.json" in script
     assert "'Haskap, Lonicera'" in script and models in plan.ro

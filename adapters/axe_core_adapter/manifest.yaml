@@ -232,3 +232,11 @@ graph:
     - {from: list, to: chrome}
     - {from: chrome, to: rules}
     - {from: rules, to: findings}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its shim prints
+# as each begins, and the files it writes.
+signals:
+  rules:
+    - {step: list, log: '^Haskap: pages to check'}
+    - {step: chrome, log: '^Haskap: opening '}
+    - {step: rules, log: '^Haskap: running axe'}
+    - {step: findings, output: 'findings.sarif.json'}

@@ -208,11 +208,32 @@ def _worker(spec: Path) -> int:
     return PytestRunner().run_tests(mutant_name=work["mutant"], tests=work["tests"])
 
 
+# Effect: Each phase of its run said on a line of its own as it starts (its graph: its manifest's
+#   signals). mutmut prints a phase's title in place, again and again, so its line would only end
+#   with the phase.
+def _say_phases() -> None:
+    from mutmut import __main__ as own
+
+    start = own.CatchOutput.start
+    if getattr(start, "says", False):
+        return
+
+    def said(self) -> None:
+        if self.spinner_title:
+            print(f"Haskap: {self.spinner_title.strip()}", file=sys.__stdout__, flush=True)
+        start(self)
+
+    said.says = True
+    own.CatchOutput.start = said
+
+
 def _cli(*args: str) -> tuple[int, str]:
     if sys.platform == "win32":
         windows_mutmut()
     from mutmut.__main__ import cli
 
+    if args[:1] == ("run",):
+        _say_phases()
     buf = io.StringIO()
     code = 0
     with contextlib.redirect_stdout(buf):
@@ -358,9 +379,11 @@ def main(argv: list[str]) -> int:
     if cache is not None:
         _restore(project, cache)
     if settings.get("browse"):
+        print("Haskap: mutmut browse opens", flush=True)
         return _browse(project, Path(settings["apply_to"]), cache, settings["browse"],
                        bool(settings.get("show_killed")))
     if settings.get("apply_to"):
+        print("Haskap: mutmut applies the mutant", flush=True)
         return _apply(project, Path(settings["apply_to"]), settings["mutant"])
     workers = str(settings.get("workers") or 2)
     # Its progress is printed as it runs (to the run's log), not captured here.
@@ -369,6 +392,7 @@ def main(argv: list[str]) -> int:
         _keep(project, cache)
     if code != 0:
         return code
+    print("Haskap: working out the score", flush=True)
     _cli("export-cicd-stats")
     _cli("badge", "--output", str(out / "mutation-badge.json"))
     stats = json.loads((project / "mutants" / "mutmut-cicd-stats.json").read_text())
