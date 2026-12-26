@@ -14,6 +14,8 @@
 from __future__ import annotations
 
 import json
+import os
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -207,6 +209,26 @@ def test_files_are_seen_as_they_change_with_their_lines(tmp_path):
     assert got["outputs/b.png"]["change"] == "added" and got["outputs/b.png"]["size"] == 7
     (out / "a.md").unlink()
     assert [c["change"] for c in w.scan()] == ["removed"]
+
+
+# A pipe a program leaves among its files (AI Scientist's agents' streams) is no file it wrote, and
+# looking never waits at it: a run once never ended there, its steps unseen from then on.
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="pipes in folders are POSIX's")
+def test_a_pipe_among_the_files_is_never_waited_for(tmp_path):
+    os.mkfifo(tmp_path / "stream.fifo")
+    (tmp_path / "a.md").write_text("one\n", encoding="utf-8")
+    seen = {}
+
+    def look():
+        w = signals.FileWatch({"outputs": tmp_path})
+        seen["files"] = list(w.seen)
+        seen["read"] = w._read_text(tmp_path / "stream.fifo", 0)
+
+    t = threading.Thread(target=look, daemon=True)
+    t.start()
+    t.join(20)
+    assert not t.is_alive(), "it waits for the pipe's other end"
+    assert seen == {"files": ["outputs/a.md"], "read": []}
 
 
 # A checkpoint at a point between an entry's own steps: once its signals show it has finished
