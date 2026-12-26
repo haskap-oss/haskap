@@ -58,8 +58,12 @@ WAY_OUT_ADDRESS = "169.254.1.3"
 # ports of its network namespace (its containers' published ports: podman_sandbox "ports"), for
 # the run's jail (adapters/_shared/injail/daemon_ports.py).
 PORTS_SOCKET = "ports.sock"
-# How long the daemon may take to make its socket.
-START_TIMEOUT_S = 60
+# How long the daemon may take to make its socket, while it is still at work: under a second as a
+# rule, but it writes its database first, and on a disk busy with something else (a large
+# install) that alone has taken more than a minute. One that stopped is said at once.
+START_TIMEOUT_S = 300
+# How long one try of its socket may take.
+PING_S = 10
 # Podman's runtime state (its XDG_RUNTIME_DIR, tmp_dir under it, and the store's runroot), in
 # the daemon sandbox's own /run (a tmpfs made fresh at each start, as Podman wants them: state
 # that does not outlive a boot), laid out as Podman lays out a rootless user's. Short and the
@@ -308,6 +312,7 @@ class PodmanEngine:
                 raise DaemonError(f"the container daemon stopped as it started: {self.tail()}")
             if self.path.exists():
                 s = socket.socket(socket.AF_UNIX)
+                s.settimeout(PING_S)
                 try:
                     s.connect(str(self.path))
                     s.sendall(b"GET /_ping HTTP/1.0\r\n\r\n")
