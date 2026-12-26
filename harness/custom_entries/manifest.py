@@ -577,7 +577,7 @@ def access(a: Authored, packages: list[tuple[str, str]]) -> dict:
                 "fields": [f.env for f in acc.fields] if acc is not None else [],
                 "hosts": list(mine.service.hosts) if mine is not None else []})
     needs = list(dict.fromkeys((*box.needs, *box.optional_needs)))
-    for what, on in (("gpu", m.compute.gpu != "none"), ("home", box.home), ("preview", box.preview),
+    for what, on in (("gpu", m.compute.gpu != "none"), ("home", box.home), ("preview", m.shows_preview()),
                      ("cache", m.cache is not None)):
         if on and what not in needs:
             needs.append(what)

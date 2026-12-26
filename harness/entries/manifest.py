@@ -1056,6 +1056,10 @@ class EntryPoint(_Strict):
     # run (LaunchPlan.exposed_port; its entry has sandbox.preview, whose bridge carries it in):
     # ZAP's proxy port, which the person points their own browser at.
     exposes: bool = False
+    # Whether it opens its project's own interactive terminal program for the person
+    # (adapters/_shared/terminal.py): its page is this run's live preview, where they type in
+    # it, so it works with them there and is not for a step nobody watches.
+    terminal: bool = False
     # The most connections one run of this entry point takes, when fewer than its entry's
     # (models.max_connections): an orchestrator's entry point whose agents all run on one
     # connection (Ralph's build hats), with ``one_connection`` saying why in plain words. The
@@ -3253,6 +3257,13 @@ class EntryManifest(_Strict):
         made = self.made_for(platform)
         return (platform in self.platforms and bool(made)
                 and made != self.upstream.short_pin)
+
+    # Returns: Whether a run of entry point ``point`` (any of them when None) shows the person a
+    #   live preview: the servers it starts in its jail (sandbox.preview), or the terminal it
+    #   opens (EntryPoint.terminal).
+    def shows_preview(self, point: EntryPoint | None = None) -> bool:
+        return self.sandbox.preview or any(
+            p.terminal for p in ((point,) if point is not None else self.entry_points))
 
     # Returns: The exception for ``connection`` on ``compute``, or None.
     def exception(self, connection: str, compute: str) -> SupportException | None:

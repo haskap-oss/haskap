@@ -4655,5 +4655,9 @@
  "Answers your question about the change, from its diff.": "Отвечает на ваш вопрос об изменении по его diff.",
  "Takes what the working copy's branch changes against its base.": "Берёт то, что ветка рабочей копии меняет относительно своей базы.",
  "Reads the pull request or issue you name, with its diff and comments, from GitHub.": "Читает с GitHub названный вами пул-реквест или задачу, с diff и комментариями.",
- "Shows you each comment, label or description before it posts it; it goes out on your yes.": "Показывает вам каждый комментарий, метку или описание перед публикацией; отправляет только с вашего «да»."
+ "Shows you each comment, label or description before it posts it; it goes out on your yes.": "Показывает вам каждый комментарий, метку или описание перед публикацией; отправляет только с вашего «да».",
+ "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Открывает интерактивный чат goose (goose session) в терминале в вашем браузере, на рабочей копии: вы общаетесь с ним там, с его собственными командами, пока не выйдете.",
+ "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "Читает ваше сообщение и разговор до этого момента с результатами последних инструментов и решает, какие инструменты вызвать дальше, или отвечает вам.",
+ "For each message you send": "Для каждого вашего сообщения",
+ "When you leave the chat": "Когда вы выходите из чата"
 }

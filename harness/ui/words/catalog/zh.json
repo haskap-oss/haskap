@@ -4655,5 +4655,9 @@
  "Answers your question about the change, from its diff.": "根据更改的 diff 回答你关于它的问题。",
  "Takes what the working copy's branch changes against its base.": "获取工作副本的分支相对于其基础分支的更改。",
  "Reads the pull request or issue you name, with its diff and comments, from GitHub.": "从 GitHub 读取你指定的拉取请求或 issue，及其 diff 和评论。",
- "Shows you each comment, label or description before it posts it; it goes out on your yes.": "在发布每条评论、标签或描述之前先给你看；经你同意后才会发出。"
+ "Shows you each comment, label or description before it posts it; it goes out on your yes.": "在发布每条评论、标签或描述之前先给你看；经你同意后才会发出。",
+ "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器的终端中打开 goose 的交互式聊天（goose session），作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。",
+ "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "读取你的消息、到目前为止的对话以及最近工具的结果，决定接下来的工具调用，或回答你。",
+ "For each message you send": "针对你发送的每条消息",
+ "When you leave the chat": "当你退出聊天时"
 }

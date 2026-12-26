@@ -4655,5 +4655,9 @@
  "Answers your question about the change, from its diff.": "Odpowiada na twoje pytanie o zmianę na podstawie jej diffa.",
  "Takes what the working copy's branch changes against its base.": "Bierze to, co gałąź kopii roboczej zmienia względem swojej bazy.",
  "Reads the pull request or issue you name, with its diff and comments, from GitHub.": "Czyta z GitHuba wskazany pull request lub zgłoszenie, z diffem i komentarzami.",
- "Shows you each comment, label or description before it posts it; it goes out on your yes.": "Pokazuje ci każdy komentarz, etykietę lub opis przed opublikowaniem; wychodzi dopiero za twoją zgodą."
+ "Shows you each comment, label or description before it posts it; it goes out on your yes.": "Pokazuje ci każdy komentarz, etykietę lub opis przed opublikowaniem; wychodzi dopiero za twoją zgodą.",
+ "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Otwiera interaktywny czat goose (goose session) w terminalu w Twojej przeglądarce, na kopii roboczej: rozmawiasz z nim tam, także jego własnymi poleceniami, aż wyjdziesz.",
+ "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "Czyta Twoją wiadomość i dotychczasową rozmowę z wynikami ostatnich narzędzi, po czym decyduje o kolejnych wywołaniach narzędzi albo Ci odpowiada.",
+ "For each message you send": "Dla każdej wysłanej wiadomości",
+ "When you leave the chat": "Gdy wychodzisz z czatu"
 }

@@ -4655,5 +4655,9 @@
  "Answers your question about the change, from its diff.": "Trả lời câu hỏi của bạn về thay đổi, dựa trên diff của nó.",
  "Takes what the working copy's branch changes against its base.": "Lấy những gì branch của bản sao làm việc thay đổi so với base của nó.",
  "Reads the pull request or issue you name, with its diff and comments, from GitHub.": "Đọc pull request hoặc issue bạn nêu, kèm diff và bình luận, từ GitHub.",
- "Shows you each comment, label or description before it posts it; it goes out on your yes.": "Cho bạn xem từng bình luận, nhãn hoặc mô tả trước khi đăng; chỉ gửi đi khi bạn đồng ý."
+ "Shows you each comment, label or description before it posts it; it goes out on your yes.": "Cho bạn xem từng bình luận, nhãn hoặc mô tả trước khi đăng; chỉ gửi đi khi bạn đồng ý.",
+ "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Mở cuộc trò chuyện tương tác của goose (goose session) trong một terminal trên trình duyệt của bạn, trên bản sao làm việc: bạn nói chuyện với nó ở đó, bằng cả các lệnh riêng của nó, cho đến khi bạn thoát.",
+ "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "Đọc tin nhắn của bạn và cuộc trò chuyện đến lúc này, cùng kết quả của các công cụ gần nhất, rồi quyết định các lệnh gọi công cụ tiếp theo, hoặc trả lời bạn.",
+ "For each message you send": "Cho mỗi tin nhắn bạn gửi",
+ "When you leave the chat": "Khi bạn thoát cuộc trò chuyện"
 }

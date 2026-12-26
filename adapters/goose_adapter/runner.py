@@ -12,8 +12,14 @@
 #   summarize); none of the person's own extensions or profile. A "recipe:" line runs one of
 #   the working copy's recipes (its --recipe, with "param: key=value" lines as its --params),
 #   a "system:" line adds to its instructions (--system), and "goose:" lines give its other
-#   options (--max-tool-repetitions...); a recipe that would start an MCP server of its own
-#   (a stdio extension, outside Haskap's check of its grant) is refused. Approving its own
+#   options (--max-tool-repetitions, --with-extension...). On Linux it runs behind Haskap's
+#   relay (adapters/_shared/grant_relay.py), which holds the run's grant, so an MCP server of
+#   the person's or a recipe's own (a stdio extension), a project plugin's hook and an editor
+#   run in it with no grant to read, each program they start checked as goose's own are; on
+#   Windows, and as an orchestrator's agent, it holds the grant itself and such a server is
+#   refused. Its terminal entry point opens its interactive chat (`goose session`) for the
+#   person (adapters/_shared/terminal.py), with the same lines and controls; with a task or a
+#   recipe it starts on that and goes on as a chat (`goose run --interactive`). Approving its own
 #   tool calls (GOOSE_MODE auto: Haskap's check is the approval,
 #   at the kernel: every program its tree starts is checked by the execve-audit delivery
 #   before it runs), its turn limit, its model through its OpenAI or Anthropic provider at
@@ -46,11 +52,15 @@ DEFAULT_BUILTINS = ("developer", "analyze", "apps", "extensionmanager", "schedul
 MORE_BUILTINS = ("todo", "chatrecall", "summarize", "code_execution", "computercontroller",
                  "memory", "autovisualiser", "tutorial")
 # Its options a "goose:" line may not give: what Haskap sets for the run.
-REFUSED = ("--provider", "--model", "--with-extension", "--with-streamable-http-extension",
-           "--with-remote-extension", "--with-builtin", "--recipe", "--sub-recipe",
-           "--params", "--text", "-t", "--instructions", "-i", "--resume", "-r", "--profile",
+REFUSED = ("--provider", "--model", "--with-streamable-http-extension",
+           "--with-remote-extension", "--with-builtin", "--recipe", "--params", "--text", "-t", "--instructions", "-i", "--resume", "-r", "--profile",
            "--no-profile", "--output-format", "--max-turns", "--name", "-n", "--path", "-p",
            "--session-id", "--id", "--interactive", "-s", "--no-session")
+# What a "goose:" line may give only where goose runs behind Haskap's relay: programs that
+# would otherwise hold the run's grant.
+BEHIND_RELAY = ("--with-extension", "--sub-recipe")
+# The editors its /edit opens, the first the computer has.
+EDITORS = ("nano", "vim", "vi")
 # Its sessions (its sessions.db: every run's conversation, as goose keeps them), in its home
 # across runs: its data folder ($XDG_DATA_HOME/goose) there; its configuration and state stay
 # in the run's scratch.
@@ -164,10 +174,11 @@ def own_commands(name: str) -> list[list[str]]:
 
 # Returns: Its extensions the run gives that the resumed session does not already hold (goose
 #   starts the session's own again, and refuses one given twice).
-# Errors: ValueError for a saved extension Haskap did not give it: a program of its own (it
-#   would hold the run's grant) other than Haskap's tools, or a remote server this task's
-#   mcp: lines do not name (its jail reaches only theirs).
-def resume_extensions(saved: list[dict], servers: dict, remote: list[str]) -> tuple[set, set]:
+# Errors: ValueError for a remote server this task's mcp: lines do not name (its jail reaches
+#   only theirs), or, unless ``relayed`` (it runs behind Haskap's relay), a program of its own
+#   other than Haskap's tools, which would hold the run's grant.
+def resume_extensions(saved: list[dict], servers: dict, remote: list[str],
+                      relayed: bool = False) -> tuple[set, set]:
     names, urls = set(), set()
     for x in saved:
         kind, name = str(x.get("type", "")).lower(), str(x.get("name", ""))
@@ -179,6 +190,10 @@ def resume_extensions(saved: list[dict], servers: dict, remote: list[str]) -> tu
                 if ours is not None:
                     names.add(name)
                 continue
+            if relayed and name not in servers:
+                continue
+        elif kind == "inline_python" and relayed:
+            continue
         elif kind == "streamable_http" and str(x.get("uri", "")) in remote:
             urls.add(str(x.get("uri")))
             continue
@@ -227,14 +242,17 @@ def local_model_file(ctx) -> Path:
 
 
 # Returns: The recipe file the task's recipe: line names, in the working copy.
-# Errors: ValueError for one outside it, missing, or one that starts an MCP server of its own.
-def recipe_file(workspace: Path, name: str) -> Path:
+# Errors: ValueError for one outside it, missing, or, unless ``relayed`` (goose runs behind
+#   Haskap's relay), one that starts an MCP server of its own.
+def recipe_file(workspace: Path, name: str, relayed: bool = False) -> Path:
     import yaml
 
     root = Path(workspace).resolve()
     path = (root / name).resolve()
     if not path.is_relative_to(root) or not path.is_file():
         raise ValueError(f"{name!r} is not a recipe file of the working copy")
+    if relayed:
+        return path
     try:
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
@@ -245,6 +263,26 @@ def recipe_file(workspace: Path, name: str) -> Path:
                              f"({ext.get('name', 'a stdio extension')}), which would hold the "
                              "run's grant: only its built-in and platform extensions are run")
     return path
+
+
+# Returns: Whether goose runs behind Haskap's relay in this run (adapters/_shared/
+#   grant_relay.py): its own runs on Linux; not as an orchestrator's agent, whose wrapper starts
+#   it with that orchestrator's own controls.
+def relayed(ctx) -> bool:
+    from adapters._shared import grant_relay
+
+    return grant_relay.available() and not ctx.inputs.get("hosted")
+
+
+# Returns: ``argv`` (goose and its arguments) started behind Haskap's relay where it runs so,
+#   with the run's grant held for goose's own requests and ``tools`` (the variables of Haskap's
+#   web tools that hold their token) for those tools' servers.
+def behind_relay(ctx, argv, tools=()) -> tuple[str, ...]:
+    from adapters._shared import grant_relay, web_tool
+
+    if not relayed(ctx):
+        return tuple(argv)
+    return grant_relay.command(argv, ctx.proxy_port, GRANT_ENV, tools, (web_tool.SCRIPT,))
 
 
 def _provider(model: str) -> str:
@@ -260,7 +298,8 @@ class _Runner:
 
     def prepare(self, ctx):
         task = ctx.inputs.get("task")
-        if task is None and ctx.entry_point.id != "review":
+        chat = ctx.entry_point.id == "terminal"
+        if task is None and ctx.entry_point.id != "review" and not chat:
             raise ValueError("goose needs a task")
         program = ctx.install_dir / "goose"
         if ctx.entry_point.id == "review":
@@ -269,7 +308,9 @@ class _Runner:
         provider = _provider(ctx.model)
         from adapters._shared import scanner
 
-        found, text = read_task(Path(task).read_text(encoding="utf-8"))
+        found, text = read_task(Path(task).read_text(encoding="utf-8")
+                                if task is not None else "")
+        own_programs = relayed(ctx)
         more = [x.strip() for line in found.get("extensions", []) for x in line.split(",")
                 if x.strip()]
         unknown = [x for x in more if x not in MORE_BUILTINS + DEFAULT_BUILTINS]
@@ -277,10 +318,12 @@ class _Runner:
             raise ValueError(f"goose has no built-in extension {', '.join(unknown)} "
                              f"({', '.join(MORE_BUILTINS)})")
         builtins = ",".join(dict.fromkeys((*DEFAULT_BUILTINS, *more)))
-        options = scanner.task_options(ctx, "goose", REFUSED)
+        options = scanner.task_options(ctx, "goose", (
+            *REFUSED, *(() if own_programs else BEHIND_RELAY)))
         recipe: list[str] = []
         if found.get("recipe"):
-            recipe = ["--recipe", str(recipe_file(ctx.workspace, found["recipe"][0]))]
+            recipe = ["--recipe", str(recipe_file(ctx.workspace, found["recipe"][0],
+                                                   own_programs))]
             for p in found.get("param", []):
                 if "=" not in p:
                     raise ValueError(f"a param: line is key=value, not {p!r}")
@@ -316,7 +359,7 @@ class _Runner:
             if recipe:
                 raise ValueError("a resume: line continues a session; a recipe starts a new one")
             sid, saved = resumed_session(ctx, which)
-            given_names, given_urls = resume_extensions(saved, servers, remote)
+            given_names, given_urls = resume_extensions(saved, servers, remote, own_programs)
             session = ["--resume", "--session-id", sid]
         elif found.get("session"):
             name = found["session"][-1].strip()
@@ -338,11 +381,21 @@ class _Runner:
         model_file = local_model_file(ctx) if own else None
         if model_file is not None:
             provider, bare = "local", str(model_file)
-        argv = [str(program), "run", *asked, *recipe, *system,
-                *session, "--no-profile", "--with-builtin", builtins, *haskap_exts,
+        # Its interactive chat: `goose session`, or with a task or a recipe `goose run
+        # --interactive`, which starts on that and goes on as one.
+        # (--no-profile leaves out a recipe's own extensions and the MCP servers of the project's
+        # plugins, so it is given only where those may not run; the person's own are not here
+        # either way: its configuration starts empty in the run's scratch.)
+        bare_start = [] if own_programs else ["--no-profile"]
+        if chat:
+            start = ["run", *asked, "--interactive"] if text or recipe else ["session"]
+        else:
+            start = ["run", *asked, "--output-format", "json", "--quiet"]
+        argv = [str(program), *start, *recipe, *system,
+                *session, *bare_start, "--with-builtin", builtins, *haskap_exts,
                 *remote_exts, *options,
                 # (No limit: a number past any run's, as its own default is 1000.)
-                "--max-turns", str(request_bound(ctx) or request_limit.MAX), "--output-format", "json", "--quiet",
+                "--max-turns", str(request_bound(ctx) or request_limit.MAX),
                 "--provider", provider, "--model", bare]
         # Started as itself, never through a shell: the launch Haskap makes is the one the
         # kernel's exec check trusts, so the task's own words (which may name a command) are
@@ -354,7 +407,19 @@ class _Runner:
             env["HASKAP_CLIENT_ONLY"] = ",".join(dict.fromkeys(
                 (*env["HASKAP_CLIENT_ONLY"].split(","),
                  *(k for s in servers.values() for k in s["env"]))))
+        from adapters._shared import grant_relay, search_env, terminal
+
+        argv = behind_relay(ctx, argv, (search_env.TOKEN_ENV,))
+        if chat:
+            # Its terminal, opened from the run's page.
+            argv = terminal.command(ctx, argv, "goose")
+            env.update(TERM="xterm-256color", COLORTERM="truecolor")
+            env.pop("NO_COLOR")
+            editor = next((e for e in EDITORS if (Path("/usr/bin") / e).exists()), "")
+            if editor:
+                env["EDITOR"] = editor
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
+                          preview_exclude=(grant_relay.PORT,) if chat else (),
                           ro=(ctx.install_dir, SHARED, web_tool.SCRIPT.parent,
                               *((model_file,) if model_file is not None else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
@@ -419,7 +484,8 @@ class _Runner:
         inner = [str(program), "review", *([m.group(1)] if m else []),
                  "--provider", _provider(ctx.model), "--model", bare,
                  *(["--instructions", words] if words else []), *options]
-        argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_REVIEW"', "sh", *inner]
+        argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_REVIEW"', "sh",
+                *behind_relay(ctx, inner)]
         plan = self.prepare_env(ctx)
         env = {**plan, "HASKAP_REVIEW": str(ctx.outputs_dir / "review.md")}
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
@@ -442,8 +508,9 @@ class _Runner:
                 said = (f" Its session {rows[0][0]} ({rows[0][1]}) is kept: a task's "
                         f'"resume: {rows[0][0]}" line continues it.')
         if returncode == 0 and not problems:
-            return Outcome(status="completed", outputs=outputs,
-                           detail="goose finished its task." + said)
+            return Outcome(status="completed", outputs=outputs, detail=(
+                "goose's chat was closed." if ctx.entry_point.id == "terminal" else
+                "goose finished its task.") + said)
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"goose exited with status {returncode}." + said)
 

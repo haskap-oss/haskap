@@ -77,6 +77,22 @@ install:
       unpack: zip
       strip: 1
       size: 53261277
+  # Its interactive chat's terminal (the terminal entry point): ttyd 1.7.7 (tsl0922/ttyd, MIT),
+  # the project's own Linux builds, the sha256 its release's SHA256SUMS gives (the same pins as
+  # mini-swe-agent's).
+  extra:
+    linux-x64:
+      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
+        sha256: 8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
+        size: 1362040
+        unpack: file
+        to: bin/ttyd
+    linux-arm64:
+      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.aarch64
+        sha256: b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
+        size: 1370112
+        unpack: file
+        to: bin/ttyd
   program: goose
   programs:
     windows-x64: goose.exe
@@ -108,6 +124,20 @@ entry_points:
     outputs:
       - {name: review, kind: report, glob: review.md}
     timeout_s: 3600
+  - id: terminal
+    summary: >-
+      Opens goose's interactive chat (goose session) in a terminal in your browser, on the
+      working copy: you talk with it there, with its own commands, until you leave it.
+    argv: [goose, session]
+    terminal: true
+    inputs:
+      # Optional: words it starts on, and the same lines as solve's ("resume: last" continues
+      # a kept session).
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
 models:
   protocol: openai-chat
   # Its own local inference ("inference: goose" on the Local connection): it runs the
@@ -228,6 +258,45 @@ graph:
               does: >-
                 Reviews the working copy's change with goose review: its checks run in parallel,
                 each finding with its severity, scoped by the project's REVIEW.md files.
+    # Its interactive chat (goose session): the same loop for each message of the person's.
+    terminal:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: goose
+              note: One model request a turn
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a shell command in the working copy (tests, builds, git, searches).
+            - id: edit
+              kind: tool
+              label: Write and edit
+              note: Files
+              does: Writes a new file or edits part of one.
+            - id: read
+              kind: tool
+              label: Read
+              note: Tree and images
+              does: Lists the project as a tree, and reads an image.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, edit, read]}
+        - {from: shell, to: agent, back: true, label: "The results: its next turn"}
+        - {from: edit, to: agent, back: true, label: "The results: its next turn"}
+        - {from: read, to: agent, back: true, label: "The results: its next turn"}
+        - {from: agent, to: end, label: When you leave the chat}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -238,6 +307,11 @@ injection:
 signals:
   entry_points:
     solve:
+      - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -c '}
+      - {step: edit, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: read, unseen: 'Reading a file or a folder leaves nothing behind that Haskap could see.'}
+    terminal:
       - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -c '}
       - {step: edit, output: 'workspace/*'}
       - {step: agent, model: true}

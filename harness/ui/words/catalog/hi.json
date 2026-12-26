@@ -4655,5 +4655,9 @@
  "Answers your question about the change, from its diff.": "बदलाव के बारे में आपके सवाल का जवाब उसके diff से देता है।",
  "Takes what the working copy's branch changes against its base.": "वह लेता है जो वर्किंग कॉपी की ब्रांच अपने बेस के मुकाबले बदलती है।",
  "Reads the pull request or issue you name, with its diff and comments, from GitHub.": "GitHub से आपका बताया पुल रिक्वेस्ट या इश्यू, उसके diff और कमेंट के साथ, पढ़ता है।",
- "Shows you each comment, label or description before it posts it; it goes out on your yes.": "हर कमेंट, लेबल या विवरण पोस्ट करने से पहले आपको दिखाता है; वह आपकी हाँ पर ही बाहर जाता है।"
+ "Shows you each comment, label or description before it posts it; it goes out on your yes.": "हर कमेंट, लेबल या विवरण पोस्ट करने से पहले आपको दिखाता है; वह आपकी हाँ पर ही बाहर जाता है।",
+ "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "goose की इंटरैक्टिव चैट (goose session) को आपके ब्राउज़र में एक टर्मिनल में, वर्किंग कॉपी पर खोलता है: आप वहीं उससे उसके अपने कमांड के साथ बात करते हैं, जब तक आप उसे छोड़ न दें।",
+ "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "आपका संदेश और अब तक की बातचीत, पिछले टूल के नतीजों के साथ, पढ़ता है और अपने अगले टूल कॉल तय करता है, या आपको जवाब देता है।",
+ "For each message you send": "आपके भेजे हर संदेश के लिए",
+ "When you leave the chat": "जब आप चैट छोड़ते हैं"
 }

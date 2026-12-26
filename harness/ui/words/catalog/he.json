@@ -4655,5 +4655,9 @@
  "Answers your question about the change, from its diff.": "עונה על השאלה שלך על השינוי, מתוך ה-diff שלו.",
  "Takes what the working copy's branch changes against its base.": "לוקח את מה שהענף של עותק העבודה משנה מול הבסיס שלו.",
  "Reads the pull request or issue you name, with its diff and comments, from GitHub.": "קורא מ-GitHub את ה-pull request או ה-issue שציינת, עם ה-diff והתגובות שלו.",
- "Shows you each comment, label or description before it posts it; it goes out on your yes.": "מראה לך כל תגובה, תווית או תיאור לפני שהוא מפרסם אותם; הם יוצאים רק אחרי שתאמרו כן."
+ "Shows you each comment, label or description before it posts it; it goes out on your yes.": "מראה לך כל תגובה, תווית או תיאור לפני שהוא מפרסם אותם; הם יוצאים רק אחרי שתאמרו כן.",
+ "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "פותח את הצ'אט האינטראקטיבי של goose ‏(goose session) במסוף בדפדפן שלך, על עותק העבודה: מדברים איתו שם, עם הפקודות שלו, עד שיוצאים.",
+ "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "קורא את ההודעה שלך ואת השיחה עד כה, עם תוצאות הכלים האחרונים, ומחליט על קריאות הכלים הבאות שלו, או עונה לך.",
+ "For each message you send": "לכל הודעה ששולחים",
+ "When you leave the chat": "כשיוצאים מהצ'אט"
 }

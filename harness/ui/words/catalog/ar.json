@@ -4655,5 +4655,9 @@
  "Answers your question about the change, from its diff.": "يجيب عن سؤالك حول التغيير، من diff الخاص به.",
  "Takes what the working copy's branch changes against its base.": "يأخذ ما يغيّره فرع نسخة العمل مقارنةً بفرعه الأساسي.",
  "Reads the pull request or issue you name, with its diff and comments, from GitHub.": "يقرأ طلب السحب أو المشكلة التي تسمّيها، مع diff والتعليقات، من GitHub.",
- "Shows you each comment, label or description before it posts it; it goes out on your yes.": "يعرض عليك كل تعليق أو تصنيف أو وصف قبل أن ينشره؛ ولا يخرج إلا بموافقتك."
+ "Shows you each comment, label or description before it posts it; it goes out on your yes.": "يعرض عليك كل تعليق أو تصنيف أو وصف قبل أن ينشره؛ ولا يخرج إلا بموافقتك.",
+ "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "يفتح محادثة goose التفاعلية (goose session) في طرفية داخل متصفحك، على نسخة العمل: تتحدث معه هناك بأوامره الخاصة إلى أن تغادرها.",
+ "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "يقرأ رسالتك والمحادثة حتى الآن، مع نتائج آخر الأدوات، ويقرر استدعاءات الأدوات التالية أو يجيبك.",
+ "For each message you send": "لكل رسالة ترسلها",
+ "When you leave the chat": "عندما تغادر المحادثة"
 }

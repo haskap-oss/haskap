@@ -69,7 +69,9 @@ licence.
   goose contributors. Apache License 2.0; the full text is in
   [`catalog_upstream/goose/LICENSE`](catalog_upstream/goose/LICENSE). Every crate its Cargo.lock names was
   checked at crates.io to be under an open-source licence
-  (`adapters/goose_adapter/crate-licences.jsonl`).
+  (`adapters/goose_adapter/crate-licences.jsonl`). Its interactive chat's terminal: ttyd 1.7.7
+  (Shuanglei Tao, MIT, https://github.com/tsl0922/ttyd; its static builds, with libwebsockets,
+  libuv and json-c, MIT), downloaded unmodified from its GitHub release at install.
 - **jcode** v1.11.7, the project's own release builds (downloaded at install, each checked by the
   sha256 in the release's SHA256SUMS), with the parts of its source that say how it works at
   632b29e76cfe615b0e34253b025a10447ad241c3 in `catalog_upstream/jcode/`. Copyright (c) 2025 Jeremy

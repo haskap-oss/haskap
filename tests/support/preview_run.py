@@ -66,6 +66,8 @@ class Served:
         self.where = where
         self.ports: list[int] = []
         self.outcome = None
+        # The run's thread, for a program that ends by itself.
+        self.run: threading.Thread | None = None
 
     # Returns: The raw HTTP answer to GET ``path`` on loopback ``port`` in the jail (b"" when
     #   the bridge refuses the port); with ``body`` (JSON), to a POST of it; ``cookie`` sent
@@ -90,18 +92,20 @@ class Served:
 
 
 # Runs ``entry_id``'s ``point`` with ``task_text`` (and ``inputs``; ``runner`` in place of its
-# own, ``on_event`` given its events) until ``port`` is listed by its bridge, yields a Served,
+# own, ``on_event`` given its events, ``model`` a request handler standing in for the provider,
+# ``checker`` for Haskap's safety check) until ``port`` is listed by its bridge, yields a Served,
 # then stops the run and records its outcome on it.
 @contextmanager
 def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int,
-            inputs: dict[str, Path] | None = None, runner=None, on_event=None):
+            inputs: dict[str, Path] | None = None, runner=None, on_event=None, model=_NoModel,
+            checker=None):
     from harness.runtime import proxy
 
     ws = tmp_path / "ws"
     ws.mkdir(exist_ok=True)
     task = tmp_path / "task.md"
     task.write_text(task_text, encoding="utf-8")
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), _NoModel)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), model)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir=None if sys.platform == "win32" else "/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
@@ -116,7 +120,7 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
             proxy_port=srv.server_address[1], provider="openai", workspace=ws,
             outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
             inputs={"task": task, **(inputs or {})}, connection="api_key", model="openai/gpt-4.1-mini",
-            checker=_Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
+            checker=checker or _Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
             controls=controls, runner=runner, on_event=on_event)
 
     run = threading.Thread(target=go, daemon=True)
@@ -134,6 +138,7 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
             except (OSError, ValueError):
                 pass
             time.sleep(0.5)
+        served.run = run
         yield served
     finally:
         controls.stop.set()

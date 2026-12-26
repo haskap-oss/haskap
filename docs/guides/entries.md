@@ -449,9 +449,20 @@ run on every connection, the plans re-hosted:
   kernel (execve-audit). It is started as itself, so a task that names a command is never
   checked as one. Its sessions are kept in the home Haskap keeps for it: a `session: <name>`
   line names a run's session, and a `resume: last` line (or `resume: <session name or id>`)
-  continues one headless, as `goose run --resume` does. Before a resume, the session's saved
-  extensions are checked: one Haskap did not give it this run is refused. `goose session` (its
-  interactive terminal chat) is not offered.
+  continues one headless, as `goose run --resume` does.
+  * **Its interactive chat** (`goose session`, its `terminal` entry point, Linux) opens in a
+    terminal in your browser: start it from the entry's page, then open the run's live preview.
+    You type in goose's own terminal, with its own commands (`/model`, `/mode`, `/extension`,
+    `/edit`...), under the same sandbox, checks and limits as any run. Closing or reloading the
+    page ends nothing; `/exit` ends the run. A task is optional: with one (or a `recipe:` line)
+    it starts on that and goes on as a chat, and every line above works there too
+    (`resume: last` continues a kept session).
+  * **MCP servers and plugins of your own** run in it on Linux: a recipe's own extensions, a
+    `goose: --with-extension "<command>"` line, `/extension` in its chat, and the hooks and MCP
+    servers of the project's plugins (`.agents/plugins`). goose there holds no model grant for
+    them to read: Haskap's relay in the jail adds it to goose's own requests alone, and every
+    program they start is checked as goose's are. A remote server is reached only when an
+    `mcp:` line names it. On Windows such a program is refused.
 * **jcode:** its own release build, headless (`jcode run`), its model through a provider profile
   of its own at Haskap's proxy. Its own tool hook lets a call through when the hook fails, so
   Haskap does not rely on it: every program jcode starts is checked at the kernel (execve-audit),

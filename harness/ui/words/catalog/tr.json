@@ -4655,5 +4655,9 @@
  "Answers your question about the change, from its diff.": "Değişiklikle ilgili sorunuzu diff'inden yanıtlar.",
  "Takes what the working copy's branch changes against its base.": "Çalışma kopyasının dalının temeline göre değiştirdiklerini alır.",
  "Reads the pull request or issue you name, with its diff and comments, from GitHub.": "Belirttiğiniz pull request'i veya issue'yu diff'i ve yorumlarıyla GitHub'dan okur.",
- "Shows you each comment, label or description before it posts it; it goes out on your yes.": "Her yorumu, etiketi veya açıklamayı göndermeden önce size gösterir; onayınızla gönderilir."
+ "Shows you each comment, label or description before it posts it; it goes out on your yes.": "Her yorumu, etiketi veya açıklamayı göndermeden önce size gösterir; onayınızla gönderilir.",
+ "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "goose'un etkileşimli sohbetini (goose session) çalışma kopyası üzerinde, tarayıcınızdaki bir terminalde açar: siz çıkana kadar onunla orada, kendi komutlarıyla konuşursunuz.",
+ "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "Mesajınızı ve şimdiye kadarki konuşmayı, son araçların sonuçlarıyla birlikte okur ve sonraki araç çağrılarına karar verir ya da size yanıt verir.",
+ "For each message you send": "Gönderdiğiniz her mesaj için",
+ "When you leave the chat": "Sohbetten çıktığınızda"
 }

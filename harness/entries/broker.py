@@ -1644,7 +1644,7 @@ class Broker:
             raise Refused("a preview's socket home is for a jail on a machine or in a Mac's "
                           "Linux VM, with its preview's bridge")
         if preview_dir and (not away or preview_dial is not None) and (
-                entry.manifest.sandbox.preview or (
+                entry.manifest.shows_preview() or (
                     pack_m is not None and pack_m.sandbox.preview)):
             # Its live preview (manifest sandbox.preview): the bridge in its jail, in a folder of
             # the run's it may write, bound at its own path (harness.ui.previews reads it).

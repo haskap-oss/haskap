@@ -4655,5 +4655,9 @@
  "Answers your question about the change, from its diff.": "変更についてのあなたの質問に、差分をもとに答えます。",
  "Takes what the working copy's branch changes against its base.": "作業コピーのブランチがベースに対して加えた変更を取得します。",
  "Reads the pull request or issue you name, with its diff and comments, from GitHub.": "あなたが指定したプルリクエストまたは Issue を、差分とコメントとともに GitHub から読みます。",
- "Shows you each comment, label or description before it posts it; it goes out on your yes.": "投稿する前に、各コメント、ラベル、説明をあなたに示します。あなたが同意すると投稿されます。"
+ "Shows you each comment, label or description before it posts it; it goes out on your yes.": "投稿する前に、各コメント、ラベル、説明をあなたに示します。あなたが同意すると投稿されます。",
+ "Opens goose's interactive chat (goose session) in a terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "goose の対話チャット（goose session）を、作業コピー上でブラウザのターミナルに開きます。終了するまで、goose 自身のコマンドも使いながらそこで会話できます。",
+ "Reads your message and the conversation so far, with the last tools' results, and decides its next tool calls, or answers you.": "あなたのメッセージとこれまでの会話、直前のツールの結果を読み、次のツール呼び出しを決めるか、あなたに答えます。",
+ "For each message you send": "送信するメッセージごとに",
+ "When you leave the chat": "チャットを終了したとき"
 }
