@@ -2361,3 +2361,23 @@ graph:
     - {from: verify, to: build, back: true, label: "A check fails: fix it"}
     - {from: docs-check, to: end, label: No errors}
     - {from: verify, to: end, label: When they pass}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the skill it opens, or the check it comes to.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: designer, told: "as you start, before you open a skill"}
+    - {step: docs, told: "when you open game-docs/SKILL.md, and again when you fix the docs"}
+    - {step: build, told: "when you begin building with the skills you chose, and again when you fix what a check found"}
+    - {step: docs-check, told: "when you run check_docs.py"}
+    - {step: verify, told: "when you begin the checks under Verify in the skills you used"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: designer}
+    - {after: docs}
+    - {after: build}
+    - {after: verify}

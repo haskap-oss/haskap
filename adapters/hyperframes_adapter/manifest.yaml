@@ -368,3 +368,22 @@ graph:
     - {from: judge, to: author, back: true, label: "Something is wrong: fix it"}
     - {from: judge, to: render, label: When it looks right}
     - {from: render, to: end, label: When it has rendered}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the file or command it comes to.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: author, told: "when you begin writing video/index.html, and again each time you change it"}
+    - {step: lint, told: "when you run hyperframes lint and hyperframes check"}
+    - {step: snapshot, told: "when you run hyperframes snapshot"}
+    - {step: judge, told: "when you look at the frames it drew"}
+    - {step: render, told: "when you run hyperframes render"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: author}
+    - {after: lint}
+    - {after: judge}

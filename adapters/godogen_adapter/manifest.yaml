@@ -1589,3 +1589,45 @@ graph:
         - *judge_back
         - {from: judge, to: export, label: When it plays right}
     make-game-babylon: *web
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the command of its guide it comes to.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: publish, told: "as you start, when you run publish.sh"}
+    - {step: builder, told: "when you have read the guide and begin on the game, and again each time you change it"}
+    - {step: gate, told: "when you begin the guide's build gate (godot --headless --import, then --check-only)"}
+    - {step: capture, told: "when you run the capture script"}
+    - {step: judge, told: "when you look at the picture and judge the running game"}
+    - {step: export, told: "when you run godot --export-release"}
+  entry_points:
+    make-game-csharp:
+      - {step: publish, told: "as you start, when you run publish.sh"}
+      - {step: builder, told: "when you have read the guide and begin on the game, and again each time you change it"}
+      - {step: gate, told: "when you begin the guide's build gate (dotnet build, then --headless --import)"}
+      - {step: capture, told: "when you run the capture script"}
+      - {step: judge, told: "when you look at the picture and judge the running game"}
+    make-game-bevy:
+      - {step: publish, told: "as you start, when you run publish.sh"}
+      - {step: builder, told: "when you have read the guide and begin on the game, and again each time you change it"}
+      - {step: gate, told: "when you begin the guide's build gate (cargo fmt, cargo check, cargo build)"}
+      - {step: capture, told: "when you run the capture program (cargo run --bin capture)"}
+      - {step: judge, told: "when you look at the picture and judge the running game"}
+    make-game-threejs: &web_seen
+      - {step: publish, told: "as you start, when you run publish.sh"}
+      - {step: builder, told: "when you have read the guide and begin on the game, and again each time you change it"}
+      - {step: gate, told: "when you run npm run build to see whether it compiles"}
+      - {step: capture, told: "when you serve the game and take its picture in the headless browser"}
+      - {step: judge, told: "when you look at the picture and judge the running game"}
+      - {step: export, told: "when the game is right and you make the web build you deliver"}
+    make-game-babylon: *web_seen
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: builder}
+    - {after: gate}
+    - {after: capture}
+    - {after: judge}

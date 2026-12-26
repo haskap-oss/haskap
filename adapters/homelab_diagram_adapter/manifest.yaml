@@ -263,3 +263,24 @@ graph:
     - {from: problems, to: look}
     - {from: look, to: ask, back: true, label: "Next questions, or a fix"}
     - {from: look, to: [project, picture, devices], label: When it is right}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the tool of the editor's server it calls.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: ask, told: "as you start, when you read what the person gave, and again for each round of questions"}
+    - {step: build, told: "when you begin adding what you learned to the diagram (set_network, add_device and the rest)"}
+    - {step: problems, told: "when you call get_problems"}
+    - {step: look, told: "when you call render and look at the picture"}
+    - {step: project, told: "when you save network.homelab.json"}
+    - {step: picture, told: "when you export network.png and network.svg"}
+    - {step: devices, told: "when you export network.csv"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: ask}
+    - {after: build}
+    - {after: look}

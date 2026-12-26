@@ -333,3 +333,26 @@ graph:
     - {from: build, to: look}
     - {from: look, to: [finish, end]}
     - {from: report, to: end}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the reference file or engine command it comes to.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: agent, told: "as you start, when you run impeccable context"}
+    - {step: playbook, told: "when you open the command's file in reference/, or reference/new-work.md (not for a critique or an audit)"}
+    - {step: report, told: "when you open reference/critique.md or reference/audit.md"}
+    - {step: direction, told: "when you begin choosing the direction with impeccable concept-seed"}
+    - {step: build, told: "when you open reference/craft-floor.md, just before you edit, and again each time you change it"}
+    - {step: look, told: "when you begin looking at the result with impeccable shot or detect"}
+    - {step: finish, told: "when you start the finish reviewer (reference/degraded/finish-reviewer.md)"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: agent}
+    - {after: playbook}
+    - {after: direction}
+    - {after: build}
+    - {after: look}

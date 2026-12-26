@@ -224,3 +224,22 @@ graph:
     - {from: report, to: agent, back: true, label: "The report: its next turn"}
     - {from: sources, to: agent, back: true, label: "What it asked: its next turn"}
     - {from: agent, to: end, label: When it writes report.md}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the tool of GPT Researcher's server it calls.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: server, told: "as you start, when you look for the four tools of the gptr server"}
+    - {step: agent, told: "when you decide which of those tools to call, and again after each answer"}
+    - {step: research, told: "when you call conduct_research"}
+    - {step: report, told: "when you call write_report"}
+    - {step: sources, told: "when you call get_research_sources or get_research_context"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: agent}
+    - {after: research}
+    - {after: report}

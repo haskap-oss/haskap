@@ -369,3 +369,20 @@ graph:
     - {from: config, to: review}
     - {from: review, to: config, back: true, label: "A check fails: fix the configuration"}
     - {from: review, to: end, label: When it passes}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# where in the skills' work it is.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: engineer, told: "as you start, before you open a skill"}
+    - {step: config, told: "when you begin writing the first file, and again when you fix one"}
+    - {step: review, told: "when you begin going through the skills' checklists"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: engineer}
+    - {after: config}
+    - {after: review}
