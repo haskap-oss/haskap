@@ -341,9 +341,9 @@ REVIEWED = {
     # (PATH/HOME/TMPDIR into its own temporary folder) plus FIXTURE_ENVIRONMENT;
     # nothing from os.environ is inherited.
     ("harness/platform/macos/macos_seatbelt.py", "_controls"),
-    # run_turn() starts the Seatbelt-jailed Claude CLI with the command and env
+    # _run_turn() starts the Seatbelt-jailed Claude CLI with the command and env
     # self._command() built (its own minimal policy env; no inherited credentials).
-    ("harness/subscription/claude_runtime.py", "run_turn"),
+    ("harness/subscription/claude_runtime.py", "_run_turn"),
     # kimi_controls() receives the literal probe env from macos_seatbelt._controls
     # and passes it on unchanged; nothing from os.environ is inherited.
     ("harness/subscription/kimi_macos.py", "kimi_controls"),

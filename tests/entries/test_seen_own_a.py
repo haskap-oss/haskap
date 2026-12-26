@@ -167,6 +167,10 @@ PRINTED = {
         ("Writing the tests", "write")],
     ("pynguin", "generate-with-model"): [
         ("Asking the run's model for tests", "model")],
+    ("ralph-orchestrator", "review"): [
+        ("ITERATION 1 | 🎭 reviewer_correctness | 0s elapsed | 1/5", "correctness"),
+        ("ITERATION 2 | 🎭 reviewer_safety | 14s elapsed | 2/5", "safety"),
+        ("ITERATION 3 | 🎭 coordinator | 31s elapsed | 3/5", "coordinator")],
     ("ralph-orchestrator", "build"): [
         ("ITERATION 1 | 🎭 planner | 0s elapsed | 1/12", "planner"),
         ("ITERATION 2 | 🔨 builder | 1m 4s elapsed | 2/12", "builder"),
@@ -389,7 +393,7 @@ def test_an_agent_is_known_by_its_own_instructions(entry, point, text, step):
 @pytest.mark.parametrize("entry, point, step", [
     ("claude-code", "change", "shell"), ("codex", "change", "shell"),
     ("copilot-cli", "change", "shell"), ("gemini-cli", "change", "shell"),
-    ("hermes-agent", "solve", "terminal"), ("kimi-cli", "change", "shell"),
+    ("kimi-cli", "change", "shell"),
     ("opencode", "change", "shell"), ("pi", "change", "shell"), ("qwen-code", "change", "shell"),
     ("roo-cli", "change", "shell")])
 def test_a_command_is_its_shell(entry, point, step):
@@ -400,3 +404,16 @@ def test_a_command_is_its_shell(entry, point, step):
             r, {"kind": "command", "allowed": True, "command": command})), "")
     assert of("pytest -q") == step and of("git status --short") == step
     assert of("/usr/bin/python3 -I /x/haskap_web_mcp.py") == ""
+
+
+# Hermes starts a shell of its own as it comes up; only the shell its terminal gives a command to
+# is its terminal.
+def test_hermes_terminal_is_its_commands_not_its_start():
+    rules = registry.load_one("hermes-agent").manifest.signals.for_point("solve")
+
+    def of(command):
+        return next((r.step for r in rules if signals.matches(
+            r, {"kind": "command", "allowed": True, "command": command})), "")
+    assert of("/x/confined-shell/bash -c _HERMES_RUNTIME_PASSTHROUGH_A=1 pytest -q") == "terminal"
+    assert of("/x/confined-shell/bash -c source /dev/fd/3 && pytest -q") == "terminal"
+    assert of("/x/confined-shell/bash --version") == of("git status --short") == ""
