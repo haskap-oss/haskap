@@ -321,14 +321,16 @@ def tag_of(s: Step) -> str:
 
 # Returns: Every text of graph ``g`` (a manifest's `graph:`) the page shows, in English, for the
 #   catalog's translations (harness.ui.words.catalog_keys): its rows', steps' (label, note, what
-#   it does, its condition and tag), loops' and moves' words.
+#   it does, its condition and tag), loops' and moves' words, of its main graph and of each entry
+#   point's own.
 def texts(g: Graph) -> list[str]:
     out: list[str] = []
-    for r in g.rows:
-        out.append(r.label)
-        for st in r.steps:
-            out += [st.label, st.note, st.does, st.when, tag_of(st) if st.when else ""]
-    out += [lp.label for lp in g.loops] + [e.label for e in g.edges]
+    for f in (g, *g.entry_points.values()):
+        for r in f.rows:
+            out.append(r.label)
+            for st in r.steps:
+                out += [st.label, st.note, st.does, st.when, tag_of(st) if st.when else ""]
+        out += [lp.label for lp in f.loops] + [e.label for e in f.edges]
     return [t for t in out if t and t.strip()]
 
 

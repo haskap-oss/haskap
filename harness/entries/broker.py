@@ -83,7 +83,7 @@ from harness.runtime.run_env import subprocess_env
 
 SOCKET_NAME = "haskap-entries.sock"
 # The most log lines of an entry one launch sends the run (the lines its signal rules name).
-LINES_SENT = 2000
+LINES_SENT = 20000
 SOCKET_ENV = "HASKAP_ENTRY_BROKER"
 PROXY_INSIDE = "/run/haskap-proxy.sock"
 RISK_INSIDE = "/run/haskap-risk.sock"
