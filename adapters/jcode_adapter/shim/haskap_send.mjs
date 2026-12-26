@@ -2,7 +2,7 @@
 // Purpose: Asks one of jcode's senders on this computer (adapters/jcode_adapter/sender.py) for what
 //   Haskap does outside the jail: a line to the run's ask socket (harness.entries.ask_person), or
 //   several when it is too long for one.
-// Used by: haskap_jcode_browser.mjs, haskap_jcode_way.mjs.
+// Used by: haskap_jcode_browser.mjs, haskap_jcode_way.mjs, haskap_jcode_feedback.mjs.
 
 import {randomBytes} from 'node:crypto';
 import net from 'node:net';

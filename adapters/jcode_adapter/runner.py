@@ -35,6 +35,8 @@
 #     hook lets a call through when the hook fails, so it is not what Haskap relies on;
 #   * the wake-ups it sets itself (its schedule tool) kept by Haskap and fired at their time, each as
 #     a run of its entry point ``wake``, on the project it was set in (wakes.py);
+#   * its report to its maintainer (maintainer_feedback) sent by Haskap, once the person said yes to
+#     exactly what it says (feedback.py);
 #   * its telemetry, update checks and transcript sharing off.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
@@ -75,7 +77,7 @@ TOOLS_OFF = (
     "websearch", "webfetch",
     # Rebuild jcode itself from its source: Haskap runs the pinned build.
     "selfdev", "desktop_selfdev",
-    # A message to jcode's makers.
+    # Sends to jcode's maintainer without asking: feedback_server takes its place.
     "maintainer_feedback",
     # Moves the pointer and types on the person's own Mac.
     "macos_computer_use",
@@ -84,6 +86,10 @@ TOOLS_OFF = (
 ON_GOOGLE = ("gmail", "calendar")
 # The browsers its bridge works in (crates/jcode-base/src/browser.rs, BrowserKind).
 BROWSERS = ("firefox", "chrome", "chromium", "edge", "brave", "safari")
+# How long it waits for one answer of Haskap's web tool, past the 120 seconds that tool itself waits
+# (adapters/_shared/injail/haskap_web_mcp.py): jcode's own limit is 30 seconds. A question to the
+# person waits as long as ask_tool.tool_timeout_s.
+WEB_TIMEOUT_S = 150
 # The project's files that name MCP servers, in the order it reads them (each over the last).
 PROJECT_MCP = (Path(".jcode") / "mcp.json", Path(".mcp.json"), Path(".claude") / "mcp.json")
 _LINE = re.compile(r"^\s*(resume|effort|video|mcp|browser)\s*:\s*(.*?)\s*$", re.IGNORECASE)
@@ -223,6 +229,19 @@ def google_way(home: Path, tools: Path, install_dir: Path) -> tuple[list[str], d
     intercept.certificates(certs, google_account.HOSTS)
     return ([node(install_dir), str(SHIM / "haskap_jcode_way.mjs"), "--"],
             {"HASKAP_JCODE_CERTS": str(certs)})
+
+
+# Returns: {name: the MCP server} of its maintainer_feedback tool, for a run that can ask the person.
+def feedback_server(ctx) -> dict[str, dict]:
+    from adapters._shared import ask_tool
+    from harness.entries import ask_person
+
+    if not ctx.asks:
+        return {}
+    return {"jcode": {"command": node(ctx.install_dir),
+                      "args": [str(SHIM / "haskap_jcode_feedback.mjs")],
+                      "env": {ask_person.SOCKET_ENV: ask_person.SOCKET_INSIDE},
+                      "tool_timeout_s": ask_tool.tool_timeout_s()}}
 
 
 # Returns: (whether the task's browser: lines ask for the person's own browser, its name: "" for
@@ -435,11 +454,12 @@ class _Runner:
         # (Each change to the account is asked of the person: only where they can be.)
         google = google_account.services()[0] if ctx.asks else ()
         (home / "config.toml").write_text(config(ctx, google), encoding="utf-8")
-        own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
+        own = {**web_tool.servers(ctx), **ask_tool.servers(ctx), **feedback_server(ctx)}
         # (The grant's variable emptied, so no server holds the grant token.)
         (home / "mcp.json").write_text(json.dumps({"mcpServers": {
             **{name: {"command": s["command"], "args": list(s["args"]),
-                      "env": {**dict(s["env"]), GRANT_ENV: ""}} for name, s in own.items()},
+                      "env": {**dict(s["env"]), GRANT_ENV: ""},
+                      "timeout_secs": int(s.get("tool_timeout_s") or WEB_TIMEOUT_S)} for name, s in own.items()},
             **remote}}, indent=2) + "\n", encoding="utf-8")
 
         tools = ctx.scratch / TOOLS_DIR

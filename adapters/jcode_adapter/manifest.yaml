@@ -210,6 +210,7 @@ risk:
     - "Its browser tool works in a browser of its own for the run, behind Haskap's relay: each page is checked, counted and recorded, and a login, a payment or a purchase waits for your approval."
     - "With a 'browser: mine' line it works in your own browser instead, once you connected that to jcode yourself: Haskap asks before each thing it opens, clicks, types, runs or sends there and shows you what."
     - "Once you connect your Google account it can search and read your mail and calendar in each run; Haskap does the requests outside its sandbox, shows you each email it would send and each change it would make, and does it only when you say yes."
+    - "It can write a report on jcode itself to its maintainer (telemetry.jcode.sh): Haskap shows you exactly what it says and sends it only when you say yes."
     - "It can set itself a wake-up: Haskap then starts a run of it at that time, on its scheduled jobs' own spending limit, and a change it makes to your project waits for your decision. Its Setup lists each one, with Turn off."
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 # The model requests recommended for one run (harness.runtime.request_limit): the person may
@@ -262,6 +263,13 @@ graph:
           does: >-
             Searches and reads your Gmail and Google Calendar; before it sends an email or changes
             anything there you see exactly what, and say yes or no.
+        - id: feedback
+          kind: tool
+          label: Feedback to its maker
+          note: Sent only on your yes
+          does: >-
+            Writes a report on jcode itself for its maintainer; you see exactly what would be sent
+            and say yes or no.
         - id: wake
           kind: tool
           label: Wake-ups
@@ -279,11 +287,12 @@ graph:
   loops:
     - {id: turns, rows: [think, act], label: Turns until nothing is left to do}
   edges:
-    - {from: agent, to: [shell, files, browser, google, wake, swarm]}
+    - {from: agent, to: [shell, files, browser, google, feedback, wake, swarm]}
     - {from: shell, to: agent, back: true, label: "The results: its next turn"}
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
     - {from: browser, to: agent, back: true, label: "The page: its next turn"}
     - {from: google, to: agent, back: true, label: "What Google answered: its next turn"}
+    - {from: feedback, to: agent, back: true, label: "Whether it was sent: its next turn"}
     - {from: wake, to: agent, back: true, label: "When it is set for: its next turn"}
     - {from: swarm, to: agent, back: true, label: "Their reports: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
@@ -301,6 +310,7 @@ signals:
     - {step: browser, command: 'jcode/browser/browser '}
     # (What its way to Google says of each request: shim/haskap_jcode_way.mjs.)
     - {step: google, log: '^Google: '}
+    - {step: feedback, unseen: 'What shows it is its question to you; it starts no program and asks no service itself.'}
     - {step: wake, unseen: 'It writes the time into a file of its own, which starts no program and asks no service.'}
     - {step: files, output: 'workspace/*'}
     - {step: agent, model: true}

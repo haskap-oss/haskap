@@ -488,6 +488,8 @@ run on every connection, the plans re-hosted:
     calendar change you see it whole (every recipient, the text, each attachment's name and size)
     and say yes or no; label changes, drafts, moves to the trash and events that email nobody you
     can also allow for the rest of the run. Until you connect it, the two tools are off.
+  * **Its report to its maintainer** (`maintainer_feedback`): Haskap shows you exactly what it
+    would send to jcode's service, and sends it only on your yes.
   * **Its wake-ups** (its schedule tool) go on working after the run ends. Upstream a server of
     jcode's stays running to fire them; here Haskap does, while it is open (one missed while it was
     closed fires when it opens). At its time Haskap starts a run of jcode's `wake` entry point in the
