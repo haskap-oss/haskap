@@ -219,9 +219,12 @@ def main() -> int:
         Path(os.environ["AGENTIC_TEMP_ROOT"]).mkdir(mode=0o700, parents=True, exist_ok=True)
     log = work / "agsci.log"
     if args.doctor:
-        # Its own checks, with the settings a study here runs with.
-        done = subprocess.run([sys.executable, "-m", "src.agsci.main", "doctor", str(task),
-                               *overrides],
+        # Its own checks, with the settings a study here runs with (its `run` quotes a list of
+        # phases for Hydra itself; its `doctor` does not), its libraries' warnings left out.
+        overrides = [f"execution.phases='{o.partition('=')[2]}'"
+                     if o.startswith("execution.phases=") else o for o in overrides]
+        done = subprocess.run([sys.executable, "-W", "ignore", "-m", "src.agsci.main", "doctor",
+                               str(task), *overrides],
                               cwd=str(source), check=False, text=True, errors="replace",
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log.write_text(done.stdout, encoding="utf-8")

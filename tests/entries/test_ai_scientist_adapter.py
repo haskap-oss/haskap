@@ -157,6 +157,32 @@ def test_its_settings_and_npx_stand_in(tmp_path):
     assert other.returncode == 64 and "only for the Headless CLI" in other.stderr
 
 
+# Its set-up check gets a study's settings in the form its own command line takes: the phases,
+# a list with commas, quoted for Hydra (its `run` quotes them itself, its `doctor` does not), and
+# its report written with what it said.
+def test_its_setup_check_quotes_the_list_of_phases(tmp_path):
+    import subprocess
+
+    source = tmp_path / "source"
+    (source / "src" / "agsci").mkdir(parents=True)
+    (source / "src" / "agsci" / "main.py").write_text(
+        "import sys\nprint('\\n'.join(sys.argv[1:]))\n", encoding="utf-8")
+    task = tmp_path / "doctor-task.md"
+    task.write_text("Check its setup.\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HASKAP_AGSCI", "AGENTIC"))}
+    p = subprocess.run(
+        [sys.executable, str(_entry().adapter_dir / "shim" / "haskap_agsci_run.py"), "--doctor",
+         "--source", str(source), "--out", str(tmp_path / "out"), "--work", str(tmp_path / "work"),
+         "--task", str(task), "--model", "claude-x"],
+        env=env, capture_output=True, text=True, check=False, timeout=60)
+    assert p.returncode == 0, p.stdout + p.stderr
+    said = p.stdout.splitlines()
+    phases = [x for x in said if x.startswith("execution.phases=")]
+    assert said[0] == "doctor" and len(phases) == 1
+    assert phases[0].startswith("execution.phases='task_drafting,") and phases[0].endswith("'")
+    assert "execution.phases='" in (tmp_path / "out" / "doctor.md").read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("text,why", [
     ("---\nname: x\nallowed-tools: Bash\n---\n", "allowed-tools"),
     ("---\nname: x\nhooks: {}\n---\n", "hooks"),
