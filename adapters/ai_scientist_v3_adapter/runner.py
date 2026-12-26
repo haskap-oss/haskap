@@ -275,6 +275,9 @@ class _Runner:
         }
         for d in ("home", "tmp", "texmf-var", "texmf-config", "work"):
             (ctx.scratch / d).mkdir(parents=True, exist_ok=True)
+        # Its evaluations keep their records only in a home no other account may write
+        # (src/variants_pipeline/host_eval.py), whatever this account's umask gives new folders.
+        (ctx.scratch / "home").chmod(0o700)
         from harness.entries import install
 
         interpreter = install.interpreter_root(ctx.install_dir)
