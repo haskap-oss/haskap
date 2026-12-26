@@ -11,7 +11,9 @@
 #   it takes (`--replay-user-messages`: a user message with isReplay); once it has taken every
 #   message given and a turn's result follows, with no note waiting, its stdin is closed, so it
 #   ends as a one-shot run does; its exit status is this program's. (A program that echoes
-#   nothing is done once it has a result for each message given.)
+#   nothing is done once it has a result for each message given.) As it works it says on its own
+#   output, one plain line each, when the program goes on to its next step and when it starts a
+#   sub-agent: on the Claude plan nothing else shows Haskap's live graph either.
 # Used by: adapters/claude_code_adapter/runner.py (on the Claude plan, where its requests do
 #   not pass Haskap's proxy). Standard library only, run with the system python and -I.
 #
@@ -60,6 +62,28 @@ def _notes() -> list:
         return []
     notes = got.get("notes") if isinstance(got, dict) else None
     return [str(n) for n in notes if isinstance(n, str) and n] if isinstance(notes, list) else []
+
+
+# Returns: The lines that say what the stream's message ``doc`` begins: the program's own next
+#   step once a tool of its has answered (its first: once its session is up), and each
+#   sub-agent it starts. [] for anything else, a sub-agent's own messages among them.
+def begins(doc) -> list:
+    if not isinstance(doc, dict) or doc.get("parent_tool_use_id") or doc.get("isReplay"):
+        return []
+    if doc.get("type") == "system":
+        return ["Choosing its next step"] if doc.get("subtype") == "init" else []
+    message = doc.get("message")
+    parts = message.get("content") if isinstance(message, dict) else None
+    parts = [p for p in parts if isinstance(p, dict)] if isinstance(parts, list) else []
+    if doc.get("type") == "user":
+        return ["Choosing its next step"] if any(p.get("type") == "tool_result"
+                                                 for p in parts) else []
+    if doc.get("type") != "assistant":
+        return []
+    return ["Its sub-agent starts: "
+            + " ".join(str((p.get("input") or {}).get("description") or "its part").split())[:120]
+            for p in parts if p.get("type") == "tool_use" and p.get("name") in ("Agent", "Task")
+            and isinstance(p.get("input") or {}, dict)]
 
 
 def main() -> int:
@@ -117,6 +141,8 @@ def main() -> int:
             doc = json.loads(line)
         except ValueError:
             continue
+        for said in begins(doc):
+            print(said, flush=True)
         if isinstance(doc, dict) and doc.get("type") == "user" and doc.get("isReplay") is True:
             with lock:
                 state["taken"] += 1

@@ -187,3 +187,16 @@ graph:
     - {from: shell, to: agent, back: true, label: "The results: its next turn"}
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: agent}
+    - {after: shell}
+# How each step is seen while it runs: each command as its hook gives it to Haskap's check (a
+# program's full path is one of its own helpers starting), the files it changes, and its model
+# requests.
+signals:
+  rules:
+    - {step: shell, command: '^(?!/|git -c )\S'}
+    - {step: files, output: 'workspace/*'}
+    - {step: agent, model: true}

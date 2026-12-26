@@ -253,3 +253,17 @@ graph:
     - {from: project-tools, to: agent, back: true, label: "The result: its next turn"}
     - {from: subtasks, to: agent, back: true, label: "Their result: its next turn"}
     - {from: agent, to: end, label: When it calls attempt_completion}
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: agent}
+    - {after: shell}
+# How each step is seen while it runs: each command as it is given to Haskap's check (a program's
+# full path is one of its own helpers starting), the files it changes, and its model requests.
+signals:
+  rules:
+    - {step: shell, command: '^(?!/|git -c )\S'}
+    - {step: files, output: 'workspace/*'}
+    - {step: agent, model: true}
+    - {step: project-tools, unseen: 'Your project''s servers and tools run inside its own process and it does not say when it calls one.'}
+    - {step: subtasks, unseen: 'A subtask asks the model just as the task itself does, and nothing in a request tells them apart.'}

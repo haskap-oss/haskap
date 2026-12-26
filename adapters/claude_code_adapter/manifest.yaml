@@ -178,6 +178,11 @@ graph:
 # sign-in, not Haskap's proxy, a note reaches it as a user turn of its own session (its
 # stream-json input); its PreToolUse hook checks each command before it runs.
 injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: agent}
+    - {after: shell}
+    - {after: subagent}
   inside:
     - id: user-turn
       at: session
@@ -191,9 +196,16 @@ injection:
       step: shell
       label: Before each command
       carries: []
-# How its signals map to its graph's steps (harness.entries.signals).
+# How each step is seen while it runs: each command as its hook gives it to Haskap's check (a
+# program's full path is one of its own helpers starting), the files it changes, and which agent
+# makes a model request (its system prompt says). On the Claude plan, whose requests do not pass
+# Haskap, the lines of adapters/_shared/injail/session_notes.py say its next step and each
+# sub-agent.
 signals:
   rules:
-    - {step: shell, tool: [Bash, bash, sh]}
-    - {step: files, output: "workspace/*"}
+    - {step: subagent, log: '^Its sub-agent starts: '}
+    - {step: subagent, asks: 'You are an agent for Claude Code|file search specialist for Claude Code|software architect and planning specialist for Claude Code|web-reading specialist for Claude Code'}
+    - {step: shell, command: '^(?!/|git -c |env$)\S'}
+    - {step: files, output: 'workspace/*'}
+    - {step: agent, log: '^Choosing its next step$'}
     - {step: agent, model: true}

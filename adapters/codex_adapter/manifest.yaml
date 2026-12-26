@@ -170,10 +170,34 @@ graph:
     - {from: patch, to: agent, back: true, label: "The results: its next step"}
     - {from: subagent, to: agent, back: true, label: "The results: its next step"}
     - {from: agent, to: end, label: "Done: its last message saved"}
-# How its signals map to its graph's steps (harness.entries.signals): every command it runs is
-# its shell, every file it changes in the working copy its patch, every model request its turn.
+  # Its own code review (codex exec review): one agent that reads the change and edits nothing.
+  entry_points:
+    review:
+      rows:
+        - id: reviewer
+          label: Review
+          steps:
+            - id: reviewer
+              kind: agent
+              label: Reviewer
+              does: >-
+                Reviews the code changes with Codex's own code review (codex exec review): by
+                default the uncommitted changes, or, from a task line, against a base branch or a
+                commit, or your own review instructions; it writes up what it found and changes
+                nothing.
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: agent}
+    - {after: shell}
+    - {after: subagent}
+# How each step is seen while it runs: each command as its hook gives it to Haskap's check (a
+# program's full path is one of its own helpers starting), the files it changes, its own event as
+# it starts a sub-agent (codex exec --json), and its model requests.
 signals:
-  rules:
-    - {step: shell, command: "."}
-    - {step: patch, output: "workspace/*"}
-    - {step: agent, model: true}
+  entry_points:
+    change:
+      - {step: subagent, log: '^\{"type":"item\.started","item":\{"id":"[^"]*","type":"collab_tool_call","tool":"spawn_agent"'}
+      - {step: shell, command: '^(?!/|git -c )\S'}
+      - {step: patch, output: 'workspace/*'}
+      - {step: agent, model: true}

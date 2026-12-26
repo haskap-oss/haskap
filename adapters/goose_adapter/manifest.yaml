@@ -215,3 +215,30 @@ graph:
     - {from: edit, to: agent, back: true, label: "The results: its next turn"}
     - {from: read, to: agent, back: true, label: "The results: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
+  # Its own review (goose review): its checks at once, none of which edits anything.
+  entry_points:
+    review:
+      rows:
+        - id: reviewers
+          label: Review
+          steps:
+            - id: reviewers
+              kind: agent
+              label: Reviewers
+              does: >-
+                Reviews the working copy's change with goose review: its checks run in parallel,
+                each finding with its severity, scoped by the project's REVIEW.md files.
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: agent}
+    - {after: shell}
+# How each step is seen while it runs: the shell it starts for each command, the files it changes,
+# and its model requests.
+signals:
+  entry_points:
+    solve:
+      - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -c '}
+      - {step: edit, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: read, unseen: 'Reading a file or a folder leaves nothing behind that Haskap could see.'}

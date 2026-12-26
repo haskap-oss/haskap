@@ -187,3 +187,16 @@ graph:
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
     - {from: swarm, to: agent, back: true, label: "Their reports: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: agent}
+    - {after: shell}
+# How each step is seen while it runs: the shell it starts for each command, the files it changes,
+# and its model requests.
+signals:
+  rules:
+    - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -c '}
+    - {step: files, output: 'workspace/*'}
+    - {step: agent, model: true}
+    - {step: swarm, unseen: 'Its own agents ask the model just as it does itself, and nothing in a request tells them apart.'}

@@ -474,3 +474,71 @@ graph:
     - {from: learn, to: agent, back: true, label: "The results: its next step"}
     - {from: subagents, to: agent, back: true, label: "The results: its next step"}
     - {from: agent, to: end, label: When it answers with no tool call}
+  # Adding one of its Python extras (Setup's): no agent.
+  entry_points:
+    extras:
+      rows:
+        - id: extra
+          label: Check
+          steps:
+            - id: extra
+              kind: tool
+              label: Check the package
+              does: >-
+                Adds one Python extra its own lock pins to what it keeps (Setup starts it): each
+                wheel checked against the lock's sha256, a package the lock pins only as source
+                built from it here.
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: agent}
+    - {after: terminal}
+    - {after: web}
+    - {after: subagents}
+# How each step is seen while it runs: each command as its hook gives it to Haskap's check (a
+# program's full path is one of its own helpers starting), its searches and pages through Haskap,
+# the files it changes, and which agent makes a model request (its system prompt says).
+signals:
+  entry_points:
+    solve:
+      - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: web, web: true}
+      - {step: terminal, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
+    gateway:
+      - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: web, web: true}
+      - {step: terminal, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
+    cron:
+      - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: web, web: true}
+      - {step: terminal, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
+    acp:
+      - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: web, web: true}
+      - {step: terminal, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
+    dashboard:
+      - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: web, web: true}
+      - {step: terminal, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}
+    webapp:
+      - {step: subagents, asks: 'You are a focused subagent working on a specific delegated task'}
+      - {step: web, web: true}
+      - {step: terminal, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: learn, unseen: 'Its memory and skills are kept in its own home, which Haskap does not watch while it runs.'}

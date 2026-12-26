@@ -96,7 +96,8 @@ def test_the_graph_marks_each_point_on_its_step_or_move():
     after = [e for e in g["edges"] if any(x["id"] == "after" for x in e["inject"])]
     assert before and all(e["from"] == "haskap:uses" for e in before)
     assert after and all(e["to"].startswith("haskap:check") for e in after)
-    assert [p["id"] for p in g["injection"]][:3] == ["before", "after", "running"]
+    ids = [p["id"] for p in g["injection"]]
+    assert ids[:2] == ["before", "after"] and "running" in ids and "after-shell" in ids
     # A between point, where one is declared, is marked on its step.
     data = _data("mini-swe-agent")
     data["injection"] = {"between": [{"after": "agent", "label": "After its turn"}]}
