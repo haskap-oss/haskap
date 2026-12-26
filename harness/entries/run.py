@@ -1316,6 +1316,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         else:
             found, problems = collect_outputs.collect(ctx)
             outcome = runner.interpret(ctx, int(exited.get("returncode", -1)), found, problems)
+            # What its adapter put in the run's outputs as it read them shows its last steps too.
+            live.files_kept()
             tail = str(exited.get("output") or "").strip()
             if outcome.status == "failed" and tail:
                 # What it last printed, so a failure says why without opening its records.
@@ -2664,6 +2666,11 @@ class _Live:
             for ch in self.watch.scan():
                 self._signal(signal="file", **ch)
                 self._step({"kind": "file", **ch})
+
+    # Records the files made or changed since the last look, once it has ended (nothing is held then).
+    def files_kept(self) -> None:
+        for ch in self.watch.scan() if self.watch is not None else ():
+            self._signal(signal="file", **ch)
 
     # Returns: Why it must stop now (its step's spending cap reached), or "".
     def over(self) -> str:
