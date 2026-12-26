@@ -473,6 +473,12 @@ def test_its_home_is_under_haskaps_data_and_the_broker_names_it(monkeypatch, tmp
     monkeypatch.setattr(paths, "data_dir", lambda: tmp_path / "data")
     assert homes.home("hermes-agent") == tmp_path / "data" / "entry-homes" / "hermes-agent"
     assert homes.home("hermes-agent").is_dir()
+    if os.name == "posix":
+        # Private to the person, one made before (open to the group) too.
+        for p in (homes.home("hermes-agent").parent, homes.home("hermes-agent")):
+            assert p.stat().st_mode & 0o777 == 0o700
+            p.chmod(0o775)
+        assert homes.home("hermes-agent").stat().st_mode & 0o777 == 0o700
     with pytest.raises(ValueError):
         homes.home("../x")
     assert broker._homes(_entry()) == [(tmp_path / "data" / "entry-homes" /

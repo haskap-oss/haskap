@@ -4,18 +4,30 @@
 #   under its data root, one folder per entry, never inside the checkout's tracked files or a
 #   working copy. The broker names it itself and binds it read-write into the entry's jail (and
 #   brings it back from a machine with the run's other writable places); the entry's adapter
-#   decides what of its own state lives there.
+#   decides what of its own state lives there. It is private to the person: what an agent learned
+#   is theirs, and a tool may refuse a folder other people on the computer could change (Codex
+#   Security does), as a new one is on a system whose usual umask lets the group write (Ubuntu).
 # Used by: harness.entries.broker (the folder it adds to an entry's writable places),
 #   adapters/hermes_agent_adapter/runner.py, tests/entries/test_hermes_agent_adapter.py.
 
 from __future__ import annotations
 
+import os
+import stat
 from pathlib import Path
 
 from harness import paths
+from harness.runtime import file_lock
 
 # The folder under Haskap's data root that holds every entry's home.
 FOLDER = "entry-homes"
+
+
+# Makes folder ``p`` when missing, private to the person; one made before is made private too.
+def _private(p: Path) -> None:
+    file_lock.mkdir_private(p, parents=True, exist_ok=True)
+    if os.name == "posix" and stat.S_IMODE(p.stat().st_mode) & 0o077:
+        p.chmod(0o700)
 
 
 # Returns: Entry ``entry_id``'s home (<data root>/entry-homes/<id>), made when missing.
@@ -23,5 +35,6 @@ def home(entry_id: str) -> Path:
     if not entry_id or "/" in entry_id or entry_id.startswith("."):
         raise ValueError(f"not an entry id: {entry_id!r}")
     p = paths.data_dir() / FOLDER / entry_id
-    p.mkdir(parents=True, exist_ok=True)
+    _private(p.parent)
+    _private(p)
     return p
