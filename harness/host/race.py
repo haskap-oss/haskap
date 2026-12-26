@@ -263,11 +263,11 @@ def agent_name(node) -> str:
 
 
 # Returns: What the two attempts ``nodes`` on ``models`` are called, told apart: by their agents, by their
-#   models when it is the same agent, by number when nothing else does.
+#   models when it is the same agent, by number alone (as their cards on the graph are) when nothing else does.
 def names_of(nodes, models) -> list[str]:
     agents = [agent_name(n) for n in nodes]
     names = [f"{a} ({refusals.model_name(m)})" if m else a for a, m in zip(agents, models, strict=True)]
-    return names if names[0] != names[1] else [f"{n} {k}" for k, n in enumerate(names, 1)]
+    return names if names[0] != names[1] else [f"{a} {k}" for k, a in enumerate(agents, 1)]
 
 
 # Returns: The run's modifiers with those of step ``node`` (and of the team it leads) held for its two

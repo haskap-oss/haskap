@@ -72,7 +72,7 @@ def folded(rows: list[dict], wf) -> list[dict]:
 #   "patch" (whether there is a change to show), "team"? ({node: the step it does} of the team it leads)}]}; a step that has not started is not in it.
 def of_run(folder: Path, wf: dict, rows: list[dict], on: bool, model: str = "") -> dict[str, dict]:
     from harness.entries import ask_person
-    from harness.host import race, routes
+    from harness.host import race, refusals, routes
     from harness.host.graph import read_json
     from harness.ui import step_details
 
@@ -82,6 +82,7 @@ def of_run(folder: Path, wf: dict, rows: list[dict], on: bool, model: str = "") 
     # (The attempts whose own agent, or whose limit, asks the person something.)
     needs = {str(q.get("step")) for q in waiting}
     tries = hw.attempts(wf)
+    given = refusals.models_now(rows)
     stands = read_json(Path(folder) / "host" / "status.json")
     if isinstance(stands, dict) and stands.get("status") == "waiting":
         needs.add(str(stands.get("node") or ""))
@@ -113,11 +114,11 @@ def of_run(folder: Path, wf: dict, rows: list[dict], on: bool, model: str = "") 
                 else "working" if on and mine else "stopped" if mine else "planned")
             name = str(a.get("name") or (mine[-1].get("title") if mine else "") or pair[k]["name"])
             agent = str(a.get("agent") or pair[k]["agent"])
+            ref = str(a.get("model") or given.get(hw.attempt_id(nid, t)) or "")
             files = [str(f) for f in a.get("files") or ()]
             attempts.append({
-                "id": t, "node": hw.attempt_id(nid, t), "name": name, "agent": agent,
-                "model": step_details.model_name(str(a["model"])) if a.get("model")
-                else name[len(agent) + 2:-1] if name.startswith(agent + " (") else "",
+                "id": t, "node": hw.attempt_id(nid, t), "name": _called(name, agent), "agent": agent,
+                "model": step_details.model_name(ref) if ref else name[len(agent) + 2:-1] if name.startswith(agent + " (") else "",
                 "state": state, "won": bool(end) and t == winner, "detail": str(a.get("detail") or "")
                 if state == "failed" else "", "files": files[:MAX_FILES],
                 "more_files": max(0, len(files) - MAX_FILES), "checks": [_check(c) for c in a.get("checks") or ()],
@@ -134,6 +135,13 @@ def of_run(folder: Path, wf: dict, rows: list[dict], on: bool, model: str = "") 
                     "words": " ".join(filter(None, (saying_text(x) for x in (end or {}).get("say") or ()))),
                     "said": _said(state, attempts), "attempts": attempts}
     return out
+
+
+# Returns: What attempt ``name`` of ``agent`` is called: its number alone where the two are told apart by one
+#   ("Claude Code 1"), as on its card. (Runs recorded before kept the model in it: "Claude Code (Haiku) 1".)
+def _called(name: str, agent: str) -> str:
+    head, tail = name[:len(agent) + 2], name[-3:]
+    return f"{agent} {tail[-1]}" if agent and head == f"{agent} (" and tail in (") 1", ") 2") else name
 
 
 # Returns: The ids of the steps the agent of step ``nid`` of workflow ``wf`` leads, as a team; none for most.
