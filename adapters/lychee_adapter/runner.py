@@ -32,7 +32,7 @@ from __future__ import annotations
 import json
 
 from adapters._shared import outputs as collect_outputs
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from adapters.gitleaks_adapter.runner import SHIM, asked_formats, each_format
 from harness.entries.contract import Outcome
 
@@ -45,6 +45,7 @@ FORMATS = {"markdown": "md", "junit": "junit.xml", "detailed": "detailed.txt",
 # lychee's own exit codes: 0 every link works, 2 some are broken (the check ran either way);
 # 1 an unexpected error, 3 its configuration could not be read.
 RAN = frozenset({0, 2})
+FINDS = "lychee finds the links to check"
 FAILED = {1: "an unexpected error", 3: "its configuration could not be read"}
 # Its options the task may not give: the run's report; and, acting as a check, what would read
 # a configuration or leave links out.
@@ -92,10 +93,15 @@ class _Runner:
             if token:
                 env["GITHUB_TOKEN"] = token
         chdir = ctx.workspace if own else ctx.scratch
+        # What its jail says of its steps, for its graph (adapters/_shared/said.py): lychee
+        # itself says nothing of them, and -v would change its report.
+        checked = [*(() if urls else ("lychee checked the links to files",)),
+                   *(("lychee checked the web links",) if web else ()),
+                   "lychee wrote its findings"]
         if not asked:
             argv = [*common, "--format", "json", "--output", str(ctx.outputs_dir / REPORT),
                     *targets]
-            return scanner.plan(ctx, argv, env, chdir=chdir)
+            return said.plan(scanner.plan(ctx, argv, env, chdir=chdir), [FINDS], checked, RAN)
         # Its other reports, as the task's formats: line asks, in reports/: each its own run,
         # its JSON summary first (the findings), through the shim that runs it once per format.
         folder = ctx.outputs_dir / REPORTS
@@ -104,7 +110,8 @@ class _Runner:
         runs = [("json", str(ctx.outputs_dir / REPORT), []),
                 *((n, str(folder / f"lychee.{FORMATS[n]}"), []) for n in asked)]
         argv = each_format(command, runs, RAN)
-        return scanner.plan(ctx, argv, env, chdir=chdir, ro=(SHIM,))
+        return said.plan(scanner.plan(ctx, argv, env, chdir=chdir, ro=(SHIM,)), [FINDS],
+                         checked, RAN)
 
     def interpret(self, ctx, returncode, outputs, problems):
         if returncode not in RAN:

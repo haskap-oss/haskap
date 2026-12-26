@@ -45,6 +45,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from adapters._shared import said
 from adapters.syft_adapter import runner as syft
 from harness.entries import accounts, broker, install, registry
 from harness.entries.contract import RunContext
@@ -141,7 +142,7 @@ def test_convert_writes_both_sboms_and_the_formats_asked_from_one_library_file(t
                task="formats: cyclonedx-xml, spdx-json@2.2\n"
                     "syft: SYFT_CONVERT_PASSTHROUGH_EXACT_FORMAT=true\n")
     plan = syft.RUNNER.prepare(ctx)
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     assert argv[1:4] == ["convert", str(lib / "app.syft.json"), "--quiet"]
     assert f"spdx-json={ctx.outputs_dir / syft.SPDX}" in argv
     assert f"cyclonedx-json={ctx.outputs_dir / syft.CYCLONEDX}" in argv
@@ -196,7 +197,7 @@ def test_formats_template_writes_the_sbom_through_a_working_copy_template(tmp_pa
     # (its output under formats/, its extension from the template's name), as Trivy does.
     ctx = _ctx(tmp_path, "sbom", task="formats: template\ntemplate: sbom.csv.tmpl\n")
     (ctx.workspace / "sbom.csv.tmpl").write_text("{{range .Artifacts}}{{.Name}}\n{{end}}")
-    argv = list(syft.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(syft.RUNNER.prepare(ctx).argv))
     template = str((ctx.workspace / "sbom.csv.tmpl").resolve())
     assert f"template={ctx.outputs_dir / 'formats' / 'sbom.csv'}" in argv
     assert argv[argv.index("-t") + 1] == template
@@ -258,7 +259,7 @@ def test_attest_signs_with_the_library_key_on_the_persons_login_for_that_registr
                task="image: ghcr.io/octo/berries:1.0\nformats: cyclonedx-json\n"
                     "syft: --platform linux/arm64\n")
     plan = syft.RUNNER.prepare(ctx)
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     assert argv[1:3] == ["attest", "ghcr.io/octo/berries:1.0"]
     assert argv[argv.index("-o") + 1] == "cyclonedx-json"
     assert argv[argv.index("--key") + 1] == str(lib / "cosign.key")
@@ -336,7 +337,7 @@ def test_attest_signs_with_a_key_in_the_persons_key_management_service(
     lib.mkdir()
     plan = syft.RUNNER.prepare(_ctx(tmp_path, "attest", library=lib,
                                     task=f"image: ghcr.io/octo/berries:1.0\nsyft: --key {key}\n"))
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     assert argv[argv.index("--key") + 1] == key and argv.count("--key") == 1
     assert {k for k in every if k in plan.env} == given
     assert all(plan.env[k] == saved[k] for k in given)

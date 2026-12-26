@@ -299,3 +299,117 @@ graph:
   edges:
     - {from: source, to: catalogers}
     - {from: catalogers, to: [spdx, cyclonedx]}
+  # The entry points that do other work have their own.
+  entry_points:
+    image:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: source
+              kind: tool
+              label: The image
+              note: Layer by layer
+              does: "Reads the layers of the image: your archive, or the image pulled from its registry."
+        - id: catalog
+          label: Catalog
+          steps:
+            - id: catalogers
+              kind: tool
+              label: Catalogers
+              note: System and languages
+              does: Lists each package its system and its languages installed in the image, with its version and licence.
+        - id: write
+          label: Write
+          steps:
+            - id: spdx
+              kind: tool
+              label: SPDX JSON
+              note: sbom.spdx.json
+              does: Writes the package list as an SPDX 2.3 JSON document.
+            - id: cyclonedx
+              kind: tool
+              label: CycloneDX JSON
+              note: sbom.cdx.json
+              does: Writes the same package list as a CycloneDX JSON bill of materials.
+      edges:
+        - {from: source, to: catalogers}
+        - {from: catalogers, to: [spdx, cyclonedx]}
+    convert:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: source
+              kind: tool
+              label: Your SBOM
+              note: From your Library
+              does: "Reads the SBOM you gave: Syft JSON, SPDX or CycloneDX."
+        - id: write
+          label: Write
+          steps:
+            - id: spdx
+              kind: tool
+              label: SPDX JSON
+              note: sbom.spdx.json
+              does: Writes the package list as an SPDX 2.3 JSON document.
+            - id: cyclonedx
+              kind: tool
+              label: CycloneDX JSON
+              note: sbom.cdx.json
+              does: Writes the same package list as a CycloneDX JSON bill of materials.
+      edges:
+        - {from: source, to: [spdx, cyclonedx]}
+    attest:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: source
+              kind: tool
+              label: The image's SBOM
+              note: From its registry
+              does: Reads the image in its registry and lists its packages.
+        - id: ask
+          label: Ask
+          steps:
+            - id: ask
+              kind: check
+              label: Asks you
+              note: Before it is attached
+              does: Shows you the image and the SBOM, and asks before anything is attached.
+        - id: attach
+          label: Attach
+          steps:
+            - id: attach
+              kind: tool
+              label: Signs and attaches
+              note: cosign
+              when: When you say yes.
+              when_tag: If you say yes
+              does: cosign signs the SBOM with your key and attaches it to the image in its registry.
+      edges:
+        - {from: source, to: ask}
+        - {from: ask, to: attach}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
+signals:
+  entry_points:
+    sbom:
+      - {step: source, log: '^Haskap: Syft reads '}
+      - {step: catalogers, log: '^Haskap: Syft listed '}
+      - {step: spdx, log: '^Haskap: Syft wrote the SPDX '}
+      - {step: cyclonedx, log: '^Haskap: Syft wrote the CycloneDX '}
+    image:
+      - {step: source, log: '^Haskap: Syft reads '}
+      - {step: catalogers, log: '^Haskap: Syft listed '}
+      - {step: spdx, log: '^Haskap: Syft wrote the SPDX '}
+      - {step: cyclonedx, log: '^Haskap: Syft wrote the CycloneDX '}
+    convert:
+      - {step: source, log: '^Haskap: Syft reads '}
+      - {step: spdx, log: '^Haskap: Syft wrote the SPDX '}
+      - {step: cyclonedx, log: '^Haskap: Syft wrote the CycloneDX '}
+    attest:
+      - {step: source, log: '^Haskap: Syft lists the image'}
+      - {step: ask, output: 'attest/sbom.*'}
+      - {step: attach, output: 'attest/cosign.log'}

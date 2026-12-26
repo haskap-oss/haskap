@@ -37,7 +37,7 @@ import re
 import sys
 from pathlib import Path
 
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from harness.entries.contract import Outcome
 
 OUTPUT = "result.csv"
@@ -243,7 +243,8 @@ class _Runner:
         plan = scanner.plan(ctx, argv, environment, ro=ro, chdir=work)
         import dataclasses
 
-        return dataclasses.replace(plan, rw=(*plan.rw, homes.home(ctx.entry.id)))
+        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, homes.home(ctx.entry.id))),
+                         ["DuckDB's page opens"])
 
     def prepare(self, ctx):
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "ui":
@@ -294,7 +295,14 @@ class _Runner:
         plan = scanner.plan(ctx, argv, self.environment(ctx), ro=ro, chdir=work)
         import dataclasses
 
-        return dataclasses.replace(plan, rw=(*plan.rw, *kept))
+        # What its jail says of its steps, for its graph (adapters/_shared/said.py): it stops at
+        # the first statement that fails (-bail), so a run that ended well ran each of them.
+        cloud = re.search(r"^[^'\n-]*\bATTACH\b[^';]*'(md|motherduck):", body,
+                          re.MULTILINE | re.IGNORECASE)
+        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, *kept)),
+                         ["your SQL is ready", "DuckDB runs your SQL"],
+                         [*(["MotherDuck ran its part"] if cloud else []),
+                          "DuckDB wrote the last statement's rows"])
 
     def interpret(self, ctx, returncode, outputs, problems):
         import shutil

@@ -739,3 +739,27 @@ graph:
     - {from: duckdb, to: ext}
     - {from: ext, to: csv}
     - {from: duckdb, to: csv}
+  # The entry points that do other work have their own.
+  entry_points:
+    ui:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: DuckDB's own page
+              note: In your browser
+              does: Opens DuckDB's notebooks in your browser over your files, to write and run SQL.
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
+signals:
+  entry_points:
+    query:
+      - {step: sql, log: '^Haskap: your SQL is ready'}
+      - {step: duckdb, log: '^Haskap: DuckDB runs your SQL'}
+      - {step: motherduck, log: '^Haskap: MotherDuck ran '}
+      - {step: ext, unseen: "DuckDB loads an extension by itself when a query needs it, and says nothing of it."}
+      - {step: csv, log: '^Haskap: DuckDB wrote the last '}
+    ui:
+      - {step: open, log: '^Haskap: DuckDB.s page opens'}

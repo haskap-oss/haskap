@@ -64,6 +64,27 @@ REPORTS = {"report.json": "zap-report.json", "report.html": "zap-report.html",
            "report.md": "zap-report.md", "report.xml": "zap-report.xml"}
 
 
+# What each scan went through once it ended with its report, in order, after its start (its graph:
+# the manifest's signals). Its scripts print what they did only when they end.
+WENT = {"scan": ("ZAP followed your app's links", "ZAP ran its passive rules"),
+        "full": ("ZAP followed your app's links", "ZAP ran its passive rules",
+                 "ZAP sent its attacks"),
+        "api": ("ZAP read the API's definition", "ZAP ran its passive rules",
+                "ZAP sent its attacks"),
+        "automation": ("ZAP ran your plan's jobs",)}
+
+
+# Effect: One line of what it is at, for its steps on the graph.
+def _say(words: str) -> None:
+    print(f"Haskap: {words}", flush=True)
+
+
+# Effect: What a scan of ``mode`` went through is said.
+def _say_went(mode: str) -> None:
+    for words in (*WENT[mode], "ZAP wrote its alerts"):
+        _say(words)
+
+
 # Returns: The container engine's socket (DOCKER_HOST, which the runner sets to the one its
 #   jail is given).
 def _engine() -> str:
@@ -498,6 +519,7 @@ def run_scan(plan: dict, outputs_dir: Path) -> int:
     import docker
 
     client = docker.DockerClient(base_url=_engine())
+    _say("ZAP starts, to scan your app")
     try:
         container = client.containers.create(ZAP_IMAGE, command="sleep infinity", detach=True)
         container.start()
@@ -535,9 +557,12 @@ def run_scan(plan: dict, outputs_dir: Path) -> int:
                 report_data = json.loads(report.read_text(encoding="utf-8"))
                 (outputs_dir / "findings.sarif.json").write_text(
                     json.dumps(zap_to_sarif(report_data), indent=1), encoding="utf-8")
+                _say_went(mode)
             elif mode == "automation":
                 (outputs_dir / "findings.sarif.json").write_text(
                     json.dumps(zap_to_sarif({}), indent=1), encoding="utf-8")
+                if (code or 0) in (0, 2):
+                    _say_went(mode)
             # Its scripts exit 0 (nothing), 1 (failures), 2 (warnings) after a scan; 3 is its
             # own error.
             return 0 if (code or 0) in (0, 1, 2) else 1
@@ -722,6 +747,7 @@ def run_native(plan: dict, outputs_dir: Path) -> int:
     wrk = scratch / "wrk"
     _copy_in(plan.get("files") or [], wrk)
     mode = plan["mode"]
+    _say("ZAP starts, to scan your app")
     if mode == "automation":
         af = wrk / Path(plan["plan"]).name
         extra: list[str] = []
@@ -748,10 +774,13 @@ def run_native(plan: dict, outputs_dir: Path) -> int:
         (outputs_dir / "findings.sarif.json").write_text(json.dumps(
             zap_to_sarif(json.loads(report.read_text(encoding="utf-8"))), indent=1),
             encoding="utf-8")
+        _say_went(mode)
         return 0
     if mode == "automation":
         (outputs_dir / "findings.sarif.json").write_text(json.dumps(zap_to_sarif({}), indent=1),
                                                          encoding="utf-8")
+        if code in (0, 2):
+            _say_went(mode)
         # Its Automation Framework exits 0 (done), 1 (its plan's errors), 2 (warnings).
         return 0 if code in (0, 2) else 1
     return 1

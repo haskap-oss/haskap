@@ -333,3 +333,287 @@ graph:
   edges:
     - {from: detect, to: checks}
     - {from: checks, to: findings}
+  # The entry points that do other work have their own.
+  entry_points:
+    fs:
+      rows:
+        - id: prepare
+          label: Prepare
+          steps:
+            - id: db
+              kind: tool
+              label: Its database
+              note: Known vulnerabilities
+              when: When the copy it keeps is out of date.
+              when_tag: If out of date
+              does: Downloads Trivy's database of known vulnerabilities, kept for its next runs.
+        - id: read
+          label: Read
+          steps:
+            - id: read
+              kind: tool
+              label: Reads your files
+              note: Packages and secrets
+              does: Lists the packages of your lockfiles and manifests, and looks in your files for secrets.
+        - id: match
+          label: Match
+          steps:
+            - id: match
+              kind: check
+              label: Looks each one up
+              note: In its database
+              does: Compares each package's version with the known vulnerabilities, and keeps the secrets its rules found.
+        - id: write
+          label: Write
+          steps:
+            - id: findings
+              kind: tool
+              label: Findings
+              note: SARIF
+              does: Writes each finding with where it is and how severe it is.
+      edges:
+        - {from: db, to: read}
+        - {from: read, to: match}
+        - {from: match, to: findings}
+    repo:
+      rows:
+        - id: prepare
+          label: Prepare
+          steps:
+            - id: db
+              kind: tool
+              label: Its database
+              note: Known vulnerabilities
+              when: When the copy it keeps is out of date.
+              when_tag: If out of date
+              does: Downloads Trivy's database of known vulnerabilities, kept for its next runs.
+        - id: read
+          label: Read
+          steps:
+            - id: read
+              kind: tool
+              label: Reads the repository
+              note: Cloned from the web
+              does: Clones the repository, lists its packages and looks in its files for secrets.
+        - id: match
+          label: Match
+          steps:
+            - id: match
+              kind: check
+              label: Looks each one up
+              note: In its database
+              does: Compares each package's version with the known vulnerabilities, and keeps the secrets its rules found.
+        - id: write
+          label: Write
+          steps:
+            - id: findings
+              kind: tool
+              label: Findings
+              note: SARIF
+              does: Writes each finding with where it is and how severe it is.
+      edges:
+        - {from: db, to: read}
+        - {from: read, to: match}
+        - {from: match, to: findings}
+    sbom:
+      rows:
+        - id: prepare
+          label: Prepare
+          steps:
+            - id: db
+              kind: tool
+              label: Its database
+              note: Known vulnerabilities
+              when: When the copy it keeps is out of date.
+              when_tag: If out of date
+              does: Downloads Trivy's database of known vulnerabilities, kept for its next runs.
+        - id: read
+          label: Read
+          steps:
+            - id: read
+              kind: tool
+              label: Reads the SBOM
+              note: From your Library
+              does: Lists the packages your SBOM names.
+        - id: match
+          label: Match
+          steps:
+            - id: match
+              kind: check
+              label: Looks each one up
+              note: In its database
+              does: Compares each package's version with the known vulnerabilities, and keeps the secrets its rules found.
+        - id: write
+          label: Write
+          steps:
+            - id: findings
+              kind: tool
+              label: Findings
+              note: SARIF
+              does: Writes each finding with where it is and how severe it is.
+      edges:
+        - {from: db, to: read}
+        - {from: read, to: match}
+        - {from: match, to: findings}
+    image:
+      rows:
+        - id: prepare
+          label: Prepare
+          steps:
+            - id: db
+              kind: tool
+              label: Its database
+              note: Known vulnerabilities
+              when: When the copy it keeps is out of date.
+              when_tag: If out of date
+              does: Downloads Trivy's database of known vulnerabilities, kept for its next runs.
+        - id: read
+          label: Read
+          steps:
+            - id: read
+              kind: tool
+              label: Reads the image
+              note: Layer by layer
+              does: Lists the packages in the image's layers and looks in its files for secrets.
+        - id: match
+          label: Match
+          steps:
+            - id: match
+              kind: check
+              label: Looks each one up
+              note: In its database
+              does: Compares each package's version with the known vulnerabilities, and keeps the secrets its rules found.
+        - id: write
+          label: Write
+          steps:
+            - id: findings
+              kind: tool
+              label: Findings
+              note: SARIF
+              does: Writes each finding with where it is and how severe it is.
+      edges:
+        - {from: db, to: read}
+        - {from: read, to: match}
+        - {from: match, to: findings}
+    rootfs:
+      rows:
+        - id: prepare
+          label: Prepare
+          steps:
+            - id: db
+              kind: tool
+              label: Its database
+              note: Known vulnerabilities
+              when: When the copy it keeps is out of date.
+              when_tag: If out of date
+              does: Downloads Trivy's database of known vulnerabilities, kept for its next runs.
+        - id: read
+          label: Read
+          steps:
+            - id: read
+              kind: tool
+              label: Reads the folder
+              note: From your Library
+              does: Lists the packages of the root filesystem and looks in its files for secrets.
+        - id: match
+          label: Match
+          steps:
+            - id: match
+              kind: check
+              label: Looks each one up
+              note: In its database
+              does: Compares each package's version with the known vulnerabilities, and keeps the secrets its rules found.
+        - id: write
+          label: Write
+          steps:
+            - id: findings
+              kind: tool
+              label: Findings
+              note: SARIF
+              does: Writes each finding with where it is and how severe it is.
+      edges:
+        - {from: db, to: read}
+        - {from: read, to: match}
+        - {from: match, to: findings}
+    vm:
+      rows:
+        - id: prepare
+          label: Prepare
+          steps:
+            - id: db
+              kind: tool
+              label: Its database
+              note: Known vulnerabilities
+              when: When the copy it keeps is out of date.
+              when_tag: If out of date
+              does: Downloads Trivy's database of known vulnerabilities, kept for its next runs.
+        - id: read
+          label: Read
+          steps:
+            - id: read
+              kind: tool
+              label: Reads the disk
+              note: From your Library
+              does: Lists the packages on the disk image and looks in its files for secrets.
+        - id: match
+          label: Match
+          steps:
+            - id: match
+              kind: check
+              label: Looks each one up
+              note: In its database
+              does: Compares each package's version with the known vulnerabilities, and keeps the secrets its rules found.
+        - id: write
+          label: Write
+          steps:
+            - id: findings
+              kind: tool
+              label: Findings
+              note: SARIF
+              does: Writes each finding with where it is and how severe it is.
+      edges:
+        - {from: db, to: read}
+        - {from: read, to: match}
+        - {from: match, to: findings}
+# Where Haskap can hold it between two of its own steps, once it has finished the one named.
+injection:
+  between:
+    - {after: db}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# (adapters/_shared/said.py), and, for the scans with its database, Trivy's own INFO lines.
+signals:
+  entry_points:
+    scan:
+      - {step: detect, log: '^Haskap: Trivy finds '}
+      - {step: checks, log: '^Haskap: Trivy ran its checks '}
+      - {step: findings, log: '^Haskap: Trivy wrote its findings'}
+    fs:
+      - {step: db, log: '\bINFO\b.*(Need to update DB|Downloading vulnerability DB)'}
+      - {step: read, log: '\bINFO\b.*(Vulnerability|Secret|Misconfiguration|License) scanning is enabled'}
+      - {step: match, log: '\bINFO\b.*(Number of language-specific files|Detected OS|Detected config files|Detecting .*vulnerabilities)'}
+      - {step: findings, log: '^Haskap: Trivy wrote its findings'}
+    repo:
+      - {step: db, log: '\bINFO\b.*(Need to update DB|Downloading vulnerability DB)'}
+      - {step: read, log: '\bINFO\b.*(Vulnerability|Secret|Misconfiguration|License) scanning is enabled'}
+      - {step: match, log: '\bINFO\b.*(Number of language-specific files|Detected OS|Detected config files|Detecting .*vulnerabilities)'}
+      - {step: findings, log: '^Haskap: Trivy wrote its findings'}
+    sbom:
+      - {step: db, log: '\bINFO\b.*(Need to update DB|Downloading vulnerability DB)'}
+      - {step: read, log: '\bINFO\b.*(Vulnerability|Secret|Misconfiguration|License) scanning is enabled'}
+      - {step: match, log: '\bINFO\b.*(Number of language-specific files|Detected OS|Detected config files|Detecting .*vulnerabilities)'}
+      - {step: findings, log: '^Haskap: Trivy wrote its findings'}
+    image:
+      - {step: db, log: '\bINFO\b.*(Need to update DB|Downloading vulnerability DB)'}
+      - {step: read, log: '\bINFO\b.*(Vulnerability|Secret|Misconfiguration|License) scanning is enabled'}
+      - {step: match, log: '\bINFO\b.*(Number of language-specific files|Detected OS|Detected config files|Detecting .*vulnerabilities)'}
+      - {step: findings, log: '^Haskap: Trivy wrote its findings'}
+    rootfs:
+      - {step: db, log: '\bINFO\b.*(Need to update DB|Downloading vulnerability DB)'}
+      - {step: read, log: '\bINFO\b.*(Vulnerability|Secret|Misconfiguration|License) scanning is enabled'}
+      - {step: match, log: '\bINFO\b.*(Number of language-specific files|Detected OS|Detected config files|Detecting .*vulnerabilities)'}
+      - {step: findings, log: '^Haskap: Trivy wrote its findings'}
+    vm:
+      - {step: db, log: '\bINFO\b.*(Need to update DB|Downloading vulnerability DB)'}
+      - {step: read, log: '\bINFO\b.*(Vulnerability|Secret|Misconfiguration|License) scanning is enabled'}
+      - {step: match, log: '\bINFO\b.*(Number of language-specific files|Detected OS|Detected config files|Detecting .*vulnerabilities)'}
+      - {step: findings, log: '^Haskap: Trivy wrote its findings'}

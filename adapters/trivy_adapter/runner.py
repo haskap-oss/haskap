@@ -66,7 +66,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_trivy_reports.py"
@@ -427,7 +427,10 @@ class _Runner:
                           str(folder / "trivy{tag}-compliance.table.txt") if "table" in names
                           else "")
         controls = [] if own else ["--config", "", "--ignorefile", ""]
-        common = [*controls, "--skip-version-check", "--disable-telemetry", "--quiet",
+        # Its scan of configuration files is seconds; the others print what they are at (their
+        # database's download, the scan, the look-up: its INFO lines), with no progress bar.
+        common = [*controls, "--skip-version-check", "--disable-telemetry",
+                  "--quiet" if point == "scan" else "--no-progress",
                   "--timeout", "25m", "--exit-code", "0", *options]
         chdir = ctx.workspace if own else ctx.scratch
         findings = str(ctx.outputs_dir / scanner.FINDINGS)
@@ -445,7 +448,9 @@ class _Runner:
                 ctx, self._wrap(ctx, command, "{out}", each, json_report, controls,
                                 table_options, compliance),
                 sarif=Path(findings))
-            return scanner.plan(ctx, argv, scanner.env(ctx), ro=(*ro, *more), chdir=chdir)
+            return said.plan(scanner.plan(ctx, argv, scanner.env(ctx), ro=(*ro, *more),
+                                          chdir=chdir), ["Trivy finds your configuration files"],
+                             ["Trivy ran its checks on them", "Trivy wrote its findings"])
         from harness.entries import homes
 
         # Its databases kept across runs, as its own cache keeps them.
@@ -493,7 +498,8 @@ class _Runner:
         argv = [a.replace("{tag}", "") for a in
                 self._wrap(ctx, command, findings, each, json_report, controls,
                            table_options, compliance)]
-        plan = scanner.plan(ctx, argv, env, chdir=chdir, ro=ro)
+        plan = said.plan(scanner.plan(ctx, argv, env, chdir=chdir, ro=ro),
+                         after=["Trivy wrote its findings"])
         return dataclasses.replace(plan, rw=(*plan.rw, cache.parent))
 
     def interpret(self, ctx, returncode, outputs, problems):

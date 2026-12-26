@@ -38,7 +38,7 @@ import dataclasses
 import os
 from pathlib import Path
 
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 
 CONFIG = Path(__file__).resolve().parent / "osv-scanner.toml"
 SHIM = Path(__file__).resolve().parent / "shim" / "haskap_osv_reports.py"
@@ -57,6 +57,10 @@ FORMATS = {"table": "table.txt", "html": "html", "vertical": "vertical.txt", "js
 # either way); 127 an error (osv.dev not reachable is one), 128 no packages found (not an
 # error with --allow-no-lockfiles).
 RAN = frozenset({0, 1})
+# What its jail says of its steps, for its graph (adapters/_shared/said.py; its manifest's
+# signals), beside the lines it prints itself.
+FINDS = "OSV-Scanner finds your lockfiles"
+CHECKED = ("OSV-Scanner looked each package up", "OSV-Scanner wrote its findings")
 FAILED = {127: "it could not finish the scan (osv.dev or deps.dev not reachable through "
                "the entry's allow-list is one cause)",
           128: "it found no packages"}
@@ -308,7 +312,7 @@ class _Runner:
                     "--format", "json"]
             argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_OSV_FIX"', "sh", *argv]
             env = scanner.env(ctx, HASKAP_OSV_FIX=str(ctx.outputs_dir / "fix.json"))
-            return scanner.plan(ctx, argv, env, writes=True)
+            return said.plan(scanner.plan(ctx, argv, env, writes=True), [FINDS], CHECKED[:1])
         if point == "image":
             from adapters.trivy_adapter.runner import library_file
 
@@ -319,21 +323,28 @@ class _Runner:
                     "--output-file", str(ctx.outputs_dir / scanner.FINDINGS),
                     "--verbosity", "warn", str(image)]
             argv, shim = with_reports(ctx, argv, len(argv) - 7)
-            plan = scanner.plan(ctx, argv, scanner.env(ctx), ro=(CONFIG, image.parent, *shim))
+            plan = said.plan(scanner.plan(ctx, argv, scanner.env(ctx),
+                                          ro=(CONFIG, image.parent, *shim)),
+                             ["OSV-Scanner reads the image"], CHECKED, RAN)
             return plan if db is None else dataclasses.replace(plan, rw=(*plan.rw, db))
+        # It names each file it read, which shows whether it works out what a requirements.txt or
+        # a pom.xml pulls in (its graph's step), so only where it does.
+        resolves = not any(o.lstrip("-").split("=", 1)[0] == "no-resolve" or o in OFFLINE
+                           for o in options)
         targets, env, more, copies = call_analysis_plan(ctx, scanner.targets(ctx), options)
         db_opt, db = offline_db(ctx, options)
         argv = [scanner.program(ctx), "scan", "source", *config, *db_opt,
                 "--allow-no-lockfiles", "--recursive", *options,
                 "--format", "sarif",
                 "--output-file", str(ctx.outputs_dir / scanner.FINDINGS),
-                "--verbosity", "warn", *targets]
+                "--verbosity", "info" if resolves else "warn", *targets]
         rewrite = [f"{copy}={real}" for copy, real in copies]
         argv, shim = with_reports(ctx, argv, len(argv) - len(targets) - 6, rewrite)
         # In the working copy's copy, when it is built: an option's relative path is then the
         # copy's, as it would be the working copy's.
         here = next((c for c, real in copies if real == Path(ctx.workspace).resolve()), None)
-        plan = scanner.plan(ctx, argv, env, ro=(CONFIG, *more, *shim), chdir=here)
+        plan = said.plan(scanner.plan(ctx, argv, env, ro=(CONFIG, *more, *shim), chdir=here),
+                         [FINDS], CHECKED, RAN)
         return plan if db is None else dataclasses.replace(plan, rw=(*plan.rw, db))
 
     # Returns: Completed when the scan ran (findings or none) and wrote a SARIF log;

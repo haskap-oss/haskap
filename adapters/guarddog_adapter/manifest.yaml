@@ -242,3 +242,19 @@ graph:
     - {from: metadata, to: localscan}
     - {from: source, to: localscan}
     - {from: localscan, to: findings}
+# Where Haskap can hold it between two of its own steps, once it has finished the one named.
+injection:
+  between:
+    - {after: download}
+    - {after: source}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its shim prints
+# as GuardDog checks each package, the GuardDog it starts for each dependency, and its findings.
+signals:
+  rules:
+    - {step: targets, log: '^Haskap: dependency files: '}
+    - {step: download, log: '^Haskap: downloading '}
+    - {step: download, command: 'guarddog \w+ scan '}
+    - {step: metadata, log: '^Haskap: (checking the dependencies|checked .*).s? metadata$'}
+    - {step: source, log: '^Haskap: (checking the dependencies|checked .*).s? source$'}
+    - {step: localscan, log: '^Haskap: checking (.*, a folder on disk|the packages on disk)$'}
+    - {step: findings, output: 'findings.sarif.json'}

@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from adapters.trivy_adapter import runner as trivy
 from harness.entries import accounts, homes, install
 from tests.entries.test_sbom_config_doc_entries import (
@@ -86,7 +86,7 @@ def test_its_manifest_gives_every_scan_its_reports_and_the_web_for_what_it_pulls
 # ------------------------------------------------------------------ plans
 
 def test_without_a_formats_line_it_writes_sarif_itself_and_no_shim_runs(tmp_path):
-    argv = list(trivy.RUNNER.prepare(_ctx("trivy", tmp_path)).argv)
+    argv = list(said.command(trivy.RUNNER.prepare(_ctx("trivy", tmp_path)).argv))
     assert str(trivy.SHIM) not in argv and _after(argv, "--format") == "sarif"
 
 
@@ -94,7 +94,7 @@ def test_a_formats_line_runs_one_scan_and_converts_it_into_each_report(tmp_path)
     ctx = _ctx("trivy", tmp_path, task="formats: html, junit, cyclonedx, table, sarif, json\n"
                                         "trivy: --severity HIGH,CRITICAL\n")
     plan = trivy.RUNNER.prepare(ctx)
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     assert argv[:3] == [trivy.PYTHON, "-I", str(trivy.SHIM)] and trivy.SHIM in plan.ro
     reports = ctx.outputs_dir / trivy.REPORTS
     # Its JSON report is asked for, so it is the scan's own and kept with the others.
@@ -117,7 +117,7 @@ def test_reports_of_a_check_are_made_without_the_working_copys_configuration(
     monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
     ctx = dataclasses.replace(_ctx("trivy", tmp_path, point="fs", task="formats: gitlab\n"),
                               as_check=True)
-    argv = list(trivy.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(trivy.RUNNER.prepare(ctx).argv))
     # Not asked for, its JSON report is the scratch's; the conversions read no trivy.yaml
     # or .trivyignore either.
     assert Path(_after(argv, "--report")).is_relative_to(ctx.scratch)
@@ -139,7 +139,7 @@ def test_a_format_it_does_not_write_or_a_template_outside_the_working_copy_is_re
         trivy.RUNNER.prepare(ctx)
     (ctx.workspace / "mine.html.tpl").write_text("<p>{{ len . }}</p>", encoding="utf-8")
     (tmp_path / "task.md").write_text("template: mine.html.tpl\n", encoding="utf-8")
-    argv = list(trivy.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(trivy.RUNNER.prepare(ctx).argv))
     assert _each(argv) == [("template", str((ctx.workspace / "mine.html.tpl").resolve()), "",
                             str(ctx.outputs_dir / "reports" / "trivy-template.html"))]
 
@@ -149,7 +149,7 @@ def test_its_library_files_get_reports_of_their_own(tmp_path):
     lib.mkdir()
     ctx = dataclasses.replace(_ctx("trivy", tmp_path, task="formats: html\n"),
                               inputs={"task": tmp_path / "task.md", "library": lib})
-    argv = list(trivy.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(trivy.RUNNER.prepare(ctx).argv))
     # each_target runs the shim once a target, its {tag} naming the Library's reports.
     inner = argv[argv.index("--") + 1:]
     assert inner[:3] == [trivy.PYTHON, "-I", str(trivy.SHIM)]
@@ -163,7 +163,7 @@ def test_its_repo_scan_clones_the_url_the_task_names(tmp_path, monkeypatch):
     ctx = _ctx("trivy", tmp_path, point="repo",
                task="url: https://github.com/knqyf263/trivy-ci-test\ntrivy: --branch main\n")
     plan = trivy.RUNNER.prepare(ctx)
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     assert argv[1:3] == ["repo", "https://github.com/knqyf263/trivy-ci-test"]
     assert _after(argv, "--branch") == "main" and _after(argv, "--db-repository") == trivy.DB
     # The person's GitHub token, for github.com alone.
@@ -189,7 +189,7 @@ def test_an_image_line_pulls_from_its_registry_on_the_persons_login_for_it_alone
     ctx = _ctx("trivy", tmp_path, point="image",
                task="image: registry.example.com/team/app:1.2\ntrivy: --platform linux/arm64\n")
     plan = trivy.RUNNER.prepare(ctx)
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     assert argv[1:3] == ["image", "registry.example.com/team/app:1.2"]
     assert "--input" not in argv and _after(argv, "--platform") == "linux/arm64"
     config = Path(plan.env["DOCKER_CONFIG"]) / "config.json"
@@ -323,7 +323,7 @@ def _inner(argv: list[str]) -> list[str]:
 
 def test_a_compliance_line_writes_its_report_and_the_findings_from_a_plain_scan(tmp_path):
     ctx = _ctx("trivy", tmp_path, task="trivy: --compliance docker-cis-1.6.0\nformats: table\n")
-    argv = list(trivy.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(trivy.RUNNER.prepare(ctx).argv))
     # The shim runs (a compliance report is JSON or table, never the SARIF Haskap makes).
     assert argv[:3] == [trivy.PYTHON, "-I", str(trivy.SHIM)]
     reports = ctx.outputs_dir / trivy.REPORTS
@@ -336,14 +336,14 @@ def test_a_compliance_line_writes_its_report_and_the_findings_from_a_plain_scan(
     assert "--compliance" not in scan and scan[-4:-2] == ["--format", "json"]
     # Without a formats: table line, only the compliance JSON is written.
     ctx = _ctx("trivy", tmp_path, task="trivy: --compliance docker-cis-1.6.0\n")
-    argv = list(trivy.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(trivy.RUNNER.prepare(ctx).argv))
     assert "--compliance-json" in argv and "--compliance-table" not in argv
 
 
 def test_table_render_options_move_to_the_table_convert_not_the_scan(tmp_path):
     ctx = _ctx("trivy", tmp_path, task="formats: table\ntrivy: --table-mode detailed "
                                        "--dependency-tree --list-all-pkgs --show-suppressed\n")
-    argv = list(trivy.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(trivy.RUNNER.prepare(ctx).argv))
     table = [argv[i + 1] for i, a in enumerate(argv) if a == "--table-option"]
     assert "--table-mode" in table and "detailed" in table
     assert "--dependency-tree" in table and "--list-all-pkgs" in table
@@ -364,7 +364,7 @@ def test_rootfs_scans_a_library_folder_and_vm_a_disk_image(tmp_path, monkeypatch
     lib = tmp_path / "library"
     (lib / "etc").mkdir(parents=True)
     ctx = dataclasses.replace(_ctx("trivy", tmp_path, point="rootfs"), inputs={"library": lib})
-    argv = list(trivy.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(trivy.RUNNER.prepare(ctx).argv))
     assert argv[1:3] == ["rootfs", str(lib)]
     assert _after(argv, "--db-repository") == trivy.DB
     assert _after(argv, "--checks-bundle-repository") == trivy.CHECKS
@@ -373,7 +373,7 @@ def test_rootfs_scans_a_library_folder_and_vm_a_disk_image(tmp_path, monkeypatch
     disk.mkdir()
     (disk / "image.qcow2").write_bytes(b"")
     ctx = dataclasses.replace(_ctx("trivy", tmp_path, point="vm"), inputs={"library": disk})
-    assert list(trivy.RUNNER.prepare(ctx).argv)[1:3] == ["vm", str(disk / "image.qcow2")]
+    assert list(said.command(trivy.RUNNER.prepare(ctx).argv))[1:3] == ["vm", str(disk / "image.qcow2")]
     # rootfs has no compliance report (Trivy disables --compliance there).
     ctx = dataclasses.replace(
         _ctx("trivy", tmp_path, point="rootfs", task="trivy: --compliance docker-cis-1.6.0\n"),

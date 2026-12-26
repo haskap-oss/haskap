@@ -29,7 +29,7 @@ from pathlib import Path
 import pytest
 
 from adapters._shared import outputs as collect_outputs
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from harness.entries import broker, install, needs, registry, support
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
@@ -686,7 +686,7 @@ def test_osv_scanner_writes_the_reports_the_task_asks_for_beside_its_findings(tm
                          scratch=tmp_path / "scratch", inputs=inputs, connection="api_key",
                          model="", proxy_port=broker.PROXY_PORT, proxy_token="")
         plan = osv.RUNNER.prepare(ctx)
-        argv = list(plan.argv)
+        argv = list(said.command(plan.argv))
         assert argv[:3] == [osv.PYTHON, "-I", str(osv.SHIM)] and osv.SHIM in plan.ro
         each = [argv[i + 1] for i, a in enumerate(argv) if a == "--each"]
         assert each == [f"sarif={ctx.outputs_dir / scanner.FINDINGS}",

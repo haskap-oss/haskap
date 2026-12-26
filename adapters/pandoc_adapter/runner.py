@@ -35,7 +35,7 @@ import re
 import shlex
 from pathlib import Path
 
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from harness.entries.contract import Outcome
 
 LOG = "pandoc-log.json"
@@ -422,8 +422,12 @@ class _Runner:
         # --extract-media path lands beside the document (collected, read as a relative link);
         # otherwise the working copy (the files its options name are the working copy's).
         chdir = ctx.scratch if pdf else (out if extracts_media(options) else root)
-        return scanner.plan(ctx, argv, environment(ctx), chdir=chdir,
+        plan = scanner.plan(ctx, argv, environment(ctx), chdir=chdir,
                             ro=(Path(documents),) if documents is not None else ())
+        return said.plan(plan, ["pandoc reads your document"], [
+            "pandoc wrote the new document",
+            *(["pandoc put its styles inside the page"] if ctx.entry_point.id == "html" else []),
+            "pandoc kept what it warned about"])
 
     def interpret(self, ctx, returncode, outputs, problems):
         if returncode != 0:

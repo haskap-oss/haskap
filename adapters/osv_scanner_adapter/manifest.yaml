@@ -444,3 +444,95 @@ graph:
         - {from: details, to: agent, back: true, label: "The advisory: its next turn"}
         - {from: ignore, to: agent, back: true, label: "The instructions: its next turn"}
         - {from: agent, to: end, label: When it writes vulnerabilities.md}
+    fix:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: find
+              kind: tool
+              label: Your dependencies
+              note: Manifest and lockfile
+              does: Reads your package.json, package-lock.json or pom.xml.
+        - id: match
+          label: Match
+          steps:
+            - id: osv
+              kind: check
+              label: OSV.dev lookup
+              note: Online
+              does: Looks up each package version in the OSV vulnerability database, and the newer versions that are safe.
+        - id: fix
+          label: Fix
+          steps:
+            - id: fixes
+              kind: tool
+              label: Changes versions
+              note: In your files
+              when: When a safe version fits.
+              when_tag: If it can be fixed
+              does: Moves a dependency to a version without the vulnerability, where it finds one.
+      edges:
+        - {from: find, to: osv}
+        - {from: osv, to: fixes}
+    image:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: source
+              kind: tool
+              label: The image
+              note: Layer by layer
+              does: Lists the packages in the layers of your image archive.
+        - id: match
+          label: Match
+          steps:
+            - id: osv
+              kind: check
+              label: OSV.dev lookup
+              note: Online
+              does: Looks up each package version in the OSV vulnerability database.
+        - id: write
+          label: Write
+          steps:
+            - id: findings
+              kind: tool
+              label: Findings
+              note: Grouped by alias
+              does: Groups each vulnerability's aliases and writes them by package.
+      edges:
+        - {from: source, to: osv}
+        - {from: osv, to: findings}
+# Where Haskap can hold it between two of its own steps, once it has finished the one named.
+injection:
+  between:
+    - {after: scan}
+    - {after: details}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# (adapters/_shared/said.py); OSV-Scanner's own line for a file whose dependencies it works out
+# (stats.go) and its Rust build (rust.go); the go it starts for its call analysis; and, for its
+# audit, the server your agent starts, and the step that agent says it begins.
+signals:
+  entry_points:
+    scan:
+      - {step: find, log: '^Haskap: OSV-Scanner finds '}
+      - {step: deps, log: '^Scanned .*(requirements[^/\\]*\.txt|pom\.xml) file and found '}
+      - {step: calls, command: '(^|/)go (version|list|env) ?'}
+      - {step: calls, log: '^Begin building rust/cargo project'}
+      - {step: osv, log: '^Haskap: OSV-Scanner looked '}
+      - {step: findings, log: '^Haskap: OSV-Scanner wrote '}
+    fix:
+      - {step: find, log: '^Haskap: OSV-Scanner finds '}
+      - {step: osv, log: '^Haskap: OSV-Scanner looked '}
+      - {step: fixes, output: 'workspace/*'}
+    image:
+      - {step: source, log: '^Haskap: OSV-Scanner reads the image'}
+      - {step: osv, log: '^Haskap: OSV-Scanner looked '}
+      - {step: findings, log: '^Haskap: OSV-Scanner wrote '}
+    audit:
+      - {step: server, command: 'osv-scanner(\.exe)? experimental-mcp'}
+      - {step: agent, told: when you decide what to look at next or write what you found}
+      - {step: scan, told: when you call scan_vulnerable_dependencies}
+      - {step: details, told: when you call get_vulnerability_details}
+      - {step: ignore, told: when you call ignore_vulnerability}

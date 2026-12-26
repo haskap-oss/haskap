@@ -323,3 +323,188 @@ graph:
     - {from: zap, to: spider}
     - {from: spider, to: passive}
     - {from: passive, to: alerts}
+  # The entry points that do other work have their own.
+  entry_points:
+    full:
+      rows:
+        - id: start
+          label: Start
+          steps:
+            - id: zap
+              kind: tool
+              label: Starts ZAP
+              note: In its container
+              does: Starts ZAP in its own container, reaching only your app.
+        - id: crawl
+          label: Crawl
+          steps:
+            - id: spider
+              kind: tool
+              label: Spider
+              does: Follows your app's links from the address you gave to find its pages.
+        - id: scan
+          label: Look
+          steps:
+            - id: passive
+              kind: check
+              label: Passive rules
+              note: No attacks
+              does: "Checks every response it saw, without sending attacks: headers, cookies, information leaks, unsafe settings."
+        - id: attack
+          label: Attack
+          steps:
+            - id: attack
+              kind: check
+              label: Attacks
+              note: On your own app only
+              does: Sends attack payloads to each page and field it found, to see which work.
+        - id: report
+          label: Report
+          steps:
+            - id: alerts
+              kind: tool
+              label: Alerts
+              note: JSON, then SARIF
+              does: Writes its alerts with their risk, then as findings.
+      edges:
+        - {from: zap, to: spider}
+        - {from: spider, to: passive}
+        - {from: passive, to: attack}
+        - {from: attack, to: alerts}
+    api:
+      rows:
+        - id: start
+          label: Start
+          steps:
+            - id: zap
+              kind: tool
+              label: Starts ZAP
+              note: In its container
+              does: Starts ZAP in its own container, reaching only your app.
+        - id: read
+          label: Read
+          steps:
+            - id: definition
+              kind: tool
+              label: The API's definition
+              note: OpenAPI, SOAP, GraphQL
+              does: Reads each address and its fields from the OpenAPI, SOAP or GraphQL definition.
+        - id: scan
+          label: Look
+          steps:
+            - id: passive
+              kind: check
+              label: Passive rules
+              note: No attacks
+              does: "Checks every response it saw, without sending attacks: headers, cookies, information leaks, unsafe settings."
+        - id: attack
+          label: Attack
+          steps:
+            - id: attack
+              kind: check
+              label: Attacks
+              note: On your own app only
+              does: Sends attack payloads to each address of the API, to see which work.
+        - id: report
+          label: Report
+          steps:
+            - id: alerts
+              kind: tool
+              label: Alerts
+              note: JSON, then SARIF
+              does: Writes its alerts with their risk, then as findings.
+      edges:
+        - {from: zap, to: definition}
+        - {from: definition, to: passive}
+        - {from: passive, to: attack}
+        - {from: attack, to: alerts}
+    automation:
+      rows:
+        - id: start
+          label: Start
+          steps:
+            - id: zap
+              kind: tool
+              label: Starts ZAP
+              note: In its container
+              does: Starts ZAP in its own container, reaching only your app.
+        - id: jobs
+          label: Jobs
+          steps:
+            - id: jobs
+              kind: tool
+              label: Your plan's jobs
+              note: As your plan says
+              does: Runs each job of your plan in its order.
+        - id: report
+          label: Report
+          steps:
+            - id: alerts
+              kind: tool
+              label: Alerts
+              note: JSON, then SARIF
+              does: Writes its alerts with their risk, then as findings.
+      edges:
+        - {from: zap, to: jobs}
+        - {from: jobs, to: alerts}
+    daemon:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: ZAP's API
+              note: In your browser
+              does: Starts ZAP and opens its API in your browser, on a key it shows you.
+    gui:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: ZAP's desktop
+              note: In your browser
+              does: Starts ZAP and opens its own screens in your browser.
+    proxy:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: ZAP as your proxy
+              note: For your own browser
+              does: Starts ZAP between your browser and your app, and records and checks each page you visit.
+# How each of its steps is seen as it works (harness.entries.signals): the lines its shim prints
+# as ZAP starts, and once its scan ended with its report (ZAP's scripts print only at their end).
+signals:
+  entry_points:
+    scan:
+      - {step: zap, log: '^Haskap: ZAP starts, to scan'}
+      - {step: spider, log: '^Haskap: ZAP followed '}
+      - {step: passive, log: '^Haskap: ZAP ran its passive rules'}
+      - {step: alerts, log: '^Haskap: ZAP wrote its alerts'}
+    full:
+      - {step: zap, log: '^Haskap: ZAP starts, to scan'}
+      - {step: spider, log: '^Haskap: ZAP followed '}
+      - {step: passive, log: '^Haskap: ZAP ran its passive rules'}
+      - {step: attack, log: '^Haskap: ZAP sent its attacks'}
+      - {step: alerts, log: '^Haskap: ZAP wrote its alerts'}
+    api:
+      - {step: zap, log: '^Haskap: ZAP starts, to scan'}
+      - {step: definition, log: '^Haskap: ZAP read the API'}
+      - {step: passive, log: '^Haskap: ZAP ran its passive rules'}
+      - {step: attack, log: '^Haskap: ZAP sent its attacks'}
+      - {step: alerts, log: '^Haskap: ZAP wrote its alerts'}
+    automation:
+      - {step: zap, log: '^Haskap: ZAP starts, to scan'}
+      - {step: jobs, log: '^Haskap: ZAP ran your plan'}
+      - {step: alerts, log: '^Haskap: ZAP wrote its alerts'}
+    daemon:
+      - {step: open, log: '^ZAP.s (API|GUI) opens at '}
+    gui:
+      - {step: open, log: '^ZAP.s (API|GUI) opens at '}
+    proxy:
+      - {step: open, log: '^ZAP.s (API|GUI) opens at '}

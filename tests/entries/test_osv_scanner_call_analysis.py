@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from adapters._shared.jail_path import jail_path
 from harness.entries import broker, install, registry
 from harness.entries.contract import RunContext
@@ -83,7 +83,7 @@ def test_offline_mode_keeps_the_database_in_the_entrys_home(tmp_path, monkeypatc
         plan = osv.RUNNER.prepare(ctx)
         db = tmp_path / "home" / osv.OFFLINE_DB
         assert db.is_dir()
-        argv = list(plan.argv)
+        argv = list(said.command(plan.argv))
         assert argv[argv.index("--local-db-path") + 1] == str(db)
         # The database folder is writable (its download writes there) and the scan still
         # writes its SARIF findings.
@@ -175,7 +175,7 @@ def test_its_rust_call_analysis_builds_a_copy_of_the_working_copy(tmp_path, monk
     assert sorted(p.relative_to(copy).as_posix() for p in copy.rglob("*")) == [
         "Cargo.lock", "Cargo.toml", "link", "src", "src/main.rs"]
     assert (copy / "link").is_symlink()
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     assert argv[:3] == [osv.PYTHON, "-I", str(osv.SHIM)]
     assert argv[argv.index("--rewrite") + 1] == f"{copy}={ws.resolve()}"
     command = argv[argv.index("--") + 1:]
@@ -204,7 +204,7 @@ def test_its_rust_call_analysis_copies_only_what_holds_a_cargo_lock(tmp_path, mo
     ctx = _ctx(tmp_path, "osv-scanner: --call-analysis=rust\n", library=True)
     plan = osv.RUNNER.prepare(ctx)
     copy = ctx.scratch / osv.BUILDS / "library"
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     assert argv[-2:] == [".", str(copy)] and plan.chdir == ctx.workspace
     assert f"{copy}={(tmp_path / 'lib').resolve()}" in argv
     assert (copy / "crate" / "Cargo.lock").is_file()

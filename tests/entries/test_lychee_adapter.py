@@ -17,7 +17,7 @@ import sys
 import pytest
 
 from adapters._shared import outputs as collect_outputs
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from adapters.lychee_adapter import runner as mod
 from harness.entries import install, registry
 from harness.entries import run as entry_run
@@ -35,7 +35,7 @@ def _installed():
 # reports/, the command carrying --format {format} --output {report}.
 def test_formats_builds_a_run_for_each_report(tmp_path):
     ctx = _ctx("lychee", tmp_path, task="formats: markdown, junit, detailed\n")
-    a = list(mod.RUNNER.prepare(ctx).argv)
+    a = list(said.command(mod.RUNNER.prepare(ctx).argv))
     assert a[:3] == [mod.each_format.__globals__["PYTHON"], "-I", str(mod.SHIM)]
     each = [a[i + 1] for i, x in enumerate(a) if x == "--each"]
     assert each == [f"json={ctx.outputs_dir / 'links.json'}",
@@ -56,7 +56,7 @@ def test_a_report_lychee_does_not_write_is_refused(tmp_path):
 # With no formats: line the plain JSON run is unchanged.
 def test_without_formats_the_run_is_the_plain_json(tmp_path):
     ctx = _ctx("lychee", tmp_path)
-    a = list(mod.RUNNER.prepare(ctx).argv)
+    a = list(said.command(mod.RUNNER.prepare(ctx).argv))
     assert a[a.index("--format") + 1] == "json" and "--each" not in a
     assert a[a.index("--output") + 1] == str(ctx.outputs_dir / "links.json")
 
@@ -66,7 +66,7 @@ def test_the_target_app_is_checked_first(tmp_path):
     ctx = _ctx("lychee", tmp_path, point="check-web")
     (tmp_path / "target.txt").write_text("http://127.0.0.1:3000/\n", encoding="utf-8")
     ctx.inputs["target"] = tmp_path / "target.txt"
-    a = list(mod.RUNNER.prepare(ctx).argv)
+    a = list(said.command(mod.RUNNER.prepare(ctx).argv))
     assert "http://127.0.0.1:3000/" in a
     # It is the first target (before the working copy).
     assert a.index("http://127.0.0.1:3000/") < a.index(str(ctx.workspace))
@@ -97,7 +97,7 @@ def test_a_real_run_writes_the_reports(tmp_path):
                      scratch=scratch, inputs={"task": tmp_path / "task.md"},
                      connection="api_key", model="", proxy_port=0, proxy_token="")
     plan = mod.RUNNER.prepare(ctx)
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     if sys.platform == "win32" and argv[0] == windows_jail.SYSTEM_PYTHON:
         # (Outside a jail: the system python3 is Haskap's own interpreter on Windows, as the
         # jail gives it there.)

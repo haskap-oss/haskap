@@ -957,3 +957,53 @@ graph:
       edges:
         - {from: reader, to: writer}
         - {from: writer, to: warnings}
+    convert:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: reader
+              kind: tool
+              label: Its reader
+              note: By the file's format
+              does: Reads the document, in any format pandoc knows, into its document tree.
+        - id: write
+          label: Write
+          steps:
+            - id: writer
+              kind: tool
+              label: The writer you ask for
+              note: Any format pandoc has
+              does: Writes the document tree in the format you ask for, or as a PDF through LaTeX or Typst.
+        - id: log
+          label: Log
+          steps:
+            - id: warnings
+              kind: tool
+              label: Warnings log
+              note: pandoc-log.json
+              does: Writes what pandoc warned about, such as an image it could not embed.
+      edges:
+        - {from: reader, to: writer}
+        - {from: writer, to: warnings}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
+signals:
+  entry_points:
+    docx:
+      - {step: reader, log: '^Haskap: pandoc reads '}
+      - {step: writer, log: '^Haskap: pandoc wrote '}
+      - {step: warnings, log: '^Haskap: pandoc kept what it warned about'}
+    html:
+      - {step: reader, log: '^Haskap: pandoc reads '}
+      - {step: writer, log: '^Haskap: pandoc wrote '}
+      - {step: resources, log: '^Haskap: pandoc put its styles '}
+      - {step: warnings, log: '^Haskap: pandoc kept what it warned about'}
+    epub:
+      - {step: reader, log: '^Haskap: pandoc reads '}
+      - {step: writer, log: '^Haskap: pandoc wrote '}
+      - {step: warnings, log: '^Haskap: pandoc kept what it warned about'}
+    convert:
+      - {step: reader, log: '^Haskap: pandoc reads '}
+      - {step: writer, log: '^Haskap: pandoc wrote '}
+      - {step: warnings, log: '^Haskap: pandoc kept what it warned about'}

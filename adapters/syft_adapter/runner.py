@@ -55,8 +55,12 @@ import re
 import sys
 from pathlib import Path
 
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from harness.entries.contract import Outcome
+
+# What its jail says of its steps, for its graph (adapters/_shared/said.py; its manifest's
+# signals): Syft itself says nothing of them.
+CATALOGED = ("Syft listed the packages", "Syft wrote the SPDX file", "Syft wrote the CycloneDX file")
 
 SPDX = "sbom.spdx.json"
 CYCLONEDX = "sbom.cdx.json"
@@ -383,7 +387,8 @@ class _Runner:
             argv = [scanner.program(ctx), "convert", str(sbom), *controls, "--quiet",
                     *options, "-o", f"spdx-json={ctx.outputs_dir / SPDX}",
                     "-o", f"cyclonedx-json={ctx.outputs_dir / CYCLONEDX}", *extra]
-            return scanner.plan(ctx, argv, env, ro=(sbom.parent,), chdir=chdir)
+            return said.plan(scanner.plan(ctx, argv, env, ro=(sbom.parent,), chdir=chdir),
+                             ["Syft reads the SBOM"], CATALOGED[1:])
         if point == "attest":
             return self._attest(ctx, options, controls, env, chdir)
         if point == "image":
@@ -409,7 +414,8 @@ class _Runner:
                     *options, *named(options, env, "image"),
                     "-o", f"spdx-json={ctx.outputs_dir / SPDX}",
                     "-o", f"cyclonedx-json={ctx.outputs_dir / CYCLONEDX}", *extra]
-            return scanner.plan(ctx, argv, env, ro=ro, chdir=chdir)
+            return said.plan(scanner.plan(ctx, argv, env, ro=ro, chdir=chdir),
+                             ["Syft reads the image"], CATALOGED)
         # And the person's Library files when given (one source a run of its): each its own
         # SBOMs, the Library's as sbom-library.spdx.json and sbom-library.cdx.json.
         argv, ro = scanner.each_target(ctx, [
@@ -418,7 +424,8 @@ class _Runner:
             "-o", f"spdx-json={ctx.outputs_dir / SPDX.replace('sbom', 'sbom{tag}', 1)}",
             "-o", f"cyclonedx-json={ctx.outputs_dir / CYCLONEDX.replace('sbom', 'sbom{tag}', 1)}",
             *extra])
-        return scanner.plan(ctx, argv, env, ro=ro, chdir=chdir)
+        return said.plan(scanner.plan(ctx, argv, env, ro=ro, chdir=chdir),
+                         ["Syft reads your files"], CATALOGED)
 
     # Returns: The plan of `syft attest <image>` (its attest entry point: this module's header).
     def _attest(self, ctx, options, controls, env, chdir):
@@ -482,7 +489,8 @@ class _Runner:
         # when it is not the run's own copy.)
         ro = (*((key.parent,) if key else ()), *(() if sys.platform == "win32" else (SHIM,)),
               INJAIL, *(() if cosign.is_relative_to(ctx.scratch) else (cosign.parent,)))
-        return scanner.plan(ctx, argv, env, ro=ro, chdir=chdir)
+        return said.plan(scanner.plan(ctx, argv, env, ro=ro, chdir=chdir),
+                         ["Syft lists the image's packages"])
 
     def interpret(self, ctx, returncode, outputs, problems):
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "attest":

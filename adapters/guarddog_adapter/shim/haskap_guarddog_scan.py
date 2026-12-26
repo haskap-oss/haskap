@@ -28,6 +28,38 @@ from pathlib import Path
 LEVEL = {"threat": "error", "capability": "note"}
 
 
+# Says ``words`` of the step it is at, for the run's live graph (the manifest's signals).
+def _say(words: str) -> None:
+    print("Haskap: " + words, flush=True)
+
+
+# Has GuardDog's analyzer say, as each begins, that it checks the metadata and the source of the
+#   dependencies of a file (once for a file, by its first dependency; its work is its own).
+# Returns: What begins a new file.
+def _tell_checks():
+    import functools
+
+    from guarddog.analyzer import analyzer
+
+    said: set[str] = set()
+
+    # Wraps its method ``name`` to say ``words`` the first time.
+    def told(name: str, words: str) -> None:
+        call = getattr(analyzer.Analyzer, name)
+
+        @functools.wraps(call)
+        def run(self, *args, **kw):
+            if name not in said:
+                said.add(name)
+                _say(words)
+            return call(self, *args, **kw)
+        setattr(analyzer.Analyzer, name, run)
+
+    told("analyze_metadata", "checking the dependencies' metadata")
+    told("analyze_sourcecode", "checking the dependencies' source")
+    return said.clear
+
+
 # Returns: Whether GuardDog's own kernel-level sandbox (nono, guarddog.sandbox.is_available) can
 #   start here. nono has no Windows build, so it is not installed there (requirements.lock's
 #   marker) and GuardDog scans without it (its --no-sandbox), inside Haskap's jail alone.
@@ -77,7 +109,10 @@ def _verify(files: list[dict], tmp: Path, remote: dict) -> tuple[list[dict], lis
     from guarddog.scanners import get_project_scanner
 
     rows, runs = [], []
+    again = _tell_checks()
     for f in files:
+        again()
+        _say(f"downloading the dependencies {f['uri']} names")
         eco = ECOSYSTEM(f["ecosystem"])
         try:
             # Its rule choice, as its `verify` applies it (guarddog.cli._verify).
@@ -125,6 +160,8 @@ def _remote(remote: dict, tmp: Path) -> list[dict]:
     rows = []
     for p in remote.get("packages") or ():
         url = "://" in p["name"]
+        _say(f"checking {p['name']}, a folder on disk" if p.get("local") else
+             f"downloading {p['name']}")
         argv = [sys.executable, "-m", "guarddog", p["ecosystem"], "scan", p["name"],
                 "--output-format", "json",
                 *(("--version", p["version"]) if p.get("version") else ()),
@@ -143,6 +180,12 @@ def _remote(remote: dict, tmp: Path) -> list[dict]:
                 "issues": 0, "results": {},
                 "errors": {"scan": (done.stderr.strip().splitlines() or [
                     f"exited with status {done.returncode}"])[-1]}}
+            if not p.get("local") and not (result.get("errors") or {}).get("download-package") \
+                    and done.returncode == 0:
+                # (An archive by its URL has no registry entry: its metadata only when given.)
+                if not url or remote.get("metadata"):
+                    _say(f"checked {p['name']}'s metadata")
+                _say(f"checked {p['name']}'s source")
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             result = {"issues": 0, "errors": {"scan": str(exc)}, "results": {}}
         # A local folder the task names carries its own uri (the folder's own path, not the
@@ -160,6 +203,7 @@ def main(argv: list[str]) -> int:
     tempfile.tempdir = str(tmp)
     verify = json.loads(Path(argv[3]).read_text(encoding="utf-8")) if len(argv) > 3 else []
     remote = json.loads(Path(argv[4]).read_text(encoding="utf-8")) if len(argv) > 4 else {}
+    _say(f"dependency files: {len(verify)}, packages on disk: {len(targets)}")
     # Its dependency files first: they need its registries, which its own sandbox shuts off.
     verified, verify_runs = _verify(verify, tmp, remote) if verify else ([], [])
     # Then the registry packages the task names, each downloaded and scanned as its own
@@ -183,6 +227,8 @@ def main(argv: list[str]) -> int:
         apply_sandbox(scan_paths=[t["path"] for t in targets],
                       writable_paths=[str(out), str(tmp)])
     rows, descriptions = list(remote_rows), {}
+    if targets:
+        _say("checking the packages on disk")
     for r_eco in {r["ecosystem"] for r in remote_rows}:
         for r in get_sourcecode_rules(ECOSYSTEM[r_eco.upper()]):
             descriptions.setdefault(r.id, r.description)

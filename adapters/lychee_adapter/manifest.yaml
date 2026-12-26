@@ -231,3 +231,16 @@ graph:
       edges:
         - {from: links, to: local}
         - {from: local, to: findings}
+# How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
+# as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
+signals:
+  entry_points:
+    check:
+      - {step: links, log: '^Haskap: lychee finds '}
+      - {step: local, log: '^Haskap: lychee checked the links to files'}
+      - {step: findings, log: '^Haskap: lychee wrote its findings'}
+    check-web:
+      - {step: links, log: '^Haskap: lychee finds '}
+      - {step: local, log: '^Haskap: lychee checked the links to files'}
+      - {step: web, log: '^Haskap: lychee checked the web links'}
+      - {step: findings, log: '^Haskap: lychee wrote its findings'}

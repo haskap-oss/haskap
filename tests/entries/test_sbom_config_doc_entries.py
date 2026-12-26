@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from adapters._shared import scanner
+from adapters._shared import said, scanner
 from adapters.pandoc_adapter import runner as pandoc
 from adapters.syft_adapter import runner as syft
 from adapters.trivy_adapter import runner as trivy
@@ -268,7 +268,7 @@ def test_pandoc_runs_no_filter_or_reference_document_the_task_does_not_name(tmp_
     for point, to in (("docx", "docx"), ("html", "html5"), ("epub", "epub3")):
         ctx = _ctx("pandoc", tmp_path, point=point, workspace=ws)
         plan = pandoc.RUNNER.prepare(ctx)
-        argv = list(plan.argv)
+        argv = list(said.command(plan.argv))
         assert "--sandbox" not in argv and argv[argv.index("--to") + 1] == to
         # Its documents' own images and resources: their folder's and the working copy's (one
         # here; two below).
@@ -292,7 +292,7 @@ def test_the_task_names_the_file_and_the_title(tmp_path):
     (ws / "README.md").write_text("# Readme\n", encoding="utf-8")
     ctx = _ctx("pandoc", tmp_path, point="docx", workspace=ws,
                task="Convert it.\nfile: docs/guide.md\ntitle: \"The Guide\"\n")
-    argv = list(pandoc.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(pandoc.RUNNER.prepare(ctx).argv))
     assert argv[-1] == str(ws.resolve() / "docs" / "guide.md")
     assert Path(argv[argv.index("--output") + 1]).as_posix().endswith("/out/guide.docx")
     assert argv[argv.index("--metadata") + 1] == "title=The Guide"
@@ -315,7 +315,7 @@ def test_any_format_it_reads_and_writes_and_its_own_options_come_from_the_task(t
     ctx = _ctx("pandoc", tmp_path, point="convert", workspace=ws,
                task="file: notes.docx\nto: pptx\npandoc: --toc --number-sections "
                     "--reference-doc ref.pptx\n")
-    argv = list(pandoc.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(pandoc.RUNNER.prepare(ctx).argv))
     assert "--from" not in argv and argv[argv.index("--to") + 1] == "pptx"
     assert ["--toc", "--number-sections", "--reference-doc", "ref.pptx"] == \
         argv[argv.index("--number-sections") - 1:argv.index("ref.pptx") + 1]
@@ -325,16 +325,16 @@ def test_any_format_it_reads_and_writes_and_its_own_options_come_from_the_task(t
     # PDF as pandoc makes it: its default (LaTeX, pdflatex) unless a pandoc: line names another
     # engine, each found on its PATH; Typst given the jail's / as its root.
     (tmp_path / "task.md").write_text("file: notes.docx\nfrom: docx\nto: pdf\n", encoding="utf-8")
-    argv = list(pandoc.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(pandoc.RUNNER.prepare(ctx).argv))
     assert argv[argv.index("--to") + 1] == "pdf"
     assert not [a for a in argv if a.startswith("--pdf-engine")]
     assert Path(argv[argv.index("--output") + 1]).as_posix().endswith("/notes.pdf")
     for engine in ("xelatex", "lualatex", "latexmk"):
         (tmp_path / "task.md").write_text(f"file: notes.docx\nto: pdf\npandoc: --pdf-engine={engine}\n", encoding="utf-8")
-        argv = list(pandoc.RUNNER.prepare(ctx).argv)
+        argv = list(said.command(pandoc.RUNNER.prepare(ctx).argv))
         assert [a for a in argv if a.startswith("--pdf-engine")] == [f"--pdf-engine={engine}"]
     (tmp_path / "task.md").write_text("file: notes.docx\nto: pdf\npandoc: --pdf-engine typst\n", encoding="utf-8")
-    argv = list(pandoc.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(pandoc.RUNNER.prepare(ctx).argv))
     assert "--pdf-engine-opt=--root=/" in argv and argv[argv.index("--pdf-engine") + 1] == "typst"
     # A writer it does not have, a reader it does not have, its output given: refused.
     for task, why in (("to: frobnicate\n", "not one of pandoc's writers"),
@@ -376,7 +376,7 @@ def test_its_pdf_engines_are_first_on_its_path_and_tex_writes_only_in_its_home(t
         *jail_path(git=True).split(os.pathsep)]
     # The document's folder and the working copy, separated the same way (pandoc's
     # --resource-path: ";" on Windows, ":" elsewhere).
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     assert argv[argv.index("--resource-path") + 1].split(os.pathsep) == [
         str((ctx.workspace / "docs").resolve()), str(ctx.workspace.resolve())]
     # The added packages' tree, and what TeX makes as it runs in its home, never the
@@ -463,7 +463,7 @@ def test_syft_is_told_not_to_phone_home_and_reads_no_configuration_of_the_workin
     (ctx.workspace / ".syft.yaml").write_text("exclude: ['**']\n", encoding="utf-8")
     plan = syft.RUNNER.prepare(ctx)
     assert plan.env["SYFT_CHECK_FOR_APP_UPDATE"] == "false"
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     assert argv[1:3] == ["scan", f"dir:{ctx.workspace}"]
     config = Path(argv[argv.index("-c") + 1])
     assert config.read_text(encoding="utf-8") == "" and ctx.workspace not in config.parents
@@ -479,7 +479,7 @@ def test_syft_is_told_not_to_phone_home_and_reads_no_configuration_of_the_workin
 # default, and SYFT_SOURCE_NAME reaches the run (before, both were refused).
 def test_syft_takes_the_persons_own_source_name(tmp_path):
     ctx = _ctx("syft", tmp_path, task="syft: --source-name my-app --source-version 1.2.3\n")
-    argv = list(syft.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(syft.RUNNER.prepare(ctx).argv))
     assert argv[argv.index("--source-name") + 1] == "my-app"
     assert "--source-version" in argv and argv.count("--source-name") == 1
 
@@ -509,7 +509,7 @@ def test_trivy_scans_only_misconfigurations_offline_and_loads_nothing_from_the_w
     (ctx.workspace / "trivy.yaml").write_text("severity: [CRITICAL]\n", encoding="utf-8")
     (ctx.workspace / ".trivyignore").write_text("DS-0002\n", encoding="utf-8")
     plan = trivy.RUNNER.prepare(ctx)
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     assert argv[1:3] == ["config", str(ctx.workspace)]
     # Its configuration file and its ignore file turned off, whatever the working copy holds.
     assert argv[argv.index("--config") + 1] == "" and argv[argv.index("--ignorefile") + 1] == ""
@@ -538,7 +538,7 @@ def test_trivys_vulnerability_scans_use_its_databases_from_its_home(tmp_path, mo
 
     monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
     ctx = _ctx("trivy", tmp_path, point="fs", task="trivy: --severity HIGH,CRITICAL\n")
-    argv = list(trivy.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(trivy.RUNNER.prepare(ctx).argv))
     assert argv[1:3] == ["fs", str(ctx.workspace)]
     assert argv[argv.index("--db-repository") + 1] == trivy.DB
     assert Path(argv[argv.index("--cache-dir") + 1]) == tmp_path / "home" / "cache"
@@ -551,11 +551,11 @@ def test_trivys_vulnerability_scans_use_its_databases_from_its_home(tmp_path, mo
     (lib / "bom.cdx.json").write_text("{}", encoding="utf-8")
     ctx = dataclasses.replace(_ctx("trivy", tmp_path, point="sbom"),
                               inputs={"library": lib})
-    argv = list(trivy.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(trivy.RUNNER.prepare(ctx).argv))
     assert argv[1:3] == ["sbom", str(lib / "bom.cdx.json")]
     (lib / "app.tar").write_bytes(b"")
     ctx = dataclasses.replace(_ctx("trivy", tmp_path, point="image"), inputs={"library": lib})
-    argv = list(trivy.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(trivy.RUNNER.prepare(ctx).argv))
     assert argv[1:4] == ["image", "--input", str(lib / "app.tar")]
     assert set(_entry("trivy").manifest.network.hosts) == {
         "ghcr.io", "pkg-containers.githubusercontent.com"}
@@ -1034,7 +1034,7 @@ def test_syft_lists_the_library_files_packages_in_sboms_of_their_own(tmp_path):
 def test_syft_writes_the_formats_the_task_asks_for(tmp_path):
     ctx = _ctx("syft", tmp_path, task="formats: syft-json, table, spdx-json@2.2\n"
                                        "syft: --select-catalogers +python\n")
-    argv = list(syft.RUNNER.prepare(ctx).argv)
+    argv = list(said.command(syft.RUNNER.prepare(ctx).argv))
     assert f"syft-json={ctx.outputs_dir / 'formats' / 'sbom.syft.json'}" in argv
     assert f"table={ctx.outputs_dir / 'formats' / 'sbom.table.txt'}" in argv
     assert f"spdx-json@2.2={ctx.outputs_dir / 'formats' / 'sbom-2.2.spdx.json'}" in argv
@@ -1057,7 +1057,7 @@ def test_syft_pulls_the_image_the_task_names_on_the_persons_login_for_it(tmp_pat
     ctx = _ctx("syft", tmp_path, point="image", task="image: alpine:3.19\n"
                                                     "syft: --platform linux/arm64\n")
     plan = syft.RUNNER.prepare(ctx)
-    argv = list(plan.argv)
+    argv = list(said.command(plan.argv))
     assert argv[1:3] == ["scan", "registry:alpine:3.19"]
     assert argv[argv.index("--platform") + 1] == "linux/arm64"
     assert plan.env["SYFT_REGISTRY_AUTH_PASSWORD"] == "s3cret"
@@ -1065,7 +1065,7 @@ def test_syft_pulls_the_image_the_task_names_on_the_persons_login_for_it(tmp_pat
     assert not any(k.startswith("SYFT_REGISTRY_AUTH") for k in syft.RUNNER.prepare(ctx).env)
     # A source of syft's other kinds is not an image's name: it is never read from the jail.
     (tmp_path / "task.md").write_text("image: dir:/etc\n", encoding="utf-8")
-    assert list(syft.RUNNER.prepare(ctx).argv)[2] == "registry:dir:/etc"
+    assert list(said.command(syft.RUNNER.prepare(ctx).argv))[2] == "registry:dir:/etc"
     assert _entry("syft").manifest.network.web == "public"
     # (And its key's password, for its attest: tests/entries/test_syft_attest.py.)
     assert _entry("syft").manifest.accounts[:2] == ("container-registry", "cosign-key")
