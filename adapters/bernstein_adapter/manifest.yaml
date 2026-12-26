@@ -228,6 +228,14 @@ graph:
 # A note while it runs and a step's spending cap cannot reach its agents on the Claude plan
 # (harness.entries.injection, harness.host.modifiers).
 injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: attempt-1}
+    - {after: attempt-2}
+    - {after: tests-1}
+    - {after: tests-2}
+    - {after: review-1}
+    - {after: review-2}
   inside:
     # On the Claude plan its Claude Code agents use their own sign-in, not Haskap's proxy: a
     # note reaches them with the answer of their next command's check (their PreToolUse hook
@@ -239,3 +247,16 @@ injection:
       step: attempt-1
       label: Before its agent's next command
       carries: [note]
+# How each step is seen while it runs: the lines its shim (shim/haskap_bernstein_compete.py)
+# prints as each begins. An attempt is also known by its own working folder, which its agent's
+# instructions name, so two at once are both shown; a third or later is drawn as the second.
+signals:
+  rules:
+    - {step: server, log: '^Starting the task server$'}
+    - {step: attempt-1, log: '^Attempt 1 (starts|is working)$', asks: '(?s)^(?!.*The candidate diff:).*/attempt-1\b'}
+    - {step: attempt-2, log: '^Attempt ([2-9]|\d\d+) (starts|is working)$', asks: '(?s)^(?!.*The candidate diff:).*/attempt-([2-9]|\d\d+)\b'}
+    - {step: tests-1, log: '^Running your tests on attempt 1$'}
+    - {step: tests-2, log: '^Running your tests on attempt ([2-9]|\d\d+)$'}
+    - {step: review-1, log: '^Reviewing attempt 1$'}
+    - {step: review-2, log: '^Reviewing attempt ([2-9]|\d\d+)$'}
+    - {step: pick, log: '^Picking the winner$'}

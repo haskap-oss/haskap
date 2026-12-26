@@ -437,3 +437,40 @@ graph:
         - {from: screenshot, to: agent, back: true, label: "The picture: its next turn"}
         - {from: feedback, to: agent, back: true, label: "Sent or not: its next turn"}
         - {from: agent, to: end, label: When it writes result.md}
+    cli:
+      rows:
+        - id: cli
+          label: Run
+          steps:
+            - id: cli
+              kind: tool
+              label: "Commands, Python"
+              does: >-
+                Runs your Python in its browser with browser-use's own CLI, as `browser-use
+                <<'PY'` does (its browser-harness helpers pre-imported), or one of its own
+                commands; no model.
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: agent}
+    - {after: cell}
+    - {after: results}
+    - {after: deliver}
+    - {after: exec}
+    - {after: screenshot}
+# How each step is seen while it runs: in browse, the lines its shim prints as each begins
+# (shim/haskap_browser_use_run.py); with your coding agent as its driver, the agent's own word.
+signals:
+  entry_points:
+    browse:
+      - {step: agent, log: '^(Choosing its first step|Chose its next step)$'}
+      - {step: results, log: '^Reading the output of its cell$'}
+      - {step: cell, log: '^Running a cell in the browser$'}
+      - {step: deliver, log: '^Delivering its answer$'}
+      - {step: judge, log: '^Judging the run$'}
+    agent:
+      - {step: server, told: 'when you begin, before the first use of the browser'}
+      - {step: agent, told: 'when you decide what to do next on the page'}
+      - {step: exec, told: 'when you call browser_exec to act on the page'}
+      - {step: screenshot, told: 'when you call browser_screenshot to see the page'}
+      - {step: feedback, told: 'when you call browser_feedback at the end'}

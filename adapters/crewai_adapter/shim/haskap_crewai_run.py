@@ -18,6 +18,9 @@
 #     Haskap (the run's ask socket); with no answer the run stops, it never answers for them;
 #   * an event listener (crewai.events) keeps what happened: tasks, tools, delegations, model
 #     calls.
+#   * it says on its output as each of its steps begins, from the same events (say_steps): who
+#     works, which tool, which coworker is asked; Haskap's live graph reads these lines
+#     (manifest.yaml signals).
 #   What it leaves in the outputs folder: the result (report.md or result.md), result.json for a
 #   structured one, made/ (each file the crew wrote in its project, sorted by kind) and run.json.
 # Used by: adapters/crewai_adapter/runner.py (`python -m haskap_crewai_run SETTINGS.json` in the
@@ -147,6 +150,73 @@ def listen(rec: Record) -> None:
     globals()["_LISTENER"] = Listener()
 
 
+# ---------------------------------------------------------------- what it says as it works
+
+# Says ``line`` on its output, at once: which of its steps begins.
+def say(line: str) -> None:
+    print(f"crewAI: {line}", flush=True)
+
+
+# The line each event of crewAI's bus gives, one at a time as it happens. While a coworker answers
+# for an agent (never its manager, who hands out every task so), the asking step is still the one at
+# work: the coworker's own requests give no line.
+class Lines:
+    MANAGER = "Crew Manager"
+
+    def __init__(self) -> None:
+        self.asked = 0
+        self.last = ""
+
+    # Returns: The line for event ``e``, "" for one that begins no step or repeats the last line.
+    def line_of(self, e) -> str:
+        what, role = getattr(e, "type", ""), _short(getattr(e, "agent_role", ""), 100)
+        line = ""
+        if what == "llm_call_started" and role and not self.asked:
+            line = f"{role} is working"
+        elif what == "method_execution_started":
+            line = f"flow step {_short(e.method_name, 100)}"
+        elif what == "knowledge_search_query_started" and not self.asked:
+            line = f"{role or 'An agent'} looks in your documents"
+        elif what in ("tool_usage_started", "tool_usage_finished", "tool_usage_error"):
+            args = e.tool_args if isinstance(e.tool_args, dict) else {}
+            to = _short(args.get("coworker") or args.get("co_worker"), 100)
+            if to and role != self.MANAGER:
+                self.asked = max(0, self.asked + (1 if what == "tool_usage_started" else -1))
+            if what == "tool_usage_started" and to and role != self.MANAGER:
+                line = f"{role or 'An agent'} asks a coworker, {to}"
+            elif what == "tool_usage_started" and not to and not self.asked:
+                line = f"{role or 'An agent'} uses {_short(e.tool_name, 80)}"
+        if not line or line == self.last:
+            return ""
+        self.last = line
+        return line
+
+
+# Has crewAI say who works, on what, as its events are made (before its own handlers' threads, so in
+#   their order), and when a crew's tasks begin.
+def say_steps() -> None:
+    from crewai.crew import Crew
+    from crewai.events.event_bus import CrewAIEventsBus
+
+    lines, lock = Lines(), threading.Lock()
+    emit, begin = CrewAIEventsBus.emit, Crew._execute_tasks
+
+    # An event, said and then given to its handlers as before.
+    def told(self, source, event):
+        with lock:
+            line = lines.line_of(event)
+            if line:
+                say(line)
+        return emit(self, source, event)
+
+    # A crew's tasks begin (its planner, when it has one, is done).
+    def tasks(self, *args, **kwargs):
+        say("the crew's tasks begin")
+        return begin(self, *args, **kwargs)
+
+    CrewAIEventsBus.emit, Crew._execute_tasks = told, tasks
+
+
 # ---------------------------------------------------------------- asking the person
 
 # Returns: The person's answer to ``question``.
@@ -155,6 +225,7 @@ def ask(question: str, choices=None) -> str:
     sys.path.append(os.environ.get("HASKAP_SHARED", ""))
     import haskap_ask_mcp
 
+    say("asking you")
     got = haskap_ask_mcp.ask(question[:MAX_QUESTION], list(choices or ()), True)
     if not got.get("answered"):
         raise NoAnswer(str(got.get("why") or "no answer came"))
@@ -600,6 +671,8 @@ def main(argv: list[str]) -> int:
         from crewai.llm_overlay import llm_overlay
 
         listen(rec)
+        say_steps()
+        say("loading the project")
         ask_the_person_instead_of_the_terminal()
         tune_models(int(s.get("context") or 0), float(s.get("wait") or 0),
                     s.get("allowed") or [])
@@ -629,6 +702,7 @@ def main(argv: list[str]) -> int:
                 for _chunk in result:
                     pass
                 result = result.result
+        say("keeping the result")
         text, doc = result_of(result)
         if doc is not None:
             (out / "result.json").write_text(json.dumps(doc, indent=2, default=str) + "\n",

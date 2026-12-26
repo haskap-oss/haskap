@@ -364,3 +364,36 @@ graph:
         - {from: delegate, to: agents, back: true, label: "The coworker's answer"}
         - {from: you, to: agents, back: true, label: "Your words: it tries again"}
         - {from: agents, to: collect, label: When every task is done}
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: planner}
+    - {after: manager}
+    - {after: researcher}
+    - {after: tools}
+    - {after: analyst}
+    - {after: ask}
+    - {after: flow}
+    - {after: agents}
+    - {after: delegate}
+# How each step is seen while it runs: the lines its shim (shim/haskap_crewai_run.py) prints from
+# crewAI's own events as each begins.
+signals:
+  entry_points:
+    report:
+      - {step: planner, log: '^crewAI: Task Execution Planner is working$'}
+      - {step: kickoff, log: '^crewAI: the crew''s tasks begin$'}
+      - {step: manager, log: '^crewAI: Crew Manager is working$'}
+      - {step: researcher, log: '^crewAI: Senior Researcher is working$'}
+      - {step: ask, log: '^crewAI: .+ asks a coworker, '}
+      - {step: tools, log: '^crewAI: .+ (uses |looks in your documents$)'}
+      - {step: analyst, log: '^crewAI: Reporting Analyst is working$'}
+      - {step: editor, log: '^crewAI: Editor is working$'}
+    run:
+      - {step: load, log: '^crewAI: loading the project$'}
+      - {step: flow, log: '^crewAI: flow step '}
+      - {step: you, log: '^crewAI: asking you$'}
+      - {step: collect, log: '^crewAI: keeping the result$'}
+      - {step: agents, log: '^crewAI: .+ is working$'}
+      - {step: delegate, log: '^crewAI: .+ asks a coworker, '}
+      - {step: tools, log: '^crewAI: .+ (uses |looks in your documents$)'}

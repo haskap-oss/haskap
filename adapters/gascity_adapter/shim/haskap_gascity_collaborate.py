@@ -67,6 +67,10 @@ SKIPPED_ORDERS = ("digest-generate", "mol-dog-stale-db", "mol-dog-backup",
 IDLE = "4h"
 RIG_ROLES = ("witness", "refinery", "polecat")
 
+# The names Gas City gives the polecats of its pool, in the order it takes them (runner.py
+# POLECATS): the first is the graph's first polecat.
+POLECATS = ("furiosa", "nux", "slit", "rictus", "capable")
+
 _log = None
 
 
@@ -400,6 +404,20 @@ def task_beads(city: Path, rig: str) -> dict[str, dict]:
     return out
 
 
+# Says who has each bead of ``now`` that changed hands since ``before`` (both by id), so
+# the run's graph follows the city: a polecat that took one, the Refinery it was handed to.
+def say_hands(before: dict[str, dict], now: dict[str, dict]) -> None:
+    for key, bead in now.items():
+        who = bead["assignee"]
+        if bead["status"] == "closed" or who == (before.get(key) or {}).get("assignee", ""):
+            continue
+        name = who.rsplit("/", 1)[-1].rsplit(".", 1)[-1]
+        if name == "refinery":
+            say(f"The Refinery has: {bead['title'][:120]}")
+        elif name in POLECATS:
+            say(f"Polecat {POLECATS.index(name) + 1} works on: {bead['title'][:120]}")
+
+
 _panes: dict[str, str] = {}
 
 
@@ -690,6 +708,7 @@ def main() -> int:
         record["base"] = snapshot(ws, work / "snapshot", bare, rig, a.rig_files)
         sup = city_start(city, rig, a, work)
         record["task_bead"] = give_task(city, task, a)
+        say("The Mayor has the task")
         record.update(roles=["mayor", "witness", "refinery", "polecat"], bound=a.min_bound)
         seen: dict[str, dict] = {}
         clock = Clock(a.timeout)
@@ -698,7 +717,9 @@ def main() -> int:
             if a.codex_home:
                 meter_codex(Path(a.codex_home), meter)
             # The beads are the Mayor's: every task bead of the rig it has filed so far.
-            seen.update(task_beads(city, a.rig))
+            beads = task_beads(city, a.rig)
+            say_hands(seen, beads)
+            seen.update(beads)
             bound = max(a.min_bound, a.per_bead * max(1, len(seen)))
             record["bound"] = bound
             used, usage, sessions = metered(meter)

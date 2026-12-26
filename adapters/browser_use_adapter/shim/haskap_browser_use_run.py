@@ -19,6 +19,8 @@
 #   <secret:name>; the values travel to the REPL worker over that worker's loopback channel.
 #   Writes its answer (result.md) and its record (run.json: status, steps, usage, error,
 #   downloads, searches, browser) to the outputs folder.
+#   It says on its output as each of browser-use's steps begins (_say_steps), one plain line each,
+#   which Haskap's live graph reads (manifest.yaml signals).
 # Used by: adapters/browser_use_adapter/runner.py (the entry point's command).
 #
 # Exit codes: 0 it finished; 3 it ended without finishing (its own error or limit, said in
@@ -97,8 +99,49 @@ class HaskapWebSearch:
         return None
 
 
+# Has each of browser-use's steps say that it begins, in this process: each model request (the
+#   first, or one that reads what the last cell gave), each cell it decided on, its delivery and
+#   its judge's request.
+def _say_steps() -> None:
+    from browser_use.agent import loop, service
+
+    ran: list[bool] = []
+    ask, use = loop.BrowserLoop.before_model_request, loop.BrowserLoop.wrap_tool_execute
+    deliver, judge = loop.check_delivery, service.judge_run
+
+    # Before a model request.
+    async def before_model_request(self, ctx, request_context):
+        print("Reading the output of its cell" if ran else "Choosing its first step", flush=True)
+        return await ask(self, ctx, request_context)
+
+    # Before a tool its model called.
+    async def wrap_tool_execute(self, ctx, *, call, tool_def, args, handler):
+        if call.tool_name == "python" and not ctx.deps.finalizing:
+            if ran:
+                print("Chose its next step", flush=True)
+            ran.append(True)
+            print("Running a cell in the browser", flush=True)
+        return await use(self, ctx, call=call, tool_def=tool_def, args=args, handler=handler)
+
+    # Before its answer is checked and delivered.
+    def check_delivery(ctx, value):
+        print("Delivering its answer", flush=True)
+        return deliver(ctx, value)
+
+    # Before its one judging request.
+    async def judge_run(*args, **kwargs):
+        print("Judging the run", flush=True)
+        return await judge(*args, **kwargs)
+
+    loop.BrowserLoop.before_model_request = before_model_request
+    loop.BrowserLoop.wrap_tool_execute = wrap_tool_execute
+    loop.check_delivery, service.judge_run = check_delivery, judge_run
+
+
 async def _run(args) -> int:
     from browser_use import Agent, Browser
+
+    _say_steps()
 
     task = Path(args.task).read_text(encoding="utf-8").strip()
     out = Path(args.out)

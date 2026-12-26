@@ -293,6 +293,38 @@ graph:
     - {from: planner, to: worker}
     - {from: worker, to: finding}
     - {from: worker, to: planner, back: true, label: "Its facts: the next round"}
+  # Its check that it is ready (haskap_artex/orchestrate.py smoke): no agent and no test.
+  entry_points:
+    smoke:
+      rows:
+        - id: smoke
+          label: Check
+          steps:
+            - id: smoke
+              kind: check
+              label: Check
+              does: >-
+                Checks ARTEX is ready: brings its appliance up on a machine's own Docker, confirms
+                Haskap can sign in and wire the run's model, then tears it down. Runs no test.
 tests:
   offline: [tests/entries/test_artex_adapter.py]
   live: [api_key, openrouter, chatgpt_sub]
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: planner}
+    - {after: worker}
+# How each step is seen while it runs: the launcher's own lines as its appliance comes up, then
+# each model request by which of ARTEX's agents makes it (its system prompt says).
+signals:
+  entry_points:
+    test:
+      - {step: appliance, log: '^\[haskap_artex\] (PostgreSQL is ready|the runner is ready|the Ghidra sidecar is ready|the panel is ready)'}
+      - {step: finding, asks: 'vulnerability report writer agent|vulnerability retest'}
+      - {step: planner, asks: 'You are the "planner" of a network-security platform|penetration-testing goal decomposer|You are the "main agent"'}
+      - {step: worker, asks: 'You are an "executor" \(work agent\)|solo pentest agent'}
+    test-binaries:
+      - {step: appliance, log: '^\[haskap_artex\] (PostgreSQL is ready|the runner is ready|the Ghidra sidecar is ready|the panel is ready)'}
+      - {step: finding, asks: 'vulnerability report writer agent|vulnerability retest'}
+      - {step: planner, asks: 'You are the "planner" of a network-security platform|penetration-testing goal decomposer|You are the "main agent"'}
+      - {step: worker, asks: 'You are an "executor" \(work agent\)|solo pentest agent'}

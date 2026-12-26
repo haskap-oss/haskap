@@ -340,3 +340,46 @@ graph:
     - {from: baseline, to: findings}
     - {from: investigators, to: findings}
     - {from: findings, to: finalize}
+  # Its other commands, and its Cloud's findings read by one Codex agent: not a scan.
+  entry_points:
+    command:
+      rows:
+        - id: command
+          label: Run
+          steps:
+            - id: command
+              kind: tool
+              label: Commands
+              does: >-
+                Runs another of its commands on its saved scans or the codebase: its security
+                policy draft, an export (threat model, JSON, CSV), validating or verifying
+                findings, listing, rerunning or resuming scans, classifying severity, suggesting
+                owners, importing findings.
+    cloud-findings:
+      rows:
+        - id: reader
+          label: Findings
+          steps:
+            - id: reader
+              kind: agent
+              label: Codex
+              does: >-
+                Reads your existing Codex Security Cloud findings, their reports, recorded
+                assignment and verification, and scan status, through its $cloud-findings skill in
+                Codex on your ChatGPT plan; it changes nothing.
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: lead}
+    - {after: investigators}
+    - {after: findings}
+# How each step is seen while it runs: the scanner's own progress lines (sdk/typescript/src/cli.ts
+# Progress, its phases in worker-progress.ts), and the report its SDK writes.
+signals:
+  entry_points:
+    scan:
+      - {step: lead, log: '^\[\d+:\d\d\] (Preparing scan|Scan phase: (preflight|building threat model)) ?'}
+      - {step: investigators, log: '^\[\d+:\d\d\] Scan phase: (reviewing files|ranking scan targets) '}
+      - {step: findings, log: '^\[\d+:\d\d\] Scan phase: (validating findings|analyzing attack paths|writing report) '}
+      - {step: finalize, output: 'scan/report.md'}
+      - {step: baseline, unseen: 'It works beside the investigators, and the scanner''s progress does not tell them apart.'}

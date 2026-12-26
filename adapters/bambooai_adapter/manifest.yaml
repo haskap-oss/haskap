@@ -258,3 +258,24 @@ graph:
     - {from: plotter, to: guards}
     - {from: guards, to: rewriter}
     - {from: rewriter, to: rerun}
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: data}
+    - {after: analyst}
+    - {after: cell}
+    - {after: source}
+    - {after: plotter}
+    - {after: rewriter}
+# How each step is seen while it runs. Each step from the line its shim prints as that step begins
+# (shim/haskap_bamboo_steps.py); its own output does not say them.
+signals:
+  rules:
+    - {step: data, log: '^Loading your data$'}
+    - {step: analyst, log: '^(Choosing its next action|Reviewing its own work)$'}
+    - {step: cell, log: '^Running a notebook cell$'}
+    - {step: source, log: '^(Searching the web|Reading a source)$'}
+    - {step: plotter, log: '^Drawing the report''s figures$'}
+    - {step: guards, log: '^Checking the report''s numbers$'}
+    - {step: rewriter, log: '^Rewriting the report in plain language$'}
+    - {step: rerun, log: '^Running its cells again in a fresh process$'}

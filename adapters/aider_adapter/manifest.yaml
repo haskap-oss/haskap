@@ -264,3 +264,16 @@ graph:
     - {from: shell, to: agent, back: true, label: "The results: its next turn"}
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
     - {from: agent, to: end, label: When its edits apply and nothing needs another reflection}
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: agent}
+# How each step is seen while it runs: its own lines (aider/coders/base_coder.py: "Tokens: ...
+# sent" after each answer, "Applied edit to" a file), its model requests, and the shell it starts
+# for each command.
+signals:
+  rules:
+    - {step: files, log: '^(Applied edit to|Creating empty file) '}
+    - {step: shell, command: '^(/\S*/)?(ba|da)?sh -c '}
+    - {step: agent, log: '^Tokens: \S+ sent'}
+    - {step: agent, model: true}

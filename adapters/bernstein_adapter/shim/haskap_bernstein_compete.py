@@ -340,6 +340,12 @@ def review_score(workdir: Path, sid: str, log: Path) -> float | None:
     return None
 
 
+# Says ``line`` on its output, at once: which of its steps begins, as Haskap's live graph reads
+#   it (manifest.yaml signals).
+def say(line: str) -> None:
+    print(line, flush=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--task", required=True, type=Path)
@@ -377,6 +383,7 @@ def main(argv: list[str] | None = None) -> int:
     base_sha = make_base(args.workspace, base)
     templates = Path(bernstein.__file__).resolve().parent / "_default_templates"
     env = dict(os.environ)
+    say("Starting the task server")
     server = Server(base, env)
     os.environ["BERNSTEIN_SERVER_URL"] = server.url
     record: dict = {"bernstein": bernstein.__version__ if hasattr(bernstein, "__version__")
@@ -425,6 +432,7 @@ def main(argv: list[str] | None = None) -> int:
             prompt = render_prompt([t], templates, wt, session_id=sid)
             a = adapter()
             started = time.monotonic()
+            say(f"Attempt {i + 1} starts")
             result = a.spawn(prompt=prompt, workdir=wt,
                              model_config=ModelConfig(model=args.model, effort="high"),
                              session_id=sid, timeout_seconds=args.attempt_timeout)
@@ -438,6 +446,8 @@ def main(argv: list[str] | None = None) -> int:
         for tid in ids:
             at = attempts[tid]
             proc = at["result"].proc
+            if proc is not None and proc.poll() is None:
+                say(f"Attempt {at['n']} is working")
             code = proc.wait() if proc is not None else None
             at["runtime"] = time.monotonic() - at["started"]
             at["exit"] = code
@@ -446,6 +456,7 @@ def main(argv: list[str] | None = None) -> int:
             at["patch"] = patch
             passed = False
             if test_cmd:
+                say(f"Running your tests on attempt {at['n']}")
                 ok, why = checked(test_cmd, at["worktree"])
                 if ok:
                     # Through Haskap's tool shell: confined, without the run's grant.
@@ -472,6 +483,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             prompt = (f"{rubric}\n\nThe task:\n{task_text}\n\nThe candidate diff:\n"
                       f"```diff\n{c.diff[:60000]}\n```\n")
+            say(f"Reviewing attempt {at['n']}")
             sid, _a, result = spawn(at["worktree"], "reviewer", prompt)
             if result.proc is not None:
                 result.proc.wait()
@@ -492,6 +504,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         outcome = runner.run(Task(id=parent["id"], title=title, description=task_text,
                                   role="backend"), args.attempts)
+        say("Picking the winner")
         for c in outcome.candidates:
             at = attempts[c.task_id]
             record["candidates"].append({

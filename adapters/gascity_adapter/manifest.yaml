@@ -392,6 +392,12 @@ graph:
     - {from: tests, to: polecat-2, back: true, label: "Tests fail"}
 # A note while it runs cannot reach its agents on the Claude plan (harness.entries.injection).
 injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: mayor}
+    - {after: polecat-1}
+    - {after: polecat-2}
+    - {after: refinery}
   inside:
     # On the Claude plan its Claude Code agents use their own sign-in, not Haskap's proxy: a
     # note reaches them with the answer of their next command's check (their PreToolUse hook
@@ -403,3 +409,15 @@ injection:
       step: polecat-1
       label: Before its agent's next command
       carries: [note]
+# How each step is seen while it runs: the lines its shim (shim/haskap_gascity_collaborate.py)
+# prints as each bead changes hands, by Gas City's own list of them; and, where its agents'
+# requests pass Haskap, the working folder each one's instructions name, so two polecats at once
+# are both shown.
+signals:
+  rules:
+    - {step: mayor, log: '^\d\d:\d\d:\d\d The Mayor has the task$'}
+    - {step: polecat-1, log: '^\d\d:\d\d:\d\d Polecat 1 works on: ', asks: '/worktrees/work/polecats/gastown\.furiosa\b'}
+    - {step: polecat-2, log: '^\d\d:\d\d:\d\d Polecat [2-9] works on: ', asks: '/worktrees/work/polecats/gastown\.(nux|slit|rictus|capable)\b'}
+    - {step: witness, asks: '/agents/work/witness\b'}
+    - {step: refinery, log: '^\d\d:\d\d:\d\d The Refinery has: '}
+    - {step: tests, unseen: 'The Refinery runs your tests itself, and Gas City does not say when.'}

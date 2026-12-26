@@ -9,6 +9,9 @@
 #   max_tokens to it for every request, which that library refuses on Chat Completions), as
 #   Chat Completions' own max_completion_tokens (_chat_output_limit), so its report is written
 #   on its OpenAI-compatible client too. AIDE's own files are not changed.
+#   It also says on its output as each of AIDE's steps begins (_say_steps): AIDE's own progress
+#   display is drawn only in a terminal, and Haskap's live graph reads these lines (manifest.yaml
+#   signals).
 #   With --webui APP (the "webui" entry point), its web UI instead: Streamlit's own command
 #   (`streamlit run APP`, as its README starts it) in this process, so its model clients keep
 #   the grant in-process like its command's; the web UI's Experiment loads AIDE's
@@ -90,12 +93,45 @@ def _config_options(options: list[str]) -> None:
     aide._load_cfg = wrapped  # type: ignore[assignment]
 
 
+# Has ``owner.name`` say ``line`` on its output each time it begins.
+# Side effects: Wraps it in this process.
+def _says(owner, name: str, line: str) -> None:
+    import functools
+
+    call = getattr(owner, name)
+
+    @functools.wraps(call)
+    def wrapped(*args, **kwargs):
+        print(line, flush=True)
+        return call(*args, **kwargs)
+
+    setattr(owner, name, wrapped)
+
+
+# Has each of AIDE's steps say that it begins: its data preview, its choice of what to work on,
+#   its code, the script's run, its review and its report.
+def _say_steps() -> None:
+    import aide.run
+    from aide.agent import Agent
+    from aide.interpreter import Interpreter
+
+    for module in (aide, aide.run):
+        _says(module, "prep_agent_workspace", "Copying the data into the workspace")
+    _says(Agent, "update_data_preview", "Previewing the data")
+    _says(Agent, "search_policy", "Choosing what to work on next")
+    _says(Agent, "plan_and_code_query", "Writing a plan and a script")
+    _says(Interpreter, "run", "Running the script")
+    _says(Agent, "parse_exec_result", "Reviewing the script's output")
+    _says(aide.run, "journal2report", "Writing the report")
+
+
 # Serves its web UI: Streamlit's `streamlit run APP` in this process (its server settings
 #   from the STREAMLIT_* environment the runner sets), until it is stopped.
 # Returns: Streamlit's exit status.
 def webui(app: Path, options: list[str]) -> int:
     _chat_output_limit()
     _config_options(options)
+    _say_steps()
     from streamlit.web import cli
 
     sys.argv = ["streamlit", "run", str(app)]
@@ -117,6 +153,7 @@ def main(argv: list[str]) -> int:
     # OmegaConf.from_cli reads sys.argv[1:], as when started as `aide ...`.
     sys.argv = ["aide", *options]
     _chat_output_limit()
+    _say_steps()
     from aide.run import run
 
     run()
@@ -124,6 +161,7 @@ def main(argv: list[str]) -> int:
     if not found:
         print("haskap_aide_run: AIDE kept no best solution", file=sys.stderr)
         return 4
+    print("Putting the best solution into your working copy", flush=True)
     shutil.copyfile(found[-1], workspace / "best_solution.py")
     return 0
 

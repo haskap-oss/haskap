@@ -15,6 +15,7 @@
 #   links)) is this module's HaskapSearch. Each search is recorded by Haskap (there is no
 #   search limit); each result's page is opened through Haskap's fetch
 #   while the run's fetches last.
+#   It says as each of its steps begins (haskap_bamboo_steps.py).
 # Used by: adapters/bambooai_adapter/runner.py (this folder is on PYTHONPATH inside the jail;
 #   run as ``python -m haskap_bamboo_run`` in the run's scratch, where it writes its own
 #   files). Runs under the entry's own Python.
@@ -184,7 +185,10 @@ def main(argv: list[str] | None = None) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     from bambooai.bambooai import BambooAI
+    from haskap_bamboo_steps import LOADING, say, say_steps
 
+    say_steps()
+    say(LOADING)
     df = load(Path(args.data))
     bamboo = BambooAI(df=df, webui=True, execution_mode="local", search_tool=args.web,
                       auxiliary_datasets=list(args.auxiliary) or None,

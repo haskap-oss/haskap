@@ -261,3 +261,21 @@ graph:
     - {from: script, to: reviewer}
     - {from: reviewer, to: policy, back: true, label: "Its next step"}
     - {from: reviewer, to: [report, best], label: After its last step}
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: preview}
+    - {after: coder}
+    - {after: script}
+    - {after: reviewer}
+# How each step is seen while it runs. Each step from the line its shim prints as that step begins
+# (shim/haskap_aide_run.py); its own output does not say them.
+signals:
+  rules:
+    - {step: preview, log: '^(Copying the data into the workspace|Previewing the data)$'}
+    - {step: policy, log: '^Choosing what to work on next$'}
+    - {step: coder, log: '^Writing a plan and a script$'}
+    - {step: script, log: '^Running the script$'}
+    - {step: reviewer, log: '^Reviewing the script''s output$'}
+    - {step: report, log: '^Writing the report$'}
+    - {step: best, log: '^Putting the best solution into your working copy$'}

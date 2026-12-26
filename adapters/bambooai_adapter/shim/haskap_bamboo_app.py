@@ -20,6 +20,7 @@
 #     needs no grant;
 #   * the web app itself runs IN this process (werkzeug, no fork), so it keeps the grant its
 #     model client reads (the LLM calls through Haskap's proxy).
+#   Each analysis asked in it says as its steps begin (haskap_bamboo_steps.py).
 #   On exit, the executor child is stopped.
 # Used by: adapters/bambooai_adapter/runner.py (_app), inside the jail; this folder is on
 #   PYTHONPATH. Runs under the entry's own Python.
@@ -164,7 +165,9 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
 
     from bambooai import cli
+    from haskap_bamboo_steps import say_steps
 
+    say_steps()
     try:
         cli.main(["serve", "--home", args.home, "--host", "127.0.0.1",
                   "--port", str(args.app_port), "--no-browser"])
