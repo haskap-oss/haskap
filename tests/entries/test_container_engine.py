@@ -191,6 +191,9 @@ def test_a_container_is_a_haskap_sandbox_through_the_docker_socket(tmp_path, mon
         code, out, _ = c.exec_run(
             cid, ["bash", "-c", "while read -r -d '' x; do echo $x; done < /proc/1/environ"])
         assert code == 0 and "HASKAP" not in out and "PATH=" in out, out
+        # "localhost" is a name inside it, as in every container.
+        code, out, _ = c.exec_run(cid, ["bash", "-c", "echo \"$(</etc/hosts)\""])
+        assert code == 0 and out.split("\n")[0].split() == ["127.0.0.1", "localhost"], out
         # A refused command never runs in the container.
         code, _, err = c.exec_run(cid, ["/usr/bin/bash", "-c", "rm -rf /"])
         assert code == 126 and "Haskap refused" in err

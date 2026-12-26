@@ -355,6 +355,7 @@ class Engine:
         work = self.work_root / f"c-{cid[:12]}"
         (work / "upper").mkdir(parents=True)
         (work / "overlay-work").mkdir()
+        _name_localhost(Path(rootfs), work / "upper")
         labels = {k: str(v) for k, v in (doc.get("Labels") or {}).items()}
         exposed = tuple(sorted(int(k.split("/")[0]) for k in (doc.get("ExposedPorts") or {})
                                if k.split("/")[0].isdigit()))
@@ -805,6 +806,20 @@ def _under_root(root: Path, path: str) -> Path:
     if root.resolve() != dest and root.resolve() not in dest.parents:
         raise EngineError(400, f"path outside the container: {path}")
     return dest
+
+
+# Gives a new container, its image unpacked at ``rootfs`` and its own layer ``upper`` still empty, the
+# /etc/hosts a container engine gives every one: an image ships an empty one or none, and "localhost" is
+# then no name inside it (ZAP's scan scripts reach ZAP by it). One of the image's own stays.
+def _name_localhost(rootfs: Path, upper: Path) -> None:
+    from harness.runtime.service_stack import HOSTS
+
+    etc = rootfs / "etc"
+    own = etc / "hosts"
+    if etc.is_symlink() or own.is_symlink() or (own.is_file() and own.stat().st_size):
+        return
+    (upper / "etc").mkdir(parents=True, exist_ok=True)
+    (upper / "etc" / "hosts").write_text(HOSTS, encoding="utf-8")
 
 
 def _host_python() -> str:
