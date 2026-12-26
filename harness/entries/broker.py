@@ -845,6 +845,27 @@ class _Launch:
             "of its own; not starting it"))
 
 
+# Returns: The proxy variables of ``env`` (NO_PROXY, no_proxy; those it has) with ``hosts`` (the
+#   model hosts Haskap stands in for in the jail) added, so its tools reach them directly, where
+#   the in-jail forwarder answers. On the run's own plan sign-in (``signin``) the agent's own
+#   client talks to its plan's host itself (support.NATIVE_HOSTS), which must stay the real one:
+#   such a host is left out of the agent's variables, and its tools are given the whole list
+#   under the tools' own prefix (harness.entries.run.TOOL_PREFIX: injail/tool_shell.py).
+def stood_in_directly(env: dict, hosts, signin: bool) -> dict[str, str]:
+    from harness.entries import support
+    from harness.entries.run import TOOL_PREFIX
+
+    own = {h for hs in support.NATIVE_HOSTS.values() for h in hs} if signin else set()
+    out: dict[str, str] = {}
+    for name in ("NO_PROXY", "no_proxy"):
+        if name not in env:
+            continue
+        out[name] = ",".join([env[name], *sorted(set(hosts) - own)])
+        if own & set(hosts):
+            out[TOOL_PREFIX + name] = ",".join([env[name], *sorted(hosts)])
+    return out
+
+
 # Starts entries for one run. ``private_tmp`` is the host folder the run sees as /tmp;
 # ``writable`` are the run's writable places (its records, worktrees and scratch).
 class Broker:
@@ -1954,10 +1975,9 @@ class Broker:
             # A client that honours the proxy variables (set above for an entry with hosts of
             # its own) would CONNECT through the way out to a host stood in for, which the way
             # out does not carry: it reaches those hosts directly, where the forwarder answers.
-            for name in ("NO_PROXY", "no_proxy"):
-                if name in env and not intercept_by_proxy:
-                    env[name] = ",".join([env[name], *sorted(
-                        intercept_mod.hosts_in(intercept_dir))])
+            if not intercept_by_proxy:
+                env.update(stood_in_directly(env, intercept_mod.hosts_in(intercept_dir),
+                                             signin=bool(req.get("signin"))))
         if web_by_proxy and proxy_sock is not None and not remote:
             # A Python program that ignores or refuses its proxy variables (claude-seo's
             # scripts take a proxy at a loopback address for an unsafe one) looks each page's

@@ -211,6 +211,29 @@ def test_the_broker_stands_in_only_for_hosts_the_manifest_names(tmp_path, monkey
         b2.command(req2)
 
 
+# On the run's own plan sign-in, the agent's own client reaches its plan's real host: only the
+# commands it runs are sent to Haskap's stand-in for it (Scientific Skills on the Claude plan).
+def test_a_plans_own_client_is_never_sent_to_haskaps_stand_in_for_its_host(monkeypatch):
+    from adapters._shared.injail import tool_shell
+
+    env = {"NO_PROXY": "127.0.0.1,localhost", "PATH": "/usr/bin"}
+    hosts = ("openrouter.ai", "api.anthropic.com")
+    got = broker.stood_in_directly(env, hosts, signin=True)
+    assert got == {"NO_PROXY": "127.0.0.1,localhost,openrouter.ai",
+                   "HASKAP_TOOL__NO_PROXY": "127.0.0.1,localhost,api.anthropic.com,openrouter.ai"}
+    for k in list(os.environ):
+        if k.upper() == "NO_PROXY" or k.startswith("HASKAP_TOOL__"):
+            monkeypatch.delenv(k)
+    for k, v in got.items():
+        monkeypatch.setenv(k, v)
+    assert tool_shell.command_env()["NO_PROXY"] == got["HASKAP_TOOL__NO_PROXY"]
+    # On any other connection, and for hosts that are no plan's, one list for both.
+    assert broker.stood_in_directly(env, hosts, signin=False) == {
+        "NO_PROXY": "127.0.0.1,localhost,api.anthropic.com,openrouter.ai"}
+    assert broker.stood_in_directly(env, ("openrouter.ai",), signin=True) == {
+        "NO_PROXY": "127.0.0.1,localhost,openrouter.ai"}
+
+
 # ------------------------------------------------------------------ through the proxy
 
 class _OpenRouter:
