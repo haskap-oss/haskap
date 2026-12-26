@@ -248,3 +248,21 @@ graph:
     - {from: triage, to: write, label: When a finding is confirmed}
 tests:
   offline: [tests/entries/test_skill_packs.py]
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the skill it opens.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: confirm, told: "as you start, when you open recon-scope-triage/SKILL.md"}
+    - {step: hunter, told: "when you open a hunt-* skill, and again for each vulnerability class"}
+    - {step: triage, told: "when you open triage-validation/SKILL.md for a candidate, and again for each one"}
+    - {step: write, told: "when you open report-writing/SKILL.md"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: confirm}
+    - {after: hunter}
+    - {after: triage}

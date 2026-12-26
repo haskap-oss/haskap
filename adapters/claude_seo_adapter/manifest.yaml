@@ -383,3 +383,32 @@ graph:
         - {from: crawl, to: specialists}
         - {from: specialists, to: score}
         - {from: score, to: report}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the script or step of its skill it comes to.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: fetch, told: "when you fetch the page with save_as"}
+    - {step: page-checks, told: "when you run page_checks.py"}
+    - {step: parse, told: "when you run parse_html.py"}
+    - {step: analyst, told: "when you have the checks' results and begin reviewing the page as seo-page says"}
+    - {step: report, told: "when you begin writing report.md"}
+  entry_points:
+    audit-site:
+      - {step: home, told: "when you fetch the home page (step 1 of seo-audit)"}
+      - {step: business, told: "when you work out what kind of business it is (step 2 of seo-audit)"}
+      - {step: crawl, told: "when you begin following the site's links (step 3 of seo-audit)"}
+      - {step: specialists, told: "when you begin the first specialist's part (step 4 of seo-audit)"}
+      - {step: score, told: "when you begin weighing the categories into the score (step 5 of seo-audit)"}
+      - {step: report, told: "when you begin writing the full audit report and its action plan"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: analyst}
+    - {after: business}
+    - {after: crawl}
+    - {after: specialists}
+    - {after: score}

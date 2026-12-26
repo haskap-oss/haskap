@@ -210,3 +210,19 @@ graph:
     - {from: sdk, to: sign}
     - {from: sign, to: developer, back: true, label: "A check fails: fix it"}
     - {from: sign, to: end, label: When they pass}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the skill or program it comes to.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: developer, told: "as you start, when you open the Android skill that fits the task, and again each time you change the app"}
+    - {step: sdk, told: "when you run the project's Gradle build"}
+    - {step: sign, told: "when you run zipalign and apksigner verify on what it built"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: developer}
+    - {after: sdk}

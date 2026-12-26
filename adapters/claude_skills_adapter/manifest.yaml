@@ -344,3 +344,19 @@ graph:
   edges:
     - {from: reader, to: expert}
     - {from: expert, to: report}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the skill it opens.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: reader, told: "as you start, before you open a skill"}
+    - {step: expert, told: "when you open the expert skill's SKILL.md, and again for each skill after it"}
+    - {step: report, told: "when you begin writing the report, the design or the change"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: reader}
+    - {after: expert}

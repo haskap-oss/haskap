@@ -471,3 +471,44 @@ graph:
         - {from: sec, to: check}
         - {from: test, to: check}
         - {from: check, to: go}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the command or part of a command it comes to.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: reader, told: "as you start, when you open .claude/commands/build.md (or the command the task calls for)"}
+    - {step: test, told: "when you begin a task's failing test (RED in build.md), and again for each task"}
+    - {step: code, told: "when you begin the code that makes that test pass (GREEN in build.md)"}
+    - {step: verify, told: "when you run the full test suite and the build for that task"}
+  entry_points:
+    plan:
+      - {step: ask, told: "as you start, when you open .claude/commands/spec.md and look for what the task leaves open"}
+      - {step: spec, told: "when you begin writing SPEC.md"}
+      - {step: tasks, told: "when you open .claude/commands/plan.md"}
+    review:
+      - {step: reader, told: "as you start, when you open .claude/commands/review.md and read the change"}
+      - {step: five, told: "when you begin the review on its five axes (code-review-and-quality)"}
+      - {step: special, told: "when you open a11y.md or webperf.md, or start the security, web performance or accessibility auditor"}
+      - {step: report, told: "when you begin writing the findings to review.md in the working copy"}
+    ship:
+      - {step: code, told: "when you start the code-reviewer (Phase A of ship.md)"}
+      - {step: sec, told: "when you start the security-auditor (Phase A of ship.md)"}
+      - {step: test, told: "when you start the test-engineer (Phase A of ship.md)"}
+      - {step: check, told: "when you have the three reports and begin the checks of your own (Phase B of ship.md)"}
+      - {step: go, told: "when you begin the decision and its rollback plan (Phase C of ship.md)"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: reader}
+    - {after: test}
+    - {after: code}
+    - {after: verify}
+    - {after: ask}
+    - {after: spec}
+    - {after: five}
+    - {after: special}
+    - {after: sec}
+    - {after: check}

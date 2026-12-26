@@ -222,3 +222,21 @@ graph:
     - {from: reviewers, to: merge}
     - {from: merge, to: reviewers, back: true, label: A pass is due}
     - {from: merge, to: final, label: When no pass is due}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the script of its skill it runs, or the reviewers it starts.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: advise, told: "when you run advise.cjs"}
+    - {step: reviewers, told: "when you start the first reviewer, and again for each later pass"}
+    - {step: merge, told: "when you run merge-units.cjs, and again after each later pass"}
+    - {step: final, told: "when you run final-report.cjs"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: advise}
+    - {after: reviewers}
+    - {after: merge}

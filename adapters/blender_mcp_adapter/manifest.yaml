@@ -275,3 +275,25 @@ graph:
     - {from: judge, to: save, label: When it looks right}
     - {from: save, to: export}
     - {from: export, to: render}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the tool of Blender's server it calls.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: blender, told: "as you start, when you check Blender with get_addon_status"}
+    - {step: builder, told: "when you begin building with execute_blender_code, and again each time you change it"}
+    - {step: polyhaven, told: "when you call search_assets for one of Poly Haven's"}
+    - {step: viewport, told: "when you call look"}
+    - {step: judge, told: "when you have the picture of the viewport and decide what to change"}
+    - {step: save, told: "when you save scene.blend"}
+    - {step: export, told: "when you export model.glb"}
+    - {step: render, told: "when you set up and render preview.png"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: builder}
+    - {after: polyhaven}
+    - {after: judge}

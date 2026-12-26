@@ -506,3 +506,40 @@ graph:
         - {from: read, to: [lead, write]}
         - {from: lead, to: write}
         - {from: write, to: gate}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the skill's file, section or script it comes to.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: ask, told: "when you open the prototype skill's references/one-shot-1-card.md"}
+    - {step: brief, told: "when you begin writing the brief (section 4 of one-shot-1-card.md)"}
+    - {step: build, told: "when you open references/one-shot-2-build.md, and again when you fix what a check found"}
+    - {step: play, told: "when you run one-shot-check.sh with its --keys"}
+    - {step: look, told: "when you begin the brief checklist (section 4 of one-shot-2c-self-check.md)"}
+    - {step: hand, told: "when you run one-shot-share.sh"}
+  entry_points:
+    change-game:
+      - {step: read, told: "when you open the prototype skill's references/one-shot-4-change.md (or one-shot-5-grow.md)"}
+      - {step: change, told: "when you begin the change itself, and again when you fix it"}
+      - {step: play, told: "when you play the changed game again (one-shot-run.sh, or one-shot-grow.sh replay)"}
+      - {step: hand, told: "when you run one-shot-share.sh (or the grown project's build)"}
+    studio:
+      - {step: read, told: "when you read project.yaml and look for the skill that fits"}
+      - {step: lead, told: "when you start the first director or specialist of the skill's team"}
+      - {step: write, told: "when you begin writing the document, story or code"}
+      - {step: gate, told: "when you start the director's review the project's settings ask for"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: ask}
+    - {after: brief}
+    - {after: build}
+    - {after: play}
+    - {after: look}
+    - {after: read}
+    - {after: change}
+    - {after: lead}
+    - {after: write}

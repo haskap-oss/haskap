@@ -539,3 +539,29 @@ graph:
     - {from: canvas, to: refine}
     - {from: art, to: refine}
     - {from: comms, to: refine}
+
+# How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
+# the skill it opens.
+# (tests/entries/test_seen_packs_a.py: every step says so.)
+signals:
+  rules:
+    - {step: designer, told: "as you start, before you open a skill"}
+    - {step: office, told: "when you open docx, pptx, xlsx or pdf/SKILL.md"}
+    - {step: build, told: "when you open web-artifacts-builder, mcp-builder, skill-creator or webapp-testing/SKILL.md"}
+    - {step: page, told: "when you open frontend-design or theme-factory/SKILL.md"}
+    - {step: canvas, told: "when you open canvas-design/SKILL.md"}
+    - {step: art, told: "when you open algorithmic-art/SKILL.md"}
+    - {step: comms, told: "when you open internal-comms/SKILL.md"}
+    - {step: refine, told: "when the piece is made and you begin going back over it"}
+
+# Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
+# finished the one named: each one another step follows, but those that take a few seconds.
+injection:
+  between:
+    - {after: designer}
+    - {after: office}
+    - {after: build}
+    - {after: page}
+    - {after: canvas}
+    - {after: art}
+    - {after: comms}
