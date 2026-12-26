@@ -534,7 +534,10 @@ def run_scan(plan: dict, outputs_dir: Path) -> int:
             else:
                 command = scan_command(plan)
             code, output = container.exec_run(command, workdir=WRK)
-            (outputs_dir / "zap-output.txt").write_bytes(output or b"")
+            # (Why ZAP itself did not start is in its own log, which its scripts leave in the container.)
+            own = b"" if (code or 0) in (0, 1, 2) else _get(container, f"{WRK}/zap.out") or b""
+            (outputs_dir / "zap-output.txt").write_bytes(
+                (output or b"") + (b"\nZAP's own log:\n" + own if own else b""))
             for inside, outside in REPORTS.items():
                 data = _get(container, f"{WRK}/{inside}")
                 if data is None:
