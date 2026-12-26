@@ -2173,20 +2173,16 @@ graph:
         - {from: critic, to: finalizer, label: No tasks left}
         - {from: finalizer, to: builder, back: true, label: "Something missing: a fix task"}
         - {from: finalizer, to: end, label: Loop complete}
-# How its signals map to its graph's steps (harness.entries.signals): in a review, its second
-# connection's requests are the safety reviewer's; once that reviewer has worked, the run's own
-# connection's are the coordinator's, and before it the correctness reviewer's.
-signals:
-  entry_points:
-    review:
-      - {step: coordinator, output: "report.md"}
-      - {step: coordinator, output: "verdict.json"}
-      - {step: safety, model: true, second: true}
-      - {step: coordinator, model: true, after: safety}
-      - {step: correctness, model: true}
 # A note while it runs and a step's spending cap cannot reach its agents on the Claude plan
 # (harness.entries.injection, harness.host.modifiers).
 injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: correctness}
+    - {after: safety}
+    - {after: planner}
+    - {after: builder}
+    - {after: critic}
   inside:
     # On the Claude plan its Claude Code agents use their own sign-in, not Haskap's proxy: a
     # note reaches them with the answer of their next command's check (their PreToolUse hook
@@ -2198,3 +2194,19 @@ injection:
       step: builder
       label: Before its agent's next command
       carries: [note]
+# How each step is seen while it runs: in review, its reviewers' model requests in their order and
+# the files its coordinator writes; in build, Ralph's own line as each iteration begins, which
+# names its hat (crates/ralph-cli/src/display.rs), passed on by shim/haskap_ralph_build.py.
+signals:
+  entry_points:
+    review:
+      - {step: coordinator, output: "report.md"}
+      - {step: coordinator, output: "verdict.json"}
+      - {step: safety, model: true, second: true}
+      - {step: coordinator, model: true, after: safety}
+      - {step: correctness, model: true}
+    build:
+      - {step: planner, log: '^ITERATION \d+ \| \S+ planner \|'}
+      - {step: builder, log: '^ITERATION \d+ \| \S+ builder \|'}
+      - {step: critic, log: '^ITERATION \d+ \| \S+ critic \|'}
+      - {step: finalizer, log: '^ITERATION \d+ \| \S+ finalizer \|'}

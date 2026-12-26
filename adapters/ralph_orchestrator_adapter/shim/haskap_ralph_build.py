@@ -25,6 +25,7 @@ import json
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 # Haskap's in-jail helpers, beside every adapter's own.
@@ -64,6 +65,21 @@ def iterations(ralph_dir: Path) -> tuple[list[dict], bool]:
                          **{k: p[k] for k in ("hat", "num_turns", "input_tokens",
                                               "output_tokens", "duration_ms") if k in p}})
     return rows, done
+
+
+# Prints each line Ralph writes to ``log`` as one of its hats begins (" ITERATION 2 | ... builder
+# | ..."), as it comes, until ``ended`` is set, so the run's graph follows its hats.
+def say_iterations(log: Path, ended: threading.Event) -> None:
+    rest = ""
+    with open(log, encoding="utf-8", errors="replace") as f:
+        while True:
+            last = ended.wait(0.5)
+            *lines, rest = (rest + f.read()).split("\n")
+            for line in lines:
+                if line.startswith(" ITERATION "):
+                    print(line.strip(), flush=True)
+            if last:
+                return
 
 
 # Returns: The report: Ralph's own plan and progress files (each spec folder's plan.md,
@@ -110,11 +126,18 @@ def main(argv: list[str] | None = None) -> int:
         prompt.write_text(task.strip() + "\n", encoding="utf-8")
         log = args.record.with_name("ralph.log")
         with open(log, "wb") as out:
-            record["exit"], limited = limit_watch.run(
-                [args.ralph, "run", "-c", str(args.config), "-H", args.hats, "-a",
-                 "--skip-preflight", "--max-iterations", str(args.max_iterations),
-                 "-P", str(prompt)], args.meter, args.timeout, cwd=args.workspace,
-                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+            ended = threading.Event()
+            teller = threading.Thread(target=say_iterations, args=(log, ended), daemon=True)
+            teller.start()
+            try:
+                record["exit"], limited = limit_watch.run(
+                    [args.ralph, "run", "-c", str(args.config), "-H", args.hats, "-a",
+                     "--skip-preflight", "--max-iterations", str(args.max_iterations),
+                     "-P", str(prompt)], args.meter, args.timeout, cwd=args.workspace,
+                    stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+            finally:
+                ended.set()
+                teller.join(timeout=10)
         kept = args.state / ".ralph"
         if own.is_dir() and not own.is_symlink():
             shutil.rmtree(kept, ignore_errors=True)

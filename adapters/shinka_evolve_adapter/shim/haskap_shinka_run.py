@@ -13,6 +13,8 @@
 #   with Haskap's grant guard in its process (injail/grant_run.py, when HASKAP_SHARED names
 #   the helpers), and this program marks itself non-dumpable, so no program it starts can
 #   read the grant token.
+#   Its log is kept in WORK/shinka.log; the lines of it that begin one of its steps (BEGINS) are
+#   printed as they come, for Haskap's live graph (manifest.yaml signals).
 # Used by: adapters/shinka_evolve_adapter/runner.py (run inside the entry's jail with the
 #   installation's Python: python -I haskap_shinka_run.py ...).
 #
@@ -27,6 +29,44 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+# How the lines of ShinkaEvolve's own log (shinka/core/async_runner.py) that begin one of its steps
+# start: its first evaluation, a proposal (its parent), its patch asked for, applied, sent to be
+# evaluated, and the program kept.
+BEGINS = ("Starting initial program evaluation:", "Generating proposal for generation ",
+          "Generated patch type:", "Generated FIX patch type:", "Applying patch with language:",
+          "Proposal → Eval: gen ", "💾 DB ADD: Adding program to database")
+
+
+# Runs ``cmd`` for at most ``timeout`` seconds, its output kept in ``log`` and its steps' lines
+#   (BEGINS) printed as they come.
+# Returns: Its exit status, or "timeout".
+def logged(cmd: list[str], log: Path, timeout: int, **how) -> int | str:
+    import threading
+
+    # Copies what it prints to its log, its steps' lines to this program's output.
+    def read() -> None:
+        with open(log, "wb") as kept:
+            for raw in proc.stdout:
+                kept.write(raw)
+                kept.flush()
+                line = raw.decode("utf-8", "replace").strip()
+                if line.startswith(BEGINS):
+                    print(line, flush=True)
+
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, **how)
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    try:
+        code: int | str = proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        code = "timeout"
+    # (An evaluation it left running may still hold its output: not waited for.)
+    reader.join(timeout=10)
+    return code
 
 
 # Marks this process (which holds the grant token in its environment) non-dumpable, so no
@@ -142,17 +182,9 @@ def main(argv: list[str] | None = None) -> int:
              for x in (JOBS_FLAGS[k], str(int(v)))],
            *[x for k, v in sets.items() for x in ("--set", f"{k}={v}")]]
     env = {**os.environ, "PYTHONPATH": args.source, "SHINKA_PRICING_MODE": "offline"}
-    with open(work / "shinka.log", "wb") as log:
-        try:
-            # Started in (its copy of) the task folder, so the evaluator it runs there reads
-            # its files (its data) relative to where it runs, as Haskap's measure runs it from
-            # a copy of the result.
-            ran = subprocess.run(cmd, cwd=task_dir, env=env, stdin=subprocess.DEVNULL, stdout=log,
-                                 stderr=subprocess.STDOUT, timeout=args.timeout, check=False,
-                                 preexec_fn=again)
-            code = ran.returncode
-        except subprocess.TimeoutExpired:
-            code = "timeout"
+    # Started in (its copy of) the task folder, so the evaluator it runs there reads its files
+    # (its data) relative to where it runs, as Haskap's measure runs it from a copy of the result.
+    code = logged(cmd, work / "shinka.log", args.timeout, cwd=task_dir, env=env, preexec_fn=again)
     best = results / "best"
     metrics_file = best / "results" / "metrics.json"
     programs = [p for p in best.glob("main.*") if p.is_file()] if best.is_dir() else []
@@ -161,6 +193,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ShinkaEvolve kept no correct program (exit {code}): {tail[-800:]}",
               file=sys.stderr)
         return 2 if code == 0 else 1
+    print("Writing the best program into your working copy", flush=True)
     metrics = json.loads(metrics_file.read_text(encoding="utf-8"))
     evolved = args.workspace / f"evolved{programs[0].suffix}"
     shutil.copyfile(programs[0], evolved)

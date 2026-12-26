@@ -259,3 +259,28 @@ graph:
         - {from: minimise, to: write}
         - *next
         - *done
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: analyse}
+    - {after: model}
+    - {after: search}
+    - {after: asserts}
+    - {after: minimise}
+# How each step is seen while it runs. Each step from the line its shim prints as that step begins
+# (shim/haskap_pynguin_steps.py); its own output does not say them.
+signals:
+  entry_points:
+    generate:
+      - {step: analyse, log: '^Analysing the module$'}
+      - {step: search, log: '^Searching for tests$'}
+      - {step: asserts, log: '^Adding assertions$'}
+      - {step: minimise, log: '^Minimising the tests$'}
+      - {step: write, log: '^Writing the tests$'}
+    generate-with-model:
+      - {step: model, log: '^Asking the run''s model for tests$'}
+      - {step: analyse, log: '^Analysing the module$'}
+      - {step: search, log: '^Searching for tests$'}
+      - {step: asserts, log: '^Adding assertions$'}
+      - {step: minimise, log: '^Minimising the tests$'}
+      - {step: write, log: '^Writing the tests$'}

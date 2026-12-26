@@ -75,6 +75,30 @@ def patient_replace(replace, wait_s: float = 10.0, sleep=None):
     return patient
 
 
+# What `specify init` does, by its own tracker's names, as said when each begins.
+INIT_STEPS = {"integration": "Installing your agent's commands",
+              "shared-infra": "Adding the templates and scripts",
+              "constitution": "Writing the constitution",
+              "workflow": "Adding its workflow"}
+
+
+# Has `specify init` say each of its steps as its own tracker first moves it (its live tree is
+# drawn only on a terminal), so the run's graph follows it.
+def say_init_steps() -> None:
+    from specify_cli._console import StepTracker
+
+    update = StepTracker._update
+
+    def said(self, key, *args, **kw):
+        told = self.__dict__.setdefault("_haskap_told", set())
+        if key in INIT_STEPS and key not in told:
+            told.add(key)
+            print(INIT_STEPS[key], file=sys.__stdout__, flush=True)
+        return update(self, key, *args, **kw)
+
+    StepTracker._update = said
+
+
 # Returns: specify's exit status for ``args`` (0 when it returned without one).
 def _specify(args: list[str]) -> int:
     from specify_cli import main
@@ -96,6 +120,7 @@ def main_commands(path: str) -> int:
 
 
 def _run_all(commands) -> int:
+    say_init_steps()
     for args in commands:
         print("specify " + " ".join(args), flush=True)
         code = _specify([str(a) for a in args])
@@ -435,5 +460,6 @@ if __name__ == "__main__":
         sys.exit(main_workflow(sys.argv[2]))
     from specify_cli import main
 
+    say_init_steps()
     sys.argv[0] = "specify"
     sys.exit(main())

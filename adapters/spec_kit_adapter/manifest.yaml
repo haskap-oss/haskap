@@ -294,6 +294,13 @@ graph:
 # of their next command's check (their PreToolUse hook gives it to the model,
 # adapters/_shared/host_agents.py HASKAP_HOOK_NOTES).
 injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: specify}
+    - {after: review-spec}
+    - {after: plan}
+    - {after: review-plan}
+    - {after: tasks}
   inside:
     - id: before-command
       at: hook
@@ -302,3 +309,20 @@ injection:
       step: specify
       label: Before its agent's next command
       carries: [note]
+# How each step is seen while it runs: in init, the lines its shim (shim/haskap_specify.py) prints
+# from spec-kit's own tracker; in workflow, spec-kit's own line as each step of it begins
+# (src/specify_cli/workflows/command_run.py).
+signals:
+  entry_points:
+    init:
+      - {step: skills, log: '^Installing your agent''s commands$'}
+      - {step: infra, log: '^Adding the templates and scripts$'}
+      - {step: constitution, log: '^Writing the constitution$'}
+      - {step: workflow, log: '^Adding its workflow$'}
+    workflow:
+      - {step: specify, log: '^\s*▸ \[specify\] '}
+      - {step: review-spec, log: '^\s*▸ \[review-spec\] '}
+      - {step: plan, log: '^\s*▸ \[plan\] '}
+      - {step: review-plan, log: '^\s*▸ \[review-plan\] '}
+      - {step: tasks, log: '^\s*▸ \[tasks\] '}
+      - {step: implement, log: '^\s*▸ \[implement\] '}

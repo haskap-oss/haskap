@@ -25,6 +25,8 @@ import sys
 from pathlib import Path
 
 FOLDER = Path("tests") / "pynguin"
+# How its steps' lines (haskap_pynguin_steps.py) begin in Pynguin's output.
+MARK = "Haskap step: "
 # The most stall-triggered model requests for one module's search.
 MODEL_CALLS = 3
 
@@ -40,6 +42,22 @@ def model_options(model: str) -> list[str]:
             "--min-remaining-budget-for-llm", "5"]
 
 
+# Runs Pynguin with ``args`` in ``cwd``, its steps' lines (MARK) said on this program's output as
+#   they come.
+# Returns: (its exit status, the rest of what it printed).
+def run(args: list[str], cwd: Path) -> tuple[int, str]:
+    said = []
+    with subprocess.Popen([sys.executable, "-m", "haskap_pynguin_steps", *args], cwd=cwd,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                          errors="replace") as proc:
+        for line in proc.stdout:
+            if line.startswith(MARK):
+                print(line[len(MARK):].rstrip(), flush=True)
+            else:
+                said.append(line)
+    return proc.returncode, "".join(said)
+
+
 def main(argv: list[str]) -> int:
     project, workspace, out = Path(argv[0]), Path(argv[1]), Path(argv[2])
     seconds, modules = argv[3], argv[4:]
@@ -51,16 +69,14 @@ def main(argv: list[str]) -> int:
     # The task's own options ("pynguin:" lines, checked by its adapter).
     options = json.loads(os.environ.get("HASKAP_PYNGUIN_OPTIONS") or "[]")
     for module in modules:
-        proc = subprocess.run(
-            [sys.executable, "-m", "pynguin", "--project-path", str(project),
+        code, said = run(
+            ["--project-path", str(project),
              "--module-name", module, "--output-path", str(generated),
              "--maximum-search-time", seconds, "--seed", "20261115",
-             "--report-dir", str(report), "--no-rich", *model_options(model), *options],
-            capture_output=True, text=True, cwd=project, check=False)
+             "--report-dir", str(report), "--no-rich", *model_options(model), *options], project)
         test = generated / f"test_{module.replace('.', '_')}.py"
-        if proc.returncode != 0 or not test.is_file():
-            failed[module] = (proc.stdout + proc.stderr).strip().splitlines()[-1:] or [
-                f"status {proc.returncode}"]
+        if code != 0 or not test.is_file():
+            failed[module] = said.strip().splitlines()[-1:] or [f"status {code}"]
             continue
         dest = workspace / FOLDER / test.name
         dest.parent.mkdir(parents=True, exist_ok=True)

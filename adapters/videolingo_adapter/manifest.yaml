@@ -838,3 +838,28 @@ graph:
     - {from: burn, to: dub}
     - {from: burn, to: end, label: Without dubbing}
     - {from: dub, to: merge}
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: asr}
+    - {after: meaning}
+    - {after: terms}
+    - {after: translator}
+    - {after: fit}
+    - {after: burn}
+    - {after: dub}
+# How each step is seen while it runs. Each step from the line its shim prints as that step begins
+# (shim/haskap_videolingo_steps.py); its own output does not say them.
+signals:
+  rules:
+    - {step: asr, log: '^Recognising the speech$'}
+    - {step: given, log: '^Taking your subtitles$'}
+    - {step: nlp, log: '^Splitting sentences by grammar$'}
+    - {step: meaning, log: '^Splitting long sentences by meaning$'}
+    - {step: terms, log: '^Summarising it and listing its terms$'}
+    - {step: translator, log: '^Translating the sentences$'}
+    - {step: source-only, log: '^Writing the source subtitles$'}
+    - {step: fit, log: '^Fitting the subtitles$'}
+    - {step: burn, log: '^Drawing the subtitles onto the video$'}
+    - {step: dub, log: '^Dubbing the lines$'}
+    - {step: merge, log: '^Merging the dubbed sound$'}

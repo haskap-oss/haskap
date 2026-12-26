@@ -237,3 +237,34 @@ graph:
     - {from: evaluator, to: archive}
     - {from: archive, to: parent, back: true, label: Its next generation}
     - {from: archive, to: evolved, label: After the last generation or at its cost cap}
+  # Its viewer: a page over the runs it kept, nothing evolved.
+  entry_points:
+    view:
+      rows:
+        - id: viewer
+          label: Run
+          steps:
+            - id: viewer
+              kind: tool
+              label: Opens the page
+              does: >-
+                Opens its own viewer (shinka_visualize) while it runs: the evolution tree,
+                programs and scores of every run it kept for the task folder.
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: first}
+    - {after: mutator}
+    - {after: evaluator}
+# How each step is seen while it runs: Shinka's own log lines (shinka/core), passed on by its shim
+# (shim/haskap_shinka_run.py).
+signals:
+  entry_points:
+    evolve:
+      - {step: first, log: '^Starting initial program evaluation:'}
+      - {step: parent, log: '^Generating proposal for generation '}
+      - {step: mutator, log: '^Generated (FIX )?patch type:'}
+      - {step: apply, log: '^Applying patch with language:'}
+      - {step: evaluator, log: '^Proposal → Eval: gen '}
+      - {step: archive, log: '^\S+ DB ADD: Adding program to database'}
+      - {step: evolved, log: '^Writing the best program into your working copy$'}

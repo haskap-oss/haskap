@@ -252,3 +252,20 @@ graph:
     - {from: tools, to: root, back: true, label: "The results: its next turn"}
     - {from: dedupe, to: root, back: true, label: "The results: its next turn"}
     - {from: root, to: end, label: When it calls finish_scan}
+injection:
+  # Where Haskap can hold it between two of its own steps, once it has finished the one named.
+  between:
+    - {after: root}
+    - {after: subagents}
+    - {after: tools}
+# How each step is seen while it runs: its own banner as it brings its sandbox up, which of its
+# agents makes a model request (its system prompt says), and each command it runs in the sandbox
+# as Haskap checks it.
+signals:
+  rules:
+    - {step: sandbox, log: 'Penetration test initiated'}
+    - {step: dedupe, asks: 'You are an expert vulnerability report deduplication judge'}
+    - {step: root, asks: 'YOU ARE THE ROOT AGENT\.'}
+    - {step: subagents, asks: '(?s)^(?!.*YOU ARE THE ROOT AGENT\.).*You are an advanced AI application security validation agent'}
+    - {step: sandbox, command: '^curl .*127\.0\.0\.1:48080/graphql|tar --no-same-owner -xf '}
+    - {step: tools, command: '^\S'}

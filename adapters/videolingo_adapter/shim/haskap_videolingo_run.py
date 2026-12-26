@@ -14,6 +14,7 @@
 #   their browser while the run lasts (manifest sandbox.preview); the files it writes to
 #   output/ are copied as above every few seconds while it runs (a stopped run's jail is ended
 #   whole, so nothing waits for its end), and once more when its page's server ends.
+#   Either way its pipeline says as each of its steps begins (haskap_videolingo_steps.py).
 # Used by: adapters/videolingo_adapter/runner.py (this folder and adapters/_shared/injail are
 #   on PYTHONPATH inside the jail; run as ``python -m haskap_videolingo_run``);
 #   tests/entries/test_videolingo_adapter.py. Runs under the entry's own Python.
@@ -135,7 +136,10 @@ def wait(base: str, steps: list[str]) -> dict:
 # (the working directory). Returns: once it answers.
 def start_api(port: int) -> None:
     import api as videolingo_api
+    import haskap_videolingo_steps
     import uvicorn
+
+    haskap_videolingo_steps.say_steps()
 
     server = uvicorn.Server(uvicorn.Config(videolingo_api.app, host="127.0.0.1", port=port,
                                            log_level="warning", workers=1))
@@ -274,7 +278,7 @@ def page(args, app: Path, loop, speech) -> int:
     import subprocess
 
     # As its launch.py starts it, headless on loopback, without Streamlit's usage statistics.
-    proc = subprocess.Popen([sys.executable, "-m", "streamlit", "run", "st.py",
+    proc = subprocess.Popen([sys.executable, "-m", "haskap_videolingo_steps", "run", "st.py",
                              "--server.address", "127.0.0.1",
                              "--server.port", str(args.page_port),
                              "--server.headless", "true",
