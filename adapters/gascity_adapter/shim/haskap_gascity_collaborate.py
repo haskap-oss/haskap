@@ -304,7 +304,7 @@ def rig_settings(rig: str, max_beads: int, tests: str) -> str:
 #   Refinery merges each), without doing the work itself.
 def mayor_brief(task: str, max_beads: int, rig: str, bead: str) -> str:
     return (f"A person asks Gas City for this change to the rig `{rig}` (your task bead "
-            f"{bead or 'slung to you'}). Split it into at most {max_beads} beads yourself: "
+            f"{bead or 'is this one'}). Split it into at most {max_beads} beads yourself: "
             f"file each with `gc bd create --rig {rig} \"<title>\" -t task -d \"<what to do>\" "
             "--json` (it prints the bead's id); each bead's description gives the person's "
             "own words for its part unchanged, every step of it (the whole task when it is "
@@ -402,6 +402,19 @@ def task_beads(city: Path, rig: str) -> dict[str, dict]:
                                   "status": str(it.get("status") or "unknown"),
                                   "assignee": str(it.get("assignee") or "")}
     return out
+
+
+# Returns: Whether the Mayor's own task bead ``bead`` (in the city's store) is closed.
+def mayor_done(city: Path, bead: str) -> bool:
+    if not bead:
+        return False
+    p = run(["gc", "bd", "show", bead, "--json"], cwd=city, check=False, quiet=True, timeout=120)
+    try:
+        got = json.loads(p.stdout or "null")
+    except ValueError:
+        return False
+    one = got[0] if isinstance(got, list) and got else got
+    return isinstance(one, dict) and one.get("status") == "closed"
 
 
 # Says who has each bead of ``now`` that changed hands since ``before`` (both by id), so
@@ -584,14 +597,16 @@ def city_start(city: Path, rig: Path, a, work: Path) -> subprocess.Popen:
     return sup
 
 
-# Gives the Mayor the task: slung to it as a bead (`gc sling gastown.mayor --stdin`), then
-# the brief typed into its session (`gc session nudge`), retried until its session is up.
+# Gives the Mayor the task: slung to it as a bead that holds the whole brief (`gc sling
+# gastown.mayor --stdin`), then the brief typed into its session too (`gc session nudge`), retried
+# until its session is up. (Words typed as a session starts can be lost, and a Mayor that then
+# finds a bead of the bare task makes the change itself, which nothing merges.)
 # Returns: The task bead's id ("" when Gas City named none).
 # Errors: RuntimeError when the Mayor's session never takes the brief.
 def give_task(city: Path, task: str, a) -> str:
     first = next((ln.strip() for ln in task.splitlines() if ln.strip()), "The task")[:120]
     p = run(["gc", "sling", MAYOR, "--stdin"], cwd=city, check=False, timeout=300,
-            stdin=first.lstrip("-# ").strip() + "\n" + task)
+            stdin=first.lstrip("-# ").strip() + "\n" + mayor_brief(task, a.max_beads, a.rig, ""))
     m = re.search(r"Created (\S+)", p.stdout + p.stderr)
     bead = m.group(1) if m else ""
     brief = mayor_brief(task, a.max_beads, a.rig, bead)
@@ -712,6 +727,7 @@ def main() -> int:
         record.update(roles=["mayor", "witness", "refinery", "polecat"], bound=a.min_bound)
         seen: dict[str, dict] = {}
         clock = Clock(a.timeout)
+        idle = 0
         while True:
             record_panes(work / "panes.log")
             if a.codex_home:
@@ -730,6 +746,12 @@ def main() -> int:
                                  f"{a.max_beads} this run allows")
                 break
             if seen and all(b["status"] == "closed" for b in seen.values()):
+                break
+            # (Looked at twice, so a bead it filed just before it closed its own is seen.)
+            idle = idle + 1 if not seen and mayor_done(city, record["task_bead"]) else 0
+            if idle >= 2:
+                record["why"] = ("the Mayor closed its task without handing any work out, so there "
+                                 "is nothing to merge; start it again")
                 break
             other = sorted({m for x in sessions for m in x.get("models") or []
                             if not m.startswith(a.model)})
