@@ -2417,14 +2417,12 @@ the pack's brief, and the agent says so with the tool `starting_step`
 agents have their own instructions is followed by `asks`, a pattern of a model request's
 instructions, read as it passes Haskap's proxy. A step nothing can show says why (`unseen`), and
 the graph shows it as **Not seen** once the run ends, not as not reached. Steps working at the
-same time are all shown working. `tests/entries/test_told_steps.py` holds the adapters that have
-been gone through to this: every step says how it is seen.
+same time are all shown working. Every adapter in the catalog says this of every step of every entry
+point, in its own manifest; Haskap guesses nothing for it. `tests/entries/test_told_steps.py` checks
+each one and names the steps left out.
 
 What no rule names goes to the step working now (its first agent step to begin with). The
-cursor `after` gives only what is new. mini-swe-agent, gitleaks, Ralph
-Orchestrator's review, Claude Code, Codex, Academic Research Skills, gstack and AI Scientist v3
-declare theirs. Log lines are sent only on this
-computer so far.
+cursor `after` gives only what is new. Log lines are sent only on this computer so far.
 
 **Deliverables** (`harness/host/deliverables.py`, `GET /api/entry-runs/<id>/deliverables`).
 What an entry ends with is a deliverable:

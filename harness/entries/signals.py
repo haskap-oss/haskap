@@ -211,19 +211,6 @@ def first_step(flow) -> str:
     return flow.rows[0].steps[0].id
 
 
-# Returns: The default rules of ``flow`` for a manifest that declares none: its model requests
-#   go to its first agent step, and a tool call or command to a tool step named like it (its id
-#   or label is the tool's or program's name).
-def default_rules(flow) -> tuple[Rule, ...]:
-    out = [Rule(step=first_step(flow), model=True)]
-    for row in flow.rows:
-        for s in row.steps:
-            if s.kind == "tool":
-                names = {s.id.lower(), s.label.lower().split()[0]}
-                out.append(Rule(step=s.id, tool=tuple(sorted(n for n in names if n))))
-    return tuple(out)
-
-
 # A step of one entry run's own graph, followed live: each signal moves the run to its step
 # (Working); the step before it is then Done; when the entry ends, its last step is Done (or
 # Failed, Stopped) and a step it never reached says so.
@@ -231,9 +218,9 @@ class StepMap:
 
     def __init__(self, flow, rules: tuple[Rule, ...]) -> None:
         self.flow = flow
-        # Whether its manifest says how its steps are seen (else they are guessed: default_rules).
-        self.declared = bool(rules)
-        self.rules = tuple(rules) or default_rules(flow)
+        # As its adapter says (every catalog adapter does, tests/entries/test_told_steps.py): of steps
+        # it says nothing of, Haskap guesses nothing.
+        self.rules = tuple(rules)
         self.order = flow.step_ids()
         self.states = dict.fromkeys(self.order, "planned")
         self.current = ""
@@ -286,8 +273,6 @@ class StepMap:
     # Returns: The steps something would have shown: those with a rule its manifest declares, one its
     #   host agent is to say only when it said any.
     def _seen(self) -> set[str]:
-        if not self.declared:
-            return set()
         return {r.step for r in self.rules if not r.unseen and (not r.told or self._told)}
 
     # The entry ended with ``status`` (completed, failed or stopped).

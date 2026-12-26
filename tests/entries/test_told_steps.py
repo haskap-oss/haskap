@@ -23,8 +23,6 @@ from harness.paths import harness_root
 from tests.entries.test_ask_person import MCP, PYTHON, WINDOWS_ENV, _rpc
 
 PACK = "academic-research-skills"
-# The adapters that say how each of their steps is seen. Every adapter is to be here.
-SAID = (PACK, "gstack", "ai-scientist-v3")
 
 
 def _map(point: str, entry: str = PACK) -> signals.StepMap:
@@ -32,12 +30,21 @@ def _map(point: str, entry: str = PACK) -> signals.StepMap:
     return signals.StepMap(m.graph.flow(point), m.signals.for_point(point))
 
 
-@pytest.mark.parametrize("entry", SAID)
-def test_every_step_of_these_adapters_says_how_it_is_seen(entry):
+# Every adapter in the catalog says, of each of its own steps, how it is seen (or why nothing shows it),
+# and holds a run only after a step of its own that something shows.
+@pytest.mark.parametrize("entry", registry.listed())
+def test_every_adapter_says_how_each_of_its_steps_is_seen(entry):
     m = registry.load_one(entry).manifest
-    assert signals.gaps(m) == {} and signals.problems(m) == []
+    where = f"adapters/{entry.replace('-', '_')}_adapter/manifest.yaml"
+    assert m.graph is not None, f"{where} has no graph: of its own steps"
+    left = signals.gaps(m)
+    assert not left, (f"{where} does not say under signals: how these steps are seen, by entry point "
+                      f"(docs/guides/entries.md, Live signals): {left}")
+    assert signals.problems(m) == []
     steps = {s for p in m.entry_points for s in m.graph.flow(p.id).step_ids()}
-    assert {b.after for b in m.injection.between} <= steps and m.injection.between
+    dark = {r.step for p in m.entry_points for r in m.signals.for_point(p.id) if r.unseen}
+    after = {b.after for b in m.injection.between} if m.injection else set()
+    assert after <= steps - dark, f"{where} holds after steps nothing shows: {sorted(after - (steps - dark))}"
 
 
 # The hosts named are those whose runners offer the tools.
