@@ -2840,6 +2840,9 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                     also.control("stop")
                 emit({"event": "adapter_control", "control": "stop", "reason": why,
                       "grant_id": grant_id})
+        if tick is not None:
+            # The log lines it wrote since the last look, up to its very end.
+            tick(lines=[a for a in answers[lines_seen:] if a.get("event") == "line"])
         if not why and stop_when is not None and (late := stop_when()):
             # Its way out's limit was reached as it ended: the run stops there all the same.
             why = late

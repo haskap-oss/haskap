@@ -281,3 +281,40 @@ def test_a_hold_after_a_step_seen_by_the_program_it_starts(tmp_path):
         f.write('"decision": "allow", "argv": ["pytest", "-q"]}\n')
     live.tick()
     assert first in steering.held(tmp_path, "solve")["why"]
+
+
+# The lines a program writes just before it ends reach its run's steps too: one that is done sooner
+# than its run looks (a linter) would otherwise show only its first step.
+def test_the_last_lines_of_a_program_are_seen(tmp_path):
+    import shutil
+    import tempfile
+    import threading
+    from types import SimpleNamespace
+
+    from harness.entries import run as entry_run
+    from harness.runtime import winsock_unix
+
+    short = Path(tempfile.mkdtemp(prefix="hxt-"))
+    server = winsock_unix.unix_listen(str(short / "b.sock"))
+
+    def broker() -> None:
+        conn, _ = server.accept()
+        with conn:
+            conn.makefile("rb").readline()
+            for ev in ({"event": "started"}, {"event": "line", "text": "Haskap: parsed"},
+                       {"event": "line", "text": "Haskap: wrote"},
+                       {"event": "exited", "returncode": 0}):
+                conn.sendall(json.dumps(ev).encode() + b"\n")
+
+    threading.Thread(target=broker, daemon=True).start()
+    seen: list[str] = []
+    try:
+        exited = entry_run._launch_and_wait(
+            {"op": "launch"}, str(short / "b.sock"), SimpleNamespace(extend=lambda *_a: True), "",
+            entry_run.Controls(), 30, lambda _e: None,
+            tick=lambda lines=(): seen.extend(a["text"] for a in lines))
+    finally:
+        server.close()
+        shutil.rmtree(short, ignore_errors=True)
+    assert exited["returncode"] == 0
+    assert seen == ["Haskap: parsed", "Haskap: wrote"]
