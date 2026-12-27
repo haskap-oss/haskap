@@ -160,9 +160,11 @@ def _chat(body: dict, step) -> tuple[bytes, str]:
 
 # Runs ``entry_id``'s ``point`` on ``task`` in the project ``tmp``/ws with model ``stand`` to its
 # end.
+# ``answers``: what the person answers its questions, in order, each question kept in the checker's
+# ``questions`` (without it the run cannot ask).
 # Returns: (its outcome, what its commands were checked by).
 def run(entry_id: str, point: str, tmp: Path, task: str, stand: Stand, via=ANTHROPIC,
-        checker: Checker | None = None, inputs: dict | None = None, **kw):
+        checker: Checker | None = None, inputs: dict | None = None, answers=None, **kw):
     ws = tmp / "ws"
     ws.mkdir(parents=True, exist_ok=True)
     asked = tmp / "task.md"
@@ -172,6 +174,11 @@ def run(entry_id: str, point: str, tmp: Path, task: str, stand: Stand, via=ANTHR
     ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir=None if sys.platform == "win32" else "/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp]).start()
     checker = checker or Checker()
+    stop = threading.Event()
+    if answers is not None:
+        checker.run_dir = tmp / "record"
+        checker.run_dir.mkdir(exist_ok=True)
+        threading.Thread(target=_person, daemon=True, args=(checker, list(answers), stop)).start()
     shutil.rmtree(tmp / "scratch", ignore_errors=True)
     try:
         out = entry_run.run_entry(
@@ -181,10 +188,23 @@ def run(entry_id: str, point: str, tmp: Path, task: str, stand: Stand, via=ANTHR
             inputs={"task": asked, **(inputs or {})}, connection="api_key", model=via[1],
             checker=checker, broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, **kw)
     finally:
+        stop.set()
         b.stop()
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     return out, checker
+
+
+# Answers what the run of ``checker`` asks the person with ``answers``, until ``stop`` is set.
+def _person(checker: Checker, answers: list, stop: threading.Event) -> None:
+    from harness.entries import ask_person
+
+    checker.questions = []
+    while not stop.wait(0.05):
+        for q in ask_person.pending(checker.run_dir):
+            if q["id"] not in [x["id"] for x in checker.questions] and answers:
+                checker.questions.append(q)
+                ask_person.answer(checker.run_dir, q["id"], answers.pop(0))
 
 
 # Keeps every entry's kept home in ``folder`` (a test's own) by ``monkeypatch``.

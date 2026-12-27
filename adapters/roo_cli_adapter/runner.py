@@ -74,6 +74,9 @@
 #   * its web search and page reading are Haskap's (adapters/_shared/web_tool.py), as for every
 #     other host agent: Haskap's web server and Haskap's ask tool (ask_tool) as its global MCP
 #     servers, when the run holds a grant for them; it has no web tool of its own.
+#   Its own runs (its change and terminal entry points on Linux; not a pack's, not an
+#   orchestrator's) go further: kept sessions, the options of its command line, and its terminal
+#   on the run's page: own_runs.py's header.
 #   For a skill pack the pack's skills are its global skills (~/.roo/skills), read-only.
 #   Project notes from Haskap's memory (the "notes" input) are a global rule of its own
 #   (~/.roo/rules). A project's own rules, modes (.roomodes), skills, commands and AGENTS.md
@@ -125,8 +128,11 @@ import shutil
 import sys
 from pathlib import Path
 
-from adapters._shared import jail_path, model_env
+from adapters._shared import grant_env, jail_path, model_env
+from adapters._shared import terminal as terminal_mod
 from adapters._shared.injail import claude_settings, helper_bin
+from adapters.roo_cli_adapter import own_runs
+from harness.entries import ask_person
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -148,6 +154,8 @@ WMIC = HERE / "shim" / "windows_wmic.py"
 RISK_REF = "${env:HASKAP_RISK_SOCKET}"
 # Its JSON events, kept whole in its scratch for ``interpret``.
 EVENTS = "roo-events.jsonl"
+# What its own terminal wrote to its standard error.
+ERRORS = "roo-terminal.log"
 HOME_DIR = "roo-home"
 TASK = "roo-task.md"
 # Where its VS Code shim keeps the extension's state, under its HOME.
@@ -401,10 +409,22 @@ def mcp_settings(ctx) -> dict:
     own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
     if sys.platform == "win32":
         own = windows_servers(own, Path(ctx.scratch) / BIN_DIR)
+    elif not (getattr(ctx, "inputs", None) or {}).get("hosted"):
+        # (The run's search grant by its own variable, never in this file: search_env.)
+        own, _held = grant_env.web_servers(ctx, own, "${env:%s}")
     return {"mcpServers": {name: {"type": "stdio", "command": s["command"],
                                   "args": list(s["args"]), "env": dict(s["env"]),
                                   "alwaysAllow": list(s["tools"]), "timeout": MCP_TIMEOUT_S}
                            for name, s in own.items()}}
+
+
+# Returns: The variables mcp_settings' servers name in its environment (grant_env.web_servers).
+def search_env(ctx) -> dict[str, str]:
+    from adapters._shared import web_tool
+
+    if sys.platform == "win32" or (getattr(ctx, "inputs", None) or {}).get("hosted"):
+        return {}
+    return grant_env.web_servers(ctx, web_tool.servers(ctx), "${env:%s}")[1]
 
 
 # Returns: Haskap's MCP servers ``own`` ({name: web_tool.servers' form}) as Roo Code is given
@@ -434,9 +454,12 @@ def windows_servers(own: dict, folder: Path) -> dict:
 #   telemetry off (its own setting and VS Code's telemetry level, which its PostHog client
 #   reads), and ``disabled`` its tools turned off (its disabledTools setting, refused when
 #   called too).
-def global_state(disabled: tuple[str, ...] = ()) -> dict:
+def global_state(disabled: tuple[str, ...] = (), asks: bool = False) -> dict:
     return {"telemetrySetting": "disabled", "telemetry.telemetryLevel": "off",
-            "disabledTools": list(disabled)}
+            "disabledTools": list(disabled),
+            # (A question with nobody to put it to would hold the run to its time limit: it takes
+            # the first answer Roo Code suggests, as its print mode does.)
+            "alwaysAllowFollowupQuestions": not asks, "followupAutoApproveTimeoutMs": 1000}
 
 
 # Returns: The path of its global state file in its folder ``home``.
@@ -453,7 +476,7 @@ def write_home(ctx, scratch: Path) -> tuple[Path, tuple[Path, ...]]:
     for d in (roo / "rules", roo / "skills", roo / "tools", agents, storage / "settings"):
         d.mkdir(parents=True, exist_ok=True)
     state = state_file(home)
-    state.write_text(json.dumps(global_state(), indent=2) + "\n", encoding="utf-8")
+    state.write_text(json.dumps(global_state(asks=own_runs.applies(ctx)), indent=2) + "\n", encoding="utf-8")
     secrets = storage / "secrets.json"
     secrets.write_text("{}\n", encoding="utf-8")
     mcp = storage / "settings" / "mcp_settings.json"
@@ -592,7 +615,9 @@ def environment(ctx, home: Path, bins: tuple[Path, ...], node: Path) -> dict[str
         own = {"ComSpec": qwen.windows_powershell(), **launcher_env(ctx.install_dir),
                **gemini.mcp_values(ctx)}
     else:
-        path, own = ":".join([*(str(b) for b in bins), str(node), "/usr/bin", "/bin"]), {}
+        path = ":".join([*(str(b) for b in bins), str(node), "/usr/bin", "/bin"])
+        own = search_env(ctx)
+    hidden = (GRANT_ENV, *(() if windows else own))
     return {
         "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8", "TERM": "dumb",
         "NO_COLOR": "1",
@@ -603,7 +628,7 @@ def environment(ctx, home: Path, bins: tuple[Path, ...], node: Path) -> dict[str
         # The grant token as its API key, read by it alone and kept out of every command it
         # runs (HASKAP_CLIENT_ONLY), never written into a file.
         GRANT_ENV: ctx.proxy_token,
-        "HASKAP_CLIENT_ONLY": GRANT_ENV,
+        "HASKAP_CLIENT_ONLY": ",".join(hidden),
         **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
     }
 
@@ -650,7 +675,7 @@ def with_project_tools_and_servers(ctx, env: dict, home: Path, shell: Path, serv
         own.append(record)
     if project_servers(ctx.workspace):
         served = ctx.scratch / PROJECT_MCP
-        safe = {k: v for k, v in env.items() if k != GRANT_ENV}
+        safe = {k: v for k, v in env.items() if k not in (GRANT_ENV, grant_env.OWN_SEARCH)}
         risk = (RISK_REF if windows else ctx.risk_socket) if ctx.risk_socket else ""
         served.write_text(wrapped_mcp(ctx.workspace, Path(server.stem) if windows else server,
                                       safe, risk), encoding="utf-8")
@@ -676,7 +701,12 @@ class _Runner:
         if not node.is_file() or not roo.is_file():
             raise ValueError("the pinned Roo Code CLI is not installed")
         task = ctx.inputs.get("task")
-        if task is None:
+        # Its own runs (own_runs.py): the task's "roo:" lines, kept tasks, its terminal.
+        own_run = own_runs.applies(ctx)
+        terminal = own_run and ctx.entry_point.id == own_runs.TERMINAL
+        if ctx.entry_point.id == own_runs.TERMINAL and not own_run:
+            raise ValueError("Roo Code's terminal opens on Linux only, and not for a skill pack")
+        if task is None and not terminal:
             raise ValueError("Roo Code CLI needs a task")
         why = layout_refusal(ctx.workspace)
         if why:
@@ -698,21 +728,32 @@ class _Runner:
             server = write_checked_server(ctx.scratch / "checked-server", shared)
             git = write_git(bins, shared)
         home, sealed = write_home(ctx, ctx.scratch)
-        extra = task_options(Path(task))
         prompt = ctx.scratch / TASK
-        # The task without its "roo:" lines (they are its options, not its prompt).
-        prompt.write_text("".join(
-            line for line in Path(task).read_text(encoding="utf-8").splitlines(True)
-            if not line.lstrip().lower().startswith("roo:")), encoding="utf-8")
-        inner = [str(node), str(roo), "--print", "--prompt-file", str(prompt),
-                 "--output-format", "stream-json", "--exit-on-error",
-                 *options(ctx, shell, extra)]
-        # Its events kept whole: a shell started as `exec`, the arguments passed as arguments
-        # (on Windows the system Python).
-        argv = claude.streamed(inner)
+        if own_run:
+            argv = self._own_argv(ctx, [str(node), str(roo)], shell, home, prompt, task, terminal)
+        else:
+            extra = task_options(Path(task))
+            # The task without its "roo:" lines (they are its options, not its prompt).
+            prompt.write_text("".join(
+                line for line in Path(task).read_text(encoding="utf-8").splitlines(True)
+                if not line.lstrip().lower().startswith("roo:")), encoding="utf-8")
+            inner = [str(node), str(roo), "--print", "--prompt-file", str(prompt),
+                     "--output-format", "stream-json", "--exit-on-error",
+                     *options(ctx, shell, extra)]
+            # Its events kept whole: a shell started as `exec`, the arguments passed as arguments
+            # (on Windows the system Python).
+            argv = claude.streamed(inner)
         bins = (bins,) if windows else (git.parent,) if git is not None else ()
         env = {**environment(ctx, home, bins, node.parent),
                "HASKAP_STREAM": str(ctx.scratch / EVENTS)}
+        if own_run:
+            # (Its terminal drops the shell its command line names: PRELOAD gives it.)
+            env["HASKAP_ROO_COMMAND_SHELL"] = str(shell)
+            env["NODE_OPTIONS"] = f"--import={json.dumps(PRELOAD.as_uri())}"
+        if terminal:
+            env = {**{k: v for k, v in env.items() if k != "NO_COLOR"},
+                   "TERM": "xterm-256color", "COLORTERM": "truecolor",
+                   **terminal_mod.editor(shell.parent, shell)}
         env, own = with_project_tools_and_servers(ctx, env, home, shell, server)
         hidden, kept = covered(ctx.workspace)
         if windows:
@@ -728,10 +769,11 @@ class _Runner:
         notes = ctx.inputs.get("notes")
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *pack_ro,
-                              *((PRELOAD.parent,) if own or windows else ()),
+                              *((PRELOAD.parent,) if own or own_run or windows else ()),
                               *((Path(notes),) if notes is not None else ()),
                               *(windows_ro() if windows else ())),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
+                              *((own_runs.tasks(ctx.entry.id),) if own_run else ())),
                           hidden=hidden,
                           # Its settings and folders that would add tools or servers, the
                           # project's checked tools and wrapped servers, its checked shell and
@@ -742,6 +784,49 @@ class _Runner:
                           # program they start checked at exec.
                           exec_check_marked=project_servers(ctx.workspace))
 
+    # Returns: The command of one of its own runs (own_runs.py): ``program`` with the options the
+    #   task's "roo:" lines give, on a new task or one it goes on with, its folder of tasks in
+    #   ``home`` the kept one; driven by shim/roo_turns.py, its words in ``prompt``; or its
+    #   ``terminal``.
+    # Errors: ValueError for an option that is not given, or no such task.
+    def _own_argv(self, ctx, program: list[str], shell: Path, home: Path, prompt: Path, task,
+                  terminal: bool) -> list[str]:
+        given, text = own_runs.read(
+            Path(task).read_text(encoding="utf-8") if task is not None else "", terminal)
+        session, sid, goes_on = own_runs.resumed(ctx.entry.id, ctx.workspace, given)
+        (home / STORAGE / "tasks").symlink_to(own_runs.tasks(ctx.entry.id))
+        (ctx.scratch / own_runs.RECORD).write_text(json.dumps({"id": sid}), encoding="utf-8")
+        inner = [*program, *options(ctx, shell, given.args()), *session]
+        if terminal:
+            words = [text.strip()] if text.strip() else []
+            # (A new session with no words yet: it makes its task's id itself.)
+            inner = inner if words or goes_on else inner[:-2]
+            # (Its errors kept in a file: the providers a run does not use, which its network
+            # does not reach, would fill its screen with them.)
+            return list(terminal_mod.command(
+                ctx, ["/bin/sh", "-c", 'exec "$@" 2> ' + shlex.quote(str(ctx.scratch / ERRORS)),
+                      "sh", *inner, *(("--", *words) if words else ())], "Roo Code"))
+        prompt.write_text(json.dumps({
+            "command": own_runs.command(text, sid, goes_on),
+            "ask": ask_person.SOCKET_INSIDE if getattr(ctx, "asks", False) else ""}),
+            encoding="utf-8")
+        inner = [*(inner if goes_on else inner[:-2]), "--print", "--output-format", "stream-json",
+                 "--exit-on-error", "--stdin-prompt-stream"]
+        return ["/usr/bin/python3", "-I", str(own_runs.TURNS), str(prompt), "--", *inner]
+
+    # Returns: What the outcome says of the task one of its own runs left, noted as its project's
+    #   last; "" for none.
+    def _kept(self, ctx) -> str:
+        record = ctx.scratch / own_runs.RECORD
+        try:
+            sid = str(json.loads(record.read_text(encoding="utf-8")).get("id") or "")
+        except (OSError, ValueError):
+            return ""
+        if ctx.entry_point.id == own_runs.TERMINAL:
+            sid = own_runs.newest_task(ctx.entry.id, record.stat().st_mtime) or sid
+        return f" Its session is kept: a `roo: --session-id {sid}` line goes on with it." \
+            if own_runs.ended(ctx.entry.id, ctx.workspace, sid) else ""
+
     # Prepared but never launched, or launched and ended (harness.entries.run): on Windows the
     # empty folders prepare made in the working copy to cover them are taken away again.
     def ended(self, ctx):
@@ -750,20 +835,31 @@ class _Runner:
     # Returns: completed when its result says it succeeded; failed otherwise, saying what it
     #   reported.
     def interpret(self, ctx, returncode, outputs, problems):
+        kept = self._kept(ctx) if own_runs.applies(ctx) else ""
+        if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs,
+                           detail="Roo Code's terminal was closed." + kept
+                                  + checked_tools_said(ctx.scratch / TOOLS_RECORD)
+                                  + loads_said(ctx.scratch / LOADED_RECORD))
         seen = events(ctx.scratch / EVENTS)
         result = next((e for e in reversed(seen) if e.get("type") == "result"), {})
         calls = sum(1 for e in seen if e.get("type") == "tool_use")
         detail = f" ({calls} tool calls)" if calls else ""
         if returncode == 0 and not problems and result.get("success") is True:
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Roo Code CLI finished its task{detail}."
+                           detail=f"Roo Code CLI finished its task{detail}." + kept
                                   + checked_tools_said(ctx.scratch / TOOLS_RECORD)
                                   + loads_said(ctx.scratch / LOADED_RECORD))
         why = next((str(e.get("content") or "")[:500] for e in reversed(seen)
                     if e.get("type") == "error" and e.get("content")), "")
+        if not why and ctx.entry_point.id == own_runs.TERMINAL:
+            try:
+                why = (ctx.scratch / ERRORS).read_text(encoding="utf-8", errors="replace")[-500:]
+            except OSError:
+                pass
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Roo Code CLI exited with status {returncode}{detail}"
-                              + (f": {why}" if why else ".")
+                              + (f": {why}" if why else ".") + kept
                               + loads_said(ctx.scratch / LOADED_RECORD))
 
 

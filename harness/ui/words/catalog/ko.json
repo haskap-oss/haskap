@@ -4748,5 +4748,6 @@
  "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "시작한 에이전트들이 옆에서 함께 일하며, 가능하면 각자 자신의 git worktree를 씁니다. 실행은 이들을 기다리고 각자의 답변과 변경 내용을 보관합니다.",
  "Opens Claude Code's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "작업 복사본에서 Claude Code 자체 터미널을 브라우저에 엽니다. 나갈 때까지 그곳에서 자체 명령을 쓰며 대화합니다.",
  "Opens OpenCode's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "작업 복사본에서 OpenCode 자체 터미널을 브라우저에 엽니다. 나갈 때까지 그곳에서 자체 명령을 쓰며 대화합니다.",
- "Opens pi's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "작업 복사본에서 pi 자체 터미널을 브라우저에 엽니다. 나갈 때까지 그곳에서 자체 명령을 쓰며 대화합니다."
+ "Opens pi's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "작업 복사본에서 pi 자체 터미널을 브라우저에 엽니다. 나갈 때까지 그곳에서 자체 명령을 쓰며 대화합니다.",
+ "Opens Roo Code's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "작업 복사본에서 Roo Code 자체 터미널을 브라우저에 엽니다. 나갈 때까지 그곳에서 자체 명령을 쓰며 대화합니다."
 }

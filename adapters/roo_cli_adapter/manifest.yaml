@@ -145,6 +145,19 @@ entry_points:
     outputs:
       - {name: change, kind: files}
     timeout_s: 3600
+  - id: terminal
+    summary: >-
+      Opens Roo Code's own terminal in your browser, on the working copy: you talk with it
+      there, with its own commands, until you leave it.
+    argv: [roo]
+    terminal: true
+    inputs:
+      # Optional: words it starts on, and the same option lines as change's.
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
 models:
   # Its Roo Code Router provider speaks OpenAI's Chat Completions (an OpenAI client at
   # ROO_CODE_PROVIDER_URL/v1): forwarded by Haskap's proxy on a provider that speaks it,
@@ -168,6 +181,8 @@ network:
   search: haskap
 sandbox:
   workspace: rw
+  # Its sessions, kept across runs on Linux (own_runs.py).
+  home: true
 compute:
   local: true
   machine: true
@@ -199,7 +214,7 @@ risk:
     - "A project's own MCP servers (.roo/mcp.json) each start only once Haskap has checked their command line, without its model grant and in a Landlock domain of their own; on Linux every program a server then starts is checked before it runs (seccomp's exec check), elsewhere it is not."
     - "Its model grant (valid only for this run, revoked when it ends) is held in its own process only, never written to its settings: every command, and the git it runs itself, runs without it, in a Landlock domain of its own. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 tests:
-  offline: [tests/entries/test_roo_cli_adapter.py]
+  offline: [tests/entries/test_roo_cli_adapter.py, tests/entries/test_roo_own_runs.py]
   live: [api_key]
 # Its own steps, as this adapter runs it (`roo --print`, its non-interactive mode, every
 # action approved by it and every command checked by Haskap): one agent in its code mode; each
@@ -253,6 +268,54 @@ graph:
     - {from: project-tools, to: agent, back: true, label: "The result: its next turn"}
     - {from: subtasks, to: agent, back: true, label: "Their result: its next turn"}
     - {from: agent, to: end, label: When it calls attempt_completion}
+  entry_points:
+    # Its own terminal: the same loop, for each message you send.
+    terminal:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Roo Code
+              note: One model request a step
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Commands
+              note: Runs commands
+              does: Runs a command in the working copy (tests, builds, git), each checked by Haskap first.
+            - id: files
+              kind: tool
+              label: Files
+              note: Read, search, edit
+              does: Reads and lists files, searches them by content, applies a diff to one or writes a whole one.
+            - id: project-tools
+              kind: tool
+              label: Project's tools
+              note: Its MCP servers, custom tools
+              does: >-
+                Calls a tool of the project's own MCP servers (each started once Haskap checked its
+                command line) or one of its custom tools (checked by Haskap before the run).
+            - id: subtasks
+              kind: agent
+              label: Subtasks
+              note: In its orchestrator mode
+              does: A new task of its own, in the mode the subtask needs, which reports back when it completes.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, files, project-tools, subtasks]}
+        - {from: shell, to: agent, back: true, label: "The result: its next turn"}
+        - {from: files, to: agent, back: true, label: "The result: its next turn"}
+        - {from: project-tools, to: agent, back: true, label: "The result: its next turn"}
+        - {from: subtasks, to: agent, back: true, label: "Their result: its next turn"}
+        - {from: agent, to: end, label: When you leave the chat}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -267,3 +330,10 @@ signals:
     - {step: agent, model: true}
     - {step: project-tools, unseen: 'Your project''s servers and tools run inside its own process and it does not say when it calls one.'}
     - {step: subtasks, unseen: 'A subtask asks the model just as the task itself does, and nothing in a request tells them apart.'}
+  entry_points:
+    terminal:
+      - {step: shell, command: '^(?!/|git -c )\S'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: project-tools, unseen: 'Your project''s servers and tools run inside its own process and it does not say when it calls one.'}
+      - {step: subtasks, unseen: 'A subtask asks the model just as the task itself does, and nothing in a request tells them apart.'}

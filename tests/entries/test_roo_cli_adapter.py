@@ -502,10 +502,15 @@ def test_a_roo_mode_line_reaches_the_command_line_and_leaves_the_prompt(tmp_path
     (tmp_path / "task.md").write_text("Plan the refactor.\nroo: --mode architect\n")
     plan = runner.RUNNER.prepare(ctx)
     argv = list(plan.argv)
+    # The words it is given carry the task without its "roo:" line.
+    if sys.platform.startswith("linux"):
+        # (One of its own runs, driven by shim/roo_turns.py: own_runs.py.)
+        assert "--mode=architect" in argv
+        first = json.loads(Path(argv[argv.index("--") - 1]).read_text(encoding="utf-8"))
+        assert "Plan the refactor." in json.dumps(first) and "architect" not in json.dumps(first)
+        return
     assert argv[argv.index("--mode") + 1] == "architect"
-    # The prompt file it is given carries the task without its "roo:" line.
-    prompt = Path(argv[argv.index("--prompt-file") + 1]).read_text()
-    assert prompt == "Plan the refactor.\n"
+    assert Path(argv[argv.index("--prompt-file") + 1]).read_text() == "Plan the refactor.\n"
 
 
 def _ready() -> bool:

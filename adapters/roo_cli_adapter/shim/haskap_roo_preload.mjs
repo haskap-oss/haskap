@@ -1,7 +1,7 @@
 // adapters/roo_cli_adapter/shim/haskap_roo_preload.mjs
 // Purpose: Haskap's code in Roo Code CLI's own Node process, loaded before Roo Code (its
 //   NODE_OPTIONS --import, set by adapters/roo_cli_adapter/runner.py), for a project that has
-//   MCP servers or custom tools of its own:
+//   MCP servers or custom tools of its own, and for every run of its own (own_runs.py):
 //   * its custom tools: Roo Code loads the .ts and .js files of ~/.roo/tools and
 //     <project>/.roo/tools into this process (its customTools experiment, which the CLI turns
 //     on). Haskap copied the project's .roo/tools into its own read-only ~/.roo/tools before the
@@ -42,6 +42,8 @@
 //     read-only: the same servers, each started through Haskap's checked server, which checks
 //     its command line first and runs it without the grant, in a Landlock domain of its own,
 //     each program it starts checked at exec).
+//   * its commands in its terminal (HASKAP_ROO_COMMAND_SHELL, its own runs): run by Haskap's
+//     checked shell, whichever shell Roo Code would take.
 //   Its variables, and its own option in NODE_OPTIONS, are then taken out of this process's
 //   environment, so no program Roo Code starts loads this file or sees them (the options the
 //   jail adds there on Windows, which every Node program in it needs, are kept).
@@ -67,6 +69,7 @@ const servedMcp = env.HASKAP_ROO_PROJECT_MCP_FROM || "";
 const toolsRecord = env.HASKAP_ROO_TOOLS || "";
 const trustedRoots = (env.HASKAP_ROO_TRUSTED || "").split(path.delimiter).filter(Boolean);
 const checkedShell = env.HASKAP_ROO_SHELL || "";
+const commandShell = env.HASKAP_ROO_COMMAND_SHELL || "";
 const projectTools = env.HASKAP_ROO_PROJECT_TOOLS || "";
 const copiedTools = env.HASKAP_ROO_COPY || "";
 const loadedRecord = env.HASKAP_ROO_LOADED || "";
@@ -75,7 +78,8 @@ const python = env.HASKAP_PYTHON || "";
 const injail = env.HASKAP_INJAIL || "";
 for (const name of ["HASKAP_ROO_PROJECT_MCP", "HASKAP_ROO_PROJECT_MCP_FROM", "HASKAP_ROO_TOOLS",
                     "HASKAP_ROO_TRUSTED", "HASKAP_ROO_SHELL", "HASKAP_ROO_PROJECT_TOOLS",
-                    "HASKAP_ROO_COPY", "HASKAP_ROO_LOADED", "HASKAP_PYTHON", "HASKAP_INJAIL"]) {
+                    "HASKAP_ROO_COPY", "HASKAP_ROO_LOADED", "HASKAP_ROO_COMMAND_SHELL",
+                    "HASKAP_PYTHON", "HASKAP_INJAIL"]) {
 	delete env[name];
 }
 // Returns: ``options`` (NODE_OPTIONS) without the option that loads this file.
@@ -446,6 +450,23 @@ if (toolsRecord && trustedRoots.length) {
 			return addon ? result : { ...result, source: bytes, shortCircuit: true };
 		},
 	});
+}
+
+if (commandShell) {
+	// Its terminal does not pass on the shell its command line names (apps/cli/src/ui/hooks/
+	// useExtensionHost.ts), so it would run each command in the system's own: every program this
+	// process starts by a shell is started by Haskap's checked one.
+	const cp = createRequire(import.meta.url)("node:child_process");
+	for (const name of ["spawn", "spawnSync"]) {
+		const start = cp[name];
+		cp[name] = function (file, args, options) {
+			const given = Array.isArray(args) ? options : args;
+			if (!given?.shell || given.shell === commandShell) return start.apply(this, arguments);
+			return start.call(this, file, Array.isArray(args) ? args : [],
+				{ ...given, shell: commandShell });
+		};
+	}
+	syncBuiltinESMExports();
 }
 
 // Returns: ``s`` quoted for a POSIX shell.
