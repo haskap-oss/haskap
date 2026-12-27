@@ -1169,6 +1169,8 @@ INTERCEPT_HOSTS: dict[str, tuple[str, str]] = {
     "api.moonshot.ai": ("kimi", "/v1"),
     # Alibaba Cloud's DashScope (Qwen), its OpenAI-compatible mode, on the Qwen API key.
     "dashscope-intl.aliyuncs.com": ("qwen", "/compatible-mode/v1"),
+    # (Its China host, for a tool that knows it alone: the key's own region is what answers.)
+    "dashscope.aliyuncs.com": ("qwen", "/compatible-mode/v1"),
 }
 _ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 # What a tool route's variables may never be: where programs, libraries and settings come

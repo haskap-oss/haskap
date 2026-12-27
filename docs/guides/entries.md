@@ -908,10 +908,14 @@ workspace, into the language the task names ("into French", "to: fr"; from Engli
 it says "from …"). It writes the translated PDF and a bilingual version (`-mono.pdf`,
 `-dual.pdf`) as its results, checked as PDFs. Its layout model and fonts are pinned by
 sha256 and used offline. A `service:` line picks another of its translators: google, bing,
-deepl, azure, tencent (on your accounts), or argos, Argos Translate offline: its package for the
+deepl, azure, tencent, azure-openai, silicon and modelscope (on your accounts; the last three take
+a model, `silicon:<model>`), deeplx, anythingllm and dify (your own servers, at the address their
+account gives), qwen-mt (Alibaba's translation models, on your Qwen connection), or argos, Argos Translate offline: its package for the
 language pair (Argos's codes: zh, zt for Traditional Chinese, pb for Brazilian Portuguese) is
 pinned by sha256 and fetched into Haskap's data store the first time a run asks for it, then
-used with no network, its sentences split by MiniSBD. On its own page (the app entry point) an
+used with no network, its sentences split by MiniSBD. Its gemini, zhipu, deepseek, grok, groq,
+ollama, xinference and openailiked translators ask a model as the run's does, so choose that model
+for the run instead. On its own page (the app entry point) an
 `argos: en-de, de-en` line has those pairs ready.
 
 **D2** draws the `.d2` files it is given, or the d2 code blocks in the task, as SVG and

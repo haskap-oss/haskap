@@ -95,6 +95,14 @@ accounts:
     url: https://cloud.siliconflow.cn/account/ak
     billed: true
     hosts: [api.siliconflow.cn, api.siliconflow.com]
+  - id: modelscope
+    name: ModelScope
+    what: An entry makes pictures with models on your ModelScope account.
+    fields:
+      - {env: MODELSCOPE_API_KEY, label: "ModelScope access token"}
+    url: https://modelscope.cn/my/myaccesstoken
+    billed: true
+    hosts: [api-inference.modelscope.cn, modelscope.cn, www.modelscope.cn]
   # butler, itch.io's upload tool, reads its key from BUTLER_API_KEY (its documented way for a
   # computer where `butler login` is not run).
   - id: itch-io

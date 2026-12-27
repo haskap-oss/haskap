@@ -912,6 +912,11 @@ models:
     glm_sub: rehost
     copilot_sub: rehost
     antigravity_sub: rehost
+  # Its Qwen-MT translator (service: qwen-mt), Alibaba's models made for translation, on the
+  # person's Qwen connection: it asks its host by a name of its own, stood in for in its jail.
+  tool_routes:
+    - {provider: qwen, base_url_env: ALI_BASE_URL, key_env: ALI_API_KEY}
+  intercept: [dashscope.aliyuncs.com]
 network:
   models: proxy-only
   search: none
@@ -920,14 +925,28 @@ network:
   # Translate needs none: its pinned packages are fetched by Haskap, not in its jail).
   hosts: [translate.google.com, www.bing.com, api.deepl.com, api-free.deepl.com,
           api.cognitive.microsofttranslator.com, api.translator.azure.cn,
-          tmt.tencentcloudapi.com]
+          tmt.tencentcloudapi.com, api.siliconflow.cn, api-inference.modelscope.cn]
+  # The person's own servers its DeepLX, AnythingLLM and Dify translators ask, and their Azure
+  # OpenAI resource, at the address their account gives.
+  account_ports:
+    DEEPLX_URL: [443, 1188]
+    ANYTHINGLLM_URL: [443, 3001]
+    DIFY_API_URL: [443, 80]
+    AZURE_OPENAI_BASE_URL: [443]
 
 # DeepL, for its DeepL translator (service: deepl), on your account.
-accounts: [deepl, azure-translator, tencent-tmt]
+accounts: [deepl, azure-translator, tencent-tmt, deeplx, anythingllm, dify, azure-openai,
+           siliconflow, modelscope]
 account_use:
   deepl: {why: "Translate with DeepL's API instead of the run's model (service: deepl)."}
   azure-translator: {why: "Translate with Azure's Translator instead of the run's model (service: azure)."}
   tencent-tmt: {why: "Translate with Tencent's Machine Translation instead of the run's model (service: tencent)."}
+  deeplx: {why: "Translate with your DeepLX server instead of the run's model (service: deeplx)."}
+  anythingllm: {why: "Translate with your AnythingLLM workspace instead of the run's model (service: anythingllm)."}
+  dify: {why: "Translate with your Dify app instead of the run's model (service: dify)."}
+  azure-openai: {why: "Translate with your Azure OpenAI model instead of the run's model (service: azure-openai)."}
+  siliconflow: {why: "Translate with a model on your SiliconFlow account instead of the run's model (service: silicon)."}
+  modelscope: {why: "Translate with a model on your ModelScope account instead of the run's model (service: modelscope)."}
 sandbox:
   # It only reads the workspace (its PDFs when no documents folder is given); it writes
   # its translations into its outputs folder.

@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -133,7 +134,7 @@ def test_its_manifest_and_upstream_copy(monkeypatch):
     assert m.sandbox.workspace == "ro" and set(m.network.hosts) == {
         "translate.google.com", "www.bing.com", "api.deepl.com", "api-free.deepl.com",
         "api.cognitive.microsofttranslator.com", "api.translator.azure.cn",
-        "tmt.tencentcloudapi.com"}
+        "tmt.tencentcloudapi.com", "api.siliconflow.cn", "api-inference.modelscope.cn"}
     assert {"deepl", "azure-translator", "tencent-tmt"} <= set(m.accounts)
     assert m.models.protocol == "openai-chat"
     assert [(o.name, o.kind, o.glob) for o in m.entry_points[0].outputs] == [
@@ -318,6 +319,107 @@ ARGOS_ENGLISH = ("ar", "az", "bg", "bn", "ca", "cs", "da", "de", "el", "eo", "es
                  "fa", "fi", "fr", "ga", "gl", "he", "hi", "hu", "id", "it", "ja", "ko", "ky",
                  "lt", "lv", "ms", "nb", "nl", "pb", "pl", "pt", "ro", "ru", "sk", "sl", "sq",
                  "sv", "th", "tl", "tr", "uk", "ur", "vi", "zh", "zt")
+
+
+# Its translators on the person's accounts: each is given that account's variables by the
+# names pdf2zh reads (its translator.py) and no other's, and a model of its own only where it
+# takes one; one that is a model as its OpenAI one is says what to choose as the run's.
+def test_a_translator_gets_its_own_accounts_variables_alone(monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.entries import accounts
+
+    e = registry.entries()["pdf-math-translate"]
+    source = (e.source_dir / "pdf2zh" / "translator.py").read_text(encoding="utf-8")
+    names = set(re.findall(r'^    name = "([^"]+)"', source, re.MULTILINE)) - {"base"}
+    assert names == {*pmt.SERVICES, *pmt.MODEL_SERVICES}
+    for service, variables in pmt.SERVICE_ENV.items():
+        assert all(f'"{n}"' in source for n in variables), service
+        need, _name = pmt.ACCOUNT_SERVICES[service]
+        fields = {f.env for a in e.manifest.accounts for f in accounts.ACCOUNTS[a].fields}
+        assert {need, *variables.values()} <= fields, service
+    ctx = SimpleNamespace(entry=e, inputs={})
+    monkeypatch.setattr(accounts, "_read", lambda: {
+        "deeplx": {"DEEPLX_URL": "http://localhost:1188/translate"},
+        "anythingllm": {"ANYTHINGLLM_URL": "http://localhost:3001/api/v1/workspace/t/chat",
+                        "ANYTHINGLLM_API_KEY": "any-1"},
+        "siliconflow": {"SILICONFLOW_API_KEY": "sil-1"}})
+    assert pmt._service_env(ctx, "deeplx") == {"DEEPLX_ENDPOINT": "http://localhost:1188/translate"}
+    assert pmt._service_env(ctx, "anythingllm") == {
+        "AnythingLLM_URL": "http://localhost:3001/api/v1/workspace/t/chat", "AnythingLLM_APIKEY": "any-1"}
+    assert pmt._service_env(ctx, "silicon") == {"SILICON_API_KEY": "sil-1"}
+    assert len(pmt._connected_env(ctx)) == 4
+    with pytest.raises(ValueError, match="your Dify account"):
+        pmt._service_env(ctx, "dify")
+    # The way out reaches those servers, at the ports their addresses name.
+    assert entry_run.account_services(e.manifest) == {"127.0.0.1": (1188, 3001)}
+
+    def service(line: str) -> str:
+        return pmt.task_service(ctx, f"into French\nservice: {line}\n", "gpt-x")[0]
+
+    assert service("silicon:Qwen/Qwen2.5-72B-Instruct") == "silicon:Qwen/Qwen2.5-72B-Instruct"
+    assert service("QWEN-MT") == "qwen-mt" and service("qwen-mt:qwen-mt-plus") == "qwen-mt:qwen-mt-plus"
+    for line, why in (("gemini", "a Gemini model"), ("ollama", "your local model"),
+                      ("google:x", "takes no model"), ("silicon:", "takes no model")):
+        with pytest.raises(ValueError, match=why):
+            service(line)
+
+
+# Its translators that ask a server of the person's, in its jail: DeepLX, AnythingLLM and Dify
+# at an address on this computer (one stand-in answers as each does), each asked with its own
+# key, the run's model never.
+@pytest.mark.skipif(not _ready(), reason="not installed here, or no sandbox")
+@pytest.mark.parametrize("service", ["deeplx", "anythingllm", "dify"])
+def test_it_translates_on_the_persons_own_server(tmp_path, monkeypatch, service):
+    from harness.entries import accounts
+
+    asked: list[tuple] = []
+
+    class Server(BaseHTTPRequestHandler):
+        # Answers a translator's request as its server does.
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            asked.append((self.path, self.headers.get("Authorization"), body))
+            out = json.dumps({"data": TRANSLATION, "textResponse": TRANSLATION,
+                              "answer": TRANSLATION}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+        def log_message(self, *a):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    at = f"http://localhost:{srv.server_address[1]}/ask"
+    monkeypatch.setattr(accounts, "_read", lambda: {
+        "deeplx": {"DEEPLX_URL": at, "DEEPLX_ACCESS_TOKEN": "dx-1"},
+        "anythingllm": {"ANYTHINGLLM_URL": at, "ANYTHINGLLM_API_KEY": "any-1"},
+        "dify": {"DIFY_API_URL": at, "DIFY_API_KEY": "dify-1"}})
+    try:
+        outcome, seen = scenario(tmp_path, f"Translate this into French.\nservice: {service}\n")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert outcome.status == "completed", outcome
+    assert asked and seen == []
+    path, sign, body = asked[0]
+    assert (path, sign) == {"deeplx": ("/ask?token=dx-1", None), "anythingllm": ("/ask", "Bearer any-1"),
+                            "dify": ("/ask", "Bearer dify-1")}[service]
+    assert "haskap berry" in json.dumps(body)
+
+
+# Its Qwen-MT translator asks Alibaba's host by name; in its jail that name is Haskap's proxy,
+# with the run's grant, and its translation options go with the text.
+@pytest.mark.skipif(not _ready(), reason="not installed here, or no sandbox")
+def test_its_qwen_mt_translator_goes_through_haskaps_proxy(tmp_path):
+    outcome, seen = scenario(tmp_path, "Translate this into French.\nservice: qwen-mt\n")
+    assert outcome.status == "completed", outcome
+    assert seen and all(r["path"].endswith("/chat/completions") for r in seen)
+    assert seen[0]["body"]["model"] == "qwen-mt-turbo"
+    assert seen[0]["body"]["translation_options"]["target_lang"] == "French"
+    assert not seen[0]["auth"].endswith("None")
 
 
 # Its Argos translator (service: argos): argostranslate locked as a layer (PyTorch's CPU build
