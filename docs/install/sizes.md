@@ -51,9 +51,9 @@ here is 1,000,000,000 bytes.
 | Tool search model | 2.0 GB | 2.0 GB | 2.0 GB |
 | Map of your machines | 14 MB | 14 MB | 14 MB |
 | Voice input | 252 MB | 252 MB | 252 MB |
-| Catalog entries | 7.5 GB | 34.6 GB | 176.2 GB |
-| **In all** | **12.1 GB** | **39.2 GB** | **180.8 GB** |
-| Free space it needs to install | 13.7 GB | 41.1 GB | 191.4 GB |
+| Catalog entries | 7.5 GB | 36.3 GB | 178.0 GB |
+| **In all** | **12.1 GB** | **40.9 GB** | **182.6 GB** |
+| Free space it needs to install | 13.7 GB | 42.9 GB | 193.2 GB |
 
 The free space it needs is its size, plus room for the downloads and caches of its largest
 single part or entry while that one is installed (they are removed afterwards), plus 1 GiB.
