@@ -80,6 +80,9 @@ licence.
   b8b0c146bae4e547b227cca3862df511b43ceabe): its extension's scripts, downloaded at install for
   jcode's browser tool, each checked by its sha256. Licensed under the MIT License; its LICENSE is
   installed beside them.
+- **For a jcode run on jcode itself**, each fetched the first time one needs it and checked by its
+  sha256: jcode's own source at the same commit (MIT, its LICENSE inside), Rust 1.99.1 with rustfmt
+  and clippy (MIT OR Apache-2.0, its notices inside), and the crates its Cargo.lock names, by Cargo.
 - **Hermes Agent** v0.23.3, in `catalog_upstream/hermes-agent/` (everything but its tests, its
   desktop app, its website and its contributors' list). Copyright (c) 2025 Nous Research. MIT
   License; the full text is in

@@ -490,16 +490,30 @@ run on every connection, the plans re-hosted:
     can also allow for the rest of the run. Until you connect it, the two tools are off.
   * **Its report to its maintainer** (`maintainer_feedback`): Haskap shows you exactly what it
     would send to jcode's service, and sends it only on your yes.
+  * **Your Mac** (`macos_computer_use`; upstream has this tool on a Mac only): jcode can look at your
+    screen, click, type and work your apps. Its sandbox cannot, so Haskap has the pinned jcode do
+    each allowed action outside it. It asks once a run whether jcode may look, and then before each
+    thing that changes something, with every word of it; you can allow all but its scripts for the
+    run, and each AppleScript is always shown. macOS itself asks you to let Haskap record the screen
+    and control the computer. Not yet tried on a Mac.
   * **Its wake-ups** (its schedule tool) go on working after the run ends. Upstream a server of
     jcode's stays running to fire them; here Haskap does, while it is open (one missed while it was
     closed fires when it opens). At its time Haskap starts a run of jcode's `wake` entry point in the
     same session (or a new one, as jcode set it), on a new copy of the project it was set in, and
     what it changes waits for your decision. These runs have a spending limit of their own, on
     jcode's Setup, which lists each wake-up with Turn off. A later run can list and cancel them.
-  * **Not offered:** its web tools (Haskap's take their place); rebuilding jcode from its own source;
-    its voice mode and terminal screen; its ambient mode (off in jcode itself until switched on: a
-    background agent that finds itself work). Its
-    telemetry, update checks and transcript sharing are off. On Windows it is not offered: it
+  * **jcode on jcode itself:** its `selfdev` entry point gives it a copy of its own source at the
+    pinned commit and the tools it builds itself with (Rust 1.99.1, fetched the first time, as the
+    source is); what it changed is kept as a patch. A checkout of jcode, or of Jcode Desktop, as
+    your project does the same with the entry point `change`, as jcode itself switches it on there.
+    Its Rust packages are fetched outside its sandbox, which itself builds offline. The jcode Haskap
+    pins is never changed: when a run built one, you are asked whether jcode's later runs use it,
+    and it is forgotten on jcode's Setup. Reloading a running jcode has no meaning here (none stays
+    running), and Jcode Desktop's own window is not opened.
+  * **Not offered yet:** its voice mode, its terminal screen, and its ambient mode (off in jcode
+    itself until switched on: a background agent that finds itself work). Haskap's web search and
+    page reading take the place of its own two. Its telemetry, update checks and transcript sharing
+    are off. On Windows it is not offered: it
     starts commands through cmd.exe itself, where Haskap has no shell of its own to put.
 * **mini-swe-agent:** its own agent on the task, every command checked first by its
   environment class. Its `swebench` entry point runs mini-extra's SWE-bench (`swebench:` lines

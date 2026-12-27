@@ -880,9 +880,11 @@ def _starts(got, req: dict) -> list[list[str]]:
     if first < 0 or argv[first:] != own:
         return []
     out = [argv[i:] for i in range(1, first + 1) if argv[i - 1] == "--"]
-    if len(own) > 3 and own[2] == "--" and Path(own[1]).parent == Path(
+    # (One of its starters may start another.)
+    while len(own) > 3 and own[2] == "--" and Path(own[1]).parent == Path(
             got.entry.adapter_dir) / "shim":
-        out.append(own[3:])
+        own = own[3:]
+        out.append(own)
     return out
 
 

@@ -30,13 +30,18 @@
 #     (LaunchPlan.swapped). "mcp:" lines name the person's remote servers, each reached through
 #     the run's one way out at exactly its host;
 #   * its shell (`bash`, by name) Haskap's confined shell (``write_shell``) and its `git` the
-#     system's through the same, so no command it runs holds the grant or can read it from its process. Every program
-#     its tree starts is checked at the kernel before it runs (execve-audit): its own pre_tool
-#     hook lets a call through when the hook fails, so it is not what Haskap relies on;
+#     system's through the same, so no command it runs holds the grant or can read it from its
+#     process. Every program its tree starts is checked at the kernel before it runs (execve-audit):
+#     its own pre_tool hook lets a call through when the hook fails, so it is not what Haskap relies
+#     on;
 #   * the wake-ups it sets itself (its schedule tool) kept by Haskap and fired at their time, each as
 #     a run of its entry point ``wake``, on the project it was set in (wakes.py);
 #   * its report to its maintainer (maintainer_feedback) sent by Haskap, once the person said yes to
-#     exactly what it says (feedback.py);
+#     exactly what it says (feedback.py), and on a Mac its work in the person's own apps
+#     (macos_computer_use), done by Haskap once they said yes (mac_computer.py): ``asking_tools``;
+#   * jcode on jcode itself: its entry point ``selfdev`` in a copy of its own source, or a project
+#     that is a checkout of it, with what it builds with (selfdev.py), and the person's own build in
+#     place of the pinned one once they chose it;
 #   * its telemetry, update checks and transcript sharing off.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
@@ -45,10 +50,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import shlex
 import stat
 import sys
 import tempfile
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 from adapters._shared import model_env
@@ -69,19 +77,25 @@ GRANT_ENV = "HASKAP_JCODE_GRANT"
 DETACHED = "JCODE_RELOAD_DETACH_COMMAND"
 # The key of the folder its run keeps its wake-ups in (wakes.begin), in TOOLS_DIR.
 QUEUE_KEY = "queue"
+# The version of the person's own build a run uses (selfdev.chosen), in TOOLS_DIR.
+OWN_BUILD = "own-build"
 # Its folders kept across runs, in the home Haskap keeps for it.
 KEPT = ("sessions", "memory")
 # Its own tools that are off:
 TOOLS_OFF = (
     # Haskap's search and page reading take their place.
     "websearch", "webfetch",
-    # Rebuild jcode itself from its source: Haskap runs the pinned build.
+    # On in a run on jcode itself, where they build a copy of it (selfdev.py).
     "selfdev", "desktop_selfdev",
-    # Sends to jcode's maintainer without asking: feedback_server takes its place.
+    # Sends to jcode's maintainer without asking: asking_tools has it in its place.
     "maintainer_feedback",
-    # Moves the pointer and types on the person's own Mac.
+    # Works the person's own Mac, which its jail cannot: asking_tools has it in its place there.
     "macos_computer_use",
 )
+# The tools a run on jcode itself (selfdev.kind_of) has of those.
+SELFDEV_TOOLS = {"cli": ("selfdev",), "desktop": ("desktop_selfdev",)}
+# What marks a session as one on jcode itself.
+SELFDEV = {"is_canary": True, "testing_build": "self-dev"}
 # Its tools on the person's Google account, off until they connect it (google_account.services).
 ON_GOOGLE = ("gmail", "calendar")
 # The browsers its bridge works in (crates/jcode-base/src/browser.rs, BrowserKind).
@@ -122,12 +136,24 @@ def kept_root(ctx) -> Path:
     return homes.home(ctx.entry.id) / HOME_DIR
 
 
-# Returns: Its config.toml for the run; ``google``: which of its tools on the person's Google
-#   account it is given.
-def config(ctx, google: tuple[str, ...] = ()) -> str:
+# What keeps it from sending statistics, holding the computer awake or reading another agent's servers.
+QUIET_ENV = {"JCODE_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1", "JCODE_DISABLE_CLAUDE_MCP": "1",
+             "JCODE_DISABLE_POWER_INHIBIT": "1"}
+
+
+# Returns: Its config.toml for the run; ``given``: which of its tools that are off otherwise it is
+#   given (on the person's Google account, on jcode itself).
+def config(ctx, given: tuple[str, ...] = ()) -> str:
+    return config_text(model_env.base_url(ctx), _bare(ctx),
+                       tuple(t for t in (*TOOLS_OFF, *ON_GOOGLE) if t not in given),
+                       model_env.context_window(ctx))
+
+
+# Returns: The config.toml of a jcode on the model ``model`` at ``base_url`` (its key in GRANT_ENV),
+#   without its tools ``off``.
+def config_text(base_url: str, model: str, off: tuple[str, ...], context=None) -> str:
     from adapters._shared.injail.project_config import toml_list, toml_string
 
-    context = model_env.context_window(ctx)
     return "\n".join([
         "# Written by Haskap for this run (adapters/jcode_adapter/runner.py).",
         "[features]",
@@ -135,10 +161,10 @@ def config(ctx, google: tuple[str, ...] = ()) -> str:
         "[tools]",
         # Each MCP tool in its tool list as any other: it need not look for Haskap's first.
         'mcp_tools = "eager"',
-        f"disabled = {toml_list((*TOOLS_OFF, *(t for t in ON_GOOGLE if t not in google)))}",
+        f"disabled = {toml_list(off)}",
         "[provider]",
         f"default_provider = {toml_string(PROFILE)}",
-        f"default_model = {toml_string(_bare(ctx))}",
+        f"default_model = {toml_string(model)}",
         'cross_provider_failover = "manual"',
         "[companion]",
         "autostart = false",
@@ -149,14 +175,14 @@ def config(ctx, google: tuple[str, ...] = ()) -> str:
         "memory_sidecar_enabled = false",
         f"[providers.{PROFILE}]",
         'type = "openai-compatible"',
-        f"base_url = {toml_string(model_env.base_url(ctx))}",
+        f"base_url = {toml_string(base_url)}",
         'auth = "bearer"',
         f"api_key_env = {toml_string(GRANT_ENV)}",
         "requires_api_key = true",
         "model_catalog = false",
-        f"default_model = {toml_string(_bare(ctx))}",
+        f"default_model = {toml_string(model)}",
         f"[[providers.{PROFILE}.models]]",
-        f"id = {toml_string(_bare(ctx))}",
+        f"id = {toml_string(model)}",
         *([f"context_window = {int(context)}"] if context else []),
     ]) + "\n"
 
@@ -232,15 +258,18 @@ def google_way(home: Path, tools: Path, install_dir: Path) -> tuple[list[str], d
             {"HASKAP_JCODE_CERTS": str(certs)})
 
 
-# Returns: {name: the MCP server} of its maintainer_feedback tool, for a run that can ask the person.
-def feedback_server(ctx) -> dict[str, dict]:
+# Returns: {name: the MCP server} of its tools that ask the person first (maintainer_feedback, and on
+#   a Mac macos_computer_use), for a run that can ask them.
+def asking_tools(ctx) -> dict[str, dict]:
     from adapters._shared import ask_tool
+    from adapters.jcode_adapter import mac_computer
     from harness.entries import ask_person
 
     if not ctx.asks:
         return {}
     return {"jcode": {"command": node(ctx.install_dir),
-                      "args": [str(SHIM / "haskap_jcode_feedback.mjs")],
+                      "args": [str(SHIM / "haskap_jcode_tools.mjs"),
+                               *(["mac"] if mac_computer.offered(ctx) else [])],
                       "env": {ask_person.SOCKET_ENV: ask_person.SOCKET_INSIDE},
                       "tool_timeout_s": ask_tool.tool_timeout_s()}}
 
@@ -313,9 +342,10 @@ def project_servers(workspace: Path, server: Path, risk_socket: str, own
 
 
 # Returns: The id of the kept session a "resume:" line names, made ready for this run: its
-#   working folder this run's copy (the one it was in is gone) and its model this run's.
+#   working folder this run's copy (the one it was in is gone) and its model this run's, with
+#   ``more`` of what jcode keeps of a session.
 # Errors: ValueError when it keeps no such session, or cannot be read.
-def resumed(ctx, which: str) -> str:
+def resumed(ctx, which: str, more: dict | None = None) -> str:
     folder = kept_root(ctx) / "sessions"
     if which.lower() == "last":
         # (An agent of its swarm has a parent: the last session is one a run started.)
@@ -332,7 +362,8 @@ def resumed(ctx, which: str) -> str:
     doc = _session(path)
     if doc is None:
         raise ValueError(f"jcode's session {sid} cannot be read")
-    now = {"working_dir": str(ctx.workspace), "model": _bare(ctx), "provider_key": PROFILE}
+    now = {"working_dir": str(ctx.workspace), "model": _bare(ctx), "provider_key": PROFILE,
+           **(more or {})}
     _replace(path, json.dumps({**doc, **now}))
     # What it had not yet written into the session's file when it was stopped.
     journal = folder / f"{sid}.journal.jsonl"
@@ -348,6 +379,18 @@ def resumed(ctx, which: str) -> str:
                 x["meta"].update(now)
             lines.append(json.dumps(x))
         _replace(journal, "".join(x + "\n" for x in lines))
+    return sid
+
+
+# Returns: The id of a new session for a run on jcode itself: jcode gives its selfdev tool whole
+#   only to a session marked for it (`jcode self-dev`, src/cli/selfdev.rs).
+def selfdev_session(ctx) -> str:
+    now = datetime.now(UTC).isoformat()
+    sid = f"session_selfdev_{int(time.time() * 1000)}_{secrets.token_hex(8)}"
+    _replace(kept_root(ctx) / "sessions" / f"{sid}.json", json.dumps({
+        "id": sid, "parent_id": None, "title": "Self-development session", "created_at": now,
+        "updated_at": now, "messages": [], "working_dir": str(ctx.workspace),
+        "model": _bare(ctx), "provider_key": PROFILE, **SELFDEV}))
     return sid
 
 
@@ -407,6 +450,16 @@ def withheld_said(scratch: Path) -> str:
         if said else ""
 
 
+# Returns: Which build of jcode the run used when it was the person's own, as a sentence for the
+#   outcome; "" for the pinned one.
+def build_said(scratch: Path) -> str:
+    try:
+        version = (Path(scratch) / TOOLS_DIR / OWN_BUILD).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return f" It ran on your own build of jcode ({version}); forget it on jcode's Setup to go back."
+
+
 class _Runner:
 
     # Returns: The LaunchPlan: its program in a folder of its own, its events written to its
@@ -417,16 +470,23 @@ class _Runner:
         from adapters._shared import ask_tool, web_tool
         from adapters._shared.injail import project_config
         from adapters.claude_code_adapter import runner as claude
-        from adapters.jcode_adapter import google_account, person_browser, wakes
+        from adapters.jcode_adapter import (
+            google_account,
+            person_browser,
+            selfdev,
+            wakes,
+        )
         from adapters.roo_cli_adapter import runner as roo
         from harness.entries import install
 
-        program = install.program(ctx.entry, ctx.install_dir)
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("jcode needs a task")
         words, job = Path(task).read_text(encoding="utf-8"), None
         kept = kept_root(ctx)
+        own_build = selfdev.chosen(kept)
+        program = own_build["program"] if own_build else install.program(ctx.entry,
+                                                                         ctx.install_dir)
         if ctx.entry_point.id == "wake":
             jid, words = wakes.read_task(words)
             job = wakes.take(kept, jid)
@@ -451,11 +511,18 @@ class _Runner:
         (home / wakes.FOLDER).symlink_to(queue, target_is_directory=True)
         which = wakes.session_of(kept, job) if job is not None \
             else (found.get("resume") or [""])[-1]
-        session = ["--resume", resumed(ctx, which)] if which else []
+        itself = selfdev.kind_of(ctx)
+        if ctx.entry_point.id == "selfdev":
+            selfdev.lay_out(ctx)
+        marked = itself == "cli"
+        sid = resumed(ctx, which, SELFDEV if marked else None) if which \
+            else selfdev_session(ctx) if marked else ""
+        session = ["--resume", sid] if sid else []
         # (Each change to the account is asked of the person: only where they can be.)
         google = google_account.services()[0] if ctx.asks else ()
-        (home / "config.toml").write_text(config(ctx, google), encoding="utf-8")
-        own = {**web_tool.servers(ctx), **ask_tool.servers(ctx), **feedback_server(ctx)}
+        (home / "config.toml").write_text(config(ctx, (*google, *SELFDEV_TOOLS.get(itself, ()))),
+                                          encoding="utf-8")
+        own = {**web_tool.servers(ctx), **ask_tool.servers(ctx), **asking_tools(ctx)}
         # (The grant's variable emptied, so no server holds the grant token.)
         (home / "mcp.json").write_text(json.dumps({"mcpServers": {
             **{name: {"command": s["command"], "args": list(s["args"]),
@@ -466,6 +533,8 @@ class _Runner:
         tools = ctx.scratch / TOOLS_DIR
         tools.mkdir(parents=True, exist_ok=True)
         (tools / QUEUE_KEY).write_text(queue.name + "\n", encoding="utf-8")
+        if own_build:
+            (tools / OWN_BUILD).write_text(own_build["version"] + "\n", encoding="utf-8")
         mine, theirs = own_browser(found.get("browser", []))
         if mine:
             (ctx.scratch / person_browser.CHOSEN).write_text(theirs + "\n", encoding="utf-8")
@@ -484,8 +553,21 @@ class _Runner:
             swapped.append((copy, path))
 
         starter, way = google_way(home, tools, ctx.install_dir) if google else ([], {})
+        path, ro = [str(shell.parent)], []
+        if itself:
+            build = selfdev.Tools(ctx, kept, tools, node(ctx.install_dir), SHIM)
+            # (Its crates read-only: what a later build is made of, no run can change.)
+            path, ro = [*path, *build.path], [*build.ro, build.cargo_home]
+            way |= build.env
+            if ctx.entry_point.id == "selfdev":
+                way["HASKAP_JCODE_PATCH"] = str(ctx.outputs_dir / "jcode.patch")
+            starter = [node(ctx.install_dir), str(SHIM / "haskap_jcode_selfdev.mjs"), "--",
+                       *starter]
+            text += selfdev.NOTE.format(
+                what="Jcode Desktop" if itself == "desktop" else "jcode itself",
+                where=ctx.workspace, more=selfdev.CLI_NOTE if marked else "")
         argv = starter + claude.streamed([
-            str(program), "--quiet", "--no-update", "--no-selfdev",
+            str(program), "--quiet", "--no-update", *([] if marked else ["--no-selfdev"]),
             "--provider-profile", PROFILE, "-m", _bare(ctx), *session, "run", "--ndjson",
             *(["--effort", effort] if effort else []),
             *(x for v in videos(ctx, found.get("video", [])) for x in ("--video", v)),
@@ -494,14 +576,13 @@ class _Runner:
         env = {
             "HOME": str(home / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "dumb", "NO_COLOR": "1", "CI": "1",
-            "PATH": f"{shell.parent}:/usr/bin:/bin",
+            "PATH": ":".join([*path, "/usr/bin", "/bin"]),
             "JCODE_HOME": str(home),
             # Its swarm's socket: a short path, the jail's own /tmp (a Unix socket's path is
             # capped at 108 bytes). A Mac's jail has no /tmp of its own.
             "JCODE_RUNTIME_DIR": str(ctx.scratch / "r") if sys.platform == "darwin"
             else "/tmp/jcode",
-            "JCODE_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1",
-            "JCODE_DISABLE_CLAUDE_MCP": "1", "JCODE_DISABLE_POWER_INHIBIT": "1",
+            **QUIET_ENV,
             # Its browser tool on the run's own browser: named, never looked for, started or
             # updated by it.
             "JCODE_BROWSER": theirs or "chrome", "FAB_BROWSER": theirs or "chrome",
@@ -518,12 +599,17 @@ class _Runner:
             if d.is_relative_to(ctx.scratch):
                 d.mkdir(parents=True, exist_ok=True)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir, SHARED, SHIM),
+                          ro=(ctx.install_dir, SHARED, SHIM, *ro,
+                              *([own_build["program"].parent] if own_build else [])),
                           browser_uploads=(ctx.workspace,),
                           # (Each kept folder by itself: neither can be put in another place.)
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
                               *(kept / d for d in KEPT), queue),
                           sealed=(tools, browser), swapped=tuple(swapped), hosts=hosts)
+
+    # Reads its wake-ups back however it ended (one stopped is not interpreted).
+    def ended(self, ctx) -> None:
+        settle(ctx, "")
 
     # Returns: completed when its last event says it is done; failed otherwise, saying what it
     #   reported. Its session's id is named for a later "resume:" line.
@@ -534,7 +620,8 @@ class _Runner:
                   .get("session_id") or "")
         settle(ctx, sid)
         said = (f' Its session is kept: a task\'s "resume: {sid}" line continues it.'
-                if _SESSION.match(sid) else "") + withheld_said(ctx.scratch)
+                if _SESSION.match(sid) else "") + withheld_said(ctx.scratch) \
+            + build_said(ctx.scratch)
         if returncode == 0 and done is not None and not problems:
             return Outcome(status="completed", outputs=outputs,
                            detail="jcode finished its task." + said)
@@ -543,6 +630,43 @@ class _Runner:
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"jcode exited with status {returncode}"
                               + (f": {why}." if why else ".") + said)
+
+
+# What it keeps, for Settings > Memory and its Setup: as any entry's home is shown, with the
+# person's own build of it, which they go back from by forgetting it.
+def home_items(home: Path) -> list[dict]:
+    from adapters.jcode_adapter import selfdev
+    from harness.entries import registry, setup
+    from harness.ui.words import tr
+
+    items = setup._plain_items(registry.get("jcode"), home)
+    build = selfdev.chosen(Path(home) / HOME_DIR)
+    return items + ([{"kind": "other", "id": OWN_BUILD, "name": tr("Your own build of jcode"),
+                      "detail": build["version"], "size": build["size"],
+                      "changed": build["at"]}] if build else [])
+
+
+def home_item_text(home: Path, item: str) -> str:
+    from adapters.jcode_adapter import selfdev
+    from harness.ui.words import tr
+
+    build = selfdev.chosen(Path(home) / HOME_DIR) if item == OWN_BUILD else None
+    if build is None:
+        raise ValueError("it keeps no such thing now")
+    return "\n\n".join([
+        "# " + tr("Your own build of jcode"),
+        tr("Version {version}, built by a run of jcode on itself from jcode {tag}. Its runs use it in "
+           "place of that one, because you said yes to it. Forget it to go back to the jcode Haskap "
+           "pins.", version=build["version"], tag=build["from"]),
+        f"sha256: `{build['sha256']}`"])
+
+
+def home_forget(home: Path, item: str) -> None:
+    from adapters.jcode_adapter import selfdev
+
+    if item != OWN_BUILD:
+        raise ValueError("it keeps no such thing now")
+    selfdev.forget(Path(home) / HOME_DIR)
 
 
 # Reads back the wake-ups the run set or cancelled, and, for a wake-up's own run, keeps the session

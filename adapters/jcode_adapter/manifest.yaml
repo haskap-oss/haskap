@@ -2,7 +2,7 @@
 # Purpose: jcode ("Run many coding agents on this change in little memory"): 1jehuang/jcode, run
 #   as itself from its project's own release build of v1.11.7, headless, on the run's model.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
-#   adapters/jcode_adapter/runner.py, tests/entries/test_jcode_adapter.py.
+#   adapters/jcode_adapter/runner.py, tests/entries/test_jcode_*.py.
 #
 # The build is one program (Rust), checked against the sha256 in the release's own SHA256SUMS;
 # the parts of its source at the same commit that say how it works are in catalog_upstream/jcode,
@@ -129,6 +129,71 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
+  # For a run on jcode itself (selfdev.py), each fetched the first time one needs it: jcode's source
+  # whole, at the pinned commit, and Rust 1.99.1 with rustfmt and clippy (the same pins as Rust
+  # Anything's).
+  optional_data:
+    source:
+      why: "jcode's own source at the pinned commit, for jcode to change and build a copy of itself."
+      files:
+        - {url: https://codeload.github.com/1jehuang/jcode/tar.gz/632b29e76cfe615b0e34253b025a10447ad241c3,
+           sha256: e3f60d62a99d3b408018f825e688bc978f9f22968161e74188802ef1dc62a242, size: 189064411, unpack: tar.gz, to: source, strip: 1}
+    rust-linux-x64:
+      why: "Rust 1.99.1, which jcode builds itself with."
+      platforms: [linux-x64]
+      files:
+        - {url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz,
+           sha256: 2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz,
+           sha256: 109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz,
+           sha256: 53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-x86_64-unknown-linux-gnu.tar.xz,
+           sha256: e3b36c4c7ec3486c059d8067ff48787676612007123aad7a4e8ec12c48ee9ba2, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-x86_64-unknown-linux-gnu.tar.xz,
+           sha256: 458339712a058e52cc4522ff9ef8b59cd1ea1340312216cd94194c464a3f6dc5, unpack: tar.xz, to: rust, strip: 2}
+    rust-linux-arm64:
+      why: "Rust 1.99.1, which jcode builds itself with."
+      platforms: [linux-arm64]
+      files:
+        - {url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-unknown-linux-gnu.tar.xz,
+           sha256: acdcdfe09ae1f103aa9a2b7f88903a9588bc2e99288af10e6fbf5514e2e49f25, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-unknown-linux-gnu.tar.xz,
+           sha256: e25668477083d6a9ddb87b9beb9c00742225f38233ccb4bfba3afa7a07427f52, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz,
+           sha256: 5156832e0c1254e9b49a79edabdc6d4c35f32f8fc1cf3ca700f268ff96087ab0, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-aarch64-unknown-linux-gnu.tar.xz,
+           sha256: 26b3200b1461921415927abf7fe410202a6eda2db3e419abde59e0abfcd93fc2, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-aarch64-unknown-linux-gnu.tar.xz,
+           sha256: 3bea76c26dcf30c176c0a8a8cc283eb59fabd754e24a68b4ca0701e5f3245f6b, unpack: tar.xz, to: rust, strip: 2}
+    rust-darwin-x64:
+      why: "Rust 1.99.1, which jcode builds itself with."
+      platforms: [darwin-x64]
+      files:
+        - {url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-apple-darwin.tar.xz,
+           sha256: 203feef2c2165d7dda1f30ccf75590f72a6abc52ce259ed1c418de84a6887698, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-apple-darwin.tar.xz,
+           sha256: 484d5b88b424ddd29df196e1eb9420c8335bb5fac90a3c37140253345a8c65c4, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-apple-darwin.tar.xz,
+           sha256: 6636dabcec164909d1c6eb9e2c596148787c84f7d3a02ff68a141569077f80b5, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-x86_64-apple-darwin.tar.xz,
+           sha256: 06491b425e02612479c30ad9a49f72f88bc8e033310ec8cc238a15eafecf91b7, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-x86_64-apple-darwin.tar.xz,
+           sha256: b5810174b696eaa05dd4ffd5b24c40a33c6d4bccc05fb72264006b7bfefb8c5d, unpack: tar.xz, to: rust, strip: 2}
+    rust-darwin-arm64:
+      why: "Rust 1.99.1, which jcode builds itself with."
+      platforms: [darwin-arm64]
+      files:
+        - {url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-apple-darwin.tar.xz,
+           sha256: 23948a0a9c162fd2952defb3fb0462c44e8fcfd1a4ab8a274a1e1bdb2cf810a3, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-apple-darwin.tar.xz,
+           sha256: fe79d6ab5a0321de26463999d8c112b8ad3eafbcbcf822d66a2300b45dde1031, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-apple-darwin.tar.xz,
+           sha256: 685e563d94db1f003ffa5f5831439eec02569b9950b69867953c8213269c1eaf, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-aarch64-apple-darwin.tar.xz,
+           sha256: 8b80dda570f140ee9ced8799294e812bba847a025f185bae4cba85a2ba235570, unpack: tar.xz, to: rust, strip: 2}
+        - {url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-aarch64-apple-darwin.tar.xz,
+           sha256: c463f31831196702fc544900a0dc4c1837905327507fbec751fe46e59ca098bf, unpack: tar.xz, to: rust, strip: 2}
 entry_points:
   - id: change
     summary: Makes the change the task asks for in the working copy.
@@ -157,6 +222,19 @@ entry_points:
     outputs:
       - {name: change, kind: files}
     timeout_s: 3600
+  # jcode on jcode itself: it changes and builds a copy of its own source (selfdev.py). A run whose
+  # project is a checkout of jcode does the same there, from the entry point change.
+  - id: selfdev
+    summary: Changes jcode itself, in a copy of its own source, builds and tests it, and offers the build for later runs.
+    argv: [jcode, run]
+    workspace: none
+    inputs:
+      - {name: task, kind: task}
+      - {name: library, kind: files, required: false}
+    outputs:
+      # What it changed, as a patch against the pinned source.
+      - {name: patch, kind: data, glob: jcode.patch, required: false}
+    timeout_s: 14400
 models:
   protocol: openai-chat
   connections:
@@ -211,14 +289,24 @@ risk:
     - "With a 'browser: mine' line it works in your own browser instead, once you connected that to jcode yourself: Haskap asks before each thing it opens, clicks, types, runs or sends there and shows you what."
     - "Once you connect your Google account it can search and read your mail and calendar in each run; Haskap does the requests outside its sandbox, shows you each email it would send and each change it would make, and does it only when you say yes."
     - "It can write a report on jcode itself to its maintainer (telemetry.jcode.sh): Haskap shows you exactly what it says and sends it only when you say yes."
+    - "On a Mac it can see your screen and work your apps: Haskap asks once a run before it looks, and before each click, key, change or script shows you exactly what; you can allow all but its scripts for the run. What you allow is done outside its sandbox."
     - "It can set itself a wake-up: Haskap then starts a run of it at that time, on its scheduled jobs' own spending limit, and a change it makes to your project waits for your decision. Its Setup lists each one, with Turn off."
+    - "On jcode itself it changes and builds a copy of its source, never the jcode Haskap pins; its Rust packages come from crates.io and GitHub, fetched outside its sandbox. Its later runs use that build only once you say yes, in the same sandbox and with the same checks, until you forget it on its Setup."
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 # The model requests recommended for one run (harness.runtime.request_limit): the person may
 # choose another number, or no limit. Its own agents' requests count too.
 limits:
   requests: 120
 tests:
-  offline: [tests/entries/test_jcode_adapter.py]
+  offline:
+    - tests/entries/test_jcode_adapter.py
+    - tests/entries/test_jcode_browser.py
+    - tests/entries/test_jcode_person_browser.py
+    - tests/entries/test_jcode_google.py
+    - tests/entries/test_jcode_wakes.py
+    - tests/entries/test_jcode_feedback.py
+    - tests/entries/test_jcode_selfdev.py
+    - tests/entries/test_jcode_mac_computer.py
   live: [claude_sub]
 # Its own steps, from its agent loop (crates/jcode-app-core/src/agent/turn_loops.rs), its tools
 # (crates/jcode-app-core/src/tool/mod.rs) and its swarm (docs/SWARM_ARCHITECTURE.md), as this
@@ -270,6 +358,13 @@ graph:
           does: >-
             Writes a report on jcode itself for its maintainer; you see exactly what would be sent
             and say yes or no.
+        - id: mac
+          kind: tool
+          label: Your Mac
+          note: Only on a Mac, once you let it
+          does: >-
+            Looks at your screen, clicks, types and works your apps; before each thing that changes
+            something you see exactly what, and say yes or no.
         - id: wake
           kind: tool
           label: Wake-ups
@@ -287,15 +382,72 @@ graph:
   loops:
     - {id: turns, rows: [think, act], label: Turns until nothing is left to do}
   edges:
-    - {from: agent, to: [shell, files, browser, google, feedback, wake, swarm]}
+    - {from: agent, to: [shell, files, browser, google, feedback, mac, wake, swarm]}
     - {from: shell, to: agent, back: true, label: "The results: its next turn"}
     - {from: files, to: agent, back: true, label: "The results: its next turn"}
     - {from: browser, to: agent, back: true, label: "The page: its next turn"}
     - {from: google, to: agent, back: true, label: "What Google answered: its next turn"}
     - {from: feedback, to: agent, back: true, label: "Whether it was sent: its next turn"}
+    - {from: mac, to: agent, back: true, label: "What it saw or did: its next turn"}
     - {from: wake, to: agent, back: true, label: "When it is set for: its next turn"}
     - {from: swarm, to: agent, back: true, label: "Their reports: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
+  entry_points:
+    # On jcode itself: the same agent, around a build of its own source (selfdev.py).
+    selfdev:
+      rows:
+        - id: ready
+          label: Get ready
+          steps:
+            - id: crates
+              kind: tool
+              label: Rust crates
+              note: Fetched outside its sandbox
+              does: Fetches the Rust packages jcode is built from, each checked against its lock file's sum.
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: jcode
+              note: One model request a turn
+              does: Reads the task and its own source, and decides its next tool calls.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a command in the copy of its source, such as its tests.
+            - id: files
+              kind: tool
+              label: Files
+              note: Read, search, edit
+              does: Reads, searches and edits the copy of its source.
+            - id: build
+              kind: tool
+              label: Build
+              note: Its own source, with the pinned Rust
+              does: Builds jcode from the changed copy and checks that the build starts.
+        - id: offer
+          label: Offer
+          steps:
+            - id: offer
+              kind: check
+              label: Your choice
+              note: For later runs
+              does: Asks you whether jcode's later runs use this build; without a yes they stay on the pinned one.
+      loops:
+        - {id: turns, rows: [think, act], label: Turns until nothing is left to do}
+      edges:
+        - {from: crates, to: agent}
+        - {from: agent, to: [shell, files, build]}
+        - {from: shell, to: agent, back: true, label: "The results: its next turn"}
+        - {from: files, to: agent, back: true, label: "The results: its next turn"}
+        - {from: build, to: agent, back: true, label: "The build or its errors: its next turn"}
+        - {from: agent, to: offer, label: When it answers with no tool call}
+        - {from: offer, to: end}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -304,6 +456,14 @@ injection:
 # How each step is seen while it runs: the shell it starts for each command, the files it changes,
 # and its model requests.
 signals:
+  entry_points:
+    selfdev:
+      - {step: crates, log: '^Crates: '}
+      - {step: offer, log: '^Build: '}
+      - {step: build, command: '(scripts/dev_cargo\.sh|cargo) build '}
+      - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -l?c '}
+      - {step: files, output: 'jcode.patch'}
+      - {step: agent, model: true}
   rules:
     - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -l?c '}
     # (Its browser tool's own command, for each action.)
@@ -311,6 +471,7 @@ signals:
     # (What its way to Google says of each request: shim/haskap_jcode_way.mjs.)
     - {step: google, log: '^Google: '}
     - {step: feedback, unseen: 'What shows it is its question to you; it starts no program and asks no service itself.'}
+    - {step: mac, unseen: 'What shows it is its question to you; Haskap does what you allow, outside its sandbox.'}
     - {step: wake, unseen: 'It writes the time into a file of its own, which starts no program and asks no service.'}
     - {step: files, output: 'workspace/*'}
     - {step: agent, model: true}
