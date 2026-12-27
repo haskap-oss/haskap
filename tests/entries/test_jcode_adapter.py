@@ -222,6 +222,28 @@ def test_a_command_it_hands_over_in_a_variable_is_run_as_its_own_line(tmp_path):
                           timeout=60, check=True).stdout == "hi\n"
 
 
+# A script that starts with "env bash" finds the shell on its PATH, which is Haskap's own again: it
+# runs once, with its arguments, as with any bash (jcode's own scripts are such).
+@pytest.mark.parametrize("made", ["jcode", "shared"])
+def test_a_script_that_asks_for_bash_by_name_runs_once(tmp_path, made):
+    from adapters._shared import host_agents
+    from adapters.jcode_adapter import runner
+
+    write = runner.write_shell if made == "jcode" else host_agents.write_confined_shell
+    shell = write(tmp_path / "bin")
+    script = tmp_path / "say.sh"
+    script.write_text('#!/usr/bin/env bash\necho "said $1"\n', encoding="utf-8")
+    env = {"PATH": f"{shell.parent}:/usr/bin:/bin", "HOME": str(tmp_path)}
+    # (Not one to start by itself, named to bash.)
+    plain = tmp_path / "plain.sh"
+    plain.write_text('echo "said $1"\n', encoding="utf-8")
+    script.chmod(0o755)
+    for argv in (["bash", "-c", "./say.sh it"], ["bash", "plain.sh", "it"]):
+        got = subprocess.run([str(shell), *argv[1:]], env=env, cwd=tmp_path, capture_output=True,
+                             text=True, timeout=60, check=False)
+        assert (got.stdout, got.stderr, got.returncode) == ("said it\n", "", 0)
+
+
 def test_a_clip_is_a_file_of_the_copy(context):
     from adapters.jcode_adapter import runner
 

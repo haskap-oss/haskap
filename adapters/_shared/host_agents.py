@@ -3056,13 +3056,13 @@ CHECKED_SHELL_MARK = "# Haskap's checked shell"
 PROJECT_MCP_MARK = "--haskap-project-mcp"
 
 
-# Returns: The shell words that start Haskap's in-jail helper ``script`` (a path): its native
-#   form, haskap-helper, where it is built for this checkout, else the system Python running it
-#   (injail/helper_bin.py).
-def _helper(script: Path) -> str:
+# Returns: The shell words that start Haskap's in-jail helper ``script`` (a path) with ``args``:
+#   its native form, haskap-helper, where it is built for this checkout, else the system Python
+#   running it (injail/helper_bin.py).
+def _helper(script: Path, *args: str) -> str:
     from adapters._shared.injail import helper_bin
 
-    return helper_bin.command(script)
+    return helper_bin.command(script, *args)
 
 
 # Returns: The text of Haskap's checked shell program: it runs injail/checked_shell.py (in
@@ -3203,8 +3203,9 @@ def confined_shell_text(shared: Path | None = None) -> str:
     return "\n".join([
         "#!/bin/sh",
         f"{CONFINED_SHELL_MARK} (adapters/_shared/host_agents.py): each command runs in a",
-        "# Landlock domain of its own, without the agent's grant (injail/tool_shell.py).",
-        f'exec {_helper(shared / "tool_shell.py")} "$@"']) + "\n"
+        "# Landlock domain of its own, without the agent's grant (injail/tool_shell.py). What it is",
+        "# given is bash's: a script's name too, whose own \"env bash\" may find this shell again.",
+        f'exec {_helper(shared / "tool_shell.py", "/bin/bash")} "$@"']) + "\n"
 
 
 # Returns: Haskap's confined shell written as ``folder``/bash (named so the pinned Codex takes

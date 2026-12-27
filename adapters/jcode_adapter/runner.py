@@ -184,7 +184,8 @@ def write_shell(folder: Path) -> Path:
         r"""  printf '\n--- Command finished with exit code: %s ---\n' "$status" """.rstrip(),
         '  exit "$status"',
         "fi",
-        f'exec {confined} "$@"']) + "\n")
+        "# (What it is given is bash's: a script's name too, as `#!/usr/bin/env bash` gives it.)",
+        f'exec {confined} /bin/bash "$@"']) + "\n")
 
 
 # Returns: The pinned Node of its installation, which runs Haskap's programs for it.
