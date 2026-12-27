@@ -27,7 +27,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from harness.providers.search import native, routes
-from harness.providers.search.search import SearchError, SearchResult, SearchUnavailable
+from harness.providers.search.search import (
+    MAX_LIMIT,
+    MAX_QUERY,
+    SearchError,
+    SearchResult,
+    SearchUnavailable,
+)
 
 INSTRUCTIONS = (
     "You run one web search for another agent and report what it found. Search the web "
@@ -186,8 +192,8 @@ class RuntimeSearch:
         self.last: dict = {}
 
     # Runs one search through a helper turn.
-    # Inputs: query is normalized and cut to 500 characters; limit is the number of results
-    #   asked for (1 to 10).
+    # Inputs: query is normalized and cut to MAX_QUERY characters; limit is the number of results
+    #   asked for (1 to 20).
     # Returns: the SearchResult of the runtime's reported results (no cost).
     # Errors: SearchError for an empty query; SearchQuota or SearchUnavailable when the
     #   connection is limited or unavailable now; SearchCancelled; SearchLimitReached when the
@@ -197,7 +203,7 @@ class RuntimeSearch:
     def search(self, query: str, limit: int = 5) -> SearchResult:
         from harness.subscription.policy import plan_model
 
-        query = " ".join(str(query or "").split())[:500]
+        query = " ".join(str(query or "").split())[:MAX_QUERY]
         self.last = {"usage": "unknown", "citations": []}
         if not query:
             raise SearchError("the search query is empty")
@@ -302,7 +308,8 @@ class RuntimeSearch:
             raise
         try:
             sess.on_item = items.append
-            out = sess.turn(text=f"Query: {query}\nList at most {max(1, min(int(limit), 10))} "
+            out = sess.turn(text=f"Query: {query}\nList at most "
+                                 f"{max(1, min(int(limit), MAX_LIMIT))} "
                                  "results.", images=[], output_schema=None,
                             timeout=self.timeout, cancelled=self.cancelled,
                             max_requests=granted)

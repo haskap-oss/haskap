@@ -433,7 +433,7 @@ class UIState:
         # Ticks every TICK_SECONDS until stopped; an error is printed to stderr and the next
         # tick tries again.
         def loop() -> None:
-            from harness.entries import schedules, services
+            from harness.entries import listening, schedules, services
             from harness.ui import workflow_schedules
 
             fired = time.monotonic()
@@ -460,8 +460,9 @@ class UIState:
                 # The saved workflows that run at set times (harness.ui.workflow_schedules).
                 workflow_schedules.tick(self)
                 watch()
-                if time.monotonic() - fired >= schedules.TICK_SECONDS:
-                    # The scheduled jobs catalog entries keep, started as runs when due.
+                if listening.tick() or time.monotonic() - fired >= schedules.TICK_SECONDS:
+                    # The scheduled jobs catalog entries keep, started as runs when due (and what the
+                    # person wrote to one from elsewhere, which is off: listening).
                     fired = time.monotonic()
                     try:
                         schedules.tick(self)

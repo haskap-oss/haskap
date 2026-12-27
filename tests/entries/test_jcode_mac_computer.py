@@ -142,6 +142,7 @@ def test_without_a_yes_nothing_is_done(mac):
 
 # A click it was allowed cannot answer a question of the run that waits on the same screen.
 def test_nothing_is_done_while_another_question_waits(mac, monkeypatch):
+    mac.ctx.record.parent.mkdir()
     from harness.entries import ask_person
 
     waiting = []
@@ -152,6 +153,21 @@ def test_nothing_is_done_while_another_question_waits(mac, monkeypatch):
     ok, text, _ = mac.do(action="click", x=1, y=1)
     assert not ok and "is waiting" in text and len(mac.done) == 1
     assert mac.do(action="screenshot")[0]
+
+
+# Nor one of another run on the same page; a question its run left behind long ago stops nothing.
+def test_nothing_is_done_while_another_run_asks(mac):
+    from harness.entries import ask_person
+
+    other = mac.ctx.record.parent.parent / "another-run"
+    mac.choose = lambda q, c: 1 if len(c) == 3 else 0
+    ask_person.ask(other, "Long ago?", max_s=0)
+    assert mac.do(action="click", x=1, y=1)[0]
+    q = ask_person.ask(other, "Pay this?", ["Yes", "No"])
+    ok, text, _ = mac.do(action="click", x=1, y=1)
+    assert not ok and "is waiting" in text and len(mac.done) == 1
+    ask_person.finish(other, q["id"], "withdrawn")
+    assert mac.do(action="click", x=1, y=1)[0]
 
 
 def test_it_is_offered_on_a_mac_alone(monkeypatch):

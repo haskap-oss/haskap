@@ -80,7 +80,7 @@ def add_parser(sub) -> None:
                         "limit; every search is recorded)")
     r.add_argument("--max-fetches", type=int, default=0, metavar="N",
                    help="the most web pages its entries may have Haskap open in all "
-                        "(default 10)")
+                        "(default: no limit; every page is recorded)")
     r.add_argument("--no-search", action="store_true",
                    help="its entries get no web search and no web pages from Haskap (a host "
                         "agent is then offered neither tool; an entry that needs search "
@@ -477,8 +477,9 @@ def services(run_dir: Path, run_id: str, root: Path, max_usd: float, max_searche
             p.state.search_limit = max(0, limit - done)
         fetched = sum(1 for r in search_service.searches(run_dir)
                       if r.get("kind") == "fetch" and r.get("status") in ("fetched", "failed"))
-        p.state.fetch_limit = max(0, min(max_fetches or search_service.FETCH_LIMIT,
-                                         search_service.MAX_LIMIT) - fetched)
+        limit = search_service.run_limit(max_fetches or None)
+        if limit is not None:
+            p.state.fetch_limit = max(0, limit - fetched)
         # Search turned off for the run (--no-search): no entry is given a grant for
         # Haskap's search or fetch (harness.entries.run).
         p.state.search_off = not search

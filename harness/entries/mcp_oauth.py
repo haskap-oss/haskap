@@ -16,14 +16,16 @@
 #   server itself (OAuth.server) and signs in the same way, with no resource.
 #   The access token is kept as the account's token field (what the run's host sends, read from
 #   its environment: manifest pack.remote_mcp); the refresh token and the client beside it, in
-#   the same private store, never shown and never given to a run. Before each run the access
-#   token is refreshed when it is near its end (fresh), so a run never starts with a stale one.
+#   the same private store, never shown and never given to a run. The access token is refreshed when
+#   it is near its end (fresh): before each run, and during one by the run's gate
+#   (harness.entries.intercept.KeyGate), which puts the token of the moment in each request.
 # Used by: harness.entries.accounts (env_for, status), harness.ui.entry_accounts_routes (Sign in
 #   and its callback), tests/entries/test_mcp_oauth.py.
 
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
 import secrets
@@ -33,6 +35,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
+from harness.runtime import file_lock
 from harness.runtime.egress_guard import urlopen
 
 TIMEOUT_S = 20
@@ -258,6 +261,24 @@ def granted(account_id: str) -> tuple[str, ...]:
     return tuple((saved.get("_oauth_scope") or a.oauth.scope).split())
 
 
+# Holds ``account_id``'s refresh for the caller, in every process of Haskap: a service that gives a new
+# refresh token each time ends the sign-in when an old one is used twice.
+@contextlib.contextmanager
+def _refreshing(account_id: str):
+    from harness.entries import accounts
+
+    path = accounts.store_path().with_suffix(f".{account_id}.lock")
+    accounts.guard_write(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as fh:
+        file_lock.fchmod(fh.fileno(), 0o600)
+        file_lock.flock(fh.fileno(), file_lock.LOCK_EX)
+        try:
+            yield
+        finally:
+            file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
+
+
 # Refreshes ``account_id``'s access token when little of it is left (its refresh token).
 # Returns: Whether it holds a usable access token now. Never raises: a failed refresh leaves the
 #   account to sign in again.
@@ -270,10 +291,31 @@ def fresh(account_id: str) -> bool:
     saved = accounts._read().get(account_id, {})
     if not saved.get(a.oauth.token_env):
         return False
+    if _left(saved) > REFRESH_MARGIN_S:
+        return True
     try:
-        left = float(saved.get("_oauth_expires") or 0) - time.time()
+        with _refreshing(account_id):
+            return _refresh(account_id, a)
+    except OSError:
+        return False
+
+
+# Returns: How long the access token of ``saved`` still lasts, in seconds.
+def _left(saved: dict) -> float:
+    try:
+        return float(saved.get("_oauth_expires") or 0) - time.time()
     except ValueError:
-        left = 0
+        return 0
+
+
+# Does what fresh() says for account ``a``, held by its caller.
+def _refresh(account_id: str, a) -> bool:
+    from harness.entries import accounts
+
+    saved = accounts._read().get(account_id, {})
+    if not saved.get(a.oauth.token_env):
+        return False
+    left = _left(saved)
     if left > REFRESH_MARGIN_S:
         return True
     if not saved.get("_oauth_refresh") or not saved.get("_oauth_token_endpoint"):

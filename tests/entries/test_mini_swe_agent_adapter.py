@@ -356,13 +356,15 @@ def terminal_session(served, port: int, seconds: float = 8.0,
                                          bytes([0x80 | 126]) + struct.pack(">H", n))
         return head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
 
+    from harness.entries import terminal_words
     from tests.support import preview_run
 
-    s = preview_run.bridge_socket(served.where)
+    s = terminal_words.bridge(served.where, port) or preview_run.bridge_socket(served.where)
     key = base64.b64encode(os.urandom(16)).decode()
-    s.sendall(f"{port}\nGET /ws HTTP/1.1\r\nHost: localhost:{port}\r\nUpgrade: websocket\r\n"
-              f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
-              "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: tty\r\n\r\n".encode())
+    s.sendall(f"{port}\n".encode() + terminal_words.head_for(served.where, port, (
+        f"GET /ws HTTP/1.1\r\nHost: localhost:{port}\r\nUpgrade: websocket\r\n"
+        f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+        "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: tty\r\n\r\n").encode()))
     s.settimeout(1.0)
     buf = b""
     end = time.monotonic() + 20

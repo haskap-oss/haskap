@@ -115,6 +115,33 @@ def test_googles_needs_the_persons_own_client_first(service):
     assert service["posts"][-1][1]["client_secret"] == "s"
 
 
+# Google gives a refresh token only to a sign-in that asks for one (access_type=offline), and to a second
+# one only with prompt=consent. Without it the sign-in is over when its access token is, in an hour.
+@pytest.mark.parametrize("name", ["bigquery", "gmail", "google-calendar", "google-drive", "jcode-google"])
+def test_a_google_sign_in_lasts_past_its_first_hour(service, monkeypatch, name):
+    given = mcp_oauth._post
+
+    def post(url, data, as_json=False):
+        tok = given(url, data, as_json=as_json)
+        if data.get("grant_type") == "authorization_code" and not offline:
+            tok.pop("refresh_token")
+        return tok
+
+    monkeypatch.setattr(mcp_oauth, "_post", post)
+    monkeypatch.setattr(mcp_oauth, "_server_metadata", lambda issuer: {
+        "authorization_endpoint": "https://auth.example/authorize",
+        "token_endpoint": "https://auth.example/token"})
+    o = accounts.ACCOUNTS[name].oauth
+    accounts.save(name, {o.client_id_env: "mine", o.client_secret_env: "s"})
+    q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(mcp_oauth.start(name, CB)).query))
+    offline = q.get("access_type") == "offline" and q.get("prompt") == "consent"
+    mcp_oauth.finish(q["state"], "c")
+    now = time.time()
+    monkeypatch.setattr(mcp_oauth.time, "time", lambda: now + 4000)
+    assert mcp_oauth.fresh(name)
+    assert accounts._read()[name][o.token_env] == "AT-2"
+
+
 def test_a_started_sign_in_older_than_its_expiry_is_dropped_when_another_starts(service):
     mcp_oauth._PENDING.clear()
     mcp_oauth._PENDING["old"] = {"at": time.time() - mcp_oauth.PENDING_S - 5}

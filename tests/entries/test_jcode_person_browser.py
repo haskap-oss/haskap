@@ -29,6 +29,9 @@ class Host:
 
         self.did: list[tuple[str, dict]] = []
         self.url, self.where = "about:blank", {}
+        # Other tabs by the name of their fork: (id, address); and the frames of the page in front.
+        self.forks: dict[str, tuple[int, str]] = {}
+        self.frames: list[dict] = []
         for port in person_browser.PORTS:
             try:
                 self.server = serve(self.answer, "127.0.0.1", port, max_size=None)
@@ -48,10 +51,15 @@ class Host:
             self.did.append((action, params))
             if action in ("navigate", "newSession") and params.get("url"):
                 self.url = params["url"]
-            page = {"tabId": 7, "windowId": 3, "url": self.url, "title": "Their page"}
+            tab, url = self.forks.get(params.get("fork"), (7, self.url))
+            for other, at in self.forks.values():
+                if params.get("tabId") == other:
+                    tab, url = other, at
+            page = {"tabId": tab, "windowId": 3, "url": url, "title": "Their page"}
             result = {"ping": {"pong": True, "browser": "firefox"},
                       "navigate": {**page, "content": "Signed in as Ann"},
                       "getContent": {**page, "content": "Signed in as Ann"},
+                      "listFrames": {"tabId": 7, "frames": self.frames},
                       "evaluate": {"result": 42}}.get(action, page)
             ws.send(json.dumps({"id": "req_1", "ok": True, "result": result}))
 
@@ -126,6 +134,38 @@ def test_an_address_that_is_no_website_is_asked_each_time(tmp_path, host):
         assert not got["ok"] and "did not allow" in got["error"]
         assert url in asked[-1][0] and len(asked[-1][1]) == 2
     assert not [a for a, _p in host.did if a == "navigate"]
+
+
+# Nor does it cover another tab named by its fork, a frame of another site in the page, an address
+# that only looks like the site, or another site's page it would take away.
+def test_a_site_they_allowed_covers_that_site_alone(tmp_path, host):
+    asked: list = []
+    ctx = _ctx(tmp_path, ["Let it", "Allow everything", *["Don't allow"] * 6], asked)
+    host.url = "https://a.example/"
+    host.forks = {"f": (9, "https://bank.example/")}
+    host.frames = [{"frameId": 0, "url": host.url}, {"frameId": 4, "url": "https://pay.example/x"},
+                   {"frameId": 5, "url": "https://a.example/inner"}]
+    assert _act(ctx, "click", text="OK")["ok"]
+    assert _act(ctx, "click", text="OK", frameId=5)["ok"] and len(asked) == 2
+    did = len([a for a, _p in host.did if a not in ("getActiveTab", "listFrames")])
+    for action, params, words in [
+            ("click", {"text": "Pay", "fork": "f"}, "bank.example"),
+            ("click", {"text": "Pay", "frameId": 4}, "pay.example"),
+            ("type", {"text": "1234", "allFrames": True}, "a.example, pay.example"),
+            ("newSession", {"url": "https://evil.example\\@a.example/"}, "evil.example"),
+            ("newSession", {"url": ["https://evil.example/"]}, "evil.example")]:
+        got = _act(ctx, action, **params)
+        assert not got["ok"] and "did not allow" in got["error"] and words in asked[-1][0]
+    assert len(asked) == 7
+    # A page of another site they have open, sent to the allowed one: that page would be lost.
+    host.url = "https://mail.example/unsent"
+    assert not _act(ctx, "navigate", url="https://a.example/")["ok"]
+    assert "mail.example/unsent" in asked[-1][0]
+    assert did == len([a for a, _p in host.did if a not in ("getActiveTab", "listFrames")])
+    # In a tab jcode opened itself it goes on without a question.
+    assert _act(ctx, "newSession", url="https://a.example/")["ok"]
+    host.url = "https://b.example/"
+    assert _act(ctx, "navigate", url="https://a.example/")["ok"] and len(asked) == 8
 
 
 # The bridge itself would read any file of the person's by its name.

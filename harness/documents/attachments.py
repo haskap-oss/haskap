@@ -46,6 +46,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.paths import harness_root
 from harness.record import same_name
 from harness.runtime import file_lock, tool_paths
 
@@ -347,7 +348,13 @@ def create(tickets_root: Path, name: str, data: bytes, limits: Limits) -> dict:
     return rec
 
 
-# Reads the file in the confined worker (python -m harness.documents.attach_worker through
+# Starts attach_worker of the Haskap that runs: its interpreter alone may know another copy of Haskap (the
+#   one it was installed for), which the worker's confinement hides.
+_WORKER = ("import runpy, sys\nsys.path.insert(0, sys.argv.pop(1))\n"
+           "runpy.run_module('harness.documents.attach_worker', run_name='__main__', alter_sys=True)")
+
+
+# Reads the file in the confined worker (harness.documents.attach_worker through
 #   harness.runtime.untrusted, kind ATTACHMENTS, with the time and memory limits) and records
 #   the result: "ready", "partial" (some pages without text) or "failed" (with the error).
 #   A worker that times out, cannot start (confined or at all) or writes no result fails the
@@ -364,7 +371,7 @@ def extract(tickets_root: Path, att_id: str, limits: Limits) -> dict:
         return rec      # documents, databases, archives: read by the agent's confined tools
     d = _dir(tickets_root, att_id)
     out = d / "text.json"
-    argv = [sys.executable, "-m", "harness.documents.attach_worker", str(d / "original"), str(out),
+    argv = [sys.executable, "-c", _WORKER, str(harness_root()), str(d / "original"), str(out),
             rec["kind"], str(limits.max_pages), str(limits.worker_memory_mb),
             "1" if limits.ocr else "0"]
     if rec["kind"] == "image":

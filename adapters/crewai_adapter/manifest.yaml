@@ -248,7 +248,7 @@ graph:
           when: When the run can search, or you give it documents.
           when_tag: If it has sources
           does: >-
-            Searches the web and reads up to 10 pages through Haskap, each recorded; given
+            Searches the web and reads pages through Haskap, each recorded; given
             documents, crewAI's knowledge gives each task the passages that fit it (found by a
             small model on this computer) and its file tool reads a text file whole.
     - id: write

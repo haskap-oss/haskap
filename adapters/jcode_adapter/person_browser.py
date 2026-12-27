@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import threading
 from pathlib import Path
@@ -36,10 +37,13 @@ OPENS = frozenset({"navigate", "newSession", "newWindow"})
 # Actions on one page, which the person may allow for its whole site.
 ON_PAGE = frozenset({"click", "type", "fillForm", "uploadFile", "dropFile", "evaluate", "navigate",
                      "newSession", "newWindow"})
-# What the person allowed, by the run's folder of senders: the sites, and "" for the browser itself.
-# Kept here, where the jail cannot write.
-_ALLOWED: dict[str, set[str]] = {}
+# What the person allowed, by the run's folder of senders: the sites, and "" for the browser itself;
+# beside them the ids of the tabs jcode opened itself. Kept here, where the jail cannot write.
+_ALLOWED: dict[str, set] = {}
 _LOCK = threading.Lock()
+# What makes an address's site doubtful: browsers read "\" as "/" and drop white space, and a name
+# before "@" looks like the site.
+_TWO_WAYS = re.compile(r"[\\@\s\x00-\x1f\x7f]")
 
 
 # Returns: Where the bridge's native hosts name themselves (rust-cli/src/registry.rs there).
@@ -101,10 +105,30 @@ def tell(ws, action: str, params: dict) -> dict:
             return got
 
 
-# Returns: The site of address ``url`` (its host), "" for a page of the browser's own.
+# Returns: The site of address ``url`` (its host), "" for a page of the browser's own, and for an
+#   address a browser may read as another site than Python does.
 def site(url) -> str:
-    u = urlsplit(str(url or ""))
-    return (u.hostname or "") if u.scheme in ("http", "https") else ""
+    text = str(url or "")
+    if not isinstance(url, str) or _TWO_WAYS.search(text):
+        return ""
+    try:
+        u = urlsplit(text)
+        return (u.hostname or "") if u.scheme in ("http", "https") else ""
+    except ValueError:
+        return ""
+
+
+# Returns: The sites the action with ``params`` works on in tab ``tab``: the page's own, or those of
+#   the frames in it that it names (a frame can be another site's: a payment's, a sign-in's).
+def sites(ws, tab: dict, params: dict) -> list[str]:
+    frame = params.get("frameId")
+    if not params.get("allFrames") and frame in (None, 0):
+        return [site(tab.get("url"))]
+    got = tell(ws, "listFrames", {"tabId": tab.get("tabId")})
+    frames = (got.get("result") or {}).get("frames") if got.get("ok") else None
+    urls = [f.get("url") for f in frames or [] if isinstance(f, dict)
+            and (params.get("allFrames") or f.get("frameId") == frame)]
+    return sorted({site(u) for u in urls}) or [""]
 
 
 # Returns: Whether ``value`` names a file for the bridge to read itself: it would read any of the
@@ -151,26 +175,31 @@ def _use(ctx, browser: str, allowed: set[str]) -> str:
     return why or "The person does not let jcode use their own browser in this run."
 
 
-# Asks whether ``action`` may be done on ``where`` (a site, "" for none).
+# Asks whether ``action`` may be done on ``where`` (its sites, "" for a page that is none). Only one
+# site can be allowed for the run, and it covers what is done on that site alone. ``leaves``: the
+# address of the page of theirs it takes away.
 # Returns: "" when it may, else why not.
-def _allowed(ctx, action: str, params: dict, where: str, allowed: set[str]) -> str:
+def _allowed(ctx, action: str, params: dict, where: list[str], allowed: set,
+             leaves: str = "") -> str:
     from harness.ui.words import tr
 
-    whole = bool(where) and action in ON_PAGE
-    if action in FREE or (whole and where in allowed):
+    named = [w for w in where if w]
+    whole = len(where) == 1 and bool(named) and action in ON_PAGE
+    if action in FREE or (whole and named[0] in allowed):
         return ""
-    head = (tr("jcode wants to do this in your own browser, on {site}: {action}", site=where,
-               action=action) if where else
+    head = (tr("jcode wants to do this in your own browser, on {site}: {action}",
+               site=", ".join(named), action=action) if named else
             tr("jcode wants to do this in your own browser: {action}", action=action))
     choices = [tr("Allow it"),
-               *([tr("Allow everything on {site} for this run", site=where)] if whole else []),
+               *([tr("Allow everything on {site} for this run", site=named[0])] if whole else []),
                tr("Don't allow it")]
-    n, why = asking.show(ctx, head, details(params), choices)
+    n, why = asking.show(ctx, head, details(
+        {**params, **({"in place of": leaves} if leaves else {})}), choices)
     yes = n is not None and n < len(choices) - 1
-    asking.keep(ctx, RECORD, {"asked": action, "site": where, "params": shown(params), "decision":
-                              "unanswered" if n is None else "yes" if yes else "no"})
+    asking.keep(ctx, RECORD, {"asked": action, "site": ", ".join(named), "params": shown(params),
+                              "decision": "unanswered" if n is None else "yes" if yes else "no"})
     if yes and whole and n == 1:
-        allowed.add(where)
+        allowed.add(named[0])
     if yes:
         return ""
     return f"The person did not answer ({why}): nothing was done." if n is None else \
@@ -211,31 +240,59 @@ def act(req: dict, ctx) -> dict:
             if why:
                 return answer(False, error=why)
         url = params.get("url") if action in OPENS else None
-        if action in OPENS and url in (None, "", "about:blank"):
-            return _done(answer, tell(ws, action, params))
-        where, tab = site(url), None
-        # (An address that is no website, such as a file's, belongs to no site they allowed.)
-        if action not in FREE and action not in OPENS:
-            # The page it is on, asked of the browser itself.
-            now = tell(ws, "getActiveTab", {k: params[k] for k in ("tabId", "windowId")
-                                            if k in params})
-            tab = now.get("result") if now.get("ok") else None
-            if isinstance(tab, dict):
-                where = site(tab.get("url"))
-                params = {**params, "tabId": tab.get("tabId")}
-        why = _allowed(ctx, action, params, where, allowed)
+        if action in ("newSession", "newWindow") and url in (None, "", "about:blank"):
+            got = tell(ws, action, params)
+            allowed.add(("tab", (got.get("result") or {}).get("tabId")))
+            return _done(answer, got)
+        where, tab, leaves = [site(url)], None, ""
+        if action not in FREE and not (action in OPENS and (action != "navigate"
+                                                            or params.get("newTab"))):
+            # The page it is on, asked of the browser itself. (A fork is a tab by its name: from
+            # here on it is that tab's id, so what is asked about is where it is done.)
+            tab = _tab(ws, params)
+            if tab is not None:
+                params = {**{k: v for k, v in params.items() if k != "fork"},
+                          "tabId": tab.get("tabId")}
+                here = sites(ws, tab, params)
+                if action not in OPENS:
+                    where = here
+                elif not _leaves(tab, here, allowed):
+                    tab = None
+                else:
+                    # (It takes the person's page of another site away.)
+                    where, leaves = ["", *where], str(tab.get("url"))
+        why = _allowed(ctx, action, params, where, allowed, leaves)
         if why:
             return answer(False, error=why)
-        if tab:
-            now = tell(ws, "getActiveTab", {"tabId": tab.get("tabId")})
-            if site((now.get("result") or {}).get("url")) != where:
+        if tab and action not in OPENS:
+            now = _tab(ws, params)
+            if now is None or sites(ws, now, params) != where:
                 return answer(False, error="That page went to another site while the person was "
                                            "asked: nothing was done. Look at it again.")
-        return _done(answer, tell(ws, action, params))
+        got = tell(ws, action, params)
+        opened = got.get("result") if got.get("ok") and action in OPENS else None
+        if isinstance(opened, dict) and (action != "navigate" or params.get("newTab")):
+            allowed.add(("tab", opened.get("tabId")))
+        return _done(answer, got)
     except Exception as exc:  # noqa: BLE001 - the browser closed, or gave no answer
         return answer(False, error=f"The person's browser did not answer ({exc}).")
     finally:
         ws.close()
+
+
+# Returns: The tab ``params`` name ({"tabId", "url", ...}), None when the browser names none.
+def _tab(ws, params: dict) -> dict | None:
+    now = tell(ws, "getActiveTab", {k: params[k] for k in ("tabId", "windowId", "fork")
+                                    if k in params})
+    got = now.get("result") if now.get("ok") else None
+    return got if isinstance(got, dict) else None
+
+
+# Returns: Whether opening an address in ``tab`` (its sites ``here``) takes a page of the person's
+#   away that they allowed nothing on.
+def _leaves(tab: dict, here: list[str], allowed: set) -> bool:
+    return ("tab", tab.get("tabId")) not in allowed and here[0] not in (allowed - {""}) \
+        and tab.get("url") not in (None, "", "about:blank")
 
 
 # Returns: The bridge's answer ``got`` as the sender's.

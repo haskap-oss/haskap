@@ -142,7 +142,7 @@ missing.
 | Sandbox | Its own bubblewrap jail with no network of its own: it reads only its installation, its pinned source, its adapter and the run's places, and writes only the run's places. Your home folder is empty inside. No process in it, and nothing else Haskap starts for it (its X server, its browser, the agent on a machine), can write a core dump, which would hold its memory and tokens. |
 | A container, a display, a GPU (when its manifest needs them) | A container entry runs on its pinned image (by sha256 digest, every layer checked; zstd layers decoded by Haskap's own pinned library, never the system's `zstd`) as the root of the same jail, thrown away after the run, and held to a memory limit (going over it ends the entry). A display is an Xvfb of its own, in a jail with no network, reachable only from the entry's jail, stopped when it ends. The GPU's device nodes are passed in when it is asked for (on an NVIDIA GPU, every /dev/nvidia* node, the GPU's own folder in /sys (read-only) and the driver's libraries from the system's /usr, with /dev/nvidia-uvm made first by the driver's nvidia-modprobe: CUDA does this itself on first use, which a sandbox cannot; a GPU layer, CUDA builds and NVIDIA's libraries, is downloaded only on a computer with an NVIDIA graphics card: with the entry, or on the first run given the card; one that compiles CUDA code (DiffDock's OpenFold) is built there by a pinned CUDA build toolchain (conda-forge's GCC 11.4 and NVIDIA's nvcc, each package by sha256) in the build sandbox; a skill pack's large models are downloaded the first time a run can use them, after you say yes on the run's page, and a model under a licence that is not free asks you to accept it then); a required GPU that is missing refuses the entry. An entry that starts containers of its own reaches a Haskap-served Docker-compatible socket: each container it starts is itself one of these sandboxes (a pinned image only, no network but the run's one way out, every command checked, a memory limit, torn down after the run). A skill pack's programs that run on its pinned images (MLT's `melt`) go through the same engine, each container with no network at all and seeing only its host's own writable places in the run, behind the host's own hidden and read-only folders. A skill pack whose host drives a server of its own (Penpot) gets a service stack: each of the server's programs in a container of its own pinned image, all on a private network of loopback alone that reaches nowhere, held together to one memory limit and torn down after the run; its host reaches only the server's MCP endpoint, through Haskap's gate outside the host's sandbox. |
 | A browser (when its manifest needs one) | The pinned Chrome Headless Shell in a jail of its own (held to 3 GB of memory and 512 processes), which the entry reaches only through Haskap's browser relay on the browser's control channel. Every page the browser opens is checked against the same public-address rules as Haskap's fetch, counted against the run's page-visit limit (`harness host run` with `--max-pages N`, 20 by default; the run stops at the next one) and recorded with its URL, time and status, shown on the run page. A login, a payment or a purchase stops the run for your approval, every time, whatever your approval mode. The browser's network is only its own way out (public addresses, ports 80 and 443), and its downloads land only in the run's folder, recorded with their sha256. |
-| Hosts of its own | An entry that must reach a service (a vulnerability database, a package registry) names those hosts. It reaches exactly them, on port 443, through the same single way out as the model proxy; every other target is refused and recorded on the run. Model providers' hosts can never be named. |
+| Hosts of its own | An entry that must reach a service (a vulnerability database, a package registry) names those hosts. It reaches exactly them, on port 443, through the same single way out as the model proxy; every other target is refused and recorded on the run. Model providers' hosts can never be named. An account you signed in to in your browser (AskOne, Sentry, Linear...) works for as long as the run does: on Linux its sandbox holds only a placeholder, and Haskap puts the sign-in's token of that moment into each request on its way out, renewing it when it is about to end. |
 | Your connections and limits | Its only way out is one Haskap opens for the run. Usually that is Haskap's model proxy: the entry holds a grant token, never a provider key or plan token, and every request is admitted and charged against the run's limits like any agent's. For a plan's own client on its own sign-in, it is an allow-list gate to that plan's hosts, with the run's request bound as its turn limit and its usage taken from what it reports. Grants expire unless kept alive and are revoked when the entry ends. Each revocation is in the run's records, with what the grant was for, how many requests it carried and why it ended. Tools a provider would run itself (its web search, code execution) are refused unless the entry is allowed them. |
 | Web search | None, unless its manifest says it needs it (the host agents do: Claude Code, Codex and OpenCode are given Haskap's search and page reading as their web tools; `harness host run --no-search` turns both off for a run). Then every search goes through Haskap, on a grant of its own through the same single way out. There is no search limit: some workflows need search, and a per-run cap does not fit them (only a run started with `harness host run` and `--max-searches N` has one). Haskap's search service runs each search as one short turn of a connected plan's own client with its web search (the run's own plan, else a saved fallback, else a connected plan that can search). When no plan can, and Paid web search is on, it sends the search with one of your API keys, held to the run's spending limit ([research.md](research.md#paid-search)). No entry is given a search key. An entry whose manifest allows it may instead ask the provider to search (OpenAI's and Anthropic's `web_search` tools, on an API key): each request may start at most 5 searches, so its cost can be reserved under the run's spending limit, and they are counted from the answer. Each search is recorded in the run's `searches.jsonl` with its query and every result's link, and shown on the run page. It can also have Haskap open a result's page, within the run's fetch limit and never at a private or local address; each page's text is saved with the run. |
 | Embeddings (when its manifest needs them) | Its embeddings requests (an OpenAI-compatible client's `/embeddings`) go to Haskap's proxy on its grant. One of OpenAI's own embedding models (text-embedding-3-small, -3-large, ada-002) goes to OpenAI on your OpenAI API key, reserved at its worst case and charged inside the run's spending limit. Anything else, on every connection (the plans, OpenRouter, a local model, other keys), is answered by Haskap's own embedding model (Qwen3-Embedding-0.6B, the one tool search uses, installed with the entry and checked by sha256) on this computer, free, with nothing sent anywhere; its vectors have 1024 values (fewer when asked), and the answer names it as the model. Each request is recorded with the run's requests. |
@@ -581,7 +581,7 @@ run on every connection, the plans re-hosted:
   * **Its own terminal** (its `terminal` entry point) opens in your browser: start it from the
     entry's page, then open the run's live preview. Every command it runs, your own `!` lines too,
     is checked first; `/quit` ends the run. The lines above work there, but for `--goal` (use its
-    `/goal`) and `--output-schema`.
+    `/goal`) and `--output-schema`. Only your page can type there or read it, no command of the run.
 
   A review, a Codex an orchestrator drives, and Codex on Windows and on a Mac run as `codex exec`
   without these. Codex's own browser and computer use belong to its desktop app and are not in the
@@ -598,7 +598,8 @@ run on every connection, the plans re-hosted:
     `/edit`...), under the same sandbox, checks and limits as any run. Closing or reloading the
     page ends nothing; `/exit` ends the run. A task is optional: with one (or a `recipe:` line)
     it starts on that and goes on as a chat, and every line above works there too
-    (`resume: last` continues a kept session).
+    (`resume: last` continues a kept session). Only your page can type there or read it, no command of
+    the run.
   * **MCP servers and plugins of your own** run in it on Linux: a recipe's own extensions, a
     `goose: --with-extension "<command>"` line, `/extension` in its chat, and the hooks and MCP
     servers of the project's plugins (`.agents/plugins`). goose there holds no model grant for
@@ -664,8 +665,46 @@ run on every connection, the plans re-hosted:
     pins is never changed: when a run built one, you are asked whether jcode's later runs use it,
     and it is forgotten on jcode's Setup. Reloading a running jcode has no meaning here (none stays
     running), and Jcode Desktop's own window is not opened.
-  * **Not offered yet:** its voice mode, its terminal screen, and its ambient mode (off in jcode
-    itself until switched on: a background agent that finds itself work). Haskap's web search and
+  * **Its own terminal screen** (the entry point `terminal`; Linux only): `jcode` as it is on your
+    computer, in a page of your browser that you type in, with its commands, its session list, its
+    agents and its pictures and diagrams. It works on the working copy in the same sandbox: every
+    tool above works there, a line you begin with `!` is checked as its own commands are, and
+    nothing it starts can read the run's grant. Only your page can type there or read it, no command
+    of the run. A page you close or reload ends nothing; `/quit` does, and the session is kept. A file it opens for you to edit opens in this computer's own
+    editor (nano, vim...), there. Once you leave it, jcode reads the conversation through on the run's
+    model and keeps what is worth remembering, as it does anywhere; its screen says so and closes
+    when it has.
+  * **Its voice**, on that screen (Linux only). `/voice` or Ctrl+Space turns what you say into words
+    once you connect your Nari Labs account on jcode's page. `/jarvis`, or a "jarvis: on" line, has it
+    speak its replies: in the voice of a speech service you connect (any that takes OpenAI's speech
+    request, one on this computer too), or else with this computer's espeak-ng or Haskap's own voice.
+    With "jarvis: always" it listens all the time while its screen is open and is told what was meant
+    for it by TypeSafe's Jev, once connected; "jarvis: screen" lets it know which windows are open, on
+    the Niri desktop. Haskap asks once a run before it uses the microphone, before the speakers and
+    before the windows; it records nothing while the computer is locked when it always listens. The
+    sandbox has no sound: Haskap records and plays outside it, and asks your speech service and
+    TypeSafe there with your keys; only jcode's screen can have it do so, not a command it runs.
+    jcode's own program speaks to Nari Labs itself, over a connection Haskap passes on as it is: your
+    Nari key is in the process of jcode's screen alone, which neither a command nor any tool of its
+    model can read. This needs Linux 5.19 or newer, and a run on this computer. A jcode that a run
+    built itself is not given that key, so it cannot listen; it can speak.
+  * **Its Jev decisions**, in every run once you connect TypeSafe: they pick the memories a task needs
+    (without them jcode has its memories but no search in them) and take over parts of its browser work.
+  * **Its ambient mode:** the `ambient` entry point has it look after a project in the background. It
+    is off until you start it on that project (with words of your own for it, if you like). It then
+    merges and corrects its memories, reads what the last sessions did, does small work it thinks you
+    want, and says itself when it wants to look again: at the soonest in 5 minutes, and in 2 hours
+    when it names no time, as jcode's own. Haskap starts that next cycle as a run of its own on the
+    project as it is then, on its scheduled jobs' spending limit, while no other jcode run is going;
+    each change waits for you. Before it changes code it asks for your permission, with its plan. What
+    it tells you comes as a notification in Haskap, and to your Telegram, a Discord channel, your
+    phone through ntfy, or your email, once you connect them on jcode's page. Its Setup lists each
+    project it looks after, with its next time and Turn off.
+    Such a cycle searches the web through Haskap and reads pages in its browser; jcode gives it no
+    MCP servers. What you write back in Telegram, Discord or by email does not reach it: you answer
+    in Haskap.
+  * **Not offered yet:** its desktop helpers (a
+    talk key that works in every window, the Waybar meter). Haskap's web search and
     page reading take the place of its own two. Its telemetry, update checks and transcript sharing
     are off. On Windows it is not offered: it
     starts commands through cmd.exe itself, where Haskap has no shell of its own to put.
@@ -853,8 +892,9 @@ on the same grant and way out, fetched by Haskap's own process under the researc
 rules (http and https only; every address the name resolves to must be public, so private,
 local, loopback, link-local and cloud metadata addresses are refused, each redirect checked
 the same; no cookie or credential sent; size and time capped). A search engine's results
-page is refused. Each page counts against the run's fetch limit (`harness host run
---max-fetches N`, 10 by default); a refused one is given back. Its text is saved in the run
+page is refused. Pages have no limit unless a run is started with one
+(`harness host run --max-fetches N`); a refused page does not count. A page of up to 5 MB is read, in 30
+seconds, or up to 120 when it is asked for longer. Its text is saved in the run
 folder (`pages/<sha256>.txt`) and recorded in `searches.jsonl` with its link, the link it
 ended at, when, and the sha256 of the page and of its text.
 
@@ -1151,7 +1191,9 @@ and read pages through Haskap, and they can run their own sub-agents.
   page reading as MCP tools (Claude Code's `mcp__haskap-web__search` and `…__fetch`, the same
   for Codex, `haskap-web_search` and `haskap-web_fetch` in OpenCode). Searches and pages go
   through the run's one way out, and each one is recorded with the run. Searches have no
-  limit; pages count against the run's fetch limit (`--max-fetches`, 10 pages by default). With no search connection, it can still read pages. Turn
+  limit, and neither have pages, unless the run is started with one (`--max-searches`, `--max-fetches`).
+  A search gives up to 20 results. A page comes back as Markdown with the whole address of each link, or as
+  plain text or HTML when asked; text files of any kind and PDFs are read too. With no search connection, it can still read pages. Turn
   both off for a run with `harness host run --no-search`. A skill pack run on a host gets the same tools.
 * **Sub-agents.** Claude Code's Agent tool, Codex's multi-agent tools (`spawn_agent`,
   `wait_agent`: one level deep, at most four at once) and OpenCode's

@@ -25,8 +25,8 @@ from harness import providers
 KIMI = "kimi"
 KIMI_PRICE_USD = 0.002
 KIMI_SEARCH_PATH = "/tools/search"
-MAX_LIMIT = 10
-MAX_QUERY = 500
+MAX_LIMIT = 20
+MAX_QUERY = 2000
 MAX_ANSWER = 2_000_000
 UNAVAILABLE = ("paid Kimi Platform web search is not available to this run (it needs its "
                "selection, the Kimi Platform key and the API spending approval; Z.ai's web "

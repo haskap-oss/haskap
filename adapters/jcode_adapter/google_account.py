@@ -32,6 +32,10 @@ HOSTS = (GMAIL, CALENDAR)
 MINE = {GMAIL: "/gmail/v1/users/me/", CALENDAR: "/calendar/v3/"}
 SCOPE = "https://www.googleapis.com/auth/"
 TIMEOUT_S = 60
+# What a request's address may add, and a change of labels say, for a change like the others of its
+# kind (jcode's own tools say no more).
+PLAIN = frozenset({"sendUpdates", "text"})
+LABELS = frozenset({"addLabelIds", "removeLabelIds"})
 # What the person allowed for the rest of the run, by the run's folder of senders (kept here, where
 # the jail cannot write).
 _ALLOWED: dict[str, set[str]] = {}
@@ -100,7 +104,9 @@ def _read(ctx, host: str, path: str, query: str = "") -> dict:
 #   the name, kind and size of each attachment; the bytes themselves when it is no mail.
 def mail(raw: str) -> str:
     try:
-        data = base64.urlsafe_b64decode(str(raw or "") + "=" * (-len(str(raw or "")) % 4))
+        text = str(raw or "").rstrip("=")
+        # (Nothing but its own letters: what is left out here, Google might read.)
+        data = base64.b64decode(text + "=" * (-len(text) % 4), altchars=b"-_", validate=True)
     except ValueError:
         return str(raw)
     msg = message_from_bytes(data, policy=policy.default)
@@ -164,7 +170,15 @@ def change(ctx, method: str, host: str, path: str, query: dict, doc) -> dict:
     at, body = path.removeprefix(MINE[host]), doc if isinstance(doc, dict) else {}
     parts = [urllib.parse.unquote(p) for p in at.split("/")]
     allow, plain = tr("Allow it"), {"yes": tr("Allow it"), "kind": "", "draft": ""}
-    if host == GMAIL:
+
+    # Returns: ``kind``, or "" for a change that is not like the others of it: its address says more
+    #   than jcode's own tools ever do, or one of ``events`` has guests, who see it too.
+    def usual(kind: str, *events: dict) -> str:
+        plainly = set(query) <= PLAIN and query.get("sendUpdates", "none") == "none"
+        return kind if plainly and not any(
+            "attendees" in e or any("_" in k for k in e) for e in events) else ""
+    known = doc is None or isinstance(doc, dict)
+    if host == GMAIL and known:
         message = body.get("message") if isinstance(body.get("message"), dict) else body
         extra = {k: v for k, v in {**body, **message}.items() if k not in ("raw", "message", "id")}
         written = "\n".join(x for x in (mail(message.get("raw") or ""), lines(extra)) if x)
@@ -175,17 +189,23 @@ def change(ctx, method: str, host: str, path: str, query: dict, doc) -> dict:
             raw = _draft(ctx, str(body.get("id") or ""))
             return {**plain, "head": tr("jcode wants to send this email from your Gmail:"),
                     "body": mail(raw) if raw else lines(body), "yes": tr("Send it"), "draft": raw}
-        if (method, at) == ("POST", "drafts") or (method == "PUT" and parts[0] == "drafts"
-                                                 and len(parts) == 2):
+        if (method, at) == ("POST", "drafts"):
             return {**plain, "head": tr("jcode wants to keep this draft in your Gmail (it is not "
-                                        "sent):"), "body": written, "kind": "draft"}
+                                        "sent):"), "body": written, "kind": usual("draft")}
+        if method == "PUT" and parts[0] == "drafts" and len(parts) == 2:
+            # (It takes the place of a draft that may be the person's own: asked each time.)
+            old = _draft(ctx, parts[1])
+            return {**plain, "head": tr("jcode wants to keep this draft in your Gmail (it is not "
+                                        "sent):"),
+                    "body": written + "\n\n" + tr("It takes the place of this draft:") + "\n"
+                    + (mail(old) if old else parts[1])}
         if method == "DELETE" and parts[0] == "drafts" and len(parts) == 2:
             raw = _draft(ctx, parts[1])
             return {**plain, "head": tr("jcode wants to delete this draft from your Gmail for good:"),
                     "body": mail(raw) if raw else at}
         if method == "POST" and parts[0] == "messages" and parts[2:] == ["trash"]:
             return {**plain, "head": tr("jcode wants to move this email to your Gmail's trash:"),
-                    "body": _mail_named(ctx, parts[1]), "kind": "trash"}
+                    "body": _mail_named(ctx, parts[1]), "kind": usual("trash")}
         if method == "POST" and parts[0] == "messages" and parts[2:] == ["modify"]:
             names = {x.get("id"): x.get("name") for x in _read(
                 ctx, GMAIL, MINE[GMAIL] + "labels").get("labels") or [] if isinstance(x, dict)}
@@ -195,20 +215,28 @@ def change(ctx, method: str, host: str, path: str, query: dict, doc) -> dict:
             return {**plain, "head": tr("jcode wants to change the labels of this email. Added: "
                                         "{added}. Taken off: {removed}.",
                                         added=named("addLabelIds"), removed=named("removeLabelIds")),
-                    "body": _mail_named(ctx, parts[1]), "kind": "labels"}
-    elif parts[0] == "calendars" and len(parts) in (3, 4) and parts[2] == "events":
-        calendar, mails = parts[1], query.get("sendUpdates", "none") not in ("none", "false")
+                    "body": "\n".join(x for x in (_mail_named(ctx, parts[1]), lines(
+                        {k: v for k, v in body.items() if k not in LABELS})) if x),
+                    # (A mail given the label TRASH or SPAM is thrown away, not filed.)
+                    "kind": usual("labels") if set(body) <= LABELS and all(
+                        isinstance(v, list) for v in body.values()) and not {"TRASH", "SPAM"} &
+                    {str(i).upper() for i in body.get("addLabelIds") or []} else ""}
+    elif known and parts[0] == "calendars" and len(parts) in (3, 4) and parts[2] == "events":
+        calendar = parts[1]
+        mails = query.get("sendUpdates", "none") not in ("none", "false") \
+            or query.get("sendNotifications", "false") != "false"
         told = "\n\n" + tr("Google emails its guests about it.") if mails else ""
-        kind = "" if mails else "calendar"
         more = {k: v for k, v in query.items() if k not in ("sendUpdates", "text")}
-        if method == "POST":
+        if method == "POST" and parts[3:] in ([], ["quickAdd"]):
             head = tr("jcode wants to add this to your calendar {calendar}:", calendar=calendar)
             new = str(query.get("text") or "") if parts[3:] == ["quickAdd"] else lines(body)
-            return {"head": head, "yes": allow, "kind": kind, "draft": "",
+            return {"head": head, "yes": allow, "draft": "",
+                    "kind": usual(f"add to {calendar}", body),
                     "body": "\n".join(x for x in (new, lines(more)) if x) + told}
         if method in ("PATCH", "PUT") and len(parts) == 4:
             return {"head": tr("jcode wants to change this event in your calendar {calendar}:",
-                               calendar=calendar), "yes": allow, "kind": kind, "draft": "",
+                               calendar=calendar), "yes": allow, "draft": "",
+                    "kind": usual(f"change in {calendar}", body, _read(ctx, CALENDAR, path)),
                     "body": _event(ctx, path) + "\n\n" + tr("What it changes:") + "\n"
                     + "\n".join(x for x in (lines(body), lines(more)) if x) + told}
         if method == "DELETE" and len(parts) == 4:
@@ -270,9 +298,19 @@ def ask_google(req: dict, ctx) -> dict:
                 re.search(r"[\s\\]", clear) or not re.fullmatch(r"GET|POST|PUT|PATCH|DELETE", method):
             return refused(403, "Haskap reaches the person's Gmail and Google Calendar here, and "
                                 "nothing else of their account.")
+        asks = urllib.parse.parse_qsl(u.query, keep_blank_values=True)
+        # (One that says a thing twice, or uses Google's own switches ("$..."), could be read here
+        # in one way and by Google in another.)
+        if any(k.startswith("$") for k, _v in asks) or \
+                (method != "GET" and len({k for k, _v in asks}) != len(asks)):
+            return refused(400, "Say each part of the address once, and none beginning with $.")
+        if method not in ("POST", "PUT", "PATCH"):
+            body = None
         if method != "GET":
+            # (Sent as it was read here, so what the person is shown is what Google gets.)
             doc = json.loads(body) if body else None
-            what = change(ctx, method, host, path, dict(urllib.parse.parse_qsl(u.query)), doc)
+            body = None if doc is None else json.dumps(doc)
+            what = change(ctx, method, host, path, dict(asks), doc)
             why = _allowed(ctx, what)
             if why:
                 return refused(403, why)
