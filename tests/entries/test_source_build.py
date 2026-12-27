@@ -218,12 +218,24 @@ def test_the_real_sandbox_s_link_leading_out_is_refused_and_one_inside_kept(tmp_
                 source_build.build(*args)
 
 
+# Puts the installed folder ``have`` at ``to`` as an installation has it, its files linked where
+# they can be (a link to the folder itself would lead out of the build's, which is refused).
+def _beside(have: Path, to: Path) -> None:
+    def put(src, dst):
+        try:
+            os.link(src, dst)
+        except OSError:
+            shutil.copy2(src, dst)
+
+    shutil.copytree(have, to, symlinks=True, copy_function=put)
+
+
 def _installed_tob() -> Path | None:
     root = install.install_dir(_tob()).parent
     if not root.is_dir():
         return None
     for d in sorted(root.iterdir()):
-        if (d / "llvm/bin/llvm-config").is_file() and (d / "sysroot/usr/bin/make").is_file():
+        if (d / "llvm/bin/llvm-config").is_file() and (d / "make/bin/make").is_file():
             return d
     return None
 
@@ -247,8 +259,8 @@ def test_the_sandbox_builds_afl_from_its_pinned_source(tmp_path):
     with tarfile.open(got) as tar:
         tar.extractall(work / "unpacked", filter="data")
     (work / "unpacked" / "AFLplusplus-5.03c").rename(work / "aflplusplus-src")
-    for part in ("llvm", "sysroot"):
-        (work / part).symlink_to(have / part)
+    for part in ("llvm", "make"):
+        _beside(have / part, work / part)
     b = m.install.builds["linux-x64"][0]
     source_build.build(_tob(), b, work, dest, tmp_path / "scratch", extra_ro=(have,))
     for made in b.makes:
@@ -275,7 +287,7 @@ def test_the_sandbox_builds_ocaml_and_proverif_from_their_pinned_sources(tmp_pat
         except Exception as exc:  # noqa: BLE001 - no network here: nothing to build from
             pytest.skip(f"{to}'s archive could not be fetched: {exc}")
         install._place(d, got, work)
-    (work / "sysroot").symlink_to(have / "sysroot")
+    _beside(have / "make", work / "make")
     ocaml, proverif = m.install.builds["linux-x64"][1:3]
     for b in (ocaml, proverif):
         source_build.build(_tob(), b, work, dest, tmp_path / "scratch", extra_ro=(have,))
@@ -348,7 +360,7 @@ def test_the_sandbox_builds_selene_from_its_pinned_source_and_crates(tmp_path):
         except Exception as exc:  # noqa: BLE001 - no network here: nothing to build from
             pytest.skip(f"{d.url} could not be fetched: {exc}")
         install._place(d, got, work)
-    (work / "rust").symlink_to(have / "rust")
+    _beside(have / "rust", work / "rust")
     b = m.install.builds["linux-arm64"][0]
     source_build.build(_gamedev(), b, work, dest, tmp_path / "scratch", extra_ro=(have,))
     selene = work / "selene" / "selene"

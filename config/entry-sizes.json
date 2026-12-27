@@ -958,11 +958,11 @@
   },
   "trail-of-bits-skills": {
    "basis": "measured",
-   "bytes": 20604198912,
+   "bytes": 15531233280,
    "images": 0,
-   "install": 20587319296,
-   "measured": "2026-11-27",
-   "pin": "149d7b21f406-1072859a55ca",
+   "install": 15514353664,
+   "measured": "2026-12-27",
+   "pin": "149d7b21f406-1201d9f43aac",
    "source": 16879616
   },
   "trivy": {
@@ -1060,5 +1060,5 @@
  "format": 1,
  "measured": "2026-12-27",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 173408337920
+ "total_bytes": 168335372288
 }

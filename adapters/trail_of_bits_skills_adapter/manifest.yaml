@@ -387,7 +387,8 @@ install:
       # ProVerif 2.05 (GPL-2.0; mermaid-to-proverif), published only as OCaml source, and
       # OCaml 5.5.2 (LGPL-2.1 with the OCaml linking exception) to build it: OCaml's release
       # archive by GitHub's sha256 of the asset, ProVerif's by the sha256 of its archive as
-      # downloaded from its site on 2026-11-21 (it publishes none). Both built here
+      # downloaded from its site on 2026-11-21 (it publishes none), the one OCaml's own package
+      # archive records and serves it by, where it is fetched. Both built here
       # (install.builds below).
       - url: https://github.com/ocaml/ocaml/releases/download/5.5.2/ocaml-5.5.2.tar.gz
         sha256: bb3ffef5e4fce4f04915b9f254f570663311e1f227fd669aa87a5ef7de9a1523
@@ -395,7 +396,7 @@ install:
         unpack: tar.gz
         to: ocaml-src
         strip: 1
-      - url: https://bblanche.gitlabpages.inria.fr/proverif/proverif2.05.tar.gz
+      - url: https://opam.ocaml.org/cache/sha256/48/4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4
         sha256: 4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4
         size: 980879
         unpack: tar.gz
@@ -529,7 +530,8 @@ install:
       # ProVerif 2.05 (GPL-2.0; mermaid-to-proverif), published only as OCaml source, and
       # OCaml 5.5.2 (LGPL-2.1 with the OCaml linking exception) to build it: OCaml's release
       # archive by GitHub's sha256 of the asset, ProVerif's by the sha256 of its archive as
-      # downloaded from its site on 2026-11-21 (it publishes none). Both built here
+      # downloaded from its site on 2026-11-21 (it publishes none), the one OCaml's own package
+      # archive records and serves it by, where it is fetched. Both built here
       # (install.builds below).
       - url: https://github.com/ocaml/ocaml/releases/download/5.5.2/ocaml-5.5.2.tar.gz
         sha256: bb3ffef5e4fce4f04915b9f254f570663311e1f227fd669aa87a5ef7de9a1523
@@ -537,7 +539,7 @@ install:
         unpack: tar.gz
         to: ocaml-src
         strip: 1
-      - url: https://bblanche.gitlabpages.inria.fr/proverif/proverif2.05.tar.gz
+      - url: https://opam.ocaml.org/cache/sha256/48/4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4
         sha256: 4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4
         size: 980879
         unpack: tar.gz
