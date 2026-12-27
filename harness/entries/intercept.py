@@ -472,6 +472,10 @@ class Swap:
     # (host:port, its SHA-256 as 64 hex digits: harness.entries.accounts.tls_pin), taken in
     # place of a check for its name there alone; () for none.
     pin: tuple = ()
+    # Its key is the token of a sign-in, which ends (harness.entries.mcp_oauth): the variable of the
+    # account that holds it, and the tokens it had before (KeyGate._renew).
+    signed_in: str = ""
+    was: list = field(default_factory=list)
 
 
 # What a launch on a machine is given of the accounts of ``manifests`` (an entry's own, its
@@ -499,7 +503,7 @@ class KeyPlan:
     #   stand-in of the same shape, or "" for one not given), longest first.
     def replacing(self) -> dict[str, str]:
         out = dict(self.shaped)
-        out.update({s.value: s.placeholder for s in self.swaps if s.value not in out})
+        out.update({v: s.placeholder for s in self.swaps for v in (s.value, *s.was) if v not in out})
         out.update({v: r for v, r in self.withheld.items() if v not in out})
         return dict(sorted(out.items(), key=lambda kv: -len(kv[0])))
 
@@ -716,7 +720,9 @@ def plan(*manifests) -> KeyPlan:
                                  settings={f.env: mine[f.env] for f in a.fields
                                            if not f.secret and f.env in mine},
                                  ca=files.get(ca_field, "") if ca_field else "",
-                                 pin=accounts.tls_pin(account_id) if wires else ())
+                                 pin=accounts.tls_pin(account_id) if wires else (),
+                                 signed_in=(env if a.oauth is not None
+                                            and env == a.oauth.token_env else ""))
                         by_value[real] = s
                         out.swaps.append(s)
                     if real == value:
@@ -741,6 +747,27 @@ def plan(*manifests) -> KeyPlan:
     return out
 
 
+# Returns: The KeyPlan of a launch on this computer of ``manifests`` (None ones skipped): of their accounts
+#   the person signed in to, those whose service Haskap stands in for (plan), so that the run's gate
+#   puts the sign-in's token of the moment in each request: one lasts an hour or so, a run longer. None
+#   when there is none.
+def signed_in(*manifests) -> KeyPlan | None:
+    from types import SimpleNamespace
+
+    from harness.entries import accounts
+
+    mine = [SimpleNamespace(id=m.id, pack=getattr(m, "pack", None), accounts=tuple(
+        i for i in getattr(m, "accounts", ()) or ()
+        if i in accounts.ACCOUNTS and accounts.ACCOUNTS[i].oauth is not None and accounts.connected(i)))
+        for m in manifests if m is not None]
+    if not any(m.accounts for m in mine):
+        return None
+    keys = plan(*mine)
+    # (Any other goes to the run as it is, as every account does here.)
+    keys.withheld = {}
+    return keys if keys.swaps else None
+
+
 # The gate a run on a machine reaches its way out through when its jail holds placeholders for
 # account keys (see the section's head): a Unix socket here (in a 0700 folder under ``parent``),
 # between the tunnel from the machine and the run's way out ``upstream``. ``records`` collects
@@ -750,7 +777,8 @@ class KeyGate:
     # (Tests set it to their stand-in service's authority.)
     UPSTREAM_CAFILE: str | None = None
 
-    def __init__(self, upstream: Path, swaps: list[Swap], *, parent=None) -> None:
+    # (``here``: its run is on this computer, given placeholders for its sign-ins alone: signed_in.)
+    def __init__(self, upstream: Path, swaps: list[Swap], *, parent=None, here: bool = False) -> None:
         import socket
         import tempfile
         import threading
@@ -759,6 +787,7 @@ class KeyGate:
 
         self.upstream = str(upstream)
         self.swaps = list(swaps)
+        self.here = here
         self.records: list[dict] = []
         self._lock = threading.Lock()
         self._ca_key, self._ca_name, ca = _authority()
@@ -849,6 +878,19 @@ class KeyGate:
         if host_matches(host, MINTING_HOSTS):
             return []
         return [s for s in self.swaps if host_matches(host, s.service.hosts)]
+
+    # Has each of ``swaps`` that is a sign-in's token be the one good now, refreshed when it is near its
+    # end. (One that cannot be is left as it is: its service says so to the run.)
+    def _renew(self, swaps: list[Swap]) -> None:
+        from harness.entries import accounts, mcp_oauth
+
+        for s in swaps:
+            if not s.signed_in:
+                continue
+            mcp_oauth.fresh(s.account)
+            now = accounts._read().get(s.account, {}).get(s.signed_in, "")
+            if now and now != s.value:
+                s.was, s.value = [*s.was, s.value], now
 
     # Returns: A TLS server context with ``host``'s certificate, signed by the run's authority
     #   (made once; its key file removed once loaded), offering HTTP/2 when ``h2`` (else
@@ -981,6 +1023,7 @@ class KeyGate:
                 from harness.entries import key_h2
 
                 swaps = self._on(host)
+                self._renew(swaps)
                 return key_h2.relay(cli, srv, swaps, _target, _header,
                                     lambda m, path, used: self._record(host, m, path, used),
                                     body=_h2_body, answer=_scrub_fn(swaps))
@@ -1009,6 +1052,7 @@ class KeyGate:
                        (ln.partition(":") for ln in lines[1:])]
             low = {k.lower(): v for k, v in headers}
             used: list[tuple[str, str]] = []
+            self._renew(swaps)
             # (Recorded as the jail sent it: its placeholder, never the key.)
             shown, target = target, _target(target, swaps, used)
             original = headers
@@ -1105,8 +1149,9 @@ class KeyGate:
             "event": "adapter_control", "control": "account_key", "host": host,
             "method": method, "path": path[:300], "status": status,
             "accounts": accounts_used, "where": sorted({w for _, w in used}),
-            "reason": (f"{', '.join(accounts_used)}'s key put in a request to {host} on "
-                       "this computer; the machine holds only a placeholder")}
+            "reason": (f"{', '.join(accounts_used)}'s key put in a request to {host} on this computer"
+                       + (", with the sign-in's token of that moment; its commands hold only a placeholder"
+                          if self.here else "; the machine holds only a placeholder"))}
         with self._lock:
             self.records.append(record)
         return record
@@ -1682,6 +1727,8 @@ def _scrub_pairs(swaps) -> list[tuple[bytes, bytes]]:
         if len(s.value or "") < SCRUB_MIN:
             continue
         real, ph = s.value.encode("utf-8"), s.placeholder.encode("utf-8")
+        for v in s.was:
+            pairs.setdefault(v.encode("utf-8"), ph)
         forms = [(real, ph),
                  (json.dumps(s.value)[1:-1].encode(), json.dumps(s.placeholder)[1:-1].encode()),
                  (quote(s.value, safe="").encode(), quote(s.placeholder, safe="").encode()),
