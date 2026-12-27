@@ -109,9 +109,19 @@ def test_its_release_and_the_skills_it_offers():
     # Each platform's own programs: Linux's, and on Windows x64 TinyTeX's Windows build of the
     # same release (its .exe programs) with the same TeX tree added and poppler-windows'
     # pdftoppm.
-    assert not m.pack.tools and set(m.pack.platform_tools) == {"linux-x64", "windows-x64"}
+    assert not m.pack.tools and set(m.pack.platform_tools) == {
+        "linux-x64", "linux-arm64", "windows-x64"}
     for plat, tools in m.pack.platform_tools.items():
         assert {"pdflatex", "xelatex", "lualatex", "latexmk", "pdftoppm"} <= set(tools), plat
+    # Linux arm64: TinyTeX's own build of the same release (its programs in its own folder), the
+    # same added TeX packages, and Ubuntu's poppler-utils for arm64.
+    arm, x64 = m.pack.platform_tools["linux-arm64"], m.pack.platform_tools["linux-x64"]
+    assert arm == {n: p.replace("x86_64-linux", "aarch64-linux") for n, p in x64.items()}
+    assert m.install.programs["linux-arm64"] == arm["pdftex"]
+    assert m.install.release["linux-arm64"].url.endswith("TinyTeX-linux-arm64-v2026.11.tar.xz")
+    assert [d.sha256 for d in m.install.extra["linux-arm64"][:-1]] == [
+        d.sha256 for d in m.install.extra["linux-x64"][:-1]]
+    assert m.install.extra["linux-arm64"][-1].url.endswith("0.3_arm64.deb")
     win = m.pack.platform_tools["windows-x64"]
     assert set(win) == set(m.pack.platform_tools["linux-x64"])
     assert all(p.endswith(".exe") for p in win.values())
@@ -121,7 +131,7 @@ def test_its_release_and_the_skills_it_offers():
     tex_tree = [d for d in m.install.extra["linux-x64"] if d.to.startswith("texmf-extra")]
     assert [d for d in m.install.extra["windows-x64"] if d.to.startswith("texmf-extra")] \
         == tex_tree
-    assert m.platforms == ("linux-x64", "windows-x64")
+    assert m.platforms == ("linux-x64", "linux-arm64", "windows-x64")
     lock = (e.adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     names = {ln.split("==")[0] for ln in lock.splitlines() if "==" in ln and not ln[0].isspace()}
     assert {"python-pptx", "pdf2image", "markitdown", "requests", "lifelines", "scholarly",

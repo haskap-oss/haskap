@@ -90,15 +90,22 @@ source:
 install:
   # TinyTeX v2026.11 (rstudio/tinytex-releases, its own published sha256), unpacked rootless.
   method: release
-  # Linux x86-64 and Windows x64 so far: TinyTeX publishes a macOS universal build of this
-  # release (TinyTeX-v2026.11.tgz, its programs under bin/universal-darwin), but pdftoppm comes
-  # from Ubuntu's poppler on Linux and poppler-windows on Windows, neither of which publishes a
-  # macOS build, so a Mac needs its tool paths and another pdftoppm.
+  # Linux's builds (x86-64 and arm64, GitHub's sha256 of each release asset) and Windows x64's;
+  # a Mac runs it in its Linux VM: the public web its Paper2All searches and Haskap's stand-in
+  # for openrouter.ai are the VM's (harness.entries.needs.network_problem), so a macOS TeX
+  # would never be run. Nobody has run Linux arm64's builds in a run yet.
   release:
     linux-x64:
       url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-x86_64-v2026.11.tar.xz
       sha256: 50e68059058db770a28bcca44d5a323cb57fc10d470017c858404aafeaac9dd7
       size: 151918900
+      unpack: tar.xz
+      to: tex
+      strip: 1
+    linux-arm64:
+      url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-arm64-v2026.11.tar.xz
+      sha256: a493b548ba82aafd715f297397de959bc8131c16a9be9e4b90fa6454e5d57fb1
+      size: 158464028
       unpack: tar.xz
       to: tex
       strip: 1
@@ -184,6 +191,23 @@ install:
         size: 231296
         unpack: deb
         to: poppler
+    # Linux arm64: the same TeX packages and baposter, and Ubuntu 26.04's poppler-utils for arm64
+    # (by the sha256 Launchpad publishes for it), on the system's libpoppler156 as above.
+    linux-arm64:
+      - *tikzposter
+      - *beamerposter
+      - *pgfplots
+      - *qrcode
+      - *sfmath
+      - *a0poster
+      - *type1cm
+      - *xurl
+      - *baposter
+      - url: https://launchpadlibrarian.net/881308637/poppler-utils_26.01.0-2ubuntu0.3_arm64.deb
+        sha256: 54d3e1d37061ccc781601ecfc70f0589f4dcf56f8952f2623dca4eb848dd38e1
+        size: 216776
+        unpack: deb
+        to: poppler
     # Windows x64: the same TeX packages and baposter, and poppler-windows 26.09.0 (Poppler's
     # own Windows build, as Anthropic Skills pins it) for pdftoppm, its libraries beside it.
     windows-x64:
@@ -205,6 +229,7 @@ install:
         only: [poppler-26.09.0/Library/bin, poppler-26.09.0/share/poppler]
   program: tex/bin/x86_64-linux/pdftex
   programs:
+    linux-arm64: tex/bin/aarch64-linux/pdftex
     windows-x64: tex/bin/windows/pdftex.exe
   # Its scripts' Python (requirements.in says what and why), every wheel by its hash.
   lockfile: requirements.lock
@@ -304,6 +329,37 @@ pack:
       mf-nowin: tex/bin/x86_64-linux/mf-nowin
       gftopk: tex/bin/x86_64-linux/gftopk
       luaotfload-tool: tex/bin/x86_64-linux/luaotfload-tool
+      pdftoppm: poppler/usr/bin/pdftoppm
+    linux-arm64:
+      pdftex: tex/bin/aarch64-linux/pdftex
+      pdflatex: tex/bin/aarch64-linux/pdflatex
+      xetex: tex/bin/aarch64-linux/xetex
+      xelatex: tex/bin/aarch64-linux/xelatex
+      luatex: tex/bin/aarch64-linux/luatex
+      luahbtex: tex/bin/aarch64-linux/luahbtex
+      lualatex: tex/bin/aarch64-linux/lualatex
+      latexmk: tex/bin/aarch64-linux/latexmk
+      bibtex: tex/bin/aarch64-linux/bibtex
+      biber: tex/bin/aarch64-linux/biber
+      makeindex: tex/bin/aarch64-linux/makeindex
+      texcount: tex/bin/aarch64-linux/texcount
+      dvipdfmx: tex/bin/aarch64-linux/dvipdfmx
+      dvips: tex/bin/aarch64-linux/dvips
+      extractbb: tex/bin/aarch64-linux/extractbb
+      epstopdf: tex/bin/aarch64-linux/epstopdf
+      kpsewhich: tex/bin/aarch64-linux/kpsewhich
+      kpseaccess: tex/bin/aarch64-linux/kpseaccess
+      kpsestat: tex/bin/aarch64-linux/kpsestat
+      kpsereadlink: tex/bin/aarch64-linux/kpsereadlink
+      mktexpk: tex/bin/aarch64-linux/mktexpk
+      mktextfm: tex/bin/aarch64-linux/mktextfm
+      mktexmf: tex/bin/aarch64-linux/mktexmf
+      mktexfmt: tex/bin/aarch64-linux/mktexfmt
+      mktexlsr: tex/bin/aarch64-linux/mktexlsr
+      mf: tex/bin/aarch64-linux/mf
+      mf-nowin: tex/bin/aarch64-linux/mf-nowin
+      gftopk: tex/bin/aarch64-linux/gftopk
+      luaotfload-tool: tex/bin/aarch64-linux/luaotfload-tool
       pdftoppm: poppler/usr/bin/pdftoppm
     windows-x64:
       pdftex: tex/bin/windows/pdftex.exe
