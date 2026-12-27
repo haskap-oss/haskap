@@ -21,7 +21,8 @@ PACKS = ("agent-skills", "android-skills", "anthropic-skills", "blender-mcp", "c
 def test_every_step_says_how_it_is_seen(entry):
     m = registry.load_one(entry).manifest
     assert signals.gaps(m) == {} and signals.problems(m) == []
-    for p in m.entry_points:
+    # (Its own page or terminal, with no host agent, is seen by its own lines: no gaps, above.)
+    for p in (p for p in m.entry_points if p.uses):
         told = signals.told(m, p.id)
         assert list(told) == list(m.graph.flow(p.id).step_ids()), p.id
         assert len(set(told.values())) == len(told), p.id

@@ -31,6 +31,8 @@ def as_custom(e) -> dict:
         out["controls"] = {"resume": "session"}
     if "pack" in out:
         out["pack"].pop("controls", None)
+    for p in out["entry_points"]:
+        p.pop("controls", None)
     return {**out, "made_by": "Sam", "licence": doc["upstream"]["licence"]}
 
 

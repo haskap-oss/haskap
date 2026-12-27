@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<!-- adapters/_shared/injail/page_edit.html
+Purpose: "Edit files": the files of the run's working copy as text, beside the project's own page,
+  which shows each one as it is saved (Marp's and D2's servers watch their sources). Ctrl+S or Save
+  writes the file; one changed by something else since it was opened is never written over unasked.
+Used by: adapters/_shared/injail/live_page.py, which puts the run's words and name in HASKAP_GIVEN. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Haskap</title>
+<style>
+  :root{color-scheme:light dark;--bg:#F3F4F3;--raised:#FBFCFB;--ink:#222A29;--dim:#58615F;--line:#D6DCD9;--fill:#354B43;--on:#FFF;--bad:#b42318}
+  @media (prefers-color-scheme:dark){:root{--bg:#141618;--raised:#24272B;--ink:#ECEFF1;--dim:#BEC4C9;--line:#464D54;--fill:#D0D7DE;--on:#20252A;--bad:#FF7773}}
+  *{box-sizing:border-box}
+  body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+  select,input,button{font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:5px 10px;max-width:46vw}
+  button{cursor:pointer}button.go{background:var(--fill);color:var(--on);border-color:transparent}
+  button:disabled{opacity:.5;cursor:default}
+  :focus-visible{outline:2px solid var(--fill);outline-offset:1px}
+  #said{color:var(--dim)}#said.bad{color:var(--bad)}
+  main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr}
+  textarea{width:100%;height:100%;resize:none;border:0;border-inline-end:1px solid var(--line);padding:12px;background:var(--raised);color:var(--ink);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;tab-size:2}
+  iframe{width:100%;height:100%;border:0;background:#fff}
+  [hidden]{display:none!important}
+  @media (max-width:800px){main{grid-template-columns:1fr;grid-template-rows:1fr 1fr}textarea{border-inline-end:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+  <select id="which"></select>
+  <button id="fresh"></button>
+  <form id="naming" hidden><input id="name" autocomplete="off" spellcheck="false"></form>
+  <button id="save" class="go" disabled></button>
+  <span id="said" role="status"></span>
+  <button id="again" hidden></button>
+  <button id="mine" hidden></button>
+</header>
+<main><textarea id="text" spellcheck="false" dir="ltr" disabled></textarea><iframe id="page"></iframe></main>
+<script>
+"use strict";
+const given = "HASKAP_GIVEN";
+const words = given.words;
+const at = (id) => document.getElementById(id);
+const [which, fresh, naming, name, save, said, again, mine, text] =
+  ["which", "fresh", "naming", "name", "save", "said", "again", "mine", "text"].map(at);
+document.documentElement.lang = words.lang;
+document.documentElement.dir = words.dir;
+document.title = given.name;
+fresh.textContent = words.fresh;
+save.textContent = words.save;
+again.textContent = words.again;
+mine.textContent = words.mine;
+name.placeholder = words.naming;
+name.setAttribute("aria-label", words.naming);
+which.setAttribute("aria-label", words.edit);
+text.setAttribute("aria-label", words.edit);
+at("page").title = given.name;
+at("page").src = given.opens;
+// The file that is open: its path, the mark of what was read, its text as saved, its line ends.
+let path = "", mark = "", kept = "", ends = "\n";
+
+// Says words beside the buttons; bad: as a problem.
+const say = (what, bad = false) => { said.textContent = what; said.classList.toggle("bad", bad); };
+// Returns: The JSON answer to a request of the run's page, with its status.
+const ask = async (where, body) => {
+  const got = await fetch("/__haskap/" + where, body && {
+    method: "POST", headers: { "X-Haskap": "1", "Content-Type": "application/json" },
+    body: JSON.stringify(body) });
+  return { status: got.status, ...(await got.json()) };
+};
+// Shows whether what is in the box is saved.
+const state = () => {
+  const open = !!path && text.value !== kept;
+  save.disabled = !open;
+  if (path) say(open ? words.unsaved : words.saved);
+};
+// Opens file p.
+const open = async (p) => {
+  const got = await ask("file?path=" + encodeURIComponent(p));
+  again.hidden = mine.hidden = true;
+  if (got.error) return say(got.error, true);
+  [path, mark, ends] = [p, got.mark, got.text.includes("\r\n") ? "\r\n" : "\n"];
+  text.value = got.text;
+  // (A box gives its text with plain line ends: it is compared so, and written with the file's.)
+  kept = text.value;
+  text.disabled = false;
+  which.value = p;
+  state();
+};
+// Lists the files, and opens p, or the first.
+const list = async (p = "") => {
+  const { files } = await ask("files");
+  which.replaceChildren(...files.map((f) => new Option(f, f)));
+  which.hidden = !files.length;
+  if (files.length) return open(files.includes(p) ? p : files[0]);
+  say(words.none);
+};
+// Writes what is in the box. Returns: whether it is saved.
+const write = async () => {
+  if (!path || text.value === kept) return true;
+  const now = text.value;
+  let got;
+  try { got = await ask("file", { path, text: now.replaceAll("\n", ends), mark }); } catch (e) { got = { error: String(e) }; }
+  if (got.changed) {
+    say(words.changed, true);
+    again.hidden = mine.hidden = false;
+    return false;
+  }
+  if (got.error) { say(got.error, true); return false; }
+  [mark, kept] = [got.mark, now];
+  state();
+  return true;
+};
+window.haskapBeforeDone = write;
+text.addEventListener("input", state);
+save.addEventListener("click", write);
+again.addEventListener("click", () => open(path));
+// Puts the person's text over the changed file: its mark is read anew, then it is written.
+mine.addEventListener("click", async () => {
+  const got = await ask("file?path=" + encodeURIComponent(path));
+  mark = got.mark || "";
+  again.hidden = mine.hidden = true;
+  kept = null;
+  await write();
+});
+which.addEventListener("change", async () => {
+  const to = which.value;
+  if (await write()) return open(to);
+  which.value = path;
+});
+fresh.addEventListener("click", () => { naming.hidden = false; name.focus(); });
+naming.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const p = name.value.trim();
+  if (!p || !(await write())) return;
+  const got = await ask("file", { path: p, text: "", mark: "" });
+  if (got.error || got.changed) return say(got.error || words.there, true);
+  naming.hidden = true;
+  name.value = "";
+  await list(p);
+  text.focus();
+});
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); write(); }
+});
+addEventListener("beforeunload", (e) => { if (path && text.value !== kept) e.preventDefault(); });
+list();
+</script>
+<script src="/__haskap/bar.js" defer></script>
+</body>
+</html>

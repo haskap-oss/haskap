@@ -36,7 +36,7 @@ from __future__ import annotations
 import functools
 import sys
 
-from harness.entries.manifest import CONNECTIONS, EntryManifest
+from harness.entries.manifest import CONNECTIONS, EntryManifest, own_point
 from harness.runtime.language import kept
 from harness.ui.words import N_, known_saying, saying
 
@@ -247,6 +247,10 @@ def _known(connection: str, compute: str) -> None:
 #   and on a Mac runs natively whatever its entry needs the Linux VM for (here_refusal).
 def refusal(m: EntryManifest, connection: str, compute: str = "local",
             entry_point: str = "") -> str:
+    if entry_point and own_point(m, entry_point):
+        # A skill pack's own entry point: neither its hosts nor their connection are used.
+        return (compute_refusal(m, compute)
+                or here_refusal(m, connection, compute, entry_point))
     return (adapter_refusal(m, connection, compute)
             or compute_refusal(m, compute)
             or point_refusal(m, entry_point, compute)
@@ -367,7 +371,7 @@ def compute_refusal(m: EntryManifest, compute: str = "local") -> str:
 def here_refusal(m: EntryManifest, connection: str, compute: str = "local",
                  entry_point: str = "") -> str:
     _known(connection, compute)
-    if m.kind == "skill-pack":
+    if m.kind == "skill-pack" and not own_point(m, entry_point):
         from harness.entries import packs
 
         why = packs.here_refusal(m, connection, compute)
