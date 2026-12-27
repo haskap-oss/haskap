@@ -1026,6 +1026,73 @@ def test_its_codex_sdk_provider_runs_its_commands_past_haskaps_check(tmp_path):
     assert "hi-from-codex\\n" not in said, said
 
 
+# On every platform it runs on: its pinned Node and browser, its own packages of the lock (its
+# results database, Codex and the Claude Agent SDK), and a ModelAudit set of its own for
+# scan-model, the same releases on each but cryptography on a Mac with an Intel processor.
+def test_it_has_its_parts_for_every_platform():
+    from adapters.promptfoo_adapter import runner
+
+    m = _entry().manifest
+    assert set(m.platforms) == set(runner.CODEX) == set(runner.MODELAUDIT_SETS) == {
+        "linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "windows-x64"}
+    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text(encoding="utf-8"))
+    held = {}
+    for plat, codex in runner.CODEX.items():
+        node = plat.replace("windows", "win32")
+        package = codex.split("/vendor/")[0]
+        assert package == f"node_modules/@openai/codex-{node}"
+        assert lock["packages"][package]["integrity"].startswith("sha512-")
+        claude = lock["packages"][f"node_modules/@anthropic-ai/claude-agent-sdk-{node}"]
+        assert claude["integrity"].startswith("sha512-")
+        libsql = {"linux": f"{node}-gnu", "windows": f"{node}-msvc"}.get(plat.split("-")[0], node)
+        assert f"node_modules/@libsql/{libsql}" in lock["packages"]
+        found = m.install.optional_data[runner.MODELAUDIT_SETS[plat]]
+        assert found.platforms == (plat,)
+        python, *wheels = found.files
+        arch = {"x64": "x86_64", "arm64": "aarch64"}[plat.split("-")[1]]
+        assert f"-{arch}-" in python.url and python.unpack == "tar.gz"
+        assert all(w.to == "site" and w.unpack == "zip" and w.size for w in wheels)
+        held[plat] = {tuple(Path(w.url).name.split("-")[:2]) for w in wheels}
+    same = held["linux-x64"]
+    assert held["linux-arm64"] == held["darwin-arm64"] == same
+    assert {n for n, _ in held["darwin-x64"] ^ same} == {"cryptography"}
+    assert {n for n, _ in held["windows-x64"] ^ same} == {"colorama"}
+
+
+# On Windows `modelaudit` is started as its pinned Python on its packages (Node starts no script
+# there), and its MCP server finds its platform's Codex in the installation, as the runner does.
+@pytest.mark.skipif(_entry() is None or install.installed(_entry()) is None,
+                    reason="promptfoo (and its Node) is not installed")
+def test_its_shims_name_what_each_platform_runs(tmp_path):
+    from adapters.promptfoo_adapter import runner
+
+    shim = Path(runner.__file__).parent / "shim"
+    probe = tmp_path / "probe.mjs"
+    probe.write_text(
+        "for (const [platform, arch] of [['linux', 'arm64'], ['darwin', 'arm64'],\n"
+        "    ['win32', 'x64'], ['linux', 'x64'], ['darwin', 'x64']]) {\n"
+        "  Object.defineProperty(process, 'platform', { value: platform });\n"
+        "  Object.defineProperty(process, 'arch', { value: arch });\n"
+        "  delete process.env.HASKAP_CODEX_BIN;\n"
+        f"  await import({json.dumps((shim / 'haskap_mcp_env.mjs').as_uri())} + `?${{platform}}${{arch}}`);\n"
+        "  console.log(process.env.HASKAP_CODEX_BIN);\n"
+        "}\n"
+        f"const {{ modelAudit }} = await import({json.dumps((shim / 'haskap_node_preload.mjs').as_uri())});\n"
+        "console.log(JSON.stringify(modelAudit('set', ['scan', 'x'], { A: '1' })));\n",
+        encoding="utf-8")
+    env = {**{k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "PATH")},
+           "HASKAP_CODEX_PACKAGES": "node_modules/@openai", "HOME": str(tmp_path)}
+    said = subprocess.run([str(install.installed(_entry()) / runner.NODE), str(probe)],
+                          capture_output=True, text=True, timeout=60, check=True,
+                          env=env).stdout.splitlines()
+    assert said[:-1] == [runner.CODEX[p] for p in (
+        "linux-arm64", "darwin-arm64", "windows-x64", "linux-x64", "darwin-x64")]
+    program, args, given = json.loads(said[-1])
+    assert Path(program) == Path("set/python/python.exe") and args[-2:] == ["scan", "x"]
+    assert "from modelaudit.__main__ import _run" in args[1] and given["A"] == "1"
+    assert Path(given["PYTHONPATH"]) == Path("set/site")
+
+
 # Returns: Whether its ModelAudit (the optional data set scan-model runs) is here already, so a
 #   test runs it without fetching it.
 def _modelaudit_here() -> bool:

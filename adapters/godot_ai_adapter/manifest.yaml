@@ -72,15 +72,22 @@ source:
 install:
   # Godot itself (MIT): the project's own build, from its release repository (godogen's
   # pinned download).
-  # Linux and Windows: Godot publishes a macOS universal build of 4.7.2-stable, but the
-  # server's own environment is locked to Linux's and Windows' wheels (requirements.lock) and
-  # the editor here runs on a virtual display, which a Mac is refused anyway.
+  # Linux (x86-64 and arm64) and Windows: Godot publishes a macOS universal build of
+  # 4.7.2-stable too, but the editor here runs on a virtual display, so a Mac runs it in its
+  # Linux VM. Nobody has run it on Linux arm64 yet.
   method: release
   release:
     linux-x64:
       # 77.9 MB download, 146 MB unpacked.
       url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
       sha256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+      unpack: zip
+      to: bin
+    linux-arm64:
+      # The project's own arm64 build of the same release, by GitHub's sha256 of the asset.
+      url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.arm64.zip
+      sha256: 5dd0d86405cf7e8adf79fb6377b38ba682a2846cb378ffe5364f38c01ad29b9d
+      size: 77008699
       unpack: zip
       to: bin
     windows-x64:
@@ -95,6 +102,7 @@ install:
       to: bin
   program: bin/Godot_v4.7.2-stable_linux.x86_64
   programs:
+    linux-arm64: bin/Godot_v4.7.2-stable_linux.arm64
     windows-x64: bin/Godot_v4.7.2-stable_win64.exe
   # The server's own environment (wheels only, every one by its hash), run from the pinned
   # source.
@@ -107,6 +115,7 @@ pack:
   # harness.entries.install).
   platform_tools:
     linux-x64: {godot: bin/Godot_v4.7.2-stable_linux.x86_64}
+    linux-arm64: {godot: bin/Godot_v4.7.2-stable_linux.arm64}
     windows-x64: {godot: bin/Godot_v4.7.2-stable_win64.exe}
   mcp:
     godot:

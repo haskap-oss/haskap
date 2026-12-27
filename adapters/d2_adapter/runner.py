@@ -13,6 +13,10 @@
 #   Its other two commands: "fmt" (`d2 fmt` on every source of the working copy, rewriting
 #   them as its formatter lays them out: the change is the result) and "validate"
 #   (`d2 validate` on each source, shim/haskap_d2_check.py, each one's d2 words kept).
+#   Its watch mode ("watch", `d2 --watch`) is for the person: one source ("file: <name>.d2" in the
+#   task, else the only one there) drawn in the run's live preview and again at each save, with the
+#   working copy's sources as text beside it (adapters/_shared/page.py: "Edit files"); the last
+#   drawing is among the run's outputs.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ import json
 import re
 from pathlib import Path
 
-from adapters._shared import said, scanner
+from adapters._shared import page, said, scanner
 from harness.entries.contract import Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -35,8 +39,12 @@ SUMMARY = "render.json"
 FORMATS = ("svg", "png")
 # Every format it draws (by its picture's extension): its ASCII art as txt.
 ALL_FORMATS = ("svg", "png", "pdf", "pptx", "gif", "txt")
-# Its options a "d2:" line may not give: its watch mode and its browser.
+# Its options a "d2:" line may not give: its watch mode, which is an entry point of its own, and its
+# browser.
 REFUSED = ("--watch", "-w", "--browser", "--host", "--port", "-h", "--help", "--version")
+# The port its watch page is served on (d2 itself takes any free one), and what the person may edit.
+WATCH_PORT = 4000
+EDIT = ("*.d2", "*.md", "*.txt", "*.svg")
 # The longest one picture may take (d2's own --timeout).
 PICTURE_TIMEOUT = 120
 # The shim's exit codes: 0 every source drawn, 2 some, 3 none, 4 nothing to draw.
@@ -93,7 +101,40 @@ def _point(ctx) -> str:
     return getattr(getattr(ctx, "entry_point", None), "id", "") or "render"
 
 
+# Returns: The one source ``d2 --watch`` shows, in working copy ``ws``: the task's "file:" line, else
+#   the only source there; a new diagram.d2 with a first line in it when there is none.
+# Errors: ValueError when the task names one that is not there, or several could be meant.
+def watched(ws: Path, text: str) -> str:
+    found = sources_in(ws)
+    named = re.search(r"^\s*file\s*:\s*(\S.*?)\s*$", text, re.MULTILINE | re.IGNORECASE)
+    if named:
+        if named.group(1) not in found:
+            raise ValueError(f"there is no D2 file {named.group(1)} in the working copy")
+        return named.group(1)
+    if len(found) > 1:
+        raise ValueError("D2 shows one source at a time: name it on a line of its own, such as "
+                         f"file: {found[0]} (there are {', '.join(found)})")
+    if not found:
+        (ws / "diagram.d2").write_text("x -> y: hello\n", encoding="utf-8")
+    return found[0] if found else "diagram.d2"
+
+
 class _Runner:
+
+    # Returns: D2's own watch mode on one source, its page in front of it.
+    # Errors: ValueError off Linux, or when no one source is meant.
+    def _watch(self, ctx):
+        page.ready()
+        port = page.free(WATCH_PORT)
+        task = ctx.inputs.get("task")
+        name = watched(ctx.workspace, Path(task).read_text(encoding="utf-8") if task else "")
+        drawn = ctx.outputs_dir / "diagrams" / Path(name).with_suffix(".svg").name
+        drawn.parent.mkdir(parents=True, exist_ok=True)
+        argv = [scanner.program(ctx), "--watch", "--host", "127.0.0.1", "--port",
+                page.behind(port), "--browser", "0", "--timeout", PICTURE_TIMEOUT,
+                *scanner.task_options(ctx, "d2", REFUSED), name, drawn]
+        return page.plan(ctx, page.command(ctx, argv, port=port, name="D2", edit=EDIT),
+                         scanner.env(ctx), hidden=(page.behind(port),))
 
     # Returns: `d2 fmt` on every source of the working copy, which it rewrites in place.
     # Errors: ValueError when it holds no D2 source.
@@ -126,6 +167,8 @@ class _Runner:
             return self._fmt(ctx)
         if _point(ctx) == "validate":
             return self._validate(ctx)
+        if _point(ctx) == "watch":
+            return self._watch(ctx)
         what = what_to_draw(ctx)
         task = ctx.inputs.get("task")
         text = Path(task).read_text(encoding="utf-8") if task is not None else ""
@@ -153,6 +196,8 @@ class _Runner:
                                detail="D2 formatted the working copy's D2 sources.")
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"d2 fmt exited with status {returncode}.")
+        if _point(ctx) == "watch":
+            return page.interpret(returncode, outputs, problems, "D2")
         if _point(ctx) == "validate":
             try:
                 record = json.loads((ctx.outputs_dir / VALIDATED).read_text(encoding="utf-8"))

@@ -25,9 +25,12 @@
 # server Slidev names by default, www.plantuml.com). Not here: pictures and embeds (tweets,
 # videos) at any other address (the seriph theme's default cover picture names Unsplash's
 # retired source.unsplash.com, which is refused); a theme or add-on that is not installed
-# (installing one needs npm's registry); and its remote-control tunnel (--remote with a public
-# tunnel), its presenter recording and its dev server's live editing, which are for a person
-# at a desk.
+# (installing one needs npm's registry); and its public tunnel (--remote --tunnel), which would put
+# the deck on the internet.
+#
+# Its dev server is for a person at work, so it is an entry point of its own with no agent (live,
+# runner.py): the deck open in the run's live preview, edited in Slidev's own editor, with its
+# presenter view, drawing and recording.
 # Source: catalog_upstream/slidev at the v53.1.0 tag.
 schema: 1
 id: slidev
@@ -81,6 +84,20 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+    linux-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
+        sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
+        size: 125711061
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        size: 30843004
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
     darwin-x64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
         sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
@@ -131,6 +148,7 @@ pack:
   # Windows runs them (.exe).
   platform_tools:
     linux-x64: {node: node/bin/node, chromium: browser/chrome-headless-shell}
+    linux-arm64: {node: node/bin/node, chromium: browser/chrome-headless-shell}
     darwin-x64: {node: node/bin/node, chromium: browser/chrome-headless-shell}
     darwin-arm64: {node: node/bin/node, chromium: browser/chrome-headless-shell}
     windows-x64: {node: node/node.exe, chromium: browser/chrome-headless-shell.exe}
@@ -154,6 +172,31 @@ entry_points:
       - {name: document, kind: pdf, glob: "*.pdf"}
       - {name: slides, kind: image, glob: "slides/*.png", required: false}
     timeout_s: 2400
+  # Slidev's own live server, for the person, with no agent and no model.
+  - id: live
+    summary: >-
+      Opens your deck in Slidev itself, in your browser: edit the slides, notes and drawings
+      in its own editor, present with its presenter view, record or export it.
+    argv: [slidev]
+    workspace: rw
+    model: false
+    inputs:
+      # Optional: a "deck:" line that names the deck, a "slidev:" line with more of its options.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # What the person changed while it was open.
+      - {name: change, kind: files}
+    timeout_s: 28800
+    controls:
+      pause: proxy-hold-and-stop
+      resume: restart
+      search: blocked
+      # Its configuration and pages are the project's own code: every program they start is
+      # checked at the kernel before it runs.
+      risky_commands: execve-audit
+      result_checks: by-output-kind
+      approval: settings-mode
+      credit: graph-node
 network:
   models: proxy-only
   search: none
@@ -162,6 +205,8 @@ network:
   hosts: [fonts.googleapis.com, fonts.gstatic.com, www.plantuml.com]
 sandbox:
   workspace: rw
+  # Slidev's live server, open in the person's browser (the live entry point; Linux).
+  preview: true
   # On Windows Vite's esbuild, at each build and preview lists every folder above the project.
   windows_lists_above: true
 compute:
@@ -185,7 +230,8 @@ risk:
     - "Reaches only Google Fonts and the PlantUML server (network.hosts): the fonts a deck names
       and its PlantUML diagrams' text are seen by them, as when Slidev is run by hand."
 tests:
-  offline: [tests/entries/test_slidev_pack.py]
+  offline: [tests/entries/test_slidev_pack.py, tests/entries/test_live_page.py,
+            tests/entries/test_own_pages.py, tests/entries/test_own_points.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own live checks, for estimates before you have runs of
 # your own (harness.host.estimate).
@@ -243,6 +289,32 @@ graph:
     - {from: web, to: judge}
     - {from: judge, to: writer, back: true, label: "Something is wrong: fix it and run it again"}
     - {from: judge, to: end, label: When the slides look right}
+  entry_points:
+    # catalog_upstream/slidev/packages/slidev/node/cli.ts, with Haskap's bar in front of it.
+    live:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: Starts its page
+              note: Opens in your browser
+              does: Starts the project's own page on the working copy, in the sandbox.
+        - id: work
+          label: Your work
+          steps:
+            - id: work
+              kind: tool
+              label: You work in it
+              note: Press Done to finish
+              does: >-
+                You edit the slides and notes in Slidev's own editor, draw on them,
+                rehearse and present them; each change is written to the deck. Done,
+                at the edge of the page, ends the run.
+      edges:
+        - {from: open, to: work}
+        - {from: work, to: end, label: When you press Done}
 
 # How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
 signals:
@@ -253,6 +325,10 @@ signals:
     - {step: png, told: "when you run slidev export with --format png"}
     - {step: web, told: "when you run slidev build"}
     - {step: judge, told: "when you open the pictures of the slides to look at them"}
+  entry_points:
+    live:
+      - {step: open, log: '^Haskap: Slidev starts its page'}
+      - {step: work, log: '^Haskap: Slidev opens its page'}
 
 # Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
 # finished the one named: every step but the last ones, which Haskap's own checks follow.

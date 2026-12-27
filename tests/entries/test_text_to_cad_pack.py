@@ -91,8 +91,18 @@ def test_it_offers_every_skill_with_what_each_needs():
     assert orca.url.endswith("/v2.5.3/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.3.AppImage")
     assert m.pack.platform_tools == {
         "linux-x64": {"cad": "venv/bin/cad", "orca-slicer": orca.to},
+        "linux-arm64": {"cad": "venv/bin/cad", "orca-slicer": orca.to},
         "darwin-x64": {"cad": "venv/bin/cad"}, "darwin-arm64": {"cad": "venv/bin/cad"},
-        "windows-x64": {"cad": "venv/Scripts/cad.exe"}}
+        "windows-x64": {"cad": "venv/Scripts/cad.exe",
+                        "orca-slicer": "orca/orca-slicer.exe"}}
+    # The same OrcaSlicer release for Linux arm64 (its AppImage, at the same place) and Windows
+    # (its portable build). A Mac runs it in its Linux VM, for its snapshots need a display.
+    (arm,), (win,) = m.install.extra["linux-arm64"], m.install.extra["windows-x64"]
+    assert arm.url.endswith("/v2.5.3/OrcaSlicer_Linux_AppImage_Ubuntu2404_aarch64_V2.5.3.AppImage")
+    assert (arm.unpack, arm.to) == (orca.unpack, orca.to)
+    assert win.url.endswith("/v2.5.3/OrcaSlicer_Windows_V2.5.3_x64_portable.zip")
+    assert (win.unpack, win.to) == ("zip", "orca") and "display" in m.sandbox.needs
+    assert "\npy-lib3mf==" in text and "linux-arm64" in m.compute.platforms
     assert m.pack.tools == {} and "windows-x64" in m.compute.platforms
     assert m.pack.env["APPIMAGE_EXTRACT_AND_RUN"] == "1" and m.pack.python == "venv"
     assert m.network.hosts == ("pypi.org", "files.pythonhosted.org", "cdn.sendcutsend.com")
@@ -205,6 +215,7 @@ def _installed(tmp_path: Path, monkeypatch) -> Path:
             (inst / "venv" / "Scripts" / f"{program}.exe").write_bytes(b"MZ")
     (inst / "orca").mkdir()
     (inst / "orca" / "OrcaSlicer.AppImage").write_bytes(b"\x7fELF")
+    (inst / "orca" / "orca-slicer.exe").write_bytes(b"MZ")
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     return inst
 
@@ -218,8 +229,9 @@ def test_its_server_has_only_viewer_tools_and_its_switches_off(tmp_path, monkeyp
     assert srv["env"] == {**SWITCHES, "CAD_MCP_PRESENTATION": "text"}
     assert tuple(srv["tools"]) == VIEWER_TOOLS and srv["code_tools"] == {}
     _root, tools = packs.tools(_entry())
-    orca = (("orca-slicer", (inst / "orca" / "OrcaSlicer.AppImage").resolve()),) \
-        if install.platform_key() == "linux-x64" else ()
+    slicer = "orca-slicer.exe" if sys.platform == "win32" else "OrcaSlicer.AppImage"
+    orca = (("orca-slicer", (inst / "orca" / slicer).resolve()),) \
+        if sys.platform != "darwin" else ()
     assert tools == (("cad", (scripts / f"cad{exe}").resolve()), *orca)
 
 

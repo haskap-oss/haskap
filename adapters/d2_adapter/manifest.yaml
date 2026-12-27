@@ -1,7 +1,8 @@
 # adapters/d2_adapter/manifest.yaml
 # D2: renders diagrams written in the D2 language to SVG and PNG, run as itself from its own
 # pinned release build, offline. It calls no model: a diagram drawn from a description is an
-# agent step that writes the D2 source, followed by this entry.
+# agent step that writes the D2 source, followed by this entry. Its watch mode is an entry point
+# too (watch): the drawing open in the run's live preview, made again at each save of its source.
 schema: 1
 id: d2
 name: D2
@@ -122,6 +123,21 @@ entry_points:
       # Each source: valid or not, with d2's own words.
       - {name: results, kind: data, glob: validate.json}
     timeout_s: 900
+  # D2's own watch mode, for the person.
+  - id: watch
+    summary: >-
+      Opens a diagram in your browser and draws it again each time you save it, as D2's own watch
+      mode does; edit its source beside it.
+    argv: [d2, --watch]
+    workspace: rw
+    inputs:
+      # Optional: a "file:" line that names the source, a "d2:" line with more of its options.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # What the person changed while it was open, and the diagram as it was drawn last.
+      - {name: change, kind: files}
+      - {name: svg, kind: image, glob: "diagrams/*.svg", required: false}
+    timeout_s: 28800
 models:
   protocol: none
   connections:
@@ -142,6 +158,8 @@ network:
   web: public
 sandbox:
   workspace: ro
+  # Its watch mode's page, open in the person's browser (the watch entry point; Linux).
+  preview: true
 compute:
   local: true
   machine: true
@@ -161,7 +179,8 @@ risk:
   reasons:
     - Reads the given D2 sources read-only and writes only its pictures; calls no model, reaches only D2's icon library and runs no command of its own.
 tests:
-  offline: [tests/entries/test_d2_adapter.py]
+  offline: [tests/entries/test_d2_adapter.py, tests/entries/test_live_page.py,
+            tests/entries/test_own_pages.py, tests/entries/test_own_points.py]
 # Its own steps, from this adapter's program (shim/haskap_d2_render.py: the folder's .d2
 # files, or else the task's ```d2 blocks; d2 run once per format; a source it cannot draw
 # named with D2's own words) and D2's own command (catalog_upstream/d2/d2cli/main.go: compile, the
@@ -263,6 +282,30 @@ graph:
       edges:
         - {from: sources, to: compile}
         - {from: compile, to: record}
+    # catalog_upstream/d2/d2cli/watch.go, with Haskap's bar in front of it.
+    watch:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: Starts its page
+              note: Opens in your browser
+              does: Starts the project's own page on the working copy, in the sandbox.
+        - id: work
+          label: Your work
+          steps:
+            - id: work
+              kind: tool
+              label: You work in it
+              note: Press Done to finish
+              does: >-
+                You change the diagram's source and see it drawn again at each save.
+                Done, at the edge of the page, ends the run.
+      edges:
+        - {from: open, to: work}
+        - {from: work, to: end, label: When you press Done}
 # How each of its steps is seen as it works (harness.entries.signals): the lines its shim prints
 # as each begins, and the files it writes.
 signals:
@@ -280,3 +323,6 @@ signals:
       - {step: sources, log: '^Haskap: D2 sources to check'}
       - {step: compile, log: '^Haskap: D2 compiles '}
       - {step: record, output: 'validate.json'}
+    watch:
+      - {step: open, log: '^Haskap: D2 starts its page'}
+      - {step: work, log: '^Haskap: D2 opens its page'}

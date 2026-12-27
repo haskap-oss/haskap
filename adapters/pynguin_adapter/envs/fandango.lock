@@ -10,6 +10,10 @@ cachedir-tag==0.0.5 \
     --hash=sha256:18af8e157251ab916277978f4337070820aced9503ce3a59171a1c296facc0fc \
     --hash=sha256:40ea1bffff8de77de7e094f70624805b2a6c5b989982094a5db4e684763a86e1
     # via fandango-fuzzer
+colorama==0.4.6 ; sys_platform == 'win32' \
+    --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
+    --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
+    # via pytest
 deprecation==2.1.0 \
     --hash=sha256:72b3bde64e5d778694b0cf68178aed03d15e15477116add3fb773e581f9518ff \
     --hash=sha256:a10811591210e1fb0e768a8c25517cabeabcba6f0bf96564f8ff45189f90b14a
@@ -26,7 +30,7 @@ fandango-fuzzer==0.8.2 \
     --hash=sha256:4eb1bb90fa875f521f16ac5d851de22b9a7158acb6604d9ad14ea847783af21a \
     --hash=sha256:c1754c37099579e48170ff63cfa3116413342bdb443f56fd9d5e8fdb4c0eb0fd
     # via -r fandango.in
-gnureadline==8.3.3 \
+gnureadline==8.3.3 ; sys_platform != 'win32' \
     --hash=sha256:049988a12b8ae0f158b9fdc4dfec6813fc00503e11e86e6f520a6e43f8acc40f \
     --hash=sha256:04ad9724dd1783d140146a1e83313918741975c1226a5dfa1b2e97560d8e36c7 \
     --hash=sha256:0972392bd2f31244e2d981178246fe8b729c8766454fdaeb275946ac47b7e9fd \
@@ -64,6 +68,10 @@ gnureadline==8.3.3 \
     --hash=sha256:f7c23f4bf5c67d337a9e1a9c3e77e0eaadef76642c36e52f5fac31ef1eb5111e \
     --hash=sha256:fa03cc35adeddb05412fda494b3d6851e810401341aa7abee7347f116dc74ad6 \
     --hash=sha256:fff8def8a9ec595e6dd9186bc4fc7061aaee34e4a0b762b120ef2398bbbbafc8
+    # via fandango-fuzzer
+pyreadline3==3.5.6 ; sys_platform == 'win32' \
+    --hash=sha256:61e53218b99656091ddb077df9e71f25850e72e030b6183b39c9b7e6e4f4a9bf \
+    --hash=sha256:8449b734232e42a5dcd74048e39b60db2839a4c38cf3ae2bf7707d58b5389c0d
     # via fandango-fuzzer
 rapidfuzz==3.14.6 \
     --hash=sha256:07c7aa0b1e4b9999a54f9e73317d6743ff85442c8ef7b7fbbe6b190fd37d9e75 \

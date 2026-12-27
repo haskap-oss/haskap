@@ -23,8 +23,9 @@
 # On Windows VHS's own Windows build plays the tape in cmd.exe (its default there) or
 # PowerShell, in ttyd's own Windows build.
 # Not here: `vhs publish` (uploads a GIF to vhs.charm.sh, a Charm service) has no way out and
-# is refused; `vhs serve` (an SSH server) and `vhs record` (a person typing) have no use in a
-# run.
+# is refused; `vhs serve` (an SSH server) has no use in a run.
+# `vhs record` writes a tape from what a person types, so it is an entry point of its own with no
+# agent (record, runner.py): its shell in a terminal in the person's browser.
 # Source: catalog_upstream/vhs at the v0.12.1 tag's commit.
 schema: 1
 id: vhs
@@ -200,6 +201,32 @@ entry_points:
       # "Output frames/" (one PNG per frame, in a folder).
       - {name: stills, kind: image, glob: "**/*.png", required: false}
     timeout_s: 1800
+  # VHS's own recorder of what a person types, with no agent and no model.
+  - id: record
+    summary: >-
+      Opens a terminal in your browser and records what you type as a tape, which VHS can then
+      play as a GIF or a video; type exit to finish.
+    argv: [vhs, record]
+    terminal: true
+    workspace: rw
+    model: false
+    inputs:
+      # Optional: a "tape:" line that names the tape, a "shell:" line that names the shell.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # The tape, in the working copy.
+      - {name: change, kind: files}
+    timeout_s: 28800
+    controls:
+      pause: proxy-hold-and-stop
+      resume: restart
+      search: blocked
+      # What the person types runs here: every program it starts is checked at the kernel before
+      # it runs.
+      risky_commands: execve-audit
+      result_checks: by-output-kind
+      approval: settings-mode
+      credit: graph-node
 network:
   models: proxy-only
   search: none
@@ -231,7 +258,8 @@ risk:
       every program the tape's typed commands start in VHS's shell is checked at the kernel
       before it runs (pack.exec_check). It has no network."
 tests:
-  offline: [tests/entries/test_vhs_pack.py]
+  offline: [tests/entries/test_vhs_pack.py,
+            tests/entries/test_own_pages.py, tests/entries/test_own_points.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own live checks, for estimates before you have runs of
 # your own (harness.host.estimate).
@@ -297,6 +325,31 @@ graph:
     - {from: record, to: judge}
     - {from: judge, to: writer, back: true, label: "Cut off, too small or too fast: record again"}
     - {from: judge, to: end, label: When it looks right}
+  entry_points:
+    # catalog_upstream/vhs/record.go.
+    record:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: Opens a terminal
+              note: Opens in your browser
+              does: Starts a shell in a terminal of the run, on the working copy.
+        - id: work
+          label: Your work
+          steps:
+            - id: work
+              kind: tool
+              label: You type the demo
+              note: Type exit to finish
+              does: >-
+                You type the demo in the shell, at the pace it should have. Type
+                exit to finish: VHS then writes the tape to the working copy.
+      edges:
+        - {from: open, to: work}
+        - {from: work, to: end, label: When you leave the shell}
 
 # How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
 signals:
@@ -305,6 +358,10 @@ signals:
     - {step: validate, told: "when you run vhs validate"}
     - {step: record, told: "when you run vhs on the tape"}
     - {step: judge, told: "when you open a still of the recording to look at it"}
+  entry_points:
+    record:
+      - {step: open, log: '^Haskap: VHS records what you type'}
+      - {step: work, unseen: 'What you type in the terminal is recorded by VHS alone, for its tape.'}
 
 # Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
 # finished the one named: every step but the last ones and the tools that take a moment.

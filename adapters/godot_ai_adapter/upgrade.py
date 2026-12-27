@@ -22,7 +22,8 @@ from pathlib import Path
 
 REPO = "https://github.com/hi-godot/godot-ai"
 # uv's names of the platforms Godot AI is offered on, by Haskap's.
-UV_PLATFORMS = {"linux-x64": "x86_64-manylinux_2_28", "windows-x64": "x86_64-pc-windows-msvc"}
+UV_PLATFORMS = {"linux-x64": "x86_64-manylinux_2_28", "linux-arm64": "aarch64-manylinux_2_28",
+                "windows-x64": "x86_64-pc-windows-msvc"}
 PLUGIN_CFG = "plugin/addons/godot_ai/plugin.cfg"
 # Offered by Haskap's own server (shim/haskap_setup_mcp.py), not by the editor's.
 OWN = ("client_manage",)

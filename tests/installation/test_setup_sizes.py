@@ -342,11 +342,11 @@ def test_a_size_leaves_out_what_has_no_build_here(monkeypatch, capsys):
     monkeypatch.setattr(entry_install, "platform_key", lambda: "linux-arm64")
     monkeypatch.setattr(upstream, "missing_source", lambda root: False)
     assert setup_cli.install_entries(
-        ["entry:" + i for i in setup_sizes.entry_ids("medium")], size="medium") == 0
+        ["entry:" + i for i in setup_sizes.entry_ids("full")], size="full") == 0
     said = capsys.readouterr().out
-    assert "Not installed: Slidev runs only on " in said
-    assert "slidev" not in done and "gpt-researcher" in done
-    assert setup_cli.install_entries(["entry:slidev"]) == 0 and "slidev" in done
+    assert "Not installed: SteamCMD runs only on " in said
+    assert "steamcmd" not in done and "gpt-researcher" in done
+    assert setup_cli.install_entries(["entry:steamcmd"]) == 0 and "steamcmd" in done
     # One an agent uses says so (GPT Researcher, were it for x86-64 alone).
     done.clear()
     real = setup_cli._not_for_here

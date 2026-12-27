@@ -84,7 +84,7 @@ def test_its_lockfile_pins_only_open_source_packages():
     # Each platform's native builds are optional packages npm ci takes for the computer it
     # installs on (Linux x86-64's and Windows x64's among them), none named by the project.
     for name in ("@oxc-parser/binding-{}", "@rolldown/binding-{}", "lightningcss-{}"):
-        for plat in ("linux-x64-gnu", "win32-x64-msvc"):
+        for plat in ("linux-x64-gnu", "linux-arm64-gnu", "win32-x64-msvc"):
             pkg = pkgs[f"node_modules/{name.format(plat)}"]
             assert pkg["optional"] is True and not pkg.get("hasInstallScript")
     assert not any("binding" in d or "lightningcss-" in d

@@ -19,6 +19,8 @@
 //     generation asks for that email first and, without it, prompts on its standard input,
 //     which here is its MCP stream. The key itself is never written. When it cannot be had,
 //     nothing is written and promptfoo does as it would.
+//   * the Codex its Codex SDK runs (HASKAP_CODEX_BIN, read by the preload): this platform's
+//     package of the installation (HASKAP_CODEX_PACKAGES, its @openai folder).
 //   A variable already set is kept. Nothing else is changed.
 // Used by: the promptfoo entry's agent mode's MCP server (adapters/promptfoo_adapter/
 //   manifest.yaml pack.mcp).
@@ -52,6 +54,18 @@ if (!process.env.HASKAP_INJAIL) {
 }
 if (!process.env.HASKAP_TRANSFORMERS_CACHE && process.env.HOME) {
   process.env.HASKAP_TRANSFORMERS_CACHE = `${process.env.HOME}/.cache/promptfoo-transformers`;
+}
+// (By process.platform and process.arch, as the Codex SDK picks it: runner.py's CODEX.)
+const CODEX = {
+  'linux-x64': 'x86_64-unknown-linux-musl',
+  'linux-arm64': 'aarch64-unknown-linux-musl',
+  'darwin-x64': 'x86_64-apple-darwin',
+  'darwin-arm64': 'aarch64-apple-darwin',
+  'win32-x64': 'x86_64-pc-windows-msvc',
+}[`${process.platform}-${process.arch}`];
+if (!process.env.HASKAP_CODEX_BIN && process.env.HASKAP_CODEX_PACKAGES && CODEX) {
+  process.env.HASKAP_CODEX_BIN = `${process.env.HASKAP_CODEX_PACKAGES}/codex-${process.platform}`
+    + `-${process.arch}/vendor/${CODEX}/bin/codex${process.platform === 'win32' ? '.exe' : ''}`;
 }
 
 // (Its settings folder: PROMPTFOO_CONFIG_DIR, else ~/.promptfoo, as src/util/config/manage.ts.)

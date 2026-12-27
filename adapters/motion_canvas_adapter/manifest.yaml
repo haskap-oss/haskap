@@ -15,6 +15,8 @@
 # Its FFmpeg exporter runs the FFmpeg build its own npm dependency carries
 # (@ffmpeg-installer, the build for its platform, GPL-3.0); its LaTeX component is MathJax,
 # offline.
+# The editor is for a person too, so it is also an entry point of its own with no agent (editor,
+# runner.py): the project open in the run's live preview, each change written to its files.
 # Installed by npm ci from package-lock.json (every package by its integrity hash, no install
 # scripts), with the same pinned Chrome and Node as the other entries.
 # Source: catalog_upstream/motion-canvas at the v3.17.2 tag's commit (its docs, read by the host,
@@ -74,6 +76,20 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+    linux-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
+        sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
+        size: 125711061
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        size: 30843004
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
     darwin-x64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
         sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
@@ -126,6 +142,10 @@ pack:
       node: node/bin/node
       chromium: browser/chrome-headless-shell
       ffmpeg: node_modules/@ffmpeg-installer/linux-x64/ffmpeg
+    linux-arm64:
+      node: node/bin/node
+      chromium: browser/chrome-headless-shell
+      ffmpeg: node_modules/@ffmpeg-installer/linux-arm64/ffmpeg
     darwin-x64:
       node: node/bin/node
       chromium: browser/chrome-headless-shell
@@ -156,6 +176,36 @@ entry_points:
       # One still of it (a frame of its choosing), for a quick look.
       - {name: still, kind: image, glob: "still.png", required: false}
     timeout_s: 3600
+  # Motion Canvas's own editor, for the person, with no agent and no model.
+  - id: editor
+    summary: >-
+      Opens your animation in Motion Canvas's own editor, in your browser: play it, move its
+      time events, change its settings and code, and render the video.
+    argv: [vite]
+    workspace: rw
+    model: false
+    inputs:
+      # Optional: "project:" lines that name the project files to open.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # What the person changed while it was open.
+      - {name: change, kind: files}
+      # What it rendered there, when the person pressed Render: a video, or its pictures.
+      - {name: video, kind: video, glob: "*.mp4", required: false}
+      - {name: pictures, kind: image, glob: "**/*.png", required: false}
+      - {name: jpegs, kind: image, glob: "**/*.jpeg", required: false}
+      - {name: webps, kind: image, glob: "**/*.webp", required: false}
+    timeout_s: 28800
+    controls:
+      pause: proxy-hold-and-stop
+      resume: restart
+      search: blocked
+      # Its configuration and pages are the project's own code: every program they start is
+      # checked at the kernel before it runs.
+      risky_commands: execve-audit
+      result_checks: by-output-kind
+      approval: settings-mode
+      credit: graph-node
 network:
   models: proxy-only
   search: none
@@ -167,6 +217,8 @@ network:
   hosts: [fonts.googleapis.com, fonts.gstatic.com]
 sandbox:
   workspace: rw
+  # Motion Canvas's editor, open in the person's browser (the editor entry point; Linux).
+  preview: true
   # On Windows Vite's esbuild, at each render lists every folder above the project.
   windows_lists_above: true
 compute:
@@ -189,7 +241,8 @@ risk:
     - Its host runs Vite, the pinned Chrome and FFmpeg in the sandbox to render; each command is checked.
     - "It reaches only Google Fonts (network.hosts): the fonts a video uses are seen by Google."
 tests:
-  offline: [tests/entries/test_motion_canvas_pack.py]
+  offline: [tests/entries/test_motion_canvas_pack.py, tests/entries/test_live_page.py,
+            tests/entries/test_own_pages.py, tests/entries/test_own_points.py]
   live: [claude_sub, chatgpt_sub]
 usage:
   - {entry_point: animate, model: claude-code/claude-haiku-5-5, requests: [14, 14], runs: 1,
@@ -248,6 +301,32 @@ graph:
     - {from: still, to: judge}
     - {from: judge, to: animator, back: true, label: "Something is wrong: fix it and render again"}
     - {from: judge, to: end, label: When it looks right}
+  entry_points:
+    # catalog_upstream/motion-canvas/packages/ui, with Haskap's bar in front of it.
+    editor:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: Starts its page
+              note: Opens in your browser
+              does: Starts the project's own page on the working copy, in the sandbox.
+        - id: work
+          label: Your work
+          steps:
+            - id: work
+              kind: tool
+              label: You work in it
+              note: Press Done to finish
+              does: >-
+                You play the animation, move its time events, change its settings
+                and its code, and render it; each change is written to the project.
+                Done, at the edge of the page, ends the run.
+      edges:
+        - {from: open, to: work}
+        - {from: work, to: end, label: When you press Done}
 
 # How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
 signals:
@@ -256,6 +335,10 @@ signals:
     - {step: render, told: "when you run node render.mjs"}
     - {step: still, told: "when you run ffmpeg to save still.png"}
     - {step: judge, told: "when you open still.png to look at it"}
+  entry_points:
+    editor:
+      - {step: open, log: '^Haskap: Motion Canvas starts its page'}
+      - {step: work, log: '^Haskap: Motion Canvas opens its page'}
 
 # Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
 # finished the one named: every step but the last ones and the tools that take a moment.

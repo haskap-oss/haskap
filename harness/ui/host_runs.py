@@ -369,7 +369,10 @@ def start_form(state, entry_id: str, background: bool = False, on: Path | None =
     if not card["installed"]:
         found.append(saying("{name} isn't installed on this computer: install it from its card "
                             "in the Catalog.", name=m.name))
-    if needs_model and not any(c["works"] for c in conns):
+    from harness.entries.manifest import calls_model
+
+    if needs_model and not any(c["works"] for c in conns) \
+            and all(calls_model(m, p["id"]) for p in points):
         found.append(saying("None of your connections can run it now: connect one it works on "
                             "in Settings, Models."))
     if not any(c["startable"] for c in compute):
@@ -756,7 +759,9 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     if need:
         return 409, {"error": need[0]["words"]}
     model = ""
-    if form["needs_model"]:
+    from harness.entries.manifest import calls_model
+
+    if form["needs_model"] and calls_model(m, p):
         model = str(body.get("model") or "")
         pick = next((c for c in form["connections"] if c["ref"] == model), None)
         if pick is None:

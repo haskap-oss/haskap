@@ -17,8 +17,9 @@ KiCad (kicode, on Linux x86-64 and Apple silicon) are already in the base enviro
 environment `cad run` needs beyond them (render's Blender module, a script's own header) is
 made by `cad` itself from PyPI the first time, as its skills say. The only other host you reach
 is SendCutSend's (its official sources, for sendcutsend). `orca-slicer` is OrcaSlicer 2.5.3 for
-print3d on Linux; its built-in profiles are in the AppImage: run `orca-slicer --appimage-extract`
-once in `/tmp` and give `scripts/orca_presets.py` `--profiles /tmp/squashfs-root/resources/profiles`.
+print3d. On Linux its built-in profiles are in the AppImage: run `orca-slicer --appimage-extract`
+once in `/tmp` and give `scripts/orca_presets.py` `--profiles /tmp/squashfs-root/resources/profiles`;
+on Windows give it `--profiles "{install}/orca/resources/profiles"`.
 Never send an order, start a print or contact a printer: deliver the files and say how the
 person finishes (Bambu Connect, Bambu Studio, their printer's app, SendCutSend's site).
 

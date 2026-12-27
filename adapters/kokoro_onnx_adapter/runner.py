@@ -42,6 +42,8 @@ VOICES = "voices-v1.0.bin"
 ZH_MODEL, ZH_VOICES, ZH_CONFIG = "kokoro-v1.1-zh.int8.onnx", "voices-v1.1-zh.bin", "config.json"
 # Its Japanese dictionary (install.optional_data), and its folder in the set.
 UNIDIC, UNIDIC_FOLDER = "unidic", "unidic"
+# Its Japanese layer (install.environments): Linux's, and a Mac's and Windows'.
+JA_LAYERS = ("ja", "ja-wheels")
 # Its Hebrew model, voices, config and G2P model (install.optional_data, non-commercial).
 HEBREW = "hebrew"
 # Its other precisions (install.optional_data), by precision: the v1.0 export's set and file,
@@ -121,7 +123,7 @@ def _optional(ctx, name: str) -> Path:
 def unidic_for(ctx, text: str) -> Path | None:
     plan = _plan_of(text)
     if plan is None or plan.language != "ja" or plan.phonemes \
-            or not (ctx.install_dir / "envs" / "ja").is_dir():
+            or not any((ctx.install_dir / "envs" / n).is_dir() for n in JA_LAYERS):
         return None
     return _optional(ctx, UNIDIC) / UNIDIC_FOLDER
 

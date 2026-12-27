@@ -51,7 +51,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release():
                       + exe.get(p, ""),
             "node": "node/node.exe" if p in exe else "node/bin/node",
             "chromium": "browser/chrome-headless-shell" + exe.get(p, "")}
-        for p in ("linux-x64", "darwin-x64", "darwin-arm64", "windows-x64")}
+        for p in ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "windows-x64")}
     assert set(m.platforms) == set(m.pack.platform_tools) and m.install.optional_packages
     assert m.pack.env == {}
     # (Vite's esbuild lists every folder above the project, on Windows too: WinJail.lists_above.)
@@ -97,7 +97,7 @@ def test_its_lockfile_pins_only_open_source_packages():
     # packages have an install script, which npm ci never runs here: their program is
     # executable as packed. Windows' have none.)
     for name in ("@esbuild/{}", "@ffmpeg-installer/{}", "@ffprobe-installer/{}"):
-        for plat in ("linux-x64", "win32-x64"):
+        for plat in ("linux-x64", "linux-arm64", "win32-x64"):
             assert pkgs[f"node_modules/{name.format(plat)}"]["optional"] is True
         assert not pkgs[f"node_modules/{name.format('win32-x64')}"].get("hasInstallScript")
     assert not any("-x64" in d for d in lock["packages"][""]["dependencies"])

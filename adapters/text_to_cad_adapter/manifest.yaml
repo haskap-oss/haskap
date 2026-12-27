@@ -29,10 +29,11 @@
 #   does not carry or a package of its own (render's bpy, Blender as a Python module; a script's
 #   own header), as upstream makes it: by its uv, cad pinned at this release, from PyPI
 #   (pypi.org, files.pythonhosted.org) through its host's one way out, each connection recorded;
-# * OrcaSlicer 2.5.3 (AGPL-3.0, the project's own Linux AppImage, by GitHub's sha256 of the
-#   release asset) as `orca-slicer`, for print3d's headless slicing (it runs unpacked, without
-#   FUSE: APPIMAGE_EXTRACT_AND_RUN), on Linux x86-64 (on a Mac its release is a disk image,
-#   which Haskap does not unpack yet: print3d writes the presets and the person slices there);
+# * OrcaSlicer 2.5.3 (AGPL-3.0, the project's own Linux AppImages for x86-64 and arm64 and its
+#   portable Windows build, by GitHub's sha256 of each release asset) as `orca-slicer`, for
+#   print3d's headless slicing (an AppImage runs unpacked, without FUSE:
+#   APPIMAGE_EXTRACT_AND_RUN). A Mac runs this entry in its Linux VM, for its snapshots need a
+#   display (harness.entries.needs.mac_problem), so it slices with Linux's;
 #   print3d's Bambu Lab hand-off is the person's own (the sliced .gcode.3mf is delivered, and they
 #   open it in Bambu Connect or Bambu Studio on their computer, as the skill says; the agent
 #   never controls a printer);
@@ -87,19 +88,31 @@ install:
   # Nothing is built from the source: the project's own wheels of this release carry the
   # code, and the pinned source is what they are checked against.
   source_use: path
-  # OrcaSlicer 2.5.3's Linux AppImage (print3d), by GitHub's sha256 of the release asset.
+  # OrcaSlicer 2.5.3 (print3d), by GitHub's sha256 of each release asset: Linux's AppImages, and
+  # its portable Windows zip, unpacked. Only x86-64 Linux's has been run in Haskap so far.
   extra:
     linux-x64:
       - {url: https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.3/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.3.AppImage,
          sha256: 9f267beb0d6264d0326c888616d2a5a81461acb847de1c44a5a3178b3049b89a,
          size: 201165304, unpack: file, to: orca/OrcaSlicer.AppImage}
+    linux-arm64:
+      - {url: https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.3/OrcaSlicer_Linux_AppImage_Ubuntu2404_aarch64_V2.5.3.AppImage,
+         sha256: c81ccb6553e92d138d3a67e887029cf82f7f68c44df7a6c9fea9eb0675f53810,
+         size: 196774408, unpack: file, to: orca/OrcaSlicer.AppImage}
+    windows-x64:
+      - {url: https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.3/OrcaSlicer_Windows_V2.5.3_x64_portable.zip,
+         sha256: b584b648c650e317fa506490317a57f38d1cf9b71d94656c717ce8ed395ea5e2,
+         size: 202093883, unpack: zip, to: orca, skip: ["include/*"]}
 pack:
   hosts: [claude-code, codex, opencode]
   skills:
     # Its model scripts run in its CAD server, and each command its host runs is checked.
     - {name: cad, path: skills/cad, risk: R1}
     - {name: engineering-drawing, path: skills/engineering-drawing, risk: R1}
-    - {name: fea, path: skills/fea, risk: R1}
+    - name: fea
+      path: skills/fea
+      risk: R1
+      note: "It meshes the part with netgen, which is published for Linux x86-64, Macs and Windows: on Linux arm64 its solves say so and stop."
     - name: pcb
       path: skills/pcb
       risk: R1
@@ -107,7 +120,7 @@ pack:
     - name: print3d
       path: skills/print3d
       risk: R1
-      note: "It slices with the pinned OrcaSlicer on Linux; you open the sliced file in Bambu Connect or your printer's app yourself, as the skill says."
+      note: "It slices with the pinned OrcaSlicer; you open the sliced file in Bambu Connect or your printer's app yourself, as the skill says."
     - name: render
       path: skills/render
       risk: R1
@@ -119,9 +132,14 @@ pack:
     linux-x64:
       cad: venv/bin/cad
       orca-slicer: orca/OrcaSlicer.AppImage
+    linux-arm64:
+      cad: venv/bin/cad
+      orca-slicer: orca/OrcaSlicer.AppImage
     darwin-x64: {cad: venv/bin/cad}
     darwin-arm64: {cad: venv/bin/cad}
-    windows-x64: {cad: venv/Scripts/cad.exe}
+    windows-x64:
+      cad: venv/Scripts/cad.exe
+      orca-slicer: orca/orca-slicer.exe
   # print3d's `python scripts/orca_presets.py`: this environment's Python.
   python: venv
   mcp:
@@ -178,12 +196,13 @@ compute:
   # On a machine it runs on its host agent there, with the same controls
   # (harness.entries.remote); its display, when it needs one, is an Xvfb of its own there.
   machine: true
-  # No Linux Arm wheel: lib3mf publishes one for Linux x86-64 (its macOS wheel is
-  # universal, so both Macs are served), and one for Windows x64, where every package of its
-  # universal lock has a wheel too (but kicad's, which its marker leaves out: the pcb skill's
-  # KiCad checks are Linux x86-64's and Apple silicon's). Its snapshots are drawn on a desktop
-  # of the run's own there (harness.runtime.display.WindowsDesktop).
-  platforms: [linux-x64, darwin-x64, darwin-arm64, windows-x64]
+  # Its universal lock has a wheel of every package on each, but for those published for none
+  # there, which their markers leave out: netgen and KiCad on Linux arm64 (where build123d uses
+  # py-lib3mf, the same lib3mf), and KiCad on Windows (the pcb skill's KiCad checks are Linux
+  # x86-64's and Apple silicon's). On Windows its snapshots are drawn on a desktop of the
+  # run's own (harness.runtime.display.WindowsDesktop); a Mac runs it in its Linux VM, whose
+  # processor is the Mac's own. Nobody has run it on Linux arm64 yet.
+  platforms: [linux-x64, linux-arm64, darwin-x64, darwin-arm64, windows-x64]
   gpu: none
   memory_mb: 4096
 # Delivered by its host's adapter, exactly as the host delivers them.

@@ -173,6 +173,11 @@ def parsed(data) -> Authored:
         if (not sub and top in data) or (sub and isinstance(held, dict) and held.get(sub)):
             raise CustomRefused("Its manifest says “{field}”, which Haskap writes itself: "
                                 "{why}.", field=key, why=why)
+    held = data.get("entry_points")
+    if any(isinstance(p, dict) and "controls" in p for p in (held if isinstance(held, list) else ())):
+        raise CustomRefused("Its manifest says “{field}”, which Haskap writes itself: "
+                            "{why}.", field="entry_points.controls",
+                            why="every entry has the same controls")
     if data.get("kind") == "host-agent":
         raise CustomRefused("Its manifest cannot be used: {why}.",
                             why="kind: a coding agent that runs by itself is own-client")
@@ -325,6 +330,11 @@ def _full(data: dict, own: dict, made_by: str, licence: str, slug: str, digest: 
             "result_checks": "by-output-kind", "approval": "settings-mode",
             "credit": "graph-node"}
     out["controls"] = base
+    if kind == "skill-pack":
+        # (Its own entry points, with no agent and no model: checked as any program of its own is.)
+        out["entry_points"] = [p if p.get("uses") or p.get("model") is not False else {
+            **p, "controls": {**base, "resume": "restart", "search": "blocked",
+                              "risky_commands": "execve-audit"}} for p in points]
     if isinstance(pack, dict):
         pack = dict(pack)
         said = _mapping(pack, "controls")

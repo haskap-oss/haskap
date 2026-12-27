@@ -46,7 +46,7 @@ from pathlib import Path
 from adapters._shared import outputs as collect_outputs
 from harness.entries import broker, proxy_grant_ttl, registry, risk_service, support
 from harness.entries.contract import Connection, Outcome, RunContext, Runner
-from harness.entries.manifest import on_host, workspace_of
+from harness.entries.manifest import controls_of, on_host, workspace_of
 from harness.entries.refusals import EntryRefused, refused_as
 from harness.runtime import (
     execve_guard,
@@ -693,7 +693,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # pages alone, search_refusal saying why it cannot search.
             search_token, search_grant, _ = _search_grant(
                 m, proxy_state, entry.id, provider, call_id, fetch_only=True)
-    risky = m.controls["risky_commands"] in ("environment-shim", "hooks", "execve-audit") \
+    risky = controls_of(m, point)["risky_commands"] in (
+        "environment-shim", "hooks", "execve-audit") \
         or "container-engine" in m.sandbox.needs
     # (An entry whose own containers run commands, ZAP's scans in its pinned image: Haskap's
     # container engine checks each exec there, so its run has the check even where its own
@@ -1189,6 +1190,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # The entry point it starts: the broker gives one that drives Apple devices
                 # its grants from the manifest (EntryPoint.apple_devices).
                 **({"entry_point": point.id} if point.apple_devices else {}),
+                # A skill pack's own entry point, whose controls the broker reads
+                # (EntryPoint.controls).
+                **({"own_point": point.id} if point.controls else {}),
                 # On a machine, the socket its preview's bridge there opens home through its
                 # tunnel (inbound.serve_machine_bridge's).
                 **({"preview_socket": _as_tmp(Path(preview_dial.getsockname()), tmp)}

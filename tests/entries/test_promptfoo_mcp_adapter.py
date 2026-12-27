@@ -109,7 +109,9 @@ def test_its_settings_routes_hosts_and_accounts_are_the_promptfoo_entrys():
     env = m.pack.mcp["promptfoo"].env
     assert {k: env[k] for k in runner.QUIET} == runner.QUIET
     assert env["PLAYWRIGHT_BROWSERS_PATH"] == "{install}/" + runner.BROWSERS
-    assert env["HASKAP_CODEX_BIN"] == "{install}/" + runner.CODEX
+    # (Its Codex is this platform's package: shim/haskap_mcp_env.mjs names what the runner does.)
+    packages = env["HASKAP_CODEX_PACKAGES"].removeprefix("{install}/")
+    assert all(p.startswith(packages + "/codex-") for p in runner.CODEX.values())
     assert env["NODE_USE_ENV_PROXY"] == "1"
     # Its routes and interception: the promptfoo entry's, but its ollama: route (an Ollama API
     # that entry's own program starts in its jail).

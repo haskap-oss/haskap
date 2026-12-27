@@ -1,0 +1,11 @@
+#!/bin/sh
+# adapters/godogen_adapter/shim/magick
+# Purpose: `magick` on Linux arm64: conda-forge's ImageMagick in this pack's installation
+#   (MAGICK_HOME), told where its own settings (its colour names, its limits) and the computer's
+#   fonts are, for the places built into it are folders only its builder had.
+# Used by: adapters/godogen_adapter/manifest.yaml (pack.platform_adapter_tools, linux-arm64), as
+#   godogen's asset-gen calls it.
+MAGICK_CONFIGURE_PATH="$MAGICK_HOME/etc/ImageMagick-7:$MAGICK_HOME/lib/ImageMagick-7.1.2/config-Q16HDRI"
+FONTCONFIG_PATH=/etc/fonts
+export MAGICK_CONFIGURE_PATH FONTCONFIG_PATH
+exec "$MAGICK_HOME/bin/magick" "$@"

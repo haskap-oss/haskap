@@ -217,6 +217,8 @@ def _inside(v: str, what: str) -> str:
 # What only Windows unpacks (a download's ``unpack``): an NSIS installer and a 7z archive (by the
 # pinned 7-Zip) and a Windows Installer package (by the pinned lessmsi), each in its sandbox.
 WINDOWS_PACKED = ("nsis", "7z", "msi")
+# What only a Mac unpacks: a disk image, opened by macOS's own hdiutil.
+MAC_PACKED = ("dmg",)
 
 
 # One pinned download of a release install: where the project publishes it, its sha256
@@ -240,9 +242,12 @@ class Download(_Strict):
     #   Foundation publishes LibreOffice for Windows only so), its files unpacked into ``to``
     #   under the folders it would install them in by the pinned lessmsi in Windows' sandbox,
     #   never installed and none of its actions run (harness.entries.install._unmsi), for a
-    #   windows-* platform only.
+    #   windows-* platform only; "dmg": a macOS disk image (LibreOffice and OrcaSlicer publish
+    #   their Mac builds only so), opened read-only by macOS's own hdiutil and its files copied
+    #   into ``to``, nothing in it run (harness.entries.install._undmg), for a darwin-*
+    #   platform only.
     unpack: Literal["tar.gz", "tar.xz", "tar.bz2", "tar.zst", "zip", "deb", "file", "gz",
-                    "nsis", "7z", "msi"]
+                    "nsis", "7z", "msi", "dmg"]
     to: str = ""
     # An archive's leading folders left out when it is unpacked (its one top folder named
     #   by version and platform), so the program has the same path on every platform.
@@ -257,7 +262,8 @@ class Download(_Strict):
     #   an entry uses for its C and C++ tools). Applied after ``only``; () leaves out nothing.
     skip: tuple[str, ...] = ()
     # A zip whose one member is the archive meant (a Python wheel carrying a build as a
-    #   .tar.xz or .tar.gz, such as portable-ffmpeg-full's FFmpeg): that member is what is
+    #   .tar.xz or .tar.gz, such as portable-ffmpeg-full's FFmpeg; a conda package, whose files
+    #   are its pkg-….tar.zst): that member is what is
     #   unpacked into ``to``, ``strip`` and ``only`` naming its own members ("": the zip
     #   itself).
     member: str = ""
@@ -307,11 +313,15 @@ class Download(_Strict):
         if self.unpack in WINDOWS_PACKED and self.member:
             raise ValueError("a Windows installer ('nsis', 'msi') or a 7z archive has no "
                              "'member' to unpack")
+        if self.unpack in MAC_PACKED and self.member:
+            raise ValueError("a macOS disk image ('dmg') has no 'member' to unpack")
         if self.debs and self.unpack not in ("tar.gz", "tar.xz"):
             raise ValueError("a download of Debian packages ('debs') is a tar.gz or tar.xz")
         if self.member:
-            if self.unpack != "zip" or not self.member.endswith((".tar.xz", ".tar.gz")):
-                raise ValueError("a download's 'member' is a .tar.xz or .tar.gz inside a zip")
+            if self.unpack != "zip" \
+                    or not self.member.endswith((".tar.xz", ".tar.gz", ".tar.zst")):
+                raise ValueError("a download's 'member' is a .tar.xz, .tar.gz or .tar.zst "
+                                 "inside a zip")
             _inside(self.member, "a download's 'member'")
         return self
 
@@ -968,6 +978,13 @@ class Install(_Strict):
             raise ValueError("a Windows installer ('nsis', 'msi') or a 7z archive is a download "
                              "for a windows-* platform only"
                              f"{': ' + ', '.join(sorted(set(seven))) if seven else ''}")
+        # A disk image is opened on a Mac alone (by its own hdiutil).
+        images = [plat for plat, ds in [*((p, (d,)) for p, d in self.release.items()),
+                                        *self.extra.items()]
+                  for d in ds if d.unpack in MAC_PACKED and not plat.startswith("darwin-")]
+        if images or any(d.unpack in MAC_PACKED for d in self.data):
+            raise ValueError("a macOS disk image ('dmg') is a download for a darwin-* platform "
+                             "only" + (f": {', '.join(sorted(set(images)))}" if images else ""))
         if self.node_packages:
             _inside(self.node_packages, "install.node_packages")
             if Path(self.node_packages).name != "package-lock.json":
@@ -1060,6 +1077,11 @@ class EntryPoint(_Strict):
     # (adapters/_shared/terminal.py): its page is this run's live preview, where they type in
     # it, so it works with them there and is not for a step nobody watches.
     terminal: bool = False
+    # A skill pack's own entry point (argv or shim, not uses): its project's own program, started
+    # by the pack's runner.py with no host agent and no model (model: false), such as the page or
+    # the terminal its project gives a person at work (Slidev's live editing). How it delivers
+    # each control, as the pack's own ``controls`` say how its hosts do. {} for every other.
+    controls: dict[str, str] = Field(default_factory=dict)
     # The most connections one run of this entry point takes, when fewer than its entry's
     # (models.max_connections): an orchestrator's entry point whose agents all run on one
     # connection (Ralph's build hats), with ``one_connection`` saying why in plain words. The
@@ -1125,6 +1147,11 @@ class EntryPoint(_Strict):
                 raise ValueError(f"entry point {self.id!r}: only a skill pack's entry point "
                                  "has a brief of its own")
             _inside(self.brief, f"entry point {self.id!r}'s brief")
+        if self.controls:
+            if self.uses or self.model is not False:
+                raise ValueError(f"entry point {self.id!r}: only a skill pack's own entry point, "
+                                 "which calls no model (model: false), has controls of its own")
+            controls_checked(self.controls)
         if not self.outputs:
             raise ValueError(f"entry point {self.id!r} produces nothing")
         lib = next((p for p in self.inputs if p.name == LIBRARY_INPUT), None)
@@ -3080,7 +3107,8 @@ class EntryManifest(_Strict):
     # "skill-pack": a set of Agent Skills run on a host agent entry (``pack``), which makes
     #   its model requests: it has no install of its own (``install.method: none``; a pack
     #   that gives its host an engine's programs installs them as a release) and no
-    #   ``models`` (its host's), and every entry point ``uses`` one of its host's.
+    #   ``models`` (its host's), and its entry points ``uses`` one of its host's, but any that
+    #   starts its project's own program for the person, with no model (EntryPoint.controls).
     # "own-client" with a ``pack`` too: a program of its own whose project also gives a coding
     #   agent its tools (its MCP server, its skill: OSV-Scanner's experimental-mcp, browser-use's
     #   skill). One entry, as one project: its entry points with ``argv`` run its own program on
@@ -3502,8 +3530,8 @@ class EntryManifest(_Strict):
             raise ValueError(f"pack.env sets {', '.join(clash)}, which its model cache sets")
 
     # A skill pack has its hosts' model routes and install, a source of its own, entry
-    # points that each use a host's, and a risk tier no lower than its riskiest skill's; any
-    # other entry has none of a pack's parts.
+    # points that each use a host's (or are its project's own, with no model), and a risk tier no
+    # lower than its riskiest skill's; any other entry has none of a pack's parts.
     def _pack_coherent(self) -> None:
         uses = [e.id for e in self.entry_points if e.uses]
         if self.sandbox.stack is not None and self.kind != "skill-pack":
@@ -3532,6 +3560,11 @@ class EntryManifest(_Strict):
             raise ValueError("a skill pack names its hosts and skills (pack), keeps its "
                              "pinned source (source), and has no models of its own, nor "
                              "pack.controls (its controls are its hosts')")
+        elif not uses or any(not e.uses and not e.controls for e in self.entry_points):
+            # Beside them it may have entry points of its own (EntryPoint.controls).
+            raise ValueError("each entry point of a skill pack uses one of its hosts', but one "
+                             "of its own (argv or shim), which calls no model (model: false) "
+                             "and says its controls")
         if any(not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,62}", i) or i == self.id or not w.strip()
                for i, w in self.pack.requires.items()):
             raise ValueError("pack.requires names the vendor programs it needs by their ids, "
@@ -3591,8 +3624,6 @@ class EntryManifest(_Strict):
         elif self.install.method != "none":
             raise ValueError("a skill pack installs nothing (install.method: none) unless it "
                              "gives its host tools")
-        if len(uses) != len(self.entry_points) and not mode:
-            raise ValueError("every entry point of a skill pack uses one of its host's")
         if _TIER_ORDER.index(self.risk.tier) < _TIER_ORDER.index(self.pack.tier):
             raise ValueError(f"risk.tier {self.risk.tier} is below its riskiest skill's "
                              f"({self.pack.tier})")
@@ -3677,12 +3708,24 @@ def on_host(m, point=None) -> bool:
     return point is not None and bool(point.uses)
 
 
+# Returns: Whether entry point ``point`` (an EntryPoint, or its id) of skill pack ``m`` is one of
+#   its own: its project's program, with no host agent and no model (EntryPoint.controls).
+def own_point(m, point) -> bool:
+    if isinstance(point, str):
+        point = next((p for p in m.entry_points if p.id == point), None)
+    return m.kind == "skill-pack" and point is not None and not point.uses
+
+
 # Returns: The controls entry point ``point`` (an EntryPoint, or its id; its first when None) of
-#   manifest ``m`` delivers: its agent mode's (pack.controls) where it runs on a host
-#   (on_host), else the entry's own.
+#   manifest ``m`` delivers: its own (a skill pack's own entry point: EntryPoint.controls), its
+#   agent mode's (pack.controls) where it runs on a host (on_host), else the entry's own.
 def controls_of(m, point=None) -> dict[str, str]:
+    if isinstance(point, str):
+        point = next((p for p in m.entry_points if p.id == point), None)
     if point is None and m.entry_points:
         point = m.entry_points[0]
+    if own := getattr(point, "controls", None):
+        return dict(own)
     mode = getattr(getattr(m, "pack", None), "controls", None)
     return dict(mode) if mode and on_host(m, point) else dict(m.controls)
 

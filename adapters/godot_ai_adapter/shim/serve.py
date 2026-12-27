@@ -235,14 +235,23 @@ def default_ports(source: Path) -> tuple[int, int]:
     return int(found["HTTP"]), int(found["WS"])
 
 
+# Returns: This computer's Godot editor, where the manifest's argument ``named`` names Linux
+#   x86-64's build: that build itself when it is there; else on Windows the pack's `godot` tool
+#   beside it (harness.entries.install._windows_command_names), and on Linux arm64 the same
+#   release's arm64 build beside it.
+def editor_here(named: str) -> str:
+    if os.path.isfile(named):
+        return named
+    at = Path(named)
+    other = "godot.exe" if sys.platform == "win32" else at.name.replace("x86_64", "arm64")
+    return str(at.with_name(other))
+
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         sys.exit("usage: serve.py GODOT SOURCE")
-    godot, source = argv[0], Path(argv[1])
-    if sys.platform == "win32" and not os.path.isfile(godot):
-        # Its argument names Linux's build; on Windows Godot's Windows build is beside it as
-        # the pack's `godot` tool (harness.entries.install._windows_command_names).
-        godot = str(Path(godot).with_name("godot.exe"))
+    godot, source = editor_here(argv[0]), Path(argv[1])
     project = Path.cwd()
     scratch = Path(os.environ.get("TMPDIR") or "/tmp")
     http_port, ws_port = default_ports(source)

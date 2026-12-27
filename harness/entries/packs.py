@@ -483,8 +483,7 @@ def problems(pack: registry.Entry, base: Path | None = None) -> list[str]:
     for h in found:
         points = {p.id for p in h.manifest.entry_points}
         out += [f"entry point {p.id} uses {p.uses}, which {h.manifest.name} does not have"
-                for p in m.entry_points if (p.uses or m.kind == "skill-pack")
-                and p.uses not in points]
+                for p in m.entry_points if p.uses and p.uses not in points]
         if h.manifest.controls != ctl:
             out.append(f"its controls are not delivered as {h.manifest.name} delivers them")
         if h.manifest.risk.tier > m.risk.tier:

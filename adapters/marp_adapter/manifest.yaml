@@ -16,8 +16,11 @@
 # a pinned version) and its gaia theme's fonts (Lato and Roboto Mono, from fonts.bunny.net).
 # Not here: its experimental editable PowerPoint (--pptx-editable), which needs LibreOffice
 # Impress beside it, and LibreOffice is not pinned in Haskap; the PowerPoint it makes is Marp's
-# own (each slide a picture, with its notes). Its watch, server and preview modes are for a
-# person at a desk and have no use in a run.
+# own (each slide a picture, with its notes).
+#
+# Its server, watch and preview modes are for a person at work, so they are an entry point of its
+# own with no agent (server, runner.py): Marp's server on the working copy, open in the run's live
+# preview, with the decks' text beside it.
 # Source: catalog_upstream/marp at the v4.5.1 tag.
 schema: 1
 id: marp
@@ -67,6 +70,20 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+    linux-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
+        sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
+        size: 125711061
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        size: 30843004
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
     darwin-x64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
         sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
@@ -116,6 +133,9 @@ pack:
     linux-x64:
       node: node/bin/node
       chromium: browser/chrome-headless-shell
+    linux-arm64:
+      node: node/bin/node
+      chromium: browser/chrome-headless-shell
     darwin-x64:
       node: node/bin/node
       chromium: browser/chrome-headless-shell
@@ -150,6 +170,31 @@ entry_points:
       - {name: document, kind: pdf, glob: "*.pdf"}
       - {name: slides, kind: image, glob: "*.png", required: false}
     timeout_s: 1800
+  # Marp CLI's own server, watch and preview modes, for the person, with no agent and no model.
+  - id: server
+    summary: >-
+      Opens Marp's own server on your decks in your browser: each deck as it will be shown, drawn
+      again as you save it, with its PDF, PowerPoint, pictures and notes; edit the decks beside it.
+    argv: [marp, --server]
+    workspace: rw
+    model: false
+    inputs:
+      # Optional: a "marp:" line with more of Marp CLI's own options.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # What the person changed while it was open.
+      - {name: change, kind: files}
+    timeout_s: 28800
+    controls:
+      pause: proxy-hold-and-stop
+      resume: restart
+      search: blocked
+      # Its configuration may be a program of the project's: every program is checked at the
+      # kernel before it runs.
+      risky_commands: execve-audit
+      result_checks: by-output-kind
+      approval: settings-mode
+      credit: graph-node
 network:
   models: proxy-only
   search: none
@@ -158,6 +203,8 @@ network:
   hosts: [cdn.jsdelivr.net, fonts.bunny.net]
 sandbox:
   workspace: rw
+  # Marp's server, open in the person's browser (the server entry point; Linux).
+  preview: true
 compute:
   local: true
   machine: true
@@ -180,7 +227,8 @@ risk:
     - "Reaches only cdn.jsdelivr.net and fonts.bunny.net (network.hosts), for the emoji pictures
       and theme fonts its decks name, as when Marp is run by hand."
 tests:
-  offline: [tests/entries/test_marp_pack.py]
+  offline: [tests/entries/test_marp_pack.py, tests/entries/test_live_page.py,
+            tests/entries/test_own_pages.py, tests/entries/test_own_points.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own live checks, for estimates before you have runs of
 # your own (harness.host.estimate).
@@ -238,6 +286,31 @@ graph:
     - {from: png, to: judge}
     - {from: judge, to: writer, back: true, label: "Something is wrong: fix it and convert again"}
     - {from: judge, to: end, label: When the slides look right}
+  entry_points:
+    # catalog_upstream/marp/src/server.ts and watcher.ts, with Haskap's bar in front of it.
+    server:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: Starts its page
+              note: Opens in your browser
+              does: Starts the project's own page on the working copy, in the sandbox.
+        - id: work
+          label: Your work
+          steps:
+            - id: work
+              kind: tool
+              label: You work in it
+              note: Press Done to finish
+              does: >-
+                You see your decks drawn as you save them, and take their PDF, PowerPoint and
+                pictures. Done, at the edge of the page, ends the run.
+      edges:
+        - {from: open, to: work}
+        - {from: work, to: end, label: When you press Done}
 
 # How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
 # the file or command it comes to.
@@ -250,6 +323,10 @@ signals:
     - {step: html, told: "when you run marp for slides.html"}
     - {step: png, told: "when you run marp for the pictures of the slides"}
     - {step: judge, told: "when you look at those pictures"}
+  entry_points:
+    server:
+      - {step: open, log: '^Haskap: Marp starts its page'}
+      - {step: work, log: '^Haskap: Marp opens its page'}
 
 # Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
 # finished the one named: each one another step follows, but those that take a few seconds.
