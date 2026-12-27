@@ -1724,7 +1724,7 @@ its installation:
 * **Godot C#** (`make-game-csharp`): Godot 4.7.2's .NET build as `godot-mono`, the .NET 9 SDK
   (9.0.319) as `dotnet`; it delivers the project and a screenshot of it running.
 * **Bevy** (`make-game-bevy`): Rust 1.99.1 (`cargo`, `rustc`, `rustfmt`), with the ALSA and
-  libudev files Bevy links against on Linux (Ubuntu 26.04's packages, pinned) named to Cargo
+  libudev files Bevy links against on Linux (conda-forge's builds, pinned) named to Cargo
   by the brief's setting; Cargo runs four compiler jobs at a time. It delivers the project and
   a frame from its offscreen capture.
 * **three.js and Babylon.js** (`make-game-threejs`, `make-game-babylon`): Node.js 24.21.0 and

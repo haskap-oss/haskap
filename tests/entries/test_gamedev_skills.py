@@ -92,8 +92,9 @@ def test_each_engine_is_pinned_for_every_computer_its_vendor_publishes_for():
         assert ("love" in m.pack.platform_tools[plat]) == (plat != "linux-arm64"), plat
         assert "selene" in m.pack.platform_tools[plat], plat
         # The libraries Bevy and Ebitengine build against, for each Linux.
-        debs = [d for d in m.install.extra[plat] if d.unpack == "deb"]
-        assert bool(debs) == plat.startswith("linux"), plat
+        libs = [d for d in m.install.extra[plat] if d.to == "sysroot/usr"]
+        assert all(d.url.startswith("https://conda.anaconda.org/conda-forge/") for d in libs)
+        assert bool(libs) == plat.startswith("linux"), plat
     data = {d.url.rsplit("/", 1)[1]: d for d in m.install.data}
     # Every platform's export templates, whole (desktop, web, Android, iOS), for both builds.
     assert {"Godot_v4.7.2-stable_export_templates.tpz",
@@ -129,22 +130,21 @@ class _Screen:
         return {"DISPLAY": ":99"}
 
 
-# Only this computer's folder of libraries is named to its builds: the other Linux's is not in
-# its installation, and an installation with neither names none.
+# The folder of libraries is named to its builds, and an installation without it (a Mac's)
+# names none.
 @pytest.mark.skipif(sys.platform == "darwin",
                     reason="needs a virtual X display: on a Mac it runs in this Mac's Linux "
                            "VM, and natively is refused (test_sandbox_needs)")
 @pytest.mark.skipif(sys.platform == "win32",
                     reason="a launch of its host Claude Code in its jail; Game Dev Skills "
                            "runs only on Linux and macOS")
-def test_the_broker_names_only_this_computers_library_folders(tmp_path, monkeypatch):
+def test_the_broker_names_its_library_folder_where_it_has_one(tmp_path, monkeypatch):
     inst = tmp_path / "inst"
-    (inst / "sysroot" / "usr" / "lib" / "x86_64-linux-gnu" / "pkgconfig").mkdir(parents=True)
+    (inst / "sysroot" / "usr" / "lib" / "pkgconfig").mkdir(parents=True)
     b, req = _req(tmp_path, monkeypatch, inst)
     _cmd, env, _tok = b.command(req, display=_Screen())
-    lib = str((inst / "sysroot" / "usr" / "lib" / "x86_64-linux-gnu").resolve())
+    lib = str((inst / "sysroot" / "usr" / "lib").resolve())
     assert env["LIBRARY_PATH"] == lib and env["PKG_CONFIG_PATH"] == lib + "/pkgconfig"
-    assert "aarch64" not in env["LIBRARY_PATH"]
     shutil.rmtree(inst / "sysroot")
     _cmd, env, _tok = b.command(req, display=_Screen())
     assert "LIBRARY_PATH" not in env and "PKG_CONFIG_PATH" not in env

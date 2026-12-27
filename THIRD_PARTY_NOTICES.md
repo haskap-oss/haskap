@@ -1802,9 +1802,9 @@ LangSmith tracing is never turned on.
   the SDK's ThirdPartyNotices.txt). Downloaded unmodified from Microsoft's builds at install.
 * **Rust 1.99.1** (rustc, its standard library, Cargo, rustfmt): © The Rust Project
   Developers, MIT or Apache-2.0. Downloaded unmodified from static.rust-lang.org at install.
-* **alsa-lib 1.2.15.3 and libudev (systemd 259.9)**: LGPL-2.1-or-later. Ubuntu 26.04's
-  packages (libasound2-dev, libasound2t64, libudev-dev, libudev1), downloaded unmodified from
-  archive.ubuntu.com at install, for Bevy's builds to link against.
+* **alsa-lib, libudev, Wayland and libxkbcommon** (LGPL-2.1-or-later and MIT), and for Game Dev
+  Skills the X11 and GL libraries (MIT and libglvnd's licence): conda-forge's packages (see
+  "conda-forge's packages"), at install, for Bevy's and Ebitengine's builds to link against.
 * **Node.js 24.21.0** and the **Chrome Headless Shell 156**: as listed for the entries that
   pin them; godogen's web targets use the same pins.
 * A godogen game's own libraries (crates, npm and NuGet packages) are the game's, installed
@@ -2370,7 +2370,9 @@ the package, and the source it was built from is named, with its sha256, in its 
 
 _openmp_mutex 4.5, imath 3.2.3, libevent 2.1.13, libjxl 0.13.0, libogg 1.3.6, libopus 1.6.1,
 libssh2 1.11.1, libuuid 2.42.4, libvorbis 1.3.7, libvpx 1.17.0, libwebp-base 1.6.0, libzip
-1.12.1, openexr 3.5.5, pcre2 10.50, snappy 1.3.1, zstd 1.6.0 (BSD-3-Clause); aom 3.15.3,
+1.12.1, openexr 3.5.5, pcre2 10.50, snappy 1.3.1, zstd 1.6.0 (BSD-3-Clause); alsa-lib 1.2.16.1,
+ffmpeg 9.1.0, fribidi 1.0.18, gdk-pixbuf 2.44.8, keyutils 1.6.3, libglib 2.90.3, libintl 1.0,
+libpango 1.58.3, librsvg 2.62.4, libudev 263, libudev1 263 (LGPL-2.1-or-later); aom 3.15.3,
 leptonica 1.87.0, libarchive 3.8.12, libdav1d7 1.5.5, lz4-c 1.11.1, oniguruma 6.9.10, openh264
 2.7.0, openjpeg 2.5.4, openjph 0.33.0, svt-av1 4.3.0 (BSD-2-Clause); bzip2 1.0.8 (bzip2-1.0.6);
 cairo 1.18.6 (LGPL-2.1-only OR MPL-1.1); epoxy 1.5.10, fontconfig 2.18.4, giflib 6.1.3, icu
@@ -2380,22 +2382,22 @@ libnghttp2 1.72.0, libpsl 0.23.3, libva 2.24.1, libvpl 2.18.0, libxcb 1.17.0, li
 libxml2-16 2.15.4, libxslt 1.1.45, pixman 0.46.4, wayland 1.26.0, xorg-libice 1.1.2, xorg-libsm
 1.2.6, xorg-libx11 1.8.14, xorg-libxau 1.0.12, xorg-libxcomposite 0.4.7, xorg-libxcursor 1.2.3,
 xorg-libxdamage 1.1.7, xorg-libxdmcp 1.1.5, xorg-libxext 1.3.7, xorg-libxfixes 6.0.2, xorg-libxi
-1.8.4, xorg-libxinerama 1.1.6, xorg-libxrandr 1.5.5, xorg-libxrender 0.9.13, xorg-libxt 1.3.1
-(MIT); ffmpeg 9.1.0, fribidi 1.0.18, gdk-pixbuf 2.44.8, keyutils 1.6.3, libglib 2.90.3, libintl
-1.0, libpango 1.58.3, librsvg 2.62.4 (LGPL-2.1-or-later); fftw 3.3.11, lzo 2.10, poppler
-26.12.0, valgrind 3.28.1, x265 3.5 (GPL-2.0-or-later); ghostscript 10.08.0 (AGPL-3.0-only);
-graphite2 1.3.15, gtk3 3.24.52, gts 0.7.6, libltdl 2.4.3a (LGPL-2.0-or-later); graphviz 15.0.0
-(EPL-1.0); imagemagick 7.1.2_31 (ImageMagick); jbig2enc 0.32, lerc 4.3.0, openssl 3.6.5 and
-4.1.1, qpdf 12.4.4, tesseract 5.5.6 (Apache-2.0); lame 4.1 (LGPL-2.0-only); libcurl 8.24.0
-(curl); libcxx 23.1.7, llvm-openmp 23.1.7 (Apache-2.0 WITH LLVM-exception); libde265 1.1.3,
-libheif 1.23.7 (LGPL-3.0-or-later); libfreetype6 2.15.0 (GPL-2.0-only OR FTL); libgcc 16.2.0,
-libgomp 16.2.0, libstdcxx 16.2.0 (GPL-3.0-only WITH GCC-exception-3.1); libgd 2.3.3 (GD); libhwy
-1.4.0 (Apache-2.0 OR BSD-3-Clause); libiconv 1.18, libraw 0.22.3, mpg123 1.34.1 (LGPL-2.1-only);
-libjpeg-turbo 3.2.2 (IJG AND BSD-3-Clause AND Zlib); liblzma 5.8.5 (0BSD); libpng 1.6.59
-(zlib-acknowledgement); libsqlite 3.55.0 (blessing); libtiff 4.7.2 (HPND); libxkbcommon 1.13.3
-(MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND ISC); libzlib 1.3.2 (Zlib); lsof
-4.99.7 (lsof); make 4.4.1, pngquant 3.0.3 (GPL-3.0-or-later); ncurses 6.6 (X11 AND
-BSD-3-Clause); nspr 4.41, nss 3.118 (MPL-2.0); tmux 3.8a_ (ISC).
+1.8.4, xorg-libxinerama 1.1.6, xorg-libxrandr 1.5.5, xorg-libxrender 0.9.13, xorg-libxt 1.3.1,
+xorg-libxxf86vm 1.1.7, xorg-xorgproto 2025.1, xorg-xtrans 1.6.0 (MIT); fftw 3.3.11, lzo 2.10,
+poppler 26.12.0, valgrind 3.28.1, x265 3.5 (GPL-2.0-or-later); ghostscript 10.08.0
+(AGPL-3.0-only); graphite2 1.3.15, gtk3 3.24.52, gts 0.7.6, libltdl 2.4.3a (LGPL-2.0-or-later);
+graphviz 15.0.0 (EPL-1.0); imagemagick 7.1.2_31 (ImageMagick); jbig2enc 0.32, lerc 4.3.0,
+openssl 3.6.5 and 4.1.1, qpdf 12.4.4, tesseract 5.5.6 (Apache-2.0); lame 4.1 (LGPL-2.0-only);
+libcurl 8.24.0 (curl); libcxx 23.1.7, llvm-openmp 23.1.7 (Apache-2.0 WITH LLVM-exception);
+libde265 1.1.3, libheif 1.23.7 (LGPL-3.0-or-later); libfreetype6 2.15.0 (GPL-2.0-only OR FTL);
+libgcc 16.2.0, libgomp 16.2.0, libstdcxx 16.2.0 (GPL-3.0-only WITH GCC-exception-3.1); libgd
+2.3.3 (GD); libgl 1.7.1, libgl-devel 1.7.1, libglvnd 1.7.1, libglx 1.7.1, libglx-devel 1.7.1
+(LicenseRef-libglvnd); libhwy 1.4.0 (Apache-2.0 OR BSD-3-Clause); libiconv 1.18, libraw 0.22.3,
+mpg123 1.34.1 (LGPL-2.1-only); libjpeg-turbo 3.2.2 (IJG AND BSD-3-Clause AND Zlib); liblzma
+5.8.5 (0BSD); libpng 1.6.59 (zlib-acknowledgement); libsqlite 3.55.0 (blessing); libtiff 4.7.2
+(HPND); libxkbcommon 1.13.3 (MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND ISC);
+libzlib 1.3.2 (Zlib); lsof 4.99.7 (lsof); make 4.4.1, pngquant 3.0.3 (GPL-3.0-or-later); ncurses
+6.6 (X11 AND BSD-3-Clause); nspr 4.41, nss 3.118 (MPL-2.0); tmux 3.8a_ (ISC).
 
 ## Project memory
 

@@ -13,9 +13,9 @@
 #   Google's Android SDK (under Google's licence) where the person installed it with the
 #   catalog's Android Skills entry (pack.companions), never needed;
 # * Rust 1.99.1 (MIT or Apache-2.0): bevy-ecs, with the ALSA, libudev, Wayland and xkbcommon
-#   files Bevy links against on Linux (Ubuntu 26.04's packages, LGPL-2.1-or-later and MIT);
-# * Go 1.27.4 (BSD-3-Clause): ebitengine-game, with the X11 and GL headers (Ubuntu 26.04's
-#   packages, MIT) its cgo build includes on Linux (CGO_CFLAGS);
+#   files Bevy links against on Linux (conda-forge's builds, LGPL-2.1-or-later and MIT);
+# * Go 1.27.4 (BSD-3-Clause): ebitengine-game, with the X11 and GL headers (conda-forge's
+#   builds, MIT) its cgo build includes on Linux (CGO_CFLAGS);
 # * LÖVE 11.5 (zlib), its Linux AppImage run by its own extract-and-run switch (no FUSE in a
 #   jail); its project publishes no Linux build for ARM, so love2d-core's runs there have no
 #   `love`;
@@ -180,6 +180,37 @@ install:
           - [cargo, build, --release, --locked, --offline, -p, selene]
           - [sh, -c, "mkdir -p '{install}/selene' && cp target/release/selene '{install}/selene/selene'"]
         makes: [selene/selene]
+      - name: where Bevy's builds find the libraries they link against
+        source: sysroot/usr
+        steps:
+          - - sh
+            - -c
+            # (Their pkg-config files name the folder they were built in: here, their own.)
+            - |-
+              set -e
+              for f in lib/pkgconfig/*.pc share/pkgconfig/*.pc; do
+                if [ -f "$f" ]; then
+                  sed -i 's#/home/conda/[^ ]*_env_placehold[a-z_]*#${pcfiledir}/../..#g' "$f"
+                fi
+              done
+              test -f lib/pkgconfig/alsa.pc
+        makes: [sysroot/usr/lib/pkgconfig/alsa.pc]
+    linux-x64:
+      - name: where Bevy's builds find the libraries they link against
+        source: sysroot/usr
+        steps:
+          - - sh
+            - -c
+            # (Their pkg-config files name the folder they were built in: here, their own.)
+            - |-
+              set -e
+              for f in lib/pkgconfig/*.pc share/pkgconfig/*.pc; do
+                if [ -f "$f" ]; then
+                  sed -i 's#/home/conda/[^ ]*_env_placehold[a-z_]*#${pcfiledir}/../..#g' "$f"
+                fi
+              done
+              test -f lib/pkgconfig/alsa.pc
+        makes: [sysroot/usr/lib/pkgconfig/alsa.pc]
   extra:
     linux-x64:
       # Godot C#: its .NET build (GodotSharp/ beside its program), and the .NET 9 SDK
@@ -278,213 +309,33 @@ install:
         to: node
         strip: 1
       # What Bevy (ALSA, libudev, Wayland, xkbcommon) and Ebitengine (X11, GL) build
-      # against on Linux: Ubuntu 26.04's packages, each by the sha256 in its archive's
-      # Packages index, headers with the libraries their links lead to.
-      - url: https://launchpadlibrarian.net/868353926/libasound2-dev_1.2.15.3-1ubuntu1.1_amd64.deb
-        sha256: 8e4bca41a403957cece9c42c494d3e994fd6a4a72e7eb34481acd08e8eb95c02
-        size: 120706
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/868353933/libasound2t64_1.2.15.3-1ubuntu1.1_amd64.deb
-        sha256: 96e20cf5c9095ef54ba46fccffea5c01cf2de17a1012c5683a67e43504a6d726
-        size: 415812
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/878717710/libudev-dev_259.9-0ubuntu0.1_amd64.deb
-        sha256: e9e142b9b0f287a58dc0cef550bc8200cddad495fdf9ba6245c76be615d24048
-        size: 22014
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/878717744/libudev1_259.9-0ubuntu0.1_amd64.deb
-        sha256: 578af34e1b720ffdf3e816e168dd4719d06f2efd15cc0c193a34b9d9ee6237ca
-        size: 150822
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827238526/libwayland-dev_1.24.0-2_amd64.deb
-        sha256: a548bfe425ed52952a3f4317e4c18b8d85ae10e9455745ff49062523ba8c177e
-        size: 75830
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827238532/libwayland-client0_1.24.0-2_amd64.deb
-        sha256: 094db0e190b53872e4d5310cd5fa09ca28ee3936386cd09e5f7d13e645aa12ab
-        size: 28530
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827238533/libwayland-cursor0_1.24.0-2_amd64.deb
-        sha256: 941affa9ef61b0cca5cfac1fab13e8e78168af306709df4adf546c76be82a1de
-        size: 10770
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827238534/libwayland-egl1_1.24.0-2_amd64.deb
-        sha256: 692358c252186b132f6807548cffffe6f358d5b2139e8d57d0763b1f3ba28c61
-        size: 6248
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827238535/libwayland-server0_1.24.0-2_amd64.deb
-        sha256: 9f0278d02d401c9fd0f2b4b06d37ea0b1e7cecbb6a8d2539427f810d80c409dc
-        size: 35942
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845718598/libxkbcommon-dev_1.13.1-1_amd64.deb
-        sha256: dff586e787d464b6b9870d1f0958d97a296af0e3900ecaae1ba17616199936e9
-        size: 63926
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845718609/libxkbcommon0_1.13.1-1_amd64.deb
-        sha256: 7988d2375d10277ab4a54641aa6181accfaf3f5d25e48b050bf42a9583d4f926
-        size: 159038
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/880287253/libx11-dev_1.8.13-1ubuntu0.1_amd64.deb
-        sha256: b751b15b1661789ea179a3c01948b4e6eef819a8c3b5d27da679e345b46dccf5
-        size: 738918
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/880287261/libx11-6_1.8.13-1ubuntu0.1_amd64.deb
-        sha256: 495363a728a03c9a9eee73439ec15a6ea78d6ec544a696c2e97dc5f3559547ae
-        size: 657516
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845719682/x11proto-dev_2025.1-1_all.deb
-        sha256: a800a05f9e22011add40fe7deef712be53c721d9e23281bfd07ede46e514dd45
-        size: 607954
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/835906714/libxrandr-dev_1.5.4-1build1_amd64.deb
-        sha256: 2f359402f6c05604d9a6c92cb013ffa88c42cd5c1c9f78069b9073f77e6dd8af
-        size: 26424
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/835906717/libxrandr2_1.5.4-1build1_amd64.deb
-        sha256: d0052315ac1417234777c0872568a86fce4d3a3316c041e5a2200da70f43a855
-        size: 19622
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/834755404/libxinerama-dev_1.1.4-3build2_amd64.deb
-        sha256: c5e93ecadece96f8abcf2e6a3f967a562e4a6801cfdfddc64e1f82093e6ee63d
-        size: 8024
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/834755410/libxinerama1_1.1.4-3build2_amd64.deb
-        sha256: 02d3dce422acc3ac9b5491f47acdd07bc7c3f78ce193865f2920d38b10fbadf5
-        size: 6472
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/835906535/libxcursor-dev_1.2.3-1build1_amd64.deb
-        sha256: bf87cafc6fb47b9b956630fc52a2ca56761bef63b401f43e68dada074539bbaa
-        size: 33214
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/835906541/libxcursor1_1.2.3-1build1_amd64.deb
-        sha256: 0f3d9816a3a557590ca1b31f2548b1988ad7ec9de976bad07cc24cc7d69b4ee7
-        size: 22108
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/839727591/libxi-dev_1.8.2-2_amd64.deb
-        sha256: 20b2eda715e37dabaf4a43a15ee1f705b880c8be248c9ca27c3cd5239e4f3fdd
-        size: 195004
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/839727594/libxi6_1.8.2-2_amd64.deb
-        sha256: b975dd89cac8c32a3cf622e1b7f5434db59f37eda87dfee399d0806d9953db0a
-        size: 33120
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/834755363/libxext-dev_1.3.4-1build3_amd64.deb
-        sha256: 5de129b859b79eab3a273c77dcc450a521fd28cff3920b679ad6ad99fcf6fbb6
-        size: 83760
-        unpack: deb
-        to: sysroot
-      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/libx/libxext/libxext6_1.3.4-1build3_amd64.deb
-        sha256: b867ba9daa9437ba3f18cba9646d9e3db55e5197bd4feb53184b1414c05210ca
-        size: 30840
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845783967/libxrender-dev_0.9.12-1build1_amd64.deb
-        sha256: 21cf3afb6ca2d83dd959f4a6550720b44f89a32633f62cdac3e63b622e3966f6
-        size: 29274
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845783970/libxrender1_0.9.12-1build1_amd64.deb
-        sha256: 60b2f01e8124318e2a11049b82c764fd4c05c21adba11312e93ab116d6594f1e
-        size: 19204
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/834755093/libxfixes-dev_6.0.0-2build2_amd64.deb
-        sha256: 67aa2c4649d448ce4c984b63b63a24b926efab282a8ef18cce94a4edb9b0cecb
-        size: 12300
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/834755099/libxfixes3_6.0.0-2build2_amd64.deb
-        sha256: f3a71f6aa12000480c419e44f3aa5bdca7eb862b720d0307661b4e886db1c5f8
-        size: 11102
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/829680033/libxxf86vm-dev_1.1.4-2_amd64.deb
-        sha256: 2613080981f2f4d3467b9570f6c6933b2e1c43533608c7d241931242110b4899
-        size: 14174
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/829680038/libxxf86vm1_1.1.4-2_amd64.deb
-        sha256: ff01ae50526c23c6c747e1efd98ee3785a1d28458e865277fc367c565bb94703
-        size: 10610
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/840446879/libgl-dev_1.7.0-3_amd64.deb
-        sha256: a8abfeb7fe6bcb9e868458d2347106bbc9ab0fecb54d92a5626f3612a2d2aef8
-        size: 102558
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/840446897/libgl1_1.7.0-3_amd64.deb
-        sha256: 83ec3a454b28e947a6886e9ae8167e129e25d7a2fd741aaffcdca76eddff5955
-        size: 98292
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/840446887/libglx-dev_1.7.0-3_amd64.deb
-        sha256: 749e75fa0f3ff4a1728f46ce7bffda7e0b9bec01987620e3befa4fb233ea6dff
-        size: 14116
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/840446905/libglx0_1.7.0-3_amd64.deb
-        sha256: e0b75c32f773201ebca2184d94dfc34f6e09470c7cf6e425d48b270e516fd909
-        size: 38932
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845783945/libxau-dev_1.0.11-1build2_amd64.deb
-        sha256: 55a7100aa12d940c41e0735212122cc835192bce385e7bbfe14b234759aad51c
-        size: 9712
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845783948/libxau6_1.0.11-1build2_amd64.deb
-        sha256: 6c0b2dd4654db30449754e6e1adf84a34d8a8d7dddeb75f8c9c463ad86645274
-        size: 7502
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/839538064/libxdmcp-dev_1.1.5-2_amd64.deb
-        sha256: 6f80b42ba84d5a55e4d3cf1850954bc2e37af585d47fc85721c8928f3c4c98e6
-        size: 25666
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/839538067/libxdmcp6_1.1.5-2_amd64.deb
-        sha256: d5d51e67063ff11e81698d8ee90bab5af763dc0a793929f33712bb74e7633768
-        size: 10800
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/844994581/libxcb1-dev_1.17.0-2ubuntu1_amd64.deb
-        sha256: 9be071fbb1cc4cb311d477456dbe4e1e97ae9b46468cff51b015c76700da9887
-        size: 86324
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/844994606/libxcb1_1.17.0-2ubuntu1_amd64.deb
-        sha256: 069e64705e4a5721a223b4d22643bbaeaa63a6efbb56ebd3d7c4a31c4a26fa1c
-        size: 49022
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845787668/xtrans-dev_1.6.0-1build1_all.deb
-        sha256: 8237f5a3911ec103734ad7636235515df9ba0f1506385f782e264d07d32757c9
-        size: 66196
-        unpack: deb
-        to: sysroot
+      # against on Linux: conda-forge's builds, which a compiler links on any Linux with glibc
+      # 2.17 or newer, headers and pkg-config files with the libraries and what these load.
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/alsa-lib-1.2.16.1-h7cc23a3_1.conda, sha256: a35bddac04be093769e81814465a537961c6ed0f8d3cc23d6dce6ecdfaf71821, size: 594986, unpack: zip, member: pkg-alsa-lib-1.2.16.1-h7cc23a3_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libffi-3.7.0-h81df57d_1.conda, sha256: c8c7583ef063bc3c430f1d48298e5ad24f796a35c22ed5b14183325825a61106, size: 68004, unpack: zip, member: pkg-libffi-3.7.0-h81df57d_1.tar.zst, to: sysroot/usr, only: [lib/libffi.so.8, lib/libffi.so.8.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libgl-1.7.1-ha4b6fd6_1.conda, sha256: fa660daf2975299784661885dbb31007df30433a4d61aaf3500ded37558807a3, size: 132227, unpack: zip, member: pkg-libgl-1.7.1-ha4b6fd6_1.tar.zst, to: sysroot/usr, only: [lib/libGL.so.1, lib/libGL.so.1.7.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libgl-devel-1.7.1-ha4b6fd6_1.conda, sha256: 5960c238454476885f05f635948b2136cbe2711dfd7cca13d8bc94ac2707d58b, size: 117223, unpack: zip, member: pkg-libgl-devel-1.7.1-ha4b6fd6_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libglvnd-1.7.1-ha4b6fd6_1.conda, sha256: 1679deba9200609815258ab4dcca4101230f9b25d09d89aadd442a727d00fd9d, size: 134817, unpack: zip, member: pkg-libglvnd-1.7.1-ha4b6fd6_1.tar.zst, to: sysroot/usr, only: [lib/libGLdispatch.so.0, lib/libGLdispatch.so.0.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libglx-1.7.1-ha4b6fd6_1.conda, sha256: 2704f777b4e0a017a8480950a8e16f2fa4d79c28e0bf52352d2431e28b79318d, size: 80077, unpack: zip, member: pkg-libglx-1.7.1-ha4b6fd6_1.tar.zst, to: sysroot/usr, only: [lib/libGLX.so.0, lib/libGLX.so.0.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libglx-devel-1.7.1-ha4b6fd6_1.conda, sha256: bf23bd1004e8b6fd31fda556589619569899102d14677b654616b35da8cf51cc, size: 27844, unpack: zip, member: pkg-libglx-devel-1.7.1-ha4b6fd6_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libudev-263-h26e0ef7_0.conda, sha256: 24e0a13133e25e97e51affc78c0506d9f8ceb57ece763db2aeda28e16f09d99d, size: 39864, unpack: zip, member: pkg-libudev-263-h26e0ef7_0.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libudev1-263-h26e0ef7_0.conda, sha256: 27bf2f36a8a2cd59ca7ef82f1dd20af68d8bf8beb7409ffc6fb84c61f9d8e00d, size: 194960, unpack: zip, member: pkg-libudev1-263-h26e0ef7_0.tar.zst, to: sysroot/usr, only: [lib/libudev.so.1, lib/libudev.so.1.7.16]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libxcb-1.17.0-hb83e432_3.conda, sha256: 38021f35547021762c04860d1c9f2d3186b83e090e5f1773216045de06cf10cc, size: 398900, unpack: zip, member: pkg-libxcb-1.17.0-hb83e432_3.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/libxkbcommon-1.13.3-h59c2f34_0.conda, sha256: 100f06f59923c2a532787c0bb1b4d5b732eb17673a75f64dd38e35e806636048, size: 949987, unpack: zip, member: pkg-libxkbcommon-1.13.3-h59c2f34_0.tar.zst, to: sysroot/usr, only: [include, lib], skip: ["*xkbregistry*"]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/wayland-1.26.0-hc1c935e_2.conda, sha256: df65b987979e6d7f88e756494da5a230d4f2d08d17437d04eecd35559c3a04e4, size: 340058, unpack: zip, member: pkg-wayland-1.26.0-hc1c935e_2.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libx11-1.8.14-hb83e432_0.conda, sha256: 1815dc9900bf3a4678caeb343bccbbc74cd5e5a5ff3f6e0a2c01c5e19cd9d30b, size: 846774, unpack: zip, member: pkg-xorg-libx11-1.8.14-hb83e432_0.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxau-1.0.12-h7cc23a3_2.conda, sha256: 3ec065b94554dc48a4ca582a960a5484bc166b26e83ce0954653e08d17e8bd53, size: 18793, unpack: zip, member: pkg-xorg-libxau-1.0.12-h7cc23a3_2.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxcursor-1.2.3-h7cc23a3_1.conda, sha256: 5a819cd8d06656559349175be63bab398947e9755fe54692fab1bfab5385211a, size: 34792, unpack: zip, member: pkg-xorg-libxcursor-1.2.3-h7cc23a3_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxdmcp-1.1.5-h7cc23a3_2.conda, sha256: 8a095df9bc1d2e50f2504ce8858a047ae29ea634aad6cc0b43298c63361da6d9, size: 22606, unpack: zip, member: pkg-xorg-libxdmcp-1.1.5-h7cc23a3_2.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxext-1.3.7-h7cc23a3_1.conda, sha256: aa9bbe8b278aacc194e280ff5037f9f9a1f2c5b33ed97de8e7f01cfbe90dda43, size: 53124, unpack: zip, member: pkg-xorg-libxext-1.3.7-h7cc23a3_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxfixes-6.0.2-h7cc23a3_1.conda, sha256: aec84f554fc897bf4085c7bc8b8f0740e4c224e13bca3cc51c93e7699d56f83a, size: 21440, unpack: zip, member: pkg-xorg-libxfixes-6.0.2-h7cc23a3_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxi-1.8.4-h7cc23a3_0.conda, sha256: bb12543188be23b6e16e478d8b550d4e60bb52dc9c6f0667a5c865ceb3e7a881, size: 49659, unpack: zip, member: pkg-xorg-libxi-1.8.4-h7cc23a3_0.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxinerama-1.1.6-hd2095e1_1.conda, sha256: 4bd09fade2b2ca9f69cd6c5211f7fb172b81a43697aa1f009cab48eec5a233bf, size: 16227, unpack: zip, member: pkg-xorg-libxinerama-1.1.6-hd2095e1_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxrandr-1.5.5-h7cc23a3_1.conda, sha256: 05a7f25d7f7f5cd32b27a019233ece97167fd8ade255bc13a0e49e53387f4c30, size: 31106, unpack: zip, member: pkg-xorg-libxrandr-1.5.5-h7cc23a3_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxrender-0.9.13-h7cc23a3_0.conda, sha256: 008d610d6ec1d021ad678024afd5dcf534ff84d9c1e9d2877ff36d112c89896f, size: 34604, unpack: zip, member: pkg-xorg-libxrender-0.9.13-h7cc23a3_0.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-libxxf86vm-1.1.7-h7cc23a3_1.conda, sha256: 264ddaeba8de4fe17fb25d10c6f6c2aac5d8d41d8883a0976dae59b528ef9520, size: 20109, unpack: zip, member: pkg-xorg-libxxf86vm-1.1.7-h7cc23a3_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-xorgproto-2025.1-hebe6cf0_3.conda, sha256: 8e9c7ca4fcfe9f0c300e4aa853b79c25411fc4e470decfe8f909b74f60dfb6dd, size: 596340, unpack: zip, member: pkg-xorg-xorgproto-2025.1-hebe6cf0_3.tar.zst, to: sysroot/usr, only: [include, share/pkgconfig]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-64/xorg-xtrans-1.6.0-hebe6cf0_3.conda, sha256: a97440b66f0d69035e902745854f69395dd34729faf88b357f8aae322c83ff15, size: 44265, unpack: zip, member: pkg-xorg-xtrans-1.6.0-hebe6cf0_3.tar.zst, to: sysroot/usr, only: [include, share/pkgconfig]}
     linux-arm64:
       # Godot C#: its .NET build (GodotSharp/ beside its program), and the .NET 9 SDK
       # 9.0.319 (its sha512 in Microsoft's 9.0/releases.json checked when pinned).
@@ -571,213 +422,33 @@ install:
         to: node
         strip: 1
       # What Bevy (ALSA, libudev, Wayland, xkbcommon) and Ebitengine (X11, GL) build
-      # against on Linux: Ubuntu 26.04's packages, each by the sha256 in its archive's
-      # Packages index, headers with the libraries their links lead to.
-      - url: https://launchpadlibrarian.net/868353887/libasound2-dev_1.2.15.3-1ubuntu1.1_arm64.deb
-        sha256: b9b5fb65214af4d407e8628d7f1c501ac17249d2e6acbf808e7b01086aea1fad
-        size: 120714
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/868353895/libasound2t64_1.2.15.3-1ubuntu1.1_arm64.deb
-        sha256: cca79d8345cee6db1058f2682e9a677a5699bfb918bbf7e670acb24e955c2fa3
-        size: 399940
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/878718012/libudev-dev_259.9-0ubuntu0.1_arm64.deb
-        sha256: 0907b811f3a4a8e5dc20bbc5363b4b75bb3af7c1b1acd2509583c2423cf90964
-        size: 22012
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/878718041/libudev1_259.9-0ubuntu0.1_arm64.deb
-        sha256: 56e0bb7ca6c90195705924b4bc7c82ee0c0a80220a93f9384ea393afa18ef5a4
-        size: 146888
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827241340/libwayland-dev_1.24.0-2_arm64.deb
-        sha256: ed360391b0367823800fbb92ce3f7bda6523538ecf81cd703f35bafc861592ea
-        size: 75826
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827241348/libwayland-client0_1.24.0-2_arm64.deb
-        sha256: 8459ccec5bdd6aa15dd1e75ea450d97e514f8448e529c4fd08cc036f23f4235a
-        size: 27590
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827241349/libwayland-cursor0_1.24.0-2_arm64.deb
-        sha256: 3335233608016b05401f0c95cd81c9d830cf7be92b3681829e2f26cbf55dd394
-        size: 10646
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827241350/libwayland-egl1_1.24.0-2_arm64.deb
-        sha256: c45add63e3f928c6f1b11580ac10c7b06a9c3c8d5f302c409138033e8d682357
-        size: 6172
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/827241351/libwayland-server0_1.24.0-2_arm64.deb
-        sha256: 8fe592fc0efe0a3dd8f194e88db9f04e58f810d7af77208dc825dab742b9582d
-        size: 35812
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845719662/libxkbcommon-dev_1.13.1-1_arm64.deb
-        sha256: 631d7b2706e83f9f2ce795c7c5364b5c8f5c9286c75d4786193d61b6356ef1bb
-        size: 63920
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845719672/libxkbcommon0_1.13.1-1_arm64.deb
-        sha256: 5e38f3f1edc2518779a1f687e92c105d8a75a80a3d72907b164565b9b951d264
-        size: 156102
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/880287166/libx11-dev_1.8.13-1ubuntu0.1_arm64.deb
-        sha256: c6d7ab0b9afc4e940dd526b61b4c3febac027dc4f1370328a713d647b11d5f1c
-        size: 745994
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/880287170/libx11-6_1.8.13-1ubuntu0.1_arm64.deb
-        sha256: 7a44fc1c339574186c53ef30aea110d17c339dad9553b3af1269316c50dec345
-        size: 654658
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845719682/x11proto-dev_2025.1-1_all.deb
-        sha256: a800a05f9e22011add40fe7deef712be53c721d9e23281bfd07ede46e514dd45
-        size: 607954
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/835908155/libxrandr-dev_1.5.4-1build1_arm64.deb
-        sha256: ca547c9dc0574e5090f337ff9dba97d1f10f2949eb816dfceb34a4f02aa959cd
-        size: 26772
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/835908159/libxrandr2_1.5.4-1build1_arm64.deb
-        sha256: 227fed6b5ac4b5d8c489e327f7ae923ec3df994003de631e4d70d328b85e65af
-        size: 19132
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/834844436/libxinerama-dev_1.1.4-3build2_arm64.deb
-        sha256: b31e681fa4ceab334adb51d8ba40c1d62435db023806a23e17100db2ea26f446
-        size: 8168
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/834844439/libxinerama1_1.1.4-3build2_arm64.deb
-        sha256: 8631c4a359284e44a8ad21159d1d5647e4f36cd4fc405877d569006ec4722863
-        size: 6486
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/835907613/libxcursor-dev_1.2.3-1build1_arm64.deb
-        sha256: ae19aa51bdbebaf7d7fe99590715a1e7443b18446769f12e5b1ce70bee891497
-        size: 34344
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/835907616/libxcursor1_1.2.3-1build1_arm64.deb
-        sha256: 2cb3b07531a725c004d8d1adf15ed4af0b06388f73c7b1afb67c56b786a445ce
-        size: 22030
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/839728327/libxi-dev_1.8.2-2_arm64.deb
-        sha256: 57ff47688ed1fc698b26a44231c7ebdf0a54f6777f305ca16ba7de5450369e08
-        size: 193632
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/839728330/libxi6_1.8.2-2_arm64.deb
-        sha256: 6307d8b29391ff2cb3ff1e38d2ef8c98978d6383351a7b5e3f81b37227875099
-        size: 32368
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/834844297/libxext-dev_1.3.4-1build3_arm64.deb
-        sha256: 155b0dfa57f5a93ee48e07a319d3223a7818d1bc8338ad9873eee7f9185126e0
-        size: 84490
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/834844300/libxext6_1.3.4-1build3_arm64.deb
-        sha256: ca31152c03800241e64bb8623a642493bfc76bcfa151398931e92f277dc85fb7
-        size: 30222
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845787850/libxrender-dev_0.9.12-1build1_arm64.deb
-        sha256: 7224a7e5ef0e01de2c149dfc061e1582dde1fa5906f11a9a465e2ee19c5fc51c
-        size: 30076
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845787853/libxrender1_0.9.12-1build1_arm64.deb
-        sha256: 68d8632814a9152392467aec92d93ea1c37ef254592fb263bee7c4fe946393b7
-        size: 19312
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/834844302/libxfixes-dev_6.0.0-2build2_arm64.deb
-        sha256: 3888025be05edecf3f22ea4b6321c8b955cd1b9b9dc87f64233c73ee31ef2201
-        size: 12880
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/834844308/libxfixes3_6.0.0-2build2_arm64.deb
-        sha256: 04c2b8fb6d291f09b61a8ff0f1272af986989a53272706593c96f52604c20383
-        size: 11368
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/829680972/libxxf86vm-dev_1.1.4-2_arm64.deb
-        sha256: 475e868c7c4668a27b17091849d170e7a0b62604dfa9d4a1237a667b6a1a795e
-        size: 14226
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/829680975/libxxf86vm1_1.1.4-2_arm64.deb
-        sha256: e76a55383d516ee68fed55ec15f94cf375a6f0f1ca349958ce0f02d72d507112
-        size: 10228
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/840447668/libgl-dev_1.7.0-3_arm64.deb
-        sha256: 073af8c8a4d8bbb374003c95ad75cdd39559701dae94e963adc209d03cbdd252
-        size: 102560
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/840447681/libgl1_1.7.0-3_arm64.deb
-        sha256: 730d556bcdc978b65adecb4868ade95130201224af7ed9e55f48fc3eda2df717
-        size: 101570
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/840447676/libglx-dev_1.7.0-3_arm64.deb
-        sha256: 590d278a50d1ab5f11f5b73b813c0ff54bc4566eca4f52716fcc71c276568d03
-        size: 14108
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/840447685/libglx0_1.7.0-3_arm64.deb
-        sha256: 9faaf5467b6ee9fd34ad5f847ae80137c03c133ac98491588a9eb5e8d3c27eb0
-        size: 33030
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845787107/libxau-dev_1.0.11-1build2_arm64.deb
-        sha256: 70a57ef71987738a7d3ca3fddd9d12904d05dc3c7bfbcc572a70b4eeee749efe
-        size: 10120
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845787110/libxau6_1.0.11-1build2_arm64.deb
-        sha256: 2df4a14fea0c98f2e52c8ad3e2cfed6f5d40b66e5aa15af01eba24edfe2686ae
-        size: 7644
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/839538122/libxdmcp-dev_1.1.5-2_arm64.deb
-        sha256: 1b2620a1320136c8a32536088f116da377f57a1868025375e475031d62cc8303
-        size: 25888
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/839538125/libxdmcp6_1.1.5-2_arm64.deb
-        sha256: e90265c37e823b293a4c0db30a906772d6f675d15a73c747c7431b5a5b0db8e6
-        size: 10856
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/844994780/libxcb1-dev_1.17.0-2ubuntu1_arm64.deb
-        sha256: fc1016a7249a4a67ff1cf5a2a58922349492a9adf8094907d44f7b5a2c352d3a
-        size: 89988
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/844994804/libxcb1_1.17.0-2ubuntu1_arm64.deb
-        sha256: 59fa782e45c93a024851df6fb92d5a0d5c84416898b9640c35ece50d1f2fdfda
-        size: 49190
-        unpack: deb
-        to: sysroot
-      - url: https://launchpadlibrarian.net/845787668/xtrans-dev_1.6.0-1build1_all.deb
-        sha256: 8237f5a3911ec103734ad7636235515df9ba0f1506385f782e264d07d32757c9
-        size: 66196
-        unpack: deb
-        to: sysroot
+      # against on Linux: conda-forge's builds, which a compiler links on any Linux with glibc
+      # 2.17 or newer, headers and pkg-config files with the libraries and what these load.
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/alsa-lib-1.2.16.1-h5bc82ec_1.conda, sha256: ac5d76b14009cd6591f39dd4e07ea641a91bb3759889fed34f7750e7a7e9a929, size: 629950, unpack: zip, member: pkg-alsa-lib-1.2.16.1-h5bc82ec_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libffi-3.7.0-hdaad0be_1.conda, sha256: b1879d78b622c5f4817fd6d77fe7ae3ab7b501542e3c2f4ac77198c54c62c189, size: 63137, unpack: zip, member: pkg-libffi-3.7.0-hdaad0be_1.tar.zst, to: sysroot/usr, only: [lib/libffi.so.8, lib/libffi.so.8.4.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libgl-1.7.1-hd24410f_1.conda, sha256: 2ae3c5cd7744650dffb9e2da82fd2ee1be15ee7c06e7886941b15474b61781ef, size: 146667, unpack: zip, member: pkg-libgl-1.7.1-hd24410f_1.tar.zst, to: sysroot/usr, only: [lib/libGL.so.1, lib/libGL.so.1.7.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libgl-devel-1.7.1-hd24410f_1.conda, sha256: 045f0d9d8b05cb126a75cc8a4819d0550f7603b45f14b0698b6f03ceac29e55e, size: 116857, unpack: zip, member: pkg-libgl-devel-1.7.1-hd24410f_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libglvnd-1.7.1-hd24410f_1.conda, sha256: f1d197b44709e533d7f6e160fd32671ec8a87e7d3084f39c87eeb4941665971c, size: 144540, unpack: zip, member: pkg-libglvnd-1.7.1-hd24410f_1.tar.zst, to: sysroot/usr, only: [lib/libGLdispatch.so.0, lib/libGLdispatch.so.0.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libglx-1.7.1-hd24410f_1.conda, sha256: 783df8f5430120400ac8b7349d9194ab8b14391f0248f1d8d7506f3e61e3d4df, size: 75590, unpack: zip, member: pkg-libglx-1.7.1-hd24410f_1.tar.zst, to: sysroot/usr, only: [lib/libGLX.so.0, lib/libGLX.so.0.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libglx-devel-1.7.1-hd24410f_1.conda, sha256: 1d3fdede7dd42506762952f02f2385ea2effa7f3b3c881cb934c2312dc57551a, size: 27741, unpack: zip, member: pkg-libglx-devel-1.7.1-hd24410f_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libudev-263-hd1ea486_0.conda, sha256: dfc47e05dd5031665dc67ec2acc612ca1783ffe863d94841dd814cd31b49eb1b, size: 40175, unpack: zip, member: pkg-libudev-263-hd1ea486_0.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libudev1-263-hd1ea486_0.conda, sha256: 65e6493bb7a0f9c07994798e4bc9c73e4a360256ad84d9d99f7b7ef5d7332b06, size: 207111, unpack: zip, member: pkg-libudev1-263-hd1ea486_0.tar.zst, to: sysroot/usr, only: [lib/libudev.so.1, lib/libudev.so.1.7.16]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libxcb-1.17.0-h3f04742_3.conda, sha256: 946a799e25b9e43553ae827e6559b452b733c69f0478f9fd12bb4919b598e4b3, size: 404836, unpack: zip, member: pkg-libxcb-1.17.0-h3f04742_3.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libxkbcommon-1.13.3-hf473b4f_0.conda, sha256: 0e2531342257a630623420843ee6cf3eca8dfd1b9fa499cec67077f3447be195, size: 985604, unpack: zip, member: pkg-libxkbcommon-1.13.3-hf473b4f_0.tar.zst, to: sysroot/usr, only: [include, lib], skip: ["*xkbregistry*"]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/wayland-1.26.0-h637a836_2.conda, sha256: 0692327145e39b3484382c2b069003b08398e961575bb6d35d3246f1cafa5d58, size: 339803, unpack: zip, member: pkg-wayland-1.26.0-h637a836_2.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libx11-1.8.14-h3f04742_0.conda, sha256: 233129520952cb5b5725aa5e0f76f5dfa3c16575131ecd0373fc20c11ddd4b5b, size: 892361, unpack: zip, member: pkg-xorg-libx11-1.8.14-h3f04742_0.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxau-1.0.12-h5bc82ec_2.conda, sha256: 6b22ffc0137003b41d44db995a3536737e2a2c854c8ed55c8a4eb6377d502abf, size: 19649, unpack: zip, member: pkg-xorg-libxau-1.0.12-h5bc82ec_2.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxcursor-1.2.3-h5bc82ec_1.conda, sha256: 848f626a423bba7700e1ceb4890ecc99a899a823e7144ee4fc352f5a7611a47f, size: 37769, unpack: zip, member: pkg-xorg-libxcursor-1.2.3-h5bc82ec_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxdmcp-1.1.5-h5bc82ec_2.conda, sha256: db2b37227a888d23269855409a9b2179e493c59f2ec9ee2071bf3fd198767ffd, size: 23110, unpack: zip, member: pkg-xorg-libxdmcp-1.1.5-h5bc82ec_2.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxext-1.3.7-h5bc82ec_1.conda, sha256: e2cc4ba2b5291710f9ae3e88d917d778ce7911262450e673ba8a597a5d43490a, size: 53801, unpack: zip, member: pkg-xorg-libxext-1.3.7-h5bc82ec_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxfixes-6.0.2-h5bc82ec_1.conda, sha256: fc432dbef14598e2fd283760c2a14536472c2441986264308b4cc1877a263e00, size: 22039, unpack: zip, member: pkg-xorg-libxfixes-6.0.2-h5bc82ec_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxi-1.8.4-h5bc82ec_0.conda, sha256: 73ea27a634ab205a224500cd41a825584a6cf0df44bb91be74b5374463fa796e, size: 51817, unpack: zip, member: pkg-xorg-libxi-1.8.4-h5bc82ec_0.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxinerama-1.1.6-h4154aff_1.conda, sha256: 5b7f2232e0b157b00872019d74a0735db0fcb60e8871928e1bbcc714ea1925e4, size: 16751, unpack: zip, member: pkg-xorg-libxinerama-1.1.6-h4154aff_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxrandr-1.5.5-h5bc82ec_1.conda, sha256: f2461efa138a03d25c4cff337e9db52c762ae93ab426f578234a2ea1cac50eb5, size: 31842, unpack: zip, member: pkg-xorg-libxrandr-1.5.5-h5bc82ec_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxrender-0.9.13-h5bc82ec_0.conda, sha256: fc8a9ff04d1f2a83cc230cacccd3253a09e76e10a351bc5d0d1c880dec6fe639, size: 36304, unpack: zip, member: pkg-xorg-libxrender-0.9.13-h5bc82ec_0.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-libxxf86vm-1.1.7-h5bc82ec_1.conda, sha256: f136527fc2950b6099e67dc02e7e024dadd9ac5211906a6596ad6306da81fce9, size: 20532, unpack: zip, member: pkg-xorg-libxxf86vm-1.1.7-h5bc82ec_1.tar.zst, to: sysroot/usr, only: [include, lib]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-xorgproto-2025.1-h29ee22c_3.conda, sha256: c5b0c6e21dc57ca8b33d8f42328e963ecada4153f7ca2a31d55b50fe8c8a1d21, size: 596281, unpack: zip, member: pkg-xorg-xorgproto-2025.1-h29ee22c_3.tar.zst, to: sysroot/usr, only: [include, share/pkgconfig]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/xorg-xtrans-1.6.0-h29ee22c_3.conda, sha256: 721e818549c1b2ee0f16399070bfad6b53fb4fe07883a77dcd572811a41c84b0, size: 44087, unpack: zip, member: pkg-xorg-xtrans-1.6.0-h29ee22c_3.tar.zst, to: sysroot/usr, only: [include, share/pkgconfig]}
       # selene 0.32.0 (roblox-luau's checks), which publishes no Linux build for ARM: built here
       # (install.builds below) from GitHub's archive of its tag (pinned by its sha256 as
       # downloaded on 2026-11-21), with every crate its Cargo.lock names, each crates.io's own
@@ -2178,9 +1849,8 @@ pack:
       jar: jdk/bin/jar.exe
       love: love/lovec.exe
       selene: selene/selene.exe
-  # What Bevy's builds link against on Linux, with their pkg-config files (the folder of the
-  # computer it is installed on; the other is not there).
-  libraries: [sysroot/usr/lib/x86_64-linux-gnu, sysroot/usr/lib/aarch64-linux-gnu]
+  # What Bevy's builds link against on Linux, with their pkg-config files.
+  libraries: [sysroot/usr/lib]
   # Non-free companions its skills use where the person installed them, never needed: the
   # Android SDK that comes with Android Skills (Google's licence, accepted in its Setup), with
   # which godot-export's Android export runs (its SDK, JDK 17 and debug keystore are Godot's export settings);
