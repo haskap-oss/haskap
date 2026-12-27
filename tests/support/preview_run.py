@@ -94,13 +94,16 @@ class Served:
 
 # Runs ``entry_id``'s ``point`` with ``task_text`` (None for no task; and ``inputs``; ``runner`` in place of its
 # own, ``on_event`` given its events, ``model`` a request handler standing in for the provider,
-# ``checker`` for Haskap's safety check, ``via`` its provider and model) until ``port`` is listed by its bridge, yields a Served,
+# ``checker`` for Haskap's safety check, ``via`` its provider and model, ``scratch`` its
+# scratch folder in place of ``tmp_path``'s) until ``port`` is listed by its bridge, yields a Served,
 # then stops the run and records its outcome on it.
 @contextmanager
 def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int,
             inputs: dict[str, Path] | None = None, runner=None, on_event=None, model=_NoModel,
-            checker=None, via=("openai", "openai/gpt-4.1-mini")):
+            checker=None, via=("openai", "openai/gpt-4.1-mini"), scratch: Path | None = None):
     from harness.runtime import proxy
+
+    scratch = scratch or tmp_path / "scratch"
 
     ws = tmp_path / "ws"
     ws.mkdir(exist_ok=True)
@@ -112,14 +115,14 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
                       writable=[tmp_path]).start()
     controls = entry_run.Controls()
-    served = Served(tmp_path / "scratch" / entry_run.PREVIEW_DIR)
+    served = Served(scratch / entry_run.PREVIEW_DIR)
     box: dict = {}
 
     def go():
         box["outcome"] = entry_run.run_entry(
             entry_id, point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=srv.server_address[1], provider=via[0], workspace=ws,
-            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            outputs_dir=tmp_path / "out", scratch=scratch,
             inputs={**({"task": task} if task_text is not None else {}), **(inputs or {})},
             connection="api_key", model=via[1], checker=checker or _Checker(),
             broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, controls=controls, runner=runner, on_event=on_event)

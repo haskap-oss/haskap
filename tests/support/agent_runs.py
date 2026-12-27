@@ -28,7 +28,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from harness.entries import broker
+from harness.entries import broker, terminal_words
 from harness.entries import run as entry_run
 from harness.runtime import proxy, risk_checker
 from tests.support import preview_run
@@ -175,6 +175,15 @@ def _gemini(step, streamed: bool) -> tuple[bytes, str]:
         (out, "application/json")
 
 
+# Returns: The scratch folder of a run in ``tmp``, as long as a real run's: longer than the 107 bytes a
+#   Unix socket's name can have.
+def scratch_in(tmp: Path) -> Path:
+    node = Path(tmp) / "host-runs" / "host-20261224-153946-4c5611" / "host" / "nodes" / "add-mini-swe-agent-2-1"
+    while len(str(node / "scratch")) <= 107:
+        node = node.with_name(node.name + "-1")
+    return node / "scratch"
+
+
 # Runs ``entry_id``'s ``point`` on ``task`` in the project ``tmp``/ws with model ``stand`` to its
 # end.
 # ``answers``: what the person answers its questions (words, or a choice's number), in order, each kept in the checker's
@@ -196,12 +205,12 @@ def run(entry_id: str, point: str, tmp: Path, task: str, stand: Stand, via=ANTHR
         checker.run_dir = tmp / "record"
         checker.run_dir.mkdir(exist_ok=True)
         threading.Thread(target=_person, daemon=True, args=(checker, list(answers), stop)).start()
-    shutil.rmtree(tmp / "scratch", ignore_errors=True)
+    shutil.rmtree(scratch_in(tmp), ignore_errors=True)
     try:
         out = entry_run.run_entry(
             entry_id, point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=srv.server_address[1], provider=via[0], workspace=ws,
-            outputs_dir=tmp / "out", scratch=tmp / "scratch",
+            outputs_dir=tmp / "out", scratch=scratch_in(tmp),
             inputs={"task": asked, **(inputs or {})}, connection="api_key", model=via[1],
             checker=checker, broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, **kw)
     finally:
@@ -262,13 +271,15 @@ class Screen:
         self.run = served.run
         self.drawn = b""
         self._buf = b""
-        self._sock = preview_run.bridge_socket(served.where)
+        # (Only the person's own page may: the word of the preview goes with it.)
+        self._sock = terminal_words.bridge(served.where, port) \
+            or preview_run.bridge_socket(served.where)
         self._sock.settimeout(0.5)
         key = base64.b64encode(os.urandom(16)).decode()
-        self._sock.sendall(
-            f"{port}\nGET /ws HTTP/1.1\r\nHost: localhost:{port}\r\nUpgrade: websocket\r\n"
+        self._sock.sendall(f"{port}\n".encode() + terminal_words.head_for(served.where, port, (
+            f"GET /ws HTTP/1.1\r\nHost: localhost:{port}\r\nUpgrade: websocket\r\n"
             f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
-            "Sec-WebSocket-Protocol: tty\r\n\r\n".encode())
+            "Sec-WebSocket-Protocol: tty\r\n\r\n").encode()))
         end = time.monotonic() + 20
         while b"\r\n\r\n" not in self._buf and time.monotonic() < end:
             self._read()
@@ -367,8 +378,11 @@ def terminal(entry_id: str, tmp: Path, task: str | None, stand: Stand, via=ANTHR
     from adapters._shared import terminal as own_terminal
 
     checker = checker or Checker()
-    shutil.rmtree(tmp / "scratch", ignore_errors=True)
+    shutil.rmtree(scratch_in(tmp), ignore_errors=True)
     with preview_run.serving(entry_id, point, tmp, task, own_terminal.PORT,
-                             model=stand.handler, checker=checker, via=via) as page:
-        assert own_terminal.PORT in page.ports, "the terminal's page did not open"
-        yield Screen(page, own_terminal.PORT), page, checker
+                             model=stand.handler, checker=checker, via=via,
+                             scratch=scratch_in(tmp)) as page:
+        opened = own_terminal.PORT in page.ports
+        if opened:
+            yield Screen(page, own_terminal.PORT), page, checker
+    assert opened, f"the terminal's page did not open: {page.outcome}"

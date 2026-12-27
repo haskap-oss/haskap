@@ -82,7 +82,6 @@ def test_a_session_goes_on_in_another_copy(tmp_path):
         agent_runs.run("kimi-cli", "change", tmp_path / "two",
                        "kimi: --session 00000000-0000\nMORE\n", stand, **RUN)
     # Its visualizer has it.
-    shutil.rmtree(tmp_path / "two" / "scratch")
     with preview_run.serving("kimi-cli", "vis", tmp_path / "two", "", 5495) as page:
         got = page.get(5495, "/api/vis/sessions")
         assert sid.encode() in got and b"FIRSTWORDS" in got, got[-600:]
