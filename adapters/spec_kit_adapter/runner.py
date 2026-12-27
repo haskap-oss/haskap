@@ -10,11 +10,14 @@
 #   * "preset: <id>" (--preset) and "extension: <name, path or URL>" (--extension, one a line),
 #     with "trust-extension-urls: yes" (--trust-extension-urls) for one given by URL;
 #   * "specify: <command>": a further specify command run after it, in order (its extension,
-#     preset, integration, bundle, artifact, event and catalog commands: `specify: extension
-#     add jira`, which reads its catalogs and downloads from GitHub), each as specify's own
+#     preset, integration, workflow, bundle, artifact, event and catalog commands: `specify:
+#     extension add jira`, which reads its catalogs and downloads from GitHub), each as specify's own
 #     command line; its self-upgrade, its MCP server and another init are not among them (a
 #     workflow's run is the workflow entry point's);
-#   POSIX shell scripts, no prompts, merging into the working copy (--force), and no check for
+#   * "script: sh|ps|py" the kind of scripts it adds (sh unless told), "allow-symlinks: yes" its
+#     --allow-symlinks, and "catalog-hosts: a.example.com" the addresses beside GitHub its catalogs
+#     and downloads are at (LaunchPlan.hosts, for that run alone);
+#   no prompts, merging into the working copy (--force), and no check for
 #   the agent's own program (it is not in the sandbox). It reads none of its SPECKIT_*
 #   catalogue addresses from the person's environment. The GitHub, GitHub Enterprise Server
 #   and Bitbucket tokens the person connected are written into its ~/.specify/auth.json
@@ -40,6 +43,10 @@
 #     run a pseudo-terminal and asks the person each gate's question, with its options as the
 #     choices, through Haskap's ask tool, and types their choice in (shim/haskap_specify.py);
 #   * every program it starts is still checked at exec (its manifest's execve-audit).
+#   Its terminal entry point opens specify in a terminal in the person's browser (adapters/_shared/
+#   terminal.py, injail/command_prompt.py): init with its own choices for a project not yet set up,
+#   then whatever command of its the person types, its workflows' agents the same hosted ones and its
+#   gates answered there by the person.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -49,7 +56,7 @@ import re
 import secrets
 from pathlib import Path
 
-from adapters._shared import agent_project, host_agents, jail_path
+from adapters._shared import agent_project, host_agents, jail_path, terminal
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -86,10 +93,15 @@ OPTION_LINES = {"integration-options": ("--integration-options", True, False),
                 "preset": ("--preset", True, False),
                 "extension": ("--extension", True, True),
                 "trust-extension-urls": ("--trust-extension-urls", False, False),
-                "trust-integration": ("--trust-integration", False, False)}
+                "trust-integration": ("--trust-integration", False, False),
+                "script": ("--script", True, False),
+                "allow-symlinks": ("--allow-symlinks", False, False)}
 # The specify commands a "specify:" line may run after init (its first word).
-FURTHER = ("extension", "preset", "integration", "bundle", "artifact", "event", "check",
-           "version")
+FURTHER = ("extension", "preset", "integration", "workflow", "bundle", "artifact", "event",
+           "check", "version")
+# A task line naming the addresses beside GitHub its catalogs and downloads are at.
+_HOSTS = re.compile(r"^\s*catalog-hosts\s*:\s*(.*?)\s*$", re.IGNORECASE | re.MULTILINE)
+_HOST = re.compile(r"^(?:[a-z0-9-]{1,63}\.)+[a-z]{2,63}$")
 # A task line naming the integration ("integration: codex"; "agent:" is the same).
 _LINE = re.compile(r"^\s*(?:integration|agent)\s*:\s*(\S+)\s*$", re.IGNORECASE | re.MULTILINE)
 _ANY_LINE = re.compile(r"^\s*([A-Za-z][A-Za-z-]*)\s*:\s*(.*?)\s*$", re.MULTILINE)
@@ -170,9 +182,11 @@ def task_options(task: Path | None) -> tuple[list[str], list[list[str]]]:
             args = shlex.split(value)
             if args[:1] == ["specify"]:
                 args = args[1:]
-            if not args or args[0] not in FURTHER:
+            if not args or args[0] not in FURTHER or args[:2] in (["workflow", "run"],
+                                                                 ["workflow", "resume"]):
                 raise ValueError(f"a specify: line runs one of spec-kit's {', '.join(FURTHER)} "
-                                 f"commands, not {value!r}")
+                                 f"commands, not {value!r} (a workflow is run by the workflow entry "
+                                 "point: its workflow: and resume: lines)")
             further.append(args)
             continue
         if key not in OPTION_LINES:
@@ -190,6 +204,18 @@ def task_options(task: Path | None) -> tuple[list[str], list[list[str]]]:
     return options, further
 
 
+# Returns: The addresses beside GitHub that ``task`` says its catalogs and downloads are at.
+# Errors: ValueError for one that is no plain address.
+def catalog_hosts(task: Path | None) -> tuple[str, ...]:
+    if task is None or not Path(task).is_file():
+        return ()
+    found = [h.strip().lower() for m in _HOSTS.finditer(
+        Path(task).read_text(encoding="utf-8", errors="replace")) for h in m.group(1).split(",")]
+    if bad := next((h for h in found if not _HOST.match(h)), None):
+        raise ValueError(f"catalog-hosts: names addresses such as specs.example.com, not {bad!r}")
+    return tuple(dict.fromkeys(found))
+
+
 # Returns: The folder ``integration``'s skills or commands land in, relative to the working
 #   copy ("" for none: spec-kit's "none"), given init's ``options`` (generic's --commands-dir).
 def agent_folder(integration: str, options: list[str]) -> str:
@@ -201,10 +227,14 @@ def agent_folder(integration: str, options: list[str]) -> str:
 
 
 # Returns: The command that runs specify, on the installation's ``python``, setting up the
-#   working copy for ``integration``.
-def init_argv(python: Path, integration: str, options: tuple[str, ...] = ()) -> list[str]:
+#   working copy for ``integration``; ``asks``: in a terminal, its own questions (which scripts,
+#   whether to add its files to a folder that is not empty) left to the person.
+def init_argv(python: Path, integration: str, options: tuple[str, ...] = (),
+              asks: bool = False) -> list[str]:
+    script = () if asks or "--script" in options else ("--script", "sh")
     return [str(python), "-I", str(SHIM), "init", "--here", "--integration", integration,
-            "--script", "sh", "--non-interactive", "--force", "--ignore-agent-tools", *options]
+            *script, *(() if asks else ("--non-interactive", "--force")),
+            "--ignore-agent-tools", *options]
 
 
 # ------------------------------------------------------------------ its workflow engine
@@ -236,7 +266,7 @@ DEFAULT_WORKFLOW = "speckit"
 #   a gate whose on_reject is retry), "integration: <key>" (the agent its steps run, and its
 #   integration input); the task's other text is the workflow's first required input the
 #   lines do not give (speckit's spec, bugfix's report, assess's idea).
-WORKFLOW_LINES = ("workflow", "input", "resume", "integration", "agent",
+WORKFLOW_LINES = ("workflow", "input", "resume", "integration", "agent", "catalog-hosts",
                   *OPTION_LINES, "specify")
 _WORKFLOW_ID = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 _RUN_ID = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
@@ -246,6 +276,8 @@ RUNS = Path(SPECIFY_DIR) / "workflows" / "runs"
 # The plan the shim runs, in the run's scratch, and its record of the run, in the outputs.
 WORKFLOW_PLAN = "specify-workflow.json"
 WORKFLOW_RECORD = "workflow-run.json"
+# The record of the commands typed in its terminal, in the outputs.
+TERMINAL_RECORD = "commands.json"
 
 
 # Returns: {"workflow", "inputs" ({name: value}), "resume", "text"} from ``task``'s lines.
@@ -395,7 +427,7 @@ class _Runner:
 
     # Returns: The launch of the entry point ``ctx`` runs (init, or its workflow engine).
     def prepare(self, ctx):
-        if ctx.entry_point.id == "workflow":
+        if ctx.entry_point.id in ("workflow", "terminal"):
             return self._workflow(ctx)
         return self._init(ctx)
 
@@ -427,14 +459,15 @@ class _Runner:
             plan_file = ctx.scratch / "specify-commands.json"
             plan_file.write_text(json.dumps([argv[3:], *further]), encoding="utf-8")
             argv = [*argv[:3], "--commands", str(plan_file)]
-        return LaunchPlan(argv=tuple(argv), env=env,
+        return LaunchPlan(argv=tuple(argv), env=env, hosts=catalog_hosts(ctx.inputs.get("task")),
                           chdir=ctx.workspace, ro=ro,
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))
 
     # Returns: The launch of `specify workflow run` (or resume) in the working copy, its
     #   project set up first by init when it is not yet (with the agent's integration and the
     #   task's init lines), its steps' agent CLIs Haskap's hosted agents on the run's
-    #   connection (first on its PATH), its gates asked of the person (the shim).
+    #   connection (first on its PATH), its gates asked of the person (the shim); or, for its
+    #   terminal, of specify's own commands with the same agents.
     # Errors: ValueError for a task it cannot read, a workflow it cannot find, an integration
     #   whose CLI Haskap does not host, a second connection, or when a host agent cannot serve
     #   the connection (its own adapter's refusal).
@@ -442,6 +475,7 @@ class _Runner:
         from harness.entries import install
 
         task = ctx.inputs.get("task")
+        opened = ctx.entry_point.id == "terminal"
         if ctx.more:
             raise ValueError("spec-kit's workflow steps run on one connection")
         python = _python(ctx)
@@ -501,16 +535,17 @@ class _Runner:
         if not (ws / SPECIFY_DIR).is_dir():
             # Not set up yet: init first, for the agent its steps run, with the task's init
             # lines.
-            before.append(init_argv(python, key, tuple(options))[3:])
+            before.append(init_argv(python, key, tuple(options), asks=opened)[3:])
         before += further
-        run = workflow_args(settings, source, doc, named)
+        run = [] if opened else workflow_args(settings, source, doc, named)
         run_id = settings["resume"] or f"haskap-{secrets.token_hex(6)}"
         shared = HERE.parent / "_shared" / "injail"
         plan_file = ctx.scratch / WORKFLOW_PLAN
         plan_file.write_text(json.dumps({
             "before": before, "run": run, "run_id": run_id, "agents": str(bin_dir),
             "state": str(ws / RUNS / run_id / "state.json"),
-            "record": str(Path(ctx.outputs_dir) / WORKFLOW_RECORD)}, indent=1),
+            "record": str(Path(ctx.outputs_dir) / (TERMINAL_RECORD if opened else
+                                                   WORKFLOW_RECORD))}, indent=1),
             encoding="utf-8")
         home = ctx.scratch / "home"
         home.mkdir(parents=True, exist_ok=True)
@@ -521,7 +556,8 @@ class _Runner:
             # The grant token its agents' wrappers read (never written into them).
             **{k: v for h in inside for k, v in h.orchestrator_env.items()},
             "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
-            "TERM": "dumb", "NO_COLOR": "1", "COLUMNS": "120",
+            **({"TERM": "xterm-256color"} if opened else
+               {"TERM": "dumb", "NO_COLOR": "1", "COLUMNS": "120"}),
             "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
             "XDG_CACHE_HOME": str(ctx.scratch / "cache"),
             "XDG_CONFIG_HOME": str(home / ".config"),
@@ -529,8 +565,9 @@ class _Runner:
             # (On Windows each wrapper is <command>.exe there, and this PC's git, which its
             # steps and extensions run, is on the jail's PATH after it.)
             "PATH": jail_path.jail_path(bin_dir, git=True),
-            # Its run's ID, so its state is found after it (its engine reads this variable).
-            "SPECKIT_WORKFLOW_RUN_ID": run_id,
+            # Its run's ID, so its state is found after it (its engine reads this variable; in its
+            # terminal, where the person may start several, each has its own).
+            **({} if opened else {"SPECKIT_WORKFLOW_RUN_ID": run_id}),
             # Every program it starts but its agents' wrappers without the grant's variables
             # and confined (the shim), and Haskap's ask tool, which its gates are asked through.
             **host_agents.orchestrator_commands_env(ctx),
@@ -545,8 +582,10 @@ class _Runner:
         names: dict = {}
         for h in hosted:
             names.update(h.model_names)
+        argv = (str(python), "-I", str(SHIM), "--terminal" if opened else "--workflow",
+                str(plan_file))
         return LaunchPlan(
-            argv=(str(python), "-I", str(SHIM), "--workflow", str(plan_file)), env=env,
+            argv=terminal.command(ctx, argv, "Spec Kit") if opened else argv, env=env,
             chdir=ws, ro=tuple(dict.fromkeys(p for p in ro if p not in rw)),
             rw=tuple(dict.fromkeys(rw)),
             hidden=tuple(dict.fromkeys(p for h in inside for p in h.hidden)),
@@ -567,7 +606,8 @@ class _Runner:
             # A hosted Claude Code's project MCP servers: their programs checked at exec.
             exec_check_marked=any(h.exec_check_marked for h in inside),
             # A hosted Claude Code's project MCP servers' hosts (Hosted.hosts).
-            hosts=tuple(dict.fromkeys(x for h in inside for x in h.hosts)),
+            hosts=tuple(dict.fromkeys((*(x for h in inside for x in h.hosts),
+                                       *catalog_hosts(task)))),
                           http_hosts=tuple(dict.fromkeys(x for h in inside for x in h.http_hosts)))
 
     # Returns: For init: completed when specify init exited 0 and the working copy has
@@ -576,6 +616,12 @@ class _Runner:
     def interpret(self, ctx, returncode, outputs, problems):
         if ctx.entry_point.id == "workflow":
             return self._interpret_workflow(ctx, returncode, outputs, problems)
+        if ctx.entry_point.id == "terminal":
+            ran = _record(Path(ctx.outputs_dir) / TERMINAL_RECORD).get("commands") or []
+            return Outcome(
+                status="failed" if returncode or problems else "completed", outputs=outputs,
+                problems=problems, detail=f"You ran {len(ran)} of spec-kit's commands in its terminal."
+                + host_agents.not_given_said(ctx.scratch))
         integration = integration_of(ctx.inputs.get("task"))
         if returncode != 0 or problems:
             return Outcome(status="failed", outputs=outputs, problems=problems,

@@ -4797,5 +4797,8 @@
  "When you end the chat": "当你结束对话时",
  "Your next task": "你的下一个任务",
  "Your own tools": "你自己的工具",
- "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "你自己的工具（你提供的 Python 文件）在一个没有本次运行模型密钥的进程中运行，且只能访问你在 tools-hosts 行中写明的地址。"
+ "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "你自己的工具（你提供的 Python 文件）在一个没有本次运行模型密钥的进程中运行，且只能访问你在 tools-hosts 行中写明的地址。",
+ "A workflow's steps run your agent": "工作流的各步骤会运行你的智能体",
+ "Opens Spec Kit in a terminal in your browser, on your project: set the project up with its own choices, run its workflows on your agent and answer their gates there, and use any of its other commands.": "在浏览器的终端中针对你的项目打开 Spec Kit：用它自己的选项设置项目，用你的智能体运行它的工作流并在那里回答审核关卡，还可以使用它的任何其他命令。",
+ "Runs one of Spec Kit's commands: its setup, a workflow whose steps your agent does and whose gates you answer, or a look at its workflows, extensions and presets.": "运行 Spec Kit 的一个命令：它的初始设置，一个由你的智能体完成各步骤、由你回答审核关卡的工作流，或查看它的工作流、扩展和预设。"
 }

@@ -4797,5 +4797,8 @@
  "When you end the chat": "Sohbeti bitirdiğinizde",
  "Your next task": "Sonraki göreviniz",
  "Your own tools": "Kendi araçlarınız",
- "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "Kendi araçlarınız (verdiğiniz bir Python dosyası) çalıştırmanın model anahtarı olmayan bir süreçte çalışır ve yalnızca tools-hosts satırında belirttiğiniz adreslere ulaşır."
+ "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "Kendi araçlarınız (verdiğiniz bir Python dosyası) çalıştırmanın model anahtarı olmayan bir süreçte çalışır ve yalnızca tools-hosts satırında belirttiğiniz adreslere ulaşır.",
+ "A workflow's steps run your agent": "Bir iş akışının adımları ajanınızı çalıştırır",
+ "Opens Spec Kit in a terminal in your browser, on your project: set the project up with its own choices, run its workflows on your agent and answer their gates there, and use any of its other commands.": "Spec Kit'i tarayıcınızdaki bir terminalde, projeniz üzerinde açar: projeyi kendi seçenekleriyle kurun, iş akışlarını ajanınızla çalıştırıp inceleme kapılarını orada yanıtlayın ve diğer komutlarından istediğinizi kullanın.",
+ "Runs one of Spec Kit's commands: its setup, a workflow whose steps your agent does and whose gates you answer, or a look at its workflows, extensions and presets.": "Spec Kit'in komutlarından birini çalıştırır: kurulumunu, adımlarını ajanınızın yaptığı ve kapılarını sizin yanıtladığınız bir iş akışını ya da iş akışlarına, uzantılarına ve ön ayarlarına bir bakışı."
 }

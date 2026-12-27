@@ -54,7 +54,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [D2](https://github.com/d2lang/d2) v0.9.0 | Draws diagrams written in D2 as SVG and PNG, with D2's icon library | MPL-2.0 | Yes |
 | [Mermaid](https://github.com/mermaid-js/mermaid-cli) (mermaid-cli 12.2.0) | Draws diagrams written in Mermaid as SVG, PNG and PDF | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64 and arm64) |
 | [Graphviz](https://gitlab.com/graphviz/graphviz) 16.1.1 | Draws graphs written in DOT as SVG, PNG and PDF, with every Graphviz layout | EPL-2.0 (GTS LGPL-2.0-or-later) | Yes (Linux x86-64 and arm64; macOS on Apple silicon with Homebrew's libraries: `brew install libtool gts glib gettext pango cairo harfbuzz`) |
-| [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for any of its 43 coding-agent integrations, with its presets and extensions, and its own workflow engine run on your coding agent, its review gates asked of you | MIT | Yes |
+| [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for any of its 43 coding-agent integrations, with its presets and extensions, and its own workflow engine run on your coding agent, its review gates asked of you; its own commands in a terminal | MIT | Yes |
 | [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Its whole orchestration: a manager splits your goal into tasks, agents work on them side by side, each checked and merged; builders compete: several agents attempt the task in separate worktrees and the best is kept; its own commands and dashboard in a terminal | Apache-2.0 | Yes |
 | [Gas City](https://github.com/gastownhall/gascity) v1.5.1 | Builders collaborate, Gas Town's successor: its Mayor files the task as beads, polecats work on them at once in their own worktrees, and its Refinery merges each into one change | MIT (beads MIT; Dolt Apache-2.0; tmux, jq and lsof Debian 13 packages, unmodified) | Yes |
 | [crewAI](https://github.com/crewAIInc/crewAI) 1.15.45 | Put a crew of agents on my task: a researcher, a reporting analyst and an editor who hand their work to each other (in order, or under crewAI's own manager, with its planner and memory on request) write a sourced text from the web through Haskap and your documents; or your own crewAI crew or flow runs from a copy of the working copy | MIT | Yes (Linux x86-64 and arm64, macOS on Apple silicon) |
@@ -998,10 +998,12 @@ constitution) and its /speckit commands for the agent the task names (`integrati
 the default, or any other of its own integrations: `copilot`, `gemini`, `qwen`,
 `cursor-agent`, `generic` with `integration-options: --commands-dir ...`, and the rest).
 Task lines give init's other options (`preset:`, `extension:`, one a line,
-`integration-options:`, `trust-extension-urls: yes`, `trust-integration: yes`), and
+`integration-options:`, `trust-extension-urls: yes`, `trust-integration: yes`, `script: sh|ps|py`,
+`allow-symlinks: yes`), and
 `specify:` lines run its further commands after it, in order (`specify: extension add jira`,
-`specify: preset search`, its integration, bundle, artifact and event commands). Its
-catalogs and downloads are reached on GitHub alone. Its result is a code change, checked and
+`specify: workflow add bugfix`, its preset, integration, bundle, artifact and event commands). Its
+catalogs and downloads are reached on GitHub, and on the addresses a `catalog-hosts: a.example.com`
+line names, for that run alone. Its result is a code change, checked and
 approved like any other. Its init calls no model; every program it starts is checked first.
 
 **Spec Kit's workflows.** Its `workflow` entry point runs spec-kit's own workflow engine
@@ -1068,6 +1070,13 @@ Playwright starts the app in the same jail and runs the tests in a pinned headle
 Chrome. You get Playwright's report and screenshots. Google publishes no digest for that
 browser build; its sha256 is the one seen at both Playwright's and Google's download
 hosts.
+**Spec Kit in a terminal** (entry point `terminal`, Linux only) opens its own commands in your browser:
+init with its own questions for a project not yet set up, then any command you type
+(`workflow run speckit -i spec="..."`, `extension search`, `integration list`). Its workflows run the
+same hosted agents, and you answer their gates at spec-kit's own prompt. `self upgrade` is refused
+(Haskap keeps the version it checked), and `mcp`, an experiment of upstream's whose one command is
+`version`, serves a program and not a person.
+
 
 **Orchestrators.** An entry that starts coding agents itself names them in its manifest
 (`agents`). Their pinned installations are read-only in its jail. It runs them by name

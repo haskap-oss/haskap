@@ -4797,5 +4797,8 @@
  "When you end the chat": "Когда вы завершаете чат",
  "Your next task": "Ваше следующее задание",
  "Your own tools": "Ваши собственные инструменты",
- "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "Ваши собственные инструменты (файл Python, который вы ему даёте) работают в процессе без ключа модели этого запуска, и им доступны только адреса из их строки tools-hosts."
+ "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "Ваши собственные инструменты (файл Python, который вы ему даёте) работают в процессе без ключа модели этого запуска, и им доступны только адреса из их строки tools-hosts.",
+ "A workflow's steps run your agent": "Шаги рабочего процесса запускают вашего агента",
+ "Opens Spec Kit in a terminal in your browser, on your project: set the project up with its own choices, run its workflows on your agent and answer their gates there, and use any of its other commands.": "Открывает Spec Kit в терминале в вашем браузере, на вашем проекте: настройте проект с его собственными вариантами, запускайте его рабочие процессы с вашим агентом и отвечайте там на их проверки, а также используйте любые другие его команды.",
+ "Runs one of Spec Kit's commands: its setup, a workflow whose steps your agent does and whose gates you answer, or a look at its workflows, extensions and presets.": "Выполняет одну из команд Spec Kit: его настройку, рабочий процесс, шаги которого делает ваш агент, а на проверки отвечаете вы, или просмотр его рабочих процессов, расширений и пресетов."
 }

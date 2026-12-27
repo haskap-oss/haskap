@@ -4797,5 +4797,8 @@
  "When you end the chat": "Saat Anda mengakhiri obrolan",
  "Your next task": "Tugas Anda berikutnya",
  "Your own tools": "Alat Anda sendiri",
- "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "Alat Anda sendiri (berkas Python yang Anda berikan) berjalan dalam proses tanpa kunci model proses ini dan hanya menjangkau alamat yang Anda sebutkan di baris tools-hosts."
+ "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "Alat Anda sendiri (berkas Python yang Anda berikan) berjalan dalam proses tanpa kunci model proses ini dan hanya menjangkau alamat yang Anda sebutkan di baris tools-hosts.",
+ "A workflow's steps run your agent": "Langkah alur kerja menjalankan agen Anda",
+ "Opens Spec Kit in a terminal in your browser, on your project: set the project up with its own choices, run its workflows on your agent and answer their gates there, and use any of its other commands.": "Membuka Spec Kit di terminal dalam browser Anda, pada proyek Anda: siapkan proyek dengan pilihannya sendiri, jalankan alur kerjanya dengan agen Anda dan jawab titik tinjauannya di sana, serta pakai perintah lainnya yang mana pun.",
+ "Runs one of Spec Kit's commands: its setup, a workflow whose steps your agent does and whose gates you answer, or a look at its workflows, extensions and presets.": "Menjalankan salah satu perintah Spec Kit: penyiapannya, alur kerja yang langkahnya dikerjakan agen Anda dan titik tinjauannya Anda jawab, atau melihat alur kerja, ekstensi, dan prasetelnya."
 }

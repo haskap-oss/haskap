@@ -4797,5 +4797,8 @@
  "When you end the chat": "채팅을 끝낼 때",
  "Your next task": "내 다음 작업",
  "Your own tools": "내 도구",
- "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "내 도구(직접 준 Python 파일)는 실행의 모델 키가 없는 프로세스에서 실행되며 tools-hosts 줄에 적은 주소에만 연결됩니다."
+ "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "내 도구(직접 준 Python 파일)는 실행의 모델 키가 없는 프로세스에서 실행되며 tools-hosts 줄에 적은 주소에만 연결됩니다.",
+ "A workflow's steps run your agent": "워크플로의 단계가 내 에이전트를 실행합니다",
+ "Opens Spec Kit in a terminal in your browser, on your project: set the project up with its own choices, run its workflows on your agent and answer their gates there, and use any of its other commands.": "Spec Kit를 브라우저의 터미널에서 내 프로젝트에 엽니다. 자체 선택지로 프로젝트를 설정하고, 워크플로를 내 에이전트로 실행하며 검토 관문에 그 자리에서 답하고, 다른 모든 명령도 사용할 수 있습니다.",
+ "Runs one of Spec Kit's commands: its setup, a workflow whose steps your agent does and whose gates you answer, or a look at its workflows, extensions and presets.": "Spec Kit의 명령 하나를 실행합니다. 초기 설정, 내 에이전트가 단계를 수행하고 내가 검토 관문에 답하는 워크플로, 또는 워크플로·확장·프리셋 살펴보기입니다."
 }

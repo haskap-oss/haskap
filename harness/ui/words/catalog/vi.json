@@ -4797,5 +4797,8 @@
  "When you end the chat": "Khi bạn kết thúc cuộc trò chuyện",
  "Your next task": "Tác vụ tiếp theo của bạn",
  "Your own tools": "Công cụ của riêng bạn",
- "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "Công cụ của riêng bạn (một tệp Python bạn đưa cho nó) chạy trong tiến trình không có khóa mô hình của lượt chạy và chỉ tới được các địa chỉ bạn nêu ở dòng tools-hosts."
+ "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "Công cụ của riêng bạn (một tệp Python bạn đưa cho nó) chạy trong tiến trình không có khóa mô hình của lượt chạy và chỉ tới được các địa chỉ bạn nêu ở dòng tools-hosts.",
+ "A workflow's steps run your agent": "Các bước của quy trình chạy tác nhân của bạn",
+ "Opens Spec Kit in a terminal in your browser, on your project: set the project up with its own choices, run its workflows on your agent and answer their gates there, and use any of its other commands.": "Mở Spec Kit trong một terminal trên trình duyệt, với dự án của bạn: thiết lập dự án bằng các lựa chọn của nó, chạy các quy trình bằng tác nhân của bạn và trả lời các cổng duyệt ngay tại đó, và dùng bất kỳ lệnh nào khác của nó.",
+ "Runs one of Spec Kit's commands: its setup, a workflow whose steps your agent does and whose gates you answer, or a look at its workflows, extensions and presets.": "Chạy một lệnh của Spec Kit: phần thiết lập, một quy trình mà tác nhân của bạn làm các bước và bạn trả lời các cổng duyệt, hoặc xem các quy trình, tiện ích mở rộng và thiết lập sẵn của nó."
 }

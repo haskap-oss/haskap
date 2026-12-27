@@ -4797,5 +4797,8 @@
  "When you end the chat": "عندما تنهي المحادثة",
  "Your next task": "مهمتك التالية",
  "Your own tools": "أدواتك الخاصة",
- "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "تعمل أدواتك الخاصة (ملف Python تقدّمه له) في عملية لا تملك مفتاح النموذج الخاص بالتشغيل، ولا تصل إلا إلى العناوين التي تسمّيها في سطر tools-hosts الخاص بها."
+ "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "تعمل أدواتك الخاصة (ملف Python تقدّمه له) في عملية لا تملك مفتاح النموذج الخاص بالتشغيل، ولا تصل إلا إلى العناوين التي تسمّيها في سطر tools-hosts الخاص بها.",
+ "A workflow's steps run your agent": "خطوات سير العمل تشغّل وكيلك",
+ "Opens Spec Kit in a terminal in your browser, on your project: set the project up with its own choices, run its workflows on your agent and answer their gates there, and use any of its other commands.": "يفتح Spec Kit في طرفية داخل متصفحك على مشروعك: جهّز المشروع بخياراته، وشغّل مسارات عمله على وكيلك وأجب عن بوابات المراجعة هناك، واستخدم أيًّا من أوامره الأخرى.",
+ "Runs one of Spec Kit's commands: its setup, a workflow whose steps your agent does and whose gates you answer, or a look at its workflows, extensions and presets.": "يشغّل أحد أوامر Spec Kit: إعداده، أو سير عمل ينفّذ وكيلك خطواته وتجيب أنت عن بواباته، أو نظرة على مسارات عمله وإضافاته وإعداداته المسبقة."
 }

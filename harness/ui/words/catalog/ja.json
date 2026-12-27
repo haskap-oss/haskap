@@ -4797,5 +4797,8 @@
  "When you end the chat": "チャットを終えたとき",
  "Your next task": "あなたの次のタスク",
  "Your own tools": "あなた自身のツール",
- "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "あなた自身のツール（渡した Python ファイル）は、実行のモデルキーを持たないプロセスで動き、tools-hosts の行で指定したアドレスにだけ接続できます。"
+ "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line.": "あなた自身のツール（渡した Python ファイル）は、実行のモデルキーを持たないプロセスで動き、tools-hosts の行で指定したアドレスにだけ接続できます。",
+ "A workflow's steps run your agent": "ワークフローの各ステップがあなたのエージェントを動かします",
+ "Opens Spec Kit in a terminal in your browser, on your project: set the project up with its own choices, run its workflows on your agent and answer their gates there, and use any of its other commands.": "Spec Kit をブラウザのターミナルで、あなたのプロジェクトに対して開きます。独自の選択肢でプロジェクトを設定し、ワークフローをあなたのエージェントで実行してレビューゲートにそこで答え、ほかのどのコマンドも使えます。",
+ "Runs one of Spec Kit's commands: its setup, a workflow whose steps your agent does and whose gates you answer, or a look at its workflows, extensions and presets.": "Spec Kit のコマンドを 1 つ実行します。初期設定、あなたのエージェントがステップを進めあなたがレビューゲートに答えるワークフロー、またはワークフロー・拡張機能・プリセットの確認です。"
 }
