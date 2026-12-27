@@ -112,12 +112,18 @@ def test_its_terminal(tmp_path):
     stand = agent_runs.Stand([
         ("bash", {"command": f"echo typed > typed.txt; {grant_probe.command()} > probe.txt"}),
         ("bash", {"command": "touch blocked.txt"})], done="FIRSTANSWER")
-    with agent_runs.terminal("pi", tmp_path, "Write typed.txt.\n", stand, **RUN) as (s, page, checker):
+    with agent_runs.terminal("pi", tmp_path, "pi: --models gpt-4.1-mini,openai/gpt-5.4\nWrite typed.txt.\n",
+                             stand, **RUN) as (s, page, checker):
         s.expect("FIRSTANSWER", 60)
         s.rest(1)
         for words in ("!echo own > own.txt", "!touch blocked-own.txt"):
             s.enter(words)
             s.rest(2.5)
+        # Its other model, switched to there (Ctrl+P).
+        s.type(b"\x10")
+        s.rest(1)
+        s.enter("Again.")
+        s.rest(3)
         s.enter("/quit")
         assert s.ended(), agent_runs.letters(s.drawn)[-800:]
     assert page.outcome.status == "completed", page.outcome
@@ -126,6 +132,7 @@ def test_its_terminal(tmp_path):
     assert "touch blocked-own.txt" in checker.asked
     assert grant_probe.found((ws / "probe.txt").read_text(encoding="utf-8")) == "none"
     assert "pi: --session " in page.outcome.detail
+    assert {b["model"] for b in stand.seen} == {"gpt-4.1-mini", "gpt-5.4"}
     stand = agent_runs.Stand()
     out, _ = agent_runs.run("pi", "change", tmp_path, "pi: --continue\nMore.\n", stand, **RUN)
     assert out.status == "completed" and "FIRSTANSWER" in stand.said(), out
@@ -133,7 +140,8 @@ def test_its_terminal(tmp_path):
 
 @pytest.mark.parametrize("line, terminal, why", [
     ("--model a/b", False, "chosen in Haskap"), ("--no-session", True, "keeps its sessions"),
-    ("--use-theme light", False, "only in its terminal"), ("--resume", True, "--continue"),
+    ("--use-theme light", False, "only in its terminal"),
+    ("--models a", False, "only in its terminal"), ("--resume", True, "--continue"),
     ("--mark x", False, "does not know"), ("--continue --fork last", False, "one of them")])
 def test_an_option_that_is_not_given_says_why(line, terminal, why):
     with pytest.raises(ValueError, match=why):

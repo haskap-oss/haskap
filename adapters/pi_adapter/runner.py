@@ -174,8 +174,9 @@ def _limits(ctx) -> dict:
     return out
 
 
-# Returns: Its models.json for the run: the one provider at Haskap's proxy, the run's model.
-def models(ctx) -> dict:
+# Returns: Its models.json for the run: the one provider at Haskap's proxy, the run's model and
+#   ``others``, those the task names beside it.
+def models(ctx, others=()) -> dict:
     api, base = _wire(ctx)
     bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
     return {"providers": {PROVIDER: {
@@ -183,7 +184,8 @@ def models(ctx) -> dict:
         # A local model's server, or a provider behind the proxy's Chat Completions, may not
         # take the developer role or a reasoning effort: the system prompt as a system message.
         **({"compat": {"supportsDeveloperRole": False}} if api == "openai-completions" else {}),
-        "models": [{"id": bare, "name": bare, **_limits(ctx)}]}}}
+        "models": [{"id": bare, "name": bare, **_limits(ctx)},
+                   *({"id": n, "name": n} for n in others)]}}}
 
 
 # Returns: Its settings.json for the run (its global settings; a project's are never read):
@@ -342,8 +344,6 @@ class _Runner:
         windows = sys.platform == "win32"
         shell = windows_shell(ctx.scratch / "confined-shell") if windows else \
             host_agents.write_confined_shell(ctx.scratch / "confined-shell")
-        (agent / "models.json").write_text(json.dumps(models(ctx), indent=2) + "\n",
-                                           encoding="utf-8")
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         skills = [a for _n, p in ctx.skills for a in ("--skill", str(p))]
         notes = ctx.inputs.get("notes")
@@ -353,13 +353,16 @@ class _Runner:
             given, _text = own_runs.read(
                 Path(task).read_text(encoding="utf-8") if task is not None else "", terminal)
             resumed = own_runs.resumed(ctx.entry.id, ctx.workspace, given)
+        others = own_runs.other_models(ctx.model, given)
+        (agent / "models.json").write_text(json.dumps(models(ctx, others), indent=2) + "\n",
+                                           encoding="utf-8")
         self._more: dict = {}
         project, project_ro, prompt, packages, specs = self._project(
             ctx, agent, Path(task) if task is not None else None, own,
             given is not None and given.value("--approve") is not None)
         if own:
             prompt = _text.strip("\n")
-            options, asked, named = own_runs.arguments(given, ctx.workspace)
+            options, asked, named = own_runs.arguments(given, ctx.workspace, ctx.model)
             project, project_ro = [*project, *options], (*project_ro, *named)
         # (Words that start with "@" name a file on pi's own command line: a line break first.)
         prompt = "\n" + prompt if prompt.startswith(("@", "-")) else prompt
@@ -421,6 +424,7 @@ class _Runner:
                           # off: --no-session); its confined shell's folder too.
                           sealed=(agent / "models.json", agent / "settings.json",
                                   shell.parent, *project_ro, *npm_ro),
+                          role_models=others,
                           # The https hosts of its git packages, for Haskap's clone of them
                           # (network.input_hosts; npm's registry is its manifest's own).
                           hosts=tuple(sorted({g["host"] for g in gits})) if npm_ro else ())

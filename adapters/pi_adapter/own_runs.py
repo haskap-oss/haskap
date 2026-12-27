@@ -29,7 +29,7 @@ from pathlib import Path
 from adapters._shared import own_sessions
 
 TERMINAL = "terminal"
-VALUED = ("--append-system-prompt", "--exclude-tools", "--extension", "--fork", "--name",
+VALUED = ("--append-system-prompt", "--exclude-tools", "--extension", "--fork", "--models", "--name",
           "--prompt-template", "--session", "--skill", "--system-prompt", "--theme", "--thinking",
           "--tools", "--tui-mode", "--use-theme")
 ALONE = ("--approve", "--continue", "--no-builtin-tools", "--no-context-files", "--no-tools",
@@ -37,13 +37,13 @@ ALONE = ("--approve", "--continue", "--no-builtin-tools", "--no-context-files", 
 ALIASES = {"-a": "--approve", "-c": "--continue", "-e": "--extension", "-n": "--name",
            "-nbt": "--no-builtin-tools", "-nc": "--no-context-files", "-nt": "--no-tools",
            "-t": "--tools", "-xt": "--exclude-tools"}
-_MODEL = "the run's model is chosen in Haskap, and its grant holds no other"
+_MODEL = "the run's model is chosen in Haskap (--models names others of its connection)"
 _READ = "Haskap reads its output"
 _HOME = "Haskap keeps its sessions in the home it has for it"
 _PICK = "name the session with --session, or go on with the last with --continue"
 _TRUST = "without a pi: --approve line nothing of the project's is given"
 REFUSED = {
-    **dict.fromkeys(("--provider", "--model", "--models", "--api-key", "--list-models"), _MODEL),
+    **dict.fromkeys(("--provider", "--model", "--api-key", "--list-models"), _MODEL),
     **dict.fromkeys(("--mode", "--print", "-p"), _READ),
     **dict.fromkeys(("--no-session", "--session-dir", "--session-id"), _HOME),
     **dict.fromkeys(("--resume", "-r"), _PICK),
@@ -54,7 +54,7 @@ REFUSED = {
 }
 # Those whose value is a file or folder of the project, and those only its terminal takes.
 PATHS = ("--extension", "--prompt-template", "--skill", "--theme")
-TERMINAL_ONLY = ("--tui-mode", "--use-theme", "--verbose")
+TERMINAL_ONLY = ("--models", "--tui-mode", "--use-theme", "--verbose")
 
 # Its sessions in its home: <time>_<id>.jsonl each.
 SESSIONS = "sessions"
@@ -98,6 +98,14 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
     if sum(given.value(f) is not None for f in ("--continue", "--session", "--fork")) > 1:
         raise ValueError("a session is continued, named or branched, one of them")
     return given, rest
+
+
+# Returns: The models ``given``'s --models names beside the run's ``model``, to switch to in its
+#   terminal (each may end in ":<thinking level>"), as LaunchPlan.role_models takes them.
+def other_models(model: str, given: own_sessions.Given | None) -> dict[str, str]:
+    names = (given.value("--models") or "").split(",") if given is not None else []
+    return own_sessions.other_models(model, [
+        re.sub(r":(?:off|minimal|low|medium|high|xhigh|max)$", "", n.strip()) for n in names])
 
 
 # ---- Its kept sessions
@@ -174,7 +182,8 @@ def ended(entry_id: str, workspace: Path, sid: str) -> bool:
 # Returns: (pi's own arguments for the options ``given``, the project's paths they name): a path
 #   is one of the project's (``workspace``), "@" files as pi's own command line takes them.
 # Errors: ValueError for a path that is not in the project.
-def arguments(given: own_sessions.Given, workspace: Path) -> tuple[list[str], list[str], list[Path]]:
+def arguments(given: own_sessions.Given, workspace: Path, model: str = ""
+              ) -> tuple[list[str], list[str], list[Path]]:
     root = Path(workspace).resolve()
     options: list[str] = []
     files: list[str] = []
@@ -191,6 +200,10 @@ def arguments(given: own_sessions.Given, workspace: Path) -> tuple[list[str], li
                 continue
             named.append(path)
             value = str(path)
+        if flag == "--models":
+            # (Its models are "haskap/<name>" to it, whatever connection serves them.)
+            value = ",".join(n.strip().removeprefix(model.split("/", 1)[0] + "/")
+                             for n in value.split(",") if n.strip())
         if value is None:
             options.append(flag)
         elif flag in VALUED:
