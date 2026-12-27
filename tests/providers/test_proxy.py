@@ -324,11 +324,15 @@ def test_name_role_models_refuses_a_model_the_connection_does_not_serve(monkeypa
     g = px.Grant(grant_id="g1", role="entry:x", adapter="openai", model="openai/gpt-5")
     with st._lock:
         st._grants["tok"] = g
-    monkeypatch.setattr(capabilities, "models_on", lambda route: ["gpt-5", "gpt-5-mini"])
+    monkeypatch.setattr(capabilities, "models_on", lambda route: ["openai/gpt-5", "openai/gpt-5-mini"])
     assert st.name_role_models("g1", {"fast": "gpt-5-mini"}) and g.role_models == {"fast": "gpt-5-mini"}
     import pytest
     with pytest.raises(ValueError, match="connection serves"):
         st.name_role_models("g1", {"big": "claude-opus-5-5"})
+    # As the registry really names them.
+    monkeypatch.undo()
+    real = sorted(m.split("/", 1)[1] for m in capabilities.models_on("openai"))
+    assert real and st.name_role_models("g1", {"other": real[0]})
     # An unreadable/empty registry falls back to the adapter's own check (accepts).
     monkeypatch.setattr(capabilities, "models_on", lambda route: [])
     assert st.name_role_models("g1", {"any": "whatever-model"})

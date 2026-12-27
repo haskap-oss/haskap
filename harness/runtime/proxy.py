@@ -900,9 +900,8 @@ class ProxyState:
     # checked to be a model the connection serves (capabilities.models_on), so a name can never
     # reach a model off the connection the person connected.
     # Returns: Whether a live grant was given them.
-    # Errors: ValueError for an empty name, or a model the connection is recorded to serve but
-    #   does not include (a model the registry does not know for the connection is allowed: the
-    #   adapter has already checked it, and the registry may not list every model).
+    # Errors: ValueError for an empty name, or a model that is not among those the connection is
+    #   recorded to serve (where none are recorded for it, a local server's, any is taken).
     def name_role_models(self, grant_id: str, roles: dict[str, str]) -> bool:
         from harness.catalog import capabilities
 
@@ -911,7 +910,9 @@ class ProxyState:
                           if g.grant_id == grant_id and not g.revoked), None)
             route = (grant.rehost or grant.adapter) if grant is not None else ""
         try:
-            served = {str(m) for m in capabilities.models_on(route)} if route else set()
+            # (Its references name the provider first; what an entry names is bare.)
+            served = {str(m).split("/", 1)[-1] for m in capabilities.models_on(route)} \
+                if route else set()
         except Exception:  # noqa: BLE001 - an unreadable registry: fall back to the adapter's own check
             served = set()
         bad = sorted(n for n, m in roles.items() if not n or not m
