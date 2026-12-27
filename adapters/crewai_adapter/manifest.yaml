@@ -88,7 +88,7 @@ entry_points:
     library_as: documents
     outputs:
       - {name: report, kind: report, glob: report.md}
-    timeout_s: 3600
+    timeout_s: 604800
   - id: run
     summary: >-
       Runs your own crewAI crew, flow or standalone agent from the working copy, in a copy of it.
@@ -109,7 +109,7 @@ entry_points:
       - {name: images_made, kind: image, glob: "made/images/**/*", required: false}
       - {name: pdfs_made, kind: pdf, glob: "made/pdf/**/*", required: false}
       - {name: data_made, kind: data, glob: "made/data/**/*", required: false}
-    timeout_s: 3600
+    timeout_s: 604800
   - id: terminal
     summary: >-
       Opens crewAI's own commands and screens in a terminal in your browser, on a copy of the

@@ -17,14 +17,14 @@
 #   * the skills it writes for each call into the call's .claude/skills, .codex/skills or
 #     .opencode/skills: checked and recorded by Haskap and offered read-only
 #     (harness.entries.rendered_skills);
-#   * no Docker: `container.enabled=false`, its documented local path, inside the jail;
+#   * its container mode, its default: each agent in its own container of its image, on Haskap's
+#     container daemon (shim/haskap_docker.py says what each is given);
 #   * its paper: TinyTeX's pdflatex and bibtex from the installation on its PATH; its literature
 #     search reaches Semantic Scholar's and OpenAlex's APIs through the run's way out (manifest
 #     network.hosts), with the person's Semantic Scholar key (the semantic-scholar account,
 #     S2_API_KEY) and OpenAlex email (an `openalex:` task line, OPENALEX_EMAIL) when given, so it
 #     is not throttled; its scholarly (Google Scholar) fallback is not reachable;
-#   * concept figures need its Autoillustrate renderer, which is not installed: that step says
-#     so and the paper goes on with a plain figure (its own fallback);
+#   * its concept figures: its Autoillustrate renderer, in its agent image (container/);
 #   * the task's settings lines (`ideas:`, `replications:`, `analyses:`, `paper: on|off`,
 #     `example: circpack`, `openalex: you@example.org`) set its budgets and its OpenAlex email.
 #   Its run folder is written under the outputs folder (study/), with Haskap's record (run.json)

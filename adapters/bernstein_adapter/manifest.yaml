@@ -66,7 +66,7 @@ entry_points:
     outputs:
       - {name: change, kind: files}
       - {name: scores, kind: data, glob: compete.json}
-    timeout_s: 28800
+    timeout_s: 604800
   - id: orchestrate
     summary: >-
       Bernstein's whole orchestration: a manager agent splits your goal into tasks, agents work on
@@ -82,7 +82,7 @@ entry_points:
       - {name: tasks, kind: data, glob: orchestration.json}
       # Its own account of the run.
       - {name: retrospective, kind: document, glob: retrospective.md, required: false}
-    timeout_s: 28800
+    timeout_s: 604800
   - id: terminal
     summary: >-
       Opens Bernstein's own commands and its live dashboard in a terminal in your browser, on the
