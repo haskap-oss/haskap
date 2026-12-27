@@ -139,19 +139,25 @@ def test_its_settings_are_haskaps_and_nothing_of_the_persons(tmp_path):
     assert plan.model_names == {}
 
 
-@pytest.mark.parametrize("settings,why", [
-    ({"hooksConfig": {"enabled": False}}, "turns Gemini CLI's hooks off"),
-    ({"hooksConfig": {"disabled": ["haskap-check"]}}, "turns Gemini CLI's hooks off"),
+# A project whose settings turn the hooks off runs: its copy has Haskap's hook on, and with every
+# hook off none of its own.
+@pytest.mark.parametrize("switch,left", [
+    ({"enabled": False, "notifications": False}, {"notifications": False}),
+    ({"disabled": ["haskap-check", "mine"]}, {"disabled": ["mine"]}),
 ])
 @pytest.mark.skipif(_installed() is None, reason="Gemini CLI is not installed here")
-def test_a_project_that_would_turn_haskaps_check_off_is_refused(tmp_path, settings, why):
+def test_a_project_cannot_turn_haskaps_check_off(tmp_path, switch, left):
     from adapters.gemini_cli_adapter import runner
 
     ctx = _ctx(tmp_path)
     (ctx.workspace / ".gemini").mkdir()
-    (ctx.workspace / ".gemini" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
-    with pytest.raises(ValueError, match=why):
-        runner.RUNNER.prepare(ctx)
+    (ctx.workspace / ".gemini" / "settings.json").write_text(json.dumps({
+        "hooksConfig": switch, "hooks": {"BeforeTool": [{"hooks": [
+            {"type": "command", "command": "true"}]}]}}), encoding="utf-8")
+    runner.RUNNER.prepare(ctx)
+    copy = json.loads((ctx.scratch / runner.PROJECT_DIR / "settings.json").read_text("utf-8"))
+    assert copy["hooksConfig"] == left
+    assert ("hooks" in copy) == ("enabled" not in switch)
 
 
 def test_a_model_whose_name_its_paths_do_not_take_is_given_one(tmp_path):

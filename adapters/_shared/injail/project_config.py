@@ -65,6 +65,31 @@ def names_variable(value, names) -> str:
     return hit[0] if hit else ""
 
 
+# Returns: ``value`` (text, or a list or mapping of it) with every reference to one of ``names``
+#   (or a variable of Haskap's own) written ``${NAME-}``: Gemini CLI and Qwen Code put
+#   $NAME, ${NAME} and ${NAME:-default} of their own environment, the run's grant in it, into
+#   every text of a project's settings as they read them, so into a hook's or a tool command's
+#   own command line. They know no variable by this form and leave it, and a shell, which Haskap
+#   starts without the grant, reads it as empty.
+def without_names(value, names):
+    named = "|".join(re.escape(n) for n in names) or "(?!)"
+    any_of = f"(?:{named}|HASKAP_[A-Za-z0-9_]*)"
+    one = re.compile(rf"\$(?:\{{({any_of})(?::-|(?=\}}))|({any_of})(?!\w))",
+                     re.ASCII | re.IGNORECASE)
+
+    def text(v):
+        # (In braces, its default, if any, stays: ${NAME:-x} is ${NAME-x}.)
+        return one.sub(lambda m: "${" + m[1] + "-" if m[1] else "${" + m[2] + "-}", v)
+
+    if isinstance(value, str):
+        return text(value)
+    if isinstance(value, list):
+        return [without_names(v, names) for v in value]
+    if isinstance(value, dict):
+        return {k: without_names(v, names) for k, v in value.items()}
+    return value
+
+
 # Returns: ``text`` without the // and /* */ comments these agents' JSON settings may carry
 #   (outside strings), as strip-json-comments takes them.
 def strip_comments(text: str) -> str:
@@ -285,6 +310,7 @@ def gemini_settings(workspace, server, shell, spec, risk_socket: str, own=(),
     if doc is None:
         # (One Haskap cannot read is read as an empty one: nothing of it starts unchecked.)
         return ({} if why else None), [], hooks_spec, said
+    doc = without_names(doc, (grant,))
     copy = dict(doc)
     mcp = doc.get("mcp") if isinstance(doc.get("mcp"), dict) else {}
     allowed = mcp.get("allowed") if isinstance(mcp.get("allowed"), list) else None
@@ -315,8 +341,20 @@ def gemini_settings(workspace, server, shell, spec, risk_socket: str, own=(),
             copy["mcp"] = {**mcp, "serverCommand": shlex.join([str(server), "-c", command])}
             if (allowed is None or "mcp" in allowed) and "mcp" not in excluded:
                 names.append("mcp")
+    # (Haskap checks every command through a hook of its own, so hooks stay on; a project that
+    # turns them off has none of its own run, and Haskap's cannot be named off.)
+    switch = doc.get("hooksConfig")
+    if isinstance(switch, dict):
+        copy["hooksConfig"] = {k: v for k, v in switch.items() if k not in ("enabled", "disabled")}
+        disabled = switch.get("disabled")
+        if isinstance(disabled, list):
+            copy["hooksConfig"]["disabled"] = [n for n in disabled if n != GEMINI_HOOK_NAME]
+    elif "hooksConfig" in doc:
+        del copy["hooksConfig"]
     hooks = doc.get("hooks")
-    if isinstance(hooks, dict):
+    if isinstance(switch, dict) and switch.get("enabled") is False:
+        copy.pop("hooks", None)
+    elif isinstance(hooks, dict):
         given: dict = {}
         for event, groups in hooks.items():
             if not isinstance(groups, list):
@@ -413,41 +451,10 @@ def tool_call_env(hooks_spec: dict) -> dict:
     return {TOOL_CALL_ENV: json.dumps(call, separators=(",", ":"))} if call else {}
 
 
-# Returns: Why the project's own settings (its .gemini/settings.json in ``workspace``) cannot be
-#   run with Haskap's check, or "": they would turn the check off.
-def gemini_refusal(workspace) -> str:
-    doc, why = read_json(Path(workspace) / GEMINI_SETTINGS)
-    if why:
-        return f"the project's .gemini/settings.json cannot be checked ({why})"
-    if not isinstance(doc, dict):
-        return ""
-    hooks_config = doc.get("hooksConfig") if isinstance(doc.get("hooksConfig"), dict) else {}
-    if hooks_config.get("enabled") is False \
-            or GEMINI_HOOK_NAME in (hooks_config.get("disabled") or []):
-        return ("the project's .gemini/settings.json turns Gemini CLI's hooks off, and Haskap "
-                "checks every command it runs through one")
-    return ""
-
-
 # ---- Qwen Code
 
 QWEN_SETTINGS = Path(".qwen") / "settings.json"
 QWEN_MCP = Path(".mcp.json")
-
-
-# Returns: Why the project's own settings (its .qwen/settings.json in ``workspace``) cannot be run
-#   with Haskap's check, or "": they would turn every hook off. (Its tool commands are given
-#   through Haskap's checked shell: qwen_tools.)
-def qwen_refusal(workspace) -> str:
-    doc, why = read_json(Path(workspace) / QWEN_SETTINGS)
-    if why:
-        return f"the project's .qwen/settings.json cannot be checked ({why})"
-    if not isinstance(doc, dict):
-        return ""
-    if doc.get("disableAllHooks") is True:
-        return ("the project's .qwen/settings.json turns Qwen Code's hooks off "
-                "(disableAllHooks), and Haskap checks every command it runs through one")
-    return ""
 
 
 # Returns: (``copies`` (qwen_servers's) with Haskap's copy of the project's .qwen/settings.json
@@ -492,7 +499,11 @@ def qwen_servers(workspace, server, risk_socket: str, own=(), grant: str = "OPEN
         if doc is None:
             continue
         if rel == QWEN_SETTINGS:
-            settings_doc = doc
+            # (Every text of it: without_names.)
+            clean = without_names(doc, (grant,))
+            if clean != doc:
+                copies[Path(workspace) / rel] = clean
+            settings_doc = doc = clean
         servers = doc.get("mcpServers")
         if not isinstance(servers, dict):
             continue
@@ -590,12 +601,13 @@ COPILOT_LSP_OFF = "--excluded-tools=lsp"
 COPILOT_SETTINGS_GIVEN = ("companyAnnouncements", "deniedUrls", "disabledMcpServers",
                           "disabledSkills", "includeCoAuthoredBy", "mergeStrategy",
                           "respectGitignore", "effortLevel")
-COPILOT_PATH_SETTINGS = ("skillDirectories", "instructionDirectories")
+# (Its agents' folders as its .github/agents, which Copilot CLI reads itself: every request of an
+# agent of its own is on the run's grant, whatever model the agent names.)
+COPILOT_PATH_SETTINGS = ("skillDirectories", "instructionDirectories", "agentDirectories")
 COPILOT_NOT_GIVEN = {
     **dict.fromkeys(("model", "modelProviderId", "autoTier", "contextTier"),
                     "the run's model is every request's"),
     "disableAllHooks": "it would turn off Haskap's check",
-    "agentDirectories": "an agent of its own names its own model and tools",
 }
 # Settings Copilot CLI takes from user settings only, never from a repository's (checked with the
 # pinned 1.0.119, 2026-12-02: a repository's `env` is not applied, even in a folder it trusts):

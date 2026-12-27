@@ -4750,5 +4750,6 @@
  "Opens OpenCode's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器中打开 OpenCode 自己的终端，作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。",
  "Opens pi's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器中打开 pi 自己的终端，作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。",
  "Opens Roo Code's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器中打开 Roo Code 自己的终端，作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。",
- "Opens Kimi CLI's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器中打开 Kimi CLI 自己的终端，作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。"
+ "Opens Kimi CLI's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器中打开 Kimi CLI 自己的终端，作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。",
+ "Opens Gemini CLI's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "在浏览器中打开 Gemini CLI 自己的终端，作用于工作副本：你在那里与它对话，也可使用它自己的命令，直到你退出。"
 }

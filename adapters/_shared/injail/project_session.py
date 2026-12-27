@@ -14,8 +14,7 @@
 #     --allowed-mcp-server-names as the project admits them (upstream's headless run starts
 #     them: Gemini CLI in a trusted folder, Qwen Code in YOLO); Gemini CLI's hooks each run by
 #     Haskap's hook runner (its line by the checked shell, its entry written into its command);
-#     a folder whose settings would turn Haskap's check off is refused, as the agent's adapter
-#     refuses it;
+#     a switch of theirs that would turn Haskap's check off is left out;
 #   * GitHub Copilot CLI: with the task's `copilot: --trust-folder` line (SPEC's "trust"), the
 #     folder's own MCP servers by --additional-mcp-config, each through Haskap's checked server
 #     (Copilot CLI itself trusting no folder); its hooks and how-it-works repository settings
@@ -138,9 +137,6 @@ def _as_is(path: Path) -> str:
 # Returns: (what goes where MARK is, ``command`` changed otherwise, what is given, what is not
 #   given) for Gemini CLI in ``folder``.
 def gemini(spec: dict, folder: Path, command: list[str]):
-    why = project_config.gemini_refusal(folder)
-    if why:
-        raise Refused(why)
     # (On Windows, where it runs hooks in Windows PowerShell, Haskap's hook runner is started
     # as Haskap's own hooks are there, by this Python, the jail's own; its tool caller a
     # program of its own: host_agents.session_spec.)
@@ -165,9 +161,6 @@ def gemini(spec: dict, folder: Path, command: list[str]):
 
 # Returns: As ``gemini``, for Qwen Code.
 def qwen(spec: dict, folder: Path, command: list[str]):
-    why = project_config.qwen_refusal(folder)
-    if why:
-        raise Refused(why)
     copies, names, said = project_config.qwen_servers(
         folder, spec["server"], project_config.risk_value(spec.get("risk_socket") or ""),
         spec.get("own") or (), spec["grant"])

@@ -4750,5 +4750,6 @@
  "Opens OpenCode's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "OpenCode 自身のターミナルを、作業コピー上でブラウザに開きます。終了するまで、そのコマンドも使いながらそこで会話できます。",
  "Opens pi's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "pi 自身のターミナルを、作業コピー上でブラウザに開きます。終了するまで、そのコマンドも使いながらそこで会話できます。",
  "Opens Roo Code's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Roo Code 自身のターミナルを、作業コピー上でブラウザに開きます。終了するまで、そのコマンドも使いながらそこで会話できます。",
- "Opens Kimi CLI's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Kimi CLI 自身のターミナルを、作業コピー上でブラウザに開きます。終了するまで、そのコマンドも使いながらそこで会話できます。"
+ "Opens Kimi CLI's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Kimi CLI 自身のターミナルを、作業コピー上でブラウザに開きます。終了するまで、そのコマンドも使いながらそこで会話できます。",
+ "Opens Gemini CLI's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Gemini CLI 自身のターミナルを、作業コピー上でブラウザに開きます。終了するまで、そのコマンドも使いながらそこで会話できます。"
 }

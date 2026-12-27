@@ -27,9 +27,8 @@
 #     other host agent: Haskap's web server and Haskap's ask tool (ask_tool) as its MCP
 #     servers, when the run holds a grant for them; its own google_web_search and web_fetch
 #     (Gemini's own search grounding and URL context, which only a Gemini API key serves) off;
-#     and a project whose own settings would turn Haskap's check off (hooksConfig.enabled
-#     false, or Haskap's hook among hooksConfig.disabled) is refused, saying why
-#     (project_refusal);
+#     a project whose own settings turn its hooks off (hooksConfig.enabled false) has none of its
+#     own run, and Haskap's check runs all the same (injail/project_config.gemini_settings);
 #   * its own user folder (GEMINI_CLI_HOME) in the run's scratch: nothing of the person's;
 #   * every command it runs, and every hook, through `bash` on its PATH: Haskap's confined shell
 #     (adapters/_shared/host_agents.write_confined_shell), in a Landlock domain of its own and
@@ -54,6 +53,9 @@
 #     session is given its own folder's settings the same way as it starts
 #     (adapters/_shared/injail/project_session.py: the copy written into its Node option
 #     itself, each hook's entry into its command).
+#   Its own runs on Linux keep its sessions and memory, take its own options from the task's
+#   "gemini:" lines, and open its own terminal (own_runs.py); every line they start goes through a
+#   `bash` that checks it.
 #   For a skill pack the pack's skills are given in its user skills folder, read-only. Project
 #   notes from Haskap's memory (the "notes" input) are its user GEMINI.md, its global context.
 #   On Windows (sys.platform == "win32") it runs on the pinned Node's win32-x64 build, in
@@ -79,7 +81,10 @@ import re
 import sys
 from pathlib import Path
 
-from adapters._shared import model_env
+from adapters._shared import gemini_family as family
+from adapters._shared import grant_env, model_env
+from adapters._shared import terminal as terminal_mod
+from adapters.gemini_cli_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -105,6 +110,10 @@ _PATH_MODEL = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
 # what was not given (in the run's scratch, read-only to it).
 PROJECT_SETTINGS = Path(".gemini") / "settings.json"
 PROJECT_DIR = "gemini-project"
+# The folder of the programs an own run finds first (family.write_programs).
+PROGRAMS = "gemini-programs"
+# Its extension's manifest.
+EXTENSION = "gemini-extension.json"
 # The hook events whose hooks may decide a tool call: their answers filtered.
 DECIDING = ("BeforeTool",)
 # On Windows: each of Haskap's MCP servers' values by a variable of its own (mcp_servers).
@@ -184,21 +193,15 @@ def withheld_said(scratch: Path) -> str:
         if said else ""
 
 
-# Returns: Why the project's own settings (its .gemini/settings.json) cannot be run with Haskap's
-#   check, or "": they would turn the check off, or run tool commands of their own outside it
-#   (injail/project_config.gemini_refusal).
-def project_refusal(workspace: Path) -> str:
-    from adapters._shared.injail import project_config
-
-    return project_config.gemini_refusal(workspace)
-
-
 # Returns: Haskap's MCP servers for the run ({name: its settings entry}): its web tools and its
 #   ask tool, when the run holds a grant for them; {} otherwise.
 def mcp_servers(ctx) -> dict:
     from adapters._shared import ask_tool, web_tool
 
     own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
+    if own_runs.applies(ctx):
+        # (Named, not written into its settings, which a command could read.)
+        own, _held = grant_env.web_servers(ctx, own, "${%s}")
     if sys.platform == "win32":
         own = windows_servers(own)
     return {name: {"command": s["command"], "args": list(s["args"]),
@@ -237,8 +240,10 @@ def mcp_values(ctx) -> dict:
 
 
 # Returns: Its settings for the run (its user settings); ``disabled`` the hooks turned off by
-#   name (a hosted one's project hooks: project_hooks).
-def settings(ctx, hook: str, disabled: list[str] | tuple[str, ...] = ()) -> dict:
+#   name (a hosted one's project hooks: project_hooks); ``worktrees`` whether it may make git
+#   worktrees (its --worktree, which its settings must turn on).
+def settings(ctx, hook: str, disabled: list[str] | tuple[str, ...] = (),
+             worktrees: bool = False) -> dict:
     context = _context(ctx)
     servers = mcp_servers(ctx)
     return {
@@ -252,17 +257,32 @@ def settings(ctx, hook: str, disabled: list[str] | tuple[str, ...] = ()) -> dict
         "security": {
             "auth": {"selectedType": "gemini-api-key", "enforcedType": "gemini-api-key"},
             "folderTrust": {"enabled": False},
-            "environmentVariableRedaction": {"enabled": True, "blocked": [GRANT_ENV]},
+            "environmentVariableRedaction": {"enabled": True, "blocked": [
+                GRANT_ENV, *([grant_env.OWN_SEARCH] if own_runs.applies(ctx) else [])]},
         },
         "hooksConfig": {"enabled": True, **({"disabled": list(disabled)} if disabled else {})},
         "hooks": {"BeforeTool": [{"matcher": "run_shell_command", "hooks": [
             {"type": "command", "name": HOOK_NAME, "command": hook,
              "timeout": HOOK_TIMEOUT_MS}]}]},
+        **({"experimental": {"worktrees": True}} if worktrees else {}),
         # Its context compressed at half of the run's model's own context (its own default
         # fraction, of the limit it assumes for a model it does not know).
         **({"model": {"compressionThreshold": round(min(0.5, 0.5 * context / 1_048_576), 4)}}
            if context else {}),
     }
+
+
+# Returns: The command lines of the hooks in ``copy``, Haskap's copy of the project's settings (each
+#   Haskap's hook runner's: project_config.hook_command); [] for a project with none.
+def _hook_lines(copy: Path) -> list[str]:
+    try:
+        hooks = json.loads(copy.read_text(encoding="utf-8")).get("hooks")
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [h["command"] for groups in (hooks.values() if isinstance(hooks, dict) else ())
+            if isinstance(groups, list) for g in groups if isinstance(g, dict)
+            for h in g.get("hooks") or [] if isinstance(h, dict)
+            and h.get("type", "command") == "command" and isinstance(h.get("command"), str)]
 
 
 class _Runner:
@@ -275,11 +295,18 @@ class _Runner:
         if not node.is_file() or not cli.is_file():
             raise ValueError("the pinned Gemini CLI is not installed")
         task = ctx.inputs.get("task")
-        if task is None:
+        terminal = ctx.entry_point.id == own_runs.TERMINAL
+        mine = own_runs.applies(ctx)
+        if terminal and not mine:
+            raise ValueError("Gemini CLI's terminal opens on Linux only, and not for a skill pack")
+        if task is None and not terminal:
             raise ValueError("Gemini CLI needs a task")
-        why = project_refusal(ctx.workspace)
-        if why:
-            raise ValueError(why)
+        text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        given = None
+        if mine:
+            given, text = own_runs.read(text, terminal)
+            if not text.strip() and not terminal:
+                raise ValueError("Gemini CLI needs a task")
         from adapters._shared import host_agents
 
         home = ctx.scratch / HOME_DIR
@@ -302,8 +329,9 @@ class _Runner:
         hosted = bool(ctx.inputs.get("hosted"))
         off = project_hooks(ctx.workspace) if hosted and not ctx.inputs.get("project_session") \
             else ()
-        settings_file.write_text(json.dumps(settings(ctx, hook, off), indent=2) + "\n",
-                                 encoding="utf-8")
+        settings_file.write_text(json.dumps(settings(
+            ctx, hook, off, mine and given.value("--worktree") is not None), indent=2) + "\n",
+            encoding="utf-8")
         own = mcp_servers(ctx)
         names: list[str] = []
         node_options: list[str] = []
@@ -311,6 +339,23 @@ class _Runner:
         project_env: dict = {}
         if not hosted:
             names, node_options, project_ro, project_env = self._project(ctx, sorted(own))
+        options: list[str] = []
+        rw: tuple[Path, ...] = ()
+        mode = "yolo"
+        if mine:
+            mode = given.value("--approval-mode") or ("default" if terminal else "yolo")
+            rw = own_runs.linked(ctx.entry.id, gemini_dir, ctx.workspace)
+            options, sid = own_runs.resumed(ctx.entry.id, ctx.workspace, given)
+            more, files = own_runs.arguments(given, ctx.workspace)
+            options += more
+            own_runs.started(ctx.scratch / own_runs.RECORD, sid)
+            more, extensions = self._extensions(ctx, given, sorted(own), gemini_dir)
+            names += more
+            project_ro = (*project_ro, *files, *extensions)
+            # (Haskap's hook and its runner of the project's, which checks each one's line, are
+            # let by.)
+            shell = family.write_programs(ctx.scratch / PROGRAMS, shared, [
+                hook, *_hook_lines(ctx.scratch / PROJECT_DIR / "settings.json")])
         # A pack's skills, its only user skills (each a link to its read-only folder).
         skills_dir = gemini_dir / "skills"
         if ctx.skills:
@@ -326,13 +371,19 @@ class _Runner:
                 else:
                     link.symlink_to(Path(path))
         notes = ctx.inputs.get("notes")
-        if notes is not None:
+        if mine:
+            own_runs.remembered(ctx.entry.id, gemini_dir, Path(notes).read_text(encoding="utf-8")
+                                if notes is not None else "")
+        elif notes is not None:
             (gemini_dir / "GEMINI.md").write_text(Path(notes).read_text(encoding="utf-8"),
                                                   encoding="utf-8")
         name, aliases = model_name(ctx)
-        inner = [str(node), *node_options, str(cli), "-p",
-                 Path(task).read_text(encoding="utf-8"),
-                 "--output-format", "stream-json", "--approval-mode", "yolo", "-m", name,
+        ask = [*(["-i", text.strip()] if text.strip() else [])] if terminal else \
+            ["-p", text, "--output-format", "stream-json"]
+        library = ctx.inputs.get("library")
+        inner = [str(node), *node_options, str(cli), *ask, *options,
+                 *(["--include-directories", str(library)] if mine and library is not None else []),
+                 "--approval-mode", mode, "-m", name,
                  # One value, its names comma-separated (a second would be read as a prompt).
                  "--allowed-mcp-server-names",
                  ",".join([*sorted(own), *names] or [NO_MCP])]
@@ -364,11 +415,21 @@ class _Runner:
             **project_env,
             **mcp_values(ctx),
         }
+        if mine and ctx.search_token:
+            # (Its web tools' search grant, kept from its commands as its model's is.)
+            env[grant_env.OWN_SEARCH] = ctx.search_token
+            env["HASKAP_CLIENT_ONLY"] += "," + grant_env.OWN_SEARCH
+        if terminal:
+            env = {**{k: v for k, v in env.items() if k not in ("NO_COLOR", "CI")},
+                   "TERM": "xterm-256color", "COLORTERM": "truecolor",
+                   **terminal_mod.editor(shell.parent, shell)}
+            argv = terminal_mod.command(ctx, inner, "Gemini CLI")
         pack_ro = tuple(Path(p) for _n, p in ctx.skills)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *pack_ro,
+                              *((Path(library),) if mine and library is not None else ()),
                               *((Path(notes),) if notes is not None else ())),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, *rw),
                           # Its settings and its confined shell are read-only to it, as are
                           # Haskap's copy of the project's settings and what it starts them by.
                           sealed=(settings_file, *((shell.parent,) if shell else ()),
@@ -418,11 +479,49 @@ class _Runner:
 
         return names, [option], (folder,), project_config.tool_call_env(hooks)
 
+    # Gives an own run the project's extensions its lines (``given``) name, each server of theirs
+    #   through Haskap's checked one (``own``: Haskap's servers' names), in ``gemini_dir``, its user
+    #   folder.
+    # Returns: (their servers' names, the paths to keep read-only).
+    def _extensions(self, ctx, given, own: list[str], gemini_dir: Path
+                    ) -> tuple[list[str], tuple[Path, ...]]:
+        from adapters.roo_cli_adapter import runner as roo
+
+        named = given.values("--extensions")
+        if not named:
+            return [], ()
+        folder = ctx.scratch / PROJECT_DIR
+        server = roo.write_checked_server(folder / "server", HERE.parent / "_shared" / "injail")
+        withheld = folder / "withheld.json"
+        said = json.loads(withheld.read_text("utf-8")) if withheld.is_file() else []
+        names, sealed = [], [folder]
+        for name in named:
+            got, theirs = family.extension(
+                own_runs.in_project(ctx.workspace, name), gemini_dir / "extensions", EXTENSION,
+                server, ctx.risk_socket or "", GRANT_ENV, said)
+            names += [n for n in theirs if n not in own]
+            sealed.append(gemini_dir / "extensions" / got)
+        withheld.write_text(json.dumps(said) + "\n", encoding="utf-8")
+        return names, tuple(sealed)
+
+    # Returns: What the outcome says of the session one of its own runs left; "" for nothing.
+    def _kept(self, ctx) -> str:
+        if not own_runs.applies(ctx):
+            return ""
+        sid = own_runs.ended(ctx.entry.id, ctx.workspace, ctx.scratch / own_runs.RECORD,
+                             ctx.scratch / HOME_DIR / ".gemini")
+        return f" Its session is kept: a `gemini: --resume {sid}` line goes on with it." \
+            if sid else ""
+
     # Returns: completed when its result says success; failed otherwise, saying what it
     #   reported.
     def interpret(self, ctx, returncode, outputs, problems):
         from adapters._shared import closing
 
+        kept = withheld_said(ctx.scratch) + self._kept(ctx)
+        if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs,
+                           detail="Gemini CLI's terminal was closed." + kept)
         seen = events(ctx.scratch / EVENTS)
         result = next((e for e in reversed(seen) if e.get("type") == "result"), {})
         tools = sum(1 for e in seen if e.get("type") == "tool_use")
@@ -432,7 +531,7 @@ class _Runner:
         if returncode == 0 and not problems and result.get("status") == "success":
             return Outcome(status="completed", outputs=outputs,
                            detail=f"Gemini CLI finished its task{detail}."
-                                  + withheld_said(ctx.scratch),
+                                  + kept,
                            said=closing.after(seen, lambda e: e.get("type") == "tool_use", lambda e: (
                                e.get("content") if e.get("role") == "assistant" else "")))
         why = str((result.get("error") or {}).get("message") or next(
@@ -440,7 +539,7 @@ class _Runner:
              and e.get("severity") == "error"), "") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Gemini CLI exited with status {returncode}{detail}"
-                              + (f": {why}" if why else ".") + withheld_said(ctx.scratch))
+                              + (f": {why}" if why else ".") + kept)
 
 
 # Returns: Its PATH on Windows: its Node's folder, then Windows' system folder and Windows

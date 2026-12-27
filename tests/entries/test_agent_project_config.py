@@ -83,6 +83,35 @@ def test_a_variable_reference_is_found_in_every_form():
         '{"a": "//x",  "b": 1} '
 
 
+# The agents themselves put $NAME of their environment into every text of a project's settings:
+# the grant's name is written as none they know.
+def test_a_grant_named_in_any_setting_is_not_filled_in(tmp_path):
+    from adapters._shared.injail import project_config
+    from adapters.gemini_cli_adapter import runner
+
+    clean = project_config.without_names
+    for before, after in (("$K", "${K-}"), ("a${K}b", "a${K-}b"), ("${K:-x}", "${K-x}"),
+                          ("${X:-$K}", "${X:-${K-}}"), ("$K\u00e9", "${K-}\u00e9"),
+                          ("$KEEP ${KEEP} $HOME", "$KEEP ${KEEP} $HOME"),
+                          ("$HASKAP_OWN_SEARCH", "${HASKAP_OWN_SEARCH-}")):
+        assert clean({"a": [before]}, ("K",)) == {"a": [after]}
+    ws = tmp_path / "ws"
+    for folder in (".gemini", ".qwen"):
+        (ws / folder).mkdir(parents=True)
+    hooks = {"hooks": {"SessionStart": [{"hooks": [
+        {"type": "command", "command": "echo $GEMINI_API_KEY ${OPENAI_API_KEY}"}]}]}}
+    for folder in (".gemini", ".qwen"):
+        (ws / folder / "settings.json").write_text(json.dumps(hooks), encoding="utf-8")
+    server = PurePosixPath("/srv")
+    copy, _n, spec, _s = runner.project_settings(ws, server, PurePosixPath("/sh"), None, "/r", [])
+    assert "$GEMINI_API_KEY" not in json.dumps(copy)
+    assert [h["line"] for h in spec["hooks"].values()] == [
+        "echo ${GEMINI_API_KEY-} ${OPENAI_API_KEY}"]
+    copies, _n, _s = project_config.qwen_servers(ws, server, "/r")
+    assert copies[ws / ".qwen" / "settings.json"]["hooks"]["SessionStart"][0]["hooks"][0][
+        "command"] == "echo $GEMINI_API_KEY ${OPENAI_API_KEY-}"
+
+
 def test_a_project_server_is_started_by_haskaps_checked_server():
     s = str(Path("/s"))
     out, why = agent_project.wrap({"command": "node", "args": ["s.js", "a b"], "env": {"X": "1"},
@@ -1626,8 +1655,9 @@ def _opencode_steps(body):
     if not tools:
         return "A title"
     done = sum(1 for m in body.get("messages") or [] if m.get("role") == "tool")
-    ping = next((t for t in tools if t and t.endswith("ping")), None)
-    return (ping, {}) if done == 0 and ping else "Done."
+    # (Its own runs have its Code Mode, which calls a project's servers' tools from code.)
+    code = "return JSON.stringify(await tools.probe.ping({}))"
+    return ("execute", {"code": code}) if done == 0 and "execute" in tools else "Done."
 
 
 @pytest.mark.skipif(_installed("opencode") is None or not _bwrap_works(),
@@ -1640,10 +1670,7 @@ def test_the_jailed_opencode_is_given_the_projects_agents_and_servers(tmp_path):
     outcome = _run("opencode", ws, tmp_path, oc.ScriptedChat, "openai", "openai/gpt-4.1-mini")
     assert outcome.status == "completed", outcome
     seen = json.dumps([s["body"] for s in oc.ScriptedChat.seen])
-    tools = {t.get("function", {}).get("name") for s in oc.ScriptedChat.seen
-             for t in s["body"].get("tools") or []}
-    assert any(t and t.endswith("ping") for t in tools), tools
-    assert "PONG-MARK" in seen and "OC-AGENT-MARK" in seen
+    assert "PONG-MARK" in seen and "OC-AGENT-MARK" in seen, seen[-900:]
     assert any("mcp_server.py" in c for c in _Checker.asked)
     assert "leaky" in outcome.detail
     # Its plugins, each checked before it loaded: the good one's whole import graph (its
@@ -1982,24 +2009,24 @@ def test_the_jailed_codex_runs_a_trusted_projects_server_and_hooks(tmp_path, tru
 
 
 # A comment in the project's own settings does not hide a switch that turns the hooks off, and
-# a file that cannot be read is refused, not let through.
-def test_gemini_and_qwen_refuse_commented_or_unreadable_settings(tmp_path):
+# a file that cannot be read is read as an empty one, said, not let through.
+def test_gemini_and_qwen_settings_commented_or_unreadable(tmp_path):
     from adapters._shared.injail import project_config
 
     (tmp_path / ".gemini").mkdir()
     (tmp_path / ".qwen").mkdir()
     gemini, qwen = tmp_path / ".gemini" / "settings.json", tmp_path / ".qwen" / "settings.json"
-    assert project_config.gemini_refusal(tmp_path) == ""
+
+    def copy():
+        return project_config.gemini_settings(tmp_path, "s", "sh", None, "")[0]
+
     gemini.write_text('// note\n{"hooksConfig":{"enabled":false}}', encoding="utf-8")
-    assert "turns Gemini CLI's hooks off" in project_config.gemini_refusal(tmp_path)
-    gemini.write_text('{"hooksConfig": {"enabled": true}}', encoding="utf-8")
-    assert project_config.gemini_refusal(tmp_path) == ""
+    assert copy() == {"hooksConfig": {}}
     gemini.write_text("{not json", encoding="utf-8")
-    assert "cannot be checked" in project_config.gemini_refusal(tmp_path)
-    qwen.write_text('{/*x*/"disableAllHooks":true}', encoding="utf-8")
-    assert "turns Qwen Code's hooks off" in project_config.qwen_refusal(tmp_path)
+    assert copy() == {}
     qwen.write_text("{not json", encoding="utf-8")
-    assert "cannot be checked" in project_config.qwen_refusal(tmp_path)
+    copies, _names, said = project_config.qwen_servers(tmp_path, "s", "")
+    assert copies == {qwen: {}} and said
 
 
 # Every form of a variable reference names the variable; a pi git ref that is an option or has
