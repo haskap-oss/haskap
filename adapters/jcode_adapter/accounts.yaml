@@ -23,7 +23,7 @@ accounts:
     url: https://console.cloud.google.com/apis/credentials
     steps:
       - "In Google Cloud, make a project and turn on the Gmail API and the Google Calendar API (either one is enough)."
-      - "Set up its consent screen for yourself (a test user is enough), then make an OAuth client for a web app."
+      - "In your Google Cloud project, set up the consent screen for yourself and publish it (In production): while it is in Testing, Google ends the sign-in after 7 days. Then make an OAuth client for a web app."
       - "Paste the client's ID and secret here, then sign in. On Google's page you can leave out what jcode should not do."
     sign_in:
       server: https://accounts.google.com

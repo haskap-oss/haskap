@@ -75,10 +75,14 @@ accounts:
       - {env: BIGQUERY_OAUTH_CLIENT_SECRET, label: "Its client secret"}
       - {env: BIGQUERY_MCP_TOKEN, label: "Signed in"}
     url: https://cloud.google.com/bigquery/docs/use-bigquery-mcp
+    steps:
+      - "In your Google Cloud project, set up the consent screen for yourself and publish it (In production): while it is in Testing, Google ends the sign-in after 7 days. Then make an OAuth client for a web app."
     sign_in:
       resource: "https://bigquery.googleapis.com/mcp"
       token_env: "BIGQUERY_MCP_TOKEN"
       scope: "https://www.googleapis.com/auth/bigquery"
+      # (Google gives a refresh token only when asked so: without one the sign-in ends after an hour.)
+      authorize: access_type=offline&prompt=consent
       client_id_env: "BIGQUERY_OAUTH_CLIENT_ID"
       client_secret_env: "BIGQUERY_OAUTH_CLIENT_SECRET"
   # A remote MCP server the person names (its own address).
@@ -857,10 +861,13 @@ accounts:
       - {env: GMAIL_MCP_OAUTH_CLIENT_SECRET, label: "Its client secret"}
       - {env: GMAIL_MCP_TOKEN, label: "Signed in"}
     url: https://developers.google.com/workspace/gmail
+    steps:
+      - "In your Google Cloud project, set up the consent screen for yourself and publish it (In production): while it is in Testing, Google ends the sign-in after 7 days. Then make an OAuth client for a web app."
     sign_in:
       resource: "https://gmailmcp.googleapis.com/mcp/v1"
       token_env: "GMAIL_MCP_TOKEN"
       scope: "https://www.googleapis.com/auth/gmail.modify"
+      authorize: access_type=offline&prompt=consent
       client_id_env: "GMAIL_MCP_OAUTH_CLIENT_ID"
       client_secret_env: "GMAIL_MCP_OAUTH_CLIENT_SECRET"
   - id: google-calendar
@@ -873,10 +880,13 @@ accounts:
       - {env: GOOGLE_CALENDAR_MCP_OAUTH_CLIENT_SECRET, label: "Its client secret"}
       - {env: GOOGLE_CALENDAR_MCP_TOKEN, label: "Signed in"}
     url: https://developers.google.com/workspace/calendar
+    steps:
+      - "In your Google Cloud project, set up the consent screen for yourself and publish it (In production): while it is in Testing, Google ends the sign-in after 7 days. Then make an OAuth client for a web app."
     sign_in:
       resource: "https://calendarmcp.googleapis.com/mcp/v1"
       token_env: "GOOGLE_CALENDAR_MCP_TOKEN"
       scope: "https://www.googleapis.com/auth/calendar"
+      authorize: access_type=offline&prompt=consent
       client_id_env: "GOOGLE_CALENDAR_MCP_OAUTH_CLIENT_ID"
       client_secret_env: "GOOGLE_CALENDAR_MCP_OAUTH_CLIENT_SECRET"
   - id: google-drive
@@ -889,10 +899,13 @@ accounts:
       - {env: GOOGLE_DRIVE_MCP_OAUTH_CLIENT_SECRET, label: "Its client secret"}
       - {env: GOOGLE_DRIVE_MCP_TOKEN, label: "Signed in"}
     url: https://developers.google.com/workspace/drive
+    steps:
+      - "In your Google Cloud project, set up the consent screen for yourself and publish it (In production): while it is in Testing, Google ends the sign-in after 7 days. Then make an OAuth client for a web app."
     sign_in:
       resource: "https://drivemcp.googleapis.com/mcp/v1"
       token_env: "GOOGLE_DRIVE_MCP_TOKEN"
       scope: "https://www.googleapis.com/auth/drive"
+      authorize: access_type=offline&prompt=consent
       client_id_env: "GOOGLE_DRIVE_MCP_OAUTH_CLIENT_ID"
       client_secret_env: "GOOGLE_DRIVE_MCP_OAUTH_CLIENT_SECRET"
   - id: biorxiv

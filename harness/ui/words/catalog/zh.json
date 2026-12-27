@@ -4692,7 +4692,7 @@
  "Google (mail and calendar)": "Google（邮件和日历）",
  "jcode searches and reads your mail and calendar, and writes, sends and files things there after you have said yes to each.": "jcode 搜索和读取你的邮件和日历，并在你逐项同意后在其中撰写、发送和整理内容。",
  "In Google Cloud, make a project and turn on the Gmail API and the Google Calendar API (either one is enough).": "在 Google Cloud 中创建一个项目，并启用 Gmail API 和 Google Calendar API（启用其中一个即可）。",
- "Set up its consent screen for yourself (a test user is enough), then make an OAuth client for a web app.": "为自己设置同意屏幕（一个测试用户即可），然后为 Web 应用创建一个 OAuth 客户端。",
+ "In your Google Cloud project, set up the consent screen for yourself and publish it (In production): while it is in Testing, Google ends the sign-in after 7 days. Then make an OAuth client for a web app.": "在你的 Google Cloud 项目中为自己设置同意屏幕并发布它（In production）：只要它处于 Testing 状态，Google 就会在 7 天后结束登录。然后为网页应用创建一个 OAuth 客户端。",
  "Paste the client's ID and secret here, then sign in. On Google's page you can leave out what jcode should not do.": "在此粘贴客户端的 ID 和密钥，然后登录。在 Google 的页面上，你可以不勾选不希望 jcode 做的事。",
  "render_page.py": "render_page.py",
  "Reviews a page's or a whole site's SEO: for a page, the agent reads it through Haskap, claude-seo opens it in its own browser when scripts write its words, and its 47 on-page checks and HTML parser run on it; for a site, claude-seo's audit crawls it and runs its technical, content, schema, sitemap, AI-search and other checks. Each finding comes with its evidence, and the report says what was not checked.": "审查单个页面或整个网站的 SEO：对于页面，智能体通过 Haskap 读取它，当页面文字由脚本写出时，claude-seo 会在自己的浏览器中打开它，并对其运行 47 项页面检查和 HTML 解析器；对于网站，claude-seo 的审计会抓取网站，并运行技术、内容、结构化数据、站点地图、AI 搜索等检查。每项发现都附有证据，报告还会说明哪些内容未检查。",
