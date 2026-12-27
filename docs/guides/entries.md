@@ -51,7 +51,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Vale](https://github.com/vale-cli/vale) v3.27.0 | Check the writing in my docs: Vale's rules and the Microsoft style (or Google, write-good, proselint, Readability, alex); can act as a check | MIT (Microsoft style MIT) | Yes |
 | [Docling](https://github.com/docling-project/docling) v2.150.1 | Reads your documents (PDF with its layout, tables and scanned pages, Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc…), web pages by URL, and audio and video, and writes each as Markdown, structured JSON or RAG chunks | MIT (its layout model Apache-2.0, TableFormer and CodeFormulaV2 CDLA-Permissive-2.0, Tesseract, RapidOCR and EasyOCR Apache-2.0, Whisper and Distil-Whisper MIT, Granite Speech Apache-2.0, Nemotron NVIDIA Open Model License / OpenMDW-1.1, Parakeet CC-BY-4.0, FFmpeg GPL-3.0-or-later) | Yes (Linux x86-64 and arm64) |
 | [PDFMathTranslate](https://github.com/PDFMathTranslate/PDFMathTranslate) v1.9.11 | Translates a PDF into another language, keeping its layout, formulas and figures; its own HTTP API (entry point api: pdf2zh --flask with its Celery worker); its agent mode (agent) gives your coding agent its own MCP server (translate_pdf, with Google's translator) | AGPL-3.0 (copyleft; run unmodified, source kept beside it) | Yes |
-| [D2](https://github.com/d2lang/d2) v0.9.0 | Draws diagrams written in D2 as SVG and PNG, with D2's icon library | MPL-2.0 | Yes |
+| [D2](https://github.com/d2lang/d2) v0.9.0 | Draws diagrams written in D2 as SVG and PNG, with D2's icon library, or as you write them (`watch`) | MPL-2.0 | Yes |
 | [Mermaid](https://github.com/mermaid-js/mermaid-cli) (mermaid-cli 12.2.0) | Draws diagrams written in Mermaid as SVG, PNG and PDF | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64 and arm64) |
 | [Graphviz](https://gitlab.com/graphviz/graphviz) 16.1.1 | Draws graphs written in DOT as SVG, PNG and PDF, with every Graphviz layout | EPL-2.0 (GTS LGPL-2.0-or-later) | Yes (Linux x86-64 and arm64; macOS on Apple silicon with Homebrew's libraries: `brew install libtool gts glib gettext pango cairo harfbuzz`) |
 | [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for any of its 43 coding-agent integrations, with its presets and extensions, and its own workflow engine run on your coding agent, its review gates asked of you | MIT | Yes |
@@ -84,9 +84,9 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Homelab Diagram](https://github.com/Goblinmine/homelab-diagram) v0.6.1 (skill pack) | Draw a map of my home network: its own MCP server's 18 tools on its editor, open in a headless browser in the sandbox, with five more that open, save and export its files; it asks for what your notes or device list leave out, checks the result for clashing addresses and broken links, and delivers a project file you can go on editing, a picture in the colours of your Haskap theme with your private details replaced, and a device list | MIT (Chrome Headless Shell run unmodified) | Yes |
 | [MLT](https://github.com/mltframework/mlt) v7.42.0 (skill pack) | Edit my footage on a timeline: the edit written as an MLT XML project (tracks, cuts, transitions, filters, titles, audio mixing) and rendered to MP4 by MLT's `melt` on the MLT project's own image (by digest), offline | LGPL-2.1 (its image: FFmpeg, frei0r, Rubber Band and its audio plugins GPL, Qt 6 LGPL-3.0, run unmodified; on Linux arm64 an image Haskap assembles from Debian's own packages of the same release, each under its Debian licence) | Yes (Linux x86-64 and arm64) |
 | [Penpot](https://github.com/penpot/penpot) 2.19.2 (skill pack) | Design a screen, post or flyer: each design built on a board in a real Penpot of its own, through Penpot's own MCP server, then every board exported by Penpot as PNG, SVG and PDF, with a .penpot file to keep editing; Penpot runs from its official images (by digest) on a private network for the run, offline | MPL-2.0, run unmodified (its images: PostgreSQL License, Valkey BSD-3-Clause, Node, nginx, OpenJDK and Chromium under their own free licences) | Yes (Linux x86-64 and arm64) |
-| [Motion Canvas](https://github.com/motion-canvas/motion-canvas) v3.17.2 (skill pack) | Animate a video in code: the animation written as a Motion Canvas project in TypeScript (shapes, text, code, LaTeX, media, tweens) and rendered to MP4 by Motion Canvas's own editor in the pinned Chrome | MIT (its FFmpeg build GPL-3.0; Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
-| [HyperFrames](https://github.com/heygen-com/hyperframes) v0.9.85 (skill pack) | Make a video from HTML: the video written as an HTML composition (scenes, text, media and sound on a timeline, animated with CSS and GSAP), checked and rendered to MP4 by HyperFrames's own CLI in the pinned Chrome and FFmpeg; all 22 of its skills (its published ones, its house style for launch videos and its registry blocks), with HeyGen's media, renders and shares on your HeyGen account, Figma through its MCP server on your Figma account, and page captures and its public registry through the public-web way out | Apache-2.0 (Chrome Headless Shell and Node run unmodified; sharp Apache-2.0 with libvips LGPL-3.0-or-later; FFmpeg GPL-3.0-or-later) | Yes (Linux x86-64 and arm64, macOS on Apple silicon) |
-| [VHS](https://github.com/charmbracelet/vhs) v0.12.1 (skill pack) | Record a terminal demo: a tape written for the demo (what to type, the waits, the terminal's size, font and theme) and recorded by VHS in a real terminal as a GIF and an MP4, with stills, offline | MIT (ttyd MIT; its FFmpeg build GPL-3.0; Chrome Headless Shell run unmodified) | Yes (Linux x86-64 and arm64) |
+| [Motion Canvas](https://github.com/motion-canvas/motion-canvas) v3.17.2 (skill pack) | Animate a video in code: the animation written as a Motion Canvas project in TypeScript (shapes, text, code, LaTeX, media, tweens) and rendered to MP4 by Motion Canvas's own editor in the pinned Chrome; or that editor in your browser (`editor`) | MIT (its FFmpeg build GPL-3.0; Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
+| [HyperFrames](https://github.com/heygen-com/hyperframes) v0.9.85 (skill pack) | Make a video from HTML: the video written as an HTML composition (scenes, text, media and sound on a timeline, animated with CSS and GSAP), checked and rendered to MP4 by HyperFrames's own CLI in the pinned Chrome and FFmpeg; its Studio in your browser (`studio`); all 22 of its skills (its published ones, its house style for launch videos and its registry blocks), with HeyGen's media, renders and shares on your HeyGen account, Figma through its MCP server on your Figma account, and page captures and its public registry through the public-web way out | Apache-2.0 (Chrome Headless Shell and Node run unmodified; sharp Apache-2.0 with libvips LGPL-3.0-or-later; FFmpeg GPL-3.0-or-later) | Yes (Linux x86-64 and arm64, macOS on Apple silicon) |
+| [VHS](https://github.com/charmbracelet/vhs) v0.12.1 (skill pack) | Record a terminal demo: a tape written for the demo (what to type, the waits, the terminal's size, font and theme) and recorded by VHS in a real terminal as a GIF and an MP4, with stills, offline; or a tape made from what you type (`record`) | MIT (ttyd MIT; its FFmpeg build GPL-3.0; Chrome Headless Shell run unmodified) | Yes (Linux x86-64 and arm64) |
 | [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) v2.15.0 (skill pack) | Make my app look professional: all seven of its skills (its design rules and its offline search of styles, palettes, font pairings and UX guidelines; logos, icons and identity; design systems; brand; banners; slides; shadcn/ui styling) | MIT | Yes |
 | [Impeccable](https://github.com/pbakaus/impeccable) skill-v4.10.0 (skill pack, without its design hook, which checks each file as an agent edits it) | Design or polish my app's interface: its design director's playbooks (shape, critique, audit, polish, bolder, quieter, typography, layout, colour, motion, UX copy, responsive, hardening) and its craft floor, with its whole engine (installed from its release, pinned by sha256): live mode, variants, its detector, screenshots, saved reports, direction roll, image generation and the comp-led build. Risk: High (it reaches Impeccable's service, Google Fonts and public pages) | Apache-2.0 (its engine Apache-2.0; Chrome Headless Shell BSD-3-Clause) | Yes |
 | [Marketing Skills](https://github.com/coreyhaines31/marketingskills) v2.14.12 (skill pack) | Write marketing copy; fix my landing page; research competitors and growth (53 skills, web research through Haskap) | MIT | Yes |
@@ -120,9 +120,9 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Strix](https://github.com/usestrix/strix) v1.7.1 | Test my app for security vulnerabilities: an AI penetration tester that runs tools against the target and reports each finding with evidence; its runs kept, so `strix: --resume <run name>` picks one up, and `strix: --config <file>` reads its config file | Apache-2.0 | Yes (Linux x86-64 and arm64) |
 | [ARTEX](https://github.com/BaaRai/ARTEX) v0.7.1 | Test my app for security vulnerabilities (autonomous): an AI penetration tester that decomposes a goal into intents, runs real tools in per-task containers against the target, and reports each finding with the request and response that prove it; its multi-service appliance runs on a machine's own Docker, driven headless by Haskap | AGPL-3.0 | Yes (Linux x86-64 and arm64, on a machine) |
 | [REA](https://github.com/morluto/rea) rea-agents-6.9.0 (skill pack) | Reverse-engineer this binary or app: REA's analysis tools over MCP for native binaries, .NET assemblies, Android APKs, Electron apps, firmware and packet captures, in the sandbox only | MIT | Yes (Linux, macOS) |
-| [Strudel](https://codeberg.org/uzu/strudel.git) @strudel/repl@1.3.0 (skill pack) | Make music with code: a Strudel pattern rendered to an audio file | AGPL-3.0-or-later (run unmodified) | Yes |
-| [Slidev](https://github.com/slidevjs/slidev) v53.1.0 (skill pack) | Make developer slides: a Slidev Markdown deck exported to PDF and PowerPoint and built as a web app | MIT | Yes |
-| [Marp](https://github.com/marp-team/marp-cli) v4.5.1 (skill pack) | Make slides from Markdown: an HTML deck, a PDF and a PowerPoint file from Marp's Markdown | MIT | Yes |
+| [Strudel](https://codeberg.org/uzu/strudel.git) @strudel/repl@1.3.0 (skill pack) | Make music with code: a Strudel pattern rendered to an audio file, or played live in your browser (`play`) | AGPL-3.0-or-later (run unmodified) | Yes |
+| [Slidev](https://github.com/slidevjs/slidev) v53.1.0 (skill pack) | Make developer slides: a Slidev Markdown deck exported to PDF and PowerPoint and built as a web app; or edited, presented and recorded in your browser (`live`) | MIT | Yes |
+| [Marp](https://github.com/marp-team/marp-cli) v4.5.1 (skill pack) | Make slides from Markdown: an HTML deck, a PDF and a PowerPoint file from Marp's Markdown; or your decks drawn as you write them (`server`) | MIT | Yes |
 | [Typst](https://github.com/typst/typst) v0.15.1 (skill pack) | Typeset a poster, report or CV: Typst markup compiled to PDF (or PNG or SVG pages) | Apache-2.0 | Yes |
 | [CodeQL](https://github.com/github/codeql-cli-binaries) v2.27.5 (skill pack) | Find security bugs with CodeQL: a CodeQL database of the working copy, its security queries, each finding traced from source to sink | GitHub CodeQL Terms · non-free | Yes |
 | [Android Skills](https://github.com/android/skills) v1.0.24 (skill pack) | Build apps for Android: Google's own agent skills (all 42, android-cli on Google's Android CLI pinned with the SDK, its usage reports off), run by Claude Code, Codex or OpenCode; needs Google's Android SDK (below) and your acceptance of its licence | Apache-2.0 · needs Android SDK | Yes (Linux x86-64 and arm64, Windows x64) |
@@ -912,7 +912,8 @@ layout engines and fonts; `d2:` lines give its options (`--layout elk`, `--theme
 public page) through the run's way out, each recorded. Its `fmt` entry point formats the
 working copy's `.d2` files with D2's own formatter (the change is its result), and `validate`
 checks that each one compiles, naming each that does not in D2's words. To draw a diagram
-from a description, use an agent step that writes the D2 source, followed by D2.
+from a description, use an agent step that writes the D2 source, followed by D2. Its `watch`
+entry point opens a diagram in your browser (see [pages you work in](#pages-you-work-in)).
 
 **Mermaid and Graphviz** draw the `.mmd`/`.mermaid` or `.dot`/`.gv` files they are given,
 or the mermaid or dot code blocks in the task, as SVG, PNG and PDF (a `formats:` line picks
@@ -2094,6 +2095,32 @@ Install sizes:
 * Blender MCP: a 385 MB download; 1.3 GB on disk.
 * text-to-cad: 1.8 GB on disk.
 * ppt-master: 380 MB on disk; claude-seo, with its browser and its extensions' programs: 1.6 GB.
+
+### Pages you work in
+
+Seven entries also open the project's own interactive page (VHS: a terminal) for you to work in,
+with no agent and no model. Start one from the entry's page in the catalog; it runs in the run's
+sandbox on the working copy, and opens as the run's live preview (Linux). **Done**, at the page's
+edge, ends the run: what you changed is then the run's change, waiting for your decision like any
+other. The bar with Done is Haskap's own, put in front of the project's page as it passes, never in
+its files (`adapters/_shared/page.py`). **Edit files** on the bar opens the working copy's text
+files that the page draws, for the projects whose page has no editor of its own; saving one draws
+the page again.
+
+| Entry point | What opens | Lines the task may have |
+|---|---|---|
+| Marp `server` | Marp's server on the decks: each as it is shown, drawn again at each save, with its PDF, PowerPoint, pictures and notes | `marp: <options>` |
+| Slidev `live` | The deck in Slidev: its slide and notes editor, drawing, presenter view, recording and export | `deck: talk.md`, `slidev: <options>` (`slidev: --remote=secret` asks that password for the presenter's page) |
+| Strudel `play` | Strudel's live editor: play, change while it plays, its visuals, saved to the pattern's file | `pattern: song.js` |
+| Motion Canvas `editor` | Its editor: playback, time events, settings, rendering | `project: src/project.ts` |
+| HyperFrames `studio` | Its Studio: the timeline, each element's settings, the code | `project: <folder>`, `hyperframes: <options>` |
+| D2 `watch` | The diagram, drawn again at each save | `file: diagram.d2`, `d2: <options>` |
+| VHS `record` | A terminal; what you type becomes a tape | `tape: demo.tape`, `shell: zsh` |
+
+With an empty working copy each starts from the project's own template. The page is reached from
+this computer only, so Slidev's `--tunnel`, `--bind` and `--port` are refused with that reason.
+Strudel's sound and the visuals are made by your own browser, which fetches its samples itself. Its
+live editor has no Mondo notation, which Strudel's own embeddable editor does not carry either.
 
 ## Workflows on the LangGraph host
 
