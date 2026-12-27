@@ -37,8 +37,7 @@ const env = {
   NODE_USE_ENV_PROXY: "1",
   DISABLE_AUTOUPDATER: "1",
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-  HASKAP_CODEX_BIN: join(install, "node_modules", "@openai", "codex-linux-x64", "vendor",
-    "x86_64-unknown-linux-musl", "bin", "codex"),
+  HASKAP_CODEX_PACKAGES: join(install, "node_modules", "@openai"),
 };
 // Returns: Node's arguments that load ``file`` of this folder first.
 const first = (file) => ["--import", pathToFileURL(join(import.meta.dirname, file)).href];

@@ -313,7 +313,8 @@ def test_without_the_persons_own_id_nothing_is_read(world):
     w = world
     accounts.save("jcode-telegram", {"JCODE_TELEGRAM_CHAT_ID": "-55"})
     accounts.save("jcode-discord", {"JCODE_DISCORD_USER_ID": ""})
-    w.chats.telegram("in the group", chat=-55)
+    # (Dated a minute on, so a slow computer does not make it older than the first look.)
+    w.chats.telegram("in the group", chat=-55, date=int(time.time()) + 60)
     assert not _look(w) and not w.chats.asked
     accounts.save("jcode-telegram", {"JCODE_TELEGRAM_USER_ID": "the_person"})
     assert not _look(w) and not w.chats.asked

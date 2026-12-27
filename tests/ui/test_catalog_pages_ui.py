@@ -225,7 +225,7 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
         assert entry["mark"] and int(entry["name"]) >= 600, entry
         assert entry["order"] == ["entry-repo", "entry-summary", "cat-sep", "catalog-credit"], entry
         # (Its requests per run are in its Setup's Usage and billing, not a fact.)
-        assert entry["facts"] == ["Pinned version", "Licence", "Made by", "Risk"], entry
+        assert entry["facts"] == ["Pinned version", "Licence", "Made by", "Risk", "Accounts"], entry
         assert entry["values"][0] == "v2.4.6" and entry["values"][1] == "MIT", entry
         assert "Runs on" not in entry["text"], entry["text"]
         assert entry["risk"] == "Low" and entry["values"][3] == "Low" + entry["about"], entry

@@ -2440,6 +2440,7 @@ def _undmg(got: Path, d, target: Path) -> None:
         done = subprocess.run([HDIUTIL, "attach", "-readonly", "-nobrowse", "-noautoopen",
                                "-mountpoint", str(mount), str(got)], check=False,
                               capture_output=True, text=True, errors="replace",
+                              env=subprocess_env({"PATH": "/usr/bin:/bin"}, harness_tools=False),
                               stdin=subprocess.DEVNULL, timeout=900)
         if done.returncode:
             _refuse(f"refused: macOS could not open {name}: {done.stderr.strip()[-300:]}")
@@ -2447,7 +2448,8 @@ def _undmg(got: Path, d, target: Path) -> None:
             _place_mounted(mount, d, target, name)
         finally:
             subprocess.run([HDIUTIL, "detach", "-force", str(mount)], check=False,
-                           capture_output=True, stdin=subprocess.DEVNULL, timeout=300)
+                           capture_output=True, stdin=subprocess.DEVNULL, timeout=300,
+                           env=subprocess_env({"PATH": "/usr/bin:/bin"}, harness_tools=False))
 
 
 # Copies each file of the opened disk image at ``mount`` into ``target`` as an archive's member

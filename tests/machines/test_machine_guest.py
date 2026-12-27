@@ -540,7 +540,7 @@ def test_a_run_with_connected_accounts_gives_the_session_its_key_plan(monkeypatc
                  and e.manifest.kind != "skill-pack")
     monkeypatch.setattr(support, "refusal", lambda *a, **k: "")
     monkeypatch.setattr(accounts, "connected", lambda a: True)
-    monkeypatch.setattr(intercept, "plan", lambda *ms: intercept.KeyPlan(
+    monkeypatch.setattr(intercept, "plan", lambda *ms, **kw: intercept.KeyPlan(
         said=[{"event": "adapter_control", "control": "account_keys"}]))
     given, events = [], []
 

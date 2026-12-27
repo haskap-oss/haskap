@@ -37,7 +37,8 @@ STREAMS = {
 def test_each_agents_closing_message_is_read_whole(agent, tmp_path):
     runner = importlib.import_module(f"adapters.{agent}_adapter.runner")
     ctx = SimpleNamespace(scratch=tmp_path, outputs_dir=tmp_path, capabilities=None, inputs={}, workspace=tmp_path,
-                          entry_point=SimpleNamespace(id="change"), skills=(), risk_socket="")
+                          entry_point=SimpleNamespace(id="change"), skills=(), pack=None, connection="api_key",
+                          entry=SimpleNamespace(id=agent.replace("_", "-")), risk_socket="")
     if agent == "codex":
         (tmp_path / "last_message.md").write_text(LONG)
     else:

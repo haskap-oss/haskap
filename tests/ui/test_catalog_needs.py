@@ -217,7 +217,8 @@ def test_a_feature_need_is_an_optional_line_not_a_need(world):
     c = entries_routes.card(hermes)
     assert c["needs"] == []
     assert c["feature_needs"] == [{
-        "kind": "feature", "accounts": list(hermes.manifest.entry_points[1].service_accounts),
+        "kind": "feature", "accounts": list(next(
+                p for p in hermes.manifest.entry_points if p.service_accounts).service_accounts),
         "met": False, "done": "",
         "text": "Messaging from your phone needs a Telegram bot, Discord bot, Slack app or one "
                 "of 23 more",

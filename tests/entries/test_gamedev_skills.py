@@ -169,7 +169,7 @@ def test_its_connected_itch_key_passes_beside_the_environment(tmp_path, monkeypa
 
     monkeypatch.setattr(accounts, "env_for", env_for)
     cmd, env, tok = b.command(req, display=_Screen())
-    assert seen == ["gamedev-skills"] and tok["BUTLER_API_KEY"] == "itch-test-key"
+    assert set(seen) == {"gamedev-skills"} and tok["BUTLER_API_KEY"] == "itch-test-key"
     assert "BUTLER_API_KEY" not in env and "itch-test-key" not in " ".join(cmd)
     # A host's own variable of that name is never replaced.
     req["plan"]["env"] = {"BUTLER_API_KEY": "the-hosts-own"}

@@ -15,7 +15,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from harness.entries import areas, overlaps, registry, support, target, tiers
+from harness.entries import areas, manifest, overlaps, registry, support, target, tiers
 from harness.ui.words import in_english
 
 # What the input that takes the person's own app is said to be (harness.entries.target).
@@ -37,6 +37,13 @@ def plannable(m) -> list:
 
     return [ep for ep in m.entry_points
             if not setup.background_point(ep) and not support.point_refusal(m, ep.id)]
+
+
+# Returns: Whether entry point ``ep`` of manifest ``m`` does its work without the person: not a
+#   terminal, a page or a skill pack's own program, which they work in themselves. The one such
+#   entry point an entry has is the one a step means that names none.
+def _works_alone(m, ep) -> bool:
+    return not (ep.terminal or ep.exposes or manifest.own_point(m, ep))
 
 
 # Returns: The entry points of manifest ``m`` a plan may use, as plain data.
@@ -487,11 +494,12 @@ def check_plan(steps, connection: str | None = None,
         e = registry.get(eid, base)
         if not ep:
             eps = [x.id for x in plannable(e.manifest)]
-            if len(eps) != 1:
+            alone = [x.id for x in plannable(e.manifest) if _works_alone(e.manifest, x)]
+            if len(eps) != 1 and len(alone) != 1:
                 problems.append(f"step {n}: name one of {e.manifest.name}'s entry points "
                                 f"({', '.join(eps)})")
                 continue
-            ep = eps[0]
+            ep = (alone if len(eps) != 1 else eps)[0]
         uses = s.get("uses") or []
         if not isinstance(uses, list) or not all(isinstance(u, int) and 0 < u < n
                                                  for u in uses):

@@ -303,3 +303,18 @@ def test_claude_code_is_never_asked_about(tmp_path):
     assert not made[0].results[0]["isError"] and view["task"]["version"] == 1
     assert planner.licence_blockers(view) == []
     assert catalog_view.credit(registry.get("claude-code"))["area"] == "non-free"
+
+
+def test_a_step_that_names_no_entry_point_is_the_one_that_works_without_the_person(tmp_path):
+    # Claude Code also opens in its own terminal, OpenCode in its terminal and its page: neither
+    # is what a step that names none means. One with several such entry points is asked about.
+    plan = {**TASK, "plan": [{"entry": "claude-code", "does": "make the change"},
+                             {"entry": "opencode", "does": "make another"}], "alternatives": []}
+    many = {**TASK, "plan": [{"entry": "guarddog", "does": "scan"}], "alternatives": []}
+    op, made = opener([[("call", "propose_task", many), ("call", "propose_task", plan),
+                        ("text", "Here is the plan.")]])
+    view = planner.start("x", CLAUDE, root=tmp_path, opener=op)
+    bad, why = _error(made[0].results[0])
+    assert bad and "name one of GuardDog's entry points" in why
+    assert not made[0].results[1]["isError"]
+    assert [s["entry_point"] for s in view["plan"]] == ["change", "change"]

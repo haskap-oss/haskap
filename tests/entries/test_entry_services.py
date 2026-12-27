@@ -249,11 +249,11 @@ def test_its_service_scheduled_and_setup_points_are_never_a_plans_steps(hermes):
     from harness.haskap_agents import catalog_view
 
     e, _p, _runs = hermes
-    # (Its interactive points, its editor's ACP server, its dashboard and its web app, opened
-    # from a run's preview, are steps a plan may run; its service, scheduled and setup points
-    # are not.)
+    # (Its interactive points, its terminal, its batch runs, its editor's ACP server, its
+    # dashboard and its web app, opened from a run's preview, are steps a plan may run; its
+    # service, scheduled and setup points are not.)
     assert [x["id"] for x in catalog_view._entry_points(e.manifest)] == [
-        "solve", "acp", "dashboard", "webapp"]
+        "solve", "terminal", "batch", "acp", "dashboard", "webapp"]
     for point in ("gateway", "cron", "extras"):
         assert "not a step a plan can run" in catalog_view.step_refusal(e.id, point)
     assert catalog_view.step_refusal(e.id, "solve") == ""
