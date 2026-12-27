@@ -237,7 +237,7 @@ def main(argv: list[str]) -> int:
         cfg = json.load(fh)
     real = cfg["docker"]
     for k in cfg.get("pass", ()):
-        if not os.environ.get(k) and cfg.get("grant_helper") and k == cfg.get("grant"):
+        if not os.environ.get(k) and cfg.get("grant_helper") and k in cfg.get("grants", ()):
             # Where the orchestrator called docker with a filtered environment: from its own
             # process, as the agents' wrappers do (injail/host_grant.py).
             got = subprocess.run(["/usr/bin/python3", "-I", cfg["grant_helper"], k],

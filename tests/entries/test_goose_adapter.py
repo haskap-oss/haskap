@@ -188,7 +188,8 @@ def test_the_jail_runs_goose_and_the_kernel_refuses_what_haskap_refuses(tmp_path
 
 # Its default platform tools, the task's recipe, params, extra built-ins and instructions; a
 # recipe that would start an MCP server of its own is refused; its review on a git range.
-def test_its_tools_recipes_and_review_come_from_the_task(tmp_path):
+def test_its_tools_recipes_and_review_come_from_the_task(tmp_path, monkeypatch):
+    from adapters._shared import grant_relay
     from adapters.goose_adapter import runner
     from harness.entries.contract import RunContext
 
@@ -224,13 +225,18 @@ def test_its_tools_recipes_and_review_come_from_the_task(tmp_path):
     assert argv[:3] == ["/usr/bin/python3", "-I", str(runner.SHARED / "grant_relay.py")]
     assert argv[argv.index("--") + 1:][:2] == [str(inst / "goose"), "run"]
     assert "bad.yaml" in " ".join(runner.RUNNER.prepare(ctx).argv)
-    # Where goose holds the grant itself (an orchestrator's agent; Windows), it is refused.
+    # An orchestrator's goose is behind one too, on a free port of its own.
     hosted = dataclasses.replace(ctx, inputs={"task": task, "hosted": True})
-    with pytest.raises(ValueError, match="MCP server of its own"):
-        runner.RUNNER.prepare(hosted)
-    task.write_text("Hi.\ngoose: --with-extension 'npx x'\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="--with-extension"):
-        runner.RUNNER.prepare(hosted)
+    theirs = list(runner.RUNNER.prepare(hosted).argv)
+    assert "bad.yaml" in " ".join(theirs) and theirs[theirs.index("--port") + 1] == "0"
+    # Where goose holds the grant itself (Windows), it is refused.
+    with monkeypatch.context() as m:
+        m.setattr(grant_relay, "available", lambda: False)
+        with pytest.raises(ValueError, match="MCP server of its own"):
+            runner.RUNNER.prepare(ctx)
+        task.write_text("Hi.\ngoose: --with-extension 'npx x'\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="--with-extension"):
+            runner.RUNNER.prepare(ctx)
     assert "npx x" in runner.RUNNER.prepare(ctx).argv
 
     (ws / ".git").mkdir()

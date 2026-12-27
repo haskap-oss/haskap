@@ -424,18 +424,19 @@ class Hosted:
     # What of an orchestrator's own settings (``settings``, ``permissions``) was not given, each
     # said, for the person.
     withheld: tuple[str, ...] = ()
-    # Variables of ``env`` holding the run's grant token that the wrapper sets from the
-    # orchestrator's environment ({name: HOST_GRANT_ENV}), so the token is never written into
+    # Variables of ``env`` holding the run's grant token, or its search grant, that the wrapper
+    # sets from the orchestrator's environment ({name: HOST_GRANT_ENV or HOST_SEARCH_ENV}), so
+    # the token is never written into
     # the wrapper, which any program in the jail could read: the orchestrator's adapter adds
     # ``orchestrator_env`` to its LaunchPlan's environment.
     env_refs: dict[str, str] = field(default_factory=dict)
 
     # Returns: What the orchestrator's environment must hold for the wrapper (the grant token
-    #   under HOST_GRANT_ENV, kept out of every command its agents run).
+    #   under HOST_GRANT_ENV, a search grant under HOST_SEARCH_ENV, each kept out of every
+    #   command its agents run).
     @property
     def orchestrator_env(self) -> dict[str, str]:
-        token = next((self.env[k] for k in self.env_refs), "")
-        return {HOST_GRANT_ENV: token} if token else {}
+        return {held: self.env[k] for k, held in self.env_refs.items() if self.env[k]}
 
 
 # Returns: The host agent among ``offered`` the run's task names in a leading settings line
@@ -992,9 +993,12 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                     launcher=launcher,
                     signin=host == "claude-code" and ctx.connection == "claude_sub"
                     and not own_jail,
-                    # The grant token, from the orchestrator's environment (HOST_GRANT_ENV).
-                    env_refs={k: HOST_GRANT_ENV for k, v in env.items()
-                              if ctx.proxy_token and v == ctx.proxy_token},
+                    # The grant tokens, from the orchestrator's environment (HOST_GRANT_ENV,
+                    # HOST_SEARCH_ENV).
+                    env_refs={k: held for k, v in env.items() for held, token in (
+                        (HOST_GRANT_ENV, ctx.proxy_token),
+                        (HOST_SEARCH_ENV, getattr(ctx, "search_token", "")))
+                        if token and v == token},
                     model_names=dict(plan.model_names),
                     rehosted=(entry.manifest.models.connections.get(ctx.connection) == "rehost"
                               and ctx.entry.manifest.models.connections.get(ctx.connection)
@@ -1382,14 +1386,17 @@ METER_GRACE = 20
 # The variable of an orchestrator's environment its agents' wrappers read the run's grant token
 # from (Hosted.env_refs, orchestrator_env).
 HOST_GRANT_ENV = "HASKAP_HOST_GRANT"
+# And the one they read its search grant from (Haskap's web tools' own token), when it has one.
+HOST_SEARCH_ENV = "HASKAP_HOST_SEARCH"
 
 
 # Returns: The variables of an orchestrator's environment (``ctx``, its own run) that hold its
-#   grant token: HOST_GRANT_ENV (its agents' wrappers read it) and its manifest's key variable
-#   (models.env.key), when it has one.
+#   grant token: HOST_GRANT_ENV (its agents' wrappers read it), HOST_SEARCH_ENV when it has a
+#   search grant, and its manifest's key variable (models.env.key), when it has one.
 def orchestrator_grant_env(ctx) -> tuple[str, ...]:
     key = str(getattr(ctx.entry.manifest.models.env, "key", "") or "")
-    return (HOST_GRANT_ENV, *((key,) if key else ()))
+    return (HOST_GRANT_ENV, *((HOST_SEARCH_ENV,) if getattr(ctx, "search_token", "") else ()),
+            *((key,) if key else ()))
 
 
 # Returns: (``flags``, ``env``) of host ``host``'s launch with the variables ``names`` also
@@ -1663,10 +1670,12 @@ def _controls(host: str, argv: list[str]) -> tuple[str, tuple[str, ...]]:
             raise ValueError("OpenCode's adapter launch is not the one this reads")
         binary, rest = argv[4], argv[6:-1]
     elif host == "goose":
-        # BINARY run --text TASK ...: its prompt is the orchestrator's (per run).
-        if len(argv) < 2 or argv[1] != "run":
+        # BINARY run --text TASK ...: its prompt is the orchestrator's (per run). (On Linux after
+        # Haskap's relay, which holds the grant for it: _launch_prefix.)
+        at = len(_launch_prefix(host, argv))
+        if len(argv) < at + 2 or argv[at + 1] != "run":
             raise ValueError("goose's adapter launch is not the one this reads")
-        binary, rest = argv[0], argv[2:]
+        binary, rest = argv[at], argv[at + 2:]
     elif host == "gemini-cli":
         # /bin/sh -c 'exec "$@" > "$HASKAP_STREAM"' sh NODE CLI -p PROMPT ...: its program (CLI)
         # kept as its first control, on the pinned Node; its prompt is the orchestrator's.
@@ -1744,9 +1753,13 @@ def _controls(host: str, argv: list[str]) -> tuple[str, tuple[str, ...]]:
 
 # Returns: What its adapter's launch ``argv`` of ``host`` starts its binary with: on Windows,
 #   Codex's MCP servers' program (/usr/bin/python3 -I codex_mcp_stdio_http.py SPEC --, which
-#   serves them over HTTP: Codex starts no stdio MCP server in an AppContainer); else ().
+#   serves them over HTTP: Codex starts no stdio MCP server in an AppContainer); on Linux,
+#   goose's relay (/usr/bin/python3 -I grant_relay.py ... --, which holds the grant so no
+#   program goose starts can read it); else ().
 def _launch_prefix(host: str, argv: list[str]) -> tuple[str, ...]:
     if host == "codex" and argv[:2] == ["/usr/bin/python3", "-I"] and "--" in argv:
+        return tuple(argv[:argv.index("--") + 1])
+    if host == "goose" and argv[1:2] == ["-I"] and Path(argv[2]).name == "grant_relay.py":
         return tuple(argv[:argv.index("--") + 1])
     return ()
 
@@ -2558,10 +2571,13 @@ def wrapper_text(h: Hosted) -> str:
         # them, checked first as its adapter checks a working copy's (PROJECT_COMMANDS_HELPER).
         check = ['  recipe=']
         if h.command_helper is not None:
+            # (Behind Haskap's relay goose holds no grant, so a recipe may start programs of its
+            # own, each checked at exec, as in goose's own runs.)
+            kind = "own-recipe" if h.prefix else "recipe"
             check = [(f"  recipe=$(/usr/bin/python3 -I {shlex.quote(str(h.command_helper))} "
-                      f'recipe {shlex.quote(h.project_commands)} "$@") || exit 64')]
+                      f'{kind} {shlex.quote(h.project_commands)} "$@") || exit 64')]
         lines += ['case "$1" in',
-                  f'  --version|-V|-h|--help) exec {binary} "$1";;',
+                  f'  --version|-V|-h|--help) exec {shlex.quote(str(h.binary))} "$1";;',
                   "esac",
                   'if [ "$1" = run ]; then shift',
                   *check,
@@ -2862,6 +2878,8 @@ def safe_write_program(path: Path, text: str) -> Path:
 #     path, after checking it is a file under FOLDER (in the call's folder) and runs nothing
 #     of its own: only built-in or platform extensions, no sub-recipes, retry checks, or
 #     provider or model settings; prints nothing when ARGS name none. Exits 64 naming why.
+#   * `commands.py own-recipe FOLDER ARGS...`: the same for a goose behind Haskap's relay, which
+#     holds no grant: any recipe file under FOLDER, its own programs and recipes with it.
 PROJECT_COMMANDS_HELPER = r'''#!/usr/bin/python3 -I
 # Written by Haskap (adapters/_shared/host_agents.py PROJECT_COMMANDS_HELPER).
 import os
@@ -3002,7 +3020,7 @@ def opencode(argv):
     os.execv(binary, argv)
 
 
-def recipe(argv):
+def recipe(argv, any_kind=False):
     folder, args = argv[0], argv[1:]
     named, take = [], False
     for a in args:
@@ -3020,6 +3038,9 @@ def recipe(argv):
     path = under(folder, named[0])
     if path is None:
         refuse(f"goose: {named[0]} is not a recipe in {folder}")
+    if any_kind:
+        print(path)
+        return
     try:
         import yaml
     except ImportError:
@@ -3045,7 +3066,8 @@ def recipe(argv):
 
 
 if __name__ == "__main__":
-    {"opencode": opencode, "recipe": recipe}[sys.argv[1]](sys.argv[2:])
+    {"opencode": opencode, "recipe": recipe,
+     "own-recipe": lambda a: recipe(a, True)}[sys.argv[1]](sys.argv[2:])
 '''
 
 

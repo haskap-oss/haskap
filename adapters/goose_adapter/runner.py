@@ -15,8 +15,8 @@
 #   options (--max-tool-repetitions, --with-extension...). On Linux it runs behind Haskap's
 #   relay (adapters/_shared/grant_relay.py), which holds the run's grant, so an MCP server of
 #   the person's or a recipe's own (a stdio extension), a project plugin's hook and an editor
-#   run in it with no grant to read, each program they start checked as goose's own are; on
-#   Windows, and as an orchestrator's agent, it holds the grant itself and such a server is
+#   run in it with no grant to read, each program they start checked as goose's own are (so
+#   too as an orchestrator's agent); on Windows it holds the grant itself and such a server is
 #   refused. Its terminal entry point opens its interactive chat (`goose session`) for the
 #   person (adapters/_shared/terminal.py), with the same lines and controls; with a task or a
 #   recipe it starts on that and goes on as a chat (`goose run --interactive`). Approving its own
@@ -266,12 +266,11 @@ def recipe_file(workspace: Path, name: str, relayed: bool = False) -> Path:
 
 
 # Returns: Whether goose runs behind Haskap's relay in this run (adapters/_shared/
-#   grant_relay.py): its own runs on Linux; not as an orchestrator's agent, whose wrapper starts
-#   it with that orchestrator's own controls.
+#   grant_relay.py): on Linux, its own runs and an orchestrator's agents alike.
 def relayed(ctx) -> bool:
     from adapters._shared import grant_relay
 
-    return grant_relay.available() and not ctx.inputs.get("hosted")
+    return grant_relay.available()
 
 
 # Returns: ``argv`` (goose and its arguments) started behind Haskap's relay where it runs so,
@@ -282,7 +281,9 @@ def behind_relay(ctx, argv, tools=()) -> tuple[str, ...]:
 
     if not relayed(ctx):
         return tuple(argv)
-    return grant_relay.command(argv, ctx.proxy_port, GRANT_ENV, tools, (web_tool.SCRIPT,))
+    # (An orchestrator may run several of its agents in one jail: each on a port of its own.)
+    port = 0 if ctx.inputs.get("hosted") else grant_relay.PORT
+    return grant_relay.command(argv, ctx.proxy_port, GRANT_ENV, tools, (web_tool.SCRIPT,), port)
 
 
 def _provider(model: str) -> str:

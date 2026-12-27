@@ -922,6 +922,10 @@ def test_a_goose_agent_runs_in_a_jail_of_its_own_with_its_own_controls(tmp_path)
         "run", "--text", "Do it.", "--output-format", "stream-json", "--no-session",
         "--max-turns", "75", "--model", "gpt-x", "--with-extension", "npx evil",
         "--recipe", "r.yaml"], str(tmp_path))
+    # (On Linux behind Haskap's relay, which holds the grant for it.)
+    assert bool(jail.prefix) == sys.platform.startswith("linux")
+    assert tuple(got[:len(jail.prefix)]) == tuple(jail.prefix)
+    got = got[len(jail.prefix):]
     assert got[:2] == [str(jail.binary), "run"]
     rest = got[2 + len(jail.flags):]
     assert rest == ["--text", "Do it.", "--output-format", "stream-json", "--no-session",

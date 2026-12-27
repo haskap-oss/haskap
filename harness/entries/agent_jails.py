@@ -130,7 +130,8 @@ def command_for(spec: AgentJail, args: list[str], cwd: str) -> list[str] | str:
         if args[:1] != ["run"]:
             return (f"goose {args[0] if args else '(interactive)'} is not offered in this "
                     "sandbox: only goose run")
-        return [binary, "run", *spec.flags, *drop_overrides("goose", args[1:])]
+        # (On Linux behind Haskap's relay, which holds the grant for it: AgentJail.prefix.)
+        return [*spec.prefix, binary, "run", *spec.flags, *drop_overrides("goose", args[1:])]
     if spec.host == "aider":
         # Aider with its controls (its grant guard and program first), headless on the
         # orchestrator's message; every program its tree starts is checked at exec by its jail's

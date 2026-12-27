@@ -297,7 +297,7 @@ def test_an_agent_session_container_runs_haskaps_agent_with_its_controls(tmp_pat
         "env": {"HASKAP_INJAIL": str(INJAIL), "HASKAP_SKILLS_SEND": "1",
                 "CLAUDE_CODE_BIN": str(bin_dir / "claude"),
                 rendered_skills.SOCKET_ENV: str(skills_sock)},
-        "pass": ["HASKAP_HOST_GRANT"], "grant": "HASKAP_HOST_GRANT",
+        "pass": ["HASKAP_HOST_GRANT"], "grants": ["HASKAP_HOST_GRANT"],
         "python": "/usr/local/bin/python3", "relay": str(INJAIL / "way_out_relay.py"),
         "port": broker.PROXY_PORT, "way_out": [podman_engine.WAY_OUT_ADDRESS,
                                                 podman_engine.PROXY_PORT]}), encoding="utf-8")

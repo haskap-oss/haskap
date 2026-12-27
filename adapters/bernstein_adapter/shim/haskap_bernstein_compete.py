@@ -103,8 +103,8 @@ def _windows_grant() -> None:
         import confine
 
         confine.protect_process()
-    env_isolation._BASE_ALLOWLIST = (env_isolation._BASE_ALLOWLIST | {"HASKAP_HOST_GRANT"}
-                                     | JAIL_PLACES)
+    env_isolation._BASE_ALLOWLIST = (env_isolation._BASE_ALLOWLIST
+                                     | {"HASKAP_HOST_GRANT", "HASKAP_HOST_SEARCH"} | JAIL_PLACES)
 
 
 def _git(*args: str, cwd: Path, check: bool = True) -> str:

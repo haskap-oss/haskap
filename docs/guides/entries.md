@@ -501,7 +501,8 @@ run on every connection, the plans re-hosted:
     `goose: --with-extension "<command>"` line, `/extension` in its chat, and the hooks and MCP
     servers of the project's plugins (`.agents/plugins`). goose there holds no model grant for
     them to read: Haskap's relay in the jail adds it to goose's own requests alone, and every
-    program they start is checked as goose's are. A remote server is reached only when an
+    program they start is checked as goose's are. That holds too where Bernstein or Spec Kit
+    runs goose as its agent. A remote server is reached only when an
     `mcp:` line names it. On Windows such a program is refused.
 * **jcode:** its own release build, headless (`jcode run`), its model through a provider profile
   of its own at Haskap's proxy. Its own tool hook lets a call through when the hook fails, so
@@ -1017,8 +1018,9 @@ pi, Gemini CLI, Qwen Code, GitHub Copilot CLI, Kimi CLI or goose. Claude Code an
 spec-kit's skills from the working copy after Haskap checks and records them; Gemini CLI, Qwen
 Code and Copilot CLI read spec-kit's commands or skills as they would without Haskap; pi, Kimi
 CLI, OpenCode and goose are given spec-kit's commands as their own (OpenCode's command filled
-in as OpenCode fills one, each shell interpolation in it checked first; goose's recipe checked
-first). Each review gate
+in as OpenCode fills one, each shell interpolation in it checked first; goose's recipe with the
+MCP servers and sub-recipes it names, on Windows only one that starts no program of its own).
+Each review gate
 appears as a question on the run page, with the gate's options as the choices. Your choice is
 typed into the gate; if no answer comes, the gate takes its own reject. Every other program it
 starts, such as its shell steps, runs without the run's grant, and each is checked first. A

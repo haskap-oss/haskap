@@ -461,9 +461,13 @@ def cloud_findings_plan(ctx) -> LaunchPlan:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump(auth, fh)
+    # (What its launch already keeps from every command, a search grant's variable included, and
+    # its connectors token.)
+    kept = json.loads(next(a for a in plan.argv if a.startswith(
+        "shell_environment_policy.exclude=")).split("=", 1)[1])
     extra = ("features.apps=true",
              f'chatgpt_base_url="http://127.0.0.1:{ctx.proxy_port}{APPS_ROUTE}"',
-             f'shell_environment_policy.exclude=["{codex.KEY_ENV}", "{CONNECTORS_TOKEN}"]')
+             "shell_environment_policy.exclude=" + json.dumps([*kept, CONNECTORS_TOKEN]))
     argv = list(plan.argv)
     argv = [*argv[:-1], *(x for o in extra for x in ("-c", o)), argv[-1]]
     return dataclasses.replace(

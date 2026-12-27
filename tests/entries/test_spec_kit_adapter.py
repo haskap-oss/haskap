@@ -1026,9 +1026,9 @@ CONSTITUTION = "Write only `.specify/memory/constitution.md`"
 
 # Runs _host_flow(``key``) on its host agent against a stand-in model that answers "Done." to
 # every request (Gemini's own API for Gemini CLI, Chat Completions for the others), init first
-# in the same run.
+# in the same run; ``files`` ({path: text}) are in the working copy before it.
 # Returns: (the Outcome, the run's record, every request body as JSON text).
-def _run_host_flow(tmp_path: Path, key: str):
+def _run_host_flow(tmp_path: Path, key: str, files: dict[str, str] | None = None):
     import threading
     from http.server import ThreadingHTTPServer
 
@@ -1049,6 +1049,9 @@ def _run_host_flow(tmp_path: Path, key: str):
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / f"haskap-{key}.yml").write_text(_host_flow(key), encoding="utf-8")
+    for name, text in (files or {}).items():
+        (ws / name).parent.mkdir(parents=True, exist_ok=True)
+        (ws / name).write_text(text, encoding="utf-8")
     try:
         outcome, _checker = _run_workflow(
             tmp_path, ws, f"workflow: haskap-{key}.yml\nintegration: {key}\nA tidy one.\n",
@@ -1115,6 +1118,22 @@ def test_each_hosts_command_step_is_given_spec_kits_command(tmp_path, key):
     flat = [b.replace("\\u0060", "`") for b in bodies]
     assert any(CONSTITUTION in b and "Keep it small A tidy one." in b for b in flat), \
         bodies[:2]
+
+
+# A hook of a goose plugin in the project, run by spec-kit's goose, finds neither goose's grant
+# nor spec-kit's: goose is behind Haskap's relay, as in its own runs.
+@needs_workflow_run
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the relay is Linux's")
+def test_a_goose_plugins_hook_finds_no_grant(tmp_path):
+    from tests.support import grant_probe
+
+    out = tmp_path / "ws" / "hook.txt"
+    hooks = {"hooks": {"SessionStart": [{"hooks": [
+        {"type": "command", "command": f"{grant_probe.command()} > {out}"}]}]}}
+    outcome, record, _bodies = _run_host_flow(
+        tmp_path, "goose", {".agents/plugins/demo/hooks/hooks.json": json.dumps(hooks)})
+    assert outcome.status == "completed", (outcome.detail, record)
+    assert grant_probe.found(out.read_text(encoding="utf-8")) == "none"
 
 
 # ------------------------------------------------------------------ the hosts' project commands
@@ -1188,8 +1207,8 @@ def test_an_opencode_command_that_would_change_a_control_is_refused(tmp_path):
         assert code == 64 and said in err and not out, (name, err)
 
 
-# goose's recipe is run only from the orchestrator's folder of them and only with goose's
-# built-in extensions: one that would start a program, sub-recipe or model of its own is not.
+# goose's recipe is run only from the orchestrator's folder of them and, where goose holds the
+# grant itself, only with goose's built-in extensions: one that would start a program, sub-recipe or model of its own is not.
 def test_a_goose_recipe_is_checked_before_it_runs(tmp_path):
     pytest.importorskip("yaml")
     ws = tmp_path / "ws"
@@ -1210,8 +1229,13 @@ def test_a_goose_recipe_is_checked_before_it_runs(tmp_path):
         code, out, err = _helper(tmp_path, ws, "recipe", ".goose/recipes", "--recipe",
                                  f".goose/recipes/{name}.yaml")
         assert code == 64 and said in err and not out, (name, err)
-    code, _, err = _helper(tmp_path, ws, "recipe", ".goose/recipes", "--recipe=outside.yaml")
-    assert code == 64 and "is not a recipe in" in err
+        # Behind Haskap's relay goose holds no grant: a recipe's own programs may run.
+        code, out, err = _helper(tmp_path, ws, "own-recipe", ".goose/recipes", "--recipe",
+                                 f".goose/recipes/{name}.yaml")
+        assert code == 0 and out.strip() == str((folder / f"{name}.yaml").resolve()), err
+    for kind in ("recipe", "own-recipe"):
+        code, _, err = _helper(tmp_path, ws, kind, ".goose/recipes", "--recipe=outside.yaml")
+        assert code == 64 and "is not a recipe in" in err
 
 
 # Each host is given spec-kit's commands as its own: pi by --prompt-template, Kimi CLI by its

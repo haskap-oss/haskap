@@ -383,7 +383,7 @@ class _Runner:
     #   for each call themselves), what is hidden or sealed in those, the run's service
     #   sockets, its environment, and the relay to the way out.
     def _containers(self, ctx, host, hosted, bin_dir, offered, shared) -> dict:
-        from adapters._shared.host_agents import HOST_GRANT_ENV
+        from adapters._shared.host_agents import HOST_GRANT_ENV, HOST_SEARCH_ENV
         from harness.entries import (
             ask_person,
             broker,
@@ -408,6 +408,7 @@ class _Runner:
         from adapters._shared.injail import helper_bin
 
         native = helper_bin.binary(shared / "way_out_relay.py")
+        grants = [HOST_GRANT_ENV, *([HOST_SEARCH_ENV] if ctx.search_token else [])]
         ro = [bin_dir, offered, ctx.install_dir, shared, Path(hosted.binary).resolve().parent,
               *(Path(p) for p in hosted.ro if own(Path(p))), *((Path(native),) if native else ())]
         return {
@@ -428,9 +429,9 @@ class _Runner:
             # S2_API_KEY and OPENALEX_EMAIL (its reference-lookup skill, inside the container)
             # are passed when the orchestrator's own environment has them (by name, never on the
             # command line); absent, the lookups run anonymous, as they do without the account.
-            "pass": [HOST_GRANT_ENV, "HASKAP_RISK_SOCKET", rendered_skills.SOCKET_ENV,
+            "pass": [*grants, "HASKAP_RISK_SOCKET", rendered_skills.SOCKET_ENV,
                      ask_person.SOCKET_ENV, "S2_API_KEY", "OPENALEX_EMAIL"],
-            "grant": HOST_GRANT_ENV,
+            "grants": grants,
             "grant_helper": str(shared / "host_grant.py"),
             "python": IMAGE_PYTHON,
             "relay": str(shared / "way_out_relay.py"),

@@ -24,9 +24,11 @@ def available() -> bool:
 
 # Returns: ``argv`` started behind the relay, in front of the proxy on ``proxy_port``: the
 #   variables ``grants`` name are held for the program's own requests, and those ``tools`` name
-#   for Haskap's tool servers too, the scripts ``scripts``.
-def command(argv, proxy_port: int, grants=(), tools=(), scripts=()) -> tuple[str, ...]:
-    return ("/usr/bin/python3", "-I", str(SCRIPT), "--to", str(proxy_port), "--port", str(PORT),
+#   for Haskap's tool servers too, the scripts ``scripts``. ``port``: its port there (0: a free
+#   one, where several may run in one jail).
+def command(argv, proxy_port: int, grants=(), tools=(), scripts=(), port: int = PORT
+            ) -> tuple[str, ...]:
+    return ("/usr/bin/python3", "-I", str(SCRIPT), "--to", str(proxy_port), "--port", str(port),
             *(x for n in grants for x in ("--hold", n)),
             *(x for n in tools for x in ("--hold-tool", n)),
             *(x for s in scripts for x in ("--script", str(s))),

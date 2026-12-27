@@ -1849,6 +1849,7 @@ def test_the_proxys_apps_route_passes_only_the_skills_reads(tmp_path, monkeypatc
 def test_its_cloud_findings_runs_codex_with_its_skill_on_the_grant_alone(tmp_path, monkeypatch):
     import json
 
+    from adapters.codex_adapter import runner as codex
     from adapters.codex_security_adapter import runner
     from harness.entries import homes, install
 
@@ -1893,6 +1894,15 @@ def test_its_cloud_findings_runs_codex_with_its_skill_on_the_grant_alone(tmp_pat
     if os.name != "nt":  # Windows has no permission bits: its access lists decide
         assert (home / "auth.json").stat().st_mode & 0o077 == 0
     assert ctx.workspace in plan.ro and ctx.workspace not in plan.rw
+    if sys.platform != "win32":
+        # With a search grant too: in its environment alone, and never in a command's.
+        import dataclasses
+
+        more = runner.RUNNER.prepare(dataclasses.replace(ctx, search_token="hx-search"))
+        assert "hx-search" not in json.dumps(more.argv)
+        assert more.env["HASKAP_SEARCH_TOKEN"] == "hx-search"
+        policy = [a for a in more.argv if a.startswith("shell_environment_policy.exclude")][-1]
+        assert "HASKAP_SEARCH_TOKEN" in policy and codex.KEY_ENV in policy
     seen = json.dumps([argv, plan.env]) + (home / "auth.json").read_text(encoding="utf-8")
     assert person not in seen and "acct-person-5" not in seen
 

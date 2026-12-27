@@ -608,8 +608,7 @@ class _Runner:
         # A pack's MCP servers (MCP for Blender's), only their named tools, each that runs
         # code checked by the same hook first.
         http: dict | None = {} if sys.platform == "win32" else None
-        held: dict | None = {} if ctx.entry.id == "codex" and http is None \
-            and not ctx.inputs.get("hosted") else None
+        held: dict | None = {} if ctx.entry.id == "codex" and http is None else None
         mcp_over, mcp_hooks, code_tools = _mcp(ctx, hook, http, held)
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         known = known_model(ctx.entry.source_dir, bare) if own else None

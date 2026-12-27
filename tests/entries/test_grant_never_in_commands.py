@@ -61,6 +61,48 @@ def test_each_launch_names_its_grants_variables_as_never_a_commands(tmp_path, en
     assert set(plan.env["HASKAP_CLIENT_ONLY"].split(",")) == held
 
 
+SEARCH = "hx-" + "s" * 32
+
+
+# An orchestrator's Codex, in its jail, on a run that may search (a skill pack's web access):
+# neither grant is written in its wrapper, which every program of the jail can read, nor on its
+# command line; its commands see neither, nor the variables the wrapper reads them from.
+@pytest.mark.skipif(sys.platform == "win32", reason="its Windows form gives its values apart")
+@pytest.mark.parametrize("host,orchestrator", [("codex", "bernstein"), ("goose", "spec-kit")])
+def test_an_orchestrators_agent_has_no_grant_in_its_wrapper(tmp_path, monkeypatch, host,
+                                                           orchestrator):
+    from adapters._shared import host_agents
+    from adapters.codex_adapter import runner as codex
+    from harness.entries import broker, homes
+    from harness.entries.contract import RunContext
+
+    e, agent = registry.get(orchestrator), registry.get(host)
+    if e is None or agent is None or install.installed(agent) is None:
+        pytest.skip(f"{orchestrator} or {host} is not listed and installed here")
+    monkeypatch.setattr(homes, "home", lambda i: tmp_path / "homes" / i)
+    for d in ("ws", "out", "scratch", "inst"):
+        (tmp_path / d).mkdir()
+    ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path / "inst",
+                     workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
+                     scratch=tmp_path / "scratch", inputs={}, connection="api_key",
+                     model="openai/gpt-5.5", proxy_port=broker.PROXY_PORT, proxy_token=TOKEN,
+                     search_token=SEARCH, risk_socket=broker.RISK_INSIDE)
+    h = host_agents.prepare(ctx, host, tmp_path / "bin")
+    text = (tmp_path / "bin" / h.command).read_text(encoding="utf-8")
+    assert "HASKAP_FETCH_URL" in text, "it has Haskap's web tools"
+    for grant in (TOKEN, SEARCH):
+        assert grant not in text and grant not in json.dumps(h.flags)
+    assert h.orchestrator_env == {"HASKAP_HOST_GRANT": TOKEN, "HASKAP_HOST_SEARCH": SEARCH}
+    if host == "goose" and sys.platform.startswith("linux"):
+        # Behind Haskap's relay, which holds both.
+        assert "grant_relay.py" in " ".join(map(str, h.prefix))
+        return
+    policy = next(f for f in h.flags if f.startswith("shell_environment_policy.exclude="))
+    kept = json.loads(policy.split("=", 1)[1])
+    assert {codex.KEY_ENV, "HASKAP_SEARCH_TOKEN", "HASKAP_HOST_GRANT",
+            "HASKAP_HOST_SEARCH"} <= set(kept)
+
+
 def test_codex_tells_its_shell_policy_to_leave_its_grant_out():
     from adapters.codex_adapter import runner as codex
 

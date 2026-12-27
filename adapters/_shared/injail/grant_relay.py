@@ -18,6 +18,8 @@
 # Used by: adapters/_shared/grant_relay.py (Linux only). Standard library only, run with the
 #   system python and -I.
 #
+#   (--port 0: a free port, for a program that may run more than once at a time in one jail.)
+#
 #   python3 -I grant_relay.py --to PORT --port PORT [--hold NAME]... [--hold-tool NAME]...
 #       [--script PATH]... -- PROGRAM [ARGS...]
 
@@ -160,14 +162,15 @@ def closing(head):
 # The relay: one request a connection.
 class Relay:
 
-    def __init__(self, got, held, program):
-        self.to, self.port = got["to"], got["port"]
-        self.scripts, self.held = set(got["script"]), held
+    # Listens on the port ``got`` names, or a free one, which ``got`` then names.
+    def __init__(self, got, program):
+        self.to, self.scripts, self.held = got["to"], set(got["script"]), {}
         st = os.stat(program)
         self.ident = (st.st_dev, st.st_ino)
         self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.srv.bind(("127.0.0.1", self.port))
+        self.srv.bind(("127.0.0.1", got["port"]))
+        self.port = got["port"] = self.srv.getsockname()[1]
         self.srv.listen(64)
 
     # Answers every connection, until this process ends.
@@ -232,15 +235,15 @@ def main(argv):
     except ValueError as exc:
         sys.stderr.write(f"grant_relay: {exc}\n")
         return 2
+    relay = Relay(got, command[0])
     env = dict(os.environ)
-    held = take(env, got)
+    relay.held = take(env, got)
     if not confine.not_dumpable():
         sys.stderr.write("grant_relay: this process could not be closed to the program, which "
                          "would read the grant from it; not run\n")
         return 126
     for name in (*got["hold"], *got["hold-tool"]):
         os.environ.pop(name, None)
-    relay = Relay(got, held, command[0])
     # In a terminal the keys that interrupt are the program's: it is in the same group.
     in_terminal = os.isatty(0)
     if in_terminal:
