@@ -120,6 +120,10 @@ def test_the_person_talks_with_it_in_its_own_screen(tmp_path, monkeypatch):
     assert (ws / "line.txt").read_text().endswith("mine\n")
     assert any("| sh" in c for c in Checker.asked), Checker.asked
     assert [q["question"] for q in asked] == ["Tabs or spaces?"]
+    # Haskap's tools are offered from its very first request on, not told of as late ones.
+    first = next(s["body"] for s in ScriptedModel.seen if s["body"].get("tools"))
+    offered = {t["function"]["name"] for t in first["tools"]}
+    assert {"mcp__haskap_ask__ask_person", "mcp__jcode__maintainer_feedback"} <= offered, offered
     # (The last of its requests reads the conversation through, for what to remember.)
     said = max((jcode_world.results(s["body"]) for s in ScriptedModel.seen), key=len)
     assert "Spaces" in said[2], said

@@ -2,7 +2,8 @@
 # Purpose: Runs jcode's own screen and, once the person has closed it, leaves jcode's server the time
 #   to read the conversation through and keep what is worth remembering (its memory extraction, one
 #   request to the run's model). On a computer of its own that server goes on by itself; here the
-#   run, and the server with it, would end with the screen.
+#   run, and the server with it, would end with the screen. Before it, the tools of Haskap's servers are
+#   written down for it (haskap_jcode_known.py).
 # Used by: adapters/jcode_adapter/runner.py (_screen), in the run's terminal. Standard library only.
 #
 #   python3 -I haskap_jcode_screen.py SAYS PATH PROGRAM [ARGS...]    SAYS: what the screen shows
@@ -15,6 +16,10 @@ import signal
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import haskap_jcode_known
 
 # How long its server may take to see that the screen is closed, and then to be answered by the
 # model, in seconds (its own requests to a model have no shorter end).
@@ -41,6 +46,7 @@ def learning(home):
 
 def main(says, path, *command):
     home = os.environ["JCODE_HOME"]
+    haskap_jcode_known.write(home)
     child = subprocess.Popen(command, env={**os.environ, **({"PATH": path} if path else {})})
     stopped = []
 
