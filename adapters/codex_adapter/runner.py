@@ -104,6 +104,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import model_env, skills
+from adapters._shared import terminal as terminal_mod
 from adapters.codex_adapter import own_runs, system_skills
 from harness.entries.contract import LaunchPlan, Outcome
 from harness.runtime import file_lock
@@ -767,7 +768,9 @@ class _Runner:
         if terminal:
             argv = _terminal_argv(ctx, found["binary"], bare, over, options, asked)
             env.update(TERM="xterm-256color", COLORTERM="truecolor",
-                       HASKAP_CLIENT_ONLY=",".join((KEY_ENV, *(held or ()))))
+                       HASKAP_CLIENT_ONLY=",".join((KEY_ENV, *(held or ()))),
+                       # (Its "edit in your editor" key.)
+                       **terminal_mod.editor(shell.parent, shell))
             env.pop("NO_COLOR")
         elif own:
             argv = _turns_argv(ctx, found["binary"], bare, over, options, asked, shared, home)
@@ -1001,8 +1004,6 @@ def _turns_argv(ctx, binary, bare: str, over: list[str], options, asked: str, sh
 #   each line it runs, its "!" lines too, checked by the jail's login shell.
 # Errors: ValueError for an option its terminal has its own command for.
 def _terminal_argv(ctx, binary, bare: str, over: list[str], options, asked: str) -> tuple[str, ...]:
-    from adapters._shared import terminal
-
     if options.goal or options.output_schema:
         raise ValueError("in Codex's terminal a goal is set with its /goal command, and there is no "
                          "output schema")
@@ -1017,7 +1018,7 @@ def _terminal_argv(ctx, binary, bare: str, over: list[str], options, asked: str)
         argv += ["-c", o]
     if asked.strip():
         argv += ["--", asked]
-    return terminal.command(ctx, argv, "Codex")
+    return terminal_mod.command(ctx, argv, "Codex")
 
 
 # Returns: {"before": [...], "after": [...]}: the `-c` settings a nested Codex (a skill pack's

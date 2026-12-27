@@ -324,7 +324,7 @@ def test_a_plugin_of_the_project_is_given_through_haskaps_checks(tmp_path):
     got = run_codex(tmp_path, script, "Greet.\ncodex: --plugin tools/greeter\n", setup=plugin)
     assert got.outcome.status == "completed", got.outcome
     assert "hello from" in got.results() and "grant none" in got.results(), got.results()
-    assert "PLUGINSKILL" in json.dumps(got.requests[0])
+    assert "PLUGINSKILL" in json.dumps(got.requests[0]) and "greeter:greet" in json.dumps(got.requests[0])
     ws = tmp_path / "ws"
     assert (ws / "hook2.txt").read_text() == "fine\n"
     # (The whole line is refused, being one Haskap's check does not allow.)

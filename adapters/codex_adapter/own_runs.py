@@ -362,6 +362,21 @@ def project_roles(workspace: Path, folder: Path) -> tuple[list[str], list[str]]:
 MANIFESTS = (Path(".codex-plugin") / "plugin.json", Path(".claude-plugin") / "plugin.json")
 
 
+# Names the skill in ``file``, a plugin's copy, as Codex names a plugin's own: "<plugin>:<skill>".
+def _named(file: Path, plugin_name: str) -> None:
+    text = file.read_text(encoding="utf-8", errors="surrogateescape")
+    m = re.match(r"---[ \t]*\r?\n(.*?)\r?\n---", text, re.DOTALL)
+    if m is None:
+        return
+    line = re.search(r"(?m)^name:[ \t]*(.*?)[ \t\r]*$", m[1])
+    name = line[1].strip("\"'") if line and line[1] else file.parent.name
+    new = f'name: {json.dumps(f"{plugin_name}:{name}", ensure_ascii=False)}'
+    head = m[1][:line.start()] + new + m[1][line.end():] if line else new + "\n" + m[1]
+    file.unlink()
+    file.write_text(text[:m.start(1)] + head + text[m.end(1):], encoding="utf-8",
+                    errors="surrogateescape")
+
+
 # A plugin of the project as Haskap gives it: its skills ((name, folder) pairs), its MCP servers
 # and hooks as a Codex configuration, and what of it is not given.
 @dataclass
@@ -432,7 +447,8 @@ def plugin(workspace: Path, name: str, folder: Path, data: Path) -> Plugin:
     for place in paths("skills", "skills"):
         for f in ([place / "SKILL.md"] if (place / "SKILL.md").is_file()
                   else sorted(place.rglob("SKILL.md"))):
-            skills.setdefault(f.parent.name, f.parent)
+            _named(f, called)
+            skills.setdefault(f"{called}-{f.parent.name}", f.parent)
     raw = doc.get("mcpServers")
     if not isinstance(raw, dict):
         raw = {}
