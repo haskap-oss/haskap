@@ -3188,5 +3188,16 @@
  "jcode has your words. It goes on with them as soon as it is free.": "あなたの言葉を jcode が受け取りました。手が空きしだい取りかかります。",
  "jcode no longer looks after that project. Turn it on again on jcode's page in Haskap.": "jcode はもうそのプロジェクトを見ていません。Haskap の jcode のページでもう一度オンにしてください。",
  "Discord gave me no text of that message. Switch on Message Content Intent for your bot in Discord's Developer Portal, under Bot.": "Discord はそのメッセージの本文を渡してくれませんでした。Discord の Developer Portal の Bot で、あなたのボットの Message Content Intent をオンにしてください。",
- "jcode cannot read what you write in {service}": "{service} に書いた内容を jcode が読めません"
+ "jcode cannot read what you write in {service}": "{service} に書いた内容を jcode が読めません",
+ "VHS is not installed as pinned here: nothing was published.": "VHS が固定版どおりにインストールされていないため、何も公開されませんでした。",
+ "Nothing was published: {why}": "何も公開されませんでした: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "録画 {name}（{size}）を vhs.charm.sh で公開しますか？VHS の開発元 Charm にアップロードされ、リンクを知る人は誰でも見られます。Haskap が後から取り下げることはできません。",
+ "Publish it": "公開する",
+ "Don't publish it": "公開しない",
+ "The person chose not to publish it: nothing was sent.": "本人が公開しないことを選んだため、何も送信されませんでした。",
+ "The person did not answer: nothing was published.": "本人から回答がなかったため、何も公開されませんでした。",
+ "The person said yes, but VHS could not publish it: {why}": "本人は承認しましたが、VHS は公開できませんでした: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "Google 広告アカウントが接続されていません。claude-seo のセットアップで接続してください。",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo のセットアップにある Google 広告のお客様 ID が正しくありません。123-456-7890 のような 10 桁の数字です。",
+ "Google did not answer: {why}": "Google が応答しませんでした: {why}"
 }

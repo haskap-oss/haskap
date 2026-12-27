@@ -2040,7 +2040,12 @@ class Broker:
         # (Not for a run that drives Apple devices: on a Mac they would need the transparent
         # way out a Mac jail cannot be given, and its work on the device needs none of them.)
         asked = () if apple else req.get("service_ports") or ()
-        if asked and not declared:
+        if req.get("sender"):
+            # Its sender's own hosts (network.sender_ports), on the ports declared alone.
+            named = getattr(getattr(entry.manifest, "network", None), "sender_ports", {}) or {}
+            if not {*asked} <= {p for ports in named.values() for p in ports}:
+                raise Refused(f"{entry.manifest.name}'s sender names no such ports")
+        elif asked and not declared:
             raise Refused(f"{entry.manifest.name} names no service hosts of its accounts")
         if any(not isinstance(p, int) or isinstance(p, bool) or not 1 <= p <= 65535 or p == 53
                for p in asked):
@@ -2099,12 +2104,14 @@ class Broker:
         # both, or the Python runs both.)
         if transparent and relay_native and helper_bin.binary(netjail.__file__) != relay_native:
             relay_native = None
-        # Accounts whose keys stay out of the jail on this computer too (accounts.yaml kept_out):
-        # its way out goes through the run's KeyGate, as a machine's does.
+        # Accounts whose keys stay out of the jail on this computer too (accounts.yaml kept_out, or
+        # all of them for a launch that says so: LaunchPlan.keys_outside): its way out goes through
+        # the run's KeyGate, as a machine's does.
         kept_keys = None if remote else self._kept_keys(
             entry, pack_m, proxy_sock, intercept_dir, mounts, env, closers,
             renewed=sys.platform == "linux" and root is None and proxy_sock is not None
-            and not self.keys_ca)
+            and not self.keys_ca,
+            outside="" if self.keys_ca else str(plan.get("keys_outside") or ""))
         if kept_keys is not None and kept_keys.gate is not None:
             proxy_sock = Path(kept_keys.gate.path)
         forward = None if proxy_sock is None else jail.Forward(
@@ -2175,7 +2182,8 @@ class Broker:
             # the tunnel home and its way out, puts the key in each request to that service's
             # hosts; its jail there trusts the gate's authority (made for this run, its
             # certificate alone bound in). A key of any other service is not given there.
-            machine_keys = self._machine_keys(entry, pack_m, proxy_sock, mounts, env, closers)
+            machine_keys = self._machine_keys(entry, pack_m, proxy_sock, mounts, env, closers,
+                                              reading=plan.get("keys_outside") == "read")
         elif self.keys_ca and proxy_sock is not None:
             # (Its keys' placeholders are its accounts here: harness.machines.vm_guest.)
             from harness.entries import intercept as intercept_mod
@@ -2376,10 +2384,10 @@ class Broker:
     #   placeholder and its jail has a way out (``proxy_sock``, the gate's upstream): the gate's
     #   authority (its certificate and a bundle with this computer's, never a key) bound
     #   read-only in ``mounts`` at intercept.KEYS_CA_INSIDE, its TLS clients pointed at it in
-    #   ``env``, and the gate closed and that folder removed by ``closers``. None when neither
-    #   names an account.
+    #   ``env``, and the gate closed and that folder removed by ``closers``. ``reading``: its keys
+    #   are put only in requests that read. None when neither names an account.
     def _machine_keys(self, entry, pack_m, proxy_sock, mounts: list, env: dict,
-                      closers: list):
+                      closers: list, reading: bool = False):
         from harness.entries import intercept as intercept_mod
 
         pack = pack_m if pack_m is not None and pack_m.pack is not None else None
@@ -2388,20 +2396,21 @@ class Broker:
         keys = intercept_mod.plan(pack, entry.manifest,
                                   apart=pack.pack.accounts_apart if pack is not None else ())
         return self._key_gate(keys, proxy_sock, Path(intercept_mod.KEYS_CA_INSIDE), b"", mounts,
-                              env, closers, "the machine")
+                              env, closers, "the machine", reading)
 
     # Starts the KeyGate of ``keys`` before ``proxy_sock`` when it gives a placeholder and there is a way
     #   out: its authority (with ``also``, another's the jail trusts) bound read-only at ``inside``
     #   (None: at its own folder's path), its TLS clients pointed at it in ``env``, and the gate closed
-    #   and that folder removed by ``closers``. ``holder``: what holds only the placeholders.
+    #   and that folder removed by ``closers``. ``holder``: what holds only the placeholders;
+    #   ``reading``: its keys are put only in requests that read.
     # Returns: ``keys``.
     def _key_gate(self, keys, proxy_sock, inside: Path | None, also: bytes, mounts: list, env: dict,
-                  closers: list, holder: str):
+                  closers: list, holder: str, reading: bool):
         from harness.entries import intercept as intercept_mod
 
         if keys.swaps and proxy_sock is not None:
             gate = intercept_mod.KeyGate(proxy_sock, keys.swaps, parent=self.private_tmp,
-                                         holder=holder)
+                                         holder=holder, reading=reading)
             closers.append(gate.close)
             where = Path(self.private_tmp) / f"keys-ca-{os.urandom(6).hex()}"
             gate.write_ca(where, also)
@@ -2416,22 +2425,23 @@ class Broker:
     # Returns: The KeyPlan of a launch of ``entry`` (with skill pack ``pack_m``, or None) on this
     #   computer (harness.entries.intercept.here): the connected accounts whose keys stay out of its
     #   jail and, with ``renewed`` (Linux), those the person signed in to, whose tokens its KeyGate
-    #   renews as the run goes on. The gate's authority is trusted beside the run's interception's (``intercept_dir``,
+    #   renews as the run goes on; or, with ``outside`` (LaunchPlan.keys_outside), every one of them,
+    #   used only in requests that read when it is "read". The gate's authority is trusted beside the run's interception's (``intercept_dir``,
     #   or None). None when it has neither. Without a way out the jail holds the placeholders alone.
     def _kept_keys(self, entry, pack_m, proxy_sock, intercept_dir, mounts: list, env: dict,
-                   closers: list, renewed: bool):
+                   closers: list, renewed: bool, outside: str = ""):
         from harness.entries import intercept as intercept_mod
 
         pack = pack_m if pack_m is not None and pack_m.pack is not None else None
         keys = intercept_mod.here(
-            pack, entry.manifest, renewed=renewed,
+            pack, entry.manifest, renewed=renewed, every=bool(outside),
             apart=pack.pack.accounts_apart if pack is not None else ())
         if keys is None:
             return None
         also = (Path(intercept_dir) / intercept_mod.CA_FILE).read_bytes() \
             if intercept_dir is not None else b""
         return self._key_gate(keys, proxy_sock, None, also, mounts, env, closers,
-                              "the run's sandbox")
+                              "the run's sandbox", outside == "read")
 
     # The model cache a launch of ``entry`` (with skill pack ``pack``, or None) keeps between
     # runs (manifest cache, the pack's or its own: harness.entries.entry_cache), named here from
@@ -3261,6 +3271,7 @@ class Broker:
             kept_keys = got.machine_keys
             key_gate = getattr(kept_keys, "gate", None)
             send({"event": "started", "pid": proc.pid,
+                  # Which accounts' keys stay outside its jail, and why (intercept.KeyPlan).
                   **({"key_events": list(kept_keys.said)} if kept_keys is not None else {}),
                   # Which protections keep the grant token from its commands here.
                   "protections": _protections(),
@@ -3350,15 +3361,17 @@ class Broker:
                                 .encode())
             # Its model cache, recorded once nothing in its jail can change it any more.
             cache_done = got.finish_cache()
+            # Each request one of its accounts' keys was put in outside its jail.
+            key_gate = getattr(got.machine_keys, "gate", None)
+            key_events = list(key_gate.records) if key_gate is not None else []
             got.unmake()
             send({"event": "exited", "returncode": code,
-                  **({"key_events": list(key_gate.records)}
-                     if key_gate is not None and key_gate.records else {}),
                   **({"cache": cache_done} if cache_done else {}),
                   "stopped": stopped.is_set() or bool(ended["why"]),
                   "output": b"".join(tail).decode("utf-8", "replace")[-4000:],
                   **({"stack_events": stack_events, "stack_problems": stack_problems}
                      if stack_events or stack_problems else {}),
+                  **({"key_events": key_events} if key_events else {}),
                   **({"why": ended["why"]} if ended["why"] else {}),
                   **({"left_running": left_running} if left_running else {}),
                   **({"browser_memory": browser_memory} if browser_memory else {}),
@@ -3551,6 +3564,7 @@ def _pack_tool_mounts(req: dict, base: Path | None):
     pack = registry.get(str(req["pack"]), base)
     if pack is None:
         raise Refused(f"no skill pack {req['pack']!r}")
+    pack = packs.for_host(pack)
     from harness.entries import licence_accept
 
     # A licence the person must accept first (install.accept) is accepted, as pinned, before
@@ -3936,6 +3950,9 @@ def _client_mounts(pack, base: Path | None = None, env: dict | None = None,
     if "gemini-cli" in p.clients:
         more, more_env = _gemini_client_mounts(pack, base)
         mounts, out = [*mounts, *more], {**out, **more_env}
+    if "antigravity" in p.clients:
+        more, more_env = _agy_client_mounts(pack, base)
+        mounts, out = [*mounts, *more], {**out, **more_env}
     if sys.platform == "win32" and mounts:
         out[NESTED_HOOK_ENV] = _windows_nested_hook(base)
     return mounts, out
@@ -3982,6 +3999,27 @@ def _gemini_client_mounts(pack, base: Path | None = None) -> tuple[list[tuple[st
            "HASKAP_NESTED_GEMINI_ROUTE": json.dumps([route.base_url_env, route.key_env])}
     return [("--ro-bind", str(root), str(root)), ("--ro-bind", str(shared), str(shared)),
             ("--symlink", str(wrapper.resolve()), f"{packs.TOOLS_INSIDE}/gemini")], env
+
+
+# Returns: (the jail arguments, the environment) giving pack ``pack``'s scripts `agy`
+#   (_client_mounts): a link in packs.TOOLS_INSIDE to adapters/_shared/injail/nested_agy.py, told
+#   the pack's antigravity tool route's variables, the pinned CLI's version and the models the
+#   person's sign-in lists. The CLI itself stays outside the jail, with its sign-in.
+def _agy_client_mounts(pack, base: Path | None = None) -> tuple[list[tuple[str, ...]],
+                                                                dict[str, str]]:
+    from harness.entries import packs
+    from harness.paths import harness_root
+    from harness.subscription import antigravity_cli, antigravity_signin
+
+    route = next(r for r in pack.manifest.pack.tool_routes if r.provider == "antigravity")
+    wrapper = (base or harness_root()) / "adapters" / "_shared" / "injail" / "nested_agy.py"
+    models = (antigravity_signin.account() or {}).get("models") or []
+    env = {"HASKAP_NESTED_AGY_ROUTE": json.dumps([route.base_url_env, route.key_env]),
+           "HASKAP_NESTED_AGY_VERSION": antigravity_cli.pinned_version(),
+           "HASKAP_NESTED_AGY_MODELS": json.dumps([str(m) for m in models])}
+    shared = str(wrapper.parent.resolve())
+    return [("--ro-bind", shared, shared),
+            ("--symlink", str(wrapper.resolve()), f"{packs.TOOLS_INSIDE}/agy")], env
 
 
 # Returns: (the jail arguments, the environment) giving pack ``pack``'s scripts `claude`

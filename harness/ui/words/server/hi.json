@@ -3191,5 +3191,16 @@
  "jcode has your words. It goes on with them as soon as it is free.": "jcode को आपके शब्द मिल गए। खाली होते ही वह उन पर आगे बढ़ेगा।",
  "jcode no longer looks after that project. Turn it on again on jcode's page in Haskap.": "jcode अब उस प्रोजेक्ट की देखभाल नहीं करता। Haskap में jcode के पेज पर इसे फिर से चालू करें।",
  "Discord gave me no text of that message. Switch on Message Content Intent for your bot in Discord's Developer Portal, under Bot.": "Discord ने मुझे उस संदेश का टेक्स्ट नहीं दिया। Discord के Developer Portal में Bot के अंतर्गत अपने बॉट के लिए Message Content Intent चालू करें।",
- "jcode cannot read what you write in {service}": "{service} में आप जो लिखते हैं, jcode उसे पढ़ नहीं सकता"
+ "jcode cannot read what you write in {service}": "{service} में आप जो लिखते हैं, jcode उसे पढ़ नहीं सकता",
+ "VHS is not installed as pinned here: nothing was published.": "VHS यहाँ तय संस्करण में स्थापित नहीं है: कुछ भी प्रकाशित नहीं हुआ।",
+ "Nothing was published: {why}": "कुछ भी प्रकाशित नहीं हुआ: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "रिकॉर्डिंग {name} ({size}) को vhs.charm.sh पर प्रकाशित करें? यह VHS बनाने वाली Charm पर अपलोड होती है, और लिंक वाला कोई भी इसे देख सकता है। Haskap इसे बाद में हटा नहीं सकता।",
+ "Publish it": "प्रकाशित करें",
+ "Don't publish it": "प्रकाशित न करें",
+ "The person chose not to publish it: nothing was sent.": "व्यक्ति ने इसे प्रकाशित न करना चुना: कुछ भी नहीं भेजा गया।",
+ "The person did not answer: nothing was published.": "व्यक्ति ने उत्तर नहीं दिया: कुछ भी प्रकाशित नहीं हुआ।",
+ "The person said yes, but VHS could not publish it: {why}": "व्यक्ति ने हाँ कहा, पर VHS इसे प्रकाशित नहीं कर सका: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "कोई Google Ads खाता जुड़ा नहीं है: इसे claude-seo के सेटअप में जोड़ें।",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo के सेटअप में दी गई Google Ads ग्राहक ID सही नहीं है: इसमें दस अंक होते हैं, जैसे 123-456-7890।",
+ "Google did not answer: {why}": "Google ने जवाब नहीं दिया: {why}"
 }

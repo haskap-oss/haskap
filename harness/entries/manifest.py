@@ -1189,7 +1189,7 @@ class ModelEnv(_Strict):
 # before the proxy's own (openrouter.ai's /api/v1/chat/completions is the proxy's
 # /chat/completions on an OpenRouter grant).
 TOOL_PROVIDERS = frozenset({"openrouter", "openai", "anthropic", "gemini", "kimi", "qwen",
-                            "glm", "local"})
+                            "glm", "local", "antigravity"})
 INTERCEPT_HOSTS: dict[str, tuple[str, str]] = {
     "openrouter.ai": ("openrouter", "/api/v1"),
     "api.openai.com": ("openai", "/v1"),
@@ -1200,6 +1200,8 @@ INTERCEPT_HOSTS: dict[str, tuple[str, str]] = {
     "api.moonshot.ai": ("kimi", "/v1"),
     # Alibaba Cloud's DashScope (Qwen), its OpenAI-compatible mode, on the Qwen API key.
     "dashscope-intl.aliyuncs.com": ("qwen", "/compatible-mode/v1"),
+    # (Its China host, for a tool that knows it alone: the key's own region is what answers.)
+    "dashscope.aliyuncs.com": ("qwen", "/compatible-mode/v1"),
 }
 _ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 # What a tool route's variables may never be: where programs, libraries and settings come
@@ -1221,6 +1223,9 @@ class ToolRoute(_Strict):
     # other, so a tool that needs that family's model works on the plan alone, never with the
     # host's own sign-in and never with a key in the jail. Off: such a run reaches the
     # provider's key connection, as on every other run.
+    # "antigravity" (Google's, reached only through its own CLI, so always ``plan``): answered by
+    # the person's own Antigravity CLI on every connection while it is signed in (Settings,
+    # Models), and not set when it is not.
     plan: bool = False
 
     @model_validator(mode="after")
@@ -1234,6 +1239,8 @@ class ToolRoute(_Strict):
                 raise ValueError(f"a tool route's variable {name!r} is not one it may set")
         if self.base_url_env == self.key_env:
             raise ValueError("a tool route names two variables")
+        if self.provider == "antigravity" and not self.plan:
+            raise ValueError("Antigravity answers a tool route through its own CLI only: plan")
         if self.plan and self.provider not in PLAN_FAMILY.values():
             raise ValueError(f"a tool route on a plan reaches a plan's own family "
                              f"({', '.join(sorted(PLAN_FAMILY.values()))}), not "
@@ -1243,7 +1250,8 @@ class ToolRoute(_Strict):
 
 # The sign-in plans whose own client answers a tool route's calls of the plan's family
 # (ToolRoute.plan), by the plan's connection kind.
-PLAN_FAMILY = {"claude_sub": "anthropic", "chatgpt_sub": "openai"}
+PLAN_FAMILY = {"claude_sub": "anthropic", "chatgpt_sub": "openai",
+               "antigravity_sub": "antigravity"}
 
 
 # Returns: ``routes`` and ``hosts`` when each is sound: no variable set twice, each host one
@@ -1315,11 +1323,12 @@ MAX_HOSTS = 32
 # where the account ``account`` is connected, it listens at the port its ``port_env`` names
 # (``port`` when it names none), on this computer's loopback, or at the address the
 # account's matching host variable (``port_env`` with _HOST for _PORT) names, as upstream binds
-# it there.
+# it there. ``entry_points`` names the ones that run it (none: every one does).
 class InboundPort(_Strict):
     account: str
     port_env: str
     port: int
+    entry_points: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _sound(self) -> InboundPort:
@@ -1433,7 +1442,8 @@ class Network(_Strict):
     # host (Hermes Agent's EMAIL_IMAP_HOST, IRC_SERVER), and the ports each may be reached on
     # (993; 6697, 6667): its way out reaches exactly those hosts on those ports (their names
     # looked up through it, each connection recorded), only where the person connected the
-    # account. {} (the default): none.
+    # account. A variable ending in KUBECONFIG holds a Kubernetes sign-in file: each API server
+    # it names, on its own port. {} (the default): none.
     account_ports: dict[str, tuple[int, ...]] = Field(default_factory=dict)
     # The servers it runs for the person's own services to call into (Hermes Agent's webhook
     # platforms: BlueBubbles posts each iMessage to its webhook, LINE, Teams and WhatsApp Cloud
@@ -1441,6 +1451,11 @@ class Network(_Strict):
     # at the port the account names (or the default upstream gives) and carried into the jail,
     # to its server on its own loopback there (harness.entries.inbound). () (the default): none.
     inbound: tuple[InboundPort, ...] = ()
+    # Hosts only its sender reaches (its adapter's sender.py, harness.entries.senders), and the
+    # TCP ports it reaches them on, when they are not on 443: where VHS's `vhs publish` uploads
+    # a recording by SSH, on the person's yes, from a jail of its own. A run's jail never does.
+    # {} (the default): none.
+    sender_ports: dict[str, tuple[int, ...]] = Field(default_factory=dict)
     # Whether it reaches hosts named by the run's own inputs (the remote MCP servers the person
     # or the plan gives GPT Researcher: its adapter's LaunchPlan.hosts), through the same single
     # way out: exactly those hosts, each on port 443 only, never a model provider's, recorded
@@ -1485,6 +1500,17 @@ class Network(_Strict):
                     or any(isinstance(p, bool) or not 1 <= p <= 65535 or p == 53 for p in ports):
                 raise ValueError("network.account_ports maps an account's host variable to "
                                  "the TCP ports (not 53) it may be reached on")
+        return v
+
+    # Returns: ``v`` when each is a public host's name with TCP ports. Errors: ValueError.
+    @field_validator("sender_ports")
+    @classmethod
+    def _sender_ports(cls, v: dict[str, tuple[int, ...]]) -> dict[str, tuple[int, ...]]:
+        for host, ports in v.items():
+            if not re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,}", host) or not ports \
+                    or any(isinstance(p, bool) or not 1 <= p <= 65535 or p == 53 for p in ports):
+                raise ValueError("network.sender_ports maps a host's name to the TCP ports "
+                                 "(not 53) its sender reaches it on")
         return v
 
     # Returns: ``v`` when every port is a distinct unprivileged one. Errors: ValueError.
@@ -2783,6 +2809,11 @@ class Pack(_Strict):
     # Its Claude Code plugin's own agents and hooks (PackPlugin), for a pack that is one and
     #   runs on Claude Code; None for every other pack.
     plugin: PackPlugin | None = None
+    # A folder of its source holding its own sub-agents as its author wrote them for Codex, one
+    #   TOML file each (harness.entries.packs.codex_agents), given on every host as that host's
+    #   own sub-agents: on Codex as written, on Claude Code and OpenCode under the same name with
+    #   "-" for "_" and the same instructions (impeccable's skill calls them so on each).
+    codex_agents: str = ""
     # For a pack that is a marketplace of several Claude Code plugins (Trail of Bits'), or one
     #   plugin given whole ("." for the source itself): the
     #   folders of its source each holding one plugin (.claude-plugin/plugin.json naming it),
@@ -2824,6 +2855,10 @@ class Pack(_Strict):
     #   skills uses), and one only its sender on this computer uses, once the person has said yes
     #   (Frontend Slides' Vercel: harness.entries.senders).
     accounts_apart: tuple[str, ...] = ()
+    # False: the accounts its manifest declares are for its own entry points alone (OSV-Scanner's
+    #   scan signs in to the person's registries; its pack's host agent is given none of them,
+    #   nor their servers).
+    host_accounts: bool = True
     # Host agents whose pinned client its scripts start as a command inside its host's jail
     # (skill-creator's `claude -p`): "claude-code" gives `claude`, the pinned Claude Code
     # under Haskap's controls (adapters/_shared/injail/nested_claude.py), its model requests
@@ -2836,7 +2871,10 @@ class Pack(_Strict):
     # "gemini-cli" gives `gemini`, the gemini-cli entry's pinned Gemini CLI under Haskap's controls
     # (adapters/_shared/injail/nested_gemini.py: a headless prompt), its model requests on the
     # pack's "gemini" tool route (the person's Gemini API key), when that entry is installed.
-    clients: tuple[Literal["claude-code", "codex", "gemini-cli"], ...] = ()
+    # "antigravity" gives `agy` (adapters/_shared/injail/nested_agy.py: a headless prompt that may
+    # read the project), its requests on the pack's "antigravity" tool route, each answered by the
+    # person's own signed-in Antigravity CLI outside the jail.
+    clients: tuple[Literal["claude-code", "codex", "gemini-cli", "antigravity"], ...] = ()
     # An entry of its own (kind own-client) whose project also gives a coding agent its tools (its
     # MCP server, its skill): the controls its entry points that run on its hosts (those that
     # ``uses`` a host's) deliver, exactly as its hosts deliver them (harness.entries.packs
@@ -2979,6 +3017,10 @@ class Pack(_Strict):
                                                     for r in self.tool_routes):
             raise ValueError("pack.clients gemini-cli reaches Gemini's models on the pack's "
                              "gemini tool route: name one")
+        if "antigravity" in self.clients and not any(r.provider == "antigravity"
+                                                     for r in self.tool_routes):
+            raise ValueError("pack.clients antigravity is answered on the pack's antigravity "
+                             "tool route: name one")
         if "codex" in self.clients and not any(r.provider == "openai"
                                                for r in self.tool_routes):
             raise ValueError("pack.clients codex reaches OpenAI's models on the pack's openai "
@@ -3520,6 +3562,10 @@ class EntryManifest(_Strict):
         if stray or (self.network.on_request and not self.network.input_hosts):
             raise ValueError("network.on_request is given with input_hosts, each account it "
                              f"names one it declares: {stray}")
+        stray = [p for i in self.network.inbound for p in i.entry_points
+                 if p not in {e.id for e in self.entry_points}]
+        if stray:
+            raise ValueError(f"network.inbound names entry points it does not have: {stray}")
         if self.sandbox.windows_web_calls and self.network.web != "public":
             raise ValueError("sandbox.windows_web_calls carries a program's own connections to the "
                              "public web: it needs network.web: public")
@@ -3685,6 +3731,13 @@ class EntryManifest(_Strict):
                          *(self.pack.platform_tools.get(plat, {}).values() if plat else
                            (v for named in self.pack.platform_tools.values()
                             for v in named.values())))
+                # One run by Haskap's own shim of its name (pack.adapter_tools), which pack.env
+                # tells where it is (VHS).
+                by_shim = [v.removeprefix("{install}/") for v in self.pack.env.values()
+                           if self.pack.adapter_tools and v.startswith("{install}/")]
+                given += tuple(by_shim)
+                if plat.startswith("windows"):
+                    given += tuple(p + ".exe" for p in by_shim)
                 if plat.startswith("windows"):
                     # On Windows a tool is also its .exe or .bat (harness.entries.packs.tools
                     # finds either where the name alone is not there).

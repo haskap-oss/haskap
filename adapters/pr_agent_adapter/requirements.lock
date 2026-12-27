@@ -1,13 +1,16 @@
 # adapters/pr_agent_adapter/requirements.lock
 # Purpose: pr-agent's dependencies exactly as its own uv.lock pins them at the pinned release
-#   (every wheel by its sha256), exported from that lock, unchanged, with its GitHub provider
-#   (its github extra: PyGithub), its Jira ticket context (its bitbucket extra:
-#   atlassian-python-api, which its Jira client is) and its similar_issue tool's vector
-#   databases (its similar-issue group: LanceDB, its default, and the others it names):
+#   (every wheel by its sha256), exported from that lock, unchanged, with the code hosts its
+#   github, gitlab, bitbucket, gitea, azure and codecommit extras are for (atlassian-python-api is
+#   its Jira client too) and its similar_issue tool's vector databases (its similar-issue group:
+#   LanceDB, its default, and the others it names):
 #   uv export --frozen --no-dev --no-emit-project --no-header --format requirements-txt \
-#     --extra github --extra bitbucket --group similar-issue
-#   (uv 0.13.8, the version its lock asks for; run in a copy of catalog_upstream/pr-agent). pr-agent
-#   itself runs from the read-only upstream folder (install.source_use: path).
+#     --extra github --extra gitlab --extra bitbucket --extra gitea --extra azure \
+#     --extra codecommit --group similar-issue --no-emit-package giteapy
+#   (uv 0.13.8, the version its lock asks for; run in a copy of catalog_upstream/pr-agent). giteapy,
+#   its Gitea client, is left out: it names no licence, so Haskap may not hand it on; the calls
+#   pr-agent makes of it are answered by shim/gitea/giteapy instead. pr-agent itself runs from the
+#   read-only upstream folder (install.source_use: path).
 # Used by: harness.entries.install (pip-venv, wheels only, --require-hashes, --no-deps).
 aiohappyeyeballs==2.7.1 \
     --hash=sha256:065665c041c42a5938ed220bdcd7230f22527fbec085e1853d2402c8a3615d9d \
@@ -179,6 +182,20 @@ attrs==26.1.0 \
     #   aiohttp
     #   jsonschema
     #   referencing
+azure-core==1.41.0 \
+    --hash=sha256:522b4011e8180b1a3dcd2024396a4e7fe9ac37fb8597db47163d230b5efe892d \
+    --hash=sha256:f46ff5dfcd230f25cf1c19e8a34b8dc08a337b2503e268bb600a16c00db8ad5a
+    # via
+    #   azure-identity
+    #   msrest
+azure-devops==7.1.0b4 \
+    --hash=sha256:f04ba939112579f3d530cfecc044a74ef9e9339ba23c9ee1ece248241f07ff85 \
+    --hash=sha256:f827e9fbc7c77bc6f2aaee46e5717514e9fe7d676c87624eccd0ca640b54f122
+    # via pr-agent
+azure-identity==1.27.0 \
+    --hash=sha256:6a4c50e25e8e9a47b324a95ad024897e56cb3c6241e0094e93b126a2bf71edc5 \
+    --hash=sha256:92fd2a93c0d2f777dac6c04e5fd7d5734f6643582b983544ef66b4575844e46d
+    # via pr-agent
 backoff==2.2.1 \
     --hash=sha256:03f829f5bb1923180821643f8753b0502c3b682293992485b0eef2807afa5cba \
     --hash=sha256:63579f9a0628e06278f7e47b7d7d5b6ce20dc65c5e96a6f3ca99a6adca0396e8
@@ -190,7 +207,9 @@ beautifulsoup4==4.15.0 \
 boto3==1.43.123 \
     --hash=sha256:055fabb990c5d2f31fce4ca569255bd640cdd11a3ca68c9ecad35f4f8a5b83b5 \
     --hash=sha256:d18d66e1e13faa0c25d0b1b8c5ce946e29fb5fc0b6456b655a93a678ff4cc313
-    # via litellm
+    # via
+    #   litellm
+    #   pr-agent
 botocore==1.43.123 \
     --hash=sha256:80948cb9b1cdf1a1a25809089a42e3a1bc4af0258d198222db6e97dcc660dd0c \
     --hash=sha256:e30580f9c1282c321529238ff8ff75066096a2adbd0a293c8ae592c21d1733a3
@@ -201,8 +220,10 @@ certifi==2026.10.23 \
     --hash=sha256:a9895e6e2758b371e0545e321a3a8fd1fcfd9829ada8824a936dfb16aaaf36cd \
     --hash=sha256:e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1
     # via
+    #   giteapy
     #   httpcore
     #   httpx
+    #   msrest
     #   pr-agent
     #   requests
 cffi==2.0.0 ; platform_python_implementation != 'PyPy' \
@@ -367,7 +388,10 @@ cryptography==50.0.0 \
     --hash=sha256:f59e38625469987d7ef6d495323c55e7db6c212eaf6112267e0d3b565a2e9c9f \
     --hash=sha256:f89831ef99dd7dd169ab06d63a831adb9e20a87aac6d380266bbda5823349169 \
     --hash=sha256:fd9192b7b70c573d7f214eb1ae35e00d359f6f5e4b27c7e21e30de1fc6204645
-    # via pyjwt
+    # via
+    #   azure-identity
+    #   msal
+    #   pyjwt
 deprecated==1.3.1 \
     --hash=sha256:597bfef186b6f60181535a29fbe44865ce137a5079f295b479886c82729d5f3f \
     --hash=sha256:b1b50e0ff0c1fddaa5708a2c6b0a6588bb09b892825ab2b214ac9ea9d92a5223
@@ -670,6 +694,10 @@ importlib-metadata==8.9.0 \
     --hash=sha256:58850626cef4bd2df100378b0f2aea9724a7b92f10770d547725b047078f99ee \
     --hash=sha256:e0f761b6ea91ced3b0844c14c9d955224d538105921f8e6754c00f6ca79fba7f
     # via litellm
+isodate==0.7.2 \
+    --hash=sha256:28009937d8031054830160fce6d409ed342816b543597cece116d966c6d99e15 \
+    --hash=sha256:4cd1aa0f43ca76f4a6c6c0292a85f40b35ec2e43e315b59f06e6d32171a953e6
+    # via msrest
 jinja2==3.1.6 \
     --hash=sha256:0137fb05990d35f1275a587e9aee6d56da821fc83491a0fb838183be43f66d6d \
     --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
@@ -846,6 +874,16 @@ markupsafe==3.0.3 \
     --hash=sha256:f3e98bb3798ead92273dc0e5fd0f31ade220f59a266ffd8a4f6065e0a3ce0523 \
     --hash=sha256:fed51ac40f757d41b7c48425901843666a6677e3e8eb0abcff09e4ba6e664f50
     # via jinja2
+msal==1.39.0 \
+    --hash=sha256:2d2577886906cd7293850dffa2da29119966c213bfc6ec0cecf8bf7621e1ca77 \
+    --hash=sha256:6ab7de335e6d7f5717e2c7e1dbf86e4dda2f6acf3c56773b78dc53ebc6395b5f
+    # via
+    #   azure-identity
+    #   msal-extensions
+msal-extensions==1.3.1 \
+    --hash=sha256:96d3de4d034504e969ac5e85bae8106c8373b5c6568e4c8fa7af2eca9dbe6bca \
+    --hash=sha256:c5b0fd10f65ef62b5f1d62f4251d51cbcaf003fcedae8c91b040a488614be1a4
+    # via azure-identity
 msgspec==0.21.1 \
     --hash=sha256:0d03867786e5d7ba25d666df4b11320c27170f4aeafcb8e3a8b0a50a4fb742ca \
     --hash=sha256:0d2cc73df6058d811a126ac3a8ad63a4dfa210c82f9cf5a004802eaf4712de90 \
@@ -881,6 +919,12 @@ msgspec==0.21.1 \
     --hash=sha256:f7b27d1a8ead2b6f5b0c4f2d07b8be1ccfcc041c8a0e704781edebe3ae13c484 \
     --hash=sha256:fab48eb45fdbfbdb2c0edfec00ffc53b6b6085beefc6b50b61e01659f9f8757f
     # via pinecone
+msrest==0.7.1 \
+    --hash=sha256:21120a810e1233e5e6cc7fe40b474eeb4ec6f757a15d7cf86702c369f9567c32 \
+    --hash=sha256:6e7661f46f3afd88b75667b7187a92829924446c7ea1d169be8c4bb7eeb788b9
+    # via
+    #   azure-devops
+    #   pr-agent
 multidict==6.9.1 \
     --hash=sha256:006c4478de0a1876f4834e14255776286f09b9846b505fe63f67f9d173a9487c \
     --hash=sha256:024123f0ab402ab33828e24eb80fa8f25167d0d3783ba5f287e39ed741e6abf9 \
@@ -1522,6 +1566,7 @@ pyjwt==2.15.1 \
     --hash=sha256:42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193 \
     --hash=sha256:4f259e80cdfb6b3fc18a7de51fd1ef9ec79652f25019bae68975ca2468a34df8
     # via
+    #   msal
     #   pr-agent
     #   pygithub
 pynacl==1.6.2 \
@@ -1556,6 +1601,7 @@ python-dateutil==2.9.0.post0 \
     --hash=sha256:a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427
     # via
     #   botocore
+    #   giteapy
     #   lance-namespace-urllib3-client
     #   pandas
 python-dotenv==1.2.2 \
@@ -1564,6 +1610,10 @@ python-dotenv==1.2.2 \
     # via
     #   litellm
     #   pydantic-settings
+python-gitlab==8.6.0 \
+    --hash=sha256:34fee7e5576cf01982c4bfa98f94d50e24733edb66beba3cb8ef286287723019 \
+    --hash=sha256:d1602164fb58ab280ceef460faf015cec6e7d83bb2d9cbae44ba448adb5568ef
+    # via pr-agent
 pywin32==312 ; sys_platform == 'win32' \
     --hash=sha256:59aba5d5940842075343a5ddc6b11f1cdf0d1567fe745290359dfbcc7c2eb831 \
     --hash=sha256:5c1fbe4a937a73ae9297384a3da38518cbc694c68ad8a809b2e19acd350f03ed \
@@ -1719,15 +1769,26 @@ requests==2.34.2 \
     --hash=sha256:f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed
     # via
     #   atlassian-python-api
+    #   azure-core
+    #   msal
+    #   msrest
     #   opentelemetry-exporter-http-transport
     #   opentelemetry-exporter-otlp-proto-http
     #   pygithub
+    #   python-gitlab
     #   requests-oauthlib
+    #   requests-toolbelt
     #   tiktoken
 requests-oauthlib==2.0.0 \
     --hash=sha256:7dd8a5c40426b779b0868c404bdef9768deccf22749cde15852df527e6269b36 \
     --hash=sha256:b3dffaebd884d8cd778494369603a9e7b58d29111bf6b41bdc2dcd87203af4e9
-    # via atlassian-python-api
+    # via
+    #   atlassian-python-api
+    #   msrest
+requests-toolbelt==1.0.0 \
+    --hash=sha256:7681a0a3d047012b5bdc0ee37d7f8f07ebe76ab08caeccfc3921ce23c88d5bc6 \
+    --hash=sha256:cccfdd665f0a24fcf4726e690f65639d272bb0637b9b92dfd91a5568ccf6bd06
+    # via python-gitlab
 rpds-py==2026.6.3 \
     --hash=sha256:0be972be84cfcaf46c8c6edf690ca0f154ac17babf1f6a955a51579b34ad2dc5 \
     --hash=sha256:127565fead0a10943b282957bd5447804ff3160ad79f2ad2635e6d249e380680 \
@@ -1828,7 +1889,9 @@ s3transfer==0.19.2 \
 six==1.17.0 \
     --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274 \
     --hash=sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81
-    # via python-dateutil
+    # via
+    #   giteapy
+    #   python-dateutil
 smmap==5.0.3 \
     --hash=sha256:4d9debb8b99007ae47165abc08670bd74cb74b5227dda7f643eccc4e9eb5642c \
     --hash=sha256:c106e05d5a61449cf6ba9a1e650227ecfb141590d2a98412103ff35d89fc7b2f
@@ -1946,6 +2009,8 @@ typing-extensions==4.16.0 \
     #   anthropic
     #   anyio
     #   atlassian-python-api
+    #   azure-core
+    #   azure-identity
     #   beautifulsoup4
     #   fastapi
     #   grpcio
@@ -2072,6 +2137,7 @@ urllib3==2.8.0 \
     --hash=sha256:63bf2ead4c879426ebf22ef2a781eeb4aa3b4ae798a0435506f8687fd5bb9b63
     # via
     #   botocore
+    #   giteapy
     #   lance-namespace-urllib3-client
     #   pr-agent
     #   pygithub

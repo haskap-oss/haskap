@@ -3200,5 +3200,16 @@
  "jcode has your words. It goes on with them as soon as it is free.": "وصلت كلماتك إلى jcode. سيتابع بها حالما يتفرغ.",
  "jcode no longer looks after that project. Turn it on again on jcode's page in Haskap.": "لم يعد jcode يعتني بهذا المشروع. شغّله مجددًا من صفحة jcode في Haskap.",
  "Discord gave me no text of that message. Switch on Message Content Intent for your bot in Discord's Developer Portal, under Bot.": "لم يعطني Discord نص تلك الرسالة. فعّل Message Content Intent لروبوتك في Developer Portal الخاص بـ Discord، ضمن Bot.",
- "jcode cannot read what you write in {service}": "لا يستطيع jcode قراءة ما تكتبه في {service}"
+ "jcode cannot read what you write in {service}": "لا يستطيع jcode قراءة ما تكتبه في {service}",
+ "VHS is not installed as pinned here: nothing was published.": "لم يُثبَّت VHS هنا بالإصدار المحدد: لم يُنشر شيء.",
+ "Nothing was published: {why}": "لم يُنشر شيء: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "هل تنشر التسجيل {name} ({size}) على vhs.charm.sh؟ يُرفع إلى Charm، صانعي VHS، ويمكن لأي شخص لديه الرابط رؤيته. لا يستطيع Haskap إزالته بعد ذلك.",
+ "Publish it": "انشره",
+ "Don't publish it": "لا تنشره",
+ "The person chose not to publish it: nothing was sent.": "اختار الشخص عدم نشره: لم يُرسل شيء.",
+ "The person did not answer: nothing was published.": "لم يُجب الشخص: لم يُنشر شيء.",
+ "The person said yes, but VHS could not publish it: {why}": "وافق الشخص، لكن تعذّر على VHS نشره: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "لا يوجد حساب Google Ads متصل: صِله في إعداد claude-seo.",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "معرّف عميل Google Ads في إعداد claude-seo غير صحيح: يتكون من عشرة أرقام، مثل 123-456-7890.",
+ "Google did not answer: {why}": "لم تُجب Google: {why}"
 }

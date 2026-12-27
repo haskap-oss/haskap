@@ -62,14 +62,22 @@ def test_its_manifest_pin_and_licence(monkeypatch):
     assert m.controls["risky_commands"] == "no-commands" and m.sandbox.workspace == "ro"
     assert m.network.models == "proxy-only" and m.network.hosts == ()
     assert [p.id for p in m.entry_points] == ["review", "describe", "improve", "ask",
-                                              "changelog", "docs", "labels", "github"]
+                                              "changelog", "docs", "labels", "github",
+                                              "pull-request"]
     # Its GitHub mode's hosts come from its plan (api.github.com, a Jira site), never its own.
     assert m.network.input_hosts is True and m.network.embeddings is True
-    assert m.accounts == ("github", "github-enterprise", "jira", "linear", "asana",
+    assert m.accounts == ("github", "github-enterprise", "gitlab", "bitbucket", "gitea",
+                          "azure-devops", "gerrit", "aws", "jira", "linear", "asana",
                           "pinecone", "qdrant", "qdrant-server") and m.risk.tier == "R1"
-    # The person's own servers its accounts name: their GitHub Enterprise Server, their
-    # Qdrant server.
-    assert m.network.account_ports == {"GH_HOST": (443,), "QDRANT_SERVER_URL": (6333,)}
+    # The person's own servers its accounts name: their code hosts and their Qdrant server.
+    assert m.network.account_ports == {"GH_HOST": (443,),
+                                       "QDRANT_SERVER_URL": (6333,),
+                                       "GITLAB_HOST": (443,),
+                                       "BITBUCKET_HOST": (443,),
+                                       "GITEA_URL": (443,),
+                                       "AZURE_DEVOPS_ORG_URL": (443,),
+                                       "GERRIT_URL": (29418,),
+                                       "GERRIT_PATCH_SERVER_URL": (443,)}
     # (It runs on Linux and macOS: on one of them, the connection is what decides.)
     monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     for connection in ("api_key", "openrouter", "claude_sub", "chatgpt_sub"):
@@ -81,10 +89,11 @@ def test_its_lock_is_its_own_projects():
     lock = (_entry().adapter_dir / "requirements.lock").read_text(encoding="utf-8")
     reqs = [r.split()[0] for r in lock.replace("\\\n", " ").splitlines()
             if r.strip() and not r.lstrip().startswith("#")]
-    assert len(reqs) == 123 and all("==" in r for r in reqs)
+    assert len(reqs) == 132 and all("==" in r for r in reqs)
     assert "litellm==1.105.1" in reqs and "tiktoken==0.14.0" in reqs
-    # Its github and bitbucket extras (its GitHub provider; its Jira client) and its
-    # similar-issue group (its vector databases), as its own lock pins them.
+    # Its extras for the code hosts (GitHub, GitLab, Bitbucket and its Jira client, Azure DevOps,
+    # CodeCommit) and its similar-issue group (its vector databases), as its own lock pins them.
+    assert not any(r.startswith("giteapy") for r in reqs), "giteapy names no licence"
     assert {"pygithub==2.10.0", "atlassian-python-api==5.0.5", "lancedb==0.41.0",
             "pinecone==10.2.0", "qdrant-client==1.20.0"} <= set(reqs)
 
@@ -837,12 +846,14 @@ class _Tickets(BaseHTTPRequestHandler):
 # stand-in's}: the way out's look-up of that name gives the stand-in); ``names`` more names
 # its test authority signs (made once per test: _test_certs); ``files`` the person's accounts'
 # files; ``trust`` False: pr-agent is not told of the test's authority by the test (only by
-# what the run gives it: a GitHub Enterprise Server's own CA in its account).
+# what the run gives it: a GitHub Enterprise Server's own CA in its account). ``point`` is the
+# entry point run (pull-request: test_pr_agent_code_hosts.py's).
 # Returns: (its Outcome, the stand-in, the questions asked, the hosts its way out reached).
 def _run_github(tmp_path: Path, monkeypatch, task: str, choice: int = 1, *,
                 saved: dict | None = None, hub: dict | None = None,
                 servers: dict | None = None, named: dict | None = None,
-                names: tuple[str, ...] = (), files: dict | None = None, trust: bool = True):
+                names: tuple[str, ...] = (), files: dict | None = None, trust: bool = True,
+                point: str = "github"):
     import dataclasses
     import socket
 
@@ -899,6 +910,11 @@ def _run_github(tmp_path: Path, monkeypatch, task: str, choice: int = 1, *,
     done = threading.Event()
     scratch = tmp_path / "scratch"
 
+    # What it printed and did, kept beside the run for a failure's reading.
+    def seen(event: dict) -> None:
+        with (tmp_path / "events.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(event, default=str) + "\n")
+
     def person() -> None:
         answered: set[str] = set()
         while not done.is_set():
@@ -918,12 +934,13 @@ def _run_github(tmp_path: Path, monkeypatch, task: str, choice: int = 1, *,
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
         outcome = entry_run.run_entry(
-            "pr-agent", "github", proxy_state=proxy.ProxyState({}, generations={}),
+            "pr-agent", point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=srv.server_address[1], provider="openai", workspace=tmp_path,
             outputs_dir=tmp_path / "out", scratch=scratch,
             inputs={"task": tmp_path / "task.md"}, connection="api_key",
             model="openai/gpt-4.1-mini", checker=Checker(),
-            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, runner=StandIn())
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, runner=StandIn(),
+            on_event=seen)
     finally:
         done.set()
         b.stop()

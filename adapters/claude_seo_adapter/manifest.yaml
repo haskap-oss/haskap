@@ -28,8 +28,9 @@
 # cache, its spending ledger) is kept (pack.keeps). It sends no telemetry (its PRIVACY.md).
 # Its edit hook (hooks/hooks.json: it checks JSON-LD in a web page the agent writes) runs on every
 # host (adapters/_shared/injail/plugin_hooks.py on Codex and OpenCode).
-# Not given: Google Ads' Keyword Planner (scripts/keyword_planner.py): it takes only a sign-in made
-# by claude-seo's own OAuth flow, which would leave the person's Google token readable in the jail.
+# Google Ads' Keyword Planner (scripts/keyword_planner.py) works on the person's Google Ads account,
+# none of which is ever in the jail: the script runs through the `keyword-planner` command
+# (shim/keyword_planner.py), whose requests Haskap makes on this computer (sender.py).
 schema: 1
 id: claude-seo
 name: claude-seo
@@ -325,6 +326,9 @@ pack:
   tools:
     npx: bin/npx
     chrome: bin/chrome
+  # Its keyword_planner.py, each of its requests made by Haskap with the person's account.
+  adapter_tools:
+    keyword-planner: shim/keyword_planner.py
   platform_tools:
     linux-x64: &unix_tools {node: node/bin/node, npm: node/lib/node_modules/npm/bin/npm-cli.js,
                             exiftool: bin/exiftool}
@@ -338,6 +342,7 @@ pack:
   keeps: [.cache/claude-seo, .config/claude-seo]
   python: venv
   env:
+    SEO_SCRIPTS_DIR: "{source}/scripts"
     # Unlighthouse's browser (its npx names Lighthouse's too), and no download of another, no
     # update notes.
     PUPPETEER_EXECUTABLE_PATH: "{install}/bin/chrome"
@@ -404,7 +409,8 @@ network:
     MATOMO_URL: [80, 443]
 # Its services on the person's own accounts, connected in its Setup: each optional.
 accounts: [dataforseo, ahrefs, firecrawl, seranking, profound, moz, bing-webmaster,
-           keywords-everywhere, matomo, indexnow, google-api-key, google-service-account]
+           keywords-everywhere, matomo, indexnow, google-api-key, google-service-account,
+           google-ads-keyword-planner]
 account_use:
   dataforseo: {why: "Keyword, SERP, backlink and maps data (seo-dataforseo, seo-maps, seo-backlinks)."}
   ahrefs: {why: "Backlinks, organic keywords and domain ratings from Ahrefs (seo-ahrefs)."}
@@ -418,6 +424,7 @@ account_use:
   indexnow: {why: "Submit changed pages to search engines (seo-technical)."}
   google-api-key: {why: "PageSpeed Insights and the Chrome UX Report (seo-google)."}
   google-service-account: {why: "Search Console and GA4 data (seo-google)."}
+  google-ads-keyword-planner: {why: "Keyword ideas, search volumes and bids from Google itself (seo-google). It only reads, and your sign-in never enters a run."}
 sandbox:
   workspace: rw
   # Its kept folders (pack.keeps).
@@ -444,7 +451,7 @@ risk:
     - Its host runs claude-seo's Python scripts on pages saved in the working copy; each command is checked before it runs.
     - It reads public web pages through Haskap's fetch, and its scripts and browser reach public pages through Haskap's public-web way out, on the run's web limit; its sandbox has no other way out.
 tests:
-  offline: [tests/entries/test_claude_seo_pack.py]
+  offline: [tests/entries/test_claude_seo_pack.py, tests/entries/test_claude_seo_keyword_planner.py]
   live: [claude_sub, chatgpt_sub]
 usage:
   - {entry_point: audit-page, model: claude-code/claude-haiku-5-5, requests: [8, 8], runs: 2,
@@ -512,6 +519,18 @@ graph:
             Reviews on-page SEO, content quality (readability, depth), technical elements,
             schema and images from the checks and the page's own words; speed is not
             measured here.
+    - id: keywords
+      label: Keywords
+      steps:
+        - id: keywords
+          kind: tool
+          label: Search volumes
+          note: Keyword Planner
+          when: When the task asks about keywords and your Google Ads account is connected.
+          when_tag: If you asked
+          does: >-
+            Asks Google Ads' Keyword Planner for keyword ideas, how often each is searched and
+            what a click costs. Haskap makes the request with your account.
     - id: report
       label: Report
       steps:
@@ -528,6 +547,8 @@ graph:
     - {from: page-checks, to: analyst}
     - {from: parse, to: analyst}
     - {from: analyst, to: report}
+    - {from: analyst, to: keywords, label: You asked about keywords}
+    - {from: keywords, to: report}
   entry_points:
     audit-site:
       rows:
@@ -570,6 +591,18 @@ graph:
                 Each of its specialist agents does its part with its scripts: technical,
                 content, schema, sitemap, speed, screenshots, AI search and search experience,
                 and more for a shop, a local business or a connected account.
+        - id: keywords
+          label: Keywords
+          steps:
+            - id: keywords
+              kind: tool
+              label: Search volumes
+              note: Keyword Planner
+              when: When the task asks about keywords and your Google Ads account is connected.
+              when_tag: If you asked
+              does: >-
+                Asks Google Ads' Keyword Planner for keyword ideas, how often each is searched and
+                what a click costs. Haskap makes the request with your account.
         - id: score
           label: Score
           steps:
@@ -596,6 +629,8 @@ graph:
         - {from: business, to: crawl}
         - {from: crawl, to: specialists}
         - {from: specialists, to: score}
+        - {from: specialists, to: keywords, label: You asked about keywords}
+        - {from: keywords, to: score}
         - {from: score, to: report}
 
 # How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
@@ -608,6 +643,7 @@ signals:
     - {step: page-checks, told: "when you run page_checks.py"}
     - {step: parse, told: "when you run parse_html.py"}
     - {step: analyst, told: "when you have the checks' results and begin reviewing the page as seo-page says"}
+    - {step: keywords, told: "when you run keyword-planner"}
     - {step: report, told: "when you begin writing report.md"}
   entry_points:
     audit-site:
@@ -615,6 +651,7 @@ signals:
       - {step: business, told: "when you work out what kind of business it is (step 2 of seo-audit)"}
       - {step: crawl, told: "when you begin following the site's links (step 3 of seo-audit)"}
       - {step: specialists, told: "when you begin the first specialist's part (step 4 of seo-audit)"}
+      - {step: keywords, told: "when you run keyword-planner"}
       - {step: score, told: "when you begin weighing the categories into the score (step 5 of seo-audit)"}
       - {step: report, told: "when you begin writing the full audit report and its action plan"}
 

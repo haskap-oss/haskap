@@ -18,7 +18,8 @@
 # public web for a repository it clones or an image it pulls (network.web: public: public
 # addresses on ports 80 and 443, each connection checked, counted and recorded), always with no
 # version check and no telemetry; or, with the person's own Trivy server connected (its client
-# mode, network.account_ports), that server for its vulnerability database. Its config scan
+# mode, network.account_ports), that server for its vulnerability database; and, on their own
+# accounts, their Kubernetes cluster's API server (its k8s scan) and AWS (its vm scan). Its config scan
 # uses the checks bundle embedded in the binary (--skip-check-update). As a check of a result
 # or the working copy, the runner turns off Trivy's configuration file and its ignore file
 # (--config "" and --ignorefile ""), so a trivy.yaml, .trivyignore or .trivyignore.yaml there
@@ -214,20 +215,51 @@ entry_points:
     check: {findings: findings}
   - id: vm
     summary: >-
-      Scans a virtual machine disk image from your Library (a raw, VMDK, VHD or QCOW2 image)
-      for its packages' known vulnerabilities and its secrets, with Trivy's vulnerability
-      database.
+      Scans a virtual machine's disk for its packages' known vulnerabilities and its secrets: a disk
+      image from your Library (raw, VMDK, VHD or QCOW2), or a machine image or disk snapshot in your
+      AWS account.
     argv: [trivy, vm]
     inputs:
-      # Optional "trivy:" lines (--scanners, --severity, --compliance, --pkg-types...).
+      # Optional: "ami: ami-..." or "ebs: snap-..." (one in the person's AWS account, with a
+      # "region:" line when it is not the account's), and "trivy:" lines (--scanners, --severity,
+      # --compliance, --pkg-types...).
       - {name: task, kind: task, required: false}
-      # The disk image, a file from your Library.
+      # The disk image, a file from your Library, when no ami: or ebs: line names one.
       - {name: library, kind: files, required: false}
     outputs:
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
       - {name: reports, kind: document, glob: "reports/*", required: false}
     timeout_s: 3600
     check: {findings: findings}
+  - id: k8s
+    summary: >-
+      Scans your Kubernetes cluster: the settings of its workloads and roles, and its images' known
+      vulnerabilities and secrets. Trivy's job on your nodes, for their own settings, starts only
+      when you say yes.
+    argv: [trivy, k8s]
+    inputs:
+      # Optional: "context: <name>" (which of the kubeconfig's clusters), "nodes: no" (never ask
+      # about the job on the nodes), "trivy:" lines (--include-namespaces, --exclude-kinds,
+      # --skip-images, --compliance k8s-cis-1.23...) and "formats:" (its summary table and the
+      # cluster's CycloneDX bill of materials among them).
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      - {name: reports, kind: document, glob: "reports/*", required: false}
+    timeout_s: 7200
+    check: {findings: findings}
+  - id: plugin
+    summary: >-
+      Runs one of Trivy's plugins (from its plugin index, or an address you give), alone or on a
+      scan of the working copy, and keeps what it prints.
+    argv: [trivy, plugin, run]
+    inputs:
+      # "plugin: <name in Trivy's index, or address>[@<version>] <its arguments>"; "scan: fs" (or
+      # config) gives it that scan's JSON report, its options in "trivy:" lines.
+      - {name: task, kind: task, required: true}
+    outputs:
+      - {name: reports, kind: document, glob: "reports/*"}
+    timeout_s: 3600
 models:
   protocol: none
   connections:
@@ -259,18 +291,24 @@ network:
   # names (its authority: a host, registry.lan:5000 or https://registry.lan/), on that
   # authority's own port, else HTTPS's, a registry's default 5000 and HTTP's: reached even on a
   # private address of their own network (their account names it), each connection recorded.
+  # And the API server of the person's Kubernetes cluster, by the kubeconfig their account holds.
   account_ports:
+    KUBECONFIG: [443]
     TRIVY_SERVER_URL: [4954]
     SYFT_REGISTRY_AUTH_AUTHORITY: [443, 5000, 80]
 # The person's own accounts, optional: GitHub (its token as GITHUB_TOKEN, for a private
 # github.com repository and ghcr.io images), a container registry's login (written as a
 # Docker config.json of the run's own for that registry alone), and their own Trivy server
-# (its client mode: TRIVY_SERVER, TRIVY_TOKEN, TRIVY_TOKEN_HEADER, TRIVY_CUSTOM_HEADERS).
-accounts: [github, container-registry, trivy-server]
+# (its client mode: TRIVY_SERVER, TRIVY_TOKEN, TRIVY_TOKEN_HEADER, TRIVY_CUSTOM_HEADERS); their
+# Kubernetes cluster (its k8s scan) and their AWS account (its vm scan of an image or snapshot there).
+# Its plugin entry point is given none of them.
+accounts: [github, container-registry, trivy-server, kubernetes, aws]
 account_use:
   github: {why: "Scan your private GitHub repositories and ghcr.io images, on your token."}
   container-registry: {why: "Pull and scan your private container images from your registry, on your login."}
   trivy-server: {why: "Scan in client mode against your own Trivy server: its vulnerability database, not one downloaded for the run."}
+  kubernetes: {why: "Scan your Kubernetes cluster, its images and its settings."}
+  aws: {why: "Scan a machine image or a disk snapshot in your AWS account."}
 sandbox:
   workspace: ro
   # Its vulnerability databases, kept across runs as its own cache keeps them
@@ -296,6 +334,8 @@ risk:
     - "Its config scan uses the pinned release's embedded checks bundle; no version update is fetched and telemetry is off. As a check, the working copy's trivy.yaml and .trivyignore are not read."
     - "A private repository or image is read on the person's own GitHub token or registry login, given to that run alone (the login only for its registry, in a file removed when the run ends)."
     - "With the person's own Trivy server connected, its fs, repo, sbom and image scans send what Trivy's analysis finds (the packages, and any misconfiguration, secret and licence findings; not the files themselves) to that server alone, on the person's own token, as Trivy's client mode does, for the server's vulnerability database to match."
+    - "With your Kubernetes account connected, its k8s scan reads that cluster's resources, its images' pull secrets among them, on that sign-in alone. It changes nothing there, unless you say yes to Trivy's job on your nodes, which it removes when it is done."
+    - "A plugin is its author's own program, downloaded by Trivy and not pinned by Haskap: it runs in the sandbox with the working copy read-only and the public web, and is given none of your accounts."
     - The pinned release postdates Trivy's March 2026 supply-chain compromise (v0.69.4 and the trivy-action tags); its sha256 matches upstream's checksums file and the one computed at pinning.
 tests:
   offline: [tests/entries/test_sbom_config_doc_entries.py, tests/entries/test_trivy_adapter.py]
@@ -575,6 +615,56 @@ graph:
         - {from: db, to: read}
         - {from: read, to: match}
         - {from: match, to: findings}
+    k8s:
+      rows:
+        - id: ask
+          label: Ask
+          steps:
+            - id: ask
+              kind: check
+              label: Asks about your nodes
+              note: A job on each node
+              when: Unless the task says to leave your nodes out.
+              does: Asks you whether Trivy may start its short job on each node of your cluster, to read the node's own settings.
+        - id: read
+          label: Read
+          steps:
+            - id: read
+              kind: tool
+              label: Reads your cluster
+              note: And its images
+              does: Lists your cluster's workloads and roles, checks each one's settings, and pulls its images to look up their packages and look for secrets.
+        - id: write
+          label: Write
+          steps:
+            - id: findings
+              kind: tool
+              label: Findings
+              note: SARIF
+              does: Writes each finding with where it is and how severe it is.
+      edges:
+        - {from: ask, to: read}
+        - {from: read, to: findings}
+    plugin:
+      rows:
+        - id: read
+          label: Run
+          steps:
+            - id: run
+              kind: tool
+              label: Runs the plugin
+              note: Downloaded on its first use
+              does: Downloads the plugin on its first use, and runs it with your arguments, on Trivy's scan of the working copy when the task asks for one.
+        - id: write
+          label: Write
+          steps:
+            - id: result
+              kind: tool
+              label: Its result
+              note: What it printed
+              does: Keeps what the plugin printed as a file.
+      edges:
+        - {from: run, to: result}
 # Where Haskap can hold it between two of its own steps, once it has finished the one named.
 injection:
   between:
@@ -617,3 +707,10 @@ signals:
       - {step: read, log: '\bINFO\b.*(Vulnerability|Secret|Misconfiguration|License) scanning is enabled'}
       - {step: match, log: '\bINFO\b.*(Number of language-specific files|Detected OS|Detected config files|Detecting .*vulnerabilities)'}
       - {step: findings, log: '^Haskap: Trivy wrote its findings'}
+    k8s:
+      - {step: ask, log: '^Haskap: Asking you about Trivy.s job on your nodes'}
+      - {step: read, log: '^Haskap: Trivy reads your cluster'}
+      - {step: findings, log: '^Haskap: Trivy wrote its findings'}
+    plugin:
+      - {step: run, log: '^Haskap: Trivy gets the plugin ready'}
+      - {step: result, log: '^Haskap: The plugin.s result is written'}

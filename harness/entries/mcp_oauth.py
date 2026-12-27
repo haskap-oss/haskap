@@ -39,6 +39,9 @@ from harness.runtime import file_lock
 from harness.runtime.egress_guard import urlopen
 
 TIMEOUT_S = 20
+# The name Haskap goes by, as it registers itself (start): some services' firewalls (HeyGen's) turn
+# away the name Python's own requests carry.
+AGENT = {"User-Agent": "Haskap"}
 # How long a started sign-in may wait for the person's browser to come back.
 PENDING_S = 900
 # Refreshed when less than this is left of the access token.
@@ -75,7 +78,8 @@ class OAuthError(ValueError):
 
 
 def _get_json(url: str, headers: dict | None = None) -> dict:
-    req = urllib.request.Request(url, headers={"Accept": "application/json", **(headers or {})})
+    req = urllib.request.Request(url, headers={"Accept": "application/json", **AGENT,
+                                               **(headers or {})})
     with urlopen(req, timeout=TIMEOUT_S) as r:
         return json.loads(r.read(1 << 20).decode("utf-8"))
 
@@ -83,7 +87,7 @@ def _get_json(url: str, headers: dict | None = None) -> dict:
 def _post(url: str, data: dict, *, as_json: bool = False) -> dict:
     body = (json.dumps(data) if as_json else urllib.parse.urlencode(data)).encode()
     req = urllib.request.Request(url, data=body, method="POST", headers={
-        "Accept": "application/json",
+        "Accept": "application/json", **AGENT,
         "Content-Type": "application/json" if as_json else "application/x-www-form-urlencoded"})
     try:
         with urlopen(req, timeout=TIMEOUT_S) as r:
@@ -108,7 +112,8 @@ def _https(url: str, what: str) -> str:
 def _resource_metadata(resource: str) -> dict:
     where = ""
     try:
-        with urlopen(urllib.request.Request(resource, method="GET"), timeout=TIMEOUT_S):
+        with urlopen(urllib.request.Request(resource, method="GET", headers=AGENT),
+                     timeout=TIMEOUT_S):
             pass
     except urllib.error.HTTPError as exc:
         for part in str(exc.headers.get("WWW-Authenticate") or "").split(","):

@@ -23,7 +23,12 @@ The public web is reachable (each connection recorded): `capture` a page the tas
 catalog, voices, images and generated video, `cloud` renders and `share`) works when the person
 connected their HeyGen account: `HEYGEN_API_KEY` is then set and `hyperframes auth status` says
 so; never run `auth login` or ask for a key, and without it use what needs no account and say
-what was left out. Figma's MCP server is one of your tools when the person connected Figma. A
+what was left out. Figma's MCP server is one of your tools when the person connected Figma. The
+server `hyperframes-hosted` is among them when they signed in to HeyGen's hosted HyperFrames
+(`{source}/docs/guides/mcp.mdx`): it makes, revises and renders a video on HeyGen's computers, in
+their account and on their credits. Use it only when the task asks for the hosted HyperFrames or
+for a render at HeyGen; make every other video here. When it gives a finished video's link, fetch
+it to `{outputs}/video.mp4` and keep its composition's id in your summary. A
 render itself uses no web fonts, scripts or pictures from the web: `gsap` is provided by the
 renderer when the page names its usual script address
 (`https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js`), and a font is a system font or a

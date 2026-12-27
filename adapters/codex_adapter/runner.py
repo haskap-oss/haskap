@@ -1165,7 +1165,8 @@ def models_catalogue(source, bare: str, out: Path, second: bool = False
 #   folder, read by codex-rs/agent-roles): one file each, named as Claude Code names it
 #   ("<plugin>:<agent>"), its description and its Markdown body as the role's
 #   developer_instructions, nothing else (no model, no settings: a role runs on the run's
-#   model under this run's controls, as its sub-agents do).
+#   model under this run's controls, as its sub-agents do); then the agents its author wrote for
+#   Codex itself (pack.codex_agents: harness.entries.packs.codex_agents), each file as it is.
 # Returns: The number of roles written (0 for a run of no such pack).
 def agent_roles(ctx, folder: Path) -> int:
     from harness.entries import packs, registry
@@ -1184,6 +1185,10 @@ def agent_roles(ctx, folder: Path) -> int:
                 ("developer_instructions", packs.body(f))))
             (folder / f"{p.name}--{f.stem}.toml").write_text(text, encoding="utf-8")
             n += 1
+    for a in packs.codex_agents(pack) if pack is not None else ():
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / a.path.name).write_bytes(a.path.read_bytes())
+        n += 1
     return n
 
 

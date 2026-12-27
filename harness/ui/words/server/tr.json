@@ -3188,5 +3188,16 @@
  "jcode has your words. It goes on with them as soon as it is free.": "jcode yazdıklarınızı aldı. Boşalır boşalmaz onlarla devam eder.",
  "jcode no longer looks after that project. Turn it on again on jcode's page in Haskap.": "jcode artık o projeyle ilgilenmiyor. Haskap'taki jcode sayfasından yeniden açın.",
  "Discord gave me no text of that message. Switch on Message Content Intent for your bot in Discord's Developer Portal, under Bot.": "Discord bana o mesajın metnini vermedi. Discord'un Developer Portal'ında, Bot altında botunuz için Message Content Intent'i açın.",
- "jcode cannot read what you write in {service}": "jcode {service} içinde yazdıklarınızı okuyamıyor"
+ "jcode cannot read what you write in {service}": "jcode {service} içinde yazdıklarınızı okuyamıyor",
+ "VHS is not installed as pinned here: nothing was published.": "VHS burada sabitlenen sürümle kurulu değil: hiçbir şey yayımlanmadı.",
+ "Nothing was published: {why}": "Hiçbir şey yayımlanmadı: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "{name} kaydı ({size}) vhs.charm.sh'de yayımlansın mı? VHS'yi yapan Charm'a yüklenir ve bağlantısı olan herkes görebilir. Haskap onu sonradan kaldıramaz.",
+ "Publish it": "Yayımla",
+ "Don't publish it": "Yayımlama",
+ "The person chose not to publish it: nothing was sent.": "Kişi yayımlamamayı seçti: hiçbir şey gönderilmedi.",
+ "The person did not answer: nothing was published.": "Kişi yanıt vermedi: hiçbir şey yayımlanmadı.",
+ "The person said yes, but VHS could not publish it: {why}": "Kişi onayladı, ama VHS yayımlayamadı: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "Bağlı bir Google Ads hesabı yok: claude-seo'nun Kurulum bölümünde bağlayın.",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo'nun Kurulum bölümündeki Google Ads müşteri kimliği geçerli değil: 123-456-7890 gibi on haneli olmalıdır.",
+ "Google did not answer: {why}": "Google yanıt vermedi: {why}"
 }

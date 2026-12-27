@@ -40,3 +40,49 @@ accounts:
     billed: true
     hosts: ["*.tencentcloudapi.com"]
     sign: "tc3"
+  # Its translators that are a server or a service of the person's own. pdf2zh names two of
+  # their variables otherwise (AnythingLLM_URL, DEEPLX_ENDPOINT): its runner gives them so.
+  - id: deeplx
+    name: DeepLX
+    what: PDFMathTranslate translates with your own DeepLX server.
+    fields:
+      - {env: DEEPLX_URL, label: "Its address (http://localhost:1188/translate)", secret: false}
+      - {env: DEEPLX_ACCESS_TOKEN, label: "Its access token, when it has one", required: false}
+    url: https://deeplx.owo.network/
+    steps:
+      - "Start your DeepLX server, then enter its address here, and its token if you set one."
+    url_fields: [DEEPLX_URL]
+    query: [token]
+  - id: anythingllm
+    name: AnythingLLM
+    what: PDFMathTranslate translates with a workspace of your own AnythingLLM server.
+    fields:
+      - {env: ANYTHINGLLM_URL, label: "Your workspace's chat address (http://localhost:3001/api/v1/workspace/<name>/chat)", secret: false}
+      - {env: ANYTHINGLLM_API_KEY, label: "AnythingLLM API key"}
+    url: https://docs.anythingllm.com/features/api
+    steps:
+      - "In AnythingLLM, open Settings, Developer API, create a key and paste it here with your workspace's chat address."
+    url_fields: [ANYTHINGLLM_URL]
+  - id: dify
+    name: Dify
+    what: PDFMathTranslate translates with a Dify app of yours.
+    fields:
+      - {env: DIFY_API_URL, label: "Your app's chat address (https://api.dify.ai/v1/chat-messages)", secret: false}
+      - {env: DIFY_API_KEY, label: "Your app's API key"}
+    url: https://docs.dify.ai/
+    steps:
+      - "In Dify, make a chat app whose inputs are lang_in, lang_out and text and whose answer is the translation, then paste its address and API key here."
+    url_fields: [DIFY_API_URL]
+  - id: azure-openai
+    name: Azure OpenAI
+    what: PDFMathTranslate translates with a model on your Azure OpenAI resource.
+    fields:
+      - {env: AZURE_OPENAI_BASE_URL, label: "Your resource's endpoint (https://<name>.openai.azure.com)", secret: false}
+      - {env: AZURE_OPENAI_API_KEY, label: "Azure OpenAI key"}
+      - {env: AZURE_OPENAI_MODEL, label: "Your deployment's name, when not gpt-4o-mini", secret: false, required: false}
+      - {env: AZURE_OPENAI_API_VERSION, label: "API version, when not 2024-06-01", secret: false, required: false}
+    url: https://portal.azure.com/
+    steps:
+      - "Open your Azure OpenAI resource, Keys and Endpoint, and paste its endpoint and a key here."
+    billed: true
+    url_fields: [AZURE_OPENAI_BASE_URL]

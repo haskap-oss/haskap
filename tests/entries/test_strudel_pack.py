@@ -51,7 +51,9 @@ def test_it_is_a_sound_pack_of_the_pinned_packages():
         set(t) == {"node", "chromium"} for t in m.pack.platform_tools.values())
     assert m.pack.workdir.links == {"node_modules": "node_modules"}
     assert m.pack.workdir.files == {"haskap-render.mjs": "render.mjs"}
-    assert set(m.network.hosts) == {"raw.githubusercontent.com", "felixroos.github.io"}
+    assert set(m.network.hosts) == {"raw.githubusercontent.com", "felixroos.github.io",
+                                    "shabda.ndre.gr"}
+    assert m.network.web == "public"   # (the samples a pattern names at any other address)
     point = m.entry_points[0]
     assert {(o.kind, o.glob, o.required) for o in point.outputs} >= {("audio", "*.wav", True)}
     out, work = Path("/out"), Path("/w/strudel")   # (on Windows \out and \w\strudel)
@@ -212,3 +214,55 @@ def test_codex_renders_a_pattern_in_the_jail(tmp_path):
     assert (ws / "pattern.js").is_file()
     assert any("haskap-render.mjs" in c for c in Checker.asked)
     assert_source(_entry())
+
+
+# Returns: A request handler that is Shabda and one more sample host: a map naming one sound, and
+#   that sound (a second of a loud square wave); ``asked`` keeps the (host, path) it was asked for.
+def _samples(asked: list) -> type:
+    from http.server import BaseHTTPRequestHandler
+
+    frames = struct.pack("<44100h", *([20000] * 50 + [-20000] * 50) * 441)
+    wav = (b"RIFF" + struct.pack("<I", 36 + len(frames)) + b"WAVEfmt "
+           + struct.pack("<IHHIIHH", 16, 1, 1, 44100, 88200, 2, 16) + b"data"
+           + struct.pack("<I", len(frames)) + frames)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            host = self.headers.get("Host", "")
+            asked.append((host, self.path))
+            body = wav if self.path.endswith(".wav") else json.dumps(
+                {"_base": f"http://{host}/", "blip": ["sounds/blip.wav"]}).encode()
+            self.send_response(200)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    return Handler
+
+
+# A pattern's samples at an address of its own are fetched through the run's one way out and
+# heard in the render.
+@pytest.mark.skipif(not _ready(), reason="Strudel, Codex (here) or the sandbox is missing")
+def test_a_pattern_plays_samples_from_another_address(tmp_path, monkeypatch):
+    from tests.support import https_stand_in, pack_run
+
+    asked: list = []
+    out = tmp_path / "out"
+    # (http_proxy names the stand-in's host to the way out: the run's DNS knows only real ones.)
+    with https_stand_in.serving(monkeypatch, tmp_path / "web", ("sounds.example",),
+                                _samples(asked), tls=False):
+        said, _ws, outcome, _checker = pack_run.commands(
+            tmp_path, monkeypatch, "strudel", "compose",
+            [(f"http_proxy=$HTTPS_PROXY node {tmp_path}/scratch/strudel/haskap-render.mjs pattern.js "
+             f"--out {out}/music.wav --cycles 1")],
+            files={"pattern.js": "await samples('http://sounds.example/strudel.json')\n"
+                                 'setcpm(60)\ns("blip*2")\n'})
+    assert outcome.status == "completed", (outcome, said)
+    assert ("sounds.example", "/strudel.json") in asked, (asked, said)
+    assert ("sounds.example", "/sounds/blip.wav") in asked, (asked, said)
+    data = (out / "music.wav").read_bytes()[44:]
+    assert max(abs(s) for s in struct.unpack(f"<{len(data) // 2}h", data)) > 1000, "silent"

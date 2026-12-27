@@ -2,11 +2,12 @@
 # Purpose: Checks the Slidev entry ("Make developer slides"): a pack giving its host Slidev
 #   (MIT) at its npm release 53.1.0 with its official themes, icon collections and Playwright,
 #   installed by npm ci from its lockfile (every package open source, by its integrity hash),
-#   with the pinned Chrome and Node, Slidev's own agent skill, its web-font and PlantUML hosts
-#   as its only hosts, and no setting of Haskap's; and, where it is installed with Codex, the
+#   with the pinned Chrome and Node, Slidev's own agent skill, its web-font and PlantUML hosts,
+#   npm's registry and the public web for what a deck shows; and, where it is installed with Codex, the
 #   real jail against a stand-in model: Codex writes a Slidev deck with code, a Mermaid diagram,
 #   math and icons, exports it to PDF, PowerPoint and pictures in the pinned Chrome from the
-#   read-only installation, and builds it as a web app.
+#   read-only installation, and builds it as a web app; and a deck changed with Slidev's own MCP
+#   tools shows a theme npm fetched from its registry (stood in for on this computer).
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py slidev
 #   claude-code/<model> slidev-slides.
 
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -30,7 +32,7 @@ from tests.support.sources import assert_source
 # MIT LICENSE file (checked in the installation below).
 NAMED = {"node_modules/argparse": "Python-2.0", "node_modules/caniuse-lite": "CC-BY-4.0",
          "node_modules/@iconify-json/twemoji": "CC-BY-4.0", "node_modules/khroma": None,
-         "node_modules/zigpty": None}
+         "node_modules/zigpty": None, "node_modules/npm": "Artistic-2.0"}
 
 
 def _entry() -> registry.Entry:
@@ -49,7 +51,8 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
     assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex", "opencode"]
     assert [s.name for s in m.pack.skills] == ["slidev"]
     assert m.install.method == "npm-ci" and m.compute.machine is True
-    assert set(m.pack.tools) == {"slidev"} and m.pack.env == {}
+    assert set(m.pack.tools) == {"slidev", "npm"}
+    assert m.pack.env["NPM_CONFIG_IGNORE_SCRIPTS"] == "true"
     # Its pinned Node and Chrome Headless Shell are each platform's own (Windows' .exe files),
     # and so are its bundler's, parser's and CSS engine's native builds (optional packages).
     assert set(m.pack.platform_tools) == set(m.platforms) and "windows-x64" in m.platforms
@@ -57,7 +60,8 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
     assert m.pack.platform_tools["windows-x64"]["chromium"].endswith(".exe")
     assert m.install.optional_packages is True
     assert set(m.network.hosts) == {"fonts.googleapis.com", "fonts.gstatic.com",
-                                    "www.plantuml.com"}
+                                    "www.plantuml.com", "registry.npmjs.org"}
+    assert m.network.web == "public"
     point = m.entry_points[0]
     assert {(o.kind, o.glob, o.required) for o in point.outputs} >= {
         ("deck", "*.pptx", True), ("pdf", "*.pdf", True), ("image", "slides/*.png", False)}
@@ -91,14 +95,47 @@ def test_its_lockfile_pins_only_open_source_packages():
                    for d in lock["packages"][""]["dependencies"])
     assert pkgs["node_modules/@slidev/cli"]["version"] == "53.1.0"
     assert pkgs["node_modules/playwright-core"]["version"] == "1.63.0"
-    assert all(v.get("integrity", "").startswith("sha512-") for v in pkgs.values())
+    # (npm's own packages come inside its one archive, by that archive's hash.)
+    assert all(v.get("integrity", "").startswith("sha512-") for k, v in pkgs.items()
+               if not (v.get("inBundle") and k.startswith("node_modules/npm/")))
+    assert pkgs["node_modules/npm"]["integrity"].startswith("sha512-")
     unnamed = {k: v.get("license") for k, v in pkgs.items()
-               if not OPEN.search(v.get("license") or "")}
+               if not OPEN.search(v.get("license") or "")
+               and not k.startswith("node_modules/npm/")}
     assert unnamed == NAMED
     root = install.installed(_entry())
     if root is not None:
         for k in ("node_modules/khroma/license", "node_modules/zigpty/LICENSE"):
             assert (root / k).read_text(encoding="utf-8").startswith(("The MIT License", "MIT License"))
+
+
+# Its MCP server's tools are upstream's own, and a deck that is not there yet is said, not the end
+# of the server.
+@pytest.mark.skipif(install.installed(registry.get("slidev")) is None,
+                    reason="Slidev is not installed as pinned here (harness entries install slidev)")
+def test_its_mcp_server_starts_before_the_deck_is_written(tmp_path):
+    e = _entry()
+    root, server = install.installed(e), e.manifest.pack.mcp["slidev"]
+    command = server.platform_commands.get(install.platform_key(), server.command)
+    asked = [("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                             "clientInfo": {"name": "test", "version": "1"}}),
+             ("tools/list", {}),
+             *(("tools/call", {"name": n, "arguments": a}) for n, a in (
+                 ("slidev-list-slides", {}), ("slidev-list-slides", {"deck": "talk.md"}),
+                 ("slidev-goto-slide", {"no": 1, "port": 1})))]
+    (tmp_path / "talk.md").write_text("# One\n\n---\n\n# Two\n", encoding="utf-8")
+    argv = [a.replace("{adapter}", str(e.adapter_dir)).replace("{install}", str(root))
+            for a in server.args]
+    got = subprocess.run(
+        [str(root / command), *argv], cwd=tmp_path, capture_output=True, text=True, timeout=120,
+        input="".join(json.dumps({"jsonrpc": "2.0", "id": n, "method": m, "params": p}) + "\n"
+                      for n, (m, p) in enumerate(asked)), check=False)
+    said = {m["id"]: m["result"] for m in map(json.loads, got.stdout.splitlines())}
+    assert said[0]["serverInfo"] == {"name": "slidev", "version": "53.1.0"}
+    assert {t["name"] for t in said[1]["tools"]} == set(server.tools)
+    assert said[2]["isError"] and "write it first" in said[2]["content"][0]["text"]
+    assert [x["title"] for x in json.loads(said[3]["content"][0]["text"])] == ["One", "Two"]
+    assert said[4]["isError"] and "No dev server" in said[4]["content"][0]["text"]
 
 
 def _ready() -> bool:
@@ -200,3 +237,77 @@ def test_codex_exports_and_builds_a_deck_in_the_jail(tmp_path):
     assert (ws / "dist" / "index.html").is_file() and (ws / ".vite-cache").is_dir()
     assert any("slidev export" in c for c in Checker.asked)
     assert_source(_entry())
+
+
+# npm's registry, standing in: one theme whose cover says its own words.
+def _registry(folder: Path):
+    import base64
+    import hashlib
+    import io
+    import tarfile
+    from http.server import BaseHTTPRequestHandler
+
+    files = {"package.json": json.dumps({"name": "slidev-theme-berry", "version": "1.0.0",
+                                         "license": "MIT", "slidev": {"colorSchema": "light"},
+                                         "scripts": {"install": "touch /tmp/theme-script-ran"}}),
+             "layouts/cover.vue": "<template><div class='slidev-layout cover'>"
+                                  "<slot /><p>Fetched theme</p></div></template>\n"}
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w:gz") as tar:
+        for name, text in files.items():
+            info = tarfile.TarInfo(f"package/{name}")
+            info.size = len(text.encode())
+            tar.addfile(info, io.BytesIO(text.encode()))
+    tgz = raw.getvalue()
+    doc = json.loads(files["package.json"]) | {"dist": {
+        "tarball": "https://registry.npmjs.org/slidev-theme-berry/-/slidev-theme-berry-1.0.0.tgz",
+        "integrity": "sha512-" + base64.b64encode(hashlib.sha512(tgz).digest()).decode()}}
+    packument = json.dumps({"name": "slidev-theme-berry", "dist-tags": {"latest": "1.0.0"},
+                            "versions": {"1.0.0": doc}}).encode()
+
+    class Registry(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = {"/slidev-theme-berry": packument}.get(
+                self.path, tgz if self.path.endswith(".tgz") else None)
+            self.send_response(200 if body else 404)
+            self.send_header("Content-Length", str(len(body or b"")))
+            self.end_headers()
+            self.wfile.write(body or b"")
+
+        def log_message(self, *a):
+            pass
+
+    return Registry
+
+
+@pytest.mark.skipif(not _ready() or sys.platform != "linux",
+                    reason="Slidev, Codex or the sandbox is missing")
+def test_a_theme_from_npm_and_its_own_mcp_tools_work_in_the_jail(tmp_path, monkeypatch):
+    from tests.support import https_stand_in, pack_run
+    from tests.support.standin_responses import call
+
+    if not https_stand_in.AVAILABLE:
+        pytest.skip("openssl is missing")
+    browser = install.installed(_entry()) / "browser" / "chrome-headless-shell"
+    out = tmp_path / "out"
+    with https_stand_in.serving(monkeypatch, tmp_path / "npm", ("registry.npmjs.org",),
+                                _registry(tmp_path)):
+        said, ws, outcome, _checker = pack_run.commands(
+            tmp_path, monkeypatch, "slidev", "slidev-slides",
+            ["NODE_EXTRA_CA_CERTS=$SSL_CERT_FILE npm install slidev-theme-berry",
+             call("slidev_insert_slide", {"after": 1, "content": "# Added by its tool"},
+                  namespace="mcp__slidev"),
+             (f"slidev export slides.md --format pdf --output {out}/slides --executable-path {browser}"
+             f" && slidev export slides.md --format pptx --output {out}/slides --executable-path "
+             f"{browser}")],
+            files={"slides.md": "---\ntheme: berry\nlayout: cover\nfonts:\n  provider: none\n---\n\n# Berries\n",
+                   "vite.config.mts": VITE.replace("{install}", str(install.installed(_entry())))})
+    assert outcome.status == "completed", (outcome, said)
+    assert "added 1 package" in said[0], said
+    assert "Inserted a new slide after slide 1" in said[1], said
+    assert "# Added by its tool" in (ws / "slides.md").read_text(encoding="utf-8")
+    assert not Path("/tmp/theme-script-ran").exists()
+    import pypdf
+
+    pages = [p.extract_text() for p in pypdf.PdfReader(out / "slides.pdf").pages]
+    assert len(pages) == 2 and "Fetched theme" in pages[0] and "Added by its tool" in pages[1]

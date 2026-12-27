@@ -127,6 +127,14 @@ accounts:
     url: https://cloud.siliconflow.cn/account/ak
     billed: true
     hosts: [api.siliconflow.cn, api.siliconflow.com]
+  - id: modelscope
+    name: ModelScope
+    what: An entry makes pictures with models on your ModelScope account.
+    fields:
+      - {env: MODELSCOPE_API_KEY, label: "ModelScope access token"}
+    url: https://modelscope.cn/my/myaccesstoken
+    billed: true
+    hosts: [api-inference.modelscope.cn, modelscope.cn, www.modelscope.cn]
   # butler, itch.io's upload tool, reads its key from BUTLER_API_KEY (its documented way for a
   # computer where `butler login` is not run).
   - id: itch-io
@@ -446,20 +454,101 @@ accounts:
       token_env: "NOTION_MCP_TOKEN"
   # The services skill packs' once left-out features use, each on the person's own account, under
   # the variable its tool reads: GitLab for Matt Pocock Skills' issue tracker (glab, which reads
-  # GITLAB_TOKEN and GITLAB_HOST), and AskOne's remote MCP server for PM Skills' live polls (its
+  # GITLAB_TOKEN and GITLAB_HOST) and pr-agent's merge requests (its gitlab settings), and AskOne's remote MCP server for PM Skills' live polls (its
   # OAuth metadata, checked 2026-12-12, registers a client on the spot: signed in in the person's
   # browser, harness.entries.mcp_oauth; manifest pack.remote_mcp).
   - id: gitlab
     name: GitLab
     what: >-
-      A skill pack reads, files and labels issues in your GitLab projects with GitLab's own glab.
+      A skill pack reads, files and labels issues in your GitLab projects with GitLab's own glab;
+      pr-agent works on your merge requests.
     fields:
       - {env: GITLAB_TOKEN, label: "GitLab personal access token"}
       - {env: GITLAB_HOST, label: "Your GitLab's host name, when it is not gitlab.com", secret: false, required: false}
+      - {env: GITLAB_PORT, label: "Its HTTPS port, when not 443", secret: false, required: false}
+      - {env: GITLAB_CA_FILE, label: "Its certificate authority's certificate (PEM), when the server's certificate is from your own CA", required: false, file: true}
     url: https://gitlab.com/-/user_settings/personal_access_tokens
     steps:
       - "Create a personal access token with the api scope (or read_api to only read)."
       - "Paste it here, with your GitLab's host name if it is your own server."
+    hosts: [gitlab.com]
+    url_fields: [GITLAB_HOST]
+    ca_field: "GITLAB_CA_FILE"
+  # The person's Bitbucket (Cloud or Data Center) access token: Spec Kit writes it into its
+  # ~/.specify/auth.json, so its catalogue downloads from that host carry it
+  # (catalog_upstream/spec-kit authentication/bitbucket.py: a Bearer access token, or Basic with the
+  # Atlassian account email for a Bitbucket Cloud API token), and pr-agent works on their pull
+  # requests with it (its bitbucket and bitbucket_server settings). A server of their own is reached
+  # on 443, or the port given, through each entry's network.account_ports (BITBUCKET_HOST).
+  - id: bitbucket
+    name: Bitbucket
+    what: >-
+      Spec Kit downloads an extension, preset or integration from your private Bitbucket
+      repositories, and pr-agent works on your pull requests, with your access token.
+    fields:
+      - {env: BITBUCKET_TOKEN, label: "Bitbucket access token"}
+      - {env: BITBUCKET_HOST, label: "Your Bitbucket host (bitbucket.org for Bitbucket Cloud, or your Data Center server's host)", secret: false}
+      - {env: BITBUCKET_USERNAME, label: "Your Atlassian account email (only for a Bitbucket Cloud API token, which signs in with Basic auth)", secret: false, required: false}
+      - {env: BITBUCKET_PORT, label: "Its HTTPS port, when not 443", secret: false, required: false}
+      - {env: BITBUCKET_CA_FILE, label: "Its certificate authority's certificate (PEM), when the server's certificate is from your own CA", required: false, file: true}
+    url: https://support.atlassian.com/bitbucket-cloud/docs/create-an-access-token/
+    steps:
+      - "In Bitbucket, create a repository, project or workspace access token (Bitbucket Cloud) or an HTTP access token (Data Center) with read access, and write access to pull requests for pr-agent."
+      - "Enter your Bitbucket host and paste the token here. For a Bitbucket Cloud API token, also enter the Atlassian account email it belongs to."
+    hosts: [bitbucket.org, api.bitbucket.org]
+    url_fields: [BITBUCKET_HOST]
+    ca_field: "BITBUCKET_CA_FILE"
+  # The person's Gitea or Forgejo and Azure DevOps: pr-agent works on their pull requests (its gitea
+  # and azure_devops settings), and OSV-Scanner reads private Go modules and git dependencies there
+  # (adapters/osv_scanner_adapter/registries.py). Each server is reached at the address given here,
+  # through each entry's network.account_ports.
+  - id: gitea
+    name: Gitea
+    what: "pr-agent works on your pull requests on gitea.com, or on your own Gitea or Forgejo server."
+    fields:
+      - {env: GITEA_URL, label: "Server address (https://gitea.com, or your own server's)", secret: false}
+      - {env: GITEA_TOKEN, label: "Gitea access token"}
+      - {env: GITEA_CA_FILE, label: "Its certificate authority's certificate (PEM), when the server's certificate is from your own CA", required: false, file: true}
+    url: https://docs.gitea.com/development/api-usage
+    steps:
+      - "In Gitea or Forgejo, open Settings, Applications, and generate a token with read and write access to repositories and issues."
+      - "Enter the server's address and paste the token here."
+    url_fields: [GITEA_URL]
+    ca_field: "GITEA_CA_FILE"
+  - id: azure-devops
+    name: Azure DevOps
+    what: "pr-agent works on your pull requests in Azure DevOps, or on your own Azure DevOps Server."
+    fields:
+      - {env: AZURE_DEVOPS_ORG_URL, label: "Your organisation's address (https://dev.azure.com/<organisation>, or your server's collection)", secret: false}
+      - {env: AZURE_DEVOPS_PAT, label: "Azure DevOps personal access token"}
+      - {env: AZURE_DEVOPS_CA_FILE, label: "Its certificate authority's certificate (PEM), when the server's certificate is from your own CA", required: false, file: true}
+    url: https://learn.microsoft.com/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate
+    steps:
+      - "In Azure DevOps, open User settings, Personal access tokens, and create a token with Code (read and write) and Work items (read)."
+      - "Enter your organisation's address and paste the token here."
+    hosts: [dev.azure.com]
+    url_fields: [AZURE_DEVOPS_ORG_URL]
+    ca_field: "AZURE_DEVOPS_CA_FILE"
+  # The person's AWS account, by boto3's own variables: GuardDog's scan of an S3 path (package:
+  # <ecosystem> s3://bucket/key), the bucket's S3 hosts and STS in its region; pr-agent on a
+  # CodeCommit pull request, CodeCommit in its region; Trivy's scan of a machine image or a disk
+  # snapshot (trivy vm ami:..., ebs:...), EC2 and EBS in its region. Each for that run alone.
+  - id: aws
+    name: AWS
+    what: >-
+      On your AWS credentials, GuardDog scans the packages in your S3 bucket, pr-agent works on your
+      CodeCommit pull requests, and Trivy scans your machine images and disk snapshots.
+    fields:
+      - {env: AWS_ACCESS_KEY_ID, label: "AWS access key ID", secret: false}
+      - {env: AWS_SECRET_ACCESS_KEY, label: "AWS secret access key"}
+      - {env: AWS_SESSION_TOKEN, label: "AWS session token (temporary credentials only)", required: false}
+      - {env: AWS_REGION, label: "Its region, when not us-east-1", secret: false, required: false, also: [AWS_DEFAULT_REGION]}
+      - {env: AWS_ENDPOINT_URL, label: "An S3-compatible server's address, when not AWS (MinIO, Cloudflare R2: https://host[:port])", secret: false, required: false}
+    url: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html
+    steps:
+      - "Create an access key for an IAM user or role that may read what you give: an S3 bucket (s3:GetObject, s3:ListBucket), CodeCommit pull requests (codecommit:Get*, and codecommit:PostComment*, codecommit:UpdatePullRequest* to post), or machine images and snapshots (ec2:DescribeImages, ebs:ListSnapshotBlocks, ebs:GetSnapshotBlock)."
+      - "Enter it here, with its region when it is not us-east-1, or your S3-compatible server's address, its own access key and its region (MinIO: us-east-1; Cloudflare R2: auto)."
+    billed: true
   # DuckDB's and MotherDuck's accounts (adapters/duckdb_adapter, adapters/motherduck_adapter): the
   # person's own database servers, each field the variable the client library reads, and their
   # MotherDuck token. A server's host and port are what the run's way out reaches (manifest

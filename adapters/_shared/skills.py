@@ -66,12 +66,16 @@ def link(skills: tuple[tuple[str, Path], ...], folder: Path) -> tuple[Path, ...]
 # folder in the pack's pinned source; its hooks folder made of links to its own files with
 # Haskap's hooks.json, every command hook run through Haskap's check first (checked_hooks_folder,
 # injail folder ``shared``); nothing for a run of no pack, or a pack with none.
+# The sub-agents its author wrote for Codex (harness.entries.packs.codex_agents) are written there as
+# Claude Code's, with the same instructions.
 # Without ``agents`` its agents and commands are left out (a host that is not Claude Code: plugin_hooks).
 # Returns: The folders the jail must bind read-only, in order.
 def link_plugin_parts(pack_id: str, plugin: Path, shared: Path,
                       agents: bool = True) -> tuple[Path, ...]:
     if not pack_id:
         return ()
+    import json
+
     from harness.entries import packs, registry
 
     pack = registry.get(pack_id)
@@ -96,6 +100,18 @@ def link_plugin_parts(pack_id: str, plugin: Path, shared: Path,
                                   if f.name != packs.READ_ME), *more), place)
         else:
             link_to(target, place)
+    own = packs.codex_agents(pack) if pack is not None and agents else ()
+    if own:
+        if "agents" in dict(parts):
+            raise ValueError(f"{pack_id} names its agents twice (pack.plugin and codex_agents)")
+        place = plugin / "agents"
+        _unlink(place)
+        place.mkdir(parents=True, exist_ok=True)
+        for a in own:
+            (place / f"{a.dashed}.md").write_text(
+                f"---\nname: {a.dashed}\n"
+                f"description: {json.dumps(a.description, ensure_ascii=False)}\n---\n"
+                + a.instructions, encoding="utf-8")
     return tuple(dict.fromkeys((*(target for _name, target in parts),
                                 *(f.parent for f in more))))
 

@@ -3188,5 +3188,16 @@
  "jcode has your words. It goes on with them as soon as it is free.": "jcode sudah menerima kata-kata Anda. Ia melanjutkannya begitu senggang.",
  "jcode no longer looks after that project. Turn it on again on jcode's page in Haskap.": "jcode tidak lagi mengurus proyek itu. Nyalakan lagi di halaman jcode di Haskap.",
  "Discord gave me no text of that message. Switch on Message Content Intent for your bot in Discord's Developer Portal, under Bot.": "Discord tidak memberi saya teks pesan itu. Nyalakan Message Content Intent untuk bot Anda di Developer Portal Discord, di bagian Bot.",
- "jcode cannot read what you write in {service}": "jcode tidak dapat membaca yang Anda tulis di {service}"
+ "jcode cannot read what you write in {service}": "jcode tidak dapat membaca yang Anda tulis di {service}",
+ "VHS is not installed as pinned here: nothing was published.": "VHS tidak terpasang di sini sesuai versi tetapnya: tidak ada yang diterbitkan.",
+ "Nothing was published: {why}": "Tidak ada yang diterbitkan: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "Terbitkan rekaman {name} ({size}) di vhs.charm.sh? Rekaman diunggah ke Charm, pembuat VHS, dan siapa pun yang memiliki tautannya dapat melihatnya. Haskap tidak dapat menghapusnya lagi.",
+ "Publish it": "Terbitkan",
+ "Don't publish it": "Jangan terbitkan",
+ "The person chose not to publish it: nothing was sent.": "Orang tersebut memilih tidak menerbitkannya: tidak ada yang dikirim.",
+ "The person did not answer: nothing was published.": "Orang tersebut tidak menjawab: tidak ada yang diterbitkan.",
+ "The person said yes, but VHS could not publish it: {why}": "Orang tersebut setuju, tetapi VHS tidak dapat menerbitkannya: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "Tidak ada akun Google Ads yang terhubung: hubungkan di Penyiapan claude-seo.",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "ID pelanggan Google Ads di Penyiapan claude-seo tidak benar: harus sepuluh digit, seperti 123-456-7890.",
+ "Google did not answer: {why}": "Google tidak menjawab: {why}"
 }

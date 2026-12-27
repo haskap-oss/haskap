@@ -23,7 +23,13 @@
 #   its iceberg extension attaches Iceberg REST catalogs and its unity_catalog
 #   extension Unity Catalog ones on the hosts the SQL names (ATTACH ... (TYPE iceberg) or
 #   (TYPE uc_catalog)) the same way; a CREATE SECRET in the SQL gives them the person's own
-#   credentials. On Windows, which has no /bin/sh to start it and where a link needs a
+#   credentials. Its ODBC scanner reaches the server of their odbc account, written as the data
+#   source "server" and opened as getvariable('server') when the SQL names that: with FreeTDS's
+#   driver (SQL Server, Sybase), pinned with the driver manager it needs on Linux, or with a
+#   driver file of theirs in their data folder. Its quack extension reaches the DuckDB of their
+#   quack account (ATTACH 'quack:'), its token given as DuckDB's own secret; and the serve entry
+#   point lets their other DuckDBs into a database here, on the token of their quack-server
+#   account, until it is stopped. On Windows, which has no /bin/sh to start it and where a link needs a
 #   privilege a person may not have, it is started by itself in its folder and finds the data
 #   folder's files by their own names through its file_search_path setting instead (fixed with
 #   the rest); its web UI is kept running by a small Python program holding its input open.
@@ -176,6 +182,70 @@ def split_leading_settings(sql: str) -> tuple[list[str], str]:
     return moved, sql[i:]
 
 
+# The accounts' variables a served database's SQL uses, by what in it says so: a DuckDB that
+# connects may ask for any variable, so a run that serves is given no other.
+USES = {"postgres": re.compile(r"\bpostgres", re.IGNORECASE),
+        "mysql": re.compile(r"\bmysql", re.IGNORECASE),
+        "odbc": re.compile(r"\bodbc|getvariable\(\s*'server'", re.IGNORECASE),
+        "quack": re.compile(r"\bquack:", re.IGNORECASE)}
+# The SQL that opens the odbc account's server: named, so a query that does not use it opens none.
+_SERVER = re.compile(r"\bgetvariable\(\s*'server'\s*\)", re.IGNORECASE)
+_NAME = re.compile(r"[A-Za-z0-9_.:\-\[\]]{1,255}")
+# Where its driver manager and FreeTDS's driver are, in its installation on Linux.
+ODBC = "odbc"
+
+
+# Returns: Account value ``value`` as a host, port or name that is written into a setting;
+#   ValueError when it holds anything else.
+def _plain(value: str, what: str) -> str:
+    v = (value or "").strip()
+    if v and not _NAME.fullmatch(v):
+        raise ValueError(f"the {what} of your account is not one: {v!r}")
+    return v
+
+
+# Returns: ``host`` and ``port`` as quack's address of a server.
+def _quack(host: str, port: str) -> str:
+    h = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    return f"quack:{h}:{port}"
+
+
+# Returns: The SQL that gives quack the token of the person's quack account ``env``, for its
+#   server alone, so ATTACH 'quack:' reaches it; "" when none is connected.
+def quack_secret(env: dict[str, str]) -> str:
+    host = _plain(env.get("QUACK_HOST", ""), "server's host")
+    if not host or not env.get("QUACK_TOKEN"):
+        return ""
+    port = _plain(env.get("QUACK_PORT", ""), "server's port") or "9494"
+    return ("CREATE SECRET haskap_quack (TYPE quack, TOKEN getenv('QUACK_TOKEN'), "
+            f"SCOPE '{_quack(host, port)}');")
+
+
+# Returns: The text of the ODBC data source "server" of the person's odbc account ``env``, whose
+#   driver is FreeTDS's at ``freetds``, or the file of theirs it names in ``folder``.
+def odbc_source(env: dict[str, str], freetds: str, folder: Path) -> str:
+    host = _plain(env.get("ODBC_HOST", ""), "server's host")
+    if not host:
+        return ""
+    driver, own = freetds, (env.get("ODBC_DRIVER") or "").strip()
+    if own:
+        at = (Path(folder) / own).resolve()
+        if not at.is_relative_to(Path(folder).resolve()) or not at.is_file():
+            raise ValueError(f"your ODBC driver {own} is not a file in your data folder")
+        driver = str(at)
+    given = {"Driver": driver, "Server": host,
+             "Port": _plain(env.get("ODBC_PORT", ""), "server's port") or "1433"}
+    if env.get("ODBC_DATABASE"):
+        given["Database"] = env["ODBC_DATABASE"].strip()
+    for part in (env.get("ODBC_OPTIONS") or "").split(";"):
+        name, eq, value = part.partition("=")
+        if eq and name.strip():
+            given[name.strip()] = value.strip()
+    if any(c in f"{k}{v}" for k, v in given.items() for c in "\r\n\0"):
+        raise ValueError("a setting of your ODBC account holds a line break")
+    return "[server]\n" + "".join(f"{k} = {v}\n" for k, v in given.items())
+
+
 # Its local web UI's port (its ui extension's ui_local_port default).
 UI_PORT = 4213
 # On Windows: the program that starts its command line (the rest of its own) with its input a
@@ -203,6 +273,100 @@ class _Runner:
         saved = accounts.env_for(manifest) if manifest is not None else {}
         return {**saved, **scanner.env(ctx, **extra)}
 
+    # Returns: (the variables its ODBC scanner needs, the SQL that opens the odbc account's
+    #   server) for a run whose SQL is ``sql`` over ``folder``: the driver manager, FreeTDS's
+    #   driver and the data sources, written in the run's scratch, where the installation holds
+    #   them (Linux); on Windows, whose driver manager and SQL Server driver are its own, the
+    #   server by its connection string.
+    def _odbc(self, ctx, env: dict[str, str], sql: str, folder: Path) -> tuple[dict, str]:
+        kept = Path(ctx.install_dir) / ODBC
+        source, more, login = "DSN=server", {}, ""
+        if kept.is_dir() and USES["odbc"].search(sql):
+            driver = next(iter(sorted(kept.glob("tdsodbc/usr/lib/*/odbc/libtdsodbc.so"))), "")
+            at = ctx.scratch / ODBC
+            at.mkdir(parents=True, exist_ok=True)
+            (at / "odbcinst.ini").write_text(f"[FreeTDS]\nDriver = {driver}\n", encoding="utf-8")
+            (at / "odbc.ini").write_text(odbc_source(env, str(driver), folder), encoding="utf-8")
+            libs = sorted({str(p.parent) for p in kept.glob("*/**/lib*.so.*")
+                           if p.parent.name.endswith("-linux-gnu")})
+            more = {"ODBCSYSINI": str(at), "ODBCINI": str(at / "odbc.ini"),
+                    "LD_LIBRARY_PATH": ":".join(libs)}
+        elif sys.platform == "win32" and env.get("ODBC_HOST"):
+            host = _plain(env["ODBC_HOST"], "server's host")
+            port = _plain(env.get("ODBC_PORT", ""), "server's port") or "1433"
+            name = (env.get("ODBC_DATABASE") or "").replace("}", "}}").replace("'", "''")
+            source = ("Driver={SQL Server};Server=" + f"{host},{port}"
+                      + (";Database={" + name + "}" if name else ""))
+        if env.get("ODBC_HOST") and _SERVER.search(sql):
+            who = (", getenv('ODBC_USER'), getenv('ODBC_PASSWORD')" if env.get("ODBC_USER") else "")
+            login = (f"LOAD odbc_scanner; SET VARIABLE server = odbc_connect('{source}'{who});")
+        return more, login
+
+    # Returns: The launch of its quack server: the task's SQL over the data files, then the
+    #   database (a "database:" line's, kept in its home, or one in memory) served on the token
+    #   of the person's quack-server account, at the port Haskap carries their other DuckDBs'
+    #   connections to, until the run is stopped.
+    def _serve(self, ctx):
+        import dataclasses
+
+        from harness.entries import homes
+
+        task = ctx.inputs.get("task")
+        text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        m = re.search(r"^\s*database:\s*([A-Za-z0-9_-]{1,64})\s*$", text, re.MULTILINE)
+        sql = re.sub(r"^\s*database:.*$", "", text, flags=re.MULTILINE).strip()
+        data = ctx.inputs.get("data")
+        folder = Path(data) if data is not None else ctx.workspace
+        if folder.is_file():
+            folder = folder.parent
+        kept = homes.home(ctx.entry.id)
+        ui_home = kept / "ui-home"
+        (ui_home / ".duckdb").mkdir(parents=True, exist_ok=True)
+        env = self.environment(ctx, HOME=str(ui_home))
+        if len(env.get("QUACK_SERVE_TOKEN", "")) < 4:
+            raise ValueError("connect “Your DuckDB, for your other computers (quack)” in "
+                             "Settings first: its token is what they connect with")
+        from harness.entries import accounts
+
+        for account, uses in USES.items():
+            if not uses.search(sql):
+                for f in accounts.ACCOUNTS[account].fields:
+                    for name in (f.env, *f.also):
+                        env.pop(name, None)
+        port = _plain(env.get("QUACK_SERVE_PORT", ""), "port") or "9494"
+        host = _plain(env.get("QUACK_SERVE_HOST", ""), "address")
+        # (On Windows its port is one Haskap gives it as it starts: harness.entries.inbound.)
+        number = "getenv('QUACK_SERVE_PORT')" if sys.platform == "win32" else f"'{port}'"
+        token = "token = getenv('QUACK_SERVE_TOKEN')"
+        if host in ("", "localhost", "127.0.0.1", "::1"):
+            call = [f"SELECT 'served', listen_uri FROM quack_serve('quack:localhost:' || {number}, {token});"]
+        else:
+            # Their other computers: by HTTPS, on the certificate it makes once in its home,
+            # whose fingerprint they give to check it.
+            call = ["SELECT 'fingerprint', * FROM quack_generate_keys();",
+                    (f"SELECT 'served', listen_uri FROM quack_serve('quack:0.0.0.0:' || {number}, "
+                     f"allow_other_hostname = true, {token});")]
+        odbc_env, server = self._odbc(ctx, env, sql, folder)
+        base = settings(ctx.install_dir)
+        moved, body = split_leading_settings(sql)
+        script = ctx.scratch / "serve.sql"
+        script.write_text("\n".join([
+            *base[:-1], *moved, *search_settings(folder), base[-1], ".mode list",
+            *((quack_secret(env),) if quack_secret(env) else ()), *((server,) if server else ()),
+            body, "LOAD quack;", *call, ""]), encoding="utf-8")
+        work = ctx.scratch / WORK
+        work.mkdir(parents=True, exist_ok=True)
+        run = [scanner.program(ctx), *self.FLAGS, "-bail", "-cmd",
+               f".read '{script.as_posix()}'",
+               str(kept / f"{m.group(1)}.duckdb") if m else ":memory:"]
+        argv = ([PYTHON, "-I", "-c", KEEP_OPEN, *run] if sys.platform == "win32" else
+                ["/bin/sh", "-c", 'tail -f /dev/null | sh -c "$0" "$@"', LINKED, "duckdb",
+                 str(folder), *run])
+        ro = [folder] if not folder.is_relative_to(ctx.workspace) else []
+        plan = scanner.plan(ctx, argv, {**env, **odbc_env}, ro=ro, chdir=work)
+        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept)),
+                         ["DuckDB opens your database"])
+
     # Returns: The launch of its local web UI (its ui extension's UI server, its pages from
     #   ui.duckdb.org through the run's way out) in the data folder, on its database (a
     #   "database:" line's, kept in its home) or one in memory, until the run is stopped: its
@@ -224,8 +388,10 @@ class _Runner:
             database = str(homes.home(ctx.entry.id) / f"{m.group(1)}.duckdb")
         work = ctx.scratch / WORK
         work.mkdir(parents=True, exist_ok=True)
-        init = " ".join(_locked_after(ctx.install_dir, (*search_settings(folder),
-                                                        "CALL start_ui_server();")))
+        secret = quack_secret(self.environment(ctx))
+        init = " ".join((*_locked_after(ctx.install_dir, (*search_settings(folder),
+                                                          "CALL start_ui_server();")),
+                         *((secret,) if secret else ())))
         if sys.platform == "win32":
             argv = [PYTHON, "-I", "-c", KEEP_OPEN, scanner.program(ctx), *self.FLAGS,
                     "-cmd", init, database]
@@ -249,6 +415,8 @@ class _Runner:
     def prepare(self, ctx):
         if getattr(getattr(ctx, "entry_point", None), "id", "") == "ui":
             return self._ui(ctx)
+        if getattr(getattr(ctx, "entry_point", None), "id", "") == "serve":
+            return self._serve(ctx)
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("DuckDB needs the SQL to run (the task)")
@@ -272,6 +440,9 @@ class _Runner:
         moved, body = split_leading_settings(sql)
         preamble = [*base[:-1], *(self.PRELOAD if moved else ()), *moved,
                     *search_settings(folder), base[-1]]
+        env = self.environment(ctx)
+        odbc_env, server = self._odbc(ctx, env, body, folder)
+        preamble += [s for s in (quack_secret(env), server) if s]
         # (By / alone: its command line reads a \ in a dot command as an escape, as on Windows.)
         script.write_text("\n".join([*preamble, ".mode csv",
                                      f".output {(ctx.outputs_dir / OUTPUT).as_posix()}", body, ""]),
@@ -292,7 +463,7 @@ class _Runner:
         if sys.platform != "win32":
             argv = ["/bin/sh", "-c", LINKED, "duckdb", str(folder), *argv]
         ro = [folder] if not folder.is_relative_to(ctx.workspace) else []
-        plan = scanner.plan(ctx, argv, self.environment(ctx), ro=ro, chdir=work)
+        plan = scanner.plan(ctx, argv, {**env, **odbc_env}, ro=ro, chdir=work)
         import dataclasses
 
         # What its jail says of its steps, for its graph (adapters/_shared/said.py): it stops at
@@ -321,12 +492,14 @@ class _Runner:
             shutil.copy2(p, dest)
         if made:
             outputs, problems = collect_outputs.collect(ctx)
-        if getattr(getattr(ctx, "entry_point", None), "id", "") == "ui":
+        kept_up = {"ui": "DuckDB's web UI", "serve": "DuckDB's server"}.get(
+            getattr(getattr(ctx, "entry_point", None), "id", ""))
+        if kept_up:
             if not problems and returncode in (0, -15, 143):
                 return Outcome(status="completed", outputs=outputs,
-                               detail="DuckDB's web UI was closed.")
+                               detail=f"{kept_up} was closed.")
             return Outcome(status="failed", outputs=outputs, problems=problems,
-                           detail=f"DuckDB's web UI exited with status {returncode}.")
+                           detail=f"{kept_up} exited with status {returncode}.")
         if returncode != 0 or problems:
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"DuckDB exited with status {returncode}.")

@@ -14,19 +14,22 @@
 #   icon collections its documentation names (Carbon, Phosphor and spinners come with Slidev;
 #   Material Design Icons, SVG Logos, Twemoji and Unicons beside them), and playwright-chromium
 #   1.63.0, the Playwright its exports drive, matching the pinned Chrome (all open source);
+# * `npm` 11.19.0 (the npm Node 24.21.0 comes with), which installs any other theme or add-on of
+#   Slidev's from npm's registry into the working copy, where Slidev looks first;
+# * Slidev's own MCP server (`slidev mcp`), its tools for reading, changing, adding, removing and
+#   moving slides, through shim/slidev_mcp.mjs (upstream's server needs the deck to be there when
+#   it starts; this starts it when a tool first names a deck);
 # * Slidev's own agent skill (catalog_upstream/slidev/skills/slidev), read-only, with its references;
 # * a brief (brief.md): everything is installed; how to export; where the results go.
 # Slidev runs from its read-only installation, so the brief has the deck's own vite.config.mts
 # (Slidev's documented way to configure Vite) keep Vite's dependency cache in the working copy
 # and let Vite serve the installed packages' files (KaTeX's fonts).
 #
-# What its decks load from the web is reached through the run's one way out: its web fonts
-# (Google Fonts, its default font provider) and PlantUML diagrams (drawn by the PlantUML
-# server Slidev names by default, www.plantuml.com). Not here: pictures and embeds (tweets,
-# videos) at any other address (the seriph theme's default cover picture names Unsplash's
-# retired source.unsplash.com, which is refused); a theme or add-on that is not installed
-# (installing one needs npm's registry); and its public tunnel (--remote --tunnel), which would put
-# the deck on the internet.
+# Its decks load what they name from the web, as upstream's do (network.web: public addresses on
+# ports 80 and 443, each connection checked and recorded): pictures, tweets, videos and other
+# embeds, its web fonts (Google Fonts, its default font provider) and PlantUML diagrams (drawn by
+# the PlantUML server Slidev names by default, www.plantuml.com). Not here: its remote-control
+# tunnel (--remote with a public tunnel), which would put the deck on the internet.
 #
 # Its dev server is for a person at work, so it is an entry point of its own with no agent (live,
 # runner.py): the deck open in the run's live preview, edited in Slidev's own editor, with its
@@ -144,6 +147,7 @@ pack:
     - {name: slidev, path: skills/slidev, risk: R1}
   tools:
     slidev: node_modules/@slidev/cli/bin/slidev.mjs
+    npm: node_modules/npm/bin/npm-cli.js
   # Its pinned Node and Chrome Headless Shell, the same on every platform, Windows' named as
   # Windows runs them (.exe).
   platform_tools:
@@ -152,6 +156,20 @@ pack:
     darwin-x64: {node: node/bin/node, chromium: browser/chrome-headless-shell}
     darwin-arm64: {node: node/bin/node, chromium: browser/chrome-headless-shell}
     windows-x64: {node: node/node.exe, chromium: browser/chrome-headless-shell.exe}
+  # npm's own switches: no notice of a newer npm, no funding notes, and no package's install
+  # scripts (themes and add-ons are Vue, CSS and Markdown files).
+  env:
+    NPM_CONFIG_UPDATE_NOTIFIER: "false"
+    NPM_CONFIG_FUND: "false"
+    NPM_CONFIG_AUDIT: "false"
+    NPM_CONFIG_IGNORE_SCRIPTS: "true"
+  mcp:
+    slidev:
+      command: node/bin/node
+      platform_commands: {windows-x64: node/node.exe}
+      args: ["{adapter}/shim/slidev_mcp.mjs", "{install}/node_modules/@slidev/cli/bin/slidev.mjs"]
+      tools: [slidev-get-info, slidev-list-slides, slidev-get-slide, slidev-update-slide,
+              slidev-insert-slide, slidev-remove-slide, slidev-move-slide, slidev-goto-slide]
   brief: brief.md
 entry_points:
   - id: slidev-slides
@@ -200,9 +218,13 @@ entry_points:
 network:
   models: proxy-only
   search: none
-  # What Slidev's decks load: Google Fonts (its stylesheets and font files) and the PlantUML
-  # server, on 443 through Haskap's way out.
-  hosts: [fonts.googleapis.com, fonts.gstatic.com, www.plantuml.com]
+  # What Slidev's decks load by themselves: Google Fonts (its stylesheets and font files) and the
+  # PlantUML server; and npm's registry, for a theme or add-on.
+  hosts: [fonts.googleapis.com, fonts.gstatic.com, www.plantuml.com, registry.npmjs.org]
+  # The pictures, tweets, videos and pages a deck shows from other sites.
+  web: public
+  # A deck's own pictures and embeds are loaded again at each export and build.
+  web_connections: 500
 sandbox:
   workspace: rw
   # Slidev's live server, open in the person's browser (the live entry point; Linux).
@@ -227,8 +249,7 @@ risk:
   tier: R1
   reasons:
     - Its host runs Slidev (Vite, and the Chrome it starts) in the sandbox; each command is checked first.
-    - "Reaches only Google Fonts and the PlantUML server (network.hosts): the fonts a deck names
-      and its PlantUML diagrams' text are seen by them, as when Slidev is run by hand."
+    - "Reaches the public web for what a deck shows from it (fonts, pictures, embeds, PlantUML diagrams, whose text the PlantUML server sees) and npm's registry for a theme or add-on, as when Slidev is run by hand; each connection is recorded."
 tests:
   offline: [tests/entries/test_slidev_pack.py, tests/entries/test_live_page.py,
             tests/entries/test_own_pages.py, tests/entries/test_own_points.py]
@@ -258,6 +279,13 @@ graph:
           does: >-
             Writes the deck as Slidev Markdown in slides.md (its theme, layouts, code,
             diagrams, icons and clicks), with its pictures beside it.
+        - id: theme
+          kind: tool
+          label: Theme or add-on
+          note: npm install
+          when: When the deck uses a theme or add-on that is not here yet.
+          when_tag: If needed
+          does: Installs a theme or add-on of Slidev's from npm's registry beside the deck.
     - id: export
       label: Export and build
       steps:
@@ -282,7 +310,8 @@ graph:
   loops:
     - {id: rounds, rows: [write, export, look], label: Until the slides look right}
   edges:
-    - {from: writer, to: [pdf, pptx, png, web]}
+    - {from: writer, to: [theme, pdf, pptx, png, web]}
+    - {from: theme, to: [pdf, pptx, png, web]}
     - {from: pdf, to: judge}
     - {from: pptx, to: judge}
     - {from: png, to: judge}
@@ -320,6 +349,7 @@ graph:
 signals:
   rules:
     - {step: writer, told: "as you begin writing slides.md, and again each time you go back to fix it"}
+    - {step: theme, told: "when you run npm install for a theme or an add-on"}
     - {step: pdf, told: "when you run slidev export with --format pdf"}
     - {step: pptx, told: "when you run slidev export with --format pptx"}
     - {step: png, told: "when you run slidev export with --format png"}
@@ -335,6 +365,7 @@ signals:
 injection:
   between:
     - {after: writer}
+    - {after: theme}
     - {after: pdf}
     - {after: pptx}
     - {after: png}

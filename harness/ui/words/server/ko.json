@@ -3188,5 +3188,16 @@
  "jcode has your words. It goes on with them as soon as it is free.": "jcode가 말씀을 받았습니다. 여유가 생기는 대로 이어서 진행합니다.",
  "jcode no longer looks after that project. Turn it on again on jcode's page in Haskap.": "jcode는 더 이상 그 프로젝트를 돌보지 않습니다. Haskap의 jcode 페이지에서 다시 켜세요.",
  "Discord gave me no text of that message. Switch on Message Content Intent for your bot in Discord's Developer Portal, under Bot.": "Discord가 그 메시지의 내용을 주지 않았습니다. Discord의 Developer Portal에서 Bot 항목의 Message Content Intent를 봇에 대해 켜세요.",
- "jcode cannot read what you write in {service}": "{service}에 쓰신 내용을 jcode가 읽을 수 없습니다"
+ "jcode cannot read what you write in {service}": "{service}에 쓰신 내용을 jcode가 읽을 수 없습니다",
+ "VHS is not installed as pinned here: nothing was published.": "VHS가 고정된 버전으로 설치되어 있지 않아 아무것도 게시되지 않았습니다.",
+ "Nothing was published: {why}": "아무것도 게시되지 않았습니다: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "녹화 {name}({size})을(를) vhs.charm.sh에 게시할까요? VHS를 만든 Charm에 업로드되며 링크가 있는 누구나 볼 수 있습니다. Haskap은 이후 이를 내릴 수 없습니다.",
+ "Publish it": "게시하기",
+ "Don't publish it": "게시하지 않기",
+ "The person chose not to publish it: nothing was sent.": "사용자가 게시하지 않기로 해 아무것도 보내지 않았습니다.",
+ "The person did not answer: nothing was published.": "사용자가 답하지 않아 아무것도 게시되지 않았습니다.",
+ "The person said yes, but VHS could not publish it: {why}": "사용자가 승인했지만 VHS가 게시하지 못했습니다: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "연결된 Google Ads 계정이 없습니다. claude-seo 설정에서 연결하세요.",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "claude-seo 설정의 Google Ads 고객 ID가 올바르지 않습니다. 123-456-7890처럼 열 자리 숫자여야 합니다.",
+ "Google did not answer: {why}": "Google이 응답하지 않았습니다: {why}"
 }

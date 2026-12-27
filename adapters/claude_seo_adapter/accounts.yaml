@@ -59,6 +59,34 @@ accounts:
     url: https://console.cloud.google.com/apis/credentials
     hosts: ["*.googleapis.com"]
     query: [key]
+  # Google Ads' Keyword Planner (scripts/keyword_planner.py). Google's permission for it covers the
+  # whole Ads account, so nothing of it goes to a run (outside): Haskap makes the script's two
+  # kinds of request itself (sender.py), which read and change nothing.
+  - id: google-ads-keyword-planner
+    name: Google Ads (Keyword Planner)
+    what: >-
+      claude-seo reads keyword ideas, search volumes and bids from Google Ads' Keyword Planner.
+    fields:
+      - {env: GOOGLE_ADS_PLANNER_CLIENT_ID, label: "Your OAuth client ID (Google Cloud, web app, with Haskap's page as its redirect)", secret: false}
+      - {env: GOOGLE_ADS_PLANNER_CLIENT_SECRET, label: "Its client secret"}
+      - {env: GOOGLE_ADS_PLANNER_DEVELOPER_TOKEN, label: "Google Ads developer token"}
+      - {env: GOOGLE_ADS_PLANNER_CUSTOMER_ID, label: "Google Ads customer ID (123-456-7890)", secret: false}
+      - {env: GOOGLE_ADS_PLANNER_LOGIN_CUSTOMER_ID, label: "Manager account's customer ID, if you reach it through one", secret: false, required: false}
+      - {env: GOOGLE_ADS_PLANNER_TOKEN, label: "Signed in"}
+    url: https://ads.google.com/aw/apicenter
+    steps:
+      - "In a Google Ads manager account, open the API Center and copy its developer token. Google must have given it Basic access for the Keyword Planner."
+      - "In Google Cloud, turn on the Google Ads API, set up the consent screen for yourself (a test user is enough), and make an OAuth client for a web app."
+      - "Paste everything here, then sign in with the Google account that uses Google Ads."
+    outside: true
+    sign_in:
+      server: https://accounts.google.com
+      token_env: GOOGLE_ADS_PLANNER_TOKEN
+      scope: https://www.googleapis.com/auth/adwords
+      authorize: access_type=offline&prompt=consent
+      client_id_env: GOOGLE_ADS_PLANNER_CLIENT_ID
+      client_secret_env: GOOGLE_ADS_PLANNER_CLIENT_SECRET
+    hosts: [googleads.googleapis.com]
   # Its extensions' services (extensions/seranking, extensions/profound), each read from the
   # variable its installer sets.
   - id: seranking

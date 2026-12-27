@@ -45,6 +45,7 @@
 #     SHA-256 fingerprint for the host:port the account names (status' "certificate": {where,
 #     trusted}); taken by the key gate in place of a check for its name (harness.entries.
 #     key_wire), never a field, never given to a run.
+#   held(account_id) -> {env: value}: one account's, for its entry's sender on this computer;
 #   env_for(manifest) -> {env: value}: the saved fields of the accounts the manifest declares and
 #     the person connected, for the entry's adapter to put in its run's sealed .env or its
 #     environment at prepare time. The only function that returns values; an adapter must not
@@ -123,6 +124,10 @@ class Account:
     # its other fields (the person's own OAuth client, where the service registers none) are
     # filled in first.
     oauth: OAuth | None = None
+    # Whether its values never go to a run at all, only to the entry's own sender on this computer
+    # (harness.entries.senders), which does the few requests it is for (claude-seo's Google Ads
+    # account): env_for and files_for leave it out, ``held`` gives it to the sender.
+    outside: bool = False
 
 
 # What a billed account's row, an entry's risk and a run's limit say of it.
@@ -478,7 +483,21 @@ def fingerprint(ids) -> str:
     return hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
 
 
-# Returns: {env: value} of the connected accounts ``manifest`` declares, for its run only.
+# Returns: {env: value} of the connected account ``account_id`` for an entry's own sender on this
+#   computer (Account.outside), its sign-in refreshed when little of it is left; {} when it is not
+#   connected. Never for what goes into a run.
+def held(account_id: str) -> dict[str, str]:
+    a = ACCOUNTS.get(account_id)
+    if a is not None and a.oauth is not None:
+        mcp_oauth.fresh(account_id)
+    mine = _read().get(account_id, {})
+    if a is None or not all(mine.get(f.env) for f in a.fields if f.required):
+        return {}
+    return {f.env: mine[f.env] for f in a.fields if mine.get(f.env)}
+
+
+# Returns: {env: value} of the connected accounts ``manifest`` declares, for its run only (none of
+#   an account kept outside every run: Account.outside).
 def env_for(manifest) -> dict[str, str]:
     saved = _read()
     out: dict[str, str] = {}
@@ -488,7 +507,7 @@ def env_for(manifest) -> dict[str, str]:
         if a is not None and a.oauth is not None and mcp_oauth.fresh(i):
             saved = _read()
         mine = saved.get(i, {})
-        if a is None or not all(mine.get(f.env) for f in a.fields if f.required):
+        if a is None or a.outside or not all(mine.get(f.env) for f in a.fields if f.required):
             continue
         out.update({f.env: mine[f.env] for f in a.fields if mine.get(f.env) and not f.file})
         out.update({alias: mine[f.env] for f in a.fields if mine.get(f.env) and not f.file
@@ -515,7 +534,7 @@ def files_for(manifest) -> dict[str, str]:
     for i in getattr(manifest, "accounts", ()) or ():
         a = ACCOUNTS.get(i)
         mine = saved.get(i, {})
-        if a is None or not all(mine.get(f.env) for f in a.fields if f.required):
+        if a is None or a.outside or not all(mine.get(f.env) for f in a.fields if f.required):
             continue
         out.update({f.env: mine[f.env] for f in a.fields if f.file and mine.get(f.env)})
     return out

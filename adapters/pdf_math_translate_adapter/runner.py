@@ -7,7 +7,8 @@
 #   <name>-dual.pdf (each original page followed by its translation), the manifest's two
 #   pdf outputs. Its translator is its documented OpenAI service at Haskap's proxy with the
 #   run's grant token (OPENAI_BASE_URL, OPENAI_API_KEY), or the one a task's service: line
-#   picks (Google, Bing, DeepL, Azure, Tencent; Argos Translate offline, with its pinned
+#   picks (Google, Bing, DeepL, Azure, Tencent, Azure OpenAI, SiliconFlow, ModelScope, Qwen-MT;
+#   the person's own DeepLX, AnythingLLM or Dify; Argos Translate offline, with its pinned
 #   package for the pair, fetched the first time a run asks for it); its layout model and
 #   font are the pinned data files of its installation (the manifest's install.data, fetched
 #   and checked when it is installed, in assets/), given through its documented --onnx option
@@ -148,9 +149,20 @@ def sources(ctx) -> list[Path]:
 
 
 # Its translators a task's "service:" line may pick beside the run's model: Google's and Bing's
-# free web translators (their hosts in its manifest), DeepL's, Azure's and Tencent's APIs on the
-# person's accounts, and Argos Translate offline (its pinned packages, one per language pair).
-SERVICES = ("google", "bing", "deepl", "azure", "tencent", "argos")
+# free web translators (their hosts in its manifest), the services and servers on the person's
+# accounts (ACCOUNT_SERVICES), Alibaba's Qwen-MT on their Qwen connection through Haskap's proxy
+# (the manifest's qwen tool route), and Argos Translate offline (its pinned packages, one per
+# language pair).
+SERVICES = ("google", "bing", "deepl", "azure", "tencent", "deeplx", "anythingllm", "dify",
+            "azure-openai", "silicon", "modelscope", "qwen-mt", "argos")
+# Its translators that are the OpenAI one at another address, whose request is the run's
+# model's own: what to choose as the run's model for each.
+MODEL_SERVICES = {
+    "openai": "an OpenAI model", "gemini": "a Gemini model", "zhipu": "a GLM model",
+    "deepseek": "a DeepSeek model (on OpenRouter)", "grok": "a Grok model (on OpenRouter)",
+    "groq": "that model on OpenRouter or a local model",
+    "ollama": "your local model", "xinference": "your local model",
+    "openailiked": "your local model (Settings, Models: any OpenAI-compatible server)"}
 # Its Argos Translate translator: its pinned package index's folder in the installation's
 # assets/ (install.data), its packages' optional data sets (install.optional_data, one per
 # language pair: "argos-<from>_<to>"), and the folder of Haskap's argotranslate module (put on
@@ -164,7 +176,29 @@ _ARGOS_PAIRS = re.compile(r"^\s*argos\s*:\s*(.+?)\s*$", re.MULTILINE | re.IGNORE
 # variables pdf2zh reads), and what to say when it is not connected.
 ACCOUNT_SERVICES = {"deepl": ("DEEPL_AUTH_KEY", "DeepL"),
                     "azure": ("AZURE_API_KEY", "Azure AI Translator"),
-                    "tencent": ("TENCENTCLOUD_SECRET_KEY", "Tencent Machine Translation")}
+                    "tencent": ("TENCENTCLOUD_SECRET_KEY", "Tencent Machine Translation"),
+                    "deeplx": ("DEEPLX_URL", "DeepLX"),
+                    "anythingllm": ("ANYTHINGLLM_API_KEY", "AnythingLLM"),
+                    "dify": ("DIFY_API_KEY", "Dify"),
+                    "azure-openai": ("AZURE_OPENAI_API_KEY", "Azure OpenAI"),
+                    "silicon": ("SILICONFLOW_API_KEY", "SiliconFlow"),
+                    "modelscope": ("MODELSCOPE_API_KEY", "ModelScope")}
+# The variables pdf2zh reads for each: {its name: the account's}.
+SERVICE_ENV = {
+    "deepl": {"DEEPL_AUTH_KEY": "DEEPL_AUTH_KEY"},
+    "azure": {"AZURE_API_KEY": "AZURE_API_KEY", "AZURE_ENDPOINT": "AZURE_ENDPOINT"},
+    "tencent": {"TENCENTCLOUD_SECRET_ID": "TENCENTCLOUD_SECRET_ID",
+                "TENCENTCLOUD_SECRET_KEY": "TENCENTCLOUD_SECRET_KEY"},
+    "deeplx": {"DEEPLX_ENDPOINT": "DEEPLX_URL", "DEEPLX_ACCESS_TOKEN": "DEEPLX_ACCESS_TOKEN"},
+    "anythingllm": {"AnythingLLM_URL": "ANYTHINGLLM_URL",
+                    "AnythingLLM_APIKEY": "ANYTHINGLLM_API_KEY"},
+    "dify": {"DIFY_API_URL": "DIFY_API_URL", "DIFY_API_KEY": "DIFY_API_KEY"},
+    "azure-openai": {n: n for n in ("AZURE_OPENAI_BASE_URL", "AZURE_OPENAI_API_KEY",
+                                    "AZURE_OPENAI_MODEL", "AZURE_OPENAI_API_VERSION")},
+    "silicon": {"SILICON_API_KEY": "SILICONFLOW_API_KEY"},
+    "modelscope": {"MODELSCOPE_API_KEY": "MODELSCOPE_API_KEY"}}
+# The account services that take a model of theirs ("service: silicon:<model>").
+WITH_MODEL = ("azure-openai", "silicon", "modelscope", "qwen-mt")
 # Its options a "pdf2zh:" line may not give: its service, output, model, languages and servers.
 REFUSED = ("-s", "--service", "-o", "--output", "--onnx", "-li", "--lang-in", "-lo",
            "--lang-out", "-i", "--interactive", "--share", "--flask", "--celery", "--mcp",
@@ -175,9 +209,19 @@ REFUSED = ("-s", "--service", "-o", "--output", "--onnx", "-li", "--lang-in", "-
 # Errors: ValueError for a service it does not offer here, or a refused option.
 def task_service(ctx, text: str, bare: str) -> tuple[str, list[str]]:
     m = re.search(r"^\s*service:\s*(\S+)\s*$", text, re.MULTILINE | re.IGNORECASE)
-    service = m.group(1).lower() if m else ""
+    given = m.group(1) if m else ""
+    name, colon, model = given.partition(":")
+    service = name.lower()
+    if service in MODEL_SERVICES:
+        raise ValueError(f"its {service} translator asks a model as its OpenAI one does: leave "
+                         f"the service: line out and choose {MODEL_SERVICES[service]} as this "
+                         "run's model")
     if service and service not in SERVICES:
         raise ValueError(f"its translators here are the run's model or {', '.join(SERVICES)}")
+    if colon and (service not in WITH_MODEL or not re.fullmatch(r"[\w./:-]{1,120}", model)):
+        raise ValueError(f"its {service} translator takes no model {model!r}")
+    if colon:
+        service = f"{service}:{model}"
     from adapters._shared import scanner
 
     options = scanner.task_options(ctx, "pdf2zh", REFUSED)
@@ -324,9 +368,9 @@ class _Runner:
             "HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1",
             # Its OpenAI service at the proxy, with the grant token (never a key).
             **model_env.for_manifest(ctx, model=bare),
-            # DeepL, Azure's or Tencent's translator on the person's own account, when that is
-            # its service.
-            **(_service_env(ctx, service) if service in ACCOUNT_SERVICES else {}),
+            # The translator on the person's own account, when that is its service.
+            **(_service_env(ctx, service.partition(":")[0])
+               if service.partition(":")[0] in ACCOUNT_SERVICES else {}),
         }
         if argos:
             env.update(argos_env(ctx, argos, ctx.scratch / "cache", ctx.scratch / "data"))
@@ -344,7 +388,7 @@ class _Runner:
     #   opened by the person from the run's page (Haskap's preview): its layout model the pinned
     #   one, every font it may pick the pinned ones (in its font cache, by their own names, so
     #   whichever language is chosen there nothing is downloaded), its OpenAI service at
-    #   Haskap's proxy with the grant token, DeepL on the person's account when connected, its
+    #   Haskap's proxy with the grant token, the translators whose accounts are connected, its
     #   Argos Translate with the pinned packages of the pairs the task's "argos:" line names
     #   and those fetched before; what it translates written into the outputs folder (its
     #   pdf2zh_files/).
@@ -366,9 +410,6 @@ class _Runner:
         models.mkdir(parents=True, exist_ok=True)
         place(models / LAYOUT, here / LAYOUT)
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
-        from harness.entries import accounts
-
-        deepl = accounts.env_for(ctx.entry.manifest).get("DEEPL_AUTH_KEY", "")
         # Its Argos Translate on its page: the pairs the task's "argos:" line names, fetched
         # now if they are not here yet, and every pair fetched before (a pair's package is
         # fetched only when a run asks for it; on its page a pair not fetched fails as it does
@@ -400,7 +441,7 @@ class _Runner:
             "HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1",
             "GRADIO_ANALYTICS_ENABLED": "False",
             **model_env.for_manifest(ctx, model=bare),
-            **({"DEEPL_AUTH_KEY": deepl} if deepl else {}),
+            **_connected_env(ctx),
             **argos_env(ctx, argos, ctx.scratch / ".cache", ctx.scratch / "data"),
             # Its API's queue and results (its CELERY_BROKER and CELERY_RESULT settings):
             # Celery's file-system transport and result backend, in the run's scratch.
@@ -467,16 +508,14 @@ def _service_env(ctx, service: str) -> dict[str, str]:
     if not got.get(need):
         raise ValueError(f"its {name} translator needs your {name} account: connect it on "
                          "PDFMathTranslate's page (Setup)")
-    keys = {"deepl": ("DEEPL_AUTH_KEY",), "azure": ("AZURE_API_KEY", "AZURE_ENDPOINT"),
-            "tencent": ("TENCENTCLOUD_SECRET_ID", "TENCENTCLOUD_SECRET_KEY")}[service]
-    return {k: got[k] for k in keys if got.get(k)}
+    return {k: got[v] for k, v in SERVICE_ENV[service].items() if got.get(v)}
 
 
-def _deepl(ctx) -> str:
+# Returns: The variables of every such account the person connected, for its page and its API,
+#   where the translator is chosen there.
+def _connected_env(ctx) -> dict[str, str]:
     from harness.entries import accounts
 
-    key = accounts.env_for(ctx.entry.manifest).get("DEEPL_AUTH_KEY", "")
-    if not key:
-        raise ValueError("its DeepL translator needs your DeepL account: connect it on "
-                         "PDFMathTranslate's page (Setup)")
-    return key
+    got = accounts.env_for(ctx.entry.manifest)
+    return {k: got[v] for service, names in SERVICE_ENV.items()
+            if got.get(ACCOUNT_SERVICES[service][0]) for k, v in names.items() if got.get(v)}

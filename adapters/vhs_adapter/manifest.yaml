@@ -22,8 +22,11 @@
 #   @ffmpeg-installer/win32-x64 4.1.0 (GPL-3.0, gyan.dev's static build).
 # On Windows VHS's own Windows build plays the tape in cmd.exe (its default there) or
 # PowerShell, in ttyd's own Windows build.
-# Not here: `vhs publish` (uploads a GIF to vhs.charm.sh, a Charm service) has no way out and
-# is refused; `vhs serve` (an SSH server) has no use in a run.
+# `vhs publish` (and a tape's --publish) uploads a GIF to vhs.charm.sh, Charm's service, for a
+# link anyone can open. Its `vhs` command (shim/vhs.py) only asks Haskap to: the person is asked
+# with the recording's name and size, and on their yes VHS's own `vhs publish` sends it from a
+# jail of its own that reaches ghost.charm.sh on port 22 alone (sender.py, network.sender_ports).
+# Not here: `vhs serve` (an SSH server) has no use in a run.
 # `vhs record` writes a tape from what a person types, so it is an entry point of its own with no
 # agent (record, runner.py): its shell in a terminal in the person's browser.
 # Source: catalog_upstream/vhs at the v0.12.1 tag's commit.
@@ -156,17 +159,19 @@ pack:
   # any browser of the computer's. Windows' named as Windows runs them (.exe).
   platform_tools:
     linux-x64: &tools
-      vhs: vhs
       ttyd: bin/ttyd
       chrome: browser/chrome-headless-shell
       ffmpeg: ffmpeg/ffmpeg
     linux-arm64: *tools
     windows-x64:
-      vhs: vhs.exe
       ttyd: bin/ttyd.exe
       chrome: browser/chrome-headless-shell.exe
       ffmpeg: ffmpeg/ffmpeg.exe
+  # VHS itself, by a shim that hands its publishing to Haskap and runs the rest as given.
+  adapter_tools:
+    vhs: shim/vhs.py
   env:
+    VHS_PROGRAM: "{install}/vhs"
     # VHS's own switch for starting its browser without Chrome's own sandbox, as its Docker
     # image does: that sandbox needs a user namespace of its own, which cannot be made inside
     # Haskap's jail; the jail confines Chrome instead.
@@ -230,6 +235,8 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # Where `vhs publish` uploads, by SSH: reached by its sender alone, on the person's yes.
+  sender_ports: {ghost.charm.sh: [22]}
 sandbox:
   workspace: rw
   # On Windows its terminal (ttyd) names its pipes itself.
@@ -257,8 +264,9 @@ risk:
     - "Its host runs VHS in the sandbox; the command that runs a tape is checked first, and
       every program the tape's typed commands start in VHS's shell is checked at the kernel
       before it runs (pack.exec_check). It has no network."
+    - "Publishing a recording on vhs.charm.sh is asked of you first, each time; Haskap then uploads it from a sandbox of its own."
 tests:
-  offline: [tests/entries/test_vhs_pack.py,
+  offline: [tests/entries/test_vhs_pack.py, tests/entries/test_vhs_publish.py,
             tests/entries/test_own_pages.py, tests/entries/test_own_points.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own live checks, for estimates before you have runs of
@@ -315,6 +323,16 @@ graph:
           note: The same agent
           does: >-
             Looks at a still of the recording for anything cut off, too small or too fast.
+    - id: publish
+      label: Publish
+      steps:
+        - id: publish
+          kind: tool
+          label: Publish
+          note: On your yes
+          when: When you asked for a link to the recording.
+          when_tag: If you asked
+          does: Asks you, then uploads the GIF to vhs.charm.sh and gives you its link.
   loops:
     - {id: takes, rows: [write, validate, record, look], label: Records until it looks right}
   edges:
@@ -324,6 +342,7 @@ graph:
     - {from: record, to: writer, back: true, label: "It fails: fix the tape and run it again"}
     - {from: record, to: judge}
     - {from: judge, to: writer, back: true, label: "Cut off, too small or too fast: record again"}
+    - {from: judge, to: publish, label: You asked for a link}
     - {from: judge, to: end, label: When it looks right}
   entry_points:
     # catalog_upstream/vhs/record.go.
@@ -358,6 +377,7 @@ signals:
     - {step: validate, told: "when you run vhs validate"}
     - {step: record, told: "when you run vhs on the tape"}
     - {step: judge, told: "when you open a still of the recording to look at it"}
+    - {step: publish, told: "when you run vhs publish"}
   entry_points:
     record:
       - {step: open, log: '^Haskap: VHS records what you type'}

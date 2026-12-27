@@ -3194,5 +3194,16 @@
  "jcode has your words. It goes on with them as soon as it is free.": "jcode hat deine Worte. Es macht damit weiter, sobald es frei ist.",
  "jcode no longer looks after that project. Turn it on again on jcode's page in Haskap.": "jcode kümmert sich nicht mehr um dieses Projekt. Schalte es auf der Seite von jcode in Haskap wieder ein.",
  "Discord gave me no text of that message. Switch on Message Content Intent for your bot in Discord's Developer Portal, under Bot.": "Discord hat mir keinen Text dieser Nachricht gegeben. Schalte im Developer Portal von Discord unter Bot für deinen Bot Message Content Intent ein.",
- "jcode cannot read what you write in {service}": "jcode kann nicht lesen, was du in {service} schreibst"
+ "jcode cannot read what you write in {service}": "jcode kann nicht lesen, was du in {service} schreibst",
+ "VHS is not installed as pinned here: nothing was published.": "VHS ist hier nicht wie festgelegt installiert: Es wurde nichts veröffentlicht.",
+ "Nothing was published: {why}": "Es wurde nichts veröffentlicht: {why}",
+ "Publish the recording {name} ({size}) on vhs.charm.sh? It is uploaded to Charm, the makers of VHS, and anyone with its link can see it. Haskap cannot take it down again.": "Die Aufnahme {name} ({size}) auf vhs.charm.sh veröffentlichen? Sie wird zu Charm, den Machern von VHS, hochgeladen, und jeder mit dem Link kann sie sehen. Haskap kann sie nicht wieder entfernen.",
+ "Publish it": "Veröffentlichen",
+ "Don't publish it": "Nicht veröffentlichen",
+ "The person chose not to publish it: nothing was sent.": "Die Person wollte es nicht veröffentlichen: Es wurde nichts gesendet.",
+ "The person did not answer: nothing was published.": "Die Person hat nicht geantwortet: Es wurde nichts veröffentlicht.",
+ "The person said yes, but VHS could not publish it: {why}": "Die Person hat zugestimmt, aber VHS konnte es nicht veröffentlichen: {why}",
+ "No Google Ads account is connected: connect it in claude-seo's Setup.": "Es ist kein Google-Ads-Konto verbunden: Verbinde es in der Einrichtung von claude-seo.",
+ "The Google Ads customer ID in claude-seo's Setup is not one: it has ten digits, as 123-456-7890.": "Die Google-Ads-Kundennummer in der Einrichtung von claude-seo ist keine: Sie hat zehn Ziffern, wie 123-456-7890.",
+ "Google did not answer: {why}": "Google hat nicht geantwortet: {why}"
 }
