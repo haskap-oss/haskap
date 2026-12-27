@@ -3865,6 +3865,9 @@ def _client_mounts(pack, base: Path | None = None, env: dict | None = None,
     if "gemini-cli" in p.clients:
         more, more_env = _gemini_client_mounts(pack, base)
         mounts, out = [*mounts, *more], {**out, **more_env}
+    if "antigravity" in p.clients:
+        more, more_env = _agy_client_mounts(pack, base)
+        mounts, out = [*mounts, *more], {**out, **more_env}
     if sys.platform == "win32" and mounts:
         out[NESTED_HOOK_ENV] = _windows_nested_hook(base)
     return mounts, out
@@ -3911,6 +3914,27 @@ def _gemini_client_mounts(pack, base: Path | None = None) -> tuple[list[tuple[st
            "HASKAP_NESTED_GEMINI_ROUTE": json.dumps([route.base_url_env, route.key_env])}
     return [("--ro-bind", str(root), str(root)), ("--ro-bind", str(shared), str(shared)),
             ("--symlink", str(wrapper.resolve()), f"{packs.TOOLS_INSIDE}/gemini")], env
+
+
+# Returns: (the jail arguments, the environment) giving pack ``pack``'s scripts `agy`
+#   (_client_mounts): a link in packs.TOOLS_INSIDE to adapters/_shared/injail/nested_agy.py, told
+#   the pack's antigravity tool route's variables, the pinned CLI's version and the models the
+#   person's sign-in lists. The CLI itself stays outside the jail, with its sign-in.
+def _agy_client_mounts(pack, base: Path | None = None) -> tuple[list[tuple[str, ...]],
+                                                                dict[str, str]]:
+    from harness.entries import packs
+    from harness.paths import harness_root
+    from harness.subscription import antigravity_cli, antigravity_signin
+
+    route = next(r for r in pack.manifest.pack.tool_routes if r.provider == "antigravity")
+    wrapper = (base or harness_root()) / "adapters" / "_shared" / "injail" / "nested_agy.py"
+    models = (antigravity_signin.account() or {}).get("models") or []
+    env = {"HASKAP_NESTED_AGY_ROUTE": json.dumps([route.base_url_env, route.key_env]),
+           "HASKAP_NESTED_AGY_VERSION": antigravity_cli.pinned_version(),
+           "HASKAP_NESTED_AGY_MODELS": json.dumps([str(m) for m in models])}
+    shared = str(wrapper.parent.resolve())
+    return [("--ro-bind", shared, shared),
+            ("--symlink", str(wrapper.resolve()), f"{packs.TOOLS_INSIDE}/agy")], env
 
 
 # Returns: (the jail arguments, the environment) giving pack ``pack``'s scripts `claude`

@@ -65,9 +65,10 @@
 # (harness.entries.remote). Linux only (rootless Podman is Linux's).
 # * Burp Suite: PortSwigger's own program, not open source and not in the catalog. Its
 #   burpsuite-project-parser skill is offered as it ships and says so when Burp is not there.
-# * second-opinion's Antigravity: its host reports that review as skipped. Google's terms allow it now
-#   (docs/models/providers-policy.md, Antigravity); running the Antigravity CLI inside the run's jail
-#   with the person's Google sign-in is not built yet. Its plugins' slash
+# * second-opinion's Antigravity: its `agy` asks the person's own signed-in Antigravity CLI, which runs
+#   in its own sandbox outside the run's (docs/models/providers-policy.md, Antigravity: Google's terms
+#   allow calling it as a tool from another harness); not signed in, its host reports that review
+#   as skipped. Its plugins' slash
 #   commands, sub-agents, hooks and Workflow scripts are given (pack.plugins), and
 #   second-opinion's Codex review is the pinned Codex in the sandbox on the run's grant
 #   (pack.clients codex).
@@ -1019,9 +1020,9 @@ pack:
       risk: R0
       note: >-
         Its Codex review runs the pinned Codex in the sandbox on this run's grant (your ChatGPT
-        plan, or your OpenAI key), every command it runs checked first. Antigravity isn't
-        offered (Google's terms forbid third-party software driving it), so a review asked of
-        it is reported as skipped.
+        plan, or your OpenAI key), every command it runs checked first. Its Antigravity
+        review is made by your own Antigravity CLI, signed in under Settings, Models, which
+        reads your project and runs no command; not signed in, that review is skipped.
     - {name: semgrep-rule-creator, path: plugins/semgrep-rule-creator/skills/semgrep-rule-creator, risk: R1}
     - {name: semgrep-rule-variant-creator, path: plugins/semgrep-rule-variant-creator/skills/semgrep-rule-variant-creator, risk: R1}
     - name: spec-to-code-compliance
@@ -1285,9 +1286,14 @@ pack:
   tool_routes:
     - {provider: openai, base_url_env: SKILLS_OPENAI_BASE_URL,
        key_env: SKILLS_OPENAI_API_KEY, plan: true}
+    # second-opinion's `agy`: Google's Antigravity, each request answered by the person's own
+    # signed-in Antigravity CLI in its sandbox outside the run's (Settings, Models).
+    - {provider: antigravity, base_url_env: SKILLS_ANTIGRAVITY_BASE_URL,
+       key_env: SKILLS_ANTIGRAVITY_API_KEY, plan: true}
   # second-opinion's `codex`: the pinned Codex, under Haskap's controls, on that route
-  # (adapters/_shared/injail/nested_codex.py).
-  clients: [codex]
+  # (adapters/_shared/injail/nested_codex.py); its `agy`, which reads the project and answers
+  # (adapters/_shared/injail/nested_agy.py).
+  clients: [codex, antigravity]
   # Each of its 47 Claude Code plugins, offered whole as its marketplace installs it
   # (harness.entries.packs.pack_plugins): on Claude Code each plugin under its own name with
   # its skills, its sub-agents (30 in 12 plugins), its 8 slash commands, its hooks (fp-check's
@@ -1370,10 +1376,8 @@ accounts: [github]
 notices:
   - >-
     second-opinion asks Codex and Google's Antigravity for second opinions. Codex works here, on
-    your ChatGPT plan or OpenAI key. Antigravity isn't offered inside a run yet: Google's terms
-    now allow running its CLI from another tool, and Haskap runs it for its own agents
-    (Settings, Models, Antigravity), but running it inside a run's sandbox with your Google
-    sign-in is not built yet. Its review is reported as skipped until it is.
+    your ChatGPT plan or OpenAI key, and Antigravity on your Google account, once you sign in
+    under Settings, Models. Without that sign-in, its review is reported as skipped.
 entry_points:
   - id: review
     summary: Reviews the code in the working copy for security as the task asks, following the pack's skills, and writes the findings there.

@@ -1158,7 +1158,7 @@ class ModelEnv(_Strict):
 # before the proxy's own (openrouter.ai's /api/v1/chat/completions is the proxy's
 # /chat/completions on an OpenRouter grant).
 TOOL_PROVIDERS = frozenset({"openrouter", "openai", "anthropic", "gemini", "kimi", "qwen",
-                            "glm", "local"})
+                            "glm", "local", "antigravity"})
 INTERCEPT_HOSTS: dict[str, tuple[str, str]] = {
     "openrouter.ai": ("openrouter", "/api/v1"),
     "api.openai.com": ("openai", "/v1"),
@@ -1190,6 +1190,9 @@ class ToolRoute(_Strict):
     # other, so a tool that needs that family's model works on the plan alone, never with the
     # host's own sign-in and never with a key in the jail. Off: such a run reaches the
     # provider's key connection, as on every other run.
+    # "antigravity" (Google's, reached only through its own CLI, so always ``plan``): answered by
+    # the person's own Antigravity CLI on every connection while it is signed in (Settings,
+    # Models), and not set when it is not.
     plan: bool = False
 
     @model_validator(mode="after")
@@ -1203,6 +1206,8 @@ class ToolRoute(_Strict):
                 raise ValueError(f"a tool route's variable {name!r} is not one it may set")
         if self.base_url_env == self.key_env:
             raise ValueError("a tool route names two variables")
+        if self.provider == "antigravity" and not self.plan:
+            raise ValueError("Antigravity answers a tool route through its own CLI only: plan")
         if self.plan and self.provider not in PLAN_FAMILY.values():
             raise ValueError(f"a tool route on a plan reaches a plan's own family "
                              f"({', '.join(sorted(PLAN_FAMILY.values()))}), not "
@@ -1212,7 +1217,8 @@ class ToolRoute(_Strict):
 
 # The sign-in plans whose own client answers a tool route's calls of the plan's family
 # (ToolRoute.plan), by the plan's connection kind.
-PLAN_FAMILY = {"claude_sub": "anthropic", "chatgpt_sub": "openai"}
+PLAN_FAMILY = {"claude_sub": "anthropic", "chatgpt_sub": "openai",
+               "antigravity_sub": "antigravity"}
 
 
 # Returns: ``routes`` and ``hosts`` when each is sound: no variable set twice, each host one
@@ -2779,7 +2785,10 @@ class Pack(_Strict):
     # "gemini-cli" gives `gemini`, the gemini-cli entry's pinned Gemini CLI under Haskap's controls
     # (adapters/_shared/injail/nested_gemini.py: a headless prompt), its model requests on the
     # pack's "gemini" tool route (the person's Gemini API key), when that entry is installed.
-    clients: tuple[Literal["claude-code", "codex", "gemini-cli"], ...] = ()
+    # "antigravity" gives `agy` (adapters/_shared/injail/nested_agy.py: a headless prompt that may
+    # read the project), its requests on the pack's "antigravity" tool route, each answered by the
+    # person's own signed-in Antigravity CLI outside the jail.
+    clients: tuple[Literal["claude-code", "codex", "gemini-cli", "antigravity"], ...] = ()
     # An entry of its own (kind own-client) whose project also gives a coding agent its tools (its
     # MCP server, its skill): the controls its entry points that run on its hosts (those that
     # ``uses`` a host's) deliver, exactly as its hosts deliver them (harness.entries.packs
@@ -2920,6 +2929,10 @@ class Pack(_Strict):
                                                     for r in self.tool_routes):
             raise ValueError("pack.clients gemini-cli reaches Gemini's models on the pack's "
                              "gemini tool route: name one")
+        if "antigravity" in self.clients and not any(r.provider == "antigravity"
+                                                     for r in self.tool_routes):
+            raise ValueError("pack.clients antigravity is answered on the pack's antigravity "
+                             "tool route: name one")
         if "codex" in self.clients and not any(r.provider == "openai"
                                                for r in self.tool_routes):
             raise ValueError("pack.clients codex reaches OpenAI's models on the pack's openai "

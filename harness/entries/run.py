@@ -639,6 +639,16 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                        and any(r.provider == prov and r.plan for r in routes_of))
             if on_plan:
                 plan_routes.add(prov)
+            elif prov == "antigravity":
+                # The person's own Antigravity CLI, while it is signed in and allowed: each call
+                # answered by a turn of it, on a grant of the run (ToolRoute.plan).
+                if not _antigravity_ready():
+                    continue
+                tool_tokens[prov], gid = _model_grant(
+                    m, proxy_state, entry.id, prov, "antigravity_sub", call_id,
+                    rehost_on="antigravity_sub")
+                tool_grants.append(gid)
+                continue
             tok, gid = (_model_grant(m, proxy_state, entry.id, _plan_route(connection),
                                      connection, call_id, rehost_on=connection)
                         if on_plan else
@@ -2199,6 +2209,15 @@ def _plan_route(connection: str) -> str:
     from harness.entries import rehost
 
     return rehost.PLANS[connection][0]
+
+
+# Returns: Whether the person's Antigravity sign-in can answer a tool's calls now: signed in, allowed
+#   and with its pinned CLI here (harness.providers.accounts).
+def _antigravity_ready() -> bool:
+    from harness.providers import accounts
+
+    route = accounts.routes().get("antigravity")
+    return route is not None and route.usable
 
 
 # Mints the search grant of entry ``entry_id`` (manifest ``m``) for its run on provider route
