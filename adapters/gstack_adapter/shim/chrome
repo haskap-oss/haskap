@@ -32,6 +32,9 @@ for a in "$@"; do
 done
 port="${GSTACK_LIVE_VIEW_PORT:-7690}"
 cdp="${GSTACK_LIVE_VIEW_CDP_PORT:-9222}"
+# Chrome keeps a socket in its temporary folder, and stops when that path is too long for one (a
+# run's folder is): the jail's own /tmp is short.
+[ "${#TMPDIR}" -gt 60 ] && [ -w /tmp ] && export TMPDIR=/tmp
 "$root/bun/bun" "$here/live-view.ts" "$port" "$cdp" </dev/null >/dev/null 2>&1 &
 exec "$root/browsers/$full" --no-sandbox $windowless --remote-debugging-address=127.0.0.1 \
   --remote-debugging-port="$cdp" "$@"
