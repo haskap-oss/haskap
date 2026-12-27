@@ -167,3 +167,57 @@ def test_its_windows_builds_and_what_windows_leaves_out():
     creator = next(s for s in m.pack.skills if s.name == "skill-creator")
     assert "windows-x64" not in creator.platforms
     assert all(not s.platforms for s in m.pack.skills if s.name != "skill-creator")
+
+
+# Linux arm64: the same programs as on x86-64, at the same places, from the same releases built
+# for arm64 (LibreOffice's own, Ubuntu 26.04's packages, pandoc's, Node's and Playwright's Chrome).
+def test_linux_arm64_has_every_program_x86_64_has():
+    m = registry.get("anthropic-skills").manifest
+    arm, x64 = (m.install.extra[p] for p in ("linux-arm64", "linux-x64"))
+    assert m.pack.platform_tools["linux-arm64"] == m.pack.platform_tools["linux-x64"]
+    assert [(d.to, d.unpack) for d in arm] == [(d.to, d.unpack) for d in x64]
+    shared = [d.sha256 for d in x64 if d.url.endswith(".traineddata")]
+    assert [d.sha256 for d in arm if d in x64] == shared
+    assert all("arm64" in d.url or "aarch64" in d.url for d in arm if d.sha256 not in shared)
+
+
+# The Macs: every program too, each for the Mac's own processor: LibreOffice's Mac build out of
+# its disk image, started by its real path through this pack's own shim, and qpdf, Poppler and
+# Tesseract from conda-forge, unpacked together so each finds its libraries beside it.
+@pytest.mark.parametrize("plat,cpu,conda", [("darwin-arm64", "arm64", "osx-arm64"),
+                                            ("darwin-x64", "x64", "osx-64")])
+def test_a_mac_has_every_program_too(plat, cpu, conda):
+    m = registry.get("anthropic-skills").manifest
+    assert plat in m.compute.platforms
+    tools, extra = m.pack.platform_tools[plat], m.install.extra[plat]
+    assert set(tools) | {"soffice"} == set(m.pack.platform_tools["linux-x64"])
+    assert m.pack.platform_adapter_tools[plat] == {"soffice": "shim/soffice"}
+    office = next(d for d in extra if d.unpack == "dmg")
+    assert (office.to, office.only) == ("libreoffice", ("LibreOffice.app",))
+    env = m.pack.env_on(plat)
+    assert env["LIBREOFFICE_APP"] == "{install}/libreoffice/LibreOffice.app"
+    packages = [d for d in extra if d.member]
+    assert packages and all(f"/conda-forge/{conda}/" in d.url and d.to == "tools"
+                            and d.member == f"pkg-{d.url.rsplit('/', 1)[1][:-6]}.tar.zst"
+                            for d in packages)
+    placed = [f"tools/{o}" for d in packages for o in d.only]
+    assert {p for p in tools.values() if p.startswith("tools/")} <= set(placed)
+    assert "tools/etc/fonts" in placed                    # FONTCONFIG_FILE's folder
+    assert any(f"mac-{cpu}.zip" in d.url for d in extra)  # Playwright's Chrome
+
+
+# On a Mac `soffice` is a script that starts LibreOffice by its real path in the installation, for
+# started through a link it looks for its files beside the link.
+@pytest.mark.skipif(sys.platform == "win32", reason="the Mac's shim is a shell script")
+def test_the_macs_soffice_starts_the_app_by_its_real_path(tmp_path):
+    shim = registry.get("anthropic-skills").adapter_dir / "shim" / "soffice"
+    app = tmp_path / "an install" / "LibreOffice.app"
+    program = app / "Contents" / "MacOS" / "soffice"
+    program.parent.mkdir(parents=True)
+    program.write_text('#!/bin/sh\necho "$0 $*"\n', encoding="utf-8")
+    program.chmod(0o755)
+    link = tmp_path / "soffice"
+    link.symlink_to(shim)
+    out = subprocess.run([link, "--headless", "a b.docx"], capture_output=True, text=True,
+                         env={"PATH": "/usr/bin:/bin", "LIBREOFFICE_APP": str(app)}, check=True)
+    assert out.stdout.strip() == f"{program} --headless a b.docx"

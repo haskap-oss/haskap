@@ -5,6 +5,12 @@
 #     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
 #     requirements.in -o requirements.lock
 #   Each the newest release on PyPI two weeks before it was pinned; wheels only.
+#   Linux arm64's, compiled with --python-platform aarch64-manylinux_2_28, is the same file, and
+#   Apple silicon installs the same pins. An Intel Mac's (cryptography 48.0.1 and onnxruntime
+#   1.23.2, the last with a wheel for it, and what that onnxruntime needs) is compiled with
+#   --python-platform x86_64-apple-darwin, and the four merged first:
+#   python scripts/merge_locks.py -o requirements.lock linux-x64=x64.lock \
+#     linux-arm64=x64.lock darwin-arm64=x64.lock darwin-x64=intel.lock
 #   Windows x64's slice (pywin32, which mcp needs there, is all it adds), compiled the same
 #   way for Windows and merged onto the lock, which keeps every block it has:
 #   uv pip compile --python-version 3.12 --python-platform x86_64-pc-windows-msvc \
