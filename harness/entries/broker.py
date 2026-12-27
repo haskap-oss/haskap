@@ -55,7 +55,8 @@
 # own on this computer, harness.entries.senders), and
 # "stream" sends its stdout and stderr as {"event": "out", "fd", "data" (base64)} while it
 # runs and takes its stdin from {"op": "stdin", "data"} and {"op": "stdin_eof"} (one of
-# those agents, its stdio relayed to the orchestrator: harness.entries.agent_jails).
+# those agents, its stdio relayed to the orchestrator: harness.entries.agent_jails; "leads" names
+# that orchestrator).
 
 from __future__ import annotations
 
@@ -1203,6 +1204,16 @@ class Broker:
                 # And what its pinned binary runs with on Windows (a hosted GitHub Copilot
                 # CLI's PowerShell 7 and Node).
                 readable += _windows_companions(sub)
+        # And one of those in a jail of its own (harness.entries.agent_jails), the other way round:
+        # the installation of the orchestrator that leads it, whose own command line it may report
+        # with.
+        lead = registry.get(str(req["leads"]), self.base) if req.get("leads") else None
+        if lead is not None and entry.id in (getattr(lead.manifest, "agents", ()) or ()):
+            lead_dir = install.installed(lead)
+            readable.append(lead.adapter_dir.resolve())
+            if lead_dir is not None:
+                lead_python = install.interpreter_root(lead_dir)
+                readable += [lead_dir.resolve(), *([lead_python.resolve()] if lead_python else ())]
         # A pack that gives its host an engine's programs (harness.entries.packs.tools): its
         # installation read-only, and a link per program first on PATH.
         pack_entry, pack_mounts = _pack_tool_mounts(req, self.base)

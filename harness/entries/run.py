@@ -1190,7 +1190,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                     f"computer from the machine: {exc}"})
             agents = (_agent_jails(stack, plan.agent_jails, grant_of, tmp, emit, proxy_port,
                                    broker_path, risk if risky else None, exec_record, base,
-                                   gates, meter, checked=entry.custom,
+                                   gates, meter, checked=entry.custom, leads=entry.id,
                                    step=str(getattr(steering, "step", "") or ""))
                       if plan.agent_jails else None)
             # Where it works, as its jail names it: a plan's own client that answers its requests
@@ -1890,12 +1890,14 @@ def _grants_ended(revoked: list[tuple[dict, str]], entry_id: str, why: str, emit
 # (harness.entries.agent_jails) on ``stack``: each agent's own way out, chosen by its own
 # manifest for its connection as an entry of its own (the plan's allow-list route for the
 # plan's own client on its sign-in, else the proxy relay its grant is admitted on), the run's
-# risk socket ``risk`` and exec record bound in every jail.
+# risk socket ``risk`` and exec record bound in every jail; ``leads`` is the orchestrator, whose
+# installation each may read.
 # Returns: The Launcher.
 # Errors: EntryRefused when an agent is not a catalog entry.
 def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
                  broker_path: str, risk, exec_record: str, base: Path | None = None,
-                 gates: list | None = None, meter=None, checked: bool = False, step: str = ""):
+                 gates: list | None = None, meter=None, checked: bool = False, step: str = "",
+                 leads: str = ""):
     from harness.entries import agent_jails
 
     launches: dict[str, dict] = {}
@@ -1911,7 +1913,7 @@ def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
         launches[spec.command] = {"proxy_socket": _as_tmp(relay, tmp) if relay else "",
                                   "signin": gated,
                                   "risk_socket": _as_tmp(risk, tmp) if risk else "",
-                                  "exec_record": exec_record, "step": step,
+                                  "exec_record": exec_record, "step": step, "leads": leads,
                                   **({"exec_check": True} if checked else {}),
                                   # A plan's own client's requests are counted by its sessions;
                                   # any other's at the proxy, and not twice.

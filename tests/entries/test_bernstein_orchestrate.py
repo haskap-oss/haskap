@@ -7,7 +7,8 @@
 #   worktrees of their own, Bernstein checks and merges them and they land in the working copy; a
 #   check the manager wrote that Haskap refuses is not run; no program of the project's or of the
 #   agents' finds the run's grant; its web page opens in the live preview; and its terminal runs
-#   its commands on the project the run left.
+#   its commands on the project the run left; and the same with goose and with Aider, each in a
+#   sandbox of its own (shim/haskap_bernstein_port.py).
 # Used by: pytest (scripts/run_tests.py collects it). The jailed runs are skipped where Bernstein
 #   or Codex is not installed or no sandbox can start.
 
@@ -23,10 +24,12 @@ from pathlib import Path
 
 import pytest
 
-from harness.entries import broker, homes
+from harness.entries import broker, homes, install, registry
 from harness.entries import run as entry_run
+from harness.entries.refusals import EntryRefused
 from harness.runtime import proxy, toolchains
 from tests.entries.test_bernstein_adapter import ADAPTER, Checker, _ready
+from tests.support import agent_runs
 from tests.support.standin_responses import Responses, call, text
 
 jailed = pytest.mark.skipif(not _ready() or not sys.platform.startswith("linux"),
@@ -231,6 +234,73 @@ def git_in(project: Path, *args: str) -> str:
 
     return subprocess.run(["git", "-C", str(project), *args], capture_output=True, text=True,
                           check=True).stdout
+
+
+# Returns: The mark that skips a test where agent ``entry_id`` is not installed here too.
+def _with(entry_id: str):
+    ok = _ready() and sys.platform.startswith("linux") and install.installed(registry.get(entry_id)) is not None
+    return pytest.mark.skipif(not ok, reason=f"Bernstein or {entry_id} is not installed here, or no sandbox")
+
+
+# goose, in a sandbox of its own, reaches the task server from there: as the manager it files the
+# tasks, and as each agent it makes its file and reports it with Bernstein's own command.
+@_with("goose")
+def test_goose_plans_works_and_reports_from_its_own_sandbox(tmp_path, monkeypatch):
+    global PLACE
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    PLACE = str(agent_runs.scratch_in(tmp_path))
+
+    # The turns of ``script``, on goose's shell.
+    def model(body):
+        if not body.get("tools"):
+            return "Files"
+        told = "\n".join(m["content"] if isinstance(m["content"], str) else json.dumps(m["content"])
+                         for m in body["messages"] if m["role"] == "user")
+        got = script({"input": [{"text": told}, *({"type": "function_call_output"}
+                                                  for m in body["messages"] if m["role"] == "tool")]}, 0)
+        return ("shell", {"command": got["arguments"]["cmd"]}) if "call" in got else "Done."
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "probe.py").write_text(PROBE, encoding="utf-8")
+    out, _ = agent_runs.run("bernstein", "orchestrate", tmp_path, "agent: goose\nWrite two files.\n",
+                            agent_runs.Stand(model), via=agent_runs.OPENAI,
+                            checker=agent_runs.Checker("blocked.txt"))
+    record = json.loads((tmp_path / "out" / "orchestration.json").read_text(encoding="utf-8"))
+    assert out.status == "completed", (out.detail, record)
+    assert record["planned"] and {t["title"]: t["summary"] for t in record["tasks"]} == {
+        "Write one": "ok", "Write two": "ok"}, record
+    for x in ("one", "two"):
+        assert (ws / f"{x}.txt").read_text(encoding="utf-8") == f"{x}\n"
+        assert (ws / f"{x}.found").read_text(encoding="utf-8") == "[]"
+
+
+# Aider, which runs no command its model gives, does the tasks of a plan: Bernstein takes its commit
+# as its report.
+@_with("aider")
+def test_aider_does_a_plans_tasks_from_its_own_sandbox(tmp_path, monkeypatch):
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "plan.yaml").write_text(PLAN, encoding="utf-8")
+
+    def model(body):
+        if "commit message" in json.dumps(body["messages"]).lower():
+            return "Add one.txt"
+        return "one.txt\n```\n<<<<<<< SEARCH\n=======\none\n>>>>>>> REPLACE\n```\n"
+
+    stand = agent_runs.Stand()
+    stand.step = model
+    # (A goal alone it cannot split into tasks, and is told so.)
+    with pytest.raises(EntryRefused, match="give it a plan"):
+        agent_runs.run("bernstein", "orchestrate", tmp_path, "agent: aider\nWrite one.\n", stand,
+                       via=agent_runs.OPENAI)
+    out, _ = agent_runs.run("bernstein", "orchestrate", tmp_path, "agent: aider\nplan: plan.yaml\n", stand,
+                            via=agent_runs.OPENAI, checker=agent_runs.Checker("blocked.txt"))
+    record = json.loads((tmp_path / "out" / "orchestration.json").read_text(encoding="utf-8"))
+    assert out.status == "completed", (out.detail, record)
+    assert [t["title"] for t in record["tasks"]] == ["Write one"], record
+    assert (ws / "one.txt").read_text(encoding="utf-8") == "one\n"
 
 
 # Its own web page, opened in the live preview at "/" while it works.

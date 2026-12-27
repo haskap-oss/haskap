@@ -1787,8 +1787,11 @@ Bernstein gives each task to one by its own routing), in Bernstein's own git wor
   Landlock domain of its own.
 * **Off and why:** its container, Docker and remote sandboxes (its agents already run in Haskap's
   sandbox, where no container starts); `--auto-pr` and its GitHub, Slack, Discord and cloud
-  commands (they act on your accounts with a token the run does not hold). goose and Aider work in
-  compete only: each has a sandbox of its own, from which Bernstein's task server is not reached.
+  commands (they act on your accounts with a token the run does not hold).
+* **goose and Aider** each work in a sandbox of their own, on the same worktrees. goose reports to
+  Bernstein's task server through one socket that leads there alone; Aider runs no commands, so
+  Haskap reports a task for it once it has committed its work, and alone it needs a plan
+  (`plan: plan.yaml`), as it cannot file the tasks of a goal.
 
 **crewAI** runs crewAI's own library headless (`shim/haskap_crewai_run.py`), and its own command
 line in a terminal (`shim/haskap_crewai_cli.py`), with three entry points:
