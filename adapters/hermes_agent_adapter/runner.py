@@ -11,8 +11,14 @@
 #   * solve, headless: `hermes chat --oneshot -Q --query-file TASK --format stream-json`, its
 #     JSON events kept whole in its scratch for ``interpret``; its finite chat run answers the
 #     task and exits with the turn's outcome (0 completed, 1 failed or stopped partway, 130
-#     interrupted). Its local gateway (which every chat turn runs through) starts inside the
-#     jail, on loopback, and ends with it. gateway: `hermes gateway run`, its messaging gateway
+#     interrupted); "options:" and "environment:" lines above the task (choices.py) give its own
+#     chat options and where its commands run (the working copy, a container of Haskap's
+#     container daemon, or a sandbox in the person's own Modal or Daytona account).
+#     batch: its own batch runner (batch_runner.py) on many prompts side by side, their
+#     trajectories kept (startup/haskap_batch.py, choices.batch).
+#     terminal: `hermes chat` (or another command of it) in a terminal in the person's browser.
+#     Their local gateway (which every chat turn runs through) starts inside the jail, on
+#     loopback, and ends with it. gateway: `hermes gateway run`, its messaging gateway
 #     as a long-lived service Haskap runs while a bot is connected with who may message it
 #     (harness.entries.services), answering through the bots connected.
 #     cron: `hermes cron tick`, its due scheduled jobs, started by Haskap at each one's time
@@ -32,8 +38,9 @@
 #     those runs' .env, so their gateway never answers a bot its gateway service answers;
 #   * every tool of its default toolsets (its CLI's own: files, terminal and background
 #     processes, code execution, browser, web search and extraction, vision, image and speech,
-#     memory, skills, session search, to-do, sub-agents, cron, clarify, its tool-search bridge
-#     and the rest, each where its own availability checks let it), and Haskap's page reading
+#     memory, skills, session search, to-do, sub-agents, cron, its tool-search bridge
+#     and the rest, each where its own availability checks let it; its clarify in its terminal
+#     alone, as it has it, Haskap's question to the person in every run), and Haskap's page reading
 #     and search as an MCP server (adapters/_shared/web_tool.py) on the run's search grant;
 #   * what it learns and keeps persists across runs, as it intends ("grows with you"): its
 #     memory (memories/), the skills it writes and improves (skills/), its scheduled jobs (cron/)
@@ -136,7 +143,8 @@ from pathlib import Path
 
 import yaml
 
-from adapters._shared import grant_env, jail_path, model_env, skills
+from adapters._shared import grant_env, jail_path, model_env, skills, terminal
+from adapters.hermes_agent_adapter import choices as chosen
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -159,6 +167,11 @@ BUILD_WHEELS = "build-wheels"
 BUILD_BIN = "build-bin"
 # Its entry point that installs one Python extra (its page's Setup starts it).
 EXTRAS_POINT = "extras"
+# Its own terminal program, opened in the run's live preview (adapters/_shared/terminal.py).
+TERMINAL = "terminal"
+# Its batch runner on many prompts (startup/haskap_batch.py), and how that says it went.
+BATCH = "batch"
+BATCH_SAID = "batch-said.json"
 EXTRAS_LOG = "extras-refused.jsonl"
 # Its session store (session search over past runs), kept there too: it refuses to open its
 # database through a link, so each run works on a copy, and what it added or changed is merged
@@ -193,7 +206,7 @@ WEBAPP_INNER = 9130
 # The browser products each surface needs (surfaces.PRODUCTS), kept per pinned commit in the
 # home Haskap keeps for it, and the folder of its installation holding the workspace packages
 # its import leaves out (apps/shared, apps/desktop: manifest install.data).
-PRODUCTS = {"dashboard": ("web", "tui"), "webapp": ("web", "tui", "webapp")}
+PRODUCTS = {"dashboard": ("web", "tui"), "webapp": ("web", "tui", "webapp"), "terminal": ("tui",)}
 FRONTENDS = "frontends"
 UPSTREAM_APPS = "upstream-apps/apps"
 # Windows: the variable its configuration reads its provider's address from (see the header).
@@ -282,8 +295,20 @@ def cdp_url() -> str:
     return f"http://127.0.0.1:{browser_relay.CDP_PORT}"
 
 
+# The name of the preset its advisors are given in.
+ADVISED = "advisors"
+
+
+# Returns: The models that advise ``ctx``'s own (``names``), as its connection names them.
+def advisors_of(ctx, names: list[str]) -> list[str]:
+    route = ctx.model.split("/", 1)[0] + "/"
+    return [n.removeprefix(route) for n in names]
+
+
 # Returns: The run's whole Hermes configuration (its config.yaml; the person's is never read).
-def config(ctx) -> dict:
+#   ``where``: its "terminal" section (choices.terminal_config), {} for the working copy itself;
+#   ``given``: its task's lines (choices.choices), whose advisors are its Mixture of Agents' preset.
+def config(ctx, where: dict | None = None, given: dict | None = None) -> dict:
     bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
     context = _context(ctx)
     base = _placed(BASE_ENV, model_env.base_url(ctx))
@@ -319,6 +344,14 @@ def config(ctx) -> dict:
         # stranger with `hermes pairing approve`).
         "unauthorized_dm_behavior": "ignore",
         **({"mcp_servers": web} if web else {}),
+        # Where its terminal, files and code work, when the task says so (choices.py).
+        **({"terminal": where} if where else {}),
+        # The models that advise the run's own, each on its connection (role_models).
+        **({"moa": {"presets": {ADVISED: {
+            "reference_models": [{"provider": "custom", "model": n}
+                                 for n in advisors_of(ctx, given["advisors"])],
+            "aggregator": {"provider": "custom", "model": bare}, "fanout": given["advice"]}}}}
+           if given and given["advisors"] else {}),
         # Its Webapp (the webapp entry point): served by its gateway on loopback, behind the
         # listener surfaces.py keeps on its outer port.
         **({"webapp": {"enabled": True, "host": "127.0.0.1", "port": WEBAPP_INNER}}
@@ -368,7 +401,11 @@ def bot_variables(m) -> set[str]:
 
 
 # Returns: The command its entry point ``point`` runs (after its Python and its `hermes`).
-def command_of(point: str, task: Path | None) -> list[str]:
+#   ``given``: its task's own options and first command (choices.choices).
+def command_of(point: str, task: Path | None, given: dict | None = None) -> list[str]:
+    given = given or {"options": [], "command": [], "advisors": []}
+    # (Its Mixture of Agents is a model of its own by its preset's name.)
+    chat = [*given["options"], *(("-m", f"moa:{ADVISED}") if given["advisors"] else ())]
     if point in ("gateway", "webapp"):
         return ["gateway", "run", "--quiet"]
     if point == "acp":
@@ -378,12 +415,54 @@ def command_of(point: str, task: Path | None) -> list[str]:
                 "--skip-build"]
     if point == "cron":
         return ["cron", "tick"]
-    return ["chat", "--oneshot", "-Q", "--query-file", str(task), "--format", "stream-json",
-            "--source", "tool"]
+    if point == TERMINAL:
+        return given["command"] or ["chat", *chat,
+                                    *(("--query-file", str(task)) if task else ())]
+    return ["chat", "--oneshot", "-Q", "--query-file", str(task), "--format", "stream-json", *chat]
+
+
+# Returns: The command line of its batch on the prompts ``given`` (choices.batch) names, its plan
+#   written to the run's scratch.
+# Errors: ValueError when the file a prompts: line names is not in the working copy.
+def batch_command(ctx, python: Path, given: dict) -> list[str]:
+    ws = ctx.workspace.resolve()
+    if given["file"] and not ((p := (ws / given["file"]).resolve()).is_relative_to(ws)
+                              and p.is_file()):
+        raise ValueError(f"prompts: {given['file']} is not a file of your project")
+    where, image = given["place"]
+    plan = ctx.scratch / "batch.json"
+    plan.write_text(json.dumps({
+        "prompts": given["prompts"], "file": given["file"], "options": given["options"],
+        "model": ctx.model.split("/", 1)[-1], "base_url": model_env.base_url(ctx),
+        "api_mode": api_mode(ctx), "service": chosen.SERVICES.get(where, ("",))[0], "image": image,
+        "outputs": str(ctx.outputs_dir), "scratch": str(ctx.scratch)}), encoding="utf-8")
+    return [str(python), str(STARTUP / "haskap_batch.py"), str(plan)]
+
+
+# The longest a sandbox in the person's Modal or Daytona account lives: a day, Modal's own limit.
+AWAY_LIFE = 86400
+
+
+# Returns: (the variables of its processes, what its Python needs from its uv.lock) for work at
+#   ``place`` (choices.choices), nothing for the working copy or a container here.
+# Errors: ValueError when the person connected no account with the service.
+def away_of(ctx, place: tuple[str, str]) -> tuple[dict[str, str], tuple[str, ...]]:
+    from harness.entries import accounts
+
+    if place[0] not in chosen.SERVICES:
+        return {}, ()
+    name, account, needs = chosen.SERVICES[place[0]]
+    names = [f.env for f in accounts.ACCOUNTS[account].fields]
+    if not set(names) & accounts.env_for(ctx.entry.manifest).keys():
+        raise ValueError(f"a {name} sandbox needs your own {name} account: connect {name} in "
+                         "Hermes Agent's Setup")
+    # (In its batch each prompt's sandbox is its own, empty, as upstream has it.)
+    return {**({} if ctx.entry_point.id == BATCH else {"HASKAP_HERMES_SEND": str(ctx.workspace)}),
+            "HASKAP_HERMES_LIFE": str(min(ctx.entry_point.timeout_s, AWAY_LIFE))}, needs
 
 
 # Returns: The command line that starts surface ``point`` (acp, dashboard or webapp) through
-#   surfaces.py with Hermes' own Python, ``inner`` (its `hermes` command) after it: the browser
+#   surfaces.py (its terminal's TUI too) with Hermes' own Python, ``inner`` (its `hermes` command) after it: the browser
 #   products it needs built once into ``kept``'s frontends/ (per pinned commit) from a writable
 #   copy of its source in the run's scratch, and its listener's settings.
 def surface_command(ctx, point: str, python: Path, inner: list[str], kept: Path) -> list[str]:
@@ -615,6 +694,16 @@ class _Runner:
         task = ctx.inputs.get("task")
         if point == "solve" and task is None:
             raise ValueError("Hermes Agent needs a task")
+        opened = point == TERMINAL
+        text = Path(task).read_text(encoding="utf-8") if task else ""
+        many = chosen.batch(text) if point == BATCH else None
+        given = chosen.choices(text, opened) if point in ("solve", TERMINAL) \
+            else chosen.choices("", True)
+        if many:
+            given["place"] = many["place"]
+        if point == "solve" and not given["task"]:
+            raise ValueError("Hermes Agent needs a task below its options: and environment: lines")
+        away, needs = away_of(ctx, given["place"])
         from harness.entries import install
 
         windows = sys.platform == "win32"
@@ -640,10 +729,13 @@ class _Runner:
         if not (hermes / STATE_DB).exists():
             from adapters.hermes_agent_adapter import sessions
 
-            sessions.start_copy(kept / STATE_DB, hermes / STATE_DB, s / STATE_BASE)
+            sessions.start_copy(kept / STATE_DB, hermes / STATE_DB, s / STATE_BASE,
+                                ctx.workspace)
         conf, allow, dotenv = (hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
                                hermes / ".env")
-        conf.write_text(yaml.safe_dump(config(ctx), sort_keys=False), encoding="utf-8")
+        conf.write_text(yaml.safe_dump(config(ctx, chosen.terminal_config(
+            given["place"], min(ctx.entry_point.timeout_s, AWAY_LIFE), each=many is not None), given), sort_keys=False),
+            encoding="utf-8")
         # Its hook approved ahead (hooks.md, manual allowlisting), so it never waits to ask.
         allow.write_text(json.dumps({"approvals": [
             {"event": "pre_tool_call", "command": hook_command()}]}, indent=2) + "\n",
@@ -671,14 +763,30 @@ class _Runner:
                 raise ValueError("Hermes Agent's extras entry point needs the extra to add")
             inner = [str(python), "-I", str(HERE / "extras.py"), "pip", "install",
                      "--haskap-request-file", str(task)]
+        elif many:
+            inner = batch_command(ctx, python, many)
         else:
-            inner = [str(python), str(src / "hermes"),
-                     *command_of(point, Path(task) if task else None)]
-        if point in SURFACES:
+            own = None
+            if given["task"]:
+                own = s / "task.md"
+                own.write_text(given["task"] + "\n", encoding="utf-8")
+            inner = [str(python), str(src / "hermes"), *command_of(point, own, given)]
+        if given["command"] and given["command"][0] != "chat" and "--tui" not in given["command"]:
+            # Its commands, one after another, until the person leaves (commands.py).
+            inner = ["/usr/bin/python3", "-I", str(HERE / "commands.py"),
+                     shlex.join(given["command"]), "--", str(python), str(src / "hermes")]
+        if point in SURFACES or (opened and "--tui" in (*given["options"], *given["command"])):
             inner = surface_command(ctx, point, python, inner, kept)
+        if needs:
+            # What its Python needs for a sandbox elsewhere, from its own uv.lock (extras.py).
+            inner = ["/bin/sh", "-c", ('p="$1"; n="$2"; shift 2; "$p" install -q $n >&2 || exit 1; '
+                                       'exec "$@"'), "sh", str(pip_bin / "pip"), " ".join(needs), *inner]
         # A shell started as `exec`, the arguments passed as arguments: its output kept whole
         # (on Windows, which has no /bin/sh, agent_start.py does that).
-        argv = ["/usr/bin/python3", "-I", str(SHARED / "agent_start.py"), *inner] if windows \
+        # (Its batch prints how far it is, which the run's log and graph show.)
+        argv = list(terminal.command(ctx, inner, "Hermes Agent")) if opened \
+            else ["/usr/bin/python3", "-I", str(SHARED / "agent_start.py"), *inner] if windows \
+            else inner if many \
             else ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
         searx = searxng_url(ctx)
         from harness.runtime import toolchains
@@ -686,8 +794,9 @@ class _Runner:
         tools = [toolchains.pinned_tool_home(n) for n in ctx.entry.manifest.install.toolchains]
         build_bin, build_env = build_toolchain(ctx, s, kept)
         env = {
-            "HOME": str(home), "TMPDIR": str(tmp), "LANG": "C.UTF-8", "TERM": "dumb",
-            "NO_COLOR": "1",
+            "HOME": str(home), "TMPDIR": str(tmp), "LANG": "C.UTF-8",
+            **({"TERM": "xterm-256color", "COLORTERM": "truecolor"} if opened
+               else {"TERM": "dumb", "NO_COLOR": "1"}),
             **({"HERMES_GIT_BASH_PATH": str(shell), BASE_ENV: model_env.base_url(ctx),
                 **_mcp_values(ctx)} if windows else {"SHELL": str(shell)}),
             # Haskap's confined shell first: the bash its terminal finds (see above).
@@ -732,6 +841,7 @@ class _Runner:
             # A source build's compilers and build programs: the pinned toolchain, never the
             # computer's own (build_toolchain).
             **build_env,
+            **away,
         }
         interpreter = install.interpreter_root(ctx.install_dir)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
@@ -745,7 +855,12 @@ class _Runner:
                           preview_exclude=(WEBAPP_INNER,) if point == "webapp" else (),
                           # Its extras run builds with the pinned toolchain alone: the
                           # computer's own compilers are hidden from its jail.
-                          system_build_tools=point != EXTRAS_POINT)
+                          system_build_tools=point != EXTRAS_POINT,
+                          # Its advisors, each a model of the run's own connection, which the
+                          # proxy checks and holds to the run's limits as the run's model.
+                          role_models={n: n for n in advisors_of(ctx, given["advisors"])
+                                       if n != advisors_of(ctx, [ctx.model])[0]},
+                          container_daemon=given["place"][0] == chosen.DOCKER)
 
     # Empties its .env (its connected accounts' tokens, written for this run only), however the
     #   run ended: harness.entries.run calls it after a stop, a refusal or a failure too.
@@ -778,10 +893,26 @@ class _Runner:
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=(f"Its Python extra was not installed (status {returncode})."
                                    + refused + (f" {said}" if said and not refused else "")))
-        if point in ("gateway", "cron", *SURFACES):
+        if point == TERMINAL and not problems and returncode in (0, 130, -15, 143):
+            return Outcome(status="completed", outputs=outputs,
+                           detail="Hermes Agent's terminal was closed." + refused)
+        if point == BATCH:
+            try:
+                told = json.loads((ctx.scratch / BATCH_SAID).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                told = {"kept": 0, "discarded": 0}
+            left = (f" It left out {told['discarded']} in which the model showed no reasoning."
+                    if told["discarded"] else "")
+            if returncode == 0 and not problems and (told["kept"] or told["discarded"]):
+                return Outcome(status="completed", outputs=outputs, detail=(
+                    f"Its batch kept {told['kept']} trajectories.{left}{refused}"))
+            return Outcome(status="failed", outputs=outputs, problems=problems, detail=(
+                f"Hermes Agent's batch exited with status {returncode} and kept "
+                f"{told['kept']} trajectories.{left}{refused}"))
+        if point in ("gateway", "cron", TERMINAL, *SURFACES):
             what = {"gateway": "Its gateway stopped", "cron": "Its due scheduled jobs ran",
                     "acp": "Its ACP server stopped", "dashboard": "Its dashboard stopped",
-                    "webapp": "Its Webapp stopped"}[point]
+                    "webapp": "Its Webapp stopped", TERMINAL: ""}[point]
             if returncode == 0 and not problems:
                 return Outcome(status="completed", outputs=outputs, detail=what + "." + refused)
             return Outcome(status="failed", outputs=outputs, problems=problems,

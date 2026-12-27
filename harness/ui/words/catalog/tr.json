@@ -189,8 +189,6 @@
  "Its web search with Keenable.": "Keenable ile web araması.",
  "Its browser as a Browserbase cloud browser.": "Tarayıcısı olarak bir Browserbase bulut tarayıcısı.",
  "Its browser as a Browser Use cloud browser.": "Tarayıcısı olarak bir Browser Use bulut tarayıcısı.",
- "Its terminal in a Daytona sandbox.": "Terminali bir Daytona korumalı alanında.",
- "Its terminal in a Modal sandbox.": "Terminali bir Modal korumalı alanında.",
  "Its GitHub tools and skills, on your token.": "GitHub araçları ve becerileri, sizin token'ınızla.",
  "GIFs its skills find with Tenor.": "Becerilerinin Tenor ile bulduğu GIF'ler.",
  "Hermes Agent": "Hermes Agent",
@@ -4831,5 +4829,16 @@
  "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "mini-swe-agent'ı tarayıcınızdaki bir terminalde, siz başındayken açar: ne yapacağını sorar ve her komuttan önce sorar ya da komutları sizin yazmanıza izin verir; bir şey söylemek için onu durdurun, bitince sıradaki görevi verin.",
  "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "mini-swe-agent'ı ProgramBench üzerinde çalıştırır (mini-extra programbench): her örnek, ikili dosyasından ve kılavuzundan yeniden yazılacak bir programdır ve Haskap'ın kapsayıcı hizmetinde kendi kapsayıcısında çalışır; yazdıkları (ProgramBench değerlendirmesi için submission.tar.gz) ve her örneğin izi saklanır.",
  "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "İsteğe bağlı: komutlarını Modal hesabınızdaki bir korumalı alanda çalıştırır, ücreti orada alınır (görevin ilk satırı \"environment: modal IMAGE\").",
- "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Bir görev kendi Modal hesabınızda korumalı alan isterse çalışma kopyanız oraya gönderilir ve Modal sizden ücret alır: önce size sorulur, her komut buradaki gibi denetlenir ve değiştirdikleri geri getirilir."
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Bir görev kendi Modal hesabınızda korumalı alan isterse çalışma kopyanız oraya gönderilir ve Modal sizden ücret alır: önce size sorulur, her komut buradaki gibi denetlenir ve değiştirdikleri geri getirilir.",
+ "Its terminal in a Daytona sandbox (\"environment: daytona\" in the task).": "Terminali bir Daytona korumalı alanında (\"environment: daytona\" görevde).",
+ "Its terminal in a Modal sandbox (\"environment: modal\" in the task).": "Terminali bir Modal korumalı alanında (\"environment: modal\" görevde).",
+ "Opens Hermes Agent in a terminal in your browser, with you at it: talk to it, go on with an earlier session, or use any of its own commands.": "Hermes Agent'ı tarayıcınızdaki bir terminalde açar, başında siz olursunuz: onunla konuşun, önceki bir oturumu sürdürün ya da kendi komutlarından birini kullanın.",
+ "With \"environment: modal\" or \"environment: daytona\" your working copy is sent to a sandbox in your own account with that service, which bills you for it; you are asked before it starts.": "\"environment: modal\" ya da \"environment: daytona\" ile çalışma kopyanız o hizmetteki kendi hesabınızda bir korumalı alana gönderilir ve ücretini o hizmet sizden alır; başlamadan önce size sorulur.",
+ "Advisors": "Danışmanlar",
+ "Its Mixture of Agents": "Kendi Mixture of Agents özelliği",
+ "If you name advisors": "Danışman belirtirseniz",
+ "When the task names other models as advisors.": "Görev başka modelleri danışman olarak belirttiğinde.",
+ "Their advice: its next step": "Tavsiyeleri: sonraki adımı",
+ "Each other model you name gives its advice on what was asked, without using a tool; Hermes Agent reads it and does the work.": "Belirttiğiniz diğer her model, araç kullanmadan istenen iş hakkında tavsiyesini verir; Hermes Agent bunu okur ve işi yapar.",
+ "Answers many prompts side by side, each with an agent of its own, and keeps each one's whole conversation with its tool calls, as data to train or test a model with.": "Birçok istemi yan yana, her birini kendi ajanıyla yanıtlar ve her konuşmanın tamamını araç çağrılarıyla birlikte, bir modeli eğitmek ya da sınamak için veri olarak saklar."
 }

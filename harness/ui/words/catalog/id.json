@@ -15,8 +15,6 @@
  "Its web search with Keenable.": "Penelusuran webnya dengan Keenable.",
  "Its browser as a Browserbase cloud browser.": "Browser-nya sebagai browser cloud Browserbase.",
  "Its browser as a Browser Use cloud browser.": "Browser-nya sebagai browser cloud Browser Use.",
- "Its terminal in a Daytona sandbox.": "Terminalnya di sandbox Daytona.",
- "Its terminal in a Modal sandbox.": "Terminalnya di sandbox Modal.",
  "Its GitHub tools and skills, on your token.": "Alat dan skill GitHub-nya, dengan token Anda.",
  "GIFs its skills find with Tenor.": "GIF yang ditemukan skill-nya dengan Tenor.",
  "Sign its CLI in to Browser Use Cloud (browser-use login) and run its cloud browsers (browser: cloud), on your API key.": "Masukkan CLI-nya ke Browser Use Cloud (browser-use login) dan jalankan browser cloud-nya (browser: cloud), dengan kunci API Anda.",
@@ -4831,5 +4829,16 @@
  "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "Membuka mini-swe-agent di terminal dalam browser Anda, bersama Anda: ia bertanya apa yang harus dilakukan dan bertanya sebelum setiap perintah, atau membiarkan Anda mengetik perintahnya sendiri; hentikan sejenak untuk memberitahunya sesuatu, dan beri tugas berikutnya saat ia selesai.",
  "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "Menjalankan mini-swe-agent pada ProgramBench (mini-extra programbench): setiap instans adalah program yang ditulis ulang dari biner dan manualnya, di kontainernya sendiri pada layanan kontainer Haskap; yang ditulisnya (submission.tar.gz, untuk evaluasi ProgramBench) dan trajektori setiap instans disimpan.",
  "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "Opsional: menjalankan perintahnya di sandbox dalam akun Modal Anda, ditagih di sana (baris pertama tugas \"environment: modal IMAGE\").",
- "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Bila sebuah tugas meminta sandbox di akun Modal Anda sendiri, salinan kerja Anda dikirim ke sana dan Modal menagih Anda: Anda ditanya dulu, setiap perintah diperiksa seperti di sini, dan yang diubahnya dibawa kembali."
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Bila sebuah tugas meminta sandbox di akun Modal Anda sendiri, salinan kerja Anda dikirim ke sana dan Modal menagih Anda: Anda ditanya dulu, setiap perintah diperiksa seperti di sini, dan yang diubahnya dibawa kembali.",
+ "Its terminal in a Daytona sandbox (\"environment: daytona\" in the task).": "Terminalnya di sandbox Daytona (\"environment: daytona\" dalam tugas).",
+ "Its terminal in a Modal sandbox (\"environment: modal\" in the task).": "Terminalnya di sandbox Modal (\"environment: modal\" dalam tugas).",
+ "Opens Hermes Agent in a terminal in your browser, with you at it: talk to it, go on with an earlier session, or use any of its own commands.": "Membuka Hermes Agent di terminal dalam browser Anda, dengan Anda di depannya: bicaralah dengannya, lanjutkan sesi sebelumnya, atau pakai perintahnya sendiri yang mana pun.",
+ "With \"environment: modal\" or \"environment: daytona\" your working copy is sent to a sandbox in your own account with that service, which bills you for it; you are asked before it starts.": "Dengan \"environment: modal\" atau \"environment: daytona\", salinan kerja Anda dikirim ke sandbox di akun Anda sendiri pada layanan itu, yang menagihnya kepada Anda; Anda ditanya sebelum dimulai.",
+ "Advisors": "Penasihat",
+ "Its Mixture of Agents": "Mixture of Agents miliknya",
+ "If you name advisors": "Jika Anda menyebut penasihat",
+ "When the task names other models as advisors.": "Saat tugas menyebut model lain sebagai penasihat.",
+ "Their advice: its next step": "Saran mereka: langkah berikutnya",
+ "Each other model you name gives its advice on what was asked, without using a tool; Hermes Agent reads it and does the work.": "Setiap model lain yang Anda sebut memberi saran atas permintaan itu tanpa memakai alat; Hermes Agent membacanya lalu mengerjakan tugasnya.",
+ "Answers many prompts side by side, each with an agent of its own, and keeps each one's whole conversation with its tool calls, as data to train or test a model with.": "Menjawab banyak prompt secara berdampingan, masing-masing dengan agennya sendiri, dan menyimpan seluruh percakapan beserta panggilan alatnya, sebagai data untuk melatih atau menguji model."
 }

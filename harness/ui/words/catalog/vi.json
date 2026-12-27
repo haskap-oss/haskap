@@ -189,8 +189,6 @@
  "Its web search with Keenable.": "Tìm kiếm trên web của nó với Keenable.",
  "Its browser as a Browserbase cloud browser.": "Trình duyệt của nó dưới dạng trình duyệt cloud Browserbase.",
  "Its browser as a Browser Use cloud browser.": "Trình duyệt của nó dưới dạng trình duyệt cloud Browser Use.",
- "Its terminal in a Daytona sandbox.": "Terminal của nó trong một sandbox Daytona.",
- "Its terminal in a Modal sandbox.": "Terminal của nó trong một sandbox Modal.",
  "Its GitHub tools and skills, on your token.": "Các công cụ và skill GitHub của nó, dùng token của bạn.",
  "GIFs its skills find with Tenor.": "Ảnh GIF mà các skill của nó tìm bằng Tenor.",
  "Hermes Agent": "Hermes Agent",
@@ -4831,5 +4829,16 @@
  "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "Mở mini-swe-agent trong terminal trên trình duyệt của bạn, có bạn điều khiển: nó hỏi cần làm gì và hỏi trước mỗi lệnh, hoặc để bạn tự gõ lệnh; hãy ngắt nó để nói điều gì đó, và giao nhiệm vụ tiếp theo khi nó xong.",
  "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "Chạy mini-swe-agent trên ProgramBench (mini-extra programbench): mỗi mục là một chương trình cần viết lại từ tệp nhị phân và sách hướng dẫn của nó, trong container riêng trên dịch vụ container của Haskap; những gì nó viết (submission.tar.gz, để ProgramBench đánh giá) và quỹ đạo của từng mục được giữ lại.",
  "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "Tùy chọn: chạy các lệnh trong sandbox thuộc tài khoản Modal của bạn, tính phí tại đó (dòng đầu của nhiệm vụ \"environment: modal IMAGE\").",
- "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Khi nhiệm vụ yêu cầu sandbox trong tài khoản Modal của chính bạn, bản sao làm việc được gửi tới đó và Modal tính phí cho bạn: bạn được hỏi trước, mọi lệnh đều được kiểm tra như ở đây, và những gì nó thay đổi được đem về."
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Khi nhiệm vụ yêu cầu sandbox trong tài khoản Modal của chính bạn, bản sao làm việc được gửi tới đó và Modal tính phí cho bạn: bạn được hỏi trước, mọi lệnh đều được kiểm tra như ở đây, và những gì nó thay đổi được đem về.",
+ "Its terminal in a Daytona sandbox (\"environment: daytona\" in the task).": "Terminal của nó trong một sandbox Daytona (\"environment: daytona\" trong tác vụ).",
+ "Its terminal in a Modal sandbox (\"environment: modal\" in the task).": "Terminal của nó trong một sandbox Modal (\"environment: modal\" trong tác vụ).",
+ "Opens Hermes Agent in a terminal in your browser, with you at it: talk to it, go on with an earlier session, or use any of its own commands.": "Mở Hermes Agent trong một terminal trên trình duyệt, do chính bạn sử dụng: trò chuyện với nó, tiếp tục một phiên trước hoặc dùng bất kỳ lệnh nào của nó.",
+ "With \"environment: modal\" or \"environment: daytona\" your working copy is sent to a sandbox in your own account with that service, which bills you for it; you are asked before it starts.": "Với \"environment: modal\" hoặc \"environment: daytona\", bản sao làm việc của bạn được gửi tới một sandbox trong tài khoản của chính bạn ở dịch vụ đó và dịch vụ tính phí bạn; bạn được hỏi trước khi bắt đầu.",
+ "Advisors": "Cố vấn",
+ "Its Mixture of Agents": "Mixture of Agents của nó",
+ "If you name advisors": "Nếu bạn nêu cố vấn",
+ "When the task names other models as advisors.": "Khi tác vụ nêu các mô hình khác làm cố vấn.",
+ "Their advice: its next step": "Lời khuyên của họ: bước tiếp theo của nó",
+ "Each other model you name gives its advice on what was asked, without using a tool; Hermes Agent reads it and does the work.": "Mỗi mô hình khác bạn nêu đưa ra lời khuyên về điều được yêu cầu mà không dùng công cụ; Hermes Agent đọc và thực hiện công việc.",
+ "Answers many prompts side by side, each with an agent of its own, and keeps each one's whole conversation with its tool calls, as data to train or test a model with.": "Trả lời nhiều câu lệnh song song, mỗi câu có một tác nhân riêng, và giữ toàn bộ cuộc trò chuyện cùng các lệnh gọi công cụ, làm dữ liệu để huấn luyện hoặc kiểm tra mô hình."
 }

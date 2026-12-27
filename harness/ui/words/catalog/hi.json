@@ -15,8 +15,6 @@
  "Its web search with Keenable.": "Keenable से इसकी वेब सर्च।",
  "Its browser as a Browserbase cloud browser.": "इसका ब्राउज़र, Browserbase क्लाउड ब्राउज़र के रूप में।",
  "Its browser as a Browser Use cloud browser.": "इसका ब्राउज़र, Browser Use क्लाउड ब्राउज़र के रूप में।",
- "Its terminal in a Daytona sandbox.": "Daytona सैंडबॉक्स में इसका टर्मिनल।",
- "Its terminal in a Modal sandbox.": "Modal सैंडबॉक्स में इसका टर्मिनल।",
  "Its GitHub tools and skills, on your token.": "आपके टोकन पर इसके GitHub टूल और स्किल।",
  "GIFs its skills find with Tenor.": "इसकी स्किल Tenor से जो GIF ढूँढती हैं।",
  "Sign its CLI in to Browser Use Cloud (browser-use login) and run its cloud browsers (browser: cloud), on your API key.": "आपकी API कुंजी पर, इसकी CLI को Browser Use Cloud में साइन इन करें (browser-use login) और इसके क्लाउड ब्राउज़र चलाएँ (browser: cloud)।",
@@ -4831,5 +4829,16 @@
  "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "mini-swe-agent को आपके ब्राउज़र के टर्मिनल में खोलता है, आपके सामने: वह पूछता है कि क्या करना है और हर कमांड से पहले पूछता है, या आपको ख़ुद कमांड लिखने देता है; कुछ बताने के लिए उसे रोकें, और पूरा होने पर उसे अगला काम दें।",
  "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "mini-swe-agent को ProgramBench पर चलाता है (mini-extra programbench): हर इंस्टेंस एक प्रोग्राम है जिसे उसकी बाइनरी और मैनुअल से दोबारा लिखना है, Haskap की कंटेनर सेवा के अपने अलग कंटेनर में; उसने जो लिखा (submission.tar.gz, ProgramBench के मूल्यांकन के लिए) और हर इंस्टेंस का ट्रैजेक्टरी रखा जाता है।",
  "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "वैकल्पिक: अपने कमांड आपके Modal खाते के सैंडबॉक्स में चलाता है, जिसका बिल वहीं बनता है (कार्य की पहली पंक्ति \"environment: modal IMAGE\")।",
- "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "जब कोई कार्य आपके अपने Modal खाते में सैंडबॉक्स माँगता है, तो आपकी वर्किंग कॉपी वहाँ भेजी जाती है और Modal आपसे शुल्क लेता है: पहले आपसे पूछा जाता है, हर कमांड की यहाँ जैसी जाँच होती है, और जो बदला वह वापस लाया जाता है।"
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "जब कोई कार्य आपके अपने Modal खाते में सैंडबॉक्स माँगता है, तो आपकी वर्किंग कॉपी वहाँ भेजी जाती है और Modal आपसे शुल्क लेता है: पहले आपसे पूछा जाता है, हर कमांड की यहाँ जैसी जाँच होती है, और जो बदला वह वापस लाया जाता है।",
+ "Its terminal in a Daytona sandbox (\"environment: daytona\" in the task).": "Daytona सैंडबॉक्स में इसका टर्मिनल (\"environment: daytona\" कार्य में)।",
+ "Its terminal in a Modal sandbox (\"environment: modal\" in the task).": "Modal सैंडबॉक्स में इसका टर्मिनल (\"environment: modal\" कार्य में)।",
+ "Opens Hermes Agent in a terminal in your browser, with you at it: talk to it, go on with an earlier session, or use any of its own commands.": "Hermes Agent को आपके ब्राउज़र के टर्मिनल में खोलता है, आप सामने होते हैं: उससे बात करें, पिछला सत्र आगे बढ़ाएँ या उसका कोई भी कमांड इस्तेमाल करें।",
+ "With \"environment: modal\" or \"environment: daytona\" your working copy is sent to a sandbox in your own account with that service, which bills you for it; you are asked before it starts.": "\"environment: modal\" या \"environment: daytona\" के साथ आपकी कार्य प्रति उस सेवा के आपके अपने खाते के सैंडबॉक्स में भेजी जाती है, जिसका शुल्क वह आपसे लेती है; शुरू होने से पहले आपसे पूछा जाता है।",
+ "Advisors": "सलाहकार",
+ "Its Mixture of Agents": "इसका Mixture of Agents",
+ "If you name advisors": "अगर आप सलाहकार बताएँ",
+ "When the task names other models as advisors.": "जब कार्य दूसरे मॉडलों को सलाहकार बताए।",
+ "Their advice: its next step": "उनकी सलाह: इसका अगला चरण",
+ "Each other model you name gives its advice on what was asked, without using a tool; Hermes Agent reads it and does the work.": "आपका बताया हर दूसरा मॉडल बिना कोई टूल इस्तेमाल किए, माँगे गए काम पर अपनी सलाह देता है; Hermes Agent उसे पढ़कर काम करता है।",
+ "Answers many prompts side by side, each with an agent of its own, and keeps each one's whole conversation with its tool calls, as data to train or test a model with.": "कई प्रॉम्प्ट का साथ-साथ जवाब देता है, हर एक का अपना एजेंट होता है, और हर पूरी बातचीत को उसके टूल कॉल के साथ रखता है, ताकि उस डेटा से मॉडल को प्रशिक्षित या परखा जा सके।"
 }

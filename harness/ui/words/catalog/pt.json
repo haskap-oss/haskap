@@ -15,8 +15,6 @@
  "Its web search with Keenable.": "A pesquisa na web dele com o Keenable.",
  "Its browser as a Browserbase cloud browser.": "O navegador dele como um navegador na nuvem do Browserbase.",
  "Its browser as a Browser Use cloud browser.": "O navegador dele como um navegador na nuvem do Browser Use.",
- "Its terminal in a Daytona sandbox.": "O terminal dele em uma sandbox do Daytona.",
- "Its terminal in a Modal sandbox.": "O terminal dele em uma sandbox do Modal.",
  "Its GitHub tools and skills, on your token.": "As ferramentas e habilidades de GitHub dele, com o seu token.",
  "GIFs its skills find with Tenor.": "Os GIFs que as habilidades dele encontram com o Tenor.",
  "Sign its CLI in to Browser Use Cloud (browser-use login) and run its cloud browsers (browser: cloud), on your API key.": "Faça login da CLI dele no Browser Use Cloud (browser-use login) e execute os navegadores na nuvem dele (browser: cloud), com a sua chave de API.",
@@ -4831,5 +4829,16 @@
  "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "Abre o mini-swe-agent em um terminal no seu navegador, com você no comando: ele pergunta o que fazer e pergunta antes de cada comando, ou deixa você digitar os comandos; interrompa-o para dizer algo e dê a próxima tarefa quando ele terminar.",
  "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "Executa o mini-swe-agent no ProgramBench (mini-extra programbench): cada instância é um programa a reescrever a partir do binário e do manual, em seu próprio contêiner no serviço de contêineres do Haskap; o que ele escreveu (submission.tar.gz, para a avaliação do ProgramBench) e a trajetória de cada instância são guardados.",
  "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "Opcional: executa os comandos em uma sandbox na sua conta do Modal, cobrada lá (uma primeira linha da tarefa \"environment: modal IMAGE\").",
- "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Quando uma tarefa pede uma sandbox na sua própria conta do Modal, sua cópia de trabalho é enviada para lá e o Modal cobra de você: você é perguntado antes, cada comando é verificado como aqui, e o que ele mudou é trazido de volta."
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Quando uma tarefa pede uma sandbox na sua própria conta do Modal, sua cópia de trabalho é enviada para lá e o Modal cobra de você: você é perguntado antes, cada comando é verificado como aqui, e o que ele mudou é trazido de volta.",
+ "Its terminal in a Daytona sandbox (\"environment: daytona\" in the task).": "O terminal dele em uma sandbox do Daytona (\"environment: daytona\" na tarefa).",
+ "Its terminal in a Modal sandbox (\"environment: modal\" in the task).": "O terminal dele em uma sandbox do Modal (\"environment: modal\" na tarefa).",
+ "Opens Hermes Agent in a terminal in your browser, with you at it: talk to it, go on with an earlier session, or use any of its own commands.": "Abre o Hermes Agent em um terminal no seu navegador, com você no comando: converse com ele, continue uma sessão anterior ou use qualquer um dos comandos dele.",
+ "With \"environment: modal\" or \"environment: daytona\" your working copy is sent to a sandbox in your own account with that service, which bills you for it; you are asked before it starts.": "Com \"environment: modal\" ou \"environment: daytona\", sua cópia de trabalho é enviada para uma sandbox na sua própria conta nesse serviço, que cobra de você; você é consultado antes de ela iniciar.",
+ "Advisors": "Conselheiros",
+ "Its Mixture of Agents": "O Mixture of Agents dele",
+ "If you name advisors": "Se você indicar conselheiros",
+ "When the task names other models as advisors.": "Quando a tarefa indica outros modelos como conselheiros.",
+ "Their advice: its next step": "O conselho deles: o próximo passo",
+ "Each other model you name gives its advice on what was asked, without using a tool; Hermes Agent reads it and does the work.": "Cada outro modelo que você indicar dá seu conselho sobre o que foi pedido, sem usar ferramentas; o Hermes Agent lê e faz o trabalho.",
+ "Answers many prompts side by side, each with an agent of its own, and keeps each one's whole conversation with its tool calls, as data to train or test a model with.": "Responde a muitos prompts lado a lado, cada um com um agente próprio, e guarda cada conversa inteira com as suas chamadas de ferramentas, como dados para treinar ou testar um modelo."
 }

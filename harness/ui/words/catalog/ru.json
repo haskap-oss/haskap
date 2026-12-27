@@ -189,8 +189,6 @@
  "Its web search with Keenable.": "Его веб-поиск через Keenable.",
  "Its browser as a Browserbase cloud browser.": "Его браузер — облачный браузер Browserbase.",
  "Its browser as a Browser Use cloud browser.": "Его браузер — облачный браузер Browser Use.",
- "Its terminal in a Daytona sandbox.": "Его терминал в песочнице Daytona.",
- "Its terminal in a Modal sandbox.": "Его терминал в песочнице Modal.",
  "Its GitHub tools and skills, on your token.": "Его инструменты и навыки GitHub на вашем токене.",
  "GIFs its skills find with Tenor.": "GIF, которые его навыки находят через Tenor.",
  "Hermes Agent": "Hermes Agent",
@@ -4831,5 +4829,16 @@
  "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "Открывает mini-swe-agent в терминале в вашем браузере, и вы работаете вместе с ним: он спрашивает, что делать, и спрашивает перед каждой командой или даёт вам вводить команды самим; прервите его, чтобы что-то сказать, и дайте следующую задачу, когда он закончит.",
  "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "Запускает mini-swe-agent на ProgramBench (mini-extra programbench): каждый экземпляр — программа, которую нужно написать заново по её двоичному файлу и руководству, в собственном контейнере службы контейнеров Haskap; сохраняются написанное (submission.tar.gz для оценки ProgramBench) и траектория каждого экземпляра.",
  "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "Необязательно: выполняет команды в песочнице в вашем аккаунте Modal, с оплатой там (первая строка задачи \"environment: modal IMAGE\").",
- "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Когда задача просит песочницу в вашем собственном аккаунте Modal, ваша рабочая копия отправляется туда, а Modal выставляет вам счёт: сначала вас спрашивают, каждая команда проверяется как здесь, а изменения возвращаются обратно."
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Когда задача просит песочницу в вашем собственном аккаунте Modal, ваша рабочая копия отправляется туда, а Modal выставляет вам счёт: сначала вас спрашивают, каждая команда проверяется как здесь, а изменения возвращаются обратно.",
+ "Its terminal in a Daytona sandbox (\"environment: daytona\" in the task).": "Его терминал в песочнице Daytona (\"environment: daytona\" в задании).",
+ "Its terminal in a Modal sandbox (\"environment: modal\" in the task).": "Его терминал в песочнице Modal (\"environment: modal\" в задании).",
+ "Opens Hermes Agent in a terminal in your browser, with you at it: talk to it, go on with an earlier session, or use any of its own commands.": "Открывает Hermes Agent в терминале в вашем браузере, где работаете вы сами: поговорите с ним, продолжите прежний сеанс или используйте любую из его команд.",
+ "With \"environment: modal\" or \"environment: daytona\" your working copy is sent to a sandbox in your own account with that service, which bills you for it; you are asked before it starts.": "С \"environment: modal\" или \"environment: daytona\" ваша рабочая копия отправляется в песочницу в вашей учётной записи этого сервиса, который выставляет вам счёт; перед запуском вас спросят.",
+ "Advisors": "Советники",
+ "Its Mixture of Agents": "Его Mixture of Agents",
+ "If you name advisors": "Если вы назвали советников",
+ "When the task names other models as advisors.": "Когда в задании другие модели названы советниками.",
+ "Their advice: its next step": "Их совет: его следующий шаг",
+ "Each other model you name gives its advice on what was asked, without using a tool; Hermes Agent reads it and does the work.": "Каждая другая названная вами модель даёт совет по запросу, не используя инструментов; Hermes Agent читает его и выполняет работу.",
+ "Answers many prompts side by side, each with an agent of its own, and keeps each one's whole conversation with its tool calls, as data to train or test a model with.": "Отвечает на множество запросов параллельно, на каждый — отдельным агентом, и сохраняет каждый разговор целиком с вызовами инструментов как данные для обучения или проверки модели."
 }

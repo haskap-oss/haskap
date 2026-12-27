@@ -15,8 +15,6 @@
  "Its web search with Keenable.": "Keenable によるウェブ検索。",
  "Its browser as a Browserbase cloud browser.": "ブラウザを Browserbase のクラウドブラウザとして使います。",
  "Its browser as a Browser Use cloud browser.": "ブラウザを Browser Use のクラウドブラウザとして使います。",
- "Its terminal in a Daytona sandbox.": "ターミナルを Daytona のサンドボックスで実行します。",
- "Its terminal in a Modal sandbox.": "ターミナルを Modal のサンドボックスで実行します。",
  "Its GitHub tools and skills, on your token.": "GitHub のツールとスキル。あなたのトークンを使います。",
  "GIFs its skills find with Tenor.": "スキルが Tenor で探す GIF。",
  "Sign its CLI in to Browser Use Cloud (browser-use login) and run its cloud browsers (browser: cloud), on your API key.": "CLI を Browser Use Cloud にサインインさせ（browser-use login）、クラウドブラウザを実行します（browser: cloud）。あなたの API キーを使います。",
@@ -4831,5 +4829,16 @@
  "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "mini-swe-agent をブラウザのターミナルで開き、あなたが操作します。何をするかを尋ね、コマンドごとに確認し、自分でコマンドを入力することもできます。途中で止めて指示を伝えたり、終わったら次のタスクを渡したりできます。",
  "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "mini-swe-agent を ProgramBench で実行します（mini-extra programbench）。各インスタンスは、バイナリとマニュアルをもとに書き直すプログラムで、Haskap のコンテナサービス上の専用コンテナで動きます。書いたもの（ProgramBench の評価用の submission.tar.gz）と各インスタンスの軌跡が保存されます。",
  "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "任意: あなたの Modal アカウントのサンドボックスでコマンドを実行します。料金は Modal から請求されます（タスクの最初の行に \"environment: modal IMAGE\"）。",
- "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "タスクがあなた自身の Modal アカウントのサンドボックスを求めると、作業コピーがそこへ送られ、Modal から請求されます。先に確認があり、コマンドはここと同じようにすべてチェックされ、変更した内容は持ち帰られます。"
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "タスクがあなた自身の Modal アカウントのサンドボックスを求めると、作業コピーがそこへ送られ、Modal から請求されます。先に確認があり、コマンドはここと同じようにすべてチェックされ、変更した内容は持ち帰られます。",
+ "Its terminal in a Daytona sandbox (\"environment: daytona\" in the task).": "ターミナルを Daytona のサンドボックスで実行します（\"environment: daytona\" タスクに記述）。",
+ "Its terminal in a Modal sandbox (\"environment: modal\" in the task).": "ターミナルを Modal のサンドボックスで実行します（\"environment: modal\" タスクに記述）。",
+ "Opens Hermes Agent in a terminal in your browser, with you at it: talk to it, go on with an earlier session, or use any of its own commands.": "Hermes Agent をブラウザのターミナルで開き、あなたが直接操作します。会話する、以前のセッションを続ける、独自のコマンドを使うことができます。",
+ "With \"environment: modal\" or \"environment: daytona\" your working copy is sent to a sandbox in your own account with that service, which bills you for it; you are asked before it starts.": "\"environment: modal\" または \"environment: daytona\" を指定すると、作業コピーがそのサービスのあなた自身のアカウントのサンドボックスへ送られ、料金はそのサービスから請求されます。開始前に確認があります。",
+ "Advisors": "アドバイザー",
+ "Its Mixture of Agents": "独自の Mixture of Agents",
+ "If you name advisors": "アドバイザーを指定した場合",
+ "When the task names other models as advisors.": "タスクがほかのモデルをアドバイザーに指定したとき。",
+ "Their advice: its next step": "助言を受けて次のステップへ",
+ "Each other model you name gives its advice on what was asked, without using a tool; Hermes Agent reads it and does the work.": "指定したほかの各モデルが、ツールを使わずに依頼内容へ助言します。Hermes Agent がそれを読んで作業します。",
+ "Answers many prompts side by side, each with an agent of its own, and keeps each one's whole conversation with its tool calls, as data to train or test a model with.": "多数のプロンプトに並行して答え、それぞれに専用のエージェントを使い、ツール呼び出しを含む会話全体を、モデルの学習やテストに使うデータとして残します。"
 }

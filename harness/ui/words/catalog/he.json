@@ -15,8 +15,6 @@
  "Its web search with Keenable.": "החיפוש באינטרנט שלו עם Keenable.",
  "Its browser as a Browserbase cloud browser.": "הדפדפן שלו כדפדפן ענן של Browserbase.",
  "Its browser as a Browser Use cloud browser.": "הדפדפן שלו כדפדפן ענן של Browser Use.",
- "Its terminal in a Daytona sandbox.": "הטרמינל שלו בארגז חול של Daytona.",
- "Its terminal in a Modal sandbox.": "הטרמינל שלו בארגז חול של Modal.",
  "Its GitHub tools and skills, on your token.": "כלי ה-GitHub והמיומנויות שלו, עם הטוקן שלך.",
  "GIFs its skills find with Tenor.": "קובצי GIF שהמיומנויות שלו מוצאות עם Tenor.",
  "Sign its CLI in to Browser Use Cloud (browser-use login) and run its cloud browsers (browser: cloud), on your API key.": "חיבור ה-CLI שלו ל-Browser Use Cloud (browser-use login) והרצת דפדפני הענן שלו (browser: cloud), עם מפתח ה-API שלך.",
@@ -4831,5 +4829,16 @@
  "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "פותח את mini-swe-agent במסוף בדפדפן שלכם, איתכם מולו: הוא שואל מה לעשות ושואל לפני כל פקודה, או נותן לכם להקליד את הפקודות בעצמכם; אפשר לקטוע אותו כדי לומר לו משהו, ולתת לו משימה נוספת כשסיים.",
  "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "מריץ את mini-swe-agent על ProgramBench ‏(mini-extra programbench): כל מופע הוא תוכנית שיש לכתוב מחדש מתוך הקובץ הבינארי והמדריך שלה, במכולה משלה בשירות המכולות של Haskap; מה שכתב (submission.tar.gz, להערכה של ProgramBench) והמסלול של כל מופע נשמרים.",
  "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "אופציונלי: מריץ את הפקודות שלו בארגז חול בחשבון Modal שלכם, בחיוב שם (שורה ראשונה במשימה \"environment: modal IMAGE\").",
- "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "כשמשימה מבקשת ארגז חול בחשבון Modal שלכם, עותק העבודה נשלח לשם ו-Modal מחייבת אתכם: קודם שואלים אתכם, כל פקודה נבדקת כמו כאן, ומה שהוא שינה מוחזר."
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "כשמשימה מבקשת ארגז חול בחשבון Modal שלכם, עותק העבודה נשלח לשם ו-Modal מחייבת אתכם: קודם שואלים אתכם, כל פקודה נבדקת כמו כאן, ומה שהוא שינה מוחזר.",
+ "Its terminal in a Daytona sandbox (\"environment: daytona\" in the task).": "הטרמינל שלו בארגז חול של Daytona (\"environment: daytona\" במשימה).",
+ "Its terminal in a Modal sandbox (\"environment: modal\" in the task).": "הטרמינל שלו בארגז חול של Modal (\"environment: modal\" במשימה).",
+ "Opens Hermes Agent in a terminal in your browser, with you at it: talk to it, go on with an earlier session, or use any of its own commands.": "פותח את Hermes Agent במסוף בדפדפן, כשאתם לידו: דברו איתו, המשיכו שיחה קודמת או השתמשו בכל אחת מהפקודות שלו.",
+ "With \"environment: modal\" or \"environment: daytona\" your working copy is sent to a sandbox in your own account with that service, which bills you for it; you are asked before it starts.": "עם \"environment: modal\" או \"environment: daytona\" עותק העבודה שלכם נשלח לארגז חול בחשבון שלכם בשירות הזה, שמחייב אתכם עליו; שואלים אתכם לפני שהוא מתחיל.",
+ "Advisors": "יועצים",
+ "Its Mixture of Agents": "ה-Mixture of Agents שלו",
+ "If you name advisors": "אם ציינתם יועצים",
+ "When the task names other models as advisors.": "כשהמשימה מציינת מודלים אחרים כיועצים.",
+ "Their advice: its next step": "העצות שלהם: הצעד הבא שלו",
+ "Each other model you name gives its advice on what was asked, without using a tool; Hermes Agent reads it and does the work.": "כל מודל נוסף שציינתם נותן את עצתו על מה שהתבקש, בלי להשתמש בכלי; Hermes Agent קורא אותה ועושה את העבודה.",
+ "Answers many prompts side by side, each with an agent of its own, and keeps each one's whole conversation with its tool calls, as data to train or test a model with.": "עונה על בקשות רבות זו לצד זו, כל אחת עם סוכן משלה, ושומר כל שיחה שלמה עם הקריאות לכלים שלה, כנתונים לאימון או לבדיקה של מודל."
 }

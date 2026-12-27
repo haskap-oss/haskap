@@ -15,8 +15,6 @@
  "Its web search with Keenable.": "用 Keenable 进行网络搜索。",
  "Its browser as a Browserbase cloud browser.": "它的浏览器作为 Browserbase 云端浏览器运行。",
  "Its browser as a Browser Use cloud browser.": "它的浏览器作为 Browser Use 云端浏览器运行。",
- "Its terminal in a Daytona sandbox.": "它的终端在 Daytona 沙箱中运行。",
- "Its terminal in a Modal sandbox.": "它的终端在 Modal 沙箱中运行。",
  "Its GitHub tools and skills, on your token.": "它的 GitHub 工具和技能，使用你的令牌。",
  "GIFs its skills find with Tenor.": "它的技能用 Tenor 查找的 GIF。",
  "Sign its CLI in to Browser Use Cloud (browser-use login) and run its cloud browsers (browser: cloud), on your API key.": "让它的 CLI 登录 Browser Use Cloud（browser-use login）并运行它的云端浏览器（browser: cloud），使用你的 API 密钥。",
@@ -4831,5 +4829,16 @@
  "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "在浏览器的终端中打开 mini-swe-agent，由你亲自操作：它会询问要做什么，并在每条命令前征求你的同意，也可以由你自己输入命令；可随时打断它告诉它一些事，完成后再给它下一个任务。",
  "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "在 ProgramBench 上运行 mini-swe-agent（mini-extra programbench）：每个实例都是一个要根据其二进制文件和手册重新编写的程序，在 Haskap 容器服务上各自的容器中进行；它写出的内容（submission.tar.gz，供 ProgramBench 评测）和每个实例的轨迹都会保留。",
  "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "可选：在你的 Modal 账户的沙箱中运行命令，费用由 Modal 收取（任务首行写 \"environment: modal IMAGE\"）。",
- "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "当任务要求使用你自己 Modal 账户中的沙箱时，你的工作副本会被发送到那里，并由 Modal 向你收费：会先询问你，每条命令都像在这里一样接受检查，它所做的更改会被带回来。"
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "当任务要求使用你自己 Modal 账户中的沙箱时，你的工作副本会被发送到那里，并由 Modal 向你收费：会先询问你，每条命令都像在这里一样接受检查，它所做的更改会被带回来。",
+ "Its terminal in a Daytona sandbox (\"environment: daytona\" in the task).": "它的终端在 Daytona 沙箱中运行（\"environment: daytona\" 写在任务中）。",
+ "Its terminal in a Modal sandbox (\"environment: modal\" in the task).": "它的终端在 Modal 沙箱中运行（\"environment: modal\" 写在任务中）。",
+ "Opens Hermes Agent in a terminal in your browser, with you at it: talk to it, go on with an earlier session, or use any of its own commands.": "在浏览器的终端中打开 Hermes Agent，由你亲自操作：与它对话、继续之前的会话，或使用它自己的任何命令。",
+ "With \"environment: modal\" or \"environment: daytona\" your working copy is sent to a sandbox in your own account with that service, which bills you for it; you are asked before it starts.": "使用 \"environment: modal\" 或 \"environment: daytona\" 时，你的工作副本会发送到你在该服务自己账户中的沙箱，由该服务向你收费；启动前会先询问你。",
+ "Advisors": "顾问",
+ "Its Mixture of Agents": "它的 Mixture of Agents",
+ "If you name advisors": "如果你指定了顾问",
+ "When the task names other models as advisors.": "当任务指定其他模型作为顾问时。",
+ "Their advice: its next step": "他们的建议：它的下一步",
+ "Each other model you name gives its advice on what was asked, without using a tool; Hermes Agent reads it and does the work.": "你指定的每个其他模型都会就所提要求给出建议，但不使用任何工具；Hermes Agent 阅读后完成工作。",
+ "Answers many prompts side by side, each with an agent of its own, and keeps each one's whole conversation with its tool calls, as data to train or test a model with.": "并行回答许多提示，每个提示都有自己的智能体，并保留每段完整对话及其工具调用，作为训练或测试模型的数据。"
 }

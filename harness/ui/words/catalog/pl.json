@@ -189,8 +189,6 @@
  "Its web search with Keenable.": "Jego wyszukiwanie w sieci przez Keenable.",
  "Its browser as a Browserbase cloud browser.": "Jego przeglądarka jako przeglądarka w chmurze Browserbase.",
  "Its browser as a Browser Use cloud browser.": "Jego przeglądarka jako przeglądarka w chmurze Browser Use.",
- "Its terminal in a Daytona sandbox.": "Jego terminal w sandboksie Daytona.",
- "Its terminal in a Modal sandbox.": "Jego terminal w sandboksie Modal.",
  "Its GitHub tools and skills, on your token.": "Jego narzędzia i umiejętności GitHuba, na twoim tokenie.",
  "GIFs its skills find with Tenor.": "GIF-y znajdowane przez jego umiejętności w Tenor.",
  "Hermes Agent": "Hermes Agent",
@@ -4831,5 +4829,16 @@
  "Opens mini-swe-agent in a terminal in your browser, with you at it: it asks what to do and asks before each command, or lets you type the commands yourself; interrupt it to tell it something, and give it a next task when it is done.": "Otwiera mini-swe-agent w terminalu w twojej przeglądarce, z tobą przy klawiaturze: pyta, co zrobić, i pyta przed każdym poleceniem albo pozwala ci samemu wpisywać polecenia; przerwij mu, by coś powiedzieć, a gdy skończy, daj mu następne zadanie.",
  "Runs mini-swe-agent on ProgramBench (mini-extra programbench): each instance a program to write again from its binary and its manual, in its own container on Haskap's container daemon; what it wrote (submission.tar.gz, for ProgramBench's evaluation) and each instance's trajectory kept.": "Uruchamia mini-swe-agent na ProgramBench (mini-extra programbench): każda instancja to program do napisania od nowa na podstawie pliku binarnego i podręcznika, we własnym kontenerze usługi kontenerów Haskap; zachowywane są jego kod (submission.tar.gz, do oceny ProgramBench) i trajektoria każdej instancji.",
  "Optional: runs its commands in a sandbox in your Modal account, billed there (a first task line \"environment: modal IMAGE\").": "Opcjonalnie: uruchamia polecenia w piaskownicy na twoim koncie Modal, które za to płaci (pierwszy wiersz zadania \"environment: modal IMAGE\").",
- "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Gdy zadanie prosi o piaskownicę na twoim własnym koncie Modal, twoja kopia robocza jest tam wysyłana, a Modal obciąża cię kosztem: najpierw pada pytanie, każde polecenie jest sprawdzane jak tutaj, a to, co zmienił, wraca z powrotem."
+ "When a task asks for a sandbox in your own Modal account, your working copy is sent there and Modal bills you: you are asked first, every command is checked as here, and what it changed is brought back.": "Gdy zadanie prosi o piaskownicę na twoim własnym koncie Modal, twoja kopia robocza jest tam wysyłana, a Modal obciąża cię kosztem: najpierw pada pytanie, każde polecenie jest sprawdzane jak tutaj, a to, co zmienił, wraca z powrotem.",
+ "Its terminal in a Daytona sandbox (\"environment: daytona\" in the task).": "Jego terminal w sandboksie Daytona (\"environment: daytona\" w zadaniu).",
+ "Its terminal in a Modal sandbox (\"environment: modal\" in the task).": "Jego terminal w sandboksie Modal (\"environment: modal\" w zadaniu).",
+ "Opens Hermes Agent in a terminal in your browser, with you at it: talk to it, go on with an earlier session, or use any of its own commands.": "Otwiera Hermes Agent w terminalu w przeglądarce, z Tobą przy klawiaturze: rozmawiaj z nim, kontynuuj wcześniejszą sesję albo użyj dowolnego z jego poleceń.",
+ "With \"environment: modal\" or \"environment: daytona\" your working copy is sent to a sandbox in your own account with that service, which bills you for it; you are asked before it starts.": "Przy \"environment: modal\" lub \"environment: daytona\" Twoja kopia robocza jest wysyłana do piaskownicy na Twoim własnym koncie w tej usłudze, która Ci ją rozlicza; przed uruchomieniem padnie pytanie.",
+ "Advisors": "Doradcy",
+ "Its Mixture of Agents": "Jego Mixture of Agents",
+ "If you name advisors": "Jeśli wskażesz doradców",
+ "When the task names other models as advisors.": "Gdy zadanie wskazuje inne modele jako doradców.",
+ "Their advice: its next step": "Ich rada: jego następny krok",
+ "Each other model you name gives its advice on what was asked, without using a tool; Hermes Agent reads it and does the work.": "Każdy inny wskazany przez Ciebie model daje radę do tego, o co poproszono, nie używając narzędzi; Hermes Agent ją czyta i wykonuje pracę.",
+ "Answers many prompts side by side, each with an agent of its own, and keeps each one's whole conversation with its tool calls, as data to train or test a model with.": "Odpowiada na wiele poleceń równolegle, na każde osobnym agentem, i zachowuje całą rozmowę z wywołaniami narzędzi jako dane do trenowania lub testowania modelu."
 }
