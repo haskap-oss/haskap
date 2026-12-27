@@ -3142,7 +3142,7 @@ would break for good. Haskap's mirror covers that. It is built locally and is no
   * `manifest.json`: every item's name, sha256, size, original URL and licence, plus a
     per-item licence table.
 * **Licences.** Every item is decided by its licence:
-  * Permanent registries (PyPI, npm, crates.io, NuGet) are listed but not copied.
+  * Permanent registries (PyPI, npm, crates.io, NuGet, conda-forge) are listed but not copied.
   * Anything whose terms forbid redistribution is recorded with the reason, in the manifest
     and in its entry's tag message, and nothing of it is copied. Today that is Claude
     Code, Chrome Headless Shell (Google's Chrome for Testing build) and Google Chrome.

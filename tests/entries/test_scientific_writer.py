@@ -95,10 +95,16 @@ def test_its_release_and_the_skills_it_offers():
     # Python, with Google Scholar's scraper and the OpenAI client markitdown's AI conversion
     # uses.
     assert m.install.release["linux-x64"].url.endswith("TinyTeX-linux-x86_64-v2026.11.tar.xz")
-    assert {d.url.rsplit("/", 1)[1] for d in m.install.extra["linux-x64"]} == {
+    # Its Poppler is conda-forge's with every library it loads, so it starts on any Linux.
+    poppler = [d for d in m.install.extra["linux-x64"] if d.to == "poppler"]
+    assert all("/conda-forge/linux-64/" in d.url and d.member and d.only for d in poppler)
+    assert {"bin/pdftoppm", "lib/libpoppler.so.167", "lib/libstdc++.so.6"} <= {
+        o for d in poppler for o in d.only}
+    tex = [d for d in m.install.extra["linux-x64"] if d not in poppler]
+    assert {d.url.rsplit("/", 1)[1] for d in tex} == {
         "tikzposter.tar.xz", "beamerposter.tar.xz", "pgfplots.tar.xz", "qrcode.tar.xz",
         "sfmath.tar.xz", "a0poster.tar.xz", "type1cm.tar.xz", "xurl.tar.xz",
-        "source-archive.zip", "poppler-utils_26.01.0-2ubuntu0.3_amd64.deb"}
+        "source-archive.zip"}
     # baposter, in neither TeX Live nor CTAN: its project's repository from Google's Code
     # Archive, its class and licence alone unpacked into the same TeX tree.
     bap = next(d for d in m.install.extra["linux-x64"] if "baposter" in d.url)
@@ -114,16 +120,17 @@ def test_its_release_and_the_skills_it_offers():
     for plat, tools in m.pack.platform_tools.items():
         assert {"pdflatex", "xelatex", "lualatex", "latexmk", "pdftoppm"} <= set(tools), plat
     # Linux arm64: TinyTeX's own build of the same release (its programs in its own folder), the
-    # same added TeX packages, and conda-forge's Poppler with every library it loads, for a Mac's
-    # Debian VM has none of Ubuntu's.
+    # same added TeX packages, and conda-forge's Poppler as on x64.
     arm, x64 = m.pack.platform_tools["linux-arm64"], m.pack.platform_tools["linux-x64"]
-    assert arm == {**{n: p.replace("x86_64-linux", "aarch64-linux") for n, p in x64.items()},
-                   "pdftoppm": "poppler/bin/pdftoppm"}
+    assert arm == {n: p.replace("x86_64-linux", "aarch64-linux") for n, p in x64.items()}
+    assert arm["pdftoppm"] == "poppler/bin/pdftoppm"
+    assert all(m.pack.platform_env[p]["FONTCONFIG_FILE"] == "/etc/fonts/fonts.conf"
+               for p in ("linux-x64", "linux-arm64"))
     assert m.install.programs["linux-arm64"] == arm["pdftex"]
     assert m.install.release["linux-arm64"].url.endswith("TinyTeX-linux-arm64-v2026.11.tar.xz")
     poppler = [d for d in m.install.extra["linux-arm64"] if d.to == "poppler"]
     assert [d.sha256 for d in m.install.extra["linux-arm64"] if d not in poppler] == [
-        d.sha256 for d in m.install.extra["linux-x64"][:-1]]
+        d.sha256 for d in tex]
     assert all("/conda-forge/linux-aarch64/" in d.url and d.member and d.only for d in poppler)
     assert {"bin/pdftoppm", "lib/libpoppler.so.167", "lib/libstdc++.so.6"} <= {
         o for d in poppler for o in d.only}
