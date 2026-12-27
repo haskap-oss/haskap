@@ -389,7 +389,7 @@ def _mcp(ctx) -> dict:
         local = {name: {**s, "command": codex_runtime.system_python()
                         if s["command"] == "/usr/bin/python3" else s["command"]}
                  for name, s in local.items()}
-    elif not (getattr(ctx, "inputs", None) or {}).get("hosted"):
+    else:
         # (The run's search grant by its own variable, never in this file: search_env.)
         own, _held = grant_env.web_servers(ctx, own, "{env:%s}")
     servers = {
@@ -433,7 +433,7 @@ _web = _mcp
 def search_env(ctx) -> dict[str, str]:
     from adapters._shared import web_tool
 
-    if sys.platform == "win32" or (getattr(ctx, "inputs", None) or {}).get("hosted"):
+    if sys.platform == "win32":
         return {}
     return grant_env.web_servers(ctx, web_tool.servers(ctx), "{env:%s}")[1]
 

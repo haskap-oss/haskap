@@ -124,7 +124,7 @@ def test_its_manifest_init_calls_no_model_its_workflow_hosts_agents_and_checks_e
     assert "unsupported" not in m.models.connections.values()
     assert [(o.name, o.kind) for o in workflow.outputs] == [("change", "files"), ("run", "data")]
     assert m.controls["risky_commands"] == "execve-audit"
-    assert m.controls["search"] == "blocked"
+    assert m.controls["search"] == "recorded" and m.network.search == "haskap"
     # GitHub alone: its catalogs and their downloads, for what the task adds from them.
     assert all(h.endswith(("github.com", "githubusercontent.com")) for h in m.network.hosts)
     assert m.sandbox.workspace == "rw" and m.risk.tier == "R1"

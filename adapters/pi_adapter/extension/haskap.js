@@ -20,11 +20,15 @@
 //   risk_client.py from HASKAP_INJAIL), the same question and answer; refused when that fails.
 //   There its provider's address is the one in HASKAP_PI_BASE_URL (registerProvider, baseUrl
 //   alone): the jail rewrites the proxy's port in its environment, as in no file (models.json).
+//   For an orchestrator's agent, HASKAP_PI_WEB names a file saying how Haskap's web tools are
+//   offered (search and fetch, on the run's grant): each registered as a tool of pi's, a call of
+//   one answered by Haskap's own web server (injail/haskap_web_mcp.py), started for that call.
 // Used by: adapters/pi_adapter/runner.py (`pi -e <this file>`), adapters/_shared/host_agents.py
 //   (its wrapper keeps it), tests/entries/test_pi_adapter.py. Runs inside the entry's jail in
 //   pi's own runtime; imports only Node's standard modules and pi's own package.
 
-import { execFile } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
+import { readFileSync } from "node:fs"
 import net from "node:net"
 import { createBashTool, createLocalBashOperations } from "@earendil-works/pi-coding-agent"
 
@@ -146,6 +150,56 @@ export async function decide(toolName, input, cwd, ask_ = ask) {
   return undefined
 }
 
+// Returns: {text, failed}: the answer of Haskap's web server `web` ({command, args}) to a call of
+//   its tool `name` with `args`, made in `cwd`. Its addresses (the variables `web.pass` names) and
+//   its grant (`web.token`, `web.held` here) are this process's. Never rejects but when `signal` ends the call.
+export function webCall(web, name, args, cwd, signal) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(web.command, web.args, {
+      cwd, signal, windowsHide: true, stdio: ["pipe", "pipe", "ignore"],
+      env: { ...Object.fromEntries(web.pass.map((k) => [k, process.env[k] || ""])), PATH: process.env.PATH || "", LANG: "C.UTF-8",
+        ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+        [web.token]: process.env[web.held] || "" },
+    })
+    let out = ""
+    child.stdout.setEncoding("utf8")
+    child.stdout.on("data", (part) => { out += part })
+    child.stdin.on("error", () => {})
+    child.on("error", (error) => {
+      if (signal?.aborted) reject(error)
+      else resolve({ text: "Haskap's web tools could not be started.", failed: true })
+    })
+    child.on("close", () => {
+      try {
+        const { result } = JSON.parse(out.trim().split("\n").pop() || "{}")
+        resolve({ text: String(result.content[0].text), failed: Boolean(result.isError) })
+      } catch {
+        resolve({ text: "Haskap's web tools gave no answer.", failed: true })
+      }
+    })
+    child.stdin.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: { name, arguments: args || {} } }) + "\n")
+  })
+}
+
+// Gives pi Haskap's web tools (HASKAP_PI_WEB's file: {command, args, pass, held, token, tools}),
+// working in `cwd`.
+function withWeb(pi, cwd) {
+  const web = JSON.parse(readFileSync(process.env.HASKAP_PI_WEB, "utf8"))
+  for (const tool of web.tools) {
+    pi.registerTool({
+      name: tool.name, label: tool.title, description: tool.description,
+      promptSnippet: tool.title, parameters: tool.inputSchema,
+      async execute(_id, params, signal) {
+        const { text, failed } = await webCall(web, tool.name, params, cwd, signal)
+        // (A tool of pi's that fails throws: its words reach the model as the error.)
+        if (failed) throw new Error(text)
+        return { content: [{ type: "text", text }], details: {} }
+      },
+    })
+  }
+}
+
 export default function haskap(pi) {
   const hidden = clientOnly()
   const cwd = process.cwd()
@@ -161,6 +215,7 @@ export default function haskap(pi) {
       spawnHook: ({ command, cwd: where, env }) => ({ command, cwd: where, env: withoutClientOnly(env, hidden) }),
     }),
   })
+  if (process.env.HASKAP_PI_WEB) withWeb(pi, cwd)
   pi.on("tool_call", async (event) => decide(event.toolName, event.input, cwd))
   pi.on("user_bash", async (event) => {
     const { allowed, reason } = await ask(String(event.command || ""), event.cwd || cwd)

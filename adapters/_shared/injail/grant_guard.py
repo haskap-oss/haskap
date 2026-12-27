@@ -27,7 +27,8 @@
 #   a worker its multiprocessing spawns (AIDE's interpreter's; there is no fork there) is given
 #   its pipes by the process in place of opening it to take them, so that one is closed too;
 #   and an environment it gives a program has each value that is exactly ${HASKAP_MCP_<n>_<i>}
-#   filled from its own (windows_values: Haskap's MCP servers' values, which the jail rewrites
+#   (on Windows) or ${HASKAP_OWN_SEARCH} (the grant of Haskap's web tools)
+#   filled from its own (own_values: Haskap's MCP servers' values, which the jail rewrites
 #   in an environment but never in a file, as gemini_cli_adapter.runner.windows_servers names
 #   them; Kimi CLI's MCP servers on Windows).
 #   check_shell_lines(), for a program whose own shell mode runs a typed line with no hook
@@ -66,8 +67,8 @@ _HAND_ON: dict = {}
 # Popen refuses one (protect_process keeps the grant holder unreadable there instead).
 _PREEXEC = sys.platform != "win32"
 GRANT_RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "grant_run.py")
-# Windows: a value of a program's environment filled from this process's (windows_values).
-_MCP_VALUE = re.compile(r"\$\{(HASKAP_MCP_[0-9]+_[0-9]+)\}")
+# A value of a program's environment filled from this process's (own_values).
+_MCP_VALUE = re.compile(r"\$\{(HASKAP_MCP_[0-9]+_[0-9]+|HASKAP_OWN_SEARCH)\}")
 _MCP_NAME = re.compile(r"HASKAP_MCP_[0-9]+_[0-9]+")
 
 
@@ -326,11 +327,11 @@ def _handed_on(argv, env):
     return ([a[0], GRANT_RUN, _HAND_ON[a[2]], *a[3:]], {**given, **_HELD})
 
 
-# Returns: ``env``, on Windows with each value that is exactly ${HASKAP_MCP_<n>_<i>} filled from
-#   this process's environment (left as it is when that names none); ``env`` itself elsewhere.
-def windows_values(env: dict) -> dict:
-    if sys.platform != "win32":
-        return env
+# Returns: ``env`` with each value that is exactly ${HASKAP_MCP_<n>_<i>} (Windows) or
+#   ${HASKAP_OWN_SEARCH} (elsewhere: the search grant of Haskap's web tools' server, which the
+#   program's settings name) filled from this process's environment (left as it is when that
+#   names none).
+def own_values(env: dict) -> dict:
     out = {}
     for k, v in env.items():
         m = _MCP_VALUE.fullmatch(str(v))
@@ -363,7 +364,7 @@ def _patch_popen(child, names: set) -> None:
             if not args:
                 kw["args"] = argv
         elif env is not None:
-            kw["env"] = windows_values({k: v for k, v in dict(env).items() if k not in names})
+            kw["env"] = own_values({k: v for k, v in dict(env).items() if k not in names})
         if len(args) < 7 and _PREEXEC:  # preexec_fn given by keyword, or not at all
             own = kw.get("preexec_fn")
             if own is None:

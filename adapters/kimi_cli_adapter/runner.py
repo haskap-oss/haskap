@@ -181,19 +181,18 @@ def mcp_config(ctx) -> dict:
     from adapters._shared import ask_tool, web_tool
 
     own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
-    if own_runs.applies(ctx):
-        # (Named, not written into the file, which a command could read:
-        # shim/haskap_kimi_start.py fills it in.)
-        own, _held = grant_env.web_servers(ctx, own, "${%s}")
     if sys.platform == "win32":
         # Windows: Haskap's interpreter, each value a variable of its environment the grant
-        # guard fills in (grant_guard.windows_values; the jail rewrites an environment, never
+        # guard fills in (grant_guard.own_values; the jail rewrites an environment, never
         # a file).
         from adapters.gemini_cli_adapter import runner as gemini
 
         return {"mcpServers": {name: {"command": s["command"], "args": list(s["args"]),
                                       "env": {**s["env"], GRANT_ENV: ""}}
                                for name, s in gemini.windows_servers(own).items()}}
+    # (Named, not written into the file, which a command could read: shim/haskap_kimi_start.py
+    # fills it in for its own runs, the grant guard, grant_guard.own_values, for the others.)
+    own, _held = grant_env.web_servers(ctx, own, "${%s}")
     return {"mcpServers": {name: {"command": s["command"], "args": list(s["args"]),
                                   # The grant's variable emptied, so no server holds it.
                                   "env": {**dict(s["env"]), GRANT_ENV: ""}}
@@ -308,8 +307,7 @@ def environment(ctx, share: Path, python: Path) -> dict[str, str]:
         "HASKAP_SHELL_TOOLS": json.dumps(SHELL_TOOLS),
         **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
         # Its web tools' search grant (mcp_config), kept from its commands as the other one is.
-        **({grant_env.OWN_SEARCH: ctx.search_token}
-           if ctx.search_token and own_runs.applies(ctx) else {}),
+        **({grant_env.OWN_SEARCH: ctx.search_token} if ctx.search_token else {}),
     }
 
 

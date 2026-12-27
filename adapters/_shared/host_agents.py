@@ -8,8 +8,10 @@
 #   * the environment and the flags the host's own adapter gives it (its runner's
 #     ``prepare``, called here for the same connection, model and grant): its model through
 #     Haskap's proxy on the run's grant token, or on the Claude plan its own sign-in through
-#     the allow-list gate; nothing of the person's own settings, MCP servers or skills; web
-#     search and fetch off; and every shell command checked by Haskap's PreToolUse hook,
+#     the allow-list gate; nothing of the person's own settings, MCP servers or skills; its
+#     own web search and fetch off, Haskap's in their place when the orchestrator's run holds a
+#     grant for them (web_tool.py: the grant from the orchestrator's environment,
+#     HOST_SEARCH_ENV, never in a file); and every shell command checked by Haskap's PreToolUse hook,
 #     whose risk socket the wrapper names whatever environment the orchestrator passes on;
 #     neither its own grant token nor the orchestrator's (which reaches it in the environment
 #     the orchestrator passes on) in any command it runs (without_grant_in_commands);
@@ -1403,12 +1405,13 @@ def without_grant_in_commands(host: str, flags: tuple[str, ...], env: dict,
     if not names:
         return tuple(out), env
     if host in ("claude-code", "opencode", "pi", "gemini-cli", "qwen-code", "copilot-cli",
-                "kimi-cli", "roo-cli"):
+                "kimi-cli", "roo-cli", "goose"):
         # (Claude Code's hook, OpenCode's plugin and pi's extension leave these out of every
         # command; Gemini CLI's, Qwen Code's and Copilot CLI's commands and hooks start by
         # Haskap's confined shell, which does; Kimi CLI's grant guard holds them in its own
         # process, and every program it starts runs without them; Roo Code CLI's commands
-        # start by Haskap's checked shell and its git by Haskap's tool shell, which do.)
+        # start by Haskap's checked shell and its git by Haskap's tool shell, which do; so do
+        # goose's, by the latter, and its wrapper takes them from goose itself.)
         have = [n for n in str(env.get("HASKAP_CLIENT_ONLY") or "").split(",") if n]
         env["HASKAP_CLIENT_ONLY"] = ",".join(dict.fromkeys((*have, *names)))
     elif host == "codex":
@@ -1743,6 +1746,10 @@ def _controls(host: str, argv: list[str]) -> tuple[str, tuple[str, ...]]:
             if takes:
                 kept.append(rest[i + 1])
         i += 2 if takes else 1
+    if host == "codex" and "-m" in rest:
+        # (A call that names no model runs the run's, not Codex's own default: a "-m" of the
+        # orchestrator's goes before it.)
+        kept += ["-c", f"model={json.dumps(rest[rest.index('-m') + 1])}"]
     return binary, tuple(kept)
 
 
@@ -2279,6 +2286,10 @@ def wrapper_text(h: Hosted) -> str:
                  and v.startswith("/run/") and v == shlex.quote(v)
                  else f"{k}={_word(v)}"
                  for k, v in sorted(env.items()))]
+    if h.host == "goose":
+        # Its relay holds the grants (exported above under the names it takes): the
+        # orchestrator's own variables of them are no program's behind it.
+        lines.append(f"unset {HOST_GRANT_ENV} {HOST_SEARCH_ENV}")
     if h.interactive and "PATH" in env:
         # A session in an orchestrator's pane runs the orchestrator's own programs (Gas City's
         # gc, its beads), as each role's prompt says: its PATH is its adapter's, then the

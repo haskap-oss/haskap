@@ -299,7 +299,8 @@ def mcp_config(ctx, github: dict | None = None) -> dict:
         from adapters.gemini_cli_adapter import runner as gemini
 
         own = gemini.windows_servers(own)
-    elif own_runs.applies(ctx):
+    else:
+        # (Named, not written into its configuration, which a command could read.)
         own, _held = grant_env.web_servers(ctx, own, "${%s}")
     return {"mcpServers": {name: {"type": "local", "command": s["command"],
                                   "args": list(s["args"]),
@@ -410,10 +411,8 @@ def environment(ctx, home: Path, shell: Path | None) -> dict[str, str]:
         # The grant token as its API key, read by it alone and kept out of every command and
         # hook it runs (HASKAP_CLIENT_ONLY), never written into a file.
         GRANT_ENV: ctx.proxy_token,
-        **({grant_env.OWN_SEARCH: ctx.search_token}
-           if own_runs.applies(ctx) and ctx.search_token else {}),
-        "HASKAP_CLIENT_ONLY": ",".join((GRANT_ENV, *(
-            (grant_env.OWN_SEARCH,) if own_runs.applies(ctx) else ()))),
+        **({grant_env.OWN_SEARCH: ctx.search_token} if ctx.search_token else {}),
+        "HASKAP_CLIENT_ONLY": f"{GRANT_ENV},{grant_env.OWN_SEARCH}",
         "HASKAP_SHELL_TOOLS": json.dumps(SHELL_TOOLS),
         # A refusal's reason given as Claude Code's JSON answer, the one it shows the model.
         "HASKAP_HOOK_DENY_JSON": "1",

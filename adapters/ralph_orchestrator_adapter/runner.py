@@ -15,8 +15,8 @@
 #   the controls its own adapter gives it (adapters/_shared/host_agents.py). Ralph's own Claude flags
 #   name settings sources (user, project, local), a list of disallowed tools and
 #   --dangerously-skip-permissions; the wrapper drops those, so Claude Code's adapter's own
-#   (no settings files; web search, web fetch and sub-agents off) are the ones that hold. The
-#   hat's arguments give only the per-run model and turn limit.
+#   (no settings files; its own web search, web fetch and sub-agents off, Haskap's web tools on)
+#   are the ones that hold. The hat's arguments give only the per-run model and turn limit.
 #   Ralph's memories, tasks, built-in skills and parallel loops are on, as by its own
 #   defaults; its lifecycle hooks and preflight are off, as by its own defaults too (no hook is
 #   configured, and preflight runs only when asked); its update check (its only call home) is

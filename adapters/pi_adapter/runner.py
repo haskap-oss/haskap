@@ -64,7 +64,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from adapters._shared import jail_path, model_env
+from adapters._shared import grant_env, jail_path, model_env
 from adapters._shared import terminal as terminal_mod
 from adapters.pi_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
@@ -92,6 +92,9 @@ PROVIDER = "haskap"
 # Its JSON events, kept whole in its scratch for ``interpret``.
 EVENTS = "pi-events.jsonl"
 AGENT_DIR = "pi-agent"
+# The variable naming the file that tells Haskap's extension how to offer Haskap's web tools (an
+# orchestrator's agent's: web_file), and the file, in its agent folder.
+WEB_ENV, WEB_FILE = "HASKAP_PI_WEB", "haskap-web.json"
 # Its options that turn off what would load from outside the run: discovered extensions,
 # skills, prompt templates and themes, and a project's own resources.
 QUIET_FLAGS = ("--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes",
@@ -194,6 +197,31 @@ def models(ctx, others=()) -> dict:
 def settings(shell: Path, packages=(), more: dict | None = None) -> dict:
     return {**(more or {}), "defaultProjectTrust": "never", "enableInstallTelemetry": False,
             "shellPath": str(shell), "packages": list(packages)}
+
+
+# Returns: The variables that offer an orchestrator's agent Haskap's web tools (its search and
+#   page reading, when the orchestrator's run holds a grant for them: web_tool): WEB_ENV, naming
+#   the file in its agent folder ``agent`` its extension reads (no grant in it), the addresses it
+#   reaches them at (which a Windows jail rewrites in an environment, never in a file) and the
+#   grant's own variable (grant_env.OWN_SEARCH); {} for every other run (pi has no web tools of its own).
+def web_tools(ctx, agent: Path) -> dict[str, str]:
+    from adapters._shared import search_env, web_tool
+    from adapters._shared.injail import haskap_web_mcp
+
+    if not ctx.inputs.get("hosted"):
+        return {}
+    server = web_tool.servers(ctx, offered=True).get(web_tool.NAME)
+    if server is None:
+        return {}
+    given = {k: v for k, v in server["env"].items() if k != search_env.TOKEN_ENV}
+    offered = {t["name"]: t for t in (haskap_web_mcp.FETCH, haskap_web_mcp.SEARCH)}
+    (agent / WEB_FILE).write_text(json.dumps({
+        "command": _python() if sys.platform in ("win32", "darwin")
+        and server["command"] == "/usr/bin/python3" else server["command"],
+        "args": server["args"], "pass": sorted(given), "token": search_env.TOKEN_ENV,
+        "held": grant_env.OWN_SEARCH,
+        "tools": [offered[name] for name in server["tools"]]}), encoding="utf-8")
+    return {**given, WEB_ENV: str(agent / WEB_FILE), grant_env.OWN_SEARCH: ctx.search_token}
 
 
 # Where a project's npm packages are installed (the run's scratch), and the pinned npm that
@@ -388,6 +416,7 @@ class _Runner:
         argv = list(terminal_mod.command(ctx, inner, "pi")) if terminal else claude.streamed(inner)
         gits, self._gits = self._gits, []
         argv, npm_env, npm_ro = with_packages(ctx, node, argv, specs, gits)
+        web = web_tools(ctx, agent)
         env = {
             **QUIET_ENV,
             "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
@@ -400,7 +429,8 @@ class _Runner:
             # The grant token, named only in its models.json ($HASKAP_GRANT, never a key), and
             # kept out of every command it runs by Haskap's extension (HASKAP_CLIENT_ONLY).
             GRANT_ENV: ctx.proxy_token,
-            "HASKAP_CLIENT_ONLY": GRANT_ENV,
+            "HASKAP_CLIENT_ONLY": ",".join((GRANT_ENV, *([grant_env.OWN_SEARCH] if web else []))),
+            **web,
             "HASKAP_CONFINED_SHELL": str(shell),
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
             **({CHECK_ENV: check_spec(ctx.install_dir, ctx.scratch / CHECKED)}
@@ -423,6 +453,7 @@ class _Runner:
                           # Its settings and models are read-only to it (its sessions folder is
                           # off: --no-session); its confined shell's folder too.
                           sealed=(agent / "models.json", agent / "settings.json",
+                                  *((agent / WEB_FILE,) if web else ()),
                                   shell.parent, *project_ro, *npm_ro),
                           role_models=others,
                           # The https hosts of its git packages, for Haskap's clone of them

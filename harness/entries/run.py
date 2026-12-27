@@ -743,9 +743,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     elif searches or fetches:
         search_token, search_grant, search_refusal = _search_grant(
             m, proxy_state, entry.id, provider, call_id, fetch_only=fetches)
-        if not search_token and m.kind == "host-agent":
-            # A host agent with no search connection to use still reads pages: a grant for
-            # pages alone, search_refusal saying why it cannot search.
+        if not search_token and (m.kind == "host-agent" or m.agents):
+            # A host agent (or an orchestrator of them) with no search connection to use still
+            # reads pages: a grant for pages alone, search_refusal saying why it cannot search.
             search_token, search_grant, _ = _search_grant(
                 m, proxy_state, entry.id, provider, call_id, fetch_only=True)
     risky = controls_of(m, point)["risky_commands"] in (

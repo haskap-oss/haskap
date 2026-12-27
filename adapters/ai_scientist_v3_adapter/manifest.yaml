@@ -513,7 +513,9 @@ models:
     - {provider: openai, base_url_env: OPENAI_BASE_URL, key_env: OPENAI_API_KEY, plan: true}
 network:
   models: proxy-only
-  search: none
+  # Its agents' web tools: Haskap's search and fetch, in the run's limits, each recorded
+  # (adapters/_shared/web_tool.py); every agent's own stay off.
+  search: haskap
   # Its literature search (Semantic Scholar's and OpenAlex's APIs, its `scholarly` Google
   # Scholar fallback), what its agents fetch for a study, and its agent image's build (its
   # base image from Docker Hub, its Debian packages from snapshot.debian.org, drawio from
@@ -566,7 +568,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search: blocked
+  search: recorded
   # Its agents' every shell command through Claude Code's PreToolUse hook (Headless's
   # --allow yolo is dropped by the wrapper); the commands agsci runs itself (its evaluators,
   # git, pdflatex) are its own code, inside the jail.

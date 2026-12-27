@@ -409,7 +409,7 @@ def mcp_settings(ctx) -> dict:
     own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
     if sys.platform == "win32":
         own = windows_servers(own, Path(ctx.scratch) / BIN_DIR)
-    elif not (getattr(ctx, "inputs", None) or {}).get("hosted"):
+    else:
         # (The run's search grant by its own variable, never in this file: search_env.)
         own, _held = grant_env.web_servers(ctx, own, "${env:%s}")
     return {"mcpServers": {name: {"type": "stdio", "command": s["command"],
@@ -422,7 +422,7 @@ def mcp_settings(ctx) -> dict:
 def search_env(ctx) -> dict[str, str]:
     from adapters._shared import web_tool
 
-    if sys.platform == "win32" or (getattr(ctx, "inputs", None) or {}).get("hosted"):
+    if sys.platform == "win32":
         return {}
     return grant_env.web_servers(ctx, web_tool.servers(ctx), "${env:%s}")[1]
 

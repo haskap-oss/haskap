@@ -1401,7 +1401,10 @@ own adapter gives it:
   Code's own sign-in through the gate;
 * the PreToolUse command check;
 * none of the person's settings;
-* no web search.
+* Haskap's own search and page reading as its web tools, as the agent's own runs have them, when
+  the orchestrator's run may search: each search and page is recorded and counts in the
+  orchestrator's run (Aider has no web tools of its own, so none are given there). The grant for
+  them reaches no command.
 
 A command the orchestrator itself runs for the person (Bernstein's test command) passes
 the same check first.

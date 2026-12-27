@@ -364,8 +364,7 @@ class _Runner:
         # tools allowed, and each tool that runs code checked by the same hook first.
         # (On Windows its servers' values are its environment's already: _windows_servers.)
         held: dict = {}
-        mcp_args, code_tools = _mcp(ctx, settings, hook, held if sys.platform != "win32"
-                                    and not ctx.inputs.get(HOSTED) else None)
+        mcp_args, code_tools = _mcp(ctx, settings, hook, held if sys.platform != "win32" else None)
         tools = (*tools, *mcp_args[2:])
         if ctx.capabilities is not None:
             # A saved agent: only the built-in tools its capabilities name.

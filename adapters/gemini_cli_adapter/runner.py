@@ -199,11 +199,11 @@ def mcp_servers(ctx) -> dict:
     from adapters._shared import ask_tool, web_tool
 
     own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
-    if own_runs.applies(ctx):
-        # (Named, not written into its settings, which a command could read.)
-        own, _held = grant_env.web_servers(ctx, own, "${%s}")
     if sys.platform == "win32":
         own = windows_servers(own)
+    else:
+        # (Named, not written into its settings, which a command could read.)
+        own, _held = grant_env.web_servers(ctx, own, "${%s}")
     return {name: {"command": s["command"], "args": list(s["args"]),
                    # (It starts a server with its environment redacted, over these: the grant's
                    # variable emptied too, so no server holds the grant token.)
@@ -258,7 +258,7 @@ def settings(ctx, hook: str, disabled: list[str] | tuple[str, ...] = (),
             "auth": {"selectedType": "gemini-api-key", "enforcedType": "gemini-api-key"},
             "folderTrust": {"enabled": False},
             "environmentVariableRedaction": {"enabled": True, "blocked": [
-                GRANT_ENV, *([grant_env.OWN_SEARCH] if own_runs.applies(ctx) else [])]},
+                GRANT_ENV, grant_env.OWN_SEARCH]},
         },
         "hooksConfig": {"enabled": True, **({"disabled": list(disabled)} if disabled else {})},
         "hooks": {"BeforeTool": [{"matcher": "run_shell_command", "hooks": [
@@ -415,7 +415,7 @@ class _Runner:
             **project_env,
             **mcp_values(ctx),
         }
-        if mine and ctx.search_token:
+        if sys.platform != "win32" and ctx.search_token:
             # (Its web tools' search grant, kept from its commands as its model's is.)
             env[grant_env.OWN_SEARCH] = ctx.search_token
             env["HASKAP_CLIENT_ONLY"] += "," + grant_env.OWN_SEARCH

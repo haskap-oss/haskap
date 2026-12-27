@@ -127,7 +127,9 @@ models:
     antigravity_sub: rehost
 network:
   models: proxy-only
-  search: none
+  # Its agents' web tools: Haskap's search and fetch, in the run's limits, each recorded
+  # (adapters/_shared/web_tool.py); every agent's own stay off.
+  search: haskap
   # A hosted Claude Code's project MCP servers by https off this computer (the working copy's
   # .mcp.json): exactly their hosts, port 443, through its one way out, recorded with the run
   # (host_agents.Hosted.hosts).
@@ -152,7 +154,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search: blocked
+  search: recorded
   # Each agent's shell commands through its PreToolUse hook; the test command through the
   # same check before Bernstein runs it.
   risky_commands: hooks

@@ -29,8 +29,10 @@ SCRIPT = Path(__file__).resolve().parent / "injail" / "haskap_web_mcp.py"
 #   harness.entries.packs.mcp_servers gives a pack's servers) for a run that holds the run's
 #   grant for Haskap's web tools (its entry's manifest, or its skill pack's, needs them):
 #   "fetch", and "search" too when the grant may search (a run with no search connection is
-#   given pages alone: ctx.search_refusal says why); {} for any other run.
-def servers(ctx: RunContext) -> dict[str, dict]:
+#   given pages alone: ctx.search_refusal says why); {} for any other run. ``offered``: given
+#   whatever its own manifest needs (an orchestrator's agent, whose orchestrator's manifest is
+#   what needs them: pi, which has no web tools as an entry of its own).
+def servers(ctx: RunContext, offered: bool = False) -> dict[str, dict]:
     if not getattr(ctx, "search_token", ""):
         return {}
     from harness.entries import registry, search_service
@@ -40,9 +42,9 @@ def servers(ctx: RunContext) -> dict[str, dict]:
         pack = registry.get(ctx.pack)
         if pack is not None:
             nets.append(pack.manifest.network)
-    if not any(n is not None and "haskap" in (n.search, n.fetch) for n in nets):
+    if not offered and not any(n is not None and "haskap" in (n.search, n.fetch) for n in nets):
         return {}
-    searches = (any(n is not None and n.search == "haskap" for n in nets)
+    searches = ((offered or any(n is not None and n.search == "haskap" for n in nets))
                 and not getattr(ctx, "search_refusal", ""))
     env = {search_env.FETCH_URL_ENV: model_env.base_url(ctx) + search_service.FETCH_PATH,
            search_env.TOKEN_ENV: ctx.search_token,

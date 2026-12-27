@@ -27,9 +27,10 @@ class _Stop(Exception):
     pass
 
 
-# Runs ``entry`` up to its runner's prepare, the search grant minted by ``mint``.
+# Runs ``entry`` (its entry point ``point``) up to its runner's prepare, the search grant minted by ``mint``.
 # Returns: (each grant asked for, the context its runner was given).
-def _prepared(tmp_path, monkeypatch, entry: str, mint, *, off: bool = False):
+def _prepared(tmp_path, monkeypatch, entry: str, mint, *, off: bool = False,
+              point: str = "change"):
     asked, seen = [], {}
     monkeypatch.setattr(entry_run, "_search_grant", lambda m, ps, eid, prov, call, **kw: (
         asked.append(kw) or mint(kw)))
@@ -48,7 +49,7 @@ def _prepared(tmp_path, monkeypatch, entry: str, mint, *, off: bool = False):
     state.search_off = off
     with pytest.raises(_Stop):
         entry_run.run_entry(
-            entry, "change", proxy_state=state, proxy_port=1, provider="openai",
+            entry, point, proxy_state=state, proxy_port=1, provider="openai",
             workspace=tmp_path, outputs_dir=tmp_path / "o", scratch=tmp_path / "s",
             inputs={"task": task}, connection="api_key", model="openai/gpt-5.4", checker=None,
             broker_path="", runner=SimpleNamespace(prepare=prepare))

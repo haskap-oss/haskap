@@ -149,10 +149,10 @@ def mcp_servers(ctx) -> dict:
     from adapters._shared import ask_tool, web_tool
 
     own = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
-    if own_runs.applies(ctx):
+    if sys.platform != "win32":
         # (Named, not written into its settings, which a command could read.)
         own, _held = grant_env.web_servers(ctx, own, "${%s}")
-    if sys.platform == "win32":
+    else:
         # (By Haskap's own interpreter, its values by variables it expands: as Gemini CLI's.)
         from adapters.gemini_cli_adapter import runner as gemini
 
@@ -341,7 +341,7 @@ class _Runner:
             **tool_env,
             **mcp_values(ctx),
         }
-        if own and ctx.search_token:
+        if sys.platform != "win32" and ctx.search_token:
             # (Its web tools' search grant, kept from its commands as its model's is.)
             env[grant_env.OWN_SEARCH] = ctx.search_token
             env["HASKAP_CLIENT_ONLY"] += "," + grant_env.OWN_SEARCH

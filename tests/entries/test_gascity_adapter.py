@@ -2115,7 +2115,7 @@ def test_a_polecats_terminal_checks_its_shell_lines_and_finds_gc(tmp_path, host,
                                                    "here, or no sandbox")
 def test_on_a_machine_on_the_claude_plan_its_opencode_terminal_is_re_hosted(tmp_path, plan,
                                                                             monkeypatch):
-    from harness.entries import remote
+    from harness.entries import remote, search_service
 
     root = Path(tempfile.mkdtemp(prefix="hxgcm-", dir="/var/tmp"))
     spool = Path(tempfile.mkdtemp(prefix="hxgcm-spool-", dir="/var/tmp"))
@@ -2143,8 +2143,10 @@ def test_on_a_machine_on_the_claude_plan_its_opencode_terminal_is_re_hosted(tmp_
     assert {d for c, d in got if "printf 'HASKAP_%s' OK42" in c} == {"allow"}, got
     assert {d for c, d in got if f"{RISKY}; touch ran-by-agent" in c} == {"block"}, got
     # The run's grant was re-hosted on the plan (OpenCode's route there), not the plan's gate.
-    grants = list(checker.proxy_state._grants.values())
-    assert grants and all(g.rehost == "claude_sub" for g in grants if g.entry_id == "gascity")
+    # (Its agents' web tools hold one of their own, for no model.)
+    grants = [g for g in checker.proxy_state._grants.values()
+              if g.entry_id == "gascity" and g.adapter != search_service.SEARCH_ADAPTER]
+    assert grants and all(g.rehost == "claude_sub" for g in grants)
 
 
 # What the city wrote is brought back from a machine, where a link to an absolute path is

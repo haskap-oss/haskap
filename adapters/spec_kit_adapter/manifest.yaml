@@ -149,7 +149,9 @@ models:
     antigravity_sub: rehost
 network:
   models: proxy-only
-  search: none
+  # Its agents' web tools: Haskap's search and fetch, in the run's limits, each recorded
+  # (adapters/_shared/web_tool.py); every agent's own stay off.
+  search: haskap
   # Its catalogs of extensions, presets and integrations (GitHub's raw files) and their
   # downloads (GitHub archives and release assets), for an extension, preset or integration
   # the task adds that it does not bundle.
@@ -195,7 +197,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search: blocked
+  search: recorded
   # Any program it starts (it can run a project's own hook scripts, its workflow's shell
   # steps, its agents and every command they run, which their own hooks check too) is checked
   # at the kernel before it runs.

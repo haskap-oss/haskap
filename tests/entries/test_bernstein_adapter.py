@@ -257,13 +257,18 @@ def test_a_codex_agent_gets_exactly_codexs_own_controls(tmp_path):
         i = own_flags.index(per_run)
         del own_flags[i:i + 2]
     own_flags.remove("--json")
+    # (The run's model, for a call of the orchestrator's that names none.)
+    named = [f for f in h.flags if f.startswith("model=")]
+    assert named == ['model="gpt-5.4"'] and not any(f.startswith("model=") for f in own_flags)
+    at = h.flags.index(named[0])
+    assert h.flags[at - 1] == "-c"
     # Neither its own grant nor Bernstein's (ANTHROPIC_API_KEY, in the environment Bernstein
     # passes on) reaches a command it runs.
     # (On Windows its own list also names its MCP servers' variables: codex COMMAND_ENV_EXCLUDE.)
     i = own_flags.index(codex_runner.command_env_exclude())
     own_flags[i] = ("shell_environment_policy.exclude=" + codex_runner._toml_list(
         (*codex_runner.COMMAND_ENV_EXCLUDE, "HASKAP_HOST_GRANT", "ANTHROPIC_API_KEY")))
-    assert list(h.flags) == own_flags
+    assert [*h.flags[:at - 1], *h.flags[at + 1:]] == own_flags
     # Its grant reaches it from Bernstein's environment (HASKAP_HOST_GRANT), never written into
     # its wrapper, which any program in the jail could read.
     assert h.orchestrator_env == {"HASKAP_HOST_GRANT": ctx.proxy_token}
