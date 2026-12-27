@@ -264,7 +264,7 @@ def test_its_builds_are_pinned_for_linux_x64_linux_arm64_macos_and_windows_x64()
         "71eb92ce2b481bc2453d74ccc4a87e62064c10055f07bc3e80aa5263e7728aff", 64680)
     assert arm.unpack == "deb" and arm.strip == 1
     assert arm.only == ("usr/bin", "usr/share/doc/graphviz/copyright")
-    *debs, gts = i.extra["linux-arm64"]
+    *debs, gts, source = i.extra["linux-arm64"]
     assert [d.url for d in debs] == [DEBIAN + f"{n}_16.1.1-1_arm64.deb" for n in DEBIAN_EXTRAS]
     tools, *libs = debs
     assert tools.strip == 1 and tools.only == ("usr/bin",) and tools.to == ""
@@ -274,6 +274,11 @@ def test_its_builds_are_pinned_for_linux_x64_linux_arm64_macos_and_windows_x64()
     assert (gts.sha256, gts.size) == (
         "6f4ab98230f2b6075e3adecd73ec9ca6a89e79a985923a7e50df36245aa85bbd", 151742)
     assert all("aarch64-linux-gnu" in o for o in gts.only if o.startswith("usr/lib"))
+    # The three programs Debian leaves out, built from the release's own source.
+    assert source.url == REGISTRY + "graphviz-16.1.1.tar.xz" and source.to == "graphviz-src"
+    assert sorted(i.builds) == ["linux-arm64"]
+    (built,) = i.builds["linux-arm64"]
+    assert set(built.makes) == {"bin/acyclic", "bin/cluster", "bin/dijkstra"}
     # macOS (Apple silicon): the project's own build, its bin/ and lib/.
     mac = i.release["darwin-arm64"]
     assert mac.url == REGISTRY + "Darwin_24.6.0_Graphviz-16.1.1-Darwin.zip"
@@ -802,6 +807,41 @@ def test_a_build_laid_out_as_debians_draws_in_its_jail(tmp_path):
         assert (out / "graphs" / f"{name}.pdf").read_bytes().startswith(b"%PDF-")
     assert "a -> c" not in (out / "graphs" / "g.piped.gv").read_text(encoding="utf-8")
     assert not (debian / "lib" / "graphviz" / "config8").exists()
+
+
+# The three programs built for Linux arm64 from the release's source (install.builds), built here
+# for this computer in the installer's own build jail: each writes what the project's own build of
+# it writes, for every graph. Skipped without its x64 build or gitlab.com.
+@pytest.mark.skipif("gitlab.com" not in __import__("os").environ.get(
+    "HASKAP_NETWORK_ALLOW", "").split(","), reason="its source is on gitlab.com "
+    "(HASKAP_NETWORK_ALLOW)")
+@pytest.mark.skipif(not sys.platform.startswith("linux")
+                    or install.installed(registry.entries()[ENTRY]) is None,
+                    reason="graphviz is not installed here")
+def test_the_programs_debian_leaves_out_are_built_as_the_project_builds_them(tmp_path):
+    from harness.entries import source_build
+    i, work = _entry().manifest.install, tmp_path / "install"
+    source = i.extra["linux-arm64"][-1]
+    got = tmp_path / "source.tar.xz"
+    install._fetch(source.url, source.sha256, got, "", source.size)
+    install._place(source, got, work)
+    (work / "bin").mkdir()
+    (tmp_path / "scratch").mkdir()
+    source_build.build(_entry(), i.builds["linux-arm64"][0], work, tmp_path / "dest",
+                       tmp_path / "scratch")
+    assert not (work / "graphviz-src").exists()
+    own = install.installed(_entry())
+    graphs = {"d": "digraph { a -> b -> c -> a; c -> d; d -> e; e -> d }",
+              "u": "graph { a -- b -- c -- a; c -- d; d -- e -- f -- d; f -- g [len=3] }"}
+    for name, text in graphs.items():
+        (tmp_path / f"{name}.gv").write_text(text, encoding="utf-8")
+    for words in (["acyclic", "d.gv"], ["acyclic", "-n", "d.gv"], ["dijkstra", "a", "u.gv"],
+                  ["dijkstra", "-d", "a", "d.gv"], ["cluster", "u.gv"], ["cluster", "-C2", "u.gv"]):
+        ours, theirs = (subprocess.run([str(root / "bin" / words[0]), *words[1:]], cwd=tmp_path,
+                                       capture_output=True, text=True, timeout=60, check=False)
+                        for root in (work, own))
+        assert (ours.returncode, ours.stdout) == (theirs.returncode, theirs.stdout), words
+        assert ours.returncode in (0, 1) and (ours.stdout or "-n" in words), ours.stderr
 
 
 # Its Linux arm64 build on an arm64 userland: Debian's pinned packages, fetched and unpacked by

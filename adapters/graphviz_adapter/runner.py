@@ -195,8 +195,7 @@ class _Runner:
         if absent:
             names = list(dict.fromkeys(absent))
             raise ValueError(f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} not in "
-                             "Graphviz's build for this computer (Debian's Linux arm64 packages "
-                             "leave acyclic, cluster and dijkstra out)")
+                             "Graphviz's build for this computer")
         if sys.platform == "darwin":
             missing = homebrew_missing(HOMEBREW_OPT)
             if missing:
