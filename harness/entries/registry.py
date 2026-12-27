@@ -249,10 +249,13 @@ def load_one(entry_id: str, base: Path | None = None) -> Entry:
     # records' (below): loading re-parses and re-validates the manifest and re-reads the
     # records, and one catalog answer asks for the same entries again and again (a card's
     # hosts, needs and requirements). A changed manifest, index or record loads afresh.
+    # (And afresh once what is used from another device is offered: manifest.near.)
+    from harness.runtime import remote_access
+
     r = root(base)
     manifest_path = r / "adapters" / f"{entry_id.replace('-', '_')}_adapter" / "manifest.yaml"
     key = (entry_id, str(r), _sig(manifest_path), _sig(r / "adapters" / INDEX),
-           os.environ.get(upstream.UPSTREAM_ROOT_ENV) or "")
+           os.environ.get(upstream.UPSTREAM_ROOT_ENV) or "", remote_access.offered())
     with _LOADED_LOCK:
         kept = _LOADED.get(key)
     if kept is not None and all(_sig(Path(p)) == s for p, s in kept[1]):

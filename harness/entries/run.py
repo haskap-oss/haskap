@@ -994,7 +994,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         exposed = int(getattr(plan, "exposed_port", 0) or 0)
         exposed_at = None
         if exposed:
-            if not getattr(point, "exposes", False) or not m.sandbox.preview:
+            if not getattr(point, "exposes", False) or not m.shows_preview(point):
                 raise EntryRefused("{name}'s {point} exposes no port to this computer",
                                    name=m.name, point=point.id)
             # (Windows carries it in through its preview's bridge as Linux does; a Mac's jail

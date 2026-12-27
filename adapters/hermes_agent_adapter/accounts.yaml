@@ -5,19 +5,6 @@
 #   privately on the person's computer.
 accounts:
   # Messaging (Hermes Agent's platforms).
-  - id: telegram
-    name: Telegram bot
-    what: An agent answers you through your own Telegram bot.
-    fields:
-      - {env: TELEGRAM_BOT_TOKEN, label: "Bot token"}
-      - {env: TELEGRAM_ALLOWED_USERS, label: "Your Telegram user ID (who may talk to it)", secret: false, allows: true}
-    url: https://core.telegram.org/bots#how-do-i-create-a-bot
-    steps:
-      - "Message @BotFather in Telegram and send /newbot."
-      - "Paste the token it gives you."
-      - "For who may talk to it: message @userinfobot in Telegram; it replies with your numeric user ID. Several IDs go one after another with commas between."
-    hosts: [api.telegram.org]
-    path: ["/bot{}/", "/file/bot{}/"]
   - id: discord
     name: Discord bot
     what: An agent answers you through your own Discord bot.

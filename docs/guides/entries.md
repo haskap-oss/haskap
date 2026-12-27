@@ -649,7 +649,20 @@ run on every connection, the plans re-hosted:
     them to read: Haskap's relay in the jail adds it to goose's own requests alone, and every
     program they start is checked as goose's are. That holds too where Bernstein or Spec Kit
     runs goose as its agent. A remote server is reached only when an
-    `mcp:` line names it. On Windows such a program is refused.
+    `mcp:` line of yours names it; one of its own settings is, once a line named it. On Windows such a program is refused.
+  * **Its command line** (its `commands` entry point, Linux) opens in your browser: `goose
+    configure`, `goose plugin install`, `goose skills list`, `goose session list` and `export`,
+    `goose recipe`, `goose schedule`, and `@goose <words>`, which has seen the commands you typed.
+    What you set there, and the plugins and skills you add, are in its other runs too. A key typed
+    into `goose configure` is not kept: models are connected in Haskap.
+  * **Schedules:** `goose schedule add`, or its own schedule tool in a chat, keeps a recipe with its
+    times. Haskap starts each one as a run of its own on that project, also when goose is closed;
+    its Setup lists them, each with Turn off.
+  * **Its server** (its `serve` entry point, Linux) gives goose to an editor or to goose's own app
+    on this computer. The run's page shows the address and the key to enter there. It closes with
+    the run.
+  * Its Telegram gateway is off until messaging from a phone is tested. `--container` runs commands
+    in your own Docker, which is outside the sandbox, so it is refused.
 * **jcode:** its own release build, headless (`jcode run`), its model through a provider profile
   of its own at Haskap's proxy. Its own tool hook lets a call through when the hook fails, so
   Haskap does not rely on it: every program jcode starts is checked at the kernel (execve-audit),

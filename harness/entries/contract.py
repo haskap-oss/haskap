@@ -218,8 +218,9 @@ class LaunchPlan:
     # all. False for most, whose manifest says it.
     offline: bool = False
     # For an entry point that exposes one loopback port of its jail to this computer for its run
-    # (manifest entry point ``exposes``, with sandbox.preview: ZAP's intercepting proxy, which
-    # the person points their own browser at): that port, listened for on this computer's
+    # (manifest entry point ``exposes``, with sandbox.preview or a terminal of its own: ZAP's
+    # intercepting proxy, which the person points their own browser at; goose's server, for
+    # their editor): that port, listened for on this computer's
     # loopback at the same port (else a free one, named to the jail as HASKAP_EXPOSED_ADDRESS)
     # and carried in through its preview's bridge while it runs, each connection recorded
     # (harness.entries.inbound). On Linux on this computer only. 0 for most.

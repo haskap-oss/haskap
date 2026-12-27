@@ -122,6 +122,59 @@ entry_points:
     outputs:
       - {name: change, kind: files, required: false}
     timeout_s: 28800
+  - id: commands
+    summary: >-
+      Opens goose's own command line in your browser, on the working copy: its settings, plugins,
+      skills, sessions, recipes and schedules, and goose itself beside your own commands.
+    argv: [goose]
+    terminal: true
+    inputs:
+      # Optional: goose's first request there (@goose).
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    # Its plugins and what else its commands fetch.
+    web: public
+    timeout_s: 28800
+  # One of its scheduled jobs (goose schedule add, or its own schedule tool), kept in its home:
+  # Haskap starts this at each one's time, on the project it was made in. The task names the job
+  # ("job: <id>").
+  - id: cron
+    summary: Runs one of its scheduled recipes at its time (Haskap starts it).
+    argv: [goose, schedule, run-now]
+    scheduled: true
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+  - id: serve
+    summary: >-
+      Serves goose to an editor or goose's own app on this computer (the Agent Client Protocol),
+      on the working copy, until you close it.
+    argv: [goose, serve]
+    terminal: true
+    # Its port, on this computer's loopback for this run alone, opened by a key of the run's.
+    exposes: true
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
+  # Its messaging gateway (goose gateway, Telegram): off until messaging from a phone is tested.
+  - id: gateway
+    summary: >-
+      Its Telegram gateway: goose answers you there, once you connected your bot and gave it the
+      pairing code from this run's page.
+    argv: [goose, gateway, start]
+    service: true
+    from_afar: true
+    service_accounts: [telegram]
+    service_name: messaging gateway
+    service_does: Messaging from your phone
+    outputs:
+      # The code goose asks you for the first time you write to it.
+      - {name: pairing, kind: report, glob: pairing-code.md, required: false}
+    timeout_s: 604800
 models:
   protocol: openai-chat
   # Its own local inference ("inference: goose" on the Local connection): it runs the
@@ -148,7 +201,8 @@ network:
 sandbox:
   workspace: rw
   # Its sessions (its data folder: sessions.db, every run's conversation), kept across runs
-  # for a task's "resume:" line (its `goose run --resume`).
+  # for a task's "resume:" line (its `goose run --resume`), and on Linux its settings, plugins,
+  # skills and schedules (kept.py).
   home: true
 compute:
   local: true
@@ -170,12 +224,13 @@ risk:
   reasons:
     - It runs shell commands and edits files in the working copy; each program it starts is checked before it runs, and it reaches only Haskap's proxy.
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
+accounts: [telegram]
 # The model requests recommended for one run (harness.runtime.request_limit): the person may
 # choose another number, or no limit. Its turn limit (--max-turns).
 limits:
   requests: 60
 tests:
-  offline: [tests/entries/test_goose_adapter.py]
+  offline: [tests/entries/test_goose_adapter.py, tests/entries/test_goose_own_runs.py]
   live: [claude_sub, chatgpt_sub]
 usage:
   - {entry_point: solve, model: claude-code/claude-haiku-5-5, requests: [4, 4], runs: 1,
@@ -281,6 +336,164 @@ graph:
         - {from: edit, to: agent, back: true, label: "The results: its next turn"}
         - {from: read, to: agent, back: true, label: "The results: its next turn"}
         - {from: agent, to: end, label: When you leave the chat}
+    # Its command line and its server: the same loop, for each message to it.
+    commands:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: goose
+              note: One model request a turn
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a shell command in the working copy (tests, builds, git, searches).
+            - id: edit
+              kind: tool
+              label: Write and edit
+              note: Files
+              does: Writes a new file or edits part of one.
+            - id: read
+              kind: tool
+              label: Read
+              note: Tree and images
+              does: Lists the project as a tree, and reads an image.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, edit, read]}
+        - {from: shell, to: agent, back: true, label: "The results: its next turn"}
+        - {from: edit, to: agent, back: true, label: "The results: its next turn"}
+        - {from: read, to: agent, back: true, label: "The results: its next turn"}
+        - {from: agent, to: end, label: When you leave the chat}
+    serve:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: goose
+              note: One model request a turn
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a shell command in the working copy (tests, builds, git, searches).
+            - id: edit
+              kind: tool
+              label: Write and edit
+              note: Files
+              does: Writes a new file or edits part of one.
+            - id: read
+              kind: tool
+              label: Read
+              note: Tree and images
+              does: Lists the project as a tree, and reads an image.
+      loops:
+        - {id: turns, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, edit, read]}
+        - {from: shell, to: agent, back: true, label: "The results: its next turn"}
+        - {from: edit, to: agent, back: true, label: "The results: its next turn"}
+        - {from: read, to: agent, back: true, label: "The results: its next turn"}
+        - {from: agent, to: end, label: When you leave the chat}
+    # A scheduled job: a recipe's words, worked on as a task's are.
+    cron:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: goose
+              note: One model request a turn
+              does: >-
+                Reads the task and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers when the task is done; past half its turns
+                it is told how many are left, and at 80% of its context window the conversation is
+                compacted.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a shell command in the working copy (tests, builds, git, searches).
+            - id: edit
+              kind: tool
+              label: Write and edit
+              note: Files
+              does: Writes a new file or edits part of one.
+            - id: read
+              kind: tool
+              label: Read
+              note: Tree and images
+              does: Lists the project as a tree, and reads an image.
+      loops:
+        - {id: turns, rows: [think, act], label: "Up to 60 turns"}
+      edges:
+        - {from: agent, to: [shell, edit, read]}
+        - {from: shell, to: agent, back: true, label: "The results: its next turn"}
+        - {from: edit, to: agent, back: true, label: "The results: its next turn"}
+        - {from: read, to: agent, back: true, label: "The results: its next turn"}
+        - {from: agent, to: end, label: When it answers with no tool call}
+    gateway:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: goose
+              note: One model request a turn
+              does: >-
+                Reads the task and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers when the task is done; past half its turns
+                it is told how many are left, and at 80% of its context window the conversation is
+                compacted.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a shell command in the working copy (tests, builds, git, searches).
+            - id: edit
+              kind: tool
+              label: Write and edit
+              note: Files
+              does: Writes a new file or edits part of one.
+            - id: read
+              kind: tool
+              label: Read
+              note: Tree and images
+              does: Lists the project as a tree, and reads an image.
+      loops:
+        - {id: turns, rows: [think, act], label: "Up to 60 turns"}
+      edges:
+        - {from: agent, to: [shell, edit, read]}
+        - {from: shell, to: agent, back: true, label: "The results: its next turn"}
+        - {from: edit, to: agent, back: true, label: "The results: its next turn"}
+        - {from: read, to: agent, back: true, label: "The results: its next turn"}
+        - {from: agent, to: end, label: When it answers with no tool call}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -296,6 +509,26 @@ signals:
       - {step: agent, model: true}
       - {step: read, unseen: 'Reading a file or a folder leaves nothing behind that Haskap could see.'}
     terminal:
+      - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -c '}
+      - {step: edit, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: read, unseen: 'Reading a file or a folder leaves nothing behind that Haskap could see.'}
+    commands:
+      - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -c '}
+      - {step: edit, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: read, unseen: 'Reading a file or a folder leaves nothing behind that Haskap could see.'}
+    cron:
+      - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -c '}
+      - {step: edit, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: read, unseen: 'Reading a file or a folder leaves nothing behind that Haskap could see.'}
+    serve:
+      - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -c '}
+      - {step: edit, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: read, unseen: 'Reading a file or a folder leaves nothing behind that Haskap could see.'}
+    gateway:
       - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -c '}
       - {step: edit, output: 'workspace/*'}
       - {step: agent, model: true}

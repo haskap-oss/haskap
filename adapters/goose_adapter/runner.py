@@ -26,13 +26,23 @@
 #   Haskap's proxy with the run's grant token (never a key) and its shell Haskap's tool shell,
 #   so no command it runs sees that token, telemetry off, no keyring, and its configuration,
 #   data and state folders in the run's scratch.
+#   Its own runs on Linux keep its configuration, plugins, skills and schedules too (kept.py), and
+#   three more entry points give the rest of its command line: ``commands``, a command line in the
+#   person's browser in which `goose` is every command of its (configure, plugin, skills, session
+#   list and export, recipe, schedule, `goose term`'s @goose), the shell too behind Haskap's
+#   relay; ``cron``, one of its scheduled jobs at its time (Haskap starts it); ``serve``, its
+#   server (`goose serve`) at an address of this computer's own for an editor or goose's app.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
+import json
+import secrets
+import shlex
 from pathlib import Path
 
 from adapters._shared import model_env
+from adapters.goose_adapter import kept
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
 from harness.runtime import request_limit
 
@@ -55,7 +65,7 @@ MORE_BUILTINS = ("todo", "chatrecall", "summarize", "code_execution", "computerc
 REFUSED = ("--provider", "--model", "--with-streamable-http-extension",
            "--with-remote-extension", "--with-builtin", "--recipe", "--params", "--text", "-t", "--instructions", "-i", "--resume", "-r", "--profile",
            "--no-profile", "--output-format", "--max-turns", "--name", "-n", "--path", "-p",
-           "--session-id", "--id", "--interactive", "-s", "--no-session")
+           "--session-id", "--id", "--interactive", "-s", "--no-session", "--container")
 # What a "goose:" line may give only where goose runs behind Haskap's relay: programs that
 # would otherwise hold the run's grant.
 BEHIND_RELAY = ("--with-extension", "--sub-recipe")
@@ -69,6 +79,14 @@ DATA = "data"
 # $XDG_DATA_HOME), which no environment variable moves; its own GOOSE_PATH_ROOT (crates/goose/
 # src/config/paths.rs) names the one folder it keeps config/, data/ and state/ in instead.
 WINDOWS_ROOT = "goose-root"
+# The port its server listens at in the jail (goose serve's own default), and the variable it takes
+# the key its clients give from.
+SERVE_PORT = 3284
+SERVE_KEY = "GOOSE_SERVER__SECRET_KEY"
+# Where, in its scratch, the start of its command line's shell is written (sealed), and what a run
+# of its did not give of its configuration.
+SHELL_START = "goose-shell"
+WITHHELD = "goose-withheld.json"
 
 
 # Returns: Whether this run is on Windows (install.platform_key).
@@ -273,17 +291,24 @@ def relayed(ctx) -> bool:
     return grant_relay.available()
 
 
+# Returns: Whether this is one of goose's own runs that keep and read what the person set in it
+#   (kept.py): on Linux, not as an orchestrator's agent.
+def own(ctx) -> bool:
+    return relayed(ctx) and not on_windows() and not ctx.inputs.get("hosted")
+
+
 # Returns: ``argv`` (goose and its arguments) started behind Haskap's relay where it runs so,
 #   with the run's grant held for goose's own requests and ``tools`` (the variables of Haskap's
-#   web tools that hold their token) for those tools' servers.
-def behind_relay(ctx, argv, tools=()) -> tuple[str, ...]:
+#   web tools that hold their token) for those tools' servers. ``of``: goose, where ``argv`` is a
+#   shell that starts it.
+def behind_relay(ctx, argv, tools=(), of: Path | None = None) -> tuple[str, ...]:
     from adapters._shared import grant_relay, web_tool
 
     if not relayed(ctx):
         return tuple(argv)
     # (An orchestrator may run several of its agents in one jail: each on a port of its own.)
     port = 0 if ctx.inputs.get("hosted") else grant_relay.PORT
-    return grant_relay.command(argv, ctx.proxy_port, GRANT_ENV, tools, (web_tool.SCRIPT,), port)
+    return grant_relay.command(argv, ctx.proxy_port, GRANT_ENV, tools, (web_tool.SCRIPT,), port, of)
 
 
 def _provider(model: str) -> str:
@@ -295,11 +320,81 @@ def _provider(model: str) -> str:
     return "anthropic" if protocol == "anthropic_messages" else "openai"
 
 
+# Returns: ``env`` with what Haskap's tools ``servers`` ({name: its entry}) are started with, none
+#   of it a command's.
+def with_servers(env: dict, servers: dict) -> dict:
+    more = {k: v for s in servers.values() for k, v in s["env"].items()}
+    return {**env, **more, "HASKAP_CLIENT_ONLY": ",".join(dict.fromkeys(
+        (*env["HASKAP_CLIENT_ONLY"].split(","), *more)))}
+
+
+# Returns: The id of the Haskap run whose folder ``scratch`` is in ("" for none).
+def run_of(scratch: Path) -> str:
+    return next((p.name for p in Path(scratch).parents if (p / "host" / "run.json").is_file()),
+                "")
+
+
+# Returns: What its command line's shell starts on: `goose` is the pinned ``program``, `@goose` (and
+#   @g) a session of its for this terminal that sees each command typed (goose term init), and
+#   ``text``, the task's words, its first request. Its Telegram gateway stays off, as all control
+#   of Haskap's agents from a phone does until that is tested (harness.runtime.remote_access).
+def shell_start(program: Path, text: str) -> str:
+    from harness.runtime import remote_access
+
+    lines = ["# Written by Haskap (adapters/goose_adapter/runner.py).",
+             # (Haskap's exec check stops each program for a moment to look at it, which a shell
+             # with job control takes for the person's Ctrl-Z and goes on without waiting. bash turns
+             # job control off only once it has read this file, so it is said at its prompt.)
+             f"PATH={shlex.quote(str(program.parent))}:$PATH", r"PS1='goose \w \$ '",
+             'eval "$(goose term init bash)"',
+             "haskap_prompt() {", "    set +m", '    [ -z "$haskap_first" ] && return',
+             '    local words=$haskap_first; haskap_first=; eval "$words"', "}",
+             'PROMPT_COMMAND="haskap_prompt${PROMPT_COMMAND:+; $PROMPT_COMMAND}"']
+    if not remote_access.offered():
+        lines += ["goose() {", '    case "$1 $2" in', ("        'gateway start'|'gw start'|"
+                  "'gateway pair'|'gw pair')"),
+                  ("            echo \"goose's gateway is off in Haskap until messaging from a "
+                  "phone is tested\" >&2"), "            return 1;;", "    esac",
+                  '    command goose "$@"', "}"]
+    if text.strip():
+        lines.append("haskap_first=" + shlex.quote(f"@goose {shlex.quote(text.strip())}"))
+    return "\n".join(["shopt -s expand_aliases", *lines]) + "\n"
+
+
+# Returns: The program of its ``gateway`` entry point: starts it, and until someone is paired
+#   writes goose's pairing code (good for five minutes) in the run's results.
+def gateway_script(ctx, program: Path, config: Path) -> str:
+    goose, code = shlex.quote(str(program)), shlex.quote(str(ctx.outputs_dir / "pairing-code.md"))
+    return "\n".join([
+        "# Written by Haskap (adapters/goose_adapter/runner.py).",
+        "(sleep 5; while ! grep -q 'state: paired' "
+        + shlex.quote(str(config / "goose" / "config.yaml")) + "; do",
+        f"    {goose} gateway pair telegram > {code}.new && mv {code}.new {code}; sleep 240; done",
+        f" rm -f {code}) &",
+        f'exec {goose} gateway start --bot-token "$TELEGRAM_BOT_TOKEN" telegram', ""])
+
+
+# Returns: The program of its ``serve`` entry point: says how a client reaches it, and starts it.
+def serve_script(ctx, program: Path) -> str:
+    return "\n".join([
+        "# Written by Haskap (adapters/goose_adapter/runner.py).",
+        f"at=${{HASKAP_EXPOSED_ADDRESS:-127.0.0.1:{SERVE_PORT}}}",
+        "echo \"goose serves the Agent Client Protocol to this computer while this run is open.\"",
+        'echo; echo "  Address:  http://$at/acp   (WebSocket: ws://$at/acp)"',
+        f'echo "  Key:      ${SERVE_KEY}   (the X-Secret-Key header)"',
+        f"echo \"  Folder:   \"{shlex.quote(str(ctx.workspace))}; echo",
+        (f"exec {shlex.quote(str(program))} serve --host 127.0.0.1 --port {SERVE_PORT} "
+        f"--with-builtin {','.join(DEFAULT_BUILTINS)}"), ""])
+
+
 class _Runner:
 
     def prepare(self, ctx):
         task = ctx.inputs.get("task")
-        chat = ctx.entry_point.id == "terminal"
+        point = ctx.entry_point.id
+        chat = point == "terminal"
+        if point in ("commands", "cron", "serve", "gateway"):
+            return self._rest(ctx, ctx.install_dir / "goose", task)
         if task is None and ctx.entry_point.id != "review" and not chat:
             raise ValueError("goose needs a task")
         program = ctx.install_dir / "goose"
@@ -376,10 +471,10 @@ class _Runner:
         # Its own local inference ("inference: goose", on the Local connection): goose runs the
         # person's picked GGUF model in its own process (its local provider, the model given by
         # its path), read-only, instead of asking Haskap's local server.
-        own = [v.strip().lower() for v in found.get("inference", [])]
-        if own and own != ["goose"]:
+        local = [v.strip().lower() for v in found.get("inference", [])]
+        if local and local != ["goose"]:
             raise ValueError("an inference: line is goose (its own local inference)")
-        model_file = local_model_file(ctx) if own else None
+        model_file = local_model_file(ctx) if local else None
         if model_file is not None:
             provider, bare = "local", str(model_file)
         # Its interactive chat: `goose session`, or with a task or a recipe `goose run
@@ -401,13 +496,11 @@ class _Runner:
         # Started as itself, never through a shell: the launch Haskap makes is the one the
         # kernel's exec check trusts, so the task's own words (which may name a command) are
         # never read as a command to check.
-        env = self.prepare_env(ctx)
-        for s in servers.values():
-            env.update(s["env"])
-        if servers:
-            env["HASKAP_CLIENT_ONLY"] = ",".join(dict.fromkeys(
-                (*env["HASKAP_CLIENT_ONLY"].split(","),
-                 *(k for s in servers.values() for k in s["env"]))))
+        env = with_servers(self.prepare_env(ctx), servers)
+        reads: tuple[Path, ...] = ()
+        if own(ctx):
+            reads, set_up = self._set_up(ctx, remote)
+            hosts += set_up
         from adapters._shared import grant_relay, search_env, terminal
 
         argv = behind_relay(ctx, argv, (search_env.TOKEN_ENV,))
@@ -422,11 +515,103 @@ class _Runner:
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           preview_exclude=(grant_relay.PORT,) if chat else (),
                           ro=(ctx.install_dir, SHARED, web_tool.SCRIPT.parent,
-                              *((model_file,) if model_file is not None else ())),
+                              *((model_file,) if model_file is not None else ()), *reads),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
                               data_root(ctx)),
                           sealed=sealed(ctx),
                           hosts=tuple(dict.fromkeys(hosts)))
+
+    # Gives a run what the person set in goose itself (kept.py), and lets it reach the remote MCP
+    #   servers ``remote``, this task's, and those an earlier task of theirs named.
+    # Returns: (the kept folders it reads, the hosts of the servers of its configuration).
+    def _set_up(self, ctx, remote) -> tuple[tuple[Path, ...], list[str]]:
+        from urllib.parse import urlsplit
+
+        from harness.entries import homes
+
+        home = homes.home(ctx.entry.id)
+        config, reads, _writes = kept.linked(home, ctx.scratch, False)
+        urls, said = kept.ready(config, kept.named_servers(home, remote), remote)
+        (ctx.scratch / WITHHELD).write_text(json.dumps(said), encoding="utf-8")
+        return reads, [h for u in urls if u.startswith("https://") and (h := urlsplit(u).hostname)]
+
+    # Returns: The launch of its command line, of a scheduled job of its, or of its server (the
+    #   header).
+    def _rest(self, ctx, program: Path, task):
+        from adapters._shared import (
+            ask_tool,
+            grant_relay,
+            search_env,
+            terminal,
+            web_tool,
+        )
+        from harness.entries import homes
+
+        point = ctx.entry_point.id
+        if not own(ctx):
+            raise ValueError(f"goose's {point} runs on Linux only")
+        home, text = homes.home(ctx.entry.id), Path(task).read_text(encoding="utf-8") \
+            if task is not None else ""
+        data = kept.data(home, data_root(ctx))
+        servers = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
+        env = with_servers(self.prepare_env(ctx), servers)
+        bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+        env.update(GOOSE_PROVIDER=_provider(ctx.model), GOOSE_MODEL=bare,
+                   GOOSE_MAX_TURNS=str(request_bound(ctx) or request_limit.MAX))
+        if point in ("commands", "gateway"):
+            # (Its gateway keeps who is paired there.)
+            config, reads, writes = kept.linked(home, ctx.scratch, True)
+            hosts: list[str] = []
+        else:
+            (reads, hosts), writes = self._set_up(ctx, ()), ()
+            config = ctx.scratch / "config"
+        env["XDG_CONFIG_HOME"] = str(config)
+        kept.extensions(config, DEFAULT_BUILTINS, servers)
+        start, tokens = ctx.scratch / SHELL_START, (search_env.TOKEN_ENV,)
+        start.mkdir(parents=True, exist_ok=True)
+        if point == "cron":
+            job = kept.take(home, data, text, ctx.workspace)
+            argv = behind_relay(ctx, [str(program), "schedule", "run-now", "--schedule-id", job],
+                                tokens)
+        elif point == "gateway":
+            from harness.entries import accounts
+
+            got = accounts.env_for(ctx.entry.manifest)
+            who = [x.strip() for x in got.get("TELEGRAM_ALLOWED_USERS", "").split(",") if x.strip()]
+            if not got.get("TELEGRAM_BOT_TOKEN") or not who:
+                raise ValueError("goose's gateway needs your Telegram bot and who may message it")
+            # (The key never enters the jail: LaunchPlan.keys_outside.)
+            env["TELEGRAM_BOT_TOKEN"] = got["TELEGRAM_BOT_TOKEN"]
+            hosts.append("api.telegram.org")
+            way = f"http://127.0.0.1:{ctx.proxy_port}"
+            env.update(HTTPS_PROXY=way, https_proxy=way, NO_PROXY="127.0.0.1,localhost",
+                       no_proxy="127.0.0.1,localhost")
+            kept.gateway(config, who, ctx.workspace)
+            (start / "start.sh").write_text(gateway_script(ctx, program, config), encoding="utf-8")
+            argv = behind_relay(ctx, ["/bin/sh", str(start / "start.sh")], tokens, program)
+        else:
+            env.update(TERM="xterm-256color", COLORTERM="truecolor")
+            env.pop("NO_COLOR")
+            env.update(terminal.editor(start, Path(env["GOOSE_SHELL"])))
+            file = start / "start.sh"
+            if point == "serve":
+                env[SERVE_KEY] = secrets.token_urlsafe(24)
+                env["HASKAP_CLIENT_ONLY"] += f",{SERVE_KEY}"
+                file.write_text(serve_script(ctx, program), encoding="utf-8")
+                argv = ["/bin/sh", str(file)]
+            else:
+                file.write_text(shell_start(program, text), encoding="utf-8")
+                argv = ["/bin/bash", "--rcfile", str(file), "-i"]
+            argv = terminal.command(ctx, behind_relay(ctx, argv, tokens, program),
+                                    "goose's commands" if point == "commands" else "goose serve")
+        return LaunchPlan(
+            argv=tuple(argv), env=env, chdir=ctx.workspace,
+            preview_exclude=(grant_relay.PORT,),
+            exposed_port=SERVE_PORT if point == "serve" else 0,
+            keys_outside="full" if point == "gateway" else "",
+            ro=(ctx.install_dir, SHARED, web_tool.SCRIPT.parent, *reads),
+            rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, data_root(ctx), *writes),
+            sealed=(*sealed(ctx), start), hosts=tuple(dict.fromkeys(hosts)))
 
     # Returns: Its environment: its folders in the run's scratch, its provider at Haskap's
     #   proxy on the grant, its shell Haskap's tool shell, telemetry and keyring off.
@@ -489,14 +674,32 @@ class _Runner:
                 *behind_relay(ctx, inner)]
         plan = self.prepare_env(ctx)
         env = {**plan, "HASKAP_REVIEW": str(ctx.outputs_dir / "review.md")}
+        reads, hosts = self._set_up(ctx, ()) if own(ctx) else ((), [])
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir, SHARED, ctx.workspace),
+                          ro=(ctx.install_dir, SHARED, ctx.workspace, *reads),
                           rw=(ctx.outputs_dir, ctx.scratch, data_root(ctx)),
-                          sealed=sealed(ctx))
+                          sealed=sealed(ctx), hosts=tuple(dict.fromkeys(hosts)))
 
     def interpret(self, ctx, returncode, outputs, problems):
-        said = ""
-        if ctx.entry_point.id != "review":
+        said, point = "", ctx.entry_point.id
+        if own(ctx):
+            from harness.entries import homes
+
+            home = homes.home(ctx.entry.id)
+            new = kept.noted(home, kept.data(home, data_root(ctx)), run_of(ctx.scratch),
+                             str(ctx.workspace))
+            kept.forget_keys(home)
+            made = [j for j, n in new.items() if n.get("from") == run_of(ctx.scratch) != ""]
+            if made and point != "cron":
+                said += (" Its scheduled jobs made here are kept, and Haskap starts them at their "
+                         f"times: {', '.join(made)}.")
+            try:
+                left = json.loads((ctx.scratch / WITHHELD).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                left = []
+            if left:
+                said += f" Not started: {'; '.join(str(x) for x in left)}."
+        if point not in ("review", "commands", "serve", "gateway"):
             # Its session of this run (in the working copy it ran in), for a later
             # "resume:" line.
             try:
@@ -506,14 +709,33 @@ class _Runner:
             except ValueError:
                 rows = []
             if rows:
-                said = (f" Its session {rows[0][0]} ({rows[0][1]}) is kept: a task's "
+                said += (f" Its session {rows[0][0]} ({rows[0][1]}) is kept: a task's "
                         f'"resume: {rows[0][0]}" line continues it.')
         if returncode == 0 and not problems:
-            return Outcome(status="completed", outputs=outputs, detail=(
-                "goose's chat was closed." if ctx.entry_point.id == "terminal" else
-                "goose finished its task.") + said)
+            return Outcome(status="completed", outputs=outputs, detail={
+                "terminal": "goose's chat was closed.",
+                "commands": "goose's command line was closed.",
+                "serve": "goose's server was closed.",
+                "cron": "goose's scheduled job ran.",
+                "gateway": "goose's gateway stopped.",
+            }.get(point, "goose finished its task.") + said)
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"goose exited with status {returncode}." + said)
+
+
+# Returns: What its home holds, for its Setup (harness.entries.setup): its scheduled jobs.
+def home_listing(home: Path) -> dict:
+    return {"schedules": home_jobs(home)}
+
+
+# Returns: Its scheduled jobs, for its Setup's list and Haskap's clock (harness.entries.schedules).
+def home_jobs(home: Path) -> list[dict]:
+    return kept.jobs(home, kept.data(home, Path(home) / DATA))
+
+
+# Turns one of its scheduled jobs off or on (harness.entries.schedules.turn_job).
+def home_turn_job(home: Path, job_id: str, on: bool) -> str:
+    return kept.turn(home, kept.data(home, Path(home) / DATA), job_id, on)
 
 
 RUNNER = _Runner()

@@ -1074,8 +1074,9 @@ class EntryPoint(_Strict):
     # runs on a pack's host (uses), its host reads them too (agent_web). "": its entry's.
     web: Literal["", "public"] = ""
     # Whether its launch plan may expose one loopback port of its jail to this computer for its
-    # run (LaunchPlan.exposed_port; its entry has sandbox.preview, whose bridge carries it in):
-    # ZAP's proxy port, which the person points their own browser at.
+    # run (LaunchPlan.exposed_port; its entry has sandbox.preview, or it opens a terminal of its
+    # own: the preview's bridge carries it in): ZAP's proxy port, which the person points their
+    # own browser at; goose's server, for their editor.
     exposes: bool = False
     # Whether it opens its project's own interactive terminal program for the person
     # (adapters/_shared/terminal.py): its page is this run's live preview, where they type in
@@ -1109,6 +1110,11 @@ class EntryPoint(_Strict):
     # needs a Telegram bot, Discord bot or Slack app": harness.ui.catalog_needs). "": "Its
     # <service_name>".
     service_does: str = ""
+    # Whether it lets the person talk to the entry from another device through a chat service
+    # (goose's Telegram gateway). It is left out of the entry, with the accounts only it uses,
+    # while Haskap itself is not opened from another device (harness.runtime.remote_access.offered;
+    # ``near``).
+    from_afar: bool = False
     # Started by Haskap when one of its entry's scheduled jobs (kept in its home) is due
     # (harness.entries.schedules), with no task, under every control of a run.
     scheduled: bool = False
@@ -3569,9 +3575,9 @@ class EntryManifest(_Strict):
         if self.sandbox.windows_web_calls and self.network.web != "public":
             raise ValueError("sandbox.windows_web_calls carries a program's own connections to the "
                              "public web: it needs network.web: public")
-        if any(p.exposes for p in self.entry_points) and not self.sandbox.preview:
-            raise ValueError("an entry point that exposes a port has sandbox.preview (its "
-                             "bridge carries the port in)")
+        if any(p.exposes and not self.shows_preview(p) for p in self.entry_points):
+            raise ValueError("an entry point that exposes a port has sandbox.preview or a "
+                             "terminal of its own (its bridge carries the port in)")
         if any(u.required and not u.why for u in self.account_use.values()):
             raise ValueError("account_use says what a required account is needed for (why)")
         for p in self.entry_points:
@@ -3777,12 +3783,32 @@ class EntryManifest(_Strict):
                              "its sandbox.engine_images")
 
 
-# Parsed manifests by (path, mtime, size): a manifest is frozen once checked, and the
+# Parsed manifests by (path, mtime, size, whether what is used from another device is offered): a manifest is frozen once checked, and the
 # catalog asks for the same ones thousands of times a request (every card's hosts, needs
 # and requirements look other entries up), so each file is parsed and validated once until
 # it changes on disk. A changed file (a newer pin, a test's own manifest) is read again.
-_LOADED: dict[tuple[str, int, int], EntryManifest] = {}
+_LOADED: dict[tuple[str, int, int, bool], EntryManifest] = {}
 _LOADED_LOCK = threading.Lock()
+
+
+# Returns: Manifest document ``data`` without its entry points that are used from another device
+#   (EntryPoint.from_afar), their graphs and signals, and the accounts only they use.
+def near(data: dict) -> dict:
+    points = [p for p in data.get("entry_points") or () if isinstance(p, dict)]
+    gone = {p.get("id") for p in points if p.get("from_afar") is True}
+    if not gone:
+        return data
+    left = [p for p in points if p.get("id") not in gone]
+    theirs = {a for p in points if p.get("id") in gone for a in p.get("service_accounts") or ()} \
+        - {a for p in left for a in p.get("service_accounts") or ()}
+    out = {**data, "entry_points": left,
+           "accounts": [a for a in data.get("accounts") or () if a not in theirs]}
+    for key in ("graph", "signals"):
+        part = data.get(key)
+        if isinstance(part, dict) and isinstance(part.get("entry_points"), dict):
+            out[key] = {**part, "entry_points": {
+                k: v for k, v in part["entry_points"].items() if k not in gone}}
+    return out
 
 
 # Returns: The manifest in ``path``, checked.
@@ -3794,7 +3820,10 @@ def load(path: Path) -> EntryManifest:
         st = path.stat()
     except OSError:
         st = None  # the read below raises as it always has
-    key = (str(path), st.st_mtime_ns, st.st_size) if st is not None else None
+    from harness.runtime import remote_access
+
+    afar = remote_access.offered()
+    key = (str(path), st.st_mtime_ns, st.st_size, afar) if st is not None else None
     if key is not None:
         with _LOADED_LOCK:
             got = _LOADED.get(key)
@@ -3804,7 +3833,7 @@ def load(path: Path) -> EntryManifest:
     if not isinstance(data, dict):
         raise ValueError(f"{path}: not a manifest (a YAML mapping)")  # noqa: TRY004
     try:
-        made = EntryManifest.model_validate(data)
+        made = EntryManifest.model_validate(data if afar else near(data))
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
     if key is not None:
