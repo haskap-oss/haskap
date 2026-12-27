@@ -10,7 +10,7 @@
 #     this run's that no command of its model's, and no tool of it, can read); what is heard goes
 #     nowhere but to jcode;
 #   * the person's keys (their speech service, TypeSafe's Jev) are added;
-#   * always-on listening stops while the computer is locked, however jcode takes that.
+#   * always-on listening records nothing while the computer is locked, and goes on afterwards.
 #   Nari Labs is not among them: jcode connects to the address written into it and checks its
 #   certificate itself, so the run's one way out passes that connection on as it is (LaunchPlan.direct)
 #   and jcode adds the person's key itself, which only the screen's own process holds (fenced.py).
@@ -62,6 +62,8 @@ JEV_URL = "https://api.typesafe.ai/v1/systemone"
 # The longest WAV jcode plays or takes (crates/jcode-voice/src/speech/http.rs, MAX_WAV).
 MAX_WAV = 16 * 1024 * 1024
 TIMEOUT_S = 45
+# A tenth of a second of silence, as the recorders below give sound.
+SILENCE = bytes(3200)
 # The recorders and players looked for on this computer, in the order jcode does, each giving or
 # taking what it does there: 16 kHz mono 16-bit sound to record, a WAV on its input to play.
 RECORDERS = (
@@ -407,14 +409,21 @@ class _Door:
                 conn.shutdown(socket.SHUT_RDWR)
             conn.close()
 
-    # The microphone's sound, as long as the other side reads it: with always-on listening only while
-    # the person is at the computer.
+    # The microphone's sound, as long as the other side reads it. With always-on listening it records
+    # only while the person is at the computer: locked, nothing records and jcode hears silence, so it
+    # goes on by itself once they are back (a sound that ended would be a broken microphone to it).
     def _microphone(self, conn, _f) -> None:
         argv = _first(RECORDERS)
         if argv is None:
             raise ValueError("this computer has none of pw-record, parecord, arecord, rec and ffmpeg")
+        while self._record(conn, argv) and self._silence(conn):
+            pass
+
+    # Records with ``argv`` for ``conn`` until its end or, with always-on listening, the computer is
+    # locked. Returns: Whether it was that.
+    def _record(self, conn, argv: list[str]) -> bool:
         if self.always and not at_the_computer():
-            raise ValueError("the computer is locked")
+            return True
         with _started(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as p, \
                 selectors.DefaultSelector() as ready:
             ready.register(conn, selectors.EVENT_READ)
@@ -423,15 +432,30 @@ class _Door:
             while True:
                 for key, _ in ready.select(1.0):
                     if key.fileobj is conn:
-                        return      # (It says nothing: this is its end.)
+                        return False    # (It says nothing: this is its end.)
                     data = os.read(p.stdout.fileno(), 65536)
                     if not data:
-                        return
+                        return False
                     conn.sendall(data)
                 if self.always and time.monotonic() - looked > 2:
                     if not at_the_computer():
-                        return
+                        return True
                     looked = time.monotonic()
+
+    # Gives ``conn`` silence while the computer is locked. Returns: Whether it is no longer; False at
+    # the end of ``conn``.
+    def _silence(self, conn) -> bool:
+        with selectors.DefaultSelector() as ready:
+            ready.register(conn, selectors.EVENT_READ)
+            looked = 0.0
+            while True:
+                if time.monotonic() - looked > 1:
+                    if at_the_computer():
+                        return True
+                    looked = time.monotonic()
+                if ready.select(0.1):
+                    return False
+                conn.sendall(SILENCE)
 
     # A WAV (its length on a line, then itself) on the speakers, until it ends or the other side
     # does; "1" to it once played.
