@@ -485,13 +485,19 @@ class _Runner:
         if ctx.skills:
             folder = ctx.scratch / SKILLS
             pack_ro = skills.link(ctx.skills, folder)
-        notes = write_notes(ctx)
+        words = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        listed = ""
+        if web:
+            # (Its page is told of the person's Library files in its instructions.)
+            from harness.entries.run import without_library_note
+
+            words, listed = without_library_note(words, ctx.inputs.get("library"))
+        notes = write_notes(ctx, listed)
         doc = config(ctx, folder, notes)
         self._install = None
         given, image_model, moved = None, "", ""
         if own:
-            given, text = own_runs.read(
-                Path(task).read_text(encoding="utf-8") if task is not None else "", terminal)
+            given, text = own_runs.read(words, terminal)
             image_model = _image_model()
             doc = own_runs.configured(doc, ctx.workspace, terminal, image_model,
                                       model_env.base_url(ctx).removesuffix("/v1") + "/v1")
@@ -856,14 +862,17 @@ def _give_plugin(path: Path, link: Path) -> list[str]:
 # Writes project notes from Haskap's memory (the "notes" input, harness.entries.step) as an
 #   AGENTS.md in a notes folder of its scratch, which its configuration names in its documented
 #   "instructions" setting (packages/core/src/config/plugin/instruction.ts: an explicit request,
-#   read even with discovery off), never the working copy's AGENTS.md.
-# Returns: The file written, or None for a run given no notes.
-def write_notes(ctx) -> Path | None:
-    if ctx.inputs.get("notes") is None:
+#   read even with discovery off), never the working copy's AGENTS.md; ``more`` after them.
+# Returns: The file written, or None for a run given neither.
+def write_notes(ctx, more: str = "") -> Path | None:
+    given = ctx.inputs.get("notes")
+    told = [*([Path(given).read_text(encoding="utf-8")] if given is not None else []),
+            *([more] if more else [])]
+    if not told:
         return None
     path = ctx.scratch / NOTES / "AGENTS.md"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(Path(ctx.inputs["notes"]).read_text(encoding="utf-8"), encoding="utf-8")
+    path.write_text("\n\n".join(told), encoding="utf-8")
     return path
 
 

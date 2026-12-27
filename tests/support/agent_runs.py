@@ -369,18 +369,27 @@ class Screen:
         return not self.run.is_alive()
 
 
-# Opens ``entry_id``'s own terminal (its entry point ``point``) on ``task``.
+# Returns: A folder in ``tmp`` of one file from the person's Library, budget.csv.
+def library(tmp: Path) -> Path:
+    folder = Path(tmp).resolve() / "library"
+    folder.mkdir()
+    (folder / "budget.csv").write_text("month,spent\nMay,12\n", encoding="utf-8")
+    return folder
+
+
+# Opens ``entry_id``'s own terminal (its entry point ``point``) on ``task`` and its other
+#   ``inputs``.
 # Yields: (the terminal's Screen, the served run (its ``outcome`` once the block ends), what its
 #   commands were checked by).
 @contextmanager
 def terminal(entry_id: str, tmp: Path, task: str | None, stand: Stand, via=ANTHROPIC,
-             checker: Checker | None = None, point: str = "terminal"):
+             checker: Checker | None = None, point: str = "terminal", inputs: dict | None = None):
     from adapters._shared import terminal as own_terminal
 
     checker = checker or Checker()
     shutil.rmtree(scratch_in(tmp), ignore_errors=True)
     with preview_run.serving(entry_id, point, tmp, task, own_terminal.PORT,
-                             model=stand.handler, checker=checker, via=via,
+                             model=stand.handler, checker=checker, via=via, inputs=inputs,
                              scratch=scratch_in(tmp)) as page:
         opened = own_terminal.PORT in page.ports
         if opened:

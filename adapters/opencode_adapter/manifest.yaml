@@ -154,6 +154,8 @@ entry_points:
     inputs:
       # Optional: an opencode: --continue or --session line.
       - {name: task, kind: task, required: false}
+      # Files from the person's Library, read-only, outside the working copy: its agent is told of them.
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: change, kind: files, required: false}
     timeout_s: 28800

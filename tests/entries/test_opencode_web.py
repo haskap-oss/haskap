@@ -104,8 +104,9 @@ def test_its_web_page(tmp_path):
     stand = agent_runs.Stand([
         ("shell", {"command": f"{TRY}{grant_probe.command()} > probe.txt", "description": "d"}),
         ("shell", {"command": "touch blocked.txt", "description": "d"})], done="PAGEANSWER")
+    library = agent_runs.library(tmp_path)
     with agent_runs.terminal("opencode", tmp_path, "opencode: --continue\n", stand, point="web",
-                             **RUN) as (s, page, checker):
+                             inputs={"library": library}, **RUN) as (s, page, checker):
         first = _link(s)
         home = "{0.scheme}://{0.netloc}".format(urlsplit(first))
         assert _get(home + "/api/session")[0] == 401
@@ -161,6 +162,8 @@ def test_its_web_page(tmp_path):
     password = own_runs.PASSWORD_ENV
     assert f"{password}=" not in (ws / "own-env.txt").read_text()
     if browser.CHROME:
+        # Its agent is told of the person's Library files, and where they are.
+        assert str(library / "budget.csv") in stand.said()
         assert "FIRSTANSWER" in stand.said() and "Look around." in stand.said()
         # What a command of the run can say to the page's port is not let in.
         assert set((ws / "tried.txt").read_text().split()) == {"401"}, (ws / "tried.txt").read_text()

@@ -175,9 +175,8 @@ def test_an_input_from_the_library_that_is_a_link_or_missing_is_refused(tmp_path
     assert entry_run.library_folder(plain, {"library": real}) is None
 
 
-# Entry points that open a project's own page, which takes files from the person's own browser
-# (Kimi CLI's tracing visualizer, OpenCode's page, Qwen Code's Web Shell): they take none.
-VIEWERS = {("kimi-cli", "vis"), ("opencode", "web"), ("qwen-code", "web")}
+# Entry points that open a page with no agent (Kimi CLI's tracing visualizer): they take none.
+VIEWERS = {("kimi-cli", "vis")}
 # Entry points that review the working copy's own version-control state, not the person's
 # Library documents (Codex's review of uncommitted changes, a base, a commit or instructions):
 # they take no Library input either.

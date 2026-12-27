@@ -376,6 +376,16 @@ def library_note(folder: Path) -> str:
             + "\n".join(lines))
 
 
+# Returns: (task ``text`` without what it says of the files from the person's Library in
+#   ``folder``, that note; "" for no folder), for a page that takes no words of a task: what its
+#   agent is told of them is then the adapter's to give as its instructions.
+def without_library_note(text: str, folder: Path | None) -> tuple[str, str]:
+    if folder is None:
+        return text, ""
+    note = library_note(Path(folder))
+    return text.replace(note, ""), note
+
+
 # The most of an agent's closing message that is recorded, in characters.
 SAID_MAX = 12_000
 

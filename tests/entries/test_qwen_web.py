@@ -90,8 +90,9 @@ def test_its_web_shell(tmp_path):
              f"http://127.0.0.1:{own_runs.WEB_PORT}/capabilities > tried.txt")
     stand = agent_runs.Stand([_bash(probe), _bash("touch blocked.txt"), _bash(_late_server())],
                              done="PAGEANSWER")
+    library = agent_runs.library(tmp_path)
     with agent_runs.terminal("qwen-code", tmp_path, "qwen: --approval-mode yolo\n", stand, point="web",
-                             **RUN) as (s, page, checker):
+                             inputs={"library": library}, **RUN) as (s, page, checker):
         s.expect("To close Qwen Code", 90)
         s.rest(1)
         home, key = re.findall(r"(http://\S+)/#token=([A-Za-z0-9_-]+)",
@@ -122,6 +123,8 @@ def test_its_web_shell(tmp_path):
     assert page.outcome.status == "completed" and "Web Shell was closed" in page.outcome.detail, page.outcome
     assert f"{own_runs.KEY_ENV}=" not in (ws / "own-env.txt").read_text()
     if browser.CHROME:
+        # Its agent is told of the person's Library files, and where they are.
+        assert str(library / "budget.csv") in stand.said()
         assert (ws / "tried.txt").read_text() == "401"
         assert f"{own_runs.KEY_ENV}=" not in (ws / "env.txt").read_text()
         assert grant_probe.found((ws / "probe.txt").read_text(encoding="utf-8")) == "none"

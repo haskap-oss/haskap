@@ -509,7 +509,7 @@ run on every connection, the plans re-hosted:
   * **Its own web page** (its `web` entry point) opens in your browser at an address of this computer's
     own while the run is open. The run's page shows the link that signs you in: it works once, and Enter
     there makes a new one. The page's sessions are the kept ones; an `opencode: --continue` line brings the
-    last into this run's working copy. A command of the run cannot sign in to it, and each program the
+    last into this run's working copy. Files you give it from your Library are read there too. A command of the run cannot sign in to it, and each program the
     page starts, in its terminals or as a tool server you add there, is checked first and never sees the
     run's grant.
 
@@ -615,7 +615,8 @@ run on every connection, the plans re-hosted:
     Every command is checked first, those you type after `!` too; `/quit` ends the run.
   * **Its Web Shell** (its `web` entry point) opens in your browser at an address of this computer's own
     while the run is open: its chats, files and terminal. The run's page shows the link, with the run's
-    key in it, which no command of the run can read. Its kept sessions are listed there. It takes
+    key in it, which no command of the run can read. Its kept sessions are listed there, and files you
+    give it from your Library are read there too. It takes
     `--approval-mode`, `--experimental-lsp` and `--trust-folder` lines.
 * **Aider** keeps its chats and has its own terminal too:
   * **Chats** are kept in the home Haskap keeps for it: `aider: --restore-chat-history` goes on with

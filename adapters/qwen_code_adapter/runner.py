@@ -214,7 +214,12 @@ class _Runner:
         if task is None and not terminal:
             raise ValueError("Qwen Code needs a task")
         text = Path(task).read_text(encoding="utf-8") if task is not None else ""
-        given = None
+        given, library, listed = None, ctx.inputs.get("library"), ""
+        if web:
+            # (Its page is told of the person's Library files in its instructions, below.)
+            from harness.entries.run import without_library_note
+
+            text, listed = without_library_note(text, library)
         if own:
             given, text = own_runs.read(text, terminal, web)
             if not text.strip() and not terminal:
@@ -270,9 +275,10 @@ class _Runner:
                 else:
                     link.symlink_to(Path(path))
         notes = ctx.inputs.get("notes")
-        if notes is not None:
-            (qwen_dir / "QWEN.md").write_text(Path(notes).read_text(encoding="utf-8"),
-                                              encoding="utf-8")
+        told = [*([Path(notes).read_text(encoding="utf-8")] if notes is not None else []),
+                *([listed] if listed else [])]
+        if told:
+            (qwen_dir / "QWEN.md").write_text("\n\n".join(told), encoding="utf-8")
         servers = sorted(mcp_servers(ctx))
         names: list[str] = []
         node_options: list[str] = []
@@ -292,7 +298,6 @@ class _Runner:
                    if windows else [*node_options, str(cli)])
         ask = [*(["-i", text.strip()] if text.strip() else [])] if terminal else \
             ["-p", text, "--output-format", "stream-json"]
-        library = ctx.inputs.get("library")
         inner = [str(node), *program, *ask, *options,
                  *(["--include-directories", str(library)] if own and library is not None else []),
                  "--auth-type", "openai", "-m", _bare(ctx),
@@ -305,8 +310,8 @@ class _Runner:
             # with the Node options it was started with: Haskap's start of each adds them.)
             port, start = own_runs.web_port(), shell.parent / "web.sh"
             session = shell.parent / "session.mjs"
-            session.write_text(own_runs.session_script(cli, inner[inner.index("--auth-type"):]),
-                               encoding="utf-8")
+            at = inner.index("--include-directories" if library is not None else "--auth-type")
+            session.write_text(own_runs.session_script(cli, inner[at:]), encoding="utf-8")
             start.write_text(own_runs.web_script([str(node), *program], options, port, ctx.workspace,
                                                  ctx.scratch / "web.log"), encoding="utf-8")
             inner = ["/bin/bash", "--norc", str(start)]

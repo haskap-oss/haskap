@@ -116,6 +116,8 @@ entry_points:
     inputs:
       # Optional: qwen: lines with --approval-mode, --experimental-lsp or --trust-folder.
       - {name: task, kind: task, required: false}
+      # Files from the person's Library, read-only, outside the working copy: its agent is told of them.
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: change, kind: files, required: false}
     timeout_s: 28800
