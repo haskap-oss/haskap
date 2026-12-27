@@ -76,7 +76,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [promptfoo](https://github.com/promptfoo/promptfoo) 0.125.1 | Refine against a rubric: grades results against your rubric with the run's model, or runs your promptfooconfig.yaml (its evals, red team and dataset generation; each provider it names on your own connection to it, its `ollama:` providers on your local model; its local Transformers.js models, its browser provider on your app, and its Claude Agent SDK, OpenAI Agents and Codex SDK agents, each agent's shell commands checked by Haskap first), on your Claude or ChatGPT plan through the plan's own client; its tests from Google Sheets (a private one on your Google service account), CSV files on your SharePoint site (your Entra app's certificate), Azure Blob Storage (az://: a SAS, your storage account's connection string or your Entra app) and Hugging Face datasets, and its results also to a Google Sheet its outputPath names (your service account); its viewer's and MCP server's evals read sheets, SharePoint files and Azure blobs (by a SAS in the address, your connection string or your Entra app) when the task says "remote tests: on"; scans model files and Hugging Face models for unsafe code (its scan-model, ModelAudit); its other commands on the evals it keeps (list, show, export, import, delete (delete eval all asks you first), validate, retry, share on your promptfoo Cloud account); can act as a check; its own web viewer opens in your browser, on every eval it has run; its agent mode (test) gives your coding agent its own MCP server (13 of its tools; share_evaluation on your promptfoo Cloud account) | MIT | Yes (Linux x86-64) |
 | [axe-core](https://github.com/dequelabs/axe-core) v4.14.0 | Check how my pages work for everyone: accessibility violations of each page (its WCAG tags, rules, selectors and locale as the task's lines give them), and what needs a person's review; can act as a check | MPL-2.0 (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
 | [Lighthouse CI](https://github.com/GoogleChrome/lighthouse-ci) v0.16.1 | Check how my site performs and looks: Lighthouse's scores and full report for each page, asserted against its recommended preset or the site's own lighthouserc; uploads to your LHCI server, temporary-public-storage or a folder when asked (`lhci-upload:`); its own server (lhci server, entry point `server`) to open while it runs; can act as a check | Apache-2.0 (Lighthouse 13.6.0 Apache-2.0) | Yes (Linux x86-64) |
-| [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet, JSON, Excel, SQLite, Avro, Delta, Iceberg, Lance, Vortex and spatial files you give it, the answer as result.csv; no model, offline | MIT | Yes (Linux x86-64 and arm64) |
+| [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet, JSON, Excel, SQLite, Avro, Delta, Iceberg, Lance, Vortex and spatial files you give it, and over your own database servers (PostgreSQL, MySQL, SQL Server and others by ODBC, another DuckDB by quack), the answer as result.csv; or your database served to your other DuckDBs; no model | MIT | Yes (Linux x86-64 and arm64) |
 | [MotherDuck](https://motherduck.com) (DuckDB v1.5.6 with MotherDuck's extension) | Ask my MotherDuck databases with SQL: your SQL on your MotherDuck databases and your data files together, on your MotherDuck account, the answer as result.csv; no model | MotherDuck Terms (non-free; accepted before it is installed) | Yes (Linux x86-64 and arm64) |
 | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract 5.5.0 (English by default, 16 more languages installed, every other Tesseract language fetched on request) or RapidOCR, and the text on its own; no model service, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0; its helper programs unpaper GPL-2.0, pngquant GPL-3.0, Ghostscript AGPL-3.0, run unmodified) | Yes (Linux x86-64) |
 | [Pandoc](https://github.com/jgm/pandoc) 3.14 | Convert my documents to Word, PDF, web, slides or e-book: any format it reads to any it writes (.docx, .html, .epub, pptx, odt, LaTeX, beamer, reveal.js, Typst...), or a PDF through LaTeX (pdflatex, xelatex, lualatex or latexmk: TinyTeX, pinned for Linux, macOS and Windows) or Typst; its pictures, citations, templates and filters; no model | GPL-2.0-or-later, run unmodified | Yes |
@@ -958,8 +958,8 @@ extensions, repositories or signatures DuckDB trusts still fails, wherever it is
 data folder only. Its extensions that work on local files
 with no account are pinned in its installation, each by sha256 for each platform: httpfs,
 aws, azure, the postgres and mysql scanners, unity_catalog and ui, and avro, delta, ducklake,
-encodings, excel, fts, iceberg, inet, lance, spatial, sqlite_scanner, tpcds, tpch, vortex and
-vss. A known one loads when a query needs it (reading an `.xlsx` file), or
+encodings, excel, fts, iceberg, inet, lance, spatial, sqlite_scanner, tpcds, tpch, vortex, vss,
+odbc_scanner and quack. A known one loads when a query needs it (reading an `.xlsx` file), or
 with `LOAD spatial;` in the SQL; nothing is ever installed or downloaded, and DuckDB checks
 each one's signature as it loads it. Its `ui` entry point opens DuckDB's own local web UI
 (its ui extension's notebooks, its pages from ui.duckdb.org through the run's way out) while it
@@ -968,8 +968,20 @@ kept across runs; its notebooks are kept across runs too. Your own PostgreSQL an
 servers are accounts on its page (postgres: host, port, database, user, password, SSL mode, as
 libpq reads them; mysql: host, port, database, user, password): `ATTACH '' AS pg (TYPE
 postgres)` or `ATTACH '' AS my (TYPE mysql)` then connects with them, and the run's way out
-reaches exactly that host on its port (127.0.0.1 for one on this computer). MotherDuck is an
-entry of its own (below). The ODBC scanner is not pinned.
+reaches exactly that host on its port (127.0.0.1 for one on this computer). Its ODBC scanner
+reaches the server of your odbc account: `FROM odbc_query(getvariable('server'), 'SELECT ...')`,
+or `odbc_copy` to write there. On Linux it uses FreeTDS's driver (SQL Server, Sybase), pinned
+with the unixODBC driver manager; for another database, put its ODBC driver (a `.so` that needs
+no other library) in your data folder and name the file in the account. On Windows it uses that
+computer's own SQL Server driver; on a Mac it needs a driver manager Haskap does not pin, so it
+does not load there. quack connects two DuckDBs: with your quack account, `ATTACH 'quack:' AS far
+(TYPE quack)` reads and writes the database another DuckDB of yours serves; and the `serve` entry
+point serves one here (a `database:` line's, or what your SQL makes, such as views over your
+files) to your other DuckDBs until you stop it, on the token of your quack-server account: on this
+computer alone, or on your network by HTTPS when the account's address says so. Whoever has that
+token can read and change all of that database. `serve` works on Linux and Windows on this
+computer (a Mac's sandbox and a machine carry no connection in). MotherDuck is an entry of its own
+(below).
 
 **MotherDuck** runs your SQL as DuckDB does (above), from DuckDB v1.5.6, the newest DuckDB
 MotherDuck supports, with MotherDuck's DuckDB extension: `ATTACH 'md:'` attaches your MotherDuck

@@ -58,7 +58,8 @@ def test_its_manifest_and_pin():
 # Catalog), then those that work on local files.
 EXTENSIONS = ("httpfs", "aws", "azure", "postgres_scanner", "mysql_scanner", "unity_catalog", "ui",
               "avro", "delta", "ducklake", "encodings", "excel", "fts", "iceberg", "inet",
-              "lance", "spatial", "sqlite_scanner", "tpcds", "tpch", "vortex", "vss")
+              "lance", "spatial", "sqlite_scanner", "tpcds", "tpch", "vortex", "vss",
+              "odbc_scanner", "quack")
 PLATFORMS = {"linux-x64": "linux_amd64", "linux-arm64": "linux_arm64",
              "darwin-arm64": "osx_arm64", "windows-x64": "windows_amd64"}
 
@@ -73,13 +74,27 @@ def test_its_extensions_are_pinned_for_each_platform_and_decompressed_into_it():
     m = _entry().manifest
     assert set(m.install.extra) == set(m.install.release) == set(PLATFORMS)
     for key, plat in PLATFORMS.items():
-        got = m.install.extra[key]
+        # (Beside them, on Linux, the packages its ODBC scanner needs: the test below.)
+        got = [d for d in m.install.extra[key] if d.unpack == "gz"]
         assert [d.url for d in got] == [
             f"https://extensions.duckdb.org/v2.0.0/{plat}/{e}.duckdb_extension.gz"
             for e in _extensions(key)]
         assert all(d.unpack == "gz" and d.size and len(d.sha256) == 64 for d in got)
         assert [d.to for d in got] == [f"extensions/v2.0.0/{plat}/{e}.duckdb_extension"
                                        for e in _extensions(key)]
+
+
+def test_its_odbc_driver_manager_and_driver_are_pinned_on_linux_alone():
+    m = _entry().manifest
+    for key in PLATFORMS:
+        debs = [d for d in m.install.extra[key] if d.unpack != "gz"]
+        if not key.startswith("linux"):
+            assert debs == []
+            continue
+        assert all(d.unpack == "deb" and d.size and len(d.sha256) == 64
+                   and d.url.startswith("https://snapshot.debian.org/archive/debian/2026")
+                   for d in debs)
+        assert {"odbc/libodbc2", "odbc/libodbcinst2", "odbc/tdsodbc"} <= {d.to for d in debs}
 
 
 def test_its_settings_load_extensions_only_from_its_installation(tmp_path):
@@ -188,7 +203,7 @@ class _Checker:
         raise AssertionError("DuckDB runs no command to check")
 
 
-def _run(tmp_path: Path, sql: str, entry_id: str = "duckdb", checker=None):
+def _run(tmp_path: Path, sql: str, entry_id: str = "duckdb", checker=None, point="query", **more):
     from harness.entries import run as entry_run
     from harness.runtime import proxy
 
@@ -205,11 +220,11 @@ def _run(tmp_path: Path, sql: str, entry_id: str = "duckdb", checker=None):
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
         outcome = entry_run.run_entry(
-            entry_id, "query", proxy_state=proxy.ProxyState({}, generations={}),
+            entry_id, point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=0, provider="", workspace=ws, outputs_dir=out,
             scratch=tmp_path / "scratch", inputs={"task": task, "data": data},
             connection="api_key", model="", checker=checker or _Checker(),
-            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, **more)
     finally:
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
@@ -414,7 +429,9 @@ def test_its_database_accounts_name_the_hosts_and_ports_its_way_out_reaches(monk
     for entry_id in ("duckdb", "motherduck"):
         m = registry.get(entry_id).manifest
         assert {"postgres", "mysql"} <= set(m.accounts)
-        assert m.network.account_ports == {"PG_HOST": (5432,), "MYSQL_HOST": (3306,)}
+        assert m.network.account_ports == {
+            "PG_HOST": (5432,), "MYSQL_HOST": (3306,),
+            **({"ODBC_HOST": (1433,), "QUACK_HOST": (9494,)} if entry_id == "duckdb" else {})}
         monkeypatch.setattr(accounts, "_read", dict)
         assert entry_run.account_services(m) == {}
         monkeypatch.setattr(accounts, "_read", lambda: {
@@ -552,6 +569,155 @@ def test_the_jail_reaches_the_persons_own_database_server(tmp_path, monkeypatch,
         assert "Access denied for user 'ann'" in outcome.detail, outcome.detail
 
 
+# ------------------------------------------------------- its ODBC scanner, and quack
+
+# The data source of the person's odbc account: FreeTDS's driver, or a file in their data
+# folder and nowhere else; no value may write a line of its own, and no login is in it.
+def test_the_odbc_account_becomes_a_data_source_without_its_login(tmp_path):
+    r = _duckdb_runner()
+    env = {"ODBC_HOST": "db.example.org", "ODBC_DATABASE": "shop", "ODBC_USER": "ann",
+           "ODBC_PASSWORD": "berries", "ODBC_OPTIONS": "Encryption=require; ClientCharset = UTF-8"}
+    got = r.odbc_source(env, "/it/libtdsodbc.so", tmp_path)
+    assert got == ("[server]\nDriver = /it/libtdsodbc.so\nServer = db.example.org\nPort = 1433\n"
+                   "Database = shop\nEncryption = require\nClientCharset = UTF-8\n")
+    (tmp_path / "drivers").mkdir()
+    (tmp_path / "drivers" / "libmy.so").write_bytes(b"")
+    own = r.odbc_source({**env, "ODBC_DRIVER": "drivers/libmy.so"}, "/it/x.so", tmp_path)
+    assert f"Driver = {(tmp_path / 'drivers' / 'libmy.so').resolve()}\n" in own
+    for bad in ({"ODBC_DRIVER": "../libmy.so"}, {"ODBC_DRIVER": "none.so"},
+                {"ODBC_HOST": "a\nDriver=/x"}, {"ODBC_DATABASE": "a\nDriver=/x"}):
+        with pytest.raises(ValueError):
+            r.odbc_source({**env, **bad}, "/it/x.so", tmp_path)
+    assert r.odbc_source({}, "/it/x.so", tmp_path) == ""
+
+
+def test_the_quack_account_becomes_a_secret_for_its_server_alone():
+    r = _duckdb_runner()
+    assert r.quack_secret({"QUACK_HOST": "db.example.org", "QUACK_TOKEN": "berries"}) == (
+        "CREATE SECRET haskap_quack (TYPE quack, TOKEN getenv('QUACK_TOKEN'), "
+        "SCOPE 'quack:db.example.org:9494');")
+    assert "SCOPE 'quack:[fd00::2]:9500'" in r.quack_secret(
+        {"QUACK_HOST": "fd00::2", "QUACK_PORT": "9500", "QUACK_TOKEN": "t"})
+    assert r.quack_secret({"QUACK_HOST": "db.example.org"}) == ""
+    with pytest.raises(ValueError):
+        r.quack_secret({"QUACK_HOST": "a'; DROP", "QUACK_TOKEN": "t"})
+
+
+# Its server is carried in for its serve entry point alone, so a query run beside it takes no
+# port of this computer's.
+def test_only_its_serve_entry_point_is_listened_for(monkeypatch):
+    from harness.entries import accounts, inbound
+
+    m = _entry().manifest
+    monkeypatch.setattr(accounts, "_read", lambda: {
+        "quack-server": {"QUACK_SERVE_TOKEN": "berries", "QUACK_SERVE_PORT": "9600"}})
+    assert inbound.listeners(m, "serve") == [("127.0.0.1", 9600, "quack-server")]
+    assert inbound.listeners(m, "query") == [] == inbound.unavailable(m, "darwin", False, "query")
+    assert len(inbound.unavailable(m, "darwin", False, "serve")) == 1
+
+
+# Returns: Whether the installation here holds the ODBC scanner, its driver and quack.
+def _reaches() -> bool:
+    if not _ready():
+        return False
+    at = install.installed(_entry())
+    return (at / "odbc" / "tdsodbc").is_dir() and any(at.glob("extensions/v2.0.0/*/quack.*"))
+
+
+# Jailed: its ODBC scanner loads with its driver manager and sees FreeTDS's driver and the
+# account's server; and reading from it reaches that server through the run's way out with
+# the first message of SQL Server's protocol (its kind, 0x12), whose hanging up fails the run.
+@pytest.mark.skipif(sys.platform != "linux" or not _reaches(), reason=NOT_READY)
+def test_the_jail_reaches_the_persons_odbc_server(tmp_path, monkeypatch):
+    import threading
+
+    from harness.entries import accounts
+
+    outcome, out = _run(tmp_path, "LOAD odbc_scanner; FROM odbc_list_drivers();")
+    assert outcome.status == "completed", outcome
+    assert "FreeTDS" in (out / "result.csv").read_text()
+
+    sock, port = _listener()
+    first: list[bytes] = []
+
+    # Takes each connection, keeps the first byte it sends and hangs up.
+    def answer() -> None:
+        try:
+            while True:
+                conn, _ = sock.accept()
+                with conn:
+                    first.append(conn.recv(1))
+        except OSError:
+            return
+
+    threading.Thread(target=answer, daemon=True).start()
+    monkeypatch.setattr(accounts, "_read", lambda: {"odbc": {
+        "ODBC_HOST": "127.0.0.1", "ODBC_PORT": str(port), "ODBC_USER": "ann",
+        "ODBC_PASSWORD": "berries"}})
+    (tmp_path / "again").mkdir()
+    try:
+        outcome, _out = _run(tmp_path / "again",
+                             "FROM odbc_query(getvariable('server'), 'SELECT 1');")
+    finally:
+        sock.close()
+    assert outcome.status == "failed" and first and first[0] == b"\x12", (first, outcome.detail)
+    assert "berries" not in outcome.detail
+
+
+# Jailed, both ends of quack: one run serves a database made by its SQL over the person's CSV
+# file, on the token of their account; another, its quack account naming that server, reads it
+# and writes a table there; one with another token is refused. A DuckDB that connects can ask
+# for no login of the person's other accounts.
+@pytest.mark.skipif(not _reaches(), reason=NOT_READY)
+def test_one_duckdb_serves_another_by_quack(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from harness.entries import accounts, homes
+    from harness.entries import run as entry_run
+
+    probe, port = _listener()
+    probe.close()
+    login = {"QUACK_HOST": "127.0.0.1", "QUACK_PORT": str(port), "QUACK_TOKEN": "blue-berries"}
+    saved = {"quack-server": {"QUACK_SERVE_TOKEN": "blue-berries", "QUACK_SERVE_PORT": str(port)},
+             "postgres": {"PGHOST": "127.0.0.1", "PGUSER": "ann", "PGPASSWORD": "pg-hidden"},
+             "quack": login}
+    monkeypatch.setattr(accounts, "_read", lambda: saved)
+    monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
+    controls, events, ended = entry_run.Controls(), [], []
+    (tmp_path / "server").mkdir()
+    t = threading.Thread(target=lambda: ended.append(_run(
+        tmp_path / "server", "CREATE TABLE sales AS FROM 'sales.csv';", point="serve",
+        controls=controls, on_event=events.append)))
+    t.start()
+    try:
+        deadline = time.time() + 90
+        while "served|quack" not in str(events) and t.is_alive() and time.time() < deadline:
+            time.sleep(0.3)
+        assert "served|quack" in str(events), (ended, events)
+        assert "blue-berries" not in str(events)
+        (tmp_path / "reader").mkdir()
+        outcome, out = _run(tmp_path / "reader", (
+            "ATTACH 'quack:' AS far (TYPE quack); CREATE TABLE far.made AS SELECT 7 AS n; "
+            "SELECT sum(amount) AS s, (SELECT n FROM far.made) AS n FROM far.sales;"))
+        assert outcome.status == "completed", outcome
+        assert (out / "result.csv").read_text().split()[-1] == "22,7"
+        (tmp_path / "asks").mkdir()
+        outcome, out = _run(tmp_path / "asks", (
+            f"SELECT 'got' || coalesce(v, '') FROM quack_query('quack:127.0.0.1:{port}', "
+            "'SELECT getenv(''PGPASSWORD'') AS v');"))
+        assert "pg-hidden" not in outcome.detail
+        assert not (out / "result.csv").exists() or "pg-hidden" not in (out / "result.csv").read_text()
+        saved["quack"] = {**login, "QUACK_TOKEN": "other"}
+        (tmp_path / "other").mkdir()
+        outcome, _ = _run(tmp_path / "other", "ATTACH 'quack:' AS far (TYPE quack); FROM far.sales;")
+        assert outcome.status == "failed" and "uthentication" in outcome.detail, outcome.detail
+    finally:
+        controls.stop.set()
+        t.join(60)
+    assert not t.is_alive() and ended
+
+
 # ------------------------------------------------------------------------------- MotherDuck
 
 MD_VERSION = "v1.5.6"
@@ -588,7 +754,8 @@ def test_motherduck_is_a_non_free_entry_of_its_own_on_its_terms():
     assert m.network.web == "public"
 
 
-# DuckDB v1.5.6 (the newest MotherDuck supports), its extensions (the DuckDB entry's set), and
+# DuckDB v1.5.6 (the newest MotherDuck supports), its extensions (the DuckDB entry's set, but for
+# its ODBC scanner and quack), and
 # MotherDuck's loader and pinned build, each for every platform its build is pinned for.
 def test_motherduck_pins_duckdb_1_5_6_its_extensions_and_motherducks_build():
     import importlib.util
@@ -606,7 +773,8 @@ def test_motherduck_pins_duckdb_1_5_6_its_extensions_and_motherducks_build():
         got = m.install.extra[key]
         assert [d.url for d in got] == [
             *(f"https://extensions.duckdb.org/{MD_VERSION}/{plat}/{e}.duckdb_extension.gz"
-              for e in (*_extensions(key), "motherduck")),
+              for e in (*(x for x in _extensions(key) if x not in ("odbc_scanner", "quack")),
+                        "motherduck")),
             (f"https://ext.motherduck.com/{MD_VERSION}/{plat}/motherduck_impl.{MD_IMPL}"
              ".duckdb_extension.gz")]
         assert all(d.unpack == "gz" and d.size and len(d.sha256) == 64 for d in got)

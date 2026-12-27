@@ -1292,11 +1292,12 @@ MAX_HOSTS = 32
 # where the account ``account`` is connected, it listens at the port its ``port_env`` names
 # (``port`` when it names none), on this computer's loopback, or at the address the
 # account's matching host variable (``port_env`` with _HOST for _PORT) names, as upstream binds
-# it there.
+# it there. ``entry_points`` names the ones that run it (none: every one does).
 class InboundPort(_Strict):
     account: str
     port_env: str
     port: int
+    entry_points: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _sound(self) -> InboundPort:
@@ -3501,6 +3502,10 @@ class EntryManifest(_Strict):
         if stray or (self.network.on_request and not self.network.input_hosts):
             raise ValueError("network.on_request is given with input_hosts, each account it "
                              f"names one it declares: {stray}")
+        stray = [p for i in self.network.inbound for p in i.entry_points
+                 if p not in {e.id for e in self.entry_points}]
+        if stray:
+            raise ValueError(f"network.inbound names entry points it does not have: {stray}")
         if self.sandbox.windows_web_calls and self.network.web != "public":
             raise ValueError("sandbox.windows_web_calls carries a program's own connections to the "
                              "public web: it needs network.web: public")

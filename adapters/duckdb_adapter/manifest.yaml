@@ -28,7 +28,12 @@
 # account_ports). MotherDuck is an entry of its own (adapters/motherduck_adapter): its extension
 # is not open source (MotherDuck's terms of service license it only to its own customers, so it
 # is installed only on the person's acceptance of them) and MotherDuck does not support DuckDB
-# v2.0.0 yet, so it runs on DuckDB v1.5.6. Not pinned: the ODBC scanner and quack.
+# v2.0.0 yet, so it runs on DuckDB v1.5.6. Its ODBC scanner (odbc_scanner) reaches any database
+# with an ODBC driver: on Linux the driver manager it needs and FreeTDS's driver (SQL Server,
+# Sybase) are pinned with it, a driver of the person's own is named by its file in their data
+# folder, and their server is their odbc account. quack talks to another DuckDB over a network:
+# their quack account is one they read, and the serve entry point lets others read one of theirs,
+# on the token of their quack-server account (network.inbound).
 schema: 1
 id: duckdb
 name: DuckDB
@@ -200,6 +205,125 @@ install:
         size: 15826922
         unpack: gz
         to: extensions/v2.0.0/linux_amd64/vss.duckdb_extension
+      # Any database with an ODBC driver (LOAD odbc), and another DuckDB over a network (quack).
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/odbc_scanner.duckdb_extension.gz
+        sha256: 2aa17837d327d6a54d7ca8444ee744a4685520945aef810f4d8c0334d8218d9f
+        size: 245854
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/odbc_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/quack.duckdb_extension.gz
+        sha256: f9a5c0d2e0eef0f7546aba4579ab80d75d167cdf48830459faf67378ab2000fe
+        size: 18983283
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/quack.duckdb_extension
+      # What the ODBC scanner needs of a Linux computer: the unixODBC driver manager (LGPL-2.1),
+      # and FreeTDS's driver for SQL Server and Sybase (LGPL-2), with the libraries they load, as
+      # Debian 12 builds them (each package's own licence in its usr/share/doc).
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/u/unixodbc/libodbc2_2.3.11-2+deb12u1_amd64.deb
+        sha256: 0af106cc7545f86bfa2d6f4fe644b98470704e73568feb395e07d5d60eeaefe4
+        size: 150120
+        unpack: deb
+        to: odbc/libodbc2
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/f/freetds/tdsodbc_1.3.17+ds-2_amd64.deb
+        sha256: 55dc707af7467b6315e4b5b74fc216c137f270520e089b7703671dd42bdbe788
+        size: 196516
+        unpack: deb
+        to: odbc/tdsodbc
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/libt/libtool/libltdl7_2.4.7-7~deb12u1_amd64.deb
+        sha256: 8070b550321d4bd1c298f52f75374898d39112b709026d2ea5362ef1277b775a
+        size: 393000
+        unpack: deb
+        to: odbc/libltdl7
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/gmp/libgmp10_6.2.1+dfsg1-1.1_amd64.deb
+        sha256: 187aedef2ed763f425c1e523753b9719677633c7eede660401739e9c893482bd
+        size: 562588
+        unpack: deb
+        to: odbc/libgmp10
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/gnutls28/libgnutls30_3.7.9-2+deb12u7_amd64.deb
+        sha256: 30abec8c824feb1d2d7e9000a34083cccd19d139625e1b21547e3ac53b922f8e
+        size: 1409084
+        unpack: deb
+        to: odbc/libgnutls30
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/k/krb5/libgssapi-krb5-2_1.20.1-2+deb12u5_amd64.deb
+        sha256: d8b87aea91b956b416c01a28c44ff6228315ae3b73de40acddac3dc5043607d2
+        size: 135168
+        unpack: deb
+        to: odbc/libgssapi-krb5-2
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/n/nettle/libhogweed6_3.8.1-2_amd64.deb
+        sha256: ed8185c28b2cb519744a5a462dcd720d3b332c9b88a1d0002eac06dc8550cb94
+        size: 327524
+        unpack: deb
+        to: odbc/libhogweed6
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/n/nettle/libnettle8_3.8.1-2_amd64.deb
+        sha256: 45922e6e289ffd92f0f92d2bb9159e84236ff202d552a461bf10e5335b3f0261
+        size: 287764
+        unpack: deb
+        to: odbc/libnettle8
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/u/unixodbc/libodbcinst2_2.3.11-2+deb12u1_amd64.deb
+        sha256: 416463622a35f7e981577f0c817a3d6148a7eb99225d5f9cf433187be3f91c33
+        size: 34216
+        unpack: deb
+        to: odbc/libodbcinst2
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/f/freetds/freetds-common_1.3.17+ds-2_all.deb
+        sha256: 35a07917e76db368341bbce5a418899ea8f8ad7b0a1d16c6b483f68ae26c4877
+        size: 28856
+        unpack: deb
+        to: odbc/freetds-common
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/libi/libidn2/libidn2-0_2.3.3-1+b1_amd64.deb
+        sha256: d50716d5824083d667427817d506b45d3f59dc77e1ca52de000f3f62d4918afa
+        size: 123636
+        unpack: deb
+        to: odbc/libidn2-0
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/p/p11-kit/libp11-kit0_0.24.1-2_amd64.deb
+        sha256: 251330faddbf013f060fcdb41f4b0c037c8a6e89ba7c09b04bfcc4e3f0807b22
+        size: 345080
+        unpack: deb
+        to: odbc/libp11-kit0
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/libt/libtasn1-6/libtasn1-6_4.19.0-2+deb12u1_amd64.deb
+        sha256: 2c27c613b69be248d09432839ea3d3382f6ee27fabaa65987aa2d884cd00afda
+        size: 48596
+        unpack: deb
+        to: odbc/libtasn1-6
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/libu/libunistring/libunistring2_1.0-2_amd64.deb
+        sha256: d466bbfe011d764d793c1d9d777cad9c7cf65b938e11598f27408171ad95a951
+        size: 436708
+        unpack: deb
+        to: odbc/libunistring2
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/e/e2fsprogs/libcom-err2_1.47.0-2+b2_amd64.deb
+        sha256: a2bac7015e78fbc0c504df3e441f3a22292f1d2d77f9ccda760057f3690e22f2
+        size: 20044
+        unpack: deb
+        to: odbc/libcom-err2
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/k/krb5/libk5crypto3_1.20.1-2+deb12u5_amd64.deb
+        sha256: 7b6e47d15c5c9cdcd456137533d8308aeba608a54cec73b28bd59bfc4b54cf06
+        size: 79712
+        unpack: deb
+        to: odbc/libk5crypto3
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/k/krb5/libkrb5-3_1.20.1-2+deb12u5_amd64.deb
+        sha256: c90801be09701af221b54dd502a59cb378b7284ff31e480738baca317d2f7653
+        size: 332280
+        unpack: deb
+        to: odbc/libkrb5-3
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/k/krb5/libkrb5support0_1.20.1-2+deb12u5_amd64.deb
+        sha256: 8b9c05f2d8d461a10d657b118f572af5bf8fd6c8f93dcef81e852c5ab0f428ab
+        size: 33212
+        unpack: deb
+        to: odbc/libkrb5support0
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/libf/libffi/libffi8_3.4.4-1_amd64.deb
+        sha256: 6d9f6c25c30efccce6d4bceaa48ea86c329a3432abb360a141f76ac223a4c34a
+        size: 22856
+        unpack: deb
+        to: odbc/libffi8
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/k/keyutils/libkeyutils1_1.6.3-2_amd64.deb
+        sha256: cfac89e6a7a54ff3c6a4f843310e25efeddaa771baeae470bd98bd588c373563
+        size: 8808
+        unpack: deb
+        to: odbc/libkeyutils1
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/o/openssl/libssl3_3.0.20-1~deb12u2_amd64.deb
+        sha256: 89be24b41bff568ee6e7caf5680a3d808e80315ed92e407056ce0fa7a5bda025
+        size: 2036016
+        unpack: deb
+        to: odbc/libssl3
     linux-arm64:
       - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/httpfs.duckdb_extension.gz
         sha256: f524888fc7d74cc0c6c4a8f7ed5beedac5b12e71cb426503f882c72ce6afbd43
@@ -314,6 +438,125 @@ install:
         size: 14176795
         unpack: gz
         to: extensions/v2.0.0/linux_arm64/vss.duckdb_extension
+      # Any database with an ODBC driver (LOAD odbc), and another DuckDB over a network (quack).
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/odbc_scanner.duckdb_extension.gz
+        sha256: af9826b0e3ccbde8d11f3bb20e292862ca2f1ab84d2a97e0c7f99865f79bdce5
+        size: 227326
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/odbc_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/quack.duckdb_extension.gz
+        sha256: 9f7938a11eb9ff8026ccc9c6403ac4a9b1ba347f8c12ecd815f86eea09ed6005
+        size: 17606679
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/quack.duckdb_extension
+      # What the ODBC scanner needs of a Linux computer: the unixODBC driver manager (LGPL-2.1),
+      # and FreeTDS's driver for SQL Server and Sybase (LGPL-2), with the libraries they load, as
+      # Debian 12 builds them (each package's own licence in its usr/share/doc).
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/u/unixodbc/libodbc2_2.3.11-2+deb12u1_arm64.deb
+        sha256: 0b1d4145eb34c9bec37a17b60bc4f1f78d459be61d8bbd7c4f0448939db51952
+        size: 132228
+        unpack: deb
+        to: odbc/libodbc2
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/f/freetds/tdsodbc_1.3.17+ds-2_arm64.deb
+        sha256: e5bc81137dbd461554d734e17164724d7a000d60b970b1a674eaecf4da6c1f57
+        size: 179456
+        unpack: deb
+        to: odbc/tdsodbc
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/libt/libtool/libltdl7_2.4.7-7~deb12u1_arm64.deb
+        sha256: 01a73564c85de41aeebcc7f199171b2a207617f38642e642478967d55956884c
+        size: 392260
+        unpack: deb
+        to: odbc/libltdl7
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/gmp/libgmp10_6.2.1+dfsg1-1.1_arm64.deb
+        sha256: 9906387c1dd806518c915bd8616d072c741061d7fa26b222e52763456060b31a
+        size: 537920
+        unpack: deb
+        to: odbc/libgmp10
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/gnutls28/libgnutls30_3.7.9-2+deb12u7_arm64.deb
+        sha256: 84f7f70084c9179d6670f4a6ebdf32adc36c6e4741a3a118104377e18cfa977f
+        size: 1317844
+        unpack: deb
+        to: odbc/libgnutls30
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/k/krb5/libgssapi-krb5-2_1.20.1-2+deb12u5_arm64.deb
+        sha256: a00678963f692a929312968f19b77a61a8fc0011690d7dc909a8a2c4810fc7b3
+        size: 124152
+        unpack: deb
+        to: odbc/libgssapi-krb5-2
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/n/nettle/libhogweed6_3.8.1-2_arm64.deb
+        sha256: e653a1a7e5a44be0f7b6443dc6ac865d2504e49149660fc253655245965e157f
+        size: 323840
+        unpack: deb
+        to: odbc/libhogweed6
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/n/nettle/libnettle8_3.8.1-2_arm64.deb
+        sha256: c945ff210df69cf7b95e935b8fa936e81c1c1f475355e3d5db83510b174f0cd6
+        size: 293748
+        unpack: deb
+        to: odbc/libnettle8
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/u/unixodbc/libodbcinst2_2.3.11-2+deb12u1_arm64.deb
+        sha256: 46ac034516d0a83ea932f5ffb996ce15b2c5c3fe4bb0e630f2c69b09e2f0131d
+        size: 35248
+        unpack: deb
+        to: odbc/libodbcinst2
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/f/freetds/freetds-common_1.3.17+ds-2_all.deb
+        sha256: 35a07917e76db368341bbce5a418899ea8f8ad7b0a1d16c6b483f68ae26c4877
+        size: 28856
+        unpack: deb
+        to: odbc/freetds-common
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/libi/libidn2/libidn2-0_2.3.3-1+b1_arm64.deb
+        sha256: 12a3efc056671bf1c1bed4c3444c2559c8d5e0c158a13316fc728f263b83ddc4
+        size: 122396
+        unpack: deb
+        to: odbc/libidn2-0
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/p/p11-kit/libp11-kit0_0.24.1-2_arm64.deb
+        sha256: d1f1f55023e9fc085b9ebfc9c4113d2d2dab2dc6b81a337f274b75c95ad8dc0a
+        size: 326552
+        unpack: deb
+        to: odbc/libp11-kit0
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/libt/libtasn1-6/libtasn1-6_4.19.0-2+deb12u1_arm64.deb
+        sha256: 7e80513007e8a71b5e737d3307dedbb06712f9cfed05ec2fad6fc00de460cc5f
+        size: 46040
+        unpack: deb
+        to: odbc/libtasn1-6
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/libu/libunistring/libunistring2_1.0-2_arm64.deb
+        sha256: 05b0b7700bfe269ff7af61f45e92055d7ef4c532c9584e4e2a352cf0bd4de5b1
+        size: 422768
+        unpack: deb
+        to: odbc/libunistring2
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/e/e2fsprogs/libcom-err2_1.47.0-2+b2_arm64.deb
+        sha256: 36c15f933a965b50f4c9558d792d9556934c84e532703935d8ae7e69dd3fa863
+        size: 19928
+        unpack: deb
+        to: odbc/libcom-err2
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/k/krb5/libk5crypto3_1.20.1-2+deb12u5_arm64.deb
+        sha256: 8ae2c31cde0b3e6f80c573a495b0f90bf6d9efb4455d900728278bb54d9092e5
+        size: 79880
+        unpack: deb
+        to: odbc/libk5crypto3
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/k/krb5/libkrb5-3_1.20.1-2+deb12u5_arm64.deb
+        sha256: c3c7227f5db903a7a8b8936d47d1d79643edcda36365c4c992e1a96bcc2d4c7e
+        size: 315528
+        unpack: deb
+        to: odbc/libkrb5-3
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/k/krb5/libkrb5support0_1.20.1-2+deb12u5_arm64.deb
+        sha256: 3043fd4a54b945a1b503170749527f825dcfc7add2f8bf5abb4a329deeb48f4a
+        size: 32592
+        unpack: deb
+        to: odbc/libkrb5support0
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/libf/libffi/libffi8_3.4.4-1_arm64.deb
+        sha256: 80b5c36177dc0e29d531c7eddbed3cc7355cb490e49f8cfa5959572d161f27b3
+        size: 20492
+        unpack: deb
+        to: odbc/libffi8
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/k/keyutils/libkeyutils1_1.6.3-2_arm64.deb
+        sha256: aac46cb6faec4e737502b3c2290b7b02f8ba04e8accd5af7fd07934df0c867b1
+        size: 8844
+        unpack: deb
+        to: odbc/libkeyutils1
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/o/openssl/libssl3_3.0.20-1~deb12u2_arm64.deb
+        sha256: a256e03cc3abd7243ac5c6ee91a9deb56478221ef0d3c2b0748551e13140c0bf
+        size: 1823624
+        unpack: deb
+        to: odbc/libssl3
     darwin-arm64:
       - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/httpfs.duckdb_extension.gz
         sha256: 6aea2d728cb7eedb978ca264ce190e31284271e9ea4f68b2424bf20806b46638
@@ -428,6 +671,17 @@ install:
         size: 11799764
         unpack: gz
         to: extensions/v2.0.0/osx_arm64/vss.duckdb_extension
+      # Any database with an ODBC driver (LOAD odbc), and another DuckDB over a network (quack).
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/odbc_scanner.duckdb_extension.gz
+        sha256: df42bc2902e4d795e132728cdb8bc3accc0225626432f348149a67d39bded3d0
+        size: 186706
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/odbc_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/quack.duckdb_extension.gz
+        sha256: d6779fb4adf9835e31f3b34cfdb1444cec1dd3af8f5ca99071271a91bae52cfc
+        size: 14424685
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/quack.duckdb_extension
     # Windows x64: the same extensions of the same release for windows_amd64, by the sha256
     # of the file DuckDB publishes (taken when pinned), but vortex, of which DuckDB
     # publishes no Windows build.
@@ -537,6 +791,17 @@ install:
         size: 14642303
         unpack: gz
         to: extensions/v2.0.0/windows_amd64/vss.duckdb_extension
+      # Any database with an ODBC driver (LOAD odbc), and another DuckDB over a network (quack).
+      - url: https://extensions.duckdb.org/v2.0.0/windows_amd64/odbc_scanner.duckdb_extension.gz
+        sha256: c4ee9e558f5f52a1e2918322b30216247b735a7a30127cd37f308b662426e733
+        size: 268318
+        unpack: gz
+        to: extensions/v2.0.0/windows_amd64/odbc_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/windows_amd64/quack.duckdb_extension.gz
+        sha256: 596440067461fae7d4d794e18d308b5daf1bbfcdbd0e14c7c700736aa59fd374
+        size: 16915833
+        unpack: gz
+        to: extensions/v2.0.0/windows_amd64/quack.duckdb_extension
 
   program: duckdb
   programs:
@@ -560,6 +825,21 @@ entry_points:
       # The files its SQL writes (COPY ... TO, EXPORT DATABASE), as files/.
       - {name: files, kind: data, glob: "files/**/*", required: false}
     timeout_s: 1800
+  - id: serve
+    summary: >-
+      Lets your other DuckDBs read and write a database of yours over your network (its quack
+      protocol) while it runs, on the token you chose: the task's SQL first, over the data files.
+    argv: [duckdb]
+    inputs:
+      # Optional: a "database: sales" line serves that kept database, and SQL (a view over your
+      # files, such as CREATE VIEW sales AS FROM 'sales.csv';) runs before it is served.
+      - {name: task, kind: task, required: false}
+      - {name: data, kind: files, required: false}
+      - {name: library, kind: files, required: false}
+    library_as: data
+    outputs:
+      - {name: files, kind: data, glob: "files/**/*", required: false}
+    timeout_s: 28800
   - id: ui
     summary: >-
       Opens DuckDB's own local web UI (its ui extension's notebooks) while it runs, over the
@@ -603,13 +883,23 @@ network:
   account_ports:
     PG_HOST: [5432]
     MYSQL_HOST: [3306]
+    # Their server its ODBC scanner reaches (SQL Server's port by default), and their DuckDB
+    # server its quack extension reaches.
+    ODBC_HOST: [1433]
+    QUACK_HOST: [9494]
+  # Its serve entry point: their other DuckDBs call in.
+  inbound:
+    - {account: quack-server, port_env: QUACK_SERVE_PORT, port: 9494, entry_points: [serve]}
 # The person's own database servers, optional: given to DuckDB as the variables its postgres
 # and mysql extensions read when an ATTACH '' names no such option (adapters/duckdb_adapter/
 # runner.py).
-accounts: [postgres, mysql]
+accounts: [postgres, mysql, odbc, quack, quack-server]
 account_use:
   postgres: {why: "Read and write your own PostgreSQL database (ATTACH '' AS pg (TYPE postgres))."}
   mysql: {why: "Read and write your own MySQL or MariaDB database (ATTACH '' AS my (TYPE mysql))."}
+  odbc: {why: "Read and write your own SQL Server, or another database through its ODBC driver."}
+  quack: {why: "Read and write a database another DuckDB of yours serves (ATTACH 'quack:' AS far (TYPE quack))."}
+  quack-server: {why: "Let your other DuckDBs read and write the database you serve, on your token."}
 sandbox:
   workspace: ro
   # The databases a "database:" line names, kept across runs (harness.entries.homes).
@@ -684,6 +974,26 @@ graph:
     - {from: duckdb, to: csv}
   # The entry points that do other work have their own.
   entry_points:
+    serve:
+      rows:
+        - id: open
+          label: Open
+          steps:
+            - id: open
+              kind: tool
+              label: Your database
+              note: Your SQL first
+              does: Opens the database and runs your SQL, such as a view over your files.
+        - id: serve
+          label: Serve
+          steps:
+            - id: serve
+              kind: tool
+              label: Your other DuckDBs
+              note: On your token
+              does: Answers the DuckDBs that connect with your token, until you stop it.
+      edges:
+        - {from: open, to: serve}
     ui:
       rows:
         - id: open
@@ -703,5 +1013,8 @@ signals:
       - {step: duckdb, log: '^Haskap: DuckDB runs your SQL'}
       - {step: ext, unseen: "DuckDB loads an extension by itself when a query needs it, and says nothing of it."}
       - {step: csv, log: '^Haskap: DuckDB wrote the last '}
+    serve:
+      - {step: open, log: '^Haskap: DuckDB opens your database'}
+      - {step: serve, log: '^\W*served\W+quack:'}
     ui:
       - {step: open, log: '^Haskap: DuckDB.s page opens'}

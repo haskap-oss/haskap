@@ -955,16 +955,21 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         # On Windows its server listens at a port of its own in the jail (inbound.inside).
         from harness.entries import inbound
 
-        inbound_at = (inbound.listeners(m) if inbound.carried(sys.platform) and not machine
-                      else [])
+        inbound_at = (inbound.listeners(m, point.id)
+                      if inbound.carried(sys.platform) and not machine else [])
         inbound_ports, inbound_env = inbound.inside(m, inbound_at)
+        # (An account that names this computer at a port its own server has in the jail names that
+        # server: DuckDB serving the database the person's other DuckDBs here read. A listener
+        # carrying the port out would take it from the server.)
+        services = {h: left for h, ps in services.items() if (left := tuple(
+            p for p in ps if h not in _LOOPBACK or p not in inbound_ports.values()))}
         if inbound_env:
             from dataclasses import replace as _replace_inbound
 
             plan = _replace_inbound(plan, env={**dict(plan.env), **inbound_env})
         # Where it cannot be carried (a Mac, Windows, a machine), said, not left to receive
         # nothing without a word.
-        for words in inbound.unavailable(m, sys.platform, machine):
+        for words in inbound.unavailable(m, sys.platform, machine, point.id):
             emit({"event": "adapter_control", "control": "inbound_unavailable",
                   "reason": words})
         # A loopback port of its jail its entry point exposes to this computer for this run
