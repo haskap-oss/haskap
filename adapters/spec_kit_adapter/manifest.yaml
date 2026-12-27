@@ -76,7 +76,9 @@ entry_points:
       # ...); "integration-options:", "preset:", "extension:" (one a line),
       # "trust-extension-urls: yes" and "trust-integration: yes" lines are init's options of
       # those names; "specify: <command>" lines run its further commands after it (extension,
-      # preset, integration, bundle, artifact, event, check), in order.
+      # preset, integration, workflow, bundle, artifact, event, check), in order; "script: sh|ps|py"
+      # the kind of scripts it adds; "catalog-hosts: specs.example.com" the addresses beside
+      # GitHub its catalogs and downloads are at.
       - {name: task, kind: task, required: false}
     outputs:
       # What it added to the working copy (.specify/ and the agent's skills or commands).
@@ -107,7 +109,22 @@ entry_points:
       # state and each gate asked of you.
       - {name: change, kind: files}
       - {name: run, kind: data, glob: workflow-run.json}
-    timeout_s: 14400
+    timeout_s: 604800
+  - id: terminal
+    summary: >-
+      Opens Spec Kit in a terminal in your browser, on your project: set the project up with its
+      own choices, run its workflows on your agent and answer their gates there, and use any of its
+      other commands.
+    argv: [venv/bin/python, -I, shim/haskap_specify.py, --terminal]
+    inputs:
+      # Optional: "integration: <key>" (the agent its workflows' steps run) and init's own lines.
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files}
+      # The commands typed, each with how it ended.
+      - {name: commands, kind: data, glob: commands.json, required: false}
+    terminal: true
+    timeout_s: 28800
 # The agents its workflow steps start, by spec-kit's own integration key (each step's
 # integration, else the project's): Haskap's hosted agent for it, with its own adapter's
 # controls; on a plan, the plan's own client unless the task or the project names another.
@@ -140,7 +157,7 @@ network:
           objects.githubusercontent.com, release-assets.githubusercontent.com]
   # A hosted Claude Code's project MCP servers by https off this computer (the working copy's
   # .mcp.json): exactly their hosts, port 443, through its one way out, recorded with the run
-  # (host_agents.Hosted.hosts).
+  # (host_agents.Hosted.hosts). And the addresses a task's "catalog-hosts:" line names, for that run.
   input_hosts: true
   # The person's own GitHub Enterprise Server (github-enterprise: GH_HOST) and Bitbucket
   # (bitbucket: BITBUCKET_HOST) hosts, reached on 443 while that account is connected, so its
@@ -161,6 +178,8 @@ account_use:
   bitbucket: {why: "Downloads an extension, preset or integration from your private Bitbucket repositories on your access token."}
 sandbox:
   workspace: rw
+  # Its terminal is a page of the run's live preview.
+  preview: true
   # Claude Code's own sign-in, for its workflow's agents on the Claude plan.
   signin: claude-code
 compute:
@@ -190,7 +209,7 @@ risk:
     - Writes spec-kit's files into the working copy (merging into what is there, as its --force does), which is then checked and approved like any code change; calls no model, and reaches only GitHub (and, while you connect them, your own GitHub Enterprise Server or Bitbucket host, on the token it writes into its ~/.specify/auth.json), for an extension, preset or integration the task adds from its catalogs. Every program it starts is checked at the kernel first.
     - Its workflow's steps run your coding agent on the working copy, with that agent's own controls in Haskap (each of its commands checked first), and its review gates wait for your choice; a workflow's own shell steps run as spec-kit runs them, each program checked at the kernel first.
 tests:
-  offline: [tests/entries/test_spec_kit_adapter.py]
+  offline: [tests/entries/test_spec_kit_adapter.py, tests/entries/test_spec_kit_terminal.py]
   live: [claude_sub]
 # Its own steps, from spec-kit's init command (src/specify_cli/command_init.py: its step
 # tracker: integration, shared infrastructure, constitution, bundled workflow), as this
@@ -290,6 +309,20 @@ graph:
         - {from: plan, to: review-plan}
         - {from: review-plan, to: tasks, label: Approved}
         - {from: tasks, to: implement}
+    terminal:
+      rows:
+        - id: session
+          label: Work
+          steps:
+            - id: session
+              kind: agent
+              label: The command you type
+              note: A workflow's steps run your agent
+              does: >-
+                Runs one of Spec Kit's commands: its setup, a workflow whose steps your agent does and
+                whose gates you answer, or a look at its workflows, extensions and presets.
+      edges:
+        - {from: session, to: end, label: When you leave the terminal}
 # A note while its workflow runs, on the Claude plan, where its Claude Code agents use their
 # own sign-in, not Haskap's proxy (harness.entries.injection): it reaches them with the answer
 # of their next command's check (their PreToolUse hook gives it to the model,
@@ -327,3 +360,5 @@ signals:
       - {step: review-plan, log: '^\s*▸ \[review-plan\] '}
       - {step: tasks, log: '^\s*▸ \[tasks\] '}
       - {step: implement, log: '^\s*▸ \[implement\] '}
+    terminal:
+      - {step: session, model: true}

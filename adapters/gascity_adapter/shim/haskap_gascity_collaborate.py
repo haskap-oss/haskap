@@ -46,10 +46,15 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 POLL = 5.0
+# What Gas City says when its beads' database took over its 15 seconds to start, and how often a new
+# city is made for it (new_city).
+SLOW_START = "waiting for proxy"
+START_TRIES = 6
 # git run on the snapshot: no hooks, no signing, the same identity everywhere.
 GIT = ("git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
        "-c", "init.defaultBranch=main")
@@ -58,8 +63,9 @@ MAYOR = "gastown.mayor"
 # The pack's agents that would start more agent sessions than the run needs: the Deacon
 # (its patrol), Boot (the Deacon's watchdog) and the dog pools (Dolt and recovery chores).
 SUSPENDED = ("gastown.deacon", "gastown.boot", "gastown.dog", "bd.dog")
-# Orders that start agent work (formula orders for the dogs) or reach outside the city (Dolt
-# remotes and backups): skipped by Gas City's documented [orders] skip.
+# Orders that start agent work (formula orders for the dogs) or keep a long-lived city's store
+# (Dolt remotes, backups, compaction): skipped by Gas City's documented [orders] skip, unless
+# the task asks for the full crew ("crew: full"), whose dogs and orders they are.
 SKIPPED_ORDERS = ("digest-generate", "mol-dog-stale-db", "mol-dog-backup",
                   "dolt-remotes-patrol", "mol-dog-doctor", "mol-dog-compactor",
                   "mol-dog-phantom-db", "jsonl-export")
@@ -67,17 +73,27 @@ SKIPPED_ORDERS = ("digest-generate", "mol-dog-stale-db", "mol-dog-backup",
 IDLE = "4h"
 RIG_ROLES = ("witness", "refinery", "polecat")
 
-# The names Gas City gives the polecats of its pool, in the order it takes them (runner.py
-# POLECATS): the first is the graph's first polecat.
-POLECATS = ("furiosa", "nux", "slit", "rictus", "capable")
+# The names Gas City gives the polecats of its pool, in the order it takes them (the Gastown
+# pack's agents/polecat/namepool.txt in the pinned gc): the first is the graph's first polecat.
+POLECATS = (
+    "furiosa", "nux", "slit", "rictus", "capable", "toast", "dag", "cheedo", "angharad",
+    "keeper", "ace", "morsov", "valkyrie", "max", "corpus", "rictus-prime", "organic", "prime",
+    "imperator", "warboy", "buzzard", "rock-rider", "vuvalini", "splendid", "many-mothers",
+    "bullet-farmer", "people-eater", "immortan", "doof", "coma", "flambe", "pike", "tendril",
+    "ridge", "flare", "scrap", "chrome", "nitro", "guzzle", "razor", "blight", "ember", "drift",
+    "rattler", "forge", "shard", "dune", "wrecka", "havoc", "salvage",
+)
 
 _log = None
+# Set while a person has this program's terminal (open_city).
+_quiet_log: list[bool] = []
 
 
 # Writes ``text`` to the program's log (gascity.log in its work folder) and to stderr.
 def say(text: str) -> None:
     line = time.strftime("%H:%M:%S ") + text
-    print(line, file=sys.stderr, flush=True)
+    if not _quiet_log:
+        print(line, file=sys.stderr, flush=True)
     if _log is not None:
         _log.write(line + "\n")
         _log.flush()
@@ -177,15 +193,18 @@ ACP_SESSIONS = ("kimi",)
 
 
 # Returns: The settings this program adds to the city's city.toml (Gas City's documented
-#   keys: docs/reference/config.md): the pack's extra agents suspended, the orders that would
-#   start more agent work or reach outside skipped, the Mayor's idle limit past a pause, and
-#   the provider's model the run's ``model`` (for Codex, its standalone provider:
-#   CODEX_PROVIDER).
-def city_settings(provider: str, model: str) -> str:
-    out = ["", "# Added by Haskap (adapters/gascity_adapter/shim/haskap_gascity_collaborate.py)",
-           "[orders]", f"skip = [{', '.join(toml_str(o) for o in SKIPPED_ORDERS)}]", ""]
-    for name in SUSPENDED:
-        out += ["[[patches.agent]]", f"name = {toml_str(name)}", "suspended = true", ""]
+#   keys: docs/reference/config.md): the pack's extra agents suspended and the orders of theirs
+#   skipped unless ``full`` (the whole crew: the Deacon, Boot, the dogs and every order), the
+#   Mayor's idle limit past a pause, and the provider's model the run's ``model`` (for Codex, its
+#   standalone provider: CODEX_PROVIDER); ``pack``: the project's own pack, imported by every rig.
+def city_settings(provider: str, model: str, full: bool = False, pack: str = "") -> str:
+    out = ["", "# Added by Haskap (adapters/gascity_adapter/shim/haskap_gascity_collaborate.py)"]
+    if pack:
+        out += [f"[defaults.rig.imports.{OWN_PACK}]", f"source = {toml_str(pack)}", ""]
+    if not full:
+        out += ["[orders]", f"skip = [{', '.join(toml_str(o) for o in SKIPPED_ORDERS)}]", ""]
+        for name in SUSPENDED:
+            out += ["[[patches.agent]]", f"name = {toml_str(name)}", "suspended = true", ""]
     out += ["[[patches.agent]]", f"name = {toml_str(MAYOR)}", f"idle_timeout = {toml_str(IDLE)}",
             ""]
     if provider == "codex":
@@ -213,11 +232,17 @@ def city_settings(provider: str, model: str) -> str:
     return "\n".join(out)
 
 
+# The name the project's own pack is imported by (adapters/gascity_adapter/own_pack.py BINDING).
+OWN_PACK = "own"
+
+
 # Returns: ``toml`` (a city.toml `gc init` wrote) with its workspace's provider ``provider``
-#   for Codex and Copilot CLI their standalone providers (STANDALONE).
+#   for Codex and Copilot CLI their standalone providers (STANDALONE); with ``panes`` every
+#   session in a tmux pane, a provider's of ACP_SESSIONS too (a person opens it there, and no
+#   command line of the city's starts an agent).
 # Errors: RuntimeError when it names no such provider.
-def with_provider(toml: str, provider: str) -> str:
-    if provider in ACP_OFF:
+def with_provider(toml: str, provider: str, panes: bool = False) -> str:
+    if provider in ACP_OFF or (panes and provider in ACP_SESSIONS):
         # Its sessions on the city's own transport, tmux, in its terminal (its built-in
         # provider's documented setting supports_acp): Gas City would start them as its ACP
         # server instead (ACP_OFF says why each is not).
@@ -282,29 +307,32 @@ def premade_worktrees(rig: Path, worktrees: list[str], covered: list[str] = ()) 
 
 
 # Returns: The settings added for the rig ``rig`` once it is registered: its agents' limits
-#   past a pause, its polecat pool held to ``max_beads``, and its Refinery's formula
-#   variables (main as the target; the test command ``tests`` when given).
-def rig_settings(rig: str, max_beads: int, tests: str) -> str:
+#   past a pause, its polecat pool held to ``polecats`` at once (0: the pack's own number), and
+#   its formulas' variables: main as the target, the test command ``tests`` when given, and
+#   ``more`` ({name: value}, the task's "var:" lines).
+def rig_settings(rig: str, polecats: int, tests: str, more: dict[str, str] | None = None) -> str:
+    named = {"target_branch": "main", "run_tests": "true" if tests else "false",
+             "test_command": tests, **(more or {})}
     out = ["", "# Added by Haskap for the rig", "[[patches.rigs]]", f"name = {toml_str(rig)}", "",
-           "[patches.rigs.formula_vars]", 'target_branch = "main"',
-           f"run_tests = {toml_str('true' if tests else 'false')}",
-           f"test_command = {toml_str(tests)}", ""]
+           "[patches.rigs.formula_vars]", *(f"{k} = {toml_str(v)}" for k, v in named.items()), ""]
     # (Each [[rigs.patches]] is the last [[rigs]] table's: the rig `gc rig add` wrote.)
     for name in RIG_ROLES:
         out += ["[[rigs.patches]]", f"agent = {toml_str(name)}",
                 f"idle_timeout = {toml_str(IDLE)}"]
-        if name == "polecat":
-            out += [f"max_active_sessions = {int(max_beads)}"]
+        if name == "polecat" and polecats:
+            out += [f"max_active_sessions = {int(polecats)}"]
         out.append("")
     return "\n".join(out)
 
 
 # Returns: The Mayor's instructions for ``task`` (its bead ``bead``): file it as at most
-#   ``max_beads`` beads of rig ``rig`` and sling each to the rig's polecat pool (whose
-#   Refinery merges each), without doing the work itself.
+#   ``max_beads`` beads of rig ``rig`` (0: as many as it finds right) and sling each to the
+#   rig's polecat pool (whose Refinery merges each), without doing the work itself.
 def mayor_brief(task: str, max_beads: int, rig: str, bead: str) -> str:
+    split = (f"at most {max_beads} beads" if max_beads else
+             "as many beads as its parts need")
     return (f"A person asks Gas City for this change to the rig `{rig}` (your task bead "
-            f"{bead or 'is this one'}). Split it into at most {max_beads} beads yourself: "
+            f"{bead or 'is this one'}). Split it into {split} yourself: "
             f"file each with `gc bd create --rig {rig} \"<title>\" -t task -d \"<what to do>\" "
             "--json` (it prints the bead's id); each bead's description gives the person's "
             "own words for its part unchanged, every step of it (the whole task when it is "
@@ -429,6 +457,8 @@ def say_hands(before: dict[str, dict], now: dict[str, dict]) -> None:
             say(f"The Refinery has: {bead['title'][:120]}")
         elif name in POLECATS:
             say(f"Polecat {POLECATS.index(name) + 1} works on: {bead['title'][:120]}")
+        elif name == "mayor":
+            say(f"The Mayor has: {bead['title'][:120]}")
 
 
 _panes: dict[str, str] = {}
@@ -459,14 +489,17 @@ def record_panes(log: Path) -> None:
 # Writes the change from ``base`` to ``final`` of repository ``git_dir`` into the working
 # copy ``ws``, file by file (added and changed files written with their mode, deleted ones
 # removed); nothing of the repository's configuration is involved.
-# Returns: The paths changed.
-def write_back(git_dir: Path, base: str, final: str, ws: Path) -> list[str]:
+# ``only``: the paths written, when not all of them. Returns: The paths changed.
+def write_back(git_dir: Path, base: str, final: str, ws: Path,
+               only: set[str] | None = None) -> list[str]:
     g = [*GIT, "--git-dir", str(git_dir)]
     rows = run([*g, "diff", "--no-renames", "--name-status", "-z", base, final],
                quiet=True).stdout.split("\0")
     changed = []
     for status, path in zip(rows[::2], rows[1::2]):
         if not path or ".." in Path(path).parts or path.startswith("/"):
+            continue
+        if only is not None and path not in only:
             continue
         target = ws / path
         if status == "D":
@@ -555,30 +588,59 @@ def keep_home() -> None:
         os.environ["GC_HOME"] = str(dest)
 
 
+# Makes the new city ``city`` from Gas City's Gastown template. Its beads give their database 15
+#   seconds to start (dbproxy/proxy/endpoint.go, openDeadline: no setting changes it), too few on a
+#   busy computer or a slow machine, so a city that stopped at that alone is made again, from none.
+# Errors: RuntimeError when it fails for another reason, or at that START_TRIES times.
+def new_city(city: Path, provider: str, work: Path) -> None:
+    for left in reversed(range(START_TRIES)):
+        try:
+            run(["gc", "init", "--template", "gastown", "--default-provider", provider,
+                 "--no-start", "--skip-provider-readiness", str(city)], cwd=work, timeout=300)
+            return
+        except RuntimeError as exc:
+            if not left or SLOW_START not in str(exc):
+                raise
+        say("Its database took too long to start: the city is made again")
+        shutil.rmtree(city, ignore_errors=True)
+
+
 # Makes the city at ``city`` for ``a`` (the run's arguments) and starts it: `gc init` with the
 # Gastown template, Haskap's settings, the rig, the supervisor and the registration.
 # Returns: The supervisor's process.
 # Errors: RuntimeError when a step fails or the test command is refused.
 def city_start(city: Path, rig: Path, a, work: Path) -> subprocess.Popen:
-    acp_home(a.provider)
-    run(["gc", "init", "--template", "gastown", "--default-provider", a.provider,
-         "--no-start", "--skip-provider-readiness", str(city)], cwd=work, timeout=300)
+    panes, pack = bool(getattr(a, "panes", False)), getattr(a, "pack", "")
+    if not panes:
+        acp_home(a.provider)
+    new_city(city, a.provider, work)
     toml = city / "city.toml"
-    write_text_safe(toml, with_provider(toml.read_text(encoding="utf-8"), a.provider)
-                    + city_settings(a.provider, a.model))
+    if pack:
+        shutil.copytree(pack, city / "packs" / OWN_PACK)
+        main = city / "pack.toml"
+        write_text_safe(main, main.read_text(encoding="utf-8")
+                        + f"\n[imports.{OWN_PACK}]\nsource = \"./packs/{OWN_PACK}\"\n")
+    write_text_safe(toml, with_provider(toml.read_text(encoding="utf-8"), a.provider, panes)
+                    + city_settings(a.provider, a.model, bool(getattr(a, "full", False)),
+                                    f"./packs/{OWN_PACK}" if pack else ""))
     tests = Path(a.tests).read_text(encoding="utf-8").strip() if a.tests else ""
-    if tests:
+    more = dict(v.split("=", 1) for v in getattr(a, "var", None) or ())
+    # The command lines its Refinery and polecats run by their formulas.
+    for name, line in (("test command", tests),
+                       *((k, v) for k, v in more.items() if k.endswith("_command") and v)):
+        if not line:
+            continue
         sys.path.insert(0, os.environ.get("HASKAP_SHARED", ""))
         import risk_client  # Haskap's in-jail check, bound read-only
 
-        allowed, why = risk_client.ask(tests, str(rig))
+        allowed, why = risk_client.ask(line, str(rig))
         if not allowed:
-            raise RuntimeError(f"Haskap refused the test command: {why}")
+            raise RuntimeError(f"Haskap refused the {name}: {why}")
     run(["gc", "rig", "add", str(rig), "--name", a.rig], cwd=city, timeout=300)
     premade_worktrees(rig, list(getattr(a, "worktree", None) or ()),
                       list(getattr(a, "covered", None) or ()))
     write_text_safe(toml, toml.read_text(encoding="utf-8")
-                    + rig_settings(a.rig, a.max_beads, tests))
+                    + rig_settings(a.rig, getattr(a, "polecats", a.max_beads), tests, more))
     run(["gc", "config", "show"], cwd=city, check=False, timeout=120, quiet=True)
     log = (work / "supervisor.log").open("a", encoding="utf-8")
     sup = subprocess.Popen(["gc", "supervisor", "run"], cwd=city, stdout=log,
@@ -676,10 +738,239 @@ def teardown(city: Path, sup, places=()) -> None:
     relative_links(city.parent, (city, city / ".claude", *places))
 
 
+# Waits, looking every POLL seconds at the city ``city`` (its work folder ``work``), until every
+# bead the Mayor filed for the task is done, or a bound of ``a`` is reached; ``record`` is kept
+# as it goes, with why it stopped short.
+def until_done(city: Path, work: Path, sup, a, meter: Path, record: dict) -> None:
+    seen: dict[str, dict] = {}
+    clock = Clock(a.timeout)
+    idle = 0
+    while True:
+        record_panes(work / "panes.log")
+        if a.codex_home:
+            meter_codex(Path(a.codex_home), meter)
+        # The beads are the Mayor's: every task bead of the rig it has filed so far.
+        beads = task_beads(city, a.rig)
+        say_hands(seen, beads)
+        seen.update(beads)
+        bound = max(a.min_bound, a.per_bead * max(1, len(seen)))
+        record["bound"] = bound
+        used, usage, sessions = metered(meter)
+        record.update(beads=list(seen.values()), requests=used, usage=usage,
+                      sessions=sessions)
+        if a.max_beads and len(seen) > a.max_beads:
+            record["why"] = (f"the Mayor filed {len(seen)} beads, more than the "
+                             f"{a.max_beads} this run allows")
+            break
+        if seen and all(b["status"] == "closed" for b in seen.values()):
+            break
+        # (Looked at twice, so a bead it filed just before it closed its own is seen.)
+        idle = idle + 1 if not seen and mayor_done(city, record["task_bead"]) else 0
+        if idle >= 2:
+            record["why"] = ("the Mayor closed its task without handing any work out, so there "
+                             "is nothing to merge; start it again")
+            break
+        other = sorted({m for x in sessions for m in x.get("models") or []
+                        if not m.startswith(a.model)})
+        if other:
+            record["why"] = (f"an agent was answered by {', '.join(other)}, not the run's "
+                             f"model {a.model}")
+            break
+        if used > bound:
+            record["why"] = (f"its agents made {used} model requests, more than its "
+                             f"bound {bound}")
+            break
+        if sup.poll() is not None:
+            record["why"] = "Gas City's supervisor stopped (see supervisor.log)"
+            break
+        if clock.expired():
+            record["why"] = (f"not every bead was done in {a.timeout}s"
+                             if seen else f"the Mayor filed no bead in {a.timeout}s")
+            break
+        time.sleep(POLL)
+
+
+# What is merged while a person works in the city: the main of the rig's upstream ``bare``,
+# written into the working copy ``ws`` each time it moves (from ``base`` on).
+class Merges:
+
+    def __init__(self, bare: Path, base: str, ws: Path) -> None:
+        self.bare, self.at, self.ws = bare, base, ws
+        self.changed: set[str] = set()
+
+    # Writes what was merged since the last look. Returns: whether anything was.
+    def bring(self) -> bool:
+        now = run([*GIT, "--git-dir", str(self.bare), "rev-parse", "main"],
+                  quiet=True).stdout.strip()
+        if now == self.at:
+            return False
+        got = write_back(self.bare, self.at, now, self.ws)
+        self.at = now
+        self.changed |= set(got)
+        say(f"Merged into your working copy: {', '.join(got[:8])}" if got else
+            "Merged, with no file changed")
+        return True
+
+
+# Returns: The tree of the files of repository ``rig`` as they are now (its own index left as it
+#   is), but what Gas City keeps there (CITY_FILES).
+def tree_of(rig: Path) -> str:
+    index = {**os.environ, "GIT_INDEX_FILE": str(rig / ".git" / "haskap-index")}
+    run([*GIT, "-C", str(rig), "read-tree", "HEAD"], env=index, quiet=True)
+    run([*GIT, "-C", str(rig), "add", "-A", "--", ".", *(f":(exclude){f}" for f in CITY_FILES)],
+        env=index, quiet=True)
+    return run([*GIT, "-C", str(rig), "write-tree"], env=index, quiet=True).stdout.strip()
+
+
+# What Gas City keeps in a rig's folder.
+CITY_FILES = (".beads", ".gc", ".gitignore")
+
+
+# The files of a city's stores the next city of the project starts with (its rig's beads, the
+# city's own: its mail), kept in ``kept``, and the kinds of bead that are a person's: never a
+# session, a formula's step or an order's run, which are the old city's own.
+STORES = ("rig", "city")
+KEPT_KINDS = ("task", "bug", "feature", "chore", "epic", "decision", "message")
+
+
+# Returns: `gc bd ARGS` for the store ``which`` of the city at ``city`` (rig ``rig``).
+def _bd(which: str, rig: str, *args: str) -> list[str]:
+    return ["gc", "bd", *(["--rig", rig] if which == "rig" else []), *args]
+
+
+# Keeps the beads and mail of the city at ``city`` in ``kept``, for the next one.
+def keep_beads(city: Path, rig: str, kept: Path) -> None:
+    for which in STORES:
+        got = run(_bd(which, rig, "export", "--all"), cwd=city, check=False, quiet=True,
+                  timeout=180)
+        rows = []
+        for line in got.stdout.splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            # (A "memory" is what `bd remember` was told, theirs too.)
+            if isinstance(row, dict) and (row.get("_type") == "memory" or (
+                    row.get("issue_type") in KEPT_KINDS and not any(
+                        str(x).startswith("gc:") for x in row.get("labels") or []))):
+                rows.append(line)
+        if got.returncode == 0:
+            write_text_safe(kept / f"{which}-beads.jsonl", "".join(r + "\n" for r in rows))
+
+
+# Gives the city at ``city`` the beads and mail of the project's last one, from ``kept``.
+# Returns: how many.
+def bring_beads(city: Path, rig: str, kept: Path) -> int:
+    n = 0
+    for which in STORES:
+        path = kept / f"{which}-beads.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        if lines and run(_bd(which, rig, "import", str(path)), cwd=city, check=False,
+                         timeout=300).returncode == 0:
+            n += len(lines)
+    return n
+
+
+# Gas City's own commands that mean nothing in this sandbox, and what to do instead.
+NOT_HERE = {
+    ("dashboard",): "its dashboard is in this run's live preview, beside this terminal",
+    ("supervisor", "install"): "its supervisor runs in this sandbox only",
+    ("supervisor", "uninstall"): "its supervisor runs in this sandbox only",
+    ("supervisor", "stop"): "exit ends the city",
+    ("stop",): "exit ends the city",
+}
+HELLO = """This is your city, on your project. For example:
+  session attach gastown.mayor   back to the Mayor (Ctrl-b, then d, leaves it)
+  session list                   who is at work; session peek NAME, session attach NAME
+  sling gastown.mayor "add a health page"
+  bd list --rig work             its beads; mail inbox, events --follow, formula list, order list
+help lists them all; exit ends the run. What the Refinery merges is put in your working copy."""
+
+
+# Returns: Why the command ``words`` is not run in this city's terminal ("" when it is).
+def not_here(words: list[str]) -> str:
+    for named, why in NOT_HERE.items():
+        if tuple(words[:len(named)]) == named:
+            return why
+    return ""
+
+
+# Opens the city at ``city`` in this terminal: the Mayor's own session first, with the person's
+# ``task`` if they gave one, then Gas City's commands one after another until they leave; what
+# is merged meanwhile is put in the working copy (``merges``).
+def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
+              record: dict) -> None:
+    sys.path.insert(0, os.environ.get("HASKAP_SHARED", ""))
+    import command_prompt  # Haskap's prompt for a program of many commands, bound read-only
+
+    say("Waiting for the Mayor")
+    text = task.strip() and "The person's task for the city:\n\n" + quoted(task)
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        up = ["gc", "session", *(("nudge", MAYOR, "--delivery", "immediate", text) if text else
+                                 ("peek", MAYOR))]
+        if run(up, cwd=city, check=False, quiet=True, timeout=300).returncode == 0:
+            break
+        time.sleep(2)
+    say("The city is open")
+    ended = threading.Event()
+
+    def follow() -> None:
+        seen: dict[str, dict] = {}
+        while not ended.wait(POLL):
+            try:
+                record_panes(work / "panes.log")
+                if a.codex_home:
+                    meter_codex(Path(a.codex_home), meter)
+                beads = task_beads(city, a.rig)
+                say_hands(seen, beads)
+                seen.update(beads)
+                record["beads"] = list(seen.values())
+                merges.bring()
+            except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+                say(f"looking at the city: {exc}")
+
+    look = threading.Thread(target=follow, daemon=True)
+    look.start()
+    os.chdir(city)
+    # (What it says goes to its log from here: this terminal is the person's.)
+    _quiet_log[:] = [True]
+    try:
+        record["commands"] = command_prompt.prompt(
+            "gc", ["gc"], hello=HELLO, first=["session", "attach", MAYOR], refused=not_here)
+    finally:
+        ended.set()
+        look.join(60)
+        _quiet_log.clear()
+
+
+# Writes into the working copy ``ws`` what was changed in the rig's own folder ``rig`` since the
+# city started (its files' tree then: ``before``): the work of an agent, or of the person, that
+# works there rather than in a worktree whose branch the Refinery merges. A file the merged
+# change (``record``'s, of the upstream ``repo``) has too keeps the merged one, and is named.
+# Returns: The paths changed.
+def in_the_rig(rig: Path, before: str, repo: Path, record: dict, ws: Path) -> list[str]:
+    after = tree_of(rig)
+    merged = set(record["changed"])
+    g = [*GIT, "--git-dir", str(rig / ".git")]
+    names = [n for n in run([*g, "diff", "--no-renames", "--name-only", "-z", before, after],
+                            quiet=True).stdout.split("\0") if n]
+    # (What the rig holds of the merged change itself is no change of its own.)
+    run([*g, "fetch", "-q", str(repo), "main"], quiet=True, check=False)
+    own = [n for n in names if n not in merged]
+    both = [n for n in names if n in merged and run(
+        [*g, "diff", "--quiet", after, record["final"], "--", n], check=False,
+        quiet=True).returncode != 0]
+    if both:
+        record["kept_merged"] = both
+        say(f"changed in the rig's folder too, where the merged one was kept: {', '.join(both[:8])}")
+    return write_back(rig / ".git", before, after, ws, only=set(own)) if own else []
+
+
 def main() -> int:
     global _log
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", required=True)
+    ap.add_argument("--task", default="")
     ap.add_argument("--workspace", required=True)
     ap.add_argument("--work", required=True)
     ap.add_argument("--out", required=True)
@@ -689,7 +980,22 @@ def main() -> int:
                     default="claude")
     ap.add_argument("--model", required=True)
     ap.add_argument("--rig", default="work")
+    # The most beads the Mayor may file (0: as many as it finds right), and the polecats that
+    # may work at once (0: the pack's own number).
     ap.add_argument("--max-beads", type=int, default=2)
+    ap.add_argument("--polecats", type=int, default=2)
+    # The whole crew: the Deacon, Boot, the dogs and every order (city_settings).
+    ap.add_argument("--full", action="store_true")
+    # A variable of its rig's formulas, NAME=VALUE.
+    ap.add_argument("--var", action="append", default=[])
+    # The project's own pack, as Haskap copied it (adapters/gascity_adapter/own_pack.py).
+    ap.add_argument("--pack", default="")
+    # Every session in a tmux pane (with_provider).
+    ap.add_argument("--panes", action="store_true")
+    # Opens the city in this terminal in place of running one task (open_city).
+    ap.add_argument("--open", action="store_true")
+    # The folder Haskap keeps for this project: its beads and mail, between its cities.
+    ap.add_argument("--kept", default="")
     ap.add_argument("--tests", default="")
     ap.add_argument("--codex-home", default="")
     # A Codex session's folder Gas City makes a worktree of the rig (premade_worktrees).
@@ -712,65 +1018,29 @@ def main() -> int:
     record: dict = {"roles": [], "beads": [], "merged": [], "changed": [], "requests": 0,
                     "usage": {}, "why": "", "ok": False}
     signal.signal(signal.SIGTERM, _stopped)
-    sup = None
+    sup, rig_tree = None, ""
     try:
-        task = Path(a.task).read_text(encoding="utf-8")
+        task = Path(a.task).read_text(encoding="utf-8") if a.task else ""
         for k, v in (*IDENTITY, ("init.defaultBranch", "main")):
             run(["git", "config", "--global", k, v], quiet=True)
         for k, v in (*IDENTITY, ("metrics.disabled", "true"), ("versioncheck.disabled", "true")):
             run(["dolt", "config", "--global", "--add", k, v], quiet=True)
         bare = work / "upstream.git"
         record["base"] = snapshot(ws, work / "snapshot", bare, rig, a.rig_files)
+        say("Starting the city")
         sup = city_start(city, rig, a, work)
-        record["task_bead"] = give_task(city, task, a)
-        say("The Mayor has the task")
-        record.update(roles=["mayor", "witness", "refinery", "polecat"], bound=a.min_bound)
-        seen: dict[str, dict] = {}
-        clock = Clock(a.timeout)
-        idle = 0
-        while True:
-            record_panes(work / "panes.log")
-            if a.codex_home:
-                meter_codex(Path(a.codex_home), meter)
-            # The beads are the Mayor's: every task bead of the rig it has filed so far.
-            beads = task_beads(city, a.rig)
-            say_hands(seen, beads)
-            seen.update(beads)
-            bound = max(a.min_bound, a.per_bead * max(1, len(seen)))
-            record["bound"] = bound
-            used, usage, sessions = metered(meter)
-            record.update(beads=list(seen.values()), requests=used, usage=usage,
-                          sessions=sessions)
-            if len(seen) > a.max_beads:
-                record["why"] = (f"the Mayor filed {len(seen)} beads, more than the "
-                                 f"{a.max_beads} this run allows")
-                break
-            if seen and all(b["status"] == "closed" for b in seen.values()):
-                break
-            # (Looked at twice, so a bead it filed just before it closed its own is seen.)
-            idle = idle + 1 if not seen and mayor_done(city, record["task_bead"]) else 0
-            if idle >= 2:
-                record["why"] = ("the Mayor closed its task without handing any work out, so there "
-                                 "is nothing to merge; start it again")
-                break
-            other = sorted({m for x in sessions for m in x.get("models") or []
-                            if not m.startswith(a.model)})
-            if other:
-                record["why"] = (f"an agent was answered by {', '.join(other)}, not the run's "
-                                 f"model {a.model}")
-                break
-            if used > bound:
-                record["why"] = (f"its agents made {used} model requests, more than its "
-                                 f"bound {bound}")
-                break
-            if sup.poll() is not None:
-                record["why"] = "Gas City's supervisor stopped (see supervisor.log)"
-                break
-            if clock.expired():
-                record["why"] = (f"not every bead was done in {a.timeout}s"
-                                 if seen else f"the Mayor filed no bead in {a.timeout}s")
-                break
-            time.sleep(POLL)
+        rig_tree = tree_of(rig)
+        if a.open and a.kept:
+            n = bring_beads(city, a.rig, Path(a.kept))
+            say(f"{n} beads and messages of your last city are here" if n else "A new city")
+        if a.open:
+            merges = Merges(bare, record["base"], ws)
+            open_city(city, work, task, a, meter, merges, record)
+        else:
+            record["task_bead"] = give_task(city, task, a)
+            say("The Mayor has the task")
+            record.update(roles=["mayor", "witness", "refinery", "polecat"], bound=a.min_bound)
+            until_done(city, work, sup, a, meter, record)
         # The sessions' last requests are metered as they stop.
         time.sleep(3)
     except KeyboardInterrupt:
@@ -778,6 +1048,8 @@ def main() -> int:
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         record["why"] = str(exc)[:1000]
     finally:
+        if a.kept and sup is not None and sup.poll() is None:
+            keep_beads(city, a.rig, Path(a.kept))
         teardown(city, sup, a.place)
     if a.codex_home:
         meter_codex(Path(a.codex_home), meter)
@@ -794,8 +1066,16 @@ def main() -> int:
                 [*GIT, "--git-dir", str(repo), "log", "--format=%h %s",
                  f"{record['base']}..{final}"], quiet=True).stdout.splitlines() if ln]
             record["changed"] = write_back(repo, record["base"], final, ws)
+            if a.open and rig_tree:
+                record["changed"] += in_the_rig(rig, rig_tree, repo, record, ws)
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         record["why"] = record["why"] or f"its merged change could not be read: {exc}"[:1000]
+    if a.open:
+        # (What the person did there is theirs to judge: it ended well when they left it.)
+        record["ok"] = not record["why"] or record["why"] == "stopped"
+        (out / "collaborate.json").write_text(json.dumps(record, indent=2) + "\n",
+                                              encoding="utf-8")
+        return 0 if record["ok"] else 1
     done = bool(record["beads"]) and all(b["status"] == "closed" for b in record["beads"])
     if not record["why"] and not done:
         record["why"] = "not every bead was done"

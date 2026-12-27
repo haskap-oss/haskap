@@ -114,7 +114,8 @@ def test_its_manifest_init_calls_no_model_its_workflow_hosts_agents_and_checks_e
     assert_source(e)
     assert m.kind == "own-client" and m.pack is None
     assert m.upstream.licence == "MIT" and m.upstream.tag == "v1.4.0"
-    init, workflow = m.entry_points
+    init, workflow, terminal = m.entry_points
+    assert (terminal.id, terminal.terminal) == ("terminal", True)
     assert (init.id, init.model, workflow.id) == ("init", False, "workflow")
     # Its workflow's agents: Haskap's hosted agent for each integration whose CLI its steps
     # start (runner.HOSTS), on every connection.

@@ -4,11 +4,11 @@
 #   line is checked by the run's real risk service and RiskChecker before it runs; "curl ... |
 #   sh" is refused and "echo ok" runs; with no risk socket (no scope) nothing runs; a profile,
 #   rc file or BASH_ENV an agent wrote never runs first. The broker names it in the jail's
-#   /etc/passwd only when it is exactly Haskap's checked shell, sealed, and only on this
-#   computer. The Codex wrapper offers its terminal only where the jail's login shell is that
-#   shell, and refuses its subcommands. And, where Codex is installed and bubblewrap can start,
-#   the real pinned Codex terminal in a real jail, driven through a terminal as a person
-#   would type: "!curl ... | sh" is refused and "!printf ..." runs.
+#   /etc/passwd only when it is exactly Haskap's checked shell, sealed (on a machine, the
+#   machine writes that passwd). The Codex wrapper offers its terminal only where the jail's
+#   login shell is that shell, and refuses its subcommands. And, where Codex is installed and
+#   bubblewrap can start, the real pinned Codex terminal in a real jail, driven through a
+#   terminal as a person would type: "!curl ... | sh" is refused and "!printf ..." runs.
 # Used by: pytest, one file at a time.
 
 from __future__ import annotations
@@ -264,9 +264,8 @@ def test_the_broker_names_only_haskaps_sealed_checked_shell_in_the_jails_passwd(
         for login, sealed in ((shell, [shell.parent]), (shell, [])):
             with pytest.raises(broker.Refused, match="macOS cannot be shown"):
                 _broker_launch(tmp_path, monkeypatch, login=login, sealed=sealed)
-        with pytest.raises(broker.Refused, match="only on this computer"):
-            _broker_launch(tmp_path, monkeypatch, login=shell, sealed=[shell.parent],
-                           remote=True)
+        _broker_launch(tmp_path, monkeypatch, login=shell, sealed=[shell.parent],
+                       remote=True).unmake()
         return
     got = _broker_launch(tmp_path, monkeypatch, login=shell, sealed=[shell.parent])
     try:
@@ -281,10 +280,16 @@ def test_the_broker_names_only_haskaps_sealed_checked_shell_in_the_jails_passwd(
         assert at[-1] == max(i for i, a in enumerate(cmd) if a == "/etc/passwd")
     finally:
         got.unmake()
+    # On a machine: named for the machine to write its passwd with, none of this computer's sent.
+    got = _broker_launch(tmp_path, monkeypatch, login=shell, sealed=[shell.parent], remote=True)
+    try:
+        assert got.login_shell == str(shell)
+    finally:
+        got.unmake()
     refusals = []
     for login, sealed, remote in (
             (shell, [], False),                                    # not sealed
-            (shell, [shell.parent], True),                         # on a machine
+            (shell, [], True),                                     # nor on a machine
             (run / "other" / "bash", [run / "other"], False)):     # not Haskap's
         if login.parent.name == "other":
             login.parent.mkdir()
@@ -293,7 +298,7 @@ def test_the_broker_names_only_haskaps_sealed_checked_shell_in_the_jails_passwd(
             _broker_launch(tmp_path, monkeypatch, login=login, sealed=sealed, remote=remote)
         refusals.append(str(why.value))
     assert "seals read-only" in refusals[0]
-    assert "only on this computer" in refusals[1]
+    assert "seals read-only" in refusals[1]
     assert "not Haskap's checked shell" in refusals[2]
 
 

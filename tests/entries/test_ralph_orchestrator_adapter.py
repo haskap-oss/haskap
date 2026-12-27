@@ -488,6 +488,9 @@ def test_its_agents_in_its_jail_are_named_with_the_launch(tmp_path, monkeypatch,
                                   ro=(), rw=(), own_jail=own_jail)
 
     monkeypatch.setattr(host_agents, "prepare", prepare)
+    from harness.entries import homes
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     ctx = _fake_ctx(tmp_path / "one", "api_key", "openai/gpt-5.4")
     ctx = dataclasses.replace(ctx, entry_point=next(
         x for x in e.manifest.entry_points if x.id == point))
@@ -501,7 +504,8 @@ def test_its_agents_in_its_jail_are_named_with_the_launch(tmp_path, monkeypatch,
         assert os.path.samefile(os.path.realpath(link), ctx.workspace)
     if sys.platform == "win32":
         # Its temporary files go to its scratch (Rust's temp_dir reads TMP there).
-        assert plan.env["TMP"] == plan.env["TEMP"] == str(ctx.scratch)
+        temp = ctx.scratch if point == "review" else ctx.scratch / "tmp"
+        assert plan.env["TMP"] == plan.env["TEMP"] == str(temp)
     if point == "review":
         two = dataclasses.replace(_fake_ctx(tmp_path / "two", "api_key", "openai/gpt-5.4"),
                                   entry_point=ctx.entry_point, more=(Connection(

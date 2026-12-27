@@ -19,7 +19,13 @@
 #     for those services (Tavily, Brave, Exa, Firecrawl...: harness.entries.accounts), and its
 #     remote MCP servers the same way. A task line "command: ..." runs one of crewAI's own
 #     commands instead of a kickoff (COMMANDS: train N, test N, replay <task id>, resume
-#     [checkpoint], tasks, plot), as its command line runs them.
+#     [checkpoint], tasks, plot; any other goes to its command line as it is written:
+#     "checkpoint list", "reset-memories --all"...). A "flow: Name" line names the flow meant
+#     where the project has several, and "chat: on" goes on talking with a conversational flow or
+#     a standalone agent on the run's page after its first answer;
+#   * terminal: crewAI's own commands and screens (run, chat, memory, checkpoint...) for the
+#     person to use on the project's copy in a terminal in their browser
+#     (shim/haskap_crewai_cli.py, adapters/_shared/terminal.py; Linux).
 #   Each project's crewAI storage (its memory, its knowledge, its last kickoff's task outputs
 #   that replay reads), its checkpoints and its trained agents are kept in the home Haskap keeps
 #   for it (harness.entries.homes), one folder per project, so a later run goes on from them.
@@ -40,9 +46,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -60,21 +68,28 @@ _COMMAND = re.compile(r"^\s*command\s*:\s*(\S.*?)\s*$", re.IGNORECASE)
 # A "models:" line names the models a person's crew gives its agents, its manager or its
 # function-calling LLM, beside the run's own: each any model the run's connection serves.
 _MODELS = re.compile(r"^\s*models?\s*:\s*(\S.*?)\s*$", re.IGNORECASE)
-# The most a "models:" line may name (enough for a large crew, not an unbounded list).
-MAX_ROLE_MODELS = 20
-# crewAI's own commands a task may run (its command line's: crewai train -n N, test -n N,
-# replay -t <task id>, checkpoint resume [id], log-tasks-outputs, flow plot), with how many
-# arguments each takes (at least, at most).
+# The flow meant, by its class's name, where the project has several; and whether to go on
+# talking with it on the run's page.
+_FLOW = re.compile(r"^\s*flow\s*:\s*([A-Za-z_]\w*)\s*$", re.IGNORECASE)
+_CHAT = re.compile(r"^\s*chat\s*:\s*(on|yes|true|off|no|false)\s*$", re.IGNORECASE)
+# Files of the project given with its task (crewAI's own input files: images, PDFs, sound, video,
+# text, spreadsheets).
+_FILES = re.compile(r"^\s*files?\s*:\s*(\S.*?)\s*$", re.IGNORECASE)
+# crewAI's own commands the run gives on the project it loaded (its command line's: crewai train
+# -n N, test -n N, replay -t <task id>, checkpoint resume [id], log-tasks-outputs, flow plot),
+# with how many arguments each takes (at least, at most).
 COMMANDS = {"train": (1, 1), "test": (1, 1), "replay": (1, 1), "resume": (0, 1),
             "tasks": (0, 0), "plot": (0, 0)}
+# The rest of its command line's that need no terminal and no CrewAI AMP sign-in, given to it as
+# they are written.
+CLI_COMMANDS = ("checkpoint", "reset-memories", "log-tasks-outputs", "create", "flow", "tool",
+                "skill", "template", "update", "deploy", "config", "env", "version")
 _FENCE = re.compile(r"```json[ \t]*\n(.*?)\n```", re.DOTALL)
 # The documents crewAI's knowledge reads, by its source type (crewai.knowledge.source).
 KNOWLEDGE = {"pdf": "pdf", "txt": "text_file", "md": "text_file", "csv": "csv", "xlsx": "excel",
              "json": "json"}
 # What of them its file tool reads as text.
 TEXT_TYPES = frozenset({"txt", "md", "csv", "json"})
-MAX_DOCUMENTS = 200
-MAX_DOCUMENT_BYTES = 64 * 1024 * 1024
 # Its embedder's pinned files in the installation (manifest install.data).
 EMBEDDER = "embedder"
 
@@ -101,15 +116,23 @@ def settings_of(text: str) -> tuple[str, dict]:
 
 # Returns: {"project" (a folder of the working copy, "." by default), "inputs" (the JSON object
 #   the task holds, or {}), "words" (the rest of the task), "command" (a crewAI command or []),
-#   "models" (the per-role models a "models:" line named, or [])} from a ``run`` task's text.
+#   "models" (the per-role models a "models:" line named, or []), "flow" (the flow a "flow:" line
+#   names, or ""), "chat" (whether a "chat: on" line asks for one), "files" (the project's files
+#   a "files:" line gives with the task)} from a ``run`` task's text.
 # Errors: ValueError for JSON inputs that are not an object, or that cannot be read.
 def run_task(text: str) -> dict:
     lines = text.strip().splitlines()
-    project, command, models = ".", [], []
-    while lines and (_PROJECT.match(lines[0]) or _COMMAND.match(lines[0])
-                     or _MODELS.match(lines[0])):
+    project, command, models, flow, chat, files = ".", [], [], "", False, []
+    known = (_PROJECT, _COMMAND, _MODELS, _FLOW, _CHAT, _FILES)
+    while lines and any(p.match(lines[0]) for p in known):
         if m := _PROJECT.match(lines[0]):
             project = m.group(1)
+        elif m := _FLOW.match(lines[0]):
+            flow = m.group(1)
+        elif m := _CHAT.match(lines[0]):
+            chat = m.group(1).lower() in ("on", "yes", "true")
+        elif m := _FILES.match(lines[0]):
+            files += [f.strip() for f in m.group(1).split(",") if f.strip()]
         elif m := _COMMAND.match(lines[0]):
             command = _command(m.group(1))
         else:
@@ -127,22 +150,46 @@ def run_task(text: str) -> dict:
             raise ValueError("its inputs are a JSON object ({\"topic\": \"...\"})")
         rest = (rest[:found.start()] + rest[found.end():]).strip() if found else ""
     return {"project": project, "inputs": inputs or {}, "words": rest, "command": command,
-            "models": models}
+            "models": models, "flow": flow, "chat": chat, "files": files}
+
+
+# Returns: A ``terminal`` task's settings, as run_task's: its "project:", "models:" and
+#   "command:" lines, the command any of crewAI's, run first.
+# Errors: ValueError for a command line that cannot be read, or any other words.
+def terminal_task(text: str) -> dict:
+    lines, first = [], []
+    for line in text.strip().splitlines():
+        if m := _COMMAND.match(line):
+            first = shlex.split(m.group(1))
+        else:
+            lines.append(line)
+    asked = run_task("\n".join(lines))
+    if asked["words"] or asked["inputs"]:
+        raise ValueError("crewAI's terminal takes no task: you type its commands there (a line "
+                         "\"command: run\" gives the first one)")
+    return {**asked, "command": first[1:] if first[:1] == ["crewai"] else first}
 
 
 # Returns: [name, args...] of a "command:" line's ``value``.
 # Errors: ValueError for a command it does not run, or the wrong arguments.
 def _command(value: str) -> list[str]:
-    words = value.split()
-    name, args = words[0].lower(), words[1:]
+    try:
+        words = shlex.split(value)
+    except ValueError as exc:
+        raise ValueError(f"command: cannot be read ({exc})") from None
+    words = words[1:] if words[:1] == ["crewai"] else words
+    name, args = words[0].lower() if words else "", words[1:]
+    if name in CLI_COMMANDS:
+        return [name, *args]
     if name not in COMMANDS:
-        raise ValueError(f"command: is one of {', '.join(COMMANDS)}")
+        raise ValueError(f"command: is one of {', '.join((*COMMANDS, *CLI_COMMANDS))} (crewAI's "
+                         "own screens, such as chat and memory, open in its terminal)")
     least, most = COMMANDS[name]
     if not least <= len(args) <= most:
         raise ValueError(f"command: {name} takes {'no' if not most else least} "
                          f"argument{'s' if most != 1 else ''}")
-    if name in ("train", "test") and not (args[0].isdigit() and 1 <= int(args[0]) <= 50):
-        raise ValueError(f"command: {name} N, N from 1 to 50 iterations")
+    if name in ("train", "test") and not (args[0].isdecimal() and int(args[0]) >= 1):
+        raise ValueError(f"command: {name} N, N the number of iterations")
     if args and not re.fullmatch(r"[\w.:#-]{1,200}", args[0]):
         raise ValueError(f"not a task or checkpoint id: {args[0]!r}")
     return [name, *args]
@@ -150,16 +197,13 @@ def _command(value: str) -> list[str]:
 
 # Returns: The models a "models:" line names (separated by commas or spaces), in order, without
 #   repeats.
-# Errors: ValueError for a token that is not a model name, or more than MAX_ROLE_MODELS of them.
+# Errors: ValueError for a token that is not a model name.
 def _models(value: str) -> list[str]:
     names = [n for n in re.split(r"[,\s]+", value.strip()) if n]
     for name in names:
         if not re.fullmatch(r"[\w.:/-]{1,120}", name):
             raise ValueError(f"not a model name: {name!r}")
-    out = list(dict.fromkeys(names))
-    if len(out) > MAX_ROLE_MODELS:
-        raise ValueError(f"models: names more than {MAX_ROLE_MODELS} models")
-    return out
+    return list(dict.fromkeys(names))
 
 
 # Returns: (the model overlay its shim adds, the run's role models for its grant, the models a
@@ -210,17 +254,11 @@ def _crew_json(path: Path) -> dict:
 
 
 # Returns: The documents under ``folder`` that crewAI's knowledge reads, sorted (no links).
-# Errors: ValueError past MAX_DOCUMENTS or MAX_DOCUMENT_BYTES.
 def documents_in(folder: Path) -> list[Path]:
-    files = sorted(p for p in folder.rglob("*")
+    return sorted(p for p in folder.rglob("*")
                    if p.is_file() and not p.is_symlink() and p.stat().st_size
                    and p.suffix.lower().lstrip(".") in KNOWLEDGE
                    and not set(p.relative_to(folder).parts[:-1]) & set(SKIPPED))
-    if len(files) > MAX_DOCUMENTS:
-        raise ValueError(f"{folder} holds more than {MAX_DOCUMENTS} documents")
-    if sum(p.stat().st_size for p in files) > MAX_DOCUMENT_BYTES:
-        raise ValueError(f"the documents are over {MAX_DOCUMENT_BYTES >> 20} MB")
-    return files
 
 
 # Writes the report crew as a crewAI project at ``dest``: crew/ with ``settings``, the run's
@@ -286,16 +324,17 @@ class _Runner:
     def prepare(self, ctx):
         from harness.entries import install
 
-        task = ctx.inputs.get("task")
-        if task is None:
+        task, screen = ctx.inputs.get("task"), ctx.entry_point.id == "terminal"
+        if task is None and not screen:
             raise ValueError("crewAI needs a task")
-        text = Path(task).read_text(encoding="utf-8")
+        text = Path(task).read_text(encoding="utf-8") if task is not None else ""
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         # Its OpenAI-compatible client, which takes any model's name as it is.
         model = f"hosted_vllm/{bare}"
         ctx.scratch.mkdir(parents=True, exist_ok=True)
         project, ro = ctx.scratch / "project", []
         own_packages, command, deps, storage = None, [], None, None
+        flow, chat, files = "", False, []
         # The models a person's own crew gives its agents, manager or function-calling LLM, each
         # on the run's connection (the run entry point only; the report crew is the run's model).
         overlay, roles, allowed = {}, {}, []
@@ -314,9 +353,10 @@ class _Runner:
             words, result = "", "report.md"
             storage = storage_of(ctx, "report")
         else:
-            asked = run_task(text)
+            asked = terminal_task(text) if screen else run_task(text)
             inputs, words, result = asked["inputs"], asked["words"], "result.md"
-            command = asked["command"]
+            command, flow, chat = asked["command"], asked["flow"], asked["chat"]
+            files = asked["files"]
             overlay, roles, allowed = role_models(ctx, asked["models"])
             copy = copy_project(ctx.workspace, project)
             # A project's keys are its own: no model or service is reached with them here.
@@ -327,6 +367,10 @@ class _Runner:
             if not project.is_dir() or (project != copy.resolve()
                                         and copy.resolve() not in project.parents):
                 raise ValueError(f"there is no folder {asked['project']!r} in the working copy")
+            for name in files:
+                path = (project / name).resolve()
+                if not path.is_file() or copy.resolve() not in path.parents:
+                    raise ValueError(f"there is no file {name!r} in the project")
             venv = ctx.workspace / asked["project"] / ".venv"
             # Its packages' folder: lib/python3.12/site-packages, on Windows Lib\site-packages.
             own_packages = next((p for p in sorted(venv.glob(
@@ -351,6 +395,7 @@ class _Runner:
             # Each answer waited for as long as Haskap's proxy waits for its provider.
             "wait": model_env.answer_timeout(ctx),
             "embedder": str(ctx.install_dir / EMBEDDER), "command": command,
+            "flow": flow, "chat": chat, "files": files,
             # The per-role models a person's crew may name: the overlay that builds each at the
             # proxy, and the models a request may name (its shim keeps those and sends every
             # other on the run's own model).
@@ -397,15 +442,25 @@ class _Runner:
             if deps is not None:
                 env.update(project_deps.env(deps, env["PYTHONPATH"]))
                 ro += list(project_deps.ro(deps))
+        if screen:
+            # Its own screens: what tells it that nobody is there is left out.
+            for name in ("CREWAI_DMN", "CI", "NO_COLOR"):
+                env.pop(name)
         interpreter = install.interpreter_root(ctx.install_dir)
         ro += [ctx.install_dir, HERE / "shim", *((interpreter,) if interpreter else ())]
         # With Haskap's grant guard in its process: no program it starts holds, or can read,
         # the grant.
-        return grant_env.guard_python(LaunchPlan(
-            argv=(str(python), "-m", "haskap_crewai_run", str(settings_file)), env=env,
+        plan = grant_env.guard_python(LaunchPlan(
+            argv=(str(python), "-m", "haskap_crewai_cli" if screen else "haskap_crewai_run",
+                  str(settings_file)), env=env,
             chdir=project, ro=tuple(dict.fromkeys(ro)),
             rw=(ctx.outputs_dir, ctx.scratch, *((storage,) if storage else ())),
             role_models=roles))
+        if not screen:
+            return plan
+        from adapters._shared import terminal
+
+        return dataclasses.replace(plan, argv=terminal.command(ctx, plan.argv, "crewAI"))
 
     # Returns: Completed when it ended with a result; for a report, only when that cites a
     #   source it was given or found (where it had any).
@@ -419,6 +474,11 @@ class _Runner:
                        returncode, f"crewAI failed: {said or f'it exited with status {returncode}'}")
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"{why.rstrip('.')}.")
+        if ctx.entry_point.id == "terminal":
+            made, ran = len(record.get("made") or []), len(record.get("commands") or [])
+            return Outcome(status="completed", outputs=outputs,
+                           detail=f"crewAI's terminal was closed: {ran} command(s), {calls} model "
+                                  f"answers, {made} file(s) made.")
         steps = record.get("steps") or []
         tasks = sum(1 for x in steps if x.get("what") == "task completed")
         handed = sum(1 for x in steps if x.get("what") == "handed to a coworker")

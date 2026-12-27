@@ -36,12 +36,17 @@ licence.
   [`catalog_upstream/mini-swe-agent/LICENSE.md`](catalog_upstream/mini-swe-agent/LICENSE.md). Source:
   https://github.com/SWE-agent/mini-swe-agent at
   a83fcae82d2a08f0ee0c688f9d137b3566c097f8.
-  Its inspector's terminal: ttyd 1.7.7 (Shuanglei Tao, MIT, https://github.com/tsl0922/ttyd;
-  its static builds, with libwebsockets, libuv and json-c, MIT), and its JSON viewer jless
+  Its inspector's terminal on Windows: ttyd 1.7.7 (Shuanglei Tao, MIT,
+  https://github.com/tsl0922/ttyd; its static build, with libwebsockets, libuv and json-c, MIT),
+  and its JSON viewer jless
   0.9.0 (Paul Julius Martinez, MIT, https://github.com/PaulJuliusMartinez/jless; its Linux
   x86-64 build), each downloaded unmodified from its GitHub release at install. The SWE-bench
   datasets and instance images its benchmark reads are fetched by the run from the Hugging
   Face Hub and Docker Hub, under their own licences; nothing of them is redistributed.
+  For its Modal environment and its ProgramBench runs, its lockfile adds SWE-ReX 1.4.0 (MIT),
+  Modal's client 1.7.1 (Apache-2.0) and ProgramBench 1.2.5 (Meta Platforms, MIT, with its
+  instances), and what they need, all under open-source licences (MIT, Apache-2.0, BSD, ISC;
+  bashlex GPL-3.0-or-later), each installed unmodified from PyPI.
 - **pr-agent** v0.50.0, in `catalog_upstream/pr-agent/`. Copyright (c) 2026 The PR Agent. MIT
   License (its LICENSE was AGPL-3.0 until 2026-05-20 and Apache-2.0 until 2026-07-09; MIT at
   this release); the full text is in [`catalog_upstream/pr-agent/LICENSE`](catalog_upstream/pr-agent/LICENSE).
@@ -627,20 +632,21 @@ are Haskap's own, written from the skills' descriptions.
   opentelemetry-api 1.45.2 (Apache-2.0); and on the four packages published only as source that
   `adapters/bambooai_adapter/source-builds.txt` pins, among them fitparse 1.2.0 (MIT).
 
-**crewAI 1.15.45 (crewai, crewai-core, crewai-cli, crewai-tools)**
+**crewAI 1.15.45 (crewai, crewai-core, crewai-cli, crewai-files, crewai-tools)**
 
 * Source: https://github.com/crewAIInc/crewAI, commit
   29311aeb08c5ec0079d95d1fad05f3b227518f52 (1.15.45).
 * Copyright (c) 2025 crewAI, Inc. Licence: MIT (LICENSE).
 * Kept unmodified in catalog_upstream/crewai (its four packages' sources, licence, README,
-  pyproject files and uv.lock; its tests, docs and other packages are not imported), and
-  installed from the project's own release wheels of that commit, which are that source byte for
+  pyproject files and uv.lock; its tests, docs and other packages, crewai-files among them, are
+  not imported), and installed from the project's own release wheels of that commit, which are that source byte for
   byte.
-* Run on the 124 wheels `adapters/crewai_adapter/requirements.lock` pins (its own uv.lock's
+* Run on the 138 wheels `adapters/crewai_adapter/requirements.lock` pins (its own uv.lock's
   versions), installed from PyPI by hash and not redistributed, each under its own licence (all
   open source): among them lancedb, pyarrow, qdrant-client, openai, tokenizers, requests and
-  tenacity (Apache-2.0), pydantic, instructor, mcp, rich, tiktoken and pdfplumber (MIT), numpy,
-  lxml and click (BSD), certifi (MPL-2.0) and pytube (Unlicense).
+  tenacity (Apache-2.0), pydantic, instructor, mcp, rich, textual, tinytag, python-magic,
+  python-calamine, tiktoken and pdfplumber (MIT), numpy, pandas, pypdf, aiocache, PyAV (whose
+  wheels hold FFmpeg with x264 and x265, GPL), lxml and click (BSD), certifi (MPL-2.0) and pytube (Unlicense).
 * PyMuPDF 1.26.7 (https://github.com/pymupdf/PyMuPDF, Artifex Software, Inc.), which
   crewai-tools' PDF readers use, is under the GNU Affero General Public License 3.0 (or
   Artifex's commercial licence, which Haskap does not use), with the MuPDF it is built from
@@ -829,9 +835,9 @@ LangSmith tracing is never turned on.
   41353df71526c8309e77521b9342a539dd434479), with the 18 wheels
   `adapters/mutmut_adapter/requirements.lock` pins (pytest, coverage Apache-2.0, libcst,
   textual and the rest MIT, BSD or Apache-2.0).
-  Its browse terminal: ttyd 1.7.7 (Shuanglei Tao, MIT, https://github.com/tsl0922/ttyd; its
-  static builds, with libwebsockets, libuv and json-c, MIT), downloaded unmodified from its
-  GitHub release at install.
+  Its browse terminal on Windows: ttyd 1.7.7 (Shuanglei Tao, MIT,
+  https://github.com/tsl0922/ttyd; its static build, with libwebsockets, libuv and json-c, MIT),
+  downloaded unmodified from its GitHub release at install.
 * **Pynguin** 0.48.0. Copyright the Pynguin contributors. MIT (its docs' files CC-BY-4.0, a
   few source files Apache-2.0 or BSD-2-Clause, as their SPDX lines say; the texts are in
   catalog_upstream/pynguin/LICENSES), run unmodified from its source in catalog_upstream/pynguin (commit
@@ -866,8 +872,7 @@ LangSmith tracing is never turned on.
   its v1.7.1 release wheels (Apache-2.0), checked by sha256 and run unmodified, not
   redistributed; it is statically linked with Go modules under their own licences
   (Charmbracelet's Bubble Tea, Bubbles, Lip Gloss and others, MIT; golang.org/x/sys and x/text,
-  BSD-3-Clause). Its terminal: ttyd 1.7.7 (Shuanglei Tao, MIT), the project's static builds by
-  sha256.
+  BSD-3-Clause).
 * **ARTEX** v0.7.1 (https://github.com/BaaRai/ARTEX, commit
   6479ed70f339057118e32b93df238850eed658b7, the v0.7.1 tag). AGPL-3.0 (LICENSE); a community
   continuation of Autumn-27/ARTEX. Kept unmodified in catalog_upstream/artex and run from there.
@@ -2195,6 +2200,12 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
 * It runs as the project's own release build, installed as pinned by sha256, which ships
   the same LICENSE. Its build entry point runs the code-assist hat collection built into that
   binary, unmodified.
+* Its web dashboard (frontend/ralph-web, MIT, the same project's) is built from that source,
+  unmodified, at install with the pinned Node.js, from the npm packages
+  `adapters/ralph_orchestrator_adapter/web/package-lock.json` pins by integrity (React, Vite,
+  Tailwind CSS, React Flow and their dependencies: MIT, ISC, MPL-2.0, Apache-2.0, BSD-3-Clause,
+  0BSD, BlueOak-1.0.0, and caniuse-lite's data CC-BY-4.0). Installed from the npm registry,
+  not redistributed.
 * On Windows x64, for which the project publishes no build, Haskap builds the same commit's
   source, unmodified (GitHub's archive of it, pinned by sha256), at install in Windows'
   sandbox with no network, and keeps only ralph.exe, its LICENSE and README. The build uses

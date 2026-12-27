@@ -10,10 +10,10 @@
 #   mutation-report.md (the score, each surviving mutant's diff and the tests that cover it).
 #   Its results are kept again afterwards. With "apply_to" (the apply entry point): `mutmut
 #   apply <mutant>` in the copy, then each source file it changed copied into the working copy.
-#   With "browse" (the browse entry point): the pinned ttyd serving `mutmut browse` (its own
-#   command, in the copy) as a terminal on the jail's loopback until the run is stopped; then
-#   its results (its retests') kept again and each source file a mutant it applied changed
-#   copied into the working copy.
+#   With "browse" (the browse entry point): `mutmut browse` (its own command, in the copy) in
+#   the terminal its adapter names, until the person leaves it or the run is stopped; then its
+#   results (its retests') kept again and each source file a mutant it applied changed copied into
+#   the working copy.
 #   On Windows, which has no fork() and which mutmut 3.8.1 refuses at import (its issue 397),
 #   mutmut is run unmodified with three things in its place (windows_mutmut): its mutants are
 #   made in this process one file after another (its multiprocessing Pool's fork has no Windows
@@ -301,13 +301,12 @@ def _results_times(project: Path) -> dict[str, int]:
     return {str(p): p.stat().st_mtime_ns for p in root.rglob("*.meta")} if root.is_dir() else {}
 
 
-# Returns: 0 once ttyd (serving `mutmut browse` in the copy as a terminal) has ended, the run
-#   stopped (SIGTERM, SIGHUP or SIGINT, passed on to it). While it runs, each source file a
+# Returns: The status of ``terminal`` (a command: `mutmut browse` in the copy, in a terminal) once it
+#   has ended, or 0 when the run stopped it (SIGTERM, SIGHUP or SIGINT, passed on to it). While it runs, each source file a
 #   mutant it applied changed is copied into ``workspace`` and its results (its retests') are
 #   kept again (``cache``) as soon as they change, so neither waits for an end the jail's stop
 #   may not give it time for.
-def _browse(project: Path, workspace: Path, cache: Path | None, browse: dict,
-            show_killed: bool) -> int:
+def _browse(project: Path, workspace: Path, cache: Path | None, terminal: list[str]) -> int:
     import signal
     import subprocess
     import threading
@@ -327,22 +326,14 @@ def _browse(project: Path, workspace: Path, cache: Path | None, browse: dict,
                 _keep(project, cache)
                 times = now
 
-    argv = [browse["ttyd"], "--interface", "127.0.0.1", "--port", str(browse["port"]),
-            # Its keys reach mutmut; one browser tab at a time.
-            "--writable", "--max-clients", "1",
-            "--client-option", "titleFixed=mutmut browse",
-            "--client-option", "disableLeaveAlert=true",
-            # Its own command, as `mutmut browse` runs (python -m mutmut: its retests run it
-            # again by the same arguments.
-            # On Windows the program its runner wrote for it, which runs it as --cli does.)
-            *([browse["command"]] if browse.get("command") else
-              [sys.executable, "-m", "mutmut", "browse",
-               *(["--show-killed"] if show_killed else [])])]
-    ttyd = subprocess.Popen(argv, cwd=project, stdin=subprocess.DEVNULL)
+    opened = subprocess.Popen(terminal, cwd=project, stdin=subprocess.DEVNULL)
+    stopped = False
 
     def stop(_sig, _frame):
-        if ttyd.poll() is None:
-            ttyd.terminate()
+        nonlocal stopped
+        stopped = True
+        if opened.poll() is None:
+            opened.terminate()
 
     for name in ("SIGTERM", "SIGHUP", "SIGINT"):     # (Windows has no SIGHUP.)
         if hasattr(signal, name):
@@ -358,11 +349,11 @@ def _browse(project: Path, workspace: Path, cache: Path | None, browse: dict,
 
     threading.Thread(target=watch, daemon=True).start()
     try:
-        ttyd.wait()
+        status = opened.wait()
     finally:
         done.set()
         sync()
-    return 0
+    return 0 if stopped else status
 
 
 def main(argv: list[str]) -> int:
@@ -380,8 +371,7 @@ def main(argv: list[str]) -> int:
         _restore(project, cache)
     if settings.get("browse"):
         print("Haskap: mutmut browse opens", flush=True)
-        return _browse(project, Path(settings["apply_to"]), cache, settings["browse"],
-                       bool(settings.get("show_killed")))
+        return _browse(project, Path(settings["apply_to"]), cache, settings["browse"])
     if settings.get("apply_to"):
         print("Haskap: mutmut applies the mutant", flush=True)
         return _apply(project, Path(settings["apply_to"]), settings["mutant"])

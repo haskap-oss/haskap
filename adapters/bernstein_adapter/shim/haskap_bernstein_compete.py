@@ -463,7 +463,8 @@ def main(argv: list[str] | None = None) -> int:
                     sh = [args.sh, "sh"] if args.sh else ["/bin/sh"]
                     got = command_status_output(name="tests",
                                                 command=confined([*sh, "-c", test_cmd]),
-                                                cwd=at["worktree"], timeout=600.0)
+                                                cwd=at["worktree"],
+                                                timeout=float(args.attempt_timeout))
                     passed = got.value >= 1.0
                     at["tests"] = got.detail[-2000:] if isinstance(got.detail, str) else ""
                 else:

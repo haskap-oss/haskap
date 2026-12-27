@@ -46,7 +46,14 @@ from collections.abc import Callable
 from pathlib import Path
 
 from adapters._shared import outputs as collect_outputs
-from harness.entries import broker, proxy_grant_ttl, registry, risk_service, support
+from harness.entries import (
+    broker,
+    proxy_grant_ttl,
+    registry,
+    risk_service,
+    support,
+    terminal_words,
+)
 from harness.entries.contract import Connection, Outcome, RunContext, Runner
 from harness.entries.manifest import agent_web, controls_of, on_host, workspace_of
 from harness.entries.refusals import EntryRefused, refused_as
@@ -772,7 +779,6 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         if point.terminal:
             # Only the person's own page may type in its terminal.
             from adapters._shared import terminal as _terminal
-            from harness.entries import terminal_words
 
             terminal_words.begin(scratch, _terminal.PORT)
         try:
@@ -1203,6 +1209,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                          **({"keys_outside": str(plan.keys_outside)} if plan.keys_outside else {}),
                          **({} if plan.system_build_tools
                             else {"no_system_build_tools": True}),
+                         **({} if plan.container_daemon
+                            else {"no_container_daemon": True}),
                          **({"direct": True} if plan.direct else {}),
                          **({"mac_grants": list(plan.mac_grants)} if plan.mac_grants else {})},
                 # Its one way out ("" for no network at all: the broker decides which from
@@ -1320,8 +1328,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 except ValueError as exc:
                     raise EntryRefused("{name}: {error}", name=m.name,
                                        error=getattr(exc, "say", None) or str(exc)) from exc
-            if point.terminal:
-                terminal_words.pin(scratch, scratch / PREVIEW_DIR, bool(machine) or _vm is not None)
+            # (Of a run that opened a terminal: also one whose entry point is not marked for it,
+            # as it opens another on Windows.)
+            terminal_words.pin(scratch, scratch / PREVIEW_DIR, bool(machine) or _vm is not None)
             exited = _launch_and_wait(request, broker_path,
                                       _KeepAlive(proxy_state,
                                                  [*second_grants, *tool_grants, *searching]),
@@ -1383,11 +1392,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         for f in (account_files or {}).values():
             with contextlib.suppress(OSError):
                 f.unlink(missing_ok=True)
-        if point.terminal:
-            from harness.entries import terminal_words
-
-            with contextlib.suppress(OSError):
-                terminal_words.end(scratch)
+        with contextlib.suppress(OSError):
+            terminal_words.end(scratch)
         if not ran:
             account_slots.release(places)
             with contextlib.suppress(Exception):

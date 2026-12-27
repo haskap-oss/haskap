@@ -116,6 +116,7 @@ def test_its_manifest_pin_placement_risk_and_controls():
     # desktop driver is pinned; it runs everywhere but macOS on Intel, which brotlicffi and
     # cryptography publish no wheel for.
     assert m.sandbox.needs == ("browser", "display") and m.sandbox.home is True
+    assert m.sandbox.optional_needs == ("container-daemon",)
     assert m.sandbox.browser == ""
     assert m.install.toolchains == ("cua_driver", "zig", "cmake", "ninja")
     assert m.platforms == ("linux-x64", "linux-arm64", "darwin-arm64", "windows-x64")
@@ -137,7 +138,7 @@ def test_its_manifest_pin_placement_risk_and_controls():
     gateway = next(p for p in m.entry_points if p.service_accounts)
     assert others <= set(gateway.service_accounts)
     points = {p.id: p for p in m.entry_points}
-    assert set(points) == {"solve", "gateway", "cron", "extras", "acp", "dashboard", "webapp"}
+    assert set(points) == {"solve", "terminal", "batch", "gateway", "cron", "extras", "acp", "dashboard", "webapp"}
     # Its editor and browser surfaces: served while used, through Haskap's preview.
     assert m.sandbox.preview is True
     for p in ("acp", "dashboard", "webapp"):
@@ -416,7 +417,8 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     inner = _inner(plan)
     assert inner[1] == str(ctx.entry.source_dir / "hermes")
     assert inner[2:6] == ("chat", "--oneshot", "-Q", "--query-file")
-    assert inner[6] == str(ctx.inputs["task"])
+    # (Its task without the lines above it: tests/entries/test_hermes_agent_terminal.py.)
+    assert Path(inner[6]).read_text(encoding="utf-8") == "Write hello.txt.\n"
     assert inner[inner.index("--format") + 1] == "stream-json"
     assert "--toolsets" not in inner and "--max-turns" not in inner
     # Its memory and skills are the home Haskap keeps for it; the rest is the run's own.
@@ -745,7 +747,7 @@ def run_once(run_dir: Path, handler, checker, provider: str = "openai",
             "hermes-agent", point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=srv.server_address[1], provider=provider, workspace=run_dir / "ws",
             outputs_dir=run_dir / "out", scratch=run_dir / "scratch",
-            inputs={"task": run_dir / "task.md"} if point in ("solve", "extras") else {},
+            inputs={"task": run_dir / "task.md"} if point in ("solve", "extras", "batch") else {},
             connection="api_key", model=model, checker=checker,
             broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, timeout_s=timeout_s)
     finally:
@@ -815,6 +817,17 @@ def failures(run_dir: Path, outcome, seen: list[dict], searched: list[dict],
     results = " ".join(tool_results(seen))
     model = _model(seen)
     offered = _offered(seen)
+    lacking = sorted({
+            "terminal", "process_manage", "execute_code", "read_file", "write_file", "patch",
+            "search_files", "web_search", "web_extract", "browser_exec", "browser_cdp",
+            "browser_dialog", "browser_vault", "vision_analyze", "delegate_task",
+            "memory", "skill_manage", "skill_view", "skills_list", "session_search",
+            "todo_list", "cronjob_manage", "text_to_speech", "manage_connections",
+            "tool_search", "tool_describe", "tool_call", "computer_use", "image_generate",
+            # (Its own clarify is its terminal's: a one-shot run has none, Haskap's question
+            # takes its place.)
+            "mcp__haskap_ask__ask_person", "mcp__haskap_web__search",
+            "mcp__haskap_web__fetch"} - offered)
     checks = {
         "completed": outcome.status == "completed",
         "it spoke the route's protocol": bool(model) and {s["path"] for s in model} == {path},
@@ -840,15 +853,7 @@ def failures(run_dir: Path, outcome, seen: list[dict], searched: list[dict],
         "the search's results reached it": "SEARCH-HIT" in results,
         "every model request carried the grant token": bool(model) and all(
             str(s["auth"]).removeprefix("Bearer ").startswith("hx-") for s in model),
-        "every tool was offered (directly or through its bridge)": {
-            "terminal", "process_manage", "execute_code", "read_file", "write_file", "patch",
-            "search_files", "web_search", "web_extract", "browser_exec", "browser_cdp",
-            "browser_dialog", "browser_vault", "vision_analyze", "delegate_task", "clarify",
-            "memory", "skill_manage", "skill_view", "skills_list", "session_search",
-            "todo_list", "cronjob_manage", "text_to_speech", "manage_connections",
-            "tool_search", "tool_describe", "tool_call", "computer_use", "image_generate",
-            "mcp__haskap_web__search",
-            "mcp__haskap_web__fetch"} <= offered,
+        f"every tool was offered (directly or through its bridge); lacking {lacking}": not lacking,
         "what it learned is in the home Haskap keeps": NOTE in _read(
             run_dir / "kept" / "memories" / "MEMORY.md") and (run_dir / "kept" / "skills").is_dir(),
         "its settings were not changed": "fail_closed: true" in _read(

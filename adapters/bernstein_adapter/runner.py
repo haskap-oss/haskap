@@ -1,9 +1,25 @@
 # adapters/bernstein_adapter/runner.py
 # Purpose: How Haskap starts Bernstein (unmodified, its pinned release on its pinned
-#   installation) for "Builders compete", and reads how it ended. The program is
+#   installation), and reads how it ended:
+#   * "orchestrate", its whole orchestration (shim/haskap_bernstein_run.py): `bernstein run` on
+#     the task's goal, a plan file ("plan: plan.yaml") or the project's bernstein.yaml, with any
+#     option of its own ("options: --cells 2 --workflow governed"), going on from the last run
+#     of the project with "resume: on"; its web page is the run's live preview;
+#   * "terminal", its own commands typed by the person on that same project, which it keeps;
+#   * "compete", "Builders compete" (below).
+#   In the first two its processes hand the run's grant to one another, so what each may start
+#   is decided in each (shim/haskap_bernstein_guard.py): its agents' wrappers as they are,
+#   everything else without the grant and confined, a command shown to Haskap's safety check
+#   first. Codex, whose repository skills Haskap covers, runs there in worktrees whose folders
+#   are not known before: Haskap checks each call's skills instead (host_agents
+#   ``rendered_skills``). goose and Aider run in a sandbox of their own here, from which
+#   Bernstein's task server cannot be reached, so they are offered for "compete" alone. Linux
+#   only so far.
+#   For "Builders compete" the program is
 #   shim/haskap_bernstein_compete.py, which drives Bernstein's documented best-of-N API (how
-#   many agents attempt, and whether to review, from the task's own "attempts: N" and
-#   "review: on|off" lines; two attempts and a review by default); the
+#   many agents attempt, for how long, and whether to review, from the task's own
+#   "attempts: N", "timeout: 60m" and "review: on|off" lines; two attempts of half an hour and a
+#   review by default); the
 #   agents it starts are Haskap's pinned host agents, run by name from PATH through wrappers
 #   that give each the controls its own adapter gives it (adapters/_shared/host_agents.py):
 #   Claude Code on the Claude plan (its own sign-in, through the allow-list gate), Codex on
@@ -25,30 +41,63 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import os
+import re
+import shlex
+import shutil
 import sys
 from pathlib import Path
 
-from adapters._shared import host_agents
+from adapters._shared import host_agents, project_home
 from adapters._shared.jail_path import git_folder, jail_path
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
-# How many agents attempt the task, unless the task's "attempts: N" line asks for more, up to
-# MAX_ATTEMPTS. Each attempt is a full agent run in its own worktree, so this bounds the work on
-# this computer; the run's spending limit and request bound gate its cost either way.
+# How many agents attempt the task, unless the task's "attempts: N" line asks for more (each is a
+# full agent run in its own worktree; the run's spending limit and request bound gate its cost).
 ATTEMPTS = 2
-MAX_ATTEMPTS = 8
-# How long one attempt may take before Bernstein stops it.
+# How long one attempt, and the test command on it, may take before Bernstein stops it, unless
+# the task's "timeout:" line says.
 ATTEMPT_TIMEOUT = 1800
+# How long its whole orchestration may take, unless its options give another --wait.
+WAIT = 28800
+PORT = 8052
+_TIME = re.compile(r"^(\d+(?:\.\d+)?)\s*(s|m|h|)$")
+# What of `bernstein run`'s options Haskap decides, and why.
+REFUSED = {
+    "--cli": "Haskap gives it its agent (an \"agent:\" line names one)",
+    "--model": "every agent uses the run's model", "--port": "its port is fixed in the sandbox",
+    "--container": "its agents run in Haskap's sandbox, where no container starts",
+    "--container-image": "its agents run in Haskap's sandbox, where no container starts",
+    "--two-phase-sandbox": "its agents run in Haskap's sandbox, where no container starts",
+    "--sandbox": "its agents run in Haskap's sandbox (git worktrees in it)",
+    "--allow-paid": "its agents run in Haskap's sandbox (git worktrees in it)",
+    "--wait": "the run ends when Bernstein has",
+    "--quiet": "the run ends when Bernstein has",
+    "--remote": "its task server is reached in the sandbox alone",
+    "--auto-pr": "a pull request is made from your working copy, by Haskap or by you",
+}
+
+
+# Returns: The seconds ``value`` ("90m", "2h", "600") says.
+# Errors: ValueError for anything else, or no time at all.
+def seconds_of(value: str) -> int:
+    m = _TIME.match(value.strip().lower())
+    n = int(float(m.group(1)) * {"h": 3600, "m": 60}.get(m.group(2), 1)) if m else 0
+    if n < 1:
+        raise ValueError(f"timeout: is a time like 90m or 2h, not {value.strip()!r}")
+    return n
 
 
 # Returns: (the task without its leading settings, how many attempts, whether to review "on"/
-#   "off") from the task's first lines "attempts: N" and "review: on|off", in any order.
+#   "off", the seconds one attempt may take) from the task's first lines "attempts: N",
+#   "review: on|off" and "timeout: 60m", in any order.
 # Errors: ValueError for a bad number or value.
-def settings_of(text: str) -> tuple[str, int, str]:
+def settings_of(text: str) -> tuple[str, int, str, int]:
     lines = text.splitlines()
-    attempts, review = ATTEMPTS, "on"
+    attempts, review, limit = ATTEMPTS, "on", ATTEMPT_TIMEOUT
     while lines:
         first = lines[0].strip().lower()
         if first.startswith("attempts:"):
@@ -56,16 +105,53 @@ def settings_of(text: str) -> tuple[str, int, str]:
                 attempts = int(first.split(":", 1)[1])
             except ValueError:
                 raise ValueError("the task's attempts line must give a number") from None
-            if not 1 <= attempts <= MAX_ATTEMPTS:
-                raise ValueError(f"attempts must be between 1 and {MAX_ATTEMPTS}")
+            if attempts < 1:
+                raise ValueError("attempts must be 1 or more")
         elif first.startswith("review:"):
             review = first.split(":", 1)[1].strip()
             if review not in ("on", "off"):
                 raise ValueError("review: is on or off")
+        elif first.startswith("timeout:"):
+            limit = seconds_of(first.split(":", 1)[1])
         else:
             break
         lines = lines[1:]
-    return "\n".join(lines).strip(), attempts, review
+    return "\n".join(lines).strip(), attempts, review, limit
+
+
+# Returns: {"goal", "plan" (a file of the project), "options" (`bernstein run`'s own),
+#   "resume", "first" (the terminal's first command)} from an "orchestrate" or terminal task.
+# Errors: ValueError for an option Haskap decides (REFUSED), or a bad value.
+def orchestra_of(text: str, terminal: bool = False) -> dict:
+    out = {"goal": "", "plan": "", "options": [], "resume": terminal, "first": ""}
+    lines = text.strip().splitlines()
+    while lines:
+        key, sep, value = lines[0].partition(":")
+        key, value = key.strip().lower(), value.strip()
+        if sep and key == "agent":      # Read by host_agents.named_agent.
+            lines = lines[1:]
+            continue
+        if not sep or key not in ("plan", "options", "resume", *(("command",) if terminal else ())):
+            break
+        if key == "resume":
+            if value.lower() not in ("on", "off", "yes", "no"):
+                raise ValueError("resume: is on or off")
+            out["resume"] = value.lower() in ("on", "yes")
+        elif key == "options":
+            out["options"] += shlex.split(value)
+        else:
+            out["first" if key == "command" else key] = value
+        lines = lines[1:]
+    for word in out["options"]:
+        name = "--" + word[5:] if word.startswith("--no-") else word
+        why = REFUSED.get(name.split("=", 1)[0])
+        if why:
+            raise ValueError(f"options: {word.split('=', 1)[0]} is not given here: {why}")
+    out["goal"] = "\n".join(lines).strip()
+    if terminal and out["goal"]:
+        raise ValueError("Bernstein's terminal takes no task: you type its commands there (a line "
+                         "\"command: run --goal '...'\" gives the first one)")
+    return out
 
 
 # Returns: The worktree attempt ``n`` (from 1) works in: the compete program's
@@ -81,6 +167,8 @@ class _Runner:
     # Errors: ValueError without a task, or when no host agent serves the connection.
     def prepare(self, ctx):
         task = ctx.inputs.get("task")
+        if ctx.entry_point.id != "compete":
+            return self._orchestra(ctx, task)
         if task is None:
             raise ValueError("Bernstein needs a task")
         if not Path(task).read_text(encoding="utf-8").strip():
@@ -92,7 +180,7 @@ class _Runner:
         task = agent_project.orchestrator_task(task, ctx.scratch)
         # The task's own "attempts:" and "review:" lines (read after its trust lines are taken
         # off), then the task without them, so its agents never see the settings.
-        body, attempts, review = settings_of(Path(task).read_text(encoding="utf-8"))
+        body, attempts, review, limit = settings_of(Path(task).read_text(encoding="utf-8"))
         if not body:
             raise ValueError("the task is empty")
         Path(task).write_text(body + "\n", encoding="utf-8")
@@ -127,7 +215,7 @@ class _Runner:
                 "--workspace", str(ctx.workspace), "--work", str(attempt_dir(ctx, 1).parent),
                 "--out", str(ctx.outputs_dir), "--agent", hosted.command, "--model", bare,
                 "--attempts", str(attempts), "--review", review,
-                "--attempt-timeout", str(ATTEMPT_TIMEOUT)]
+                "--attempt-timeout", str(limit)]
         tests = ctx.inputs.get("tests")
         if tests is not None:
             argv += ["--tests", str(tests)]
@@ -197,6 +285,8 @@ class _Runner:
                           login_shell=next((h.login_shell for h in inside), None),
                           agent_jails=jails, meter_bound=bound,
                           meter_grace_s=host_agents.METER_GRACE if bound else 0,
+                          # (Its task server, for its agents alone here.)
+                          preview_exclude=(PORT,),
                           # Its agent's names for the run's model, and whether it speaks
                           # Gemini's API (a hosted Gemini CLI).
                           model_names=dict(hosted.model_names),
@@ -209,9 +299,161 @@ class _Runner:
                           hosts=tuple(dict.fromkeys(x for h in inside for x in h.hosts)),
                           http_hosts=tuple(dict.fromkeys(x for h in inside for x in h.http_hosts)))
 
+    # Returns: The launch of its whole orchestration on ``task`` (its entry points "orchestrate"
+    #   and "terminal"), with its agent, or the two its "agent:" line names, ready in the first
+    #   folder of its PATH.
+    # Errors: ValueError off Linux, for a task or an agent it cannot run.
+    def _orchestra(self, ctx, task):
+        from adapters._shared import agent_project
+        from harness.entries import install
+
+        if not sys.platform.startswith("linux"):
+            raise ValueError("Bernstein's whole orchestration runs on Linux only so far: "
+                             "Builders compete runs here")
+        screen = ctx.entry_point.id == "terminal"
+        text = ""
+        if task is not None:
+            task = agent_project.orchestrator_task(task, ctx.scratch)
+            text = Path(task).read_text(encoding="utf-8")
+        asked = orchestra_of(text, screen)
+        if asked["plan"] and not (ctx.workspace / asked["plan"]).is_file():
+            raise ValueError(f"there is no plan {asked['plan']!r} in the working copy")
+        if not (screen or asked["goal"] or asked["plan"]
+                or (ctx.workspace / "bernstein.yaml").is_file()):
+            raise ValueError("Bernstein needs a goal, a plan (\"plan: plan.yaml\") or a "
+                             "bernstein.yaml in the working copy")
+        offered = tuple(h for h in ctx.entry.manifest.agents
+                        if h not in host_agents.OWN_JAIL_HOSTS)
+        named = host_agents.named_agent(ctx, ctx.entry.manifest.agents)
+        if named in host_agents.OWN_JAIL_HOSTS:
+            raise ValueError(f"{named} runs in a sandbox of its own, from which Bernstein's task "
+                             "server cannot be reached: it is offered for Builders compete")
+        hosts = tuple(dict.fromkeys(host_agents.choose(ctx, offered, i) for i in (0, 1)))
+        bound = host_agents.meter_bound(ctx, [(h, ctx.connection) for h in hosts])
+        bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+        kept, bin_dir = project_home.folder(ctx), ctx.scratch / "bin"
+        project = kept / "project"
+        project.mkdir(exist_ok=True)
+        hosted = []
+        for h in hosts:
+            more = dict(host_agents.metered(h, bound))
+            if h == "codex":
+                more.update(rendered_skills=".codex/skills", workdirs=(project,))
+            elif h == "claude-code":
+                # (Its orchestrator names models of its own for some of its work.)
+                more["pin_model"] = bare
+            hosted.append(host_agents.prepare(ctx, h, bin_dir, **more))
+        first = hosted[0]
+        if first.host == "opencode":
+            from adapters.opencode_adapter import runner as opencode
+
+            bare = f"{opencode.PROVIDER}/{bare}"
+        python = install.venv_python(ctx.install_dir / "venv")
+        # Its own command line, which its agents report with (`bernstein task complete`).
+        host_agents.safe_write_program(bin_dir / "bernstein", "\n".join((
+            "#!/bin/sh", "# Written by Haskap for this run (adapters/bernstein_adapter/runner.py).",
+            f'exec {shlex.quote(str(python))} -m bernstein "$@"', "")))
+        shared = HERE.parent / "_shared" / "injail"
+        goal = ctx.scratch / "goal.md"
+        goal.write_text(asked["goal"] + "\n", encoding="utf-8")
+        argv = [str(python), "-m", "haskap_bernstein_run", "--task", str(goal),
+                "--workspace", str(ctx.workspace), "--project", str(project),
+                "--work", str(ctx.scratch / "orchestra"), "--out", str(ctx.outputs_dir),
+                # (Two agents: Bernstein gives each task to one, as its own routing does.)
+                "--agent", first.command if len(hosted) == 1 else "auto", "--model", bare,
+                "--wait", str(WAIT), f"--options={shlex.join(asked['options'])}",
+                f"--plan={asked['plan']}", f"--first={asked['first']}",
+                *(("--resume",) if asked["resume"] else ()),
+                *(("--skills", str(ctx.scratch / "project-skills")) if "codex" in hosts else ()),
+                *(("--terminal",) if screen else ())]
+        if bound:
+            from harness.entries import meter_service
+
+            argv += ["--meter", meter_service.SOCKET_INSIDE,
+                     *(x for h in hosted for x in ("--agent-program", str(h.binary)))]
+        orchestrator_env: dict = {}
+        for h in hosted:
+            orchestrator_env.update(h.orchestrator_env)
+        env = {
+            **orchestrator_env, **host_agents.orchestrator_commands_env(ctx),
+            "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
+            "TERM": "xterm-256color" if screen else "dumb",
+            **({"COLORTERM": "truecolor"} if screen else {"NO_COLOR": "1"}),
+            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
+            "PYTHONPATH": str(HERE / "shim"),
+            "PATH": jail_path(bin_dir, python.parent),
+            "HASKAP_INJAIL": str(shared), "HASKAP_BERNSTEIN_AGENTS": str(bin_dir),
+            "OTEL_SDK_DISABLED": "true", "DO_NOT_TRACK": "1", "BERNSTEIN_TELEMETRY": "0",
+            # Its server is reached in this sandbox alone, by its agents and by you (its page).
+            "BERNSTEIN_AUTH_DISABLED": "1",
+            # What its terminal's own `run` starts with.
+            **({"BERNSTEIN_ADAPTER": first.command, "BERNSTEIN_MODEL": bare}
+               if len(hosted) == 1 else {}),
+            **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
+        }
+        (ctx.scratch / "home").mkdir(parents=True, exist_ok=True)
+        interpreter = install.interpreter_root(ctx.install_dir)
+        # Where Haskap writes each Codex call's checked skills.
+        skills = ctx.scratch / "offered-skills" if "codex" in hosts else None
+        if skills is not None:
+            skills.mkdir(exist_ok=True)
+            # The project's own skills, which its jail covers in the working copy: put where each
+            # call's are checked.
+            for rel in (".agents/skills", ".codex/skills"):
+                if (ctx.workspace / rel).is_dir():
+                    shutil.copytree(ctx.workspace / rel, ctx.scratch / "project-skills",
+                                    symlinks=True, dirs_exist_ok=True)
+        ro = (ctx.install_dir, HERE / "shim", shared, *(p for h in hosted for p in h.ro),
+              *((interpreter,) if interpreter else ()))
+        rw = (ctx.workspace, ctx.outputs_dir, ctx.scratch, kept,
+              *(p for h in hosted for p in h.rw))
+        plan = LaunchPlan(
+            argv=tuple(argv), env=env, chdir=ctx.scratch, ro=tuple(dict.fromkeys(ro)),
+            rw=tuple(dict.fromkeys(rw)),
+            # (Its copy's skill folders stay as they are: each Codex call's are checked first.)
+            hidden=tuple(p for h in hosted for p in h.hidden if project not in p.parents),
+            sealed=(*(p for h in hosted for p in h.sealed), bin_dir,
+                    *((skills,) if skills is not None else ())),
+            offered_skills=host_agents.offered_skills(hosted, skills), hosted=host_agents.in_jail(hosted),
+            login_shell=next((h.login_shell for h in hosted if h.login_shell), None),
+            meter_bound=bound, meter_grace_s=host_agents.METER_GRACE if bound else 0,
+            model_names={k: v for h in hosted for k, v in h.model_names.items()},
+            gemini_client=any(h.gemini_client for h in hosted),
+            plan_rehosted=any(h.rehosted for h in hosted),
+            exec_check_marked=any(h.exec_check_marked for h in hosted),
+            hosts=tuple(dict.fromkeys(x for h in hosted for x in h.hosts)),
+            http_hosts=tuple(dict.fromkeys(x for h in hosted for x in h.http_hosts)))
+        if not screen:
+            return plan
+        from adapters._shared import terminal
+
+        return dataclasses.replace(plan, argv=terminal.command(ctx, plan.argv, "Bernstein"))
+
+    # Returns: How its whole orchestration ended: completed when a task of it was done (each one
+    #   that was not is named), or its terminal was left.
+    def _orchestrated(self, ctx, returncode, outputs, problems):
+        record = _record(ctx.outputs_dir / "orchestration.json")
+        rows, files = record.get("tasks") or [], record.get("files") or []
+        done = [t for t in rows if t.get("status") in ("done", "closed")]
+        left = [str(t.get("title")) for t in rows if t not in done]
+        said = (f"{len(done)} of {len(rows)} tasks done, {len(files)} file(s) changed"
+                + (f"; not done: {', '.join(left[:10])}" if left else ""))
+        if returncode == 0 and not problems:
+            if ctx.entry_point.id == "terminal":
+                said = (f"its terminal was closed: {len(record.get('commands') or [])} "
+                        f"command(s), {len(files)} file(s) changed")
+            return Outcome(status="completed", outputs=outputs,
+                           detail=f"Bernstein: {said}." + host_agents.not_given_said(ctx.scratch))
+        why = record.get("why") or f"it exited with status {returncode}"
+        return Outcome(status="failed", outputs=outputs, problems=problems,
+                       detail=f"Bernstein ({said}): {why}."
+                              + host_agents.not_given_said(ctx.scratch))
+
     # Returns: Completed when the winning attempt's change is in the workspace; failed with
     #   Bernstein's own reason otherwise (no attempt changed anything, none passed the tests).
     def interpret(self, ctx, returncode, outputs, problems):
+        if ctx.entry_point.id != "compete":
+            return self._orchestrated(ctx, returncode, outputs, problems)
         record = _record(ctx.outputs_dir / "compete.json")
         cands = record.get("candidates") or []
         said = (f"{len(cands)} attempts" + (", tests " + ", ".join(

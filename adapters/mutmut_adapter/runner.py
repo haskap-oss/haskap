@@ -19,9 +19,10 @@
 #   and each surviving mutant's covering tests (its tests-for-mutant) are in the report.
 #   The "apply" entry point applies a mutant ("mutant: <name>", from the results kept) to the
 #   working copy, as mutmut apply does: a code change, checked like any other. The "browse"
-#   entry point runs `mutmut browse` (its Textual terminal UI) over the results kept, in a real
-#   terminal the pinned ttyd serves on the jail's loopback, opened from the run's page (Haskap's
-#   preview): its retests run there as they do in a terminal, their results kept again, and
+#   entry point runs `mutmut browse` (its Textual terminal UI) over the results kept, in a
+#   terminal opened from the run's page, which only the person types in (adapters/_shared/
+#   terminal.py; on Windows its installation's ttyd, which any program of the run can reach): its
+#   retests run there as they do in a terminal, their results kept again, and
 #   the mutants it applies are copied into the working copy when it ends.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
@@ -34,7 +35,7 @@ import re
 import sys
 from pathlib import Path
 
-from adapters._shared import project_deps, source_metadata
+from adapters._shared import project_deps, source_metadata, terminal, ttyd
 from adapters._shared.jail_path import jail_path
 from adapters._shared.project_copy import copy_project
 from harness.entries.contract import LaunchPlan, Outcome
@@ -42,7 +43,7 @@ from harness.entries.contract import LaunchPlan, Outcome
 SHIM = Path(__file__).resolve().parent / "shim"
 APPLY = "apply"
 BROWSE = "browse"
-# Its browse terminal's port, on the jail's loopback.
+# Its browse terminal's port on Windows, on the jail's loopback (elsewhere: _shared/terminal.py's).
 BROWSE_PORT = 7682
 # A mutant's name or pattern (src.calc.x_add__mutmut_1, calc.*).
 _MUTANT = re.compile(r"^[\w.*?\[\]-]{1,200}$")
@@ -90,18 +91,23 @@ def cache_dir(ctx) -> Path:
     return homes.home(ctx.entry.id) / "results" / key
 
 
-# Returns: The pinned ttyd (its installation's bin/ttyd, bin/ttyd.exe on Windows) as a program
-#   the jail can run (adapters/_shared/ttyd.py).
-# Errors: ValueError where it is not installed (it is pinned for Linux and Windows, where a live
-#   preview runs).
-def runnable_ttyd(ctx) -> Path:
-    from adapters._shared import ttyd
-
+# Returns: What its shim starts for `mutmut browse` with ``args``: its own command (python -m mutmut:
+#   its retests run it again by the same arguments) in Haskap's terminal, which only the person's page
+#   types in; on Windows, where that terminal does not open, in its installation's pinned ttyd, whose
+#   terminal is one short program (ttyd.windows_command) that runs mutmut as its shim does there.
+# Errors: ValueError where neither can open.
+def browse_command(ctx, python: Path, args: tuple[str, ...]) -> list[str]:
+    if sys.platform != "win32":
+        return list(terminal.command(ctx, (python, "-m", "mutmut", "browse", *args), "mutmut browse"))
     pinned = ctx.install_dir / "bin" / ttyd.name()
     if not pinned.is_file():
-        raise ValueError("mutmut browse's terminal (ttyd) is pinned for Linux and Windows, where "
-                         "a live preview runs")
-    return ttyd.runnable(pinned, ctx.scratch / "bin" / ttyd.name())
+        raise ValueError("mutmut browse's terminal (ttyd) is not installed")
+    return [str(pinned), "--interface", "127.0.0.1", "--port", str(BROWSE_PORT),
+            # Its keys reach mutmut; one browser tab at a time.
+            "--writable", "--max-clients", "1", "--client-option", "titleFixed=mutmut browse",
+            "--client-option", "disableLeaveAlert=true",
+            str(ttyd.windows_command(ctx.scratch / "bin" / "browse.exe", python,
+                                     str(SHIM / "haskap_mutmut.py"), ("--cli", "browse", *args)))]
 
 
 # Returns: ``path`` (the jail's PATH) with the console scripts of the project's own
@@ -128,22 +134,13 @@ class _Runner:
             raise ValueError("mutmut has no results for this working copy yet: run its score "
                              "first, then " + ("apply one of its mutants" if point == APPLY
                                                else "browse them"))
-        browse = {}
-        if point == BROWSE:
-            browse = {"ttyd": str(runnable_ttyd(ctx)), "port": BROWSE_PORT}
         cache.mkdir(parents=True, exist_ok=True)
         project = copy_project(ctx.workspace, ctx.scratch / "project")
         from harness.entries import install
 
         python = install.venv_python(ctx.install_dir / "venv")
-        if browse and sys.platform == "win32":
-            # What ttyd starts there: one short program (ttyd.windows_command) that runs mutmut's
-            # browse as its shim runs mutmut on Windows.
-            from adapters._shared import ttyd
-
-            browse["command"] = str(ttyd.windows_command(
-                ctx.scratch / "bin" / "browse.exe", python, str(SHIM / "haskap_mutmut.py"),
-                ("--cli", "browse", *(["--show-killed"] if settings["show_killed"] else []))))
+        browse = browse_command(ctx, python, ("--show-killed",) if settings["show_killed"] else ()) \
+            if point == BROWSE else []
         # The project's own dependencies, for mutmut's Python and the tests it runs.
         deps = project_deps.install(ctx, python, project)
         if deps.note:
@@ -172,7 +169,7 @@ class _Runner:
             # code page Windows would give a pipe.
             env["PYTHONUTF8"] = "1"
         if point == BROWSE:
-            # A real terminal (ttyd gives its program TERM=xterm-256color as well).
+            # A real terminal.
             env.update({"TERM": "xterm-256color", "COLORTERM": "truecolor"})
             env.pop("NO_COLOR", None)
         deps_env = project_deps.env(deps, env["PYTHONPATH"])
@@ -187,6 +184,7 @@ class _Runner:
         return LaunchPlan(argv=tuple(argv), env=env, chdir=project,
                           ro=(ctx.install_dir, *(() if writes else (ctx.workspace,)),
                               ctx.entry.source_dir, SHIM, *((root,) if root else ()),
+                              *((terminal.INJAIL,) if browse else ()),
                               *project_deps.ro(deps)),
                           rw=(ctx.outputs_dir, ctx.scratch, cache, *writes))
 

@@ -49,13 +49,15 @@ PYTHON = ("python", "python3")
 _PLAN = {
     "argv": "texts", "env": "env", "chdir": "path", "ro": "paths", "rw": "paths",
     "agents": "names", "hidden": "paths", "sealed": "paths", "swapped": "pairs",
-    "system_build_tools": "flag", "mac_grants": "texts", "agent_jails": "jails",
+    "system_build_tools": "flag", "container_daemon": "flag", "mac_grants": "texts",
+    "agent_jails": "jails",
     "model_names": "names", "role_models": "names", "browser_uploads": "paths",
     "browser_profile": "path?", "offered_skills": "path?", "meter_bound": "number",
     "meter_grace_s": "number", "login_shell": "path?", "exec_check_marked": "flag",
     "preview_exclude": "numbers", "local_port": "number", "exposed_port": "number",
-    "gemini_client": "flag", "plan_rehosted": "flag", "hosted": "texts", "hosts": "texts",
-    "http_hosts": "texts", "host_patterns": "texts", "offline": "flag",
+    "gemini_client": "flag", "plan_rehosted": "flag", "direct": "flag", "offline": "flag",
+    "accounts": "flag", "keys_outside": "text", "hosted": "texts",
+    "hosts": "texts", "http_hosts": "texts", "host_patterns": "texts",
 }
 _JAIL = {
     "host": "text", "command": "text", "connection": "text", "binary": "path", "flags": "texts",
@@ -546,6 +548,8 @@ def checked_plan(data, ctx: RunContext) -> LaunchPlan:
         got = _fields(data if isinstance(data, dict) else {}, _PLAN)
         if not got.get("argv") or "env" not in got:
             raise ValueError("it starts nothing")
+        if got.get("keys_outside", "") not in ("", "read", "full"):
+            raise ValueError("keys_outside is read or full")
     except (ValueError, TypeError) as exc:
         refuse(f"its plan is not one ({exc})")
     places = Places(ctx)

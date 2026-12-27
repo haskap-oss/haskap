@@ -7,7 +7,10 @@
 #   command, an MCP server) runs in a Landlock domain of its own and cannot read a holder's
 #   /proc environ or memory (on Windows each holder is closed to them, and such a program is
 #   given none of the run's other grants either). A process without the grant (a command's own Python, its kernel)
-#   is left as it is. Hermes Agent's own files are never changed.
+#   is left as it is. A line such a process runs through the shell itself (what the person types
+#   after "!" in its terminal, its dashboard or its Webapp, which its hook does not see) is first
+#   checked by Haskap, as a command is. With HASKAP_HERMES_LIFE, its Modal and Daytona backends work
+#   as haskap_away.py says. Hermes Agent's own files are never changed.
 # Used by: adapters/hermes_agent_adapter/runner.py (PYTHONPATH). Standard library only.
 
 import os
@@ -27,6 +30,30 @@ def _guard() -> None:
 
     # (Its search's address holds the run's search grant.)
     grant_guard.confine_others(also=("SEARXNG_URL",))
+    _check_shell_lines()
+    if os.environ.get("HASKAP_HERMES_LIFE"):
+        import haskap_away
+
+        haskap_away.install()
+
+
+# Has each line this process runs through the shell checked before it is run.
+def _check_shell_lines() -> None:
+    import subprocess
+
+    from risk_client import ask
+
+    init = subprocess.Popen.__init__
+
+    def __init__(self, *args, **kw):
+        line = args[0] if args else kw.get("args")
+        if kw.get("shell") and isinstance(line, str):
+            allowed, reason = ask(line, str(kw.get("cwd") or os.getcwd()))
+            if not allowed:
+                raise PermissionError(f"Haskap's safety check did not allow this command: {reason}")
+        init(self, *args, **kw)
+
+    subprocess.Popen.__init__ = __init__
 
 
 _guard()

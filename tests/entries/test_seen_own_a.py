@@ -72,10 +72,17 @@ PRINTED = {
         ("Running your tests on attempt 1", "tests-1"),
         ("Running your tests on attempt 12", "tests-2"), ("Reviewing attempt 1", "review-1"),
         ("Reviewing attempt 2", "review-2"), ("Picking the winner", "pick")],
+    ("bernstein", "orchestrate"): [
+        ("Bernstein: the manager plans the tasks", "manager"),
+        ("Bernstein: backend works on Add a page", "agents"),
+        ("Bernstein: done: Add a page", "checks"),
+        ("Bernstein: not done: Add a page (its test failed)", "checks"),
+        ("Bernstein: putting what was merged in your working copy", "bring")],
     ("browser-use", "browse"): [
         ("Choosing its first step", "agent"), ("Chose its next step", "agent"),
         ("Running a cell in the browser", "cell"), ("Reading the output of its cell", "results"),
-        ("Delivering its answer", "deliver"), ("Judging the run", "judge")],
+        ("Delivering its answer", "deliver"), ("Judging the run", "judge"),
+        ("Using your tool save_note", "own"), ("Asking you what to do next", "you")],
     ("claude-code", "change"): [
         ("Choosing its next step", "agent"), ("Its sub-agent starts: Read the tests", "subagent")],
     ("codex", "change"): [
@@ -181,7 +188,10 @@ PRINTED = {
         ("ITERATION 1 | 🎭 planner | 0s elapsed | 1/12", "planner"),
         ("ITERATION 2 | 🔨 builder | 1m 4s elapsed | 2/12", "builder"),
         ("ITERATION 3 | 🎭 critic | 3m 0s elapsed | 3/12", "critic"),
-        ("ITERATION 4 | 🎭 finalizer | 5m 9s elapsed | 4/12", "finalizer")],
+        ("ITERATION 4 | 🎭 finalizer | 5m 9s elapsed | 4/12", "finalizer"),
+        ("ITERATION 5 | 🧪 my-own-hat | 6m 2s elapsed | 5/12", "other")],
+    ("ralph-orchestrator", "dashboard"): [
+        ("Ralph's dashboard is ready in the live preview", "page")],
     ("shinka-evolve", "evolve"): [
         ("Starting initial program evaluation: gen=0", "first"),
         ("Generating proposal for generation 3", "parent"),
@@ -236,7 +246,8 @@ def test_every_rule_by_a_line_is_tried_above():
 # The entries whose rules wait for the project's own lines, not its shim's.
 OWN_LINES = {"aider", "codex", "codex-security", "strix", "ralph-orchestrator"}
 # What a shim's say() puts before each line, and the shim's folder where it is not "shim".
-BEFORE = {"crewai": "crewAI: ", "gascity": "10:00:00 ", "artex": "[haskap_artex] "}
+BEFORE = {"bernstein": "Bernstein: ", "crewai": "crewAI: ", "gascity": "10:00:00 ",
+          "artex": "[haskap_artex] "}
 FOLDERS = {"artex": "haskap_artex", "claude-code": "../_shared/injail"}
 
 

@@ -1,2 +1,16 @@
+# adapters/mini_swe_agent_adapter/requirements.in
+# Purpose: What mini-swe-agent needs beside its own pyproject.toml's dependencies, compiled with
+#   them into requirements.lock (what was pinned before stays as it was):
+#   uv pip compile --python-version 3.12 --universal --only-binary :all: --generate-hashes \
+#     --no-header -c requirements.lock --exclude-newer 2026-12-20 \
+#     catalog_upstream/mini-swe-agent/pyproject.toml requirements.in -o requirements.lock
+# Used by: maintainers, when the pin moves.
+
 # Build backend of the vendored source (installed with --no-build-isolation).
 setuptools
+# Its Modal environment (minisweagent.environments.extra.swerex_modal): SWE-ReX with Modal's
+# client (MIT; Apache-2.0), whose connections go by the run's proxy.
+swe-rex[modal]==1.4.0
+modal[api-proxy-support]
+# Its ProgramBench runs (minisweagent.run.benchmarks.programbench; MIT): the instances.
+programbench==1.2.5

@@ -1,0 +1,136 @@
+# adapters/bernstein_adapter/shim/haskap_bernstein_guard.py
+# Purpose: What holds for every program Bernstein's own processes start in a run of its whole
+#   orchestration (`bernstein run` and what it starts: its task server, its orchestrator, one
+#   worker per agent; haskap_bernstein_run.py). Each of them is a Python process that hands its
+#   environment to the next, so this is installed in each as it starts (sitecustomize.py), and
+#   decides by what is started:
+#   * Bernstein's own next process (its orchestrator, its workers) starts as it asks, under these
+#     same rules whatever environment it is given; its task server, which needs none, starts without
+#     it and confined, and opens on Bernstein's own web page (haskap_bernstein_server.py);
+#   * an agent (a wrapper in the folder HASKAP_BERNSTEIN_AGENTS names) starts as it asks: the
+#     wrapper gives it its own controls;
+#   * git, the programs that only look at the computer (LOOKS) and the readers of its agents'
+#     output Bernstein writes itself (`python -c`) start without the grant, in a
+#     Landlock domain of their own, git with no hook, file watcher or signing of the project's;
+#   * anything else (the person's tests and quality gates, a completion signal the manager
+#     wrote, a plan's own commands) is shown to Haskap's safety check first, then starts the
+#     same way; one that is refused does not run and says why.
+# Used by: adapters/bernstein_adapter/shim/sitecustomize.py.
+
+from __future__ import annotations
+
+import os
+import shlex
+import subprocess
+import sys
+
+AGENTS = "HASKAP_BERNSTEIN_AGENTS"
+# What an agent's wrapper needs of its environment, which Bernstein filters: the run's grant (the
+# wrapper keeps it from every command) and where the jail has Haskap's own services.
+FOR_AGENTS = ("HASKAP_HOST_GRANT", "HASKAP_RISK_SOCKET", "HASKAP_METER_SOCKET",
+              "HASKAP_SIGNIN_SOCKET", "HASKAP_SKILLS_SOCKET", "HASKAP_PROXY_ADDR")
+# What this needs in each of Bernstein's processes, whatever Bernstein gives one.
+CARRIED = (AGENTS, "HASKAP_INJAIL", "HASKAP_CLIENT_ONLY", "PYTHONPATH", *FOR_AGENTS)
+SERVER_APP = "bernstein.core.server:app"
+OUR_APP = "haskap_bernstein_server:app"
+LOOKS = frozenset({"ps", "pgrep", "uname", "which", "lsof", "nproc", "hostname", "free", "df",
+                   "sw_vers", "sysctl", "tty", "stty", "tput", "ss", "netstat", "nvidia-smi"})
+# Settings of git's no configuration of the project's overrides (GIT_CONFIG_COUNT).
+GIT = (("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("commit.gpgsign", "false"),
+       ("tag.gpgsign", "false"))
+
+
+# Returns: The words of the command ``args`` as Popen was given them, and whether a shell reads
+#   them.
+def words_of(args, shell: bool) -> tuple[list[str], bool]:
+    if isinstance(args, (str, bytes, os.PathLike)):
+        args = [args]
+    return [os.fsdecode(a) for a in args], bool(shell)
+
+
+# Returns: What ``words`` is: "own" (Bernstein's next process), "server", "agent", "git",
+#   "looks" or "other". ``agents``: the folder of its agents' wrappers.
+def kind_of(words: list[str], shell: bool, agents: str) -> str:
+    if shell or not words:
+        return "other"
+    name = os.path.basename(words[0])
+    if words[0] == sys.executable and words[1:2] == ["-c"]:
+        return "looks"
+    if name.startswith("python") and "-m" in words[1:3]:
+        at = words.index("-m")
+        module = words[at + 1] if len(words) > at + 1 else ""
+        if module == "uvicorn" and any(w in (SERVER_APP, OUR_APP) for w in words):
+            return "server"
+        if module == "bernstein" or module.startswith("bernstein."):
+            return "server" if words[at + 2:at + 3] == ["serve"] else "own"
+    found = words[0] if os.sep in words[0] else next(
+        (p for d in os.environ.get("PATH", "").split(os.pathsep)
+         if os.access(p := os.path.join(d, name), os.X_OK)), "")
+    if agents and found and os.path.dirname(os.path.abspath(found)) == os.path.abspath(agents):
+        # (Its own command line, beside them, is started as Bernstein's next process.)
+        return "own" if name == "bernstein" else "agent"
+    return "git" if name == "git" else "looks" if name in LOOKS else "other"
+
+
+# Returns: ``env`` with git's settings GIT, over any configuration of the project's.
+def with_git(env: dict) -> dict:
+    out, n = dict(env), int(env.get("GIT_CONFIG_COUNT") or 0)
+    for i, (key, value) in enumerate(GIT, n):
+        out[f"GIT_CONFIG_KEY_{i}"], out[f"GIT_CONFIG_VALUE_{i}"] = key, value
+    out["GIT_CONFIG_COUNT"] = str(n + len(GIT))
+    return out
+
+
+# Has every program this process starts go by the rules above.
+def install() -> None:
+    import confine
+    import risk_client
+
+    names = confine.client_only()
+    child = confine.prepared()
+    agents = os.environ.get(AGENTS, "")
+    begin = subprocess.Popen.__init__
+
+    # Popen's own, with ``args`` and ``env`` as the rules give them. (Its arguments may be given
+    # by position: Bernstein gives only the first so.)
+    def started(self, args, *more, **kw):
+        words, shell = words_of(args, kw.get("shell", False))
+        kind = kind_of(words, shell, agents)
+        env = {os.fsdecode(k): os.fsdecode(v)
+               for k, v in (os.environ if kw.get("env") is None else kw["env"]).items()}
+        if kind == "own":
+            env.update({k: os.environ[k] for k in CARRIED if k in os.environ})
+            return begin(self, args, *more, **{**kw, "env": env})
+        if kind == "agent":
+            # (Its own programs go by its own controls, not these.)
+            env.pop(AGENTS, None)
+            env.update({k: os.environ[k] for k in FOR_AGENTS if k in os.environ})
+            return begin(self, args, *more, **{**kw, "env": env})
+        for name in names:
+            env.pop(name, None)
+        if kind == "git":
+            env = with_git(env)
+        elif kind == "server":
+            args = [OUR_APP if w == SERVER_APP else w for w in words]
+        elif kind == "other":
+            line = words[0] if shell and len(words) == 1 else shlex.join(words)
+            cwd = os.fsdecode(kw.get("cwd") or os.getcwd())
+            ok, why = risk_client.ask(line, cwd)
+            if not ok:
+                said = f"Haskap's safety check did not allow it: {why}"
+                args = ["/bin/sh", "-c", 'echo "$0" >&2; exit 126', said]
+                kw = {**kw, "shell": False, "executable": None}
+        asked = kw.get("preexec_fn")
+
+        def before() -> None:
+            if asked is not None:
+                asked()
+            child()
+
+        return begin(self, args, *more, **{**kw, "env": env, "preexec_fn": before})
+
+    subprocess.Popen.__init__ = started
+
+
+if __name__ == "__main__":
+    sys.exit("this file is installed by sitecustomize.py")

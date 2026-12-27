@@ -2,7 +2,8 @@
 # Purpose: Runs the real, pinned crewAI through its adapter in its own jail for a test: a scripted
 #   stand-in model (Chat Completions, whole or streamed), Haskap's search and fetch stood in on the
 #   same address, the entry broker and the adapter's own run.
-# Used by: tests/entries/test_crewai_adapter.py, tests/entries/test_crewai_connections.py.
+# Used by: tests/entries/test_crewai_adapter.py, tests/entries/test_crewai_connections.py,
+#   tests/entries/test_crewai_terminal.py.
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import shutil
 import tempfile
 import threading
 from collections.abc import Callable
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -121,6 +123,33 @@ class Checker:
         self.asked.append(action)
         no = any(r in str(action) for r in self.refuse)
         return risk_checker.Decision(not no, "refused" if no else "fine")
+
+
+# The person on the run's page (of run folder ``tmp_path``/record), who answers each question once
+#   with the next of ``answers``, then with the last of them again; yields what they were asked.
+#   (A question just answered can still be listed as waiting for a moment.)
+@contextmanager
+def person(tmp_path: Path, *answers: str):
+    from harness.entries import ask_person
+
+    asked: list[str] = []
+    stop, left = threading.Event(), list(answers)
+
+    def answer():
+        rec, done = tmp_path / "record", set()
+        while not stop.wait(0.2):
+            for q in ask_person.pending(rec):
+                if q["id"] in done:
+                    continue
+                done.add(q["id"])
+                asked.append(q["question"])
+                ask_person.answer(rec, q["id"], left.pop(0) if len(left) > 1 else left[0])
+
+    threading.Thread(target=answer, daemon=True).start()
+    try:
+        yield asked
+    finally:
+        stop.set()
 
 
 # Runs entry point ``point`` on ``task`` with the scripted model ``script``.
