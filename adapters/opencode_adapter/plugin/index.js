@@ -116,7 +116,8 @@ function shQuote(text) {
 }
 
 // Returns: The command line Haskap's check is shown for a code tool's call: its code as the
-//   Python it is, or GDScript as Godot runs it (pretooluse_hook.py's _shown).
+//   Python it is, GDScript as Godot runs it, or JavaScript as Node does, by its file when the call
+//   names one (pretooluse_hook.py's _shown).
 export function shownCode(spec, input) {
   let value = input
   if (typeof value === "string") {
@@ -125,9 +126,11 @@ export function shownCode(spec, input) {
   const arg = typeof spec === "string" ? spec : spec.arg
   const language = typeof spec === "string" ? "python" : spec.language
   const code = value && typeof value === "object" ? value[arg] : undefined
+  const file = language === "javascript" && spec.file && value && typeof value === "object" ? value[spec.file] : ""
+  if (typeof file === "string" && file) return "node -- " + shQuote(file)
   const text = typeof code === "string" ? code : JSON.stringify(code === undefined ? "" : code)
   if (language === "gdscript") return `godot --headless --script /dev/stdin <<'GDSCRIPT'\n${text}\nGDSCRIPT`
-  return "python3 -c " + shQuote(typeof code === "string" ? code : (code === undefined ? "" : text))
+  return (language === "javascript" ? "node -e " : "python3 -c ") + shQuote(typeof code === "string" ? code : (code === undefined ? "" : text))
 }
 
 // Returns: The op a call's input names (its "op"), or undefined.

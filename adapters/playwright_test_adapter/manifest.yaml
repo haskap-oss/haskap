@@ -1,15 +1,27 @@
 # adapters/playwright_test_adapter/manifest.yaml
 # Playwright Test: Microsoft's browser testing framework, given to a host agent (a skill pack
 # of tools and a brief): the agent writes tests for the app in the working copy and runs them
-# with Playwright Test, unmodified, in a headless Chrome in the same jail, the app started by
-# Playwright's own webServer. It reports in Playwright's JSON report, with screenshots.
+# with Playwright Test, unmodified, in headless Chrome, Firefox or WebKit in the same jail, the
+# app started by Playwright's own webServer. It reports in Playwright's JSON report, with
+# screenshots.
+# What upstream makes for coding agents comes with it: its three test agents (planner, generator,
+# healer: packages/playwright/src/agents, what `playwright init-agents` writes) on every host, its
+# test MCP server they work with (`playwright run-test-mcp-server`), and its three skills (its
+# command-line browser, component tests, reading a trace). Its commands (playwright,
+# playwright-cli, npx playwright) are its own command line through shim/playwright.mjs, which
+# gives it this installation's browsers and starts each as this sandbox lets it start
+# (shim/browsers.cjs), so a project's own configuration runs as it is.
+# Firefox, WebKit and its video recorder are given on Linux: Playwright's own builds, WebKit's for
+# Ubuntu 26.04 with the four libraries of Ubuntu's it needs that a desktop does not have. On macOS
+# and Windows it has Chrome alone.
 schema: 1
 id: playwright-test
 name: Playwright Test
 summary: >-
-  Tests your app in a real, headless browser: the agent writes Playwright tests for what you
-  ask, starts the app inside the sandbox, runs them with Playwright Test and reports what
-  passed and failed, with a screenshot of each check.
+  Tests your app in a real, headless browser (Chrome, Firefox or WebKit): the agent plans and
+  writes Playwright tests for what you ask, starts the app inside the sandbox, runs them with
+  Playwright Test, fixes tests that broke and reports what passed and failed, with a screenshot
+  of each check.
 outcome: Test my app in a browser
 kind: skill-pack
 shelf: software
@@ -47,32 +59,32 @@ install:
       url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
       sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
       unpack: zip
-      to: browser
+      to: browsers/chromium_headless_shell-1248/chrome-headless-shell-linux64
       strip: 1
     linux-arm64:
       url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
       sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
       unpack: zip
-      to: browser
+      to: browsers/chromium_headless_shell-1248/chrome-headless-shell-linux-arm64
       strip: 1
     darwin-x64:
       url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
       sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
       unpack: zip
-      to: browser
+      to: browsers/chromium_headless_shell-1248/chrome-headless-shell-mac-x64
       strip: 1
     darwin-arm64:
       url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-arm64/chrome-headless-shell-mac-arm64.zip
       sha256: 94e4337b70cbc5638f0935fbc46b9f242bc7416f657e3fbe924baf348404b53d
       unpack: zip
-      to: browser
+      to: browsers/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64
       strip: 1
     windows-x64:
       url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
       sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
       size: 123826519
       unpack: zip
-      to: browser
+      to: browsers/chromium_headless_shell-1248/chrome-headless-shell-win64
       strip: 1
   # Node 24.21.0, the build config/toolchains.yaml pins (checked against nodejs.org's
   # SHASUMS256.txt): its program and licence only.
@@ -84,6 +96,85 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+      # Firefox 157.0 (revision 1555), WebKit 27.2 (revision 2370, its headless build) and the
+      # ffmpeg that records videos (revision 1013), each the build Playwright 1.64.1 pins for
+      # Ubuntu, from the address it downloads it from; no digest is published for them, so each
+      # sha256 is of the file as served there when pinned.
+      - url: https://cdn.playwright.dev/dbazure/download/playwright/builds/firefox/1555/firefox-ubuntu-24.04.zip
+        sha256: 564f74fa3c46cb83c6252145cf1569c95236c8c404d6a5a80cc736cf32265f0c
+        size: 116377639
+        unpack: zip
+        to: browsers/firefox-1555
+      - url: https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2370/webkit-ubuntu-26.04.zip
+        sha256: d0667d52a00058b7fd8b5e338b54520bbb2c835c999f468790bec47df4534f01
+        size: 100816904
+        unpack: zip
+        to: browsers/webkit-2370
+        # (Its build with a window is left out: there is no display in a run.)
+        skip: ["minibrowser-gtk/*"]
+      - url: https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1013/ffmpeg-linux.zip
+        sha256: ee986434d158f74fb5d9c5ff1092026ceedb63f324fe90b5be89460926b7b679
+        size: 2302701
+        unpack: zip
+        to: browsers/ffmpeg-1013
+      # The libraries of Ubuntu 26.04 that WebKit links and a desktop may not have, beside its own
+      # (minibrowser-wpe/sys/lib), each by the sha256 in Ubuntu's own Packages index.
+      - url: https://launchpadlibrarian.net/835901589/libenchant-2-2_2.8.2+dfsg1-3build1_amd64.deb
+        sha256: 065fbd885526f31285914daffebcd4a28a65162504fc13f879e188de9e4f7920
+        size: 59212
+        unpack: deb
+        to: browsers/webkit-2370/minibrowser-wpe/sys/lib
+        strip: 3
+        only: [usr/lib/x86_64-linux-gnu/libenchant-2.so.2, usr/lib/x86_64-linux-gnu/libenchant-2.so.2.8.2]
+      - url: https://launchpadlibrarian.net/835901589/libenchant-2-2_2.8.2+dfsg1-3build1_amd64.deb
+        sha256: 065fbd885526f31285914daffebcd4a28a65162504fc13f879e188de9e4f7920
+        size: 59212
+        unpack: deb
+        to: licenses/libenchant-2-2
+        strip: 3
+        only: [usr/share/doc/libenchant-2-2/copyright]
+      - url: https://launchpadlibrarian.net/827292492/libmanette-0.2-0_0.2.13-1_amd64.deb
+        sha256: 2e68b011e47dd553c3142794f0f1ad86bff4924b1f4072ef2be2a447c5d69631
+        size: 46686
+        unpack: deb
+        to: browsers/webkit-2370/minibrowser-wpe/sys/lib
+        strip: 3
+        only: [usr/lib/x86_64-linux-gnu/libmanette-0.2.so.0]
+      - url: https://launchpadlibrarian.net/827292492/libmanette-0.2-0_0.2.13-1_amd64.deb
+        sha256: 2e68b011e47dd553c3142794f0f1ad86bff4924b1f4072ef2be2a447c5d69631
+        size: 46686
+        unpack: deb
+        to: licenses/libmanette-0.2-0
+        strip: 3
+        only: [usr/share/doc/libmanette-0.2-0/copyright]
+      - url: https://launchpadlibrarian.net/827262956/libhidapi-hidraw0_0.15.0-2_amd64.deb
+        sha256: 839f3b4156a1c86d0353dac4f92deb4c910833dec49608635fc6a6f5eaba5e3b
+        size: 14002
+        unpack: deb
+        to: browsers/webkit-2370/minibrowser-wpe/sys/lib
+        strip: 3
+        only: [usr/lib/x86_64-linux-gnu/libhidapi-hidraw.so.0, usr/lib/x86_64-linux-gnu/libhidapi-hidraw.so.0.15.0]
+      - url: https://launchpadlibrarian.net/827262956/libhidapi-hidraw0_0.15.0-2_amd64.deb
+        sha256: 839f3b4156a1c86d0353dac4f92deb4c910833dec49608635fc6a6f5eaba5e3b
+        size: 14002
+        unpack: deb
+        to: licenses/libhidapi-hidraw0
+        strip: 3
+        only: [usr/share/doc/libhidapi-hidraw0/copyright]
+      - url: https://launchpadlibrarian.net/837010504/libevdev2_1.13.6+dfsg-1_amd64.deb
+        sha256: 34bd437962ea3eaf32b75b5f0dd07447d2ace9d9065e76d2ebf69154f3b54d5a
+        size: 37674
+        unpack: deb
+        to: browsers/webkit-2370/minibrowser-wpe/sys/lib
+        strip: 3
+        only: [usr/lib/x86_64-linux-gnu/libevdev.so.2, usr/lib/x86_64-linux-gnu/libevdev.so.2.3.0]
+      - url: https://launchpadlibrarian.net/837010504/libevdev2_1.13.6+dfsg-1_amd64.deb
+        sha256: 34bd437962ea3eaf32b75b5f0dd07447d2ace9d9065e76d2ebf69154f3b54d5a
+        size: 37674
+        unpack: deb
+        to: licenses/libevdev2
+        strip: 3
+        only: [usr/share/doc/libevdev2/copyright]
     linux-arm64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
         sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
@@ -91,6 +182,85 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
+      # Firefox 157.0 (revision 1555), WebKit 27.2 (revision 2370, its headless build) and the
+      # ffmpeg that records videos (revision 1013), each the build Playwright 1.64.1 pins for
+      # Ubuntu, from the address it downloads it from; no digest is published for them, so each
+      # sha256 is of the file as served there when pinned.
+      - url: https://cdn.playwright.dev/dbazure/download/playwright/builds/firefox/1555/firefox-ubuntu-24.04-arm64.zip
+        sha256: fe2e1fd49048866e9b9249d1b9394b4989f58f589a35b19edcbce8aab1501f8c
+        size: 107640796
+        unpack: zip
+        to: browsers/firefox-1555
+      - url: https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2370/webkit-ubuntu-26.04-arm64.zip
+        sha256: 89a6f3a6d0bbcdf9a9c0225068aa7c507e634b6c4bf741c5f06b039427c8e74a
+        size: 98212694
+        unpack: zip
+        to: browsers/webkit-2370
+        # (Its build with a window is left out: there is no display in a run.)
+        skip: ["minibrowser-gtk/*"]
+      - url: https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1013/ffmpeg-linux-arm64.zip
+        sha256: 457360e803a7d8d5f8f7f5ecf562b2d338f6b4f7f86339d0c31938a451e8878b
+        size: 2037513
+        unpack: zip
+        to: browsers/ffmpeg-1013
+      # The libraries of Ubuntu 26.04 that WebKit links and a desktop may not have, beside its own
+      # (minibrowser-wpe/sys/lib), each by the sha256 in Ubuntu's own Packages index.
+      - url: https://launchpadlibrarian.net/835903086/libenchant-2-2_2.8.2+dfsg1-3build1_arm64.deb
+        sha256: dda4f8d48e0ce20457a4bf33ff813ca796cfa505806ff27ff7f2d513ce1e1506
+        size: 57796
+        unpack: deb
+        to: browsers/webkit-2370/minibrowser-wpe/sys/lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu/libenchant-2.so.2, usr/lib/aarch64-linux-gnu/libenchant-2.so.2.8.2]
+      - url: https://launchpadlibrarian.net/835903086/libenchant-2-2_2.8.2+dfsg1-3build1_arm64.deb
+        sha256: dda4f8d48e0ce20457a4bf33ff813ca796cfa505806ff27ff7f2d513ce1e1506
+        size: 57796
+        unpack: deb
+        to: licenses/libenchant-2-2
+        strip: 3
+        only: [usr/share/doc/libenchant-2-2/copyright]
+      - url: https://launchpadlibrarian.net/827352872/libmanette-0.2-0_0.2.13-1_arm64.deb
+        sha256: 989c947226a83abacd37df5fd3a82f711e3c9f2977d78d014dc762a505f8de2d
+        size: 45772
+        unpack: deb
+        to: browsers/webkit-2370/minibrowser-wpe/sys/lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu/libmanette-0.2.so.0]
+      - url: https://launchpadlibrarian.net/827352872/libmanette-0.2-0_0.2.13-1_arm64.deb
+        sha256: 989c947226a83abacd37df5fd3a82f711e3c9f2977d78d014dc762a505f8de2d
+        size: 45772
+        unpack: deb
+        to: licenses/libmanette-0.2-0
+        strip: 3
+        only: [usr/share/doc/libmanette-0.2-0/copyright]
+      - url: https://launchpadlibrarian.net/827325528/libhidapi-hidraw0_0.15.0-2_arm64.deb
+        sha256: f1348a41b08bef9850c07026225b5608dcfced146fe1d374e43c6111e1139d10
+        size: 13598
+        unpack: deb
+        to: browsers/webkit-2370/minibrowser-wpe/sys/lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu/libhidapi-hidraw.so.0, usr/lib/aarch64-linux-gnu/libhidapi-hidraw.so.0.15.0]
+      - url: https://launchpadlibrarian.net/827325528/libhidapi-hidraw0_0.15.0-2_arm64.deb
+        sha256: f1348a41b08bef9850c07026225b5608dcfced146fe1d374e43c6111e1139d10
+        size: 13598
+        unpack: deb
+        to: licenses/libhidapi-hidraw0
+        strip: 3
+        only: [usr/share/doc/libhidapi-hidraw0/copyright]
+      - url: https://launchpadlibrarian.net/837083501/libevdev2_1.13.6+dfsg-1_arm64.deb
+        sha256: 47a03b831428e3643278d3daa7e0b60667bdd89ef5953d068e72463a65356e5c
+        size: 35050
+        unpack: deb
+        to: browsers/webkit-2370/minibrowser-wpe/sys/lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu/libevdev.so.2, usr/lib/aarch64-linux-gnu/libevdev.so.2.3.0]
+      - url: https://launchpadlibrarian.net/837083501/libevdev2_1.13.6+dfsg-1_arm64.deb
+        sha256: 47a03b831428e3643278d3daa7e0b60667bdd89ef5953d068e72463a65356e5c
+        size: 35050
+        unpack: deb
+        to: licenses/libevdev2
+        strip: 3
+        only: [usr/share/doc/libevdev2/copyright]
     darwin-x64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
         sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
@@ -132,19 +302,88 @@ install:
       unpack: tar.gz
       to: packages/node_modules/playwright-core
       strip: 1
-  program: packages/node_modules/playwright/cli.js
+  program: node/bin/node
+  programs:
+    windows-x64: node/node.exe
 pack:
   hosts: [claude-code, codex, opencode]
-  tools:
-    playwright: packages/node_modules/playwright/cli.js
-  # Its pinned Node, Windows' named as Windows runs it (.exe); on Windows its tool playwright
-  # (cli.js) is run by this Node (harness.entries.packs.windows_command).
+  skills:
+    - name: playwright-cli
+      path: packages/playwright-core/src/tools/skills/playwright-cli
+      risk: R1
+      note: "Drives a headless browser from the shell, on the app in the sandbox."
+    - name: playwright-component-testing
+      path: packages/playwright-core/src/tools/skills/playwright-component-testing
+      risk: R1
+      note: "Tests React and Vue components in a real browser; the project's packages must already be installed."
+    - name: playwright-trace
+      path: packages/playwright-core/src/tools/skills/playwright-trace
+      risk: R1
+      note: "Reads what happened in a recorded test run."
+  # Its pinned Node, Windows' named as Windows runs it (.exe); on Windows its tools are run by this
+  # Node (harness.entries.packs.windows_command).
   platform_tools:
     linux-x64: {node: node/bin/node}
     linux-arm64: {node: node/bin/node}
     darwin-x64: {node: node/bin/node}
     darwin-arm64: {node: node/bin/node}
     windows-x64: {node: node/node.exe}
+  adapter_tools:
+    playwright: shim/playwright.mjs
+    playwright-cli: shim/playwright-cli.mjs
+    npx: shim/npx.mjs
+  # Its test agents, in upstream's own form (their tools: "search", "edit" and
+  # "<MCP server>/<tool>"), which `playwright init-agents` writes in each coding agent's: the words
+  # below are its Claude Code generator's (generateAgents.ts, claudeToolMap).
+  plugin:
+    more_agents:
+      - packages/playwright/src/agents/playwright-test-planner.agent.md
+      - packages/playwright/src/agents/playwright-test-generator.agent.md
+      - packages/playwright/src/agents/playwright-test-healer.agent.md
+    agent_tools:
+      search: [Glob, Grep, Read, LS]
+      edit: [Edit, MultiEdit, Write]
+    everywhere: true
+  # The server those agents work with: it runs the project's own tests, pauses one that fails and
+  # drives its page (the project's configuration is the working copy's).
+  mcp:
+    playwright-test:
+      command: node/bin/node
+      platform_commands:
+        windows-x64: node/node.exe
+      args: ["{adapter}/shim/playwright.mjs", run-test-mcp-server, --headless]
+      # Its tool that runs JavaScript in the server itself, on the page: checked as a command is.
+      code_tools: {browser_run_code_unsafe: code}
+      code_files: {browser_run_code_unsafe: filename}
+      code_language: javascript
+      # (All 92 it has.)
+      tools:
+        [planner_save_plan, planner_setup_page, planner_submit_plan, generator_setup_page,
+         generator_read_log, generator_write_test, test_list, test_run, test_debug,
+         browser_close, browser_resize, browser_get_config, browser_console_messages,
+         browser_console_clear, browser_cookie_list, browser_cookie_get, browser_cookie_set,
+         browser_cookie_delete, browser_cookie_clear, browser_resume, browser_highlight,
+         browser_hide_highlight, browser_annotate, browser_handle_dialog, browser_emulate_media,
+         browser_evaluate, browser_file_upload, browser_drop, browser_find, browser_fill_form,
+         browser_press_key, browser_type, browser_press_sequentially, browser_keydown,
+         browser_keyup, browser_mouse_move_xy, browser_mouse_click_xy, browser_mouse_drag_xy,
+         browser_mouse_down, browser_mouse_up, browser_mouse_wheel, browser_navigate,
+         browser_navigate_back, browser_navigate_forward, browser_reload,
+         browser_network_requests, browser_network_request, browser_network_clear,
+         browser_network_state_set, browser_pdf_save, browser_start_recording,
+         browser_stop_recording, browser_route, browser_route_list, browser_unroute,
+         browser_run_code_unsafe, browser_take_screenshot, browser_snapshot, browser_click,
+         browser_drag, browser_hover, browser_select_option, browser_generate_locator,
+         browser_check, browser_uncheck, browser_storage_state, browser_set_storage_state,
+         browser_tabs, browser_start_tracing, browser_stop_tracing,
+         browser_verify_element_visible, browser_verify_text_visible,
+         browser_verify_list_visible, browser_verify_value, browser_start_video,
+         browser_stop_video, browser_video_chapter, browser_video_show_actions,
+         browser_video_hide_actions, browser_wait_for, browser_webmcp_list, browser_webmcp_call,
+         browser_localstorage_list, browser_localstorage_get, browser_localstorage_set,
+         browser_localstorage_delete, browser_localstorage_clear, browser_sessionstorage_list,
+         browser_sessionstorage_get, browser_sessionstorage_set, browser_sessionstorage_delete,
+         browser_sessionstorage_clear]
   brief: brief.md
 entry_points:
   - id: test-app
@@ -184,9 +423,9 @@ controls:
 risk:
   tier: R1
   reasons:
-    - Its host runs Playwright Test, the app and a headless Chrome in the sandbox; each command is checked first, and nothing reaches past 127.0.0.1.
+    - Its host runs Playwright Test, the app and a headless browser in the sandbox; each command is checked first, and nothing reaches past 127.0.0.1.
 tests:
-  offline: [tests/entries/test_playwright_test_adapter.py]
+  offline: [tests/entries/test_playwright_test_adapter.py, tests/entries/test_playwright_test_browsers.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
@@ -204,6 +443,15 @@ graph:
     - id: write
       label: Write
       steps:
+        - id: planner
+          kind: agent
+          label: Test planner
+          note: Playwright's own agent
+          when: When the task asks for a plan, or for tests of the whole app.
+          when_tag: If asked
+          does: >-
+            Explores the running app in the browser and writes a test plan in specs/, which
+            Playwright's generator agent then turns into tests one by one.
         - id: writer
           kind: agent
           label: Test writer
@@ -217,10 +465,11 @@ graph:
         - id: run
           kind: tool
           label: playwright test
-          note: Headless Chrome
+          note: Headless browsers
           does: >-
             Playwright starts the app on this computer (its webServer), runs the tests in
-            headless Chrome and writes its JSON report and the screenshots.
+            headless Chrome, and in Firefox and WebKit when asked, and writes its JSON report and
+            the screenshots.
     - id: read
       label: Read the report
       steps:
@@ -231,6 +480,15 @@ graph:
           does: >-
             Keeps a test that fails because the app is wrong, and fixes a test only when the
             test itself is wrong; then sums up what passed and what failed.
+        - id: healer
+          kind: agent
+          label: Test healer
+          note: Playwright's own agent
+          when: When the task asks for broken tests to be repaired.
+          when_tag: If asked
+          does: >-
+            Runs each failing test until it stops, looks at its page and its locators, repairs
+            the test and runs it again.
         - id: debug
           kind: tool
           label: Debug run
@@ -241,17 +499,22 @@ graph:
   loops:
     - {id: runs, rows: [write, run, read], label: Runs until its tests are right}
   edges:
+    - {from: planner, to: writer}
     - {from: writer, to: run}
     - {from: run, to: reader}
     - {from: reader, to: writer, back: true, label: "A test itself is wrong: fix it"}
     - {from: reader, to: debug}
+    - {from: reader, to: healer}
+    - {from: healer, to: reader, back: true, label: "Repaired and run again"}
     - {from: reader, to: end, label: "Report and screenshots"}
 
 # How each of its steps is seen (harness.entries.signals): its host agent says which one it begins.
 signals:
   rules:
     - {step: writer, told: "as you begin writing the tests in e2e/, and again to fix a test that is itself wrong"}
+    - {step: planner, told: "when you give the app to the playwright-test-planner agent"}
     - {step: run, told: "when you run playwright test"}
+    - {step: healer, told: "when you give failing tests to the playwright-test-healer agent"}
     - {step: reader, told: "when you begin reading the test report and its failures"}
     - {step: debug, told: "when you run the tests once more with DEBUG=pw:browser"}
 

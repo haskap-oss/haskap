@@ -12,6 +12,10 @@
 # (node_modules, an environment's site-packages, package archives, Go module folders: each
 # folder holding a go.mod, as its `guarddog go scan <folder>` scans one), under its own
 # sandbox.
+# Its agent mode (pack, entry point rules): GuardDog's own skill for writing its detection rules
+# (.claude/skills/writing-guarddog-rules), given to a coding agent that works in a copy of
+# GuardDog's source made for the run (its rules, their tests and WRITING_RULES.md), its `uv run`
+# commands in GuardDog's pinned environment (shim/uv.py). Its rules and tests are the result.
 # Its WHOIS look-ups (its domain rules: a maintainer's email domain registered recently or
 # expired) on port 43, to WHOIS servers only (network.whois).
 schema: 1
@@ -49,8 +53,9 @@ upstream:
   licence_files: [LICENSE, NOTICE]
   authors: Datadog, Inc.
 source:
-  # What runs (guarddog/, with its YARA rules) and its licence, notice and third-party list;
-  # its tests, docs and notebooks are left out.
+  # What runs (guarddog/, with its YARA rules), its licence, notice and third-party list, and what
+  # its rule-writing skill works with (the skill, WRITING_RULES.md, its rules' tests); its other
+  # tests, docs and notebooks are left out.
   path: catalog_upstream/guarddog
 install:
   method: pip-venv
@@ -58,6 +63,29 @@ install:
   lockfile: requirements.lock
   python: "3.12"
   source_use: path
+pack:
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - name: writing-guarddog-rules
+      path: .claude/skills/writing-guarddog-rules
+      risk: R1
+      note: "Writes rules in a copy of GuardDog; it matches them on samples of malicious code, which nothing runs."
+  python: venv
+  adapter_tools:
+    uv: shim/uv.py
+  workdir:
+    name: guarddog
+  brief: brief.md
+  # Its entry points that run on its hosts (those that use a host's) deliver its hosts' own
+  # controls (checked by tests/entries/test_skill_packs.py), beside its own below.
+  controls:
+    pause: proxy-hold-and-stop
+    resume: restart
+    search: recorded
+    risky_commands: hooks
+    result_checks: by-output-kind
+    approval: settings-mode
+    credit: graph-node
 entry_points:
   - id: scan
     summary: >-
@@ -90,6 +118,22 @@ entry_points:
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
     timeout_s: 3600
     check: {findings: findings}
+  # Its agent mode: run on its pack's hosts, with its skill.
+  - id: rules
+    summary: >-
+      Writes or improves GuardDog's detection rules for what the task describes, tests each on
+      suspicious and harmless code, and says what they find in your project.
+    uses: change
+    workspace: rw
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy.
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: rules, kind: files, glob: "rules/**/*"}
+      - {name: report, kind: report, glob: report.md}
+      - {name: change, kind: files, required: false}
+    timeout_s: 3600
 models:
   protocol: none
   connections:
@@ -170,12 +214,13 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R0
+  tier: R1
   reasons:
+    - "Its agent mode's host writes rules in a copy of GuardDog's source and runs GuardDog's tests on them; every command it runs is checked first, and the samples of malicious code are only read."
     - Reads the working copy read-only and writes only its findings; calls no model and runs no command of its own. It reaches only the package registries named above, to download the dependencies it checks (which it reads and never runs), and WHOIS servers on port 43, to look up its maintainers' email domains.
 tests:
   offline: [tests/entries/test_code_quality_entries.py, tests/entries/test_guarddog_scans.py,
-            tests/entries/test_http_hosts_way_out.py]
+            tests/entries/test_http_hosts_way_out.py, tests/entries/test_guarddog_rules.py]
 # Its own steps, from GuardDog's scanners (guarddog/scanners/scanner.py: scan_local,
 # scan_dependencies (a thread a dependency); guarddog/analyzer/analyzer.py: analyze,
 # analyze_metadata, analyze_yara; guarddog/sandbox.py), as this adapter runs it (runner.py:
@@ -242,19 +287,57 @@ graph:
     - {from: metadata, to: localscan}
     - {from: source, to: localscan}
     - {from: localscan, to: findings}
+  entry_points:
+    rules:
+      rows:
+        - id: write
+          label: Write
+          steps:
+            - id: agent
+              kind: agent
+              label: Your coding agent
+              note: GuardDog's own skill
+              does: Writes a detection rule and its tests, or changes one, as GuardDog's guide for rules says.
+        - id: check
+          label: Check
+          steps:
+            - id: suite
+              kind: check
+              label: Rule tests
+              note: Suspicious and harmless code
+              does: Runs GuardDog's own tests, which match every rule on suspicious and harmless samples.
+            - id: tryout
+              kind: tool
+              label: GuardDog scan
+              note: With the new rule
+              does: Scans your project or a package with the new rule to see what it finds.
+      loops:
+        - {id: turns, rows: [write, check], label: Turns until it is done}
+      edges:
+        - {from: agent, to: [suite, tryout]}
+        - {from: suite, to: agent, back: true, label: "The results: its next turn"}
+        - {from: tryout, to: agent, back: true, label: "The results: its next turn"}
+        - {from: agent, to: end, label: When it writes report.md}
 # Where Haskap can hold it between two of its own steps, once it has finished the one named.
 injection:
   between:
     - {after: download}
     - {after: source}
+    - {after: agent}
+    - {after: suite}
 # How each of its steps is seen as it works (harness.entries.signals): the lines its shim prints
 # as GuardDog checks each package, the GuardDog it starts for each dependency, and its findings.
 signals:
-  rules:
-    - {step: targets, log: '^Haskap: dependency files: '}
-    - {step: download, log: '^Haskap: downloading '}
-    - {step: download, command: 'guarddog \w+ scan '}
-    - {step: metadata, log: '^Haskap: (checking the dependencies|checked .*).s? metadata$'}
-    - {step: source, log: '^Haskap: (checking the dependencies|checked .*).s? source$'}
-    - {step: localscan, log: '^Haskap: checking (.*, a folder on disk|the packages on disk)$'}
-    - {step: findings, output: 'findings.sarif.json'}
+  entry_points:
+    scan:
+      - {step: targets, log: '^Haskap: dependency files: '}
+      - {step: download, log: '^Haskap: downloading '}
+      - {step: download, command: 'guarddog \w+ scan '}
+      - {step: metadata, log: '^Haskap: (checking the dependencies|checked .*).s? metadata$'}
+      - {step: source, log: '^Haskap: (checking the dependencies|checked .*).s? source$'}
+      - {step: localscan, log: '^Haskap: checking (.*, a folder on disk|the packages on disk)$'}
+      - {step: findings, output: 'findings.sarif.json'}
+    rules:
+      - {step: agent, told: when you begin to write or change a rule or its tests}
+      - {step: suite, command: 'pytest tests/analyzer/sourcecode', told: when you run GuardDog's tests on the rules}
+      - {step: tryout, command: 'guarddog \w+ scan ', told: when you scan a project or a package with the new rule}

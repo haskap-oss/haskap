@@ -51,14 +51,20 @@ except ImportError:
 
 
 # Returns: The code a code tool's call runs (``spec``: the argument holding it, or {"arg",
-#   "language"}), as the command line the check is shown.
+#   "language"}, with "file" the argument naming a file whose code it runs instead), as the
+#   command line the check is shown.
 def _shown(spec, tool_input: dict) -> str:
     arg, language = (spec, "python") if isinstance(spec, str) else (spec["arg"], spec["language"])
+    if language == "javascript":
+        file = tool_input.get(spec.get("file") or "")
+        if isinstance(file, str) and file:
+            return "node -- " + shlex.quote(file)
     code = tool_input.get(arg)
     text = code if isinstance(code, str) else json.dumps(code, ensure_ascii=False)
     if language == "gdscript":
         return f"godot --headless --script /dev/stdin <<'GDSCRIPT'\n{text}\nGDSCRIPT"
-    return "python3 -c " + shlex.quote(text if code is not None else "")
+    program = "node -e " if language == "javascript" else "python3 -c "
+    return program + shlex.quote(text if code is not None else "")
 
 
 # Returns: Where the jail has Haskap's sign-in socket: /run/haskap-signin.sock, or (a Mac or

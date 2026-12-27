@@ -2,7 +2,9 @@
 # ShinkaEvolve: Sakana AI's evolutionary program search. Given your evaluator (evaluate.py)
 # and a first program (initial.py), its model proposes changes generation by generation, each
 # scored by your evaluator, and it keeps the best. Haskap re-measures the best program's
-# claimed score with the same evaluator afterwards (a check's measure).
+# claimed score with the same evaluator afterwards (a check's measure). Its agent mode (entry
+# point agent) gives a coding agent its four skills: setting a task up, converting code into one,
+# running batches of generations, and reading the results.
 schema: 1
 id: shinka-evolve
 name: ShinkaEvolve
@@ -45,6 +47,55 @@ install:
   # left out and why, and overrides.txt why Hydra is 1.4.0rc3): 102 wheels, every one
   # hash-pinned.
   source_use: path
+pack:
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: shinka-setup, path: skills/shinka-setup, risk: R1}
+    - {name: shinka-convert, path: skills/shinka-convert, risk: R1}
+    - name: shinka-run
+      path: skills/shinka-run
+      risk: R1
+      note: "Runs the programs its models write, scored by your evaluator, inside the sandbox."
+    - {name: shinka-inspect, path: skills/shinka-inspect, risk: R1}
+  # `python` is its environment, and `import shinka` its pinned source (evaluate.py).
+  python: venv
+  python_source: true
+  adapter_tools:
+    shinka_run: shim/shinka_run.py
+    shinka_models: shim/shinka_models.py
+    shinka_launch: shim/shinka_launch.py
+    shinka_visualize: shim/shinka_visualize.py
+  # Its price table is its own bundled one, as in its own runs, and its Weights & Biases
+  # logging, which none of its skills uses, is theirs alone (their key is not given here).
+  env:
+    SHINKA_PRICING_MODE: offline
+    WANDB_MODE: disabled
+    DO_NOT_TRACK: "1"
+    MPLBACKEND: Agg
+    # Where a "local/<model>@..." model or embedding goes: the run's own way to its models.
+    SHINKA_ROUTE: "http://127.0.0.1:18080"
+  accounts_apart: [wandb]
+  # The models its evolution calls, on a grant of the run, paid by the person's own
+  # connections under the run's spending limit.
+  tool_routes:
+    - {provider: openai, base_url_env: OPENAI_BASE_URL, key_env: OPENAI_API_KEY, plan: true}
+    - {provider: anthropic, base_url_env: ANTHROPIC_BASE_URL, key_env: ANTHROPIC_API_KEY,
+       plan: true}
+    - {provider: openrouter, base_url_env: OPENROUTER_BASE_URL, key_env: OPENROUTER_API_KEY}
+    - {provider: gemini, base_url_env: GOOGLE_GEMINI_BASE_URL, key_env: GEMINI_API_KEY}
+  # Every program its models write is checked before it runs, as in its own runs.
+  exec_check: true
+  brief: brief.md
+  # Its entry points that run on its hosts (those that use a host's) deliver its hosts' own
+  # controls (checked by tests/entries/test_skill_packs.py), beside its own below.
+  controls:
+    pause: proxy-hold-and-stop
+    resume: restart
+    search: recorded
+    risky_commands: hooks
+    result_checks: by-output-kind
+    approval: settings-mode
+    credit: graph-node
 entry_points:
   - id: evolve
     summary: >-
@@ -85,6 +136,23 @@ entry_points:
     outputs:
       - {name: notes, kind: data, glob: "*.json", required: false}
     timeout_s: 28800
+  # Its agent mode: run on its pack's hosts, with its four skills.
+  - id: agent
+    summary: >-
+      Your coding agent sets up what ShinkaEvolve needs (a first program and an evaluator, or your
+      own code turned into them), runs its evolution and explains what the best program found.
+    uses: change
+    workspace: rw
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy.
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: report, kind: report, glob: report.md}
+      - {name: solution, kind: files, glob: "evolved.*", required: false}
+      - {name: best, kind: data, glob: best.json, required: false}
+      - {name: change, kind: files, required: false}
+    timeout_s: 14400
 models:
   # Its "local/<model>@<url>" OpenAI-compatible connection: Chat Completions at the proxy.
   protocol: openai-chat
@@ -145,9 +213,10 @@ risk:
     - "Runs the programs its model writes, scored by your evaluator, inside the sandbox; every program they start is checked at the kernel first."
     - Its jail has no network of its own; its model is reached only through Haskap's proxy, on the run's grant, spending limit and request bound, beside its own cost cap.
     - "With your Weights & Biases account connected, the run also reaches W&B (api.forge.coreweave.com) and the Google storage W&B keeps files in (storage.googleapis.com), on port 443, to log to your account; the programs its model writes can reach them too, without your key."
+    - "Its agent mode's host writes the program and its evaluator in your project and starts the evolution; every command it runs, and every program your models write, is checked first."
     - It reads only the task folder it is given (copied into its scratch) and writes only its outputs, its scratch and evolved.<ext> in the workspace.
 tests:
-  offline: [tests/entries/test_shinka_evolve_adapter.py]
+  offline: [tests/entries/test_shinka_evolve_adapter.py, tests/entries/test_shinka_evolve_skills.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
@@ -237,8 +306,40 @@ graph:
     - {from: evaluator, to: archive}
     - {from: archive, to: parent, back: true, label: Its next generation}
     - {from: archive, to: evolved, label: After the last generation or at its cost cap}
-  # Its viewer: a page over the runs it kept, nothing evolved.
   entry_points:
+    agent:
+      rows:
+        - id: decide
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Your coding agent
+              note: ShinkaEvolve's own skills
+              does: Writes the first program and its evaluator, picks the settings, and reads the results.
+        - id: act
+          label: Evolve
+          steps:
+            - id: smoke
+              kind: check
+              label: Your evaluator
+              note: On the first program
+              does: Runs evaluate.py on the first program to see that it scores.
+            - id: batch
+              kind: tool
+              label: Evolution
+              note: One batch of generations
+              when: When a model of yours can be reached.
+              when_tag: If a model is connected
+              does: Has your models propose changes to the program, generation by generation, each scored by your evaluator.
+      loops:
+        - {id: turns, rows: [decide, act], label: Turns until it is done}
+      edges:
+        - {from: agent, to: [smoke, batch]}
+        - {from: smoke, to: agent, back: true, label: "The results: its next turn"}
+        - {from: batch, to: agent, back: true, label: "The results: its next turn"}
+        - {from: agent, to: end, label: When it writes report.md}
+    # Its viewer: a page over the runs it kept, nothing evolved.
     view:
       rows:
         - id: viewer
@@ -256,6 +357,8 @@ injection:
     - {after: first}
     - {after: mutator}
     - {after: evaluator}
+    - {after: agent}
+    - {after: smoke}
 # How each step is seen while it runs: Shinka's own log lines (shinka/core), passed on by its shim
 # (shim/haskap_shinka_run.py).
 signals:
@@ -268,3 +371,7 @@ signals:
       - {step: evaluator, log: '^Proposal → Eval: gen '}
       - {step: archive, log: '^\S+ DB ADD: Adding program to database'}
       - {step: evolved, log: '^Writing the best program into your working copy$'}
+    agent:
+      - {step: agent, told: when you write the program or its evaluator or read the results}
+      - {step: smoke, command: 'evaluate\.py', told: when you run the evaluator on the first program}
+      - {step: batch, command: 'shinka_(run|launch) ', told: when you start a batch of generations}

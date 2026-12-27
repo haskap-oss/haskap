@@ -87,11 +87,11 @@
   },
   "auto-editor": {
    "basis": "measured",
-   "bytes": 85069824,
+   "bytes": 85065728,
    "images": 0,
-   "install": 48459776,
-   "measured": "2026-11-27",
-   "pin": "1fb5d4939ee2-784b334a866f",
+   "install": 48455680,
+   "measured": "2026-12-27",
+   "pin": "1fb5d4939ee2-c077223092a2",
    "source": 36610048
   },
   "axe-core": {
@@ -267,13 +267,12 @@
   },
   "docling": {
    "basis": "measured",
-   "bytes": 3250814976,
+   "bytes": 3379552256,
    "gpu": 7087000000,
    "images": 0,
-   "install": 3245228032,
-   "measured": "2026-11-26",
-   "note": "kept from an earlier measurement",
-   "pin": "5e600e8d37a1-5f83387b218a",
+   "install": 3373965312,
+   "measured": "2026-12-27",
+   "pin": "5e600e8d37a1-fc2195e51ae7",
    "source": 5586944
   },
   "duckdb": {
@@ -296,11 +295,11 @@
   },
   "frontend-slides": {
    "basis": "measured",
-   "bytes": 40087552,
+   "bytes": 471273472,
    "images": 0,
-   "install": 35790848,
-   "measured": "2026-11-27",
-   "pin": "9906a34d640d-02b9ca1aaaba",
+   "install": 466976768,
+   "measured": "2026-12-27",
+   "pin": "9906a34d640d-5073f2e00f21",
    "source": 4296704
   },
   "gamedev-skills": {
@@ -370,11 +369,11 @@
   },
   "gpt-researcher": {
    "basis": "measured",
-   "bytes": 1228673024,
+   "bytes": 1209556992,
    "images": 0,
-   "install": 1199190016,
-   "measured": "2026-11-27",
-   "pin": "0957c301ed06-c60b2086515e",
+   "install": 1180073984,
+   "measured": "2026-12-27",
+   "pin": "0957c301ed06-fbc7be62685a",
    "source": 29483008
   },
   "gptr-mcp": {
@@ -407,12 +406,12 @@
   },
   "guarddog": {
    "basis": "measured",
-   "bytes": 128417792,
+   "bytes": 126898176,
    "images": 0,
-   "install": 126803968,
-   "measured": "2026-11-27",
-   "pin": "3da172679cb5-2fa178eb6340",
-   "source": 1613824
+   "install": 124829696,
+   "measured": "2026-12-27",
+   "pin": "3da172679cb5-9506223c89cc",
+   "source": 2068480
   },
   "hermes-agent": {
    "basis": "measured",
@@ -526,11 +525,11 @@
   },
   "marp": {
    "basis": "measured",
-   "bytes": 561762304,
+   "bytes": 1305530368,
    "images": 0,
-   "install": 551485440,
-   "measured": "2026-11-27",
-   "pin": "7c07e0584ba8-069a49c30211",
+   "install": 1295253504,
+   "measured": "2026-12-27",
+   "pin": "7c07e0584ba8-e9666a8497c5",
    "source": 10276864
   },
   "matt-pocock-skills": {
@@ -717,12 +716,12 @@
   },
   "playwright-test": {
    "basis": "measured",
-   "bytes": 432373760,
+   "bytes": 901328896,
    "images": 0,
-   "install": 432185344,
-   "measured": "2026-11-27",
-   "pin": "cfe490d941f9-31d84f798158",
-   "source": 188416
+   "install": 900931584,
+   "measured": "2026-12-27",
+   "pin": "cfe490d941f9-fb6962555115",
+   "source": 397312
   },
   "pm-claude-skills": {
    "basis": "measured",
@@ -879,10 +878,10 @@
   },
   "shinka-evolve": {
    "basis": "measured",
-   "bytes": 550846464,
+   "bytes": 550768640,
    "images": 0,
-   "install": 536244224,
-   "measured": "2026-12-17",
+   "install": 536166400,
+   "measured": "2026-12-27",
    "pin": "7ab55d7254d2-e82bde05e3f5",
    "source": 14602240
   },
@@ -1061,7 +1060,7 @@
   }
  },
  "format": 1,
- "measured": "2026-11-27",
+ "measured": "2026-12-27",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 176208949248
+ "total_bytes": 177960878080
 }

@@ -1,0 +1,20 @@
+# adapters/frontend_slides_adapter/accounts.yaml
+# Purpose: The account only this adapter uses, which the person connects once in its Setup, with where
+#   its service takes the key. Its manifest names it (accounts:).
+# Used by: harness.entries.adapter_accounts, which says what each line means. Never a value: those are kept
+#   privately on the person's computer.
+accounts:
+  # Its sharing (scripts/deploy.sh: Vercel). The token never enters a run's jail, nor a stand-in
+  # for it (manifest pack.accounts_apart): only this adapter's sender uses it (sender.py), once
+  # the person has said yes to that one deck.
+  - id: vercel
+    name: Vercel
+    what: >-
+      Puts a slide deck online on your Vercel account, so anyone you give its link to can open it.
+      You are asked before a deck is put online.
+    fields:
+      - {env: VERCEL_TOKEN, label: Access token}
+      - {env: VERCEL_TEAM_ID, label: "Team ID (starts with team_), if the deck belongs to a team",
+         secret: false, required: false}
+    url: https://vercel.com/account/settings/tokens
+    hosts: [api.vercel.com]

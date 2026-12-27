@@ -11,15 +11,21 @@
 #   v1, v3: edited.xml, .fcpxml, .mlt, .kdenlive, .otio, .edl...), and "auto-editor:" lines
 #   any other of its options (--when-active, --smooth, --cut-out, --add-in, --set-speed,
 #   --video-codec, --audio-bitrate, -res, -fps, -ar, -anorm, -vn, -an, -sn, --scale,
-#   --background, --mix-audio-streams...), each as it takes them; its output is the run's.
+#   --background, --mix-audio-streams...), each as it takes them; its output is the run's. A
+#   "url:" line names a video or audio by its address, which auto-editor itself downloads with
+#   yt-dlp (its URL input), fetched with Deno and FFmpeg into Haskap's data store the first time
+#   (install.optional_data link-*); a run whose task names none has no network at all.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
+import os
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from adapters._shared import said, scanner
+from adapters._shared.jail_path import jail_path
 from harness.entries.contract import Outcome
 
 OUTPUT = "edited.mp4"
@@ -44,7 +50,15 @@ REFUSED = ("-o", "--output", "--output-file", "--open", "--progress", "--export"
            "-k", "--license-key",
            "-exp", "-exr", "-exf", "-exs", "-exk", "--export-to-premiere",
            "--export-to-resolve", "--export-to-final-cut-pro", "--export-to-shotcut",
-           "--export-to-kdenlive", "--temp-dir", "--player")
+           "--export-to-kdenlive", "--temp-dir", "--player", "--yt-dlp-location")
+# yt-dlp's options its --yt-dlp-extras may not give: those that run a program or code of
+# their own, or read more options from elsewhere (yt-dlp takes any of them shortened too).
+YT_DLP_REFUSED = ("--exec", "--exec-before-download", "--netrc-cmd", "--downloader",
+                  "--external-downloader", "--use-postprocessor", "--plugin-dirs",
+                  "--config-locations", "--alias", "--ffmpeg-location", "--js-runtimes",
+                  "--remote-components", "--update-to")
+# The way out's address in the jail (harness.entries.broker.PROXY_PORT), for yt-dlp.
+WAY_OUT = "http://127.0.0.1:18080"
 # Each setting the task may name: its option, and the form its value must have (letters,
 # digits and the punctuation its own syntax uses; never a leading "-", so never an option).
 SETTINGS = {
@@ -75,7 +89,7 @@ def settings(text: str) -> list[tuple[str, str]]:
             continue
         name, sep, value = line.partition(":")
         name, value = name.strip().lower(), value.strip()
-        if sep and name in ("export", "auto-editor", "output"):
+        if sep and name in ("export", "auto-editor", "output", "url"):
             continue
         if _words(line):
             continue
@@ -131,6 +145,48 @@ def media(ctx) -> list[Path]:
     return found
 
 
+# Returns: The addresses the task's "url:" lines name, in order.
+# Errors: ValueError for one that is not an http:// or https:// address.
+def urls(text: str) -> list[str]:
+    found = re.findall(r"^\s*url\s*:[ \t]*(\S+)[ \t]*$", text, re.MULTILINE | re.IGNORECASE)
+    if bad := [u for u in found if not re.match(r"https?://[^/\s]+", u)]:
+        raise ValueError(f"a url: line is an http:// or https:// address, not {bad[0][:80]!r}")
+    return found
+
+
+# Returns: (its options, environment, the folder to read) for auto-editor's download of an
+#   address: the pinned yt-dlp, fetched with Deno (YouTube's player code) and FFmpeg (joins
+#   the picture and the sound) into Haskap's data store the first time, reaching the public
+#   web through the run's one way out. ``more``: the options the task gives; its own
+#   --yt-dlp-extras come last, so the person's own win.
+# Errors: ValueError for a computer they are not pinned for, or an extra option refused.
+def link_tools(ctx, more: list[str]) -> tuple[list[str], dict[str, str], Path]:
+    from harness.entries import install
+
+    name = f"link-{install.platform_key()}"
+    if name not in ctx.entry.manifest.install.optional_data:
+        raise ValueError("auto-editor's download of a video by its address is not pinned for "
+                         "this computer")
+    folder = install.optional_ready(ctx.entry, name) or install.fetch_optional(ctx.entry, name)
+    extras: list[str] = []
+    for i, a in enumerate(more):
+        if a.split("=", 1)[0] == "--yt-dlp-extras":
+            extras += (a.split("=", 1)[1] if "=" in a else "".join(more[i + 1:i + 2])).split()
+    for a in extras:
+        flag = a.split("=", 1)[0]
+        if len(flag) > 3 and any(r.startswith(flag) for r in YT_DLP_REFUSED):
+            raise ValueError(f"--yt-dlp-extras gives {flag}, which Haskap does not run")
+    program = next(p for p in sorted((folder / "yt-dlp").glob("yt-dlp*")) if p.is_file())
+    ways = {v: WAY_OUT for v in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")}
+    path = os.pathsep.join([str(folder / "deno"), str(folder / "ffmpeg"), jail_path(git=True)])
+    # (A site's plain file is one format with both picture and sound, which auto-editor's own
+    # "bestvideo+bestaudio" does not take: "best" beside it.)
+    own = [] if any(a in ("-f", "--format") for a in extras) else \
+        ["-f", "bestvideo+bestaudio/best"]
+    return (["--yt-dlp-location", str(program),
+             "--yt-dlp-extras", " ".join([*own, *extras])], {**ways, "PATH": path}, folder)
+
+
 # Its own commands the inspect entry point runs (its cli.nim: info, levels, desc, subdump),
 # each one's output kept as <command>.txt (info as JSON).
 COMMANDS = ("info", "levels", "desc", "subdump")
@@ -178,10 +234,12 @@ class _Runner:
             return self._inspect(ctx)
         if point == "transcribe":
             return self._transcribe(ctx)
-        files = media(ctx)
-        src = files[0]
         task = ctx.inputs.get("task")
         text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        links = urls(text)
+        # (With an address, only files given beside it are edited too, not the working copy's.)
+        files = media(ctx) if not links or ctx.inputs.get("media") is not None else []
+        src = files[0] if files else Path("link.mp4")
         chosen = settings(text)
         m = re.search(r"^\s*export:\s*(\S+)\s*$", text, re.MULTILINE | re.IGNORECASE)
         export = m.group(1).lower() if m else ""
@@ -203,15 +261,23 @@ class _Runner:
         else:
             audio = src.suffix.lower() in AUDIO_SUFFIXES
             out = ctx.outputs_dir / (f"edited{src.suffix.lower()}" if audio else OUTPUT)
-        argv = [scanner.program(ctx), *(str(p) for p in files), "--no-open", "--progress", "none",
+        argv = [scanner.program(ctx), *(str(p) for p in files), *links, "--no-open",
+                "--progress", "none",
                 *(("--export", export) if export else ()), "-o", str(out)]
         for option, value in chosen:
             argv += [option, value]
         more = scanner.task_options(ctx, "auto-editor", REFUSED)
         argv += more
         ro = list(dict.fromkeys(p.parent for p in files if not p.is_relative_to(ctx.workspace)))
-        return said.plan(scanner.plan(ctx, argv, _env(ctx), ro=ro, chdir=ctx.scratch),
-                         *steps_said(src, chosen, more))
+        env, before, after = {}, *steps_said(src, chosen, more)
+        if links:
+            options, env, folder = link_tools(ctx, more)
+            argv += options
+            ro.append(folder)
+            before = [f"auto-editor downloads {', '.join(links)[:200]}", *before]
+        plan = scanner.plan(ctx, argv, _env(ctx, **env), ro=ro, chdir=ctx.scratch)
+        # With no address named, it is given no network at all.
+        return said.plan(replace(plan, offline=not links), before, after)
 
     # Returns: The launch of one of its own commands (COMMANDS: "command: levels", info by
     #   default) on each of the media given, its output kept as <command>.txt (info.json).

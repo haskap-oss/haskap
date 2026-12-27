@@ -298,6 +298,8 @@ def plugin_parts(ctx) -> dict:
 
     pack = registry.get(ctx.pack) if getattr(ctx, "pack", "") else None
     plugins = packs.role_sets(pack) if pack is not None else ()
+    # (Agents written in words of their own: pack.plugin agent_tools.)
+    own_words = bool(plugins and pack.manifest.pack.plugin and pack.manifest.pack.plugin.agent_tools)
     agents, commands = {}, {}
     for p in plugins:
         for f in p.agent_files:
@@ -307,7 +309,8 @@ def plugin_parts(ctx) -> dict:
             agents[f"{p.name}/{fm['name']}"] = {
                 "description": str(fm["description"]), "mode": "subagent",
                 "system": packs.body(f),
-                **_narrowed(fm.get("tools"), fm.get("disallowedTools"))}
+                **_narrowed(packs.agent_tools(pack, fm.get("tools")) if own_words
+                            else fm.get("tools"), fm.get("disallowedTools"))}
         for name, f in packs.plugin_commands(p.commands) if p.commands is not None else ():
             fm = packs.frontmatter(f)
             commands[f"{p.name}:{name}"] = {

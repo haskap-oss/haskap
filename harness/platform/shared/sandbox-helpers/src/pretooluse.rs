@@ -41,6 +41,18 @@ fn shown(spec: &Value, tool_input: &Value) -> PyResult<S> {
         _ => (json::index(spec, &Value::Str(pystr::s("arg")))?,
               json::index(spec, &Value::Str(pystr::s("language")))?),
     };
+    let javascript = matches!(&language, Value::Str(l) if *l == pystr::s("javascript"));
+    if javascript {
+        let name = json::or(&json::get(spec, &Value::Str(pystr::s("file")))?,
+                            &Value::Str(S::new())).clone();
+        if let Value::Str(file) = json::get(tool_input, &name)? {
+            if !file.is_empty() {
+                let mut out = pystr::s("node -- ");
+                out.extend(pystr::shlex_quote(&file));
+                return Ok(out);
+            }
+        }
+    }
     let code = json::get(tool_input, &arg)?;
     let text = match &code {
         Value::Str(t) => t.clone(),
@@ -52,7 +64,7 @@ fn shown(spec: &Value, tool_input: &Value) -> PyResult<S> {
         pystr::push(&mut out, "\nGDSCRIPT");
         return Ok(out);
     }
-    let mut out = pystr::s("python3 -c ");
+    let mut out = pystr::s(if javascript { "node -e " } else { "python3 -c " });
     out.extend(pystr::shlex_quote(if matches!(code, Value::Null) { &[] } else { &text }));
     Ok(out)
 }

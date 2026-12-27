@@ -18,6 +18,12 @@ You have **promptfoo 0.125.1**'s own MCP server (named `promptfoo`). Its tools:
 * `share_evaluation`: uploads an eval to the person's promptfoo Cloud account, only when they
   connected it (then it is among your tools); share only when the task asks.
 
+Its own **skills** are with you: `promptfoo-evals` (write and improve a test suite),
+`promptfoo-provider-setup` (connect an app or model), `promptfoo-redteam-setup` and
+`promptfoo-redteam-run`. Their `npx promptfoo ...` runs this same promptfoo 0.125.1, here in your
+shell, on the same history of evals as the tools; nothing is installed or upgraded, and another
+version is not here.
+
 The working copy is your current folder; give the tools absolute paths (`pwd`).
 
 1. **Check the config first** with `validate_promptfoo_config`, and fix what it reports only
@@ -35,7 +41,11 @@ Here:
   sandbox, as promptfoo would anywhere.
 * Sharing to promptfoo Cloud and its remote generation are on only with the person's promptfoo
   Cloud account connected; without it, red-team and dataset generation use the config's own
-  provider (promptfoo's default is OpenAI's). Its database of evals is this run's alone.
+  provider (promptfoo's default is OpenAI's). Then also leave out the `--remote` a
+  skill's command has.
+* Its history of evals is kept between runs: `list_evaluations` also shows earlier ones, and the
+  person sees yours in promptfoo's viewer. Say which eval is this run's.
+* An app under test is reached when the person gave its address with the task.
 * Red-team only a target the person says they may test.
 
 ## The task

@@ -5,5 +5,8 @@
 #     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-08-13 \
 #     --no-emit-package guarddog requirements.in -o requirements.lock
 #   Each at the newest release on PyPI the day after v3.2.0 (2026-08-12), within its bounds.
+#   pytest, added on 2026-12-26, with the rest left as pinned (uv keeps an existing lock's versions).
 # Used by: maintainers, when the pin moves.
 guarddog==3.2.0
+# What its rule-writing skill tests its rules with (its own tests/analyzer/sourcecode).
+pytest==9.2.0

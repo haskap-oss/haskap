@@ -9,6 +9,11 @@
 # Its brief (brief.md): where the skill asks, it asks the person on the run page (Haskap's
 # ask_person tool, harness.entries.ask_person), and its style previews are served in its jail
 # for the person to open from the run's page (sandbox.preview) before they pick one.
+# Its sharing (Phase 6) is its own two scripts, unmodified: export-pdf.sh on the pinned Playwright
+# and browser (shim/npm.py and shim/npx.py stand where it would install them), and deploy.sh on
+# the person's own Vercel account, whose `vercel` (shim/vercel.py) hands the deck to Haskap,
+# which asks the person and puts it online itself (sender.py): neither their token nor a way to
+# Vercel is ever in the run's jail.
 schema: 1
 id: frontend-slides
 name: Frontend Slides
@@ -45,6 +50,86 @@ install:
   lockfile: requirements.lock
   python: "3.12"
   source_use: path
+  # What its PDF export (scripts/export-pdf.sh) would install from the internet as it runs, pinned:
+  # Playwright 1.64.1 (Apache-2.0, npm's two packages, by the sha256 of the files whose sha512
+  # npm records), Node 24.21.0 it runs on, and the Chrome Headless Shell that Playwright pins
+  # (revision 1248), as the Playwright Test entry has them.
+  data:
+    - url: https://registry.npmjs.org/playwright/-/playwright-1.64.1.tgz
+      sha256: 36ba838d2d55c44fafcff89f919b5d7bc829209318076578ee2bc7cb5687fd57
+      size: 905535
+      unpack: tar.gz
+      to: playwright/node_modules/playwright
+      strip: 1
+    - url: https://registry.npmjs.org/playwright-core/-/playwright-core-1.64.1.tgz
+      sha256: 3af03703c967c95037454f2283f709d53ce804a4776d4219d319f5bbcc2a0185
+      size: 3172161
+      unpack: tar.gz
+      to: playwright/node_modules/playwright-core
+      strip: 1
+  extra:
+    linux-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+        sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248/chrome-headless-shell-linux64
+        strip: 1
+    linux-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
+        sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248/chrome-headless-shell-linux-arm64
+        strip: 1
+    darwin-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
+        sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-darwin-x64/bin/node, node-v24.21.0-darwin-x64/LICENSE]
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
+        sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248/chrome-headless-shell-mac-x64
+        strip: 1
+    darwin-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+        sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-arm64/chrome-headless-shell-mac-arm64.zip
+        sha256: 94e4337b70cbc5638f0935fbc46b9f242bc7416f657e3fbe924baf348404b53d
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64
+        strip: 1
+    windows-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip
+        sha256: 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541
+        size: 37618919
+        unpack: zip
+        to: node
+        strip: 1
+        only: [node-v24.21.0-win-x64/node.exe, node-v24.21.0-win-x64/LICENSE]
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/chrome-headless-shell-win64.zip
+        sha256: 5af4c82cf4b351ec4bad4c71dcf938af14fccea8a0eb0d5c2a7b49ccc922698c
+        size: 123826519
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248/chrome-headless-shell-win64
+        strip: 1
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -53,11 +138,27 @@ pack:
       path: plugins/frontend-slides/skills/frontend-slides
       risk: R1
       note: >-
-        Its PowerPoint conversion works here. Its PDF export (which installs Playwright and a
-        browser from the internet while it runs) and its Vercel deploy (your Vercel account)
-        do not, yet.
+        Its PowerPoint conversion and its PDF export work here. It puts a deck online on your own
+        Vercel account, connected in Setup, and asks you each time first.
   brief: brief.md
   python: venv
+  platform_tools:
+    linux-x64: {node: node/bin/node}
+    linux-arm64: {node: node/bin/node}
+    darwin-x64: {node: node/bin/node}
+    darwin-arm64: {node: node/bin/node}
+    windows-x64: {node: node/node.exe}
+  adapter_tools:
+    npm: shim/npm.py
+    npx: shim/npx.py
+    vercel: shim/vercel.py
+    open: shim/open_file.py
+  env:
+    PLAYWRIGHT_BROWSERS_PATH: "{install}/browsers"
+    # (Its check of the system's libraries runs a program of its own; the browser starts as is.)
+    PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: "1"
+  # The token is its sender's alone (sender.py): the host's jail is given nothing of it.
+  accounts_apart: [vercel]
 entry_points:
   - id: slides
     summary: Writes the deck as a single HTML file in the working copy.
@@ -71,10 +172,19 @@ entry_points:
       - {name: library, kind: files, required: false}
     outputs:
       - {name: change, kind: files}
+      - {name: pdf, kind: pdf, glob: "*.pdf", required: false}
     timeout_s: 3600
 network:
   models: proxy-only
   search: none
+  # The web fonts its style presets and templates name, so its pictures and its PDF are drawn with
+  # them: Google Fonts, Fontshare, and the Chinese fonts' two hosts, on 443 through Haskap's way
+  # out, each connection recorded.
+  hosts: [fonts.googleapis.com, fonts.gstatic.com, api.fontshare.com, cdn.fontshare.com,
+          cdn.jsdelivr.net, chinese-fonts-cdn.deno.dev]
+accounts: [vercel]
+account_use:
+  vercel: {why: "Puts your deck online at a link you can share, when you ask for that. You are asked each time first."}
 sandbox:
   workspace: rw
   # Its three style previews, served in its jail and opened by the person from the run's page.
@@ -98,9 +208,11 @@ controls:
 risk:
   tier: R1
   reasons:
-    - Its skill may try the scripts it bundles (PowerPoint extraction, PDF export, deploy); each command is checked first and the sandbox has no network.
+    - "Its skill runs the scripts it bundles (PowerPoint extraction, PDF export); each command is checked first, and the sandbox reaches only the hosts of the web fonts its styles use."
+    - "Putting a deck online on your Vercel account is done by Haskap, outside the sandbox, only after you say yes to exactly those files; your Vercel token never enters the sandbox."
 tests:
-  offline: [tests/entries/test_skill_packs.py, tests/entries/test_frontend_slides_pack.py]
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_frontend_slides_pack.py,
+            tests/entries/test_frontend_slides_sharing.py]
   live: [claude_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
@@ -111,8 +223,8 @@ usage:
 # frontend-slides/SKILL.md: Phase 0 the mode; Phase 1 the content, from the task here; Phase 2
 # three single-slide style previews (a preset, a bold template, a wildcard) and a pick; Phase 3
 # the deck on its fixed 1920x1080 stage, verified for overflow and overlap; Mode C's rules for
-# an existing deck; its PowerPoint conversion, Phase 4, on its own python-pptx). Its sharing
-# (Phase 6: Vercel, PDF) cannot run here yet. Its questions and its style pick are asked of you on the run
+# an existing deck; its PowerPoint conversion, Phase 4, on its own python-pptx; Phase 6 its
+# sharing, a PDF or a link on Vercel, when the person wants one). Its questions and its style pick are asked of you on the run
 # page (brief.md), the previews opened from it. One agent, on your host agent.
 graph:
   rows:
@@ -160,8 +272,26 @@ graph:
           note: Density limits
           does: >-
             Checks every slide against its stage and density rules (4 to 6 bullets, nothing
-            overflowing or overlapping); its screenshot check needs a browser, which this pack
-            does not bring.
+            overflowing or overlapping), on pictures of them taken in a headless browser.
+    - id: share
+      label: Share
+      steps:
+        - id: pdf
+          kind: tool
+          label: PDF
+          note: One page a slide
+          when: When you want a PDF.
+          when_tag: If you ask for it
+          does: Takes a picture of each slide in a headless browser and puts them in one PDF.
+        - id: online
+          kind: tool
+          label: Put online
+          note: Your Vercel account
+          when: When you want a link to share.
+          when_tag: If you ask for it
+          does: >-
+            Asks you with the files that would go online and, on your yes, puts the deck on your
+            own Vercel account and gives you its link.
   loops:
     - {id: fits, rows: [build, check], label: Until every slide fits}
   edges:
@@ -170,6 +300,7 @@ graph:
     - {from: previews, to: build}
     - {from: build, to: fit}
     - {from: fit, to: build, back: true, label: "Too much on a slide: split or redesign it"}
+    - {from: fit, to: [pdf, online], label: When you want to share it}
     - {from: fit, to: end, label: When every slide fits}
 
 # How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
@@ -181,6 +312,8 @@ signals:
     - {step: previews, told: "when you begin the three style previews (Phase 2)"}
     - {step: build, told: "when you begin writing the deck (Phase 3), and again each time you change it"}
     - {step: fit, told: "when you begin checking the slides against the stage and density rules"}
+    - {step: pdf, command: 'export-pdf\.sh', told: "when you run export-pdf.sh"}
+    - {step: online, command: 'deploy\.sh', told: "when you run deploy.sh"}
 
 # Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
 # finished the one named: each one another step follows, but those that take a few seconds.

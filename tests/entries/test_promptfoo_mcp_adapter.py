@@ -32,7 +32,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.entries import broker, install, manifest, packs, registry
+from harness.entries import broker, homes, install, manifest, packs, registry
 from harness.runtime import winsock_unix
 from tests.support.sources import assert_source
 
@@ -73,12 +73,12 @@ def test_its_agent_mode_is_a_sound_pack_on_its_three_hosts():
     assert "promptfoo-mcp" not in registry.listed()
     assert m.pack.hosts == ("claude-code", "codex", "opencode")
     assert packs.problems(e) == []
-    assert m.pack.skills == () and m.pack.tools == {} and m.pack.brief == "brief.md"
+    assert m.pack.brief == "brief.md"
     p = next(p for p in m.entry_points if p.id == "test")
     assert p.uses == "change" and p.workspace == "rw" and manifest.on_host(m, p)
     assert [q.id for q in m.entry_points if manifest.on_host(m, q)] == ["test"]
     assert [o.glob for o in p.outputs] == ["report.md", ""]
-    assert m.risk.tier == "R2" and m.pack.tier == "R1"
+    assert m.risk.tier == "R2" and m.pack.tier == "R2"
     assert manifest.controls_of(m, p)["risky_commands"] == "hooks"
     assert manifest.controls_of(m, "eval")["risky_commands"] == "execve-audit"
     # Its MCP server's shims are in its adapter folder beside its own runs'.
@@ -345,8 +345,8 @@ def test_the_jail_serves_its_tools_and_validates_a_config(tmp_path, monkeypatch)
     stats = json.dumps(result["data"])
     assert '"successes": 1' in stats and '"failures": 0' in stats, stats[:2000]
     assert "eval-" in json.dumps(evals["result"]), evals
-    # Its database of evals is in its HOME (the run's), never the pinned source.
-    assert (ws / ".promptfoo").is_dir()
+    # Its database of evals is in the home Haskap keeps for it, never the pinned source.
+    assert (homes.home("promptfoo") / "promptfoo" / "promptfoo.db").is_file()
     assert_source(_entry(), "the jail wrote into the pinned source")
 
 
@@ -721,7 +721,7 @@ def test_the_jail_shares_an_eval_and_generates_remotely_on_the_persons_cloud_acc
     red = json.loads(generated["result"]["content"][0]["text"])
     assert red["success"], red
     assert PROBE in (ws / "redteam.yaml").read_text(encoding="utf-8")
-    saved = (ws / ".promptfoo" / "promptfoo.yaml").read_text(encoding="utf-8")
+    saved = (homes.home("promptfoo") / "promptfoo" / "promptfoo.yaml").read_text(encoding="utf-8")
     assert CLOUD_EMAIL in saved and "pf-cloud-key" not in saved
 
 

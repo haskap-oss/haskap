@@ -601,6 +601,47 @@ def more_agents(pack: registry.Entry) -> tuple[Path, ...]:
     return out
 
 
+# Returns: The tools ``named`` (an agent's front matter ``tools``: a list, or names split by commas)
+#   in Claude Code's own words, for a pack whose agents are written in words of their own
+#   (pack.plugin agent_tools): each word it maps is those tools, each "<server>/<tool>" that tool
+#   of the pack's MCP server, any other name itself.
+def agent_tools(pack: registry.Entry, named) -> list[str]:
+    words = named if isinstance(named, list) else str(named or "").split(",")
+    of = pack.manifest.pack.plugin.agent_tools
+    out: list[str] = []
+    for w in (str(w).strip() for w in words):
+        server, slash, tool = w.partition("/")
+        out += of.get(w) or ([f"mcp__{server}__{tool}"] if slash else [w] if w else [])
+    return list(dict.fromkeys(out))
+
+
+# Returns: Agent file ``f`` of ``pack`` as text with its front matter's tools in Claude Code's
+#   words (agent_tools), everything else as it is.
+def agent_text(pack: registry.Entry, f: Path) -> str:
+    import yaml
+
+    fm = frontmatter(f)
+    if fm.get("tools"):
+        fm = {**fm, "tools": ", ".join(agent_tools(pack, fm["tools"]))}
+    return "---\n" + yaml.safe_dump(fm, sort_keys=False, allow_unicode=True, width=10_000) \
+        + "---\n\n" + body(f)
+
+
+# Returns: A line for each tool an agent of a pack with agent_tools names that is no tool of the
+#   pack's MCP server it names.
+def _agent_tool_problems(pack: registry.Entry) -> list[str]:
+    if not pack.manifest.pack.plugin.agent_tools:
+        return []
+    has = {f"mcp__{name}__{t}" for name, s in pack.manifest.pack.mcp.items() for t in s.tools}
+    out = []
+    for f in more_agents(pack):
+        lost = [t for t in agent_tools(pack, frontmatter(f).get("tools"))
+                if t.startswith("mcp__") and t not in has]
+        if lost:
+            out.append(f"plugin agent {f.name}: {lost} are no tools of its MCP server")
+    return out
+
+
 # Returns: The shell line command hook ``h`` of a hooks.json runs: its command, or, for one in
 #   Claude Code's exec form (a program and its ``args``, each given whole with no shell:
 #   code.claude.com/docs/en/hooks), the program and each argument as one word. An argument that
@@ -674,9 +715,11 @@ def plugin_problems(pack: registry.Entry) -> list[str]:
     except ValueError as exc:
         return [str(exc)]
     out: list[str] = []
-    if "agents" in parts:
-        every = pack.manifest.pack.plugin.everywhere
-        out += _agent_problems(parts["agents"], "plugin agent", any_model=every,
+    own = parts.get("agents")
+    plugin = pack.manifest.pack.plugin if pack.manifest.pack is not None else None
+    if own is not None or (plugin is not None and plugin.more_agents):
+        every = plugin.everywhere
+        out += _agent_problems(own or (), "plugin agent", any_model=every,
                                keys=PROJECT_AGENT_KEYS if every else PLUGIN_AGENT_KEYS)
         try:
             extra = more_agents(pack)
@@ -684,11 +727,12 @@ def plugin_problems(pack: registry.Entry) -> list[str]:
             return [*out, str(exc)]
         out += _agent_problems(extra, "plugin agent", any_model=every,
                                keys=PROJECT_AGENT_KEYS if every else PLUGIN_AGENT_KEYS)
-        twice = {f.name for f in extra} & {f.name for f in parts["agents"].iterdir()}
+        twice = {f.name for f in extra} & {f.name for f in (own.iterdir() if own else ())}
         if twice or len({f.name for f in extra}) != len(extra):
             out.append(f"two of its plugin agents have one file name {sorted(twice)}")
-        if not any(parts["agents"].iterdir()):
+        if own is not None and not any(own.iterdir()):
             out.append("its plugin agents folder is empty")
+        out += _agent_tool_problems(pack)
     if "commands" in parts:
         out += _command_problems(parts["commands"], "plugin command")
     if "hooks" in parts:
@@ -1720,7 +1764,8 @@ def platform_sections(text: str, windows: bool) -> str:
 #   "code_tools").
 def _checked_tools(server) -> dict:
     out: dict = {t: arg if server.code_language == "python"
-                 else {"arg": arg, "language": server.code_language}
+                 else {"arg": arg, "language": server.code_language,
+                       **({"file": server.code_files[t]} if t in server.code_files else {})}
                  for t, arg in server.code_tools.items()}
     for t, ops in server.ops.items():
         spec = out.get(t)

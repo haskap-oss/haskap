@@ -1,14 +1,16 @@
 # adapters/auto_editor_adapter/manifest.yaml
 # Purpose: auto-editor ("Cut the silence out of a video"): WyattBlue/auto-editor, run as
-#   itself from its project's own release build of 31.9.0, offline. It calls no model.
+#   itself from its project's own release build of 31.9.0, with no model; and its agent mode
+#   (entry point edit): its five skills on a coding agent, with auto-editor as their command.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
-#   adapters/auto_editor_adapter/runner.py, tests/entries/test_auto_editor_adapter.py.
+#   adapters/auto_editor_adapter/runner.py, tests/entries/test_auto_editor_adapter.py,
+#   tests/entries/test_auto_editor_skills.py.
 #
 # The build is one program (Nim, with its media libraries built in), checked against the
 # sha256 GitHub records for the release asset; its source at the same commit, with its own
 # skills, is kept in catalog_upstream/auto-editor. It reads one video given to it, read-only, and
-# writes the edited video to its outputs folder. Its jail has no network: a URL given as
-# its input (which it would download) cannot be reached.
+# writes the edited video to its outputs folder. Its jail has no network, but for a video its
+# task names by its address (url:), which auto-editor downloads itself with the pinned yt-dlp.
 schema: 1
 id: auto-editor
 name: auto-editor
@@ -29,6 +31,7 @@ choose:
     - {entry: mlt, when: "clips have to be arranged, or need titles, transitions or mixing"}
   takes:
     - "Transcribing downloads its speech model the first time"
+    - "A video named by its address downloads yt-dlp, Deno and FFmpeg the first time"
   sources: [manifest.yaml, README.md]
 upstream:
   repo: https://github.com/WyattBlue/auto-editor
@@ -87,6 +90,8 @@ install:
            sha256: be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21, size: 77691713, unpack: file, to: ggml-tiny.bin}
     whisper-base:
       why: "Whisper base: its speech recognition model, for auto-editor whisper."
+      # (Its agent mode's too: pack.env AUTO_EDITOR_WHISPER.)
+      first_use: true
       files:
         - {url: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin,
            sha256: 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe, size: 147951465, unpack: file, to: ggml-base.bin}
@@ -105,6 +110,104 @@ install:
       files:
         - {url: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin,
            sha256: 1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69, size: 1624555275, unpack: file, to: ggml-large-v3-turbo.bin}
+    # A video named by its address (auto-editor's URL input, which runs yt-dlp): yt-dlp
+    # 2026.12.12 (Unlicense; its build's parts under the licences beside it), Deno 2.9.10 (MIT),
+    # which runs YouTube's player code for yt-dlp in its own sandbox, and FFmpeg
+    # (GPL-3.0-or-later, the build Haskap pins elsewhere), which joins the picture and the
+    # sound. yt-dlp's and Deno's sha256 are the digests GitHub records for each release asset.
+    link-linux-x64:
+      why: "yt-dlp, Deno and FFmpeg: they download a video named by its address."
+      first_use: true
+      platforms: [linux-x64]
+      files:
+        - {url: https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux.zip, sha256: 37490532c844b62736f0625b355ef7af7f9006ffc7a7fcb51a4a0edd07294367, size: 41508826, unpack: zip, to: yt-dlp}
+        - {url: https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-unknown-linux-gnu.zip, sha256: 8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63, size: 43006120, unpack: zip, to: deno}
+        - url: https://files.pythonhosted.org/packages/83/a6/791a4c00de84ecfe09c1361894d766750948c098551535c70c430ed7f188/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_x86_64.whl
+          sha256: 8c5372652d49153687dd3276d8750527cf10dc5088c17122ab755db96c1c728a
+          size: 66335849
+          unpack: zip
+          member: portable_ffmpeg_full/ffmpeg.tar.xz
+          to: ffmpeg
+          only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+    link-linux-arm64:
+      why: "yt-dlp, Deno and FFmpeg: they download a video named by its address."
+      first_use: true
+      platforms: [linux-arm64]
+      files:
+        - {url: https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux_aarch64.zip, sha256: e8d0d7891d24b558aa8d99bcd159b0bc9673c07c85c3fb3ba492df8ebae08d16, size: 40894956, unpack: zip, to: yt-dlp}
+        - {url: https://github.com/denoland/deno/releases/download/v2.9.10/deno-aarch64-unknown-linux-gnu.zip, sha256: 1bd35139f9c0834e9b79d251584109cbe645954262f6378de313dae527d98e2c, size: 40843093, unpack: zip, to: deno}
+        - url: https://files.pythonhosted.org/packages/f2/22/19c9cc6cb788cf0af23d31a62e47b899ebe340d58d9c1c6a0a1f093407af/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_aarch64.whl
+          sha256: 52b3eb145eb259a9a5115860c478a8149cd889dd92e659cb4f0def673c53e7dd
+          size: 58327661
+          unpack: zip
+          member: portable_ffmpeg_full/ffmpeg.tar.xz
+          to: ffmpeg
+          only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+    link-darwin-arm64:
+      why: "yt-dlp, Deno and FFmpeg: they download a video named by its address."
+      first_use: true
+      platforms: [darwin-arm64]
+      files:
+        - {url: https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_macos.zip, sha256: 29148ce37b511c90c7df1972b0c42746b20eef22dfc307224a1364ca3b5e1991, size: 55660414, unpack: zip, to: yt-dlp}
+        - {url: https://github.com/denoland/deno/releases/download/v2.9.10/deno-aarch64-apple-darwin.zip, sha256: ca251cc3a3e5372d6e3e45fe897f618b85b810996d23397d5c07c2581e7d0b85, size: 39611127, unpack: zip, to: deno}
+        - url: https://files.pythonhosted.org/packages/07/19/473fcb9720e08de2f18b3a4d4d50d4b048ff0d00fed978f7c1b30def70e0/portable_ffmpeg_full-0.5.0-py3-none-macosx_12_0_arm64.whl
+          sha256: c146f8c37e25f964c1333a65e27c42068e2b33b727a0ad67df8b7f523329e3b6
+          size: 23900365
+          unpack: zip
+          member: portable_ffmpeg_full/ffmpeg.tar.xz
+          to: ffmpeg
+          only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+    link-windows-x64:
+      why: "yt-dlp, Deno and FFmpeg: they download a video named by its address."
+      first_use: true
+      platforms: [windows-x64]
+      files:
+        - {url: https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_win.zip, sha256: 838224680e56894d2873fad6441c29a6f52641d96f7ecfd03dd3c799be53a9d7, size: 23971608, unpack: zip, to: yt-dlp}
+        - {url: https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-pc-windows-msvc.zip, sha256: a450f28de01bcad49005eb4a1963883e871c19a0a1f642292882e5d079f3482d, size: 44231544, unpack: zip, to: deno}
+        - url: https://files.pythonhosted.org/packages/fa/30/f905280d9de37b5bf8d89dced7721b41685d5b7a137d7ea862d0483493dd/portable_ffmpeg_full-0.5.0-py3-none-win_amd64.whl
+          sha256: cfeb70fbde4582cef12b930ba5fa6cba10657c3bf23a1b36f0baeee089fc0c64
+          size: 61834962
+          unpack: zip
+          member: portable_ffmpeg_full/ffmpeg.tar.xz
+          to: ffmpeg
+          only: [ffmpeg.exe, ffprobe.exe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+# Its agent mode's skills: the five auto-editor publishes, on a coding agent.
+pack:
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: auto-editor, path: skills/auto-editor, risk: R1}
+    - {name: auto-editor-effects, path: skills/auto-editor-effects, risk: R1}
+    - {name: auto-editor-transitions, path: skills/auto-editor-transitions, risk: R1}
+    - {name: auto-editor-export, path: skills/auto-editor-export, risk: R1}
+    - {name: auto-editor-transcribe, path: skills/auto-editor-transcribe, risk: R1}
+  platform_tools:
+    linux-x64: {auto-editor: auto-editor}
+    linux-arm64: {auto-editor: auto-editor}
+    darwin-arm64: {auto-editor: auto-editor}
+    windows-x64: {auto-editor: auto-editor.exe}
+  # The yt-dlp auto-editor calls for a video named by its address.
+  adapter_tools:
+    yt-dlp: shim/yt_dlp.py
+  env:
+    AUTO_EDITOR_WHISPER: "{optional:whisper-base}"
+  platform_env:
+    linux-x64: {AUTO_EDITOR_LINK_TOOLS: "{optional:link-linux-x64}"}
+    linux-arm64: {AUTO_EDITOR_LINK_TOOLS: "{optional:link-linux-arm64}"}
+    darwin-arm64: {AUTO_EDITOR_LINK_TOOLS: "{optional:link-darwin-arm64}"}
+    windows-x64: {AUTO_EDITOR_LINK_TOOLS: "{optional:link-windows-x64}"}
+  brief: brief.md
+  # (Its licence key is its own runs' alone: a host's commands could read it.)
+  accounts_apart: [auto-editor-license]
+  # Its entry points that run on its hosts (those that use a host's) deliver its hosts' own
+  # controls (checked by tests/entries/test_skill_packs.py), beside its own below.
+  controls:
+    pause: proxy-hold-and-stop
+    resume: restart
+    search: recorded
+    risky_commands: hooks
+    result_checks: by-output-kind
+    approval: settings-mode
+    credit: graph-node
 entry_points:
   - id: cut-silence
     summary: >-
@@ -118,7 +221,9 @@ entry_points:
       # (premiere, resolve, final-cut-pro, shotcut, kdenlive, edl...: a timeline for an
       # editor); output: (the container the edited media takes, such as mkv, mov, webm, gif,
       # mp3 or wav; MP4 by default for a video); auto-editor: <its other options>
-      # (--when-active, --smooth, -res, -anorm...).
+      # (--when-active, --smooth, -res, -anorm...); url: (a video or audio by its address, one
+      # a line, which auto-editor downloads with yt-dlp; "auto-editor: --yt-dlp-extras '...'"
+      # for yt-dlp's own options).
       - {name: task, kind: task, required: false}
       # The video (MP4, MOV, MKV or WebM), audio file, or an exported timeline it re-renders
       # (.v3, .xml, .fcpxml, .edl); or a folder holding exactly one; without it, the one in its
@@ -131,6 +236,9 @@ entry_points:
       - {name: video, kind: video, glob: edited.mp4, required: false}
       # The audio's own edit, or the timeline its export: line writes for an editor.
       - {name: edit, kind: data, glob: "edited*", required: false}
+    # Public web pages, for a task that names a video by its address (url:) alone: a run with
+    # none has no network (runner.py: LaunchPlan.offline).
+    web: public
     timeout_s: 3600
   - id: inspect
     summary: >-
@@ -158,6 +266,24 @@ entry_points:
     library_as: media
     outputs:
       - {name: transcripts, kind: document, glob: "transcript-*", required: false}
+    timeout_s: 7200
+  # Its agent mode: run on its pack's hosts, with its five skills.
+  - id: edit
+    summary: >-
+      Edits your video or audio as the task describes (cuts, pace, effects, transitions,
+      captions, or a timeline for your editor) with auto-editor and its own five skills.
+    uses: change
+    workspace: rw
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy.
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: edited, kind: files, glob: "edited/**/*"}
+      - {name: report, kind: report, glob: report.md}
+      - {name: change, kind: files, required: false}
+    # (A video the task names by its address, and a speech model it needs.)
+    web: public
     timeout_s: 7200
 models:
   protocol: none
@@ -196,11 +322,12 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R0
+  tier: R1
   reasons:
-    - Reads one video read-only and writes only the edited copy; calls no model, reaches no network and runs no command of its own.
+    - "Cuts, inspects and transcribes with no model and no command of its own: it reads your media read-only and writes only the edited copy. It reaches the public web only to download a video your task names by its address."
+    - "Its agent mode's host runs auto-editor's commands and can read the public web; every command it runs is checked first."
 tests:
-  offline: [tests/entries/test_auto_editor_adapter.py]
+  offline: [tests/entries/test_auto_editor_adapter.py, tests/entries/test_auto_editor_skills.py]
 # Its own steps, from auto-editor's own edit (catalog_upstream/auto-editor/src/conductor.nim: the edit
 # method's labels per frame, then mutMargin and smoothing, then the actions for the active and
 # the silent parts; src/cli.nim: --edit, --margin, --smooth, --when-inactive and their
@@ -208,6 +335,16 @@ tests:
 # margin, edit and silent-speed settings the task names). One program; no model.
 graph:
   rows:
+    - id: get
+      label: Download
+      steps:
+        - id: link
+          kind: tool
+          label: Download
+          note: With yt-dlp
+          when: When your task names a video by its address.
+          when_tag: If a URL is given
+          does: Downloads the video or audio at the address your task names.
     - id: measure
       label: Measure
       steps:
@@ -254,6 +391,7 @@ graph:
           note: edited.mp4
           does: Encodes the new timeline as edited.mp4 with its built-in media libraries.
   edges:
+    - {from: link, to: [loudness, motion]}
     - {from: loudness, to: tidy}
     - {from: motion, to: tidy}
     - {from: tidy, to: cut}
@@ -280,11 +418,49 @@ graph:
               label: Whisper
               note: Text or subtitles
               does: Writes down what is said, with its times, on this computer.
+    edit:
+      rows:
+        - id: decide
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: Your coding agent
+              note: auto-editor's own skills
+              does: Looks at the media, picks the skill the task needs and decides the edit.
+        - id: edit
+          label: Edit
+          steps:
+            - id: render
+              kind: tool
+              label: Render
+              note: Cuts, effects, exports
+              does: Makes the edit as a new file, or a timeline for your editor.
+            - id: whisper
+              kind: tool
+              label: Whisper
+              note: Text or subtitles
+              when: When the task needs what is said.
+              when_tag: If asked
+              does: Writes down what is said, with its times, on this computer.
+      loops:
+        - {id: turns, rows: [decide, edit], label: Turns until it is done}
+      edges:
+        - {from: agent, to: [render, whisper]}
+        - {from: render, to: agent, back: true, label: "The results: its next turn"}
+        - {from: whisper, to: agent, back: true, label: "The results: its next turn"}
+        - {from: agent, to: end, label: When it writes report.md}
+# Where Haskap can hold it between two of its own steps, once it has finished the one named.
+injection:
+  between:
+    - {after: agent}
+    - {after: render}
 # How each of its steps is seen as it works (harness.entries.signals): the lines its jail prints
 # as it starts, and once it ended with a status that says it did its work (adapters/_shared/said.py).
 signals:
   entry_points:
     cut-silence:
+      - {step: link, log: '^Haskap: auto-editor downloads '}
       - {step: loudness, log: '^Haskap: auto-editor measures the loudness'}
       - {step: motion, log: '^Haskap: auto-editor measures the motion'}
       - {step: tidy, log: '^Haskap: auto-editor kept a margin '}
@@ -294,3 +470,7 @@ signals:
       - {step: read, log: '^Haskap: auto-editor reads '}
     transcribe:
       - {step: whisper, log: '^Haskap: Whisper writes '}
+    edit:
+      - {step: agent, told: when you look at the media or decide the edit}
+      - {step: whisper, command: 'auto-editor(\.exe)? whisper ', told: when you transcribe what is said}
+      - {step: render, command: 'auto-editor(\.exe)? (?!whisper |info |levels |desc |subdump )', told: when you make an edit}

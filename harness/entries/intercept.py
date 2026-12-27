@@ -291,6 +291,14 @@ class Service:
     # the gate speaks to them; never stood in for (a certificate is public), its file sent as
     # it is.
     ca_field: str = ""
+    # Whether its key stays out of the jail on this computer too (not on a machine alone): the
+    # jail holds a placeholder and the run's KeyGate puts the key in each request to its hosts,
+    # as on a machine. For an account whose key a command in the jail must not be able to read.
+    kept_out: bool = False
+    # The only HTTP methods its key is put in for ("GET": what its entry only reads; a request
+    # that would change something there goes on with the placeholder, which the service refuses);
+    # () for any.
+    methods: tuple[str, ...] = ()
 
 
 # The services whose keys a run on a machine is given placeholders for, by account id, each beside
@@ -625,7 +633,10 @@ def _wires(svc, mine: dict) -> tuple[tuple[str, int, str], ...]:
 #   for (_stand_in) where its service is one Haskap stands in for (SERVICES, its own server's
 #   address from its settings, the hosts of the pack's remote MCP servers on it with the header
 #   each names, a protocol of its own at the host its settings name), else withheld.
-def plan(*manifests) -> KeyPlan:
+#   ``here``: for a jail on this computer, the accounts whose key stays out of it alone
+#   (Service.kept_out); none of the others is in the plan. ``apart``: accounts its jail is given
+#   nothing of, not even a stand-in (pack.accounts_apart).
+def plan(*manifests, here: bool = False, apart: tuple[str, ...] = ()) -> KeyPlan:
     from harness.entries import accounts
 
     out = KeyPlan()
@@ -638,12 +649,14 @@ def plan(*manifests) -> KeyPlan:
         remote_mcp = dict(getattr(getattr(m, "pack", None), "remote_mcp", None) or {})
         for account_id in m.accounts:
             a = accounts.ACCOUNTS.get(account_id)
-            if a is None:
+            if a is None or account_id in apart:
                 continue
             mine = {f.env: saved[f.env] for f in a.fields if saved.get(f.env)}
             if not mine and not any(files.get(f.env) for f in a.fields):
                 continue
             svc = SERVICES.get(account_id)
+            if here and not (svc and svc.kept_out):
+                continue
             hosts = list(svc.hosts) if svc else []
             ports: list[tuple[str, int]] = []
             for name in (svc.url_fields if svc else ()):
@@ -681,7 +694,8 @@ def plan(*manifests) -> KeyPlan:
             service = Service(hosts=tuple(dict.fromkeys(hosts)),
                               query=svc.query if svc else (), body=svc.body if svc else (),
                               path=svc.path if svc else (), sign=svc.sign if svc else "",
-                              h2=bool(svc and svc.h2), ports=tuple(dict.fromkeys(ports)))
+                              h2=bool(svc and svc.h2), ports=tuple(dict.fromkeys(ports)),
+                              methods=svc.methods if svc else ())
             kept, withheld = [], []
             keys = [(f.env, (f.env, *f.also), mine[f.env], False) for f in a.fields
                     if f.secret and not f.file and f.env in mine]
@@ -732,8 +746,10 @@ def plan(*manifests) -> KeyPlan:
                     "event": "adapter_control", "control": "account_keys",
                     "account": account_id, "given": kept, "withheld": withheld,
                     "hosts": where if kept else [],
-                    "reason": ((f"{a.name}'s key stays on this computer: its jail on the machine "
-                                "holds a placeholder, which Haskap replaces with the key in "
+                    "reason": ((f"{a.name}'s key stays "
+                                + ("out of the run's sandbox: it " if here else
+                                   "on this computer: its jail on the machine ")
+                                + "holds a placeholder, which Haskap replaces with the key in "
                                 "each request to " + ", ".join(where) + " on the way out")
                                if kept else
                                (f"{a.name} is not given on a machine: Haskap does not stand in "
@@ -750,7 +766,9 @@ class KeyGate:
     # (Tests set it to their stand-in service's authority.)
     UPSTREAM_CAFILE: str | None = None
 
-    def __init__(self, upstream: Path, swaps: list[Swap], *, parent=None) -> None:
+    # ``holder``: what holds only the placeholders, as its records say it.
+    def __init__(self, upstream: Path, swaps: list[Swap], *, parent=None,
+                 holder: str = "the machine") -> None:
         import socket
         import tempfile
         import threading
@@ -759,6 +777,7 @@ class KeyGate:
 
         self.upstream = str(upstream)
         self.swaps = list(swaps)
+        self.holder = holder
         self.records: list[dict] = []
         self._lock = threading.Lock()
         self._ca_key, self._ca_name, ca = _authority()
@@ -788,14 +807,16 @@ class KeyGate:
         threading.Thread(target=self._accept, daemon=True, name="key-gate").start()
 
     # Writes the authority's certificate (CA_FILE) and a bundle of this computer's authorities
-    # with it (BUNDLE) into folder ``where``, for the jail there.
-    def write_ca(self, where: Path) -> Path:
+    # with it (BUNDLE) into folder ``where``, for the jail there; ``also`` (PEM) another authority
+    # that jail trusts for its run (the run's interception's: a jail reads one bundle).
+    def write_ca(self, where: Path, also: bytes = b"") -> Path:
         where = Path(where)
         where.mkdir(parents=True, exist_ok=True)
         os.chmod(where, 0o755)
         system = _system_bundle()
-        bundle = system + (b"\n" if system and not system.endswith(b"\n") else b"") + self.ca_pem
-        for name, data in ((CA_FILE, self.ca_pem), (BUNDLE, bundle),
+        mine = self.ca_pem + also
+        bundle = system + (b"\n" if system and not system.endswith(b"\n") else b"") + mine
+        for name, data in ((CA_FILE, mine), (BUNDLE, bundle),
                            (JAVA_STORE, _java_store(bundle))):
             fd = os.open(where / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.BINARY, 0o644)
             with os.fdopen(fd, "wb") as f:
@@ -997,7 +1018,7 @@ class KeyGate:
     # a websocket's upgrade keeps it open both ways (its messages given keys too, where the
     # service takes one in them).
     def _exchange(self, cli, srv, host: str) -> None:
-        swaps = self._on(host)
+        every = self._on(host)
         cf, sf = cli.makefile("rb"), srv.makefile("rb")
         while True:
             raw = _read_head(cf)
@@ -1008,6 +1029,8 @@ class KeyGate:
             headers = [(k.strip(), v.strip()) for k, _, v in
                        (ln.partition(":") for ln in lines[1:])]
             low = {k.lower(): v for k, v in headers}
+            swaps = [s for s in every if not s.service.methods
+                     or method.upper() in s.service.methods]
             used: list[tuple[str, str]] = []
             # (Recorded as the jail sent it: its placeholder, never the key.)
             shown, target = target, _target(target, swaps, used)
@@ -1074,7 +1097,7 @@ class KeyGate:
                 rec = self._record(host, method, shown, used)
                 srv.sendall(_head(method, target, version, headers))
                 _relay_body(cf, srv, chunked, length)
-            status, keep = _relay_answer(sf, cli, method, swaps)
+            status, keep = _relay_answer(sf, cli, method, every)
             if rec is not None:
                 rec["status"] = status
             if status == 101:
@@ -1106,7 +1129,7 @@ class KeyGate:
             "method": method, "path": path[:300], "status": status,
             "accounts": accounts_used, "where": sorted({w for _, w in used}),
             "reason": (f"{', '.join(accounts_used)}'s key put in a request to {host} on "
-                       "this computer; the machine holds only a placeholder")}
+                       f"this computer; {self.holder} holds only a placeholder")}
         with self._lock:
             self.records.append(record)
         return record

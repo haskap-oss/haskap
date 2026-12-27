@@ -1,8 +1,9 @@
 <!-- adapters/playwright_test_adapter/brief.md
 Purpose: What Playwright Test's host is told before the task: how to test the app in a
   browser with the pinned Playwright Test in this sandbox (the app started by Playwright's
-  own webServer, headless Chrome), and where the test report and screenshots go. {install}
-  and {outputs} are filled in per run; this comment is left out.
+  own webServer, its headless browsers), its agents, tools and skills, and where the test
+  report and screenshots go. {install} and {outputs} are filled in per run; this comment is
+  left out.
   Its Windows section has the same steps with its commands as PowerShell (its hosts' shell
   there) runs them, Windows' paths as TypeScript reads them (String.raw), and a static server
   on the pinned Node (there is no python3 in its host's jail on Windows).
@@ -15,51 +16,59 @@ You test the app in this folder in a real browser with **Playwright Test 1.64.1*
 
 ## What this sandbox has, and what it does not
 
-- `playwright` (Playwright Test's own command line) and `node` (Node 24) are on your PATH.
-  Its packages are in `{install}/packages/node_modules`: start every `playwright` command with
-  `NODE_PATH={install}/packages/node_modules` so tests and the config can import `@playwright/test`.
-  Nothing can be installed (`npm install`, `npx playwright install`): there is no network.
-- Requests to the app must not go through a proxy: run every `playwright` command (and
-  anything else that talks to the app) with the proxy variables unset, as below.
-- The browser is **Chrome Headless Shell** at `{install}/browser/chrome-headless-shell`. It
-  runs headless only; there is no display. Keep the launch options below as they are: its
-  network service must run inside the browser process here.
+- `playwright` (its own command line, also as `npx playwright`), `playwright-cli` and `node`
+  (Node 24) are on your PATH, and tests and a config can import `@playwright/test`. Nothing can be
+  installed (`npm install`, `npx playwright install`): there is no network.
+- The browsers are Playwright's own headless **Chrome**, and on Linux **Firefox** and **WebKit**
+  (`devices['Desktop Chrome']`, `'Desktop Firefox'`, `'Desktop Safari'`; a phone's device too). There
+  is no display: nothing runs headed, in UI mode or on a branded `channel`. Test in Chrome;
+  add the others when the task or the project's own configuration asks for them.
 - The app runs only inside this sandbox, on `127.0.0.1`. Start it with Playwright's own
   `webServer` setting (it starts the app, waits for its URL and stops it after), using what
   the app already has (its start script, `python3 -m http.server` for static files). If the
   app needs packages that are not installed in this folder, say so and test what you can.
 
+## What you have besides
+
+- The **playwright-test** tools (an MCP server): they list and run this folder's tests, pause one
+  that fails, and drive its page. They read the `playwright.config.ts` of this folder.
+- Three sub-agents that work with them: **playwright-test-planner** (explores the app and
+  writes a test plan in `specs/`), **playwright-test-generator** (writes one test of the plan)
+  and **playwright-test-healer** (finds out why a test fails, and repairs it). Use them when the
+  task asks for a plan, for tests of a whole app, or for broken tests to be fixed: the planner
+  first, then the generator for each test one after another, then the healer. The planner needs
+  a seed test: a `seed.spec.ts` in the tests folder that opens the app.
+- The skills `playwright-cli` (a browser from the shell), `playwright-component-testing` and
+  `playwright-trace` (what happened in a recorded run).
+  The browser `playwright-cli open` starts stays open for your next commands. An app started for
+  it in one command may end with that command: on Linux start it as `setsid <command> &`.
+
 ## 1. Write the tests in this folder
 
-Put the tests in `e2e/` as `*.spec.ts`, importing from `@playwright/test`, using relative
-URLs (`page.goto('/')`) so they work anywhere. Cover what the task asks for; keep it small.
-In each test save at least one screenshot of what it checked:
+A project with tests of its own keeps its folders and its configuration. Otherwise put the tests
+in `e2e/` as `*.spec.ts`, importing from `@playwright/test`, using relative URLs
+(`page.goto('/')`) so they work anywhere. Cover what the task asks for; keep it small.
+In each new test save at least one screenshot of what it checked:
 `await page.screenshot({ path: '{outputs}/screenshots/<test-name>.png' })`.
 
 ## 2. Run them with this configuration
 
-Write this file as `{outputs}/playwright.config.ts` (it is this run's own; do not put it in
-this folder), changing only the `webServer` command, its port and `testDir` if needed:
+A project without a `playwright.config.ts` gets this one, in this folder (change the
+`webServer` command, its port and `testDir` as needed):
 
 ```ts
-import { defineConfig } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
-  testDir: '<this folder>/e2e',
-  outputDir: '{outputs}/test-results',
-  reporter: [['json', { outputFile: '{outputs}/report.json' }],
-             ['html', { outputFolder: '{outputs}/report', open: 'never' }], ['list']],
-  webServer: { command: '<how this app starts>', url: 'http://127.0.0.1:<port>',
-               cwd: '<this folder>', timeout: 120000 },
-  use: { baseURL: 'http://127.0.0.1:<port>', headless: true, screenshot: 'on',
-         launchOptions: { executablePath: '{install}/browser/chrome-headless-shell',
-                          args: ['--no-proxy-server', '--enable-features=CDPScreenshotNewSurface,'
-                                 + 'NetworkServiceInProcess2,NetworkServiceInProcess'] } },
+  testDir: './e2e',
+  webServer: { command: '<how this app starts>', url: 'http://127.0.0.1:<port>', timeout: 120000 },
+  use: { baseURL: 'http://127.0.0.1:<port>', screenshot: 'on' },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });
 ```
 
 Then run, as one command:
 
-    env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy NODE_PATH={install}/packages/node_modules playwright test --config {outputs}/playwright.config.ts
+    PLAYWRIGHT_JSON_OUTPUT_FILE={outputs}/report.json PLAYWRIGHT_HTML_OUTPUT_DIR={outputs}/report playwright test --output {outputs}/test-results --reporter=json,html,list
 
 If the browser cannot load the app (a `net::ERR_...` error) while the server answers, run
 the same command once more with `DEBUG=pw:browser` added and report what Chrome printed;
@@ -70,7 +79,7 @@ do not try other ways around it.
 `{outputs}/report.json` (Playwright's JSON report) and `{outputs}/screenshots/*.png` are what
 the person sees. If a test fails because the app is wrong, keep the test and report the
 failure; fix a test only when the test itself is wrong. Finish with a short summary: what was
-tested, what passed and what failed.
+tested, in which browsers, what passed and what failed.
 <!-- /not windows -->
 <!-- windows -->
 # How browser testing runs here
@@ -87,7 +96,7 @@ You test the app in this folder in a real browser with **Playwright Test 1.64.1*
   install`): there is no network.
 - Requests to the app must not go through a proxy: run every `playwright` command (and
   anything else that talks to the app) with the proxy variables removed, as below.
-- The browser is **Chrome Headless Shell** at `{install}/browser/chrome-headless-shell.exe`.
+- The browser is **Chrome Headless Shell** at `{install}/browsers/chromium_headless_shell-1248/chrome-headless-shell-win64/chrome-headless-shell.exe`.
   It runs headless only; there is no display. Keep the launch options below as they are: its
   network service must run inside the browser process here.
 - The app runs only inside this sandbox, on `127.0.0.1`. Start it with Playwright's own
@@ -97,6 +106,18 @@ You test the app in this folder in a real browser with **Playwright Test 1.64.1*
   folder, say so and test what you can.
 - Write Windows paths in TypeScript as ``String.raw`C:\...` `` (as below), so their
   backslashes stay as they are.
+
+## What you have besides
+
+- The **playwright-test** tools (an MCP server): they list and run this folder's tests, pause one
+  that fails, and drive its page. They read the `playwright.config.ts` of this folder.
+- Three sub-agents that work with them: **playwright-test-planner** (explores the app and
+  writes a test plan in `specs\`), **playwright-test-generator** (writes one test of the plan)
+  and **playwright-test-healer** (finds out why a test fails, and repairs it). Use them when the
+  task asks for a plan, for tests of a whole app, or for broken tests to be fixed. The planner
+  needs a seed test: a `seed.spec.ts` in the tests folder that opens the app.
+- The skills `playwright-cli` (a browser from the shell), `playwright-component-testing` and
+  `playwright-trace` (what happened in a recorded run). Firefox and WebKit are not here.
 
 ## 1. Write the tests in this folder
 
@@ -120,7 +141,7 @@ export default defineConfig({
   webServer: { command: '<how this app starts>', url: 'http://127.0.0.1:<port>',
                cwd: String.raw`<this folder>`, timeout: 120000 },
   use: { baseURL: 'http://127.0.0.1:<port>', headless: true, screenshot: 'on',
-         launchOptions: { executablePath: String.raw`{install}/browser/chrome-headless-shell.exe`,
+         launchOptions: { executablePath: String.raw`{install}/browsers/chromium_headless_shell-1248/chrome-headless-shell-win64/chrome-headless-shell.exe`,
                           args: ['--no-proxy-server', '--enable-features=CDPScreenshotNewSurface,'
                                  + 'NetworkServiceInProcess2,NetworkServiceInProcess'] } },
 });
