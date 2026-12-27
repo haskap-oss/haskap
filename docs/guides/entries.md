@@ -578,9 +578,12 @@ run on every connection, the plans re-hosted:
     for it by TypeSafe's Jev, once connected; "jarvis: screen" lets it know which windows are open, on
     the Niri desktop. Haskap asks once a run before it uses the microphone, before the speakers and
     before the windows; it records nothing while the computer is locked when it always listens. The
-    sandbox has neither sound nor keys: Haskap records, plays and asks each service outside it, and
-    only jcode itself can have it do so, not a command it runs. Nari's address is fixed in jcode, so
-    the screen runs a copy of the pinned program in which that one address is Haskap's own.
+    sandbox has no sound: Haskap records and plays outside it, and asks your speech service and
+    TypeSafe there with your keys; only jcode's screen can have it do so, not a command it runs.
+    jcode's own program speaks to Nari Labs itself, over a connection Haskap passes on as it is: your
+    Nari key is in the process of jcode's screen alone, which neither a command nor any tool of its
+    model can read. This needs Linux 5.19 or newer, and a run on this computer. A jcode that a run
+    built itself is not given that key, so it cannot listen; it can speak.
   * **Its Jev decisions**, in every run once you connect TypeSafe: they pick the memories a task needs
     (without them jcode has its memories but no search in them) and take over parts of its browser work.
   * **Its ambient mode:** the `ambient` entry point has it look after a project in the background. It

@@ -1,22 +1,23 @@
 # adapters/jcode_adapter/voice.py
 # Purpose: jcode's voice, from its own terminal screen: what the person says, turned into words by
 #   Nari Labs, its spoken replies (its Jarvis mode), and its always-on listening. The screen's
-#   jail has no microphone, no speakers and no key. There jcode records with `pw-record` and plays with
+#   jail has no microphone and no speakers. There jcode records with `pw-record` and plays with
 #   `pw-play` as anywhere, but those are Haskap's (shim/haskap_jcode_sound.py), and the services it
 #   speaks to stand on the jail's own loopback (shim/haskap_jcode_door.mjs). Both come here, on this
 #   computer, where:
 #   * the microphone and the speakers are used only once the person said yes to that in this run,
-#     and only while jcode itself uses them (its recorder and player prove themselves with a word of
-#     this run's that no command of its model's can read); what is heard goes nowhere but to jcode;
-#   * the person's keys (Nari Labs, their speech service, TypeSafe's Jev) are added;
+#     and only while jcode's screen uses them (its recorder and player prove themselves with a word of
+#     this run's that no command of its model's, and no tool of it, can read); what is heard goes
+#     nowhere but to jcode;
+#   * the person's keys (their speech service, TypeSafe's Jev) are added;
 #   * always-on listening stops while the computer is locked, however jcode takes that.
-#   Nari's address is written into jcode, which trusts no certificate made for a run there, so the
-#   screen runs a copy of the pinned program in which that one address is the jail's loopback
-#   (``program``), and nothing else is changed.
+#   Nari Labs is not among them: jcode connects to the address written into it and checks its
+#   certificate itself, so the run's one way out passes that connection on as it is (LaunchPlan.direct)
+#   and jcode adds the person's key itself, which only the screen's own process holds (fenced.py).
 #   Its Jev decisions (TypeSafe) also choose which of its memories a run is given and work its
 #   browser hand-off, in every run of jcode's.
 # Used by: adapters/jcode_adapter/sender.py (ask_voice), adapters/jcode_adapter/runner.py
-#   (offered, program, begin, close), tests/entries/test_jcode_voice.py.
+#   (offered, begin, close), tests/entries/test_jcode_voice.py.
 
 from __future__ import annotations
 
@@ -31,7 +32,6 @@ import secrets
 import selectors
 import shutil
 import socket
-import ssl
 import subprocess
 import threading
 import time
@@ -45,16 +45,19 @@ from adapters.jcode_adapter import asking
 
 NARI, SPEECH, JEV = "jcode-nari", "jcode-speech", "jcode-typesafe"
 RECORD = "voice.jsonl"
-# What the run is allowed and proves itself with (its digest), in the sealed folder of its tools, and
-# the socket its sound goes through.
+# What each word of the run's (its digest) opens, in the sealed folder of its tools, and the socket
+# its sound goes through.
 FILE, SOCKET = "voice.json", "voice.sock"
-# The variable that holds the run's word, which only jcode itself can read.
-WORD_ENV = "HASKAP_JCODE_VOICE"
-# Every variable of its run that holds it.
-WORDS = (WORD_ENV, "NARI_API_KEY", "LAYA_API_KEY")
-# Nari's address in jcode (crates/jcode-voice/src/nari.rs, URL).
+# The variable that holds the word of jcode's screen, which only that can read, and the one with its
+# server's, which opens its Jev decisions alone.
+WORD_ENV, SERVER_ENV = "HASKAP_JCODE_VOICE", "HASKAP_JCODE_VOICE_SERVER"
+# Every variable of its run that no command may have.
+WORDS = (WORD_ENV, SERVER_ENV, "NARI_API_KEY", "LAYA_API_KEY")
+# What a word may open: all of it, or, where jcode is one it built itself, no microphone and no windows.
+SOUND = ("speakers", "say", "speech", "jev", "session")
+ALL = (*SOUND, "microphone", "windows")
+# Nari's host in jcode (crates/jcode-voice/src/nari.rs, URL).
 NARI_HOST = "api.narilabs.com"
-WSS = b"wss://api.narilabs.com/v1/realtime?intent=transcription"
 JEV_URL = "https://api.typesafe.ai/v1/systemone"
 # The longest WAV jcode plays or takes (crates/jcode-voice/src/speech/http.rs, MAX_WAV).
 MAX_WAV = 16 * 1024 * 1024
@@ -107,6 +110,11 @@ def _saved(entry) -> dict[str, str]:
     return accounts.env_for(entry.manifest)
 
 
+# Returns: The person's Nari Labs key.
+def key(entry) -> str:
+    return _saved(entry)["NARI_API_KEY"]
+
+
 # Returns: What jcode is told of the person's speech service (its model and its voice), or None.
 def speech(entry) -> tuple[str, str] | None:
     if SPEECH not in offered():
@@ -115,44 +123,23 @@ def speech(entry) -> tuple[str, str] | None:
     return saved["JCODE_SPEECH_MODEL"], saved["JCODE_SPEECH_VOICE"]
 
 
-# Returns: A copy of jcode's ``program`` whose Nari address is port ``port`` of its own loopback, made
-#   once in ``kept`` (a folder no run may change); None when the address is not in it.
-def program(program: Path, kept: Path, port: int) -> Path | None:
-    here = b"ws://127.0.0.1:%d/v1/realtime?intent=transcription&" % port
-    here += b"_" * (len(WSS) - len(here))
-    s = Path(program).stat()
-    folder = Path(kept) / "voice"
-    mine = folder / hashlib.sha256(
-        f"{program}\0{s.st_size}\0{s.st_mtime_ns}\0{port}".encode()).hexdigest()[:16]
-    copy = mine / Path(program).name
-    if copy.is_file():
-        return copy
-    data = Path(program).read_bytes()
-    if WSS not in data or len(here) != len(WSS):
-        return None
-    shutil.rmtree(folder, ignore_errors=True)
-    mine.mkdir(parents=True)
-    fresh = mine / ".new"
-    fresh.write_bytes(data.replace(WSS, here))
-    fresh.chmod(0o755)
-    os.replace(fresh, copy)
-    return copy
-
-
 # Makes what a run's voice goes through in its sealed folder ``tools``: the programs jcode records and
-# plays with in ``tools``/bin (``script``: shim/haskap_jcode_sound.py) and what it proves itself with.
-# Returns: The run's word.
-def begin(tools: Path, script: Path, always: bool) -> str:
+# plays with in ``tools``/bin (``script``: shim/haskap_jcode_sound.py) and what it proves itself with:
+# one word that opens ``opens``, and one for its Jev decisions alone.
+# Returns: Both words.
+def begin(tools: Path, script: Path, always: bool, opens: tuple[str, ...] = ALL) -> tuple[str, str]:
     from adapters._shared import host_agents
 
-    word = secrets.token_hex(24)
+    words = secrets.token_hex(24), secrets.token_hex(24)
     (Path(tools) / FILE).write_text(json.dumps({
-        "word": hashlib.sha256(word.encode()).hexdigest(), "always": always}) + "\n", "utf-8")
+        "words": {hashlib.sha256(w.encode()).hexdigest(): what
+                  for w, what in zip(words, (opens, ("jev",)), strict=True)},
+        "always": always}) + "\n", "utf-8")
     for name, what in (("pw-record", "record"), ("pw-play", "play"), ("espeak-ng", "say")):
         host_agents.safe_write_program(Path(tools) / "bin" / name, "\n".join([
             "#!/bin/sh", "# Written by Haskap (adapters/jcode_adapter/voice.py).",
             f'exec /usr/bin/python3 -I "{script}" {what} "$@"']) + "\n")
-    return word
+    return words
 
 
 # Returns: The first program of ``rows`` this computer has, with what it is given; None for none.
@@ -240,8 +227,8 @@ _ASKED = {"microphone": "microphone", "speakers": "speakers", "say": "speakers",
           "windows": "windows"}
 
 
-# What jcode's voice asks of this computer: {"what": "microphone", "speakers", "windows", "nari",
-# "session", "say", "speech" or "jev", "word": the run's word, ...}.
+# What jcode's voice asks of this computer: {"what": "microphone", "speakers", "windows", "session",
+# "say", "speech" or "jev", "word": the run's word for it, ...}.
 # Returns: {"sent": whether it may, "text": the ticket its sound goes through the run's socket with,
 #   or what the service answered, or why not}.
 def ask_voice(req: dict, ctx) -> dict:
@@ -252,9 +239,9 @@ def ask_voice(req: dict, ctx) -> dict:
         tools = Path(ctx.folder).parent / "jcode-tools"
         said = json.loads((tools / FILE).read_text("utf-8"))
         word = hashlib.sha256(str(doc.get("word") or "").encode()).hexdigest()
-        if not secrets.compare_digest(word, said["word"]):
-            return {"sent": False, "text": "only jcode itself uses its voice"}
         what, always = doc.get("what"), bool(said.get("always"))
+        if what not in said["words"].get(word, ()):
+            return {"sent": False, "text": "only jcode itself uses its voice"}
         needs = _ASKED.get(what)
         if needs and not _may(ctx, needs, always):
             return {"sent": False, "text": f"you did not let jcode use the {needs}"}
@@ -306,14 +293,6 @@ def _post(ctx, what: str, body: str) -> dict:
 def _reached(ctx, host: str) -> None:
     ctx.emit({"event": "adapter_control", "control": "hosts_reached", "hosts": {host: 1},
               "reason": f"{host} (jcode's voice, by Haskap on this computer)"})
-
-
-# Returns: A connection to Nari Labs.
-def _nari() -> socket.socket:
-    raw = socket.create_connection((NARI_HOST, 443), timeout=15)
-    s = ssl.create_default_context().wrap_socket(raw, server_hostname=NARI_HOST)
-    s.settimeout(None)
-    return s
 
 
 # Returns: ``data`` (a WAV) written anew from its sound alone, so a player here reads no more of what
@@ -484,22 +463,6 @@ class _Door:
                     continue
             conn.sendall(b"1" if p.returncode == 0 else b"0")
 
-    # A connection of jcode's to Nari: its key of the WebSocket on a line, then what both sides say.
-    def _nari(self, conn, f) -> None:
-        said = f.readline(200).decode("ascii", "replace").strip()
-        key = _saved(self.ctx.entry).get("NARI_API_KEY") or ""
-        if not re.fullmatch(r"[A-Za-z0-9+/=]{16,64}", said) or not re.fullmatch(r"[!-~]+", key):
-            raise ValueError("it is not a connection to Nari")
-        up = _nari()
-        _reached(self.ctx, NARI_HOST)
-        try:
-            up.sendall((f"GET /v1/realtime?intent=transcription HTTP/1.1\r\nHost: {NARI_HOST}\r\n"
-                        f"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {said}\r\n"
-                        f"Sec-WebSocket-Version: 13\r\nAuthorization: Bearer {key}\r\n\r\n").encode())
-            _both(conn, up)
-        finally:
-            up.close()
-
     # Whether the person is at the computer, on a line each time that changes.
     def _session(self, conn, _f) -> None:
         was = None
@@ -531,7 +494,7 @@ class _Door:
             while conn.recv(1):
                 pass
 
-    WAYS = {"microphone": _microphone, "speakers": _speakers, "say": _say, "nari": _nari,  # noqa: RUF012
+    WAYS = {"microphone": _microphone, "speakers": _speakers, "say": _say,  # noqa: RUF012
             "session": _session, "windows": _windows}
 
 
@@ -565,33 +528,6 @@ def _read(f, n: int) -> bytes:
         parts.append(data)
         left -= len(data)
     return b"".join(parts)
-
-
-# Carries what ``conn`` and ``up`` (which may speak TLS) say to each other until either ends, in one
-#   thread: two may not use one TLS connection at once.
-def _both(conn, up) -> None:
-    up.settimeout(0)
-    with selectors.DefaultSelector() as ready:
-        ready.register(conn, selectors.EVENT_READ)
-        ready.register(up, selectors.EVENT_READ)
-        while True:
-            for key, _ in ready.select():
-                if key.fileobj is conn:
-                    data = conn.recv(65536)
-                    if not data:
-                        return
-                    up.settimeout(TIMEOUT_S)
-                    up.sendall(data)
-                    up.settimeout(0)
-                # (What it says may already be here, read with something else.)
-                while True:
-                    try:
-                        data = up.recv(65536)
-                    except (ssl.SSLWantReadError, BlockingIOError):
-                        break
-                    if not data:
-                        return
-                    conn.sendall(data)
 
 
 # Carries what ``a`` says to ``b`` until either ends.

@@ -5,7 +5,8 @@
 #   run, and the server with it, would end with the screen.
 # Used by: adapters/jcode_adapter/runner.py (_screen), in the run's terminal. Standard library only.
 #
-#   python3 -I haskap_jcode_screen.py SAYS PROGRAM [ARGS...]    SAYS: what the screen shows meanwhile
+#   python3 -I haskap_jcode_screen.py SAYS PATH PROGRAM [ARGS...]    SAYS: what the screen shows
+#   meanwhile; PATH: where the screen finds programs (fenced.py), "" for where this one does
 
 import glob
 import json
@@ -38,9 +39,9 @@ def learning(home):
     return open_
 
 
-def main(says, *command):
+def main(says, path, *command):
     home = os.environ["JCODE_HOME"]
-    child = subprocess.Popen(command)
+    child = subprocess.Popen(command, env={**os.environ, **({"PATH": path} if path else {})})
     stopped = []
 
     def stop(sig, _frame):

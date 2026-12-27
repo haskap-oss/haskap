@@ -253,6 +253,11 @@ class LaunchPlan:
     # only, at public addresses, through its one way out, each connection recorded with its
     # pattern (harness.entries.run). () for most.
     host_patterns: tuple[str, ...] = ()
+    # For an entry whose own program reaches one of those ``hosts`` without taking a proxy setting
+    # (jcode's voice): its jail's network sends its connections to ports 80 and 443 to its one way
+    # out (a transparent one, harness.platform.linux.netjail), which passes each on, as it is, to the
+    # host its TLS greeting names, and to those hosts only. Linux. False for most.
+    direct: bool = False
 
 
 # One agent an orchestrator starts that runs in a jail of its own (a run with two

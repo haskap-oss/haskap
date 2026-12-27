@@ -14,7 +14,7 @@
 //   stands on (any free one without it)
 //   HASKAP_JCODE_DOOR_PORT: the port its other services stand on (0: any free one, named to jcode
 //   as JCODE_LAYA_BASE_URL); HASKAP_JCODE_KEYS: the variables jcode reads its keys for them from,
-//   each given the run's word (HASKAP_JCODE_VOICE); HASKAP_JCODE_BUS, NIRI_SOCKET: Unix sockets it answers on besides
+//   each given the screen's word (HASKAP_JCODE_VOICE); HASKAP_JCODE_BUS, NIRI_SOCKET: Unix sockets it answers on besides
 
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';

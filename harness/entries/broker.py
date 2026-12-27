@@ -2065,7 +2065,10 @@ class Broker:
                        and reads_web and any(
                            m is not None and getattr(m.sandbox, "windows_web_calls", False)
                            for m in (entry.manifest, pack_m)))
-        transparent = ((reads_web and not web_by_proxy) or whois or bool(service_ports)
+        # (Its program's own connections to its run's hosts, where it takes no proxy setting:
+        # LaunchPlan.direct.)
+        direct = bool(plan.get("direct")) and sys.platform == "linux" and root is None
+        transparent = ((reads_web and not web_by_proxy) or whois or bool(service_ports) or direct
                        or (intercept_dir is not None and not intercept_by_proxy))
         appliance_launch = "machine-appliance" in sandbox_needs
         # The way out's forwarder natively where the binary is chosen for it (Linux, built and

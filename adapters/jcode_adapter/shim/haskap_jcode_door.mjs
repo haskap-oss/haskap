@@ -1,14 +1,12 @@
 // adapters/jcode_adapter/shim/haskap_jcode_door.mjs
-// Purpose: The services jcode's voice speaks to, on the jail's own loopback: Nari Labs (a WebSocket that
-//   turns speech into words), the person's speech service, and TypeSafe's Jev (which decides what was
-//   meant for jcode, which memories matter, and its browser hand-off's steps). Each goes on to
-//   Haskap on this computer (voice.py), which adds the person's key. For always-on listening it is also
-//   the login service jcode asks whether the computer is locked, and, for its window titles, the Niri
-//   desktop's own socket. It answers jcode alone: each request carries the run's word, which no
-//   command of its model's can read.
+// Purpose: The services jcode's voice speaks to, on the jail's own loopback: the person's speech
+//   service, and TypeSafe's Jev (which decides what was meant for jcode, which memories matter, and its
+//   browser hand-off's steps). Each goes on to Haskap on this computer (voice.py), which adds the
+//   person's key and knows what the word a request carries opens: no command of jcode's model can
+//   read one. For always-on listening it is also the login service jcode asks whether the computer is
+//   locked, and, for its window titles, the Niri desktop's own socket.
 // Used by: haskap_jcode_way.mjs.
 
-import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -20,12 +18,6 @@ import {send} from './haskap_send.mjs';
 const WORD = process.env.HASKAP_JCODE_VOICE || '';
 const SOCKET = process.env.HASKAP_JCODE_VOICE_SOCKET || '';
 const POSTS = {'/v1/systemone': 'jev', '/speech': 'speech'};
-
-// Returns: Whether request ``req`` is jcode's own.
-const mine = (req) => {
-  const sum = (s) => createHash('sha256').update(s).digest('hex');
-  return WORD !== '' && sum(req.headers.authorization || '') === sum(`Bearer ${WORD}`);
-};
 
 // Returns: A connection to Haskap that is ``what``, or null when it is not to be had.
 async function open(what) {
@@ -54,12 +46,13 @@ function join(a, b) {
 export function listen(port) {
   const door = http.createServer(async (req, res) => {
     const what = req.method === 'POST' && POSTS[req.url];
-    if (!what || !mine(req)) { res.writeHead(what ? 401 : 404); res.end(); return; }
+    const word = /^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1];
+    if (!what || !word) { res.writeHead(what ? 401 : 404); res.end(); return; }
     const parts = [];
     for await (const d of req) parts.push(d);
     let got;
     try {
-      const said = await send('jcode-voice', {what, word: WORD,
+      const said = await send('jcode-voice', {what, word,
         body: Buffer.concat(parts).toString('utf8')});
       if (!said.sent) throw new Error(said.text);
       got = JSON.parse(said.text);
@@ -69,15 +62,6 @@ export function listen(port) {
     const body = Buffer.from(got.body, 'base64');
     res.writeHead(got.status, {'content-type': got.type || 'text/plain', 'content-length': body.length});
     res.end(body);
-  });
-  door.on('upgrade', async (req, conn, head) => {
-    conn.on('error', () => conn.destroy());
-    const up = mine(req) && req.url.startsWith('/v1/realtime') ? await open('nari').catch(() => null)
-      : null;
-    if (!up) { conn.end('HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n'); return; }
-    up.write(`${req.headers['sec-websocket-key']}\n`);
-    if (head.length) up.write(head);
-    join(conn, up);
   });
   return new Promise((done) => {
     door.listen(port, '127.0.0.1', () => done(door.address().port));

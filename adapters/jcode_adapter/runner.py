@@ -45,7 +45,8 @@
 #   * its own terminal screen (the entry point ``terminal``: `jcode`, its client and its server),
 #     which the person sees and types in from the run's page (adapters/_shared/terminal.py), with
 #     everything above the same in it; the task's words are its first message. There it hears the
-#     person and speaks to them too (voice.py: /voice, /jarvis, a "jarvis:" line);
+#     person and speaks to them too (voice.py: /voice, /jarvis, a "jarvis:" line), and what the screen
+#     holds for that stays with it alone (fenced.py);
 #   * its telemetry, update checks and transcript sharing off.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
@@ -517,10 +518,11 @@ class _Runner:
     #   cannot be followed.
     def prepare(self, ctx):
         from adapters._shared import ask_tool, web_tool
-        from adapters._shared.injail import project_config
+        from adapters._shared.injail import confine, project_config
         from adapters.claude_code_adapter import runner as claude
         from adapters.jcode_adapter import (
             ambient,
+            fenced,
             google_account,
             person_browser,
             selfdev,
@@ -622,11 +624,21 @@ class _Runner:
         starter, way = google_way(home, tools, ctx.install_dir) if google else ([], {})
         if cycle and ambient.searches(ctx):
             way[ambient.SEARCH_ENV] = f"Bearer {ctx.search_token}"
-        path, ro = [str(shell.parent)], []
+        path, ro, covers, found_in = [str(shell.parent)], [], [], ""
         if ctx.asks and (screen or voice.JEV in voiced):
-            program, more = self._voice(ctx, program, tools, voiced, mode, screen)
-            way |= more
-            ro += [Path(program).parent]
+            # (A jcode it built itself is a program its model wrote: that hears nobody.)
+            alone = screen and not itself and not own_build
+            way |= self._voice(tools, voiced, mode, screen, alone)
+            if alone:
+                # (Its server's own place, which nothing of jcode's may write in then.)
+                found_in, builds = fenced.write(home, tools, program, ":".join(
+                    [*path, "/usr/bin", "/bin"]), shell.parent)
+                covers += [builds]
+                way["JCODE_INSTALL_DIR"] = str(found_in)
+                if voice.NARI in voiced and ctx.compute == "local" \
+                        and confine.abi() >= confine.MIN_ABI:
+                    way[fenced.KEY] = voice.key(ctx.entry)
+                    hosts = (*hosts, voice.NARI_HOST)
             if not starter:
                 starter = way_starter(ctx.install_dir)
         if itself:
@@ -648,7 +660,7 @@ class _Runner:
             else:
                 text += note
         # (Its screen in its terminal; what goes around jcode goes around that, where it can be read.)
-        argv = starter + (self._screen(ctx, home, program, sid, marked, text, clips, mode)
+        argv = starter + (self._screen(ctx, home, program, sid, marked, text, clips, mode, str(found_in))
                           if screen else [
             node(ctx.install_dir), str(SHIM / "haskap_jcode_ambient.mjs"), "--",
             str(program), "--no-update", *([] if marked else ["--no-selfdev"]),
@@ -705,43 +717,43 @@ class _Runner:
                           # (Each kept folder by itself: neither can be put in another place.)
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
                               *(kept / d for d in KEPT), queue),
-                          sealed=(tools, browser), swapped=tuple(swapped), hosts=hosts)
+                          sealed=(tools, browser, *covers), swapped=tuple(swapped), hosts=hosts,
+                          direct=fenced.KEY in way)
 
     # Makes what its voice and its Jev decisions go through (voice.py), with the accounts ``voiced``
-    #   connected and the ``mode`` its "jarvis:" line asks for (voice.jarvis).
-    # Returns: (the program to start in place of ``program``, the variables that takes).
-    def _voice(self, ctx, program, tools: Path, voiced, mode, screen: bool):
+    #   connected and the ``mode`` its "jarvis:" line asks for (voice.jarvis). ``fenced``: the pinned jcode on
+    #   its screen, whose server and other programs are kept from what it holds (fenced.py); only
+    #   there does it hear the person.
+    # Returns: The variables that takes.
+    def _voice(self, tools: Path, voiced, mode, screen: bool, fenced: bool) -> dict[str, str]:
         from adapters.jcode_adapter import voice
 
         _replies, always, titles = mode
-        word = voice.begin(tools, SHIM / "haskap_jcode_sound.py", always)
-        env = {voice.WORD_ENV: word, "HASKAP_JCODE_VOICE_SOCKET": str(tools / voice.SOCKET),
+        word, other = voice.begin(tools, SHIM / "haskap_jcode_sound.py", always,
+                                  voice.ALL if fenced else voice.SOUND)
+        env = {voice.WORD_ENV: word if screen else other,
+               "HASKAP_JCODE_VOICE_SOCKET": str(tools / voice.SOCKET),
                "HASKAP_JCODE_DOOR_PORT": str(DOOR_PORT if screen else 0)}
-        # (A key's variable is not let into a jail: what starts jcode gives it those that hold the word.)
-        keys = []
+        if fenced:
+            env[voice.SERVER_ENV] = other
         if voice.JEV in voiced:
-            # (Haskap's stand-in is reached as jcode's own kind of private server for it, "laya".)
-            keys.append("LAYA_API_KEY")
-            env |= {"JCODE_BROWSER_HANDOFF": "1",
+            # (Haskap's stand-in is reached as jcode's own kind of private server for it, "laya". A
+            # key's variable is not let into a jail: what starts jcode gives it that word.)
+            env |= {"HASKAP_JCODE_KEYS": "LAYA_API_KEY", "JCODE_BROWSER_HANDOFF": "1",
                     **{f"JCODE_{what}_JEV_{k}": v for what in ("MEMORY", "BROWSER", "VOICE")
                        for k, v in (("PROVIDER", "laya"), ("MODEL", "jev-latest"))}}
-        if screen and voice.NARI in voiced:
-            copy = voice.program(program, kept_root(ctx), DOOR_PORT)
-            if copy is not None:
-                program = copy
-                keys.append("NARI_API_KEY")
         if screen and always:
             env |= {"HASKAP_JCODE_BUS": "/tmp/jcode-bus", "XDG_RUNTIME_DIR": "/tmp"}
-        if screen and titles:
+        if fenced and titles:
             env["NIRI_SOCKET"] = "/tmp/jcode-niri"
-        return program, env | {"HASKAP_JCODE_KEYS": ",".join(keys)}
+        return env
 
     # Returns: The command of its own screen, opened from the run's page: session ``sid`` ("" for a new
     #   one), which begins with ``text`` and the videos ``clips``, if there are any, and in the
     #   ``mode`` of its voice asked for. As jcode hands a message to a window it opens itself
     #   (jcode-tui, save_startup_submission_for_session).
     def _screen(self, ctx, home: Path, program, sid: str, marked: bool, text: str,
-                clips: list[str], mode) -> list[str]:
+                clips: list[str], mode, found_in: str) -> list[str]:
         from adapters._shared import terminal
         from harness.ui.words import tr
 
@@ -760,7 +772,7 @@ class _Runner:
                     for kind in [mimetypes.guess_type(v)[0] or "video/mp4"]]}), encoding="utf-8")
         return list(terminal.command(ctx, [
             "/usr/bin/python3", "-I", str(SHIM / "haskap_jcode_screen.py"),
-            tr("jcode keeps what is worth remembering from this conversation."),
+            tr("jcode keeps what is worth remembering from this conversation."), found_in,
             str(program), "--no-update", *([] if marked else ["--no-selfdev"]),
             "--provider-profile", PROFILE, "-m", _bare(ctx),
             *(flag for flag, on in zip(("--jarvis", "--jarvis-always-on", "--jarvis-screen"), mode,

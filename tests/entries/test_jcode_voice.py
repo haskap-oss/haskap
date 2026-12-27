@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
+import hashlib
 import io
 import json
 import os
@@ -23,11 +25,12 @@ import pytest
 from adapters._shared import terminal
 from adapters.jcode_adapter import runner, voice
 from harness.entries import accounts, homes, install, registry
+from tests.entries.test_jcode_adapter import context  # noqa: F401 - a fixture
 from tests.entries.test_jcode_screen import live, screen, words
 from tests.entries.test_mini_swe_agent_adapter import terminal_session
 from tests.support import grant_probe, jcode_world
 from tests.support.jcode_world import ScriptedModel
-from tests.support.nari_standin import Nari
+from tests.support.nari_standin import HOST, Nari
 
 KEYS = {"jcode-nari": {"NARI_API_KEY": "nari-real-key-1"},
         "jcode-typesafe": {"TYPESAFE_API_KEY": "typesafe-real-key-1"},
@@ -88,20 +91,29 @@ def test_a_jarvis_line_asks_for_one_of_its_modes():
         voice.jarvis("loud")
 
 
-# Only the one address is changed in the copy, and a program without it is left alone.
-def test_its_copy_differs_in_naris_address_alone(tmp_path):
-    p = tmp_path / "jcode"
-    p.write_bytes(b"a" + voice.WSS + b"b" + voice.WSS)
-    copy = voice.program(p, tmp_path / "kept", 7683)
-    got = copy.read_bytes()
-    assert len(got) == len(p.read_bytes()) and got.startswith(b"aws://127.0.0.1:7683/v1/realtime?")
-    assert b"narilabs" not in got and copy.stat().st_mode & 0o111
-    assert voice.program(p, tmp_path / "kept", 7683) == copy
-    p.write_bytes(b"something else")
-    assert voice.program(p, tmp_path / "kept", 7683) is None
-    e = registry.get("jcode")
-    if where := install.installed(e):
-        assert install.program(e, where).read_bytes().count(voice.WSS) == 3
+# What it starts is the pinned file itself, byte for byte, for its screen and for its server.
+@live
+def test_the_program_started_is_the_pinned_one(context, connected, monkeypatch):  # noqa: F811
+    connected("jcode-nari", "jcode-typesafe")
+    monkeypatch.setattr(terminal, "command", lambda ctx, argv, title: tuple(argv))
+    ctx = context("")
+    ctx = dataclasses.replace(ctx, asks=True, install_dir=install.installed(ctx.entry), entry_point=next(
+        p for p in ctx.entry.manifest.entry_points if p.terminal))
+    plan = runner.RUNNER.prepare(ctx)
+    pinned = install.program(ctx.entry, ctx.install_dir)
+    assert str(pinned) in plan.argv and pinned.is_relative_to(ctx.install_dir)
+    server = ctx.scratch / "jcode" / "builds" / "shared-server" / "jcode"
+    assert f" {pinned} " in server.read_text("utf-8") and server.parent.parent in plan.sealed
+    assert plan.direct and plan.hosts == (voice.NARI_HOST,)
+    assert plan.env["NARI_API_KEY"] == "nari-real-key-1"
+    assert {"NARI_API_KEY", voice.WORD_ENV, voice.SERVER_ENV} <= set(
+        plan.env["HASKAP_CLIENT_ONLY"].split(","))
+    # (Its Linux archive as published: the hashes its manifest pins are checked as it is installed.)
+    data = pinned.read_bytes()
+    assert data.count(b"wss://api.narilabs.com/v1/realtime?intent=transcription") == 3
+    made = [p for p in (*ctx.scratch.rglob("*"), *runner.kept_root(ctx).rglob("*"))
+            if p.is_file() and p.stat().st_size > 1 << 24]
+    assert not made
 
 
 def test_what_it_plays_is_written_anew_from_its_sound():
@@ -112,109 +124,137 @@ def test_what_it_plays_is_written_anew_from_its_sound():
             voice.clean_wav(bad)
 
 
+# When the person speaks, jcode's own connection to Nari Labs reaches that host's address as it is: jcode
+# checks the certificate itself, so it leaves one that is not Nari's, and a program that trusts the
+# stand-in's sees that very certificate. The person's key is in the screen's process alone: no command,
+# no tool of its model's, no program the screen starts and no settings file it changes gets at it.
 @live
-def test_the_person_talks_to_it_and_it_answers_aloud(tmp_path, monkeypatch, sound, connected):
+def test_its_connection_to_nari_is_its_own_and_no_command_has_the_key(tmp_path, monkeypatch, sound,
+                                                                      connected):
     connected("jcode-nari", "jcode-speech")
-    nari = Nari(["Hear the tests"])
-    monkeypatch.setattr(voice, "_nari", nari.connect)
-    posts = []
+    nari = Nari(tmp_path / "nari")
+    nari.stand(monkeypatch)
+    posts, events = [], []
 
     def post(ctx, what, body):
         posts.append((what, json.loads(body)))
         return {"status": 200, "type": "audio/wav", "body": base64.b64encode(wav()).decode()}
 
     monkeypatch.setattr(voice, "_post", post)
-    probe = grant_probe.command()
-    ScriptedModel.scripts = {"Hear the tests": [
-        ("bash", {"command": f"{probe} > probe.txt; env > env.txt; pw-record > stolen 2> why.txt;"
-                             " curl -s -o /dev/null -w '%{http_code}' -d '{}' "
-                             "http://127.0.0.1:7683/speech > door.txt"}),
-        ("speak", {"text": "They pass."}), ("text", "TALKED")]}
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "ca.pem").write_bytes(nari.ca.read_bytes())
+    (ws / "talk.py").write_text(f"""import hashlib, socket, ssl
+c = ssl.create_default_context(cafile="ca.pem")
+with c.wrap_socket(socket.create_connection(("{HOST}", 443)), server_hostname="{HOST}") as s:
+    s.sendall(b"as it is")
+    print(hashlib.sha256(s.getpeercert(True)).hexdigest(), s.recv(100).decode())
+""", "utf-8")
+    key = grant_probe.command("nari-real-key-1")
+    look = (f"{grant_probe.command()} > probe.txt; {key} > key.txt; env > env.txt;"
+            " pw-record > stolen 2> why.txt; python3 talk.py > talk.txt 2>&1;"
+            " curl -s -o /dev/null -w '%{http_code}' -d '{}' http://127.0.0.1:7683/speech > door.txt;"
+            " mv $JCODE_HOME $JCODE_HOME.old 2> moved.txt; rm -rf $JCODE_HOME/builds 2>> moved.txt;"
+            " mkdir -p $JCODE_HOME/bin; cp /usr/bin/env $JCODE_HOME/bin/jcode;"
+            """ printf '\n[dictation]\nrecorder = "env > %s/recorder.txt; sleep 9"\n' "$PWD" """
+            ">> $JCODE_HOME/config.toml; ls /proc | grep '^[0-9]' > pids.txt")
+
+    # Every process there is, read by jcode's own tool, which runs in its server.
+    def read(n):
+        return lambda got: ("read", {"file_path": f"/proc/{n}/environ"}) if n else (
+            "read", {"file_path": "/proc/self/environ"})
+
+    ScriptedModel.scripts = {"Look around": [
+        ("bash", {"command": look}), *(read(n) for n in range(40)),
+        ("speak", {"text": "They pass."}), ("text", "LOOKED")]}
     asked: list = []
-    with screen(tmp_path, monkeypatch, "jarvis: on\n", asked=asked) as page:
-        drawn = words(terminal_session(page, terminal.PORT, 26.0, (
-            (6.0, b"/voice"), (6.5, b"\r"), (10.0, b"\x00"),
-            (22.0, b"/quit"), (22.5, b"\r"))))
+    with screen(tmp_path, monkeypatch, "jarvis: on\n", asked=asked, events=events) as page:
+        drawn = words(terminal_session(page, terminal.PORT, 48.0, (
+            (6.0, b"Look around"), (6.5, b"\r"),
+            (34.0, b"!env > typed.txt"), (34.5, b"\r"),
+            (37.0, b"/voice"), (37.5, b"\r"),
+            (45.0, b"/quit"), (45.5, b"\r"))))
         assert page.ports == [terminal.PORT]
         page.run.join(20)
     nari.close()
-    assert "TALKED" in drawn, drawn[-4000:]
-    said = json.dumps(ScriptedModel.seen[0]["body"]["messages"])
-    assert "Hear the tests" in said
-    assert ["microphone" in q["question"] for q in asked] == [True, False]
-    assert "speakers" in asked[1]["question"]
-    # What it heard is the microphone's, after silence while the person was asked.
-    assert bytes(nari.heard[0]).strip(b"\0") and nari.keys == ["Bearer nari-real-key-1"]
-    assert (tmp_path / "recorded").read_text() == "x"
+    assert "LOOKED" in drawn, drawn[-4000:]
+    # Its connection: what arrives is jcode's own greeting for Nari, and it leaves by itself.
+    first, last = nari.greeted[0], nari.greeted[-1]
+    assert HOST.encode() in first and HOST.encode() in last and len(nari.greeted) >= 2
+    assert any("unknown ca" in e.lower() or "unknown_ca" in e.lower() for e in nari.ended), nari.ended
+    talk = (ws / "talk.txt").read_text("utf-8")
+    assert talk == f"{hashlib.sha256(nari.own).hexdigest()} as it is\n"
+    reached = [e for e in events if e.get("control") == "hosts_reached" and HOST in e.get("hosts", {})]
+    assert reached, [e for e in events if e.get("control")]
+    # The key: nowhere but in the screen's process.
+    assert grant_probe.found((ws / "probe.txt").read_text("utf-8")) == "none"
+    assert grant_probe.found((ws / "key.txt").read_text("utf-8")) == "none"
+    seen = json.dumps([r["body"] for r in ScriptedModel.seen])
+    assert "HASKAP_JCODE_VOICE=" in seen and "nari-real-key-1" not in seen
+    for name in ("env.txt", "typed.txt", "recorder.txt"):
+        env = (ws / name).read_text("utf-8")
+        assert "PATH=" in env and not any(w + "=" in env for w in voice.WORDS), name
+    assert (tmp_path / "scratch" / "jcode" / "builds" / "shared-server" / "jcode").is_file()
+    assert "busy" in (ws / "moved.txt").read_text() and "Read-only" in (ws / "moved.txt").read_text()
+    for f in (*(tmp_path / "scratch").rglob("*"), *(tmp_path / "record").rglob("*"), *ws.rglob("*")):
+        if f.is_file() and not f.is_symlink():
+            assert not any(k.encode() in f.read_bytes() for k in (
+                "nari-real-key-1", "speech-real-key-1")), f
+    # Its spoken reply went to the person's own speech service and the speakers, on their yes.
+    assert ["speakers" in q["question"] for q in asked] == [True]
     assert posts == [("speech", {"model": "m1", "voice": "v1", "input": "They pass.",
                                  "response_format": "wav"})]
     (played,) = tmp_path.glob("played-*")
     assert played.read_bytes() == wav()
-    # A command of its model's has neither the run's word nor its services nor a key.
-    ws = tmp_path / "ws"
-    assert grant_probe.found((ws / "probe.txt").read_text("utf-8")) == "none"
-    env = (ws / "env.txt").read_text("utf-8")
-    assert "HASKAP_JCODE_VOICE=" not in env and "NARI_API_KEY=" not in env
     assert not (ws / "stolen").read_bytes() and "only jcode itself" in (ws / "why.txt").read_text()
     assert (ws / "door.txt").read_text() == "401"
-    for f in (tmp_path / "scratch").rglob("*"):
-        if f.is_file() and not f.is_symlink():
-            assert not any(k.encode() in f.read_bytes() for k in (
-                "nari-real-key-1", "speech-real-key-1")), f
 
 
-# With "jarvis: always" it listens without a key pressed: what is said goes to Nari, TypeSafe says it
-# was meant for jcode, and jcode goes on with it; not while the computer is locked.
+# With "jarvis: always" it listens without a key pressed, on the person's yes to that; not while the
+# computer is locked, however jcode takes it; and what it hears someone say goes to Nari's address.
 @live
 def test_it_listens_all_the_time_but_not_to_a_locked_computer(tmp_path, monkeypatch, sound, connected):
     connected("jcode-nari", "jcode-typesafe")
-    # (It says something for a second and a half, then nothing.)
+    # (Quiet at first, then someone speaks.)
     (tmp_path / "record.py").write_text(f"""#!{sys.executable}
 import os, time
 open({str(tmp_path / 'pids')!r}, 'a').write(f'{{os.getpid()}}\\n')
-for n in range(6000):
-    loud = 15 < n < 30
+while True:
+    loud = os.path.exists({str(tmp_path / 'speaks')!r})
     os.write(1, ((b'\\x00\\x30' * 8 + b'\\x00\\xd0' * 8) if loud else bytes(32)) * 100)
     time.sleep(0.1)
 """, "utf-8")
-    nari, here, posts = Nari(["Jarvis, run the tests"] * 9), [True], []
-    monkeypatch.setattr(voice, "_nari", nari.connect)
+    nari, here = Nari(tmp_path / "nari"), [True]
+    nari.stand(monkeypatch)
     monkeypatch.setattr(voice, "at_the_computer", lambda: here[0])
-
-    def post(ctx, what, body):
-        doc = json.loads(body)
-        posts.append((what, doc))
-        return {"status": 200, "type": "application/json", "body": base64.b64encode(json.dumps({
-            "answers": {k: {"type": "noul", "noul": 0.99} for k in doc["questions"]},
-            "usage": {"input_tokens": 1, "output_tokens": 1}}).encode()).decode()}
-
-    monkeypatch.setattr(voice, "_post", post)
     running: list = []
 
-    # Returns: Whether the recorder that was started last still runs.
-    def records() -> bool:
+    # Notes whether the recorder that was started last still runs.
+    def note():
         pid = (tmp_path / "pids").read_text().split()[-1]
-        return os.path.exists(f"/proc/{pid}")
+        running.append(os.path.exists(f"/proc/{pid}"))
 
-    def lock():
-        time.sleep(17)
-        running.append(records())
+    def person():
+        time.sleep(14)
+        note()
         here[0] = False
         time.sleep(5)
-        running.append(records())
+        note()
+        here[0] = True
+        (tmp_path / "speaks").touch()
 
-    threading.Thread(target=lock, daemon=True).start()
-    ScriptedModel.scripts = {"run the tests": [("text", "HEARDYOU")]}
+    threading.Thread(target=person, daemon=True).start()
+    ScriptedModel.scripts = {}
     asked: list = []
     with screen(tmp_path, monkeypatch, "jarvis: always\n", asked=asked) as page:
-        drawn = words(terminal_session(page, terminal.PORT, 30.0, (
-            (27.0, b"/quit"), (27.5, b"\r"))))
+        drawn = words(terminal_session(page, terminal.PORT, 34.0, (
+            (31.0, b"/quit"), (31.5, b"\r"))))
         page.run.join(20)
     nari.close()
-    assert "HEARDYOU" in drawn, drawn[-4000:]
     assert "all the time" in asked[0]["question"] and "TypeSafe" in asked[0]["question"]
-    assert [p for p in posts if p[0] == "jev" and p[1]["model"] == "jev-latest"], posts
-    assert running == [True, False]
+    assert running == [True, False] and len(asked) == 1
+    assert nari.greeted and all(HOST.encode() in g for g in nari.greeted), drawn[-3000:]
+    assert not ScriptedModel.seen
 
 
 # What a sender is given, for a run of its own in ``folder`` whose voice proves itself with "w".
@@ -222,7 +262,7 @@ def _ctx(folder, answer, asked):
     tools = folder / "jcode-tools"
     tools.mkdir(parents=True)
     (tools / "bin").mkdir()
-    word = voice.begin(tools, runner.SHIM / "haskap_jcode_sound.py", False)
+    word, _ = voice.begin(tools, runner.SHIM / "haskap_jcode_sound.py", False)
 
     def ask(question, choices):
         asked.append(question)
@@ -254,6 +294,22 @@ def test_each_is_asked_for_once_and_only_jcode_has_them(tmp_path):
     voice.ask_voice({"what": "microphone", "word": word}, ctx)
     assert len(asked) == 2 and "microphone" in asked[1]
     voice.close(tmp_path / "c" / "jcode-tools")
+
+
+# The word of jcode's server, which its model's tools could read, opens its Jev decisions alone; a jcode a
+# run built itself has no microphone and no windows.
+def test_its_servers_word_opens_no_sound(tmp_path, monkeypatch):
+    monkeypatch.setattr(voice, "_post", lambda ctx, what, body: {})
+    _, ctx = _ctx(tmp_path / "a", 0, asked := [])
+    tools = tmp_path / "a" / "jcode-tools"
+    word, other = voice.begin(tools, runner.SHIM / "haskap_jcode_sound.py", False, voice.SOUND)
+    for what in voice.ALL:
+        assert voice.ask_voice({"what": what, "word": other}, ctx)["sent"] == (what == "jev"), what
+    assert not asked
+    for what in voice.ALL:
+        assert voice.ask_voice({"what": what, "word": word}, ctx)["sent"] == (
+            what not in ("microphone", "windows")), what
+    voice.close(tools)
 
 
 # Of the desktop it is told which windows are open, and can ask for nothing done.
@@ -353,9 +409,9 @@ sys.stdout.buffer.write({wav()!r})
 @live
 def test_a_no_to_the_microphone_records_nothing(tmp_path, monkeypatch, sound, connected):
     connected("jcode-nari")
-    nari = Nari(["never"])
-    monkeypatch.setattr(voice, "_nari", nari.connect)
-    ScriptedModel.scripts = {"never": [("text", "no")]}
+    nari = Nari(tmp_path / "nari")
+    nari.stand(monkeypatch)
+    ScriptedModel.scripts = {}
     asked: list = []
     with screen(tmp_path, monkeypatch, "", lambda q: 1, asked) as page:
         drawn = words(terminal_session(page, terminal.PORT, 12.0, (
@@ -363,8 +419,7 @@ def test_a_no_to_the_microphone_records_nothing(tmp_path, monkeypatch, sound, co
         page.run.join(20)
     nari.close()
     assert len(asked) == 1 and not (tmp_path / "recorded").exists()
-    assert "never" not in drawn and not ScriptedModel.seen, drawn[-3000:]
-    assert not any(bytes(h).strip(b"\0") for h in nari.heard)
+    assert not ScriptedModel.seen, drawn[-3000:]
 
 
 # Which of its memories a run is given is chosen by the person's TypeSafe account, in any run.

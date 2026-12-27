@@ -2,7 +2,8 @@
 # Purpose: The accounts jcode itself uses, each connected once by the person on its page: their Google
 #   account, for its mail and calendar tools, those of its voice (voice.py), and where the messages
 #   of its ambient mode go (ambient.py). None of their keys
-#   reaches jcode's sandbox: Haskap does each request.
+#   reaches jcode's sandbox, where Haskap does each request, but Nari Labs': jcode's own screen holds
+#   that, and nothing else in the sandbox can read it (fenced.py).
 # Used by: harness.entries.adapter_accounts, adapters/jcode_adapter/google_account.py,
 #   adapters/jcode_adapter/voice.py, adapters/jcode_adapter/ambient.py.
 #
