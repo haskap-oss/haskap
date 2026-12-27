@@ -119,7 +119,7 @@ def podman_home() -> Path:
 #   registry, as Docker's own), policy.json (images accepted as pulled; their digests are
 #   recorded, and a skill that names one is pulled by it), and the runtime it starts every
 #   container with: the pinned crun behind harness.runtime.podman_one_id (one id here: a
-#   change of a file's owner answered as done), written beside them as "crun", run by
+#   change of a file's owner answered as done, another user run as that id), written beside them as "crun", run by
 #   ``python`` (this computer's: _python()), and the runc step it binds into a kind node
 #   (KIND_RUNC_STEP, as podman_one_id.KIND_RUNC_FILE). ``env`` and ``volumes`` (folders of the
 #   daemon's sandbox, each given read-only at its own path) are given to every container too

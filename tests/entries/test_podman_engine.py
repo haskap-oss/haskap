@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import socket
@@ -135,6 +136,29 @@ def test_a_change_of_owner_is_answered_as_done_and_nothing_else_changes():
     assert podman_one_id.one_id({"linux": {}}) == {"linux": {}}
     assert podman_one_id.bundle_of(["--root", "/r", "create", "--bundle", "/b", "id"]) == "/b"
     assert podman_one_id.bundle_of(["--root", "/r", "start", "id"]) == ""
+
+
+# A container or a command that asks for another user runs as the one id there is, its environment
+# kept; one that asks for none is left as it is.
+def test_another_user_is_the_one_id(tmp_path):
+    from harness.runtime import podman_one_id
+
+    asked = {"user": {"uid": 1000, "gid": 1000, "umask": 18, "additionalGids": [27]},
+             "env": ["HOME=/home/agent"], "capabilities": {
+                 "bounding": ["CAP_CHOWN"], "effective": ["CAP_CHOWN"], "ambient": ["CAP_KILL"]}}
+    assert podman_one_id.one_user(json.loads(json.dumps(asked))) == {
+        "user": {"uid": 0, "gid": 0, "umask": 18}, "env": ["HOME=/home/agent"],
+        "capabilities": asked["capabilities"]}
+    root = {"user": {"uid": 0, "gid": 0, "additionalGids": [1]},
+            "capabilities": {"effective": ["CAP_CHOWN"]}}
+    assert podman_one_id.one_user(json.loads(json.dumps(root))) == root
+    # A command run in a container is read from the file crun is told.
+    f = tmp_path / "process.json"
+    f.write_text(json.dumps(asked), encoding="utf-8")
+    args = ["--root", "/r", "exec", "--process", str(f), "--detach", "id"]
+    assert podman_one_id.process_of(args) == str(f) and podman_one_id.bundle_of(args) == ""
+    podman_one_id.rewrite(str(f), podman_one_id.one_user)
+    assert json.loads(f.read_text(encoding="utf-8"))["user"] == {"uid": 0, "gid": 0, "umask": 18}
 
 
 # A kind node (its root a kind node image's: /kind/version, the runc at /usr/local/sbin/runc)
@@ -367,6 +391,44 @@ def test_the_daemon_builds_and_runs_a_tiny_image_offline(tmp_path):
     finally:
         eng.close()
     assert not eng.tmp.exists()
+
+
+# An image whose own user is not root, and one asked for by name: the container and a command run in
+# it start, with that user's folder, and can write what is theirs.
+@pytest.mark.skipif(not _ready() or not Path("/usr/bin/busybox").is_file(),
+                    reason="the pinned Podman, Docker CLI, bwrap, a memory limit or a static "
+                           "busybox is not here")
+def test_a_container_of_another_user_runs_on_the_one_id(tmp_path):
+    ctx = tmp_path / "ctx"
+    ctx.mkdir()
+    shutil.copy2("/usr/bin/busybox", ctx / "busybox")
+    (ctx / "Dockerfile").write_text(
+        'FROM scratch\nCOPY busybox /bin/busybox\nRUN ["/bin/busybox", "--install", "-s", "/bin"]\n'
+        'RUN ["/bin/busybox", "sh", "-c", "mkdir -p /etc /home/agent && '
+        'echo agent:x:1000:1000::/home/agent:/bin/sh > /etc/passwd && chown 1000 /home/agent"]\n'
+        "USER agent\n", encoding="utf-8")
+    eng = podman_engine.PodmanEngine(tmp_path / "work", tmp_path / "store", way_out=None,
+                                     writable=[tmp_path], socket_dir=Path("/tmp"))
+    look = ["sh", "-c", 'echo x > "$HOME/mine" && echo "$HOME"']
+    try:
+        b = _docker(eng, "build", "-t", "haskap/agent:1", str(ctx))
+        assert b.returncode == 0, (b.stdout[-2000:], b.stderr[-2000:], eng.tail())
+        for asked in ((), ("--user", "agent"), ("--user", "1000:1000")):
+            r = _docker(eng, "run", "--rm", *asked, "haskap/agent:1", *look)
+            assert r.returncode == 0, (asked, r.stdout, r.stderr, eng.tail())
+            assert r.stdout.split() == ["/home/agent"], (asked, r.stdout)
+        c = _docker(eng, "run", "-d", "--name", "kept", "haskap/agent:1", "sleep", "60")
+        assert c.returncode == 0, (c.stdout, c.stderr, eng.tail())
+        for asked in ((), ("--user", "agent")):
+            r = _docker(eng, "exec", *asked, "kept", *look)
+            assert r.stdout.split() == ["/home/agent"], (
+                asked, r.stdout, r.stderr, eng.tail())
+        # What is taken away for the container stays away: that user gets nothing back.
+        r = _docker(eng, "run", "--rm", "--user", "agent", "--cap-drop=ALL", "haskap/agent:1",
+                    "grep", "CapEff", "/proc/self/status")
+        assert r.stdout.split() == ["CapEff:", "0" * 16], (r.stdout, r.stderr, eng.tail())
+    finally:
+        eng.close()
 
 
 # The suite is loopback-only (tests/conftest.py's egress guard); this check runs only when the
