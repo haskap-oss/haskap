@@ -668,6 +668,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                        if h not in m.network.hosts)
     # The hosts of its remote MCP servers whose accounts the person connected (manifest
     # pack.remote_mcp), on port 443 only, beside them.
+    remote: list[str] = []
     if pack is not None and pack.manifest.pack is not None and pack.manifest.pack.remote_mcp:
         from harness.entries import packs as _packs
 
@@ -883,14 +884,15 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             emit({"event": "adapter_control", "control": "hosts_allowed",
                   "hosts": list(account_hosts), "patterns": list(host_patterns),
                   "grant_id": grant_id, "reason": why_patterns})
-            if pack is not None and not pack.manifest.network.hosts:
-                # (A pack with hosts of its own has these set by the broker.)
-                from dataclasses import replace as _replace_proxy
+        if (host_patterns or account_hosts or remote) and pack is not None \
+                and not pack.manifest.network.hosts:
+            # (A pack with hosts of its own has these set by the broker.)
+            from dataclasses import replace as _replace_proxy
 
-                way = f"http://127.0.0.1:{broker.PROXY_PORT}"
-                plan = _replace_proxy(plan, env={
-                    "HTTPS_PROXY": way, "https_proxy": way, "NO_PROXY": "127.0.0.1,localhost",
-                    "no_proxy": "127.0.0.1,localhost", **dict(plan.env)})
+            way = f"http://127.0.0.1:{broker.PROXY_PORT}"
+            plan = _replace_proxy(plan, env={
+                "HTTPS_PROXY": way, "https_proxy": way, "NO_PROXY": "127.0.0.1,localhost",
+                "no_proxy": "127.0.0.1,localhost", **dict(plan.env)})
         # Of those, the ones its inputs name by an http:// URL (LaunchPlan.http_hosts): port
         # 80 too, plain HTTP, public addresses only, within the run's web limit.
         http_hosts = tuple(h for h in dict.fromkeys(str(x).strip().lower()
