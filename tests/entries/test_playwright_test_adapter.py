@@ -42,21 +42,13 @@ test('a check that fails is reported', async ({ page }) => {
   await expect(page.locator('h1')).toHaveText('Goodbye', { timeout: 1000 });
 });
 """
-# How the brief has the test command unset the proxy variables (the app is on 127.0.0.1).
-UNSET = "env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy"
 # The configuration the brief gives the host, filled in for the test app.
-CONFIG = """import { defineConfig } from '@playwright/test';
+CONFIG = """import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
-  testDir: '%(ws)s/e2e',
-  outputDir: '%(outputs)s/test-results',
-  reporter: [['json', { outputFile: '%(outputs)s/report.json' }],
-             ['html', { outputFolder: '%(outputs)s/report', open: 'never' }], ['list']],
-  webServer: { command: 'python3 -m http.server 8791', url: 'http://127.0.0.1:8791',
-               cwd: '%(ws)s', timeout: 120000 },
-  use: { baseURL: 'http://127.0.0.1:8791', headless: true, screenshot: 'on',
-         launchOptions: { executablePath: '%(install)s/browser/chrome-headless-shell',
-                          args: ['--no-proxy-server', '--enable-features=CDPScreenshotNewSurface,'
-                                 + 'NetworkServiceInProcess2,NetworkServiceInProcess'] } },
+  testDir: './e2e',
+  webServer: { command: 'python3 -m http.server 8791', url: 'http://127.0.0.1:8791', timeout: 120000 },
+  use: { baseURL: 'http://127.0.0.1:8791', screenshot: 'on' },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });
 """
 # The same on Windows, as its brief's Windows section has it: Windows' paths as
@@ -76,7 +68,7 @@ export default defineConfig({
   webServer: { command: `%(serve)s`, url: 'http://127.0.0.1:8791',
                cwd: String.raw`%(ws)s`, timeout: 120000 },
   use: { baseURL: 'http://127.0.0.1:8791', headless: true, screenshot: 'on',
-         launchOptions: { executablePath: String.raw`%(install)s\\browser\\chrome-headless-shell.exe`,
+         launchOptions: { executablePath: String.raw`%(install)s\\browsers\\chromium_headless_shell-1248\\chrome-headless-shell-win64\\chrome-headless-shell.exe`,
                           args: ['--no-proxy-server', '--enable-features=CDPScreenshotNewSurface,'
                                  + 'NetworkServiceInProcess2,NetworkServiceInProcess'] } },
 });
@@ -92,8 +84,9 @@ def _command(inst: Path, outputs: Path) -> str:
     if WIN:
         return (f"{WIN_UNSET}; $env:NODE_PATH = '{inst.as_posix()}/packages/node_modules'; "
                 f"playwright test --config '{outputs.as_posix()}/playwright.config.ts'")
-    return (f"{UNSET} NODE_PATH={inst}/packages/node_modules playwright test "
-            f"--config {outputs}/playwright.config.ts")
+    return (f"PLAYWRIGHT_JSON_OUTPUT_FILE={outputs}/report.json "
+            f"PLAYWRIGHT_HTML_OUTPUT_DIR={outputs}/report playwright test "
+            f"--output {outputs}/test-results --reporter=json,html,list")
 
 
 # Writes the test app, its tests and its configuration (this platform's) into ``ws`` and
@@ -103,7 +96,7 @@ def _write_app(ws: Path, outputs: Path, inst: Path) -> None:
     (ws / "index.html").write_text(APP, encoding="utf-8")
     (ws / "e2e" / "app.spec.ts").write_text((WIN_SPEC if WIN else SPEC) % places,
                                             encoding="utf-8")
-    (outputs / "playwright.config.ts").write_text((WIN_CONFIG if WIN else CONFIG) % places,
+    ((outputs if WIN else ws) / "playwright.config.ts").write_text((WIN_CONFIG if WIN else CONFIG) % places,
                                                   encoding="utf-8")
 
 
@@ -121,7 +114,7 @@ def test_it_is_a_sound_pack_on_its_hosts():
     assert m.upstream.licence == "Apache-2.0" and (e.source_dir / "LICENSE").is_file()
     assert_source(e)
     assert packs.problems(e) == []
-    assert m.pack.tools == {"playwright": "packages/node_modules/playwright/cli.js"}
+    assert set(m.pack.adapter_tools) == {"playwright", "playwright-cli", "npx"}
     # Its pinned Node on every platform, Windows' as Windows runs it.
     assert m.pack.platform_tools == {p: {"node": "node/node.exe" if p == "windows-x64"
                                          else "node/bin/node"} for p in m.platforms}
@@ -136,8 +129,7 @@ def test_it_is_a_sound_pack_on_its_hosts():
 
 def test_every_download_is_pinned_to_the_projects_own_builds():
     m = _pw().manifest.install
-    urls = [m.release["linux-x64"].url, *(d.url for d in m.extra["linux-x64"]),
-            *(d.url for d in m.data)]
+    urls = [m.release["linux-x64"].url, m.extra["linux-x64"][0].url, *(d.url for d in m.data)]
     assert urls[0].endswith("/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip")
     assert urls[1] == "https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz"
     assert {u.rsplit("/", 1)[1] for u in urls[2:]} == {
@@ -187,13 +179,13 @@ def test_the_brief_is_filled_in_for_the_run(tmp_path, monkeypatch):
     assert _command(here, out) in text
     if WIN:
         # Its Windows form: PowerShell's commands, the paths as TypeScript keeps them.
-        assert (f"executablePath: String.raw`{here.as_posix()}/browser/chrome-headless-shell.exe`"
+        assert (f"executablePath: String.raw`{here.as_posix()}/browsers/chromium_headless_shell-1248/"
+                "chrome-headless-shell-win64/chrome-headless-shell.exe`"
                 in text)
         assert f"outputFile: String.raw`{out.as_posix()}/report.json`" in text
         assert "env -u" not in text
     else:
-        assert f"executablePath: '{here}/browser/chrome-headless-shell'" in text
-        assert f"outputFile: '{out}/report.json'" in text
+        assert "devices['Desktop Firefox']" in text or "'Desktop Firefox'" in text
     for token in ("{install}", "{outputs}"):
         assert token not in text
 
@@ -203,9 +195,9 @@ def test_its_windows_brief_has_the_same_steps():
     text = (_pw().adapter_dir / "brief.md").read_text(encoding="utf-8").split("-->", 1)[1]
     linux, win = (packs.platform_sections(text, windows) for windows in (False, True))
     heads = [[line for line in t.splitlines() if line.startswith("#")] for t in (linux, win)]
-    assert heads[0] == heads[1] and len(heads[0]) == 5
+    assert heads[0] == heads[1] and len(heads[0]) == 6
     assert "Remove-Item Env:HTTP_PROXY" in win and "python3" not in win
-    assert "env -u HTTP_PROXY" in linux and "Remove-Item" not in linux
+    assert "Remove-Item" not in linux
 
 
 def _jail_ready() -> bool:

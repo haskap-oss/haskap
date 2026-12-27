@@ -2180,6 +2180,11 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
 * It runs as the project's own release build, installed as pinned by sha256, which ships
   the same LICENSE. Its build entry point runs the code-assist hat collection built into that
   binary, unmodified.
+* **Firefox** 157.0 (MPL-2.0), **WebKit** 27.2 (LGPL-2.1 and BSD) and **FFmpeg** (LGPL-2.1, its
+  licence in its archive), Playwright's own builds of each for Linux (revisions 1555, 2370 and
+  1013), downloaded at install from Playwright's address by their sha256, not redistributed; with
+  WebKit, four of Ubuntu 26.04's libraries, each with its copyright file: Enchant (LGPL-2.1+),
+  libmanette (LGPL-2.1+), HIDAPI (BSD-3-Clause) and libevdev (MIT).
 * On Windows x64, for which the project publishes no build, Haskap builds the same commit's
   source, unmodified (GitHub's archive of it, pinned by sha256), at install in Windows'
   sandbox with no network, and keeps only ralph.exe, its LICENSE and README. The build uses

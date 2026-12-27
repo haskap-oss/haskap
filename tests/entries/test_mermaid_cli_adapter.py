@@ -177,7 +177,10 @@ def test_it_pins_the_same_chrome_and_node_as_playwright_test():
     every = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"]
     assert sorted(mine.release) == sorted(mine.extra) == [*every, "windows-x64"]
     for p in every:
-        assert mine.release[p] == theirs.release[p] and mine.extra[p] == theirs.extra[p], p
+        a, b = mine.release[p], theirs.release[p]
+        # (Playwright Test keeps it where Playwright looks for it, beside its other browsers.)
+        assert (a.url, a.sha256, a.unpack) == (b.url, b.sha256, b.unpack), p
+        assert mine.extra[p] == theirs.extra[p][:1], p
     win = mine.release["windows-x64"]
     assert win.url == ("https://cdn.playwright.dev/builds/cft/156.0.8078.4/win64/"
                        "chrome-headless-shell-win64.zip")
