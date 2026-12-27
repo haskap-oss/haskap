@@ -39,6 +39,7 @@ from tests.support.sources import assert_source
 
 HERE = Path(__file__).resolve().parents[2]
 GODOT = "bin/Godot_v4.7.2-stable_linux.x86_64"
+ARM_GODOT = "bin/Godot_v4.7.2-stable_linux.arm64"
 WIN_GODOT = "bin/Godot_v4.7.2-stable_win64.exe"
 # How many times longer the real jail may take on Windows: each launch there sets access lists
 # on what it is given, waiting its turn with every other launch on this PC.
@@ -98,11 +99,14 @@ def test_its_godot_is_godogens_pinned_472_build():
     g = registry.get("godogen").manifest.install
     assert i.release["linux-x64"] == g.release["linux-x64"]
     assert i.program == GODOT and _entry().manifest.pack.platform_tools == {
-        "linux-x64": {"godot": GODOT}, "windows-x64": {"godot": WIN_GODOT}}
+        "linux-x64": {"godot": GODOT}, "linux-arm64": {"godot": ARM_GODOT},
+        "windows-x64": {"godot": WIN_GODOT}}
+    arm = i.release["linux-arm64"]
+    assert arm.url.endswith("/4.7.2-stable/Godot_v4.7.2-stable_linux.arm64.zip")
     # On Windows, Godot's own Windows build of the same release.
     win = i.release["windows-x64"]
     assert win.url.endswith("/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip")
-    assert i.programs == {"windows-x64": WIN_GODOT}
+    assert i.programs == {"linux-arm64": ARM_GODOT, "windows-x64": WIN_GODOT}
     assert (i.lockfile, i.python, i.source_use) == ("requirements.lock", "3.12", "path")
 
 
@@ -155,6 +159,18 @@ def _installed(tmp_path: Path, monkeypatch) -> Path:
     (inst / (WIN_GODOT if sys.platform == "win32" else GODOT)).write_bytes(b"#!/bin/sh\n")
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     return inst
+
+
+# Its server is told of Linux x86-64's build by its manifest: where another is installed, it starts
+# that one (Linux arm64's build, or Windows' under the tool's name beside it).
+@pytest.mark.parametrize("platform,there", [("linux", GODOT), ("linux", ARM_GODOT),
+                                            ("win32", "bin/godot.exe")])
+def test_its_server_starts_the_editor_installed_here(platform, there, tmp_path, monkeypatch):
+    shim = _shim()
+    (tmp_path / "bin").mkdir()
+    (tmp_path / there).write_bytes(b"editor")
+    monkeypatch.setattr(shim.sys, "platform", platform)
+    assert Path(shim.editor_here(str(tmp_path / GODOT))) == tmp_path / there
 
 
 def test_its_server_is_named_with_only_its_offered_tools_and_no_telemetry(tmp_path,
