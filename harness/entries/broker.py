@@ -866,8 +866,6 @@ def stood_in_directly(env: dict, hosts, signin: bool) -> dict[str, str]:
     return out
 
 
-# Starts entries for one run. ``private_tmp`` is the host folder the run sees as /tmp;
-# ``writable`` are the run's writable places (its records, worktrees and scratch).
 # Returns: The commands launch ``got`` of ``req`` starts in turn after its first, each Haskap's
 #   own and exact: what each of Haskap's programs before the entry's starts (its browser's
 #   forwarder, its preview's bridge: "... -- <the rest>"), down to the entry's own command, and
@@ -888,6 +886,8 @@ def _starts(got, req: dict) -> list[list[str]]:
     return out
 
 
+# Starts entries for one run. ``private_tmp`` is the host folder the run sees as /tmp;
+# ``writable`` are the run's writable places (its records, worktrees and scratch).
 class Broker:
 
     # ``machines`` gives a stand-in machine's transport by its id, for tests (default: the

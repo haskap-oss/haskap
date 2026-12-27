@@ -214,7 +214,8 @@ def act(req: dict, ctx) -> dict:
         if action in OPENS and url in (None, "", "about:blank"):
             return _done(answer, tell(ws, action, params))
         where, tab = site(url), None
-        if action not in FREE and not where:
+        # (An address that is no website, such as a file's, belongs to no site they allowed.)
+        if action not in FREE and action not in OPENS:
             # The page it is on, asked of the browser itself.
             now = tell(ws, "getActiveTab", {k: params[k] for k in ("tabId", "windowId")
                                             if k in params})

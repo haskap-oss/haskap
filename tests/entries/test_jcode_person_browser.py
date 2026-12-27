@@ -115,6 +115,19 @@ def test_each_change_is_asked_with_its_words_and_a_site_can_be_allowed(tmp_path,
     assert '"text": "Send"' in asked[-1][0] and len(asked[-1][1]) == 2
 
 
+# A site they allowed covers no address outside it: a file's, or a script's, is asked each time.
+def test_an_address_that_is_no_website_is_asked_each_time(tmp_path, host):
+    asked: list = []
+    ctx = _ctx(tmp_path, ["Let it", "Allow everything", "Don't allow", "Don't allow"], asked)
+    host.url = "https://a.example/"
+    assert _act(ctx, "click", text="OK")["ok"]
+    for url in ("file:///home/ann/.ssh/id_ed25519", "javascript:alert(1)"):
+        got = _act(ctx, "navigate", url=url)
+        assert not got["ok"] and "did not allow" in got["error"]
+        assert url in asked[-1][0] and len(asked[-1][1]) == 2
+    assert not [a for a, _p in host.did if a == "navigate"]
+
+
 # The bridge itself would read any file of the person's by its name.
 def test_a_file_goes_by_its_bytes_and_is_named_with_its_size(tmp_path, host):
     asked: list = []
