@@ -114,14 +114,19 @@ def test_its_release_and_the_skills_it_offers():
     for plat, tools in m.pack.platform_tools.items():
         assert {"pdflatex", "xelatex", "lualatex", "latexmk", "pdftoppm"} <= set(tools), plat
     # Linux arm64: TinyTeX's own build of the same release (its programs in its own folder), the
-    # same added TeX packages, and Ubuntu's poppler-utils for arm64.
+    # same added TeX packages, and conda-forge's Poppler with every library it loads, for a Mac's
+    # Debian VM has none of Ubuntu's.
     arm, x64 = m.pack.platform_tools["linux-arm64"], m.pack.platform_tools["linux-x64"]
-    assert arm == {n: p.replace("x86_64-linux", "aarch64-linux") for n, p in x64.items()}
+    assert arm == {**{n: p.replace("x86_64-linux", "aarch64-linux") for n, p in x64.items()},
+                   "pdftoppm": "poppler/bin/pdftoppm"}
     assert m.install.programs["linux-arm64"] == arm["pdftex"]
     assert m.install.release["linux-arm64"].url.endswith("TinyTeX-linux-arm64-v2026.11.tar.xz")
-    assert [d.sha256 for d in m.install.extra["linux-arm64"][:-1]] == [
+    poppler = [d for d in m.install.extra["linux-arm64"] if d.to == "poppler"]
+    assert [d.sha256 for d in m.install.extra["linux-arm64"] if d not in poppler] == [
         d.sha256 for d in m.install.extra["linux-x64"][:-1]]
-    assert m.install.extra["linux-arm64"][-1].url.endswith("0.3_arm64.deb")
+    assert all("/conda-forge/linux-aarch64/" in d.url and d.member and d.only for d in poppler)
+    assert {"bin/pdftoppm", "lib/libpoppler.so.167", "lib/libstdc++.so.6"} <= {
+        o for d in poppler for o in d.only}
     win = m.pack.platform_tools["windows-x64"]
     assert set(win) == set(m.pack.platform_tools["linux-x64"])
     assert all(p.endswith(".exe") for p in win.values())

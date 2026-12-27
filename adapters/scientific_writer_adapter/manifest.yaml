@@ -45,7 +45,8 @@
 #   are examples with errors of their own upstream (its baposter template has blank lines
 #   in the poster's options, which baposter's key parser refuses, and pictures it does not
 #   ship); posters written to baposter's own syntax compile.
-# * pdftoppm (Ubuntu 26.04's poppler-utils, on the system's libpoppler) for slide pictures.
+# * pdftoppm (Ubuntu 26.04's poppler-utils, on the system's libpoppler; on Linux arm64
+#   conda-forge's Poppler with its libraries beside it) for slide pictures.
 # On Windows x64: TinyTeX's Windows build of the same release (its programs as .exe files, and
 # TeX Live's own Perl for its script programs), the same added packages, and poppler-windows'
 # pdftoppm.
@@ -191,8 +192,10 @@ install:
         size: 231296
         unpack: deb
         to: poppler
-    # Linux arm64: the same TeX packages and baposter, and Ubuntu 26.04's poppler-utils for arm64
-    # (by the sha256 Launchpad publishes for it), on the system's libpoppler156 as above.
+    # Linux arm64: the same TeX packages and baposter, and conda-forge's Poppler 26.12.0 for
+    # pdftoppm with every library it loads beside it, each package by its sha256: it needs none of
+    # the system's but glibc (Ubuntu's own arm64 package runs on Ubuntu 26.04 alone, not in a
+    # Mac's Debian VM).
     linux-arm64:
       - *tikzposter
       - *beamerposter
@@ -203,11 +206,41 @@ install:
       - *type1cm
       - *xurl
       - *baposter
-      - url: https://launchpadlibrarian.net/881308637/poppler-utils_26.01.0-2ubuntu0.3_arm64.deb
-        sha256: 54d3e1d37061ccc781601ecfc70f0589f4dcf56f8952f2623dca4eb848dd38e1
-        size: 216776
-        unpack: deb
-        to: poppler
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/fontconfig-2.18.4-ha4b22b4_0.conda, sha256: 8453f5225903af2468ae479c1ba421dc6de64a22f9d67a2771dfd8536ce44d1d, size: 309012, unpack: zip, member: pkg-fontconfig-2.18.4-ha4b22b4_0.tar.zst, to: poppler, only: [lib/libfontconfig.so.1, lib/libfontconfig.so.1.17.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/graphite2-1.3.15-h7ac5ae9_1.conda, sha256: 5be01914b445dfbde85a4751b1d12b331740e7af68a86e4ef6313ab38a870fdd, size: 119414, unpack: zip, member: pkg-graphite2-1.3.15-h7ac5ae9_1.tar.zst, to: poppler, only: [lib/libgraphite2.so.3, lib/libgraphite2.so.3.3.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/icu-79.1-py313h6ffeb17_0.conda, sha256: 3a9980bb831de258c56d6861fb7bc5aeaadb7cbc143a684b56b1d178dc9a24e9, size: 14885952, unpack: zip, member: pkg-icu-79.1-py313h6ffeb17_0.tar.zst, to: poppler, only: [lib/libicudata.so.79, lib/libicudata.so.79.1, lib/libicuuc.so.79, lib/libicuuc.so.79.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/keyutils-1.6.3-h29ee22c_2.conda, sha256: 6015744c933261aa6586e62267e0de2915da91fb74edcb99e39f56f8a99ad507, size: 138354, unpack: zip, member: pkg-keyutils-1.6.3-h29ee22c_2.tar.zst, to: poppler, only: [lib/libkeyutils.so.1, lib/libkeyutils.so.1.10]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/krb5-1.22.5-hd88719e_1.conda, sha256: 3293ebdd06b268f195ee234f7ab2a9b0e05e3de51106b3389e82908fc2f368f4, size: 1742401, unpack: zip, member: pkg-krb5-1.22.5-hd88719e_1.tar.zst, to: poppler, only: [lib/libcom_err.so.3, lib/libcom_err.so.3.0, lib/libgssapi_krb5.so.2, lib/libgssapi_krb5.so.2.2, lib/libk5crypto.so.3, lib/libk5crypto.so.3.1, lib/libkrb5.so.3, lib/libkrb5.so.3.3, lib/libkrb5support.so.0, lib/libkrb5support.so.0.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/lcms2-2.20-h137c43b_0.conda, sha256: a290aca8d241587bff48c8b5b31f2682f3b2d83f5f587aad17af07d5e5b16182, size: 303216, unpack: zip, member: pkg-lcms2-2.20-h137c43b_0.tar.zst, to: poppler, only: [lib/liblcms2.so.2, lib/liblcms2.so.2.0.20]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/lerc-4.3.0-h0e9b339_0.conda, sha256: 1a4dc695b608c9ca12d15b2566230f0b3798701810b2e1c27d7acdde42a60f7b, size: 260853, unpack: zip, member: pkg-lerc-4.3.0-h0e9b339_0.tar.zst, to: poppler, only: [lib/libLerc.so.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libbrotlicommon-1.2.1-h384ecca_1.conda, sha256: f2fdfc09d04a4d2c705d931615955ef7b0e03e4c3e2a96b8cbacf9bdfd9b44b6, size: 80752, unpack: zip, member: pkg-libbrotlicommon-1.2.1-h384ecca_1.tar.zst, to: poppler, only: [lib/libbrotlicommon.so.1, lib/libbrotlicommon.so.1.2.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libbrotlidec-1.2.1-h011f0d3_1.conda, sha256: 204d6f6722074f8fe4f37e9e20eaa8101b3f9127faa43d3d53e4817cf96600df, size: 34516, unpack: zip, member: pkg-libbrotlidec-1.2.1-h011f0d3_1.tar.zst, to: poppler, only: [lib/libbrotlidec.so.1, lib/libbrotlidec.so.1.2.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libcurl-8.24.0-he5fbe06_0.conda, sha256: f30c604e0aabab43eb149a03d002de3a1150f97fa22efec0fd6d48e7ec425caf, size: 541907, unpack: zip, member: pkg-libcurl-8.24.0-he5fbe06_0.tar.zst, to: poppler, only: [lib/libcurl.so.4, lib/libcurl.so.4.8.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libdeflate-1.27-h479e24b_0.conda, sha256: e603b0528f0bb8213d8e4716dad7545d2c150b37f0ca1bcc72698857457f1357, size: 74988, unpack: zip, member: pkg-libdeflate-1.27-h479e24b_0.tar.zst, to: poppler, only: [lib/libdeflate.so.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libexpat-2.11.0-h4154aff_0.conda, sha256: 7366ffd7532a5b4698267a0b7f1aee3204aa0755d2dd2b0e6109e7e2958c9c57, size: 84960, unpack: zip, member: pkg-libexpat-2.11.0-h4154aff_0.tar.zst, to: poppler, only: [lib/libexpat.so.1, lib/libexpat.so.1.14.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libfreetype6-2.15.0-h2ad04f2_2.conda, sha256: 4fbe3bf2c795f3bdb89aae8625528c476d39a97c2c5f8f4e36f93b5cc54d70f3, size: 545817, unpack: zip, member: pkg-libfreetype6-2.15.0-h2ad04f2_2.tar.zst, to: poppler, only: [lib/libfreetype.so.6, lib/libfreetype.so.6.20.7]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libgcc-16.2.0-h205dda4_10.conda, sha256: 38a4745c743e4bb6b3bf2aaa8f9945674326389199f51c15d1ee870ea9efc1a3, size: 632304, unpack: zip, member: pkg-libgcc-16.2.0-h205dda4_10.tar.zst, to: poppler, only: [lib/libgcc_s.so.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libglib-2.90.3-h417b6b3_0.conda, sha256: ebbc8c48130963caccb7a1459a151a89933dd39a9bc6ee7dbace30818c0a99d7, size: 4908434, unpack: zip, member: pkg-libglib-2.90.3-h417b6b3_0.tar.zst, to: poppler, only: [lib/libglib-2.0.so.0, lib/libglib-2.0.so.0.9000.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libharfbuzz-15.2.0-h6547967_1.conda, sha256: 5e563d9f2f034e0095f3f6ca289faf69c005db28a4a2089e8ce6d4b03dfed52e, size: 1774993, unpack: zip, member: pkg-libharfbuzz-15.2.0-h6547967_1.tar.zst, to: poppler, only: [lib/libharfbuzz-subset.so.0, lib/libharfbuzz-subset.so.0.61520.0, lib/libharfbuzz.so.0, lib/libharfbuzz.so.0.61520.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libiconv-1.18-h1ea5142_3.conda, sha256: d22c666eb887afd2119aac2110e23a0e817e9391bda99293421f7c46dab1564c, size: 785924, unpack: zip, member: pkg-libiconv-1.18-h1ea5142_3.tar.zst, to: poppler, only: [lib/libiconv.so.2, lib/libiconv.so.2.7.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libjpeg-turbo-3.2.2-h29ee22c_2.conda, sha256: c41cf6d772dcd9efdad4c0651903062ccc0fb173184cb338489aac432eb9182e, size: 810176, unpack: zip, member: pkg-libjpeg-turbo-3.2.2-h29ee22c_2.tar.zst, to: poppler, only: [lib/libjpeg.so.8, lib/libjpeg.so.8.3.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/liblzma-5.8.5-h5bc82ec_0.conda, sha256: f7514ec0062c4515e503084d4bfdc9ce0e4d53ba12b2e4321ee7e700f70d4dcb, size: 131829, unpack: zip, member: pkg-liblzma-5.8.5-h5bc82ec_0.tar.zst, to: poppler, only: [lib/liblzma.so.5]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libnghttp2-1.72.0-h0d23a54_0.conda, sha256: dbbc6e3c83f7d669cdba429dea5f71cf10b9e1aacd77c47c87aa681db8e35b2b, size: 951121, unpack: zip, member: pkg-libnghttp2-1.72.0-h0d23a54_0.tar.zst, to: poppler, only: [lib/libnghttp2.so.14, lib/libnghttp2.so.14.31.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libpng-1.6.59-hf9b7768_0.conda, sha256: 11a8f519c148e9ce968b78ee718965a1166af135321e1803941ee6f92bd5862c, size: 333207, unpack: zip, member: pkg-libpng-1.6.59-hf9b7768_0.tar.zst, to: poppler, only: [lib/libpng16.so.16, lib/libpng16.so.16.59.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libpsl-0.23.3-h37fd031_0.conda, sha256: b402989d296a6f1b90138e143f75a071fddb554d585de6ad34741f4e9844f70a, size: 73946, unpack: zip, member: pkg-libpsl-0.23.3-h37fd031_0.tar.zst, to: poppler, only: [lib/libpsl.so.5, lib/libpsl.so.5.3.8]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libssh2-1.11.1-h82fc6c2_3.conda, sha256: 8ebaacdd5fd527893afb2f2d404e69c8ce5d51fe971efd3ac9dfa1a3da66ec8a, size: 323834, unpack: zip, member: pkg-libssh2-1.11.1-h82fc6c2_3.tar.zst, to: poppler, only: [lib/libssh2.so.1, lib/libssh2.so.1.0.1]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libstdcxx-16.2.0-hef695bb_10.conda, sha256: de463baacd0049a0f18818cddd40d3cedf5c2f979289284c5d67a87e7b3abbde, size: 6247320, unpack: zip, member: pkg-libstdcxx-16.2.0-hef695bb_10.tar.zst, to: poppler, only: [lib/libstdc++.so.6, lib/libstdc++.so.6.0.36]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libtiff-4.7.2-he0136db_4.conda, sha256: 19ac87288c3f98efca1e0d2865440cbb9601bc7a2840d1adfeb355f9bcaabbe8, size: 529715, unpack: zip, member: pkg-libtiff-4.7.2-he0136db_4.tar.zst, to: poppler, only: [lib/libtiff.so.6, lib/libtiff.so.6.3.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libwebp-base-1.6.0-ha2e29f5_1.conda, sha256: 4c64e6843d64876d054a28ecbab70abdf145da3c2cbdaa4a43db26cdf0fd760b, size: 357551, unpack: zip, member: pkg-libwebp-base-1.6.0-ha2e29f5_1.tar.zst, to: poppler, only: [lib/libsharpyuv.so.0, lib/libsharpyuv.so.0.1.2, lib/libwebp.so.7, lib/libwebp.so.7.2.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/libzlib-1.3.2-hef77f89_4.conda, sha256: faeb5886b73b781af423464b431bdcf30aa2c59cda04f9861a7c404b5d1769bf, size: 71996, unpack: zip, member: pkg-libzlib-1.3.2-hef77f89_4.tar.zst, to: poppler, only: [lib/libz.so.1, lib/libz.so.1.3.2]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/nspr-4.41-habf7c3c_0.conda, sha256: d1e84e768e781f6d44e7e50d43fb690f79ff0e399c75abe68eb58805be36d98a, size: 237446, unpack: zip, member: pkg-nspr-4.41-habf7c3c_0.tar.zst, to: poppler, only: [lib/libnspr4.so, lib/libplc4.so, lib/libplds4.so]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/nss-3.118-h544fa81_0.conda, sha256: 48942696889367ffd448f8dccfc080fb7e130b9938a4a3b6b20ef8e6af856463, size: 2061869, unpack: zip, member: pkg-nss-3.118-h544fa81_0.tar.zst, to: poppler, only: [lib], skip: ["*.a", "lib/pkgconfig/*"]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/openjpeg-2.5.4-h504851f_2.conda, sha256: d07b190935acda11419bef754a96c2fcdc0171df8c5a34ce81c7883dc195b115, size: 450421, unpack: zip, member: pkg-openjpeg-2.5.4-h504851f_2.tar.zst, to: poppler, only: [lib/libopenjp2.so.2.5.4, lib/libopenjp2.so.7]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/openssl-4.1.1-he6ad1d5_0.conda, sha256: 4c6454b1fca18a2e1b6de56bfece071199cafaf8c65cf5af8a18aedacd9829ee, size: 3809704, unpack: zip, member: pkg-openssl-4.1.1-he6ad1d5_0.tar.zst, to: poppler, only: [lib/libcrypto.so.4, lib/libssl.so.4]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/openssl-3.6.5-he6ad1d5_0.conda, sha256: 238136f1df197ecd89bafd728a34d0642176f3170423d13d8276746d675a9485, size: 3716078, unpack: zip, member: pkg-openssl-3.6.5-he6ad1d5_0.tar.zst, to: poppler, only: [lib/libcrypto.so.3]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/pcre2-10.50-hf2b2ed0_0.conda, sha256: 2ace7acf8ade75d8612de87a034fd5b53e03747fd50ba7523318fe04ea23e457, size: 1302529, unpack: zip, member: pkg-pcre2-10.50-hf2b2ed0_0.tar.zst, to: poppler, only: [lib/libpcre2-8.so.0, lib/libpcre2-8.so.0.17.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/poppler-26.12.0-h8c276d2_2.conda, sha256: 61b5b5557b79290d73c729b2f79f57ff6d5ff920960fead475840a3d204059b0, size: 2653531, unpack: zip, member: pkg-poppler-26.12.0-h8c276d2_2.tar.zst, to: poppler, only: [bin/pdftoppm, lib/libpoppler.so.167, lib/libpoppler.so.167.0.0]}
+      - {url: https://conda.anaconda.org/conda-forge/linux-aarch64/zstd-1.6.0-hb4c5c4e_0.conda, sha256: 83e2fd368c85e72a3adf112eb048c1fca00c50596149e2b614ab8fa12a043f4c, size: 570314, unpack: zip, member: pkg-zstd-1.6.0-hb4c5c4e_0.tar.zst, to: poppler, only: [lib/libzstd.so.1, lib/libzstd.so.1.6.0]}
     # Windows x64: the same TeX packages and baposter, and poppler-windows 26.09.0 (Poppler's
     # own Windows build, as Anthropic Skills pins it) for pdftoppm, its libraries beside it.
     windows-x64:
@@ -360,7 +393,7 @@ pack:
       mf-nowin: tex/bin/aarch64-linux/mf-nowin
       gftopk: tex/bin/aarch64-linux/gftopk
       luaotfload-tool: tex/bin/aarch64-linux/luaotfload-tool
-      pdftoppm: poppler/usr/bin/pdftoppm
+      pdftoppm: poppler/bin/pdftoppm
     windows-x64:
       pdftex: tex/bin/windows/pdftex.exe
       pdflatex: tex/bin/windows/pdflatex.exe
@@ -411,6 +444,9 @@ pack:
     # home, never the read-only installation.
     TEXMFVAR: "~/.texlive2026/texmf-var"
     TEXMFCONFIG: "~/.texlive2026/texmf-config"
+  platform_env:
+    # conda-forge's Poppler finds the system's fonts through the system's own font settings.
+    linux-arm64: {FONTCONFIG_FILE: /etc/fonts/fonts.conf}
 entry_points:
   - id: write
     summary: Writes or revises a paper, a grant proposal or a literature review in the working copy, following the pack's skills.
