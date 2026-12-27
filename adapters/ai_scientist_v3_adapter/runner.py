@@ -6,8 +6,9 @@
 #   * its agents (agent.name): Claude Code, Codex or OpenCode, the one that serves the run's
 #     connection (host_agents.choose: the Claude plan's Claude Code, the ChatGPT plan's Codex,
 #     else by the model's protocol; OpenCode on a machine on the Claude plan), or the one the
-#     task names ("agent: codex"), with the run's model; it starts each through its pinned
-#     Headless CLI (`npx -y git+...headless-cli.git#93cd9b06...`, and HEADLESS_BIN in its shell
+#     task names ("agent: codex"), or several its investigation alone draws from, a cycle each
+#     ("agents: claude, opencode": its agent.pool), with the run's model; it starts each through
+#     its pinned Headless CLI (`npx -y git+...headless-cli.git#93cd9b06...`, and HEADLESS_BIN in its shell
 #     scripts). The `npx` and `headless` first on its PATH are programs Haskap writes for the
 #     run, at new paths: they start exactly that pinned Headless from its installed source (its
 #     own tsx) and refuse anything else. The `claude`, `codex` or `opencode` there is Haskap's
@@ -106,6 +107,27 @@ def named_agent(task_text: str) -> str:
             want = value.strip().lower()
             return next((h for h, n in AGENT_NAMES.items() if want in (h, n)), want)
     return ""
+
+
+# Returns: The host agents an "agents: claude, opencode" line among the first of the task names,
+#   which its investigation draws from (its agent.pool), of those ``offered``; () without the line.
+# Errors: ValueError for a name that is none of them, or fewer than two.
+def pooled_agents(task_text: str, offered: tuple[str, ...]) -> tuple[str, ...]:
+    from adapters.ai_scientist_v3_adapter.shim.haskap_agsci_run import settings_of
+
+    line = settings_of(task_text)[1].get("agents", "")
+    if not line:
+        return ()
+    out = []
+    for want in dict.fromkeys(w.strip().lower() for w in line.split(",") if w.strip()):
+        host = next((h for h in offered if want in (h, AGENT_NAMES[h])), "")
+        if not host:
+            raise ValueError(f"its agent {want!r} is not one Haskap runs it with "
+                             f"({', '.join(AGENT_NAMES[h] for h in offered)})")
+        out.append(host)
+    if len(set(out)) < 2:
+        raise ValueError("an agents: line names two agents or more, by commas (agent: names one)")
+    return tuple(dict.fromkeys(out))
 
 
 # Returns: The text of the program Haskap writes as ``name`` ("npx" or "headless") for the
@@ -235,24 +257,32 @@ class _Runner:
         offered = ctx.scratch / OFFERED
         offered.mkdir(parents=True, exist_ok=True)
         offered_hosts = tuple(ctx.entry.manifest.agents)
-        named = named_agent(Path(task).read_text(encoding="utf-8"))
+        text = Path(task).read_text(encoding="utf-8")
+        named = named_agent(text)
+        pool = pooled_agents(text, offered_hosts) if point == "study" else ()
         if named and named not in offered_hosts:
             raise ValueError(f"its agent {named!r} is not one Haskap runs it with "
                              f"({', '.join(AGENT_NAMES[h] for h in offered_hosts)})")
-        host = named or host_agents.choose(ctx, offered_hosts)
-        # Codex is started in the call folders it makes under its work and output folders.
-        workdirs = (ctx.scratch / "work", ctx.outputs_dir) if host == "codex" else ()
+        host = pool[0] if pool else named or host_agents.choose(ctx, offered_hosts)
         # On a plan whose own client reaches it without Haskap's proxy (Claude Code on the
         # Claude plan), its sessions report each request to Haskap's meter, held to the run's
         # request limit (host_agents.meter_bound).
-        bound = host_agents.meter_bound(ctx, [(host, ctx.connection)])
-        hosted = host_agents.prepare(
-            ctx, host, bin_dir, rendered_skills=SKILL_DIRS[host], workdirs=workdirs,
-            **({"elsewhere": (CONTAINER_WORKSPACE,)} if host == "codex" else {}),
+        bound = host_agents.meter_bound(ctx, [(h, ctx.connection) for h in pool or (host,)])
+        # (One agent, or each its investigation draws from.)
+        hosts = [host_agents.prepare(
+            ctx, h, bin_dir, rendered_skills=SKILL_DIRS[h],
+            # Codex is started in the call folders it makes under its work and output folders.
+            workdirs=(ctx.scratch / "work", ctx.outputs_dir) if h == "codex" else (),
+            **({"elsewhere": (CONTAINER_WORKSPACE,)} if h == "codex" else {}),
             # (Its agents work in its containers' own folders, not the working copy: the
             # working copy's own Claude Code settings are not theirs.)
-            **({"project_settings": False} if host == "claude-code" else {}),
-            **host_agents.metered(host, bound))
+            **({"project_settings": False} if h == "claude-code" else {}),
+            **host_agents.metered(h, bound)) for h in pool or (host,)]
+        if len({h.rehosted for h in hosts}) > 1:
+            own = [AGENT_NAMES[n] for n, h in zip(pool, hosts) if not h.rehosted]
+            raise ValueError(f"on this plan {', '.join(own)} uses the plan's own sign-in and the "
+                             "others go through Haskap: a run's requests go one way, so name them "
+                             "in runs of their own, or use an API key")
         for name in ("npx", "headless"):
             host_agents.safe_write_program(bin_dir / name, stand_in(name, ctx.install_dir))
         from harness.runtime import images
@@ -268,7 +298,7 @@ class _Runner:
         # (shim/haskap_docker.py), from these settings.
         containers = bin_dir / CONTAINERS
         containers.write_text(json.dumps(
-            self._containers(ctx, host, hosted, bin_dir, offered, shared), indent=1) + "\n",
+            self._containers(ctx, hosts, bin_dir, offered, shared), indent=1) + "\n",
             encoding="utf-8")
         host_agents.safe_write_program(bin_dir / "docker", "\n".join([
             "#!/bin/sh",
@@ -289,13 +319,14 @@ class _Runner:
                 "--source", str(ctx.entry.source_dir), "--out", str(ctx.outputs_dir),
                 "--work", str(ctx.scratch / "work"), "--model", bare,
                 "--agent", AGENT_NAMES[host],
+                *(("--agents", ",".join(AGENT_NAMES[h] for h in pool)) if pool else ()),
                 *(("--study", str(study)) if study is not None else ()),
                 *(("--previous", str(previous)) if previous is not None else ()),
                 *(("--doctor",) if point == "doctor" else ())]
         tex = ctx.install_dir / tex_bin
         env = {
             # The grant token its agent's wrapper reads (never written into it).
-            **hosted.orchestrator_env,
+            **{k: v for h in hosts for k, v in h.orchestrator_env.items()},
             "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch / "tmp"),
             # Its own temporary storage must have no ancestor another user owns or could write:
             # the jail's own /tmp (empty, the jail's alone), made by the shim.
@@ -311,8 +342,9 @@ class _Runner:
             "WRAPPER_PYTHON": str(python), "HEADLESS_BIN": str(bin_dir / "headless"),
             # Headless's own choice of Claude Code (it would take $HOME/.local/bin/claude, a
             # place its agents can write), and of pi: Haskap's wrappers, always.
-            **({"CLAUDE_CODE_BIN": str(bin_dir / "claude")} if host == "claude-code" else {}),
-            **({"PI_CODING_AGENT_BIN": str(bin_dir / "pi")} if host == "pi" else {}),
+            **({"CLAUDE_CODE_BIN": str(bin_dir / "claude")} if "claude-code" in (pool or (host,))
+               else {}),
+            **({"PI_CODING_AGENT_BIN": str(bin_dir / "pi")} if "pi" in (pool or (host,)) else {}),
             # TinyTeX's own writable places, in the scratch.
             "TEXMFVAR": str(ctx.scratch / "texmf-var"),
             "TEXMFCONFIG": str(ctx.scratch / "texmf-config"),
@@ -339,31 +371,37 @@ class _Runner:
         interpreter = install.interpreter_root(ctx.install_dir)
         ro = [Path(task), *(Path(x) for x in (study, previous, library) if x is not None),
               ctx.install_dir,
-              ctx.entry.source_dir, HERE / "shim", CONTAINER, shared, *hosted.ro,
+              ctx.entry.source_dir, HERE / "shim", CONTAINER, shared,
+              *(p for h in hosts for p in h.ro),
               *((interpreter,) if interpreter else ())]
         rw = [ctx.outputs_dir, ctx.scratch,
-              *(p for p in hosted.rw if p not in (ctx.workspace, ctx.outputs_dir, ctx.scratch))]
+              *(p for h in hosts for p in h.rw
+                if p not in (ctx.workspace, ctx.outputs_dir, ctx.scratch))]
+
+        # What every one of its agents asks of the jail in ``name``, together.
+        def every(name: str) -> tuple:
+            return tuple(dict.fromkeys(x for h in hosts for x in getattr(h, name)))
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.scratch / "work",
                           ro=tuple(dict.fromkeys(ro)), rw=tuple(dict.fromkeys(rw)),
                           # Its programs (the wrapper, npx, headless) and the checked skills
                           # are read-only to it and its agents.
-                          hidden=hosted.hidden, sealed=(*hosted.sealed, bin_dir, offered),
+                          hidden=every("hidden"), sealed=(*every("sealed"), bin_dir, offered),
                           offered_skills=offered, meter_bound=bound,
                           # Its agent when it runs in this jail, whose manifest's Windows needs
                           # the jail is given (a hosted Copilot CLI's pipes by their names).
-                          hosted=host_agents.in_jail((hosted,)),
+                          hosted=host_agents.in_jail(tuple(hosts)),
                           # Its agent's names for the run's model, and whether it speaks
                           # Gemini's API (a hosted Gemini CLI).
-                          model_names=dict(hosted.model_names),
-                          gemini_client=hosted.gemini_client,
-                          plan_rehosted=hosted.rehosted,
+                          model_names={k: v for h in hosts for k, v in h.model_names.items()},
+                          gemini_client=any(h.gemini_client for h in hosts),
+                          plan_rehosted=hosts[0].rehosted,
                           # A call folder's own project MCP servers (Haskap's session-start
                           # step): their programs checked at exec (injail/checked_server.py).
-                          exec_check_marked=hosted.exec_check_marked,
+                          exec_check_marked=any(h.exec_check_marked for h in hosts),
                           # The hosts its sessions' own folders' packages and URL servers are
                           # reached at (npm's registry, a git host: Hosted.hosts), as
                           # Bernstein's.
-                          hosts=tuple(hosted.hosts), http_hosts=tuple(hosted.http_hosts))
+                          hosts=every("hosts"), http_hosts=every("http_hosts"))
 
     # Returns: The launch of its reviewer alone (`agsci review <paper>`: its automated reviewer
     #   on the paper, its OpenAI calls on the run's tool route), the review written as
@@ -432,13 +470,13 @@ class _Runner:
         return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch, ro=ro,
                           rw=(ctx.outputs_dir, ctx.scratch))
 
-    # Returns: The settings of Haskap's `docker` (shim/haskap_docker.py) for this run: what each
-    #   agent container is given at its own path (Haskap's programs for the run, the agent's
-    #   pinned installation and helpers, the checked skills, read-only; the agent's own
+    # Returns: The settings of Haskap's `docker` (shim/haskap_docker.py) for this run, whose agents
+    #   are ``hosts``: what each agent container is given at its own path (Haskap's programs for
+    #   the run, the agents' pinned installation and helpers, the checked skills, read-only; the agent's own
     #   writable folders, never the run's whole scratch or outputs, which its scripts mount
     #   for each call themselves), what is hidden or sealed in those, the run's service
     #   sockets, its environment, and the relay to the way out.
-    def _containers(self, ctx, host, hosted, bin_dir, offered, shared) -> dict:
+    def _containers(self, ctx, hosts, bin_dir, offered, shared) -> dict:
         from adapters._shared.host_agents import HOST_GRANT_ENV, HOST_SEARCH_ENV
         from harness.entries import (
             ask_person,
@@ -456,7 +494,8 @@ class _Runner:
         def own(p: Path) -> bool:
             return _within(p, agents) or not any(_within(p, t) or _within(t, p) for t in theirs)
 
-        rw = [Path(p) for p in hosted.rw if own(Path(p))]
+        rw = [Path(p) for h in hosts for p in h.rw if own(Path(p))]
+        names = {h.host for h in hosts}
         # (And the folder of the agent's pinned binary, which its wrapper starts.)
         # The relay's native form where it is chosen (Linux, built and current), bound into the
         # container at its own path (the daemon reads it as the jail does: the broker binds it
@@ -465,23 +504,24 @@ class _Runner:
 
         native = helper_bin.binary(shared / "way_out_relay.py")
         grants = [HOST_GRANT_ENV, *([HOST_SEARCH_ENV] if ctx.search_token else [])]
-        ro = [bin_dir, offered, ctx.install_dir, shared, Path(hosted.binary).resolve().parent,
-              *(Path(p) for p in hosted.ro if own(Path(p))), *((Path(native),) if native else ())]
+        ro = [bin_dir, offered, ctx.install_dir, shared,
+              *(Path(h.binary).resolve().parent for h in hosts),
+              *(Path(p) for h in hosts for p in h.ro if own(Path(p))), *((Path(native),) if native else ())]
         return {
             "docker": str(broker.DOCKER_SHIM),
             "image": image_tag(),
             "ro": [str(p) for p in dict.fromkeys(ro)],
             "rw": [str(p) for p in dict.fromkeys(rw)],
-            "hidden": [str(p) for p in hosted.hidden],
-            "sealed": [str(p) for p in hosted.sealed],
+            "hidden": [str(p) for h in hosts for p in h.hidden],
+            "sealed": [str(p) for h in hosts for p in h.sealed],
             "sockets": [broker.RISK_INSIDE, meter_service.SOCKET_INSIDE, ask_person.SOCKET_INSIDE,
                         rendered_skills.SOCKET_INSIDE, signin_hold.SOCKET_INSIDE],
             "headless": str(bin_dir / "headless"),
             "path": [str(bin_dir), str((ctx.install_dir / NODE).parent)],
             "env": {"HASKAP_INJAIL": str(shared), "HASKAP_SKILLS_SEND": "1",
                     **({"CLAUDE_CODE_BIN": str(bin_dir / "claude")}
-                       if host == "claude-code" else {}),
-                    **({"PI_CODING_AGENT_BIN": str(bin_dir / "pi")} if host == "pi" else {})},
+                       if "claude-code" in names else {}),
+                    **({"PI_CODING_AGENT_BIN": str(bin_dir / "pi")} if "pi" in names else {})},
             # Its concept figure's OpenAI calls (Autoillustrate's audits and picture) go to
             # Haskap's proxy, whose address is the same in a container (OPENAI_BASE_URL).
             # S2_API_KEY and OPENALEX_EMAIL (its reference-lookup skill, inside the container)
