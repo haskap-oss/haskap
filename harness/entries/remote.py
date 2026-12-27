@@ -30,7 +30,7 @@
 #     is signed again with the key as what it wrote is brought back (intercept.resign_outputs);
 #   * the grant kept from its commands as here: its environment reaches its program through a
 #     descriptor (JailSpec.env_fd; bubblewrap and the forwarder there start with the broker's
-#     START_ENV), its login shell (Haskap's confined shell) is named in a passwd the machine
+#     START_ENV), its login shell (Haskap's own) is named in a passwd the machine
 #     writes for its own user, and the machine's Landlock ABI is recorded with the run
 #     (its "started" event's protections), 0 where that kernel cannot confine commands;
 #   * the kernel-level exec check (harness.runtime.execve_guard) runs on the machine,
@@ -318,7 +318,7 @@ class Launch:
     # Sockets of services that stay on this computer (its browser's relay:
     # harness.runtime.browser_relay), each bound into the jail there through a tunnel home.
     tunnels: tuple[Path, ...] = ()
-    # Its login shell (Haskap's confined shell, LaunchPlan.login_shell, checked by the
+    # Its login shell (Haskap's confined or checked shell, LaunchPlan.login_shell, checked by the
     # broker), named there in a passwd of the machine's own user; "" for none.
     login_shell: str = ""
     # Its container daemon (sandbox.needs "container-daemon"), started there by the agent
@@ -1238,6 +1238,7 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
                  "record": f"{run_dir}/execve-audit.jsonl" if launch.guard.get("record")
                  else "", "risk": f"{run_dir}/risk.sock" if launch.risk else "",
                  "trust": trust}
+    from adapters._shared.host_agents import CONFINED_SHELL_MARK
     from harness.entries.broker import START_ENV
 
     # Bubblewrap there starts with START_ENV; the program's environment is written to ENV_FD.
@@ -1245,7 +1246,9 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
                "program_env": {**_env_without_keys(launch.env, launch.keys), **appliance_env},
                "env_fd": ENV_FD,
                # Its login shell, named in a passwd the machine writes for its own user.
-               "login": ({"shell": launch.login_shell, "prefix": f"{run_dir}/login"}
+               "login": ({"shell": launch.login_shell, "prefix": f"{run_dir}/login",
+                          "kind": "confined" if CONFINED_SHELL_MARK in Path(
+                              launch.login_shell).read_text(encoding="utf-8") else "checked"}
                          if launch.login_shell else None),
                "gpu": launch.gpu, "sockets": [there for there, _ in plan.forwards],
                "netjail": netjail,

@@ -1832,7 +1832,7 @@ class Sandbox(_Strict):
     # The host agents an orchestrator drives in a terminal (interactively, in tmux panes:
     # adapters/_shared/host_agents.py ``interactive``). "codex": Codex's terminal, which
     # runs only with Haskap's checked shell as the jail's login shell (LaunchPlan
-    # .login_shell), given only on this computer so far (harness.entries.support);
+    # .login_shell), here and on a machine;
     # "gemini-cli", "opencode", "pi": their terminals, every shell command (their "!" modes'
     # too) checked by Haskap's hook, plugin or extension, or the terminal's checked shell;
     # "copilot-cli", "kimi-cli": their terminals, their shell modes through the checked shell.

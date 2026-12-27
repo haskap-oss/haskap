@@ -696,7 +696,7 @@ class _Launch:
     # (StartHold: Claude Code itself, started as its jail starts) or the service its wrappers
     # ask before each Claude Code they start (Service: an orchestrator's jail), or None.
     signin: object = None
-    # On a machine: its login shell (LaunchPlan.login_shell, Haskap's confined shell, checked
+    # On a machine: its login shell (LaunchPlan.login_shell, Haskap's own, checked
     # by _login_shell), which the machine names in a passwd of its own; "" otherwise.
     login_shell: str = ""
     # Its hold on the model cache it keeps between runs (harness.entries.entry_cache.Session,
@@ -1045,12 +1045,14 @@ class Broker:
     # Returns: The mounts that make ``login`` (a launch's LaunchPlan.login_shell) this user's
     #   login shell in its jail: Haskap's in-jail helpers read-only, and a passwd of the run's
     #   own (host_view.identity_files) naming it, bound over /etc/passwd.
-    #   Haskap's confined shell on a machine: the helpers only; the passwd naming it is
-    #   written there, for the machine's own user (harness.entries.remote_agent).
+    #   On a machine: the helpers only (shipped there like any tree); the passwd naming it is
+    #   written there, for the machine's own user (_Launch.login_shell,
+    #   harness.entries.remote_agent), and the checked shell asks the run's risk service
+    #   through its tunnel home, as every hook there does.
     # Errors: Refused unless ``login`` is exactly Haskap's checked shell or its confined shell
     #   (adapters/_shared/host_agents.checked_shell_text, confined_shell_text), named "bash",
     #   in a folder the launch seals read-only, so nothing in the jail can change what it
-    #   runs; and for the checked shell on a machine (given only on this computer so far).
+    #   runs.
     def _login_shell(self, name: str, login: str, shared: Path, plan: dict,
                      remote: bool) -> list[tuple[str, str, str]]:
 
@@ -1068,21 +1070,13 @@ class Broker:
             text = real.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             raise Refused(f"{name}'s login shell {login} cannot be read") from None
-        checked = text in (host_agents.checked_shell_text(shared),
-                           host_agents.checked_shell_text())
-        confined = text in (host_agents.confined_shell_text(shared),
-                            host_agents.confined_shell_text())
-        if not checked and not confined:
+        if text not in (host_agents.checked_shell_text(shared), host_agents.checked_shell_text(),
+                        host_agents.confined_shell_text(shared),
+                        host_agents.confined_shell_text()):
             raise Refused(f"{name}'s login shell {login} is not Haskap's checked shell")
         helpers = shared.resolve()
         if remote:
-            if confined:
-                # On a machine: the helpers (shipped there like any tree); the passwd naming
-                # the shell is the machine's to write, for its own user (_Launch.login_shell,
-                # harness.entries.remote_agent).
-                return [("--ro-bind", str(helpers), str(helpers))]
-            raise Refused(f"{name}'s interactive Codex needs Haskap's checked shell as its "
-                          "login shell, which Haskap gives only on this computer so far")
+            return [("--ro-bind", str(helpers), str(helpers))]
         files = host_view.identity_files(self._beside_tmp("login"), shell=login)
         return [("--ro-bind", str(helpers), str(helpers)),
                 ("--ro-bind", str(files["passwd"]), "/etc/passwd")]

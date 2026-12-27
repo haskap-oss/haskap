@@ -95,19 +95,20 @@ class Served:
 
 # Runs ``entry_id``'s ``point`` with ``task_text`` (and ``inputs``; ``runner`` in place of its
 # own, ``on_event`` given its events, ``model`` a request handler standing in for the provider,
-# ``checker`` for Haskap's safety check) until ``port`` is listed by its bridge, yields a Served,
+# ``checker`` for Haskap's safety check; ``provider`` and ``named``: the run's provider and
+# model, by an API key) until ``port`` is listed by its bridge, yields a Served,
 # then stops the run and records its outcome on it.
 @contextmanager
 def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int,
-            inputs: dict[str, Path] | None = None, runner=None, on_event=None, model=_NoModel,
-            checker=None):
+            inputs: dict[str, Path] | None = None, runner=None, on_event=None, model=None,
+            checker=None, provider: str = "openai", named: str = "openai/gpt-4.1-mini"):
     from harness.runtime import proxy
 
     ws = tmp_path / "ws"
     ws.mkdir(exist_ok=True)
     task = tmp_path / "task.md"
     task.write_text(task_text, encoding="utf-8")
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), model)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), model or _NoModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir=None if sys.platform == "win32" else "/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
@@ -119,9 +120,9 @@ def serving(entry_id: str, point: str, tmp_path: Path, task_text: str, port: int
     def go():
         box["outcome"] = entry_run.run_entry(
             entry_id, point, proxy_state=proxy.ProxyState({}, generations={}),
-            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            proxy_port=srv.server_address[1], provider=provider, workspace=ws,
             outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
-            inputs={"task": task, **(inputs or {})}, connection="api_key", model="openai/gpt-4.1-mini",
+            inputs={"task": task, **(inputs or {})}, connection="api_key", model=named,
             checker=checker or _Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
             controls=controls, runner=runner, on_event=on_event)
 

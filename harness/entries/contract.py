@@ -195,8 +195,8 @@ class LaunchPlan:
     # Codex's terminal, whose "!command" escape has no hook): Haskap's checked shell
     # (Hosted.login_shell, in one of its ``sealed`` folders), which the broker names as this
     # user's login shell in the jail's /etc/passwd, so every command line Codex runs is checked
-    # first (adapters/_shared/injail/checked_shell.py). Only that exact program is taken, and
-    # only on this computer so far (a run on a machine is refused). None for most.
+    # first (adapters/_shared/injail/checked_shell.py), here and on a machine. Only that exact
+    # program is taken. None for most.
     login_shell: Path | None = None
     # For an entry that starts programs it marks for the exec check (a Roo Code project's own
     # MCP servers, each started through adapters/_shared/injail/checked_server.py): the

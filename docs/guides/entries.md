@@ -56,7 +56,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Graphviz](https://gitlab.com/graphviz/graphviz) 16.1.1 | Draws graphs written in DOT as SVG, PNG and PDF, with every Graphviz layout | EPL-2.0 (GTS LGPL-2.0-or-later) | Yes (Linux x86-64 and arm64; macOS on Apple silicon with Homebrew's libraries: `brew install libtool gts glib gettext pango cairo harfbuzz`) |
 | [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for any of its 43 coding-agent integrations, with its presets and extensions, and its own workflow engine run on your coding agent, its review gates asked of you; its own commands in a terminal | MIT | Yes |
 | [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Its whole orchestration: a manager splits your goal into tasks, agents work on them side by side, each checked and merged; builders compete: several agents attempt the task in separate worktrees and the best is kept; its own commands and dashboard in a terminal | Apache-2.0 | Yes |
-| [Gas City](https://github.com/gastownhall/gascity) v1.5.1 | Builders collaborate, Gas Town's successor: its Mayor files the task as beads, polecats work on them at once in their own worktrees, and its Refinery merges each into one change | MIT (beads MIT; Dolt Apache-2.0; tmux, jq and lsof Debian 13 packages, unmodified) | Yes |
+| [Gas City](https://github.com/gastownhall/gascity) v1.5.1 | Builders collaborate, Gas Town's successor: its Mayor files the task as beads, polecats work on them at once in their own worktrees, and its Refinery merges each into one change; or your own city in a terminal, with its Mayor, its commands and its dashboard | MIT (beads MIT; Dolt Apache-2.0; tmux, jq and lsof Debian 13 packages, unmodified) | Yes |
 | [crewAI](https://github.com/crewAIInc/crewAI) 1.15.45 | Put a crew of agents on my task: a researcher, a reporting analyst and an editor who hand their work to each other (in order, or under crewAI's own manager, with its planner and memory on request) write a sourced text from the web through Haskap and your documents; or your own crewAI crew or flow runs from a copy of the working copy | MIT | Yes (Linux x86-64 and arm64, macOS on Apple silicon) |
 | [godogen](https://github.com/htdt/godogen) 40542b6 (2026-10-16) | Turns a game idea into a playable game on Claude Code or Codex: Godot 4.7.2 (GDScript, exported for the web, or C#), Bevy, three.js or Babylon.js, each on a pinned toolchain | MIT (Godot, .NET, Node.js MIT; Rust MIT or Apache-2.0) | Yes |
 | [Blender MCP](https://github.com/ahujasid/mcp-for-blender) 8f40787 (2.2.9) | Makes 3D models and scenes in a real Blender 5.2.4 on a virtual display; .glb, .blend and a preview | MIT (Blender GPL-2.0-or-later, run unmodified) | Yes |
@@ -638,7 +638,7 @@ What only some entries need is given there too:
 * **A virtual display:** an Xvfb of its own in the instance, in a jail with no network,
   reachable only through its socket bound into the entry's jail, stopped when it ends. Blender
   MCP, godogen, Godot AI and text-to-cad use it.
-* **A memory and process limit** (Gas City's 8 GB and 512 tasks, a container entry's): the
+* **A memory and process limit** (Gas City's 8 GB and 768 tasks, a container entry's): the
   instance's own limits.
 * **The GPU:** an Incus GPU device, when the machine has one.
 * **A browser** (browser-use): it stays on this computer with its relay and its way out, and
@@ -1180,19 +1180,39 @@ interactive session then gets the same controls as a headless one:
 * **Worktrees:** each worktree is trusted by a session that sends no prompt.
 * **Requests:** each agent's requests are counted from its own transcript and held to the
   run's bound.
-* **Limits:** the whole city runs in a scope of its own held to its memory and to 512
+* **Limits:** the whole city runs in a scope of its own held to its memory and to 768
   processes and threads.
 * **Every role:** Gas City runs with its own Gastown pack, each role on the run's model: its
   Mayor is given the task as a bead (`gc sling`) and told how to file it (`gc session nudge`);
   it files the beads and slings them to the rig's polecats, each polecat hands its branch to
-  the Refinery, and the Refinery merges it into main. Its supervisor runs in the jail, its
-  Deacon, Boot and dogs are suspended, and its Claude hooks come from its pinned source, each
-  run by the pinned gc's own path. Its agents are Claude Code, or a task's named one: Codex's
+  the Refinery, and the Refinery merges it into main. Its supervisor runs in the jail, and its
+  Claude hooks come from its pinned source, each run by the pinned gc's own path. Unless the
+  task asks for the full crew, its Deacon, Boot and dogs are suspended and their orders skipped
+  (their patrols make model requests for as long as the city runs). Its agents are Claude Code, or a task's named one: Codex's
   terminal (the ChatGPT plan), OpenCode, pi, Gemini CLI, GitHub Copilot CLI or Kimi CLI, each
   in its terminal in a tmux pane, Kimi CLI as Gas City's ACP server, its default for it
   (OpenCode kept off that transport, since `opencode acp` is not what Haskap offers it). Each session's PATH has Gas City's own gc and beads
-  after the agent's own. On the ChatGPT plan its agents are Codex's terminal with Haskap's checked shell (below); on a
-machine, on either plan, they are OpenCode's terminal, re-hosted on the plan.
+  after the agent's own. On the ChatGPT plan its agents are Codex's terminal with Haskap's
+  checked shell (below), on this computer and on a machine; on a machine on the Claude plan
+  they are OpenCode's terminal, re-hosted on the plan.
+* **What a Gas City task may say,** each on a first line of its own: `beads: N` and `polecats: N`
+  (or `any`: as many beads as its Mayor finds right, the pack's own five polecats; two of each
+  when you say nothing), `crew: full` (the Deacon, Boot, the dogs and every order at work too),
+  `var: NAME=VALUE` (a variable of its formulas, `lint_command`, `build_command`,
+  `setup_command` and `integration_branch_auto_land` for example; a command is checked before
+  the city starts) and `pack: FOLDER` (your project's own Gas City pack: its agents, named
+  sessions, formulas, orders, skills, fragments and scripts, beside the Gastown pack). Every
+  command line of a pack, its orders' and its formulas' check scripts among them, runs through
+  Haskap's checked shell, without the run's grant. What Gas City would start with no check
+  (a pack's own commands, doctor checks and services) or as another agent (its providers, an
+  agent's start command) is refused by name before the city starts, as is an import that would
+  have to be fetched. A pack works with every agent but Codex and Copilot CLI, whose terminals
+  open only in folders Haskap knows before the city starts.
+* **Your own city** (its entry point `city`, Linux only) opens in a terminal in your browser: its
+  Mayor's session first, then Gas City's own commands (`session attach`, `sling`, `bd`, `mail`,
+  `formula`, `order`, `events`), with its dashboard in the live preview. What the Refinery
+  merges is put in your working copy as it is merged, what was changed in the rig's own folder
+  when you leave, and the project's beads, mail and memories are there the next time.
 * **GitHub Copilot CLI's and Kimi CLI's terminals:** Copilot CLI runs only in the city's work
   folders, each trusted in advance (so it asks nothing). What a trusted folder would load that
   starts programs outside the check (workspace MCP and language servers, repository settings
@@ -1217,45 +1237,14 @@ machine, on either plan, they are OpenCode's terminal, re-hosted on the plan.
   every other, through the user's login shell from `/etc/passwd`. So an orchestrator's
   interactive Codex runs only in a jail whose login shell is Haskap's checked shell
   (`LaunchPlan.login_shell`; the broker binds a passwd naming it, only that exact program,
-  sealed, and only on this computer so far). Each command line is checked by the run's
+  sealed; on a machine the passwd is written there for the machine's own user, and the check
+  asks home through the run's tunnel). Each command line is checked by the run's
   safety check before it runs, and refused with none to ask (no socket). An allowed line
   runs in bash with no profile, rc file or `BASH_ENV`. The terminal gets `codex exec`'s
   controls, less the exec-only ones, made another way: its configuration file read-only,
   its rules folder empty, each folder it works in without a `.codex` of its own, its shell
   snapshot off. The model's tool commands are then checked twice (by the hook, then the
   shell). Anywhere else only `codex exec` is started.
-
-Ralph's build, terminal and dashboard work in your project with its own configuration: its
-`ralph.yml`, its hat files, its `.ralph` folder, its lifecycle hooks, script hats and gates.
-Haskap gives Ralph that configuration with two things changed. Each backend it names is an
-agent of the run's (one the run does not hold is replaced by the run's own, and Ralph's log says
-so). Each command Ralph itself would run goes through Haskap's safety check and runs without the
-run's grant.
-
-The first lines of a build's task may say:
-
-* `hats:` one of Ralph's built-in collections (`debug`, `research`, `autoresearch`,
-  `pdd-to-code-assist`, `review`, `wave-review`, `hatless-baseline`, `code-assist`,
-  `code-assist-multimodel`), a file of the project, or `none`. Without it the project's own hats
-  run, or `code-assist` where it has none. `code-assist-multimodel` runs on Claude Code; its
-  hats keep their own Claude models on the Claude plan and use the run's model elsewhere.
-* `config:` a configuration file of the project in place of `ralph.yml`.
-* `iterations:` how many turns its loop may take: the project's own `max_iterations`, else 12.
-* `resume: on` goes on from where the project's last run ended. Ralph's state is kept per
-  project outside the working copy; a project's own files in `.ralph` stay where they are.
-* `questions:` `on` lets its hats ask you on the run's page, `telegram` through your own bot
-  (connected in this entry's Setup; only the people you allow there reach it), `off` never. A
-  project whose configuration turns them on (`RObot`) needs no line.
-* `options:` any other option of `ralph run`.
-
-The terminal takes Ralph's commands one after another (`command:` gives the first): `run` with
-its live screen, `plan` and `code-task` in your agent's own terminal, `hats`, `loops`, `events`,
-`hooks`, `bot` and the rest. The dashboard is Ralph's own web page, built when it is installed.
-Ralph's published program keeps the dashboard's tasks as a list and does not run them: it runs
-the hat collections you make there. Three things of Ralph's are not given: `--teams` (Claude Code's
-own helper agents are off under an orchestrator), configuration or hats from a web address, and
-the backends Haskap has no agent for (Kiro, Forge, Amp and OMP, unless you name one as a custom
-command your project holds).
 
 **Media entries run on this computer.**
 

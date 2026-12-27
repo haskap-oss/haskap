@@ -358,7 +358,7 @@ def test_it_runs_on_every_connection(tmp_path, plan, connection):
         assert lp.argv[lp.argv.index("--model") + 1] == "gpt-6-luna"
         assert "--codex-home" in lp.argv
         # Its sessions' worktrees are made before the city starts (premade_worktrees).
-        assert lp.argv.count("--worktree") == 1 + len(runner.POLECATS)
+        assert lp.argv.count("--worktree") == 1 + runner.PACK_POLECATS
     else:
         assert provider == "claude" and lp.login_shell is None
         wrapper = (ctx.scratch / "bin" / "claude").read_text(encoding="utf-8")
@@ -1263,7 +1263,17 @@ finally:
 
 @pytest.mark.skipif(not _ready("codex"), reason="Gas City or Codex is not installed here, or "
                                                "no sandbox")
-def test_a_typed_escape_in_a_polecats_codex_terminal_is_checked(tmp_path):
+@pytest.mark.parametrize("where", ["here", "on a machine"])
+def test_a_typed_escape_in_a_polecats_codex_terminal_is_checked(tmp_path, monkeypatch, where):
+    from harness.entries import remote
+
+    root = None
+    if where != "here":
+        # (This computer through LocalTransport, as the plan's OpenCode city below.)
+        root = Path(tempfile.mkdtemp(prefix="hxgcm-", dir="/var/tmp"))
+        monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
+        monkeypatch.setattr(remote, "spool_dir", lambda: str(tmp_path / "spool"))
+        (tmp_path / "spool").mkdir()
     real = entry_run.load_runner(registry.get("gascity"))
     driver = tmp_path / "driver" / "driver.py"
     driver.parent.mkdir()
@@ -1296,9 +1306,15 @@ def test_a_typed_escape_in_a_polecats_codex_terminal_is_checked(tmp_path):
             return Outcome(status="completed" if returncode == 0 else "failed",
                            detail=f"exit {returncode}")
 
-    outcome, checker = _run(tmp_path, Terminal(), connection="api_key", model="openai/gpt-5.5",
-                            provider="openai", task="- Add a.txt\n")
+    try:
+        outcome, checker = _run(tmp_path, Terminal(), connection="api_key",
+                                model="openai/gpt-5.5", provider="openai",
+                                task="- Add a.txt\n", machine_root=root)
+    finally:
+        if root is not None:
+            shutil.rmtree(root, ignore_errors=True)
     ctx = seen["ctx"]
+    assert ctx.compute == ("machine" if root is not None else "local")
     log = ctx.scratch / "gascity" / "gascity.log"
     assert outcome.status == "completed", (outcome, log.read_text(encoding="utf-8")[-3000:] if log.is_file() else "")
     said = json.loads((tmp_path / "out" / "terminal.json").read_text(encoding="utf-8"))
@@ -1307,6 +1323,8 @@ def test_a_typed_escape_in_a_polecats_codex_terminal_is_checked(tmp_path):
     # In the polecat's Codex terminal Gas City started, the escape ran its allowed line
     # through Haskap's checked shell, and refused the download piped to a shell.
     assert "HASKAP_OK42" in ran, said["panes"]
+    # (Codex has the run's grant: tmux started it by that same checked shell.)
+    assert "Missingenvironmentvariable" not in ran, ran
     assert "refusedthiscommand" in refused, refused[-1500:]
     assert not (ctx.workspace / "ran").exists()
     asked = [x["action"].get("command") for x in checker.records]
@@ -1752,7 +1770,7 @@ def test_a_copilot_or_kimi_city_gets_gas_citys_hooks_and_checked_lines(tmp_path,
         assert city / ".claude" / "settings.json" not in lp.hidden
         assert mayor / ".claude" / "settings.json" in lp.hidden
         # Its sessions' worktrees are made before the city starts (premade_worktrees).
-        assert lp.argv.count("--worktree") == 1 + len(runner.POLECATS)
+        assert lp.argv.count("--worktree") == 1 + runner.PACK_POLECATS
         assert copilot.project_refusal(ctx.workspace) == ""
         assert lp.argv.count("--covered") == len(copilot.REPO_CONFIG)
     else:

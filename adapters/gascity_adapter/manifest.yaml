@@ -4,7 +4,9 @@
 # Here it is "Builders collaborate" with Gas City's own Gastown pack (bundled in its gc
 # binary): its Mayor files the task as beads and slings each to the rig's polecat pool, a
 # polecat takes each in a git worktree of its own and hands its branch to the Refinery, and
-# the Refinery merges it into main; the merged change is written into the working copy.
+# the Refinery merges it into main; the merged change is written into the working copy. Or the
+# person opens the city itself (the entry point "city"): the Mayor's session and Gas City's own
+# commands in a terminal, its dashboard beside it in the run's live preview.
 # Every role (the Mayor, the Witness, the Refinery, each polecat) is a session of one of
 # Haskap's pinned host agents on the run's model, with the controls that agent's own adapter
 # gives it, interactive sessions included (adapters/_shared/host_agents.py): Claude Code, or
@@ -45,7 +47,8 @@ name: Gas City
 summary: >-
   The successor to Gas Town: its Mayor splits the task into beads (issues) that several
   coding agents ("polecats") work on at once, each in its own git worktree, and its
-  Refinery merges their work into one change.
+  Refinery merges their work into one change. Or open the city yourself, with its Mayor, its
+  commands and its dashboard.
 outcome: Builders collaborate
 kind: own-client
 shelf: software
@@ -54,8 +57,8 @@ group: teams
 choose:
   for: [agent-team]
   best_at: >-
-    One task whose parts can be built at the same time: its Mayor splits it into issues (two at
-    most here), agents work on each in its own worktree, and its Refinery merges them.
+    One task whose parts can be built at the same time: its Mayor splits it into issues (two
+    unless you say), agents work on each in its own worktree, and its Refinery merges them.
   instead:
     - {entry: bernstein, when: "the same task should be attempted several times and the best kept"}
     - {entry: jcode, when: "many small parts are shared out and memory is short"}
@@ -216,8 +219,8 @@ install:
 entry_points:
   - id: collaborate
     summary: >-
-      Gas City's Mayor splits the task into beads (two at most) and slings them to the rig;
-      polecats work on them at once, each in its own worktree, and the rig's Refinery
+      Gas City's Mayor splits the task into beads (two unless you say) and slings them to the
+      rig; polecats work on them at once, each in its own worktree, and the rig's Refinery
       merges each into main; the merged work is kept in the working copy.
     argv: [python3, -I, shim/haskap_gascity_collaborate.py]
     inputs:
@@ -234,7 +237,22 @@ entry_points:
       - {name: change, kind: files}
       # {"beads": [...], "merged": [...], "changed": [...], "requests", "usage", "why"}
       - {name: record, kind: data, glob: collaborate.json}
-    timeout_s: 5400
+    timeout_s: 604800
+  - id: city
+    summary: >-
+      Opens your own city in a terminal in your browser, on your project: talk with its Mayor,
+      sling work to its polecats, look at every session, bead, message, formula and order, with
+      Gas City's dashboard in the live preview. What the Refinery merges is put in your working
+      copy, and your beads and mail are there the next time.
+    argv: [python3, -I, shim/haskap_gascity_collaborate.py, --open]
+    inputs:
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+      - {name: record, kind: data, glob: collaborate.json}
+    terminal: true
+    timeout_s: 28800
 # The agents it starts: Claude Code, Gas City's default provider; on the ChatGPT plan the
 # plan's own client, Codex, whose terminal Gas City drives; or Gemini CLI, OpenCode, pi, GitHub
 # Copilot CLI or Kimi CLI, when a task names it (runner.py).
@@ -269,6 +287,10 @@ network:
   input_hosts: true
 sandbox:
   workspace: rw
+  # Its dashboard, and its terminal.
+  preview: true
+  # The beads and mail of each project's city, between runs (harness.entries.homes).
+  home: true
   # Claude Code's own sign-in, for its agents on the Claude plan.
   signin: claude-code
   # Gas City drives every agent in a tmux pane: Claude Code, or the terminal of Codex, Gemini
@@ -309,7 +331,7 @@ tests:
   live: [claude_sub]
 # The cells it does not support, on purpose (tests/entries/test_contract.py): its Claude
 # Code agents on the Claude plan, as Claude Code's own; its Codex terminals on the ChatGPT
-# plan, whose checked shell is given only on this computer so far.
+# plan. (runner.py says how each is checked.)
 # Its own steps, from Gas City's docs (docs/getting-started/coming-from-gastown.md: the
 # Mayor files work and dispatches it to polecats, the Refinery merges; docs/guides/
 # gastown-config-recipes.md) and its Gastown pack as the pinned gc bundles it (agents/mayor,
@@ -317,8 +339,9 @@ tests:
 # self-review and tests, push and hand to the Refinery; formulas/mol-refinery-patrol.toml:
 # rebase, quality checks and tests, fast-forward merge and push, a conflict back to the
 # pool with its reason, one bead per patrol), as this adapter starts the city
-# (shim/haskap_gascity_collaborate.py; runner.py: at most 2 beads and 2 polecats, the
-# Deacon, Boot and dogs suspended, your test command as the Refinery's when given). A
+# (shim/haskap_gascity_collaborate.py; runner.py: 2 beads and 2 polecats unless the task says,
+# the Deacon, Boot and dogs only when it asks for the full crew, your test command as the
+# Refinery's when given). A
 # rejected branch goes back to a polecat with no fixed number of rounds; the run ends when
 # every bead is merged and closed, or at Haskap's bound of model requests or its time.
 graph:
@@ -331,8 +354,8 @@ graph:
           label: Mayor
           note: Files the beads
           does: >-
-            Takes your task (slung to it as a bead), files it as beads in the rig, at most 2
-            here, each with your own words for its part, and slings each to the rig's
+            Takes your task (slung to it as a bead), files it as beads in the rig, two at most
+            unless you say, each with your own words for its part, and slings each to the rig's
             polecat pool; it does not make the change itself.
     - id: work
       label: Work, side by side
@@ -352,7 +375,9 @@ graph:
           note: Its own worktree
           when: When the Mayor files a second bead.
           when_tag: If a second bead
-          does: Takes the second bead at the same time, in another worktree, and hands it on the same way.
+          does: >-
+            Takes the second bead at the same time, in another worktree, and hands it on the same
+            way; so do the others when there are more.
         - id: witness
           kind: agent
           label: Witness
@@ -360,6 +385,15 @@ graph:
           does: >-
             Patrols the rig by Gas City's witness formula: checks each polecat is working and
             helps one that is stuck.
+        - id: deacon
+          kind: agent
+          label: Deacon, Boot and dogs
+          note: Keep the city well
+          when: When you ask for the full crew.
+          when_tag: If the full crew
+          does: >-
+            The Deacon patrols the whole city, Boot watches over the Deacon, and the dogs do its
+            orders' chores: clean up, look after the beads' store, write its digest.
     - id: merge
       label: Merge
       steps:
@@ -385,11 +419,71 @@ graph:
     - {from: polecat-1, to: refinery, label: Branch pushed}
     - {from: polecat-2, to: refinery}
     - {from: witness, to: refinery}
+    - {from: deacon, to: refinery}
     - {from: refinery, to: tests}
     - {from: refinery, to: end, label: "Without tests: merged into main"}
     - {from: tests, to: end, label: "When they pass: merged into main"}
     - {from: tests, to: polecat-1, back: true, label: "Tests fail or a conflict: fix it and hand it back"}
     - {from: tests, to: polecat-2, back: true, label: "Tests fail"}
+  entry_points:
+    # The same crew, at the person's word.
+    city:
+      rows:
+        - id: open
+          label: Your city
+          steps:
+            - id: mayor-session
+              kind: agent
+              label: Mayor
+              note: You talk with it
+              does: >-
+                Its session opens first in the terminal: ask it for what you want, and it files
+                beads and slings them to the polecats. Leave it for Gas City's own commands.
+        - id: crew
+          label: Work, side by side
+          steps:
+            - id: polecats
+              kind: agent
+              label: Polecats
+              note: Each in its own worktree
+              does: >-
+                Each takes a bead, works on it on a branch of its own and hands it to the
+                Refinery.
+            - id: watch
+              kind: agent
+              label: Witness, Deacon and dogs
+              note: Watch and tidy
+              does: >-
+                The Witness watches the polecats; with the full crew the Deacon, Boot and the
+                dogs look after the whole city.
+        - id: merging
+          label: Merge
+          steps:
+            - id: merger
+              kind: agent
+              label: Refinery
+              note: Merges one at a time
+              does: >-
+                Rebases each branch on main, runs the tests you set, merges it and closes its
+                bead.
+        - id: bring
+          label: Bring back
+          steps:
+            - id: bring
+              kind: tool
+              label: Your working copy
+              note: As each is merged
+              does: What was merged is put in your working copy, for you to look at.
+      loops:
+        - {id: work, rows: [open, crew, merging, bring], label: Until you leave the city}
+      edges:
+        - {from: mayor-session, to: [polecats, watch]}
+        - {from: polecats, to: merger, label: Branch pushed}
+        - {from: watch, to: merger}
+        - {from: merger, to: polecats, back: true, label: "Tests fail or a conflict: fix it and hand it back"}
+        - {from: merger, to: bring, label: Merged}
+        - {from: bring, to: mayor-session, back: true, label: The next thing you ask}
+        - {from: bring, to: end, label: When you leave the terminal}
 # A note while it runs cannot reach its agents on the Claude plan (harness.entries.injection).
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
@@ -414,10 +508,20 @@ injection:
 # requests pass Haskap, the working folder each one's instructions name, so two polecats at once
 # are both shown.
 signals:
-  rules:
-    - {step: mayor, log: '^\d\d:\d\d:\d\d The Mayor has the task$'}
-    - {step: polecat-1, log: '^\d\d:\d\d:\d\d Polecat 1 works on: ', asks: '/worktrees/work/polecats/gastown\.furiosa\b'}
-    - {step: polecat-2, log: '^\d\d:\d\d:\d\d Polecat [2-9] works on: ', asks: '/worktrees/work/polecats/gastown\.(nux|slit|rictus|capable)\b'}
-    - {step: witness, asks: '/agents/work/witness\b'}
-    - {step: refinery, log: '^\d\d:\d\d:\d\d The Refinery has: '}
-    - {step: tests, unseen: 'The Refinery runs your tests itself, and Gas City does not say when.'}
+  entry_points:
+    collaborate:
+      - {step: mayor, log: '^\d\d:\d\d:\d\d The Mayor has (the task$|: )'}
+      - {step: polecat-1, log: '^\d\d:\d\d:\d\d Polecat 1 works on: ', asks: '/worktrees/work/polecats/gastown\.furiosa\b'}
+      - {step: polecat-2, log: '^\d\d:\d\d:\d\d Polecat ([2-9]|\d\d+) works on: ', asks: '/worktrees/work/polecats/gastown\.(?!furiosa\b)[a-z-]+'}
+      - {step: witness, asks: '/agents/work/witness\b'}
+      - {step: deacon, asks: '/agents/(deacon\b|boot\b|dogs/|bd\.dog)'}
+      - {step: refinery, log: '^\d\d:\d\d:\d\d The Refinery has: '}
+      - {step: tests, unseen: 'The Refinery runs your tests itself, and Gas City does not say when.'}
+    # (Its terminal is the person's, so its lines are not read there: its agents are known by
+    # their folders, where their requests pass Haskap.)
+    city:
+      - {step: mayor-session, asks: '/agents/mayor\b'}
+      - {step: polecats, asks: '/worktrees/work/polecats/'}
+      - {step: watch, asks: '/agents/(work/witness\b|deacon\b|boot\b|dogs/|bd\.dog)'}
+      - {step: merger, asks: '/worktrees/work/refinery\b'}
+      - {step: bring, unseen: 'What is merged is put there as it comes, without a word in your terminal.'}
