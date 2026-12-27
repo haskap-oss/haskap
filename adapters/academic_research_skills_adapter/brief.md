@@ -66,12 +66,14 @@ Search and page reading are Haskap's: the `search` and `fetch` tools of the `has
 server, each on this run's limits. Where a skill says WebSearch, use `search`; where it says
 WebFetch or to open a page or a DOI, use `fetch`. Semantic Scholar lookups
 (`deep-research/references/semantic_scholar_api_protocol.md`) are reads of its public API,
-with no key: read the URL with `fetch`, for example
+read with `fetch`, for example
 `https://api.semanticscholar.org/graph/v1/paper/search?query=<title>&limit=5&fields=title,authors,year,externalIds,venue,publicationDate`.
-There is no `S2_API_KEY`; keep to its one request a second. Your shell has no other way to
-the web: a script of ARS that calls an index itself (its citation gate's CrossRef, OpenAlex,
-arXiv and Semantic Scholar clients) reports it unreachable; record that index as not checked,
-never as a pass.
+ARS's own scripts that call an index themselves (its citation gate, contamination, retraction
+and claim-standing checks) reach it: CrossRef, OpenAlex, arXiv, Semantic Scholar, doi.org,
+hdl.handle.net and PubMed's E-utilities. `S2_API_KEY` is set only when the person connected their
+Semantic Scholar key and `OPENALEX_API_KEY` only when they connected OpenAlex's; without them keep
+to one request a second. Your shell reaches no other site. An index that does not answer is
+recorded as not checked, never as a pass.
 
 ## Cross-model verification
 
@@ -108,16 +110,23 @@ and say so in the report.
 
 ## What is off here
 
-- The `/ars-*` commands are for a person typing; use the skills.
-- There is no Workflow tool: for sr-screener, use `build_workflow.py --emit-prompts` and one
-  sub-agent per prompt file, as its skill says.
+- On Claude Code sr-screener's generated scripts run through your Workflow tool, once the person
+  agreed to the number of calls (`ask_person`); every agent one starts uses this run's model. Its
+  journal is under `$CLAUDE_CONFIG_DIR/projects/`. On another host there is no Workflow tool: use
+  `build_workflow.py --emit-prompts` and one sub-agent per prompt file, as its skill says.
 
 ## Its agents
 
 Where a skill dispatches one of its agents, use a sub-agent of yours with that agent's prompt
-file. On Claude Code its plugin agents are there too (`academic-research-skills:synthesis-agent`,
-`research-architect-agent`, `report-compiler-agent` and `screening-reviewer-agent`, each with
-its own short list of tools): use them where the skills name them.
+file. Its four plugin agents are there too (`academic-research-skills:synthesis-agent`,
+`research-architect-agent`, `report-compiler-agent` and `screening-reviewer-agent`; on OpenCode
+`academic-research-skills/synthesis-agent` and so on): use them where the skills name them. Its
+write-scope guard refuses such an agent's writes outside its phase's folder, and its commands.
+
+## Its commands
+
+A task that begins with one of its `/ars-*` commands is that command's own text, below. When the
+person names one elsewhere in the task, read it in `{source}/commands/` and follow it.
 
 ## Where your work goes
 

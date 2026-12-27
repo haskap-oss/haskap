@@ -1233,8 +1233,6 @@
  "Reviews the manuscript in your files with a five-reviewer panel, then an editorial decision and a revision roadmap, or walks you through its issues one by one; the manuscript is never changed.": "由五位审稿人组成的小组审阅你文件中的稿件，然后给出编辑决定和修订路线图，或逐一带你过一遍其中的问题；稿件本身从不被更改。",
  "Screens records for a systematic, scoping or rapid review against a confirmed protocol: two blinded reviewers, an adjudicator, quality checks and PRISMA counts.": "根据已确认的方案，为系统综述、范围综述或快速综述筛选记录：两位盲审审稿人、一位裁决者、质量检查和 PRISMA 计数。",
  "Its skills run the Python scripts its repository ships, on files in the working copy; each command is checked before it runs.": "它的技能对工作副本中的文件运行其仓库附带的 Python 脚本；每条命令都会在运行前检查。",
- "On Claude Code its own two hooks run its shipped scripts at the start and before each write; they can refuse a write, never allow one Haskap refuses.": "在 Claude Code 上，它自己的两个钩子会在开始时以及每次写入前运行它附带的脚本；它们可以拒绝写入，但永远不能允许 Haskap 拒绝的写入。",
- "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits; its sandbox has no other way out.": "它通过 Haskap 搜索和读取公共页面以及 Semantic Scholar 的公共 API，受运行的限额约束；它的沙箱没有其他出口。",
  "It asks you questions while it runs and waits for your answers; the run is held while a question waits.": "它在运行时会向你提问并等待你的回答；问题等待期间运行会暂停。",
  "With your consent, its cross-model checks send parts of your manuscript, references or decisions to a second model at OpenAI or Google, through Haskap's proxy, paid by your key under the run's spending cap.": "经你同意，它的跨模型检查会通过 Haskap 的代理，将你的部分稿件、参考文献或决定发送给 OpenAI 或 Google 的第二个模型，由你的密钥在运行的支出上限内支付。",
  "Weco AI's machine-learning engineering agent: given data and a goal with its metric, it drafts a solution script, runs it, has its model review the output, then debugs or improves the best one step by step, and keeps the best solution, its journal of every attempt and a report.": "Weco AI 的机器学习工程智能体：给定数据、目标及其指标后，它会起草一个解决方案脚本并运行，让它的模型审查输出，然后一步步调试或改进最佳方案，并保留最佳解决方案、记录每次尝试的日志和一份报告。",
@@ -4745,5 +4743,12 @@
  "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "运行它编写的一小段脚本，把工作同时分给多个子智能体，并汇总它们的结果。",
  "Child conversations": "子对话",
  "When a task line lets it start child conversations.": "当任务中的一行允许它启动子对话时。",
- "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "它启动的智能体与它并行工作，条件允许时各用自己的 git worktree；本次运行会等待它们结束，并保留每个智能体的回答和改动。"
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "它启动的智能体与它并行工作，条件允许时各用自己的 git worktree；本次运行会等待它们结束，并保留每个智能体的回答和改动。",
+ "Its plugin-eval asks Anthropic's models through Haskap, under the run's spending limit, and starts Claude Code in the same sandbox for it. In a project with a protect-mcp or review-agent-governance policy or key, their hooks can refuse a tool call and write a signed record of each.": "它的 plugin-eval 在本次运行的支出上限内通过 Haskap 询问 Anthropic 的模型，并为此在同一沙箱中启动 Claude Code。在带有 protect-mcp 或 review-agent-governance 策略或密钥的项目中，它们的钩子可以拒绝工具调用，并为每次调用写入一条签名记录。",
+ "Its reference checks look papers up on Semantic Scholar at your own key's rate.": "它的参考文献检查会按你自己密钥的速率在 Semantic Scholar 上查找论文。",
+ "Its own two hooks run its shipped scripts at the start and before each write or command; they can refuse one, never allow what Haskap refuses.": "它自带的两个钩子会在开始时以及每次写入或执行命令前运行其附带的脚本；它们可以拒绝操作，但绝不会允许 Haskap 拒绝的操作。",
+ "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits, and its scripts look references up in Crossref, OpenAlex, arXiv, Semantic Scholar, DOI and PubMed; its sandbox has no other way out.": "它在本次运行的限额内通过 Haskap 搜索并读取公开网页和 Semantic Scholar 的公开 API，其脚本会在 Crossref、OpenAlex、arXiv、Semantic Scholar、DOI 和 PubMed 中查找参考文献；其沙箱没有其他对外通道。",
+ "Academic Research Skills looks more references up on OpenAlex each day with your own free key.": "Academic Research Skills 使用你自己的免费密钥，每天可在 OpenAlex 上查找更多参考文献。",
+ "OpenAlex API key": "OpenAlex API 密钥",
+ "Sign in at OpenAlex and copy your API key from its settings.": "登录 OpenAlex，并从其设置中复制你的 API 密钥。"
 }

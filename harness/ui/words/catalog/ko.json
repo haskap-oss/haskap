@@ -1233,8 +1233,6 @@
  "Reviews the manuscript in your files with a five-reviewer panel, then an editorial decision and a revision roadmap, or walks you through its issues one by one; the manuscript is never changed.": "내 파일의 원고를 다섯 명의 리뷰어 패널로 리뷰한 다음 편집 결정과 수정 로드맵을 내거나, 문제를 하나씩 짚어 줍니다. 원고는 절대 바뀌지 않습니다.",
  "Screens records for a systematic, scoping or rapid review against a confirmed protocol: two blinded reviewers, an adjudicator, quality checks and PRISMA counts.": "확정된 프로토콜에 따라 체계적, 범위, 신속 문헌고찰용 기록을 선별합니다. 눈가림한 리뷰어 두 명, 판정자, 품질 검사, PRISMA 수치를 사용합니다.",
  "Its skills run the Python scripts its repository ships, on files in the working copy; each command is checked before it runs.": "스킬은 저장소에 포함된 Python 스크립트를 작업 사본의 파일에 실행합니다. 각 명령은 실행 전에 검사됩니다.",
- "On Claude Code its own two hooks run its shipped scripts at the start and before each write; they can refuse a write, never allow one Haskap refuses.": "Claude Code에서는 자체 훅 두 개가 시작 시와 각 쓰기 전에 포함된 스크립트를 실행합니다. 이 훅은 쓰기를 거부할 수는 있지만, Haskap이 거부한 쓰기를 허용할 수는 없습니다.",
- "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits; its sandbox has no other way out.": "실행의 한도 안에서 Haskap을 통해 공개 페이지와 Semantic Scholar 공개 API를 검색하고 읽습니다. 샌드박스에는 다른 외부 연결 경로가 없습니다.",
  "It asks you questions while it runs and waits for your answers; the run is held while a question waits.": "실행 중에 질문하고 답을 기다립니다. 질문이 대기하는 동안 실행은 보류됩니다.",
  "With your consent, its cross-model checks send parts of your manuscript, references or decisions to a second model at OpenAI or Google, through Haskap's proxy, paid by your key under the run's spending cap.": "동의하면 교차 모델 검사가 원고, 참고문헌 또는 결정 사항의 일부를 Haskap 프록시를 거쳐 OpenAI나 Google의 두 번째 모델로 보내며, 비용은 실행의 지출 상한 아래에서 내 키로 지불됩니다.",
  "Weco AI's machine-learning engineering agent: given data and a goal with its metric, it drafts a solution script, runs it, has its model review the output, then debugs or improves the best one step by step, and keeps the best solution, its journal of every attempt and a report.": "Weco AI의 머신러닝 엔지니어링 에이전트: 데이터와 지표가 있는 목표를 주면 해결 스크립트 초안을 쓰고, 실행하고, 모델이 출력을 리뷰하게 한 다음, 가장 좋은 것을 단계별로 디버깅하거나 개선하며, 최상의 해결책, 모든 시도의 기록, 보고서를 보관합니다.",
@@ -4745,5 +4743,12 @@
  "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "직접 작성한 짧은 스크립트를 실행해 작업을 여러 하위 에이전트에 동시에 나눠 주고 결과를 합칩니다.",
  "Child conversations": "하위 대화",
  "When a task line lets it start child conversations.": "작업의 한 줄이 하위 대화를 시작하도록 허용할 때.",
- "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "시작한 에이전트들이 옆에서 함께 일하며, 가능하면 각자 자신의 git worktree를 씁니다. 실행은 이들을 기다리고 각자의 답변과 변경 내용을 보관합니다."
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "시작한 에이전트들이 옆에서 함께 일하며, 가능하면 각자 자신의 git worktree를 씁니다. 실행은 이들을 기다리고 각자의 답변과 변경 내용을 보관합니다.",
+ "Its plugin-eval asks Anthropic's models through Haskap, under the run's spending limit, and starts Claude Code in the same sandbox for it. In a project with a protect-mcp or review-agent-governance policy or key, their hooks can refuse a tool call and write a signed record of each.": "plugin-eval은 실행의 지출 한도 안에서 Haskap을 통해 Anthropic 모델에 묻고, 이를 위해 같은 샌드박스에서 Claude Code를 시작합니다. protect-mcp나 review-agent-governance의 정책 또는 키가 있는 프로젝트에서는 해당 훅이 도구 호출을 거부할 수 있고 호출마다 서명된 기록을 남깁니다.",
+ "Its reference checks look papers up on Semantic Scholar at your own key's rate.": "참고문헌 확인은 사용자 본인 키의 속도로 Semantic Scholar에서 논문을 찾습니다.",
+ "Its own two hooks run its shipped scripts at the start and before each write or command; they can refuse one, never allow what Haskap refuses.": "자체 훅 두 개가 시작할 때와 각 쓰기나 명령 전에 함께 제공되는 스크립트를 실행합니다. 거부할 수는 있지만 Haskap이 거부한 것을 허용하지는 않습니다.",
+ "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits, and its scripts look references up in Crossref, OpenAlex, arXiv, Semantic Scholar, DOI and PubMed; its sandbox has no other way out.": "실행 한도 안에서 Haskap을 통해 공개 페이지와 Semantic Scholar의 공개 API를 검색하고 읽으며, 스크립트는 Crossref, OpenAlex, arXiv, Semantic Scholar, DOI, PubMed에서 참고문헌을 찾습니다. 샌드박스에는 다른 외부 통로가 없습니다.",
+ "Academic Research Skills looks more references up on OpenAlex each day with your own free key.": "Academic Research Skills는 사용자 본인의 무료 키로 OpenAlex에서 하루에 더 많은 참고문헌을 찾습니다.",
+ "OpenAlex API key": "OpenAlex API 키",
+ "Sign in at OpenAlex and copy your API key from its settings.": "OpenAlex에 로그인하고 설정에서 API 키를 복사하세요."
 }

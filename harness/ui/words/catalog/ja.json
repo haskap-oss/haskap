@@ -1233,8 +1233,6 @@
  "Reviews the manuscript in your files with a five-reviewer panel, then an editorial decision and a revision roadmap, or walks you through its issues one by one; the manuscript is never changed.": "あなたのファイル内の原稿を 5 人のレビュアーのパネルが査読し、編集上の判断と改訂のロードマップを示すか、問題点を 1 つずつ一緒に確認します。原稿自体が変更されることはありません。",
  "Screens records for a systematic, scoping or rapid review against a confirmed protocol: two blinded reviewers, an adjudicator, quality checks and PRISMA counts.": "確定したプロトコルに基づき、システマティックレビュー、スコーピングレビュー、迅速レビューのために記録をスクリーニングします。盲検化された 2 人のレビュアー、裁定者、品質チェック、PRISMA のカウントを含みます。",
  "Its skills run the Python scripts its repository ships, on files in the working copy; each command is checked before it runs.": "スキルは、リポジトリ付属の Python スクリプトを作業コピーのファイルに対して実行します。各コマンドは実行前にチェックされます。",
- "On Claude Code its own two hooks run its shipped scripts at the start and before each write; they can refuse a write, never allow one Haskap refuses.": "Claude Code 上では、独自の 2 つのフックが、開始時と各書き込みの前に付属のスクリプトを実行します。フックは書き込みを拒否できますが、Haskap が拒否した書き込みを許可することはできません。",
- "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits; its sandbox has no other way out.": "Haskap を通じて、実行の上限のもとで、公開ページと Semantic Scholar の公開 API を検索して読みます。サンドボックスにほかの出口はありません。",
  "It asks you questions while it runs and waits for your answers; the run is held while a question waits.": "実行中にあなたに質問し、回答を待ちます。質問が回答待ちの間、実行は保留されます。",
  "With your consent, its cross-model checks send parts of your manuscript, references or decisions to a second model at OpenAI or Google, through Haskap's proxy, paid by your key under the run's spending cap.": "あなたの同意があれば、モデル間のクロスチェックで、原稿、参考文献、判断の一部を Haskap のプロキシ経由で OpenAI または Google の 2 つ目のモデルに送り、実行の支出上限内であなたのキーで支払います。",
  "Weco AI's machine-learning engineering agent: given data and a goal with its metric, it drafts a solution script, runs it, has its model review the output, then debugs or improves the best one step by step, and keeps the best solution, its journal of every attempt and a report.": "Weco AI の機械学習エンジニアリングエージェント。データと、指標付きの目標を与えると、解決用スクリプトの草案を書いて実行し、モデルに出力をレビューさせ、最も良いものを段階的にデバッグまたは改善して、最良の解決策、すべての試行の記録、レポートを残します。",
@@ -4745,5 +4743,12 @@
  "Runs a short script it writes, which gives parts of the work to many sub-agents at once and puts their results together.": "自分で書いた短いスクリプトを実行し、作業を多数のサブエージェントに同時に振り分けて結果をまとめます。",
  "Child conversations": "子の会話",
  "When a task line lets it start child conversations.": "タスクの行で子の会話の開始を許可したとき。",
- "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "起動したエージェントが並行して作業します。可能ならそれぞれ専用の git worktree を使い、実行は全員の終了を待って、それぞれの回答と変更を残します。"
+ "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "起動したエージェントが並行して作業します。可能ならそれぞれ専用の git worktree を使い、実行は全員の終了を待って、それぞれの回答と変更を残します。",
+ "Its plugin-eval asks Anthropic's models through Haskap, under the run's spending limit, and starts Claude Code in the same sandbox for it. In a project with a protect-mcp or review-agent-governance policy or key, their hooks can refuse a tool call and write a signed record of each.": "plugin-eval は実行の支出上限の範囲で Haskap を通じて Anthropic のモデルに問い合わせ、そのために同じサンドボックスで Claude Code を起動します。protect-mcp または review-agent-governance のポリシーか鍵があるプロジェクトでは、それらのフックがツール呼び出しを拒否でき、呼び出しごとに署名付きの記録を書きます。",
+ "Its reference checks look papers up on Semantic Scholar at your own key's rate.": "参考文献の確認では、あなた自身のキーのレートで Semantic Scholar の論文を調べます。",
+ "Its own two hooks run its shipped scripts at the start and before each write or command; they can refuse one, never allow what Haskap refuses.": "自身の 2 つのフックが、開始時と書き込みやコマンドのたびに付属スクリプトを実行します。拒否することはできますが、Haskap が拒否したものを許可することはありません。",
+ "It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits, and its scripts look references up in Crossref, OpenAlex, arXiv, Semantic Scholar, DOI and PubMed; its sandbox has no other way out.": "実行の上限の範囲で Haskap を通じて公開ページと Semantic Scholar の公開 API を検索・閲覧し、スクリプトは Crossref、OpenAlex、arXiv、Semantic Scholar、DOI、PubMed で参考文献を調べます。サンドボックスにはほかに外へ出る経路はありません。",
+ "Academic Research Skills looks more references up on OpenAlex each day with your own free key.": "Academic Research Skills は、あなた自身の無料キーを使って OpenAlex で 1 日により多くの参考文献を調べます。",
+ "OpenAlex API key": "OpenAlex API キー",
+ "Sign in at OpenAlex and copy your API key from its settings.": "OpenAlex にサインインし、設定から API キーをコピーします。"
 }
