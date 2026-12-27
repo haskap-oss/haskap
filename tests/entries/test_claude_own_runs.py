@@ -69,14 +69,7 @@ while True:
 # The home the entry keeps, in the test's folder.
 @pytest.fixture(autouse=True)
 def _home(tmp_path, monkeypatch):
-    from harness.entries import homes
-
-    def home(entry_id: str) -> Path:
-        p = tmp_path / "homes" / entry_id
-        p.mkdir(parents=True, exist_ok=True)
-        return p
-
-    monkeypatch.setattr(homes, "home", home)
+    agent_runs.homes_in(tmp_path / "homes", monkeypatch)
 
 
 # A plugin in ``folder`` with a skill, a hook that writes ``note`` in the project, and a server.

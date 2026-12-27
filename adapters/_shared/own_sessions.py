@@ -8,7 +8,8 @@
 #     nothing else in it: what an earlier run left that the agent would read as its settings,
 #     plugins or instructions is taken away first (``kept``);
 #   * the name a project has in that home, the same for every working copy of it
-#     (``project_key``), and the session a "last" means (``newest``).
+#     (``project_key``), and the session a "last" means (``newest``; or Haskap's own note of each
+#     project's last one: ``note_last``, ``last``).
 #   What each agent's options, files and sessions are stays in its adapter.
 # Used by: the coding agents' adapters (adapters/<id>_adapter/runner.py, own_runs.py);
 #   tests/entries/test_own_sessions.py.
@@ -16,6 +17,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shlex
 import shutil
@@ -57,11 +59,14 @@ class Given:
 # Reads the "``name``:" lines of task ``text``. ``valued``, ``alone`` and ``either`` are the
 # options that take a value, that take none, and that may go without; ``aliases`` the short
 # forms ({"-c": "--continue"}); ``refused`` {option: why it is not given}; ``variables`` the
-# environment variables a line may set (NAME=value).
+# environment variables a line may set (NAME=value). With ``files``, a line may also name files
+# as "@<path>" (each an option "@"); with ``others``, an option not known is taken as one that
+# may go without a value (the agent's own extensions' ones).
 # Returns: (what they give, the text without them).
 # Errors: ValueError, naming the option, for one that is refused, not known, or wrongly given.
 def read(text: str, name: str, valued=(), alone=(), either=(), aliases: dict | None = None,
-         refused: dict | None = None, variables=()) -> tuple[Given, str]:
+         refused: dict | None = None, variables=(), files: bool = False,
+         others: bool = False) -> tuple[Given, str]:
     out, kept = Given(), []
     aliases, refused = aliases or {}, refused or {}
     line_of = re.compile(rf"^[ \t]*{re.escape(name)}[ \t]*:[ \t]*(.+?)[ \t]*\r?\n?$",
@@ -69,7 +74,7 @@ def read(text: str, name: str, valued=(), alone=(), either=(), aliases: dict | N
     for line in text.splitlines(keepends=True):
         m = line_of.match(line)
         words = m.group(1) if m else ""
-        if not words.startswith("-") and not any(words.startswith(v + "=") for v in variables):
+        if not words.startswith("-") and not (files and re.match(r"@\S", words)) and not any(words.startswith(v + "=") for v in variables):
             kept.append(line)
             continue
         try:
@@ -83,6 +88,9 @@ def read(text: str, name: str, valued=(), alone=(), either=(), aliases: dict | N
             if flag in variables:
                 out.env[flag] = value
                 continue
+            if files and args[i - 1].startswith("@"):
+                out.options.append(("@", args[i - 1][1:]))
+                continue
             flag = aliases.get(flag, flag)
             if flag in refused:
                 raise ValueError(f"the task's {name}: line gives {flag}: {refused[flag]}")
@@ -92,7 +100,8 @@ def read(text: str, name: str, valued=(), alone=(), either=(), aliases: dict | N
                                      "take")
                 out.options.append((flag, None))
                 continue
-            if flag not in valued and flag not in either:
+            if flag not in valued and flag not in either \
+                    and not (others and re.fullmatch(r"--[a-z][\w-]*", flag)):
                 raise ValueError(f"the task's {name}: line gives {flag}, which Haskap does not "
                                  f"know ({', '.join(sorted((*valued, *alone, *either)))})")
             if not eq:
@@ -158,3 +167,35 @@ def newest(files) -> Path | None:
         except OSError:
             continue
     return max(found)[2] if found else None
+
+
+# Where Haskap notes, in an agent's home, which session was each project's last.
+LAST = "last-sessions.json"
+
+
+# Returns: Haskap's note ({project key: session id, "": the last of all}) for entry ``entry_id``,
+#   each id one ``shape`` (a pattern of whole ids) allows.
+def _noted(entry_id: str, shape: re.Pattern) -> dict:
+    from harness.entries import homes
+
+    try:
+        got = json.loads((homes.home(entry_id) / LAST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in got.items() if isinstance(v, str) and shape.fullmatch(v)} \
+        if isinstance(got, dict) else {}
+
+
+# Notes session ``sid`` as the last one of the project in ``workspace``, when it is a session's id.
+def note_last(entry_id: str, workspace: Path, sid: str, shape: re.Pattern) -> None:
+    from harness.entries import homes
+
+    if shape.fullmatch(sid or ""):
+        (homes.home(entry_id) / LAST).write_text(json.dumps(
+            {**_noted(entry_id, shape), project_key(workspace): sid, "": sid}), encoding="utf-8")
+
+
+# Returns: The last session noted of the project in ``workspace``, else the last of all, else "".
+def last(entry_id: str, workspace: Path, shape: re.Pattern) -> str:
+    known = _noted(entry_id, shape)
+    return known.get(project_key(workspace)) or known.get("", "")

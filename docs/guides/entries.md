@@ -21,7 +21,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [pr-agent](https://github.com/The-PR-Agent/pr-agent) v0.50.0 | Review this change, describe it, suggest improvements to it, or answer a question about it: PR-Agent's review or description of the working copy's change (or a diff you give), written as files; or on your GitHub pull request or issue, posting only what you say yes to; a GitHub Enterprise Server on your organisation's own certificate authority (its certificate pasted in the account, trusted beside the usual ones) | MIT | Yes |
 | [Codex CLI](https://github.com/openai/codex) 0.171.0 | OpenAI's coding agent, run as itself; reads your project's AGENTS.md, and with a task's `codex: --trust-project` line (your project marked trusted) its .codex/config.toml's MCP servers, hooks (command and MCP tool hooks), how-it-works settings and agent roles through Haskap's controls; its own terminal, goals, memories and pictures on Linux (see Coding agents) | Apache-2.0 | Yes |
 | [Claude Code](https://github.com/anthropics/claude-code) 2.1.332 | Anthropic's coding agent, run as itself; your project's own Claude Code settings, hooks, MCP servers (one by https off this computer through the run's way out at its host alone), CLAUDE.md and CLAUDE.local.md, agents, commands and skills (their own hooks too) given through Haskap's controls (commands and skills by their own names) | Proprietary: pinned by its binary's hash, never copied | Yes |
-| [OpenCode](https://github.com/anomalyco/opencode) v2.2.7 | An open-source coding agent for any provider, run as itself; also a host for skill packs; reads your project's AGENTS.md, its .opencode agents and commands (their shell blocks through Haskap's checked shell), its opencode.json's MCP servers through Haskap's checked server and its how-it-works settings, and loads its plugins, each file checked by Haskap as it loads | MIT | Yes |
+| [OpenCode](https://github.com/anomalyco/opencode) v2.2.7 | An open-source coding agent for any provider, run as itself; also a host for skill packs; reads your project's AGENTS.md, its .opencode agents and commands (their shell blocks through Haskap's checked shell), its opencode.json's MCP servers through Haskap's checked server and its how-it-works settings, and loads its plugins, each file checked by Haskap as it loads; kept sessions, its own terminal, your project's skills and formatters on Linux (see Coding agents) | MIT | Yes |
 | [pi](https://github.com/earendil-works/pi) v0.85.1 | A minimal coding agent for any provider, run as itself; with a task's `pi: --approve` line your project's skills, prompt templates, system prompt files, extensions (each file checked by Haskap as it loads) and .pi/settings.json packages (installed from npm with no install script); also an agent of Bernstein, Ralph and AI-Scientist-v3 (a task's `agent: pi` line) | MIT | Yes |
 | [Gemini CLI](https://github.com/google-gemini/gemini-cli) v0.68.0 | Google's terminal coding agent, run as itself: on a Gemini API key through Gemini's own API, on every other connection its requests translated by Haskap's proxy; its web search and page reading are Haskap's, on every connection; your project's own MCP servers start through Haskap's checked server and its hooks and tool discovery and call commands run through Haskap's checked shell | Apache-2.0 | Yes |
 | [Qwen Code](https://github.com/QwenLM/qwen-code) v0.27.2 | The Qwen team's terminal coding agent, run as itself through its OpenAI-compatible sign-in: forwarded on a provider that speaks Chat Completions, translated by Haskap's proxy on every other connection; its web search and page reading are Haskap's, on every connection; your project's own MCP servers (.qwen/settings.json, .mcp.json) start through Haskap's checked server; its tools.discoveryCommand and tools.callCommand run through Haskap's checked shell | Apache-2.0 | Yes |
@@ -479,6 +479,27 @@ run on every connection, the plans re-hosted:
 
   A saved agent's turn, a Claude Code an orchestrator drives, and Claude Code on Windows and on a Mac
   run without these.
+* **OpenCode on Linux** does more too. In a task:
+  * **Its own options:** an `opencode:` line takes those of `opencode run`: `--agent <name>`,
+    `--file <file>`, `--worktree <name>` (its worktree is in the project's `.opencode/worktrees`,
+    so what is done there is in the run's change), `--title`, `--thinking`, `--archived`, and
+    `OPENCODE_FLAGS=<names>` for what its project is still making (its to-do tool, schedules,
+    artifacts). One that Haskap decides (`--model`, `--auto`) is refused, with the reason.
+  * **Sessions** are kept in the home Haskap keeps for it: `opencode: --continue` goes on with the
+    project's last one, `opencode: --session <id>` with the one named, `--fork` branches it. The
+    run's result names its id.
+  * **Your project's skills** (`.opencode/skills`, `.agents/skills`, `.claude/skills`), **formatters**
+    and `experimental` settings are given. A formatter, like any program OpenCode itself starts, is
+    checked first and never sees the run's grant.
+  * **Its Code Mode and its own tools** (sessions, worktrees, schedules while it is open) are on;
+    pictures too, when a connection makes images. Web pages are read through Haskap.
+  * **Its own terminal** (its `terminal` entry point) opens in your browser, with its undo and its
+    questions: start it from the entry's page, then open the run's live preview. `opencode: --mini`
+    opens its smaller one. Every command it runs, your own `!` lines too, is checked first; `/exit`
+    ends the run.
+
+  A saved agent's turn, an OpenCode an orchestrator drives, and OpenCode on Windows and on a Mac
+  run without these. This version of OpenCode runs no language servers.
 * **Codex CLI on Linux** is driven through its own app server (`codex app-server`), the server its
   editor extension uses, so that what `codex exec` leaves out works too. In a task:
   * **Questions:** when Codex, or an MCP server it uses, needs an answer, it asks you on the run's

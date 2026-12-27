@@ -4746,5 +4746,6 @@
  "Child conversations": "子の会話",
  "When a task line lets it start child conversations.": "タスクの行で子の会話の開始を許可したとき。",
  "Agents it starts work beside it, each in a git worktree of its own where it can; the run waits for them and keeps what each answered and changed.": "起動したエージェントが並行して作業します。可能ならそれぞれ専用の git worktree を使い、実行は全員の終了を待って、それぞれの回答と変更を残します。",
- "Opens Claude Code's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Claude Code 自身のターミナルを、作業コピー上でブラウザに開きます。終了するまで、そのコマンドも使いながらそこで会話できます。"
+ "Opens Claude Code's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "Claude Code 自身のターミナルを、作業コピー上でブラウザに開きます。終了するまで、そのコマンドも使いながらそこで会話できます。",
+ "Opens OpenCode's own terminal in your browser, on the working copy: you talk with it there, with its own commands, until you leave it.": "OpenCode 自身のターミナルを、作業コピー上でブラウザに開きます。終了するまで、そのコマンドも使いながらそこで会話できます。"
 }

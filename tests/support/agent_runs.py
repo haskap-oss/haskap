@@ -3,7 +3,8 @@
 #   for tests of the agents' own runs (kept sessions, task options, their terminals):
 #   * Stand: a model that does the steps it is given, one an answer: a text, or (tool, input).
 #     It speaks the Messages API and Chat Completions, streamed or whole, and keeps what it was
-#     sent (``seen``). A request with no tools (a title, a summary) gets a short text;
+#     sent (``seen``). A request with no tools (a title, a summary) gets a short text; one for a
+#     picture (``pictures``) gets PNG;
 #   * Checker: Haskap's safety check, refusing what holds the word "blocked", what it was asked
 #     kept (``asked``);
 #   * run: one run to its end; terminal: a run with a terminal of its own, whose page a test
@@ -18,6 +19,7 @@ import os
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -31,6 +33,9 @@ from harness.entries import run as entry_run
 from harness.runtime import proxy, risk_checker
 from tests.support import preview_run
 
+# A picture of one point.
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9"
+                       "awAAAABJRU5ErkJggg==")
 ANTHROPIC = ("anthropic", "anthropic/claude-sonnet-5-5")
 OPENAI = ("openai", "openai/gpt-4.1-mini")
 
@@ -63,6 +68,7 @@ class Stand:
     # function of the request that returns the step (None: done). ``done``: what it says last.
     def __init__(self, steps=(), done: str = "Done.") -> None:
         self.steps, self.done, self.seen = steps, done, []
+        self.pictures: list[dict] = []
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -75,6 +81,12 @@ class Stand:
             def do_POST(self):
                 raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 body = json.loads(raw or b"{}")
+                if self.path.endswith("/images/generations"):
+                    outer.pictures.append(body)
+                    self._send(json.dumps({"created": 1, "data": [
+                        {"b64_json": base64.b64encode(PNG).decode()}]}).encode(),
+                        "application/json")
+                    return
                 outer.seen.append(body)
                 step = outer.step(body)
                 chat = "chat/completions" in self.path
@@ -173,6 +185,26 @@ def run(entry_id: str, point: str, tmp: Path, task: str, stand: Stand, via=ANTHR
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
     return out, checker
+
+
+# Keeps every entry's kept home in ``folder`` (a test's own) by ``monkeypatch``.
+def homes_in(folder: Path, monkeypatch) -> None:
+    from harness.entries import homes
+
+    def home(entry_id: str) -> Path:
+        p = folder / entry_id
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    monkeypatch.setattr(homes, "home", home)
+
+
+# Returns: The long options ``program --help`` lists.
+def options(*program: str, env: dict | None = None) -> set[str]:
+    text = subprocess.run([*program, "--help"], capture_output=True, text=True, timeout=60,
+                          check=False, env={"HOME": "/nonexistent", "PATH": "/usr/bin:/bin",
+                                            "NO_COLOR": "1", **(env or {})})
+    return set(re.findall(r"(?<![\w-])--[a-z][a-z0-9-]*[a-z0-9](?![\w-])", text.stdout + text.stderr))
 
 
 # Returns: ``data`` as the letters a terminal shows: its escape sequences and spaces left out (a

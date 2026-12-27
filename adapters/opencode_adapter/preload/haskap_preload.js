@@ -26,7 +26,9 @@
 //     list of it (HASKAP_OC_PLUGINS "record"), which the outcome names. With "recheck" (a
 //     hosted session's plugins, or packages Haskap installed: folders the run can write), the
 //     files checked before it starts are checked again as they load, so the bytes checked are
-//     always the bytes run (an unchanged file's answer is kept, not asked for again).
+//     always the bytes run (an unchanged file's answer is kept, not asked for again);
+//   * in OpenCode's own runs ("programs"), every program its serve process starts is started
+//     through Haskap's confined or checked shell.
 //   In its serve process its variables are then taken out of the environment, so no program
 //   OpenCode starts loads this file or sees them; `opencode run` keeps them for its serve
 //   process.
@@ -35,6 +37,7 @@
 //   Node's own modules only.
 
 import crypto from "node:crypto";
+import * as child from "node:child_process";
 import fs from "node:fs";
 import Module, { isBuiltin } from "node:module";
 import path from "node:path";
@@ -47,6 +50,41 @@ try {
 	spec = {};
 }
 const serving = process.argv.includes("serve");
+// The programs OpenCode itself starts (own_runs.programs: git, ripgrep, a formatter, a check that
+// one is there), each through Haskap's own: git confined and without the grant ("confined"), any
+// other checked first too ("checked"). One in OpenCode's or Haskap's folders ("free") starts as it
+// is: its ripgrep, and the checked shell and server that shells and tool servers start in.
+if (serving && spec.programs) {
+	const { confined, checked, free } = spec.programs;
+	const line = (words) => words.map((w) => `'${String(w).replace(/'/g, "'\\''")}'`).join(" ");
+	const own = (f) => free.some((d) => f === d || f.startsWith(d + "/"));
+	const through = (file, args) => {
+		const f = String(file);
+		if (f === process.execPath || own(f)) return [file, args];
+		if (/^\/usr\/bin\/python3$/.test(f) && args[0] === "-I") return [file, args];
+		return [f === "git" || f === "/usr/bin/git" ? confined : checked, ["-c", line([f, ...args])]];
+	};
+	for (const name of ["spawn", "spawnSync", "execFile", "execFileSync"]) {
+		const real_ = child.default[name];
+		child.default[name] = function (file, args, ...rest) {
+			const given = Array.isArray(args) ? args : [];
+			const options = Array.isArray(args) ? rest : [args, ...rest];
+			// (With a shell of its own the line is one string: OpenCode uses none.)
+			const [f, a] = options[0]?.shell ? [file, given] : through(file, given);
+			return real_.call(this, f, a, ...options);
+		};
+	}
+	Module.syncBuiltinESMExports?.();
+	for (const name of ["spawn", "spawnSync"]) {
+		const real_ = Bun[name];
+		Bun[name] = (first, second) => {
+			const many = Array.isArray(first);
+			const cmd = many ? first : first.cmd;
+			const [f, a] = through(cmd[0], cmd.slice(1));
+			return many ? real_([f, ...a], second) : real_({ ...first, cmd: [f, ...a] });
+		};
+	}
+}
 if (serving) {
 	delete env.BUN_INSPECT_PRELOAD;
 	delete env.HASKAP_OC_PLUGINS;

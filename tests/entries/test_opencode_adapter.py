@@ -426,7 +426,7 @@ def test_an_opencode_line_starts_it_in_another_agent(tmp_path):
         d.mkdir(parents=True, exist_ok=True)
     (tmp_path / "task.md").write_text("Plan the change.\nopencode: --agent plan\n")
     argv = list(runner.RUNNER.prepare(ctx).argv)
-    assert argv[argv.index("--agent") + 1] == "plan"
+    assert argv[argv.index("--agent=plan")] == "--agent=plan"
     # The message OpenCode is given is the task without its opencode: line.
     assert argv[-1] == "Plan the change.\n"
 

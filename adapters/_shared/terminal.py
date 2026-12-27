@@ -44,6 +44,29 @@ def ready(emit=None) -> None:
                         "use and checked against its pinned sha256"})
 
 
+# The editors a computer may have, for a program that opens the person's text in one.
+EDITORS = ("nano", "vim", "vi")
+
+
+# Returns: The variables that name the terminal's text editor for a program that opens one (its
+#   "edit in your editor" key): this computer's own, started by ``shell`` (Haskap's confined
+#   shell), so that nothing started from it sees the run's grant; {} where it has none. Its
+#   script is in ``folder``, which the launch plan keeps read-only.
+def editor(folder: Path, shell: Path) -> dict[str, str]:
+    import shlex
+    import shutil
+
+    found = next((e for name in EDITORS if (e := shutil.which(name, path="/usr/bin:/bin"))), None)
+    if found is None:
+        return {}
+    folder.mkdir(parents=True, exist_ok=True)
+    script = folder / "haskap-editor"
+    script.write_text(f"#!/bin/sh\nexec {shlex.quote(str(shell))} -c "
+                      f"'exec {found} \"$@\"' haskap-editor \"$@\"\n", encoding="utf-8")
+    script.chmod(0o755)
+    return {"EDITOR": str(script), "VISUAL": str(script)}
+
+
 # Returns: ``argv`` (the project's program) started in a terminal whose page is served on PORT,
 #   titled ``title``. The launch plan needs INJAIL read-only besides what the program needs.
 # Errors: ValueError off Linux, or when the page's program cannot be had.

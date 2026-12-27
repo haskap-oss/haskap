@@ -1437,11 +1437,14 @@ OPENCODE_NOT_GIVEN = {
     "shell": "every shell block it runs is run by Haskap's checked shell",
     **dict.fromkeys(("update", "share", "enterprise", "snapshots"),
                     "Haskap's setting is the run's"),
-    **dict.fromkeys(("formatter", "lsp"), "it starts programs outside Haskap's check"),
+    "formatter": "it starts programs outside Haskap's check",
+    "lsp": "this version of OpenCode runs no language servers",
     "websearch": "web search is Haskap's own tools",
     "experimental": "its features are Haskap's, as the run's",
     "skills": "its skills are those Haskap offers",
 }
+# Those of them OpenCode's own runs give (adapters/opencode_adapter/own_runs.py).
+OPENCODE_OWN = ("formatter", "experimental")
 # A plugin file OpenCode discovers in a plugin folder.
 _PLUGIN_FILE = re.compile(r".*\.(?:[cm]?[jt]s|[jt]sx)$")
 
@@ -1455,13 +1458,16 @@ _PLUGIN_FILE = re.compile(r".*\.(?:[cm]?[jt]s|[jt]sx)$")
 #   Markdown files', and its opencode.json's), its MCP servers, its how-it-works settings
 #   (OPENCODE_SETTINGS), its deny and ask rules, its instructions (a path resolved against its
 #   file's folder), its plugins (those of .opencode/plugin(s), each {"name", "path"}, and the
-#   local folders its "plugins" names), for Haskap to check before they load.
+#   local folders its "plugins" names), for Haskap to check before they load, and "own_runs" its
+#   settings only OpenCode's own runs give (OPENCODE_OWN, each also said not given).
 def opencode_parts(workspace, server, risk_socket: str, own=(), grant: str = "HASKAP_GRANT"
                    ) -> tuple[dict, list[str]]:
     ws = Path(workspace)
     said: list[str] = []
     agents: dict = {}
     commands: dict = {}
+    # Its settings only some runs give (OPENCODE_OWN), said not given until one does.
+    own_runs: dict = {}
 
     def markdown(root: Path, what: str):
         if root.is_symlink():
@@ -1620,6 +1626,9 @@ def opencode_parts(workspace, server, risk_socket: str, own=(), grant: str = "HA
                         "a local plugin OpenCode would not load: not a folder" if local else
                         why) + ")")
             else:
+                if key in OPENCODE_OWN:
+                    own_runs[key] = {**own_runs.get(key, {}), **value} if isinstance(value, dict) \
+                        and isinstance(own_runs.get(key), dict) else value
                 said.append(f"its {rel}'s {key} ("
                             + OPENCODE_NOT_GIVEN.get(key, "not a setting Haskap gives") + ")")
     plugins: list[dict] = []
@@ -1635,7 +1644,7 @@ def opencode_parts(workspace, server, risk_socket: str, own=(), grant: str = "HA
                 plugins.append({"name": p.name, "path": str(p), "rel": f"{rel}/{p.name}"})
     return {"agents": agents, "commands": commands, "servers": servers, "settings": settings,
             "permissions": permissions, "instructions": instructions, "plugins": plugins,
-            "plugin_dirs": plugin_dirs, "packages": packages,
+            "plugin_dirs": plugin_dirs, "packages": packages, "own_runs": own_runs,
             "package_hosts": sorted(package_hosts),
             "package_http_hosts": sorted(package_http_hosts)}, said
 

@@ -81,6 +81,10 @@
 #   sockets is a variable in its configuration ({env:...}), as the jail puts their real place in
 #   an environment, never in a file. A project's plugin file is loaded in place through a file of
 #   one import (a symbolic link needs an administrator there), a plugin folder by a junction.
+#   Its own runs (its change and terminal entry points on Linux; not a pack's, not an
+#   orchestrator's) go further: kept sessions, the options of its command line, the project's
+#   skills, formatters and experimental settings, its Code Mode, and its terminal on the run's
+#   page: own_runs.py's header.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -91,7 +95,9 @@ import shlex
 import sys
 from pathlib import Path
 
-from adapters._shared import jail_path, model_env, skills
+from adapters._shared import grant_env, jail_path, model_env, skills
+from adapters._shared import terminal as terminal_mod
+from adapters.opencode_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -375,11 +381,15 @@ def _mcp(ctx) -> dict:
         local = {name: {**s, "command": codex_runtime.system_python()
                         if s["command"] == "/usr/bin/python3" else s["command"]}
                  for name, s in local.items()}
+    elif not (getattr(ctx, "inputs", None) or {}).get("hosted"):
+        # (The run's search grant by its own variable, never in this file: search_env.)
+        own, _held = grant_env.web_servers(ctx, own, "{env:%s}")
     servers = {
-        # (It starts a local server with its own environment over these: the grant's
-        # variable emptied, so no server holds the grant token.)
+        # (It starts a local server with its own environment over these: the grants'
+        # variables emptied, so no server holds a grant but its own.)
         **{name: {"type": "local", "command": [s["command"], *s["args"]],
-                  "environment": {**dict(s["env"]), GRANT_ENV: ""}, "codemode": False}
+                  "environment": {**dict(s["env"]), GRANT_ENV: "", grant_env.OWN_SEARCH: ""},
+                  "codemode": False}
            for name, s in {**own, **local}.items()},
         **{name: {"type": "remote", "url": r["url"], "oauth": False, "codemode": False,
                   **({"headers": {r["header"]: (r["scheme"] + " " if r["scheme"] else "")
@@ -396,6 +406,16 @@ def _mcp(ctx) -> dict:
 
 # Its earlier name, kept for the tests that call it so.
 _web = _mcp
+
+
+# Returns: The variables _mcp's servers name in its environment (grant_env.web_servers).
+def search_env(ctx) -> dict[str, str]:
+    from adapters._shared import web_tool
+
+    if sys.platform == "win32" or (getattr(ctx, "inputs", None) or {}).get("hosted"):
+        return {}
+    return grant_env.web_servers(ctx, web_tool.servers(ctx), "{env:%s}")[1]
+
 
 # Returns: {OpenCode's tool id: the argument holding its code, or {"arg", "language"}} for the
 #   pack's MCP tools that run code, which Haskap's plugin checks before each call
@@ -421,7 +441,12 @@ class _Runner:
         if not program.is_file():
             raise ValueError("the pinned OpenCode is not installed")
         task = ctx.inputs.get("task")
-        if task is None:
+        # Its own runs (own_runs.py): the task's "opencode:" lines, kept sessions, its terminal.
+        own = own_runs.applies(ctx)
+        terminal = own and ctx.entry_point.id == own_runs.TERMINAL
+        if ctx.entry_point.id == own_runs.TERMINAL and not own:
+            raise ValueError("OpenCode's terminal opens on Linux only, and not for a skill pack")
+        if task is None and not terminal:
             raise ValueError("OpenCode needs a task")
         home, conf = ctx.scratch / "home", ctx.scratch / "opencode-config"
         from adapters._shared import host_agents
@@ -440,18 +465,29 @@ class _Runner:
         notes = write_notes(ctx)
         doc = config(ctx, folder, notes)
         self._install = None
-        doc, project_ro, project_env = self._project(ctx, doc, conf)
+        given, image_model, moved = None, "", ""
+        if own:
+            given, text = own_runs.read(
+                Path(task).read_text(encoding="utf-8") if task is not None else "", terminal)
+            image_model = _image_model()
+            doc = own_runs.configured(doc, ctx.workspace, terminal, image_model,
+                                      model_env.base_url(ctx).removesuffix("/v1") + "/v1")
+        doc, project_ro, project_env = self._project(ctx, doc, conf, shell if own else None)
         (conf / "opencode.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-        extra = task_options(Path(task))
-        # The task without its "opencode:" lines (they are its options, not its message).
-        message = "".join(line for line in Path(task).read_text(encoding="utf-8").splitlines(True)
-                          if not line.lstrip().lower().startswith("opencode:"))
-        inner = [str(program), "run", "--standalone", "--format", "json", "--title", TITLE,
-                 *extra, message]
+        if own:
+            inner, moved = _own_argv(ctx, str(program), given, text, terminal)
+        else:
+            extra = task_options(Path(task))
+            # The task without its "opencode:" lines (they are its options, not its message).
+            message = "".join(line for line in Path(task).read_text(encoding="utf-8")
+                              .splitlines(True) if not line.lstrip().lower()
+                              .startswith("opencode:"))
+            inner = [str(program), "run", "--standalone", "--format", "json", "--title", TITLE,
+                     *extra, message]
         shared = HERE.parent / "_shared" / "injail"
         # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
         argv = ["/usr/bin/python3", "-I", str(shared / "agent_start.py"), *inner] if windows \
-            else ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
+            else ["/bin/sh", "-c", moved + 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
         hosts: tuple[str, ...] = ()
         http_hosts: tuple[str, ...] = ()
         if self._install is not None:
@@ -464,22 +500,31 @@ class _Runner:
                 argv[2] = (f"given=$(/usr/bin/python3 -I {shlex.quote(str(helper))} "
                            "\"$HASKAP_OC_INSTALL\" --opencode-sh) || exit 65; eval \"$given\"; "
                            "unset HASKAP_OC_INSTALL; " + argv[2])
+        if terminal:
+            # (Its packages' install, if any, before its terminal opens in place of its events.)
+            argv = [*argv[:2], argv[2].replace(' > "$HASKAP_STREAM"', ""), "sh",
+                    *terminal_mod.command(ctx, inner, "OpenCode")]
         xdg = ctx.scratch / "xdg"
+        kept = own_runs.kept_home(ctx.entry.id) if own else (xdg / "data", xdg / "state")
+        held = search_env(ctx)
         env = {
             **QUIET,
-            "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8", "TERM": "dumb",
-            "NO_COLOR": "1", **({} if windows else {"SHELL": "/bin/bash"}),
+            "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
+            **({"TERM": "xterm-256color", "COLORTERM": "truecolor",
+                **terminal_mod.editor(shell.parent, shell)} if terminal
+               else {"TERM": "dumb", "NO_COLOR": "1"}), **({} if windows else {"SHELL": "/bin/bash"}),
             # Its bundled ripgrep first: its search tools find it there and download none.
             "PATH": jail_path.jail_path(program.parent, *((shell.parent,) if windows else ()),
                                         git=True),
             "OPENCODE_CONFIG_DIR": str(conf),
-            "XDG_CONFIG_HOME": str(xdg / "config"), "XDG_DATA_HOME": str(xdg / "data"),
-            "XDG_CACHE_HOME": str(xdg / "cache"), "XDG_STATE_HOME": str(xdg / "state"),
+            "XDG_CONFIG_HOME": str(xdg / "config"), "XDG_DATA_HOME": str(kept[0]),
+            "XDG_CACHE_HOME": str(xdg / "cache"), "XDG_STATE_HOME": str(kept[1]),
             "HASKAP_STREAM": str(ctx.scratch / EVENTS),
             # The grant token, named only in its configuration's {env:...} (never a key), and
             # kept out of every shell it starts by Haskap's plugin (HASKAP_CLIENT_ONLY).
             GRANT_ENV: ctx.proxy_token,
-            "HASKAP_CLIENT_ONLY": GRANT_ENV,
+            "HASKAP_CLIENT_ONLY": ",".join((GRANT_ENV, *held)), **held,
+            **(given.env if own else {}),
             # The shell Haskap's plugin starts every command in: Haskap's confined shell
             # (host_agents.confined_shell_text), in a folder sealed read-only.
             "HASKAP_CONFINED_SHELL": str(shell),
@@ -503,7 +548,8 @@ class _Runner:
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, PLUGIN, PRELOAD.parent, shared, *pack_ro,
                               *jail_path.git_folder()),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
+                              *(kept if own else ())),
                           sealed=(conf, *((folder,) if folder is not None else ()),
                                   *(() if windows else (shell.parent,)), *project_ro),
                           # The project's own MCP servers, marked by the checked server: every
@@ -512,7 +558,7 @@ class _Runner:
                           # Haskap's install of its plugin packages (network.input_hosts).
                           hosts=hosts, http_hosts=http_hosts,
                           exec_check_marked=any(p.name == "opencode-project-server"
-                                                for p in project_ro))
+                                                for p in project_ro) or own)
 
     # Returns: What its environment holds on Windows alone: its provider's address, the values of
     #   Haskap's MCP servers (the header says why), and its own ``program``, what it starts being
@@ -536,7 +582,10 @@ class _Runner:
     #   Haskap's, before Haskap's own plugin. What is not given is kept for the outcome. Hosted
     #   for an orchestrator, none here: each session's own folder's, as it starts
     #   (adapters/_shared/injail/project_session.py).
-    def _project(self, ctx, doc: dict, conf: Path) -> tuple[dict, tuple[Path, ...], dict]:
+    #   ``confined``: Haskap's confined shell, in one of its own runs (own_runs.py), which gives
+    #   more of the project's and starts every program of OpenCode's own through Haskap's.
+    def _project(self, ctx, doc: dict, conf: Path, confined: Path | None = None
+                 ) -> tuple[dict, tuple[Path, ...], dict]:
         from adapters._shared import host_agents
         from adapters._shared.injail import project_config
         from adapters.roo_cli_adapter import runner as roo
@@ -578,9 +627,16 @@ class _Runner:
             given += _give_plugin(Path(p["path"]), links / p["name"])
             entries.append({"rel": p["rel"], "path": p["path"]})
         entries += [{"rel": d, "path": d} for d in parts["plugin_dirs"]]
-        sealed: tuple[Path, ...] = (shell.parent, *((server.parent,) if parts["servers"] else ()))
+        sealed: tuple[Path, ...] = (shell.parent, *((server.parent,) if parts["servers"]
+                                                    or confined is not None else ()))
         env: dict = {}
-        if entries:
+        programs: dict = {}
+        if confined is not None:
+            said = own_runs.project_settings(doc, parts["own_runs"], said)
+            sealed += tuple(Path(ctx.workspace) / s for s in own_runs.skill_folders(ctx.workspace))
+            programs = {"programs": own_runs.programs(confined, server, (
+                ctx.install_dir, confined.parent, shell.parent, server.parent))}
+        if entries or programs:
             sealed += tuple(dict.fromkeys(
                 [*(Path(ctx.workspace) / rel for rel in project_config.OPENCODE_CODE
                    if (Path(ctx.workspace) / rel).is_dir()),
@@ -588,7 +644,7 @@ class _Runner:
             env = {"BUN_INSPECT_PRELOAD": str(PRELOAD), PLUGINS_ENV: json.dumps({
                 "entries": entries, "record": str(ctx.scratch / PLUGINS_RECORD),
                 "check": str(HERE.parent / "_shared" / "injail" / "code_check.py"),
-                **self._windows_spec(),
+                **self._windows_spec(), **programs,
                 "trusted": [str(ctx.install_dir), str(PLUGIN), str(PRELOAD.parent), *given,
                             str(HERE.parent / "_shared" / "injail")]})}
         if parts.get("packages"):
@@ -616,7 +672,7 @@ class _Runner:
                     "preload": str(PRELOAD), "said": str(ctx.scratch / WITHHELD),
                     "preload_spec": {"record": str(ctx.scratch / PLUGINS_RECORD),
                                      "check": str(shared / "code_check.py"),
-                                     **self._windows_spec(),
+                                     **self._windows_spec(), **programs,
                                      "trusted": [str(ctx.install_dir), str(PLUGIN),
                                                  str(PRELOAD.parent), str(shared)]}},
                     tuple(parts["package_hosts"]), tuple(parts.get("package_http_hosts") or ()))
@@ -638,12 +694,23 @@ class _Runner:
         from adapters._shared import closing
 
         seen = events(ctx.scratch / EVENTS)
+        kept = ""
+        if own_runs.applies(ctx):
+            terminal = ctx.entry_point.id == own_runs.TERMINAL
+            sid = _session(ctx, seen, terminal)
+            if sid:
+                own_runs.ended(ctx.entry.id, ctx.workspace, sid)
+                kept = f" Its session is kept: an `opencode: --session {sid}` line goes on with it."
+            if terminal and returncode == 0 and not problems:
+                return Outcome(status="completed", outputs=outputs,
+                               detail="OpenCode's terminal was closed." + kept
+                                      + withheld_said(ctx.scratch))
         steps = sum(1 for e in seen if e.get("type") == "step_finish")
         errors = [e for e in seen if e.get("type") == "error"]
         said = f" in {steps} model requests" if steps else ""
         if returncode == 0 and not problems and not errors and steps:
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"OpenCode finished its task{said}."
+                           detail=f"OpenCode finished its task{said}." + kept
                                   + withheld_said(ctx.scratch),
                            said=closing.after(seen, lambda e: e.get("type") == "tool_use", lambda e: (
                                (e.get("part") or {}).get("text") if e.get("type") == "text" else "")))
@@ -653,7 +720,63 @@ class _Runner:
             why = str(err.get("message") if isinstance(err, dict) else err or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"OpenCode exited with status {returncode}{said}"
-                              + (f": {why}" if why else ".") + withheld_said(ctx.scratch))
+                              + (f": {why}" if why else ".") + kept
+                              + withheld_said(ctx.scratch))
+
+
+# Returns: The model an entry's pictures are made with (harness.runtime.images), "" when no
+#   connection makes them.
+def _image_model() -> str:
+    from harness.runtime import images
+
+    return images.HOSTED_MODEL if images.connected_payer() else ""
+
+
+# Returns: The command of one of its own runs: `opencode run` with the options ``given`` and the
+#   session they go on with, on ``text``; or for ``terminal`` its terminal (its smaller one, with
+#   --mini); and what runs before it (own_runs.moved).
+# Errors: ValueError for a file that is not in the working copy, or no such session.
+def _own_argv(ctx, program: str, given, text: str, terminal: bool) -> tuple[list[str], str]:
+    sid = own_runs.resumed(ctx.entry.id, ctx.workspace, given)
+    session = [f"--session={sid}"] if sid else []
+    moved = own_runs.moved(program, sid, own_runs.place_of(own_runs.data(ctx.entry.id), sid),
+                           ctx.workspace) if sid else ""
+    root = Path(ctx.workspace).resolve()
+    options = []
+    for flag, value in given.options:
+        if flag == "--file":
+            path = (root / value).resolve()
+            if not path.is_relative_to(root) or not path.is_file():
+                raise ValueError(f"the task's opencode: line names {value!r}, which is not in the "
+                                 "project")
+            value = str(path)
+        if flag != "--mini":
+            options += [flag if value is None else f"{flag}={value}"]
+    if terminal:
+        mini = ["mini"] if given.value("--mini") is not None else []
+        asked = [f"--prompt={text.strip()}"] if text.strip() else []
+        return [program, *mini, "--standalone", *session, *options, *asked], moved
+    title = [] if sid or given.value("--title") else [f"--title={_title(text)}"]
+    return [program, "run", "--standalone", "--format=json", *title, *session, *options, "--",
+            text], moved
+
+
+# Returns: A session's title: the task's first line (OpenCode would ask the model for one).
+def _title(text: str) -> str:
+    line = next((x.strip() for x in text.splitlines() if x.strip()), "")
+    return line[:77] + "..." if len(line) > 80 else line or TITLE
+
+
+# Returns: The session this run left: the one its events ``seen`` name, or for its terminal the
+#   one changed last since the run started; "" for none.
+def _session(ctx, seen: list[dict], terminal: bool) -> str:
+    if not terminal:
+        return next((str(e["sessionID"]) for e in seen if e.get("sessionID")), "")
+    try:
+        since = (ctx.scratch / WITHHELD).stat().st_mtime
+    except OSError:
+        return ""
+    return own_runs.newest_session(own_runs.data(ctx.entry.id), since)
 
 
 # Gives OpenCode the project's plugin ``path`` (a file or a folder) as ``link`` in its

@@ -130,6 +130,19 @@ entry_points:
     outputs:
       - {name: change, kind: files}
     timeout_s: 3600
+  - id: terminal
+    summary: >-
+      Opens OpenCode's own terminal in your browser, on the working copy: you talk with it
+      there, with its own commands, until you leave it.
+    argv: [opencode]
+    terminal: true
+    inputs:
+      # Optional: words it starts on, and the same option lines as change's.
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
 models:
   # Its own provider runtimes: Chat Completions on every connection but an Anthropic key,
   # where it speaks Anthropic Messages (runner.py, _wire).
@@ -149,6 +162,8 @@ network:
   # Haskap's search and fetch, offered as its web tools when the run's settings allow
   # them (adapters/_shared/web_tool.py); its own web search and fetch stay off.
   search: haskap
+  # Its own picture tool, through Haskap's image route, when a connection makes images.
+  images: true
   # The plugin packages a project's own opencode.json names (npm or git "plugins" entries,
   # which OpenCode installs itself): npm's registry, and the https host of each git one, on
   # 443 through Haskap's way out, for Haskap's install of them by the pinned npm before it
@@ -156,6 +171,8 @@ network:
   input_hosts: true
 sandbox:
   workspace: rw
+  # Its sessions, kept across runs on Linux (own_runs.py).
+  home: true
   # On Windows its runtime (Bun) names the pipes of every program it starts itself.
   windows_pipes: true
 compute:
@@ -180,7 +197,8 @@ risk:
     - "Its web searches and page reads go through Haskap's search and fetch, each recorded; its model requests go through Haskap's proxy."
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 tests:
-  offline: [tests/entries/test_opencode_adapter.py, tests/entries/test_host_subagents.py,
+  offline: [tests/entries/test_opencode_adapter.py, tests/entries/test_opencode_own_runs.py,
+            tests/entries/test_host_subagents.py,
             tests/entries/test_host_web_tools.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
@@ -227,6 +245,12 @@ graph:
           does: >-
             Reads files, finds them by name or content, edits part of one or writes a
             whole one.
+        - id: picture
+          kind: tool
+          label: Picture
+          when: When the work needs a picture and a connection that makes images is on.
+          when_tag: If it makes one
+          does: Makes or edits a picture with its own image tool.
         - id: subagent
           kind: agent
           label: Sub-agents
@@ -239,11 +263,65 @@ graph:
   loops:
     - {id: steps, rows: [think, act], label: Steps until it calls no tool}
   edges:
-    - {from: agent, to: [shell, files, subagent]}
+    - {from: agent, to: [shell, files, picture, subagent]}
     - {from: shell, to: agent, back: true, label: "The results: its next step"}
     - {from: files, to: agent, back: true, label: "The results: its next step"}
+    - {from: picture, to: agent, back: true, label: "The results: its next step"}
     - {from: subagent, to: agent, back: true, label: "The results: its next step"}
     - {from: agent, to: end, label: When it answers with no tool call}
+  entry_points:
+    # Its own terminal: the same loop of steps, for each message you send.
+    terminal:
+      rows:
+        - id: think
+          label: Decide
+          steps:
+            - id: agent
+              kind: agent
+              label: opencode
+              note: One model request a step
+              does: >-
+                Reads your message and the conversation so far, with the last tools' results, and
+                decides its next tool calls, or answers you.
+        - id: act
+          label: Act
+          steps:
+            - id: shell
+              kind: tool
+              label: Shell
+              note: Runs commands
+              does: Runs a command in the working copy (tests, builds, git).
+            - id: files
+              kind: tool
+              label: Files
+              note: Read, edit, search
+              does: >-
+                Reads files, finds them by name or content, edits part of one or writes a
+                whole one.
+            - id: picture
+              kind: tool
+              label: Picture
+              when: When the work needs a picture and a connection that makes images is on.
+              when_tag: If it makes one
+              does: Makes or edits a picture with its own image tool.
+            - id: subagent
+              kind: agent
+              label: Sub-agents
+              note: General or explore
+              when: When it hands part of the work to a sub-agent.
+              when_tag: If it delegates
+              does: >-
+                A sub-agent (one level deep) works on a part of the task, or explores the code, and
+                reports back.
+      loops:
+        - {id: steps, rows: [think, act], label: For each message you send}
+      edges:
+        - {from: agent, to: [shell, files, picture, subagent]}
+        - {from: shell, to: agent, back: true, label: "The results: its next step"}
+        - {from: files, to: agent, back: true, label: "The results: its next step"}
+        - {from: picture, to: agent, back: true, label: "The results: its next step"}
+        - {from: subagent, to: agent, back: true, label: "The results: its next step"}
+        - {from: agent, to: end, label: When you leave the chat}
 injection:
   # Where Haskap can hold it between two of its own steps, once it has finished the one named.
   between:
@@ -257,5 +335,15 @@ signals:
   rules:
     - {step: subagent, asks: 'You are a subagent spawned by another session|You are a file search specialist'}
     - {step: shell, command: '^(?!/|git -c )\S'}
+    - {step: picture, output: '*.png'}
+    - {step: picture, output: '*.jpg'}
     - {step: files, output: 'workspace/*'}
     - {step: agent, model: true}
+  entry_points:
+    terminal:
+      - {step: subagent, asks: 'You are a subagent spawned by another session|You are a file search specialist'}
+      - {step: shell, command: '^(?!/|git -c )\S'}
+      - {step: picture, output: '*.png'}
+      - {step: picture, output: '*.jpg'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}

@@ -116,4 +116,8 @@ def test_each_host_names_haskaps_web_tools_as_its_own_tools(tmp_path):
 
         assert token.startswith("{env:HASKAP_MCP_") and token.endswith("}"), token
         token = gemini.mcp_values(ctx("opencode"))[token[5:-1]]
+    else:
+        # (Elsewhere one too, so its settings, which a command can read, hold no token.)
+        assert token == "{env:HASKAP_OWN_SEARCH}"
+        token = opencode.search_env(ctx("opencode"))[token[5:-1]]
     assert token == "hx-t"
