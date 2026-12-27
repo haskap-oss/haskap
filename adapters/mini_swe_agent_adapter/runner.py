@@ -25,8 +25,7 @@
 #   "swebench:" lines, its predictions and trajectories the run's outputs; and mini-extra
 #   programbench (the programbench entry point), its options from "programbench:" lines. Its trajectories are
 #   kept in its home after each run, and its inspector (the inspect entry point: mini-extra
-#   inspector, its Textual terminal UI) runs in a real terminal served on the jail's loopback by
-#   the pinned ttyd, opened from the run's page (Haskap's preview).
+#   inspector, its Textual terminal UI) runs in a terminal opened from the run's page.
 #   On Windows its commands run in the pinned BusyBox's sh (HASKAP_SH: its environment class),
 #   its Python is its environment's Scripts\python.exe, and its inspector's terminal is ttyd's
 #   own Windows build (bin/ttyd.exe, the same release); jless has no Windows build, so its
@@ -41,7 +40,7 @@ import re
 import sys
 from pathlib import Path
 
-from adapters._shared import model_env, terminal
+from adapters._shared import model_env, terminal, ttyd
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -91,7 +90,7 @@ BENCH_REFUSED = ("-m", "--model", "--model-class", "-o", "--output", "--environm
                  "-c", "--config", "-l", "--cost-limit", "-y", "--yolo", "--exit-immediately")
 # Its inspector's module (mini-extra inspector).
 INSPECTOR = "minisweagent.run.utilities.mini_extra"
-# Its inspector's port (ttyd's own default), on the jail's loopback.
+# Its inspector's port on Windows (ttyd's own default), on the jail's loopback.
 INSPECT_PORT = 7681
 # Its trajectories kept across runs, in its home, for its inspector.
 TRAJECTORIES = "trajectories"
@@ -235,20 +234,6 @@ def _single(options: list[str]) -> bool:
     return any(a in ("-i", "--instance") or a.startswith("--instance=") for a in options)
 
 
-# Returns: The pinned ttyd (its installation's bin/ttyd, bin/ttyd.exe on Windows) as a program
-#   the jail can run (adapters/_shared/ttyd.py).
-# Errors: ValueError where it is not installed (it is pinned for Linux and Windows, where a
-#   live preview runs).
-def runnable_ttyd(ctx) -> Path:
-    from adapters._shared import ttyd
-
-    pinned = ctx.install_dir / "bin" / ttyd.name()
-    if not pinned.is_file():
-        raise ValueError("its inspector's terminal (ttyd) is pinned for Linux and Windows, "
-                         "where a live preview runs")
-    return ttyd.runnable(pinned, ctx.scratch / "bin" / ttyd.name())
-
-
 # Returns: Its environment's Python (Scripts\python.exe on Windows).
 def _python(ctx) -> Path:
     from harness.entries import install
@@ -268,15 +253,24 @@ def _busybox() -> Path:
     return found
 
 
-# Returns: The command of its inspector over ``where`` that ttyd starts (on Windows one short
-#   program written in its scratch folder: ttyd.windows_command).
+# Returns: The launch command of its inspector over ``where``: in Haskap's terminal; on Windows, where
+#   that does not open, in its installation's pinned ttyd, whose terminal is one short program written
+#   in its scratch folder (ttyd.windows_command).
+# Errors: ValueError where neither can open.
 def _inspector(ctx, python: Path, where: Path) -> tuple[str, ...]:
     if sys.platform != "win32":
-        return (str(python), "-m", INSPECTOR, "inspector", str(where))
-    from adapters._shared import ttyd
-
-    return (str(ttyd.windows_command(ctx.scratch / "bin" / "inspector.exe", python, INSPECTOR,
-                                     ("inspector", str(where)), called="mini-extra")),)
+        return terminal.command(ctx, (python, "-m", INSPECTOR, "inspector", where),
+                                "mini-swe-agent inspector")
+    pinned = ctx.install_dir / "bin" / ttyd.name()
+    if not pinned.is_file():
+        raise ValueError("its inspector's terminal (ttyd) is not installed")
+    return (str(pinned), "--interface", "127.0.0.1", "--port", str(INSPECT_PORT),
+            # Its keys reach the inspector; one browser tab at a time.
+            "--writable", "--max-clients", "1",
+            "--client-option", "titleFixed=mini-swe-agent inspector",
+            "--client-option", "disableLeaveAlert=true",
+            str(ttyd.windows_command(ctx.scratch / "bin" / "inspector.exe", python, INSPECTOR,
+                                     ("inspector", str(where)), called="mini-extra")))
 
 
 # Effect: The trajectories of a finished run (its outputs' *.traj.json) kept in its home, a
@@ -458,14 +452,12 @@ class _Runner:
                           host_patterns=MODAL_HOSTS if modal else (),
                           container_daemon=not modal)
 
-    # Returns: The launch of its inspector (mini-extra inspector) in a terminal the pinned ttyd
-    #   serves on INSPECT_PORT of the jail's loopback, over the trajectories given or kept.
-    # Errors: ValueError where ttyd is not installed (a live preview runs on Linux only), or
-    #   there is no trajectory yet.
+    # Returns: The launch of its inspector (mini-extra inspector) in a terminal, over the
+    #   trajectories given or kept.
+    # Errors: ValueError where no terminal opens, or there is no trajectory yet.
     def _inspect(self, ctx):
         from harness.entries import homes, install
 
-        ttyd = runnable_ttyd(ctx)
         given = ctx.inputs.get("trajectories")
         where = Path(given) if given is not None else homes.home(ctx.entry.id) / TRAJECTORIES
         if given is None:
@@ -475,20 +467,15 @@ class _Runner:
                              "or give it .traj.json files from your Library")
         python = _python(ctx)
         env = {**self._env(ctx, model=False),
-               # A real terminal (ttyd gives its program TERM=xterm-256color as well).
+               # A real terminal.
                "TERM": "xterm-256color", "COLORTERM": "truecolor",
                # Its jless (its e and E keys) found as it looks for it.
                "PATH": jail_path(ctx.install_dir / "bin", python.parent)}
         env.pop("NO_COLOR", None)
-        argv = (str(ttyd), "--interface", "127.0.0.1", "--port", str(INSPECT_PORT),
-                # Its keys reach the inspector; one browser tab at a time.
-                "--writable", "--max-clients", "1",
-                "--client-option", "titleFixed=mini-swe-agent inspector",
-                "--client-option", "disableLeaveAlert=true",
-                *_inspector(ctx, python, where))
+        argv = _inspector(ctx, python, where)
         interpreter = install.interpreter_root(ctx.install_dir)
         return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch,
-                          ro=(ctx.install_dir, HERE / "shim", where,
+                          ro=(ctx.install_dir, HERE / "shim", where, terminal.INJAIL,
                               *((interpreter,) if interpreter else ())),
                           rw=(ctx.outputs_dir, ctx.scratch), container_daemon=False)
 

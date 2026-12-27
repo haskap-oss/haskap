@@ -36,8 +36,9 @@ licence.
   [`catalog_upstream/mini-swe-agent/LICENSE.md`](catalog_upstream/mini-swe-agent/LICENSE.md). Source:
   https://github.com/SWE-agent/mini-swe-agent at
   a83fcae82d2a08f0ee0c688f9d137b3566c097f8.
-  Its inspector's terminal: ttyd 1.7.7 (Shuanglei Tao, MIT, https://github.com/tsl0922/ttyd;
-  its static builds, with libwebsockets, libuv and json-c, MIT), and its JSON viewer jless
+  Its inspector's terminal on Windows: ttyd 1.7.7 (Shuanglei Tao, MIT,
+  https://github.com/tsl0922/ttyd; its static build, with libwebsockets, libuv and json-c, MIT),
+  and its JSON viewer jless
   0.9.0 (Paul Julius Martinez, MIT, https://github.com/PaulJuliusMartinez/jless; its Linux
   x86-64 build), each downloaded unmodified from its GitHub release at install. The SWE-bench
   datasets and instance images its benchmark reads are fetched by the run from the Hugging

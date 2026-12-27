@@ -4,7 +4,7 @@
 #   token: it makes a change in its workspace, Haskap's safety check refuses "rm -rf /" (and
 #   mini-swe-agent is told why, as the command's output), and it submits; its SWE-bench
 #   benchmark runs an instance in its own container on Haskap's container daemon, each command
-#   checked; its inspector is served as a real terminal (ttyd) in the run's preview. Also checks
+#   checked; its inspector is a terminal in the run's preview. Also checks
 #   its manifest and that its upstream copy is the pinned commit unchanged.
 # Used by: pytest (scripts/run_tests.py collects it); scripts/verify_entry.py runs the same
 #   scenario outside test mode. The jailed run is skipped where the entry is not installed
@@ -181,27 +181,31 @@ def test_its_benchmarks_and_inspector_are_entry_points():
     assert m.sandbox.home and m.sandbox.preview
     assert {"huggingface.co", "registry-1.docker.io", "auth.docker.io"} <= set(m.network.hosts)
     assert m.network.web == "none"
-    assert {d.to for d in m.install.extra["linux-x64"]} == {"bin/ttyd", "bin"}
+    # (On Linux its inspector's terminal is Haskap's own, which only the person types in.)
+    assert {d.to for d in m.install.extra["linux-x64"]} == {"bin"}
     assert {d.to for d in m.install.extra["windows-x64"]} == {"bin/ttyd.exe"}
 
 
-# The command ttyd starts for its inspector: its module on its Python; on Windows, where ttyd
-# cuts a longer command line at 255 characters, one program of its scratch folder that runs it.
-def test_its_inspector_command_is_short_enough_for_ttyd(tmp_path):
+# What its inspector is started by: Haskap's terminal, with its module on its Python; on Windows its own
+# ttyd, which cuts a longer command line at 255 characters, with one program of its scratch folder.
+def test_its_inspector_command_is_short_enough_for_ttyd(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     from adapters.mini_swe_agent_adapter import runner
     from harness.runtime import toolchains
 
     python, where = Path(sys.executable), tmp_path / ("t" * 150)
-    ctx = SimpleNamespace(scratch=tmp_path / "scratch")
+    ctx = SimpleNamespace(scratch=tmp_path / "scratch", install_dir=tmp_path / "inst")
     if sys.platform != "win32":
+        monkeypatch.setattr(runner.terminal, "command", lambda _ctx, argv, title: (title, *argv))
         assert runner._inspector(ctx, python, where) == (
-            str(python), "-m", runner.INSPECTOR, "inspector", str(where))
+            "mini-swe-agent inspector", python, "-m", runner.INSPECTOR, "inspector", where)
         return
+    (tmp_path / "inst" / "bin").mkdir(parents=True)
+    (tmp_path / "inst" / "bin" / "ttyd.exe").write_bytes(b"")
     if toolchains.windows_launcher() is None:
         pytest.skip("Haskap's Windows launcher is not installed here")
-    (exe,) = runner._inspector(ctx, python, where)
+    exe = runner._inspector(ctx, python, where)[-1]
     assert exe == str(ctx.scratch / "bin" / "inspector.exe") and len(exe) < 255
     import io
     import subprocess
@@ -440,9 +444,8 @@ def terminal_session(served, port: int, seconds: float = 8.0,
     return out
 
 
-# Its inspector (mini-extra inspector, its Textual terminal UI), jailed: the pinned ttyd serves
-# a real terminal on the jail's loopback, and over the preview's bridge its page answers and a
-# session shows the trajectory its run kept.
+# Its inspector (mini-extra inspector, its Textual terminal UI), jailed, in the run's terminal: over
+# the preview's bridge its page answers and a session shows the trajectory its run kept.
 @pytest.mark.skipif(not _ready(), reason="mini-swe-agent is not installed here, or no sandbox")
 def test_its_inspector_is_a_terminal_in_the_preview(tmp_path, monkeypatch):
     from adapters.mini_swe_agent_adapter import runner

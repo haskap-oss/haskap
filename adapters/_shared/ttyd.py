@@ -6,8 +6,9 @@
 #   pseudo-console \\.\pipe\ttyd-term-..., which an entry that runs it asks for in its manifest
 #   (sandbox.windows_pipes), and cuts the command line it starts at 255 characters, so there it
 #   is given one short program (windows_command).
-# Used by: adapters/mini_swe_agent_adapter/runner.py (its inspector),
-#   adapters/mutmut_adapter/runner.py (its browse entry point); tests/entries/test_ttyd.py.
+# Used by: adapters/_shared/terminal.py (Linux); on Windows, where that terminal does not open,
+#   adapters/mini_swe_agent_adapter/runner.py (its inspector) and adapters/mutmut_adapter/runner.py
+#   (its browse entry point); tests/entries/test_ttyd.py.
 
 from __future__ import annotations
 

@@ -36,33 +36,21 @@ install:
   lockfile: requirements.lock
   python: "3.12"
   source_use: package
-  # Its inspector's terminal (the inspect entry point) and the JSON viewer it opens a step in,
-  # for the platforms a live preview runs on (Linux and Windows; a Mac gives none). ttyd 1.7.7
-  # (tsl0922/ttyd, MIT): the project's own builds, the sha256 its release's SHA256SUMS gives (the same
-  # pins as VHS's). jless 0.9.0 (PaulJuliusMartinez/jless, MIT), its `e`/`E` keys' viewer: the
-  # project's own Linux x86-64 build (its only Linux one; it publishes no checksums, so the
-  # sha256 is the one the download had when pinned, 2026-11-26), which reads the computer's
-  # libxcb for its clipboard; on Linux arm64 its inspector says jless is not installed, as it
-  # does wherever it is not.
+  # The JSON viewer its inspector (the inspect entry point) opens a step in: jless 0.9.0
+  # (PaulJuliusMartinez/jless, MIT), its `e`/`E` keys' viewer: the project's own Linux x86-64
+  # build (its only Linux one; it publishes no checksums, so the sha256 is the one the download
+  # had when pinned, 2026-11-26), which reads the computer's libxcb for its clipboard; on Linux
+  # arm64 its inspector says jless is not installed, as it does wherever it is not. And on
+  # Windows the inspector's terminal (on Linux it is Haskap's shared one,
+  # adapters/_shared/terminal.py; a Mac shows no live preview).
   extra:
     linux-x64:
-      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
-        sha256: 8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
-        size: 1362040
-        unpack: file
-        to: bin/ttyd
       - url: https://github.com/PaulJuliusMartinez/jless/releases/download/v0.9.0/jless-v0.9.0-x86_64-unknown-linux-gnu.zip
         sha256: a1e0eb63ef347adc649989ac5c7d2dc896df6d494622b953c86e3a248e733a93
         size: 1136617
         unpack: zip
         to: bin
-    linux-arm64:
-      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.aarch64
-        sha256: b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
-        size: 1370112
-        unpack: file
-        to: bin/ttyd
-    # Windows x64: ttyd's own Windows build of the same release (its ConPTY terminal), the
+    # Windows x64: ttyd 1.7.7's own Windows build (tsl0922/ttyd, MIT; its ConPTY terminal), the
     # sha256 its SHA256SUMS gives; no jless (it publishes no Windows build).
     windows-x64:
       - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.win32.exe
@@ -140,7 +128,7 @@ entry_points:
     summary: >-
       Opens its trajectory inspector (mini-extra inspector, its terminal UI) in a terminal in
       your browser while it runs: every trajectory its runs kept, step by step.
-    argv: [bin/ttyd]
+    argv: [python, -m, minisweagent.run.utilities.mini_extra, inspector]
     # It calls no model.
     model: false
     inputs:
