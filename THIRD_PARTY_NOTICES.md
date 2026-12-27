@@ -869,8 +869,7 @@ LangSmith tracing is never turned on.
   its v1.7.1 release wheels (Apache-2.0), checked by sha256 and run unmodified, not
   redistributed; it is statically linked with Go modules under their own licences
   (Charmbracelet's Bubble Tea, Bubbles, Lip Gloss and others, MIT; golang.org/x/sys and x/text,
-  BSD-3-Clause). Its terminal: ttyd 1.7.7 (Shuanglei Tao, MIT), the project's static builds by
-  sha256.
+  BSD-3-Clause).
 * **ARTEX** v0.7.1 (https://github.com/BaaRai/ARTEX, commit
   6479ed70f339057118e32b93df238850eed658b7, the v0.7.1 tag). AGPL-3.0 (LICENSE); a community
   continuation of Autumn-27/ARTEX. Kept unmodified in catalog_upstream/artex and run from there.
@@ -2187,8 +2186,8 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
   unmodified, at install with the pinned Node.js, from the npm packages
   `adapters/ralph_orchestrator_adapter/web/package-lock.json` pins by integrity (React, Vite,
   Tailwind CSS, React Flow and their dependencies: MIT, ISC, MPL-2.0, Apache-2.0, BSD-3-Clause,
-  not redistributed.
   0BSD, BlueOak-1.0.0, and caniuse-lite's data CC-BY-4.0). Installed from the npm registry,
+  not redistributed.
 * On Windows x64, for which the project publishes no build, Haskap builds the same commit's
   source, unmodified (GitHub's archive of it, pinned by sha256), at install in Windows'
   sandbox with no network, and keeps only ralph.exe, its LICENSE and README. The build uses

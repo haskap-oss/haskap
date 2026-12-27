@@ -63,13 +63,11 @@ install:
   # Run from the read-only pinned source: building it as a package compiles its Go terminal
   # interface (a hatch build hook needing Go), which headless runs (-n) never use.
   source_use: path
-  # Its interactive entry point's two programs, for the platforms a live preview runs on
+  # Its interactive entry point's program, for the platforms a live preview runs on
   # (Linux): its terminal interface (strix/bin/strix-tui, its Bubble Tea sidecar), the
   # project's own build of it from its v1.7.1 release's platform wheel (the sha256 GitHub
   # records for each asset; every other file of the wheel's strix/ is byte for byte the pinned
-  # source's), only that program unpacked; and ttyd 1.7.7 (tsl0922/ttyd, MIT), the project's
-  # own static builds, the sha256 its release's SHA256SUMS gives (mutmut's and VHS's pins),
-  # the terminal it runs in.
+  # source's), only that program unpacked.
   extra:
     linux-x64:
       - url: https://github.com/usestrix/strix/releases/download/v1.7.1/strix_agent-1.7.1-py3-none-manylinux_2_17_x86_64.whl
@@ -78,11 +76,6 @@ install:
         unpack: zip
         only: [strix/bin/strix-tui]
         to: tui
-      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
-        sha256: 8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
-        size: 1362040
-        unpack: file
-        to: bin/ttyd
     linux-arm64:
       - url: https://github.com/usestrix/strix/releases/download/v1.7.1/strix_agent-1.7.1-py3-none-manylinux_2_17_aarch64.whl
         sha256: 8b6f36a412e461ac50cf72cdaec96cb0eca54398b68f78e21005633d980983d5
@@ -90,11 +83,6 @@ install:
         unpack: zip
         only: [strix/bin/strix-tui]
         to: tui
-      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.aarch64
-        sha256: b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
-        size: 1370112
-        unpack: file
-        to: bin/ttyd
 entry_points:
   - id: test
     summary: >-
@@ -126,6 +114,7 @@ entry_points:
       - {name: findings, kind: scan-findings, glob: findings.sarif.json, required: false}
       - {name: run, kind: data, glob: "strix/**/*", required: false}
       - {name: report, kind: data, glob: report.md, required: false}
+    terminal: true
     timeout_s: 28800
   - id: view
     summary: >-
@@ -170,8 +159,7 @@ sandbox:
   # Its runs (its ./strix_runs/), kept across runs so a later one resumes one (--resume).
   home: true
   needs: [container-engine]
-  # Its interactive entry point's terminal (the pinned ttyd on the jail's loopback), opened
-  # from the run's page.
+  # Its viewer (the view entry point), opened from the run's page.
   preview: true
   engine_images:
     # Strix's own image at the tag its settings name (strix/config/settings.py: STRIX_IMAGE),

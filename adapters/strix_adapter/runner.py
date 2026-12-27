@@ -17,9 +17,9 @@
 #   writes back to, so the person's file is never changed; the run's model, runtime and
 #   telemetry stay Haskap's, set in its environment, which Strix reads first). Its
 #   "interactive" entry point is Strix's interactive mode (its Bubble Tea terminal interface,
-#   what the same command starts without -n) on the same task, in a real terminal the pinned
-#   ttyd serves on the jail's loopback, opened from the run's page (Haskap's preview;
-#   shim/haskap_strix_tui.py): its live view of the agents, its chat with them, its findings.
+#   what the same command starts without -n) on the same task, in a terminal opened from the
+#   run's page (adapters/_shared/terminal.py; shim/haskap_strix_tui.py): its live view of the
+#   agents, its chat with them, its findings.
 #   Its "view" entry point is `strix view`: its web viewer on a kept run (the newest, or the one a
 #   "run: <name>" line names), one still going on too, in the run's live preview.
 #   Every one of them starts through shim/haskap_strix.py, which keeps the run's grant and the
@@ -35,16 +35,15 @@ import re
 import shutil
 from pathlib import Path
 
-from adapters._shared import model_env, scanner
+from adapters._shared import model_env, scanner, terminal
 from adapters._shared import outputs as collect_outputs
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim"
-# Its interactive mode's entry point, and its terminal's port on the jail's loopback.
+# Its interactive mode's entry point.
 INTERACTIVE = "interactive"
-TUI_PORT = 7683
 # Where its installation keeps its terminal interface's program (install.extra: the project's
 # own build of it, from its release wheel), and the run's folder Strix finds it in (as its
 # frozen builds do: sys._MEIPASS/strix/bin/strix-tui).
@@ -195,22 +194,6 @@ def this_run(runs: Path, before: set[str], resumed: str) -> Path | None:
     return max(pick, key=lambda d: d.stat().st_mtime) if pick else None
 
 
-# Returns: The pinned ttyd (its installation's bin/ttyd, kept read-only as a downloaded file
-#   is) as a program the jail can run: a copy in the run's scratch, executable.
-# Errors: ValueError where it is not installed (it is pinned for Linux, where a live preview
-#   runs).
-def runnable_ttyd(ctx) -> Path:
-    pinned = ctx.install_dir / "bin" / "ttyd"
-    if not pinned.is_file():
-        raise ValueError("Strix's interactive terminal (ttyd) is pinned for Linux only, where "
-                         "a live preview runs")
-    ttyd = ctx.scratch / "bin" / "ttyd"
-    ttyd.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(pinned, ttyd)
-    ttyd.chmod(0o755)
-    return ttyd
-
-
 # Returns: The folder (in the run's scratch) Strix is told is its frozen build's (sys._MEIPASS),
 #   holding strix/: each file and folder of its pinned source's package, linked, and bin/
 #   strix-tui, its terminal interface's program (the pinned build, an executable copy), which
@@ -329,15 +312,13 @@ class _Runner:
                 "STRIX_RUNTIME_BACKEND": "docker"} if config is not None else {}),
         }
         if interactive:
-            # Its terminal interface, in the pinned ttyd's real terminal (which gives it
-            # TERM=xterm-256color as well); no update prompt (its installation is pinned).
+            # Its terminal interface, in a terminal only the person types in; no update prompt
+            # (its installation is pinned).
             env.update({"TERM": "xterm-256color", "COLORTERM": "truecolor",
-                        "STRIX_NO_UPDATE_CHECK": "1",
-                        "HASKAP_STRIX_TUI": json.dumps({
-                            "ttyd": str(runnable_ttyd(ctx)), "port": TUI_PORT,
-                            "meipass": str(tui_home(ctx)), "args": list(args)})})
+                        "STRIX_NO_UPDATE_CHECK": "1"})
             env.pop("NO_COLOR", None)
-            argv = (str(python), str(SHIM / "haskap_strix_tui.py"))
+            argv = terminal.command(ctx, (str(python), str(SHIM / "haskap_strix_tui.py"),
+                                          str(tui_home(ctx)), *args), "Strix")
         hosts, node = server_needs(servers) if servers is not None else ((), False)
         tools: tuple[Path, ...] = ()
         if servers is not None:
