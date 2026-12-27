@@ -4665,5 +4665,11 @@
  "claude-seo reads AI visibility, rankings and backlinks from SE Ranking with your key.": "claude-seo は、あなたのキーで SE Ranking から AI での露出、順位、被リンクを読み取ります。",
  "claude-seo reads how AI assistants cite your brand from Profound with your key.": "claude-seo は、あなたのキーで Profound から、AI アシスタントがあなたのブランドをどう引用しているかを読み取ります。",
  "SE Ranking API key": "SE Ranking の API キー",
- "Profound API key": "Profound の API キー"
+ "Profound API key": "Profound の API キー",
+ "Asked to, it sets up AI apps on this computer to use Godot AI, or updates Godot AI; you see each change first and say yes.": "頼まれたときは、このコンピュータの AI アプリで Godot AI を使えるように設定したり、Godot AI を更新したりします。変更は毎回先に表示され、承認してから行われます。",
+ "Your AI apps": "あなたの AI アプリ",
+ "You say yes first": "先に承認します",
+ "Shows you the exact change to an app's settings, or the release to install, and Haskap does it on your computer once you say yes.": "アプリの設定への正確な変更、またはインストールするリリースを表示し、承認後に Haskap があなたのコンピュータで実行します。",
+ "If you ask": "頼んだとき",
+ "When the task asks to set up AI apps for Godot AI, or to update Godot AI.": "タスクで、AI アプリを Godot AI 用に設定すること、または Godot AI を更新することが求められたとき。"
 }

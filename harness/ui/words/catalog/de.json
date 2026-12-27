@@ -4665,5 +4665,11 @@
  "claude-seo reads AI visibility, rankings and backlinks from SE Ranking with your key.": "claude-seo liest KI-Sichtbarkeit, Rankings und Backlinks von SE Ranking mit deinem Schlüssel.",
  "claude-seo reads how AI assistants cite your brand from Profound with your key.": "claude-seo liest mit deinem Schlüssel aus Profound, wie KI-Assistenten deine Marke zitieren.",
  "SE Ranking API key": "SE Ranking-API-Schlüssel",
- "Profound API key": "Profound-API-Schlüssel"
+ "Profound API key": "Profound-API-Schlüssel",
+ "Asked to, it sets up AI apps on this computer to use Godot AI, or updates Godot AI; you see each change first and say yes.": "Auf Wunsch richtet es KI-Apps auf diesem Computer für Godot AI ein oder aktualisiert Godot AI; du siehst jede Änderung zuerst und stimmst zu.",
+ "Your AI apps": "Deine KI-Apps",
+ "You say yes first": "Du stimmst zuerst zu",
+ "Shows you the exact change to an app's settings, or the release to install, and Haskap does it on your computer once you say yes.": "Zeigt dir die genaue Änderung an den Einstellungen einer App oder die zu installierende Version, und Haskap macht es auf deinem Computer, sobald du zustimmst.",
+ "If you ask": "Wenn du fragst",
+ "When the task asks to set up AI apps for Godot AI, or to update Godot AI.": "Wenn die Aufgabe verlangt, KI-Apps für Godot AI einzurichten oder Godot AI zu aktualisieren."
 }

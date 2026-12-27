@@ -4665,5 +4665,11 @@
  "claude-seo reads AI visibility, rankings and backlinks from SE Ranking with your key.": "claude-seo קורא נראות ב-AI, דירוגים וקישורים נכנסים מ-SE Ranking עם המפתח שלך.",
  "claude-seo reads how AI assistants cite your brand from Profound with your key.": "claude-seo קורא מ-Profound עם המפתח שלך איך עוזרי AI מצטטים את המותג שלך.",
  "SE Ranking API key": "מפתח API של SE Ranking",
- "Profound API key": "מפתח API של Profound"
+ "Profound API key": "מפתח API של Profound",
+ "Asked to, it sets up AI apps on this computer to use Godot AI, or updates Godot AI; you see each change first and say yes.": "לפי בקשה, הוא מגדיר אפליקציות AI במחשב הזה לשימוש ב-Godot AI, או מעדכן את Godot AI; רואים כל שינוי קודם ומאשרים.",
+ "Your AI apps": "אפליקציות ה-AI שלך",
+ "You say yes first": "קודם מאשרים",
+ "Shows you the exact change to an app's settings, or the release to install, and Haskap does it on your computer once you say yes.": "מציג לך את השינוי המדויק בהגדרות של אפליקציה, או את הגרסה להתקנה, ו-Haskap מבצע זאת במחשב שלך לאחר שתאשר.",
+ "If you ask": "אם תבקש",
+ "When the task asks to set up AI apps for Godot AI, or to update Godot AI.": "כשהמשימה מבקשת להגדיר אפליקציות AI עבור Godot AI, או לעדכן את Godot AI."
 }

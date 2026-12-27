@@ -4,7 +4,8 @@
 #   display for a host agent (Claude Code or Codex).
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
 #   harness.entries.run, adapters/claude_code_adapter/runner.py and
-#   adapters/codex_adapter/runner.py (its MCP server), tests/entries/test_godot_ai_adapter.py.
+#   adapters/codex_adapter/runner.py (its MCP servers), tests/entries/test_godot_ai_adapter.py,
+#   tests/entries/test_godot_ai_setup.py.
 #
 # Godot AI is three pieces: an editor plugin (plugin/addons/godot_ai), a Python server the
 # plugin talks to over an authenticated loopback WebSocket, and a stdio bridge an agent starts
@@ -27,15 +28,17 @@
 # test_manage: the project's own res://tests suites, run in the editor like the game), the
 # editor's own tools (editor_manage: selection, monitors, logs, quitting, and GDScript
 # evaluated in the running game), other add-ons' tools (custom_manage), reloading its plugin
-# (editor_reload_plugin), listing editor sessions (session_manage), the AI clients' status
-# (client_manage, its status op alone: pack.mcp.ops) and screenshots. Every
+# (editor_reload_plugin), listing editor sessions (session_manage) and screenshots. Every
 # script or file it writes and every piece of code it has run (script_create, script_patch,
 # filesystem_manage, batch_execute, editor_manage's game_eval, custom_manage's calls into
-# other add-ons) is shown to Haskap's command check first, as the GDScript it is. Not
-# offered: client_manage's configure and remove, which write other AI clients' configuration
-# (Haskap itself connects its host to Godot AI's server).
-# Its telemetry and FastMCP's update check are off; its self-update is not offered (it would
-# replace the pinned plugin), and the jail has no network for it.
+# other add-ons) is shown to Haskap's command check first, as the GDScript it is.
+# Two of its tools work on the person's own computer, which its jail does not see, so a second
+# server (pack.mcp.godot-setup, shim/haskap_setup_mcp.py) only says what is wanted and Haskap does it
+# outside on the person's yes (sender.py): client_manage (which AI apps on their computer use Godot
+# AI, setting one up, taking it out: Godot AI's own set-up on copies of that app's settings, the
+# exact change shown first), and its self-update (update_godot_ai: its newest release as this
+# computer's own pin, upgrade.py and harness.entries.local_pins; its Setup goes back).
+# Its telemetry and FastMCP's update check are off in a run.
 schema: 1
 id: godot-ai
 name: Godot AI
@@ -124,10 +127,7 @@ pack:
               particle_manage, animation_manage, audio_manage, game_manage, autoload_manage,
               api_manage, tilemap_manage, tileset_manage, gridmap_manage, navigation_manage,
               test_run, test_manage, editor_manage, custom_manage, editor_reload_plugin,
-              session_manage, client_manage]
-      # client_manage for its read-only status alone (configure and remove are refused).
-      ops:
-        client_manage: [status]
+              session_manage]
       code_tools:
         script_create: content
         script_patch: new_text
@@ -138,6 +138,12 @@ pack:
         # A call into another add-on's tool, with the parameters it is given.
         custom_manage: params
       code_language: gdscript
+    # Setting up the person's AI apps for Godot AI, and updating it: each waits for their answer.
+    godot-setup:
+      command: venv/bin/python
+      args: ["-I", "{adapter}/shim/haskap_setup_mcp.py"]
+      tools: [client_manage, update_godot_ai]
+      asks: true
   brief: brief.md
 entry_points:
   - id: build-scene
@@ -182,8 +188,9 @@ risk:
   tier: R1
   reasons:
     - Its host has Godot's editor run the scripts it writes through Godot AI; each is checked first.
+    - Asked to, it sets up AI apps on this computer to use Godot AI, or updates Godot AI; you see each change first and say yes.
 tests:
-  offline: [tests/entries/test_godot_ai_adapter.py]
+  offline: [tests/entries/test_godot_ai_adapter.py, tests/entries/test_godot_ai_setup.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
@@ -258,6 +265,15 @@ graph:
           does: >-
             A 3D scene: a cinematic editor screenshot through its camera; a 2D scene: a short
             capture script run with Godot, saved as screenshot.png.
+        - id: apps
+          kind: tool
+          label: Your AI apps
+          note: You say yes first
+          when: When the task asks to set up AI apps for Godot AI, or to update Godot AI.
+          when_tag: If you ask
+          does: >-
+            Shows you the exact change to an app's settings, or the release to install, and Haskap
+            does it on your computer once you say yes.
   loops:
     - {id: rounds, rows: [build, look], label: Rounds until it looks right}
   edges:
@@ -269,6 +285,7 @@ graph:
     - {from: judge, to: builder, back: true, label: "Not right yet: back to the scene"}
     - {from: judge, to: save, label: When it looks right}
     - {from: save, to: picture}
+    - {from: picture, to: apps}
 
 # How each of its steps is seen as it works (harness.entries.signals): its host agent says which begins, by
 # the tool of the editor's server it calls.
@@ -282,6 +299,7 @@ signals:
     - {step: judge, told: "when you have the screenshot and decide what to change"}
     - {step: save, told: "when it is done and you save its scenes and set the main one"}
     - {step: picture, told: "when you begin the final picture, screenshot.png"}
+    - {step: apps, told: "when you call client_manage or update_godot_ai"}
 
 # Where Haskap can hold it between two of its own steps (harness.entries.injection), once it has
 # finished the one named: each one another step follows, but those that take a few seconds.

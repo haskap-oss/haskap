@@ -4665,5 +4665,11 @@
  "claude-seo reads AI visibility, rankings and backlinks from SE Ranking with your key.": "claude-seo membaca visibilitas AI, peringkat, dan backlink dari SE Ranking dengan kunci Anda.",
  "claude-seo reads how AI assistants cite your brand from Profound with your key.": "claude-seo membaca dari Profound dengan kunci Anda bagaimana asisten AI mengutip merek Anda.",
  "SE Ranking API key": "Kunci API SE Ranking",
- "Profound API key": "Kunci API Profound"
+ "Profound API key": "Kunci API Profound",
+ "Asked to, it sets up AI apps on this computer to use Godot AI, or updates Godot AI; you see each change first and say yes.": "Bila diminta, ia menyiapkan aplikasi AI di komputer ini untuk memakai Godot AI, atau memperbarui Godot AI; Anda melihat setiap perubahan dulu dan menyetujuinya.",
+ "Your AI apps": "Aplikasi AI Anda",
+ "You say yes first": "Anda setuju dulu",
+ "Shows you the exact change to an app's settings, or the release to install, and Haskap does it on your computer once you say yes.": "Menampilkan perubahan persis pada pengaturan aplikasi, atau rilis yang akan dipasang, dan Haskap melakukannya di komputer Anda setelah Anda setuju.",
+ "If you ask": "Jika Anda minta",
+ "When the task asks to set up AI apps for Godot AI, or to update Godot AI.": "Saat tugas meminta menyiapkan aplikasi AI untuk Godot AI, atau memperbarui Godot AI."
 }

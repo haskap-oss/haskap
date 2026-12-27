@@ -4665,5 +4665,11 @@
  "claude-seo reads AI visibility, rankings and backlinks from SE Ranking with your key.": "claude-seo 用你的密钥从 SE Ranking 读取 AI 可见度、排名和反向链接。",
  "claude-seo reads how AI assistants cite your brand from Profound with your key.": "claude-seo 用你的密钥从 Profound 读取 AI 助手引用你品牌的情况。",
  "SE Ranking API key": "SE Ranking API 密钥",
- "Profound API key": "Profound API 密钥"
+ "Profound API key": "Profound API 密钥",
+ "Asked to, it sets up AI apps on this computer to use Godot AI, or updates Godot AI; you see each change first and say yes.": "应要求，它会把这台电脑上的 AI 应用设置为使用 Godot AI，或更新 Godot AI；每项更改你都会先看到并同意。",
+ "Your AI apps": "你的 AI 应用",
+ "You say yes first": "先由你同意",
+ "Shows you the exact change to an app's settings, or the release to install, and Haskap does it on your computer once you say yes.": "向你显示对应用设置的确切更改，或要安装的版本；你同意后，由 Haskap 在你的电脑上执行。",
+ "If you ask": "如果你要求",
+ "When the task asks to set up AI apps for Godot AI, or to update Godot AI.": "当任务要求为 Godot AI 设置 AI 应用，或更新 Godot AI 时。"
 }

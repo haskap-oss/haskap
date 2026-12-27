@@ -17,7 +17,7 @@
 #   serve.py GODOT SOURCE
 #
 # How the pieces find each other, by Godot AI's documented settings only: the default ports
-# (HTTP 8000, editor WebSocket 9500: Editor Settings godot_ai/http_port and godot_ai/ws_port,
+# of the release in use (default_ports: Editor Settings godot_ai/http_port and godot_ai/ws_port,
 # left at their defaults), on the jail's own loopback; and the capability record in
 # $GODOT_AI_CAPABILITY_DIR (documented in docs/plugin-architecture.md), which the server, the
 # editor plugin and the bridge all read: a private folder (0700) in the jail's own fresh /tmp
@@ -41,10 +41,8 @@ import sys
 import time
 from pathlib import Path
 
-HTTP_PORT = 8000
 # The jail's own /tmp (a fresh tmpfs only this run sees).
 PRIVATE = Path("/tmp/godot-ai")
-WS_PORT = 9500
 # (On Windows longer: a first start in a fresh sandbox reads the server's Python packages and
 # Godot as the virus scanner looks at each file.)
 START_TIMEOUT = 300.0 if sys.platform == "win32" else 90.0
@@ -225,6 +223,18 @@ def child_env(source: Path, private: Path = PRIVATE) -> dict:
     return env
 
 
+# Returns: (HTTP port, editor WebSocket port) that Godot AI's release at ``source`` uses when none is
+#   set, as its editor plugin says: they differ between releases (8000, then 8642).
+# Errors: ValueError when the release does not say.
+def default_ports(source: Path) -> tuple[int, int]:
+    text = (Path(source) / "plugin/addons/godot_ai/client_configurator.gd").read_text(
+        encoding="utf-8")
+    found = dict(re.findall(r"^const DEFAULT_(HTTP|WS)_PORT\s*:?=\s*(\d+)", text, re.MULTILINE))
+    if set(found) != {"HTTP", "WS"}:
+        raise ValueError("this Godot AI release does not say its default ports")
+    return int(found["HTTP"]), int(found["WS"])
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         sys.exit("usage: serve.py GODOT SOURCE")
@@ -235,24 +245,25 @@ def main(argv: list[str]) -> int:
         godot = str(Path(godot).with_name("godot.exe"))
     project = Path.cwd()
     scratch = Path(os.environ.get("TMPDIR") or "/tmp")
+    http_port, ws_port = default_ports(source)
     prepare_project(project, source)
     env = child_env(source)
     os.environ.update({k: env[k] for k in ("GODOT_AI_CAPABILITY_DIR", "GODOT_AI_RUNTIME_DIR")
                        if k in env})
     server_log, editor_log = scratch / "godot-ai-server.log", scratch / "godot-editor.log"
     server = _start([sys.executable, "-m", "godot_ai", "--transport", "streamable-http",
-                     "--port", str(HTTP_PORT), "--ws-port", str(WS_PORT)],
+                     "--port", str(http_port), "--ws-port", str(ws_port)],
                     server_log, env, scratch)
-    _wait(lambda: _answers(HTTP_PORT) and _answers(WS_PORT), server, "Godot AI's server",
+    _wait(lambda: _answers(http_port) and _answers(ws_port), server, "Godot AI's server",
           server_log)
     editor = _start([godot, "--editor", "--path", str(project), "--rendering-driver", "opengl3",
                      "--audio-driver", "Dummy"], editor_log, env, project)
-    _wait(lambda: connected(WS_PORT, server_log), editor, "Godot's editor (with Godot AI)",
+    _wait(lambda: connected(ws_port, server_log), editor, "Godot's editor (with Godot AI)",
           editor_log)
     sys.path.insert(0, str(source / "src"))
     from godot_ai import main as godot_ai
 
-    godot_ai(["attach", "--port", str(HTTP_PORT), "--ws-port", str(WS_PORT),
+    godot_ai(["attach", "--port", str(http_port), "--ws-port", str(ws_port),
               "--disable-telemetry"])
     return 0
 

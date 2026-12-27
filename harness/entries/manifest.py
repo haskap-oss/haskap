@@ -2221,7 +2221,7 @@ class PackMcp(_Strict):
     code_language: Literal["python", "gdscript"] = "python"
     # Its tools the host may call only with these ops (the call's "op" argument, as a
     #   `<domain>_manage` tool takes it): {tool: its ops}. Any other op is refused by the
-    #   host's pre-tool check before it runs (Godot AI's client_manage: its read-only status).
+    #   host's pre-tool check before it runs (a read-only status alone, say).
     ops: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     # What of it needs one of the pack's accounts (promptfoo Cloud's sharing and remote
     #   generation): {account: its tools the host may call too, and the variables of ``env``

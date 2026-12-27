@@ -372,8 +372,8 @@ Some refusals are not a cell, and each is declared and shown on the entry page t
 * **A second connection:** Ralph's "Build in milestones" takes one (its own code-assist hats
   all use one backend), and on a machine an orchestrator takes one (with two, its
   agents each need a jail of their own, given only on this computer so far).
-* **Platforms:** promptfoo runs only on Linux x86-64 (its pinned Node, libsql and esbuild are
-  Linux x86-64 builds), as do the release entries built for it alone. axe-core and Lighthouse CI
+* **Platforms:** promptfoo runs on Linux x86-64, on Macs and on Windows x64, not on Linux arm64
+  (nothing is pinned for it there yet); its `scan-model` runs on Linux x86-64 only. axe-core and Lighthouse CI
   pin Linux arm64 builds of their Node and Chrome Headless Shell too. On another computer the matrix says so.
   A pack skill that needs what is published or built for some of its entry's platforms alone
   names them (`platforms` in `pack.skills`: the 28 Scientific Skills skills not on Linux arm64
@@ -1984,9 +1984,16 @@ game), other add-ons' tools (`custom_manage`), reloading its plugin and screensh
 * **Checked first:** every script or file it writes, every piece of code it has the running
   game evaluate and every call into another add-on's tool is checked by Haskap as GDScript
   before Godot sees it.
-* **Not offered:** `client_manage`'s set-up of other AI apps to use Godot AI (its status is
-  offered) and its self-update. Telemetry and update checks are off. It works wherever Claude Code or Codex does, given a virtual
-  display; both plans have been run live.
+* **Your AI apps** (`client_manage`): ask for it in the task, and Godot AI's own set-up connects
+  an AI app on your computer (Claude Code, Codex, Cursor, VS Code and about 20 others) to your own
+  Godot editor, or takes it out again. The run page shows you the file and the exact change first;
+  Haskap writes it once you say yes, and keeps the old file beside it as `<file>.backup`. For Zed,
+  Qoder and ZCode, Godot AI gives you the text to add by hand. The app starts Godot AI with
+  [uv](https://docs.astral.sh/uv/), which it needs on your computer. The run itself never sees your files.
+* **Its update:** ask for it in the task, and Haskap installs Godot AI's newest release on this computer
+  once you say yes. The next runs use it, and its Setup can take you back to the version Haskap ships.
+* Telemetry and update checks are off in a run. It works wherever Claude Code or Codex does, given a
+  virtual display; both plans have been run live.
 
 Install sizes:
 
@@ -2599,10 +2606,7 @@ offering them freely would break a rule:
     non-commercial use only): Kokoro reads Hebrew only when the task says
     `non-commercial: yes` (fetched once, by sha256); otherwise it refuses, quoting those terms.
 * **What Haskap does in their place:**
-  * Godot AI's `client_manage` configure and remove, which write other AI clients' settings
-    outside the sandbox: Haskap connects its host to Godot AI's server itself. Its read-only
-    `status` is offered (`pack.mcp.ops`).
-  * self-updates (Godot AI, text-to-cad's install script, Typst's `typst update`), which
+  * self-updates (text-to-cad's install script, Typst's `typst update`), which
     would replace a pinned program: a newer release comes as a new pin in Haskap's catalog.
 
 ## How an entry is built

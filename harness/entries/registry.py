@@ -43,6 +43,9 @@ class Entry:
     adapter_dir: Path
     # catalog_upstream/<id>; None for a binary-pinned proprietary program (manifest.source None).
     source_dir: Path | None
+    # Where the lockfiles of a release the person upgraded it to are (harness.entries.local_pins),
+    # used in place of the adapter's of the same name; None: the adapter's own.
+    lock_dir: Path | None = None
 
     # Whether it is one of the person's custom entries (harness.custom_entries.registry
     # .CustomEntry): its code never runs in Haskap's own process.
