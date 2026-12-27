@@ -374,7 +374,7 @@ def test_a_node_build_is_inside_its_source_and_installation_and_names_what_it_ma
                 {"run": []}, {"makes": []}, {"makes": ["../out"]}):
         with pytest.raises(ValidationError):
             NodeBuild(**{**ok, **bad})
-    with pytest.raises(ValidationError, match="pip-venv only"):
+    with pytest.raises(ValidationError, match="pip-venv and release only"):
         Install(method="npm-ci", lockfile="package-lock.json", node_builds=[ok])
 
 
