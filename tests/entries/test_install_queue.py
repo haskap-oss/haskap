@@ -50,8 +50,9 @@ def test_the_checkout_s_estimates_cover_every_entry_with_the_day_measured():
         # Every card says a size, so every entry is measured before it ships
         # (scripts/entry_sizes.py).
         assert row["bytes"] and row["basis"] in ("measured", "earlier-pin") and row["measured"], i
-    # (godogen with its pinned tools, generators' weights and Tripo CLI: measured.)
-    assert sizes.estimate("godogen")["words"] == "about 6.6 GB"
+    # (godogen with its pinned tools and Tripo CLI: measured. Its generators' weights are further
+    # downloads its page asks about, install.optional_data.)
+    assert sizes.estimate("godogen")["words"] == "about 3.9 GB"
 
 
 # An entry whose appliance a machine's own Docker runs (ARTEX): what its images take there is beside

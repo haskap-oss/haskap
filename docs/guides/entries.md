@@ -2591,7 +2591,7 @@ game), other add-ons' tools (`custom_manage`), reloading its plugin and screensh
 
 Install sizes:
 
-* godogen: 6.6 GB on disk with its five targets' toolchains.
+* godogen: 3.9 GB on disk with its five targets' toolchains, its generators' weights apart.
 * Blender MCP: a 385 MB download; 1.3 GB on disk.
 * text-to-cad: 1.8 GB on disk.
 * ppt-master: 380 MB on disk; claude-seo, with its browser and its extensions' programs: 1.6 GB.
