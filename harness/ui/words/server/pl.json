@@ -3538,5 +3538,11 @@
  "A new file.": "Nowy plik.",
  "The file as it is now is kept beside it as {name}.": "Obecny plik zostaje obok jako {name}.",
  "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI zapisuje plik na nowo, więc mogą się zmienić odstępy; nic innego się w nim nie zmienia.",
- "It takes the place of this draft:": "Zastępuje ten szkic:"
+ "It takes the place of this draft:": "Zastępuje ten szkic:",
+ "jcode keeps what is worth remembering from this conversation.": "jcode zachowuje to, co warto zapamiętać z tej rozmowy.",
+ "jcode wants to listen through this computer's microphone all the time, until you pause it (/voice) or leave its screen. When someone speaks, that goes to Nari Labs on your account, which turns it into words, and the words go to TypeSafe on your account, which decides whether they were meant for jcode. It hears nothing while the computer is locked.": "jcode chce cały czas słuchać przez mikrofon tego komputera, dopóki go nie wstrzymasz (/voice) lub nie opuścisz jego ekranu. Gdy ktoś mówi, trafia to do Nari Labs na twoim koncie, gdzie zamienia się w słowa, a słowa trafiają do TypeSafe na twoim koncie, które decyduje, czy były skierowane do jcode. Gdy komputer jest zablokowany, nic nie słyszy.",
+ "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode chce używać mikrofonu tego komputera za każdym razem, gdy zaczynasz do niego mówić (/voice lub Ctrl+Spacja). To, co mówisz, trafia do Nari Labs na twoim koncie, gdzie zamienia się w słowa.",
+ "jcode wants to speak to you through this computer's speakers.": "jcode chce mówić do ciebie przez głośniki tego komputera.",
+ "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode chce wiedzieć, jakie masz otwarte okna: ich nazwy, tytuły i położenie, gdy jego ekran jest otwarty. Nie widzi, co w nich jest.",
+ "Allow for this run": "Zezwól w tym uruchomieniu"
 }

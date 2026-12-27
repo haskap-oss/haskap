@@ -3151,5 +3151,11 @@
  "A new file.": "एक नई फ़ाइल।",
  "The file as it is now is kept beside it as {name}.": "फ़ाइल जैसी अभी है, वैसी उसके पास {name} नाम से रखी जाती है।",
  "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI फ़ाइल को दोबारा लिखता है, इसलिए उसकी खाली जगह बदल सकती है; उसमें और कुछ नहीं बदलता।",
- "It takes the place of this draft:": "यह इस ड्राफ़्ट की जगह लेता है:"
+ "It takes the place of this draft:": "यह इस ड्राफ़्ट की जगह लेता है:",
+ "jcode keeps what is worth remembering from this conversation.": "jcode इस बातचीत की याद रखने लायक बातें रख रहा है।",
+ "jcode wants to listen through this computer's microphone all the time, until you pause it (/voice) or leave its screen. When someone speaks, that goes to Nari Labs on your account, which turns it into words, and the words go to TypeSafe on your account, which decides whether they were meant for jcode. It hears nothing while the computer is locked.": "jcode इस कंप्यूटर के माइक्रोफ़ोन से हर समय सुनना चाहता है, जब तक आप उसे रोकें नहीं (/voice) या उसकी स्क्रीन छोड़ें नहीं। जब कोई बोलता है, तो वह आपके खाते पर Nari Labs को जाता है, जो उसे शब्दों में बदलता है, और वे शब्द आपके खाते पर TypeSafe को जाते हैं, जो तय करता है कि वे jcode के लिए थे या नहीं। कंप्यूटर लॉक होने पर यह कुछ नहीं सुनता।",
+ "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode हर बार जब आप उससे बोलना शुरू करें (/voice या Ctrl+Space), इस कंप्यूटर का माइक्रोफ़ोन इस्तेमाल करना चाहता है। आप जो कहते हैं वह आपके खाते पर Nari Labs को जाता है, जो उसे शब्दों में बदलता है।",
+ "jcode wants to speak to you through this computer's speakers.": "jcode इस कंप्यूटर के स्पीकर से आपसे बोलना चाहता है।",
+ "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode जानना चाहता है कि आपकी कौन-सी विंडो खुली हैं: उनके नाम, शीर्षक और जगह, जब तक उसकी स्क्रीन खुली है। उनमें क्या है, यह नहीं देखता।",
+ "Allow for this run": "इस रन के लिए अनुमति दें"
 }

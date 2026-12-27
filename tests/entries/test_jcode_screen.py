@@ -12,6 +12,7 @@ import dataclasses
 import json
 import re
 import threading
+import time
 from contextlib import contextmanager
 
 import pytest
@@ -119,7 +120,8 @@ def test_the_person_talks_with_it_in_its_own_screen(tmp_path, monkeypatch):
     assert (ws / "line.txt").read_text().endswith("mine\n")
     assert any("| sh" in c for c in Checker.asked), Checker.asked
     assert [q["question"] for q in asked] == ["Tabs or spaces?"]
-    said = jcode_world.results(ScriptedModel.seen[-1]["body"])
+    # (The last of its requests reads the conversation through, for what to remember.)
+    said = max((jcode_world.results(s["body"]) for s in ScriptedModel.seen), key=len)
     assert "Spaces" in said[2], said
     assert all("hx-" in s["auth"] for s in ScriptedModel.seen)
 
@@ -175,3 +177,21 @@ def test_its_browser_wake_up_and_feedback_work_there(tmp_path, monkeypatch, site
     (job,) = wakes.jobs(homes.home("jcode") / runner.HOME_DIR)
     assert job["name"] == "check the build" and job["next"]
     assert grant_probe.found((tmp_path / "ws" / "probe.txt").read_text("utf-8")) == "none"
+
+
+# Once its screen is closed it reads the conversation once more on the run's model and keeps what is
+# worth remembering, as jcode itself does, however long the model takes.
+@live
+def test_it_learns_from_a_conversation_when_it_is_closed(tmp_path, monkeypatch):
+    def learnt(_results):
+        time.sleep(4)
+        return ("text", "fact|The linker makes the build slow|high")
+
+    ScriptedModel.scripts = {"Explain": [
+        ("text", "The build is slow because of the linker. " * 9), learnt]}
+    with screen(tmp_path, monkeypatch, "Explain the slow build.\n") as page:
+        terminal_session(page, terminal.PORT, 13.0, ((8.0, b"/quit"), (8.5, b"\r")))
+        page.run.join(40)
+    assert "memory extraction assistant" in json.dumps(ScriptedModel.seen[1]["body"]["messages"])
+    kept = [p.read_text() for p in (tmp_path / "home").rglob("memory/**/*.json")]
+    assert any("The linker makes the build slow" in k for k in kept), kept

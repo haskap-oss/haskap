@@ -3148,5 +3148,11 @@
  "A new file.": "新文件。",
  "The file as it is now is kept beside it as {name}.": "当前文件会保留在旁边，名为 {name}。",
  "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI 会重新写出该文件，因此空格和换行可能变化；其他内容不变。",
- "It takes the place of this draft:": "它会取代这份草稿："
+ "It takes the place of this draft:": "它会取代这份草稿：",
+ "jcode keeps what is worth remembering from this conversation.": "jcode 正在保留这段对话中值得记住的内容。",
+ "jcode wants to listen through this computer's microphone all the time, until you pause it (/voice) or leave its screen. When someone speaks, that goes to Nari Labs on your account, which turns it into words, and the words go to TypeSafe on your account, which decides whether they were meant for jcode. It hears nothing while the computer is locked.": "jcode 想通过这台电脑的麦克风一直聆听，直到你暂停它（/voice）或离开它的界面。有人说话时，声音会通过你的账户发送给 Nari Labs 变成文字，文字再通过你的账户发送给 TypeSafe，由它判断是不是对 jcode 说的。电脑锁定时它什么也听不到。",
+ "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode 想在你每次开始对它说话时（/voice 或 Ctrl+Space）使用这台电脑的麦克风。你说的话会通过你的账户发送给 Nari Labs 变成文字。",
+ "jcode wants to speak to you through this computer's speakers.": "jcode 想通过这台电脑的扬声器对你说话。",
+ "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode 想在它的界面打开期间知道你打开了哪些窗口：它们的名称、标题和位置。它看不到窗口里的内容。",
+ "Allow for this run": "允许本次运行"
 }

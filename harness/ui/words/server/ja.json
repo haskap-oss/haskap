@@ -3148,5 +3148,11 @@
  "A new file.": "新しいファイルです。",
  "The file as it is now is kept beside it as {name}.": "今のファイルは {name} として隣に残します。",
  "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI がファイルを書き直すため、空白や改行は変わることがありますが、ほかの内容は変わりません。",
- "It takes the place of this draft:": "次の下書きを置き換えます:"
+ "It takes the place of this draft:": "次の下書きを置き換えます:",
+ "jcode keeps what is worth remembering from this conversation.": "jcode がこの会話から覚えておく価値のあることを残しています。",
+ "jcode wants to listen through this computer's microphone all the time, until you pause it (/voice) or leave its screen. When someone speaks, that goes to Nari Labs on your account, which turns it into words, and the words go to TypeSafe on your account, which decides whether they were meant for jcode. It hears nothing while the computer is locked.": "jcode が、一時停止する（/voice）か画面を閉じるまで、このコンピューターのマイクでずっと聞くことを求めています。誰かが話すと、その音声はあなたのアカウントで Nari Labs に送られて文字になり、その文字はあなたのアカウントで TypeSafe に送られて、jcode に向けた言葉かどうかが判断されます。コンピューターのロック中は何も聞きません。",
+ "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode が、あなたが話しかけるたびに（/voice または Ctrl+Space）、このコンピューターのマイクを使うことを求めています。話した内容はあなたのアカウントで Nari Labs に送られ、文字になります。",
+ "jcode wants to speak to you through this computer's speakers.": "jcode が、このコンピューターのスピーカーで話すことを求めています。",
+ "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode が、画面が開いている間、開いているウィンドウの名前、タイトル、位置を知ることを求めています。ウィンドウの中身は見ません。",
+ "Allow for this run": "この実行で許可"
 }

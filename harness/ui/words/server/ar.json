@@ -3160,5 +3160,11 @@
  "A new file.": "ملف جديد.",
  "The file as it is now is kept beside it as {name}.": "يُحفظ الملف بحالته الآن بجانبه باسم {name}.",
  "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "يكتب Godot AI الملف من جديد، فقد تتغير المسافات فيه؛ ولا يتغير فيه شيء آخر.",
- "It takes the place of this draft:": "يحل محل هذه المسودة:"
+ "It takes the place of this draft:": "يحل محل هذه المسودة:",
+ "jcode keeps what is worth remembering from this conversation.": "يحتفظ jcode بما يستحق التذكر من هذه المحادثة.",
+ "jcode wants to listen through this computer's microphone all the time, until you pause it (/voice) or leave its screen. When someone speaks, that goes to Nari Labs on your account, which turns it into words, and the words go to TypeSafe on your account, which decides whether they were meant for jcode. It hears nothing while the computer is locked.": "يريد jcode الاستماع عبر ميكروفون هذا الحاسوب طوال الوقت، إلى أن توقفه مؤقتًا (/voice) أو تغادر شاشته. عندما يتكلم أحد، يذهب ذلك إلى Nari Labs على حسابك فتحوّله إلى كلمات، ثم تذهب الكلمات إلى TypeSafe على حسابك ليقرر ما إذا كانت موجهة إلى jcode. ولا يسمع شيئًا أثناء قفل الحاسوب.",
+ "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "يريد jcode استخدام ميكروفون هذا الحاسوب في كل مرة تبدأ فيها التحدث إليه (/voice أو Ctrl+Space). ما تقوله يذهب إلى Nari Labs على حسابك فتحوّله إلى كلمات.",
+ "jcode wants to speak to you through this computer's speakers.": "يريد jcode التحدث إليك عبر مكبرات صوت هذا الحاسوب.",
+ "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "يريد jcode معرفة النوافذ المفتوحة لديك: أسماءها وعناوينها وأماكنها، ما دامت شاشته مفتوحة. ولا يرى ما بداخلها.",
+ "Allow for this run": "السماح لهذا التشغيل"
 }

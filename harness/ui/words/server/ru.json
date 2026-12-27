@@ -3478,5 +3478,11 @@
  "A new file.": "Новый файл.",
  "The file as it is now is kept beside it as {name}.": "Нынешний файл сохраняется рядом как {name}.",
  "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI записывает файл заново, поэтому отступы могут измениться; больше в нём ничего не меняется.",
- "It takes the place of this draft:": "Он заменяет этот черновик:"
+ "It takes the place of this draft:": "Он заменяет этот черновик:",
+ "jcode keeps what is worth remembering from this conversation.": "jcode сохраняет то, что стоит запомнить из этого разговора.",
+ "jcode wants to listen through this computer's microphone all the time, until you pause it (/voice) or leave its screen. When someone speaks, that goes to Nari Labs on your account, which turns it into words, and the words go to TypeSafe on your account, which decides whether they were meant for jcode. It hears nothing while the computer is locked.": "jcode хочет всё время слушать через микрофон этого компьютера, пока вы не приостановите его (/voice) или не выйдете с его экрана. Когда кто-то говорит, это отправляется в Nari Labs через ваш аккаунт и превращается в текст, а текст отправляется в TypeSafe через ваш аккаунт, который решает, было ли это обращено к jcode. Пока компьютер заблокирован, он ничего не слышит.",
+ "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode хочет использовать микрофон этого компьютера каждый раз, когда вы начинаете с ним говорить (/voice или Ctrl+Пробел). То, что вы говорите, отправляется в Nari Labs через ваш аккаунт и превращается в текст.",
+ "jcode wants to speak to you through this computer's speakers.": "jcode хочет говорить с вами через динамики этого компьютера.",
+ "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode хочет знать, какие окна у вас открыты: их названия, заголовки и расположение, пока открыт его экран. Что в них, он не видит.",
+ "Allow for this run": "Разрешить для этого запуска"
 }

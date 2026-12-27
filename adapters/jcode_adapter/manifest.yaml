@@ -229,7 +229,9 @@ entry_points:
     argv: [jcode]
     terminal: true
     inputs:
-      # Optional: words it starts on, and the same lines as change's.
+      # Optional: words it starts on, and the same lines as change's; besides them "jarvis: on" (it
+      # speaks its replies), "jarvis: always" (it listens all the time too), and either with
+      # "screen" (it knows which windows are open, on the Niri desktop).
       - {name: task, kind: task, required: false}
       - {name: library, kind: files, required: false}
     outputs:
@@ -268,10 +270,14 @@ network:
   # The person's own remote MCP servers (mcp: lines): exactly their hosts, port 443, through
   # its one way out, recorded with the run.
   input_hosts: true
-# The person's Google account, for its mail and calendar tools (accounts.yaml).
-accounts: [jcode-google]
+# The person's Google account, for its mail and calendar tools, and the services of its voice
+# (accounts.yaml, voice.py).
+accounts: [jcode-google, jcode-nari, jcode-speech, jcode-typesafe]
 account_use:
   jcode-google: {why: "Its mail and calendar tools: it searches and reads them, and asks you before each email it sends and each change it makes."}
+  jcode-nari: {why: "Its voice input (/voice on its own screen): it turns what you say into words."}
+  jcode-speech: {why: "Its spoken replies (/jarvis on its own screen); without it, a voice of this computer's speaks."}
+  jcode-typesafe: {why: "It picks the memories a task needs, takes over parts of its browser work, and tells what was meant for it when it always listens."}
 sandbox:
   workspace: rw
   # Its browser tool's browser, in a jail of its own behind Haskap's relay.
@@ -302,6 +308,7 @@ risk:
     - "With a 'browser: mine' line it works in your own browser instead, once you connected that to jcode yourself: Haskap asks before each thing it opens, clicks, types, runs or sends there and shows you what."
     - "Once you connect your Google account it can search and read your mail and calendar in each run; Haskap does the requests outside its sandbox, shows you each email it would send and each change it would make, and does it only when you say yes."
     - "It can write a report on jcode itself to its maintainer (telemetry.jcode.sh): Haskap shows you exactly what it says and sends it only when you say yes."
+    - "On its own screen you can talk to it, and it can speak: Haskap asks once a run before it uses this computer's microphone and once before its speakers. What you say goes to Nari Labs on your account. With a 'jarvis: always' line it listens all the time while its screen is open, but not while the computer is locked."
     - "On a Mac it can see your screen and work your apps: Haskap asks once a run before it looks, and before each click, key, change or script shows you exactly what; you can allow all but its scripts for the run. What you allow is done outside its sandbox."
     - "It can set itself a wake-up: Haskap then starts a run of it at that time, on its scheduled jobs' own spending limit, and a change it makes to your project waits for your decision. Its Setup lists each one, with Turn off."
     - "On jcode itself it changes and builds a copy of its source, never the jcode Haskap pins; its Rust packages come from crates.io and GitHub, fetched outside its sandbox. Its later runs use that build only once you say yes, in the same sandbox and with the same checks, until you forget it on its Setup."
@@ -321,6 +328,7 @@ tests:
     - tests/entries/test_jcode_selfdev.py
     - tests/entries/test_jcode_mac_computer.py
     - tests/entries/test_jcode_screen.py
+    - tests/entries/test_jcode_voice.py
   live: [claude_sub]
 # Its own steps, from its agent loop (crates/jcode-app-core/src/agent/turn_loops.rs), its tools
 # (crates/jcode-app-core/src/tool/mod.rs) and its swarm (docs/SWARM_ARCHITECTURE.md), as this
@@ -475,10 +483,27 @@ graph:
               does: >-
                 Starts agents of its own for parts of the task, each with its own list of work, told
                 when another changes a file it has read; each reports back when it is done.
+            - id: voice
+              kind: tool
+              label: Voice
+              note: Your microphone and speakers, on your yes
+              does: >-
+                Turns what you say to it into words and speaks its replies; you are asked once before it
+                listens and once before it speaks.
+        - id: keep
+          label: Keep
+          steps:
+            - id: remember
+              kind: agent
+              label: Its memory
+              note: One model request
+              does: >-
+                Once you leave, reads the conversation through and keeps what is worth remembering in
+                later sessions.
       loops:
         - {id: turns, rows: [think, act], label: For each message you send}
       edges:
-        - {from: agent, to: [shell, files, browser, google, feedback, mac, wake, swarm]}
+        - {from: agent, to: [shell, files, browser, google, feedback, mac, wake, swarm, voice]}
         - {from: shell, to: agent, back: true, label: "The results: its next turn"}
         - {from: files, to: agent, back: true, label: "The results: its next turn"}
         - {from: browser, to: agent, back: true, label: "The page: its next turn"}
@@ -487,7 +512,9 @@ graph:
         - {from: mac, to: agent, back: true, label: "What it saw or did: its next turn"}
         - {from: wake, to: agent, back: true, label: "When it is set for: its next turn"}
         - {from: swarm, to: agent, back: true, label: "Their reports: its next turn"}
-        - {from: agent, to: end, label: When you leave it}
+        - {from: voice, to: agent, back: true, label: "What you said: its next turn"}
+        - {from: agent, to: remember, label: When you leave it}
+        - {from: remember, to: end}
     # On jcode itself: the same agent, around a build of its own source (selfdev.py).
     selfdev:
       rows:
@@ -552,6 +579,19 @@ injection:
 # and its model requests.
 signals:
   entry_points:
+    terminal:
+      # (Its recorder and its player are Haskap's: shim/haskap_jcode_sound.py.)
+      - {step: voice, command: 'haskap_jcode_sound\.py '}
+      - {step: shell, command: '^(/\S*/)?(ba|da|z)?sh -l?c '}
+      - {step: browser, command: 'jcode/browser/browser '}
+      - {step: google, log: '^Google: '}
+      - {step: feedback, unseen: 'What shows it is its question to you; it starts no program and asks no service itself.'}
+      - {step: mac, unseen: 'What shows it is its question to you; Haskap does what you allow, outside its sandbox.'}
+      - {step: wake, unseen: 'It writes the time into a file of its own, which starts no program and asks no service.'}
+      - {step: files, output: 'workspace/*'}
+      - {step: agent, model: true}
+      - {step: swarm, unseen: 'Its own agents ask the model just as it does itself, and nothing in a request tells them apart.'}
+      - {step: remember, unseen: 'It asks the model just as jcode itself does, and nothing in a request tells them apart.'}
     selfdev:
       - {step: crates, log: '^Crates: '}
       - {step: offer, log: '^Build: '}

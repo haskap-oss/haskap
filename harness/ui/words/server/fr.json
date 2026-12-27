@@ -3154,5 +3154,11 @@
  "A new file.": "Un nouveau fichier.",
  "The file as it is now is kept beside it as {name}.": "Le fichier tel qu'il est maintenant est gardé à côté sous le nom {name}.",
  "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI réécrit le fichier, donc ses espaces peuvent changer ; rien d'autre n'y change.",
- "It takes the place of this draft:": "Il remplace ce brouillon :"
+ "It takes the place of this draft:": "Il remplace ce brouillon :",
+ "jcode keeps what is worth remembering from this conversation.": "jcode garde ce qui mérite d’être retenu de cette conversation.",
+ "jcode wants to listen through this computer's microphone all the time, until you pause it (/voice) or leave its screen. When someone speaks, that goes to Nari Labs on your account, which turns it into words, and the words go to TypeSafe on your account, which decides whether they were meant for jcode. It hears nothing while the computer is locked.": "jcode veut écouter en permanence par le micro de cet ordinateur, jusqu’à ce que vous le mettiez en pause (/voice) ou quittiez son écran. Quand quelqu’un parle, cela va à Nari Labs avec votre compte, qui le transforme en mots, et les mots vont à TypeSafe avec votre compte, qui décide s’ils étaient destinés à jcode. Il n’entend rien quand l’ordinateur est verrouillé.",
+ "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode veut utiliser le micro de cet ordinateur chaque fois que vous commencez à lui parler (/voice ou Ctrl+Espace). Ce que vous dites va à Nari Labs avec votre compte, qui le transforme en mots.",
+ "jcode wants to speak to you through this computer's speakers.": "jcode veut vous parler par les haut-parleurs de cet ordinateur.",
+ "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode veut savoir quelles fenêtres vous avez ouvertes : leurs noms, leurs titres et leur place, tant que son écran est ouvert. Il ne voit pas ce qu’elles contiennent.",
+ "Allow for this run": "Autoriser pour cette exécution"
 }

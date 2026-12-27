@@ -2,7 +2,8 @@
 # Purpose: What jcode's tools reach outside their jail, done by Haskap on this computer
 #   (harness.entries.senders), each asking the person first: actions in their own browser
 #   (person_browser), their Gmail and Google Calendar (google_account), its report to its maintainer
-#   (feedback), their Mac (mac_computer), and its own build for later runs (selfdev, whose crates
+#   (feedback), their Mac (mac_computer), its voice and its Jev decisions (voice: the keys added here, the
+#   microphone and the speakers used only on their yes), and its own build for later runs (selfdev, whose crates
 #   are fetched without asking).
 # Used by: harness.entries.senders (SENDERS, for jcode's runs).
 
@@ -14,8 +15,10 @@ from adapters.jcode_adapter import (
     mac_computer,
     person_browser,
     selfdev,
+    voice,
 )
 
 SENDERS = {"jcode-browser": person_browser.act, "jcode-google": google_account.ask_google,
            "jcode-feedback": feedback.report, "jcode-crates": selfdev.crates,
-           "jcode-build": selfdev.use_build, "jcode-mac": mac_computer.act}
+           "jcode-build": selfdev.use_build, "jcode-mac": mac_computer.act,
+           "jcode-voice": voice.ask_voice}

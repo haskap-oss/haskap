@@ -44,7 +44,8 @@
 #     place of the pinned one once they chose it;
 #   * its own terminal screen (the entry point ``terminal``: `jcode`, its client and its server),
 #     which the person sees and types in from the run's page (adapters/_shared/terminal.py), with
-#     everything above the same in it; the task's words are its first message;
+#     everything above the same in it; the task's words are its first message. There it hears the
+#     person and speaks to them too (voice.py: /voice, /jarvis, a "jarvis:" line);
 #   * its telemetry, update checks and transcript sharing off.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
@@ -84,6 +85,8 @@ DETACHED = "JCODE_RELOAD_DETACH_COMMAND"
 # own, no page of the run's.
 SCREEN = "terminal"
 WAY_PORT = 7682
+# The port the services of its voice stand on there (shim/haskap_jcode_door.mjs).
+DOOR_PORT = 7683
 # The key of the folder its run keeps its wake-ups in (wakes.begin), in TOOLS_DIR.
 QUEUE_KEY = "queue"
 # The version of the person's own build a run uses (selfdev.chosen), in TOOLS_DIR.
@@ -115,13 +118,13 @@ BROWSERS = ("firefox", "chrome", "chromium", "edge", "brave", "safari")
 WEB_TIMEOUT_S = 150
 # The project's files that name MCP servers, in the order it reads them (each over the last).
 PROJECT_MCP = (Path(".jcode") / "mcp.json", Path(".mcp.json"), Path(".claude") / "mcp.json")
-_LINE = re.compile(r"^\s*(resume|effort|video|mcp|browser)\s*:\s*(.*?)\s*$", re.IGNORECASE)
+_LINE = re.compile(r"^\s*(resume|effort|video|mcp|browser|jarvis)\s*:\s*(.*?)\s*$", re.IGNORECASE)
 _SESSION = re.compile(r"^session_[A-Za-z0-9_-]{1,200}$")
 _EFFORT = re.compile(r"^[A-Za-z]{1,20}$")
 
 
-# Returns: The task's lines this adapter reads (resume, effort, video, mcp, browser) and the rest of its
-#   words: ({key: [values]}, text).
+# Returns: The task's lines this adapter reads (resume, effort, video, mcp, browser, jarvis) and the rest
+#   of its words: ({key: [values]}, text).
 def read_task(text: str) -> tuple[dict[str, list[str]], str]:
     found: dict[str, list[str]] = {}
     words = []
@@ -151,11 +154,21 @@ QUIET_ENV = {"JCODE_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1", "JCODE_DISABLE_CLAU
 
 
 # Returns: Its config.toml for the run; ``given``: which of its tools that are off otherwise it is
-#   given (on the person's Google account, on jcode itself).
-def config(ctx, given: tuple[str, ...] = ()) -> str:
-    return config_text(model_env.base_url(ctx), _bare(ctx),
+#   given (on the person's Google account, on jcode itself); ``speech``: the model and the voice of
+#   the person's speech service, or None.
+def config(ctx, given: tuple[str, ...] = (), speech: tuple[str, str] | None = None) -> str:
+    from adapters._shared.injail.project_config import toml_string
+    from adapters.jcode_adapter import voice
+
+    text = config_text(model_env.base_url(ctx), _bare(ctx),
                        tuple(t for t in (*TOOLS_OFF, *ON_GOOGLE) if t not in given),
                        model_env.context_window(ctx))
+    if speech is None:
+        return text
+    return text + "\n".join([
+        "[jarvis.speech]", f'endpoint = "http://127.0.0.1:{DOOR_PORT}/speech"',
+        f"model = {toml_string(speech[0])}", f"voice = {toml_string(speech[1])}",
+        f'api_key_env = "{voice.WORD_ENV}"']) + "\n"
 
 
 # Returns: The config.toml of a jcode on the model ``model`` at ``base_url`` (its key in GRANT_ENV),
@@ -179,9 +192,6 @@ def config_text(base_url: str, model: str, off: tuple[str, ...], context=None) -
         "autostart = false",
         "[power]",
         "prevent_sleep_while_streaming = false",
-        "[agents]",
-        # What it learns it writes itself, with its memory tool: no second model reads along.
-        "memory_sidecar_enabled = false",
         f"[providers.{PROFILE}]",
         'type = "openai-compatible"',
         f"base_url = {toml_string(base_url)}",
@@ -253,6 +263,12 @@ def write_browser(home: Path, install_dir: Path, mine: bool = False) -> Path:
     return folder
 
 
+# Returns: What starts jcode with the person's connected services answered by Haskap, before its own
+#   command.
+def way_starter(install_dir: Path) -> list[str]:
+    return [node(install_dir), str(SHIM / "haskap_jcode_way.mjs"), "--"]
+
+
 # Makes what jcode needs for the person's Google account in ``home`` (its token file, without the
 # token) and ``tools`` (certificates for Google's two addresses, for this run alone).
 # Returns: (what starts jcode with them before its own command, the variables that takes).
@@ -263,8 +279,7 @@ def google_way(home: Path, tools: Path, install_dir: Path) -> tuple[list[str], d
     (Path(home) / "google_oauth.json").write_text(google_account.placeholder(), encoding="utf-8")
     certs = Path(tools) / "google"
     intercept.certificates(certs, google_account.HOSTS)
-    return ([node(install_dir), str(SHIM / "haskap_jcode_way.mjs"), "--"],
-            {"HASKAP_JCODE_CERTS": str(certs)})
+    return way_starter(install_dir), {"HASKAP_JCODE_CERTS": str(certs)}
 
 
 # Returns: {name: the MCP server} of its tools that ask the person first (maintainer_feedback, and on
@@ -508,6 +523,7 @@ class _Runner:
             google_account,
             person_browser,
             selfdev,
+            voice,
             wakes,
         )
         from adapters.roo_cli_adapter import runner as roo
@@ -559,13 +575,17 @@ class _Runner:
         session = ["--resume", sid] if sid else []
         # (Each change to the account is asked of the person: only where they can be.)
         google = google_account.services()[0] if ctx.asks else ()
-        (home / "config.toml").write_text(config(ctx, (*google, *SELFDEV_TOOLS.get(itself, ()))),
-                                          encoding="utf-8")
+        # (The microphone and the speakers are asked for: only where the person can be, on its screen.)
+        mode = voice.jarvis((found.get("jarvis") or [""])[-1])
+        voiced = voice.offered() if ctx.asks else ()
+        (home / "config.toml").write_text(config(
+            ctx, (*google, *SELFDEV_TOOLS.get(itself, ())),
+            voice.speech(ctx.entry) if screen and voiced else None), encoding="utf-8")
         own = {**web_tool.servers(ctx), **ask_tool.servers(ctx), **asking_tools(ctx)}
-        # (The grant's variable emptied, so no server holds the grant token.)
+        # (Those variables emptied, so no server holds the grant token or its voice's word.)
         (home / "mcp.json").write_text(json.dumps({"mcpServers": {
             **{name: {"command": s["command"], "args": list(s["args"]),
-                      "env": {**dict(s["env"]), GRANT_ENV: ""},
+                      "env": {**dict(s["env"]), **dict.fromkeys((GRANT_ENV, *voice.WORDS), "")},
                       "timeout_secs": int(s.get("tool_timeout_s") or WEB_TIMEOUT_S)} for name, s in own.items()},
             **remote}}, indent=2) + "\n", encoding="utf-8")
 
@@ -593,10 +613,16 @@ class _Runner:
 
         starter, way = google_way(home, tools, ctx.install_dir) if google else ([], {})
         path, ro = [str(shell.parent)], []
+        if ctx.asks and (screen or voice.JEV in voiced):
+            program, more = self._voice(ctx, program, tools, voiced, mode, screen)
+            way |= more
+            ro += [Path(program).parent]
+            if not starter:
+                starter = way_starter(ctx.install_dir)
         if itself:
             build = selfdev.Tools(ctx, kept, tools, node(ctx.install_dir), SHIM)
             # (Its crates read-only: what a later build is made of, no run can change.)
-            path, ro = [*path, *build.path], [*build.ro, build.cargo_home]
+            path, ro = [*path, *build.path], [*ro, *build.ro, build.cargo_home]
             way |= build.env
             if ctx.entry_point.id == "selfdev":
                 way["HASKAP_JCODE_PATCH"] = str(ctx.outputs_dir / "jcode.patch")
@@ -612,7 +638,7 @@ class _Runner:
             else:
                 text += note
         # (Its screen in its terminal; what goes around jcode goes around that, where it can be read.)
-        argv = starter + (self._screen(ctx, home, program, sid, marked, text, clips)
+        argv = starter + (self._screen(ctx, home, program, sid, marked, text, clips, mode)
                           if screen else claude.streamed([
             str(program), "--quiet", "--no-update", *([] if marked else ["--no-selfdev"]),
             "--provider-profile", PROFILE, "-m", _bare(ctx), *session, "run", "--ndjson",
@@ -639,7 +665,8 @@ class _Runner:
             # (HASKAP_CLIENT_ONLY), never written into a file.
             GRANT_ENV: ctx.proxy_token,
             **way,
-            "HASKAP_CLIENT_ONLY": GRANT_ENV,
+            "HASKAP_CLIENT_ONLY": ",".join(
+                (GRANT_ENV, *(voice.WORDS if voice.WORD_ENV in way else ()))),
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
         }
         if screen:
@@ -658,18 +685,50 @@ class _Runner:
                           ro=(ctx.install_dir, SHARED, SHIM, *ro,
                               *([own_build["program"].parent] if own_build else [])),
                           browser_uploads=(ctx.workspace,),
-                          preview_exclude=(WAY_PORT, browser_relay.CDP_PORT) if screen else (),
+                          preview_exclude=(WAY_PORT, DOOR_PORT, browser_relay.CDP_PORT)
+                          if screen else (),
                           # (Each kept folder by itself: neither can be put in another place.)
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
                               *(kept / d for d in KEPT), queue),
                           sealed=(tools, browser), swapped=tuple(swapped), hosts=hosts)
 
+    # Makes what its voice and its Jev decisions go through (voice.py), with the accounts ``voiced``
+    #   connected and the ``mode`` its "jarvis:" line asks for (voice.jarvis).
+    # Returns: (the program to start in place of ``program``, the variables that takes).
+    def _voice(self, ctx, program, tools: Path, voiced, mode, screen: bool):
+        from adapters.jcode_adapter import voice
+
+        _replies, always, titles = mode
+        word = voice.begin(tools, SHIM / "haskap_jcode_sound.py", always)
+        env = {voice.WORD_ENV: word, "HASKAP_JCODE_VOICE_SOCKET": str(tools / voice.SOCKET),
+               "HASKAP_JCODE_DOOR_PORT": str(DOOR_PORT if screen else 0)}
+        # (A key's variable is not let into a jail: what starts jcode gives it those that hold the word.)
+        keys = []
+        if voice.JEV in voiced:
+            # (Haskap's stand-in is reached as jcode's own kind of private server for it, "laya".)
+            keys.append("LAYA_API_KEY")
+            env |= {"JCODE_BROWSER_HANDOFF": "1",
+                    **{f"JCODE_{what}_JEV_{k}": v for what in ("MEMORY", "BROWSER", "VOICE")
+                       for k, v in (("PROVIDER", "laya"), ("MODEL", "jev-latest"))}}
+        if screen and voice.NARI in voiced:
+            copy = voice.program(program, kept_root(ctx), DOOR_PORT)
+            if copy is not None:
+                program = copy
+                keys.append("NARI_API_KEY")
+        if screen and always:
+            env |= {"HASKAP_JCODE_BUS": "/tmp/jcode-bus", "XDG_RUNTIME_DIR": "/tmp"}
+        if screen and titles:
+            env["NIRI_SOCKET"] = "/tmp/jcode-niri"
+        return program, env | {"HASKAP_JCODE_KEYS": ",".join(keys)}
+
     # Returns: The command of its own screen, opened from the run's page: session ``sid`` ("" for a new
-    #   one), which begins with ``text`` and the videos ``clips``, if there are any. As jcode hands a
-    #   message to a window it opens itself (jcode-tui, save_startup_submission_for_session).
+    #   one), which begins with ``text`` and the videos ``clips``, if there are any, and in the
+    #   ``mode`` of its voice asked for. As jcode hands a message to a window it opens itself
+    #   (jcode-tui, save_startup_submission_for_session).
     def _screen(self, ctx, home: Path, program, sid: str, marked: bool, text: str,
-                clips: list[str]) -> list[str]:
+                clips: list[str], mode) -> list[str]:
         from adapters._shared import terminal
+        from harness.ui.words import tr
 
         # (Set up already: no first-run questions, and none about this computer's shortcuts.)
         (home / "setup_hints.json").write_text(json.dumps({
@@ -685,12 +744,19 @@ class _Runner:
                     for v in clips
                     for kind in [mimetypes.guess_type(v)[0] or "video/mp4"]]}), encoding="utf-8")
         return list(terminal.command(ctx, [
+            "/usr/bin/python3", "-I", str(SHIM / "haskap_jcode_screen.py"),
+            tr("jcode keeps what is worth remembering from this conversation."),
             str(program), "--no-update", *([] if marked else ["--no-selfdev"]),
             "--provider-profile", PROFILE, "-m", _bare(ctx),
+            *(flag for flag, on in zip(("--jarvis", "--jarvis-always-on", "--jarvis-screen"), mode,
+                                       strict=True) if on),
             *(["--resume", sid] if sid else [])], "jcode"))
 
     # Reads its wake-ups back however it ended (one stopped is not interpreted).
     def ended(self, ctx) -> None:
+        from adapters.jcode_adapter import voice
+
+        voice.close(ctx.scratch / TOOLS_DIR)
         settle(ctx, "")
 
     # Returns: completed when its last event says it is done; failed otherwise, saying what it

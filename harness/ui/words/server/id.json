@@ -3148,5 +3148,11 @@
  "A new file.": "File baru.",
  "The file as it is now is kept beside it as {name}.": "File seperti sekarang disimpan di sebelahnya sebagai {name}.",
  "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI menulis ulang file itu, jadi spasinya bisa berubah; selain itu tidak ada yang berubah.",
- "It takes the place of this draft:": "Ini menggantikan draf ini:"
+ "It takes the place of this draft:": "Ini menggantikan draf ini:",
+ "jcode keeps what is worth remembering from this conversation.": "jcode menyimpan yang layak diingat dari percakapan ini.",
+ "jcode wants to listen through this computer's microphone all the time, until you pause it (/voice) or leave its screen. When someone speaks, that goes to Nari Labs on your account, which turns it into words, and the words go to TypeSafe on your account, which decides whether they were meant for jcode. It hears nothing while the computer is locked.": "jcode ingin mendengarkan lewat mikrofon komputer ini terus-menerus, sampai Anda menjedanya (/voice) atau meninggalkan layarnya. Saat seseorang berbicara, ucapannya dikirim ke Nari Labs dengan akun Anda, yang mengubahnya menjadi kata-kata, lalu kata-kata itu dikirim ke TypeSafe dengan akun Anda, yang menentukan apakah itu ditujukan kepada jcode. Ia tidak mendengar apa pun saat komputer terkunci.",
+ "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode ingin memakai mikrofon komputer ini setiap kali Anda mulai berbicara kepadanya (/voice atau Ctrl+Spasi). Yang Anda ucapkan dikirim ke Nari Labs dengan akun Anda, yang mengubahnya menjadi kata-kata.",
+ "jcode wants to speak to you through this computer's speakers.": "jcode ingin berbicara kepada Anda lewat pengeras suara komputer ini.",
+ "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode ingin tahu jendela apa saja yang Anda buka: namanya, judulnya, dan letaknya, selama layarnya terbuka. Ia tidak melihat isinya.",
+ "Allow for this run": "Izinkan untuk eksekusi ini"
 }

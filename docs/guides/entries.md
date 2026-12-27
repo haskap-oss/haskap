@@ -567,9 +567,25 @@ run on every connection, the plans re-hosted:
     tool above works there, a line you begin with `!` is checked as its own commands are, and
     nothing it starts can read the run's grant. A page you close or reload ends nothing; `/quit`
     does, and the session is kept. A file it opens for you to edit opens in this computer's own
-    editor (nano, vim...), there.
-  * **Not offered yet:** its voice mode, and its ambient mode (off in jcode
-    itself until switched on: a background agent that finds itself work). Haskap's web search and
+    editor (nano, vim...), there. Once you leave it, jcode reads the conversation through on the run's
+    model and keeps what is worth remembering, as it does anywhere; its screen says so and closes
+    when it has.
+  * **Its voice**, on that screen (Linux only). `/voice` or Ctrl+Space turns what you say into words
+    once you connect your Nari Labs account on jcode's page. `/jarvis`, or a "jarvis: on" line, has it
+    speak its replies: in the voice of a speech service you connect (any that takes OpenAI's speech
+    request, one on this computer too), or else with this computer's espeak-ng or Haskap's own voice.
+    With "jarvis: always" it listens all the time while its screen is open and is told what was meant
+    for it by TypeSafe's Jev, once connected; "jarvis: screen" lets it know which windows are open, on
+    the Niri desktop. Haskap asks once a run before it uses the microphone, before the speakers and
+    before the windows; it records nothing while the computer is locked when it always listens. The
+    sandbox has neither sound nor keys: Haskap records, plays and asks each service outside it, and
+    only jcode itself can have it do so, not a command it runs. Nari's address is fixed in jcode, so
+    the screen runs a copy of the pinned program in which that one address is Haskap's own.
+  * **Its Jev decisions**, in every run once you connect TypeSafe: they pick the memories a task needs
+    (without them jcode has its memories but no search in them) and take over parts of its browser work.
+  * **Not offered yet:** its ambient mode (off in jcode
+    itself until switched on: a background agent that finds itself work); its desktop helpers (a
+    talk key that works in every window, the Waybar meter). Haskap's web search and
     page reading take the place of its own two. Its telemetry, update checks and transcript sharing
     are off. On Windows it is not offered: it
     starts commands through cmd.exe itself, where Haskap has no shell of its own to put.

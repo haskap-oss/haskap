@@ -1,9 +1,11 @@
 # adapters/jcode_adapter/accounts.yaml
-# Purpose: The account jcode itself uses, connected once by the person on its page: their Google
-#   account, for its mail and calendar tools.
-# Used by: harness.entries.adapter_accounts, adapters/jcode_adapter/google_account.py.
+# Purpose: The accounts jcode itself uses, each connected once by the person on its page: their Google
+#   account, for its mail and calendar tools, and those of its voice (voice.py). None of their keys
+#   reaches jcode's sandbox: Haskap does each request.
+# Used by: harness.entries.adapter_accounts, adapters/jcode_adapter/google_account.py,
+#   adapters/jcode_adapter/voice.py.
 #
-# As jcode's own sign-in (crates/jcode-base/src/auth/google.rs): the person's own OAuth client (Google
+# Google: as jcode's own sign-in (crates/jcode-base/src/auth/google.rs): the person's own OAuth client (Google
 # lets no other app read mail without a review of it), the same scopes and the same words asked of
 # Google's page. What the person leaves out there (their mail, their calendar, sending) stays out.
 # Its token never reaches jcode's sandbox: Haskap does each request (google_account.py).
@@ -34,3 +36,35 @@ accounts:
       client_id_env: JCODE_GOOGLE_CLIENT_ID
       client_secret_env: JCODE_GOOGLE_CLIENT_SECRET
     hosts: [gmail.googleapis.com, www.googleapis.com]
+  # What /voice turns speech into words with (crates/jcode-voice/src/nari.rs).
+  - id: jcode-nari
+    name: Nari Labs
+    what: "You can talk to jcode on its own screen: Nari Labs turns what you say into words."
+    fields:
+      - {env: NARI_API_KEY, label: "Nari Labs API key"}
+    url: https://narilabs.com/
+    billed: true
+    hosts: [api.narilabs.com]
+  # The voice of its replies (docs/JARVIS_MODE.md, [jarvis.speech]): any service with OpenAI's speech
+  # request that answers with a WAV, one on this computer too.
+  - id: jcode-speech
+    name: Speech service
+    what: "jcode speaks its replies to you in the voice of a speech service you choose."
+    fields:
+      - {env: JCODE_SPEECH_URL, label: "Its full address (https://api.openai.com/v1/audio/speech)", secret: false}
+      - {env: JCODE_SPEECH_MODEL, label: "Its model (such as gpt-4o-mini-tts)", secret: false}
+      - {env: JCODE_SPEECH_VOICE, label: "Its voice (such as alloy)", secret: false}
+      - {env: JCODE_SPEECH_KEY, label: "Its API key, if it takes one", required: false}
+    url: https://platform.openai.com/docs/guides/text-to-speech
+    billed: true
+  # Its Jev decisions (crates/jcode-base/src/jev.rs).
+  - id: jcode-typesafe
+    name: TypeSafe (Jev)
+    what: >-
+      jcode picks which of its memories a task needs, hands parts of its browser work over, and, when
+      it always listens, tells what was meant for it.
+    fields:
+      - {env: TYPESAFE_API_KEY, label: "TypeSafe API key"}
+    url: https://typesafe.ai/
+    billed: true
+    hosts: [api.typesafe.ai]

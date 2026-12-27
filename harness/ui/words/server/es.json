@@ -3154,5 +3154,11 @@
  "A new file.": "Un archivo nuevo.",
  "The file as it is now is kept beside it as {name}.": "El archivo tal como está ahora se guarda al lado como {name}.",
  "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI vuelve a escribir el archivo, así que su espaciado puede cambiar; nada más cambia en él.",
- "It takes the place of this draft:": "Sustituye a este borrador:"
+ "It takes the place of this draft:": "Sustituye a este borrador:",
+ "jcode keeps what is worth remembering from this conversation.": "jcode guarda lo que merece recordarse de esta conversación.",
+ "jcode wants to listen through this computer's microphone all the time, until you pause it (/voice) or leave its screen. When someone speaks, that goes to Nari Labs on your account, which turns it into words, and the words go to TypeSafe on your account, which decides whether they were meant for jcode. It hears nothing while the computer is locked.": "jcode quiere escuchar por el micrófono de este ordenador todo el tiempo, hasta que lo pauses (/voice) o salgas de su pantalla. Cuando alguien habla, eso va a Nari Labs con tu cuenta, que lo convierte en palabras, y las palabras van a TypeSafe con tu cuenta, que decide si eran para jcode. No oye nada mientras el ordenador está bloqueado.",
+ "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode quiere usar el micrófono de este ordenador cada vez que empieces a hablarle (/voice o Ctrl+Espacio). Lo que dices va a Nari Labs con tu cuenta, que lo convierte en palabras.",
+ "jcode wants to speak to you through this computer's speakers.": "jcode quiere hablarte por los altavoces de este ordenador.",
+ "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode quiere saber qué ventanas tienes abiertas: sus nombres, sus títulos y dónde están, mientras su pantalla está abierta. No ve lo que hay en ellas.",
+ "Allow for this run": "Permitir en esta ejecución"
 }

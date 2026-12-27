@@ -3154,5 +3154,11 @@
  "A new file.": "Eine neue Datei.",
  "The file as it is now is kept beside it as {name}.": "Die Datei, wie sie jetzt ist, bleibt daneben als {name} erhalten.",
  "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI schreibt die Datei neu, ihre Abstände können sich also ändern; sonst ändert sich nichts darin.",
- "It takes the place of this draft:": "Er ersetzt diesen Entwurf:"
+ "It takes the place of this draft:": "Er ersetzt diesen Entwurf:",
+ "jcode keeps what is worth remembering from this conversation.": "jcode behält, was aus diesem Gespräch erinnernswert ist.",
+ "jcode wants to listen through this computer's microphone all the time, until you pause it (/voice) or leave its screen. When someone speaks, that goes to Nari Labs on your account, which turns it into words, and the words go to TypeSafe on your account, which decides whether they were meant for jcode. It hears nothing while the computer is locked.": "jcode möchte die ganze Zeit über das Mikrofon dieses Computers zuhören, bis du ihn pausierst (/voice) oder seinen Bildschirm verlässt. Wenn jemand spricht, geht das über dein Konto an Nari Labs, wo daraus Text wird, und der Text geht über dein Konto an TypeSafe, das entscheidet, ob er jcode galt. Solange der Computer gesperrt ist, hört er nichts.",
+ "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode möchte das Mikrofon dieses Computers jedes Mal benutzen, wenn du mit ihm zu sprechen beginnst (/voice oder Strg+Leertaste). Was du sagst, geht über dein Konto an Nari Labs, wo daraus Text wird.",
+ "jcode wants to speak to you through this computer's speakers.": "jcode möchte über die Lautsprecher dieses Computers mit dir sprechen.",
+ "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode möchte wissen, welche Fenster du offen hast: ihre Namen, ihre Titel und wo sie sind, solange sein Bildschirm offen ist. Was darin steht, sieht er nicht.",
+ "Allow for this run": "Für diesen Lauf erlauben"
 }

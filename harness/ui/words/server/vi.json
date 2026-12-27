@@ -3148,5 +3148,11 @@
  "A new file.": "Một tệp mới.",
  "The file as it is now is kept beside it as {name}.": "Tệp như hiện tại được giữ bên cạnh với tên {name}.",
  "Godot AI writes the file out again, so its spacing may change; nothing else in it does.": "Godot AI ghi lại tệp nên khoảng trắng có thể thay đổi; không có gì khác trong tệp thay đổi.",
- "It takes the place of this draft:": "Nó thay cho bản nháp này:"
+ "It takes the place of this draft:": "Nó thay cho bản nháp này:",
+ "jcode keeps what is worth remembering from this conversation.": "jcode đang giữ lại những gì đáng nhớ từ cuộc trò chuyện này.",
+ "jcode wants to listen through this computer's microphone all the time, until you pause it (/voice) or leave its screen. When someone speaks, that goes to Nari Labs on your account, which turns it into words, and the words go to TypeSafe on your account, which decides whether they were meant for jcode. It hears nothing while the computer is locked.": "jcode muốn nghe qua micrô của máy tính này suốt, cho đến khi bạn tạm dừng (/voice) hoặc rời màn hình của nó. Khi có người nói, âm thanh được gửi tới Nari Labs bằng tài khoản của bạn để chuyển thành chữ, rồi chữ được gửi tới TypeSafe bằng tài khoản của bạn để quyết định xem có phải nói với jcode không. Nó không nghe gì khi máy tính bị khóa.",
+ "jcode wants to use this computer's microphone each time you start speaking to it (/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which turns it into words.": "jcode muốn dùng micrô của máy tính này mỗi khi bạn bắt đầu nói với nó (/voice hoặc Ctrl+Space). Điều bạn nói được gửi tới Nari Labs bằng tài khoản của bạn để chuyển thành chữ.",
+ "jcode wants to speak to you through this computer's speakers.": "jcode muốn nói với bạn qua loa của máy tính này.",
+ "jcode wants to know which windows you have open: their names, their titles and where they are, while its screen is open. It does not see what is in them.": "jcode muốn biết bạn đang mở những cửa sổ nào: tên, tiêu đề và vị trí của chúng, khi màn hình của nó còn mở. Nó không thấy nội dung bên trong.",
+ "Allow for this run": "Cho phép trong lượt chạy này"
 }
