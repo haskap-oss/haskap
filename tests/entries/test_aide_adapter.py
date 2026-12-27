@@ -302,17 +302,17 @@ def test_each_platform_gets_its_own_cpu_pytorch_and_linux_x64_its_lock_as_before
         "torch", "torchvision", "torchaudio", "spacy", "thinc", "blis"}
 
 # bayespy (with its truncnorm) and gym (its last release), which their projects publish only
-# as source, are built at install from PyPI's sdists by their sha256 (install.source_builds),
-# with setuptools from a hash-locked build lock; their dependencies are wheels of its lock.
+# as source, are plain Python put in place from PyPI's sdists by their sha256, with no build
+# (install.source_builds, --pure); their dependencies are wheels of its lock.
 # bayespy is the release PyPI held on AIDE's release day: its own pin, 0.5.1, reads
 # scipy.optimize.optimize._epsilon, which its own scipy pin (1.11.4) no longer has.
-def test_bayespy_and_gym_are_built_from_their_pinned_sdists():
+def test_bayespy_and_gym_come_from_their_pinned_sdists():
     from harness.entries import py_source_build
 
     e = _entry()
     m = e.manifest
     assert m.install.source_builds == "source-builds.txt"
-    assert m.install.source_build_requirements == "build-requirements.lock"
+    assert not m.install.source_build_requirements
     archives = py_source_build.read_builds(e.adapter_dir / m.install.source_builds)
     assert [(a.filename, a.sha256) for a in archives] == [
         ("truncnorm-0.0.2.tar.gz",
@@ -321,15 +321,11 @@ def test_bayespy_and_gym_are_built_from_their_pinned_sdists():
          "593f94ffd7dea5856c9836fec30c0b43f2245a1e5d6b6662d1a6c2a567489a2d"),
         ("gym-0.26.2.tar.gz",
          "e0d882f4b54f0c65f203104c24ab8a38b039f1289986803c7d02cdbe214fbcc4")]
-    assert all(a.url.startswith("https://files.pythonhosted.org/") and not a.env
-               for a in archives)
+    assert all(a.url.startswith("https://files.pythonhosted.org/") and a.pure for a in archives)
     if (e.source_dir / "requirements.txt").is_file():
         declared = (e.source_dir / "requirements.txt").read_text(encoding="utf-8").split()
         assert "bayespy==0.5.1" in declared and "scipy==1.11.4" in declared
         assert "gym" in declared
-    build = (e.adapter_dir / "build-requirements.lock").read_text(encoding="utf-8")
-    for name in ("setuptools", "wheel", "setuptools-scm"):
-        assert re.search(rf"^{name}==\S+ \\\n\s+--hash=sha256:", build, re.MULTILINE), name
 
 
 # On a Mac it runs in the Mac's Linux VM, as arm64 Linux (harness.machines.local_vm): until

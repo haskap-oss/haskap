@@ -42,10 +42,9 @@ install:
   # Run from the read-only upstream copy (its library, its web app, by the adapter's shim).
   # Its declared environment (requirements.in), with its "analysis" extra: 148 wheels, every
   # one hash-pinned; the four dependencies published only as source (newspaper3k's three, and
-  # its executor's fitparse) are built into wheels at install with no network (source-builds.txt).
+  # its executor's fitparse) are plain Python, put in place without a build (source-builds.txt).
   source_use: path
   source_builds: source-builds.txt
-  source_build_requirements: build-requirements.lock
 entry_points:
   - id: analyse
     summary: Answers a question about your data in a report, with the figures the answer needs.
@@ -127,11 +126,10 @@ sandbox:
 compute:
   local: true
   machine: true
-  # Linux and Windows x64: the four dependencies published as source alone
-  # (install.source_builds) are built in the install's jail (bubblewrap's on Linux, an
-  # AppContainer on Windows), and its lock is compiled for each. On Linux arm64 it pins the
-  # same packages, releases and hashes as on x86-64 (requirements.in); nobody has run it there
-  # yet. A Mac has no jail for a build from source, so it is not offered there.
+  # Linux and Windows x64: its lock is compiled for each. On Linux arm64 it pins the same
+  # packages, releases and hashes as on x86-64 (requirements.in); nobody has run it there yet.
+  # On a Mac it runs in the Mac's Linux VM, as arm64 Linux: every program a cell starts is
+  # checked at Linux's kernel (execve-audit), which macOS has no form for.
   platforms: [linux-x64, linux-arm64, windows-x64]
   gpu: none
   memory_mb: 4096

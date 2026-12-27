@@ -50,11 +50,10 @@ install:
   # Its release wheel of this commit, with its workspace's kosong and pykaos wheels (hash-
   # locked; the test suite checks each is catalog_upstream/kimi-cli byte for byte, the web
   # pages its build adds aside) and the dependency versions its own uv.lock pins: nothing of
-  # it is built. ripgrepy, the one dependency published only as source, is built into a wheel
-  # at install with no network (source-builds.txt).
+  # it is built. ripgrepy, the one dependency published only as source, is plain Python, put in
+  # place without a build (source-builds.txt).
   source_use: path
   source_builds: source-builds.txt
-  source_build_requirements: build-requirements.lock
   # ripgrep 15.0.0 (Unlicense OR MIT), the release its Grep tool downloads for itself
   # (src/kimi_cli/tools/file/grep_local.py, RG_VERSION; Linux x86-64 musl, arm64 gnu, as it
   # picks them), from ripgrep's own GitHub release by the sha256 its <asset>.sha256 files
@@ -74,6 +73,20 @@ install:
         to: bin
         strip: 1
         only: [ripgrep-15.0.0-aarch64-unknown-linux-gnu/rg]
+    darwin-x64:
+      - url: https://github.com/BurntSushi/ripgrep/releases/download/15.0.0/ripgrep-15.0.0-x86_64-apple-darwin.tar.gz
+        sha256: 44128c733d127ddbda461e01225a68b5f9997cfe7635242a797f645ca674a71a
+        unpack: tar.gz
+        to: bin
+        strip: 1
+        only: [ripgrep-15.0.0-x86_64-apple-darwin/rg]
+    darwin-arm64:
+      - url: https://github.com/BurntSushi/ripgrep/releases/download/15.0.0/ripgrep-15.0.0-aarch64-apple-darwin.tar.gz
+        sha256: 98bb2e61e7277ba0ea72d2ae2592497fd8d2940934a16b122448d302a6637e3b
+        unpack: tar.gz
+        to: bin
+        strip: 1
+        only: [ripgrep-15.0.0-aarch64-apple-darwin/rg]
     # Windows x64: the build it picks there (x86_64-pc-windows-msvc), its rg.exe alone.
     windows-x64:
       - url: https://github.com/BurntSushi/ripgrep/releases/download/15.0.0/ripgrep-15.0.0-x86_64-pc-windows-msvc.zip
@@ -147,9 +160,10 @@ sandbox:
 compute:
   local: true
   machine: true
-  # Its environment's wheels and the pinned ripgrep: Linux builds, and Windows x64's (its
-  # lock's Windows-only dependencies marked so, uvloop marked for every other platform).
-  platforms: [linux-x64, linux-arm64, windows-x64]
+  # Its environment's wheels and the pinned ripgrep: Linux's, macOS's (both Macs) and Windows
+  # x64's builds (its lock's Windows-only dependencies marked so, uvloop marked for every other
+  # platform). Nobody has run it on a Mac yet.
+  platforms: [linux-x64, linux-arm64, darwin-x64, darwin-arm64, windows-x64]
   gpu: none
   memory_mb: 2048
 controls:

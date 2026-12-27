@@ -542,7 +542,7 @@ are Haskap's own, written from the skills' descriptions.
   unmodified in catalog_upstream/gptr-mcp and run on the 198 wheels
   `adapters/gptr_mcp_adapter/requirements.lock` pins (gpt-researcher 0.17.0 among them: its
   LICENSE is Apache-2.0, its metadata says MIT; and PyMuPDF, AGPL-3.0, as for GPT Researcher
-  above), with sgmllib3k, langdetect and docopt built from their PyPI sources; installed from
+  above), with sgmllib3k, langdetect and docopt from their PyPI sources (plain Python, unmodified); installed from
   PyPI by hash, not redistributed.
 * **AI-Scientist-v3** (https://github.com/SakanaAI/AI-Scientist-v3, commit
   df8313889a004f8a44a472e19a833cd547bb828a, its main branch; it has no tags or releases).

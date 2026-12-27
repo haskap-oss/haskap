@@ -380,7 +380,7 @@ Some refusals are not a cell, and each is declared and shown on the entry page t
   Slidev, Strudel, text-to-cad (without netgen and KiCad, published for none there), and
   Graphviz's acyclic, cluster and dijkstra. Macs and Windows: Anthropic Skills' LibreOffice,
   qpdf, Poppler, Tesseract and browser on a Mac, OrcaSlicer in text-to-cad on Windows,
-  promptfoo's `scan-model` and Kokoro's Chinese and Japanese on both, and Pynguin's Fandango on
+  Kimi CLI on a Mac, promptfoo's `scan-model` and Kokoro's Chinese and Japanese on both, and Pynguin's Fandango on
   Windows.
   A pack skill that needs what is published or built for some of its entry's platforms alone
   names them (`platforms` in `pack.skills`: the 28 Scientific Skills skills not on Linux arm64

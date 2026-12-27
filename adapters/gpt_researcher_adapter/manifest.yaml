@@ -20,8 +20,8 @@
 # network.gemini, paid by the Gemini API key inside the run's spending limit), and its PDF and
 # Word copies of the report (on unless "pdf: off" or "docx: off": md2pdf with WeasyPrint, and
 # htmldocx). Its dependencies published only as source (sgmllib3k for the arXiv retriever,
-# langdetect for unstructured's documents, docopt) are built at install time in a jail with no
-# network on the pinned Zig (install.source_builds), so it reads every document type its
+# langdetect for unstructured's documents, docopt) are plain Python, put in
+# place at install without a build (install.source_builds), so it reads every document type its
 # loader knows.
 # Its agent mode (entry point agent) gives a coding agent its own development skill
 # (.claude/SKILL.md) and a copy of GPT Researcher to extend, debug and run.
@@ -70,9 +70,8 @@ install:
   # repository, so it runs from the read-only upstream folder.
   source_use: path
   # sgmllib3k, langdetect and docopt, published only as source (overrides.txt keeps them out
-  # of the wheel lock): built in the install's jail with no network on the pinned Zig.
+  # of the wheel lock): plain Python, put in place without a build.
   source_builds: source-builds.txt
-  source_build_requirements: build-requirements.lock
   environments:
     # What its agent mode tests it with: its own "test" extra, and the DuckDuckGo search its
     # requirements.txt names (envs/dev.in).
@@ -467,10 +466,9 @@ sandbox:
 compute:
   local: true
   machine: true
-  # Linux and Windows x64: the three dependencies published as source alone
-  # (install.source_builds) are built in the install's jail (bubblewrap's on Linux, an
-  # AppContainer on Windows), which macOS has no form of; and cryptography, llvmlite, numba,
-  # onnxruntime and PyMuPDF publish no macOS Intel wheels.
+  # Linux and Windows x64. On a Mac it runs in the Mac's Linux VM, as arm64 Linux: it reads
+  # public web pages itself through Haskap's checks (network.web), which macOS has no form for
+  # (harness.machines.local_vm).
   platforms: [linux-x64, linux-arm64, windows-x64]
   gpu: none
   memory_mb: 2048

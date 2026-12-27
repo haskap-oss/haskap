@@ -78,10 +78,9 @@ install:
   # Run from the read-only pinned copy (its server.py, by the shim); nothing of it is built.
   source_use: path
   # sgmllib3k, langdetect and docopt (gpt-researcher's), published only as source
-  # (overrides.txt keeps them out of the wheel lock): built in the install's jail with no
-  # network on the pinned Zig, as the gpt-researcher entry builds them.
+  # (overrides.txt keeps them out of the wheel lock): plain Python, put in place
+  # without a build, as the gpt-researcher entry has them.
   source_builds: source-builds.txt
-  source_build_requirements: build-requirements.lock
 pack:
   hosts: [claude-code, codex, opencode]
   tools: {}
@@ -149,8 +148,8 @@ sandbox:
 compute:
   local: true
   machine: true
-  # The gpt-researcher entry's: its source builds are made in the install's jail (bubblewrap's
-  # on Linux, an AppContainer on Windows).
+  # The gpt-researcher entry's: on a Mac it runs in the Mac's Linux VM, as it reads public web
+  # pages itself through Haskap's checks (network.web).
   platforms: [linux-x64, linux-arm64, windows-x64]
   gpu: none
   memory_mb: 2048
